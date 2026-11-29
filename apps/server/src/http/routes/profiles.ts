@@ -2141,7 +2141,11 @@ export function registerProfileRoutes(
   );
 
   // Settings for the next chat of this profile, before the chat has a session.
+  // The composer reads and writes them for agents the caller can chat with
+  // (#2315). Members follow the chat-access rule; admins read every agent.
+  // A write here becomes the agent's default for all its future chats.
   app.get("/v1/profiles/:profileId/acp-settings", async (c) => {
+    await requireProfileRead(c);
     const orgId = requireActiveOrgIdFromContext(c);
     const profileId = decodeURIComponent(c.req.param("profileId"));
 
@@ -2151,7 +2155,7 @@ export function registerProfileRoutes(
   });
 
   app.put("/v1/profiles/:profileId/acp-settings/:configId", async (c) => {
-    requireOrgMemberFromContext(c);
+    await requireProfileRead(c);
     const orgId = requireActiveOrgIdFromContext(c);
     const profileId = decodeURIComponent(c.req.param("profileId"));
     const configId = decodeURIComponent(c.req.param("configId"));
