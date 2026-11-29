@@ -65,6 +65,7 @@ export function CustomizePage() {
         "usage",
         "workers",
         "google-meet",
+        "events",
         "settings",
       ],
       title: "Workspace",
