@@ -115,11 +115,11 @@ export function stripBotMention(
   const mention = `@${username.trim()}`;
 
   const pattern = new RegExp(
-    mention.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+    mention.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "[ \t]?",
     "gi"
   );
 
-  return text.replace(pattern, "").replace(/\s+/g, " ").trim();
+  return text.replace(pattern, "").trim();
 }
 
 function isReplyToBot(ctx: Context, botId: number): boolean {

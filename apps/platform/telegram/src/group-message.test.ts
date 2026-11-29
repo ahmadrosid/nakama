@@ -70,6 +70,23 @@ describe("group-message helpers", () => {
     ).toBe(true);
   });
 
+  test.each([
+    [
+      "@mybot Review:\n\nif ready:\n    print(1)\n\tprint(2)",
+      "Review:\n\nif ready:\n    print(1)\n\tprint(2)",
+    ],
+    ["@mybot\r\nfirst\r\n\r\n  second", "first\r\n\r\n  second"],
+    [
+      "Reply without a mention:\n    keep  these\ttabs",
+      "Reply without a mention:\n    keep  these\ttabs",
+    ],
+  ])(
+    "stripping the bot mention preserves message formatting",
+    (input, expected) => {
+      expect(stripBotMention(input, "mybot")).toBe(expected);
+    }
+  );
+
   test("shouldHandleGroupMessage matches @username using ctx.me", () => {
     const fixture = {
       chat: { id: -100_123, type: "supergroup" as const },
