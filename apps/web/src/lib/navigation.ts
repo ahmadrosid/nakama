@@ -193,7 +193,6 @@ export const SIDEBAR_PAGE_IDS: readonly PageId[] = [
   "composio",
   "automations",
   "customize",
-  "events",
 ];
 
 /** Plugins and Skills are tabs of Connections, so they light up the Connections item. */
