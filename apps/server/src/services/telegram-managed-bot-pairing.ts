@@ -72,7 +72,7 @@ export class TelegramManagedBotPairingService {
       init?: RequestInit
     ) => Promise<Response> = fetch,
     private readonly cloudUrl = process.env.NAKAMA_TELEGRAM_MANAGER_URL ??
-      "https://getnakama.cloud"
+      "https://withnakama.com"
   ) {
     this.pollTimer.unref?.();
   }
