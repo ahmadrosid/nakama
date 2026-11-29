@@ -182,6 +182,33 @@ describe("TelegramManagedBotPairingService", () => {
     ).toBe("waiting");
   });
 
+  test("starts a cloud pairing on the current manager domain by default", async () => {
+    const pairingId = crypto.randomUUID();
+    const requested: string[] = [];
+
+    const service = new TelegramManagedBotPairingService(
+      "",
+      async (input, init) => {
+        requested.push(String(input));
+        // The legacy domain answers 308, which this call must not follow.
+        expect(init?.redirect).toBe("error");
+
+        return Response.json({
+          deepLink: `https://t.me/ManagerBot?start=${pairingId}`,
+          expiresAt: new Date(Date.now() + 60_000).toISOString(),
+          pairingId,
+          secret: "s".repeat(43),
+          suggestedUsername: "nakama_test_bot",
+        });
+      }
+    );
+
+    const started = await service.start("org", "user", "profile");
+
+    expect(started.pairingId).toBe(pairingId);
+    expect(requested).toEqual(["https://withnakama.com/api/telegram/pairing"]);
+  });
+
   test("uses cloud server credentials without exposing them and retries a failed save", async () => {
     const secret = "s".repeat(43);
     const pairingId = crypto.randomUUID();
