@@ -9,6 +9,12 @@ const PAIRING_TTL_MS = 10 * 60 * 1000;
 
 const API_BASE = "https://api.telegram.org";
 
+// Members see only these. The cause goes to the server log.
+const CLOUD_FAILED =
+  "Telegram cloud connection failed. Please retry or start a new pairing.";
+
+const MANAGER_FAILED = "Telegram manager bot request failed.";
+
 const cloudStartSchema = z.object({
   deepLink: z.url().refine((value) => new URL(value).origin === "https://t.me"),
   expiresAt: z.iso.datetime(),
@@ -89,7 +95,7 @@ export class TelegramManagedBotPairingService {
     }
 
     if (!this.managerToken) {
-      const started = cloudStartSchema.parse(await this.cloudCall("start"));
+      const started = await this.cloudCall("start", cloudStartSchema);
       this.pairings.set(started.pairingId, {
         cloudSecret: started.secret,
         expiresAt: started.expiresAt,
@@ -156,8 +162,10 @@ export class TelegramManagedBotPairingService {
 
     if (pairing.state === "waiting") {
       if (pairing.cloudSecret) {
-        const status = cloudStatusSchema.parse(
-          await this.cloudCall("status", pairing)
+        const status = await this.cloudCall(
+          "status",
+          cloudStatusSchema,
+          pairing
         );
 
         if (pairing.state === "waiting") {
@@ -183,7 +191,7 @@ export class TelegramManagedBotPairingService {
 
     if (pairing.state === "waiting" || pairing.state === "ready") {
       if (pairing.cloudSecret) {
-        await this.cloudCall("cancel", pairing);
+        await this.cloudCall("cancel", z.unknown(), pairing);
       }
 
       pairing.state = "cancelled";
@@ -212,9 +220,11 @@ export class TelegramManagedBotPairingService {
     }
 
     if (pairing.state === "ready" && pairing.cloudSecret) {
-      const result = cloudStatusSchema
-        .extend({ token: z.string().min(1) })
-        .parse(await this.cloudCall("token", pairing));
+      const result = await this.cloudCall(
+        "token",
+        cloudStatusSchema.extend({ token: z.string().min(1) }),
+        pairing
+      );
 
       pairing.token = result.token;
       pairing.ownerUserId = result.ownerUserId ?? undefined;
@@ -239,7 +249,9 @@ export class TelegramManagedBotPairingService {
 
     if (pairing.cloudSecret) {
       // Saving succeeded; a failed cleanup must not undo the local connection.
-      await this.cloudCall("cancel", pairing).catch(() => undefined);
+      await this.cloudCall("cancel", z.unknown(), pairing).catch(
+        () => undefined
+      );
       pairing.cloudSecret = undefined;
     }
 
@@ -350,8 +362,11 @@ export class TelegramManagedBotPairingService {
     }
   }
 
-  // oxlint-disable-next-line anti-slop/no-unknown-returns -- Callers validate each cloud response with its action schema.
-  private async cloudCall(action: string, pairing?: Pairing): Promise<unknown> {
+  private async cloudCall<T>(
+    action: string,
+    schema: z.ZodType<T>,
+    pairing?: Pairing
+  ): Promise<T> {
     const url = new URL("/api/telegram/pairing", this.cloudUrl);
 
     if (
@@ -376,13 +391,21 @@ export class TelegramManagedBotPairingService {
       headers.set("authorization", `Bearer ${pairing.cloudSecret}`);
     }
 
-    const response = await this.request(url, {
-      body: JSON.stringify(body),
-      headers,
-      method: "POST",
-      redirect: "error",
-      signal: AbortSignal.timeout(10_000),
-    });
+    let response: Response;
+
+    try {
+      response = await this.request(url, {
+        body: JSON.stringify(body),
+        headers,
+        method: "POST",
+        redirect: "error",
+        signal: AbortSignal.timeout(10_000),
+      });
+    } catch (error) {
+      console.warn(`[telegram-pairing] cloud ${action} request failed`, error);
+
+      throw new Error(CLOUD_FAILED);
+    }
 
     if (response.status === 404 && pairing) {
       pairing.state = "cancelled";
@@ -390,12 +413,28 @@ export class TelegramManagedBotPairingService {
     }
 
     if (!response.ok) {
-      throw new Error(
-        "Telegram cloud connection failed. Please retry or start a new pairing."
+      console.warn(
+        `[telegram-pairing] cloud ${action} returned ${response.status}`
       );
+
+      throw new Error(CLOUD_FAILED);
     }
 
-    return response.json();
+    try {
+      return schema.parse(await response.json());
+    } catch (error) {
+      // The body can hold a bot token, so log only where it was wrong.
+      console.warn(
+        `[telegram-pairing] cloud ${action} response was not valid`,
+        error instanceof z.ZodError
+          ? error.issues.map((issue) => issue.path.join("."))
+          : error instanceof Error
+            ? error.name
+            : "unknown"
+      );
+
+      throw new Error(CLOUD_FAILED);
+    }
   }
 
   private async call<T>(
@@ -408,29 +447,38 @@ export class TelegramManagedBotPairingService {
       );
     }
 
-    const response = await this.request(
-      `${API_BASE}/bot${encodeURIComponent(this.managerToken)}/${method}`,
-      {
-        body: body ? JSON.stringify(body) : undefined,
-        headers: body
-          ? new Headers({ "content-type": "application/json" })
-          : undefined,
-        method: body ? "POST" : "GET",
-        signal: AbortSignal.timeout(5000),
-      }
-    );
+    let response: Response;
+    let payload: { description?: string; ok?: boolean; result?: T };
 
-    // SAFETY: Telegram's API returns this envelope for every bot method.
-    const payload = (await response.json()) as {
-      description?: string;
-      ok?: boolean;
-      result?: T;
-    };
+    try {
+      response = await this.request(
+        `${API_BASE}/bot${encodeURIComponent(this.managerToken)}/${method}`,
+        {
+          body: body ? JSON.stringify(body) : undefined,
+          headers: body
+            ? new Headers({ "content-type": "application/json" })
+            : undefined,
+          method: body ? "POST" : "GET",
+          signal: AbortSignal.timeout(5000),
+        }
+      );
+      // SAFETY: Telegram's API returns this envelope for every bot method.
+      payload = (await response.json()) as typeof payload;
+    } catch (error) {
+      // The error text can hold the request URL, which has the manager token.
+      console.warn(
+        `[telegram-pairing] manager ${method} request failed: ${error instanceof Error ? error.name : "unknown"}`
+      );
+
+      throw new Error(MANAGER_FAILED);
+    }
 
     if (!(response.ok && payload.ok && payload.result !== undefined)) {
-      throw new Error(
-        payload.description ?? "Telegram manager bot request failed."
+      console.warn(
+        `[telegram-pairing] manager ${method} returned ${response.status}: ${payload.description ?? "no description"}`
       );
+
+      throw new Error(MANAGER_FAILED);
     }
 
     return payload.result;
