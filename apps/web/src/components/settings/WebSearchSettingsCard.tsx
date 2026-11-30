@@ -198,29 +198,25 @@ function apiKeyPlaceholder({
     return "Saved";
   }
 
-  if (keyOptional) {
-    return "Optional, for higher rate limits";
-  }
-
-  return "Paste API key";
+  return keyOptional ? "Optional, for higher rate limits" : "Paste API key";
 }
 
-function ApiKeyVisibilityButton({
-  showApiKey,
+function ApiKeyVisibilityToggle({
+  visible,
   onToggle,
 }: {
-  showApiKey: boolean;
+  visible: boolean;
   onToggle: () => void;
 }) {
   return (
     <InputGroupAddon align="inline-end">
       <InputGroupButton
-        aria-label={showApiKey ? "Hide API key" : "Show API key"}
+        aria-label={visible ? "Hide API key" : "Show API key"}
         onClick={onToggle}
         size="icon-xs"
         type="button"
       >
-        {showApiKey ? (
+        {visible ? (
           <ViewOffIcon className="size-4" />
         ) : (
           <ViewIcon className="size-4" />
@@ -249,10 +245,6 @@ function WebSearchApiKeyFields({
 }) {
   const [showApiKey, setShowApiKey] = useState(false);
 
-  const canSave =
-    !(pending || managedByEnvironment) &&
-    Boolean(apiKey.trim() || keyAlreadySaved || keyOptional);
-
   return (
     <div className="space-y-2">
       <label
@@ -277,15 +269,19 @@ function WebSearchApiKeyFields({
             value={apiKey}
           />
           {managedByEnvironment ? null : (
-            <ApiKeyVisibilityButton
+            <ApiKeyVisibilityToggle
               onToggle={() => setShowApiKey((current) => !current)}
-              showApiKey={showApiKey}
+              visible={showApiKey}
             />
           )}
         </InputGroup>
         <Button
           className="min-w-[4.5rem] shrink-0"
-          disabled={!canSave}
+          disabled={
+            pending ||
+            managedByEnvironment ||
+            !(apiKey.trim() || keyAlreadySaved || keyOptional)
+          }
           id="btn-web-search-save"
           onClick={onSave}
           size="sm"

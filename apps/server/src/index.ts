@@ -6,6 +6,7 @@ import {
   flushPendingErrorReports,
   installErrorHandlers,
   installErrorTrackingSink,
+  removeLegacyKnowledgeSearchIndexes,
 } from "@nakama/core";
 import type { Server, WebSocketHandler } from "bun";
 import { ensureProcessPath } from "./lib/ensure-process-path";
@@ -181,6 +182,12 @@ try {
 }
 
 await claimLegacyCustomTools(database.adapter);
+
+try {
+  await removeLegacyKnowledgeSearchIndexes();
+} catch (error) {
+  console.warn("Could not remove legacy knowledge search indexes:", error);
+}
 
 await retireAppUserData(
   getUserConfigDir(),
