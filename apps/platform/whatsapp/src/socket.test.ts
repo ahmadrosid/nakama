@@ -70,20 +70,24 @@ const fetchVersionOffline = async (): Promise<{
   throw new Error("GitHub version lookup is unavailable");
 };
 
+const fetchLiveVersion = mock(fetchVersionOffline);
+
 const fetchVersion = mock(fetchVersionOffline);
 
 mock.module("@whiskeysockets/baileys", () => ({
   ...baileys,
   fetchLatestBaileysVersion: () => fetchVersion(),
+  fetchLatestWaWebVersion: () => fetchLiveVersion(),
   makeWASocket: createSocket,
 }));
 
 const {
   createWhatsAppQrQueue,
   createWhatsAppSocket,
-  resetWhatsAppWebVersionForTests,
   summarizeMissingTextPayload,
 } = await import("./socket");
+
+const { resetWhatsAppWebVersionForTests } = await import("./web-version");
 
 test.each([null, undefined, "request-123"])(
   "peer response delivers the recovered message with stanza ID: %s",
@@ -770,6 +774,12 @@ async function flush(): Promise<void> {
   await Promise.resolve();
 }
 
+async function settle(): Promise<void> {
+  for (let turn = 0; turn < 10; turn += 1) {
+    await flush();
+  }
+}
+
 describe("WhatsApp Web version", () => {
   let warnSpy: ReturnType<typeof spyOn>;
   let previousConfigDir: string | undefined;
@@ -779,6 +789,8 @@ describe("WhatsApp Web version", () => {
     createSocket.mockClear();
     fetchVersion.mockReset();
     fetchVersion.mockImplementation(fetchVersionOffline);
+    fetchLiveVersion.mockReset();
+    fetchLiveVersion.mockImplementation(fetchVersionOffline);
     resetWhatsAppWebVersionForTests();
     previousConfigDir = process.env.NAKAMA_CONFIG_DIR;
     tempConfigDir = await mkdtemp(join(tmpdir(), "nakama-wa-version-"));
@@ -789,6 +801,7 @@ describe("WhatsApp Web version", () => {
   afterEach(async () => {
     warnSpy.mockRestore();
     fetchVersion.mockImplementation(fetchVersionOffline);
+    fetchLiveVersion.mockImplementation(fetchVersionOffline);
     resetWhatsAppWebVersionForTests();
 
     if (previousConfigDir === undefined) {
@@ -815,6 +828,162 @@ describe("WhatsApp Web version", () => {
     expect(fetchVersion).toHaveBeenCalledTimes(1);
   });
 
+  test("prefers the version WhatsApp serves over the Baileys repository", async () => {
+    fetchLiveVersion.mockImplementation(async () => ({
+      version: [2, 3000, 9],
+    }));
+    fetchVersion.mockImplementation(async () => ({ version: [2, 3000, 1] }));
+
+    expect(await startedVersion()).toEqual([2, 3000, 9]);
+    expect(fetchVersion).not.toHaveBeenCalled();
+  });
+
+  test("uses the Baileys repository when WhatsApp reports a lookup error", async () => {
+    fetchLiveVersion.mockImplementation(async () => ({
+      error: { message: "Could not find client revision" },
+      version: [2, 1, 1],
+    }));
+    fetchVersion.mockImplementation(async () => ({ version: [2, 3000, 1] }));
+
+    expect(await startedVersion()).toEqual([2, 3000, 1]);
+  });
+
+  test("keeps the last live version when a later lookup fails", async () => {
+    const now = Date.now();
+    const clock = spyOn(Date, "now").mockReturnValue(now);
+
+    try {
+      fetchLiveVersion.mockImplementation(async () => ({
+        version: [2, 3000, 9],
+      }));
+      await startedVersion();
+      fetchLiveVersion.mockImplementation(fetchVersionOffline);
+      fetchVersion.mockImplementation(async () => ({ version: [2, 3000, 1] }));
+      clock.mockReturnValue(now + 7 * 60 * 60 * 1000);
+
+      expect(await startedVersion()).toEqual([2, 3000, 9]);
+      expect(fetchLiveVersion).toHaveBeenCalledTimes(2);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  describe("after WhatsApp refuses the version", () => {
+    const REFUSED_CLOSE = {
+      connection: "close" as const,
+      lastDisconnect: {
+        error: { message: "Connection Failure", output: { statusCode: 405 } },
+      },
+    };
+
+    let now: number;
+    let clock: ReturnType<typeof spyOn>;
+
+    beforeEach(() => {
+      sockets.length = 0;
+      now = Date.now();
+      clock = spyOn(Date, "now").mockImplementation(() => now);
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+      clock.mockRestore();
+    });
+
+    async function startRefusable(onRefused?: () => void) {
+      const handle = await createWhatsAppSocket({
+        onMessage: async () => {},
+        onRefused,
+      });
+
+      await handle.start();
+      jest.useFakeTimers();
+
+      return handle;
+    }
+
+    async function refuse() {
+      await closeAndReconnect(REFUSED_CLOSE);
+    }
+
+    async function closeAndReconnect(update: TestConnectionUpdate) {
+      emit(sockets.length - 1, update);
+      await settle();
+      jest.advanceTimersByTime(30_000);
+      await settle();
+    }
+
+    function lastVersion() {
+      return createSocket.mock.calls.at(-1)![0].version;
+    }
+
+    test("reconnects with a newly looked up version", async () => {
+      fetchLiveVersion.mockImplementation(async () => ({
+        version: [2, 3000, 1],
+      }));
+      await startRefusable();
+      fetchLiveVersion.mockImplementation(async () => ({
+        version: [2, 3000, 2],
+      }));
+      now += 61_000;
+      await refuse();
+
+      expect(lastVersion()).toEqual([2, 3000, 2]);
+    });
+
+    test("tries the Baileys version when WhatsApp still serves the refused one", async () => {
+      fetchLiveVersion.mockImplementation(async () => ({
+        version: [2, 3000, 2],
+      }));
+      fetchVersion.mockImplementation(async () => ({ version: [2, 3000, 1] }));
+      await startRefusable();
+      now += 61_000;
+      await refuse();
+
+      expect(lastVersion()).toEqual([2, 3000, 1]);
+    });
+
+    test("looks up at most once a minute", async () => {
+      fetchLiveVersion.mockImplementation(async () => ({
+        version: [2, 3000, 1],
+      }));
+      await startRefusable();
+      await refuse();
+      await refuse();
+      expect(createSocket).toHaveBeenCalledTimes(3);
+      expect(fetchLiveVersion).toHaveBeenCalledTimes(1);
+
+      now += 61_000;
+      await refuse();
+      expect(fetchLiveVersion).toHaveBeenCalledTimes(2);
+    });
+
+    test("other disconnects keep the cached version", async () => {
+      fetchLiveVersion.mockImplementation(async () => ({
+        version: [2, 3000, 1],
+      }));
+      await startRefusable();
+      now += 61_000;
+      await closeAndReconnect(TIMEOUT_CLOSE);
+
+      expect(createSocket).toHaveBeenCalledTimes(2);
+      expect(fetchLiveVersion).toHaveBeenCalledTimes(1);
+    });
+
+    test("reports repeated refusals, and a QR code starts the count again", async () => {
+      const onRefused = mock();
+      await startRefusable(onRefused);
+      await refuse();
+      expect(onRefused).not.toHaveBeenCalled();
+      await refuse();
+      expect(onRefused).toHaveBeenCalledTimes(1);
+
+      emit(sockets.length - 1, { qr: "fresh-qr" });
+      await refuse();
+      expect(onRefused).toHaveBeenCalledTimes(1);
+    });
+  });
+
   test("falls back to the Baileys default when the fetch reports an error", async () => {
     fetchVersion.mockImplementation(async () => ({
       error: new Error("Not Found"),
@@ -833,7 +1002,10 @@ describe("WhatsApp Web version", () => {
 
     try {
       const started = handle.start();
-      jest.advanceTimersByTime(5000);
+      // One deadline for each of the two lookups.
+      jest.advanceTimersByTime(10_000);
+      await settle();
+      jest.advanceTimersByTime(10_000);
       await started;
     } finally {
       jest.useRealTimers();

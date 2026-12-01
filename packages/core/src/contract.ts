@@ -309,6 +309,8 @@ export interface TeamsWorkerStatus {
 export interface WhatsAppWorkerStatus {
   configured: boolean;
   connected: boolean;
+  /** Set while WhatsApp refuses the worker's connections. */
+  connectionRefused?: boolean;
   /** Set when WhatsApp linked an account this agent may not use. */
   linkError?: string;
   /** The agent that holds that account, when the viewer may see its org. */
