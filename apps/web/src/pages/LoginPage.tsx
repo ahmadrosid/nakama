@@ -7,7 +7,7 @@ import {
 import { Button } from "@nakama/ui/button";
 import { Input } from "@nakama/ui/input";
 import { ArrowLeft02Icon } from "hugeicons-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { MfaCodeInput } from "@/components/MfaCodeInput";
 import { useAppContext } from "@/context/use-app-context";
@@ -15,7 +15,7 @@ import { useAuth } from "@/context/use-auth";
 import { useTheme } from "@/context/use-theme";
 import { client } from "@/lib/client";
 import { SETUP_PATH } from "@/lib/navigation";
-import { getPasskey } from "@/lib/passkey";
+import { cancelPasskey, getPasskey } from "@/lib/passkey";
 import { markLogoSrc } from "@/lib/theme";
 
 function isDemoLoginHost(
@@ -307,6 +307,7 @@ function LoginFormActions({
           </div>
           <Button
             className="w-full"
+            disabled={isSubmitting}
             onClick={onPasskeyLogin}
             type="button"
             variant="outline"
@@ -340,6 +341,8 @@ export function LoginPage() {
   const [loginStep, setLoginStep] = useState<LoginStep>(CREDENTIALS);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // Back starts a new attempt, so a passkey flow still in flight stops.
+  const passkeyAttempt = useRef(0);
   const { login, isAuthenticated } = useAuth();
   const { health } = useAppContext();
   const { resolvedTheme } = useTheme();
@@ -351,15 +354,22 @@ export function LoginPage() {
       ? String(location.state.from)
       : undefined;
 
-  async function beginPasskeyLogin(
-    fallback: { totpEnabled: boolean } | null = null
-  ) {
+  async function beginPasskeyLogin() {
+    const attempt = ++passkeyAttempt.current;
     setError(null);
 
     try {
       const result = await client.getPasskeyLoginOptions();
-      setLoginStep({ fallback, step: "passkey" });
+
+      if (attempt !== passkeyAttempt.current) {
+        return;
+      }
+
       const credential = await getPasskey(result.options);
+
+      if (attempt !== passkeyAttempt.current) {
+        return;
+      }
 
       const response = await login("", "", {
         passkey: credential,
@@ -372,6 +382,10 @@ export function LoginPage() {
         navigate(resolvePostAuthPath(from), { replace: true });
       }
     } catch (err) {
+      if (attempt !== passkeyAttempt.current) {
+        return;
+      }
+
       setError(
         err instanceof Error ? err.message : "Passkey verification failed."
       );
@@ -389,7 +403,13 @@ export function LoginPage() {
     }
   }
 
+  function stopPasskey() {
+    passkeyAttempt.current += 1;
+    cancelPasskey();
+  }
+
   function backToCredentials() {
+    stopPasskey();
     setLoginStep(CREDENTIALS);
     setCode("");
     setError(null);
@@ -405,11 +425,23 @@ export function LoginPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError(null);
-    setIsSubmitting(true);
 
     const method = loginStep.step === "mfa" ? loginStep.method : null;
     const trimmedCode = code.trim() || undefined;
+
+    // With no code, a passkey account gets the passkey prompt again.
+    if (method && !trimmedCode) {
+      setError(
+        method === "backup"
+          ? "Enter a backup code."
+          : "Authentication code required."
+      );
+
+      return;
+    }
+
+    setError(null);
+    setIsSubmitting(true);
 
     try {
       const response = await login(email, password, {
@@ -429,8 +461,13 @@ export function LoginPage() {
         err instanceof NakamaApiError &&
         err.message === "Passkey verification required."
       ) {
-        setLoginStep({ fallback: null, step: "passkey" });
-        await beginPasskeyLogin({ totpEnabled: err.totpEnabled === true });
+        // The password was right, so a code can replace the passkey even if
+        // the passkey options do not load.
+        setLoginStep({
+          fallback: { totpEnabled: err.totpEnabled === true },
+          step: "passkey",
+        });
+        await beginPasskeyLogin();
 
         return;
       }
@@ -446,11 +483,15 @@ export function LoginPage() {
         );
       }
 
-      setError(
-        message === "MFA verification required."
-          ? "Authentication code required."
-          : message
-      );
+      let shown = message;
+
+      if (message === "MFA verification required.") {
+        shown = trimmedCode
+          ? "Authentication code is invalid."
+          : "Authentication code required.";
+      }
+
+      setError(shown);
     } finally {
       setIsSubmitting(false);
     }
@@ -490,11 +531,13 @@ export function LoginPage() {
               }
 
               const { totpEnabled } = loginStep.fallback;
+              stopPasskey();
               setLoginStep({
                 method: totpEnabled ? "totp" : "backup",
                 step: "mfa",
                 totpEnabled,
               });
+              setCode("");
               setError(null);
             }}
             password={password}
