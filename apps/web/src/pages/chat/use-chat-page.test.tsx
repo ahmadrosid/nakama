@@ -1689,3 +1689,211 @@ test.each([false, true])(
     }
   }
 );
+
+/**
+ * Chat sessions whose sends wait until the test settles them, so a test can
+ * read the turn while a reply is still streaming.
+ */
+function createHeldSessions() {
+  const sends: {
+    message: string;
+    reply: PromiseWithResolvers<string>;
+    sessionId: string;
+  }[] = [];
+
+  const spies: ReturnType<typeof spyOn>[] = [];
+  const realCreateChatSession = client.createChatSession.bind(client);
+
+  spies.push(
+    spyOn(client, "createChatSession").mockImplementation((id, channel) => {
+      const chat = realCreateChatSession(id, channel);
+      spies.push(
+        spyOn(chat, "sendStream").mockImplementation((input) => {
+          const reply = Promise.withResolvers<string>();
+          sends.push({
+            message: input instanceof Object ? input.message : input,
+            reply,
+            sessionId: id,
+          });
+
+          return reply.promise;
+        })
+      );
+
+      return chat;
+    })
+  );
+
+  return {
+    restore: () => {
+      for (const spy of spies) {
+        spy.mockRestore();
+      }
+    },
+    sends,
+  };
+}
+
+const flush = () =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+
+test("a send holds the turn until its reply ends", async () => {
+  const sessions = createHeldSessions();
+
+  const chat = await renderChatPage({
+    initialEntry: "/chat/default/source",
+    messagesFor: () => ({ channel: "web", messages: [] }),
+  });
+
+  try {
+    expect(chat.page.busy).toBe(false);
+    expect(chat.page.canStop).toBe(false);
+    expect(chat.page.turnStartedAt).toBeNull();
+
+    let send!: Promise<void>;
+    await act(async () => {
+      send = chat.page.sendMessage("hello");
+    });
+    await flush();
+
+    expect(sessions.sends.map((entry) => entry.message)).toEqual(["hello"]);
+    expect(chat.page.busy).toBe(true);
+    expect(chat.page.canStop).toBe(true);
+    expect(chat.page.turnStartedAt).not.toBeNull();
+
+    await act(async () => {
+      sessions.sends[0]!.reply.resolve("reply");
+      await send;
+    });
+
+    expect(chat.page.busy).toBe(false);
+    expect(chat.page.canStop).toBe(false);
+    expect(chat.page.turnStartedAt).toBeNull();
+    expect(chat.page.error).toBeNull();
+  } finally {
+    await chat.restore();
+    sessions.restore();
+  }
+});
+
+test("opening another chat during a reply frees the composer and drops the queue", async () => {
+  const sessions = createHeldSessions();
+
+  const chat = await renderChatPage({
+    initialEntry: "/chat/default/source",
+    messagesFor: () => ({ channel: "web", messages: [] }),
+  });
+
+  try {
+    let send!: Promise<void>;
+    await act(async () => {
+      send = chat.page.sendMessage("first");
+    });
+    await flush();
+    await act(async () => chat.page.sendMessage("queued"));
+
+    expect(chat.page.queuedMessages.map((item) => item.text)).toEqual([
+      "queued",
+    ]);
+
+    await chat.navigate("/chat/default/other");
+    await flush();
+
+    expect(chat.page.session?.id).toBe("other");
+    expect(chat.page.busy).toBe(false);
+    expect(chat.page.canStop).toBe(false);
+    expect(chat.page.turnStartedAt).toBeNull();
+    expect(chat.page.queuedMessages).toEqual([]);
+
+    // The detached reply ends in the background and sends nothing queued.
+    await act(async () => {
+      sessions.sends[0]!.reply.resolve("reply");
+      await send;
+    });
+    await flush();
+
+    expect(sessions.sends.map((entry) => entry.message)).toEqual(["first"]);
+    expect(chat.page.busy).toBe(false);
+    expect(chat.page.canStop).toBe(false);
+  } finally {
+    await chat.restore();
+    sessions.restore();
+  }
+});
+
+test("a failed reply ends the turn and shows the error", async () => {
+  const sessions = createHeldSessions();
+
+  const chat = await renderChatPage({
+    initialEntry: "/chat/default/source",
+    messagesFor: () => ({ channel: "web", messages: [] }),
+  });
+
+  try {
+    let send!: Promise<void>;
+    await act(async () => {
+      send = chat.page.sendMessage("hello");
+    });
+    await flush();
+
+    await act(async () => {
+      sessions.sends[0]!.reply.reject(
+        new Error("A turn is already in progress")
+      );
+      await send;
+    });
+
+    expect(chat.page.busy).toBe(false);
+    expect(chat.page.canStop).toBe(false);
+    expect(chat.page.turnStartedAt).toBeNull();
+    expect(chat.page.error).not.toBeNull();
+  } finally {
+    await chat.restore();
+    sessions.restore();
+  }
+});
+
+test("queued messages keep the turn busy until the last reply ends", async () => {
+  const sessions = createHeldSessions();
+
+  const chat = await renderChatPage({
+    initialEntry: "/chat/default/source",
+    messagesFor: () => ({ channel: "web", messages: [] }),
+  });
+
+  try {
+    await act(async () => {
+      void chat.page.sendMessage("first");
+    });
+    await flush();
+    await act(async () => chat.page.sendMessage("second"));
+    await act(async () => chat.page.sendMessage("third"));
+
+    expect(chat.page.queuedMessages.map((item) => item.text)).toEqual([
+      "second",
+      "third",
+    ]);
+
+    for (const [index, message] of ["first", "second", "third"].entries()) {
+      expect(sessions.sends[index]?.message).toBe(message);
+      expect(chat.page.busy).toBe(true);
+      expect(chat.page.canStop).toBe(true);
+
+      await act(async () => {
+        sessions.sends[index]!.reply.resolve("reply");
+      });
+      await flush();
+    }
+
+    expect(sessions.sends).toHaveLength(3);
+    expect(chat.page.queuedMessages).toEqual([]);
+    expect(chat.page.busy).toBe(false);
+    expect(chat.page.canStop).toBe(false);
+    expect(chat.page.turnStartedAt).toBeNull();
+  } finally {
+    await chat.restore();
+    sessions.restore();
+  }
+});
