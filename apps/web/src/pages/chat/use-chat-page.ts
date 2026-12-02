@@ -138,6 +138,23 @@ type ChatTurn =
 
 const IDLE_TURN: ChatTurn = { kind: "idle" };
 
+/**
+ * Set once the page starts to leave (reload, close, another site). The browser
+ * then ends the page's own requests, but the turn runs on in the server, so
+ * that error is not a failed turn.
+ */
+let pageLeaving = false;
+
+if (typeof window !== "undefined") {
+  window.addEventListener("beforeunload", () => {
+    pageLeaving = true;
+  });
+  // Back from the back-forward cache: the page is in use again.
+  window.addEventListener("pageshow", () => {
+    pageLeaving = false;
+  });
+}
+
 interface QueuedSend {
   files: FileUIPart[];
   id: string;
@@ -1568,7 +1585,7 @@ export function useChatPage() {
         // A detached turn owns no part of the page any more, so the failure is
         // only recorded against its session and surfaces when it is reopened.
         if (detached) {
-          if (text.trim()) {
+          if (text.trim() && !pageLeaving) {
             storeFailedChatTurn(activeSession.id, { error: message, text });
           }
 
@@ -1624,7 +1641,7 @@ export function useChatPage() {
         // non-turn issues (attachments, session expired, validation, etc.).
         setError(null);
 
-        if (activeSession && text.trim()) {
+        if (activeSession && text.trim() && !pageLeaving) {
           storeFailedChatTurn(activeSession.id, { error: message, text });
         }
 

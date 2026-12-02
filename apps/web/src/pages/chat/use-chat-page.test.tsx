@@ -1885,6 +1885,46 @@ test("a failed reply ends the turn and marks it failed", async () => {
   }
 });
 
+// A reload ends the page's own request before the page goes away. The turn
+// runs on in the server, so the next page must not show it as failed.
+test.each([false, true])(
+  "a reply cut off by leaving the page is not saved as failed (leaving: %s)",
+  async (leaving) => {
+    const sessions = createHeldSessions();
+
+    const chat = await renderChatPage({
+      initialEntry: "/chat/default/source",
+      messagesFor: () => ({ channel: "web", messages: [] }),
+    });
+
+    try {
+      let send!: Promise<void>;
+      await act(async () => {
+        send = chat.page.sendMessage("hello");
+      });
+      await flush();
+
+      if (leaving) {
+        window.dispatchEvent(new window.Event("beforeunload"));
+      }
+
+      await act(async () => {
+        sessions.sends[0]!.reply.reject(new TypeError("network error"));
+        await send;
+      });
+
+      expect(chat.page.busy).toBe(false);
+      expect(
+        window.localStorage.getItem("nakama:failed-chat-turn:source") !== null
+      ).toBe(!leaving);
+    } finally {
+      window.dispatchEvent(new window.Event("pageshow"));
+      await chat.restore();
+      sessions.restore();
+    }
+  }
+);
+
 test("a message sent while a chat loads waits, then goes to that chat", async () => {
   const sessions = createHeldSessions();
 
