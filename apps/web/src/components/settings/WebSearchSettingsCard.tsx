@@ -32,6 +32,7 @@ const PROVIDER_PRESETS: Array<{
   { label: "Firecrawl", value: "firecrawl" },
   { label: "Serply", value: "serply" },
   { label: "Keenable", value: "keenable" },
+  { label: "You.com", value: "youcom" },
 ];
 
 function useSavedHint() {

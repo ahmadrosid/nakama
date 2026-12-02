@@ -133,6 +133,19 @@ function buildRequest(
     };
   }
 
+  // You.com's Search API takes a JSON POST with X-API-Key.
+  if (config.provider === "youcom") {
+    headers["user-agent"] = "youdotcom-integration/ahmadrosid-nakama";
+    headers["x-api-key"] = config.apiKey;
+
+    return {
+      body: JSON.stringify({ count: MAX_RESULTS, query }),
+      headers,
+      method: "POST",
+      url: config.endpoint,
+    };
+  }
+
   if (config.provider === "exa") {
     headers["x-api-key"] = config.apiKey;
 
@@ -158,7 +171,7 @@ function buildRequest(
   };
 }
 
-/** Exa puts hits on `results`; Firecrawl on `data.web`. */
+/** Exa puts hits on `results`; Firecrawl on `data.web`; You.com on `results.web`. */
 function findResultArray(payload: JsonValue): JsonValue[] {
   const record = readRecord(payload);
 
@@ -174,9 +187,16 @@ function findResultArray(payload: JsonValue): JsonValue[] {
     }
   }
 
-  const data = record.data;
+  for (const key of ["results", "data"]) {
+    const nested =
+      record[key] === undefined ? [] : findResultArray(record[key]);
 
-  return data === undefined ? [] : findResultArray(data);
+    if (nested.length > 0) {
+      return nested;
+    }
+  }
+
+  return [];
 }
 
 function toResult(entry: JsonValue): CustomWebSearchResult | null {
@@ -193,9 +213,17 @@ function toResult(entry: JsonValue): CustomWebSearchResult | null {
     return null;
   }
 
+  // You.com puts query passages on `contents.highlights`.
+  const highlights = readRecord(record.contents ?? null)?.highlights;
+
+  const passages = Array.isArray(highlights)
+    ? highlights.flatMap((part) => readString(part) ?? []).join(" ")
+    : "";
+
   const snippet =
     readString(record.snippet) ??
     readString(record.description) ??
+    (passages || undefined) ??
     readString(record.text) ??
     readString(record.markdown) ??
     readString(record.content);
