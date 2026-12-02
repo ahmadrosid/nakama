@@ -21,6 +21,22 @@ import { createPasskey, getPasskey } from "@/lib/passkey";
 
 type BackupCodeMethod = "mfa" | "passkey";
 
+type DisableMethod = "totp" | "backup";
+
+/** The one dialog that is open, with the inputs that belong to it. */
+type MfaDialog =
+  | { kind: "disable-confirm" }
+  | { kind: "disable-verify"; method: DisableMethod; code: string }
+  | { kind: "disable-passkey"; backupCode: string }
+  | { kind: "backup-codes"; method: BackupCodeMethod; input: string };
+
+type SetMfaDialog = (
+  update: (current: MfaDialog | null) => MfaDialog | null
+) => void;
+
+/** Authenticator enrollment: the QR code URI and the code typed to verify it. */
+type TotpSetup = { uri: string; code: string };
+
 type MfaUser = ReturnType<typeof useAuth>["user"];
 
 function MfaSettingsContent({
@@ -30,11 +46,8 @@ function MfaSettingsContent({
   actions: {
     cancelTotpSetup: () => void;
     openBackupCodeDialog: () => void;
-    setCode: (value: string) => void;
-    setDisableConfirmOpen: (value: boolean) => void;
-    setDisablePasskeyBackupCode: (value: string) => void;
-    setDisablePasskeyDialogOpen: (value: boolean) => void;
-    setError: (value: string | null) => void;
+    openDialog: (dialog: MfaDialog) => void;
+    setTotpCode: (value: string) => void;
     startPasskey: () => void;
     startTotp: () => void;
     verifyTotp: () => void;
@@ -42,26 +55,22 @@ function MfaSettingsContent({
   state: {
     backupCodes: string[];
     busy: boolean;
-    code: string;
     error: string | null;
-    totpUri: string | null;
+    totpSetup: TotpSetup | null;
     user: MfaUser;
   };
 }) {
   const {
     cancelTotpSetup,
     openBackupCodeDialog,
-    setCode,
-    setDisableConfirmOpen,
-    setDisablePasskeyBackupCode,
-    setDisablePasskeyDialogOpen,
-    setError,
+    openDialog,
+    setTotpCode,
     startPasskey,
     startTotp,
     verifyTotp,
   } = actions;
 
-  const { backupCodes, busy, code, error, totpUri, user } = state;
+  const { backupCodes, busy, error, totpSetup, user } = state;
 
   return (
     <CardContent className="p-0">
@@ -94,11 +103,9 @@ function MfaSettingsContent({
             {user?.passkeyEnabled ? (
               <Button
                 disabled={busy}
-                onClick={() => {
-                  setDisablePasskeyBackupCode("");
-                  setError(null);
-                  setDisablePasskeyDialogOpen(true);
-                }}
+                onClick={() =>
+                  openDialog({ backupCode: "", kind: "disable-passkey" })
+                }
                 type="button"
                 variant="outline"
               >
@@ -121,14 +128,11 @@ function MfaSettingsContent({
             </p>
           </div>
           <div className="flex shrink-0 flex-col items-end gap-2">
-            {!totpUri &&
+            {!totpSetup &&
               (user?.mfaEnabled ? (
                 <Button
                   disabled={busy}
-                  onClick={() => {
-                    setError(null);
-                    setDisableConfirmOpen(true);
-                  }}
+                  onClick={() => openDialog({ kind: "disable-confirm" })}
                   type="button"
                   variant="outline"
                 >
@@ -146,7 +150,7 @@ function MfaSettingsContent({
             {error}
           </p>
         ) : null}
-        {totpUri ? (
+        {totpSetup ? (
           <div className="space-y-3">
             <p className="font-medium text-sm">
               Scan with your authenticator app
@@ -161,20 +165,24 @@ function MfaSettingsContent({
                   bgColor="#ffffff"
                   fgColor="#27272a"
                   size={180}
-                  value={totpUri}
+                  value={totpSetup.uri}
                 />
               </div>
             </div>
             <label className="block font-medium text-sm" htmlFor="mfa-code">
               Enter the 6-digit code
             </label>
-            <MfaCodeInput id="mfa-code" onChange={setCode} value={code} />
+            <MfaCodeInput
+              id="mfa-code"
+              onChange={setTotpCode}
+              value={totpSetup.code}
+            />
           </div>
         ) : null}
-        {totpUri ? (
+        {totpSetup ? (
           <div className="flex flex-wrap justify-end gap-2">
             <Button
-              disabled={busy || code.trim().length < 6}
+              disabled={busy || totpSetup.code.trim().length < 6}
               onClick={verifyTotp}
               type="button"
             >
@@ -227,45 +235,50 @@ function MfaSettingsContent({
 
 function DisableMfaDialogs({
   busy,
-  disableBackupCode,
-  disableCode,
-  disableConfirmOpen,
-  disableMethod,
+  closeDialog,
+  dialog,
   disableMfa,
-  disableVerifyOpen,
   error,
-  setDisableBackupCode,
-  setDisableCode,
-  setDisableConfirmOpen,
-  setDisableMethod,
-  setDisableVerifyOpen,
+  setDialog,
   setError,
 }: {
   busy: boolean;
-  disableBackupCode: string;
-  disableCode: string;
-  disableConfirmOpen: boolean;
-  disableMethod: "totp" | "backup";
+  closeDialog: () => void;
+  dialog: MfaDialog | null;
   disableMfa: () => Promise<void>;
-  disableVerifyOpen: boolean;
   error: string | null;
-  setDisableBackupCode: (value: string) => void;
-  setDisableCode: (value: string) => void;
-  setDisableConfirmOpen: (value: boolean) => void;
-  setDisableMethod: (value: "totp" | "backup") => void;
-  setDisableVerifyOpen: (value: boolean) => void;
+  setDialog: SetMfaDialog;
   setError: (value: string | null) => void;
 }) {
+  const verify = dialog?.kind === "disable-verify" ? dialog : null;
+  const method = verify?.method ?? "totp";
+  const code = verify?.code ?? "";
+
+  const setCode = (value: string) =>
+    setDialog((current) =>
+      current?.kind === "disable-verify" ? { ...current, code: value } : current
+    );
+
   return (
     <>
-      {disableConfirmOpen ? (
+      {dialog?.kind === "disable-confirm" ? (
         <ConfirmDialog
           confirmLabel="Continue"
           description="Disabling multi-factor authentication removes the extra sign-in protection from this account. You will need to set it up again before using an authenticator. Continue?"
-          onClose={() => setDisableConfirmOpen(false)}
+          // ConfirmDialog closes itself after onConfirm: by then the verify
+          // dialog is open and must stay open.
+          onClose={() =>
+            setDialog((current) =>
+              current?.kind === "disable-confirm" ? null : current
+            )
+          }
           onConfirm={async () => {
             setError(null);
-            setDisableVerifyOpen(true);
+            setDialog(() => ({
+              code: "",
+              kind: "disable-verify",
+              method: "totp",
+            }));
           }}
           title="Disable multi-factor authentication?"
         />
@@ -273,20 +286,16 @@ function DisableMfaDialogs({
       <Dialog
         onOpenChange={(open) => {
           if (!(open || busy)) {
-            setDisableVerifyOpen(false);
-            setDisableCode("");
-            setDisableBackupCode("");
-            setDisableMethod("totp");
-            setError(null);
+            closeDialog();
           }
         }}
-        open={disableVerifyOpen}
+        open={verify !== null}
       >
         <DialogContent showCloseButton={!busy}>
           <DialogHeader>
             <DialogTitle>Verify your identity</DialogTitle>
             <DialogDescription>
-              {disableMethod === "totp"
+              {method === "totp"
                 ? "Enter the 6-digit code from your authenticator app to confirm disabling multi-factor authentication."
                 : "Enter an unused backup code to confirm disabling multi-factor authentication. The code will be consumed if it is valid."}
             </DialogDescription>
@@ -296,7 +305,7 @@ function DisableMfaDialogs({
               {error}
             </p>
           ) : null}
-          {disableMethod === "totp" ? (
+          {method === "totp" ? (
             <>
               <label
                 className="block font-medium text-sm"
@@ -306,8 +315,8 @@ function DisableMfaDialogs({
               </label>
               <MfaCodeInput
                 id="disable-mfa-code"
-                onChange={setDisableCode}
-                value={disableCode}
+                onChange={setCode}
+                value={code}
               />
             </>
           ) : (
@@ -321,9 +330,9 @@ function DisableMfaDialogs({
               <Input
                 autoComplete="off"
                 id="disable-mfa-backup-code"
-                onChange={(event) => setDisableBackupCode(event.target.value)}
+                onChange={(event) => setCode(event.target.value)}
                 placeholder="Enter a backup code"
-                value={disableBackupCode}
+                value={code}
               />
             </>
           )}
@@ -331,29 +340,29 @@ function DisableMfaDialogs({
             className="w-fit px-0"
             disabled={busy}
             onClick={() => {
-              setDisableMethod(disableMethod === "totp" ? "backup" : "totp");
-              setDisableCode("");
-              setDisableBackupCode("");
+              setDialog((current) =>
+                current?.kind === "disable-verify"
+                  ? {
+                      ...current,
+                      code: "",
+                      method: current.method === "totp" ? "backup" : "totp",
+                    }
+                  : current
+              );
               setError(null);
             }}
             size="sm"
             type="button"
             variant="ghost"
           >
-            {disableMethod === "totp"
+            {method === "totp"
               ? "Use a backup code instead"
               : "Use an authenticator code instead"}
           </Button>
           <DialogFooter>
             <Button
               disabled={busy}
-              onClick={() => {
-                setDisableVerifyOpen(false);
-                setDisableCode("");
-                setDisableBackupCode("");
-                setDisableMethod("totp");
-                setError(null);
-              }}
+              onClick={closeDialog}
               type="button"
               variant="outline"
             >
@@ -362,9 +371,9 @@ function DisableMfaDialogs({
             <Button
               disabled={
                 busy ||
-                (disableMethod === "totp"
-                  ? disableCode.trim().length < 6
-                  : disableBackupCode.trim().length === 0)
+                (method === "totp"
+                  ? code.trim().length < 6
+                  : code.trim().length === 0)
               }
               onClick={() => void disableMfa()}
               type="button"
@@ -379,105 +388,182 @@ function DisableMfaDialogs({
   );
 }
 
+function BackupCodesDialog({
+  busy,
+  closeDialog,
+  dialog,
+  error,
+  generateBackupCodes,
+  setDialog,
+  setError,
+  user,
+}: {
+  busy: boolean;
+  closeDialog: () => void;
+  dialog: MfaDialog | null;
+  error: string | null;
+  generateBackupCodes: () => Promise<void>;
+  setDialog: SetMfaDialog;
+  setError: (value: string | null) => void;
+  user: MfaUser;
+}) {
+  const backupCodes = dialog?.kind === "backup-codes" ? dialog : null;
+  const backupCodeMethod = backupCodes?.method ?? "passkey";
+  const backupCodeInput = backupCodes?.input ?? "";
+
+  return (
+    <Dialog
+      onOpenChange={(open) => {
+        if (!(open || busy)) {
+          closeDialog();
+        }
+      }}
+      open={backupCodes !== null}
+    >
+      <DialogContent showCloseButton={!busy}>
+        <DialogHeader>
+          <DialogTitle>
+            {user?.backupCodesEnabled
+              ? "Regenerate backup codes?"
+              : "Generate backup codes"}
+          </DialogTitle>
+          <DialogDescription>
+            Regenerating codes invalidates every existing backup code.
+          </DialogDescription>
+        </DialogHeader>
+        {error ? (
+          <p className="text-destructive text-sm" role="alert">
+            {error}
+          </p>
+        ) : null}
+        {backupCodeMethod === "passkey" ? (
+          <p className="text-muted-foreground text-sm">
+            Approve your passkey to continue.
+          </p>
+        ) : (
+          <>
+            <label
+              className="block font-medium text-sm"
+              htmlFor="backup-mfa-code"
+            >
+              Authenticator code
+            </label>
+            <MfaCodeInput
+              id="backup-mfa-code"
+              onChange={(input) =>
+                setDialog((current) =>
+                  current?.kind === "backup-codes"
+                    ? { ...current, input }
+                    : current
+                )
+              }
+              value={backupCodeInput}
+            />
+          </>
+        )}
+        {user?.passkeyEnabled && user.mfaEnabled ? (
+          <Button
+            className="w-fit px-0"
+            disabled={busy}
+            onClick={() => {
+              setDialog((current) =>
+                current?.kind === "backup-codes"
+                  ? {
+                      ...current,
+                      input: "",
+                      method: current.method === "passkey" ? "mfa" : "passkey",
+                    }
+                  : current
+              );
+              setError(null);
+            }}
+            size="sm"
+            type="button"
+            variant="ghost"
+          >
+            {backupCodeMethod === "passkey"
+              ? "Use authenticator code instead"
+              : "Use passkey instead"}
+          </Button>
+        ) : null}
+        <DialogFooter>
+          <Button
+            disabled={busy}
+            onClick={closeDialog}
+            type="button"
+            variant="outline"
+          >
+            Cancel
+          </Button>
+          <Button
+            disabled={
+              busy ||
+              (backupCodeMethod !== "passkey" &&
+                backupCodeInput.trim().length === 0)
+            }
+            onClick={() => void generateBackupCodes()}
+            type="button"
+          >
+            Generate codes
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function MfaActionDialogs({
   actions,
   state,
 }: {
   actions: {
+    closeDialog: () => void;
     disableMfa: () => Promise<void>;
     disablePasskeyWithBackupCode: () => Promise<void>;
     disablePasskeyWithPasskey: () => Promise<void>;
     generateBackupCodes: () => Promise<void>;
-    setBackupCodeDialogOpen: (value: boolean) => void;
-    setBackupCodeInput: (value: string) => void;
-    setBackupCodeMethod: (value: BackupCodeMethod) => void;
-    setDisableBackupCode: (value: string) => void;
-    setDisableCode: (value: string) => void;
-    setDisableConfirmOpen: (value: boolean) => void;
-    setDisableMethod: (value: "totp" | "backup") => void;
-    setDisablePasskeyBackupCode: (value: string) => void;
-    setDisablePasskeyDialogOpen: (value: boolean) => void;
-    setDisableVerifyOpen: (value: boolean) => void;
+    setDialog: SetMfaDialog;
     setError: (value: string | null) => void;
   };
   state: {
-    backupCodeDialogOpen: boolean;
-    backupCodeInput: string;
-    backupCodeMethod: BackupCodeMethod;
     busy: boolean;
-    disableBackupCode: string;
-    disableCode: string;
-    disableConfirmOpen: boolean;
-    disableMethod: "totp" | "backup";
-    disablePasskeyBackupCode: string;
-    disablePasskeyDialogOpen: boolean;
-    disableVerifyOpen: boolean;
+    dialog: MfaDialog | null;
     error: string | null;
     user: MfaUser;
   };
 }) {
   const {
+    closeDialog,
     disableMfa,
     disablePasskeyWithBackupCode,
     disablePasskeyWithPasskey,
     generateBackupCodes,
-    setBackupCodeDialogOpen,
-    setBackupCodeInput,
-    setBackupCodeMethod,
-    setDisableBackupCode,
-    setDisableCode,
-    setDisableConfirmOpen,
-    setDisableMethod,
-    setDisablePasskeyBackupCode,
-    setDisablePasskeyDialogOpen,
-    setDisableVerifyOpen,
+    setDialog,
     setError,
   } = actions;
 
-  const {
-    backupCodeDialogOpen,
-    backupCodeInput,
-    backupCodeMethod,
-    busy,
-    disableBackupCode,
-    disableCode,
-    disableConfirmOpen,
-    disableMethod,
-    disablePasskeyBackupCode,
-    disablePasskeyDialogOpen,
-    disableVerifyOpen,
-    error,
-    user,
-  } = state;
+  const { busy, dialog, error, user } = state;
+  const disablePasskey = dialog?.kind === "disable-passkey" ? dialog : null;
+  const disablePasskeyBackupCode = disablePasskey?.backupCode ?? "";
+
+  const closeUnlessBusy = (open: boolean) => {
+    if (!(open || busy)) {
+      closeDialog();
+    }
+  };
 
   return (
     <>
       <DisableMfaDialogs
         busy={busy}
-        disableBackupCode={disableBackupCode}
-        disableCode={disableCode}
-        disableConfirmOpen={disableConfirmOpen}
-        disableMethod={disableMethod}
+        closeDialog={closeDialog}
+        dialog={dialog}
         disableMfa={disableMfa}
-        disableVerifyOpen={disableVerifyOpen}
         error={error}
-        setDisableBackupCode={setDisableBackupCode}
-        setDisableCode={setDisableCode}
-        setDisableConfirmOpen={setDisableConfirmOpen}
-        setDisableMethod={setDisableMethod}
-        setDisableVerifyOpen={setDisableVerifyOpen}
+        setDialog={setDialog}
         setError={setError}
       />
-      <Dialog
-        onOpenChange={(open) => {
-          if (!(open || busy)) {
-            setDisablePasskeyDialogOpen(false);
-            setDisablePasskeyBackupCode("");
-            setError(null);
-          }
-        }}
-        open={disablePasskeyDialogOpen}
-      >
+      <Dialog onOpenChange={closeUnlessBusy} open={disablePasskey !== null}>
         <DialogContent showCloseButton={!busy}>
           <DialogHeader>
             <DialogTitle>Disable passkey?</DialogTitle>
@@ -508,9 +594,14 @@ function MfaActionDialogs({
             <Input
               autoComplete="off"
               id="disable-passkey-backup-code"
-              onChange={(event) =>
-                setDisablePasskeyBackupCode(event.target.value)
-              }
+              onChange={(event) => {
+                const backupCode = event.target.value;
+                setDialog((current) =>
+                  current?.kind === "disable-passkey"
+                    ? { ...current, backupCode }
+                    : current
+                );
+              }}
               placeholder="Enter a backup code"
               value={disablePasskeyBackupCode}
             />
@@ -518,11 +609,7 @@ function MfaActionDialogs({
           <DialogFooter>
             <Button
               disabled={busy}
-              onClick={() => {
-                setDisablePasskeyDialogOpen(false);
-                setDisablePasskeyBackupCode("");
-                setError(null);
-              }}
+              onClick={closeDialog}
               type="button"
               variant="outline"
             >
@@ -539,125 +626,28 @@ function MfaActionDialogs({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      <Dialog
-        onOpenChange={(open) => {
-          if (!(open || busy)) {
-            setBackupCodeDialogOpen(false);
-            setBackupCodeInput("");
-            setError(null);
-          }
-        }}
-        open={backupCodeDialogOpen}
-      >
-        <DialogContent showCloseButton={!busy}>
-          <DialogHeader>
-            <DialogTitle>
-              {user?.backupCodesEnabled
-                ? "Regenerate backup codes?"
-                : "Generate backup codes"}
-            </DialogTitle>
-            <DialogDescription>
-              Regenerating codes invalidates every existing backup code.
-            </DialogDescription>
-          </DialogHeader>
-          {error ? (
-            <p className="text-destructive text-sm" role="alert">
-              {error}
-            </p>
-          ) : null}
-          {backupCodeMethod === "passkey" ? (
-            <p className="text-muted-foreground text-sm">
-              Approve your passkey to continue.
-            </p>
-          ) : (
-            <>
-              <label
-                className="block font-medium text-sm"
-                htmlFor="backup-mfa-code"
-              >
-                Authenticator code
-              </label>
-              <MfaCodeInput
-                id="backup-mfa-code"
-                onChange={setBackupCodeInput}
-                value={backupCodeInput}
-              />
-            </>
-          )}
-          {user?.passkeyEnabled && user.mfaEnabled ? (
-            <Button
-              className="w-fit px-0"
-              disabled={busy}
-              onClick={() => {
-                setBackupCodeMethod(
-                  backupCodeMethod === "passkey" ? "mfa" : "passkey"
-                );
-                setBackupCodeInput("");
-                setError(null);
-              }}
-              size="sm"
-              type="button"
-              variant="ghost"
-            >
-              {backupCodeMethod === "passkey"
-                ? "Use authenticator code instead"
-                : "Use passkey instead"}
-            </Button>
-          ) : null}
-          <DialogFooter>
-            <Button
-              disabled={busy}
-              onClick={() => {
-                setBackupCodeDialogOpen(false);
-                setBackupCodeInput("");
-                setError(null);
-              }}
-              type="button"
-              variant="outline"
-            >
-              Cancel
-            </Button>
-            <Button
-              disabled={
-                busy ||
-                (backupCodeMethod !== "passkey" &&
-                  backupCodeInput.trim().length === 0)
-              }
-              onClick={() => void generateBackupCodes()}
-              type="button"
-            >
-              Generate codes
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <BackupCodesDialog
+        busy={busy}
+        closeDialog={closeDialog}
+        dialog={dialog}
+        error={error}
+        generateBackupCodes={generateBackupCodes}
+        setDialog={setDialog}
+        setError={setError}
+        user={user}
+      />
     </>
   );
 }
 
 export function MfaSettingsCard() {
   const { user, refreshSession } = useAuth();
-  const [totpUri, setTotpUri] = useState<string | null>(null);
-  const [code, setCode] = useState("");
+  const [totpSetup, setTotpSetup] = useState<TotpSetup | null>(null);
   const [backupCodes, setBackupCodes] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-
-  const [disablePasskeyDialogOpen, setDisablePasskeyDialogOpen] =
-    useState(false);
-
-  const [disablePasskeyBackupCode, setDisablePasskeyBackupCode] = useState("");
   const [available, setAvailable] = useState(false);
-  const [disableCode, setDisableCode] = useState("");
-  const [disableBackupCode, setDisableBackupCode] = useState("");
-  const [disableMethod, setDisableMethod] = useState<"totp" | "backup">("totp");
-  const [disableConfirmOpen, setDisableConfirmOpen] = useState(false);
-  const [disableVerifyOpen, setDisableVerifyOpen] = useState(false);
-  const [backupCodeDialogOpen, setBackupCodeDialogOpen] = useState(false);
-  const [backupCodeInput, setBackupCodeInput] = useState("");
-
-  const [backupCodeMethod, setBackupCodeMethod] =
-    useState<BackupCodeMethod>("passkey");
+  const [dialog, setDialog] = useState<MfaDialog | null>(null);
 
   useEffect(() => {
     client
@@ -666,18 +656,33 @@ export function MfaSettingsCard() {
       .catch(() => setAvailable(false));
   }, []);
 
+  function openDialog(next: MfaDialog) {
+    setError(null);
+    setDialog(next);
+  }
+
+  function closeDialog() {
+    setDialog(null);
+    setError(null);
+  }
+
   function openBackupCodeDialog() {
     if (!(user?.passkeyEnabled || user?.mfaEnabled)) {
       return;
     }
 
-    setBackupCodeInput("");
-    setBackupCodeMethod(user.passkeyEnabled ? "passkey" : "mfa");
-    setError(null);
-    setBackupCodeDialogOpen(true);
+    openDialog({
+      input: "",
+      kind: "backup-codes",
+      method: user.passkeyEnabled ? "passkey" : "mfa",
+    });
   }
 
   async function generateBackupCodes() {
+    if (dialog?.kind !== "backup-codes") {
+      return;
+    }
+
     setBusy(true);
     setError(null);
 
@@ -689,7 +694,7 @@ export function MfaSettingsCard() {
             passkeyChallenge: string;
           };
 
-      if (backupCodeMethod === "passkey") {
+      if (dialog.method === "passkey") {
         if (!user?.email) {
           return;
         }
@@ -700,13 +705,12 @@ export function MfaSettingsCard() {
           passkeyChallenge: result.challenge,
         };
       } else {
-        input = { mfaCode: backupCodeInput.trim() };
+        input = { mfaCode: dialog.input.trim() };
       }
 
       const result = await client.generateBackupCodes(input);
       setBackupCodes(result.backupCodes);
-      setBackupCodeInput("");
-      setBackupCodeDialogOpen(false);
+      setDialog(null);
       await refreshSession();
       toast("Backup codes generated. Save them now.");
     } catch (err) {
@@ -758,8 +762,7 @@ export function MfaSettingsCard() {
         credential,
       });
       await refreshSession();
-      setDisablePasskeyDialogOpen(false);
-      setDisablePasskeyBackupCode("");
+      setDialog(null);
       toast("Passkey disabled.");
     } catch (err) {
       setError(formatError(err));
@@ -769,16 +772,19 @@ export function MfaSettingsCard() {
   }
 
   async function disablePasskeyWithBackupCode() {
+    if (dialog?.kind !== "disable-passkey") {
+      return;
+    }
+
     setBusy(true);
     setError(null);
 
     try {
       await client.disablePasskey({
-        backupCode: disablePasskeyBackupCode.trim(),
+        backupCode: dialog.backupCode.trim(),
       });
       await refreshSession();
-      setDisablePasskeyDialogOpen(false);
-      setDisablePasskeyBackupCode("");
+      setDialog(null);
       toast("Passkey disabled.");
     } catch (err) {
       setError(formatError(err));
@@ -797,7 +803,7 @@ export function MfaSettingsCard() {
 
     try {
       const result = await client.startTotp();
-      setTotpUri(result.uri);
+      setTotpSetup({ code: "", uri: result.uri });
       setBackupCodes([]);
     } catch (err) {
       setError(formatError(err));
@@ -807,14 +813,17 @@ export function MfaSettingsCard() {
   }
 
   async function verifyTotp() {
+    if (!totpSetup) {
+      return;
+    }
+
     setBusy(true);
     setError(null);
 
     try {
-      const result = await client.verifyTotp(code.trim());
+      const result = await client.verifyTotp(totpSetup.code.trim());
       setBackupCodes(result.backupCodes);
-      setTotpUri(null);
-      setCode("");
+      setTotpSetup(null);
       await refreshSession();
       toast(
         result.backupCodes.length > 0
@@ -829,20 +838,21 @@ export function MfaSettingsCard() {
   }
 
   async function disableMfa() {
+    if (dialog?.kind !== "disable-verify") {
+      return;
+    }
+
     setBusy(true);
     setError(null);
 
     try {
       await client.disableMfa(
-        disableMethod === "totp"
-          ? { code: disableCode.trim() }
-          : { backupCode: disableBackupCode.trim() }
+        dialog.method === "totp"
+          ? { code: dialog.code.trim() }
+          : { backupCode: dialog.code.trim() }
       );
       setBackupCodes([]);
-      setDisableVerifyOpen(false);
-      setDisableCode("");
-      setDisableBackupCode("");
-      setDisableMethod("totp");
+      setDialog(null);
       await refreshSession();
       toast("Authenticator disabled.");
     } catch (err) {
@@ -853,8 +863,7 @@ export function MfaSettingsCard() {
   }
 
   function cancelTotpSetup() {
-    setTotpUri(null);
-    setCode("");
+    setTotpSetup(null);
     setError(null);
   }
 
@@ -864,50 +873,26 @@ export function MfaSettingsCard() {
         actions={{
           cancelTotpSetup,
           openBackupCodeDialog,
-          setCode,
-          setDisableConfirmOpen,
-          setDisablePasskeyBackupCode,
-          setDisablePasskeyDialogOpen,
-          setError,
+          openDialog,
+          setTotpCode: (code) =>
+            setTotpSetup((current) => (current ? { ...current, code } : null)),
           startPasskey,
           startTotp,
           verifyTotp,
         }}
-        state={{ backupCodes, busy, code, error, totpUri, user }}
+        state={{ backupCodes, busy, error, totpSetup, user }}
       />
       <MfaActionDialogs
         actions={{
+          closeDialog,
           disableMfa,
           disablePasskeyWithBackupCode,
           disablePasskeyWithPasskey,
           generateBackupCodes,
-          setBackupCodeDialogOpen,
-          setBackupCodeInput,
-          setBackupCodeMethod,
-          setDisableBackupCode,
-          setDisableCode,
-          setDisableConfirmOpen,
-          setDisableMethod,
-          setDisablePasskeyBackupCode,
-          setDisablePasskeyDialogOpen,
-          setDisableVerifyOpen,
+          setDialog,
           setError,
         }}
-        state={{
-          backupCodeDialogOpen,
-          backupCodeInput,
-          backupCodeMethod,
-          busy,
-          disableBackupCode,
-          disableCode,
-          disableConfirmOpen,
-          disableMethod,
-          disablePasskeyBackupCode,
-          disablePasskeyDialogOpen,
-          disableVerifyOpen,
-          error,
-          user,
-        }}
+        state={{ busy, dialog, error, user }}
       />
     </Card>
   );
