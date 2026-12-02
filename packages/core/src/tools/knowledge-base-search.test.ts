@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { PublishedKnowledgeBaseDocument } from "../contract";
@@ -10,7 +18,10 @@ import {
 } from "../knowledge-base/paths";
 import * as knowledgeStore from "../knowledge-base/store";
 import { runWriteFile } from "./builtin";
-import { runKnowledgeBaseSearch } from "./knowledge-base-search";
+import {
+  removeLegacyKnowledgeSearchIndexes,
+  runKnowledgeBaseSearch,
+} from "./knowledge-base-search";
 
 const ORG_ID = "org_test";
 
@@ -556,6 +567,70 @@ describe("knowledge_base_search tool", () => {
     }
 
     expect(listShared).not.toHaveBeenCalled();
+  });
+
+  test("keeps organization and parent text out of the profile workspace", async () => {
+    const profileDir = await setupTwoScopes();
+    const parentRoot = getOrgKnowledgeBaseDir("org_parent");
+    await mkdir(parentRoot, { recursive: true });
+    await writeFile(
+      getKnowledgeBaseExtractedPath(parentRoot, "kb_published"),
+      extractedContent("parent.txt", "parent alpha context")
+    );
+
+    const result = await runKnowledgeBaseSearch(
+      { query: "alpha context" },
+      {
+        ...sharedContext,
+        listPublishedKnowledgeDocuments: async () => [
+          {
+            filename: "parent.txt",
+            id: "kb_published",
+            mediaType: "text/plain",
+            publicationId: "publication_1",
+            scope: "parent",
+            sizeBytes: 20,
+            sourceOrganization: { id: "org_parent", name: "Parent" },
+            status: "ready",
+            uploadedAt: UPLOADED_AT,
+          },
+        ],
+      }
+    );
+
+    expect(result.matches.map((match) => match.scope).sort()).toEqual([
+      "organization",
+      "parent",
+      "profile",
+    ]);
+
+    const workspaceFiles = await readdir(profileDir, { recursive: true });
+
+    for (const file of workspaceFiles) {
+      const content = await readFile(path.join(profileDir, file)).catch(() =>
+        Buffer.alloc(0)
+      );
+
+      expect(content.includes("shared alpha context")).toBe(false);
+      expect(content.includes("parent alpha context")).toBe(false);
+    }
+  });
+
+  test("removes the legacy workspace index on search and at startup", async () => {
+    await setupTwoScopes();
+
+    const legacyIndex = path.join(
+      getKnowledgeBaseDir(ORG_ID, PROFILE_ID),
+      ".kb-search.sqlite"
+    );
+
+    await writeFile(legacyIndex, "shared alpha context");
+    await runKnowledgeBaseSearch({ query: "alpha" }, sharedContext);
+    expect(await Bun.file(legacyIndex).exists()).toBe(false);
+
+    await writeFile(legacyIndex, "shared alpha context");
+    await removeLegacyKnowledgeSearchIndexes();
+    expect(await Bun.file(legacyIndex).exists()).toBe(false);
   });
 
   test("includes only shared organization documents attached to the profile", async () => {

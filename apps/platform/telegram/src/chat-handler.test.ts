@@ -271,8 +271,13 @@ describe("createChatHandler group chats", () => {
 
       await send("@mybot @writer shorter");
 
+      const multiline =
+        "@writer review:\n\nif ready:\n    print(1)\n\tprint(2)";
+
+      await send("@mybot " + multiline);
+
       // The same group chat, and only the user's words reach it.
-      expect(opened).toEqual([null, "group_session_1"]);
+      expect(opened).toEqual([null, "group_session_1", "group_session_1"]);
       expect(posted).toEqual([
         expect.objectContaining({
           content: "@all write the launch post",
@@ -280,6 +285,10 @@ describe("createChatHandler group chats", () => {
         }),
         expect.objectContaining({
           content: "@writer shorter",
+          sessionId: "group_session_1",
+        }),
+        expect.objectContaining({
+          content: multiline,
           sessionId: "group_session_1",
         }),
       ]);
