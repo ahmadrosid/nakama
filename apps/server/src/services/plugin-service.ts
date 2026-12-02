@@ -3077,68 +3077,76 @@ async function readNpmPackage(
   const files = new Map<string, Uint8Array>();
   const seen = new Set<string>();
   let count = 0;
-  await new Promise<void>((resolveRead, reject) => {
-    const parser = new Parser({
-      filter(path, entry) {
-        try {
-          count += 1;
+  // Pull parser: it does not decompress, so the budget above stays the limit.
+  const parser = new Parser({ strict: true });
+  let body: Uint8Array[] | undefined;
+  let bodyPath = "";
 
-          if (count > MAX_FILES || entry.size > MAX_FILE_BYTES) {
-            throw new PluginHostError("expansion_limit");
-          }
+  try {
+    parser.push(unpacked);
+    parser.end();
 
-          if (Buffer.byteLength(path) > MAX_PATH_BYTES) {
-            throw new PluginHostError("unsafe_path");
-          }
+    for (
+      let event = parser.next();
+      event && event.type !== "end";
+      event = parser.next()
+    ) {
+      if (event.type === "body") {
+        body?.push(event.data);
+        continue;
+      }
 
-          const name = normalizeArchivePath(path);
-
-          if (seen.has(name)) {
-            throw new PluginHostError("duplicate_entry");
-          }
-
-          seen.add(name);
-
-          if (
-            !("type" in entry) ||
-            (entry.type !== "File" && entry.type !== "Directory")
-          ) {
-            throw new PluginHostError("unsupported_entry");
-          }
-
-          if (
-            !(
-              (name === "package" && entry.type === "Directory") ||
-              name.startsWith("package/")
-            )
-          ) {
-            throw new PluginHostError("unsafe_path");
-          }
-
-          return entry.type === "File";
-        } catch (error) {
-          reject(error);
-          parser.abort(
-            error instanceof Error ? error : new Error(String(error))
-          );
-
-          return false;
+      if (event.type === "entryEnd") {
+        if (body) {
+          files.set(bodyPath.slice("package/".length), Buffer.concat(body));
         }
-      },
-      onReadEntry(entry) {
-        const chunks: Buffer[] = [];
-        entry.on("data", (chunk: Buffer) => chunks.push(chunk));
-        entry.on("end", () =>
-          files.set(entry.path.slice("package/".length), Buffer.concat(chunks))
-        );
-      },
-      strict: true,
-    });
 
-    parser.on("error", () => reject(new PluginHostError("invalid_archive")));
-    parser.on("end", resolveRead);
-    parser.end(unpacked);
-  });
+        body = undefined;
+        continue;
+      }
+
+      const { path, size, type } = event.entry;
+      count += 1;
+
+      if (count > MAX_FILES || size > MAX_FILE_BYTES) {
+        throw new PluginHostError("expansion_limit");
+      }
+
+      if (Buffer.byteLength(path) > MAX_PATH_BYTES) {
+        throw new PluginHostError("unsafe_path");
+      }
+
+      const name = normalizeArchivePath(path);
+
+      if (seen.has(name)) {
+        throw new PluginHostError("duplicate_entry");
+      }
+
+      seen.add(name);
+
+      if (type !== "File" && type !== "Directory") {
+        throw new PluginHostError("unsupported_entry");
+      }
+
+      if (
+        !(
+          (name === "package" && type === "Directory") ||
+          name.startsWith("package/")
+        )
+      ) {
+        throw new PluginHostError("unsafe_path");
+      }
+
+      body = type === "File" ? [] : undefined;
+      bodyPath = path;
+    }
+  } catch (error) {
+    if (error instanceof PluginHostError) {
+      throw error;
+    }
+
+    throw new PluginHostError("invalid_archive");
+  }
 
   return files;
 }
