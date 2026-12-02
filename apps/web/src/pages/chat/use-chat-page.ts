@@ -132,7 +132,8 @@ type ChatTurn =
   | { kind: "sending"; startedAt: string }
   // The send stream is open: Stop is allowed. New sends queue.
   | { kind: "streaming"; startedAt: string }
-  // `resumeSession` found a running turn and reattached to its stream.
+  // `resumeSession` found a running turn and reattached to its stream. Stop
+  // is allowed.
   | { kind: "reconnecting"; startedAt: string };
 
 const IDLE_TURN: ChatTurn = { kind: "idle" };
@@ -288,7 +289,8 @@ export function useChatPage() {
 
   const [turn, setTurnState] = useState<ChatTurn>(IDLE_TURN);
   const busy = turn.kind !== "idle";
-  const canStop = turn.kind === "streaming";
+  // A turn resumed after a reload is the same turn: Stop ends it too.
+  const canStop = turn.kind === "streaming" || turn.kind === "reconnecting";
   const turnStartedAt = "startedAt" in turn ? turn.startedAt : null;
 
   const [lastSuccessfulTurnAt, setLastSuccessfulTurnAt] = useState<
