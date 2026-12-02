@@ -1398,6 +1398,24 @@ export function useChatPage() {
           // Neither the URL nor the history list may learn about a cognito
           // session: it is not in `sessions`, so there is nothing to refetch.
           if (!cognitoRef.current) {
+            // The new URL gives the composer a new draft key, and the
+            // composer starts again from that key's draft. Move what the user
+            // typed while the chat was being made, so it is not lost.
+            const nextDraftKey = chatComposerDraftKey(
+              user?.id,
+              activeOrg?.id,
+              profileId,
+              activeSession.id
+            );
+
+            if (composerDraftKey && nextDraftKey !== composerDraftKey) {
+              storeComposerDraft(
+                nextDraftKey,
+                readComposerDraft(composerDraftKey)
+              );
+              storeComposerDraft(composerDraftKey, "");
+            }
+
             syncChatUrl(profileId, activeSession.id);
             void invalidateQueries(queryClient, queryKeys.sessions(profileId));
           }
@@ -1627,6 +1645,9 @@ export function useChatPage() {
     [
       session,
       profileId,
+      user?.id,
+      activeOrg?.id,
+      composerDraftKey,
       syncChatUrl,
       showThinking,
       activeModelSupportsVision,

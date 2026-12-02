@@ -1689,3 +1689,163 @@ test.each([false, true])(
     }
   }
 );
+
+test("text typed while the first send makes the chat stays in the composer", async () => {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  useActiveChatProfileStore.setState({ orgId: null, profileId: null });
+  const previousStorage = globalThis.localStorage;
+  const stored = new Map<string, string>();
+
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: {
+      getItem: (key: string) => stored.get(key) ?? null,
+      removeItem: (key: string) => {
+        stored.delete(key);
+      },
+      setItem: (key: string, value: string) => {
+        stored.set(key, value);
+      },
+    },
+  });
+
+  // SAFETY: The page test reads only these user fields from the response.
+  const getMe = spyOn(client, "getMe").mockResolvedValue({
+    activeOrgId: "org-b",
+    id: "u1",
+    isPlatformAdmin: false,
+    orgId: "org-b",
+  } as never);
+
+  // SAFETY: This test reads only the active organization from the response.
+  const listUserOrgs = spyOn(client, "listUserOrgs").mockResolvedValue({
+    orgs: [{ id: "org-b", name: "Org B", role: "admin" }],
+  } as never);
+
+  // SAFETY: The page test reads only profile id and name.
+  const listProfiles = spyOn(client, "listProfiles").mockResolvedValue({
+    profiles: [{ id: "default", name: "Default" }],
+  } as never);
+
+  // SAFETY: The page test reads only profile id, name, and skills.
+  const getProfile = spyOn(client, "getProfile").mockResolvedValue({
+    profile: { id: "default", name: "Default", skills: [] },
+  } as never);
+
+  // SAFETY: The fixture provides the settings used by the page test.
+  const getThinkingSettings = spyOn(
+    client,
+    "getThinkingSettings"
+  ).mockResolvedValue({ effort: "medium", enabled: false } as never);
+
+  // SAFETY: These fixture fields cover the session view used by this test.
+  const getSessionMessages = spyOn(
+    client,
+    "getSessionMessages"
+  ).mockResolvedValue({
+    channel: "web",
+    messageMeta: [],
+    messages: [],
+    model: null,
+    questionnaire: null,
+    todos: [],
+  } as never);
+
+  // SAFETY: This test reads only `active` from the session status fixture.
+  const getSessionStatus = spyOn(client, "getSessionStatus").mockResolvedValue({
+    active: false,
+  } as never);
+
+  const chatSession = client.createChatSession("new-session", "web");
+
+  const sendStream = spyOn(chatSession, "sendStream").mockResolvedValue(
+    "reply"
+  );
+
+  const created = Promise.withResolvers<typeof chatSession>();
+
+  const createSession = spyOn(client, "createSession").mockImplementation(
+    () => created.promise
+  );
+
+  let page!: ChatPageState;
+
+  function Probe() {
+    page = useChatPage();
+
+    return null;
+  }
+
+  const container = document.createElement("div");
+  const root = createRoot(container);
+
+  try {
+    await act(async () =>
+      root.render(
+        <MemoryRouter initialEntries={["/chat"]}>
+          <QueryClientProvider client={queryClient}>
+            <AuthProvider>
+              <AppProvider>
+                <Routes>
+                  <Route
+                    element={<Probe />}
+                    path="/chat/:profileId?/:sessionId?"
+                  />
+                </Routes>
+              </AppProvider>
+            </AuthProvider>
+          </QueryClientProvider>
+        </MemoryRouter>
+      )
+    );
+    await act(async () => {
+      await Bun.sleep(20);
+    });
+
+    const newChatKey = page.composerDraftKey;
+    expect(newChatKey).not.toBeNull();
+
+    let sending!: Promise<void>;
+
+    await act(async () => {
+      sending = page.sendMessage("first");
+    });
+
+    // The composer saves each keystroke under its draft key.
+    stored.set(newChatKey!, "second");
+
+    await act(async () => {
+      created.resolve(chatSession);
+      await sending;
+    });
+
+    expect(page.composerDraftKey).not.toBe(newChatKey);
+    expect(page.composerEntry.initialInput).toBe("second");
+    expect(stored.has(newChatKey!)).toBe(false);
+  } finally {
+    await act(async () => root.unmount());
+    queryClient.clear();
+
+    for (const mock of [
+      getMe,
+      listUserOrgs,
+      listProfiles,
+      getProfile,
+      getThinkingSettings,
+      getSessionMessages,
+      getSessionStatus,
+      sendStream,
+      createSession,
+    ]) {
+      mock.mockRestore();
+    }
+
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: previousStorage,
+    });
+  }
+});
