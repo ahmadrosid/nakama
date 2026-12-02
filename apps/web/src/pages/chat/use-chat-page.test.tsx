@@ -1,4 +1,4 @@
-import { expect, spyOn, test } from "bun:test";
+import { expect, type Mock, spyOn, test } from "bun:test";
 import { NakamaClient } from "@nakama/client";
 import type { AgentChannel, ChatMessage } from "@nakama/core/contract";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -1689,3 +1689,455 @@ test.each([false, true])(
     }
   }
 );
+
+test("text typed while the first send makes the chat stays in the composer", async () => {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  useActiveChatProfileStore.setState({ orgId: null, profileId: null });
+  const previousStorage = globalThis.localStorage;
+  const stored = new Map<string, string>();
+
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: {
+      getItem: (key: string) => stored.get(key) ?? null,
+      removeItem: (key: string) => {
+        stored.delete(key);
+      },
+      setItem: (key: string, value: string) => {
+        stored.set(key, value);
+      },
+    },
+  });
+
+  // SAFETY: The page test reads only these user fields from the response.
+  const getMe = spyOn(client, "getMe").mockResolvedValue({
+    activeOrgId: "org-b",
+    id: "u1",
+    isPlatformAdmin: false,
+    orgId: "org-b",
+  } as never);
+
+  // SAFETY: This test reads only the active organization from the response.
+  const listUserOrgs = spyOn(client, "listUserOrgs").mockResolvedValue({
+    orgs: [{ id: "org-b", name: "Org B", role: "admin" }],
+  } as never);
+
+  // SAFETY: The page test reads only profile id and name.
+  const listProfiles = spyOn(client, "listProfiles").mockResolvedValue({
+    profiles: [{ id: "default", name: "Default" }],
+  } as never);
+
+  // SAFETY: The page test reads only profile id, name, and skills.
+  const getProfile = spyOn(client, "getProfile").mockResolvedValue({
+    profile: { id: "default", name: "Default", skills: [] },
+  } as never);
+
+  // SAFETY: The fixture provides the settings used by the page test.
+  const getThinkingSettings = spyOn(
+    client,
+    "getThinkingSettings"
+  ).mockResolvedValue({ effort: "medium", enabled: false } as never);
+
+  // SAFETY: These fixture fields cover the session view used by this test.
+  const getSessionMessages = spyOn(
+    client,
+    "getSessionMessages"
+  ).mockResolvedValue({
+    channel: "web",
+    messageMeta: [],
+    messages: [],
+    model: null,
+    questionnaire: null,
+    todos: [],
+  } as never);
+
+  // SAFETY: This test reads only `active` from the session status fixture.
+  const getSessionStatus = spyOn(client, "getSessionStatus").mockResolvedValue({
+    active: false,
+  } as never);
+
+  const chatSession = client.createChatSession("new-session", "web");
+
+  const sendStream = spyOn(chatSession, "sendStream").mockResolvedValue(
+    "reply"
+  );
+
+  const created = Promise.withResolvers<typeof chatSession>();
+
+  const createSession = spyOn(client, "createSession").mockImplementation(
+    () => created.promise
+  );
+
+  let page!: ChatPageState;
+
+  function Probe() {
+    page = useChatPage();
+
+    return null;
+  }
+
+  const container = document.createElement("div");
+  const root = createRoot(container);
+
+  try {
+    await act(async () =>
+      root.render(
+        <MemoryRouter initialEntries={["/chat"]}>
+          <QueryClientProvider client={queryClient}>
+            <AuthProvider>
+              <AppProvider>
+                <Routes>
+                  <Route
+                    element={<Probe />}
+                    path="/chat/:profileId?/:sessionId?"
+                  />
+                </Routes>
+              </AppProvider>
+            </AuthProvider>
+          </QueryClientProvider>
+        </MemoryRouter>
+      )
+    );
+    await act(async () => {
+      await Bun.sleep(20);
+    });
+
+    const newChatKey = page.composerDraftKey;
+    expect(newChatKey).not.toBeNull();
+
+    let sending!: Promise<void>;
+
+    await act(async () => {
+      sending = page.sendMessage("first");
+    });
+
+    // The composer saves each keystroke under its draft key.
+    stored.set(newChatKey!, "second");
+
+    await act(async () => {
+      created.resolve(chatSession);
+      await sending;
+    });
+
+    expect(page.composerDraftKey).not.toBe(newChatKey);
+    expect(page.composerEntry.initialInput).toBe("second");
+    expect(stored.has(newChatKey!)).toBe(false);
+  } finally {
+    await act(async () => root.unmount());
+    queryClient.clear();
+
+    for (const mock of [
+      getMe,
+      listUserOrgs,
+      listProfiles,
+      getProfile,
+      getThinkingSettings,
+      getSessionMessages,
+      getSessionStatus,
+      sendStream,
+      createSession,
+    ]) {
+      mock.mockRestore();
+    }
+
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: previousStorage,
+    });
+  }
+});
+
+/**
+ * Chat sessions whose sends wait until the test settles them, so a test can
+ * read the turn while a reply is still streaming.
+ */
+function createHeldSessions() {
+  const sends: {
+    message: string;
+    reply: PromiseWithResolvers<string>;
+    sessionId: string;
+  }[] = [];
+
+  const spies: ReturnType<typeof spyOn>[] = [];
+  const realCreateChatSession = client.createChatSession.bind(client);
+
+  spies.push(
+    spyOn(client, "createChatSession").mockImplementation((id, channel) => {
+      const chat = realCreateChatSession(id, channel);
+      spies.push(
+        spyOn(chat, "sendStream").mockImplementation((input) => {
+          const reply = Promise.withResolvers<string>();
+          sends.push({
+            message: input instanceof Object ? input.message : input,
+            reply,
+            sessionId: id,
+          });
+
+          return reply.promise;
+        })
+      );
+
+      return chat;
+    })
+  );
+
+  return {
+    restore: () => {
+      for (const spy of spies) {
+        spy.mockRestore();
+      }
+    },
+    sends,
+  };
+}
+
+const flush = () =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+
+test("a send holds the turn until its reply ends", async () => {
+  const sessions = createHeldSessions();
+
+  const chat = await renderChatPage({
+    initialEntry: "/chat/default/source",
+    messagesFor: () => ({ channel: "web", messages: [] }),
+  });
+
+  try {
+    expect(chat.page.busy).toBe(false);
+    expect(chat.page.canStop).toBe(false);
+    expect(chat.page.turnStartedAt).toBeNull();
+
+    let send!: Promise<void>;
+    await act(async () => {
+      send = chat.page.sendMessage("hello");
+    });
+    await flush();
+
+    expect(sessions.sends.map((entry) => entry.message)).toEqual(["hello"]);
+    expect(chat.page.busy).toBe(true);
+    expect(chat.page.canStop).toBe(true);
+    expect(chat.page.turnStartedAt).not.toBeNull();
+
+    await act(async () => {
+      sessions.sends[0]!.reply.resolve("reply");
+      await send;
+    });
+
+    expect(chat.page.busy).toBe(false);
+    expect(chat.page.canStop).toBe(false);
+    expect(chat.page.turnStartedAt).toBeNull();
+    expect(chat.page.error).toBeNull();
+  } finally {
+    await chat.restore();
+    sessions.restore();
+  }
+});
+
+test("opening another chat during a reply frees the composer and drops the queue", async () => {
+  const sessions = createHeldSessions();
+
+  const chat = await renderChatPage({
+    initialEntry: "/chat/default/source",
+    messagesFor: () => ({ channel: "web", messages: [] }),
+  });
+
+  try {
+    let send!: Promise<void>;
+    await act(async () => {
+      send = chat.page.sendMessage("first");
+    });
+    await flush();
+    await act(async () => chat.page.sendMessage("queued"));
+
+    expect(chat.page.queuedMessages.map((item) => item.text)).toEqual([
+      "queued",
+    ]);
+
+    await chat.navigate("/chat/default/other");
+    await flush();
+
+    expect(chat.page.session?.id).toBe("other");
+    expect(chat.page.busy).toBe(false);
+    expect(chat.page.canStop).toBe(false);
+    expect(chat.page.turnStartedAt).toBeNull();
+    expect(chat.page.queuedMessages).toEqual([]);
+
+    // The detached reply ends in the background and sends nothing queued.
+    await act(async () => {
+      sessions.sends[0]!.reply.resolve("reply");
+      await send;
+    });
+    await flush();
+
+    expect(sessions.sends.map((entry) => entry.message)).toEqual(["first"]);
+    expect(chat.page.busy).toBe(false);
+    expect(chat.page.canStop).toBe(false);
+  } finally {
+    await chat.restore();
+    sessions.restore();
+  }
+});
+
+test("a reply refused for a running turn ends the turn and shows the error", async () => {
+  const sessions = createHeldSessions();
+
+  const chat = await renderChatPage({
+    initialEntry: "/chat/default/source",
+    messagesFor: () => ({ channel: "web", messages: [] }),
+  });
+
+  try {
+    let send!: Promise<void>;
+    await act(async () => {
+      send = chat.page.sendMessage("hello");
+    });
+    await flush();
+
+    await act(async () => {
+      sessions.sends[0]!.reply.reject(
+        new Error("A turn is already in progress")
+      );
+      await send;
+    });
+
+    expect(chat.page.busy).toBe(false);
+    expect(chat.page.canStop).toBe(false);
+    expect(chat.page.turnStartedAt).toBeNull();
+    expect(chat.page.error).not.toBeNull();
+  } finally {
+    await chat.restore();
+    sessions.restore();
+  }
+});
+
+test("a failed reply ends the turn and marks it failed", async () => {
+  const sessions = createHeldSessions();
+
+  const chat = await renderChatPage({
+    initialEntry: "/chat/default/source",
+    messagesFor: () => ({ channel: "web", messages: [] }),
+  });
+
+  try {
+    let send!: Promise<void>;
+    await act(async () => {
+      send = chat.page.sendMessage("hello");
+    });
+    await flush();
+
+    await act(async () => {
+      sessions.sends[0]!.reply.reject(new Error("Provider failed"));
+      await send;
+    });
+
+    expect(chat.page.busy).toBe(false);
+    expect(chat.page.canStop).toBe(false);
+    expect(chat.page.turnStartedAt).toBeNull();
+    expect(chat.page.messages.some((message) => message.failed)).toBe(true);
+  } finally {
+    await chat.restore();
+    sessions.restore();
+  }
+});
+
+test("a message sent while a chat loads waits, then goes to that chat", async () => {
+  const sessions = createHeldSessions();
+
+  const chat = await renderChatPage({
+    initialEntry: "/chat/default/source",
+    messagesFor: () => ({ channel: "web", messages: [] }),
+  });
+
+  const status =
+    Promise.withResolvers<
+      Awaited<ReturnType<typeof client.getSessionStatus>>
+    >();
+
+  // SAFETY: renderChatPage has already replaced getSessionStatus with a spy.
+  (
+    client.getSessionStatus as Mock<typeof client.getSessionStatus>
+  ).mockImplementationOnce(() => status.promise);
+
+  try {
+    await chat.navigate("/chat/default/other");
+    await flush();
+
+    expect(chat.page.busy).toBe(true);
+
+    await act(async () => chat.page.sendMessage("hello"));
+
+    expect(sessions.sends).toEqual([]);
+    expect(chat.page.queuedMessages.map((item) => item.text)).toEqual([
+      "hello",
+    ]);
+
+    await act(async () => status.resolve({ active: false }));
+    await flush();
+
+    expect(
+      sessions.sends.map((entry) => [entry.sessionId, entry.message])
+    ).toEqual([["other", "hello"]]);
+    expect(chat.page.queuedMessages).toEqual([]);
+    expect(chat.page.busy).toBe(true);
+    expect(chat.page.canStop).toBe(true);
+
+    await act(async () => {
+      sessions.sends[0]!.reply.resolve("reply");
+    });
+    await flush();
+
+    expect(chat.page.busy).toBe(false);
+    expect(chat.page.canStop).toBe(false);
+  } finally {
+    await chat.restore();
+    sessions.restore();
+  }
+});
+
+test("queued messages keep the turn busy until the last reply ends", async () => {
+  const sessions = createHeldSessions();
+
+  const chat = await renderChatPage({
+    initialEntry: "/chat/default/source",
+    messagesFor: () => ({ channel: "web", messages: [] }),
+  });
+
+  try {
+    await act(async () => {
+      void chat.page.sendMessage("first");
+    });
+    await flush();
+    await act(async () => chat.page.sendMessage("second"));
+    await act(async () => chat.page.sendMessage("third"));
+
+    expect(chat.page.queuedMessages.map((item) => item.text)).toEqual([
+      "second",
+      "third",
+    ]);
+
+    for (const [index, message] of ["first", "second", "third"].entries()) {
+      expect(sessions.sends[index]?.message).toBe(message);
+      expect(chat.page.busy).toBe(true);
+      expect(chat.page.canStop).toBe(true);
+
+      await act(async () => {
+        sessions.sends[index]!.reply.resolve("reply");
+      });
+      await flush();
+    }
+
+    expect(sessions.sends).toHaveLength(3);
+    expect(chat.page.queuedMessages).toEqual([]);
+    expect(chat.page.busy).toBe(false);
+    expect(chat.page.canStop).toBe(false);
+    expect(chat.page.turnStartedAt).toBeNull();
+  } finally {
+    await chat.restore();
+    sessions.restore();
+  }
+});
