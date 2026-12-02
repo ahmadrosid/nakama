@@ -176,3 +176,55 @@ test("Ctrl+U does nothing when the composer is disabled", async () => {
   expect(event.defaultPrevented).toBe(false);
   expect(clickSpy).not.toHaveBeenCalled();
 });
+
+function composerAt(key: string) {
+  return (
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        <AuthContext.Provider value={auth}>
+          <PromptInputProvider key={key}>
+            <ChatComposer
+              busy={false}
+              canStop={false}
+              chatStatus="ready"
+              currentModelSelection={null}
+              disabled={false}
+              error={null}
+              onModelChange={() => undefined}
+              onSubmit={() => undefined}
+              profileId="agent-a"
+              providerModelGroups={[]}
+              renderModelLabel={() => null}
+            />
+          </PromptInputProvider>
+        </AuthContext.Provider>
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+}
+
+test("a focused composer keeps focus when it mounts again", async () => {
+  const { container, root } = renderComposer();
+
+  await act(async () => root.render(composerAt("new-chat")));
+  container.querySelector("textarea")?.focus();
+
+  await act(async () => root.render(composerAt("created-chat")));
+
+  const textarea = container.querySelector("textarea");
+  expect(textarea).not.toBeNull();
+  expect(document.activeElement).toBe(textarea);
+});
+
+test("a composer that mounts later does not take focus", async () => {
+  const { container, root } = renderComposer();
+
+  await act(async () => root.render(composerAt("first")));
+  container.querySelector("textarea")?.focus();
+  await act(async () => root.render(<div />));
+  await act(() => Bun.sleep(0));
+
+  await act(async () => root.render(composerAt("second")));
+
+  expect(document.activeElement).not.toBe(container.querySelector("textarea"));
+});
