@@ -1,4 +1,4 @@
-import { expect, spyOn, test } from "bun:test";
+import { expect, type Mock, spyOn, test } from "bun:test";
 import { NakamaClient } from "@nakama/client";
 import type { AgentChannel, ChatMessage } from "@nakama/core/contract";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -1823,7 +1823,7 @@ test("opening another chat during a reply frees the composer and drops the queue
   }
 });
 
-test("a failed reply ends the turn and shows the error", async () => {
+test("a reply refused for a running turn ends the turn and shows the error", async () => {
   const sessions = createHeldSessions();
 
   const chat = await renderChatPage({
@@ -1849,6 +1849,90 @@ test("a failed reply ends the turn and shows the error", async () => {
     expect(chat.page.canStop).toBe(false);
     expect(chat.page.turnStartedAt).toBeNull();
     expect(chat.page.error).not.toBeNull();
+  } finally {
+    await chat.restore();
+    sessions.restore();
+  }
+});
+
+test("a failed reply ends the turn and marks it failed", async () => {
+  const sessions = createHeldSessions();
+
+  const chat = await renderChatPage({
+    initialEntry: "/chat/default/source",
+    messagesFor: () => ({ channel: "web", messages: [] }),
+  });
+
+  try {
+    let send!: Promise<void>;
+    await act(async () => {
+      send = chat.page.sendMessage("hello");
+    });
+    await flush();
+
+    await act(async () => {
+      sessions.sends[0]!.reply.reject(new Error("Provider failed"));
+      await send;
+    });
+
+    expect(chat.page.busy).toBe(false);
+    expect(chat.page.canStop).toBe(false);
+    expect(chat.page.turnStartedAt).toBeNull();
+    expect(chat.page.messages.some((message) => message.failed)).toBe(true);
+  } finally {
+    await chat.restore();
+    sessions.restore();
+  }
+});
+
+test("a message sent while a chat loads waits, then goes to that chat", async () => {
+  const sessions = createHeldSessions();
+
+  const chat = await renderChatPage({
+    initialEntry: "/chat/default/source",
+    messagesFor: () => ({ channel: "web", messages: [] }),
+  });
+
+  const status =
+    Promise.withResolvers<
+      Awaited<ReturnType<typeof client.getSessionStatus>>
+    >();
+
+  // SAFETY: renderChatPage has already replaced getSessionStatus with a spy.
+  (
+    client.getSessionStatus as Mock<typeof client.getSessionStatus>
+  ).mockImplementationOnce(() => status.promise);
+
+  try {
+    await chat.navigate("/chat/default/other");
+    await flush();
+
+    expect(chat.page.busy).toBe(true);
+
+    await act(async () => chat.page.sendMessage("hello"));
+
+    expect(sessions.sends).toEqual([]);
+    expect(chat.page.queuedMessages.map((item) => item.text)).toEqual([
+      "hello",
+    ]);
+
+    await act(async () => status.resolve({ active: false }));
+    await flush();
+
+    expect(
+      sessions.sends.map((entry) => [entry.sessionId, entry.message])
+    ).toEqual([["other", "hello"]]);
+    expect(chat.page.queuedMessages).toEqual([]);
+    expect(chat.page.busy).toBe(true);
+    expect(chat.page.canStop).toBe(true);
+
+    await act(async () => {
+      sessions.sends[0]!.reply.resolve("reply");
+    });
+    await flush();
+
+    expect(chat.page.busy).toBe(false);
+    expect(chat.page.canStop).toBe(false);
   } finally {
     await chat.restore();
     sessions.restore();
