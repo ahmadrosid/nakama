@@ -11,6 +11,7 @@ import {
 } from "@/context/auth-context-shared";
 import { ThemeContext } from "@/context/theme-context-shared";
 import { client } from "@/lib/client";
+import * as passkeyLib from "@/lib/passkey";
 import { LoginPage } from "./LoginPage";
 
 type LoginCall = Parameters<AuthContextValue["login"]>;
@@ -37,14 +38,37 @@ function passkeyRequired(totpEnabled: boolean): NakamaApiError {
   );
 }
 
-/** Each login call takes the next answer; an Error is thrown. */
-function renderLogin(answers: Array<Error | AuthUserResponse>) {
+type PasskeyOptions = Awaited<ReturnType<typeof client.getPasskeyLoginOptions>>;
+
+const PASSKEY_OPTIONS: PasskeyOptions = { challenge: "challenge", options: {} };
+
+/**
+ * Each login call takes the next answer; an Error is thrown. The passkey
+ * prompt rejects unless `passkeyPrompt` says otherwise.
+ */
+function renderLogin(
+  answers: Array<Error | AuthUserResponse | Promise<AuthUserResponse>>,
+  {
+    passkeyOptions = () => Promise.resolve(PASSKEY_OPTIONS),
+    passkeyPrompt = () => Promise.reject(new Error("cancelled")),
+  }: {
+    passkeyOptions?: () => Promise<PasskeyOptions>;
+    passkeyPrompt?: typeof passkeyLib.getPasskey;
+  } = {}
+) {
   const calls: LoginCall[] = [];
 
-  const options = spyOn(client, "getPasskeyLoginOptions").mockResolvedValue({
-    challenge: "challenge",
-    options: {},
-  });
+  const options = spyOn(client, "getPasskeyLoginOptions").mockImplementation(
+    passkeyOptions
+  );
+
+  const prompt = spyOn(passkeyLib, "getPasskey").mockImplementation(
+    passkeyPrompt
+  );
+
+  const cancel = spyOn(passkeyLib, "cancelPasskey").mockImplementation(
+    () => undefined
+  );
 
   // SAFETY: LoginPage reads only isAuthenticated and login.
   const auth = {
@@ -52,6 +76,10 @@ function renderLogin(answers: Array<Error | AuthUserResponse>) {
     login: (...args: LoginCall) => {
       calls.push(args);
       const answer = answers.shift();
+
+      if (answer instanceof Promise) {
+        return answer;
+      }
 
       return answer instanceof Error || !answer
         ? Promise.reject(answer ?? new Error("no answer"))
@@ -69,6 +97,8 @@ function renderLogin(answers: Array<Error | AuthUserResponse>) {
     act(() => root.unmount());
     container.remove();
     options.mockRestore();
+    prompt.mockRestore();
+    cancel.mockRestore();
   });
 
   act(() => {
@@ -95,7 +125,7 @@ function renderLogin(answers: Array<Error | AuthUserResponse>) {
     );
   });
 
-  return { calls, container };
+  return { calls, cancel, container, prompt };
 }
 
 function field(container: HTMLElement, id: string): HTMLInputElement | null {
@@ -222,4 +252,90 @@ test("a later MFA prompt does not keep the earlier passkey fallback", async () =
 
   expect(field(container, "login-mfa-code")).not.toBeNull();
   expect(button(container, "Use a backup code instead")).toBeDefined();
+});
+
+function deferred<T>() {
+  let resolve: (value: T) => void = () => undefined;
+
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+
+  return { promise, resolve };
+}
+
+test("back while passkey options load stays on the password form", async () => {
+  const options = deferred<PasskeyOptions>();
+
+  const { container, prompt } = renderLogin([passkeyRequired(false)], {
+    passkeyOptions: () => options.promise,
+  });
+
+  await signIn(container);
+  await click(container, "Back to sign in");
+
+  await act(async () => {
+    options.resolve(PASSKEY_OPTIONS);
+    await Bun.sleep(10);
+  });
+
+  expect(field(container, "password")).not.toBeNull();
+  expect(prompt).not.toHaveBeenCalled();
+});
+
+test("back cancels a pending passkey prompt and ignores its answer", async () => {
+  const credential =
+    deferred<Awaited<ReturnType<typeof passkeyLib.getPasskey>>>();
+
+  const { calls, cancel, container } = renderLogin([passkeyRequired(false)], {
+    passkeyPrompt: () => credential.promise,
+  });
+
+  await signIn(container);
+  await click(container, "Back to sign in");
+
+  expect(cancel).toHaveBeenCalled();
+
+  await act(async () => {
+    // SAFETY: LoginPage passes the credential through without reading it.
+    credential.resolve({} as Awaited<ReturnType<typeof passkeyLib.getPasskey>>);
+    await Bun.sleep(10);
+  });
+
+  expect(calls).toHaveLength(1);
+  expect(field(container, "password")).not.toBeNull();
+});
+
+test("the code fallback shows when passkey options fail to load", async () => {
+  const { container } = renderLogin([passkeyRequired(true)], {
+    passkeyOptions: () => Promise.reject(new Error("offline")),
+  });
+
+  await signIn(container);
+
+  expect(button(container, "Use authenticator instead")).toBeDefined();
+});
+
+test("an empty code is not sent", async () => {
+  const { calls, container } = renderLogin([passkeyRequired(false)]);
+
+  await signIn(container);
+  await click(container, "Use a recovery code");
+  await typeInto(container, "login-backup-code", "   ");
+  await submit(container);
+
+  expect(calls).toHaveLength(1);
+  expect(field(container, "login-backup-code")).not.toBeNull();
+});
+
+test("passkey sign-in is locked while a password sign-in runs", async () => {
+  const { container } = renderLogin([
+    new Promise<AuthUserResponse>(() => undefined),
+  ]);
+
+  await signIn(container);
+
+  expect(
+    button(container, "Sign in with a passkey")?.hasAttribute("disabled")
+  ).toBe(true);
 });

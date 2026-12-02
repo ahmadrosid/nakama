@@ -3,6 +3,7 @@ import {
   browserSupportsWebAuthn,
   startAuthentication,
   startRegistration,
+  WebAuthnAbortService,
 } from "@simplewebauthn/browser";
 
 type AuthenticationOptions = Parameters<
@@ -41,4 +42,9 @@ export async function getPasskey(
     // oxlint-disable-next-line anti-slop/no-chained-type-assertions -- The API contract types passkey JSON as a generic record.
     optionsJSON: options as unknown as AuthenticationOptions,
   })) as PasskeyCredentialResponse;
+}
+
+/** Stops a pending passkey prompt; its `getPasskey` call then rejects. */
+export function cancelPasskey(): void {
+  WebAuthnAbortService.cancelCeremony();
 }
