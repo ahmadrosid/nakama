@@ -46,6 +46,10 @@
     "js-yaml": "4.3.2",
     "libsignal": "6.0.0",
     "nodemailer": "10.1.4",
+    "pm2": {
+      "ws": "8.23.0"
+    },
+    "tar": "8.0.4",
     "zod": "4.6.6"
   },
   "devDependencies": {
