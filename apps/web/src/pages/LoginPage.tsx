@@ -36,27 +36,36 @@ function resolvePostAuthPath(from?: string): string {
   return from ?? "/chat";
 }
 
+type MfaMethod = "totp" | "backup";
+
+type LoginStep =
+  | { step: "credentials" }
+  | { step: "mfa"; method: MfaMethod; totpEnabled: boolean }
+  // `fallback` is set when the password was right and the server asked for a
+  // passkey: the user may then use a code instead.
+  | { step: "passkey"; fallback: { totpEnabled: boolean } | null };
+
+const CREDENTIALS: LoginStep = { step: "credentials" };
+
 function LoginMfaFields({
-  backupCode,
+  code,
   email,
-  mfaCode,
+  method,
   onBack,
-  onBackupCodeChange,
-  onMfaCodeChange,
+  onCodeChange,
   onToggleMethod,
   totpEnabled,
-  useBackupCode,
 }: {
-  backupCode: string;
+  code: string;
   email: string;
-  mfaCode: string;
+  method: MfaMethod;
   onBack: () => void;
-  onBackupCodeChange: (value: string) => void;
-  onMfaCodeChange: (value: string) => void;
+  onCodeChange: (value: string) => void;
   onToggleMethod: () => void;
   totpEnabled: boolean;
-  useBackupCode: boolean;
 }) {
+  const useBackupCode = method === "backup";
+
   return (
     <div className="space-y-3 p-0">
       <div className="relative flex items-center">
@@ -85,9 +94,9 @@ function LoginMfaFields({
           </label>
           <Input
             id="login-backup-code"
-            onChange={(event) => onBackupCodeChange(event.target.value)}
+            onChange={(event) => onCodeChange(event.target.value)}
             placeholder="Enter a backup code"
-            value={backupCode}
+            value={code}
           />
         </div>
       ) : (
@@ -100,8 +109,8 @@ function LoginMfaFields({
           </label>
           <MfaCodeInput
             id="login-mfa-code"
-            onChange={onMfaCodeChange}
-            value={mfaCode}
+            onChange={onCodeChange}
+            value={code}
           />
         </div>
       )}
@@ -118,14 +127,12 @@ function LoginMfaFields({
 
 function LoginHeader({
   demoLogin,
-  mfaRequired,
-  passkeyRequired,
   resolvedTheme,
+  verifying,
 }: {
   demoLogin: boolean;
-  mfaRequired: boolean;
-  passkeyRequired: boolean;
   resolvedTheme: Parameters<typeof markLogoSrc>[0];
+  verifying: boolean;
 }) {
   return (
     <div className="flex flex-col items-center text-center">
@@ -135,16 +142,14 @@ function LoginHeader({
         src={markLogoSrc(resolvedTheme)}
       />
       <h1 className="font-semibold text-xl tracking-tight">
-        {mfaRequired || passkeyRequired
-          ? "Verify your identity"
-          : "Sign in to Nakama"}
+        {verifying ? "Verify your identity" : "Sign in to Nakama"}
       </h1>
-      {mfaRequired || passkeyRequired || demoLogin ? null : (
+      {verifying || demoLogin ? null : (
         <p className="text-muted-foreground text-sm">
           Enter your credentials to access your account.
         </p>
       )}
-      {demoLogin && !mfaRequired && !passkeyRequired ? (
+      {demoLogin && !verifying ? (
         <div className="space-y-2 rounded-md border bg-muted/40 px-3 py-3 text-sm">
           <div className="flex items-baseline justify-between gap-3">
             <span className="text-muted-foreground">Email</span>
@@ -161,47 +166,31 @@ function LoginHeader({
 }
 
 function LoginFormFields({
-  backupCode,
+  code,
   email,
-  mfaCode,
-  mfaRequired,
-  onBackFromMfa,
-  onBackFromPasskey,
-  onBackupCodeChange,
+  loginStep,
+  onBack,
+  onCodeChange,
   onEmailChange,
-  onMfaCodeChange,
   onPasswordChange,
   onToggleMfaMethod,
   onUseMfaFallback,
-  passkeyFallbackAvailable,
-  passkeyRequired,
-  passkeyTotpEnabled,
   password,
-  totpEnabled,
-  useBackupCode,
 }: {
-  backupCode: string;
+  code: string;
   email: string;
-  mfaCode: string;
-  mfaRequired: boolean;
-  onBackFromMfa: () => void;
-  onBackFromPasskey: () => void;
-  onBackupCodeChange: (value: string) => void;
+  loginStep: LoginStep;
+  onBack: () => void;
+  onCodeChange: (value: string) => void;
   onEmailChange: (value: string) => void;
-  onMfaCodeChange: (value: string) => void;
   onPasswordChange: (value: string) => void;
   onToggleMfaMethod: () => void;
   onUseMfaFallback: () => void;
-  passkeyFallbackAvailable: boolean;
-  passkeyRequired: boolean;
-  passkeyTotpEnabled: boolean;
   password: string;
-  totpEnabled: boolean;
-  useBackupCode: boolean;
 }) {
   return (
     <>
-      {mfaRequired || passkeyRequired ? null : (
+      {loginStep.step === "credentials" ? (
         <>
           <div>
             <label className="mb-1 block font-medium text-sm" htmlFor="email">
@@ -233,26 +222,25 @@ function LoginFormFields({
             />
           </div>
         </>
-      )}
-      {mfaRequired ? (
+      ) : null}
+      {loginStep.step === "mfa" ? (
         <LoginMfaFields
-          backupCode={backupCode}
+          code={code}
           email={email}
-          mfaCode={mfaCode}
-          onBack={onBackFromMfa}
-          onBackupCodeChange={onBackupCodeChange}
-          onMfaCodeChange={onMfaCodeChange}
+          method={loginStep.method}
+          onBack={onBack}
+          onCodeChange={onCodeChange}
           onToggleMethod={onToggleMfaMethod}
-          totpEnabled={totpEnabled}
-          useBackupCode={useBackupCode}
+          totpEnabled={loginStep.totpEnabled}
         />
-      ) : passkeyRequired ? (
+      ) : null}
+      {loginStep.step === "passkey" ? (
         <div className="space-y-3 p-0">
           <div className="relative flex items-center">
             <Button
               aria-label="Back to sign in"
               className="absolute -left-8"
-              onClick={onBackFromPasskey}
+              onClick={onBack}
               size="icon"
               type="button"
               variant="ghost"
@@ -265,9 +253,9 @@ function LoginFormFields({
             <p className="text-muted-foreground text-sm">
               Approve the passkey prompt to continue.
             </p>
-            {passkeyFallbackAvailable ? (
+            {loginStep.fallback ? (
               <Button onClick={onUseMfaFallback} type="button" variant="link">
-                {passkeyTotpEnabled
+                {loginStep.fallback.totpEnabled
                   ? "Use authenticator instead"
                   : "Use a recovery code"}
               </Button>
@@ -283,17 +271,17 @@ function LoginFormActions({
   demoLogin,
   error,
   isSubmitting,
-  mfaRequired,
   onPasskeyLogin,
-  passkeyRequired,
+  step,
 }: {
   demoLogin: boolean;
   error: string | null;
   isSubmitting: boolean;
-  mfaRequired: boolean;
   onPasskeyLogin: () => void;
-  passkeyRequired: boolean;
+  step: LoginStep["step"];
 }) {
+  const showSignInOptions = step === "credentials" && !demoLogin;
+
   return (
     <>
       {error ? (
@@ -301,12 +289,16 @@ function LoginFormActions({
           {error}
         </div>
       ) : null}
-      {passkeyRequired ? null : (
+      {step === "passkey" ? null : (
         <Button className="w-full" disabled={isSubmitting} type="submit">
-          {isSubmitting ? "Verifying..." : mfaRequired ? "Verify" : "Sign in"}
+          {isSubmitting
+            ? "Verifying..."
+            : step === "mfa"
+              ? "Verify"
+              : "Sign in"}
         </Button>
       )}
-      {mfaRequired || passkeyRequired || demoLogin ? null : (
+      {showSignInOptions ? (
         <>
           <div className="flex items-center gap-3 text-muted-foreground text-xs uppercase">
             <span className="h-px flex-1 bg-border" />
@@ -322,15 +314,15 @@ function LoginFormActions({
             Sign in with a passkey
           </Button>
         </>
-      )}
-      {mfaRequired || passkeyRequired || demoLogin ? null : (
+      ) : null}
+      {showSignInOptions ? (
         <Link
           className="block text-center font-medium text-primary text-sm hover:underline"
           to="/reset-password"
         >
           Forgot password?
         </Link>
-      )}
+      ) : null}
     </>
   );
 }
@@ -343,16 +335,9 @@ export function LoginPage() {
     demoLogin ? DEMO_LOGIN_PASSWORD : ""
   );
 
-  const [mfaCode, setMfaCode] = useState("");
-  const [backupCode, setBackupCode] = useState("");
-  const [useBackupCode, setUseBackupCode] = useState(false);
-  const [passkeyRequired, setPasskeyRequired] = useState(false);
-  const [passkeyTotpEnabled, setPasskeyTotpEnabled] = useState(false);
-
-  const [passkeyFallbackAvailable, setPasskeyFallbackAvailable] =
-    useState(false);
-
-  const [mfaRequired, setMfaRequired] = useState(false);
+  // One code field: only one of authenticator or backup code shows at a time.
+  const [code, setCode] = useState("");
+  const [loginStep, setLoginStep] = useState<LoginStep>(CREDENTIALS);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const { login, isAuthenticated } = useAuth();
@@ -366,12 +351,14 @@ export function LoginPage() {
       ? String(location.state.from)
       : undefined;
 
-  async function beginPasskeyLogin(passwordFlow = false) {
+  async function beginPasskeyLogin(
+    fallback: { totpEnabled: boolean } | null = null
+  ) {
     setError(null);
 
     try {
       const result = await client.getPasskeyLoginOptions();
-      setPasskeyFallbackAvailable(passwordFlow);
+      setLoginStep({ fallback, step: "passkey" });
       const credential = await getPasskey(result.options);
 
       const response = await login("", "", {
@@ -392,8 +379,7 @@ export function LoginPage() {
   }
 
   async function handlePasskeyLogin() {
-    setPasskeyRequired(true);
-    setPasskeyFallbackAvailable(false);
+    setLoginStep({ fallback: null, step: "passkey" });
     setIsSubmitting(true);
 
     try {
@@ -401,6 +387,12 @@ export function LoginPage() {
     } finally {
       setIsSubmitting(false);
     }
+  }
+
+  function backToCredentials() {
+    setLoginStep(CREDENTIALS);
+    setCode("");
+    setError(null);
   }
 
   if (isAuthenticated && !isSubmitting) {
@@ -416,10 +408,13 @@ export function LoginPage() {
     setError(null);
     setIsSubmitting(true);
 
+    const method = loginStep.step === "mfa" ? loginStep.method : null;
+    const trimmedCode = code.trim() || undefined;
+
     try {
       const response = await login(email, password, {
-        backupCode: useBackupCode ? backupCode.trim() || undefined : undefined,
-        mfaCode: useBackupCode ? undefined : mfaCode.trim() || undefined,
+        backupCode: method === "backup" ? trimmedCode : undefined,
+        mfaCode: method === "totp" ? trimmedCode : undefined,
       });
 
       if (response.mfaRequired && !response.mfaEnrolled) {
@@ -434,9 +429,8 @@ export function LoginPage() {
         err instanceof NakamaApiError &&
         err.message === "Passkey verification required."
       ) {
-        setPasskeyTotpEnabled(err.totpEnabled === true);
-        setPasskeyRequired(true);
-        await beginPasskeyLogin(true);
+        setLoginStep({ fallback: null, step: "passkey" });
+        await beginPasskeyLogin({ totpEnabled: err.totpEnabled === true });
 
         return;
       }
@@ -445,7 +439,11 @@ export function LoginPage() {
         err instanceof NakamaApiError &&
         err.message === "MFA verification required."
       ) {
-        setMfaRequired(true);
+        setLoginStep((current) =>
+          current.step === "mfa"
+            ? current
+            : { method: "totp", step: "mfa", totpEnabled: true }
+        );
       }
 
       setError(
@@ -463,60 +461,50 @@ export function LoginPage() {
       <div className="w-full max-w-sm space-y-6">
         <LoginHeader
           demoLogin={demoLogin}
-          mfaRequired={mfaRequired}
-          passkeyRequired={passkeyRequired}
           resolvedTheme={resolvedTheme}
+          verifying={loginStep.step !== "credentials"}
         />
         <form className="space-y-4" onSubmit={handleSubmit}>
           <LoginFormFields
-            backupCode={backupCode}
+            code={code}
             email={email}
-            mfaCode={mfaCode}
-            mfaRequired={mfaRequired}
-            onBackFromMfa={() => {
-              setMfaRequired(false);
-              setUseBackupCode(false);
-              setMfaCode("");
-              setBackupCode("");
-              setError(null);
-            }}
-            onBackFromPasskey={() => {
-              setPasskeyRequired(false);
-              setPasskeyFallbackAvailable(false);
-              setUseBackupCode(false);
-              setMfaCode("");
-              setBackupCode("");
-              setError(null);
-            }}
-            onBackupCodeChange={setBackupCode}
+            loginStep={loginStep}
+            onBack={backToCredentials}
+            onCodeChange={setCode}
             onEmailChange={setEmail}
-            onMfaCodeChange={setMfaCode}
             onPasswordChange={setPassword}
             onToggleMfaMethod={() => {
-              setUseBackupCode((current) => !current);
-              setMfaCode("");
-              setBackupCode("");
+              setLoginStep((current) =>
+                current.step === "mfa"
+                  ? {
+                      ...current,
+                      method: current.method === "totp" ? "backup" : "totp",
+                    }
+                  : current
+              );
+              setCode("");
             }}
             onUseMfaFallback={() => {
-              setPasskeyRequired(false);
-              setMfaRequired(true);
-              setUseBackupCode(!passkeyTotpEnabled);
+              if (loginStep.step !== "passkey" || !loginStep.fallback) {
+                return;
+              }
+
+              const { totpEnabled } = loginStep.fallback;
+              setLoginStep({
+                method: totpEnabled ? "totp" : "backup",
+                step: "mfa",
+                totpEnabled,
+              });
               setError(null);
             }}
-            passkeyFallbackAvailable={passkeyFallbackAvailable}
-            passkeyRequired={passkeyRequired}
-            passkeyTotpEnabled={passkeyTotpEnabled}
             password={password}
-            totpEnabled={passkeyFallbackAvailable ? passkeyTotpEnabled : true}
-            useBackupCode={useBackupCode}
           />
           <LoginFormActions
             demoLogin={demoLogin}
             error={error}
             isSubmitting={isSubmitting}
-            mfaRequired={mfaRequired}
             onPasskeyLogin={() => void handlePasskeyLogin()}
-            passkeyRequired={passkeyRequired}
+            step={loginStep.step}
           />
         </form>
       </div>
