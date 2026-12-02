@@ -59,7 +59,7 @@ import type {
   StoredToolRecord,
 } from "@nakama/db";
 import * as pacote from "pacote";
-import { Parser } from "tar";
+import { entriesSync } from "tar";
 import { z } from "zod";
 import { spawnJsonTool } from "./custom-tool-subprocess";
 import type { WorkerManagerService } from "./worker-manager-service";
@@ -3077,68 +3077,52 @@ async function readNpmPackage(
   const files = new Map<string, Uint8Array>();
   const seen = new Set<string>();
   let count = 0;
-  await new Promise<void>((resolveRead, reject) => {
-    const parser = new Parser({
-      filter(path, entry) {
-        try {
-          count += 1;
 
-          if (count > MAX_FILES || entry.size > MAX_FILE_BYTES) {
-            throw new PluginHostError("expansion_limit");
-          }
+  try {
+    // Bodies are read only for checked File entries; the reader skips the rest.
+    for (const entry of entriesSync(unpacked, { strict: true })) {
+      count += 1;
 
-          if (Buffer.byteLength(path) > MAX_PATH_BYTES) {
-            throw new PluginHostError("unsafe_path");
-          }
+      if (count > MAX_FILES || entry.size > MAX_FILE_BYTES) {
+        throw new PluginHostError("expansion_limit");
+      }
 
-          const name = normalizeArchivePath(path);
+      if (Buffer.byteLength(entry.path) > MAX_PATH_BYTES) {
+        throw new PluginHostError("unsafe_path");
+      }
 
-          if (seen.has(name)) {
-            throw new PluginHostError("duplicate_entry");
-          }
+      const name = normalizeArchivePath(entry.path);
 
-          seen.add(name);
+      if (seen.has(name)) {
+        throw new PluginHostError("duplicate_entry");
+      }
 
-          if (
-            !("type" in entry) ||
-            (entry.type !== "File" && entry.type !== "Directory")
-          ) {
-            throw new PluginHostError("unsupported_entry");
-          }
+      seen.add(name);
 
-          if (
-            !(
-              (name === "package" && entry.type === "Directory") ||
-              name.startsWith("package/")
-            )
-          ) {
-            throw new PluginHostError("unsafe_path");
-          }
+      if (entry.type !== "File" && entry.type !== "Directory") {
+        throw new PluginHostError("unsupported_entry");
+      }
 
-          return entry.type === "File";
-        } catch (error) {
-          reject(error);
-          parser.abort(
-            error instanceof Error ? error : new Error(String(error))
-          );
+      if (
+        !(
+          (name === "package" && entry.type === "Directory") ||
+          name.startsWith("package/")
+        )
+      ) {
+        throw new PluginHostError("unsafe_path");
+      }
 
-          return false;
-        }
-      },
-      onReadEntry(entry) {
-        const chunks: Buffer[] = [];
-        entry.on("data", (chunk: Buffer) => chunks.push(chunk));
-        entry.on("end", () =>
-          files.set(entry.path.slice("package/".length), Buffer.concat(chunks))
-        );
-      },
-      strict: true,
-    });
+      if (entry.type === "File") {
+        files.set(entry.path.slice("package/".length), entry.bytes());
+      }
+    }
+  } catch (error) {
+    if (error instanceof PluginHostError) {
+      throw error;
+    }
 
-    parser.on("error", () => reject(new PluginHostError("invalid_archive")));
-    parser.on("end", resolveRead);
-    parser.end(unpacked);
-  });
+    throw new PluginHostError("invalid_archive");
+  }
 
   return files;
 }
