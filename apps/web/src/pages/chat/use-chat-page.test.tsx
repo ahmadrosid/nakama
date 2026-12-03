@@ -283,9 +283,12 @@ const RETRY_MESSAGES: ChatMessage[] = [
  * needs. `messagesFor` answers getSessionMessages; `restore` undoes the rest.
  */
 async function renderChatPage({
+  activeTurn = false,
   initialEntry,
   messagesFor,
 }: {
+  /** The server says a turn is still running in every chat. */
+  activeTurn?: boolean;
   initialEntry: string;
   messagesFor: (id: string) => {
     channel: AgentChannel;
@@ -316,7 +319,9 @@ async function renderChatPage({
       effort: "medium",
       enabled: false,
     }),
-    spyOn(client, "getSessionStatus").mockResolvedValue({ active: false }),
+    spyOn(client, "getSessionStatus").mockResolvedValue({
+      active: activeTurn,
+    }),
     spyOn(client, "getSessionMessages").mockImplementation(async (id) => ({
       ...messagesFor(id),
       messageMeta: [],
@@ -2177,5 +2182,45 @@ test("queued messages keep the turn busy until the last reply ends", async () =>
   } finally {
     await chat.restore();
     sessions.restore();
+  }
+});
+
+test("a reply resumed after a reload can be stopped", async () => {
+  const subscribe = spyOn(client, "subscribeSessionStream").mockImplementation(
+    (_id, _handlers, options) =>
+      new Promise((_resolve, reject) => {
+        options?.signal?.addEventListener("abort", () =>
+          reject(new DOMException("Aborted", "AbortError"))
+        );
+      })
+  );
+
+  const stopTurn = spyOn(client, "stopSessionTurn").mockResolvedValue();
+
+  const chat = await renderChatPage({
+    activeTurn: true,
+    initialEntry: "/chat/default/source",
+    messagesFor: () => ({ channel: "web", messages: [] }),
+  });
+
+  try {
+    await flush();
+
+    expect(subscribe).toHaveBeenCalledTimes(1);
+    expect(chat.page.busy).toBe(true);
+    expect(chat.page.canStop).toBe(true);
+    expect(chat.page.turnStartedAt).not.toBeNull();
+
+    await act(async () => chat.page.stopStreaming());
+    await flush();
+
+    expect(stopTurn).toHaveBeenCalledWith("source");
+    expect(chat.page.busy).toBe(false);
+    expect(chat.page.canStop).toBe(false);
+    expect(chat.page.turnStartedAt).toBeNull();
+  } finally {
+    await chat.restore();
+    subscribe.mockRestore();
+    stopTurn.mockRestore();
   }
 });
