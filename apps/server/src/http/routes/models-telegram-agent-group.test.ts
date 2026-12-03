@@ -225,9 +225,11 @@ describe("Telegram bot in front of an Agent Group", () => {
       await createScenario();
 
     let turns = 0;
+    const started = Promise.withResolvers<void>();
 
     agent.runGroupTurn = ({ signal }) => {
       turns += 1;
+      started.resolve();
 
       return new Promise((resolve) => {
         signal?.addEventListener("abort", () =>
@@ -242,7 +244,7 @@ describe("Telegram bot in front of an Agent Group", () => {
     const stop = new AbortController();
     const pending = postFromBot("@all plan the launch", sessionId, stop.signal);
 
-    await Bun.sleep(20);
+    await started.promise;
     stop.abort();
 
     // SAFETY: the route's success shape.
