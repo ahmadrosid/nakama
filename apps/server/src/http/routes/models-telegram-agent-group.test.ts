@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { loadLocalAuthToken, saveTelegramAgentGroup } from "@nakama/core";
 import { createInMemoryDatabaseAdapter } from "@nakama/db";
 import {
@@ -203,9 +203,20 @@ describe("Telegram bot in front of an Agent Group", () => {
       "@alpha hi"
     );
 
+    // @alpha may answer only once the bot's message has joined the run.
+    const joined = Promise.withResolvers<void>();
+    const originalPost = agent.groups.post.bind(agent.groups);
+
+    using _post = spyOn(agent.groups, "post").mockImplementation((...args) => {
+      const posted = originalPost(...args);
+      joined.resolve();
+
+      return posted;
+    });
+
     const fromBot = postFromBot("@beta and you?", sessionId);
 
-    await Bun.sleep(20);
+    await joined.promise;
     release.resolve();
     await web;
 
