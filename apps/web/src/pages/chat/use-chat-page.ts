@@ -138,18 +138,12 @@ type ChatTurn =
 
 const IDLE_TURN: ChatTurn = { kind: "idle" };
 
-/**
- * Set once the page starts to leave (reload, close, another site). The browser
- * then ends the page's own requests, but the turn runs on in the server, so
- * that error is not a failed turn.
- */
 let pageLeaving = false;
 
 if (typeof window !== "undefined") {
   window.addEventListener("beforeunload", () => {
     pageLeaving = true;
   });
-  // Back from the back-forward cache: the page is in use again.
   window.addEventListener("pageshow", () => {
     pageLeaving = false;
   });

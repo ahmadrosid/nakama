@@ -2045,8 +2045,6 @@ test("a failed reply ends the turn and marks it failed", async () => {
   }
 });
 
-// A reload ends the page's own request before the page goes away. The turn
-// runs on in the server, so the next page must not show it as failed.
 test.each([false, true])(
   "a reply cut off by leaving the page is not saved as failed (leaving: %s)",
   async (leaving) => {
