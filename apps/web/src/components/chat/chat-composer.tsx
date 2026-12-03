@@ -56,6 +56,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -988,6 +989,37 @@ export function ChatComposer(props: ChatComposerProps) {
   );
 }
 
+/**
+ * Set when a focused composer textarea unmounts, and read by the textarea that
+ * mounts in the same commit. The first send in a new chat swaps the layout and
+ * then the draft key, so the composer mounts again twice; this keeps the
+ * user's focus. It is cleared before the next task, so a later mount never
+ * takes focus.
+ */
+let refocusNextComposer = false;
+
+function useKeepComposerFocus(
+  textareaRef: RefObject<HTMLTextAreaElement | null>
+) {
+  useLayoutEffect(() => {
+    const textarea = textareaRef.current;
+
+    if (refocusNextComposer) {
+      refocusNextComposer = false;
+      textarea?.focus();
+    }
+
+    return () => {
+      if (textarea && textarea === document.activeElement) {
+        refocusNextComposer = true;
+        queueMicrotask(() => {
+          refocusNextComposer = false;
+        });
+      }
+    };
+  }, [textareaRef]);
+}
+
 function ChatComposerTextarea({
   availableSkills,
   disabled,
@@ -1006,6 +1038,8 @@ function ChatComposerTextarea({
   const controller = usePromptInputController();
   const attachments = usePromptInputAttachments();
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  useKeepComposerFocus(textareaRef);
+
   const [slashRange, setSlashRange] = useState<SkillSlashRange | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
   const [scrollTop, setScrollTop] = useState(0);
