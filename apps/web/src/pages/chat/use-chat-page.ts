@@ -138,6 +138,17 @@ type ChatTurn =
 
 const IDLE_TURN: ChatTurn = { kind: "idle" };
 
+let pageLeaving = false;
+
+if (typeof window !== "undefined") {
+  window.addEventListener("beforeunload", () => {
+    pageLeaving = true;
+  });
+  window.addEventListener("pageshow", () => {
+    pageLeaving = false;
+  });
+}
+
 interface QueuedSend {
   files: FileUIPart[];
   id: string;
@@ -1454,6 +1465,24 @@ export function useChatPage() {
           // Neither the URL nor the history list may learn about a cognito
           // session: it is not in `sessions`, so there is nothing to refetch.
           if (!(cognitoRef.current || detached)) {
+            // The new URL gives the composer a new draft key, and the
+            // composer starts again from that key's draft. Move what the user
+            // typed while the chat was being made, so it is not lost.
+            const nextDraftKey = chatComposerDraftKey(
+              user?.id,
+              activeOrg?.id,
+              profileId,
+              activeSession.id
+            );
+
+            if (composerDraftKey && nextDraftKey !== composerDraftKey) {
+              storeComposerDraft(
+                nextDraftKey,
+                readComposerDraft(composerDraftKey)
+              );
+              storeComposerDraft(composerDraftKey, "");
+            }
+
             syncChatUrl(profileId, activeSession.id);
             void invalidateQueries(queryClient, queryKeys.sessions(profileId));
           }
@@ -1568,7 +1597,7 @@ export function useChatPage() {
         // A detached turn owns no part of the page any more, so the failure is
         // only recorded against its session and surfaces when it is reopened.
         if (detached) {
-          if (text.trim()) {
+          if (text.trim() && !pageLeaving) {
             storeFailedChatTurn(activeSession.id, { error: message, text });
           }
 
@@ -1624,7 +1653,7 @@ export function useChatPage() {
         // non-turn issues (attachments, session expired, validation, etc.).
         setError(null);
 
-        if (activeSession && text.trim()) {
+        if (activeSession && text.trim() && !pageLeaving) {
           storeFailedChatTurn(activeSession.id, { error: message, text });
         }
 
@@ -1681,6 +1710,9 @@ export function useChatPage() {
     [
       session,
       profileId,
+      user?.id,
+      activeOrg?.id,
+      composerDraftKey,
       syncChatUrl,
       showThinking,
       activeModelSupportsVision,
