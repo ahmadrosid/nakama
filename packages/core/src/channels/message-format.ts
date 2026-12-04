@@ -74,7 +74,13 @@ export function splitTelegramChunks(
     }
 
     const budget = Math.max(1, maxLength - prefix.length - FENCE_CLOSE.length);
-    const splitAt = findSplitIndex(remaining, budget);
+    let splitAt = findSplitIndex(remaining, budget);
+
+    // A one-unit budget must consume the pair to keep splitting moving.
+    if ((remaining.codePointAt(splitAt - 1) ?? 0) > 0xff_ff) {
+      splitAt += splitAt === 1 ? 1 : -1;
+    }
+
     const body = remaining.slice(0, splitAt).trimEnd();
     const fenceAfter = fenceStateAfter(body, openFence);
 

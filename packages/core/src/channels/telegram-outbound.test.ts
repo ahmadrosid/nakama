@@ -71,6 +71,33 @@ describe("createTelegramOutboundAdapter", () => {
     });
   });
 
+  test.each([undefined, "HTML"] as const)(
+    "sends complete emoji across outbound chunks with parse mode %s",
+    async (parseMode) => {
+      await useTempHome(async () => {
+        const sent: string[] = [];
+        const text = "a".repeat(4091) + "😀" + "b".repeat(10);
+
+        const adapter = createTelegramOutboundAdapter({
+          fetchImpl: asTestFetch(async (_input, init) => {
+            const body = parseJsonObject(String(init?.body));
+            sent.push(z.string().parse(body.text));
+
+            return new Response("ok", { status: 200 });
+          }),
+        });
+
+        await expect(
+          adapter.send({ ...owner, chatIds: [1001], parseMode, text })
+        ).resolves.toEqual({ ok: true });
+        expect(sent.length).toBeGreaterThan(1);
+        expect(sent.every((chunk) => chunk.length <= 4096)).toBe(true);
+        expect(sent.every((chunk) => chunk.isWellFormed())).toBe(true);
+        expect(sent.join("")).toBe(text);
+      });
+    }
+  );
+
   test("sends to a topic when topicId is provided", async () => {
     await useTempHome(async () => {
       const calls: JsonObject[] = [];
