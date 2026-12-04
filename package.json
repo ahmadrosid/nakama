@@ -63,7 +63,7 @@
     "@types/bun": "^1.4.4",
     "husky": "^9.1.7",
     "jscpd": "5.4.2",
-    "knip": "6.44.1",
+    "knip": "6.49.0",
     "react-doctor": "0.9.23",
     "ultracite": "8.2.1"
   },
