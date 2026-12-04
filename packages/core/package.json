@@ -84,7 +84,7 @@
     "test": "bun test"
   },
   "dependencies": {
-    "@firecrawl/anydoc": "0.2.4",
+    "@firecrawl/anydoc": "0.2.5",
     "@vscode/ripgrep": "^1.18.0",
     "croner": "^11.0.1",
     "docx": "^9.15.2",
