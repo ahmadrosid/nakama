@@ -20,6 +20,19 @@ describe("splitTelegramChunks", () => {
     expect(chunks.join("")).toBe("a".repeat(5000));
   });
 
+  test.each([2, 3, 60, 2000, 4096])(
+    "keeps complete emoji in chunks limited to %i code units",
+    (maxLength) => {
+      const text = "a".repeat(Math.max(0, maxLength - 5)) + "😀".repeat(10);
+      const chunks = splitTelegramChunks(text, maxLength);
+
+      expect(chunks.length).toBeGreaterThan(1);
+      expect(chunks.every((chunk) => chunk.length <= maxLength)).toBe(true);
+      expect(chunks.every((chunk) => chunk.isWellFormed())).toBe(true);
+      expect(chunks.join("")).toBe(text);
+    }
+  );
+
   test("splits at a space when a paragraph has no newline", () => {
     const words = Array.from({ length: 100 }, (_, index) => `word${index}`);
     const chunks = splitTelegramChunks(words.join(" "), 60);
