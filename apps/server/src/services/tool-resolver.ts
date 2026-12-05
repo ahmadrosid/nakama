@@ -265,7 +265,10 @@ async function loadPluginTool(
 
   return {
     description: record.description,
-    discoveryGroup: pluginId,
+    // Operators can load plugin tools with the first model call; a small
+    // profile then needs no find_tools step.
+    discoveryGroup:
+      process.env.NAKAMA_PLUGIN_TOOLS_UPFRONT === "1" ? undefined : pluginId,
     discoveryHint: action.pluginDescription,
     name: record.name,
     parameters: isJsonSchema(action.inputSchema)

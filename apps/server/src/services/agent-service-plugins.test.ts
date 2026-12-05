@@ -15,6 +15,7 @@ import {
   closePluginPackageRegistry,
   pluginPackage,
 } from "../testing/plugin-package-fixture";
+import { createTurnTools } from "../../../../packages/agent/src/tool-loop";
 import { AgentService } from "./agent-service";
 import { startStoppedTurn } from "./agent-service-test-fixtures";
 import { PluginService } from "./plugin-service";
@@ -86,6 +87,54 @@ describe("AgentService plugin capabilities", () => {
     }
 
     await rm(configDir, { force: true, recursive: true });
+  });
+
+  test("plugin tools load up front only with NAKAMA_PLUGIN_TOOLS_UPFRONT", async () => {
+    const db = createInMemoryDatabaseAdapter();
+    const profile = await seedOrgDefaultProfile(db, ORG_ID);
+    const plugins = new PluginService(db, configDir);
+
+    await plugins.installPluginPackage(bundle());
+    const added = await plugins.addOrgPlugin(ORG_ID, "notes");
+    await plugins.enableOrgPlugin(ORG_ID, "notes", added.revision);
+
+    const tool = (await db.listTools()).find((row) => row.pluginId === "notes");
+    const toolName = tool!.name;
+    const previous = process.env.NAKAMA_PLUGIN_TOOLS_UPFRONT;
+
+    const turnToolNames = async () =>
+      createTurnTools(
+        await resolveProfileStoredTools(
+          await db.listToolsForProfile(profile.id),
+          db,
+          [],
+          { pluginService: plugins }
+        )
+      ).map((entry) => entry.name);
+
+    try {
+      // Up front does not widen assignments.
+      process.env.NAKAMA_PLUGIN_TOOLS_UPFRONT = "1";
+      expect(await turnToolNames()).not.toContain(toolName);
+
+      await db.assignToolToProfile(profile.id, tool!.id);
+
+      const upfront = await turnToolNames();
+      expect(upfront).toContain(toolName);
+      expect(upfront).not.toContain("find_tools");
+
+      delete process.env.NAKAMA_PLUGIN_TOOLS_UPFRONT;
+
+      const deferred = await turnToolNames();
+      expect(deferred).not.toContain(toolName);
+      expect(deferred).toContain("find_tools");
+    } finally {
+      if (previous === undefined) {
+        delete process.env.NAKAMA_PLUGIN_TOOLS_UPFRONT;
+      } else {
+        process.env.NAKAMA_PLUGIN_TOOLS_UPFRONT = previous;
+      }
+    }
   });
 
   test("turn-boundary resolve rebuilds when plugin revision changes and keeps assignments", async () => {
