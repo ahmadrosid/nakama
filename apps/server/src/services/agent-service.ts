@@ -725,7 +725,8 @@ export class AgentService {
     this._providerConfigured =
       isProviderConfigured(userConfig) &&
       (provider !== null ||
-        createProviderFromActiveConfig(userConfig) !== null);
+        (this.nakamaCloud !== null &&
+          getActiveProviderInstance(userConfig)?.type === "nakama_cloud"));
   }
 
   private llmTurnQuotaCheckerFor(orgId: string | undefined) {
