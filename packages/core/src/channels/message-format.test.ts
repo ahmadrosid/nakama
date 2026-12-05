@@ -11,13 +11,84 @@ describe("truncateForChannel", () => {
   });
 });
 
+describe("truncateForChannel", () => {
+  test("keeps an emoji whole at the cut", () => {
+    // The emoji sits across the raw cut position (4096 minus the suffix).
+    const cut = 4096 - "\n\n… (truncated)".length;
+    const text = `${"a".repeat(cut - 1)}😀${"b".repeat(1000)}`;
+    const result = truncateForChannel(text, "whatsapp");
+
+    expect(result.isWellFormed()).toBe(true);
+    expect(result.length).toBeLessThanOrEqual(4096);
+    expect(result.startsWith(`${"a".repeat(cut - 1)}\n`)).toBe(true);
+  });
+});
+
 describe("splitTelegramChunks", () => {
+  test("keeps a flag emoji whole at a hard cut", () => {
+    // Two code points: the raw cut falls between them.
+    const text = `${"a".repeat(94)}🇮🇩${"b".repeat(10)}`;
+    const chunks = splitTelegramChunks(text, 100);
+
+    expect(chunks).toEqual(["a".repeat(94), `🇮🇩${"b".repeat(10)}`]);
+  });
+
+  test("keeps chunks in the limit when a code fence line is very long", () => {
+    const text = `\`\`\`${"x".repeat(300)}\n${"code ".repeat(100)}\n\`\`\``;
+    const chunks = splitTelegramChunks(text, 100);
+
+    expect(chunks.length).toBeGreaterThan(1);
+    expect(chunks.every((chunk) => chunk.length <= 100)).toBe(true);
+  });
+
   test("splits oversized messages", () => {
     const chunks = splitTelegramChunks("a".repeat(5000), 1000);
 
     expect(chunks.length).toBeGreaterThan(1);
     expect(chunks.every((chunk) => chunk.length <= 1000)).toBe(true);
     expect(chunks.join("")).toBe("a".repeat(5000));
+  });
+
+  test.each([4096, 2000])(
+    "keeps an emoji whole at a hard cut for limit %d",
+    (limit) => {
+      // The emoji sits across the raw cut position for this limit.
+      const text = `${"a".repeat(limit - 5)}😀${"b".repeat(10)}`;
+      const chunks = splitTelegramChunks(text, limit);
+
+      expect(chunks.length).toBe(2);
+      expect(chunks.every((chunk) => chunk.isWellFormed())).toBe(true);
+      expect(chunks.every((chunk) => chunk.length <= limit)).toBe(true);
+      expect(chunks.join("")).toBe(text);
+    }
+  );
+
+  test("keeps every emoji whole in a long emoji run", () => {
+    const text = `a${"😀".repeat(3000)}`;
+    const chunks = splitTelegramChunks(text, 1000);
+
+    expect(chunks.every((chunk) => chunk.isWellFormed())).toBe(true);
+    expect(chunks.every((chunk) => chunk.length <= 1000)).toBe(true);
+    expect(chunks.join("")).toBe(text);
+  });
+
+  test("keeps an emoji whole when the budget is one character", () => {
+    const text = "😀".repeat(3);
+    const chunks = splitTelegramChunks(text, 5);
+
+    expect(chunks.every((chunk) => chunk.isWellFormed())).toBe(true);
+    expect(chunks.every((chunk) => chunk.length <= 5)).toBe(true);
+    expect(chunks.join("")).toBe(text);
+  });
+
+  test("keeps an emoji whole at a hard cut inside a code fence", () => {
+    const code = `${"a".repeat(91)}😀${"b".repeat(150)}`;
+    const chunks = splitTelegramChunks(`\`\`\`\n${code}\n\`\`\``, 100);
+
+    expect(chunks.length).toBeGreaterThan(1);
+    expect(chunks.every((chunk) => chunk.isWellFormed())).toBe(true);
+    expect(chunks.every((chunk) => chunk.length <= 100)).toBe(true);
+    expect(chunks.join("").replaceAll("`", "").replaceAll("\n", "")).toBe(code);
   });
 
   test("splits at a space when a paragraph has no newline", () => {

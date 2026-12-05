@@ -71,6 +71,32 @@ describe("createTelegramOutboundAdapter", () => {
     });
   });
 
+  test("keeps an emoji whole when a long message is split", async () => {
+    await useTempHome(async () => {
+      const calls: JsonObject[] = [];
+
+      const adapter = createTelegramOutboundAdapter({
+        fetchImpl: asTestFetch(async (_input, init) => {
+          calls.push(parseJsonObject(String(init?.body)));
+
+          return new Response("ok", { status: 200 });
+        }),
+      });
+
+      const text = `${"a".repeat(4091)}😀${"b".repeat(10)}`;
+
+      await expect(
+        adapter.send({ ...owner, chatIds: [1001], text })
+      ).resolves.toEqual({ ok: true });
+
+      const sent = calls.map((call) => String(call.text));
+
+      expect(sent).toHaveLength(2);
+      expect(sent.every((part) => part.isWellFormed())).toBe(true);
+      expect(sent.join("")).toBe(text);
+    });
+  });
+
   test("sends to a topic when topicId is provided", async () => {
     await useTempHome(async () => {
       const calls: JsonObject[] = [];
