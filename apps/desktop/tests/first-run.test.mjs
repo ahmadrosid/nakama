@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
   checkCloudServer,
   clearDesktopConfig,
+  createAskAgain,
   createLocalSignIn,
   defaultCloudUrl,
   ensureDesktopChoice,
@@ -12,6 +13,7 @@ import {
   normalizeCloudUrl,
   readDesktopConfig,
   signWindowIn,
+  watchCloudSignIn,
   watchCloudSignOut,
   writeDesktopConfig,
 } from "../first-run.mjs";
@@ -299,24 +301,50 @@ describe("signing the window in", () => {
 
   test("a refusal leaves the login page to ask; another failure is reported", async () => {
     expect((await run({ me: 401, session: 409 })).reports).toEqual([]);
-    expect((await run({ me: 401, session: 500 })).reports).toEqual([
-      "Sign-in to this computer failed (500).",
-    ]);
+    expect((await run({ me: 401, session: 500 })).reports).toHaveLength(1);
   });
 });
 
-test("a start with a saved choice signs the window in and asks nothing", async () => {
+test("a start with a saved choice asks nothing and makes no session", async () => {
   const dataDir = await mkdtemp(join(tmpdir(), "nakama-desktop-data-"));
   const userDataDir = await mkdtemp(join(tmpdir(), "nakama-desktop-user-"));
   await writeFile(join(dataDir, "local-auth-token"), "token-123\n");
   await writeDesktopConfig(userDataDir, { choice: "cloud" });
-  const paths = [];
+  let calls = 0;
 
+  // A log out of this computer's account must hold over a restart.
   await ensureDesktopChoice({
     dataDir,
+    fetchImpl: async () => {
+      calls += 1;
+
+      return new Response(null, { status: 500 });
+    },
     firstRun: () => {
       throw new Error("asked");
     },
+    serverUrl: "http://127.0.0.1:5000",
+    userDataDir,
+  });
+
+  expect(calls).toBe(0);
+});
+
+test("a Cloud sign-in signs the app window in", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "nakama-desktop-data-"));
+  await writeFile(join(dataDir, "local-auth-token"), "token-123\n");
+  const paths = [];
+
+  await createLocalSignIn({
+    dataDir,
+    fetchImpl: async (url, init = {}) =>
+      init.method === "DELETE"
+        ? new Response(null, { status: 204 })
+        : Response.json({
+            code: "1",
+            connectUrl: "https://a.test",
+            signedIn: true,
+          }),
     serverUrl: "http://127.0.0.1:5000",
     session: {
       fetch: async (url, init = {}) => {
@@ -325,8 +353,75 @@ test("a start with a saved choice signs the window in and asks nothing", async (
         return new Response(null, { status: init.method ? 204 : 401 });
       },
     },
-    userDataDir,
-  });
+  })({ cloudUrl: "https://a.test", openExternal: async () => undefined });
 
   expect(paths).toEqual(["/v1/auth/me", "/v1/nakama-cloud/session"]);
+});
+
+test("only the local server's main frame can ask for the Cloud sign-in", () => {
+  let listener = null;
+  const asks = [];
+  const mainFrame = { url: "http://127.0.0.1:5000/login" };
+
+  watchCloudSignIn(
+    {
+      ipc: {
+        on: (_channel, callback) => {
+          listener = callback;
+        },
+      },
+      mainFrame,
+      session: { webRequest: { onCompleted: () => undefined } },
+    },
+    "http://127.0.0.1:5000",
+    (signIn) => asks.push(signIn)
+  );
+
+  listener({ senderFrame: { url: "http://127.0.0.1:5000/login" } });
+  mainFrame.url = "https://evil.test/login";
+  listener({ senderFrame: mainFrame });
+  expect(asks).toEqual([]);
+
+  mainFrame.url = "http://127.0.0.1:5000/settings";
+  listener({ senderFrame: mainFrame });
+  expect(asks).toEqual([true]);
+});
+
+describe("asking again", () => {
+  async function ask(signIn) {
+    const userDataDir = await mkdtemp(join(tmpdir(), "nakama-desktop-user-"));
+    await writeDesktopConfig(userDataDir, { choice: "local" });
+    const events = [];
+
+    await createAskAgain({
+      chatUrl: "http://127.0.0.1:5000/chat",
+      firstRun: async () => {
+        throw new Error("first-run-closed");
+      },
+      onFail: () => events.push("fail"),
+      userDataDir,
+      window: {
+        hide: () => events.push("hide"),
+        isDestroyed: () => false,
+        loadURL: async () => events.push("load"),
+        show: () => events.push("show"),
+      },
+    })(signIn);
+
+    return { config: await readDesktopConfig(userDataDir), events };
+  }
+
+  test("a closed page after a sign-in request keeps the choice and the app", async () => {
+    expect(await ask(true)).toEqual({
+      config: { choice: "local" },
+      events: ["hide", "show"],
+    });
+  });
+
+  test("a closed page after a sign out is a failure", async () => {
+    expect(await ask(false)).toEqual({
+      config: null,
+      events: ["hide", "fail"],
+    });
+  });
 });

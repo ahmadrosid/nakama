@@ -21,7 +21,7 @@ import {
   shell,
 } from "electron";
 import {
-  clearDesktopConfig,
+  createAskAgain,
   createLocalSignIn,
   ensureDesktopChoice,
   runFirstRun,
@@ -667,39 +667,27 @@ if (!process.argv.includes("--smoke-test")) {
           dataDir,
           firstRun,
           serverUrl: localServer.url,
-          session: session.defaultSession,
           userDataDir,
         });
 
         const window = await createWindow(chatUrl);
-        let asking = false;
 
-        const askAgain = async () => {
-          if (asking || window.isDestroyed()) {
-            return;
-          }
-
-          asking = true;
-          window.hide();
-
-          try {
-            await clearDesktopConfig(userDataDir);
-            await firstRun();
-            await window.loadURL(chatUrl);
-            window.show();
-          } catch (error) {
+        const askAgain = createAskAgain({
+          chatUrl,
+          firstRun,
+          onFail: (error) => {
             if (error.message !== "first-run-closed") {
               dialog.showErrorBox("Cannot open Nakama", error.message);
             }
 
             app.quit();
-          } finally {
-            asking = false;
-          }
-        };
+          },
+          userDataDir,
+          window,
+        });
 
-        watchCloudSignIn(window.webContents, localServer.url, () => {
-          void askAgain();
+        watchCloudSignIn(window.webContents, localServer.url, (signIn) => {
+          void askAgain(signIn);
         });
 
         return window;

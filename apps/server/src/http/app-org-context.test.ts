@@ -500,11 +500,12 @@ test("the desktop's Cloud status works for a local token in two or more orgs", a
 test("Nakama Desktop signs its window in only for a one-person install signed in to Cloud", async () => {
   const options = createServerOptions();
   let signedIn = false;
+  let needsSignIn = false;
 
   options.agent.nakamaCloudStatus = () => ({
     account: signedIn ? "ada@example.com" : null,
     cloudUrl: signedIn ? "https://withnakama.com" : null,
-    needsSignIn: false,
+    needsSignIn,
     orgName: null,
     otherProviders: 0,
     signedIn,
@@ -540,7 +541,12 @@ test("Nakama Desktop signs its window in only for a one-person install signed in
     signedIn = false;
     expect((await ask()).status).toBe(409);
 
+    // The cloud removed this computer: the saved account is not enough.
     signedIn = true;
+    needsSignIn = true;
+    expect((await ask()).status).toBe(409);
+
+    needsSignIn = false;
     const response = await ask();
 
     expect(response.status).toBe(204);
@@ -557,6 +563,30 @@ test("Nakama Desktop signs its window in only for a one-person install signed in
 
     expect(me.status).toBe(200);
     expect(await me.json()).toMatchObject({ email: "ada@example.com" });
+
+    // An account with MFA keeps its own sign-in.
+    const ada = await options.databaseAdapter.getUserByEmail("ada@example.com");
+
+    if (!ada) {
+      throw new Error("The person is missing.");
+    }
+
+    const setMfa = (enabled: boolean) =>
+      options.databaseAdapter.updateUserMfa(
+        ada.id,
+        {
+          enabled,
+          mfaTotpLastStep: null,
+          pendingTotpSecretEnc: null,
+          totpSecretEnc: enabled ? "secret" : null,
+        },
+        new Date().toISOString()
+      );
+
+    await setMfa(true);
+    expect((await ask()).status).toBe(409);
+    await setMfa(false);
+    expect((await ask()).status).toBe(204);
 
     // A second person: the app cannot know whose account to open.
     await createPlatformAdminUser(

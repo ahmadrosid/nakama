@@ -78,7 +78,10 @@ export function registerNakamaCloudSignInRoutes(
       return c.json({ error: "Authentication not configured" }, 500);
     }
 
-    if (!agent.nakamaCloudStatus().signedIn) {
+    const cloud = agent.nakamaCloudStatus();
+
+    // A computer the cloud removed is still saved, but it is not signed in.
+    if (!cloud.signedIn || cloud.needsSignIn) {
       return c.json({ error: "Sign in to Nakama Cloud first." }, 409);
     }
 
@@ -89,10 +92,13 @@ export function registerNakamaCloudSignInRoutes(
     const [person] = people;
 
     // With two or more people, the app cannot know whose account to open.
+    // An account with MFA or a passkey keeps its own sign-in.
     if (
       !person ||
       people.length !== 1 ||
-      (await databaseAdapter.countHumanUsers()) !== 1
+      (await databaseAdapter.countHumanUsers()) !== 1 ||
+      person.mfaEnabled ||
+      (await databaseAdapter.listPasskeys(person.id)).length > 0
     ) {
       return c.json({ error: "Sign in with this computer's account." }, 409);
     }
