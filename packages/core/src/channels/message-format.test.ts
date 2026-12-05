@@ -43,6 +43,25 @@ describe("splitTelegramChunks", () => {
     expect(chunks.join("")).toBe(text);
   });
 
+  test("keeps an emoji whole when the budget is one character", () => {
+    const text = "😀".repeat(3);
+    const chunks = splitTelegramChunks(text, 5);
+
+    expect(chunks.every((chunk) => chunk.isWellFormed())).toBe(true);
+    expect(chunks.every((chunk) => chunk.length <= 5)).toBe(true);
+    expect(chunks.join("")).toBe(text);
+  });
+
+  test("keeps an emoji whole at a hard cut inside a code fence", () => {
+    const code = `${"a".repeat(91)}😀${"b".repeat(150)}`;
+    const chunks = splitTelegramChunks(`\`\`\`\n${code}\n\`\`\``, 100);
+
+    expect(chunks.length).toBeGreaterThan(1);
+    expect(chunks.every((chunk) => chunk.isWellFormed())).toBe(true);
+    expect(chunks.every((chunk) => chunk.length <= 100)).toBe(true);
+    expect(chunks.join("").replaceAll("`", "").replaceAll("\n", "")).toBe(code);
+  });
+
   test("splits at a space when a paragraph has no newline", () => {
     const words = Array.from({ length: 100 }, (_, index) => `word${index}`);
     const chunks = splitTelegramChunks(words.join(" "), 60);

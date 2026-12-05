@@ -166,7 +166,13 @@ describe("splitTelegramRichChunks", () => {
     const text = `${"a".repeat(995)}😀${"b".repeat(10)}`;
     const chunks = splitTelegramRichChunks(text, 1000);
 
+    expect(chunks.length).toBe(2);
     expect(chunks.every((chunk) => chunk.isWellFormed())).toBe(true);
+
+    for (const chunk of chunks) {
+      expect(renderTelegramRichText(chunk).length).toBeLessThanOrEqual(1000);
+    }
+
     expect(chunks.join("")).toBe(text);
   });
 
