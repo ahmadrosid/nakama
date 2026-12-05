@@ -16,14 +16,12 @@ import {
   DEFAULT_CONNECTION_CONFIG,
   DisconnectReason,
   extractMessageContent,
-  fetchLatestBaileysVersion,
   getContentType,
   jidDecode,
   jidEncode,
   makeWASocket,
   proto,
   type WASocket,
-  type WAVersion,
 } from "@whiskeysockets/baileys";
 import { usePrivateMultiFileAuthState } from "./auth-state";
 import { createBaileysLogger } from "./baileys-logger";
@@ -36,6 +34,7 @@ import {
   type WhatsAppInboundChat,
 } from "./inbound-message";
 import { maskWhatsAppJid } from "./log-metadata";
+import { getWhatsAppWebVersion, refuseWhatsAppWebVersion } from "./web-version";
 
 /** Optional verbose channel worker logging (per-message structural info). */
 function isChannelDebugEnabled(): boolean {
@@ -48,6 +47,8 @@ export interface WhatsAppSocketDeps {
   onLinkRejected?: (message: string, owner: ChannelOwner | null) => void;
   onMessage: (data: WhatsAppInboundChat) => Promise<void>;
   onQr?: (qr: string, generation: number) => void;
+  /** WhatsApp keeps refusing this client; reconnecting alone may not help. */
+  onRefused?: () => void;
   orgId?: ChannelConfigScope;
 }
 
@@ -66,77 +67,11 @@ interface DisconnectDiagnostic {
 
 type DisconnectDiagnosticValue = DisconnectDiagnostic | string;
 
-const VERSION_LOOKUP_TIMEOUT_MS = 5000;
+// WhatsApp's connection failure for a client version it does not accept.
+const VERSION_REFUSED_STATUS = 405;
 
-// WhatsApp Web moves on while a host runs for weeks; a failed lookup retries sooner.
-const VERSION_CACHE_MS = 6 * 60 * 60 * 1000;
-
-const VERSION_RETRY_MS = 5 * 60 * 1000;
-
-let cachedWebVersion:
-  | { expiresAt: number; version: Promise<WAVersion | undefined> }
-  | undefined;
-
-/**
- * WhatsApp rejects links from a stale client version, and the version Baileys
- * ships with goes stale. Returns undefined to keep Baileys' default.
- */
-async function lookupWhatsAppWebVersion(): Promise<WAVersion | undefined> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-
-  try {
-    const result = await Promise.race([
-      fetchLatestBaileysVersion(),
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(
-          () =>
-            reject(new Error(`timed out after ${VERSION_LOOKUP_TIMEOUT_MS}ms`)),
-          VERSION_LOOKUP_TIMEOUT_MS
-        );
-      }),
-    ]);
-
-    if (result.error) {
-      throw result.error;
-    }
-
-    return result.version;
-  } catch (error) {
-    console.warn(
-      `WhatsApp Web version lookup failed; using the Baileys default: ${
-        error instanceof Error ? error.message : String(error)
-      }`
-    );
-
-    return undefined;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-/** Shared by every start and reconnect in this process until it expires. */
-function getWhatsAppWebVersion(): Promise<WAVersion | undefined> {
-  if (cachedWebVersion && Date.now() < cachedWebVersion.expiresAt) {
-    return cachedWebVersion.version;
-  }
-
-  const entry = {
-    expiresAt: Number.POSITIVE_INFINITY,
-    version: lookupWhatsAppWebVersion(),
-  };
-
-  cachedWebVersion = entry;
-  void entry.version.then((version) => {
-    entry.expiresAt =
-      Date.now() + (version ? VERSION_CACHE_MS : VERSION_RETRY_MS);
-  });
-
-  return entry.version;
-}
-
-export function resetWhatsAppWebVersionForTests(): void {
-  cachedWebVersion = undefined;
-}
+// One refusal can be a version that just retired; the next has a fresh lookup.
+const REFUSALS_BEFORE_REPORT = 2;
 
 /**
  * Writes and clears the QR file in call order, so a late write cannot land
@@ -177,6 +112,7 @@ export async function createWhatsAppSocket(
   let stopped = false;
   let generation = 0;
   let reconnectAttempt = 0;
+  let refusals = 0;
   let loggedMissingTextPayload = false;
   const baileysLogger = createBaileysLogger();
 
@@ -192,11 +128,14 @@ export async function createWhatsAppSocket(
         return;
       }
 
-      const version = await getWhatsAppWebVersion();
+      const versionEntry = getWhatsAppWebVersion();
+      const lookedUp = await versionEntry.version;
 
       if (stopped) {
         return;
       }
+
+      const version = lookedUp ?? DEFAULT_CONNECTION_CONFIG.version;
 
       const myGen = ++generation;
       const previous = socket;
@@ -281,7 +220,7 @@ export async function createWhatsAppSocket(
           syncType === proto.HistorySync.HistorySyncType.NON_BLOCKING_DATA ||
           syncType === proto.HistorySync.HistorySyncType.INITIAL_STATUS_V3,
         syncFullHistory: false,
-        version: version ?? DEFAULT_CONNECTION_CONFIG.version,
+        version,
       });
 
       if (myGen !== generation || stopped) {
@@ -302,11 +241,13 @@ export async function createWhatsAppSocket(
         const { connection, lastDisconnect, qr } = update;
 
         if (qr) {
+          refusals = 0;
           deps.onQr?.(qr, myGen);
         }
 
         if (connection === "open") {
           reconnectAttempt = 0;
+          refusals = 0;
           const me = state.creds.me;
 
           if (me?.id) {
@@ -353,6 +294,15 @@ export async function createWhatsAppSocket(
             | undefined;
 
           const statusCode = error?.output?.statusCode;
+
+          if (statusCode === VERSION_REFUSED_STATUS) {
+            refuseWhatsAppWebVersion(version, versionEntry);
+            refusals += 1;
+
+            if (refusals >= REFUSALS_BEFORE_REPORT) {
+              deps.onRefused?.();
+            }
+          }
 
           const shouldReconnect =
             statusCode !== DisconnectReason.loggedOut && !stopped;

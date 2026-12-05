@@ -8,6 +8,10 @@ import { discoverSkillDirectory } from "../discover";
 import { readBundledSkillMarkdown } from "./index";
 import { ensureBundledSkillFiles } from "./install";
 
+// spawnSync blocks the worker, so the test timeout cannot stop a child that
+// does not exit. This fails the test instead of hanging the shard.
+const SPAWN_TIMEOUT_MS = 30_000;
+
 describe("ensureBundledSkillFiles", () => {
   let configDir: string;
 
@@ -44,7 +48,7 @@ describe("ensureBundledSkillFiles", () => {
 
     const run = Bun.spawnSync(
       ["bun", script, "standup-digest", "Standup Digest", "summarize"],
-      { cwd: workspace }
+      { cwd: workspace, timeout: SPAWN_TIMEOUT_MS }
     );
 
     expect(run.exitCode).toBe(0);
@@ -69,6 +73,7 @@ describe("ensureBundledSkillFiles", () => {
 
     const again = Bun.spawnSync(["bun", script, "standup-digest", "Again"], {
       cwd: workspace,
+      timeout: SPAWN_TIMEOUT_MS,
     });
 
     expect(again.exitCode).toBe(1);
@@ -92,6 +97,7 @@ describe("ensureBundledSkillFiles", () => {
     const run = (script: string, ...args: string[]) =>
       Bun.spawnSync(["bun", join(scripts, script), ...args], {
         cwd: workspace,
+        timeout: SPAWN_TIMEOUT_MS,
       });
 
     expect(
@@ -144,6 +150,7 @@ describe("ensureBundledSkillFiles", () => {
       ["bun", script, "book-log", "Book Log", "--data"],
       {
         cwd: workspace,
+        timeout: SPAWN_TIMEOUT_MS,
       }
     );
 
@@ -219,6 +226,7 @@ describe("ensureBundledSkillFiles", () => {
     const run = (script: string, ...args: string[]) =>
       Bun.spawnSync(["bun", join(scripts, script), ...args], {
         cwd: workspace,
+        timeout: SPAWN_TIMEOUT_MS,
       });
 
     expect(
@@ -294,6 +302,7 @@ describe("ensureBundledSkillFiles", () => {
     const run = (script: string, ...args: string[]) =>
       Bun.spawnSync(["bun", join(scripts, script), ...args], {
         cwd: workspace,
+        timeout: SPAWN_TIMEOUT_MS,
       });
 
     expect(

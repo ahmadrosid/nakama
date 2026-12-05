@@ -400,6 +400,7 @@ import {
 import type { LlmUsageTracker } from "./llm-usage-tracker";
 import { type ManagedSecrets, providerSecretEnvNames } from "./managed-secrets";
 import type { McpClientManager } from "./mcp-client-manager";
+import { fetchNotLinkLocal } from "./mcp-fetch";
 import type { McpService } from "./mcp-service";
 import { buildMcpToolDefinitions } from "./mcp-tool-bridge";
 import { MemoryBackendService } from "./memory-backend-service";
@@ -552,7 +553,7 @@ async function checkApiKey(
   let response: Response;
 
   try {
-    response = await fetch(check.url, {
+    response = await fetchNotLinkLocal(check.url, {
       headers: check.headers,
       signal: AbortSignal.timeout(API_KEY_CHECK_TIMEOUT_MS),
     });

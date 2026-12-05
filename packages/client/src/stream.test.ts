@@ -29,6 +29,22 @@ describe("readStreamEvents", () => {
     ).resolves.toBe("ok");
   });
 
+  test("reads CRLF events when the delimiter spans chunks", async () => {
+    const deltas: string[] = [];
+
+    const reply = await readStreamEvents(
+      streamFromChunks([
+        'data: {"type":"chunk","delta":"hello"}\r',
+        "\n\r",
+        '\ndata: {"type":"done","reply":"hello world"}\r\n\r\n',
+      ]),
+      { onChunk: (delta) => deltas.push(delta) }
+    );
+
+    expect(deltas).toEqual(["hello"]);
+    expect(reply).toBe("hello world");
+  });
+
   test("passes the done event's reply to onDone", async () => {
     const replies: string[] = [];
 
