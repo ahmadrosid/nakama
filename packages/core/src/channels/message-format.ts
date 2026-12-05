@@ -106,7 +106,21 @@ function findSplitIndex(text: string, budget: number): number {
 
   const splitAt = Math.max(newline, text.lastIndexOf(" ", budget));
 
-  return splitAt > 0 ? splitAt : budget;
+  if (splitAt > 0) {
+    return splitAt;
+  }
+
+  // A hard cut must not divide a surrogate pair (an emoji, for example).
+  const cutsPair =
+    budget > 1 &&
+    isSurrogate(text.charCodeAt(budget - 1), 0xd8_00) &&
+    isSurrogate(text.charCodeAt(budget), 0xdc_00);
+
+  return cutsPair ? budget - 1 : budget;
+}
+
+function isSurrogate(code: number, start: number): boolean {
+  return code >= start && code < start + 0x4_00;
 }
 
 /** Fence opening line still open after `body`, or null when closed. */

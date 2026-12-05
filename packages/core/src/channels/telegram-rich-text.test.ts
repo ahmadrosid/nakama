@@ -162,6 +162,14 @@ describe("renderTelegramRichText", () => {
 });
 
 describe("splitTelegramRichChunks", () => {
+  test("keeps an emoji whole at a hard cut", () => {
+    const text = `${"a".repeat(995)}😀${"b".repeat(10)}`;
+    const chunks = splitTelegramRichChunks(text, 1000);
+
+    expect(chunks.every((chunk) => chunk.isWellFormed())).toBe(true);
+    expect(chunks.join("")).toBe(text);
+  });
+
   test("keeps each rendered chunk under the limit", () => {
     const rows = Array.from(
       { length: 200 },
