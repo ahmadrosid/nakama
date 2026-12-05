@@ -232,6 +232,10 @@ export function isProviderConfigured(
     return isChatgptProviderConnected(active);
   }
 
+  if (active.type === "nakama_cloud") {
+    return Boolean(active.baseUrl?.trim() && active.nakamaCloud);
+  }
+
   if (active.type === "openai_compatible") {
     return Boolean(active.baseUrl?.trim() && active.label.trim());
   }

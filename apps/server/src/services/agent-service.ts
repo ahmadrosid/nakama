@@ -723,7 +723,10 @@ export class AgentService {
     );
     this.orgMemoryTools = createOrgMemoryTools(this.getOrgMemoryService());
     this._providerConfigured =
-      isProviderConfigured(userConfig) && provider !== null;
+      isProviderConfigured(userConfig) &&
+      (provider !== null ||
+        (this.nakamaCloud !== null &&
+          getActiveProviderInstance(userConfig)?.type === "nakama_cloud"));
   }
 
   private llmTurnQuotaCheckerFor(orgId: string | undefined) {

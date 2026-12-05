@@ -194,6 +194,18 @@ async function run() {
     await window.webContents.executeJavaScript("document.cookie"),
     ""
   );
+
+  const cloudSignIn = new Promise((resolve) =>
+    window.webContents.ipc.once("nakama:cloud-sign-in", resolve)
+  );
+
+  assert.equal(
+    await window.webContents.executeJavaScript(
+      "window.dispatchEvent(new Event('nakama:cloud-sign-in')); document.documentElement.dataset.desktopCloud"
+    ),
+    "1"
+  );
+  await cloudSignIn;
   assert.equal(
     (await window.webContents.session.cookies.get({ url }))[0].value,
     "test-only"
