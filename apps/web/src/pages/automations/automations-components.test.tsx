@@ -1254,6 +1254,7 @@ function webhookAutomation(
     name: "Task",
     profileId: "agent",
     prompt: "Run task",
+    runAsUserId: "user_a",
     steps: [],
     trigger,
     updatedAt: "2026-10-01T00:00:00Z",
@@ -1481,6 +1482,81 @@ test("detail panel shows the webhook URL and a new secret only once", async () =
     expect(codes()).not.toContain("new-secret-value");
   } finally {
     createSecret.mockRestore();
+    await act(async () => root.unmount());
+    container.remove();
+    queryClient.clear();
+  }
+});
+
+test("detail panel lets a person lend connections to an automation with nobody", async () => {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+
+  const unowned = {
+    ...webhookAutomation({ type: "manual" }),
+    runAsUserId: null,
+  };
+
+  const toolkits = spyOn(client, "listProfileComposioToolkits");
+
+  const update = spyOn(client, "updateAutomation").mockResolvedValue({
+    ...unowned,
+    runAsUserId: "user_a",
+  });
+
+  const gmail = {
+    assignments: [
+      {
+        allowedActions: null,
+        toolkitId: "toolkit_gmail",
+        toolkitSlug: "gmail",
+      },
+    ],
+  };
+
+  const settle = () =>
+    act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+  const button = async (automation: StoredAutomation) => {
+    queryClient.clear();
+    await renderDetailPanel(root, queryClient, automation);
+    await settle();
+
+    return buttonByLabel("Use my connections");
+  };
+
+  try {
+    toolkits.mockResolvedValue({ assignments: [] });
+    expect(await button(unowned)).toBeUndefined();
+
+    toolkits.mockResolvedValue(gmail);
+    expect(await button({ ...unowned, runAsUserId: "user_a" })).toBeUndefined();
+    expect(
+      await button({
+        ...unowned,
+        toolLimit: { composioToolkits: [], mcpServerIds: [], toolIds: [] },
+      })
+    ).toBeUndefined();
+
+    // A person who cannot read the agent's connectors still gets the button.
+    toolkits.mockRejectedValue(new Error("Forbidden"));
+    expect(await button(unowned)).toBeDefined();
+
+    toolkits.mockResolvedValue(gmail);
+    const lend = await button({ ...unowned, id: "other" });
+    await act(async () => lend!.click());
+    await settle();
+    expect(update).toHaveBeenCalledWith("other", { runAsMe: true });
+  } finally {
+    toolkits.mockRestore();
+    update.mockRestore();
     await act(async () => root.unmount());
     container.remove();
     queryClient.clear();

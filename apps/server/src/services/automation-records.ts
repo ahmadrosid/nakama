@@ -15,6 +15,7 @@ import {
 import type { DatabaseAdapter } from "@nakama/db";
 import { z } from "zod";
 import type { AutomationServiceOptions } from "./automation-options";
+import type { ProfileAccess } from "./automation-profile-access";
 
 const DeliveryStatusSchema = z.enum(["sent", "failed", "skipped"]).nullish();
 
@@ -273,4 +274,49 @@ export function encryptWebhookSecret(
 
     throw error;
   }
+}
+
+/**
+ * Whoever changes what a run does lends their Composio sign-ins, so nobody can
+ * steer another person's accounts. A pause, rename, or new schedule keeps the
+ * current person. The runner saves with no access.
+ */
+export async function nextRunAsUserId(
+  db: DatabaseAdapter,
+  orgId: string,
+  existing: StoredAutomation,
+  next: Pick<
+    StoredAutomation,
+    "delivery" | "profileId" | "prompt" | "trigger"
+  > & {
+    limitChanged: boolean;
+  },
+  runAsMe?: boolean,
+  access?: ProfileAccess
+): Promise<string | null | undefined> {
+  if (!access) {
+    return existing.runAsUserId;
+  }
+
+  const steers =
+    next.prompt !== existing.prompt ||
+    next.profileId !== existing.profileId ||
+    JSON.stringify(next.delivery) !== JSON.stringify(existing.delivery) ||
+    next.limitChanged ||
+    (next.trigger.type === "webhook" && existing.trigger.type !== "webhook");
+
+  if (steers) {
+    return access.userId ?? null;
+  }
+
+  if (!(runAsMe && access.userId)) {
+    return existing.runAsUserId;
+  }
+
+  // runAsMe fills an empty place only, so it cannot take a webhook from its holder.
+  const holder =
+    existing.runAsUserId &&
+    (await db.getOrgMember(orgId, existing.runAsUserId));
+
+  return holder ? existing.runAsUserId : access.userId;
 }

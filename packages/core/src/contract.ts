@@ -1652,6 +1652,8 @@ export interface UpdateAutomationRequest {
   name?: string;
   profileId?: string;
   prompt?: string;
+  /** Runs use the caller's Composio sign-ins, if no org member lends theirs now. */
+  runAsMe?: boolean;
   /** null removes the limit. */
   toolLimit?: AutomationToolLimit | null;
   trigger?: AutomationTrigger;
