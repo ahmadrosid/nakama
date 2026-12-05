@@ -1,6 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { NakamaApiError, type StreamEvent } from "@nakama/core";
 import type { StoredSessionRecord } from "@nakama/db";
+import { PROVIDER_SIGN_IN_EXPIRED_CODE } from "../providers/chatgpt/oauth";
 import { createOpenAICompatibleProvider } from "../providers/openai-compatible";
 import { asTestFetch, streamFromChunks } from "../providers/test-helpers";
 import { SessionTurnRegistry } from "./session-turn-registry";
@@ -232,6 +233,19 @@ describe("TurnRunner", () => {
 
     expect(await run()).toMatchObject({ reason: "failed", status: 403 });
     expect(reported).toHaveLength(0);
+  });
+
+  test("an expired provider sign-in is reported and keeps its status", async () => {
+    const { fake } = chat(async () => {
+      throw new NakamaApiError("Sign-in expired", 400, undefined, undefined, {
+        code: PROVIDER_SIGN_IN_EXPIRED_CODE,
+      });
+    });
+
+    const { reported, run } = setup(fake);
+
+    expect(await run()).toMatchObject({ reason: "failed", status: 400 });
+    expect(reported).toHaveLength(1);
   });
 
   test("a prepare failure rejects the start and frees the lock", async () => {

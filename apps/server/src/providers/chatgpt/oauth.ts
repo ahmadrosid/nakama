@@ -23,8 +23,21 @@ const CHATGPT_DEVICE_REDIRECT_URI =
 
 export const CHATGPT_JWT_CLAIM_PATH = "https://api.openai.com/auth";
 
-const CHATGPT_SIGN_IN_EXPIRED_MESSAGE =
-  "ChatGPT sign-in expired. Reconnect in Settings → AI Providers (/settings/providers).";
+/**
+ * Marks a 4xx that is the install's fault, not the member's: the saved provider
+ * sign-in is dead, so every turn on it fails until an admin reconnects.
+ */
+export const PROVIDER_SIGN_IN_EXPIRED_CODE = "provider_sign_in_expired";
+
+function signInExpiredError(): NakamaApiError {
+  return new NakamaApiError(
+    "ChatGPT sign-in expired. Reconnect in Settings → AI Providers (/settings/providers).",
+    400,
+    undefined,
+    undefined,
+    { code: PROVIDER_SIGN_IN_EXPIRED_CODE }
+  );
+}
 
 const CHATGPT_DEVICE_CODE_TIMEOUT_MS = 15 * 60 * 1000;
 
@@ -145,7 +158,7 @@ async function readTokenResponse(
     (response.status === 400 || response.status === 401)
   ) {
     await response.body?.cancel();
-    throw new NakamaApiError(CHATGPT_SIGN_IN_EXPIRED_MESSAGE, 400);
+    throw signInExpiredError();
   }
 
   if (!response.ok) {
@@ -379,7 +392,7 @@ export async function fetchChatgptCodexModels(
     try {
       refreshed = await refreshChatgptOAuthToken(oauth.refreshToken);
     } catch {
-      throw new NakamaApiError(CHATGPT_SIGN_IN_EXPIRED_MESSAGE, 400);
+      throw signInExpiredError();
     }
 
     await onTokenRefresh(refreshed);
@@ -388,7 +401,7 @@ export async function fetchChatgptCodexModels(
 
   if (response.status === 401) {
     await response.body?.cancel();
-    throw new NakamaApiError(CHATGPT_SIGN_IN_EXPIRED_MESSAGE, 400);
+    throw signInExpiredError();
   }
 
   if (!response.ok) {

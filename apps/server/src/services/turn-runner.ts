@@ -13,6 +13,7 @@ import {
 } from "@nakama/core";
 import type { StoredSessionRecord } from "@nakama/db";
 import { z } from "zod";
+import { PROVIDER_SIGN_IN_EXPIRED_CODE } from "../providers/chatgpt/oauth";
 import { sessionKind } from "./session-runtime";
 import {
   type SessionTurnRegistry,
@@ -385,9 +386,15 @@ export class TurnRunner {
       const cancelled = signal.aborted && timedOut === null;
 
       // A 504 timeout is exactly what an operator needs, so only a 4xx
-      // refusal and a cancel go unreported.
+      // refusal and a cancel go unreported. A dead provider sign-in is a 4xx
+      // the member cannot fix, so it is reported too.
       if (
-        !(cancelled || (error instanceof NakamaApiError && error.status < 500))
+        !(
+          cancelled ||
+          (error instanceof NakamaApiError &&
+            error.status < 500 &&
+            error.code !== PROVIDER_SIGN_IN_EXPIRED_CODE)
+        )
       ) {
         void this.report(error, { kind: "turn", source: "server" });
       }
