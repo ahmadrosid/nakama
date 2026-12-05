@@ -334,13 +334,22 @@ export async function resolveAuthConfigId(
     toolkit: slug,
   });
 
-  const existingId =
-    listed.items.find((item) => item.id && item.isComposioManaged === false)
-      ?.id ?? listed.items.find((item) => item.id)?.id;
+  const existing =
+    listed.items.find((item) => item.id && item.isComposioManaged === false) ??
+    listed.items.find((item) => item.id);
 
-  if (existingId) {
-    return existingId;
+  if (existing?.id) {
+    console.info(
+      `[composio] ${slug} uses ${existing.isComposioManaged === false ? "custom" : "managed"} auth config ${existing.id} (${listed.items.length} found)`
+    );
+
+    return existing.id;
   }
+
+  // An admin who made a custom config sees here that this project has none.
+  console.info(
+    `[composio] ${slug} has no auth config in this project, asking for a managed one`
+  );
 
   const created = await composio.authConfigs.create(slug);
 
