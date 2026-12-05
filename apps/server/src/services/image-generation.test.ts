@@ -41,7 +41,7 @@ const gatewayConfig = (overrides?: Partial<UserConfig>): UserConfig => ({
     ...openaiConfig().providers,
     {
       apiKey: "gateway-key",
-      baseUrl: "https://gateway.example/v1/",
+      baseUrl: "https://203.0.113.10/v1/",
       createdAt: "2026-01-01T00:00:00.000Z",
       customModels: [
         {
@@ -130,7 +130,7 @@ describe("resolveImageGenerationSelection", () => {
 
     expect(resolved?.instance.id).toBe("p-gateway");
     expect(resolved?.model).toBe("cb/gpt-image-2");
-    expect(resolved?.baseUrl).toBe("https://gateway.example/v1");
+    expect(resolved?.baseUrl).toBe("https://203.0.113.10/v1");
     expect(resolved?.apiKey).toBe("gateway-key");
   });
 
@@ -148,14 +148,14 @@ describe("resolveImageGenerationSelection", () => {
     config.providers.push({
       ...gateway,
       apiKey: "second-key",
-      baseUrl: "https://second.example/v1",
+      baseUrl: "https://203.0.113.11/v1",
       id: "p-second",
     });
     const resolved = resolveImageGenerationSelection(config, {});
 
     expect(resolved).toMatchObject({
       apiKey: "second-key",
-      baseUrl: "https://second.example/v1",
+      baseUrl: "https://203.0.113.11/v1",
       instance: { id: "p-second" },
       model: "cb/gpt-image-2",
       selection: "p-second::cb/gpt-image-2",
@@ -306,7 +306,7 @@ describe("generateImageWithOpenAI", () => {
     try {
       const result = await generateImageWithOpenAI({
         apiKey: "gateway-key",
-        baseUrl: "https://gateway.example/v1",
+        baseUrl: "https://203.0.113.10/v1",
         model: "cb/gpt-image-2",
         prompt: "a cat",
       });
@@ -352,7 +352,7 @@ describe("generateImageWithOpenAI", () => {
     try {
       const error = await generateImageWithOpenAI({
         apiKey: "gateway-key",
-        baseUrl: "https://gateway.example/v1",
+        baseUrl: "https://203.0.113.10/v1",
         prompt: "a cat",
       }).catch((cause: unknown) => cause);
 
