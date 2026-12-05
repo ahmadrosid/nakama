@@ -339,16 +339,20 @@ export async function resolveAuthConfigId(
     listed.items.find((item) => item.id);
 
   if (existing?.id) {
-    console.info(
-      `[composio] ${slug} uses ${existing.isComposioManaged === false ? "custom" : "managed"} auth config ${existing.id} (${listed.items.length} found)`
-    );
+    let kind = "unknown-type";
+
+    if (existing.isComposioManaged !== undefined) {
+      kind = existing.isComposioManaged ? "managed" : "custom";
+    }
+
+    console.info(`[composio] ${slug} uses ${kind} auth config ${existing.id}`);
 
     return existing.id;
   }
 
-  // An admin who made a custom config sees here that this project has none.
+  // The list leaves out disabled configs, so "enabled" keeps the line true.
   console.info(
-    `[composio] ${slug} has no auth config in this project, asking for a managed one`
+    `[composio] ${slug} has no enabled auth config in this project, asking for a managed one`
   );
 
   const created = await composio.authConfigs.create(slug);
