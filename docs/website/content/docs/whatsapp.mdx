@@ -64,7 +64,7 @@ This keeps replies readable in WhatsApp without depending on web-style Markdown 
 ### 1. Enable WhatsApp in Nakama
 
 1. Sign in as an organization admin or platform admin
-2. Select the organization, then open **Agent → your agent → Channels → WhatsApp**
+2. Select the organization, then open **Agent → your agent → General → Channels → WhatsApp**
 3. Check that you opened the agent you want to connect
 4. Click **Connect WhatsApp**
 
@@ -72,7 +72,7 @@ The channel settings route is `/profiles/:profileId/channels/whatsapp`.
 
 ### 2. Start the bridge
 
-Use the bridge's **Start** control in **Agent → your agent → Channels → WhatsApp**. Repeat these steps for another agent with a different WhatsApp account.
+Use the bridge's **Start** control in **Agent → your agent → General → Channels → WhatsApp**. Repeat these steps for another agent with a different WhatsApp account.
 
 ### 3. Link your WhatsApp account
 
@@ -80,7 +80,7 @@ Nakama supports two ways to link:
 
 #### Option A: pairing code
 
-1. In **Agent → your agent → Channels → WhatsApp**, generate or copy the pairing code
+1. In **Agent → your agent → General → Channels → WhatsApp**, generate or copy the pairing code
 2. Open WhatsApp on your phone
 3. Go to **Settings → Linked Devices**
 4. Choose **Link with phone number**
@@ -89,7 +89,7 @@ Nakama supports two ways to link:
 #### Option B: QR code
 
 1. Start the WhatsApp bridge
-2. Wait for the QR code to appear in **Agent → your agent → Channels → WhatsApp**
+2. Wait for the QR code to appear in **Agent → your agent → General → Channels → WhatsApp**
 3. Open WhatsApp on your phone
 4. Go to **Settings → Linked Devices**
 5. Tap **Link a Device** and scan the QR code
@@ -106,7 +106,7 @@ WhatsApp works in **private chats** and **groups**.
 - each private chat and each group keeps its own Nakama session
 - an organization-owned number stays in its owning organization; `/org` cannot switch it to another organization
 - pairing still happens in a private chat first
-- extra numbers in **Agent → your agent → Channels → WhatsApp → Allowed numbers** can also talk to the agent
+- extra numbers in **Agent → your agent → General → Channels → WhatsApp → Allowed numbers** can also talk to the agent
 - reply to another group message while mentioning Nakama includes that quoted text in the agent turn
 
 Turning off **Only reply when mentioned in groups** makes every message an eligible trigger. Use **Reply to unpaired group members** to allow senders who are not paired or listed under **Allowed numbers**.
@@ -147,15 +147,15 @@ Only successful artifact saves produce share links or attachments.
 Check:
 
 1. the Nakama server is running
-2. the WhatsApp bridge is running in the selected agent's **Agent → your agent → Channels → WhatsApp** settings
+2. the WhatsApp bridge is running in the selected agent's **Agent → your agent → General → Channels → WhatsApp** settings
 3. the WhatsApp account is linked
-4. the linked number shown in **Agent → your agent → Channels → WhatsApp** is the one you are messaging from
+4. the linked number shown in **Agent → your agent → General → Channels → WhatsApp** is the one you are messaging from
 
 ### Pairing code does not work
 
 Check these first:
 
-1. generate a fresh pairing code from **Agent → your agent → Channels → WhatsApp**
+1. generate a fresh pairing code from **Agent → your agent → General → Channels → WhatsApp**
 2. open **Settings → Linked Devices → Link with phone number**
 3. paste the latest code exactly as shown
 
@@ -165,7 +165,7 @@ If a code was already used or expired, generate a new one.
 
 If QR linking does not finish:
 
-1. use **Reconnect with QR** in **Agent → your agent → Channels → WhatsApp**
+1. use **Reconnect with QR** in **Agent → your agent → General → Channels → WhatsApp**
 2. wait for a fresh QR code
 3. scan it again from **Settings → Linked Devices**
 
@@ -183,7 +183,7 @@ The sender must be the linked WhatsApp number, or a number listed under **Agents
 
 ### Check connection ownership
 
-Open **Agent → your agent → Channels → WhatsApp** for the selected agent. Conversations always belong to this agent. **Stop** keeps its linked account. **Disconnect** removes credentials and pairings but keeps chat history. Disconnect before moving the agent to another organization. Cloning or exporting an agent does not copy its connection.
+Open **Agent → your agent → General → Channels → WhatsApp** for the selected agent. Conversations always belong to this agent. **Stop** keeps its linked account. **Disconnect** removes credentials and pairings but keeps chat history. Disconnect before moving the agent to another organization. Cloning or exporting an agent does not copy its connection.
 
 ## Existing installations
 
