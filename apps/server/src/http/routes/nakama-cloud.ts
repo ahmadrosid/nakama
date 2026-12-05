@@ -63,9 +63,6 @@ export function registerNakamaCloudSignInRoutes(
     return c.json(await agent.startNakamaCloudSignIn(request.data), 200);
   });
 
-  // After a Cloud sign-in, Nakama Desktop signs its own window in to this
-  // computer's account, so the person does not type a second password. Only
-  // the desktop's server, its local token, and an install with one person.
   app.post("/v1/nakama-cloud/session", async (c) => {
     if (
       process.env.NAKAMA_DESKTOP !== "1" ||
@@ -80,7 +77,6 @@ export function registerNakamaCloudSignInRoutes(
 
     const cloud = agent.nakamaCloudStatus();
 
-    // A computer the cloud removed is still saved, but it is not signed in.
     if (!cloud.signedIn || cloud.needsSignIn) {
       return c.json({ error: "Sign in to Nakama Cloud first." }, 409);
     }
@@ -91,8 +87,6 @@ export function registerNakamaCloudSignInRoutes(
 
     const [person] = people;
 
-    // With two or more people, the app cannot know whose account to open.
-    // An account with MFA or a passkey keeps its own sign-in.
     if (
       !person ||
       people.length !== 1 ||

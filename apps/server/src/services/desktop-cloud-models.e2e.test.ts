@@ -318,8 +318,7 @@ test("sign in from the browser, then the local agent runs bash here with the tea
     actors.find((actor) => actor.userId === member.userId)?.requestCount
   ).toBe(2);
 
-  // 4. After a restart, the saved sign-in is still a provider. The server
-  // makes its provider before the new service exists, so it passes null.
+  // 4. After a restart, the saved sign-in is still a provider.
   const restartDb = createInMemoryDatabaseAdapter();
 
   const restarted = new AgentService(

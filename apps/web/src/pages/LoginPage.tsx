@@ -282,8 +282,6 @@ function LoginFormActions({
 }) {
   const showSignInOptions = step === "credentials" && !demoLogin;
 
-  // Nakama Desktop's preload sets `html[data-desktop-cloud]` on its local
-  // server's pages, which can be after the first render.
   const [cloudSignIn, setCloudSignIn] = useState(false);
 
   useEffect(() => {
@@ -334,7 +332,6 @@ function LoginFormActions({
             <Button
               className="w-full"
               disabled={isSubmitting}
-              // The preload passes this on; the app opens its sign-in page.
               onClick={() =>
                 window.dispatchEvent(new window.Event("nakama:cloud-sign-in"))
               }

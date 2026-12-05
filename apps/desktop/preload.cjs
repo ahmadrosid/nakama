@@ -22,7 +22,6 @@ window.addEventListener("DOMContentLoaded", () => {
   // The web CSS reserves room for native window controls on this platform.
   document.documentElement.dataset.desktop = process.platform;
 
-  // Only the local server's pages can open the app's Nakama Cloud sign-in.
   if (!process.env.NAKAMA_DESKTOP_URL && window.location.protocol !== "file:") {
     document.documentElement.dataset.desktopCloud = "1";
     window.addEventListener("nakama:cloud-sign-in", () =>

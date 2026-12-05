@@ -21,7 +21,6 @@ const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 /** How long the app waits for the browser to finish Connect. */
 const SIGN_IN_WAIT_MS = 10 * 60 * 1000;
 
-/** Both requests of the window sign-in must end in this time. */
 const SIGN_WINDOW_IN_MS = 8000;
 
 export function normalizeCloudUrl(value) {
@@ -95,11 +94,6 @@ export async function clearDesktopConfig(userDataDir) {
   await rm(join(userDataDir, CONFIG_FILE), { force: true });
 }
 
-/**
- * Calls ask(true) when the local server's page asks for the Nakama Cloud
- * sign-in ("Sign in to Nakama Cloud" on the login page or in Settings), and
- * ask(false) after a sign out.
- */
 export function watchCloudSignIn(contents, serverUrl, ask) {
   watchCloudSignOut(contents.session, serverUrl, () => ask(false));
   contents.ipc.on("nakama:cloud-sign-in", (event) => {
@@ -112,12 +106,6 @@ export function watchCloudSignIn(contents, serverUrl, ask) {
   });
 }
 
-/**
- * Shows the first launch page again in place of the app window. After a sign
- * out, the saved choice is cleared and a closed page is a failure (the app
- * quits). A sign-in request keeps the choice, and a closed page brings the
- * app window back.
- */
 export function createAskAgain({
   chatUrl,
   firstRun,
@@ -295,8 +283,6 @@ export function createLocalSignIn({
         }
 
         if ((await call("/v1/nakama-cloud")).signedIn) {
-          // Only here, not at each start: a log out of this computer's
-          // account must hold until the next Cloud sign-in.
           if (session) {
             await signWindowIn({ dataDir, serverUrl, session });
           }
@@ -316,20 +302,12 @@ export function createLocalSignIn({
   };
 }
 
-/**
- * Signs the app window in to this computer's account when the computer is
- * signed in to Nakama Cloud, so the person types no second password. The
- * session's own fetch keeps the cookies the server sets. The server refuses
- * (409) without a Cloud sign-in, with two or more people, or for an account
- * with a passkey or MFA: the login page asks then.
- */
 export async function signWindowIn({
   dataDir,
   report = console.error,
   serverUrl,
   session,
 }) {
-  // A failure is not a reason to withhold the app: the login page asks.
   try {
     const signal = AbortSignal.timeout(SIGN_WINDOW_IN_MS);
 

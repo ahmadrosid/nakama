@@ -17,7 +17,6 @@ export const INSTALLATION_AUDIT_ROUTES: ReadonlyArray<
     "DELETE /v1/nakama-cloud",
     ["provider.nakama_cloud_sign_out", "provider", "nakama-cloud", null],
   ],
-  // Nakama Desktop signs its own window in without a password.
   ["POST /v1/nakama-cloud/session", ["auth.desktop_session", "user"]],
   ["POST /v1/system/upgrade", ["system.upgrade", "installation", null, null]],
   [

@@ -195,7 +195,6 @@ async function run() {
     ""
   );
 
-  // The page asks for the Nakama Cloud sign-in with an event, not an API.
   const cloudSignIn = new Promise((resolve) =>
     window.webContents.ipc.once("nakama:cloud-sign-in", resolve)
   );

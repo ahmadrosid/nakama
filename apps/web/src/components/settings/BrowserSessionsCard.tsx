@@ -213,8 +213,6 @@ export function NakamaCloudCard() {
 
   const status = statusQuery.data;
 
-  // Only Nakama Desktop on its local server can sign in: its preload sets
-  // `html[data-desktop-cloud]` there.
   const canSignIn =
     status?.signedIn || document.documentElement.dataset.desktopCloud;
 
@@ -244,8 +242,6 @@ export function NakamaCloudCard() {
         </div>
         <Button
           disabled={signOut.isPending}
-          // Nakama Desktop opens its sign-in page after a sign out, or when
-          // its preload passes this event on.
           onClick={() =>
             status.signedIn
               ? signOut.mutate()
@@ -255,6 +251,7 @@ export function NakamaCloudCard() {
           type="button"
           variant="outline"
         >
+          {/* Signing out reopens the sign-in page on Nakama Desktop. */}
           {status.signedIn
             ? status.needsSignIn
               ? "Sign in again"

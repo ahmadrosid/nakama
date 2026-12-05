@@ -722,8 +722,6 @@ export class AgentService {
       }
     );
     this.orgMemoryTools = createOrgMemoryTools(this.getOrgMemoryService());
-    // The caller made `provider` before this service registered the Nakama
-    // Cloud sign-in above, so a saved Cloud default is null there.
     this._providerConfigured =
       isProviderConfigured(userConfig) &&
       (provider !== null ||
