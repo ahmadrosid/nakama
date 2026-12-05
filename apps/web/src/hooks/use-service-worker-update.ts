@@ -6,6 +6,9 @@ const SERVICE_WORKER_URL = "/sw.js";
 /** A standalone install can stay open for days, so re-check on each return. */
 const UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 
+/** How long Reload waits for the new worker to take over before it reloads anyway. */
+const RELOAD_FALLBACK_MS = 3000;
+
 interface ServiceWorkerUpdate {
   applyUpdate: () => void;
   updateReady: boolean;
@@ -28,6 +31,8 @@ export function useServiceWorkerUpdate(): ServiceWorkerUpdate {
   const [installing, setInstalling] = useState<ServiceWorker | null>(null);
 
   const [version, setVersion] = useState<string | null>(null);
+
+  const [applying, setApplying] = useState(false);
 
   useEffect(() => {
     if (!(import.meta.env.PROD && "serviceWorker" in navigator)) {
@@ -141,12 +146,54 @@ export function useServiceWorkerUpdate(): ServiceWorkerUpdate {
     };
   }, [waiting]);
 
+  useEffect(() => {
+    if (!waiting) {
+      return;
+    }
+
+    // A worker that was thrown away can never take over: drop the prompt.
+    const handleStateChange = () => {
+      if (waiting.state === "redundant") {
+        setWaiting(null);
+      }
+    };
+
+    waiting.addEventListener("statechange", handleStateChange);
+    handleStateChange();
+
+    return () => waiting.removeEventListener("statechange", handleStateChange);
+  }, [waiting]);
+
+  useEffect(() => {
+    if (!applying) {
+      return;
+    }
+
+    // `controllerchange` can be missed (another tab took over first, or the
+    // worker stalls), and Reload must not leave the user waiting forever.
+    const timer = window.setTimeout(
+      () => window.location.reload(),
+      RELOAD_FALLBACK_MS
+    );
+
+    return () => window.clearTimeout(timer);
+  }, [applying]);
+
   const applyUpdate = useCallback(() => {
     if (!waiting) {
       return;
     }
 
+    // Another tab (or DevTools) already activated it, so no
+    // `controllerchange` is coming: the page only needs the reload.
+    if (waiting.state !== "installed") {
+      window.location.reload();
+
+      return;
+    }
+
     reloadingRef.current = true;
+    setApplying(true);
     waiting.postMessage({ type: "SKIP_WAITING" });
   }, [waiting]);
 

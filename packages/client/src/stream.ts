@@ -15,6 +15,10 @@ import type {
 
 const DEFAULT_STREAM_IDLE_MS = DEFAULT_CHAT_STREAM_TIMEOUT_MS;
 
+const SSE_EVENT_BOUNDARY = /\r?\n\r?\n/;
+
+const SSE_LINE_ENDING = /\r?\n/;
+
 /** How long a 409 is treated as a turn that is still stopping rather than a real conflict. */
 const TURN_CONFLICT_RETRY_MS = 3000;
 
@@ -304,16 +308,16 @@ async function consumeSseEvents<TEvent extends { type: string }, TResult>(
       buffer += decoder.decode(value, { stream: true });
 
       while (true) {
-        const boundary = buffer.indexOf("\n\n");
+        const boundary = SSE_EVENT_BOUNDARY.exec(buffer);
 
-        if (boundary < 0) {
+        if (!boundary) {
           break;
         }
 
-        const eventBlock = buffer.slice(0, boundary);
-        buffer = buffer.slice(boundary + 2);
+        const eventBlock = buffer.slice(0, boundary.index);
+        buffer = buffer.slice(boundary.index + boundary[0].length);
 
-        for (const line of eventBlock.split("\n")) {
+        for (const line of eventBlock.split(SSE_LINE_ENDING)) {
           throwIfAborted(signal);
 
           if (line.startsWith(":") || !line.startsWith("data: ")) {

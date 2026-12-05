@@ -70,7 +70,10 @@ export function WhatsAppSettingsCardContent({
   onReconnect: () => void;
   reconnectPending: boolean;
   worker:
-    | { process?: { error?: string; managed?: boolean } }
+    | {
+        connectionRefused?: boolean;
+        process?: { error?: string; managed?: boolean };
+      }
     | null
     | undefined;
   statusLine: string | null;
@@ -117,6 +120,7 @@ export function WhatsAppSettingsCardContent({
   const linkingInProgress = showQr || awaitingQr || linkingAfterScan;
 
   const isConnected = running && connected;
+  const connectionRefused = !connected && worker?.connectionRefused === true;
   const managed = worker?.process?.managed === true;
 
   const workerActions = (
@@ -134,6 +138,7 @@ export function WhatsAppSettingsCardContent({
       <WhatsAppLinkStatusCard
         awaitingQr={awaitingQr}
         configured={configured}
+        connectionRefused={connectionRefused}
         footer={statusLine || canSave || savePending ? footer : null}
         linkError={linkError}
         linkingAfterScan={linkingAfterScan}
@@ -173,6 +178,11 @@ export function WhatsAppSettingsCardContent({
             <p className="font-semibold text-sm">
               {isConnected ? "Connected" : "Offline"}
             </p>
+            {running && connectionRefused && (
+              <p className="text-muted-foreground text-xs" role="alert">
+                WhatsApp refused the connection. Trying again…
+              </p>
+            )}
             <p
               className="break-all text-muted-foreground text-xs"
               hidden={!linkedNumber}

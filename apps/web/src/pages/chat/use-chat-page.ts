@@ -119,6 +119,36 @@ interface SendMessageOptions {
   sessionOverride?: RemoteChatSession;
 }
 
+/**
+ * Where the chat's turn is. `busy`, `canStop` and `turnStartedAt` all come
+ * from this one value, so a reset can not leave one of them behind.
+ */
+type ChatTurn =
+  // No turn is running.
+  | { kind: "idle" }
+  // `resumeSession` is fetching the chat. New sends queue.
+  | { kind: "loading" }
+  // A send started, but its stream is not open yet. New sends queue.
+  | { kind: "sending"; startedAt: string }
+  // The send stream is open: Stop is allowed. New sends queue.
+  | { kind: "streaming"; startedAt: string }
+  // `resumeSession` found a running turn and reattached to its stream: Stop
+  // is allowed. New sends queue.
+  | { kind: "reconnecting"; startedAt: string };
+
+const IDLE_TURN: ChatTurn = { kind: "idle" };
+
+let pageLeaving = false;
+
+if (typeof window !== "undefined") {
+  window.addEventListener("beforeunload", () => {
+    pageLeaving = true;
+  });
+  window.addEventListener("pageshow", () => {
+    pageLeaving = false;
+  });
+}
+
 interface QueuedSend {
   files: FileUIPart[];
   id: string;
@@ -268,19 +298,19 @@ export function useChatPage() {
     null
   );
 
-  const [busy, setBusy] = useState(false);
+  const [turn, setTurnState] = useState<ChatTurn>(IDLE_TURN);
+  const busy = turn.kind !== "idle";
+  const canStop = turn.kind === "streaming" || turn.kind === "reconnecting";
+  const turnStartedAt = "startedAt" in turn ? turn.startedAt : null;
 
   const [lastSuccessfulTurnAt, setLastSuccessfulTurnAt] = useState<
     number | null
   >(null);
 
-  const [turnStartedAt, setTurnStartedAt] = useState<string | null>(null);
-
   const [branchingMessageId, setBranchingMessageId] = useState<string | null>(
     null
   );
 
-  const [canStop, setCanStop] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const { composerDraftKey, composerEntry, setComposerEntry } =
@@ -302,7 +332,12 @@ export function useChatPage() {
   // into the page without touching the request that keeps the turn alive.
   const detachStreamRef = useRef<(() => void) | null>(null);
   const messageQueueRef = useRef<QueuedSend[]>([]);
-  const isSendingRef = useRef(false);
+  // Mirrors `turn` for code that must read it before the next render, such
+  // as `sendMessage` deciding to queue. Write it only through `setTurn`.
+  const turnRef = useRef<ChatTurn>(IDLE_TURN);
+  // Set when `resumeSession` loaded a chat, so messages queued during the
+  // load are sent to that chat once the load ends.
+  const drainAfterLoadRef = useRef(false);
   const skipNextProfileSessionRef = useRef(false);
 
   const pendingSendRef = useRef<{ profileId: string; text: string } | null>(
@@ -314,7 +349,6 @@ export function useChatPage() {
 
   const loadedRouteRef = useRef<string | null>(null);
   const profileIdRef = useRef(profileId);
-  const busyRef = useRef(busy);
   const activeSessionIdRef = useRef<string | null>(session?.id ?? null);
   // Read inside sendMessage, which is memoised on other deps.
   const cognitoRef = useRef(cognito);
@@ -324,6 +358,21 @@ export function useChatPage() {
   // Outlives the composer's own remount when the first send in a new chat
   // swaps `session` from null to a real id (see PromptInputProvider's key).
   const promptHistoryRef = useRef<string[]>([]);
+
+  const setTurn = useCallback((next: ChatTurn) => {
+    turnRef.current = next;
+    setTurnState(next);
+  }, []);
+
+  /** End the turn on this page: no stream, no queue, nothing running. */
+  const resetTurn = useCallback(() => {
+    streamAbortRef.current = null;
+    detachStreamRef.current = null;
+    messageQueueRef.current = [];
+    drainAfterLoadRef.current = false;
+    setQueuedMessages([]);
+    setTurn(IDLE_TURN);
+  }, [setTurn]);
 
   /**
    * Hand the current stream back before the page moves to another chat.
@@ -344,16 +393,10 @@ export function useChatPage() {
     streamAbortRef.current = null;
     detachStreamRef.current = null;
 
-    if (released !== "detached") {
-      return;
+    if (released !== "idle") {
+      resetTurn();
     }
-
-    isSendingRef.current = false;
-    messageQueueRef.current = [];
-    setQueuedMessages([]);
-    setCanStop(false);
-    setTurnStartedAt(null);
-  }, []);
+  }, [resetTurn]);
 
   useEffect(() => {
     cognitoRef.current = cognito;
@@ -371,10 +414,6 @@ export function useChatPage() {
   useEffect(() => {
     profileIdRef.current = profileId;
   }, [profileId]);
-
-  useEffect(() => {
-    busyRef.current = busy;
-  }, [busy]);
 
   const syncChatUrl = useCallback(
     (nextProfileId: string, sessionId: string) => {
@@ -590,8 +629,7 @@ export function useChatPage() {
       // oxlint-disable react-doctor/no-adjust-state-on-prop-change -- The ?new=1 layout effect calls this for a one-shot "New chat" link, then clears the URL; it is an event, not a prop change.
       sessionLoadRef.current += 1;
       releaseActiveStream();
-      setBusy(false);
-      setTurnStartedAt(null);
+      resetTurn();
 
       try {
         localStorage.removeItem(sessionStorageKey(nextProfileId));
@@ -601,10 +639,7 @@ export function useChatPage() {
 
       skipNextProfileSessionRef.current = true;
       loadedRouteRef.current = null;
-      messageQueueRef.current = [];
-      isSendingRef.current = false;
       activeSessionIdRef.current = null;
-      setQueuedMessages([]);
       setSession(null);
       setSessionModel(restoreLastChatModel(nextProfileId));
       setSessionThinkingEffort(null);
@@ -622,7 +657,13 @@ export function useChatPage() {
         navigate(buildNewChatPath(nextProfileId), { replace: true });
       }
     },
-    [location.pathname, navigate, releaseActiveStream, restoreLastChatModel]
+    [
+      location.pathname,
+      navigate,
+      releaseActiveStream,
+      resetTurn,
+      restoreLastChatModel,
+    ]
   );
 
   useLayoutEffect(() => {
@@ -647,10 +688,8 @@ export function useChatPage() {
     loadedRouteRef.current = null;
     orgRouteResetRef.current = Boolean(routeSession);
     releaseActiveStream();
+    resetTurn();
     activeSessionIdRef.current = null;
-    messageQueueRef.current = [];
-    isSendingRef.current = false;
-    setQueuedMessages([]);
     setSession(null);
     setMessages([]);
     setAgentTodos([]);
@@ -659,13 +698,18 @@ export function useChatPage() {
     setSessionModel(null);
     setSessionThinkingEffort(null);
     setError(null);
-    setBusy(false);
-    setTurnStartedAt(null);
 
     if (routeSession) {
       navigate(buildChatBasePath(), { replace: true });
     }
-  }, [activeOrg?.id, authLoading, navigate, releaseActiveStream, routeSession]);
+  }, [
+    activeOrg?.id,
+    authLoading,
+    navigate,
+    releaseActiveStream,
+    resetTurn,
+    routeSession,
+  ]);
 
   const handleThinkingEffortChange = useCallback(
     (effort: string) => {
@@ -780,7 +824,7 @@ export function useChatPage() {
           return;
         }
 
-        if (busyRef.current || routeSession) {
+        if (turnRef.current.kind !== "idle" || routeSession) {
           return;
         }
 
@@ -820,9 +864,9 @@ export function useChatPage() {
       const loadId = ++sessionLoadRef.current;
       const isCurrentLoad = () => sessionLoadRef.current === loadId;
       releaseActiveStream();
+      resetTurn();
       activeSessionIdRef.current = sessionId;
-      setBusy(true);
-      setTurnStartedAt(null);
+      setTurn({ kind: "loading" });
       setError(null);
 
       try {
@@ -866,6 +910,7 @@ export function useChatPage() {
         setContextUsage(nextContextUsage ?? null);
         setError(null);
         syncChatUrl(nextProfileId, sessionId);
+        drainAfterLoadRef.current = true;
 
         if (channel === "web") {
           const status = await client.getSessionStatus(sessionId);
@@ -875,7 +920,10 @@ export function useChatPage() {
           }
 
           if (status.active) {
-            setTurnStartedAt(status.startedAt ?? new Date().toISOString());
+            setTurn({
+              kind: "reconnecting",
+              startedAt: status.startedAt ?? new Date().toISOString(),
+            });
             listItems = seedStreamingStateForActiveTurn(listItems);
             setMessages(listItems);
 
@@ -972,12 +1020,17 @@ export function useChatPage() {
 
         setError(formatError(err));
       } finally {
-        setBusy((current) => (isCurrentLoad() ? false : current));
-
         if (isCurrentLoad()) {
           streamAbortRef.current = null;
           detachStreamRef.current = null;
-          setTurnStartedAt(null);
+
+          // A load that never reached the chat has no chat to send them to.
+          if (!drainAfterLoadRef.current) {
+            messageQueueRef.current = [];
+            setQueuedMessages([]);
+          }
+
+          setTurn(IDLE_TURN);
         }
       }
     },
@@ -986,7 +1039,9 @@ export function useChatPage() {
       notifyTurnDone,
       profileId,
       releaseActiveStream,
+      resetTurn,
       setProfileId,
+      setTurn,
       syncChatUrl,
     ]
   );
@@ -1024,7 +1079,7 @@ export function useChatPage() {
    */
   const handleCognitoChange = useCallback(
     (next: boolean) => {
-      if (busyRef.current) {
+      if (turnRef.current.kind !== "idle") {
         return;
       }
 
@@ -1058,7 +1113,7 @@ export function useChatPage() {
       if (
         !nextProfileId ||
         nextProfileId === profileIdRef.current ||
-        busyRef.current
+        turnRef.current.kind !== "idle"
       ) {
         return;
       }
@@ -1327,9 +1382,8 @@ export function useChatPage() {
       options: SendMessageOptions = {},
       queueItem?: QueuedSend
     ) => {
-      isSendingRef.current = true;
-      setBusy(true);
-      setTurnStartedAt(new Date().toISOString());
+      const startedAt = new Date().toISOString();
+      setTurn({ kind: "sending", startedAt });
       setError(null);
 
       const images = filePartsToImageAttachments(files);
@@ -1372,6 +1426,15 @@ export function useChatPage() {
       let shouldDrainQueue = true;
       let detached = false;
       let turnSessionId: string | null = null;
+      // Held from the start, so opening another chat while the session is
+      // still being created detaches this send too.
+      const abortController = new AbortController();
+      streamAbortRef.current = abortController;
+      // Flipped by releaseActiveStream when the user opens another chat. The
+      // request stays open so the turn survives; it just stops writing here.
+      detachStreamRef.current = () => {
+        detached = true;
+      };
 
       try {
         if (!activeSession) {
@@ -1391,32 +1454,49 @@ export function useChatPage() {
             );
           }
 
-          activeSessionIdRef.current = activeSession.id;
-          setSessionChannel("web");
-          setSession(activeSession);
+          // Opened another chat meanwhile: the turn still runs, but this
+          // chat must not take the page back.
+          if (!detached) {
+            activeSessionIdRef.current = activeSession.id;
+            setSessionChannel("web");
+            setSession(activeSession);
+          }
 
           // Neither the URL nor the history list may learn about a cognito
           // session: it is not in `sessions`, so there is nothing to refetch.
-          if (!cognitoRef.current) {
+          if (!(cognitoRef.current || detached)) {
+            // The new URL gives the composer a new draft key, and the
+            // composer starts again from that key's draft. Move what the user
+            // typed while the chat was being made, so it is not lost.
+            const nextDraftKey = chatComposerDraftKey(
+              user?.id,
+              activeOrg?.id,
+              profileId,
+              activeSession.id
+            );
+
+            if (composerDraftKey && nextDraftKey !== composerDraftKey) {
+              storeComposerDraft(
+                nextDraftKey,
+                readComposerDraft(composerDraftKey)
+              );
+              storeComposerDraft(composerDraftKey, "");
+            }
+
             syncChatUrl(profileId, activeSession.id);
             void invalidateQueries(queryClient, queryKeys.sessions(profileId));
           }
         }
 
-        const abortController = new AbortController();
-        streamAbortRef.current = abortController;
         // The session list is fetched on its own schedule and has no way to learn
         // a turn started in a chat it already lists, so tell it. Captured here
         // because the error paths below can move `activeSession` to a new one.
         turnSessionId = activeSession.id;
         useRunningTurnsStore.getState().startTurn(turnSessionId);
-        // Flipped by releaseActiveStream when the user opens another chat. The
-        // request stays open so the turn survives; it just stops writing here.
-        detachStreamRef.current = () => {
-          detached = true;
-        };
 
-        setCanStop(true);
+        if (!detached) {
+          setTurn({ kind: "streaming", startedAt });
+        }
 
         const whileAttached =
           <TValue>(write: (value: TValue) => void) =>
@@ -1481,6 +1561,10 @@ export function useChatPage() {
         setLastSuccessfulTurnAt((previous) => nextSuccessfulTurnAt(previous));
       } catch (err) {
         if (!activeSession) {
+          if (detached) {
+            return;
+          }
+
           setError(formatError(err));
           shouldDrainQueue = false;
           setMessages((current) => current.slice(0, -2));
@@ -1513,7 +1597,7 @@ export function useChatPage() {
         // A detached turn owns no part of the page any more, so the failure is
         // only recorded against its session and surfaces when it is reopened.
         if (detached) {
-          if (text.trim()) {
+          if (text.trim() && !pageLeaving) {
             storeFailedChatTurn(activeSession.id, { error: message, text });
           }
 
@@ -1569,7 +1653,7 @@ export function useChatPage() {
         // non-turn issues (attachments, session expired, validation, etc.).
         setError(null);
 
-        if (activeSession && text.trim()) {
+        if (activeSession && text.trim() && !pageLeaving) {
           storeFailedChatTurn(activeSession.id, { error: message, text });
         }
 
@@ -1592,12 +1676,11 @@ export function useChatPage() {
           queryKeys.profiles.detail(profileId)
         );
 
-        if (!detached) {
+        // The page still owns this send only while its controller is the
+        // current one: a chat switch clears it, another stream replaces it.
+        if (streamAbortRef.current === abortController) {
           streamAbortRef.current = null;
           detachStreamRef.current = null;
-          setCanStop(false);
-          setBusy((current) => (detached ? current : false));
-          setTurnStartedAt(null);
 
           const next = shouldDrainQueue
             ? messageQueueRef.current.shift()
@@ -1619,7 +1702,7 @@ export function useChatPage() {
               next
             );
           } else {
-            isSendingRef.current = false;
+            setTurn(IDLE_TURN);
           }
         }
       }
@@ -1627,6 +1710,9 @@ export function useChatPage() {
     [
       session,
       profileId,
+      user?.id,
+      activeOrg?.id,
+      composerDraftKey,
       syncChatUrl,
       showThinking,
       activeModelSupportsVision,
@@ -1634,6 +1720,7 @@ export function useChatPage() {
       sessionThinkingEffort,
       queryClient,
       notifyTurnDone,
+      setTurn,
     ]
   );
 
@@ -1657,7 +1744,8 @@ export function useChatPage() {
         return;
       }
 
-      if (isSendingRef.current) {
+      // Any running turn queues: a send, a chat load, or a reconnect.
+      if (turnRef.current.kind !== "idle") {
         const queuedItem: QueuedSend = {
           files,
           id: createClientId(),
@@ -1682,6 +1770,33 @@ export function useChatPage() {
     },
     [executeSend, profileId, readOnlySession]
   );
+
+  // Send what was queued while a chat loaded, now that it is on the page.
+  useEffect(() => {
+    if (turn.kind !== "idle" || !drainAfterLoadRef.current) {
+      return;
+    }
+
+    drainAfterLoadRef.current = false;
+
+    if (readOnlySession) {
+      messageQueueRef.current = [];
+      setQueuedMessages([]);
+
+      return;
+    }
+
+    const next = messageQueueRef.current.shift();
+
+    if (!next) {
+      return;
+    }
+
+    setQueuedMessages((current) =>
+      current.filter((item) => item.id !== next.id)
+    );
+    void executeSend(next.text, next.files, next.options, next);
+  }, [executeSend, readOnlySession, turn]);
 
   // A new chat opened with send=1 sends its draft once its profile is active.
   useEffect(() => {

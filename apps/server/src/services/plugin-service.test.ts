@@ -1094,6 +1094,14 @@ describe("PluginService", () => {
         code: "invalid_archive",
         source: pluginPackage({}, { archive: Buffer.from("not a tarball") }),
       },
+      {
+        // A second gzip layer must not be unpacked: it is outside the size budget.
+        code: "invalid_archive",
+        source: pluginPackage(
+          {},
+          { archive: gzipSync(pluginTarball([{ name: "package/a.txt" }])) }
+        ),
+      },
     ];
 
     for (const { source, code } of cases) {

@@ -182,6 +182,33 @@ describe("TelegramManagedBotPairingService", () => {
     ).toBe("waiting");
   });
 
+  test("starts a cloud pairing on the current manager domain by default", async () => {
+    const pairingId = crypto.randomUUID();
+    const requested: string[] = [];
+
+    const service = new TelegramManagedBotPairingService(
+      "",
+      async (input, init) => {
+        requested.push(String(input));
+        // The legacy domain answers 308, which this call must not follow.
+        expect(init?.redirect).toBe("error");
+
+        return Response.json({
+          deepLink: `https://t.me/ManagerBot?start=${pairingId}`,
+          expiresAt: new Date(Date.now() + 60_000).toISOString(),
+          pairingId,
+          secret: "s".repeat(43),
+          suggestedUsername: "nakama_test_bot",
+        });
+      }
+    );
+
+    const started = await service.start("org", "user", "profile");
+
+    expect(started.pairingId).toBe(pairingId);
+    expect(requested).toEqual(["https://withnakama.com/api/telegram/pairing"]);
+  });
+
   test("uses cloud server credentials without exposing them and retries a failed save", async () => {
     const secret = "s".repeat(43);
     const pairingId = crypto.randomUUID();
@@ -266,6 +293,85 @@ describe("TelegramManagedBotPairingService", () => {
     expect(result.status).toBe("applied");
     expect(actions).toEqual(["start", "status", "token", "token", "cancel"]);
     expect(JSON.stringify(result)).not.toContain("42:secret");
+  });
+});
+
+describe("TelegramManagedBotPairingService failures shown to members", () => {
+  async function failure(run: () => Promise<object>): Promise<string> {
+    try {
+      await run();
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+
+    throw new Error("expected the pairing call to fail");
+  }
+
+  test("a cloud request that throws does not show the fetch error", async () => {
+    const service = new TelegramManagedBotPairingService(
+      "",
+      () => {
+        throw new TypeError(
+          'UnexpectedRedirect fetching "https://manager.example/api/telegram/pairing"'
+        );
+      },
+      "https://manager.example"
+    );
+
+    const message = await failure(() =>
+      service.start("org", "user", "profile")
+    );
+
+    expect(message).not.toContain("UnexpectedRedirect");
+    expect(message).not.toContain("manager.example");
+  });
+
+  test("a cloud response with the wrong shape does not show its fields", async () => {
+    const service = new TelegramManagedBotPairingService(
+      "",
+      async () => Response.json({ deepLink: "https://evil.example/x" }),
+      "https://manager.example"
+    );
+
+    const message = await failure(() =>
+      service.start("org", "user", "profile")
+    );
+
+    expect(message).not.toContain("deepLink");
+    expect(message).not.toContain("pairingId");
+  });
+
+  test("a manager bot request that throws does not show the bot token", async () => {
+    const service = new TelegramManagedBotPairingService(
+      "123:manager-secret",
+      (input) => {
+        throw new TypeError(`ConnectionRefused fetching "${String(input)}"`);
+      }
+    );
+
+    const message = await failure(() =>
+      service.start("org", "user", "profile")
+    );
+
+    expect(message).not.toContain("manager-secret");
+    expect(message).not.toContain("ConnectionRefused");
+  });
+
+  test("a Telegram API error does not show the provider description", async () => {
+    const service = new TelegramManagedBotPairingService(
+      "manager-token",
+      async () =>
+        Response.json(
+          { description: "Unauthorized: provider detail", ok: false },
+          { status: 401 }
+        )
+    );
+
+    const message = await failure(() =>
+      service.start("org", "user", "profile")
+    );
+
+    expect(message).not.toContain("provider detail");
   });
 });
 

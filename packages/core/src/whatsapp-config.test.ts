@@ -71,6 +71,28 @@ describe("getWhatsAppWorkerStatus", () => {
       ).toBeUndefined();
     });
   });
+
+  test("reports a refused connection only while the worker runs", async () => {
+    await withTempHomedir("nakama-wa-refused-", async () => {
+      await saveWhatsAppConfig({ profileId: "finance" }, "org_a");
+      const heartbeat = createWhatsAppWorkerHeartbeat("org_a");
+
+      for (const [updatedAt, expected] of [
+        [new Date(), true],
+        [new Date(0), undefined],
+      ] as const) {
+        await heartbeat.write({
+          connected: false,
+          connectionRefused: true,
+          pid: process.pid,
+          updatedAt: updatedAt.toISOString(),
+        });
+        expect((await getWhatsAppWorkerStatus("org_a")).connectionRefused).toBe(
+          expected
+        );
+      }
+    });
+  });
 });
 
 describe("maskPhoneNumber", () => {

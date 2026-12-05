@@ -22,6 +22,7 @@ import {
   resolveChatgptImageGenerationSelection,
   resolveDefaultChatgptImageGenerationSelection,
 } from "./image-generation-chatgpt";
+import { fetchNotLinkLocal } from "./mcp-fetch";
 import { decodeStoredModelSelection } from "./provider-instance-helpers";
 
 const IMAGE_MODEL_REQUIRED_MESSAGE =
@@ -386,7 +387,7 @@ export async function generateImageWithOpenAI(
 
   const { rethrowTimeout, signal } = imageGenerationDeadline(input.signal);
 
-  const response = await fetch(
+  const response = await fetchNotLinkLocal(
     `${normalizeBaseUrl(input.baseUrl ?? DEFAULT_OPENAI_IMAGES_BASE_URL)}${OPENAI_IMAGES_GENERATIONS_PATH}`,
     {
       body: JSON.stringify({

@@ -1,6 +1,6 @@
 {
   "name": "nakama",
-  "version": "0.4.76",
+  "version": "0.4.78",
   "private": true,
   "type": "module",
   "workspaces": [
@@ -46,6 +46,10 @@
     "js-yaml": "4.3.2",
     "libsignal": "6.0.0",
     "nodemailer": "10.1.4",
+    "pm2": {
+      "ws": "8.23.0"
+    },
+    "tar": "8.0.4",
     "zod": "4.6.6"
   },
   "devDependencies": {
@@ -59,8 +63,8 @@
     "@types/bun": "^1.4.4",
     "husky": "^9.1.7",
     "jscpd": "5.4.2",
-    "knip": "6.44.1",
-    "react-doctor": "0.9.18",
+    "knip": "6.49.0",
+    "react-doctor": "0.9.23",
     "ultracite": "8.2.1"
   },
   "patchedDependencies": {

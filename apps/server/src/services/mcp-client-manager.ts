@@ -17,7 +17,7 @@ import type {
 import { getProfileSoulDir } from "@nakama/core";
 import type { CachedMcpTool, StoredMcpServerRecord } from "@nakama/db";
 import { z } from "zod";
-import { fetchMcpRemote } from "./mcp-fetch";
+import { fetchNotLinkLocal } from "./mcp-fetch";
 
 /** A server that does not answer `initialize` must not hold a connect open. */
 const CONNECT_TIMEOUT_MS = 30_000;
@@ -317,7 +317,7 @@ export class McpClientManager {
     await this.disconnectKey(connectionKey);
 
     const transport = new StreamableHTTPClientTransport(new URL(url), {
-      fetch: fetchMcpRemote,
+      fetch: fetchNotLinkLocal,
       requestInit: {
         headers,
       },
@@ -470,10 +470,10 @@ function createTransport(
       options?.authProvider
         ? {
             authProvider: options.authProvider,
-            fetch: fetchMcpRemote,
+            fetch: fetchNotLinkLocal,
             requestInit,
           }
-        : { fetch: fetchMcpRemote, requestInit }
+        : { fetch: fetchNotLinkLocal, requestInit }
     );
   }
 
