@@ -25,7 +25,7 @@ With Telegram enabled, users can:
 ## Create a bot with a QR code
 
 QR setup connects your Telegram bot without copying a token from BotFather.
-An organization admin can open **Agent → your agent → Channels → Telegram**, and select **Create with QR**.
+An organization admin can open **Agent → your agent → General → Channels → Telegram**, and select **Create with QR**.
 
 1. Scan the QR code or select **Open Telegram to Create Bot**.
 2. If Telegram prompts you, press **Start**, then create the bot with the supplied button.
@@ -57,13 +57,13 @@ Keep the token secret. Anyone with the token can control your Telegram bot.
 
 ## Step 2: Save Telegram settings in Nakama
 
-Open **Agent → your agent → Channels → Telegram** in the Nakama web app, then:
+Open **Agent → your agent → General → Channels → Telegram** in the Nakama web app, then:
 
 1. Paste the bot token
 2. Check that you opened the profile you want to connect
 3. Save
 
-![Paste the bot token from @BotFather on Agent → your agent → Channels → Telegram](/screenshots/telegram-bot-token.png)
+![Paste the bot token from @BotFather on Agent → your agent → General → Channels → Telegram](/screenshots/telegram-bot-token.png)
 
 When you save for the first time, Nakama can generate a pairing code for linking your Telegram account.
 
@@ -94,7 +94,7 @@ If no OpenAI provider is connected, the audio transcription setting stays unavai
 
 Pairing is required so random Telegram users cannot talk to your internal Nakama bot.
 
-1. Copy the pairing code from **Agent → your agent → Channels → Telegram**
+1. Copy the pairing code from **Agent → your agent → General → Channels → Telegram**
 2. Start a private chat with your bot
 3. Send the pairing code as a normal text message
 
@@ -126,13 +126,13 @@ This is useful when you want to pre-authorize specific users without the one-tim
 
 To add users from the dashboard:
 
-1. Open **Agent → your agent → Channels → Telegram**
+1. Open **Agent → your agent → General → Channels → Telegram**
 2. In **Allowed users**, click **Manage**
 3. Paste a numeric Telegram user ID and click **Add**
 
 To paste raw Telegram update JSON instead:
 
-1. Open **Agent → your agent → Channels → Telegram**
+1. Open **Agent → your agent → General → Channels → Telegram**
 2. In **Allowed users**, click **Manage**
 3. Click **Import JSON**
 4. Paste the raw Telegram update JSON
