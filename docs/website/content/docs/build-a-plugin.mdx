@@ -248,7 +248,7 @@ npm publish --access public
 4. As a platform admin, open **Agent**, select a profile, and assign the Greeting tool.
 5. Chat with that profile: “Use the Greeting plugin to greet Ada.” The result should use your `GreetingCard`.
 
-Assigned plugin tools are discovered through the agent's `find_tools` capability. An operator can set `NAKAMA_PLUGIN_TOOLS_UPFRONT=1` in the server environment to load them with the first model call instead. Installing a package alone does not assign its tools to every profile.
+Assigned plugin tools are discovered through the agent's `find_tools` capability. An operator can [load them up front](/plugins#load-plugin-tools-up-front) instead. Installing a package alone does not assign its tools to every profile.
 
 Custom packages install from npm using exact versions. The npm installer does not accept local paths, Git URLs, other registries, or uploaded archives. To install a restricted package, the operator sets `NAKAMA_PLUGIN_NPM_TOKEN` to a read-only npm token that can read it.
 
