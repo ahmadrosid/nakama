@@ -62,6 +62,7 @@ async function startWhatsAppChannel(
   let bridgeConnected = false;
   let linkError: string | undefined;
   let linkOwner: ChannelOwner | undefined;
+  let connectionRefused = false;
   let ownsLease = false;
   const heartbeat = createWhatsAppWorkerHeartbeat(owner);
 
@@ -73,6 +74,7 @@ async function startWhatsAppChannel(
   const persistWorkerHeartbeat = () => {
     void heartbeat.write({
       connected: bridgeConnected,
+      connectionRefused,
       linkError,
       linkOwner,
       pid: process.pid,
@@ -162,6 +164,7 @@ async function startWhatsAppChannel(
     const socket = await createWhatsAppSocket({
       onConnected: (me) => {
         bridgeConnected = true;
+        connectionRefused = false;
         linkError = undefined;
         linkOwner = undefined;
         persistWorkerHeartbeat();
@@ -189,7 +192,13 @@ async function startWhatsAppChannel(
       },
       onMessage: handleMessage,
       onQr: (qr, generation) => {
+        connectionRefused = false;
+        persistWorkerHeartbeat();
         void qrCodes.write(qr, generation);
+      },
+      onRefused: () => {
+        connectionRefused = true;
+        persistWorkerHeartbeat();
       },
       orgId: owner,
     });
