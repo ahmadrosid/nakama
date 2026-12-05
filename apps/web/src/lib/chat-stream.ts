@@ -747,6 +747,8 @@ export function buildStreamHandlers(
     onContextUsage?: (usage: ChatContextUsage) => void;
     /** Gets the reply the server sends with its done event. */
     onDone?: (reply: string) => void;
+    /** Runs for every ended tool, also when the turn is detached. */
+    onToolEnd?: StreamHandlers["onToolEnd"];
   } = {}
 ): StreamHandlers {
   return {
@@ -824,6 +826,7 @@ export function buildStreamHandlers(
     },
     onTodosUpdated: options.onTodosUpdated,
     onToolEnd: (event) => {
+      options.onToolEnd?.(event);
       setMessages((current) =>
         current.map((message) =>
           message.toolCallId === event.toolCallId

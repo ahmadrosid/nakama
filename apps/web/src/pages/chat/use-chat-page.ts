@@ -9,7 +9,7 @@ import type {
   ThinkingEffort,
 } from "@nakama/core/contract";
 import { isThinkingEffort } from "@nakama/core/thinking-effort";
-import { useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import {
   createContext,
   useCallback,
@@ -242,6 +242,16 @@ function useChatComposerDraft({
 
 const AUTOMATION_COMPOSER_PLACEHOLDER =
   "Describe what to automate and when, e.g. every weekday at 9am, summarize new support emails.";
+
+/**
+ * The profile list has no other way to learn about an agent made in a turn,
+ * and the new agent's "Start conversation" link needs it in the list.
+ */
+function refreshProfilesAfterCreate(queryClient: QueryClient, tool: string) {
+  if (tool === "create_profile") {
+    void invalidateQueries(queryClient, queryKeys.profiles.all);
+  }
+}
 
 export function useChatPage() {
   const queryClient = useQueryClient();
@@ -954,6 +964,8 @@ export function useChatPage() {
                   notifyTurnDone(nextProfileId, sessionId, reply, hidesAtStart),
                 onQuestionnaireUpdated: whileAttached(setAgentQuestionnaire),
                 onTodosUpdated: whileAttached(setAgentTodos),
+                onToolEnd: (event) =>
+                  refreshProfilesAfterCreate(queryClient, event.tool),
               }),
               messages: listItems,
               sessionId,
@@ -1039,6 +1051,7 @@ export function useChatPage() {
       navigate,
       notifyTurnDone,
       profileId,
+      queryClient,
       releaseActiveStream,
       resetTurn,
       setProfileId,
@@ -1533,6 +1546,8 @@ export function useChatPage() {
             },
             onQuestionnaireUpdated: whileAttached(setAgentQuestionnaire),
             onTodosUpdated: whileAttached(setAgentTodos),
+            onToolEnd: (event) =>
+              refreshProfilesAfterCreate(queryClient, event.tool),
           }),
           { signal: abortController.signal }
         );
