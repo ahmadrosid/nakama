@@ -1861,6 +1861,7 @@ test("text typed while the first send makes the chat stays in the composer", asy
  */
 function createHeldSessions() {
   const sends: {
+    documentCount: number;
     message: string;
     reply: PromiseWithResolvers<string>;
     sessionId: string;
@@ -1876,6 +1877,8 @@ function createHeldSessions() {
         spyOn(chat, "sendStream").mockImplementation((input) => {
           const reply = Promise.withResolvers<string>();
           sends.push({
+            documentCount:
+              input instanceof Object ? (input.documents?.length ?? 0) : 0,
             message: input instanceof Object ? input.message : input,
             reply,
             sessionId: id,
@@ -2049,6 +2052,83 @@ test("a failed reply ends the turn and marks it failed", async () => {
     sessions.restore();
   }
 });
+
+const NOTES_FILE = {
+  filename: "notes.txt",
+  mediaType: "text/plain",
+  type: "file" as const,
+  url: `data:text/plain;base64,${btoa("notes")}`,
+};
+
+test.each([
+  { resentDocuments: 0, savedByServer: true },
+  { resentDocuments: 1, savedByServer: false },
+])(
+  "retry of a failed prompt with a file sends it again (saved by server: $savedByServer)",
+  async ({ resentDocuments, savedByServer }) => {
+    const sessions = createHeldSessions();
+    let history: ChatMessage[] = [];
+
+    const chat = await renderChatPage({
+      initialEntry: "/chat/default/source",
+      messagesFor: () => ({ channel: "web", messages: history }),
+    });
+
+    try {
+      let send!: Promise<void>;
+      await act(async () => {
+        send = chat.page.sendMessage("read this", [NOTES_FILE]);
+      });
+      await flush();
+
+      if (savedByServer) {
+        history = [
+          {
+            content: [
+              { text: "read this", type: "text" },
+              {
+                attachmentId: "att_1",
+                filename: "notes.txt",
+                mediaType: "text/plain",
+                size: 5,
+                type: "document_ref",
+              },
+            ],
+            role: "user",
+          },
+        ];
+      }
+
+      await act(async () => {
+        sessions.sends[0]!.reply.reject(new Error("Provider failed"));
+        await send;
+      });
+
+      const failed = chat.page.messages.find((message) => message.failed)!;
+
+      await act(async () => {
+        void chat.page.handleTryAgainMessage(failed);
+      });
+      await flush();
+
+      expect(chat.page.error).toBeNull();
+      expect(
+        sessions.sends.map((entry) => [entry.message, entry.documentCount])
+      ).toEqual([
+        ["read this", 1],
+        ["read this", resentDocuments],
+      ]);
+
+      await act(async () => {
+        sessions.sends[1]!.reply.resolve("reply");
+      });
+      await flush();
+    } finally {
+      await chat.restore();
+      sessions.restore();
+    }
+  }
+);
 
 test.each([false, true])(
   "a reply cut off by leaving the page is not saved as failed (leaving: %s)",

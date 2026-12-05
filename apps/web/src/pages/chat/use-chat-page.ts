@@ -103,6 +103,7 @@ import {
 import {
   appendFailedTurnIfNeeded,
   editedPromptText,
+  failedPromptFiles,
   findFailedRetryPrompt,
   findRetryPrompt,
   markStreamingTurnFailed,
@@ -1927,21 +1928,39 @@ export function useChatPage() {
           return;
         }
 
-        if (prompt.images?.length || prompt.documents?.length) {
-          setError("Retry is available for text-only prompts.");
-
-          return;
-        }
-
         setBranchingMessageId(message.id);
         setError(null);
 
         try {
+          let files: FileUIPart[] = [];
+
+          if (prompt.images?.length || prompt.documents?.length) {
+            // The server keeps a failed prompt with its files, and a text
+            // resend answers it. Only a prompt it never saved needs the files.
+            const saved = session
+              ? chatMessagesToListItems(
+                  (await client.getSessionMessages(session.id)).messages
+                ).at(-1)
+              : undefined;
+
+            if (saved?.role !== "user" || saved.content !== prompt.content) {
+              const resend = failedPromptFiles(prompt);
+
+              if (!resend) {
+                setError("Attach the files again to retry.");
+
+                return;
+              }
+
+              files = resend;
+            }
+          }
+
           if (session) {
             clearFailedChatTurn(session.id);
           }
 
-          await sendMessage(prompt.content, [], {
+          await sendMessage(prompt.content, files, {
             initialMessages: messagesWithoutFailedTurn(messages, message),
             sessionOverride: session ?? undefined,
           });

@@ -1,6 +1,7 @@
 import type { AgentChannel, SetupChecklistItem } from "@nakama/core/contract";
 import { parseUserContext } from "@nakama/core/user-context";
 import type { AgentActivity } from "@/components/moodstone";
+import type { FileUIPart } from "@/lib/ai-ui-types";
 import type { ChatListItem, FailedChatTurn } from "@/lib/chat-history";
 import { createClientId } from "@/lib/client-id";
 
@@ -410,6 +411,32 @@ export function findFailedRetryPrompt(
       .slice(0, failedIndex)
       .findLast((message) => message.role === "user") ?? null
   );
+}
+
+/**
+ * The attachments of a prompt this page sent, ready to send again. Null when
+ * one came from server history, which shows it by id and holds no bytes here.
+ */
+export function failedPromptFiles(prompt: ChatListItem): FileUIPart[] | null {
+  const files: FileUIPart[] = [];
+
+  for (const attachment of [
+    ...(prompt.images ?? []),
+    ...(prompt.documents ?? []),
+  ]) {
+    if (!attachment.url?.startsWith("data:")) {
+      return null;
+    }
+
+    files.push({
+      filename: "filename" in attachment ? attachment.filename : undefined,
+      mediaType: attachment.mediaType,
+      type: "file",
+      url: attachment.url,
+    });
+  }
+
+  return files;
 }
 
 /**
