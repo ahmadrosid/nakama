@@ -232,6 +232,11 @@ export function isProviderConfigured(
     return isChatgptProviderConnected(active);
   }
 
+  // A Nakama Cloud sign-in has no API key: the saved account is the proof.
+  if (active.type === "nakama_cloud") {
+    return Boolean(active.baseUrl?.trim() && active.nakamaCloud);
+  }
+
   if (active.type === "openai_compatible") {
     return Boolean(active.baseUrl?.trim() && active.label.trim());
   }

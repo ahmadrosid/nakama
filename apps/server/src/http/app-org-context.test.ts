@@ -496,3 +496,80 @@ test("the desktop's Cloud status works for a local token in two or more orgs", a
   expect(status.status).toBe(200);
   expect(await status.json()).toMatchObject({ otherProviders: 1 });
 });
+
+test("Nakama Desktop signs its window in only for a one-person install signed in to Cloud", async () => {
+  const options = createServerOptions();
+  let signedIn = false;
+
+  options.agent.nakamaCloudStatus = () => ({
+    account: signedIn ? "ada@example.com" : null,
+    cloudUrl: signedIn ? "https://withnakama.com" : null,
+    needsSignIn: false,
+    orgName: null,
+    otherProviders: 0,
+    signedIn,
+  });
+
+  await seedLocalClientUser(options.databaseAdapter);
+  await createPlatformAdminUser(
+    options.databaseAdapter,
+    options.authService,
+    "ada@example.com"
+  );
+
+  const app = createHonoApp(options);
+  const headers = { Authorization: `Bearer ${await loadLocalAuthToken()}` };
+
+  const ask = () =>
+    app.fetch(
+      new Request("http://localhost:4310/v1/nakama-cloud/session", {
+        headers,
+        method: "POST",
+      })
+    );
+
+  const desktop = process.env.NAKAMA_DESKTOP;
+
+  try {
+    // A server that is not the desktop's has no such route.
+    delete process.env.NAKAMA_DESKTOP;
+    signedIn = true;
+    expect((await ask()).status).toBe(404);
+
+    process.env.NAKAMA_DESKTOP = "1";
+    signedIn = false;
+    expect((await ask()).status).toBe(409);
+
+    signedIn = true;
+    const response = await ask();
+
+    expect(response.status).toBe(204);
+
+    // The cookies open this computer's account, not the local client's.
+    const cookie = response.headers
+      .getSetCookie()
+      .map((value) => value.split(";")[0])
+      .join("; ");
+
+    const me = await app.fetch(
+      new Request("http://localhost:4310/v1/auth/me", { headers: { cookie } })
+    );
+
+    expect(me.status).toBe(200);
+    expect(await me.json()).toMatchObject({ email: "ada@example.com" });
+
+    // A second person: the app cannot know whose account to open.
+    await createPlatformAdminUser(
+      options.databaseAdapter,
+      options.authService,
+      "grace@example.com"
+    );
+    expect((await ask()).status).toBe(409);
+  } finally {
+    if (desktop === undefined) {
+      delete process.env.NAKAMA_DESKTOP;
+    } else {
+      process.env.NAKAMA_DESKTOP = desktop;
+    }
+  }
+});

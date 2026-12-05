@@ -16,6 +16,7 @@ mock.module("electron", () => ({
     getSelectedStorageBackend: () => "mock",
     isEncryptionAvailable: () => true,
   },
+  session: {},
   shell: {},
 }));
 

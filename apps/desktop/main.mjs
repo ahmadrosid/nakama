@@ -17,6 +17,7 @@ import {
   Menu,
   nativeTheme,
   safeStorage,
+  session,
   shell,
 } from "electron";
 import {
@@ -24,7 +25,7 @@ import {
   createLocalSignIn,
   ensureDesktopChoice,
   runFirstRun,
-  watchCloudSignOut,
+  watchCloudSignIn,
 } from "./first-run.mjs";
 
 async function loadDesktopSecretsKey() {
@@ -657,6 +658,7 @@ if (!process.argv.includes("--smoke-test")) {
             signIn: createLocalSignIn({
               dataDir,
               serverUrl: localServer.url,
+              session: session.defaultSession,
             }),
             userDataDir,
           });
@@ -665,6 +667,7 @@ if (!process.argv.includes("--smoke-test")) {
           dataDir,
           firstRun,
           serverUrl: localServer.url,
+          session: session.defaultSession,
           userDataDir,
         });
 
@@ -695,8 +698,7 @@ if (!process.argv.includes("--smoke-test")) {
           }
         };
 
-        // After Sign out, ask again on the first launch page.
-        watchCloudSignOut(window.webContents.session, localServer.url, () => {
+        watchCloudSignIn(window.webContents, localServer.url, () => {
           void askAgain();
         });
 

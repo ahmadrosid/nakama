@@ -213,7 +213,12 @@ export function NakamaCloudCard() {
 
   const status = statusQuery.data;
 
-  if (!status?.signedIn) {
+  // Only Nakama Desktop on its local server can sign in: its preload sets
+  // `html[data-desktop-cloud]` there.
+  const canSignIn =
+    status?.signedIn || document.documentElement.dataset.desktopCloud;
+
+  if (!(status && canSignIn)) {
     return null;
   }
 
@@ -224,11 +229,13 @@ export function NakamaCloudCard() {
       <CardContent className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
         <div className="min-w-0 space-y-0.5">
           <p className="font-medium text-foreground text-sm">
-            {status.needsSignIn
-              ? "Sign in to Nakama Cloud again"
-              : "Signed in to Nakama Cloud"}
+            {status.signedIn
+              ? status.needsSignIn
+                ? "Sign in to Nakama Cloud again"
+                : "Signed in to Nakama Cloud"
+              : "Nakama Cloud"}
           </p>
-          <p className="text-muted-foreground text-xs">{who}</p>
+          {who ? <p className="text-muted-foreground text-xs">{who}</p> : null}
           {error ? (
             <p className="text-destructive text-xs" role="status">
               {error}
@@ -237,13 +244,22 @@ export function NakamaCloudCard() {
         </div>
         <Button
           disabled={signOut.isPending}
-          onClick={() => signOut.mutate()}
+          // Nakama Desktop opens its sign-in page after a sign out, or when
+          // its preload passes this event on.
+          onClick={() =>
+            status.signedIn
+              ? signOut.mutate()
+              : window.dispatchEvent(new window.Event("nakama:cloud-sign-in"))
+          }
           size="sm"
           type="button"
           variant="outline"
         >
-          {/* Signing out reopens the sign-in page on Nakama Desktop. */}
-          {status.needsSignIn ? "Sign in again" : "Sign out"}
+          {status.signedIn
+            ? status.needsSignIn
+              ? "Sign in again"
+              : "Sign out"
+            : "Sign in"}
         </Button>
       </CardContent>
     </Card>

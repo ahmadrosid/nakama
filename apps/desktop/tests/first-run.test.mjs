@@ -7,9 +7,11 @@ import {
   clearDesktopConfig,
   createLocalSignIn,
   defaultCloudUrl,
+  ensureDesktopChoice,
   existingChoice,
   normalizeCloudUrl,
   readDesktopConfig,
+  signWindowIn,
   watchCloudSignOut,
   writeDesktopConfig,
 } from "../first-run.mjs";
@@ -247,4 +249,84 @@ describe("an install from before the first launch page", () => {
       "/v1/nakama-cloud",
     ]);
   });
+});
+
+describe("signing the window in", () => {
+  async function run({ me, session: answer }) {
+    const dataDir = await mkdtemp(join(tmpdir(), "nakama-desktop-data-"));
+    await writeFile(join(dataDir, "local-auth-token"), "token-123\n");
+    const calls = [];
+
+    const reports = [];
+
+    await signWindowIn({
+      dataDir,
+      report: (message) => reports.push(message),
+      serverUrl: "http://127.0.0.1:5000",
+      session: {
+        fetch: async (url, init = {}) => {
+          calls.push({
+            authorization: init.headers?.authorization,
+            method: init.method ?? "GET",
+            path: new URL(url).pathname,
+          });
+
+          return new Response(null, {
+            status: init.method === "POST" ? answer : me,
+          });
+        },
+      },
+    });
+
+    return { calls, reports };
+  }
+
+  test("asks the server with the local token when the window has no session", async () => {
+    const { calls } = await run({ me: 401, session: 204 });
+
+    expect(calls.at(-1)).toEqual({
+      authorization: "Bearer token-123",
+      method: "POST",
+      path: "/v1/nakama-cloud/session",
+    });
+  });
+
+  test("leaves a window that is signed in alone", async () => {
+    const { calls } = await run({ me: 200, session: 204 });
+
+    expect(calls.map((call) => call.method)).toEqual(["GET"]);
+  });
+
+  test("a refusal leaves the login page to ask; another failure is reported", async () => {
+    expect((await run({ me: 401, session: 409 })).reports).toEqual([]);
+    expect((await run({ me: 401, session: 500 })).reports).toEqual([
+      "Sign-in to this computer failed (500).",
+    ]);
+  });
+});
+
+test("a start with a saved choice signs the window in and asks nothing", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "nakama-desktop-data-"));
+  const userDataDir = await mkdtemp(join(tmpdir(), "nakama-desktop-user-"));
+  await writeFile(join(dataDir, "local-auth-token"), "token-123\n");
+  await writeDesktopConfig(userDataDir, { choice: "cloud" });
+  const paths = [];
+
+  await ensureDesktopChoice({
+    dataDir,
+    firstRun: () => {
+      throw new Error("asked");
+    },
+    serverUrl: "http://127.0.0.1:5000",
+    session: {
+      fetch: async (url, init = {}) => {
+        paths.push(new URL(url).pathname);
+
+        return new Response(null, { status: init.method ? 204 : 401 });
+      },
+    },
+    userDataDir,
+  });
+
+  expect(paths).toEqual(["/v1/auth/me", "/v1/nakama-cloud/session"]);
 });

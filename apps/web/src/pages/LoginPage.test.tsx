@@ -339,3 +339,30 @@ test("passkey sign-in is locked while a password sign-in runs", async () => {
     button(container, "Sign in with a passkey")?.hasAttribute("disabled")
   ).toBe(true);
 });
+
+test("Nakama Desktop offers Nakama Cloud sign-in, a browser does not", async () => {
+  let asked = 0;
+
+  const onAsk = () => {
+    asked += 1;
+  };
+
+  window.addEventListener("nakama:cloud-sign-in", onAsk);
+  cleanups.push(() => {
+    window.removeEventListener("nakama:cloud-sign-in", onAsk);
+    delete document.documentElement.dataset.desktopCloud;
+  });
+
+  const browser = renderLogin([]);
+
+  await act(async () => undefined);
+  expect(button(browser.container, "Sign in to Nakama Cloud")).toBeUndefined();
+
+  document.documentElement.dataset.desktopCloud = "1";
+  const desktop = renderLogin([]);
+
+  await act(async () => undefined);
+  act(() => button(desktop.container, "Sign in to Nakama Cloud")?.click());
+
+  expect(asked).toBe(1);
+});

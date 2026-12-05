@@ -7,7 +7,7 @@ import {
 import { Button } from "@nakama/ui/button";
 import { Input } from "@nakama/ui/input";
 import { ArrowLeft02Icon } from "hugeicons-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { MfaCodeInput } from "@/components/MfaCodeInput";
 import { useAppContext } from "@/context/use-app-context";
@@ -282,6 +282,22 @@ function LoginFormActions({
 }) {
   const showSignInOptions = step === "credentials" && !demoLogin;
 
+  // Nakama Desktop's preload sets `html[data-desktop-cloud]` on its local
+  // server's pages, which can be after the first render.
+  const [cloudSignIn, setCloudSignIn] = useState(false);
+
+  useEffect(() => {
+    const read = () =>
+      setCloudSignIn(
+        document.documentElement.dataset.desktopCloud !== undefined
+      );
+
+    read();
+    window.addEventListener("DOMContentLoaded", read);
+
+    return () => window.removeEventListener("DOMContentLoaded", read);
+  }, []);
+
   return (
     <>
       {error ? (
@@ -314,6 +330,20 @@ function LoginFormActions({
           >
             Sign in with a passkey
           </Button>
+          {cloudSignIn ? (
+            <Button
+              className="w-full"
+              disabled={isSubmitting}
+              // The preload passes this on; the app opens its sign-in page.
+              onClick={() =>
+                window.dispatchEvent(new window.Event("nakama:cloud-sign-in"))
+              }
+              type="button"
+              variant="outline"
+            >
+              Sign in to Nakama Cloud
+            </Button>
+          ) : null}
         </>
       ) : null}
       {showSignInOptions ? (

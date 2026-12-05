@@ -93,6 +93,23 @@ export async function clearDesktopConfig(userDataDir) {
 }
 
 /**
+ * Calls onSignIn when the local server's page asks for the Nakama Cloud
+ * sign-in ("Sign in to Nakama Cloud" on the login page or in Settings), and
+ * after a sign out.
+ */
+export function watchCloudSignIn(contents, serverUrl, onSignIn) {
+  watchCloudSignOut(contents.session, serverUrl, onSignIn);
+  contents.ipc.on("nakama:cloud-sign-in", (event) => {
+    if (
+      event.senderFrame === contents.mainFrame &&
+      new URL(event.senderFrame.url).origin === serverUrl
+    ) {
+      onSignIn();
+    }
+  });
+}
+
+/**
  * Calls onSignOut when the chat page signs out of Nakama Cloud, so the app
  * can ask again instead of moving to another provider without a word.
  */
@@ -187,22 +204,31 @@ export async function ensureDesktopChoice({
   fetchImpl = fetch,
   firstRun,
   serverUrl,
+  session,
   userDataDir,
 }) {
-  if (await readDesktopConfig(userDataDir)) {
-    return;
+  if (!(await readDesktopConfig(userDataDir))) {
+    const kept = await existingChoice({ dataDir, fetchImpl, serverUrl });
+
+    await (kept ? writeDesktopConfig(userDataDir, kept) : firstRun());
   }
 
-  const kept = await existingChoice({ dataDir, fetchImpl, serverUrl });
-
-  await (kept ? writeDesktopConfig(userDataDir, kept) : firstRun());
+  // A computer that is signed in to Nakama Cloud needs no second password.
+  if (session) {
+    await signWindowIn({ dataDir, serverUrl, session });
+  }
 }
 
 /**
  * Signs this computer in through the local server: it returns the Connect
  * page address, the browser opens it, and the app waits for the status.
  */
-export function createLocalSignIn({ dataDir, fetchImpl = fetch, serverUrl }) {
+export function createLocalSignIn({
+  dataDir,
+  fetchImpl = fetch,
+  serverUrl,
+  session,
+}) {
   const call = localApi({ dataDir, fetchImpl, serverUrl });
 
   return async ({ cloudUrl, onCode, openExternal, signal, wait = 1000 }) => {
@@ -227,6 +253,10 @@ export function createLocalSignIn({ dataDir, fetchImpl = fetch, serverUrl }) {
         }
 
         if ((await call("/v1/nakama-cloud")).signedIn) {
+          if (session) {
+            await signWindowIn({ dataDir, serverUrl, session });
+          }
+
           return;
         }
 
@@ -240,6 +270,42 @@ export function createLocalSignIn({ dataDir, fetchImpl = fetch, serverUrl }) {
       throw error;
     }
   };
+}
+
+/**
+ * Signs the app window in to this computer's account when the computer is
+ * signed in to Nakama Cloud, so the person types no second password. The
+ * session's own fetch keeps the cookies the server sets. The server refuses
+ * (409) without a Cloud sign-in or with two or more people: the login page
+ * asks then.
+ */
+export async function signWindowIn({
+  dataDir,
+  report = console.error,
+  serverUrl,
+  session,
+}) {
+  // A failure is not a reason to withhold the app: the login page asks.
+  try {
+    if ((await session.fetch(`${serverUrl}/v1/auth/me`)).ok) {
+      return;
+    }
+
+    const token = (
+      await readFile(join(dataDir, "local-auth-token"), "utf8")
+    ).trim();
+
+    const response = await session.fetch(
+      `${serverUrl}/v1/nakama-cloud/session`,
+      { headers: { authorization: `Bearer ${token}` }, method: "POST" }
+    );
+
+    if (!response.ok && response.status !== 409) {
+      report(`Sign-in to this computer failed (${response.status}).`);
+    }
+  } catch (error) {
+    report(error.message);
+  }
 }
 
 /** The first launch page. Resolves with the saved choice. */

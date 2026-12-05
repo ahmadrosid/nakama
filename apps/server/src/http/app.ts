@@ -38,14 +38,11 @@ import { registerDataPortabilityRoutes } from "./routes/data-portability";
 import { registerGoogleMeetRoutes } from "./routes/google-meet";
 import { registerInternalAutomationRoutes } from "./routes/internal-automations";
 import { registerInternalCuratorRoutes } from "./routes/internal-curator";
-import {
-  registerComputerRoutes,
-  registerLlmRoutes,
-  registerNakamaCloudSignInRoutes,
-} from "./routes/llm";
+import { registerComputerRoutes, registerLlmRoutes } from "./routes/llm";
 import { DESKTOP_CHAT_BODY_LIMIT_BYTES } from "./routes/llm-request-safety";
 import { registerMcpOAuthRoutes, registerMcpRoutes } from "./routes/mcp";
 import { registerModelRoutes } from "./routes/models";
+import { registerNakamaCloudSignInRoutes } from "./routes/nakama-cloud";
 import { registerNotificationDestinationRoutes } from "./routes/notification-destinations";
 import { registerNotificationWebhookRoutes } from "./routes/notification-webhooks";
 import { registerOrgCuratorRoutes } from "./routes/org-curator";
