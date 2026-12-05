@@ -428,3 +428,36 @@ test("rejected link names the agent and org that hold the number", () => {
 
   expect(names).toEqual(["Sales Bot", "Org B"]);
 });
+
+test("a refused link raises an alert and offers no new scan", () => {
+  const { container } = renderCard({
+    awaitingQr: true,
+    connected: false,
+    paired: false,
+    worker: { connectionRefused: true, process: { managed: false } },
+  });
+
+  expect(container.querySelector(`${LINK_CARD} [role='alert']`)).not.toBeNull();
+  expect(container.querySelector(`${LINK_CARD} button`)).toBeNull();
+});
+
+test("a linked number raises an alert while WhatsApp refuses it", () => {
+  const { container } = renderCard({
+    connected: false,
+    worker: { connectionRefused: true, process: { managed: false } },
+  });
+
+  expect(container.querySelector("[role='alert']")).not.toBeNull();
+});
+
+test("a QR code replaces the refused alert", () => {
+  const { container } = renderCard({
+    connected: false,
+    paired: false,
+    qrCode: "fresh-qr",
+    showQr: true,
+    worker: { connectionRefused: true, process: { managed: false } },
+  });
+
+  expect(container.querySelector("[role='alert']")).toBeNull();
+});
