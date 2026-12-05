@@ -75,6 +75,8 @@ export async function omitUnavailableToolDetails(
   };
 }
 
+export const MAX_UPFRONT_PLUGIN_TOOLS = 50;
+
 export async function resolveProfileStoredTools(
   records: CustomToolRecord[],
   db?: DatabaseAdapter,
@@ -122,6 +124,7 @@ export async function resolveToolsFromStorage(
   );
 
   const resolved: ToolDefinition[] = [];
+  const pluginTools: ToolDefinition[] = [];
 
   for (const record of records) {
     const tool = await resolveStoredTool(
@@ -135,6 +138,22 @@ export async function resolveToolsFromStorage(
 
     if (tool) {
       resolved.push(tool);
+
+      if (record.handlerType === "plugin") {
+        pluginTools.push(tool);
+      }
+    }
+  }
+
+  // Operators can load plugin tools with the first model call; a small
+  // profile then needs no find_tools step. A large list stays deferred, so
+  // the request stays below the provider's tool limit.
+  if (
+    process.env.NAKAMA_PLUGIN_TOOLS_UPFRONT === "1" &&
+    pluginTools.length <= MAX_UPFRONT_PLUGIN_TOOLS
+  ) {
+    for (const tool of pluginTools) {
+      tool.discoveryGroup = undefined;
     }
   }
 
