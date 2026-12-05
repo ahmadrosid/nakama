@@ -63,7 +63,7 @@ This option is off by default while model accuracy is evaluated.
 With this option, the agent searches its assigned MCP servers before calling a
 tool. Only matching definitions are loaded, up to five at a time. Loaded MCP
 tools stay available for the current chat session. Builtin tools stay visible;
-plugin tools keep their existing per-message discovery behavior. Connections
+plugin tools keep their own discovery behavior (see [Plugins](/plugins#load-plugin-tools-up-front)). Connections
 and **Sync tools** do not change. ACP agents keep their existing tool list.
 
 To compare results, use the same profile and task with the option on and off.
