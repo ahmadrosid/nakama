@@ -13,6 +13,7 @@ import {
 } from "@nakama/core/discovery-providers";
 import OpenAI from "openai";
 import { z } from "zod";
+import { fetchNotLinkLocal } from "../services/mcp-fetch";
 import { AVAILABLE_MODELS, type ProviderModelOption } from "./model-catalog";
 import { openRouterSlugSupportsThinking } from "./openrouter/thinking";
 import {
@@ -624,6 +625,7 @@ export async function fetchRemoteOpenAIModels(
   const client = new OpenAI({
     apiKey: apiKey || "not-needed",
     baseURL: normalized,
+    fetch: fetchNotLinkLocal,
     maxRetries: 0,
     timeout: MODEL_LIST_TIMEOUT_MS,
   });
@@ -799,11 +801,16 @@ async function fetchRemoteOpenAIModelsRaw(
       headers.set("Authorization", `Bearer ${apiKey}`);
     }
 
-    response = await fetch(`${baseUrl}/models`, {
+    response = await fetchNotLinkLocal(`${baseUrl}/models`, {
       headers,
       signal: AbortSignal.timeout(MODEL_LIST_TIMEOUT_MS),
     });
-  } catch {
+  } catch (error) {
+    // The link-local guard says why; "cannot reach" would be wrong.
+    if (error instanceof NakamaApiError) {
+      throw error;
+    }
+
     throw new NakamaApiError(
       `Cannot reach ${endpointHost(baseUrl)}. Check the base URL and that the server is running.`,
       502

@@ -4,6 +4,7 @@ import {
   NakamaApiError,
   normalizeBaseUrl,
 } from "@nakama/core";
+import { fetchNotLinkLocal } from "../../services/mcp-fetch";
 import { fetchRemoteOpenAIModels } from "../compatible-models";
 
 interface OllamaTagsResponse {
@@ -42,11 +43,16 @@ async function fetchOllamaTagsModels(
   let response: Response;
 
   try {
-    response = await fetch(tagsUrl, {
+    response = await fetchNotLinkLocal(tagsUrl, {
       headers,
       signal: AbortSignal.timeout(10_000),
     });
-  } catch {
+  } catch (error) {
+    // The link-local guard says why; "cannot reach" would be wrong.
+    if (error instanceof NakamaApiError) {
+      throw error;
+    }
+
     throw new NakamaApiError(
       `Cannot reach Ollama at ${new URL(tagsUrl).host}. Start Ollama, then refresh.`,
       502

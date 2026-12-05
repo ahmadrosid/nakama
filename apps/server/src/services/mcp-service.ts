@@ -32,7 +32,7 @@ import {
   type McpToolArguments,
   toCachedMcpToolSummaries,
 } from "./mcp-client-manager";
-import { fetchMcpRemote } from "./mcp-fetch";
+import { fetchNotLinkLocal } from "./mcp-fetch";
 import {
   type McpOAuthGrant,
   McpServerOAuthProvider,
@@ -168,7 +168,7 @@ function fetchOAuthRemote(
   const caller =
     init?.signal ?? (input instanceof Request ? input.signal : undefined);
 
-  return fetchMcpRemote(input, {
+  return fetchNotLinkLocal(input, {
     ...init,
     signal: caller ? AbortSignal.any([caller, timeout]) : timeout,
   });
