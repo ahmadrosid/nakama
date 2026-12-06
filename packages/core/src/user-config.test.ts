@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NakamaApiError } from "./api-error";
@@ -591,5 +591,55 @@ describe("chatgpt oauth helpers", () => {
         Date.parse("2026-01-01T00:00:00.000Z")
       )
     ).toBe(true);
+  });
+});
+
+describe("config save lock file", () => {
+  let configDir = "";
+
+  beforeEach(async () => {
+    configDir = await mkdtemp(join(tmpdir(), "nakama-config-lock-"));
+    process.env.NAKAMA_CONFIG_DIR = configDir;
+  });
+
+  afterEach(async () => {
+    delete process.env.NAKAMA_CONFIG_DIR;
+    await rm(configDir, { force: true, recursive: true });
+  });
+
+  test("a save waits while another process holds the lock file", async () => {
+    const lockPath = `${getUserConfigPath()}.lock`;
+    await writeFile(lockPath, "1\n");
+
+    let saved = false;
+
+    const save = saveUserTimezone("Asia/Jakarta").then(() => {
+      saved = true;
+    });
+
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(saved).toBe(false);
+    expect(await pathExists(getUserConfigPath())).toBe(false);
+
+    await rm(lockPath);
+    await save;
+
+    expect(await readFile(getUserConfigPath(), "utf8")).toContain(
+      "timezone=Asia/Jakarta"
+    );
+    expect(await pathExists(lockPath)).toBe(false);
+  });
+
+  test("a save takes over the lock file of a process that crashed", async () => {
+    const lockPath = `${getUserConfigPath()}.lock`;
+    const old = new Date(Date.now() - 60_000);
+    await writeFile(lockPath, "1\n");
+    await utimes(lockPath, old, old);
+
+    await saveUserTimezone("Asia/Jakarta");
+
+    expect(await readFile(getUserConfigPath(), "utf8")).toContain(
+      "timezone=Asia/Jakarta"
+    );
   });
 });

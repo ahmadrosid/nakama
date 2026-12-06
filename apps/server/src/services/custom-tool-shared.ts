@@ -199,10 +199,10 @@ export async function loadToolEnv(
 
 let credentialWrite: Promise<void> = Promise.resolve();
 
-// Tool config writes run one at a time and under the config save lock, so a
-// write that read the file early cannot erase a save that landed after it.
-function queueConfigWrite<T>(write: () => Promise<T>): Promise<T> {
-  const queued = credentialWrite.then(() => withUserConfigSaveLock(write));
+// Tool writes run one at a time, so a setup plan that one write read stays
+// true while that write saves its secret.
+function queueToolWrite<T>(write: () => Promise<T>): Promise<T> {
+  const queued = credentialWrite.then(write);
 
   credentialWrite = queued.then(
     () => undefined,
@@ -210,6 +210,19 @@ function queueConfigWrite<T>(write: () => Promise<T>): Promise<T> {
   );
 
   return queued;
+}
+
+// Reads the file again under the config save lock, so a save that landed
+// after an earlier read is kept. Secret store calls stay outside: a slow one
+// must not hold up every other config save.
+function updateConfig(
+  change: (sections: Record<string, Record<string, string>>) => void
+): Promise<void> {
+  return withUserConfigSaveLock(async () => {
+    const parsed = await readConfig();
+    change(parsed.sections);
+    await writeParsedConfigIni(parsed.global, parsed.sections);
+  });
 }
 
 function validateApiKey(value: string | undefined): string {
@@ -232,15 +245,11 @@ export function saveToolApiKey(
 ): Promise<void> {
   const apiKey = validateApiKey(value);
 
-  const write = credentialWrite.then(() =>
+  return queueToolWrite(() =>
     requireToolSecrets().save(orgId, `tool:${toolId}`, apiKey, [
       toolSecretEnvName(orgId, toolId),
     ])
   );
-
-  credentialWrite = write.catch(() => undefined);
-
-  return write;
 }
 
 /**
@@ -366,16 +375,15 @@ export function saveToolEnv(
     updates[name] = value.trim();
   }
 
-  return queueConfigWrite(async () => {
-    const parsed = await readConfig();
+  return queueToolWrite(async () => {
     const section = credentialSection(orgId, toolId);
-    const existing = parsed.sections[section] ?? {};
-    const env = { ...(await decryptToolEnv(orgId, existing)), ...updates };
-    parsed.sections[section] = {
-      ...existing,
-      env_enc: await encryptCredential(orgId, JSON.stringify(env)),
-    };
-    await writeParsedConfigIni(parsed.global, parsed.sections);
+    const saved = (await readConfig()).sections[section] ?? {};
+    const env = { ...(await decryptToolEnv(orgId, saved)), ...updates };
+    const envEnc = await encryptCredential(orgId, JSON.stringify(env));
+
+    await updateConfig((sections) => {
+      sections[section] = { ...sections[section], env_enc: envEnc };
+    });
   });
 }
 
@@ -417,10 +425,9 @@ export function rejectToolSetup(
   orgId: string,
   setupId: string
 ): Promise<ToolSetupPlan> {
-  return queueConfigWrite(async () => {
-    const parsed = await readConfig();
+  return queueToolWrite(async () => {
     const section = setupSection(orgId, setupId);
-    const value = parsed.sections[section]?.plan;
+    const value = (await readConfig()).sections[section]?.plan;
 
     if (!value) {
       throw new NakamaApiError("Tool setup not found.", 404);
@@ -434,8 +441,10 @@ export function rejectToolSetup(
 
     await requireToolSecrets().delete(orgId, `tool:${setupId}`);
     const rejected: ToolSetupPlan = { ...plan, status: "rejected" };
-    parsed.sections[section] = { plan: JSON.stringify(rejected) };
-    await writeParsedConfigIni(parsed.global, parsed.sections);
+
+    await updateConfig((sections) => {
+      sections[section] = { plan: JSON.stringify(rejected) };
+    });
 
     return rejected;
   });
@@ -445,13 +454,11 @@ export function saveToolSetup(
   orgId: string,
   plan: ToolSetupPlan
 ): Promise<void> {
-  return queueConfigWrite(async () => {
-    const parsed = await readConfig();
-    parsed.sections[setupSection(orgId, plan.id)] = {
-      plan: JSON.stringify(plan),
-    };
-    await writeParsedConfigIni(parsed.global, parsed.sections);
-  });
+  return queueToolWrite(() =>
+    updateConfig((sections) => {
+      sections[setupSection(orgId, plan.id)] = { plan: JSON.stringify(plan) };
+    })
+  );
 }
 
 export function approveToolSetup(
@@ -459,10 +466,9 @@ export function approveToolSetup(
   setupId: string,
   input: { profileId?: string; apiKey?: string }
 ): Promise<ToolSetupPlan> {
-  return queueConfigWrite(async () => {
-    const parsed = await readConfig();
+  return queueToolWrite(async () => {
     const section = setupSection(orgId, setupId);
-    const value = parsed.sections[section]?.plan;
+    const value = (await readConfig()).sections[section]?.plan;
 
     if (!value) {
       throw new NakamaApiError("Tool setup not found.", 404);
@@ -472,10 +478,11 @@ export function approveToolSetup(
 
     if (isExpiredToolSetup(plan)) {
       await requireToolSecrets().delete(orgId, `tool:${setupId}`);
-      parsed.sections[section] = {
-        plan: JSON.stringify({ ...plan, status: "rejected" }),
-      };
-      await writeParsedConfigIni(parsed.global, parsed.sections);
+      await updateConfig((sections) => {
+        sections[section] = {
+          plan: JSON.stringify({ ...plan, status: "rejected" }),
+        };
+      });
       throw new NakamaApiError("Tool setup expired.", 410);
     }
 
@@ -497,8 +504,9 @@ export function approveToolSetup(
       status: "approved",
     };
 
-    parsed.sections[section] = { plan: JSON.stringify(approved) };
-    await writeParsedConfigIni(parsed.global, parsed.sections);
+    await updateConfig((sections) => {
+      sections[section] = { plan: JSON.stringify(approved) };
+    });
 
     return approved;
   });
@@ -509,9 +517,9 @@ export function completeToolSetup(
   plan: ToolSetupPlan,
   toolId: string
 ): Promise<void> {
-  return queueConfigWrite(async () => {
-    const parsed = await readConfig();
-    const current = parsed.sections[setupSection(orgId, plan.id)]?.plan;
+  return queueToolWrite(async () => {
+    const section = setupSection(orgId, plan.id);
+    const current = (await readConfig()).sections[section]?.plan;
 
     if (
       !current ||
@@ -540,10 +548,11 @@ export function completeToolSetup(
       await requireToolSecrets().delete(orgId, `tool:${plan.id}`);
     }
 
-    parsed.sections[setupSection(orgId, plan.id)] = {
-      plan: JSON.stringify({ ...plan, status: "ready", toolId }),
-    };
-    await writeParsedConfigIni(parsed.global, parsed.sections);
+    await updateConfig((sections) => {
+      sections[section] = {
+        plan: JSON.stringify({ ...plan, status: "ready", toolId }),
+      };
+    });
   });
 }
 
@@ -557,32 +566,32 @@ export function deleteOrgToolCredentials(
   orgId: string,
   databaseAdapter: DatabaseAdapter
 ): Promise<void> {
-  return queueConfigWrite(async () => {
+  return queueToolWrite(async () => {
     for (const secret of await databaseAdapter.listManagedSecrets()) {
       if (secret.scope === orgId && secret.name.startsWith("tool:")) {
         await databaseAdapter.deleteManagedSecret(orgId, secret.name);
       }
     }
 
-    const parsed = await readConfig();
-    let removed = false;
+    await withUserConfigSaveLock(async () => {
+      const parsed = await readConfig();
+      let removed = false;
 
-    for (const prefix of [CREDENTIAL_SECTION_PREFIX, SETUP_SECTION_PREFIX]) {
-      for (const section of Object.keys(parsed.sections)) {
-        if (!belongsToOrgSection(prefix, section, orgId)) {
-          continue;
+      for (const prefix of [CREDENTIAL_SECTION_PREFIX, SETUP_SECTION_PREFIX]) {
+        for (const section of Object.keys(parsed.sections)) {
+          if (!belongsToOrgSection(prefix, section, orgId)) {
+            continue;
+          }
+
+          delete parsed.sections[section];
+          removed = true;
         }
-
-        delete parsed.sections[section];
-        removed = true;
       }
-    }
 
-    if (!removed) {
-      return;
-    }
-
-    await writeParsedConfigIni(parsed.global, parsed.sections);
+      if (removed) {
+        await writeParsedConfigIni(parsed.global, parsed.sections);
+      }
+    });
   });
 }
 

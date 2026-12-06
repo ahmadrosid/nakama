@@ -138,6 +138,13 @@ function cacheMfaEncryptionKey(configPath: string, value: string): void {
 
 export async function ensureMfaEncryptionKey(): Promise<string> {
   const configPath = getUserConfigPath();
+  const saved = (await readConfig()).sections[MFA_SECTION]?.[ENCRYPTION_KEY];
+
+  if (saved) {
+    cacheMfaEncryptionKey(configPath, saved);
+
+    return saved;
+  }
 
   return withUserConfigSaveLock(async () => {
     const parsed = await readConfig();

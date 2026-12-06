@@ -5,9 +5,16 @@ import { join } from "node:path";
 import {
   createProviderInstanceId,
   loadUserConfig,
+  loadUserTimezone,
   saveUserConfig,
+  saveUserTimezone,
 } from "@nakama/core";
-import { loadToolEnv, saveToolEnv } from "./custom-tool-shared";
+import { createInMemoryDatabaseAdapter } from "@nakama/db";
+import {
+  deleteOrgToolCredentials,
+  loadToolEnv,
+  saveToolEnv,
+} from "./custom-tool-shared";
 
 describe("custom tool shared", () => {
   let configDir = "";
@@ -58,5 +65,30 @@ describe("custom tool shared", () => {
     expect(await loadToolEnv("org_a", "tool_env")).toEqual({
       API_KEY: "secret-weather-key",
     });
+  });
+
+  test("a config save does not wait for a slow secret store call", async () => {
+    configDir = await mkdtemp(join(tmpdir(), "nakama-tool-slow-store-"));
+    process.env.NAKAMA_CONFIG_DIR = configDir;
+
+    const adapter = createInMemoryDatabaseAdapter();
+    const listed = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+
+    adapter.listManagedSecrets = async () => {
+      listed.resolve();
+      await release.promise;
+
+      return [];
+    };
+
+    const purge = deleteOrgToolCredentials("org_a", adapter);
+    await listed.promise;
+
+    await saveUserTimezone("Asia/Jakarta");
+    expect(await loadUserTimezone()).toBe("Asia/Jakarta");
+
+    release.resolve();
+    await purge;
   });
 });

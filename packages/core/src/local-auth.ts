@@ -40,28 +40,25 @@ export function getLocalAuthTokenPath(): string {
   return join(getUserConfigDir(), LOCAL_AUTH_TOKEN_FILENAME);
 }
 
-async function persistLocalAuthTokenHash(token: string): Promise<void> {
-  await withUserConfigSaveLock(async () => {
-    const raw = await readTextOrNull(getUserConfigPath());
-
-    const parsed =
-      raw === null ? { global: {}, sections: {} } : parseIniWithSections(raw);
-
-    await writeParsedConfigIni(parsed.global, parsed.sections, {
-      local_auth_token_hash: hashLocalAuthToken(token),
-    });
-  });
-}
-
 async function loadStoredLocalAuthToken(): Promise<string | null> {
   const token = await readTextOrNull(getLocalAuthTokenPath());
 
   return token?.trim() || null;
 }
 
-async function persistLocalAuthToken(token: string): Promise<void> {
+/** Call under the config save lock, so the file and its hash are one token. */
+async function writeLocalAuthToken(token: string): Promise<void> {
   await writeTextFile(getLocalAuthTokenPath(), `${token}\n`, {
     ensureDir: getUserConfigDir(),
+  });
+
+  const raw = await readTextOrNull(getUserConfigPath());
+
+  const parsed =
+    raw === null ? { global: {}, sections: {} } : parseIniWithSections(raw);
+
+  await writeParsedConfigIni(parsed.global, parsed.sections, {
+    local_auth_token_hash: hashLocalAuthToken(token),
   });
 }
 
@@ -83,31 +80,40 @@ export async function resolveLocalAuthToken(): Promise<string> {
     return envToken;
   }
 
+  const stored = await loadVerifiedLocalAuthToken();
+
+  if (stored) {
+    return stored;
+  }
+
+  return withUserConfigSaveLock(async () => {
+    // A call that had the lock first can have made the token.
+    const current = await loadVerifiedLocalAuthToken();
+
+    if (current) {
+      return current;
+    }
+
+    const config = await loadUserConfig();
+
+    const token = config?.localAuthToken?.trim() || generateLocalAuthToken();
+
+    await writeLocalAuthToken(token);
+
+    return token;
+  });
+}
+
+async function loadVerifiedLocalAuthToken(): Promise<string | null> {
   const config = await loadUserConfig();
   const storedToken = await loadStoredLocalAuthToken();
+  const expectedHash = config?.localAuthTokenHash?.trim();
 
-  if (
-    config?.localAuthTokenHash?.trim() &&
+  return expectedHash &&
     storedToken &&
-    compareTokenHash(storedToken, config.localAuthTokenHash.trim())
-  ) {
-    return storedToken;
-  }
-
-  const legacyToken = config?.localAuthToken?.trim();
-
-  if (legacyToken) {
-    await persistLocalAuthToken(legacyToken);
-    await persistLocalAuthTokenHash(legacyToken);
-
-    return legacyToken;
-  }
-
-  const generated = generateLocalAuthToken();
-  await persistLocalAuthToken(generated);
-  await persistLocalAuthTokenHash(generated);
-
-  return generated;
+    compareTokenHash(storedToken, expectedHash)
+    ? storedToken
+    : null;
 }
 
 export async function loadLocalAuthToken(
@@ -123,8 +129,7 @@ export async function rotateLocalAuthToken(): Promise<string> {
 
   const token = generateLocalAuthToken();
 
-  await persistLocalAuthToken(token);
-  await persistLocalAuthTokenHash(token);
+  await withUserConfigSaveLock(() => writeLocalAuthToken(token));
 
   return token;
 }

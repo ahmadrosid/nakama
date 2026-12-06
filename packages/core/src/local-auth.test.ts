@@ -202,4 +202,19 @@ describe("loadLocalAuthToken", () => {
       LocalAuthTokenManagedExternallyError
     );
   });
+
+  test("two first calls at the same time get one token that verifies", async () => {
+    configDir = await mkdtemp(join(tmpdir(), "nakama-local-auth-"));
+    process.env.NAKAMA_CONFIG_DIR = configDir;
+
+    const [first, second] = await Promise.all([
+      loadLocalAuthToken(),
+      loadLocalAuthToken(),
+    ]);
+
+    expect(second).toBe(first);
+    await expect(verifyLocalAuthToken(first!)).resolves.toEqual({
+      email: "local-client@nakama.internal",
+    });
+  });
 });

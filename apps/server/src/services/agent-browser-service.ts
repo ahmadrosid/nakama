@@ -144,47 +144,56 @@ export async function saveAgentBrowserConfig(
   secrets: Pick<ManagedSecrets, "delete" | "save">,
   env: Record<string, string | undefined> = process.env
 ): Promise<void> {
-  await withUserConfigSaveLock(async () => {
-    const raw = await readTextOrNull(getUserConfigPath());
+  // Secret store calls stay outside the lock: a slow one must not hold up
+  // every other config save.
+  const saveSection = (provider: "kernel" | null) =>
+    withUserConfigSaveLock(async () => {
+      const raw = await readTextOrNull(getUserConfigPath());
 
-    const parsed =
-      raw === null ? { global: {}, sections: {} } : parseIniWithSections(raw);
+      const parsed =
+        raw === null ? { global: {}, sections: {} } : parseIniWithSections(raw);
 
-    if (input.provider === null) {
-      delete parsed.sections[AGENT_BROWSER_SECTION];
+      if (provider) {
+        parsed.sections[AGENT_BROWSER_SECTION] = { provider };
+      } else {
+        delete parsed.sections[AGENT_BROWSER_SECTION];
+      }
+
       await writeParsedConfigIni(parsed.global, parsed.sections);
-      await secrets.delete("global", KERNEL_BROWSER_SECRET);
+    });
 
-      return;
-    }
+  if (input.provider === null) {
+    await saveSection(null);
+    await secrets.delete("global", KERNEL_BROWSER_SECRET);
 
-    if (input.provider !== undefined && input.provider !== "kernel") {
-      throw new NakamaApiError(
-        `Unsupported browser provider: ${String(input.provider)}.`,
-        400
-      );
-    }
+    return;
+  }
 
-    const typed = input.apiKey?.trim() ?? "";
-    const newKey = typed && typed !== REDACTED_SECRET_VALUE ? typed : "";
+  if (input.provider !== undefined && input.provider !== "kernel") {
+    throw new NakamaApiError(
+      `Unsupported browser provider: ${String(input.provider)}.`,
+      400
+    );
+  }
 
-    if (
-      !(
-        newKey ||
-        env[KERNEL_API_KEY_ENV]?.trim() ||
-        (await resolveManagedSecret("global", KERNEL_BROWSER_SECRET))
-      )
-    ) {
-      throw new NakamaApiError("A Kernel API key is required.", 400);
-    }
+  const typed = input.apiKey?.trim() ?? "";
+  const newKey = typed && typed !== REDACTED_SECRET_VALUE ? typed : "";
 
-    if (newKey) {
-      await secrets.save("global", KERNEL_BROWSER_SECRET, newKey);
-    }
+  if (
+    !(
+      newKey ||
+      env[KERNEL_API_KEY_ENV]?.trim() ||
+      (await resolveManagedSecret("global", KERNEL_BROWSER_SECRET))
+    )
+  ) {
+    throw new NakamaApiError("A Kernel API key is required.", 400);
+  }
 
-    parsed.sections[AGENT_BROWSER_SECTION] = { provider: "kernel" };
-    await writeParsedConfigIni(parsed.global, parsed.sections);
-  });
+  if (newKey) {
+    await secrets.save("global", KERNEL_BROWSER_SECRET, newKey);
+  }
+
+  await saveSection("kernel");
 }
 
 function toAgentBrowserStatusResponse(

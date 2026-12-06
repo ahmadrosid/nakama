@@ -3,7 +3,7 @@ import { createCipheriv, randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadUserConfig, saveUserConfig } from "@nakama/core";
+import { loadUserConfig, saveUserConfig, saveUserTimezone } from "@nakama/core";
 import { createInMemoryDatabaseAdapter } from "@nakama/db";
 import { ManagedSecrets } from "./managed-secrets";
 
@@ -328,6 +328,63 @@ describe("ManagedSecrets", () => {
       expect(await readFile(join(root, "config.ini"), "utf8")).not.toContain(
         "api_key"
       );
+    } finally {
+      if (previous === undefined) {
+        delete process.env.NAKAMA_CONFIG_DIR;
+      } else {
+        process.env.NAKAMA_CONFIG_DIR = previous;
+      }
+
+      await rm(root, { force: true, recursive: true });
+    }
+  });
+
+  test("keeps a config save that lands during the legacy migration", async () => {
+    const root = await mkdtemp(join(tmpdir(), "nakama-save-during-migration-"));
+    const previous = process.env.NAKAMA_CONFIG_DIR;
+    process.env.NAKAMA_CONFIG_DIR = root;
+
+    try {
+      await writeFile(
+        join(root, "config.ini"),
+        [
+          "default_provider_id=aaaa",
+          "[provider.aaaa]",
+          "type=openai",
+          "api_key=sk-first",
+          "",
+        ].join("\n")
+      );
+
+      const db = createInMemoryDatabaseAdapter();
+      const put = db.putManagedSecret.bind(db);
+      const moving = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+
+      db.putManagedSecret = async (secret) => {
+        moving.resolve();
+        await release.promise;
+
+        return put(secret);
+      };
+
+      const secrets = new ManagedSecrets(
+        db,
+        randomBytes(32).toString("base64")
+      );
+
+      const migration = secrets.migrateLegacyFiles(root);
+      await moving.promise;
+      await saveUserTimezone("Asia/Jakarta");
+      release.resolve();
+      await migration;
+
+      const config = await readFile(join(root, "config.ini"), "utf8");
+      expect(config).toContain("timezone=Asia/Jakarta");
+      expect(config).not.toContain("api_key");
+      expect(
+        (await secrets.resolve("global", "provider:aaaa", [], {})).value
+      ).toBe("sk-first");
     } finally {
       if (previous === undefined) {
         delete process.env.NAKAMA_CONFIG_DIR;

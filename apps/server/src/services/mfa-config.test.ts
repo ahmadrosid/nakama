@@ -7,6 +7,7 @@ import {
   getUserConfigPath,
   loadUserConfig,
   saveUserConfig,
+  withUserConfigSaveLock,
 } from "@nakama/core";
 import {
   ensureMfaEncryptionKey,
@@ -82,5 +83,14 @@ describe("mfa config", () => {
     ]);
     const rawConfig = await readFile(getUserConfigPath(), "utf8");
     expect(rawConfig).toContain(`mfa_encryption_key=${key}`);
+  });
+
+  test("returns a saved MFA key while a config save is in progress", async () => {
+    await useTempConfigDir();
+    const key = await ensureMfaEncryptionKey();
+
+    await expect(
+      withUserConfigSaveLock(() => ensureMfaEncryptionKey())
+    ).resolves.toBe(key);
   });
 });
