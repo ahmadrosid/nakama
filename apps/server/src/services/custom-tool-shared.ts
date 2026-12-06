@@ -15,6 +15,7 @@ import {
   NakamaApiError,
   parseIniWithSections,
   permissiveObjectSchema,
+  withUserConfigSaveLock,
   writeParsedConfigIni,
 } from "@nakama/core";
 import type { DatabaseAdapter, StoredToolRecord } from "@nakama/db";
@@ -198,6 +199,19 @@ export async function loadToolEnv(
 
 let credentialWrite: Promise<void> = Promise.resolve();
 
+// Tool config writes run one at a time and under the config save lock, so a
+// write that read the file early cannot erase a save that landed after it.
+function queueConfigWrite<T>(write: () => Promise<T>): Promise<T> {
+  const queued = credentialWrite.then(() => withUserConfigSaveLock(write));
+
+  credentialWrite = queued.then(
+    () => undefined,
+    () => undefined
+  );
+
+  return queued;
+}
+
 function validateApiKey(value: string | undefined): string {
   if (
     value === undefined ||
@@ -352,7 +366,7 @@ export function saveToolEnv(
     updates[name] = value.trim();
   }
 
-  const write = credentialWrite.then(async () => {
+  return queueConfigWrite(async () => {
     const parsed = await readConfig();
     const section = credentialSection(orgId, toolId);
     const existing = parsed.sections[section] ?? {};
@@ -363,10 +377,6 @@ export function saveToolEnv(
     };
     await writeParsedConfigIni(parsed.global, parsed.sections);
   });
-
-  credentialWrite = write.catch(() => undefined);
-
-  return write;
 }
 
 function credentialSection(orgId: string, toolId: string): string {
@@ -407,7 +417,7 @@ export function rejectToolSetup(
   orgId: string,
   setupId: string
 ): Promise<ToolSetupPlan> {
-  const write = credentialWrite.then(async () => {
+  return queueConfigWrite(async () => {
     const parsed = await readConfig();
     const section = setupSection(orgId, setupId);
     const value = parsed.sections[section]?.plan;
@@ -429,30 +439,19 @@ export function rejectToolSetup(
 
     return rejected;
   });
-
-  credentialWrite = write.then(
-    () => undefined,
-    () => undefined
-  );
-
-  return write;
 }
 
 export function saveToolSetup(
   orgId: string,
   plan: ToolSetupPlan
 ): Promise<void> {
-  const write = credentialWrite.then(async () => {
+  return queueConfigWrite(async () => {
     const parsed = await readConfig();
     parsed.sections[setupSection(orgId, plan.id)] = {
       plan: JSON.stringify(plan),
     };
     await writeParsedConfigIni(parsed.global, parsed.sections);
   });
-
-  credentialWrite = write.catch(() => undefined);
-
-  return write;
 }
 
 export function approveToolSetup(
@@ -460,7 +459,7 @@ export function approveToolSetup(
   setupId: string,
   input: { profileId?: string; apiKey?: string }
 ): Promise<ToolSetupPlan> {
-  const write = credentialWrite.then(async () => {
+  return queueConfigWrite(async () => {
     const parsed = await readConfig();
     const section = setupSection(orgId, setupId);
     const value = parsed.sections[section]?.plan;
@@ -503,13 +502,6 @@ export function approveToolSetup(
 
     return approved;
   });
-
-  credentialWrite = write.then(
-    () => undefined,
-    () => undefined
-  );
-
-  return write;
 }
 
 export function completeToolSetup(
@@ -517,7 +509,7 @@ export function completeToolSetup(
   plan: ToolSetupPlan,
   toolId: string
 ): Promise<void> {
-  const write = credentialWrite.then(async () => {
+  return queueConfigWrite(async () => {
     const parsed = await readConfig();
     const current = parsed.sections[setupSection(orgId, plan.id)]?.plan;
 
@@ -553,10 +545,6 @@ export function completeToolSetup(
     };
     await writeParsedConfigIni(parsed.global, parsed.sections);
   });
-
-  credentialWrite = write.catch(() => undefined);
-
-  return write;
 }
 
 /**
@@ -569,7 +557,7 @@ export function deleteOrgToolCredentials(
   orgId: string,
   databaseAdapter: DatabaseAdapter
 ): Promise<void> {
-  const write = credentialWrite.then(async () => {
+  return queueConfigWrite(async () => {
     for (const secret of await databaseAdapter.listManagedSecrets()) {
       if (secret.scope === orgId && secret.name.startsWith("tool:")) {
         await databaseAdapter.deleteManagedSecret(orgId, secret.name);
@@ -596,10 +584,6 @@ export function deleteOrgToolCredentials(
 
     await writeParsedConfigIni(parsed.global, parsed.sections);
   });
-
-  credentialWrite = write.catch(() => undefined);
-
-  return write;
 }
 
 // Helpers shared by the custom tool loaders (javascript, python, and any

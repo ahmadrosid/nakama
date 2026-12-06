@@ -6,6 +6,7 @@ import { maskTrailingSecret, REDACTED_SECRET_VALUE } from "./secret-mask";
 import {
   getUserConfigPath,
   parseIniWithSections,
+  withUserConfigSaveLock,
   writeParsedConfigIni,
 } from "./user-config";
 
@@ -240,22 +241,24 @@ export async function saveWebSearchConfig(
     throw new Error("Save the web search key through the secret settings API.");
   }
 
-  const raw = await readTextOrNull(getUserConfigPath());
+  return withUserConfigSaveLock(async () => {
+    const raw = await readTextOrNull(getUserConfigPath());
 
-  const parsed =
-    raw === null ? { global: {}, sections: {} } : parseIniWithSections(raw);
+    const parsed =
+      raw === null ? { global: {}, sections: {} } : parseIniWithSections(raw);
 
-  if (input.provider === null) {
-    delete parsed.sections[WEB_SEARCH_SECTION];
+    if (input.provider === null) {
+      delete parsed.sections[WEB_SEARCH_SECTION];
+      await writeParsedConfigIni(parsed.global, parsed.sections);
+
+      return toWebSearchSettingsPublic(null);
+    }
+
+    const next = buildSavedWebSearchConfig(input, await loadWebSearchConfig());
+
+    parsed.sections[WEB_SEARCH_SECTION] = buildWebSearchSectionValues(next);
     await writeParsedConfigIni(parsed.global, parsed.sections);
 
-    return toWebSearchSettingsPublic(null);
-  }
-
-  const next = buildSavedWebSearchConfig(input, await loadWebSearchConfig());
-
-  parsed.sections[WEB_SEARCH_SECTION] = buildWebSearchSectionValues(next);
-  await writeParsedConfigIni(parsed.global, parsed.sections);
-
-  return toWebSearchSettingsPublic(await loadWebSearchConfig());
+    return toWebSearchSettingsPublic(await loadWebSearchConfig());
+  });
 }

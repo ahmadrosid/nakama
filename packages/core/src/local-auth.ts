@@ -7,6 +7,7 @@ import {
   getUserConfigPath,
   loadUserConfig,
   parseIniWithSections,
+  withUserConfigSaveLock,
   writeParsedConfigIni,
 } from "./user-config";
 
@@ -40,13 +41,15 @@ export function getLocalAuthTokenPath(): string {
 }
 
 async function persistLocalAuthTokenHash(token: string): Promise<void> {
-  const raw = await readTextOrNull(getUserConfigPath());
+  await withUserConfigSaveLock(async () => {
+    const raw = await readTextOrNull(getUserConfigPath());
 
-  const parsed =
-    raw === null ? { global: {}, sections: {} } : parseIniWithSections(raw);
+    const parsed =
+      raw === null ? { global: {}, sections: {} } : parseIniWithSections(raw);
 
-  await writeParsedConfigIni(parsed.global, parsed.sections, {
-    local_auth_token_hash: hashLocalAuthToken(token),
+    await writeParsedConfigIni(parsed.global, parsed.sections, {
+      local_auth_token_hash: hashLocalAuthToken(token),
+    });
   });
 }
 

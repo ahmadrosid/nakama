@@ -696,6 +696,15 @@ export function saveUserConfig(config: UserConfig): Promise<void> {
   );
 }
 
+/**
+ * Runs a save that reads the config file and writes it back. The read has to
+ * be inside `fn` too, or the lock covers nothing. The lock is not re-entrant:
+ * `fn` must not call a locked save.
+ */
+export function withUserConfigSaveLock<T>(fn: () => Promise<T>): Promise<T> {
+  return userConfigSaveLock.withLock(getUserConfigPath(), fn);
+}
+
 async function writeUserConfig(config: UserConfig): Promise<void> {
   const raw = await readTextOrNull(getUserConfigPath());
 

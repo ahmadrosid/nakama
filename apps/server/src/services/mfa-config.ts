@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import {
   getUserConfigPath,
   parseIniWithSections,
+  withUserConfigSaveLock,
   writeParsedConfigIni,
 } from "@nakama/core";
 import type { OrgRole } from "@nakama/core/contract";
@@ -71,35 +72,39 @@ export async function updateMfaPolicy(input: {
   enforcedRoles?: OrgRole[];
   required?: boolean;
 }): Promise<MfaPolicy> {
-  const parsed = await readConfig();
-  const existingRoles = parsed.sections[MFA_SECTION]?.[ENFORCED_ROLES_KEY];
+  return withUserConfigSaveLock(async () => {
+    const parsed = await readConfig();
+    const existingRoles = parsed.sections[MFA_SECTION]?.[ENFORCED_ROLES_KEY];
 
-  const enforcedRoles =
-    input.enforcedRoles ?? existingRoles?.split(",").filter(isOrgRole);
+    const enforcedRoles =
+      input.enforcedRoles ?? existingRoles?.split(",").filter(isOrgRole);
 
-  const initializeRoles =
-    input.required === true && !existingRoles ? [...ORG_ROLES] : enforcedRoles;
+    const initializeRoles =
+      input.required === true && !existingRoles
+        ? [...ORG_ROLES]
+        : enforcedRoles;
 
-  const security = { ...parsed.sections[MFA_SECTION] };
+    const security = { ...parsed.sections[MFA_SECTION] };
 
-  if (initializeRoles) {
-    security[ENFORCED_ROLES_KEY] = initializeRoles.join(",");
-  }
+    if (initializeRoles) {
+      security[ENFORCED_ROLES_KEY] = initializeRoles.join(",");
+    }
 
-  if (input.enabled !== undefined) {
-    security[ENABLED_KEY] = String(input.enabled);
-  }
+    if (input.enabled !== undefined) {
+      security[ENABLED_KEY] = String(input.enabled);
+    }
 
-  if (input.required !== undefined) {
-    security[REQUIRED_KEY] = String(input.required);
-  }
+    if (input.required !== undefined) {
+      security[REQUIRED_KEY] = String(input.required);
+    }
 
-  await writeParsedConfigIni(parsed.global, {
-    ...parsed.sections,
-    [MFA_SECTION]: security,
+    await writeParsedConfigIni(parsed.global, {
+      ...parsed.sections,
+      [MFA_SECTION]: security,
+    });
+
+    return loadMfaPolicy();
   });
-
-  return loadMfaPolicy();
 }
 
 type MfaConfigMetadata = Pick<
@@ -133,26 +138,29 @@ function cacheMfaEncryptionKey(configPath: string, value: string): void {
 
 export async function ensureMfaEncryptionKey(): Promise<string> {
   const configPath = getUserConfigPath();
-  const parsed = await readConfig();
-  const existing = parsed.sections[MFA_SECTION]?.[ENCRYPTION_KEY];
 
-  if (existing) {
-    cacheMfaEncryptionKey(configPath, existing);
+  return withUserConfigSaveLock(async () => {
+    const parsed = await readConfig();
+    const existing = parsed.sections[MFA_SECTION]?.[ENCRYPTION_KEY];
 
-    return existing;
-  }
+    if (existing) {
+      cacheMfaEncryptionKey(configPath, existing);
 
-  const key = randomBytes(32).toString("base64url");
-  await writeParsedConfigIni(parsed.global, {
-    ...parsed.sections,
-    [MFA_SECTION]: {
-      ...parsed.sections[MFA_SECTION],
-      [ENCRYPTION_KEY]: key,
-    },
+      return existing;
+    }
+
+    const key = randomBytes(32).toString("base64url");
+    await writeParsedConfigIni(parsed.global, {
+      ...parsed.sections,
+      [MFA_SECTION]: {
+        ...parsed.sections[MFA_SECTION],
+        [ENCRYPTION_KEY]: key,
+      },
+    });
+    cacheMfaEncryptionKey(configPath, key);
+
+    return key;
   });
-  cacheMfaEncryptionKey(configPath, key);
-
-  return key;
 }
 
 export function getMfaEncryptionKey(): string {

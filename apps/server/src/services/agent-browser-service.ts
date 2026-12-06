@@ -10,6 +10,7 @@ import {
   resolveManagedSecret,
   type SessionBrowserResponse,
   type UpdateAgentBrowserSettingsRequest,
+  withUserConfigSaveLock,
   writeParsedConfigIni,
 } from "@nakama/core";
 import {
@@ -143,45 +144,47 @@ export async function saveAgentBrowserConfig(
   secrets: Pick<ManagedSecrets, "delete" | "save">,
   env: Record<string, string | undefined> = process.env
 ): Promise<void> {
-  const raw = await readTextOrNull(getUserConfigPath());
+  await withUserConfigSaveLock(async () => {
+    const raw = await readTextOrNull(getUserConfigPath());
 
-  const parsed =
-    raw === null ? { global: {}, sections: {} } : parseIniWithSections(raw);
+    const parsed =
+      raw === null ? { global: {}, sections: {} } : parseIniWithSections(raw);
 
-  if (input.provider === null) {
-    delete parsed.sections[AGENT_BROWSER_SECTION];
+    if (input.provider === null) {
+      delete parsed.sections[AGENT_BROWSER_SECTION];
+      await writeParsedConfigIni(parsed.global, parsed.sections);
+      await secrets.delete("global", KERNEL_BROWSER_SECRET);
+
+      return;
+    }
+
+    if (input.provider !== undefined && input.provider !== "kernel") {
+      throw new NakamaApiError(
+        `Unsupported browser provider: ${String(input.provider)}.`,
+        400
+      );
+    }
+
+    const typed = input.apiKey?.trim() ?? "";
+    const newKey = typed && typed !== REDACTED_SECRET_VALUE ? typed : "";
+
+    if (
+      !(
+        newKey ||
+        env[KERNEL_API_KEY_ENV]?.trim() ||
+        (await resolveManagedSecret("global", KERNEL_BROWSER_SECRET))
+      )
+    ) {
+      throw new NakamaApiError("A Kernel API key is required.", 400);
+    }
+
+    if (newKey) {
+      await secrets.save("global", KERNEL_BROWSER_SECRET, newKey);
+    }
+
+    parsed.sections[AGENT_BROWSER_SECTION] = { provider: "kernel" };
     await writeParsedConfigIni(parsed.global, parsed.sections);
-    await secrets.delete("global", KERNEL_BROWSER_SECRET);
-
-    return;
-  }
-
-  if (input.provider !== undefined && input.provider !== "kernel") {
-    throw new NakamaApiError(
-      `Unsupported browser provider: ${String(input.provider)}.`,
-      400
-    );
-  }
-
-  const typed = input.apiKey?.trim() ?? "";
-  const newKey = typed && typed !== REDACTED_SECRET_VALUE ? typed : "";
-
-  if (
-    !(
-      newKey ||
-      env[KERNEL_API_KEY_ENV]?.trim() ||
-      (await resolveManagedSecret("global", KERNEL_BROWSER_SECRET))
-    )
-  ) {
-    throw new NakamaApiError("A Kernel API key is required.", 400);
-  }
-
-  if (newKey) {
-    await secrets.save("global", KERNEL_BROWSER_SECRET, newKey);
-  }
-
-  parsed.sections[AGENT_BROWSER_SECTION] = { provider: "kernel" };
-  await writeParsedConfigIni(parsed.global, parsed.sections);
+  });
 }
 
 function toAgentBrowserStatusResponse(
