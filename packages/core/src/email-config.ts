@@ -333,20 +333,20 @@ export async function saveEmailConfig(
     throw new Error("Save the email password through the secret settings API.");
   }
 
-  return withUserConfigSaveLock(async () => {
+  // The load reads the secret store, so it stays outside the lock.
+  const next = buildSavedEmailConfig(input, await loadEmailConfig());
+
+  await withUserConfigSaveLock(async () => {
     const raw = await readTextOrNull(getUserConfigPath());
 
     const parsed =
       raw === null ? { global: {}, sections: {} } : parseIniWithSections(raw);
 
-    const existing = await loadEmailConfig();
-    const next = buildSavedEmailConfig(input, existing);
-
     parsed.sections[EMAIL_SECTION] = buildEmailSectionValues(next);
     await writeParsedConfigIni(parsed.global, parsed.sections);
-
-    return loadEmailSettingsPublic();
   });
+
+  return loadEmailSettingsPublic();
 }
 
 export function toMailboxConfig(config: EmailConfigFile) {

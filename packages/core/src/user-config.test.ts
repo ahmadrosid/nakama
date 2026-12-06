@@ -24,6 +24,7 @@ import {
   saveUserTimezone,
   saveUserWebPublicUrl,
   validateProviderApiKeyFormat,
+  withUserConfigSaveLock,
 } from "./user-config";
 
 describe("resolveWebPublicUrlConfig", () => {
@@ -596,15 +597,32 @@ describe("chatgpt oauth helpers", () => {
 
 describe("config save lock file", () => {
   let configDir = "";
+  let previousConfigDir: string | undefined;
 
   beforeEach(async () => {
+    previousConfigDir = process.env.NAKAMA_CONFIG_DIR;
     configDir = await mkdtemp(join(tmpdir(), "nakama-config-lock-"));
     process.env.NAKAMA_CONFIG_DIR = configDir;
   });
 
   afterEach(async () => {
-    delete process.env.NAKAMA_CONFIG_DIR;
+    if (previousConfigDir === undefined) {
+      delete process.env.NAKAMA_CONFIG_DIR;
+    } else {
+      process.env.NAKAMA_CONFIG_DIR = previousConfigDir;
+    }
+
     await rm(configDir, { force: true, recursive: true });
+  });
+
+  test("a save leaves a lock file that another process took over", async () => {
+    const lockPath = `${getUserConfigPath()}.lock`;
+
+    await withUserConfigSaveLock(async () => {
+      await writeFile(lockPath, "another process\n");
+    });
+
+    expect(await readFile(lockPath, "utf8")).toBe("another process\n");
   });
 
   test("a save waits while another process holds the lock file", async () => {

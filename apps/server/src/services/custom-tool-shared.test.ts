@@ -18,6 +18,7 @@ import {
 
 describe("custom tool shared", () => {
   let configDir = "";
+  const previousConfigDir = process.env.NAKAMA_CONFIG_DIR;
 
   afterEach(async () => {
     if (configDir) {
@@ -25,7 +26,11 @@ describe("custom tool shared", () => {
       configDir = "";
     }
 
-    delete process.env.NAKAMA_CONFIG_DIR;
+    if (previousConfigDir === undefined) {
+      delete process.env.NAKAMA_CONFIG_DIR;
+    } else {
+      process.env.NAKAMA_CONFIG_DIR = previousConfigDir;
+    }
   });
 
   test("keeps a provider that is saved during a tool env save", async () => {

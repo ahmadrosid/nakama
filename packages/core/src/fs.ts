@@ -3,6 +3,7 @@ import type { Dirent, Mode } from "node:fs";
 import {
   access,
   chmod,
+  link,
   lstat,
   mkdir,
   open,
@@ -189,6 +190,44 @@ export async function readDirectoryOrEmpty(path: string): Promise<string[]> {
 }
 
 /**
+ * Moves a stale lock out of the way. A rename moves a file only one time, so
+ * two waiters cannot both remove the same lock. A waiter that moved a fresh
+ * lock, made by a faster waiter, puts it back.
+ */
+async function removeStaleLockFile(
+  path: string,
+  staleMs: number
+): Promise<void> {
+  const aside = `${path}.${randomUUID()}.stale`;
+
+  try {
+    await rename(path, aside);
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+      return;
+    }
+
+    throw error;
+  }
+
+  const moved = await lstat(aside);
+
+  if (Date.now() - moved.mtimeMs <= staleMs) {
+    try {
+      await link(aside, path);
+    } catch (error) {
+      if (
+        !(error instanceof Error && "code" in error && error.code === "EEXIST")
+      ) {
+        throw error;
+      }
+    }
+  }
+
+  await rm(aside, { force: true });
+}
+
+/**
  * Runs `run` while this process holds an exclusive lock file, so processes
  * that share a directory take turns. A lock older than `staleMs` is from a
  * holder that crashed, so it is removed. After `waitMs` the call throws
@@ -200,14 +239,12 @@ export async function withLockFile<T>(
   run: () => Promise<T>
 ): Promise<T> {
   await ensureDir(dirname(path));
+  const owner = `${process.pid}:${randomUUID()}\n`;
   const deadline = Date.now() + options.waitMs;
 
   for (;;) {
     try {
-      await writeFile(path, `${process.pid}\n`, {
-        flag: "wx",
-        mode: PRIVATE_FILE_MODE,
-      });
+      await writeFile(path, owner, { flag: "wx", mode: PRIVATE_FILE_MODE });
       break;
     } catch (error) {
       if (
@@ -223,7 +260,7 @@ export async function withLockFile<T>(
       }
 
       if (Date.now() - held.mtimeMs > options.staleMs) {
-        await rm(path, { force: true });
+        await removeStaleLockFile(path, options.staleMs);
         continue;
       }
 
@@ -238,7 +275,11 @@ export async function withLockFile<T>(
   try {
     return await run();
   } finally {
-    await rm(path, { force: true });
+    // A run longer than `staleMs` can lose the lock to another process. Then
+    // the file is not ours to remove.
+    if ((await readTextOrNull(path)) === owner) {
+      await rm(path, { force: true });
+    }
   }
 }
 

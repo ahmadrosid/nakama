@@ -17,6 +17,7 @@ import {
 
 describe("mfa config", () => {
   let configDir = "";
+  const previousConfigDir = process.env.NAKAMA_CONFIG_DIR;
 
   afterEach(async () => {
     if (configDir) {
@@ -24,7 +25,11 @@ describe("mfa config", () => {
       configDir = "";
     }
 
-    delete process.env.NAKAMA_CONFIG_DIR;
+    if (previousConfigDir === undefined) {
+      delete process.env.NAKAMA_CONFIG_DIR;
+    } else {
+      process.env.NAKAMA_CONFIG_DIR = previousConfigDir;
+    }
   });
 
   async function useTempConfigDir() {
