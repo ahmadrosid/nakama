@@ -331,6 +331,7 @@ export async function writeWhatsAppConfigIni(
     /** Defaults to a live window so a fixture code can actually be used. */
     pairingCodeExpiresAt?: string | null;
     pairedJid?: string | null;
+    allowAnyone?: boolean;
     allowedPhones?: string[];
     allowUnpairedGroupMembers?: boolean;
     requireGroupMention?: boolean;
@@ -363,6 +364,10 @@ export async function writeWhatsAppConfigIni(
 
   if (config.requireGroupMention === false) {
     lines.push("require_group_mention=false");
+  }
+
+  if (config.allowAnyone) {
+    lines.push("allow_anyone=true");
   }
 
   if (config.allowUnpairedGroupMembers !== undefined) {

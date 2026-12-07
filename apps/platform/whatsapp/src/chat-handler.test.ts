@@ -23,6 +23,7 @@ import {
   createMockClient,
   createMultiTestOrgs,
   createTestOrgStore,
+  type MockStreamControl,
   waitForStreamControl,
   withTempHome,
   writeWhatsAppConfigIni,
@@ -350,6 +351,120 @@ describe("createChatHandler", () => {
       expect(sent.length).toBeGreaterThanOrEqual(1);
       expect(calls.createSession).toBe(0);
       expect(calls.sendStream).toBe(0);
+    });
+  });
+
+  test("an open number answers a stranger in a private chat, not in a group", async () => {
+    await withTempHome(async (homeDir) => {
+      await writeWhatsAppConfigIni(homeDir, {
+        allowAnyone: true,
+        allowUnpairedGroupMembers: false,
+        pairedJid: PAIRED_JID,
+        phoneNumber: "1234567890",
+        requireGroupMention: false,
+      });
+
+      const {
+        authStore,
+        calls,
+        handler: handleMessage,
+      } = await createTestHandler(homeDir);
+
+      const stranger = "9999999999@s.whatsapp.net";
+
+      await handleMessage(groupInbound({ senderJid: stranger, text: "hi" }));
+
+      expect(calls.sendStream).toBe(0);
+
+      await handleMessage({ jid: stranger, text: "hello" });
+
+      expect(calls.sendStream).toBe(1);
+      expect(authStore.isAuthorized(stranger)).toBe(false);
+      expect(authStore.getConfig()?.pairedJid).toBe(PAIRED_JID);
+    });
+  });
+
+  test("an open number still pairs a phone that sends the code", async () => {
+    await withTempHome(async (homeDir) => {
+      await writeWhatsAppConfigIni(homeDir, {
+        allowAnyone: true,
+        pairingCode: PAIRING_CODE,
+        pairingCodeExpiresAt: LIVE_CODE_EXPIRY,
+        phoneNumber: "1234567890",
+      });
+
+      const {
+        authStore,
+        calls,
+        handler: handleMessage,
+      } = await createTestHandler(homeDir);
+
+      const stranger = "9999999999@s.whatsapp.net";
+
+      await handleMessage({ jid: stranger, text: PAIRING_CODE });
+
+      expect(calls.sendStream).toBe(0);
+      expect(authStore.isAuthorized(stranger)).toBe(true);
+    });
+  });
+
+  test("an open number limits a stranger to their own chat and safe commands", async () => {
+    await withTempHome(async (homeDir) => {
+      await writeWhatsAppConfigIni(homeDir, {
+        allowAnyone: true,
+        pairedJid: PAIRED_JID,
+        phoneNumber: "1234567890",
+      });
+
+      const {
+        calls,
+        getStreamControl,
+        handler: handleMessage,
+        sent,
+      } = await createTestHandler(homeDir, undefined, { streaming: true });
+
+      const stranger = (index: number) => `999999990${index}@s.whatsapp.net`;
+      const controls: MockStreamControl[] = [];
+      const turns: Promise<void>[] = [];
+
+      for (let index = 0; index < 5; index += 1) {
+        turns.push(handleMessage({ jid: stranger(index), text: "hello" }));
+
+        while (calls.sendStream <= index) {
+          await new Promise((resolve) => setTimeout(resolve, 5));
+        }
+
+        controls.push(getStreamControl()!);
+      }
+
+      await handleMessage({ jid: stranger(6), text: "/compact" });
+
+      expect(calls.compact).toBe(0);
+
+      const sentBeforeBusy = sent.length;
+      await handleMessage({ jid: stranger(5), text: "hello" });
+
+      expect(calls.sendStream).toBe(5);
+      expect(sent.length).toBe(sentBeforeBusy + 1);
+
+      await handleMessage({ jid: stranger(1), text: "/stop" });
+
+      expect(controls[1]?.signal?.aborted).toBe(true);
+      expect(controls[0]?.signal?.aborted).toBe(false);
+
+      for (const control of controls) {
+        control.complete();
+      }
+
+      await Promise.all(turns);
+      const freed = handleMessage({ jid: stranger(5), text: "hello" });
+
+      while (calls.sendStream < 6) {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+
+      getStreamControl()?.complete();
+      await freed;
     });
   });
 

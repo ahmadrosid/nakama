@@ -323,6 +323,27 @@ describe("saveWhatsAppConfig", () => {
     });
   });
 
+  test("allowAnyone is off for an old config and survives other saves", async () => {
+    await withTempHomedir("nakama-core-wa-home-", async (tempHome) => {
+      const dir = path.join(tempHome, ".nakama", "whatsapp");
+      await mkdir(dir, { recursive: true });
+      await writeFile(
+        path.join(dir, "config.ini"),
+        "phone_number=1234567890\nrequire_group_mention=false\n"
+      );
+      expect((await loadWhatsAppConfigFile())?.allowAnyone).toBe(false);
+
+      const opened = await saveWhatsAppConfig({ allowAnyone: true });
+      expect(opened.allowAnyone).toBe(true);
+
+      await saveWhatsAppConfig({ requireGroupMention: true });
+      expect((await loadWhatsAppConfigFile())?.allowAnyone).toBe(true);
+
+      await saveWhatsAppConfig({ allowAnyone: false });
+      expect((await loadWhatsAppConfigFile())?.allowAnyone).toBe(false);
+    });
+  });
+
   test("saves allowUnpairedGroupMembers apart from requireGroupMention", async () => {
     await withTempHomedir("nakama-core-wa-home-", async () => {
       const created = await saveWhatsAppConfig({ profileId: "default" });

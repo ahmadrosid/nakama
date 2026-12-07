@@ -2313,6 +2313,7 @@ export interface WhatsAppAllowedPhoneDetail {
 }
 
 export interface WhatsAppSettingsResponse {
+  allowAnyone: boolean;
   allowedPhoneDetails: Record<string, WhatsAppAllowedPhoneDetail>;
   allowedPhones: string[];
   allowUnpairedGroupMembers: boolean;
@@ -2325,6 +2326,7 @@ export interface WhatsAppSettingsResponse {
 }
 
 export interface UpdateWhatsAppSettingsRequest {
+  allowAnyone?: boolean;
   /** Display names keyed by phone; an empty name clears it. */
   allowedPhoneNames?: Record<string, string>;
   allowedPhones?: string;
