@@ -18,6 +18,7 @@
       --tile: #0a0a0a;
       --tile-fg: #ffffff;
       --danger: #b91c1c;
+      --bar: #fafafa;
       font:
         14px / 1.5 -apple-system,
         BlinkMacSystemFont,
@@ -37,6 +38,7 @@
         --tile: #ffffff;
         --tile-fg: #0a0a0a;
         --danger: #f87171;
+        --bar: #111113;
       }
     }
 
@@ -54,8 +56,18 @@
       box-sizing: border-box;
       max-width: 520px;
       height: 100vh;
-      padding: 48px 48px 24px;
+      padding: 72px 48px 24px;
       margin: 0 auto;
+    }
+
+    /* The same 40px bar as the main window. It is the window's drag area. */
+    .bar {
+      position: fixed;
+      inset: 0 0 auto;
+      height: 40px;
+      background: var(--bar);
+      border-bottom: 1px solid var(--line);
+      -webkit-app-region: drag;
     }
 
     section {
@@ -289,6 +301,7 @@
     </style>
   </head>
   <body>
+    <div class="bar"></div>
     <main>
       <section id="choices">
         <div class="head">

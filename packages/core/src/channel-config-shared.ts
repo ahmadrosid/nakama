@@ -1,14 +1,6 @@
 import { createHash } from "node:crypto";
 import { lstatSync } from "node:fs";
-import {
-  lstat,
-  mkdir,
-  readFile,
-  rm,
-  stat,
-  unlink,
-  writeFile,
-} from "node:fs/promises";
+import { mkdir, readFile, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
@@ -18,6 +10,7 @@ import {
   parseIni,
   readDirectoryOrEmpty,
   readTextOrNull,
+  withLockFile,
   writeTextFile,
 } from "./fs";
 import {
@@ -328,44 +321,16 @@ export async function withPairingConfigLock<T>(
 ): Promise<T> {
   const path = join(configDir, PAIRING_LOCK_FILE);
   assertChannelPath(path);
-  await mkdir(configDir, { mode: 0o700, recursive: true });
-  const deadline = Date.now() + PAIRING_LOCK_WAIT_MS;
 
-  for (;;) {
-    try {
-      await writeFile(path, `${process.pid}\n`, { flag: "wx", mode: 0o600 });
-      break;
-    } catch (error) {
-      if (
-        !(error instanceof Error && "code" in error && error.code === "EEXIST")
-      ) {
-        throw error;
-      }
-
-      const held = await lstat(path).catch(() => null);
-
-      if (!held) {
-        continue;
-      }
-
-      if (Date.now() - held.mtimeMs > PAIRING_LOCK_STALE_MS) {
-        await rm(path, { force: true });
-        continue;
-      }
-
-      if (Date.now() >= deadline) {
-        throw new ChannelConfigBusyError("Pairing is already in progress.");
-      }
-
-      await sleep(25);
-    }
-  }
-
-  try {
-    return await run();
-  } finally {
-    await rm(path, { force: true });
-  }
+  return withLockFile(
+    path,
+    {
+      busy: () => new ChannelConfigBusyError("Pairing is already in progress."),
+      staleMs: PAIRING_LOCK_STALE_MS,
+      waitMs: PAIRING_LOCK_WAIT_MS,
+    },
+    run
+  );
 }
 
 export type HandshakeSecret = {

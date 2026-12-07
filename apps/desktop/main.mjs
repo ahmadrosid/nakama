@@ -27,6 +27,7 @@ import {
   runFirstRun,
   watchCloudSignIn,
 } from "./first-run.mjs";
+import { titleBarOverlay, windowFrame } from "./window-frame.mjs";
 
 async function loadDesktopSecretsKey() {
   if (
@@ -462,13 +463,6 @@ export const windowIcon = app.isPackaged
   ? undefined
   : join(import.meta.dirname, "../web/public/icons/icon-512-v2.png");
 
-// The web app draws its own 40px title bar. Overlay colors follow its
-// --sidebar and --muted-foreground tokens so the native buttons blend in.
-const titleBarOverlay = () =>
-  nativeTheme.shouldUseDarkColors
-    ? { color: "#111113", height: 40, symbolColor: "#a1a1aa" }
-    : { color: "#fafafa", height: 40, symbolColor: "#737373" };
-
 export async function createWindow(url, { show = true } = {}) {
   const origin = new URL(serverUrl(url)).origin;
 
@@ -480,14 +474,7 @@ export async function createWindow(url, { show = true } = {}) {
     minWidth: 720,
     show,
     title: "Nakama",
-    ...(process.platform === "darwin" && {
-      titleBarStyle: "hiddenInset",
-      trafficLightPosition: { x: 14, y: 14 },
-    }),
-    ...(process.platform === "win32" && {
-      titleBarOverlay: titleBarOverlay(),
-      titleBarStyle: "hidden",
-    }),
+    ...windowFrame(),
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
@@ -661,6 +648,7 @@ if (!process.argv.includes("--smoke-test")) {
         const firstRun = () =>
           runFirstRun({
             BrowserWindow,
+            frame: windowFrame(),
             ipcMain,
             openExternal: (url) => shell.openExternal(url),
             preload: join(import.meta.dirname, "preload.cjs"),

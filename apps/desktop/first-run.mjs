@@ -335,6 +335,7 @@ export async function signWindowIn({
 /** The first launch page. Resolves with the saved choice. */
 export function runFirstRun({
   BrowserWindow,
+  frame,
   ipcMain,
   openExternal,
   preload,
@@ -343,6 +344,7 @@ export function runFirstRun({
 }) {
   return new Promise((resolve, reject) => {
     const window = new BrowserWindow({
+      ...frame,
       // The same size as the main window, so the app does not change size
       // after the choice.
       height: 800,
