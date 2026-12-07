@@ -576,16 +576,25 @@ export async function createWindow(url, { show = true } = {}) {
   return window;
 }
 
+// A run from source never uses the key or data of an installed app.
+export function desktopIdentity(isPackaged) {
+  const dev = isPackaged ? "" : " Dev";
+
+  return {
+    dataDirName: isPackaged ? ".nakama-desktop" : ".nakama-desktop-dev",
+    name: `Nakama${dev}`,
+    userDataName: `Nakama Desktop Electron${dev}`,
+  };
+}
+
 if (!process.argv.includes("--smoke-test")) {
   let localServer;
   let quitting = false;
   let recovery = null;
   let started = false;
-  app.setName("Nakama");
-  app.setPath(
-    "userData",
-    join(app.getPath("appData"), "Nakama Desktop Electron")
-  );
+  const identity = desktopIdentity(app.isPackaged);
+  app.setName(identity.name);
+  app.setPath("userData", join(app.getPath("appData"), identity.userDataName));
 
   if (app.requestSingleInstanceLock()) {
     app.on("second-instance", () => {
@@ -605,7 +614,7 @@ if (!process.argv.includes("--smoke-test")) {
           return createWindow(serverUrl(process.env.NAKAMA_DESKTOP_URL));
         }
 
-        const dataDir = join(app.getPath("home"), ".nakama-desktop");
+        const dataDir = join(app.getPath("home"), identity.dataDirName);
         const legacyDataDir = join(app.getPath("userData"), "server");
 
         try {
