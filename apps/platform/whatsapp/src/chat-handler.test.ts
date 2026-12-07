@@ -353,6 +353,36 @@ describe("createChatHandler", () => {
     });
   });
 
+  test("an open number answers a stranger in a private chat, not in a group", async () => {
+    await withTempHome(async (homeDir) => {
+      await writeWhatsAppConfigIni(homeDir, {
+        allowAnyone: true,
+        allowUnpairedGroupMembers: false,
+        pairedJid: PAIRED_JID,
+        phoneNumber: "1234567890",
+        requireGroupMention: false,
+      });
+
+      const {
+        authStore,
+        calls,
+        handler: handleMessage,
+      } = await createTestHandler(homeDir);
+
+      const stranger = "9999999999@s.whatsapp.net";
+
+      await handleMessage(groupInbound({ senderJid: stranger, text: "hi" }));
+
+      expect(calls.sendStream).toBe(0);
+
+      await handleMessage({ jid: stranger, text: "hello" });
+
+      expect(calls.sendStream).toBe(1);
+      expect(authStore.isAuthorized(stranger)).toBe(false);
+      expect(authStore.getConfig()?.pairedJid).toBe(PAIRED_JID);
+    });
+  });
+
   test("stays silent when the account is not linked", async () => {
     await withTempHome(async (homeDir) => {
       await writeWhatsAppConfigIni(homeDir, {

@@ -206,6 +206,8 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
       let stopAuthorized =
         inbound.fromMe ||
         authStore.isAuthorized(stopSenderJids) ||
+        // An open number lets a stranger stop the turn in their own chat only.
+        (!isGroup && authStore.getConfig()?.allowAnyone === true) ||
         stopSenderJids.some((senderJid) =>
           isWhatsAppBotAddress(senderJid, inbound.me)
         );
@@ -236,8 +238,13 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
       const senderJids = [...inbound.senderJids];
       const pairingText = isGroup ? stripWhatsAppBotMention(trimmed) : trimmed;
 
+      // Private chats only: groups keep their own allowUnpairedGroupMembers rule.
+      const openToAnyone =
+        !isGroup && authStore.getConfig()?.allowAnyone === true;
+
       let authorized =
         inbound.fromMe ||
+        openToAnyone ||
         authStore.isAuthorized(senderJids) ||
         senderJids.some((senderJid) =>
           isWhatsAppBotAddress(senderJid, inbound.me)
@@ -297,7 +304,7 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
         return;
       }
 
-      if (looksLikePairingCode(pairingText)) {
+      if (!openToAnyone && looksLikePairingCode(pairingText)) {
         await sendText(jid, ALREADY_LINKED_REPLY);
 
         return;

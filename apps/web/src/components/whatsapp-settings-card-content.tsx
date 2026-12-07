@@ -41,6 +41,8 @@ export function WhatsAppSettingsCardContent({
   loadError,
   canSave,
   actionLabel,
+  allowAnyone,
+  onAllowAnyoneChange,
   allowedPhoneSummary,
   onManageAllowedPhones,
   requireGroupMention,
@@ -81,6 +83,8 @@ export function WhatsAppSettingsCardContent({
   loadError: unknown;
   canSave: boolean;
   actionLabel: string;
+  allowAnyone: boolean;
+  onAllowAnyoneChange: (value: boolean) => void;
   allowedPhoneSummary: string;
   onManageAllowedPhones: () => void;
   requireGroupMention: boolean;
@@ -210,6 +214,15 @@ export function WhatsAppSettingsCardContent({
                 Edit
               </Button>
             </div>
+          </SettingsRow>
+          <SettingsRow label="Reply to anyone in a private chat">
+            <Switch
+              aria-label="Reply to anyone in a private chat"
+              checked={allowAnyone}
+              disabled={savePending}
+              id="whatsapp-allow-anyone"
+              onCheckedChange={onAllowAnyoneChange}
+            />
           </SettingsRow>
           <WhatsAppPairPhoneRow
             copied={copied}
