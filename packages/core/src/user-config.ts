@@ -711,7 +711,10 @@ async function writeUserConfig(config: UserConfig): Promise<void> {
     ...existingParsed.global,
     default_provider_id: config.defaultProviderId ?? "",
     image_model: config.imageModel ?? "",
-    local_auth_token_hash: config.localAuthTokenHash,
+    // local-auth writes the hash to the file directly, so a config loaded
+    // before that has none: keep the one in the file.
+    local_auth_token_hash:
+      config.localAuthTokenHash ?? existingParsed.global.local_auth_token_hash,
     thinking: thinking.enabled ? "on" : "off",
     thinking_effort: thinking.effort,
     timezone: config.timezone,
