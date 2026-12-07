@@ -2,6 +2,7 @@ import { afterEach, describe, expect, mock, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { createAgentChatSession } from "@nakama/agent";
 import {
+  CHATGPT_SIGN_IN_EXPIRED_CODE,
   persistInlineAttachmentsInContent,
   rehydrateMessagesForProvider,
   type SaveInlineAttachmentInput,
@@ -9,7 +10,7 @@ import {
 import { type ProviderJsonRecord, parseJsonRecord } from "../shared";
 import { asTestFetch, streamFromChunks } from "../test-helpers";
 import { createChatgptProvider } from "./index";
-import { CHATGPT_CODEX_BASE_URL } from "./oauth";
+import { CHATGPT_CODEX_BASE_URL, CHATGPT_JWT_CLAIM_PATH } from "./oauth";
 
 const originalFetch = globalThis.fetch;
 
@@ -310,5 +311,151 @@ describe("createChatgptProvider", () => {
     });
 
     expect(result.content).toBe('{"title":"ok"}');
+  });
+
+  function refreshedTokenResponse() {
+    const payload = Buffer.from(
+      JSON.stringify({
+        [CHATGPT_JWT_CLAIM_PATH]: { chatgpt_account_id: "acct_1" },
+      })
+    ).toString("base64url");
+
+    return Response.json({
+      access_token: `header.${payload}.signature`,
+      expires_in: 3600,
+      refresh_token: "replacement",
+    });
+  }
+
+  const ask = {
+    messages: [{ content: "Hi", role: "user" as const }],
+    system: "",
+  };
+
+  test("refreshes a token ChatGPT rejects before its expiry, saves it and sends again", async () => {
+    const tokens: Array<string | null> = [];
+    const saved: string[] = [];
+
+    globalThis.fetch = asTestFetch(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input).includes("/oauth/token")) {
+          return refreshedTokenResponse();
+        }
+
+        tokens.push(new Headers(init?.headers).get("Authorization"));
+
+        return tokens.length === 1
+          ? new Response(null, { status: 401 })
+          : textStreamResponse("Done");
+      }
+    );
+
+    const provider = createChatgptProvider({
+      getOAuth: validOauth,
+      model: "gpt-6.1-sol",
+      onTokenRefresh: async (oauth) => {
+        saved.push(oauth.refreshToken);
+      },
+    });
+
+    const result = await provider.generateChat(ask);
+
+    expect(result.content).toBe("Done");
+    expect(tokens[0]).toBe("Bearer access-token");
+    expect(tokens[1]).not.toBe(tokens[0]);
+    expect(saved).toEqual(["replacement"]);
+  });
+
+  test("uses a token another turn already replaced, without a second refresh", async () => {
+    let current = validOauth();
+    let refreshRequests = 0;
+    const tokens: Array<string | null> = [];
+
+    globalThis.fetch = asTestFetch(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input).includes("/oauth/token")) {
+          refreshRequests++;
+
+          return new Response(null, { status: 400 });
+        }
+
+        tokens.push(new Headers(init?.headers).get("Authorization"));
+
+        if (tokens.length === 1) {
+          current = { ...current, accessToken: "newer-token" };
+
+          return new Response(null, { status: 401 });
+        }
+
+        return textStreamResponse("Done");
+      }
+    );
+
+    const provider = createChatgptProvider({
+      getOAuth: () => current,
+      model: "gpt-6.1-sol",
+    });
+
+    expect((await provider.generateChat(ask)).content).toBe("Done");
+    expect(tokens).toEqual(["Bearer access-token", "Bearer newer-token"]);
+    expect(refreshRequests).toBe(0);
+  });
+
+  test.each([
+    ["the refresh is rejected", 400, 1],
+    ["the new token is rejected too", 200, 2],
+  ])("asks for reconnection when %s", async (_name, refreshStatus, sends) => {
+    let chatRequests = 0;
+
+    globalThis.fetch = asTestFetch(async (input: RequestInfo | URL) => {
+      if (String(input).includes("/oauth/token")) {
+        return refreshStatus === 200
+          ? refreshedTokenResponse()
+          : new Response(null, { status: refreshStatus });
+      }
+
+      chatRequests++;
+
+      return new Response(null, { status: 401 });
+    });
+
+    const provider = createChatgptProvider({
+      getOAuth: validOauth,
+      model: "gpt-6.1-sol",
+    });
+
+    await expect(provider.generateChat(ask)).rejects.toMatchObject({
+      code: CHATGPT_SIGN_IN_EXPIRED_CODE,
+      status: 400,
+    });
+    expect(chatRequests).toBe(sends);
+  });
+
+  test("a provider with no saved sign-in asks for reconnection", async () => {
+    const provider = createChatgptProvider({
+      getOAuth: () => null,
+      model: "gpt-6.1-sol",
+    });
+
+    await expect(provider.generateChat(ask)).rejects.toMatchObject({
+      code: CHATGPT_SIGN_IN_EXPIRED_CODE,
+      status: 400,
+    });
+  });
+
+  test("another refusal keeps its own error", async () => {
+    globalThis.fetch = asTestFetch(
+      async () => new Response("No access", { status: 403 })
+    );
+
+    const provider = createChatgptProvider({
+      getOAuth: validOauth,
+      model: "gpt-6.1-sol",
+    });
+
+    const failure = await provider.generateChat(ask).catch((error) => error);
+
+    expect(failure.code).toBeUndefined();
+    expect(failure.status).toBe(400);
   });
 });
