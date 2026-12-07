@@ -581,10 +581,14 @@ if (!process.argv.includes("--smoke-test")) {
   let quitting = false;
   let recovery = null;
   let started = false;
-  app.setName("Nakama");
+  // A source checkout has its own name and folders. The name selects the
+  // keychain item ("<name> Safe Storage"), so a dev run never asks for, or
+  // changes, the key and data of an installed app.
+  const devSuffix = app.isPackaged ? "" : " Dev";
+  app.setName(`Nakama${devSuffix}`);
   app.setPath(
     "userData",
-    join(app.getPath("appData"), "Nakama Desktop Electron")
+    join(app.getPath("appData"), `Nakama Desktop Electron${devSuffix}`)
   );
 
   if (app.requestSingleInstanceLock()) {
@@ -605,7 +609,11 @@ if (!process.argv.includes("--smoke-test")) {
           return createWindow(serverUrl(process.env.NAKAMA_DESKTOP_URL));
         }
 
-        const dataDir = join(app.getPath("home"), ".nakama-desktop");
+        const dataDir = join(
+          app.getPath("home"),
+          app.isPackaged ? ".nakama-desktop" : ".nakama-desktop-dev"
+        );
+
         const legacyDataDir = join(app.getPath("userData"), "server");
 
         try {
