@@ -4,7 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readTextOrNull } from "./fs";
 import { REDACTED_SECRET_VALUE } from "./secret-mask";
-import { getUserConfigPath, parseIniWithSections } from "./user-config";
+import {
+  createProviderInstanceId,
+  getUserConfigPath,
+  loadUserConfig,
+  parseIniWithSections,
+  saveUserConfig,
+} from "./user-config";
 import {
   isWebSearchConfigComplete,
   isWebSearchProvider,
@@ -47,6 +53,41 @@ describe("web search config", () => {
       endpoint: null,
       provider: null,
     });
+  });
+
+  test("keeps a provider that is saved during a web search settings save", async () => {
+    await useTempConfigDir();
+    process.env.EXA_API_KEY = "exa-secret-key-1234";
+
+    const first = {
+      apiKey: "",
+      createdAt: "2026-06-07T10:00:00.000Z",
+      id: createProviderInstanceId(),
+      label: "First",
+      type: "groq" as const,
+    };
+
+    const second = {
+      ...first,
+      id: createProviderInstanceId(),
+      label: "Second",
+    };
+
+    const config = { defaultProviderId: first.id, providers: [first] };
+
+    await saveUserConfig(config);
+
+    await Promise.all([
+      saveWebSearchConfig({ provider: "exa" }),
+      saveUserConfig({ ...config, providers: [first, second] }),
+    ]);
+
+    const loaded = await loadUserConfig();
+    expect(loaded!.providers.map((provider) => provider.id)).toEqual([
+      first.id,
+      second.id,
+    ]);
+    expect((await loadWebSearchConfig())?.provider).toBe("exa");
   });
 
   test("fills the vendor endpoint and masks the key", async () => {

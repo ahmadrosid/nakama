@@ -10,6 +10,7 @@ import {
   verifyLocalAuthToken,
 } from "./local-auth";
 import {
+  createProviderInstanceId,
   getUserConfigDir,
   getUserConfigPath,
   loadUserConfig,
@@ -50,6 +51,43 @@ describe("loadLocalAuthToken", () => {
     );
 
     expect(storedToken.trim()).toBe(token);
+    await expect(verifyLocalAuthToken(token)).resolves.toEqual({
+      email: "local-client@nakama.internal",
+    });
+  });
+
+  test("keeps a provider that is saved during a token rotation", async () => {
+    configDir = await mkdtemp(join(tmpdir(), "nakama-local-auth-"));
+    process.env.NAKAMA_CONFIG_DIR = configDir;
+
+    const first = {
+      apiKey: "",
+      createdAt: "2026-06-07T10:00:00.000Z",
+      id: createProviderInstanceId(),
+      label: "First",
+      type: "groq" as const,
+    };
+
+    const second = {
+      ...first,
+      id: createProviderInstanceId(),
+      label: "Second",
+    };
+
+    const config = { defaultProviderId: first.id, providers: [first] };
+
+    await saveUserConfig(config);
+
+    const [token] = await Promise.all([
+      rotateLocalAuthToken(),
+      saveUserConfig({ ...config, providers: [first, second] }),
+    ]);
+
+    const loaded = await loadUserConfig();
+    expect(loaded!.providers.map((provider) => provider.id)).toEqual([
+      first.id,
+      second.id,
+    ]);
     await expect(verifyLocalAuthToken(token)).resolves.toEqual({
       email: "local-client@nakama.internal",
     });
@@ -177,5 +215,20 @@ describe("loadLocalAuthToken", () => {
     await expect(rotateLocalAuthToken()).rejects.toBeInstanceOf(
       LocalAuthTokenManagedExternallyError
     );
+  });
+
+  test("two first calls at the same time get one token that verifies", async () => {
+    configDir = await mkdtemp(join(tmpdir(), "nakama-local-auth-"));
+    process.env.NAKAMA_CONFIG_DIR = configDir;
+
+    const [first, second] = await Promise.all([
+      loadLocalAuthToken(),
+      loadLocalAuthToken(),
+    ]);
+
+    expect(second).toBe(first);
+    await expect(verifyLocalAuthToken(first!)).resolves.toEqual({
+      email: "local-client@nakama.internal",
+    });
   });
 });

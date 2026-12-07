@@ -15,6 +15,7 @@ import { readTextOrNull } from "./fs";
 import {
   createProviderInstanceId,
   getUserConfigPath,
+  loadUserConfig,
   parseIniWithSections,
   saveUserConfig,
 } from "./user-config";
@@ -48,6 +49,45 @@ describe("email config", () => {
         username: "user@example.com",
       })
     ).toBe('"Acme Support" <user@example.com>');
+  });
+
+  test("keeps a provider that is saved during an email settings save", async () => {
+    configDir = await mkdtemp(join(tmpdir(), "nakama-email-config-save-race-"));
+    process.env.NAKAMA_CONFIG_DIR = configDir;
+
+    const first = {
+      apiKey: "",
+      createdAt: "2026-06-07T10:00:00.000Z",
+      id: createProviderInstanceId(),
+      label: "First",
+      type: "groq" as const,
+    };
+
+    const second = {
+      ...first,
+      id: createProviderInstanceId(),
+      label: "Second",
+    };
+
+    const config = { defaultProviderId: first.id, providers: [first] };
+
+    await saveUserConfig(config);
+
+    await Promise.all([
+      saveEmailConfig({
+        smtpHost: "smtp.example.com",
+        smtpPort: 587,
+        username: "user@example.com",
+      }),
+      saveUserConfig({ ...config, providers: [first, second] }),
+    ]);
+
+    const loaded = await loadUserConfig();
+    expect(loaded!.providers.map((provider) => provider.id)).toEqual([
+      first.id,
+      second.id,
+    ]);
+    expect((await loadEmailConfig())?.username).toBe("user@example.com");
   });
 
   test("round-trips email settings without exposing password publicly", async () => {

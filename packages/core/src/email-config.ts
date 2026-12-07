@@ -4,6 +4,7 @@ import { maskTrailingSecret, REDACTED_SECRET_VALUE } from "./secret-mask";
 import {
   getUserConfigPath,
   parseIniWithSections,
+  withUserConfigSaveLock,
   writeParsedConfigIni,
 } from "./user-config";
 
@@ -332,16 +333,18 @@ export async function saveEmailConfig(
     throw new Error("Save the email password through the secret settings API.");
   }
 
-  const raw = await readTextOrNull(getUserConfigPath());
+  // The load reads the secret store, so it stays outside the lock.
+  const next = buildSavedEmailConfig(input, await loadEmailConfig());
 
-  const parsed =
-    raw === null ? { global: {}, sections: {} } : parseIniWithSections(raw);
+  await withUserConfigSaveLock(async () => {
+    const raw = await readTextOrNull(getUserConfigPath());
 
-  const existing = await loadEmailConfig();
-  const next = buildSavedEmailConfig(input, existing);
+    const parsed =
+      raw === null ? { global: {}, sections: {} } : parseIniWithSections(raw);
 
-  parsed.sections[EMAIL_SECTION] = buildEmailSectionValues(next);
-  await writeParsedConfigIni(parsed.global, parsed.sections);
+    parsed.sections[EMAIL_SECTION] = buildEmailSectionValues(next);
+    await writeParsedConfigIni(parsed.global, parsed.sections);
+  });
 
   return loadEmailSettingsPublic();
 }

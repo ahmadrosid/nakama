@@ -3,7 +3,12 @@ import { existsSync } from "node:fs";
 import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { REDACTED_SECRET_VALUE } from "@nakama/core";
+import {
+  createProviderInstanceId,
+  loadUserConfig,
+  REDACTED_SECRET_VALUE,
+  saveUserConfig,
+} from "@nakama/core";
 import { createInMemoryDatabaseAdapter } from "@nakama/db";
 import { createHonoApp } from "../http/app";
 import { setupFreshInstallSession } from "../http/test-session-helpers";
@@ -532,6 +537,41 @@ describe("Kernel browser runtime", () => {
       "kernel-key"
     );
     expect((await getAgentBrowserStatus()).apiKeyMasked).not.toBeNull();
+  });
+
+  test("keeps a provider that is saved during a browser settings save", async () => {
+    const first = {
+      apiKey: "",
+      createdAt: "2026-06-07T10:00:00.000Z",
+      id: createProviderInstanceId(),
+      label: "First",
+      type: "groq" as const,
+    };
+
+    const second = {
+      ...first,
+      id: createProviderInstanceId(),
+      label: "Second",
+    };
+
+    const config = { defaultProviderId: first.id, providers: [first] };
+
+    await saveUserConfig(config);
+
+    await Promise.all([
+      saveAgentBrowserConfig(
+        { apiKey: "kernel-key", provider: "kernel" },
+        store()
+      ),
+      saveUserConfig({ ...config, providers: [first, second] }),
+    ]);
+
+    const loaded = await loadUserConfig();
+    expect(loaded!.providers.map((provider) => provider.id)).toEqual([
+      first.id,
+      second.id,
+    ]);
+    expect((await getAgentBrowserStatus()).provider).toBe("kernel");
   });
 
   test("keeps the saved key when the redacted value comes back", async () => {
