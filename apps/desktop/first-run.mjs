@@ -343,8 +343,11 @@ export function runFirstRun({
 }) {
   return new Promise((resolve, reject) => {
     const window = new BrowserWindow({
-      height: 560,
-      resizable: false,
+      // The same size as the main window, so the app does not change size
+      // after the choice.
+      height: 800,
+      minHeight: 540,
+      minWidth: 720,
       title: "Nakama",
       webPreferences: {
         contextIsolation: true,
@@ -352,7 +355,7 @@ export function runFirstRun({
         preload,
         sandbox: true,
       },
-      width: 520,
+      width: 1200,
     });
 
     let chosen = false;
