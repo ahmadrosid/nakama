@@ -23,14 +23,12 @@ const CHATGPT_DEVICE_REDIRECT_URI =
 
 export const CHATGPT_JWT_CLAIM_PATH = "https://api.openai.com/auth";
 
-function signInExpiredError(): NakamaApiError {
-  return new NakamaApiError(
-    "ChatGPT sign-in expired. A platform admin must reconnect it in Settings → AI Providers (/settings/providers).",
-    400,
-    undefined,
-    undefined,
-    { code: CHATGPT_SIGN_IN_EXPIRED_CODE }
-  );
+export function signInExpiredError(
+  message = "ChatGPT sign-in expired. A platform admin must reconnect it in Settings → AI Providers (/settings/providers)."
+): NakamaApiError {
+  return new NakamaApiError(message, 400, undefined, undefined, {
+    code: CHATGPT_SIGN_IN_EXPIRED_CODE,
+  });
 }
 
 const CHATGPT_DEVICE_CODE_TIMEOUT_MS = 15 * 60 * 1000;

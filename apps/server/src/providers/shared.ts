@@ -696,11 +696,22 @@ const LOW_CREDIT_MESSAGE = /credit balance is too low/i;
  * check never reports it and the chat loop does not retry it. Anything else
  * from the provider (rate limits, 5xx, timeouts) stays worth seeing.
  */
+/** A provider's HTTP refusal. `status` is the one a client gets. */
+export class ProviderHttpError extends NakamaApiError {
+  /** The provider's own HTTP status. */
+  readonly upstreamStatus: number;
+
+  constructor(message: string, status: number, upstreamStatus: number) {
+    super(message, status);
+    this.upstreamStatus = upstreamStatus;
+  }
+}
+
 export function buildProviderHttpError(
   label: string,
   status: number,
   body: string
-): NakamaApiError {
+): ProviderHttpError {
   const parsed = parseJsonRecord(body);
   // Raw bodies nest the error under `error`; OpenAI SDK errors arrive flat.
   const error = { ...parsed, ...readRecord(parsed.error) };
@@ -715,8 +726,9 @@ export function buildProviderHttpError(
 
   const clientStatus = accountRefused ? 400 : 502;
 
-  return new NakamaApiError(
+  return new ProviderHttpError(
     formatHttpErrorBody(label, status, body),
-    clientStatus
+    clientStatus,
+    status
   );
 }

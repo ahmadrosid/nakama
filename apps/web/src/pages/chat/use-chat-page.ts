@@ -970,7 +970,40 @@ export function useChatPage() {
               messages: listItems,
               sessionId,
               signal: abortController.signal,
+            }).catch((err) => {
+              // A coded failure has a fix the failed-turn notice offers, so it
+              // is shown there, as a failed send is. A 404 is a deleted chat.
+              if (
+                !(err instanceof NakamaApiError && err.code) ||
+                err.status === 404
+              ) {
+                throw err;
+              }
+
+              const failure = { code: err.code, error: formatError(err) };
+              const text = listItems.findLast((item) => item.role === "user");
+
+              if (text?.content.trim()) {
+                storeFailedChatTurn(sessionId, {
+                  ...failure,
+                  text: text.content,
+                });
+              }
+
+              if (!detached && isCurrentLoad()) {
+                setMessages((current) =>
+                  markStreamingTurnFailed(current, failure.error, failure.code)
+                );
+              }
+
+              return { reconnected: null };
             });
+
+            // The failed turn is on the page. A reload of the history would
+            // drop it.
+            if (reconnected === null) {
+              return;
+            }
 
             if (!isCurrentLoad()) {
               return;
