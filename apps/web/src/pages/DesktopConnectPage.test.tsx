@@ -295,4 +295,12 @@ test("Connect enrolls the key for the org, and a bad link shows no Connect butto
   expect(back.get("computerId")).toBe("computer_1");
   // The app may have opened withnakama.com; this server names itself.
   expect(back.get("cloud")).toBe(window.location.origin);
+
+  // The browser is still on the page: a second press must not enroll again.
+  await act(async () => {
+    connectButton(page)?.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+
+  expect(enroll).toHaveBeenCalledTimes(1);
 });

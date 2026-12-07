@@ -387,6 +387,25 @@ describe("AgentService WhatsApp allowed phones", () => {
     ).toBe(true);
   });
 
+  test("writes allowAnyone to WhatsApp config only for a real true", async () => {
+    const service = await createWhatsAppService();
+
+    // The route passes the JSON body through, so a client can send a string.
+    await service.setWhatsAppSettings(
+      ORG_ID,
+      JSON.parse('{"allowAnyone":"false","profileId":"default"}')
+    );
+
+    expect((await loadWhatsAppConfigFile(ORG_ID))?.allowAnyone).toBe(false);
+
+    const saved = await service.setWhatsAppSettings(ORG_ID, {
+      allowAnyone: true,
+    });
+
+    expect(saved.allowAnyone).toBe(true);
+    expect((await loadWhatsAppConfigFile(ORG_ID))?.allowAnyone).toBe(true);
+  });
+
   test("a new pairing code does not restart the running worker", async () => {
     const service = await createWhatsAppService();
     const owner = { orgId: ORG_ID, profileId: "well-test-report-validator" };

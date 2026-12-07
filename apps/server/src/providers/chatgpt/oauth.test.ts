@@ -145,7 +145,7 @@ describe("fetchChatgptCodexModels", () => {
           }
         )
       ).rejects.toMatchObject({
-        code: "provider_sign_in_expired",
+        code: "chatgpt_sign_in_expired",
         status: 400,
       });
       expect(refreshRequests).toBe(1);

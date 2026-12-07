@@ -119,6 +119,20 @@ describe("loadLocalAuthToken", () => {
     );
   });
 
+  test("a config loaded before the token was made does not revoke it on save", async () => {
+    configDir = await mkdtemp(join(tmpdir(), "nakama-local-auth-"));
+    process.env.NAKAMA_CONFIG_DIR = configDir;
+
+    const loadedBefore = { defaultProviderId: null, providers: [] };
+    const token = await loadLocalAuthToken();
+
+    await saveUserConfig(loadedBefore);
+
+    await expect(verifyLocalAuthToken(token!)).resolves.toEqual({
+      email: "local-client@nakama.internal",
+    });
+  });
+
   test("verifies the configured local auth token", async () => {
     configDir = await mkdtemp(join(tmpdir(), "nakama-local-auth-"));
     process.env.NAKAMA_CONFIG_DIR = configDir;

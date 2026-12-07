@@ -20,6 +20,7 @@ import {
 } from "@/lib/chat-stream-web-search";
 import { addChatUsage } from "@/lib/chat-usage";
 import { createClientId } from "@/lib/client-id";
+import { readRawString } from "@/lib/json-readers";
 import type { DisplayDocument } from "@/lib/pasted-text";
 
 export interface RequestedChatSession {
@@ -396,6 +397,8 @@ export interface ChatListItem {
   documents?: DisplayDocument[];
   /** Client-only: turn failed (e.g. upstream 429); not part of server history. */
   failed?: boolean;
+  /** Client-only: the failed turn's error code, when the page can offer a fix. */
+  failedCode?: string;
   historyIndex?: number;
   id: string;
   imageAttachments?: Array<{
@@ -430,6 +433,7 @@ export interface ChatListItem {
 
 /** Survives reload so a failed web turn keeps a Retry affordance. */
 export interface FailedChatTurn {
+  code?: string;
   error: string;
   text: string;
 }
@@ -475,7 +479,7 @@ export function readFailedChatTurn(sessionId: string): FailedChatTurn | null {
       return null;
     }
 
-    return { error, text };
+    return { code: readRawString(parsed.code) ?? undefined, error, text };
   } catch {
     return null;
   }

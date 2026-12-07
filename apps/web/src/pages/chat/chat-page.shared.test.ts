@@ -60,6 +60,27 @@ describe("markStreamingTurnFailed", () => {
     });
   });
 
+  test("keeps the error code on the failed marker and through storage", () => {
+    const next = markStreamingTurnFailed(
+      [user("hello")],
+      "Sign-in expired",
+      "chatgpt_sign_in_expired"
+    );
+
+    expect(next[1]).toMatchObject({
+      failed: true,
+      failedCode: "chatgpt_sign_in_expired",
+    });
+
+    const restored = appendFailedTurnIfNeeded([user("hello")], {
+      code: "chatgpt_sign_in_expired",
+      error: "Sign-in expired",
+      text: "hello",
+    });
+
+    expect(restored[1]?.failedCode).toBe("chatgpt_sign_in_expired");
+  });
+
   test("appends a failed marker when only the user message remains", () => {
     const next = markStreamingTurnFailed([user("hello")], "Boom");
 

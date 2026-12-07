@@ -45,7 +45,6 @@ import {
   groupPath,
   groupRouteFromPath,
   PAGE_PATHS,
-  pathForPage,
   profilePath,
 } from "@/lib/navigation";
 import { markLogoSrc } from "@/lib/theme";
@@ -162,8 +161,7 @@ function RailDivider() {
 }
 
 export function ProfileRail({ onNavigate }: { onNavigate?: () => void } = {}) {
-  const { activeProfileId, onProfilesPage, profiles, selectProfile } =
-    useSelectProfile();
+  const { activeProfileId, profiles, selectProfile } = useSelectProfile();
 
   const { user, activeOrg } = useAuth();
   const { resolvedTheme } = useTheme();
@@ -414,7 +412,6 @@ export function ProfileRail({ onNavigate }: { onNavigate?: () => void } = {}) {
           isPlatformAdmin={user?.isPlatformAdmin === true}
           onCreateAgent={() => setCreateOpen(true)}
           onNavigate={onNavigate}
-          onProfilesPage={onProfilesPage}
         />
       </div>
 
@@ -463,39 +460,31 @@ function ProfileRailCreateButton({
   isPlatformAdmin,
   onCreateAgent,
   onNavigate,
-  onProfilesPage,
 }: {
   isPlatformAdmin: boolean;
   onCreateAgent: () => void;
   onNavigate?: () => void;
-  onProfilesPage: boolean;
 }) {
   const navigate = useNavigate();
   const location = useLocation();
 
-  if (!isPlatformAdmin) {
-    return <ProfileAdminPlusButton label="New agent" onClick={onCreateAgent} />;
-  }
-
   return (
     <ProfileAdminPlusButton
-      label={onProfilesPage ? "New profile" : "Manage profiles"}
+      label="New agent"
       onClick={() => {
+        if (!isPlatformAdmin) {
+          onCreateAgent();
+
+          return;
+        }
+
+        // Admins create on the Agent page, which has the tools and host-run agents.
         onNavigate?.();
 
-        if (!onProfilesPage) {
-          navigate(pathForPage("profiles"));
+        const params = new URLSearchParams(
+          location.pathname === PAGE_PATHS.profiles ? location.search : ""
+        );
 
-          return;
-        }
-
-        if (location.pathname !== PAGE_PATHS.profiles) {
-          navigate(`${PAGE_PATHS.profiles}?create=1`);
-
-          return;
-        }
-
-        const params = new URLSearchParams(location.search);
         params.set("create", "1");
         navigate(`${PAGE_PATHS.profiles}?${params.toString()}`);
       }}

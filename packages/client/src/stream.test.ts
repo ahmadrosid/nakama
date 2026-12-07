@@ -29,6 +29,20 @@ describe("readStreamEvents", () => {
     ).resolves.toBe("ok");
   });
 
+  test("an error event with a code keeps its code and status", async () => {
+    const failure = readStreamEvents(
+      streamFromChunks([
+        'data: {"type":"error","error":"Busy","code":"some_code","status":503}\n\n',
+      ]),
+      { onChunk: () => {} }
+    );
+
+    await expect(failure).rejects.toMatchObject({
+      code: "some_code",
+      status: 503,
+    });
+  });
+
   test("reads CRLF events when the delimiter spans chunks", async () => {
     const deltas: string[] = [];
 

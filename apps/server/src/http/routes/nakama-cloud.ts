@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { z } from "@hono/zod-openapi";
 import { LOCAL_CLIENT_USER_ID } from "@nakama/core/local-auth";
 import type { ServerOptions } from "../context";
@@ -32,7 +33,7 @@ export function registerNakamaCloudSignInRoutes(
   app: HonoApp,
   options: ServerOptions
 ): void {
-  const { agent, authService, databaseAdapter } = options;
+  const { agent, authService, databaseAdapter, orgService } = options;
 
   // The desktop app calls with this computer's local token (a 0600 file).
   const requireThisComputer = (c: Parameters<typeof getRequestAuth>[0]) => {
@@ -79,6 +80,47 @@ export function registerNakamaCloudSignInRoutes(
 
     if (!cloud.signedIn || cloud.needsSignIn) {
       return c.json({ error: "Sign in to Nakama Cloud first." }, 409);
+    }
+
+    // A new install has no person yet. The Cloud sign-in is the account, so
+    // make the person and the organization from it and ask for no password.
+    if (
+      cloud.account &&
+      orgService &&
+      (await databaseAdapter.countHumanUsers()) === 0
+    ) {
+      const orgName = cloud.orgName?.trim() || "My organization";
+
+      const { organization, user } = await orgService.bootstrapInitialSetup({
+        admin: {
+          email: cloud.account,
+          name: cloud.account.split("@")[0] ?? cloud.account,
+          // Nobody knows this password: the person signs in through Cloud.
+          passwordHash: await authService.hashPassword(
+            randomBytes(32).toString("base64url")
+          ),
+          phone: "",
+        },
+        organization: {
+          name: orgName,
+          slug:
+            orgName
+              .toLowerCase()
+              .replace(/[^a-z0-9]+/g, "-")
+              .replace(/^-|-$/g, "") || "organization",
+        },
+      });
+
+      const session = await createBrowserSessionResponse(
+        authService,
+        databaseAdapter,
+        user,
+        { activeOrgId: organization.id, request: c.req.raw }
+      );
+
+      c.set("auditResourceId", user.id);
+
+      return c.body(null, { headers: session.headers, status: 204 });
     }
 
     const people = (await databaseAdapter.listPlatformAdminUsers()).filter(

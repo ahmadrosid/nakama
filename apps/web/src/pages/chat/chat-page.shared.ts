@@ -316,10 +316,14 @@ export function editedPromptText(
   return next;
 }
 
-function buildFailedAssistantMessage(error: string): ChatListItem {
+function buildFailedAssistantMessage(
+  error: string,
+  code?: string
+): ChatListItem {
   return {
     content: error,
     failed: true,
+    failedCode: code,
     id: createClientId(),
     role: "assistant",
   };
@@ -328,7 +332,8 @@ function buildFailedAssistantMessage(error: string): ChatListItem {
 /** Convert a live streaming turn into a persistent failed marker. */
 export function markStreamingTurnFailed(
   messages: ChatListItem[],
-  error: string
+  error: string,
+  code?: string
 ): ChatListItem[] {
   const next = messages.map((message) => {
     if (message.role === "tool" && message.toolStatus === "running") {
@@ -351,6 +356,7 @@ export function markStreamingTurnFailed(
         ...message,
         content: error,
         failed: true,
+        failedCode: code,
         streaming: false,
         thinkingStreaming: false,
       };
@@ -362,7 +368,7 @@ export function markStreamingTurnFailed(
   const last = next.at(-1);
 
   if (last?.role === "user") {
-    return [...next, buildFailedAssistantMessage(error)];
+    return [...next, buildFailedAssistantMessage(error, code)];
   }
 
   return next;
@@ -380,7 +386,10 @@ export function appendFailedTurnIfNeeded(
   const last = messages.at(-1);
 
   if (last?.role === "user" && last.content === failed.text) {
-    return [...messages, buildFailedAssistantMessage(failed.error)];
+    return [
+      ...messages,
+      buildFailedAssistantMessage(failed.error, failed.code),
+    ];
   }
 
   return [
@@ -390,7 +399,7 @@ export function appendFailedTurnIfNeeded(
       id: createClientId(),
       role: "user",
     },
-    buildFailedAssistantMessage(failed.error),
+    buildFailedAssistantMessage(failed.error, failed.code),
   ];
 }
 

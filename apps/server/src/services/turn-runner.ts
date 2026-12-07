@@ -1,5 +1,6 @@
 import type { AgentChatSession } from "@nakama/agent";
 import {
+  CHATGPT_SIGN_IN_EXPIRED_CODE,
   type ChatContextUsage,
   type ChatTurnUsage,
   formatServerError,
@@ -13,7 +14,6 @@ import {
 } from "@nakama/core";
 import type { StoredSessionRecord } from "@nakama/db";
 import { z } from "zod";
-import { PROVIDER_SIGN_IN_EXPIRED_CODE } from "../providers/chatgpt/oauth";
 import { sessionKind } from "./session-runtime";
 import {
   type SessionTurnRegistry,
@@ -29,6 +29,8 @@ export type TurnEnd =
       usage?: ChatTurnUsage;
     }
   | {
+      /** The `NakamaApiError` code, so a client can offer a fix for it. */
+      code?: string;
       kind: "error";
       message: string;
       /** `stalled`: the provider sent nothing before the first-token deadline. */
@@ -197,6 +199,11 @@ export function terminalEvent(end: TurnEnd): StreamEvent {
     error: end.message,
     type: "error",
   };
+
+  if (end.code) {
+    event.code = end.code;
+    event.status = end.status;
+  }
 
   if (end.usage) {
     event.usage = end.usage;
@@ -393,7 +400,7 @@ export class TurnRunner {
           cancelled ||
           (error instanceof NakamaApiError &&
             error.status < 500 &&
-            error.code !== PROVIDER_SIGN_IN_EXPIRED_CODE)
+            error.code !== CHATGPT_SIGN_IN_EXPIRED_CODE)
         )
       ) {
         void this.report(error, { kind: "turn", source: "server" });
@@ -412,6 +419,7 @@ export class TurnRunner {
       end = cancelled
         ? cancelledEnd(usage)
         : {
+            code: error instanceof NakamaApiError ? error.code : undefined,
             kind: "error",
             message: formatServerError(error),
             reason: timedOut ?? "failed",

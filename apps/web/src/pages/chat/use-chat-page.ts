@@ -957,20 +957,63 @@ export function useChatPage() {
 
             const hidesAtStart = pageHidesNow();
 
-            const { reconnected } = await reconnectActiveSessionStream({
-              handlers: buildStreamHandlers(whileAttached(setMessages), {
-                onContextUsage: whileAttached(setContextUsage),
-                onDone: (reply) =>
-                  notifyTurnDone(nextProfileId, sessionId, reply, hidesAtStart),
-                onQuestionnaireUpdated: whileAttached(setAgentQuestionnaire),
-                onTodosUpdated: whileAttached(setAgentTodos),
-                onToolEnd: (event) =>
-                  refreshProfilesAfterCreate(queryClient, event.tool),
-              }),
-              messages: listItems,
-              sessionId,
-              signal: abortController.signal,
-            });
+            let reconnected: boolean;
+
+            try {
+              ({ reconnected } = await reconnectActiveSessionStream({
+                handlers: buildStreamHandlers(whileAttached(setMessages), {
+                  onContextUsage: whileAttached(setContextUsage),
+                  onDone: (reply) =>
+                    notifyTurnDone(
+                      nextProfileId,
+                      sessionId,
+                      reply,
+                      hidesAtStart
+                    ),
+                  onQuestionnaireUpdated: whileAttached(setAgentQuestionnaire),
+                  onTodosUpdated: whileAttached(setAgentTodos),
+                  onToolEnd: (event) =>
+                    refreshProfilesAfterCreate(queryClient, event.tool),
+                }),
+                messages: listItems,
+                sessionId,
+                signal: abortController.signal,
+              }));
+            } catch (err) {
+              // A coded failure has a fix the failed-turn notice offers, so it
+              // is shown there, as a failed send is. A 404 is a deleted chat.
+              if (
+                !(err instanceof NakamaApiError && err.code) ||
+                err.status === 404
+              ) {
+                throw err;
+              }
+
+              const { code } = err;
+              const error = formatError(err);
+
+              const lastUser = listItems.findLast(
+                (item) => item.role === "user"
+              );
+
+              if (lastUser?.content.trim()) {
+                storeFailedChatTurn(sessionId, {
+                  code,
+                  error,
+                  text: lastUser.content,
+                });
+              }
+
+              if (!detached && isCurrentLoad()) {
+                setMessages((current) =>
+                  markStreamingTurnFailed(current, error, code)
+                );
+              }
+
+              // The failed turn is on the page. A reload of the history would
+              // drop it.
+              return;
+            }
 
             if (!isCurrentLoad()) {
               return;
@@ -1609,12 +1652,17 @@ export function useChatPage() {
         }
 
         const message = formatError(err);
+        const code = err instanceof NakamaApiError ? err.code : undefined;
 
         // A detached turn owns no part of the page any more, so the failure is
         // only recorded against its session and surfaces when it is reopened.
         if (detached) {
           if (text.trim() && !pageLeaving) {
-            storeFailedChatTurn(activeSession.id, { error: message, text });
+            storeFailedChatTurn(activeSession.id, {
+              code,
+              error: message,
+              text,
+            });
           }
 
           return;
@@ -1670,10 +1718,16 @@ export function useChatPage() {
         setError(null);
 
         if (activeSession && text.trim() && !pageLeaving) {
-          storeFailedChatTurn(activeSession.id, { error: message, text });
+          storeFailedChatTurn(activeSession.id, {
+            code,
+            error: message,
+            text,
+          });
         }
 
-        setMessages((current) => markStreamingTurnFailed(current, message));
+        setMessages((current) =>
+          markStreamingTurnFailed(current, message, code)
+        );
       } finally {
         // Detached or not, the turn is over once the stream settles.
         if (turnSessionId) {

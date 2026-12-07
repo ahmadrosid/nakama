@@ -50,6 +50,7 @@ function renderCard(
 ) {
   const props: ComponentProps<typeof WhatsAppSettingsCardContent> = {
     actionLabel: "Connect WhatsApp",
+    allowAnyone: false,
     allowedPhoneSummary: "2 numbers",
     allowUnpairedGroupMembers: false,
     awaitingQr: false,
@@ -63,6 +64,7 @@ function renderCard(
     linkingAfterScan: false,
     linkOwner: null,
     loadError: null,
+    onAllowAnyoneChange: mock(),
     onAllowUnpairedGroupMembersChange: mock(),
     onCopyPairingCode: mock(),
     onManageAllowedPhones: mock(),
@@ -204,15 +206,17 @@ test("feedback remains outside collapsed settings and pending actions are disabl
   }
 });
 
-test("group switches keep their save callbacks", () => {
+test("access switches keep their save callbacks", () => {
   const { container, props } = renderCard();
 
   const switches =
     container.querySelectorAll<HTMLButtonElement>("[role='switch']");
 
-  expect(switches).toHaveLength(2);
+  expect(switches).toHaveLength(3);
   act(() => switches[0]?.click());
   act(() => switches[1]?.click());
+  act(() => switches[2]?.click());
+  expect(props.onAllowAnyoneChange).toHaveBeenCalledWith(true);
   expect(props.onRequireGroupMentionChange).toHaveBeenCalledWith(false);
   expect(props.onAllowUnpairedGroupMembersChange).toHaveBeenCalledWith(true);
 });

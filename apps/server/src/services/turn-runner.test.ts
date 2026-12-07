@@ -1,7 +1,10 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { NakamaApiError, type StreamEvent } from "@nakama/core";
+import {
+  CHATGPT_SIGN_IN_EXPIRED_CODE,
+  NakamaApiError,
+  type StreamEvent,
+} from "@nakama/core";
 import type { StoredSessionRecord } from "@nakama/db";
-import { PROVIDER_SIGN_IN_EXPIRED_CODE } from "../providers/chatgpt/oauth";
 import { createOpenAICompatibleProvider } from "../providers/openai-compatible";
 import { asTestFetch, streamFromChunks } from "../providers/test-helpers";
 import { SessionTurnRegistry } from "./session-turn-registry";
@@ -10,6 +13,7 @@ import {
   type TurnEnd,
   TurnRunner,
   type TurnRunnerDeps,
+  terminalEvent,
 } from "./turn-runner";
 
 const ORG_ID = "org_test";
@@ -238,13 +242,24 @@ describe("TurnRunner", () => {
   test("an expired provider sign-in is reported and keeps its status", async () => {
     const { fake } = chat(async () => {
       throw new NakamaApiError("Sign-in expired", 400, undefined, undefined, {
-        code: PROVIDER_SIGN_IN_EXPIRED_CODE,
+        code: CHATGPT_SIGN_IN_EXPIRED_CODE,
       });
     });
 
     const { reported, run } = setup(fake);
 
-    expect(await run()).toMatchObject({ reason: "failed", status: 400 });
+    const end = await run();
+
+    expect(end).toMatchObject({
+      code: CHATGPT_SIGN_IN_EXPIRED_CODE,
+      reason: "failed",
+      status: 400,
+    });
+    expect(terminalEvent(end)).toMatchObject({
+      code: CHATGPT_SIGN_IN_EXPIRED_CODE,
+      status: 400,
+      type: "error",
+    });
     expect(reported).toHaveLength(1);
   });
 

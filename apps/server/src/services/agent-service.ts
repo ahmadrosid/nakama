@@ -2150,6 +2150,10 @@ export class AgentService {
     const save = () =>
       saveWhatsAppConfig(
         {
+          ...(input.allowAnyone !== undefined && {
+            // The route passes the body through, so only a real `true` opens the number.
+            allowAnyone: input.allowAnyone === true,
+          }),
           ...(input.allowedPhones !== undefined && {
             allowedPhones: input.allowedPhones,
           }),

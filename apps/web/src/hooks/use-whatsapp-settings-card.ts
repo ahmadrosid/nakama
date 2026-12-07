@@ -15,7 +15,11 @@ import { queryKeys } from "@/lib/query-keys";
 
 const NO_PHONE_DETAILS = {};
 
-function formatAllowedPhoneSummary(count: number): string {
+function formatAllowedPhoneSummary(count: number, anyone: boolean): string {
+  if (anyone) {
+    return "Anyone";
+  }
+
   if (count === 0) {
     return "None";
   }
@@ -138,6 +142,7 @@ export function useWhatsAppSettingsCard({
   const [allowedPhones, setAllowedPhones] = useState<string[]>([]);
   const [allowedPhonesOpen, setAllowedPhonesOpen] = useState(false);
   const [requireGroupMention, setRequireGroupMention] = useState(true);
+  const [allowAnyone, setAllowAnyone] = useState(false);
 
   const [allowUnpairedGroupMembers, setAllowUnpairedGroupMembers] =
     useState(false);
@@ -145,6 +150,7 @@ export function useWhatsAppSettingsCard({
   const settingsProfileId = ownerProfileId ?? settings?.profileId;
   const settingsAllowedPhones = settings?.allowedPhones;
   const settingsRequireGroupMention = settings?.requireGroupMention;
+  const settingsAllowAnyone = settings?.allowAnyone;
   const settingsAllowUnpairedGroupMembers = settings?.allowUnpairedGroupMembers;
 
   useEffect(() => {
@@ -164,6 +170,12 @@ export function useWhatsAppSettingsCard({
       setRequireGroupMention(settingsRequireGroupMention);
     }
   }, [settingsRequireGroupMention]);
+
+  useEffect(() => {
+    if (settingsAllowAnyone !== undefined) {
+      setAllowAnyone(settingsAllowAnyone);
+    }
+  }, [settingsAllowAnyone]);
 
   useEffect(() => {
     if (settingsAllowUnpairedGroupMembers !== undefined) {
@@ -338,6 +350,29 @@ export function useWhatsAppSettingsCard({
     );
   }
 
+  function handleAllowAnyoneChange(next: boolean) {
+    setAllowAnyone(next);
+    setHint(null);
+    setFormError(null);
+
+    saveMutation.mutate(
+      { allowAnyone: next },
+      {
+        onError: (error) => {
+          setAllowAnyone(!next);
+          setFormError(formatError(error));
+        },
+        onSuccess: () => {
+          setHint(
+            next
+              ? "Anyone can chat with this agent now."
+              : "Only your number and allowed numbers can chat now."
+          );
+        },
+      }
+    );
+  }
+
   function handleAllowUnpairedGroupMembersChange(next: boolean) {
     setAllowUnpairedGroupMembers(next);
     setHint(null);
@@ -364,8 +399,12 @@ export function useWhatsAppSettingsCard({
   return {
     actionLabel:
       submitLabel ?? (configured ? "Save changes" : "Connect WhatsApp"),
+    allowAnyone,
     allowedPhoneDetails: settings?.allowedPhoneDetails ?? NO_PHONE_DETAILS,
-    allowedPhoneSummary: formatAllowedPhoneSummary(allowedPhones.length),
+    allowedPhoneSummary: formatAllowedPhoneSummary(
+      allowedPhones.length,
+      allowAnyone
+    ),
     allowedPhones,
     allowedPhonesOpen,
     allowUnpairedGroupMembers,
@@ -383,6 +422,7 @@ export function useWhatsAppSettingsCard({
     loadError,
     onAllowedPhonesChange: setAllowedPhones,
     onAllowedPhonesOpenChange: setAllowedPhonesOpen,
+    onAllowAnyoneChange: handleAllowAnyoneChange,
     onAllowUnpairedGroupMembersChange: handleAllowUnpairedGroupMembersChange,
     onCopyPairingCode: () => {
       void copyPairingCode();
