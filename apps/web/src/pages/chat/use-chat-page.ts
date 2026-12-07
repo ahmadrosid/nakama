@@ -1609,12 +1609,17 @@ export function useChatPage() {
         }
 
         const message = formatError(err);
+        const code = err instanceof NakamaApiError ? err.code : undefined;
 
         // A detached turn owns no part of the page any more, so the failure is
         // only recorded against its session and surfaces when it is reopened.
         if (detached) {
           if (text.trim() && !pageLeaving) {
-            storeFailedChatTurn(activeSession.id, { error: message, text });
+            storeFailedChatTurn(activeSession.id, {
+              code,
+              error: message,
+              text,
+            });
           }
 
           return;
@@ -1670,10 +1675,16 @@ export function useChatPage() {
         setError(null);
 
         if (activeSession && text.trim() && !pageLeaving) {
-          storeFailedChatTurn(activeSession.id, { error: message, text });
+          storeFailedChatTurn(activeSession.id, {
+            code,
+            error: message,
+            text,
+          });
         }
 
-        setMessages((current) => markStreamingTurnFailed(current, message));
+        setMessages((current) =>
+          markStreamingTurnFailed(current, message, code)
+        );
       } finally {
         // Detached or not, the turn is over once the stream settles.
         if (turnSessionId) {

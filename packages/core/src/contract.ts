@@ -1614,7 +1614,15 @@ export type StreamEvent =
       contextUsage?: ChatContextUsage;
       usage?: ChatTurnUsage;
     }
-  | { type: "error"; error: string; usage?: ChatTurnUsage };
+  | {
+      type: "error";
+      /** Set when the client can offer a fix, such as a provider reconnect. */
+      code?: string;
+      error: string;
+      /** The HTTP status of the failure. Sent with `code`. */
+      status?: number;
+      usage?: ChatTurnUsage;
+    };
 
 export interface DraftAutomationRequest {
   channel: AgentChannel;

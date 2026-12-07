@@ -35,6 +35,12 @@ export class NakamaApiError extends Error {
   }
 }
 
+/**
+ * Marks a 4xx that is the install's fault, not the member's: the saved ChatGPT
+ * sign-in is dead, so every turn on it fails until an admin reconnects.
+ */
+export const CHATGPT_SIGN_IN_EXPIRED_CODE = "chatgpt_sign_in_expired";
+
 /** 401 after local-token reload did not yield a different token (or file missing). */
 export class NakamaAuthExpiredError extends NakamaApiError {
   constructor(message: string, path?: string) {

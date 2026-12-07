@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { ChatgptOAuthCredentials, CustomModelEntry } from "@nakama/core";
-import { NakamaApiError } from "@nakama/core";
+import { CHATGPT_SIGN_IN_EXPIRED_CODE, NakamaApiError } from "@nakama/core";
 import type { ChatgptOAuthDeviceStartResponse } from "@nakama/core/contract";
 import { z } from "zod";
 
@@ -23,19 +23,13 @@ const CHATGPT_DEVICE_REDIRECT_URI =
 
 export const CHATGPT_JWT_CLAIM_PATH = "https://api.openai.com/auth";
 
-/**
- * Marks a 4xx that is the install's fault, not the member's: the saved provider
- * sign-in is dead, so every turn on it fails until an admin reconnects.
- */
-export const PROVIDER_SIGN_IN_EXPIRED_CODE = "provider_sign_in_expired";
-
 function signInExpiredError(): NakamaApiError {
   return new NakamaApiError(
-    "ChatGPT sign-in expired. Reconnect in Settings → AI Providers (/settings/providers).",
+    "ChatGPT sign-in expired. A platform admin must reconnect it in Settings → AI Providers (/settings/providers).",
     400,
     undefined,
     undefined,
-    { code: PROVIDER_SIGN_IN_EXPIRED_CODE }
+    { code: CHATGPT_SIGN_IN_EXPIRED_CODE }
   );
 }
 
