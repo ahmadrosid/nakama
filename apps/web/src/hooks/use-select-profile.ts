@@ -1,7 +1,10 @@
 import { useLocation, useNavigate } from "react-router-dom";
 import { useActiveChatProfile } from "@/context/use-active-chat-profile";
 import { useProfilesQuery } from "@/hooks/use-app-queries";
-import { resolveActiveProfileIdFromLocation } from "@/lib/chat-history";
+import {
+  isProfilesPath,
+  resolveActiveProfileIdFromLocation,
+} from "@/lib/chat-history";
 import { PAGE_PATHS } from "@/lib/navigation";
 import { resolveProfileSwitch } from "@/lib/profile-switch";
 
@@ -44,6 +47,7 @@ export function useSelectProfile() {
 
   return {
     activeProfileId,
+    onProfilesPage: isProfilesPath(pathname),
     profiles,
     selectProfile,
   };
