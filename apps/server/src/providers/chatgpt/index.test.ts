@@ -382,7 +382,11 @@ describe("createChatgptProvider", () => {
         tokens.push(new Headers(init?.headers).get("Authorization"));
 
         if (tokens.length === 1) {
-          current = { ...current, accessToken: "newer-token" };
+          current = {
+            ...current,
+            accessToken: "newer-token",
+            refreshToken: "newer-refresh",
+          };
 
           return new Response(null, { status: 401 });
         }
@@ -402,16 +406,16 @@ describe("createChatgptProvider", () => {
   });
 
   test.each([
-    ["the refresh is rejected", 400, 1],
-    ["the new token is rejected too", 200, 2],
-  ])("asks for reconnection when %s", async (_name, refreshStatus, sends) => {
+    ["the refresh is rejected", false],
+    ["the new token is rejected too", true],
+  ])("asks for reconnection when %s", async (_name, refreshes) => {
     let chatRequests = 0;
 
     globalThis.fetch = asTestFetch(async (input: RequestInfo | URL) => {
       if (String(input).includes("/oauth/token")) {
-        return refreshStatus === 200
+        return refreshes
           ? refreshedTokenResponse()
-          : new Response(null, { status: refreshStatus });
+          : new Response(null, { status: 400 });
       }
 
       chatRequests++;
@@ -428,7 +432,7 @@ describe("createChatgptProvider", () => {
       code: CHATGPT_SIGN_IN_EXPIRED_CODE,
       status: 400,
     });
-    expect(chatRequests).toBe(sends);
+    expect(chatRequests).toBe(refreshes ? 2 : 1);
   });
 
   test("a provider with no saved sign-in asks for reconnection", async () => {
