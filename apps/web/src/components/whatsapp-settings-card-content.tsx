@@ -215,9 +215,9 @@ export function WhatsAppSettingsCardContent({
               </Button>
             </div>
           </SettingsRow>
-          <SettingsRow label="Reply to anyone in a private chat">
+          <SettingsRow label="Let anyone chat with this agent">
             <Switch
-              aria-label="Reply to anyone in a private chat"
+              aria-label="Let anyone chat with this agent"
               checked={allowAnyone}
               disabled={savePending}
               id="whatsapp-allow-anyone"

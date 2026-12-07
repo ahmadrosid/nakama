@@ -363,7 +363,11 @@ export function useWhatsAppSettingsCard({
           setFormError(formatError(error));
         },
         onSuccess: () => {
-          setHint("Private chat access saved.");
+          setHint(
+            next
+              ? "Anyone can chat with this agent now."
+              : "Only your allowed numbers can chat now."
+          );
         },
       }
     );
