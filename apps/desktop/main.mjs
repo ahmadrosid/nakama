@@ -576,20 +576,25 @@ export async function createWindow(url, { show = true } = {}) {
   return window;
 }
 
+// A run from source never uses the key or data of an installed app.
+export function desktopIdentity(isPackaged) {
+  const dev = isPackaged ? "" : " Dev";
+
+  return {
+    dataDirName: isPackaged ? ".nakama-desktop" : ".nakama-desktop-dev",
+    name: `Nakama${dev}`,
+    userDataName: `Nakama Desktop Electron${dev}`,
+  };
+}
+
 if (!process.argv.includes("--smoke-test")) {
   let localServer;
   let quitting = false;
   let recovery = null;
   let started = false;
-  // A source checkout has its own name and folders. The name selects the
-  // keychain item ("<name> Safe Storage"), so a dev run never asks for, or
-  // changes, the key and data of an installed app.
-  const devSuffix = app.isPackaged ? "" : " Dev";
-  app.setName(`Nakama${devSuffix}`);
-  app.setPath(
-    "userData",
-    join(app.getPath("appData"), `Nakama Desktop Electron${devSuffix}`)
-  );
+  const identity = desktopIdentity(app.isPackaged);
+  app.setName(identity.name);
+  app.setPath("userData", join(app.getPath("appData"), identity.userDataName));
 
   if (app.requestSingleInstanceLock()) {
     app.on("second-instance", () => {
@@ -609,11 +614,7 @@ if (!process.argv.includes("--smoke-test")) {
           return createWindow(serverUrl(process.env.NAKAMA_DESKTOP_URL));
         }
 
-        const dataDir = join(
-          app.getPath("home"),
-          app.isPackaged ? ".nakama-desktop" : ".nakama-desktop-dev"
-        );
-
+        const dataDir = join(app.getPath("home"), identity.dataDirName);
         const legacyDataDir = join(app.getPath("userData"), "server");
 
         try {
