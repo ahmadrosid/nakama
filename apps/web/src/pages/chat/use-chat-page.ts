@@ -957,20 +957,29 @@ export function useChatPage() {
 
             const hidesAtStart = pageHidesNow();
 
-            const { reconnected } = await reconnectActiveSessionStream({
-              handlers: buildStreamHandlers(whileAttached(setMessages), {
-                onContextUsage: whileAttached(setContextUsage),
-                onDone: (reply) =>
-                  notifyTurnDone(nextProfileId, sessionId, reply, hidesAtStart),
-                onQuestionnaireUpdated: whileAttached(setAgentQuestionnaire),
-                onTodosUpdated: whileAttached(setAgentTodos),
-                onToolEnd: (event) =>
-                  refreshProfilesAfterCreate(queryClient, event.tool),
-              }),
-              messages: listItems,
-              sessionId,
-              signal: abortController.signal,
-            }).catch((err) => {
+            let reconnected: boolean;
+
+            try {
+              ({ reconnected } = await reconnectActiveSessionStream({
+                handlers: buildStreamHandlers(whileAttached(setMessages), {
+                  onContextUsage: whileAttached(setContextUsage),
+                  onDone: (reply) =>
+                    notifyTurnDone(
+                      nextProfileId,
+                      sessionId,
+                      reply,
+                      hidesAtStart
+                    ),
+                  onQuestionnaireUpdated: whileAttached(setAgentQuestionnaire),
+                  onTodosUpdated: whileAttached(setAgentTodos),
+                  onToolEnd: (event) =>
+                    refreshProfilesAfterCreate(queryClient, event.tool),
+                }),
+                messages: listItems,
+                sessionId,
+                signal: abortController.signal,
+              }));
+            } catch (err) {
               // A coded failure has a fix the failed-turn notice offers, so it
               // is shown there, as a failed send is. A 404 is a deleted chat.
               if (
@@ -980,28 +989,29 @@ export function useChatPage() {
                 throw err;
               }
 
-              const failure = { code: err.code, error: formatError(err) };
-              const text = listItems.findLast((item) => item.role === "user");
+              const { code } = err;
+              const error = formatError(err);
 
-              if (text?.content.trim()) {
+              const lastUser = listItems.findLast(
+                (item) => item.role === "user"
+              );
+
+              if (lastUser?.content.trim()) {
                 storeFailedChatTurn(sessionId, {
-                  ...failure,
-                  text: text.content,
+                  code,
+                  error,
+                  text: lastUser.content,
                 });
               }
 
               if (!detached && isCurrentLoad()) {
                 setMessages((current) =>
-                  markStreamingTurnFailed(current, failure.error, failure.code)
+                  markStreamingTurnFailed(current, error, code)
                 );
               }
 
-              return { reconnected: null };
-            });
-
-            // The failed turn is on the page. A reload of the history would
-            // drop it.
-            if (reconnected === null) {
+              // The failed turn is on the page. A reload of the history would
+              // drop it.
               return;
             }
 

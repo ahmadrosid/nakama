@@ -690,12 +690,6 @@ const ACCOUNT_ERROR_KINDS = new Set(["billing_error", "insufficient_quota"]);
 
 const LOW_CREDIT_MESSAGE = /credit balance is too low/i;
 
-/**
- * A rejected API key or an exhausted credit balance is the caller's account to
- * fix, not a Nakama bug: 400 so the global error handler's `status >= 500`
- * check never reports it and the chat loop does not retry it. Anything else
- * from the provider (rate limits, 5xx, timeouts) stays worth seeing.
- */
 /** A provider's HTTP refusal. `status` is the one a client gets. */
 export class ProviderHttpError extends NakamaApiError {
   /** The provider's own HTTP status. */
@@ -707,6 +701,12 @@ export class ProviderHttpError extends NakamaApiError {
   }
 }
 
+/**
+ * A rejected API key or an exhausted credit balance is the caller's account to
+ * fix, not a Nakama bug: 400 so the global error handler's `status >= 500`
+ * check never reports it and the chat loop does not retry it. Anything else
+ * from the provider (rate limits, 5xx, timeouts) stays worth seeing.
+ */
 export function buildProviderHttpError(
   label: string,
   status: number,
