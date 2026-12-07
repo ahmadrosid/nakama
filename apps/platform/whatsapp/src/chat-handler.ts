@@ -90,6 +90,19 @@ const LINK_IN_PRIVATE_REPLY =
 
 const ALREADY_LINKED_REPLY = "This number is already linked.";
 
+/**
+ * An open number admits any sender, so the turns that run at one time for
+ * senders who are not paired or allowlisted have a ceiling.
+ */
+const MAX_OPEN_ACCESS_TURNS = 5;
+
+const OPEN_ACCESS_BUSY_REPLY = "I am busy now. Send your message again soon.";
+
+/** Commands a sender admitted only by `allow_anyone` can run in their chat. */
+const OPEN_ACCESS_COMMANDS = new Set(["/help", "/start", "/new", "/clear"]);
+
+let openAccessTurns = 0;
+
 const PAIRING_PROMPT =
   "Welcome to Nakama.\n\n" +
   "Paste your pairing code from Integrations \u2192 WhatsApp in the web dashboard. " +
@@ -238,17 +251,30 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
       const senderJids = [...inbound.senderJids];
       const pairingText = isGroup ? stripWhatsAppBotMention(trimmed) : trimmed;
 
-      // Private chats only: groups keep their own allowUnpairedGroupMembers rule.
-      const openToAnyone =
-        !isGroup && authStore.getConfig()?.allowAnyone === true;
-
-      let authorized =
+      const known =
         inbound.fromMe ||
-        openToAnyone ||
         authStore.isAuthorized(senderJids) ||
         senderJids.some((senderJid) =>
           isWhatsAppBotAddress(senderJid, inbound.me)
         );
+
+      // Admitted only by the open number. Private chats only: groups keep
+      // their own allowUnpairedGroupMembers rule.
+      const stranger =
+        !(known || isGroup) && authStore.getConfig()?.allowAnyone === true;
+
+      // An open number must still pair a phone that sends a live code.
+      if (
+        stranger &&
+        looksLikePairingCode(pairingText) &&
+        hasActivePairingCode(authStore.getConfig())
+      ) {
+        await handlePairing(jid, trimmed);
+
+        return;
+      }
+
+      let authorized = known || stranger;
 
       if (!authorized && isGroup) {
         const resolvedSenderJids = await resolveGroupSenderJids(
@@ -304,7 +330,7 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
         return;
       }
 
-      if (!openToAnyone && looksLikePairingCode(pairingText)) {
+      if (!stranger && looksLikePairingCode(pairingText)) {
         await sendText(jid, ALREADY_LINKED_REPLY);
 
         return;
@@ -359,7 +385,19 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
       }
 
       if (trimmed.startsWith("/")) {
+        if (stranger && !OPEN_ACCESS_COMMANDS.has(command ?? "")) {
+          await sendText(jid, "Unknown command. Try /help");
+
+          return;
+        }
+
         await handleCommand(conversationKey, channelOrgKey, jid, trimmed);
+
+        return;
+      }
+
+      if (stranger && openAccessTurns >= MAX_OPEN_ACCESS_TURNS) {
+        await sendText(jid, OPEN_ACCESS_BUSY_REPLY);
 
         return;
       }
@@ -374,24 +412,30 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
         return;
       }
 
-      await handleChatMessage(
-        conversationKey,
-        jid,
-        {
-          message: withGroupContext(
-            withQuotedContext(attachUserText, inbound.quotedText),
-            isGroup
-          ),
-          ...mediaInput?.input,
-        },
-        {
-          chatJid: jid,
-          fromMe: inbound.fromMe,
-          isGroup,
-          senderJid: inbound.senderJid,
-          senderJids: inbound.senderJids,
-        }
-      );
+      openAccessTurns += stranger ? 1 : 0;
+
+      try {
+        await handleChatMessage(
+          conversationKey,
+          jid,
+          {
+            message: withGroupContext(
+              withQuotedContext(attachUserText, inbound.quotedText),
+              isGroup
+            ),
+            ...mediaInput?.input,
+          },
+          {
+            chatJid: jid,
+            fromMe: inbound.fromMe,
+            isGroup,
+            senderJid: inbound.senderJid,
+            senderJids: inbound.senderJids,
+          }
+        );
+      } finally {
+        openAccessTurns -= stranger ? 1 : 0;
+      }
     });
   };
 
@@ -1150,6 +1194,7 @@ function isStopCommand(text: string): boolean {
 }
 
 export function resetChatLocksForTests(): void {
+  openAccessTurns = 0;
   chatLock.resetForTests();
 }
 

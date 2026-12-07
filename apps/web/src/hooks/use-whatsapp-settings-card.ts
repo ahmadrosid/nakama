@@ -366,7 +366,7 @@ export function useWhatsAppSettingsCard({
           setHint(
             next
               ? "Anyone can chat with this agent now."
-              : "Only your allowed numbers can chat now."
+              : "Only your number and allowed numbers can chat now."
           );
         },
       }
