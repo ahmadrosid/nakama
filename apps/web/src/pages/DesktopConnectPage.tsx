@@ -26,6 +26,7 @@ export function DesktopConnectPage() {
   const [orgId, setOrgId] = useState(activeOrg?.id ?? orgs[0]?.id ?? "");
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [enrolled, setEnrolled] = useState(false);
   const [needsSignIn, setNeedsSignIn] = useState(false);
   const org = orgs.find((candidate) => candidate.id === orgId);
   const [code, setCode] = useState<string | null>(null);
@@ -54,6 +55,9 @@ export function DesktopConnectPage() {
           publicKey: request.publicKey,
         });
 
+      // The browser is leaving with this confirm code: a second enroll would
+      // replace it, and the Cloud would refuse the computer.
+      setEnrolled(true);
       window.location.assign(
         connectReturnUrl(request, {
           account: user?.email ?? "",
@@ -152,7 +156,7 @@ export function DesktopConnectPage() {
             ) : (
               <Button
                 className="w-full"
-                disabled={isSubmitting || !(org && code)}
+                disabled={isSubmitting || enrolled || !(org && code)}
                 onClick={() => void connect()}
                 type="button"
               >

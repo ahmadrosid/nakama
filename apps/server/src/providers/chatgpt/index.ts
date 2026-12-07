@@ -53,15 +53,18 @@ async function replaceRejectedToken(
   options: ChatgptProviderOptions,
   rejected: ChatgptOAuthCredentials
 ): Promise<ChatgptOAuthCredentials> {
-  const latest = options.getOAuth();
+  // Another call may have rotated the tokens after this one read them. Its
+  // refresh token is then spent, so use the saved tokens instead.
+  const latest = options.getOAuth() ?? rejected;
 
-  // Another turn replaced the token in the meantime. Its refresh token is the
-  // only live one, so a second redeem of the old one would fail.
-  if (latest && latest.accessToken !== rejected.accessToken) {
+  if (
+    latest.refreshToken !== rejected.refreshToken &&
+    !chatgptOAuthNeedsRefresh(latest)
+  ) {
     return latest;
   }
 
-  const refreshed = await refreshChatgptOAuthToken(rejected.refreshToken);
+  const refreshed = await refreshChatgptOAuthToken(latest.refreshToken);
   await options.onTokenRefresh?.(refreshed);
 
   return refreshed;
