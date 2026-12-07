@@ -1,5 +1,6 @@
 import { expect, type Mock, spyOn, test } from "bun:test";
 import { NakamaClient, type StreamHandlers } from "@nakama/client";
+import { NakamaApiError } from "@nakama/core/api-error";
 import type { AgentChannel, ChatMessage } from "@nakama/core/contract";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, StrictMode } from "react";
@@ -17,6 +18,7 @@ import { AppProvider } from "@/context/app-context";
 import { AppContext } from "@/context/app-context-shared";
 import { AuthProvider } from "@/context/auth-context";
 import { AuthContext } from "@/context/auth-context-shared";
+import { clearFailedChatTurn, readFailedChatTurn } from "@/lib/chat-history";
 import { client } from "@/lib/client";
 import { queryKeys } from "@/lib/query-keys";
 import { type ChatPageState, useChatPage } from "./use-chat-page";
@@ -2353,5 +2355,40 @@ test("a reply resumed after a reload can be stopped", async () => {
     await chat.restore();
     subscribe.mockRestore();
     stopTurn.mockRestore();
+  }
+});
+
+test("a resumed reply that fails with a code is marked failed with that code", async () => {
+  const subscribe = spyOn(client, "subscribeSessionStream").mockRejectedValue(
+    new NakamaApiError("Sign-in expired", 400, undefined, undefined, {
+      code: "chatgpt_sign_in_expired",
+    })
+  );
+
+  const chat = await renderChatPage({
+    activeTurn: true,
+    initialEntry: "/chat/default/source",
+    messagesFor: () => ({
+      channel: "web",
+      messages: [{ content: "hello", role: "user" }],
+    }),
+  });
+
+  try {
+    await flush();
+
+    expect(chat.page.busy).toBe(false);
+    expect(chat.page.messages.at(-1)).toMatchObject({
+      failed: true,
+      failedCode: "chatgpt_sign_in_expired",
+    });
+    expect(readFailedChatTurn("source")).toMatchObject({
+      code: "chatgpt_sign_in_expired",
+      text: "hello",
+    });
+  } finally {
+    clearFailedChatTurn("source");
+    await chat.restore();
+    subscribe.mockRestore();
   }
 });
