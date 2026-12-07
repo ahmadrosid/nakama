@@ -15,7 +15,7 @@ import { act, type ReactNode, useEffect } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
-import { OrgSwitcher } from "@/components/OrgSwitcher";
+import { RailMenu } from "@/components/ProfileRail";
 import { OrgSettingsProfileBooleanOverrideField } from "@/components/profiles/ProfileOrgBooleanOverrideField";
 import {
   ProfilePlatformToolsSwitch,
@@ -240,8 +240,8 @@ for (const role of ["member"] as const) {
 }
 
 test.each([true, false])(
-  "team switcher retains scoped selection when collapsed=%s",
-  async (collapsed) => {
+  "team switcher retains scoped selection when canSort=%s",
+  async (canSort) => {
     const queries = new QueryClient();
 
     const team = {
@@ -264,14 +264,14 @@ test.each([true, false])(
       switchOrg,
       undefined,
       undefined,
-      <OrgSwitcher collapsed={collapsed} />,
+      <RailMenu canSort={canSort} onSort={() => undefined} sort="name" />,
       [team, root]
     );
 
     await render(team);
 
     const trigger = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Current team: Shared name"]'
+      'button[aria-haspopup="menu"]'
     )!;
 
     expect(trigger).not.toBeNull();
@@ -289,8 +289,8 @@ test.each([true, false])(
       '[role="menuitem"][aria-label="Switch to organization Shared name"]'
     )!;
 
-    expect(current).not.toBeNull();
-    expect(other).not.toBeNull();
+    expect(current.getAttribute("aria-current")).toBe("true");
+    expect(other.getAttribute("aria-current")).toBeNull();
     expect(
       current.querySelector('button[aria-label="Edit Shared name"]')
     ).not.toBeNull();
@@ -316,11 +316,17 @@ test.each([true, false])(
     });
     expect(switchOrg.mock.calls).toEqual([[root.id]]);
     await render(root);
+    await act(async () => {
+      trigger.click();
+      await settle();
+    });
     expect(
-      container.querySelector(
-        'button[aria-label="Current organization: Shared name"]'
-      )
-    ).not.toBeNull();
+      document
+        .querySelector(
+          '[role="menuitem"][aria-label="Switch to organization Shared name"]'
+        )
+        ?.getAttribute("aria-current")
+    ).toBe("true");
   }
 );
 

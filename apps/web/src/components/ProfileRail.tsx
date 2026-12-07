@@ -9,6 +9,7 @@ import {
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@nakama/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nakama/ui/tooltip";
@@ -26,6 +27,7 @@ import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { GroupAvatar } from "@/components/agent-groups/GroupAvatar";
 import { GroupDialog } from "@/components/agent-groups/group-dialog";
+import { useOrgSwitcher } from "@/components/OrgSwitcher";
 import { ProfileAdminPlusButton } from "@/components/ProfileAdminPlusButton";
 import { ProfileAvatar } from "@/components/ProfileAvatar";
 import { ProfileCreateDialog } from "@/components/ProfileCreateDialog";
@@ -45,7 +47,6 @@ import {
   groupPath,
   groupRouteFromPath,
   PAGE_PATHS,
-  pathForPage,
   profilePath,
 } from "@/lib/navigation";
 import { markLogoSrc } from "@/lib/theme";
@@ -97,13 +98,28 @@ function compareRailUsage(
   return 0;
 }
 
-function RailSortMenu({
+export function RailMenu({
+  canSort,
   onSort,
   sort,
 }: {
+  canSort: boolean;
   onSort: (sort: RailSort) => void;
   sort: RailSort;
 }) {
+  const orgSwitcher = useOrgSwitcher();
+
+  if (!(canSort || orgSwitcher)) {
+    return null;
+  }
+
+  const label = [
+    canSort ? "Sort agents" : null,
+    orgSwitcher ? "Switch organization" : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
   function handleSort(next: RailSort) {
     onSort(next);
 
@@ -115,39 +131,52 @@ function RailSortMenu({
   }
 
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <Button
-            aria-label="Sort agents"
-            className="shrink-0 text-muted-foreground hover:text-foreground"
-            size="icon-sm"
-            title="Sort agents"
-            type="button"
-            variant="ghost"
-          >
-            <FilterMailIcon aria-hidden className="size-4" />
-          </Button>
-        }
-      />
-      <DropdownMenuContent className="w-44" side="right" sideOffset={8}>
-        <div className="px-1.5 py-1 font-medium text-muted-foreground text-xs">
-          Sort agents by
-        </div>
-        {RAIL_SORTS.map((option) => (
-          <DropdownMenuCheckboxItem
-            checked={sort === option.value}
-            key={option.value}
-            onCheckedChange={() => handleSort(option.value)}
-          >
-            <span className="flex-1">{option.label}</span>
-            {sort === option.value ? (
-              <Tick02Icon aria-hidden className="text-primary" />
-            ) : null}
-          </DropdownMenuCheckboxItem>
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <Button
+              aria-label={label}
+              className="shrink-0 text-muted-foreground hover:text-foreground"
+              size="icon-sm"
+              title={label}
+              type="button"
+              variant="ghost"
+            >
+              <FilterMailIcon aria-hidden className="size-4" />
+            </Button>
+          }
+        />
+        <DropdownMenuContent
+          className={orgSwitcher ? "w-64" : "w-44"}
+          side="right"
+          sideOffset={8}
+        >
+          {canSort ? (
+            <>
+              <div className="px-1.5 py-1 font-medium text-muted-foreground text-xs">
+                Sort agents by
+              </div>
+              {RAIL_SORTS.map((option) => (
+                <DropdownMenuCheckboxItem
+                  checked={sort === option.value}
+                  key={option.value}
+                  onCheckedChange={() => handleSort(option.value)}
+                >
+                  <span className="flex-1">{option.label}</span>
+                  {sort === option.value ? (
+                    <Tick02Icon aria-hidden className="text-primary" />
+                  ) : null}
+                </DropdownMenuCheckboxItem>
+              ))}
+            </>
+          ) : null}
+          {canSort && orgSwitcher ? <DropdownMenuSeparator /> : null}
+          {orgSwitcher?.menuGroup}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {orgSwitcher?.dialogs}
+    </>
   );
 }
 
@@ -162,8 +191,7 @@ function RailDivider() {
 }
 
 export function ProfileRail({ onNavigate }: { onNavigate?: () => void } = {}) {
-  const { activeProfileId, onProfilesPage, profiles, selectProfile } =
-    useSelectProfile();
+  const { activeProfileId, profiles, selectProfile } = useSelectProfile();
 
   const { user, activeOrg } = useAuth();
   const { resolvedTheme } = useTheme();
@@ -293,7 +321,7 @@ export function ProfileRail({ onNavigate }: { onNavigate?: () => void } = {}) {
         {active ? (
           <span
             aria-hidden="true"
-            className="absolute top-1/2 -left-2 h-5 w-1 -translate-y-1/2 rounded-full bg-primary"
+            className="absolute top-1/2 -left-3.5 h-5 w-1 -translate-y-1/2 rounded-r-full bg-primary"
           />
         ) : null}
         {item.kind === "agent" ? (
@@ -397,9 +425,9 @@ export function ProfileRail({ onNavigate }: { onNavigate?: () => void } = {}) {
         />
       </div>
 
-      {canSort ? <RailSortMenu onSort={setSort} sort={sort} /> : null}
+      <RailMenu canSort={canSort} onSort={setSort} sort={sort} />
 
-      <div className="no-scrollbar flex min-h-0 flex-1 flex-col items-center gap-1.5 overflow-y-auto px-2 py-1">
+      <div className="no-scrollbar flex min-h-0 w-full flex-1 flex-col items-center gap-1.5 overflow-y-auto py-1">
         {pinnedItems.map(renderItem)}
         {pinnedItems.length > 0 && agentItems.length + groupItems.length > 0 ? (
           <RailDivider />
@@ -414,7 +442,6 @@ export function ProfileRail({ onNavigate }: { onNavigate?: () => void } = {}) {
           isPlatformAdmin={user?.isPlatformAdmin === true}
           onCreateAgent={() => setCreateOpen(true)}
           onNavigate={onNavigate}
-          onProfilesPage={onProfilesPage}
         />
       </div>
 
@@ -463,39 +490,31 @@ function ProfileRailCreateButton({
   isPlatformAdmin,
   onCreateAgent,
   onNavigate,
-  onProfilesPage,
 }: {
   isPlatformAdmin: boolean;
   onCreateAgent: () => void;
   onNavigate?: () => void;
-  onProfilesPage: boolean;
 }) {
   const navigate = useNavigate();
   const location = useLocation();
 
-  if (!isPlatformAdmin) {
-    return <ProfileAdminPlusButton label="New agent" onClick={onCreateAgent} />;
-  }
-
   return (
     <ProfileAdminPlusButton
-      label={onProfilesPage ? "New profile" : "Manage profiles"}
+      label="New agent"
       onClick={() => {
+        if (!isPlatformAdmin) {
+          onCreateAgent();
+
+          return;
+        }
+
+        // Admins create on the Agent page, which has the tools and host-run agents.
         onNavigate?.();
 
-        if (!onProfilesPage) {
-          navigate(pathForPage("profiles"));
+        const params = new URLSearchParams(
+          location.pathname === PAGE_PATHS.profiles ? location.search : ""
+        );
 
-          return;
-        }
-
-        if (location.pathname !== PAGE_PATHS.profiles) {
-          navigate(`${PAGE_PATHS.profiles}?create=1`);
-
-          return;
-        }
-
-        const params = new URLSearchParams(location.search);
         params.set("create", "1");
         navigate(`${PAGE_PATHS.profiles}?${params.toString()}`);
       }}
