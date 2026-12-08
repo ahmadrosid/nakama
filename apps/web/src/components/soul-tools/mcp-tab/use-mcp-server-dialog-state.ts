@@ -19,6 +19,7 @@ import {
 import { useMcpServerDetailQuery } from "@/hooks/use-app-queries";
 import { client, formatError } from "@/lib/client";
 import {
+  type AddMcpLink,
   type ParsedMcpServerImport,
   parseMcpConfigJson,
 } from "@/lib/mcp-config-import";
@@ -100,11 +101,13 @@ function applyImportedServer(
 
 function applyMcpFormReset({
   open,
+  prefill,
   server,
   detail,
   setters,
 }: {
   open: boolean;
+  prefill?: AddMcpLink | null;
   server?: McpServerSummary | null;
   detail: ReturnType<typeof useMcpServerDetailQuery>["data"];
   setters: McpFormSetters;
@@ -118,9 +121,9 @@ function applyMcpFormReset({
   }
 
   if (!server) {
-    setters.setName("");
-    setters.setKind("http");
-    setters.setUrl("");
+    setters.setName(prefill?.name ?? "");
+    setters.setKind(prefill?.signIn ? "signin" : "http");
+    setters.setUrl(prefill?.url ?? "");
     setters.setHeaders([{ key: "Authorization", value: "" }]);
     setters.setCommand("");
     setters.setArgs([]);
@@ -322,11 +325,14 @@ function sendSignInTab(tab: Window | null, url: string | undefined): boolean {
 export function useMcpServerDialogState({
   open,
   busy,
+  prefill,
   server,
   onSubmit,
 }: {
   open: boolean;
   busy: boolean;
+  /** Values a chat link gives to a new server's form. */
+  prefill?: AddMcpLink | null;
   server?: McpServerSummary | null;
   /** Return the response so a server that needs a browser sign-in can start it here. */
   onSubmit: (
@@ -403,7 +409,7 @@ export function useMcpServerDialogState({
   if (formResetKey !== prevFormResetKey) {
     setPrevFormResetKey(formResetKey);
     setPendingAuth(null);
-    applyMcpFormReset({ detail, open, server, setters: formSetters });
+    applyMcpFormReset({ detail, open, prefill, server, setters: formSetters });
   }
 
   function buildRequest(): CreateMcpServerRequest {

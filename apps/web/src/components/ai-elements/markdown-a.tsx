@@ -14,6 +14,7 @@ import { type LinkSafetyModalProps, StreamdownContext } from "streamdown";
 import { ExternalLinkSafetyModal } from "@/components/ai-elements/external-link-safety-modal";
 import { YoutubeEmbed } from "@/components/ai-elements/youtube-embed";
 import { AuthContext } from "@/context/auth-context-shared";
+import { ADD_MCP_LINK_EVENT, parseAddMcpLink } from "@/lib/mcp-config-import";
 import { canOpenPage, inAppLinkPath, pageIdFromPath } from "@/lib/navigation";
 import { parseYoutubeVideoId } from "@/lib/youtube-url";
 
@@ -21,7 +22,7 @@ type MarkdownAProps = ComponentProps<"a"> & {
   node?: unknown;
 };
 
-/** Streamdown `a` override: embed YouTube URLs, route Nakama pages in-app, keep link-safety for everything else. */
+/** Streamdown `a` override: embed YouTube URLs, open the Add MCP server dialog, route Nakama pages in-app, keep link-safety for everything else. */
 export function MarkdownA({
   href,
   children,
@@ -60,6 +61,14 @@ export function MarkdownA({
         </sup>
       );
     }
+  }
+
+  if (href?.startsWith("#add-mcp?")) {
+    return (
+      <AddMcpLink className={className} href={href}>
+        {children}
+      </AddMcpLink>
+    );
   }
 
   const appPath = href ? inAppLinkPath(href, window.location.origin) : null;
@@ -102,6 +111,42 @@ export function MarkdownA({
     <SafeMarkdownLink className={className} href={href} {...rest}>
       {children}
     </SafeMarkdownLink>
+  );
+}
+
+/** Opens the Add MCP server dialog with the link's name and URL filled. */
+function AddMcpLink({
+  children,
+  className,
+  href,
+}: {
+  children: ReactNode;
+  className?: string;
+  href: string;
+}) {
+  const auth = useContext(AuthContext);
+
+  // Only a platform admin can add a server, and only a valid link opens the form.
+  if (auth?.user?.isPlatformAdmin !== true || !parseAddMcpLink(href)) {
+    return <span className={className}>{children}</span>;
+  }
+
+  return (
+    <button
+      className={cn(
+        "wrap-anywhere appearance-none text-left font-medium text-primary underline",
+        className
+      )}
+      data-streamdown="link"
+      onClick={() =>
+        window.dispatchEvent(
+          new window.CustomEvent(ADD_MCP_LINK_EVENT, { detail: href })
+        )
+      }
+      type="button"
+    >
+      {children}
+    </button>
   );
 }
 

@@ -36,6 +36,7 @@ import { useAuth } from "@/context/use-auth";
 import { useMcpServersQuery, useProfileQuery } from "@/hooks/use-app-queries";
 import { connectComposioApp, useComposioToolkits } from "@/hooks/use-composio";
 import { formatError } from "@/lib/client";
+import type { AddMcpLink } from "@/lib/mcp-config-import";
 import { canManageAgent } from "@/lib/profiles";
 import { invalidateQueries } from "@/lib/query-client";
 import { queryKeys } from "@/lib/query-keys";
@@ -200,6 +201,7 @@ function McpCreateBody({
   onAssign,
   onOpenChange,
   profileId,
+  startCustom,
   state,
 }: {
   availableServers?: McpServerSummary[];
@@ -207,12 +209,14 @@ function McpCreateBody({
   onAssign?: (serverId: string) => void;
   onOpenChange: (open: boolean) => void;
   profileId?: string;
+  /** Open on the filled custom form, not the app list. */
+  startCustom: boolean;
   state: McpServerDialogState;
 }) {
   const queryClient = useQueryClient();
   const { activeOrg, user } = useAuth();
   const isOrgAdmin = activeOrg?.role === "admin";
-  const [view, setView] = useState<CreateView>("apps");
+  const [view, setView] = useState<CreateView>(startCustom ? "custom" : "apps");
   const [query, setQuery] = useState("");
   const [connecting, setConnecting] = useState(false);
 
@@ -381,10 +385,13 @@ export function McpServerDialog({
   onOpenChange,
   onSubmit,
   onAssign,
+  prefill,
   profileId,
 }: {
   open: boolean;
   busy: boolean;
+  /** Values a chat link gives to a new server's form. */
+  prefill?: AddMcpLink | null;
   server?: McpServerSummary | null;
   availableServers?: McpServerSummary[];
   error?: string | null;
@@ -396,7 +403,13 @@ export function McpServerDialog({
   /** The agent the dialog adds to; a preset app is assigned to it. */
   profileId?: string;
 }) {
-  const state = useMcpServerDialogState({ busy, onSubmit, open, server });
+  const state = useMcpServerDialogState({
+    busy,
+    onSubmit,
+    open,
+    prefill,
+    server,
+  });
 
   return (
     <>
@@ -441,6 +454,7 @@ export function McpServerDialog({
                 onAssign={onAssign}
                 onOpenChange={onOpenChange}
                 profileId={profileId}
+                startCustom={prefill != null}
                 state={state}
               />
             ) : null}

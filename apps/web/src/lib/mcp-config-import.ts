@@ -14,6 +14,64 @@ export type ParseMcpConfigResult =
   | { ok: true; server: ParsedMcpServerImport; importedCount: number }
   | { ok: false; error: string };
 
+/** Name, URL and sign-in type that a chat link fills into the Add MCP server dialog. */
+export type AddMcpLink = {
+  name: string;
+  signIn: boolean;
+  url: string;
+};
+
+/** Window event a chat link sends to open the Add MCP server dialog. */
+export const ADD_MCP_LINK_EVENT = "nakama:add-mcp";
+
+const ADD_MCP_LINK_PREFIX = "#add-mcp?";
+
+const ADD_MCP_NAME_MAX = 64;
+
+const ADD_MCP_URL_MAX = 2048;
+
+/**
+ * Reads `#add-mcp?name=…&url=…&signin=1` from a chat message. The link comes
+ * from model output, so a value the dialog must not show returns null.
+ */
+export function parseAddMcpLink(href: string): AddMcpLink | null {
+  if (!href.startsWith(ADD_MCP_LINK_PREFIX)) {
+    return null;
+  }
+
+  const query = new URLSearchParams(href.slice(ADD_MCP_LINK_PREFIX.length));
+  const name = query.get("name")?.trim() ?? "";
+  const rawUrl = query.get("url")?.trim() ?? "";
+
+  if (
+    !name ||
+    name.length > ADD_MCP_NAME_MAX ||
+    !rawUrl ||
+    rawUrl.length > ADD_MCP_URL_MAX
+  ) {
+    return null;
+  }
+
+  let url: URL;
+
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    return null;
+  }
+
+  // A URL with a password in it would put a secret in the chat history.
+  if (
+    (url.protocol !== "https:" && url.protocol !== "http:") ||
+    url.username ||
+    url.password
+  ) {
+    return null;
+  }
+
+  return { name, signIn: query.get("signin") === "1", url: rawUrl };
+}
+
 export function parseMcpConfigJson(text: string): ParseMcpConfigResult | null {
   const trimmed = text.trim();
 

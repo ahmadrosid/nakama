@@ -132,6 +132,11 @@ import {
 } from "@/lib/chat-stream";
 import { formatError } from "@/lib/client";
 import { prepareChatUploadFiles } from "@/lib/compress-image";
+import {
+  ADD_MCP_LINK_EVENT,
+  type AddMcpLink,
+  parseAddMcpLink,
+} from "@/lib/mcp-config-import";
 import { encodeModelSelection } from "@/lib/models";
 import { enabledPluginNavEntries, profilePath } from "@/lib/navigation";
 import {
@@ -849,6 +854,31 @@ export function ChatComposer(props: ChatComposerProps) {
     !(props.disabled ?? false) &&
     user?.isPlatformAdmin === true;
 
+  const [mcpPrefill, setMcpPrefill] = useState<AddMcpLink | null>(null);
+
+  // A "Connect" link in a chat message opens the Add MCP server dialog filled.
+  useEffect(() => {
+    if (!canAddCapabilities) {
+      return;
+    }
+
+    function onAddMcpLink(event: Event) {
+      const link =
+        event instanceof window.CustomEvent
+          ? parseAddMcpLink(String(event.detail))
+          : null;
+
+      if (link) {
+        setMcpPrefill(link);
+        setAddDialog("add-mcp");
+      }
+    }
+
+    window.addEventListener(ADD_MCP_LINK_EVENT, onAddMcpLink);
+
+    return () => window.removeEventListener(ADD_MCP_LINK_EVENT, onAddMcpLink);
+  }, [canAddCapabilities]);
+
   const composerProps: ChatComposerProps = {
     ...props,
     onSubmit: (typedText, files) => {
@@ -962,8 +992,13 @@ export function ChatComposer(props: ChatComposerProps) {
                 {addProfileId ? (
                   <ChatAddCapabilitiesDialogs
                     mcpOpen={addDialog === "add-mcp"}
+                    mcpPrefill={mcpPrefill}
                     onMcpOpenChange={(open) => {
                       setAddDialog(open ? "add-mcp" : null);
+
+                      if (!open) {
+                        setMcpPrefill(null);
+                      }
                     }}
                     onPluginOpenChange={(open) =>
                       setAddDialog(open ? "add-plugin" : null)
