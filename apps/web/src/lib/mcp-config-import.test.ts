@@ -20,6 +20,18 @@ describe("parseAddMcpLink", () => {
     });
   });
 
+  test("keeps the query string of a URL that is not percent-encoded", () => {
+    expect(
+      parseAddMcpLink(
+        "#add-mcp?name=acme&url=https://mcp.acme.test/mcp?team=a+b&region=eu&signin=1"
+      )
+    ).toEqual({
+      name: "acme",
+      signIn: true,
+      url: "https://mcp.acme.test/mcp?team=a+b&region=eu",
+    });
+  });
+
   test("rejects other links and missing values", () => {
     expect(parseAddMcpLink("/settings/mcp")).toBeNull();
     expect(parseAddMcpLink("#add-mcp?name=acme")).toBeNull();

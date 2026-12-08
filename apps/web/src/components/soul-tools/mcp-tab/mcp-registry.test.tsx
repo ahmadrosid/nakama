@@ -325,3 +325,81 @@ test("when registry is down, error is displayed and manual form still works", as
     document.querySelector('input[placeholder="https://example.com/mcp"]')
   ).not.toBeNull();
 });
+
+test("a chat link's values fill the form and reach the create request", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const openSpy = spyOn(window, "open").mockReturnValue(null);
+  const requests: unknown[] = [];
+
+  cleanups.push(() => {
+    act(() => root.unmount());
+    container.remove();
+    openSpy.mockRestore();
+  });
+
+  // SAFETY: McpServerDialog reads only activeOrg and user from this fixture.
+  const auth = {
+    activeOrg: { id: "org-test", role: "admin" },
+    user: { id: "user-test", isPlatformAdmin: true },
+  } as AuthContextValue;
+
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  // The chat keeps the dialog mounted closed, then opens it with the values.
+  for (const open of [false, true]) {
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <AuthContext.Provider value={auth}>
+            <McpServerDialog
+              availableServers={[]}
+              busy={false}
+              onOpenChange={() => {}}
+              onSubmit={async (request) => {
+                requests.push(request);
+              }}
+              open={open}
+              prefill={
+                open
+                  ? {
+                      name: "monid",
+                      signIn: true,
+                      url: "https://mcp.monid.ai/v1",
+                    }
+                  : null
+              }
+            />
+          </AuthContext.Provider>
+        </QueryClientProvider>
+      );
+    });
+  }
+
+  const values = [...document.querySelectorAll("input")].map(
+    (input) => input.value
+  );
+
+  expect(values).toEqual(["monid", "https://mcp.monid.ai/v1"]);
+
+  await act(async () => {
+    document
+      .querySelector("form")
+      ?.dispatchEvent(
+        new window.Event("submit", { bubbles: true, cancelable: true })
+      );
+  });
+
+  expect(requests).toEqual([
+    {
+      config: { url: "https://mcp.monid.ai/v1" },
+      connect: false,
+      name: "monid",
+      signIn: true,
+      transport: "http",
+    },
+  ]);
+});

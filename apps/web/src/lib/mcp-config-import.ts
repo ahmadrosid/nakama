@@ -26,6 +26,8 @@ export const ADD_MCP_LINK_EVENT = "nakama:add-mcp";
 
 const ADD_MCP_LINK_PREFIX = "#add-mcp?";
 
+const ADD_MCP_LINK_PATTERN = /^name=([^&]*)&url=(.+?)(&signin=1)?$/;
+
 const ADD_MCP_NAME_MAX = 64;
 
 const ADD_MCP_URL_MAX = 2048;
@@ -39,9 +41,18 @@ export function parseAddMcpLink(href: string): AddMcpLink | null {
     return null;
   }
 
-  const query = new URLSearchParams(href.slice(ADD_MCP_LINK_PREFIX.length));
-  const name = query.get("name")?.trim() ?? "";
-  const rawUrl = query.get("url")?.trim() ?? "";
+  // Not URLSearchParams: a URL written without percent-encoding has its own
+  // "&" and "+", so the URL is all the text after "url=".
+  const match = ADD_MCP_LINK_PATTERN.exec(
+    href.slice(ADD_MCP_LINK_PREFIX.length)
+  );
+
+  if (!match) {
+    return null;
+  }
+
+  const name = decodeLinkValue(match[1] ?? "");
+  const rawUrl = decodeLinkValue(match[2] ?? "");
 
   if (
     !name ||
@@ -69,7 +80,20 @@ export function parseAddMcpLink(href: string): AddMcpLink | null {
     return null;
   }
 
-  return { name, signIn: query.get("signin") === "1", url: rawUrl };
+  return { name, signIn: match[3] !== undefined, url: rawUrl };
+}
+
+/** Decodes a percent-encoded value. Text with "://" is a URL written as-is. */
+function decodeLinkValue(value: string): string {
+  if (value.includes("://")) {
+    return value.trim();
+  }
+
+  try {
+    return decodeURIComponent(value).trim();
+  } catch {
+    return "";
+  }
 }
 
 export function parseMcpConfigJson(text: string): ParseMcpConfigResult | null {

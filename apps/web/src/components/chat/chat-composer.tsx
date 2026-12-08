@@ -869,6 +869,7 @@ export function ChatComposer(props: ChatComposerProps) {
           : null;
 
       if (link) {
+        event.preventDefault();
         setMcpPrefill(link);
         setAddDialog("add-mcp");
       }

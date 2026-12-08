@@ -9,13 +9,18 @@ import {
   useContext,
   useState,
 } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { type LinkSafetyModalProps, StreamdownContext } from "streamdown";
 import { ExternalLinkSafetyModal } from "@/components/ai-elements/external-link-safety-modal";
 import { YoutubeEmbed } from "@/components/ai-elements/youtube-embed";
 import { AuthContext } from "@/context/auth-context-shared";
 import { ADD_MCP_LINK_EVENT, parseAddMcpLink } from "@/lib/mcp-config-import";
-import { canOpenPage, inAppLinkPath, pageIdFromPath } from "@/lib/navigation";
+import {
+  canOpenPage,
+  inAppLinkPath,
+  PAGE_PATHS,
+  pageIdFromPath,
+} from "@/lib/navigation";
 import { parseYoutubeVideoId } from "@/lib/youtube-url";
 
 type MarkdownAProps = ComponentProps<"a"> & {
@@ -125,6 +130,7 @@ function AddMcpLink({
   href: string;
 }) {
   const auth = useContext(AuthContext);
+  const navigate = useNavigate();
 
   // Only a platform admin can add a server, and only a valid link opens the form.
   if (auth?.user?.isPlatformAdmin !== true || !parseAddMcpLink(href)) {
@@ -138,11 +144,19 @@ function AddMcpLink({
         className
       )}
       data-streamdown="link"
-      onClick={() =>
-        window.dispatchEvent(
-          new window.CustomEvent(ADD_MCP_LINK_EVENT, { detail: href })
-        )
-      }
+      onClick={() => {
+        const unhandled = window.dispatchEvent(
+          new window.CustomEvent(ADD_MCP_LINK_EVENT, {
+            cancelable: true,
+            detail: href,
+          })
+        );
+
+        // No composer took the link (group chat, preview, view-only chat).
+        if (unhandled) {
+          navigate(PAGE_PATHS.mcp);
+        }
+      }}
       type="button"
     >
       {children}
