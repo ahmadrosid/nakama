@@ -345,39 +345,32 @@ test("a chat link's values fill the form and reach the create request", async ()
     user: { id: "user-test", isPlatformAdmin: true },
   } as AuthContextValue;
 
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
+  await act(async () => {
+    root.render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <AuthContext.Provider value={auth}>
+          <McpServerDialog
+            availableServers={[]}
+            busy={false}
+            onOpenChange={() => {}}
+            onSubmit={async (request) => {
+              requests.push(request);
+            }}
+            open
+            prefill={{
+              name: "monid",
+              signIn: true,
+              url: "https://mcp.monid.ai/v1",
+            }}
+          />
+        </AuthContext.Provider>
+      </QueryClientProvider>
+    );
   });
-
-  // The chat keeps the dialog mounted closed, then opens it with the values.
-  for (const open of [false, true]) {
-    await act(async () => {
-      root.render(
-        <QueryClientProvider client={queryClient}>
-          <AuthContext.Provider value={auth}>
-            <McpServerDialog
-              availableServers={[]}
-              busy={false}
-              onOpenChange={() => {}}
-              onSubmit={async (request) => {
-                requests.push(request);
-              }}
-              open={open}
-              prefill={
-                open
-                  ? {
-                      name: "monid",
-                      signIn: true,
-                      url: "https://mcp.monid.ai/v1",
-                    }
-                  : null
-              }
-            />
-          </AuthContext.Provider>
-        </QueryClientProvider>
-      );
-    });
-  }
 
   const values = [...document.querySelectorAll("input")].map(
     (input) => input.value

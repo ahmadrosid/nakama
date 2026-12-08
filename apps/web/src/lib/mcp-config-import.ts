@@ -24,9 +24,10 @@ export type AddMcpLink = {
 /** Window event a chat link sends to open the Add MCP server dialog. */
 export const ADD_MCP_LINK_EVENT = "nakama:add-mcp";
 
-const ADD_MCP_LINK_PREFIX = "#add-mcp?";
+/** Start of a chat link that opens the Add MCP server dialog. */
+export const ADD_MCP_LINK_PREFIX = "#add-mcp?";
 
-const ADD_MCP_LINK_PATTERN = /^name=([^&]*)&url=(.+?)(&signin=1)?$/;
+const ADD_MCP_LINK_PATTERN = /^#add-mcp\?name=([^&]*)&url=(.+?)(&signin=1)?$/;
 
 const ADD_MCP_NAME_MAX = 64;
 
@@ -37,27 +38,25 @@ const ADD_MCP_URL_MAX = 2048;
  * from model output, so a value the dialog must not show returns null.
  */
 export function parseAddMcpLink(href: string): AddMcpLink | null {
-  if (!href.startsWith(ADD_MCP_LINK_PREFIX)) {
-    return null;
-  }
-
   // Not URLSearchParams: a URL written without percent-encoding has its own
   // "&" and "+", so the URL is all the text after "url=".
-  const match = ADD_MCP_LINK_PATTERN.exec(
-    href.slice(ADD_MCP_LINK_PREFIX.length)
-  );
+  const match = ADD_MCP_LINK_PATTERN.exec(href);
 
   if (!match) {
     return null;
   }
 
-  const name = decodeLinkValue(match[1] ?? "");
-  const rawUrl = decodeLinkValue(match[2] ?? "");
+  const [, nameText = "", urlText = "", signIn] = match;
+  const name = decodeLinkValue(nameText);
+
+  // Text with "://" is a URL written as-is, so it is not decoded.
+  const rawUrl = urlText.includes("://")
+    ? urlText.trim()
+    : decodeLinkValue(urlText);
 
   if (
     !name ||
     name.length > ADD_MCP_NAME_MAX ||
-    !rawUrl ||
     rawUrl.length > ADD_MCP_URL_MAX
   ) {
     return null;
@@ -80,15 +79,11 @@ export function parseAddMcpLink(href: string): AddMcpLink | null {
     return null;
   }
 
-  return { name, signIn: match[3] !== undefined, url: rawUrl };
+  return { name, signIn: signIn !== undefined, url: rawUrl };
 }
 
-/** Decodes a percent-encoded value. Text with "://" is a URL written as-is. */
+/** Decodes a percent-encoded value; a value that cannot be decoded is empty. */
 function decodeLinkValue(value: string): string {
-  if (value.includes("://")) {
-    return value.trim();
-  }
-
   try {
     return decodeURIComponent(value).trim();
   } catch {

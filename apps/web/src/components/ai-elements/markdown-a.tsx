@@ -14,7 +14,11 @@ import { type LinkSafetyModalProps, StreamdownContext } from "streamdown";
 import { ExternalLinkSafetyModal } from "@/components/ai-elements/external-link-safety-modal";
 import { YoutubeEmbed } from "@/components/ai-elements/youtube-embed";
 import { AuthContext } from "@/context/auth-context-shared";
-import { ADD_MCP_LINK_EVENT, parseAddMcpLink } from "@/lib/mcp-config-import";
+import {
+  ADD_MCP_LINK_EVENT,
+  ADD_MCP_LINK_PREFIX,
+  parseAddMcpLink,
+} from "@/lib/mcp-config-import";
 import {
   canOpenPage,
   inAppLinkPath,
@@ -22,6 +26,9 @@ import {
   pageIdFromPath,
 } from "@/lib/navigation";
 import { parseYoutubeVideoId } from "@/lib/youtube-url";
+
+const LINK_BUTTON_CLASS =
+  "wrap-anywhere appearance-none text-left font-medium text-primary underline";
 
 type MarkdownAProps = ComponentProps<"a"> & {
   node?: unknown;
@@ -68,7 +75,7 @@ export function MarkdownA({
     }
   }
 
-  if (href?.startsWith("#add-mcp?")) {
+  if (href?.startsWith(ADD_MCP_LINK_PREFIX)) {
     return (
       <AddMcpLink className={className} href={href}>
         {children}
@@ -132,17 +139,19 @@ function AddMcpLink({
   const auth = useContext(AuthContext);
   const navigate = useNavigate();
 
-  // Only a platform admin can add a server, and only a valid link opens the form.
-  if (auth?.user?.isPlatformAdmin !== true || !parseAddMcpLink(href)) {
+  const canAdd = canOpenPage("mcp", {
+    isPlatformAdmin: auth?.user?.isPlatformAdmin === true,
+    orgRole: auth?.activeOrg?.role,
+  });
+
+  // Only someone who can open the MCP page gets the button, and only for a valid link.
+  if (!(canAdd && parseAddMcpLink(href))) {
     return <span className={className}>{children}</span>;
   }
 
   return (
     <button
-      className={cn(
-        "wrap-anywhere appearance-none text-left font-medium text-primary underline",
-        className
-      )}
+      className={cn(LINK_BUTTON_CLASS, className)}
       data-streamdown="link"
       onClick={() => {
         const unhandled = window.dispatchEvent(
@@ -214,10 +223,7 @@ function SafeMarkdownLink({
     return (
       <>
         <button
-          className={cn(
-            "wrap-anywhere appearance-none text-left font-medium text-primary underline",
-            className
-          )}
+          className={cn(LINK_BUTTON_CLASS, className)}
           data-incomplete={incomplete || undefined}
           data-streamdown="link"
           onClick={onClick}

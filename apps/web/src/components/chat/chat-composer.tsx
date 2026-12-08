@@ -856,30 +856,6 @@ export function ChatComposer(props: ChatComposerProps) {
 
   const [mcpPrefill, setMcpPrefill] = useState<AddMcpLink | null>(null);
 
-  // A "Connect" link in a chat message opens the Add MCP server dialog filled.
-  useEffect(() => {
-    if (!canAddCapabilities) {
-      return;
-    }
-
-    function onAddMcpLink(event: Event) {
-      const link =
-        event instanceof window.CustomEvent
-          ? parseAddMcpLink(String(event.detail))
-          : null;
-
-      if (link) {
-        event.preventDefault();
-        setMcpPrefill(link);
-        setAddDialog("add-mcp");
-      }
-    }
-
-    window.addEventListener(ADD_MCP_LINK_EVENT, onAddMcpLink);
-
-    return () => window.removeEventListener(ADD_MCP_LINK_EVENT, onAddMcpLink);
-  }, [canAddCapabilities]);
-
   const composerProps: ChatComposerProps = {
     ...props,
     onSubmit: (typedText, files) => {
@@ -954,6 +930,30 @@ export function ChatComposer(props: ChatComposerProps) {
     isFullComposer(composerProps) && layout.enableAddCommands
       ? (composerProps.profileId ?? null)
       : null;
+
+  // A "Connect" link in a chat message opens the Add MCP server dialog filled.
+  useEffect(() => {
+    if (!addProfileId) {
+      return;
+    }
+
+    function onAddMcpLink(event: Event) {
+      const link =
+        event instanceof window.CustomEvent
+          ? parseAddMcpLink(String(event.detail))
+          : null;
+
+      if (link) {
+        event.preventDefault();
+        setMcpPrefill(link);
+        setAddDialog("add-mcp");
+      }
+    }
+
+    window.addEventListener(ADD_MCP_LINK_EVENT, onAddMcpLink);
+
+    return () => window.removeEventListener(ADD_MCP_LINK_EVENT, onAddMcpLink);
+  }, [addProfileId]);
 
   const connectorsContext = useMemo(
     () =>
