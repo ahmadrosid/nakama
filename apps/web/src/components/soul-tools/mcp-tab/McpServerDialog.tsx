@@ -36,7 +36,7 @@ import { useAuth } from "@/context/use-auth";
 import { useMcpServersQuery, useProfileQuery } from "@/hooks/use-app-queries";
 import { connectComposioApp, useComposioToolkits } from "@/hooks/use-composio";
 import { formatError } from "@/lib/client";
-import type { AddMcpLink } from "@/lib/mcp-config-import";
+import type { McpServerProposal } from "@/lib/mcp-config-import";
 import { canManageAgent } from "@/lib/profiles";
 import { invalidateQueries } from "@/lib/query-client";
 import { queryKeys } from "@/lib/query-keys";
@@ -390,8 +390,8 @@ export function McpServerDialog({
 }: {
   open: boolean;
   busy: boolean;
-  /** Values a chat link gives to a new server's form. */
-  prefill?: AddMcpLink | null;
+  /** Values a chat Connect card gives to a new server's form. */
+  prefill?: McpServerProposal | null;
   server?: McpServerSummary | null;
   availableServers?: McpServerSummary[];
   error?: string | null;

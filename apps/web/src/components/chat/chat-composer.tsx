@@ -133,9 +133,9 @@ import {
 import { formatError } from "@/lib/client";
 import { prepareChatUploadFiles } from "@/lib/compress-image";
 import {
-  ADD_MCP_LINK_EVENT,
-  type AddMcpLink,
-  parseAddMcpLink,
+  MCP_SERVER_PROPOSAL_EVENT,
+  type McpServerProposal,
+  parseMcpServerProposal,
 } from "@/lib/mcp-config-import";
 import { encodeModelSelection } from "@/lib/models";
 import { enabledPluginNavEntries, profilePath } from "@/lib/navigation";
@@ -854,7 +854,7 @@ export function ChatComposer(props: ChatComposerProps) {
     !(props.disabled ?? false) &&
     user?.isPlatformAdmin === true;
 
-  const [mcpPrefill, setMcpPrefill] = useState<AddMcpLink | null>(null);
+  const [mcpPrefill, setMcpPrefill] = useState<McpServerProposal | null>(null);
 
   const composerProps: ChatComposerProps = {
     ...props,
@@ -931,28 +931,29 @@ export function ChatComposer(props: ChatComposerProps) {
       ? (composerProps.profileId ?? null)
       : null;
 
-  // A "Connect" link in a chat message opens the Add MCP server dialog filled.
+  // A Connect card in a chat message opens the Add MCP server dialog filled.
   useEffect(() => {
     if (!addProfileId) {
       return;
     }
 
-    function onAddMcpLink(event: Event) {
-      const link =
+    function onProposal(event: Event) {
+      const proposal =
         event instanceof window.CustomEvent
-          ? parseAddMcpLink(String(event.detail))
+          ? parseMcpServerProposal(event.detail)
           : null;
 
-      if (link) {
+      if (proposal) {
         event.preventDefault();
-        setMcpPrefill(link);
+        setMcpPrefill(proposal);
         setAddDialog("add-mcp");
       }
     }
 
-    window.addEventListener(ADD_MCP_LINK_EVENT, onAddMcpLink);
+    window.addEventListener(MCP_SERVER_PROPOSAL_EVENT, onProposal);
 
-    return () => window.removeEventListener(ADD_MCP_LINK_EVENT, onAddMcpLink);
+    return () =>
+      window.removeEventListener(MCP_SERVER_PROPOSAL_EVENT, onProposal);
   }, [addProfileId]);
 
   const connectorsContext = useMemo(

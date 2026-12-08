@@ -19,7 +19,7 @@ import {
 import { useMcpServerDetailQuery } from "@/hooks/use-app-queries";
 import { client, formatError } from "@/lib/client";
 import {
-  type AddMcpLink,
+  type McpServerProposal,
   type ParsedMcpServerImport,
   parseMcpConfigJson,
 } from "@/lib/mcp-config-import";
@@ -107,7 +107,7 @@ function applyMcpFormReset({
   setters,
 }: {
   open: boolean;
-  prefill?: AddMcpLink | null;
+  prefill?: McpServerProposal | null;
   server?: McpServerSummary | null;
   detail: ReturnType<typeof useMcpServerDetailQuery>["data"];
   setters: McpFormSetters;
@@ -330,7 +330,7 @@ function mcpFormResetKey({
   detail,
 }: {
   open: boolean;
-  prefill?: AddMcpLink | null;
+  prefill?: McpServerProposal | null;
   server?: McpServerSummary | null;
   detail: ReturnType<typeof useMcpServerDetailQuery>["data"];
 }): string {
@@ -358,8 +358,8 @@ export function useMcpServerDialogState({
 }: {
   open: boolean;
   busy: boolean;
-  /** Values a chat link gives to a new server's form. */
-  prefill?: AddMcpLink | null;
+  /** Values a chat Connect card gives to a new server's form. */
+  prefill?: McpServerProposal | null;
   server?: McpServerSummary | null;
   /** Return the response so a server that needs a browser sign-in can start it here. */
   onSubmit: (

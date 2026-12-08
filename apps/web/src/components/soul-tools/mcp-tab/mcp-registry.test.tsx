@@ -326,7 +326,7 @@ test("when registry is down, error is displayed and manual form still works", as
   ).not.toBeNull();
 });
 
-test("a chat link's values fill the form and reach the create request", async () => {
+test("a chat Connect card's values fill the form and reach the create request", async () => {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);

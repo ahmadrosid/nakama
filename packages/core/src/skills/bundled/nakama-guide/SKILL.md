@@ -18,16 +18,10 @@ Use this map when the user asks where something is in Nakama. Do not guess from 
 
 Use this when the user asks to connect, add, or set up an MCP server, or when a skill or a setup guide needs one (it gives an MCP server URL). Do not read the docs for this and do not write the manual steps.
 
-In web chat, write one Markdown link. It opens the Add MCP server form with the fields filled, and the user clicks **Add and sign in**:
-
-`[Connect Acme](#add-mcp?name=acme&url=https%3A%2F%2Fmcp.example.com%2Fv1&signin=1)`
-
-- Keep this order: `name`, then `url`, then `signin`.
-- `url` is the percent-encoded server URL.
-- Add `signin=1` when the server uses a browser sign-in (OAuth). Omit it when the server uses an API key header. Never put an API key in the link.
-- The form adds the server to this agent. Its tools load on the next turn.
-- Only a platform admin can click the link. Add one sentence: other members must ask a platform admin to open it or to add the server in Settings → MCP.
-- In Telegram, Discord, or WhatsApp, name Settings → MCP (`/settings/mcp`) as plain text.
+- If you have the `propose_mcp_server` tool, call it with the server name, its URL, and `signIn` (true for a browser sign-in, false for an API key header). Web chat shows a **Connect** button. The user clicks it, checks the name and URL, and signs in. The server is added to this agent, and its tools load on the next turn. End the turn with one short sentence.
+- Never put an API key in the URL.
+- If the tool says that only a platform admin can add a server, tell the user to ask a platform admin.
+- Without the tool, or in Telegram, Discord, or WhatsApp, name Settings → MCP (`/settings/mcp`). Platform admin only.
 
 ## Layout
 

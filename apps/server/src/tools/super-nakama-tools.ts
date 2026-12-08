@@ -103,6 +103,47 @@ const proposeToolSchema = z
   })
   .strict();
 
+const proposeMcpServerSchema = z
+  .object({
+    name: z
+      .string()
+      .trim()
+      .min(1)
+      .max(64)
+      .describe('Short server name, like "monid".'),
+    signIn: z
+      .boolean()
+      .describe(
+        "True when the server uses a browser sign-in (OAuth). False when it uses an API key header."
+      ),
+    url: z
+      .string()
+      .trim()
+      .max(2048)
+      .describe("The server's http(s) URL, with no API key or password in it."),
+  })
+  .strict();
+
+/** Rejects a URL the Add MCP server form must not show. */
+function assertProposableMcpUrl(value: string): void {
+  let url: URL;
+
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error("url must be a full http(s) URL.");
+  }
+
+  if (url.protocol !== "https:" && url.protocol !== "http:") {
+    throw new Error("url must be a full http(s) URL.");
+  }
+
+  // A URL with a password in it would put a secret in the chat history.
+  if (url.username || url.password) {
+    throw new Error("url must not contain a user name or a password.");
+  }
+}
+
 // Same rules as the HTTP API; the descriptions are for the model only. Strict,
 // so a model that invents a key is told so.
 const createGroupSchema = agentGroupInputSchema
@@ -307,6 +348,27 @@ export function createSuperNakamaTools(
         await saveToolSetup(orgId, plan);
 
         return { orgId, setupId: plan.id, type: "tool_setup_required" };
+      },
+    },
+    {
+      description:
+        "Show a Connect button for an MCP server in web chat. Call it when the user asks to connect, add, or set up an MCP server, or when a skill or setup guide gives an MCP server URL. It creates nothing: the user clicks the button, checks the name and URL, and signs in or adds the key. Never put an API key in the URL. After the call, end the turn with one short sentence. Do not write manual setup steps.",
+      name: "propose_mcp_server",
+      parameters: jsonSchemaFromZod(proposeMcpServerSchema),
+      async run(input, context) {
+        requireOrgId(context);
+
+        // Only a platform admin can add a server, so nobody else gets the button.
+        if (context.isPlatformAdmin !== true) {
+          throw new Error(
+            "Only a platform admin can add an MCP server. Tell the user to ask a platform admin to add it in Settings → MCP."
+          );
+        }
+
+        const parsed = proposeMcpServerSchema.parse(input);
+        assertProposableMcpUrl(parsed.url);
+
+        return { ...parsed, type: "mcp_server_proposed" as const };
       },
     },
     {

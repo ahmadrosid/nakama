@@ -42,7 +42,7 @@ import {
 } from "hugeicons-react";
 import type { MouseEvent, ReactNode } from "react";
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   Message,
   MessageContent,
@@ -108,6 +108,10 @@ import { isRunWorkflowTool } from "@/lib/chat-stream-workflow";
 import { client, formatError } from "@/lib/client";
 import { formatElapsedSeconds, useElapsedSeconds } from "@/lib/elapsed-time";
 import { readString } from "@/lib/json-readers";
+import {
+  MCP_SERVER_PROPOSAL_EVENT,
+  type McpServerProposal,
+} from "@/lib/mcp-config-import";
 import { groupPath, PAGE_PATHS } from "@/lib/navigation";
 import { findPluginTool } from "@/lib/plugin-runtime";
 import { splitStreamingMarkdown } from "@/lib/streaming-markdown-seal";
@@ -626,7 +630,8 @@ function AssistantWorkGroup({
     (tool) =>
       !isArtifactMetaSidecarTool(tool) &&
       tool.tool !== "create_profile" &&
-      tool.tool !== "create_group"
+      tool.tool !== "create_group" &&
+      tool.tool !== "propose_mcp_server"
   );
 
   if (visibleTools.length === 0 && !thinking && !active) {
@@ -1166,6 +1171,47 @@ export function GroupCreatedCard({
         variant="outline"
       >
         Open group
+        <ArrowRight01Icon aria-hidden className="size-4" />
+      </Button>
+    </div>
+  );
+}
+
+/** Opens the Add MCP server dialog with the proposed name and URL filled. */
+export function McpConnectCard({ proposal }: { proposal: McpServerProposal }) {
+  const { user } = useAuth();
+  const navigate = useNavigate();
+
+  // Only a platform admin can add a server.
+  if (user?.isPlatformAdmin !== true) {
+    return null;
+  }
+
+  return (
+    <div className="flex w-fit max-w-full items-center gap-3 rounded-xl bg-muted/40 p-3">
+      <p className="min-w-0 truncate font-medium text-foreground text-sm">
+        {proposal.name}
+      </p>
+      <Button
+        className="min-h-10 shrink-0 rounded-lg transition-transform active:scale-[0.96]"
+        onClick={() => {
+          const unhandled = window.dispatchEvent(
+            new window.CustomEvent(MCP_SERVER_PROPOSAL_EVENT, {
+              cancelable: true,
+              detail: { ...proposal, type: "mcp_server_proposed" },
+            })
+          );
+
+          // No composer took the event (view-only chat): open the MCP page.
+          if (unhandled) {
+            navigate(PAGE_PATHS.mcp);
+          }
+        }}
+        size="sm"
+        type="button"
+        variant="outline"
+      >
+        Connect
         <ArrowRight01Icon aria-hidden className="size-4" />
       </Button>
     </div>

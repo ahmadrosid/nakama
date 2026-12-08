@@ -3,6 +3,7 @@ import type {
   McpStdioConfig,
   McpTransport,
 } from "@nakama/core/contract";
+import { readRecord, readString } from "@/lib/json-readers";
 
 export type ParsedMcpServerImport = {
   name: string;
@@ -14,50 +15,41 @@ export type ParseMcpConfigResult =
   | { ok: true; server: ParsedMcpServerImport; importedCount: number }
   | { ok: false; error: string };
 
-/** Name, URL and sign-in type that a chat link fills into the Add MCP server dialog. */
-export type AddMcpLink = {
+/** Name, URL and sign-in type that a chat Connect card fills into the Add MCP server dialog. */
+export type McpServerProposal = {
   name: string;
   signIn: boolean;
   url: string;
 };
 
-/** Window event a chat link sends to open the Add MCP server dialog. */
-export const ADD_MCP_LINK_EVENT = "nakama:add-mcp";
+/** Window event a Connect card sends to open the Add MCP server dialog. */
+export const MCP_SERVER_PROPOSAL_EVENT = "nakama:add-mcp";
 
-/** Start of a chat link that opens the Add MCP server dialog. */
-export const ADD_MCP_LINK_PREFIX = "#add-mcp?";
+const MCP_PROPOSAL_NAME_MAX = 64;
 
-const ADD_MCP_LINK_PATTERN = /^#add-mcp\?name=([^&]*)&url=(.+?)(&signin=1)?$/;
-
-const ADD_MCP_NAME_MAX = 64;
-
-const ADD_MCP_URL_MAX = 2048;
+const MCP_PROPOSAL_URL_MAX = 2048;
 
 /**
- * Reads `#add-mcp?name=…&url=…&signin=1` from a chat message. The link comes
- * from model output, so a value the dialog must not show returns null.
+ * Reads the result of the `propose_mcp_server` tool. The values come from
+ * model output, so a value the dialog must not show returns null.
  */
-export function parseAddMcpLink(href: string): AddMcpLink | null {
-  // Not URLSearchParams: a URL written without percent-encoding has its own
-  // "&" and "+", so the URL is all the text after "url=".
-  const match = ADD_MCP_LINK_PATTERN.exec(href);
+export function parseMcpServerProposal(
+  // oxlint-disable-next-line anti-slop/no-unknown-parameters -- This parser accepts untrusted provider or tool output and decodes it at this boundary.
+  result: unknown
+): McpServerProposal | null {
+  const record = readRecord(result);
 
-  if (!match) {
+  if (record?.type !== "mcp_server_proposed") {
     return null;
   }
 
-  const [, nameText = "", urlText = "", signIn] = match;
-  const name = decodeLinkValue(nameText);
-
-  // Text with "://" is a URL written as-is, so it is not decoded.
-  const rawUrl = urlText.includes("://")
-    ? urlText.trim()
-    : decodeLinkValue(urlText);
+  const name = readString(record.name)?.trim() ?? "";
+  const rawUrl = readString(record.url)?.trim() ?? "";
 
   if (
     !name ||
-    name.length > ADD_MCP_NAME_MAX ||
-    rawUrl.length > ADD_MCP_URL_MAX
+    name.length > MCP_PROPOSAL_NAME_MAX ||
+    rawUrl.length > MCP_PROPOSAL_URL_MAX
   ) {
     return null;
   }
@@ -79,16 +71,7 @@ export function parseAddMcpLink(href: string): AddMcpLink | null {
     return null;
   }
 
-  return { name, signIn: signIn !== undefined, url: rawUrl };
-}
-
-/** Decodes a percent-encoded value; a value that cannot be decoded is empty. */
-function decodeLinkValue(value: string): string {
-  try {
-    return decodeURIComponent(value).trim();
-  } catch {
-    return "";
-  }
+  return { name, signIn: record.signIn === true, url: rawUrl };
 }
 
 export function parseMcpConfigJson(text: string): ParseMcpConfigResult | null {
