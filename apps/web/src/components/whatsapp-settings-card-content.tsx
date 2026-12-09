@@ -485,8 +485,8 @@ export function WhatsAppSettingsCardContent({
         linkedNumber={linkedNumber}
         refused={running && connectionRefused}
       />
-      <Card className="w-full overflow-hidden border-border/40 bg-sidebar shadow-none">
-        <CardContent className="divide-y divide-border/40 p-0">
+      <Card className="w-full overflow-hidden border-border dark:border-border/40 bg-sidebar shadow-none">
+        <CardContent className="divide-y divide-border dark:divide-border/40 p-0">
           {linking}
           <SettingsRow label="Who can message this agent?">
             <div className="flex flex-wrap items-center justify-end gap-2">
@@ -532,7 +532,7 @@ export function WhatsAppSettingsCardContent({
                 className="size-4 transition-transform group-open:rotate-180"
               />
             </summary>
-            <div className="divide-y divide-border/40 border-border/40 border-t">
+            <div className="divide-y divide-border dark:divide-border/40 border-border dark:border-border/40 border-t">
               <SettingsRow label="Only reply when mentioned in groups">
                 <Switch
                   aria-label="Only reply when mentioned in groups"
