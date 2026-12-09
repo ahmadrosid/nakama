@@ -186,14 +186,14 @@ export function ProviderSettingsCard({
           </Table>
         </section>
       ) : (
-        <Card className="w-full shadow-none">
-          <CardHeader className="border-border border-b px-4 py-3">
+        <Card className="w-full border-border dark:border-border/40 dark:bg-sidebar shadow-none">
+          <CardHeader className="border-border dark:border-border/40 border-b px-4 py-3">
             <CardTitle className="min-w-0 font-semibold text-sm leading-snug tracking-normal">
               Connected providers
             </CardTitle>
           </CardHeader>
           <CardContent className="p-0">
-            <div className="flex items-start gap-3 border-border border-b px-4 py-3">
+            <div className="flex items-start gap-3 border-border dark:border-border/40 border-b px-4 py-3">
               <Alert02Icon
                 aria-hidden="true"
                 className="mt-0.5 size-5 shrink-0 text-amber-600 dark:text-amber-200"

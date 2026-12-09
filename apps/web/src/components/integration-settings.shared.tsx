@@ -33,7 +33,12 @@ export function IntegrationCardShell({
   }
 
   return (
-    <Card className={cn("w-full shadow-none", className)}>
+    <Card
+      className={cn(
+        "w-full border-border dark:border-border/40 shadow-none dark:bg-sidebar",
+        className
+      )}
+    >
       <CardContent
         aria-busy={busyLabel ? true : undefined}
         aria-label={busyLabel}
