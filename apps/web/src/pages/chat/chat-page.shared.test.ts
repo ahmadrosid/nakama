@@ -92,6 +92,61 @@ describe("markStreamingTurnFailed", () => {
       role: "assistant",
     });
   });
+
+  test("appends a failed marker after a running or completed tool row", () => {
+    const runningTranscript: ChatListItem[] = [
+      user("check logs"),
+      assistant("", { streaming: false }),
+      {
+        content: "read_file",
+        id: "t1",
+        role: "tool",
+        tool: "read_file",
+        toolStatus: "running",
+      },
+    ];
+
+    const fromRunning = markStreamingTurnFailed(
+      runningTranscript,
+      "Rate limited",
+      "rate_limited"
+    );
+
+    expect(fromRunning[2]).toMatchObject({
+      content: "read_file stopped",
+      toolStatus: "done",
+    });
+    expect(fromRunning.at(-1)).toMatchObject({
+      content: "Rate limited",
+      failed: true,
+      failedCode: "rate_limited",
+      role: "assistant",
+    });
+    expect(deriveAgentActivity(false, fromRunning)).toBe("error");
+
+    const fromDone = markStreamingTurnFailed(
+      [
+        user("check logs"),
+        assistant("", { streaming: false }),
+        {
+          content: "read_file completed",
+          id: "t1",
+          role: "tool",
+          tool: "read_file",
+          toolStatus: "done",
+        },
+      ],
+      "Sign-in expired",
+      "chatgpt_sign_in_expired"
+    );
+
+    expect(fromDone.at(-1)).toMatchObject({
+      content: "Sign-in expired",
+      failed: true,
+      failedCode: "chatgpt_sign_in_expired",
+      role: "assistant",
+    });
+  });
 });
 
 describe("appendFailedTurnIfNeeded", () => {
@@ -162,6 +217,45 @@ describe("failed turn retry helpers", () => {
       user("earlier", { historyIndex: 0 }),
       assistant("reply", { historyIndex: 1 }),
       user("retry me", { historyIndex: 2 }),
+      failed,
+    ];
+
+    expect(messagesWithoutFailedTurn(messages, failed)).toEqual([
+      user("earlier", { historyIndex: 0 }),
+      assistant("reply", { historyIndex: 1 }),
+    ]);
+  });
+
+  test("strips mid-turn assistant and tool rows back to the failed prompt", () => {
+    const failed = assistant("Rate limited", { failed: true, id: "failed" });
+
+    const messages: ChatListItem[] = [
+      user("earlier", { historyIndex: 0 }),
+      assistant("reply", { historyIndex: 1 }),
+      user("check logs"),
+      assistant("", { streaming: false }),
+      {
+        content: "read_file completed",
+        id: "t1",
+        role: "tool",
+        tool: "read_file",
+        toolStatus: "done",
+      },
+      failed,
+    ];
+
+    expect(messagesWithoutFailedTurn(messages, failed)).toEqual([
+      user("earlier", { historyIndex: 0 }),
+      assistant("reply", { historyIndex: 1 }),
+    ]);
+  });
+
+  test("drops only the failed marker when the previous turn is already persisted", () => {
+    const failed = assistant("429", { failed: true, id: "failed" });
+
+    const messages = [
+      user("earlier", { historyIndex: 0 }),
+      assistant("reply", { historyIndex: 1 }),
       failed,
     ];
 
