@@ -1,3 +1,4 @@
+import { toast } from "@nakama/ui/toast";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -28,15 +29,10 @@ function formatAllowedPhoneSummary(count: number, anyone: boolean): string {
 }
 
 function resolveWhatsAppStatusLine(
-  hint: string | null,
   formError: string | null,
   // oxlint-disable-next-line anti-slop/no-unknown-parameters -- Error causes may come from browser or network code and are narrowed by this handler.
   loadError: unknown
 ): string | null {
-  if (hint) {
-    return hint;
-  }
-
   if (formError) {
     return formError;
   }
@@ -135,7 +131,6 @@ export function useWhatsAppSettingsCard({
 
   const copyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [profileId, setProfileId] = useState("default");
-  const [hint, setHint] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [qrWasVisible, setQrWasVisible] = useState(false);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
@@ -260,13 +255,12 @@ export function useWhatsAppSettingsCard({
         copyTimeoutRef.current = null;
       }, 2000);
     } catch {
-      setHint("Copy the code manually.");
+      toast("Copy the code manually.");
     }
   }
 
   function handleSave() {
     setFormError(null);
-    setHint(null);
     saveMutation.mutate(
       {
         allowUnpairedGroupMembers,
@@ -279,19 +273,19 @@ export function useWhatsAppSettingsCard({
         },
         onSuccess: (saved) => {
           if (configured || running) {
-            setHint(hintForSavedSettings(saved, configured));
+            toast(hintForSavedSettings(saved, configured));
             onSaveSuccess?.();
 
             return;
           }
 
-          setHint("Starting WhatsApp…");
+          toast("Starting WhatsApp…");
           startWorkerMutation.mutate("whatsapp", {
             onError: (error) => {
               setFormError(formatError(error));
             },
             onSuccess: () => {
-              setHint("WhatsApp is ready. Scan the QR code.");
+              toast("WhatsApp is ready. Scan the QR code.");
               onSaveSuccess?.();
             },
           });
@@ -302,34 +296,31 @@ export function useWhatsAppSettingsCard({
 
   function handleRegeneratePairingCode() {
     setFormError(null);
-    setHint(null);
     regenerateMutation.mutate(undefined, {
       onError: (error) => {
         setFormError(formatError(error));
       },
       onSuccess: () => {
-        setHint("New code ready.");
+        toast("New code ready.");
       },
     });
   }
 
   function handleReconnect() {
     setFormError(null);
-    setHint(null);
     setQrWasVisible(false);
     reconnectMutation.mutate(undefined, {
       onError: (error) => {
         setFormError(formatError(error));
       },
       onSuccess: () => {
-        setHint("Scan the new QR code when it appears.");
+        toast("Scan the new QR code when it appears.");
       },
     });
   }
 
   function handleRequireGroupMentionChange(next: boolean) {
     setRequireGroupMention(next);
-    setHint(null);
     setFormError(null);
 
     if (!configured) {
@@ -344,7 +335,7 @@ export function useWhatsAppSettingsCard({
           setFormError(formatError(error));
         },
         onSuccess: () => {
-          setHint("Group mention setting saved.");
+          toast("Group mention setting saved.");
         },
       }
     );
@@ -352,7 +343,6 @@ export function useWhatsAppSettingsCard({
 
   function handleAllowAnyoneChange(next: boolean) {
     setAllowAnyone(next);
-    setHint(null);
     setFormError(null);
 
     saveMutation.mutate(
@@ -363,7 +353,7 @@ export function useWhatsAppSettingsCard({
           setFormError(formatError(error));
         },
         onSuccess: () => {
-          setHint(
+          toast(
             next
               ? "Anyone can chat with this agent now."
               : "Only your number and allowed numbers can chat now."
@@ -375,7 +365,6 @@ export function useWhatsAppSettingsCard({
 
   function handleAllowUnpairedGroupMembersChange(next: boolean) {
     setAllowUnpairedGroupMembers(next);
-    setHint(null);
     setFormError(null);
 
     if (!configured) {
@@ -390,7 +379,7 @@ export function useWhatsAppSettingsCard({
           setFormError(formatError(error));
         },
         onSuccess: () => {
-          setHint("Group access setting saved.");
+          toast("Group access setting saved.");
         },
       }
     );
@@ -434,7 +423,7 @@ export function useWhatsAppSettingsCard({
     onRequireGroupMentionChange: handleRequireGroupMentionChange,
     onSave: handleSave,
     onSavedAllowedPhones: () => {
-      setHint("Allowed numbers saved.");
+      toast("Allowed numbers saved.");
       setFormError(null);
     },
     paired,
@@ -448,7 +437,7 @@ export function useWhatsAppSettingsCard({
     savePending: saveMutation.isPending || startWorkerMutation.isPending,
     showQr: linking.showQr,
     showReconnect: linking.showReconnect,
-    statusLine: resolveWhatsAppStatusLine(hint, formError, loadError),
+    statusLine: resolveWhatsAppStatusLine(formError, loadError),
     worker,
   };
 }

@@ -190,8 +190,8 @@ export function ChannelAccessSettings({
   actions?: ReactNode;
 }) {
   return (
-    <Card className="w-full overflow-hidden shadow-none">
-      <CardContent className="divide-y divide-border p-0">
+    <Card className="w-full overflow-hidden border-border dark:border-border/40 bg-sidebar shadow-none">
+      <CardContent className="divide-y divide-border dark:divide-border/40 p-0">
         <IntegrationStatusHeader
           actions={actions}
           configured={configured}
@@ -298,7 +298,7 @@ export function ChannelSetupChecklist({
   return (
     <ol
       aria-label={label}
-      className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card"
+      className="divide-y divide-border dark:divide-border/40 overflow-hidden rounded-xl border border-border dark:border-border/40 bg-sidebar"
     >
       {steps.map((label, index) => (
         <li aria-current={index === step ? "step" : undefined} key={label}>
@@ -392,7 +392,7 @@ export function ChannelConnectionStep({
 
 export function ChannelSettings({ children }: { children: ReactNode }) {
   return (
-    <details className="group overflow-hidden rounded-xl border border-border bg-card">
+    <details className="group overflow-hidden rounded-xl border border-border dark:border-border/40 bg-sidebar">
       <summary className="cursor-pointer list-none px-4 py-3 font-medium text-sm outline-none marker:hidden focus-visible:ring-2 focus-visible:ring-ring">
         <span className="flex items-center justify-between gap-3">
           Settings
@@ -404,7 +404,7 @@ export function ChannelSettings({ children }: { children: ReactNode }) {
           </span>
         </span>
       </summary>
-      <div className="divide-y divide-border border-border border-t">
+      <div className="divide-y divide-border dark:divide-border/40 border-border dark:border-border/40 border-t">
         {children}
       </div>
     </details>
