@@ -651,8 +651,21 @@ describe("createChatHandler", () => {
         phoneNumber: "1234567890",
       });
 
-      const { handler: handleMessage, sessionStore } =
-        await createTestHandler(homeDir);
+      const {
+        client,
+        handler: handleMessage,
+        sessionStore,
+      } = await createTestHandler(homeDir);
+
+      const template = await client.createSession("whatsapp");
+      let created = 0;
+
+      spyOn(client, "createSession").mockImplementation(async () => {
+        created += 1;
+        template.id = `session_${created}`;
+
+        return template;
+      });
 
       const hiddenJid = "104784384290844@lid";
 
@@ -665,14 +678,82 @@ describe("createChatHandler", () => {
       await handleMessage({ ...inbound, text: "hello" });
       const first = sessionStore.get(hiddenJid);
       expect(first?.phone).toBe(PAIRED_JID.split("@")[0]);
-      expect(first?.sessionIds).toEqual([first?.sessionId ?? ""]);
+      expect(first?.sessionIds).toEqual(["session_1"]);
 
       await handleMessage({ ...inbound, text: "/new" });
       await handleMessage({ ...inbound, text: "/clear" });
       expect(sessionStore.get(hiddenJid)?.phone).toBe(first?.phone);
-      expect(sessionStore.get(hiddenJid)?.sessionIds).toEqual(
-        first?.sessionIds
+      expect(sessionStore.get(hiddenJid)?.sessionIds).toEqual([
+        "session_1",
+        "session_2",
+      ]);
+
+      // A chat with yourself arrives under the linked account's hidden id.
+      const selfJid = "555000111@lid";
+
+      await handleMessage({
+        fromMe: true,
+        jid: selfJid,
+        me: { id: "1234567890:7@s.whatsapp.net", lid: selfJid },
+        text: "note to self",
+      });
+      expect(sessionStore.get(selfJid)?.phone).toBe("1234567890");
+    });
+  });
+
+  test("keeps a chat's history when its current session is gone from the server", async () => {
+    await withTempHome(async (homeDir) => {
+      await writeWhatsAppConfigIni(homeDir, {
+        pairedJid: PAIRED_JID,
+        phoneNumber: "1234567890",
+      });
+
+      const {
+        client,
+        handler: handleMessage,
+        sessionStore,
+      } = await createTestHandler(
+        homeDir,
+        {
+          config: {
+            owner: { orgId: "org_owner", profileId: "agent_owner" },
+            phoneNumber: "1234567890",
+            profileId: "default",
+          },
+        },
+        {
+          profilesByOrgId: {
+            org_owner: [{ id: "agent_owner", model: null, name: "Owner Bot" }],
+          },
+        }
       );
+
+      const template = await client.createSession("whatsapp");
+      let created = 0;
+
+      spyOn(client, "createSession").mockImplementation(async () => {
+        created += 1;
+        template.id = `session_${created}`;
+
+        return template;
+      });
+
+      const inbound = {
+        jid: "104784384290844@lid",
+        senderJid: "104784384290844@lid",
+        senderJids: ["104784384290844@lid", PAIRED_JID],
+      };
+
+      // The server lists no session, so each message finds its session gone.
+      Object.assign(client, { listSessions: async () => ({ sessions: [] }) });
+      await handleMessage({ ...inbound, text: "hello" });
+      await handleMessage({ ...inbound, text: "hello again" });
+
+      expect(sessionStore.get(inbound.jid)).toMatchObject({
+        phone: PAIRED_JID.split("@")[0],
+        sessionId: "session_2",
+        sessionIds: ["session_1", "session_2"],
+      });
     });
   });
 

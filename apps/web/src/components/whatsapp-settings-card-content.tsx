@@ -50,6 +50,9 @@ function WhatsAppConversations() {
 
   return (
     <div className="space-y-4">
+      <p className="text-muted-foreground text-sm" hidden={!data.truncated}>
+        Older conversations are not shown.
+      </p>
       {data.conversations.map((conversation) => (
         <Card
           className="w-full overflow-hidden shadow-none"

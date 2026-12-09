@@ -500,7 +500,7 @@ const MAX_CHILD_SESSIONS = 5;
 /** How often the desktop reloads the team's model list from Nakama Cloud. */
 const NAKAMA_CLOUD_MODELS_TTL_MS = 5 * 60 * 1000;
 
-/** Newest WhatsApp sessions one conversations request reads. */
+/** Most WhatsApp sessions one conversations request reads. */
 const MAX_WHATSAPP_CONVERSATION_SESSIONS = 500;
 
 type ChatProfileAccess = Pick<
@@ -2143,25 +2143,42 @@ export class AgentService {
     owner: ChannelOwner,
     access: ChatProfileAccess
   ): Promise<ListWhatsAppConversationsResponse> {
+    this.assertChatProfileAccess(
+      await this.requireProfile(owner.orgId, owner.profileId),
+      access
+    );
+
     const store = new ChannelSessionStore(
       join(getWhatsAppConfigDir(owner), "chat-sessions.json")
     );
 
-    const [{ sessions }, settings] = await Promise.all([
-      this.listSessions(owner.orgId, owner.profileId, "whatsapp", access, {
-        limit: MAX_WHATSAPP_CONVERSATION_SESSIONS,
-      }),
-      loadWhatsAppSettingsPublic(owner),
-      store.load(),
-    ]);
+    try {
+      await store.load();
+    } catch (error) {
+      console.error("Could not read the WhatsApp chat file:", error);
 
-    const sessionsById = new Map(
-      sessions.map((session) => [session.id, session])
-    );
+      throw new NakamaApiError(
+        "The WhatsApp conversation list could not be read.",
+        500
+      );
+    }
+
+    const settings = await loadWhatsAppSettingsPublic(owner);
+
+    // ISO timestamps sort as plain strings.
+    const newestFirst = (a: { updatedAt: string }, b: { updatedAt: string }) =>
+      Number(a.updatedAt < b.updatedAt) - Number(a.updatedAt > b.updatedAt);
 
     const conversations = new Map<string, WhatsAppConversation>();
+    const listed = new Set<string>();
+    let lookups = 0;
+    let truncated = false;
 
-    for (const [jid, record] of store.entries()) {
+    // The chat file names each session, so each one is read by id. That also
+    // finds a closed chat, and no page limit hides an old one.
+    for (const [jid, record] of store
+      .entries()
+      .sort(([, a], [, b]) => newestFirst(a, b))) {
       const group = jid.endsWith("@g.us");
 
       const phone =
@@ -2181,13 +2198,33 @@ export class AgentService {
       };
 
       for (const sessionId of new Set([
-        ...(record.sessionIds ?? []),
         record.sessionId,
+        ...(record.sessionIds ?? []).toReversed(),
       ])) {
-        const session = sessionsById.get(sessionId);
+        if (listed.has(sessionId)) {
+          continue;
+        }
 
-        if (session && !conversation.sessions.includes(session)) {
-          conversation.sessions.push(session);
+        if (lookups >= MAX_WHATSAPP_CONVERSATION_SESSIONS) {
+          truncated = true;
+          break;
+        }
+
+        lookups += 1;
+        listed.add(sessionId);
+
+        const [session] = await this.db.listSessionSummaries(
+          owner.profileId,
+          ["whatsapp"],
+          {
+            sessionId,
+            sharedChannels: SHARED_HISTORY_CHANNELS,
+            userId: access.user?.id ?? "",
+          }
+        );
+
+        if (session) {
+          conversation.sessions.push(toSessionSummary(session));
         }
       }
 
@@ -2195,10 +2232,6 @@ export class AgentService {
         conversations.set(id, conversation);
       }
     }
-
-    // ISO timestamps sort as plain strings.
-    const newestFirst = (a: { updatedAt: string }, b: { updatedAt: string }) =>
-      Number(a.updatedAt < b.updatedAt) - Number(a.updatedAt > b.updatedAt);
 
     for (const conversation of conversations.values()) {
       conversation.sessions.sort(newestFirst);
@@ -2208,6 +2241,7 @@ export class AgentService {
       conversations: [...conversations.values()].sort((a, b) =>
         newestFirst(a.sessions[0]!, b.sessions[0]!)
       ),
+      truncated,
     };
   }
 

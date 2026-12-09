@@ -266,6 +266,18 @@ test("WhatsApp HTTP settings, profiles, QR codes and reconnect are isolated by o
   );
   expect(JSON.stringify(conversations)).not.toContain(unbound);
 
+  // A closed chat stays in the number's history.
+  expect(await service.closeSession(first, "wa_a", { orgRole: "admin" })).toBe(
+    true
+  );
+
+  const afterClose = await callRoute(app, a, {
+    method: "GET",
+    path: "/v1/settings/whatsapp/conversations?profileId=profile_wa_a",
+  });
+
+  expect(JSON.stringify(await afterClose.json())).toContain(first);
+
   const conversationsForeign = await callRoute(app, b, {
     method: "GET",
     path: "/v1/settings/whatsapp/conversations?profileId=profile_wa_a",
@@ -278,7 +290,24 @@ test("WhatsApp HTTP settings, profiles, QR codes and reconnect are isolated by o
     path: "/v1/settings/whatsapp/conversations?profileId=profile_wa_b",
   });
 
-  expect(await conversationsB.json()).toEqual({ conversations: [] });
+  expect(await conversationsB.json()).toEqual({
+    conversations: [],
+    truncated: false,
+  });
+
+  // A chat file that is not JSON gives a clear error, not a parse crash.
+  await Bun.write(
+    join(getWhatsAppConfigDir(ownerA), "chat-sessions.json"),
+    '{"628111111111@s.whatsapp.net": {'
+  );
+
+  const conversationsBroken = await callRoute(app, a, {
+    method: "GET",
+    path: "/v1/settings/whatsapp/conversations?profileId=profile_wa_a",
+  });
+
+  expect(conversationsBroken.status).toBe(500);
+  expect(await conversationsBroken.json()).not.toHaveProperty("stack");
 });
 
 const ORG_ID = "org_settings_rbac";

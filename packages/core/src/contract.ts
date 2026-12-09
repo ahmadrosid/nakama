@@ -2339,6 +2339,8 @@ export interface WhatsAppConversation {
 
 export interface ListWhatsAppConversationsResponse {
   conversations: WhatsAppConversation[];
+  /** True when the read cap left older chats out. */
+  truncated: boolean;
 }
 
 export interface UpdateWhatsAppSettingsRequest {

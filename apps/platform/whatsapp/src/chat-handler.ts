@@ -46,6 +46,7 @@ import {
 } from "@nakama/core/whatsapp-config";
 import {
   downloadContentFromMessage,
+  isPnUser,
   type WASocket,
 } from "@whiskeysockets/baileys";
 import type { WhatsAppAuthStore } from "./auth-store";
@@ -434,7 +435,13 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
             isGroup,
             senderJid: inbound.senderJid,
             senderJids: inbound.senderJids,
-          }
+          },
+          // A chat with yourself is the linked number's own chat.
+          inbound.fromMe && inbound.me
+            ? [inbound.me.id]
+            : inbound.fromMe
+              ? []
+              : inbound.senderJids
         );
       } finally {
         openAccessTurns -= stranger ? 1 : 0;
@@ -618,7 +625,8 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
     conversationKey: string,
     jid: string,
     input: SendMessageInput,
-    whatsappMessage: NonNullable<SendMessageRequest["whatsappMessage"]>
+    whatsappMessage: NonNullable<SendMessageRequest["whatsappMessage"]>,
+    phoneJids: readonly string[]
   ): Promise<void> {
     const deliveryClient = client.forOrg(
       config.owner?.orgId ??
@@ -633,14 +641,11 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
 
     // A private chat can arrive under a hidden id. Keep the number WhatsApp
     // sent with it, so the conversation list can show who wrote.
-    const phone =
-      whatsappMessage.isGroup || whatsappMessage.fromMe
-        ? ""
-        : whatsAppUserDigits(
-            whatsappMessage.senderJids.find((senderJid) =>
-              senderJid.endsWith("@s.whatsapp.net")
-            ) ?? ""
-          );
+    const phone = whatsappMessage.isGroup
+      ? ""
+      : whatsAppUserDigits(
+          phoneJids.find((phoneJid) => isPnUser(phoneJid)) ?? ""
+        );
 
     if (record && phone && record.phone !== phone) {
       sessionStore.set(conversationKey, { ...record, phone });
@@ -936,9 +941,7 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
               session.profileId === profileId
           )
         ) {
-          sessionStore.delete(jid);
-          await sessionStore.save();
-
+          // The record stays, so the new session joins this chat's history.
           return createAndBindSession(jid, profileId);
         }
       }

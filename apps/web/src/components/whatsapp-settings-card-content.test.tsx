@@ -169,6 +169,7 @@ test("conversations tab lists chats under the number that wrote in", async () =>
         ],
       },
     ],
+    truncated: false,
   });
 
   cleanups.push(() => {
@@ -176,10 +177,17 @@ test("conversations tab lists chats under the number that wrote in", async () =>
     scope.mockRestore();
   });
   const { container } = renderCard();
-  await act(async () => {
-    button(container, "Conversations").click();
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  });
+  act(() => button(container, "Conversations").click());
+
+  // The list arrives when the request settles, however long that takes.
+  for (
+    let tries = 0;
+    tries < 200 && !container.textContent?.includes("+628111111111");
+    tries += 1
+  ) {
+    await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
+  }
+
   expect(container.querySelector("#whatsapp-allow-anyone")).toBeNull();
   expect(container.textContent).toContain("+628111111111");
 
