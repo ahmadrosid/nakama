@@ -35,6 +35,7 @@ import {
   type PageId,
   pageIdFromPath,
   pluginIdFromPath,
+  profilePath,
   SIDEBAR_PAGE_IDS,
   sidebarPageId,
 } from "@/lib/navigation";
@@ -81,6 +82,7 @@ export function Layout() {
               }
               label={shell.headerLabel}
               page={shell.page}
+              pathname={shell.pathname}
             />
             <AppShellError error={shell.error} />
             <main
@@ -228,29 +230,39 @@ function AppShellHeader({
   hideDesktop,
   label,
   page,
+  pathname,
 }: {
   hideDesktop: boolean;
   label: string | undefined;
   page: PageId;
+  pathname: string;
 }) {
   const hideTitle = page === "soul";
 
+  const channelProfileId = new RegExp(
+    `^${PAGE_PATHS.profiles}/([^/]+)/channels/[^/]+/?$`
+  ).exec(pathname)?.[1];
+
   const showCustomizeBack =
-    page !== "notifications" && !SIDEBAR_PAGE_IDS.includes(sidebarPageId(page));
+    channelProfileId !== undefined ||
+    (page !== "notifications" &&
+      !SIDEBAR_PAGE_IDS.includes(sidebarPageId(page)));
 
   // SAFETY: PageId is a string union; the lookup falls back when the key is absent.
-  const backLabel =
-    {
-      customize: "Back to Chat",
-      plugins: "Back to Plugins",
-    }[page as string] ?? "Back to Settings";
+  const backLabel = channelProfileId
+    ? "Back to agent"
+    : ({
+        customize: "Back to Chat",
+        plugins: "Back to Plugins",
+      }[page as string] ?? "Back to Settings");
 
   // SAFETY: PageId is a string union; the lookup falls back when the key is absent.
-  const backPath =
-    {
-      customize: PAGE_PATHS.chat,
-      plugins: PAGE_PATHS["plugin-management"],
-    }[page as string] ?? PAGE_PATHS.customize;
+  const backPath = channelProfileId
+    ? `${profilePath(decodeURIComponent(channelProfileId))}#profile-connections`
+    : ({
+        customize: PAGE_PATHS.chat,
+        plugins: PAGE_PATHS["plugin-management"],
+      }[page as string] ?? PAGE_PATHS.customize);
 
   return (
     <header

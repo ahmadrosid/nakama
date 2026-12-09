@@ -1,4 +1,5 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test";
+import type { WhatsAppConversation } from "@nakama/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, type ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
@@ -47,8 +48,21 @@ afterEach(() => {
 });
 
 function renderCard(
-  overrides: Partial<ComponentProps<typeof WhatsAppSettingsCardContent>> = {}
+  overrides: Partial<ComponentProps<typeof WhatsAppSettingsCardContent>> = {},
+  conversations: WhatsAppConversation[] = []
 ) {
+  const api = client.forOrg(null);
+  const scope = spyOn(client, "forOrg").mockReturnValue(api);
+
+  const list = spyOn(api, "listWhatsAppConversations").mockResolvedValue({
+    conversations,
+  });
+
+  cleanups.push(() => {
+    list.mockRestore();
+    scope.mockRestore();
+  });
+
   const props: ComponentProps<typeof WhatsAppSettingsCardContent> = {
     actionLabel: "Connect WhatsApp",
     allowAnyone: false,
@@ -139,55 +153,58 @@ test("linked account shows management once", () => {
   expect(props.onManageAllowedPhones).toHaveBeenCalledTimes(1);
 });
 
-test("conversations tab lists chats under the number that wrote in", async () => {
-  const api = client.forOrg(null);
-  const scope = spyOn(client, "forOrg").mockReturnValue(api);
+test("conversations list chats and group them under the number that wrote in", async () => {
+  const { container } = renderCard({}, [
+    {
+      group: false,
+      id: "628111111111",
+      name: "Budi",
+      phone: "628111111111",
+      sessions: [
+        {
+          active: false,
+          branchMessageIndex: null,
+          channel: "whatsapp",
+          createdAt: "2026-12-01T00:00:00.000Z",
+          id: "session_1",
+          messageCount: 2,
+          parentSessionId: null,
+          pinned: false,
+          preview: null,
+          profileId: "profile_1",
+          sortPosition: null,
+          title: "Order status",
+          updatedAt: "2026-12-01T00:00:00.000Z",
+        },
+      ],
+    },
+  ]);
 
-  const list = spyOn(api, "listWhatsAppConversations").mockResolvedValue({
-    conversations: [
-      {
-        group: false,
-        id: "628111111111",
-        name: "Budi",
-        phone: "628111111111",
-        sessions: [
-          {
-            active: false,
-            branchMessageIndex: null,
-            channel: "whatsapp",
-            createdAt: "2026-12-01T00:00:00.000Z",
-            id: "session_1",
-            messageCount: 2,
-            parentSessionId: null,
-            pinned: false,
-            preview: null,
-            profileId: "profile_1",
-            sortPosition: null,
-            title: "Order status",
-            updatedAt: "2026-12-01T00:00:00.000Z",
-          },
-        ],
-      },
-    ],
-  });
-
-  cleanups.push(() => {
-    list.mockRestore();
-    scope.mockRestore();
-  });
-  const { container } = renderCard();
   await act(async () => {
-    button(container, "Conversations").click();
     await new Promise((resolve) => setTimeout(resolve, 20));
   });
-  expect(container.querySelector("#whatsapp-allow-anyone")).toBeNull();
+
+  expect(container.querySelector("#whatsapp-allow-anyone")).not.toBeNull();
+
+  const chat = container.querySelector("tbody a");
+  expect(chat?.textContent).toBe("Order status");
+  expect(chat?.getAttribute("href")).toBe("/chat/profile_1/session_1");
+  expect(chat?.closest("tr")?.textContent).toContain("Budi");
+
+  const numbers = Array.from(
+    container.querySelectorAll<HTMLButtonElement>('button[role="tab"]')
+  ).find((tab) => tab.textContent?.startsWith("Numbers"));
+
+  act(() => numbers?.click());
+  expect(container.querySelector("a")).toBeNull();
   expect(container.textContent).toContain("+628111111111");
 
-  const link = container.querySelector("a");
-  expect(link?.textContent).toContain("Order status");
-  expect(link?.getAttribute("href")).toBe("/chat/profile_1/session_1");
-  act(() => button(container, "Settings").click());
-  expect(container.querySelector("#whatsapp-allow-anyone")).not.toBeNull();
+  act(() =>
+    container.querySelector<HTMLButtonElement>("button[aria-expanded]")?.click()
+  );
+  expect(container.querySelector("a")?.getAttribute("href")).toBe(
+    "/chat/profile_1/session_1"
+  );
 });
 
 for (const running of [true, false]) {
@@ -196,7 +213,7 @@ for (const running of [true, false]) {
     expect(container.textContent).toContain("Offline");
     expect(container.querySelector(LINK_CARD)).toBeNull();
     expect(button(container, "Edit").disabled).toBe(false);
-    expect(button(container, "Scan a new QR code").disabled).toBe(false);
+    expect(button(container, "Reconnect").disabled).toBe(false);
   });
 }
 
@@ -278,13 +295,13 @@ test("access switches keep their save callbacks", () => {
 test("relink with a QR code requires confirmation and permits cancellation", async () => {
   const { container, props } = renderCard();
 
-  act(() => button(container, "Scan a new QR code").click());
+  act(() => button(container, "Reconnect").click());
   const dialog = document.querySelector<HTMLElement>("[role='dialog']");
   expect(dialog).not.toBeNull();
   expect(props.onReconnect).not.toHaveBeenCalled();
   act(() => button(dialog!, "Cancel").click());
   expect(props.onReconnect).not.toHaveBeenCalled();
-  act(() => button(container, "Scan a new QR code").click());
+  act(() => button(container, "Reconnect").click());
   await act(async () =>
     button(
       document.querySelector<HTMLElement>("[role='dialog']")!,
@@ -294,9 +311,20 @@ test("relink with a QR code requires confirmation and permits cancellation", asy
   expect(props.onReconnect).toHaveBeenCalledTimes(1);
 });
 
+test("open access hides the connected number", () => {
+  const { container } = renderCard({ allowAnyone: true });
+
+  expect(
+    Array.from(container.querySelectorAll("button")).some(
+      (item) => item.textContent?.trim() === "Change number"
+    )
+  ).toBe(false);
+  expect(container.querySelector("#whatsapp-allow-anyone")).not.toBeNull();
+});
+
 test("linked account can pair another phone without opening settings or relinking", () => {
   const { container, props } = renderCard();
-  const getCode = button(container, "Get pairing code");
+  const getCode = button(container, "Change number");
 
   expect(getCode.closest("details")).toBeNull();
   expect(container.querySelector("ol")).toBeNull();
