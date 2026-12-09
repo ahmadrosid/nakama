@@ -193,7 +193,10 @@ export function PlatformMfaSettingsCard() {
     : null;
 
   return (
-    <Card aria-busy={busy || undefined} className="w-full shadow-none">
+    <Card
+      aria-busy={busy || undefined}
+      className="w-full border-border dark:border-border/40 dark:bg-sidebar shadow-none"
+    >
       <CardContent className="p-0">
         <fieldset className="m-0 min-w-0 border-0 p-0 pb-2">
           <legend className="float-left flex w-full items-center gap-2 px-4 pt-3 pb-1">
@@ -276,7 +279,7 @@ export function PlatformMfaSettingsCard() {
         </fieldset>
         {error ? (
           <p
-            className="border-border border-t px-4 py-3 text-destructive text-sm"
+            className="border-border dark:border-border/40 border-t px-4 py-3 text-destructive text-sm"
             role="alert"
           >
             {error}
