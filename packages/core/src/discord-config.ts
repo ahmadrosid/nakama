@@ -16,6 +16,7 @@ import {
   resetChannelConversationState,
   resolveHandshakeOnSave,
   verifyAndPairBotChannelUser,
+  withPairingConfigLock,
   writeBotChannelIniConfig,
 } from "./channel-config-shared";
 import { readEnvValue } from "./config";
@@ -314,55 +315,74 @@ export async function saveDiscordConfig(
   input: UpdateDiscordSettingsInput,
   scope: ChannelConfigScope = null
 ): Promise<DiscordSettingsPublic> {
-  const existing = await loadDiscordConfigFile(scope);
-
-  const changed =
-    existing &&
-    input.botToken !== undefined &&
-    existing.botToken !== input.botToken.trim();
-
-  const next = buildSavedDiscordConfig(input, changed ? null : existing);
+  let verified: { id: string; token: string } | null = null;
 
   if (isChannelOwner(scope)) {
-    next.profileId = scope.profileId;
-  }
+    const token = resolveDiscordBotToken(
+      input,
+      await loadDiscordConfigFile(scope)
+    );
 
-  if (
-    existing?.botToken.trim() &&
-    existing.botToken.trim() !== next.botToken.trim()
-  ) {
-    clearDiscordApplicationIdCache(existing.botToken);
-  }
-
-  const identity = isChannelOwner(scope)
-    ? await resolveDiscordApplicationId(next.botToken)
-    : null;
-
-  if (isChannelOwner(scope) && !identity) {
-    throw new Error("Invalid Discord bot token");
-  }
-
-  const rollback =
-    isChannelOwner(scope) && identity
-      ? await claimChannelIdentity("discord", scope, identity)
-      : async () => {};
-
-  try {
-    if (changed && isChannelOwner(scope)) {
-      await resetChannelConversationState("discord", scope);
+    if (!token) {
+      throw new Error("Bot token is required.");
     }
 
-    await writeDiscordConfigFile(next, scope);
-  } catch (error) {
-    await rollback();
-    throw error;
+    const id = await resolveDiscordApplicationId(token);
+
+    if (!id) {
+      throw new Error("Invalid Discord bot token");
+    }
+
+    verified = { id, token };
   }
 
-  if (isChannelOwner(scope)) {
-    await releaseChannelClaims("discord", scope, identity!);
-  }
+  return withPairingConfigLock(getDiscordConfigDir(scope), async () => {
+    const existing = await loadDiscordConfigFile(scope);
 
-  return withDiscordInviteUrl(toDiscordSettingsPublic(next), next.botToken);
+    const changed =
+      existing &&
+      input.botToken !== undefined &&
+      existing.botToken !== input.botToken.trim();
+
+    const next = buildSavedDiscordConfig(input, changed ? null : existing);
+
+    if (isChannelOwner(scope)) {
+      next.profileId = scope.profileId;
+    }
+
+    if (verified && next.botToken !== verified.token) {
+      throw new Error("Discord settings changed while saving. Try again.");
+    }
+
+    if (
+      existing?.botToken.trim() &&
+      existing.botToken.trim() !== next.botToken.trim()
+    ) {
+      clearDiscordApplicationIdCache(existing.botToken);
+    }
+
+    const rollback =
+      isChannelOwner(scope) && verified
+        ? await claimChannelIdentity("discord", scope, verified.id)
+        : async () => {};
+
+    try {
+      if (changed && isChannelOwner(scope)) {
+        await resetChannelConversationState("discord", scope);
+      }
+
+      await writeDiscordConfigFile(next, scope);
+    } catch (error) {
+      await rollback();
+      throw error;
+    }
+
+    if (isChannelOwner(scope)) {
+      await releaseChannelClaims("discord", scope, verified!.id);
+    }
+
+    return withDiscordInviteUrl(toDiscordSettingsPublic(next), next.botToken);
+  });
 }
 
 export async function addDiscordAllowedUserId(
@@ -378,57 +398,61 @@ export async function addDiscordAllowedUserId(
     return { message: "Invalid Discord user ID.", ok: false };
   }
 
-  const config = await loadDiscordConfigFile(scope);
+  return withPairingConfigLock(getDiscordConfigDir(scope), async () => {
+    const config = await loadDiscordConfigFile(scope);
 
-  if (!config) {
-    return {
-      message: "Discord is not configured on the server yet.",
-      ok: false,
-    };
-  }
+    if (!config) {
+      return {
+        message: "Discord is not configured on the server yet.",
+        ok: false,
+      };
+    }
 
-  if (config.allowedUserIds.includes(trimmed)) {
-    return { alreadyAllowed: true, ok: true, userId: trimmed };
-  }
+    if (config.allowedUserIds.includes(trimmed)) {
+      return { alreadyAllowed: true, ok: true, userId: trimmed };
+    }
 
-  try {
-    await writeDiscordConfigFile(
-      {
-        ...config,
-        allowedUserIds: [...config.allowedUserIds, trimmed],
-      },
-      scope
-    );
-  } catch {
-    return {
-      message: "Could not update the Discord allowed list.",
-      ok: false,
-    };
-  }
+    try {
+      await writeDiscordConfigFile(
+        {
+          ...config,
+          allowedUserIds: [...config.allowedUserIds, trimmed],
+        },
+        scope
+      );
+    } catch {
+      return {
+        message: "Could not update the Discord allowed list.",
+        ok: false,
+      };
+    }
 
-  return { alreadyAllowed: false, ok: true, userId: trimmed };
+    return { alreadyAllowed: false, ok: true, userId: trimmed };
+  });
 }
 
 export async function regenerateDiscordHandshake(
   scope: ChannelConfigScope = null
 ): Promise<DiscordSettingsPublic> {
-  const existing = await loadDiscordConfigFile(scope);
+  return withPairingConfigLock(getDiscordConfigDir(scope), async () => {
+    const existing = await loadDiscordConfigFile(scope);
 
-  if (!existing?.botToken.trim()) {
-    throw new Error("Save a bot token before generating a pairing code.");
-  }
+    if (!existing?.botToken.trim()) {
+      throw new Error("Save a bot token before generating a pairing code.");
+    }
 
-  const { code, expiresAt } = createPairingCodeSecret();
+    const { code, expiresAt } = createPairingCodeSecret();
 
-  const next: DiscordConfigFile = {
-    ...existing,
-    handshakeCode: code,
-    handshakeExpiresAt: expiresAt,
-  };
+    const next: DiscordConfigFile = {
+      ...existing,
+      handshakeCode: code,
+      handshakeExpiresAt: expiresAt,
+    };
 
-  await writeDiscordConfigFile(next, scope);
+    await writeDiscordConfigFile(next, scope);
 
-  return withDiscordInviteUrl(toDiscordSettingsPublic(next), next.botToken);
+    return withDiscordInviteUrl(toDiscordSettingsPublic(next), next.botToken);
+  });
 }
 
 export async function verifyAndPairDiscordUser(

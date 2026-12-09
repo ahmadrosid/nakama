@@ -269,45 +269,51 @@ export async function saveTelegramConfig(
   orgId: TelegramConfigScope,
   input: UpdateTelegramSettingsInput
 ): Promise<TelegramSettingsPublic> {
-  const existing = await loadTelegramConfigFile(orgId);
+  return withPairingConfigLock(getTelegramConfigDir(orgId), async () => {
+    const existing = await loadTelegramConfigFile(orgId);
 
-  const changed =
-    existing &&
-    input.botToken !== undefined &&
-    existing.botToken !== input.botToken.trim();
+    const changed =
+      existing &&
+      input.botToken !== undefined &&
+      existing.botToken !== input.botToken.trim();
 
-  const next = buildSavedTelegramConfig(input, changed ? null : existing);
+    const next = buildSavedTelegramConfig(input, changed ? null : existing);
 
-  if (isChannelOwner(orgId)) {
-    next.profileId = orgId.profileId;
-  }
+    if (isChannelOwner(orgId)) {
+      next.profileId = orgId.profileId;
+    }
 
-  await assertTelegramTokenUnclaimed(orgId, next.botToken);
+    await assertTelegramTokenUnclaimed(orgId, next.botToken);
 
-  const rollback = isChannelOwner(orgId)
-    ? await claimChannelIdentity(
+    const rollback = isChannelOwner(orgId)
+      ? await claimChannelIdentity(
+          "telegram",
+          orgId,
+          next.botToken.split(":")[0]!
+        )
+      : async () => {};
+
+    try {
+      if (changed && isChannelOwner(orgId)) {
+        await resetChannelConversationState("telegram", orgId);
+      }
+
+      await writeTelegramConfigFile(orgId, next);
+    } catch (error) {
+      await rollback();
+      throw error;
+    }
+
+    if (isChannelOwner(orgId)) {
+      await releaseChannelClaims(
         "telegram",
         orgId,
         next.botToken.split(":")[0]!
-      )
-    : async () => {};
-
-  try {
-    if (changed && isChannelOwner(orgId)) {
-      await resetChannelConversationState("telegram", orgId);
+      );
     }
 
-    await writeTelegramConfigFile(orgId, next);
-  } catch (error) {
-    await rollback();
-    throw error;
-  }
-
-  if (isChannelOwner(orgId)) {
-    await releaseChannelClaims("telegram", orgId, next.botToken.split(":")[0]!);
-  }
-
-  return toTelegramSettingsPublic(next);
+    return toTelegramSettingsPublic(next);
+  });
 }
 
 /**
@@ -342,23 +348,25 @@ async function assertTelegramTokenUnclaimed(
 export async function regenerateTelegramHandshake(
   orgId: TelegramConfigScope
 ): Promise<TelegramSettingsPublic> {
-  const existing = await loadTelegramConfigFile(orgId);
+  return withPairingConfigLock(getTelegramConfigDir(orgId), async () => {
+    const existing = await loadTelegramConfigFile(orgId);
 
-  if (!existing?.botToken.trim()) {
-    throw new Error("Save a bot token before generating a pairing code.");
-  }
+    if (!existing?.botToken.trim()) {
+      throw new Error("Save a bot token before generating a pairing code.");
+    }
 
-  const { code, expiresAt } = createPairingCodeSecret();
+    const { code, expiresAt } = createPairingCodeSecret();
 
-  const next: TelegramConfigFile = {
-    ...existing,
-    handshakeCode: code,
-    handshakeExpiresAt: expiresAt,
-  };
+    const next: TelegramConfigFile = {
+      ...existing,
+      handshakeCode: code,
+      handshakeExpiresAt: expiresAt,
+    };
 
-  await writeTelegramConfigFile(orgId, next);
+    await writeTelegramConfigFile(orgId, next);
 
-  return toTelegramSettingsPublic(next);
+    return toTelegramSettingsPublic(next);
+  });
 }
 
 export async function verifyAndPairTelegramUser(
