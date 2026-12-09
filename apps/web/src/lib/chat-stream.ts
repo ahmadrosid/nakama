@@ -986,6 +986,16 @@ export function appendOutgoingMessages(
   ]);
 }
 
+export function appendStreamingAssistantMessage(
+  setMessages: Dispatch<SetStateAction<ChatListItem[]>>,
+  thinkingEnabled = false
+): void {
+  setMessages((current) => [
+    ...current,
+    buildStreamingAssistantMessage(thinkingEnabled),
+  ]);
+}
+
 /** Visible 28px face; ≥40px hit via pseudo. */
 export const composerHitTargetClass =
   "relative after:absolute after:top-1/2 after:left-1/2 after:size-10 after:-translate-x-1/2 after:-translate-y-1/2";

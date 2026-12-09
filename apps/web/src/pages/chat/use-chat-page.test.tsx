@@ -1,6 +1,9 @@
 import { expect, type Mock, spyOn, test } from "bun:test";
 import { NakamaClient, type StreamHandlers } from "@nakama/client";
-import { NakamaApiError } from "@nakama/core/api-error";
+import {
+  CHATGPT_SIGN_IN_EXPIRED_CODE,
+  NakamaApiError,
+} from "@nakama/core/api-error";
 import type { AgentChannel, ChatMessage } from "@nakama/core/contract";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, StrictMode } from "react";
@@ -2182,6 +2185,148 @@ test.each([
     }
   }
 );
+
+test.each([
+  { resentDocuments: 0, savedByServer: true },
+  { resentDocuments: 1, savedByServer: false },
+])(
+  "retry of a failed attachment-only prompt sends it again (saved by server: $savedByServer)",
+  async ({ resentDocuments, savedByServer }) => {
+    const sessions = createHeldSessions();
+    let history: ChatMessage[] = [];
+
+    const chat = await renderChatPage({
+      initialEntry: "/chat/default/source",
+      messagesFor: () => ({ channel: "web", messages: history }),
+    });
+
+    try {
+      let send!: Promise<void>;
+      await act(async () => {
+        send = chat.page.sendMessage("", [NOTES_FILE]);
+      });
+      await flush();
+
+      if (savedByServer) {
+        history = [
+          {
+            content: [
+              {
+                attachmentId: "att_1",
+                filename: "notes.txt",
+                mediaType: "text/plain",
+                size: 5,
+                type: "document_ref",
+              },
+            ],
+            role: "user",
+          },
+        ];
+      }
+
+      await act(async () => {
+        sessions.sends[0]!.reply.reject(new Error("Provider failed"));
+        await send;
+      });
+
+      const failed = chat.page.messages.find((message) => message.failed)!;
+
+      await act(async () => {
+        void chat.page.handleTryAgainMessage(failed);
+      });
+      await flush();
+
+      expect(chat.page.error).toBeNull();
+      expect(
+        sessions.sends.map((entry) => [entry.message, entry.documentCount])
+      ).toEqual([
+        ["", 1],
+        ["", resentDocuments],
+      ]);
+
+      if (savedByServer) {
+        expect(chat.page.messages[0]?.documents).toHaveLength(1);
+      }
+
+      await act(async () => {
+        sessions.sends[1]!.reply.resolve("reply");
+      });
+      await flush();
+    } finally {
+      clearFailedChatTurn("source");
+      await chat.restore();
+      sessions.restore();
+    }
+  }
+);
+
+test("a failed attachment-only turn keeps its failure and code after reload when saved by server", async () => {
+  const sessions = createHeldSessions();
+
+  const history: ChatMessage[] = [
+    {
+      content: [
+        {
+          attachmentId: "att_1",
+          filename: "notes.txt",
+          mediaType: "text/plain",
+          size: 5,
+          type: "document_ref",
+        },
+      ],
+      role: "user",
+    },
+  ];
+
+  const first = await renderChatPage({
+    initialEntry: "/chat/default/source",
+    messagesFor: () => ({ channel: "web", messages: [] }),
+  });
+
+  let storedTurn: string | null = null;
+
+  try {
+    let send!: Promise<void>;
+    await act(async () => {
+      send = first.page.sendMessage("", [NOTES_FILE]);
+    });
+    await flush();
+
+    await act(async () => {
+      sessions.sends[0]!.reply.reject(
+        new NakamaApiError("Sign-in expired", 401, undefined, undefined, {
+          code: CHATGPT_SIGN_IN_EXPIRED_CODE,
+        })
+      );
+      await send;
+    });
+
+    storedTurn = window.localStorage.getItem("nakama:failed-chat-turn:source");
+    expect(storedTurn).not.toBeNull();
+  } finally {
+    await first.restore();
+  }
+
+  window.localStorage.setItem("nakama:failed-chat-turn:source", storedTurn!);
+
+  const reloaded = await renderChatPage({
+    initialEntry: "/chat/default/source",
+    messagesFor: () => ({ channel: "web", messages: history }),
+  });
+
+  try {
+    await flush();
+
+    expect(reloaded.page.messages.at(-1)).toMatchObject({
+      failed: true,
+      failedCode: CHATGPT_SIGN_IN_EXPIRED_CODE,
+    });
+  } finally {
+    clearFailedChatTurn("source");
+    await reloaded.restore();
+    sessions.restore();
+  }
+});
 
 test.each([false, true])(
   "a reply cut off by leaving the page is not saved as failed (leaving: %s)",

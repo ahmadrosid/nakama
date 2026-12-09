@@ -435,6 +435,7 @@ export interface ChatListItem {
 export interface FailedChatTurn {
   code?: string;
   error: string;
+  hasAttachments?: boolean;
   text: string;
 }
 
@@ -474,12 +475,23 @@ export function readFailedChatTurn(sessionId: string): FailedChatTurn | null {
     const text = typeof parsed.text === "string" ? parsed.text : "";
     // oxlint-disable-next-line anti-slop/no-runtime-typeof -- This guard validates decoded external data before the caller uses the domain value.
     const error = typeof parsed.error === "string" ? parsed.error.trim() : "";
+    const hasAttachments = parsed.hasAttachments === true;
 
-    if (!(text.trim() && error)) {
+    if (!((text.trim() || hasAttachments) && error)) {
       return null;
     }
 
-    return { code: readRawString(parsed.code) ?? undefined, error, text };
+    const turn: FailedChatTurn = {
+      code: readRawString(parsed.code) ?? undefined,
+      error,
+      text,
+    };
+
+    if (hasAttachments) {
+      turn.hasAttachments = true;
+    }
+
+    return turn;
   } catch {
     return null;
   }

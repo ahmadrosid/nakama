@@ -385,11 +385,23 @@ export function appendFailedTurnIfNeeded(
 
   const last = messages.at(-1);
 
-  if (last?.role === "user" && last.content === failed.text) {
+  const lastHasAttachments = Boolean(
+    last?.images?.length || last?.documents?.length
+  );
+
+  if (
+    last?.role === "user" &&
+    last.content === failed.text &&
+    (failed.text.trim() !== "" || lastHasAttachments)
+  ) {
     return [
       ...messages,
       buildFailedAssistantMessage(failed.error, failed.code),
     ];
+  }
+
+  if (!failed.text.trim()) {
+    return messages;
   }
 
   return [
@@ -454,7 +466,8 @@ export function failedPromptFiles(prompt: ChatListItem): FileUIPart[] | null {
  */
 export function messagesWithoutFailedTurn(
   messages: ChatListItem[],
-  failedMessage: ChatListItem
+  failedMessage: ChatListItem,
+  options?: { keepPrompt?: boolean }
 ): ChatListItem[] {
   const failedIndex = messages.findIndex(
     (message) => message.id === failedMessage.id
@@ -465,7 +478,9 @@ export function messagesWithoutFailedTurn(
   }
 
   const start =
-    messages[failedIndex - 1]?.role === "user" ? failedIndex - 1 : failedIndex;
+    !options?.keepPrompt && messages[failedIndex - 1]?.role === "user"
+      ? failedIndex - 1
+      : failedIndex;
 
   return [...messages.slice(0, start), ...messages.slice(failedIndex + 1)];
 }

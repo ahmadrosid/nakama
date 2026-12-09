@@ -76,6 +76,7 @@ import {
 } from "@/lib/chat-images";
 import {
   appendOutgoingMessages,
+  appendStreamingAssistantMessage,
   buildStreamHandlers,
   deriveChatStatus,
   finalizeStreamingMessages,
@@ -117,6 +118,7 @@ import { useChatComposerControls } from "@/pages/chat/use-chat-composer-controls
 interface SendMessageOptions {
   initialMessages?: ChatListItem[];
   questionnaireAnswers?: AgentQuestionAnswer[];
+  reuseSavedPrompt?: boolean;
   sessionOverride?: RemoteChatSession;
 }
 
@@ -996,10 +998,15 @@ export function useChatPage() {
                 (item) => item.role === "user"
               );
 
-              if (lastUser?.content.trim()) {
+              const hasAttachments = Boolean(
+                lastUser?.images?.length || lastUser?.documents?.length
+              );
+
+              if (lastUser && (lastUser.content.trim() || hasAttachments)) {
                 storeFailedChatTurn(sessionId, {
                   code,
                   error,
+                  hasAttachments: hasAttachments || undefined,
                   text: lastUser.content,
                 });
               }
@@ -1471,13 +1478,17 @@ export function useChatPage() {
         thinkingEnabled: showThinking,
       };
 
-      appendOutgoingMessages(
-        setMessages,
-        text,
-        useImageAttachments ? [] : displayImages,
-        displayDocuments.length > 0 ? displayDocuments : undefined,
-        outgoingOptions
-      );
+      if (options.reuseSavedPrompt) {
+        appendStreamingAssistantMessage(setMessages, showThinking);
+      } else {
+        appendOutgoingMessages(
+          setMessages,
+          text,
+          useImageAttachments ? [] : displayImages,
+          displayDocuments.length > 0 ? displayDocuments : undefined,
+          outgoingOptions
+        );
+      }
 
       let activeSession = options.sessionOverride ?? session;
       let shouldDrainQueue = true;
@@ -1654,13 +1665,19 @@ export function useChatPage() {
         const message = formatError(err);
         const code = err instanceof NakamaApiError ? err.code : undefined;
 
+        const hasAttachments =
+          images.length > 0 ||
+          documents.length > 0 ||
+          options.reuseSavedPrompt === true;
+
         // A detached turn owns no part of the page any more, so the failure is
         // only recorded against its session and surfaces when it is reopened.
         if (detached) {
-          if (text.trim() && !pageLeaving) {
+          if ((text.trim() || hasAttachments) && !pageLeaving) {
             storeFailedChatTurn(activeSession.id, {
               code,
               error: message,
+              hasAttachments: hasAttachments || undefined,
               text,
             });
           }
@@ -1717,10 +1734,11 @@ export function useChatPage() {
         // non-turn issues (attachments, session expired, validation, etc.).
         setError(null);
 
-        if (activeSession && text.trim() && !pageLeaving) {
+        if (activeSession && (text.trim() || hasAttachments) && !pageLeaving) {
           storeFailedChatTurn(activeSession.id, {
             code,
             error: message,
+            hasAttachments: hasAttachments || undefined,
             text,
           });
         }
@@ -1808,7 +1826,9 @@ export function useChatPage() {
       const documents = filePartsToDocumentAttachments(files);
 
       if (
-        (!text.trim() && images.length === 0 && documents.length === 0) ||
+        (!(options.reuseSavedPrompt || text.trim()) &&
+          images.length === 0 &&
+          documents.length === 0) ||
         !profileId
       ) {
         return;
@@ -1991,7 +2011,11 @@ export function useChatPage() {
       if (message.failed) {
         const prompt = findFailedRetryPrompt(messages, message);
 
-        if (!prompt?.content.trim()) {
+        const promptHasAttachments = Boolean(
+          prompt?.images?.length || prompt?.documents?.length
+        );
+
+        if (!(prompt && (prompt.content.trim() || promptHasAttachments))) {
           setError("Could not find a prompt to retry.");
 
           return;
@@ -2002,8 +2026,9 @@ export function useChatPage() {
 
         try {
           let files: FileUIPart[] = [];
+          let reuseSavedPrompt = false;
 
-          if (prompt.images?.length || prompt.documents?.length) {
+          if (promptHasAttachments) {
             // The server keeps a failed prompt with its files, and a text
             // resend answers it. Only a prompt it never saved needs the files.
             const saved = session
@@ -2012,7 +2037,15 @@ export function useChatPage() {
                 ).at(-1)
               : undefined;
 
-            if (saved?.role !== "user" || saved.content !== prompt.content) {
+            const savedMatchesPrompt =
+              saved?.role === "user" &&
+              saved.content === prompt.content &&
+              (prompt.content.trim() !== "" ||
+                Boolean(saved.images?.length || saved.documents?.length));
+
+            if (savedMatchesPrompt) {
+              reuseSavedPrompt = true;
+            } else {
               const resend = failedPromptFiles(prompt);
 
               if (!resend) {
@@ -2030,7 +2063,10 @@ export function useChatPage() {
           }
 
           await sendMessage(prompt.content, files, {
-            initialMessages: messagesWithoutFailedTurn(messages, message),
+            initialMessages: messagesWithoutFailedTurn(messages, message, {
+              keepPrompt: reuseSavedPrompt,
+            }),
+            reuseSavedPrompt,
             sessionOverride: session ?? undefined,
           });
         } catch (err) {

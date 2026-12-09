@@ -444,6 +444,42 @@ describe("agent chat provider retry", () => {
     ]);
   });
 
+  test("an empty resend of a failed attachment-only prompt reuses the prompt and its file", async () => {
+    const rateLimited = new NakamaApiError(
+      "OpenRouter request failed (429): Provider returned error",
+      502
+    );
+
+    const { provider } = createFlakyProvider(
+      [rateLimited, rateLimited],
+      ["Recovered"]
+    );
+
+    const session = createAgentChatSession({ provider });
+
+    const documents = [
+      {
+        data: Buffer.from("notes").toString("base64"),
+        filename: "notes.txt",
+        mediaType: "text/plain",
+      },
+    ];
+
+    await expect(
+      session.sendStream({ documents, message: "" }, { onChunk() {} })
+    ).rejects.toBeInstanceOf(NakamaApiError);
+
+    await session.sendStream("", { onChunk() {} });
+
+    expect(session.getHistory()).toEqual([
+      {
+        content: [{ ...documents[0]!, type: "document" }],
+        role: "user",
+      },
+      { content: "Recovered", role: "assistant" },
+    ]);
+  });
+
   test("a different prompt after a failed turn still adds a new message", async () => {
     expect(await failThenResend("Hi again")).toEqual([
       { content: "Hello", role: "user" },

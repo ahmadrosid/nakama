@@ -137,6 +137,47 @@ describe("appendFailedTurnIfNeeded", () => {
       appendFailedTurnIfNeeded(messages, { error: "429", text: "retry me" })
     ).toBe(messages);
   });
+
+  test("reuses a saved attachment-only user message when text is empty", () => {
+    const saved = user("", {
+      documents: [
+        {
+          attachmentId: "att_1",
+          filename: "notes.txt",
+          mediaType: "text/plain",
+        },
+      ],
+      historyIndex: 0,
+    });
+
+    const next = appendFailedTurnIfNeeded([saved], {
+      code: "chatgpt_sign_in_expired",
+      error: "Sign-in expired",
+      hasAttachments: true,
+      text: "",
+    });
+
+    expect(next).toHaveLength(2);
+    expect(next[0]).toBe(saved);
+    expect(next[1]).toMatchObject({
+      content: "Sign-in expired",
+      failed: true,
+      failedCode: "chatgpt_sign_in_expired",
+      role: "assistant",
+    });
+  });
+
+  test("ignores an empty-text failed turn when the attachment prompt is not in history", () => {
+    const messages = [user("earlier", { historyIndex: 0 })];
+
+    expect(
+      appendFailedTurnIfNeeded(messages, {
+        error: "429",
+        hasAttachments: true,
+        text: "",
+      })
+    ).toBe(messages);
+  });
 });
 
 describe("failed turn retry helpers", () => {
@@ -223,6 +264,38 @@ describe("failed chat turn storage", () => {
       store.set(
         `nakama:failed-chat-turn:${sessionId}`,
         JSON.stringify({ error: "x" })
+      );
+
+      expect(readFailedChatTurn(sessionId)).toBeNull();
+    });
+  });
+
+  test("round-trips an attachment-only failed turn when hasAttachments is set", () => {
+    withLocalStorage(() => {
+      const sessionId = `session_att_${Date.now()}`;
+
+      storeFailedChatTurn(sessionId, {
+        code: "chatgpt_sign_in_expired",
+        error: "Session expired",
+        hasAttachments: true,
+        text: "",
+      });
+
+      expect(readFailedChatTurn(sessionId)).toEqual({
+        code: "chatgpt_sign_in_expired",
+        error: "Session expired",
+        hasAttachments: true,
+        text: "",
+      });
+    });
+  });
+
+  test("rejects blank text without attachments", () => {
+    withLocalStorage((store) => {
+      const sessionId = `session_blank_${Date.now()}`;
+      store.set(
+        `nakama:failed-chat-turn:${sessionId}`,
+        JSON.stringify({ error: "Rate limit", text: "   " })
       );
 
       expect(readFailedChatTurn(sessionId)).toBeNull();
