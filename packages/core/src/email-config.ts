@@ -333,14 +333,16 @@ export async function saveEmailConfig(
     throw new Error("Save the email password through the secret settings API.");
   }
 
-  // The load reads the secret store, so it stays outside the lock.
-  const next = buildSavedEmailConfig(input, await loadEmailConfig());
-
   await withUserConfigSaveLock(async () => {
     const raw = await readTextOrNull(getUserConfigPath());
 
     const parsed =
       raw === null ? { global: {}, sections: {} } : parseIniWithSections(raw);
+
+    const section = parsed.sections[EMAIL_SECTION];
+    const existing = section ? parseEmailSection(section) : null;
+    // INI values hold no secrets, so merging inside the lock avoids secret-store I/O.
+    const next = buildSavedEmailConfig(input, existing);
 
     parsed.sections[EMAIL_SECTION] = buildEmailSectionValues(next);
     await writeParsedConfigIni(parsed.global, parsed.sections);

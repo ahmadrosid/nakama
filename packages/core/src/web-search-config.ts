@@ -241,26 +241,26 @@ export async function saveWebSearchConfig(
     throw new Error("Save the web search key through the secret settings API.");
   }
 
-  // The load reads the secret store, so it stays outside the lock.
-  const next =
-    input.provider === null
-      ? null
-      : buildSavedWebSearchConfig(input, await loadWebSearchConfig());
-
   await withUserConfigSaveLock(async () => {
     const raw = await readTextOrNull(getUserConfigPath());
 
     const parsed =
       raw === null ? { global: {}, sections: {} } : parseIniWithSections(raw);
 
-    if (next) {
-      parsed.sections[WEB_SEARCH_SECTION] = buildWebSearchSectionValues(next);
-    } else {
+    if (input.provider === null) {
       delete parsed.sections[WEB_SEARCH_SECTION];
+    } else {
+      const section = parsed.sections[WEB_SEARCH_SECTION];
+      const existing = section ? parseWebSearchSection(section) : null;
+      // INI values hold no secrets, so merging inside the lock avoids secret-store I/O.
+      const next = buildSavedWebSearchConfig(input, existing);
+      parsed.sections[WEB_SEARCH_SECTION] = buildWebSearchSectionValues(next);
     }
 
     await writeParsedConfigIni(parsed.global, parsed.sections);
   });
 
-  return toWebSearchSettingsPublic(next && (await loadWebSearchConfig()));
+  return toWebSearchSettingsPublic(
+    input.provider === null ? null : await loadWebSearchConfig()
+  );
 }

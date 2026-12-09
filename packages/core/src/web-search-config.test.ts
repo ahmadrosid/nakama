@@ -219,4 +219,16 @@ describe("web search config", () => {
     expect((await loadWebSearchSettingsPublic()).configured).toBe(true);
     expect(isWebSearchProvider("youcom")).toBe(true);
   });
+
+  test("does not resurrect a cleared provider on concurrent save", async () => {
+    await useTempConfigDir();
+    await saveWebSearchConfig({ provider: "exa" });
+
+    await Promise.allSettled([
+      saveWebSearchConfig({ provider: null }),
+      saveWebSearchConfig({ endpoint: "https://proxy.example/search" }),
+    ]);
+
+    expect(await loadWebSearchConfig()).toBeNull();
+  });
 });
