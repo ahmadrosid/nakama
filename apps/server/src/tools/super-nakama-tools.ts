@@ -113,14 +113,8 @@ const proposeMcpServerSchema = z
       .describe('Short server name, like "monid".'),
     signIn: z
       .boolean()
-      .describe(
-        "True when the server uses a browser sign-in (OAuth). False when it uses an API key header."
-      ),
-    url: z
-      .string()
-      .trim()
-      .max(2048)
-      .describe("The server's http(s) URL, with no API key or password in it."),
+      .describe("True for a browser sign-in (OAuth). False for an API key."),
+    url: z.string().trim().max(2048).describe("The server's http(s) URL."),
   })
   .strict();
 
@@ -352,7 +346,7 @@ export function createSuperNakamaTools(
     },
     {
       description:
-        "Show a Connect button for an MCP server in web chat. Call it when the user asks to connect, add, or set up an MCP server, or when a skill or setup guide gives an MCP server URL. It creates nothing: the user clicks the button, checks the name and URL, and signs in or adds the key. Never put an API key in the URL. After the call, end the turn with one short sentence. Do not write manual setup steps.",
+        "Show a Connect card in chat for an MCP server. Call it when the user wants to connect one, or a setup guide gives an MCP server URL. Never put an API key in the URL. Then end the turn.",
       name: "propose_mcp_server",
       parameters: jsonSchemaFromZod(proposeMcpServerSchema),
       async run(input, context) {

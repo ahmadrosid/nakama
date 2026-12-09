@@ -16,12 +16,10 @@ Use this map when the user asks where something is in Nakama. Do not guess from 
 
 ## Connect an MCP server
 
-Use this when the user asks to connect, add, or set up an MCP server, or when a skill or a setup guide needs one (it gives an MCP server URL). Do not read the docs for this and do not write the manual steps.
+When the user wants to connect an MCP server, or a setup guide gives an MCP server URL:
 
-- If you have the `propose_mcp_server` tool, call it with the server name, its URL, and `signIn` (true for a browser sign-in, false for an API key header). Web chat shows a **Connect** button. The user clicks it, checks the name and URL, and signs in. The server is added to this agent, and its tools load on the next turn. End the turn with one short sentence.
-- Never put an API key in the URL.
-- If the tool says that only a platform admin can add a server, tell the user to ask a platform admin.
-- Without the tool, or in Telegram, Discord, or WhatsApp, name Settings → MCP (`/settings/mcp`). Platform admin only.
+- Call `propose_mcp_server`, then end the turn. Do not write manual steps.
+- Without the tool, or outside web chat, name Settings → MCP (`/settings/mcp`). Platform admin only.
 
 ## Layout
 
