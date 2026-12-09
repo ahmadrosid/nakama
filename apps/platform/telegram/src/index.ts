@@ -173,6 +173,7 @@ async function startIdentity(
     baseUrl: serverUrl,
     clientOrigin: resolveWebPublicUrl(),
     orgId: config.orgId,
+    reloadAuthToken: loadLocalAuthToken,
   });
 
   const sessionStore = new ChannelSessionStore(

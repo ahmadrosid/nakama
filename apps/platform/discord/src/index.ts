@@ -89,6 +89,7 @@ try {
     baseUrl: serverUrl,
     clientOrigin: resolveWebPublicUrl(),
     orgId: owner.orgId,
+    reloadAuthToken: loadLocalAuthToken,
   });
 
   const health = await client.health();

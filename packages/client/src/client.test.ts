@@ -4,6 +4,10 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getUserConfigDir, NakamaApiError, saveUserConfig } from "@nakama/core";
+import {
+  resolveLocalAuthToken,
+  rotateLocalAuthToken,
+} from "@nakama/core/local-auth";
 import { NakamaAuthExpiredError, NakamaClient } from "./index";
 
 const organizationRequests = [
@@ -1242,6 +1246,165 @@ test("non-browser clients throw NakamaAuthExpiredError when 401 token is unchang
     delete process.env.NAKAMA_CONFIG_DIR;
     await rm(configDir, { force: true, recursive: true });
   }
+});
+
+test.each(["accepted", "rejected", "disabled"] as const)(
+  "concurrent streams handle rotated local auth (%s)",
+  async (mode) => {
+    const configDir = await mkdtemp(
+      join(tmpdir(), "nakama-client-stream-auth-")
+    );
+
+    const previousConfigDir = process.env.NAKAMA_CONFIG_DIR;
+    const previousEnvToken = process.env.NAKAMA_LOCAL_AUTH_TOKEN;
+    process.env.NAKAMA_CONFIG_DIR = configDir;
+    delete process.env.NAKAMA_LOCAL_AUTH_TOKEN;
+
+    try {
+      const oldToken = await resolveLocalAuthToken();
+      const newToken = await rotateLocalAuthToken();
+      const attempts: Record<string, string[]> = {};
+      const { signal } = new AbortController();
+
+      const installedStatus = {
+        apiKeyMasked: null,
+        installCommand: "agent-browser install",
+        installed: true,
+        nextStep: null,
+        provider: null,
+        ready: true,
+        statusMessage: null,
+        version: null,
+      };
+
+      const client = new NakamaClient({
+        authToken: oldToken,
+        baseUrl: "http://localhost:4310",
+        fetch: async (input, init) => {
+          const { pathname, search } = new URL(String(input));
+          const headers = new Headers(init?.headers);
+          const authorization = headers.get("Authorization");
+          const path = pathname + search;
+          const token = authorization === `Bearer ${newToken}` ? "new" : "old";
+          attempts[path] ??= [];
+          attempts[path].push(token);
+
+          expect(authorization).toBe(
+            `Bearer ${token === "new" ? newToken : oldToken}`
+          );
+          expect(headers.get("Accept")).toBe("text/event-stream");
+          expect(headers.get("X-Org-Id")).toBe("org-a");
+          expect(init).toMatchObject({
+            credentials: "include",
+            idleTimeout: 0,
+          });
+          expect(init?.signal).toBe(signal);
+
+          if (token === "old" || mode === "rejected") {
+            return Response.json(
+              { error: "Authentication required" },
+              { status: 401 }
+            );
+          }
+
+          const done = pathname.endsWith("/install")
+            ? { status: installedStatus, type: "done" }
+            : { reply: "ok", type: "done" };
+
+          return new Response(`data: ${JSON.stringify(done)}\n\n`, {
+            headers: { "Content-Type": "text/event-stream" },
+          });
+        },
+        reloadAuthToken:
+          mode === "disabled" ? undefined : resolveLocalAuthToken,
+      }).forOrg("org-a");
+
+      const session = client.createChatSession("session-1", "cli");
+
+      const results = await Promise.allSettled([
+        session.sendStream("hello", () => {}, { signal }),
+        session.subscribeStream(() => {}, { signal }),
+        client.installAgentBrowser({}, { signal }),
+      ]);
+
+      const expectedTokens = mode === "disabled" ? ["old"] : ["old", "new"];
+
+      expect(attempts).toEqual({
+        "/v1/sessions/session-1/messages?stream=true": expectedTokens,
+        "/v1/sessions/session-1/stream": expectedTokens,
+        "/v1/settings/agent-browser/install": expectedTokens,
+      });
+
+      if (mode === "accepted") {
+        expect(results).toEqual([
+          { status: "fulfilled", value: "ok" },
+          { status: "fulfilled", value: { reconnected: true, reply: "ok" } },
+          { status: "fulfilled", value: installedStatus },
+        ]);
+      } else {
+        const errorName =
+          mode === "disabled" ? "NakamaApiError" : "NakamaAuthExpiredError";
+
+        for (const result of results) {
+          expect(result).toMatchObject({
+            reason: { name: errorName, status: 401 },
+            status: "rejected",
+          });
+        }
+      }
+    } finally {
+      if (previousConfigDir === undefined) {
+        delete process.env.NAKAMA_CONFIG_DIR;
+      } else {
+        process.env.NAKAMA_CONFIG_DIR = previousConfigDir;
+      }
+
+      if (previousEnvToken !== undefined) {
+        process.env.NAKAMA_LOCAL_AUTH_TOKEN = previousEnvToken;
+      }
+
+      await rm(configDir, { force: true, recursive: true });
+    }
+  }
+);
+
+test("a stream aborts while waiting for a replacement token", async () => {
+  const controller = new AbortController();
+  const reloadStarted = Promise.withResolvers<void>();
+  const replacement = Promise.withResolvers<string>();
+  let attempts = 0;
+
+  const client = new NakamaClient({
+    authToken: "old",
+    baseUrl: "http://localhost:4310",
+    fetch: async () => {
+      attempts += 1;
+
+      return Response.json(
+        { error: "Authentication required" },
+        { status: 401 }
+      );
+    },
+    reloadAuthToken: () => {
+      reloadStarted.resolve();
+
+      return replacement.promise;
+    },
+  });
+
+  const pending = client.subscribeSessionStream("session-1", () => {}, {
+    signal: controller.signal,
+  });
+
+  try {
+    await Promise.race([reloadStarted.promise, pending]);
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+  } finally {
+    replacement.resolve("new");
+  }
+
+  expect(attempts).toBe(1);
 });
 
 test("notification destination client methods hit the expected routes", async () => {

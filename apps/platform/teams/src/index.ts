@@ -103,6 +103,7 @@ try {
     authToken: (await loadLocalAuthToken()) ?? undefined,
     baseUrl: serverUrl,
     clientOrigin: resolveWebPublicUrl(),
+    reloadAuthToken: loadLocalAuthToken,
   });
 
   await client.listUserOrgs();
