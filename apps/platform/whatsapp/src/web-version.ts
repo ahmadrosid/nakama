@@ -14,6 +14,8 @@ const VERSION_RETRY_MS = 5 * 60 * 1000;
 // Every channel in the host reconnects on its own, so refusals share one lookup.
 const VERSION_REFUSED_RETRY_MS = 60 * 1000;
 
+const MAX_REFUSED_WEB_VERSIONS = 32;
+
 interface WebVersionEntry {
   expiresAt: number;
   startedAt: number;
@@ -22,13 +24,17 @@ interface WebVersionEntry {
 
 let cachedWebVersion: WebVersionEntry | undefined;
 
-let refusedWebVersion: WAVersion | undefined;
+const refusedWebVersions = new Set<string>();
 
 // Newer than any fallback when a later lookup fails.
 let lastLiveWebVersion: WAVersion | undefined;
 
+function versionKey(version: WAVersion): string {
+  return version.join(".");
+}
+
 function isSameVersion(a: WAVersion, b: WAVersion | undefined): boolean {
-  return a.join(".") === b?.join(".");
+  return versionKey(a) === (b ? versionKey(b) : undefined);
 }
 
 async function tryVersionSource(
@@ -53,7 +59,7 @@ async function tryVersionSource(
       throw result.error;
     }
 
-    if (isSameVersion(result.version, refusedWebVersion)) {
+    if (refusedWebVersions.has(versionKey(result.version))) {
       throw new Error("WhatsApp refused this version");
     }
 
@@ -119,7 +125,20 @@ export function refuseWhatsAppWebVersion(
     return;
   }
 
-  refusedWebVersion = version;
+  const key = versionKey(version);
+
+  if (
+    !refusedWebVersions.has(key) &&
+    refusedWebVersions.size >= MAX_REFUSED_WEB_VERSIONS
+  ) {
+    const oldest = refusedWebVersions.values().next().value;
+
+    if (oldest !== undefined) {
+      refusedWebVersions.delete(oldest);
+    }
+  }
+
+  refusedWebVersions.add(key);
 
   if (isSameVersion(version, lastLiveWebVersion)) {
     lastLiveWebVersion = undefined;
@@ -133,6 +152,6 @@ export function refuseWhatsAppWebVersion(
 
 export function resetWhatsAppWebVersionForTests(): void {
   cachedWebVersion = undefined;
-  refusedWebVersion = undefined;
+  refusedWebVersions.clear();
   lastLiveWebVersion = undefined;
 }

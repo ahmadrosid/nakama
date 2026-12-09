@@ -982,6 +982,24 @@ describe("WhatsApp Web version", () => {
       await refuse();
       expect(onRefused).toHaveBeenCalledTimes(1);
     });
+
+    test("falls back to Baileys default after both live and Baileys versions are refused", async () => {
+      fetchLiveVersion.mockImplementation(async () => ({
+        version: [2, 3000, 9],
+      }));
+      fetchVersion.mockImplementation(async () => ({ version: [2, 3000, 1] }));
+
+      await startRefusable();
+      expect(lastVersion()).toEqual([2, 3000, 9]);
+
+      now += 61_000;
+      await refuse();
+      expect(lastVersion()).toEqual([2, 3000, 1]);
+
+      now += 61_000;
+      await refuse();
+      expect(lastVersion()).toEqual(baileys.DEFAULT_CONNECTION_CONFIG.version);
+    });
   });
 
   test("falls back to the Baileys default when the fetch reports an error", async () => {
