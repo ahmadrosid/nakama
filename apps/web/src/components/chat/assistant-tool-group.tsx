@@ -14,6 +14,7 @@ import {
   AlertCircleIcon,
   ArrowDown01Icon,
   ArrowRight01Icon,
+  ArrowRight02Icon,
   Audit02Icon,
   BookOpen01Icon,
   Brain02Icon,
@@ -1188,12 +1189,20 @@ export function McpConnectCard({ proposal }: { proposal: McpServerProposal }) {
   }
 
   return (
-    <div className="flex w-fit max-w-full items-center gap-3 rounded-xl bg-muted/40 p-3">
-      <p className="min-w-0 truncate font-medium text-foreground text-sm">
-        {proposal.name}
-      </p>
+    <div className="flex w-[420px] max-w-full items-center gap-3 rounded-[14px] border border-border p-3">
+      <div className="flex size-10 shrink-0 items-center justify-center rounded-[10px] bg-muted">
+        <McpServerIcon aria-hidden className="size-5 text-foreground" />
+      </div>
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <p className="truncate font-semibold text-foreground text-sm leading-5">
+          {proposal.name}
+        </p>
+        <p className="truncate text-[13px] text-muted-foreground leading-[18px]">
+          {new URL(proposal.url).host}
+        </p>
+      </div>
       <Button
-        className="min-h-10 shrink-0 rounded-lg transition-transform active:scale-[0.96]"
+        className="h-11 shrink-0 gap-2 rounded-[10px] px-4 font-medium text-sm transition-transform active:scale-[0.96]"
         onClick={() => {
           const unhandled = window.dispatchEvent(
             new window.CustomEvent(MCP_SERVER_PROPOSAL_EVENT, {
@@ -1207,12 +1216,10 @@ export function McpConnectCard({ proposal }: { proposal: McpServerProposal }) {
             navigate(PAGE_PATHS.mcp);
           }
         }}
-        size="sm"
         type="button"
-        variant="outline"
       >
         Connect
-        <ArrowRight01Icon aria-hidden className="size-4" />
+        <ArrowRight02Icon aria-hidden className="size-4" />
       </Button>
     </div>
   );
