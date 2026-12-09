@@ -515,11 +515,7 @@ describe("createChatHandler", () => {
           })
         );
 
-        while (startedDownloads < 5 || sent.length < 2) {
-          if (startedDownloads >= 7) {
-            break;
-          }
-
+        while (startedDownloads + sent.length < 7) {
           await new Promise((resolve) => setTimeout(resolve, 5));
         }
 
