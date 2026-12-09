@@ -2,6 +2,7 @@ import { afterEach, expect, mock, spyOn, test } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, type ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
+import { MemoryRouter } from "react-router-dom";
 import { WhatsAppSettingsCard } from "@/components/WhatsAppSettingsCard";
 import { WhatsAppSettingsCardContent } from "@/components/whatsapp-settings-card-content";
 import {
@@ -98,7 +99,9 @@ function renderCard(
     root.render(
       <QueryClientProvider client={queryClient}>
         <AuthContext.Provider value={authContextForTest(null)}>
-          <WhatsAppSettingsCardContent {...props} />
+          <MemoryRouter>
+            <WhatsAppSettingsCardContent {...props} />
+          </MemoryRouter>
         </AuthContext.Provider>
       </QueryClientProvider>
     )
@@ -134,6 +137,57 @@ test("linked account shows management once", () => {
   expect(settings?.hasAttribute("open")).toBe(false);
   act(() => button(container, "Edit").click());
   expect(props.onManageAllowedPhones).toHaveBeenCalledTimes(1);
+});
+
+test("conversations tab lists chats under the number that wrote in", async () => {
+  const api = client.forOrg(null);
+  const scope = spyOn(client, "forOrg").mockReturnValue(api);
+
+  const list = spyOn(api, "listWhatsAppConversations").mockResolvedValue({
+    conversations: [
+      {
+        group: false,
+        id: "628111111111",
+        name: "Budi",
+        phone: "628111111111",
+        sessions: [
+          {
+            active: false,
+            branchMessageIndex: null,
+            channel: "whatsapp",
+            createdAt: "2026-12-01T00:00:00.000Z",
+            id: "session_1",
+            messageCount: 2,
+            parentSessionId: null,
+            pinned: false,
+            preview: null,
+            profileId: "profile_1",
+            sortPosition: null,
+            title: "Order status",
+            updatedAt: "2026-12-01T00:00:00.000Z",
+          },
+        ],
+      },
+    ],
+  });
+
+  cleanups.push(() => {
+    list.mockRestore();
+    scope.mockRestore();
+  });
+  const { container } = renderCard();
+  await act(async () => {
+    button(container, "Conversations").click();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+  expect(container.querySelector("#whatsapp-allow-anyone")).toBeNull();
+  expect(container.textContent).toContain("+628111111111");
+
+  const link = container.querySelector("a");
+  expect(link?.textContent).toContain("Order status");
+  expect(link?.getAttribute("href")).toBe("/chat/profile_1/session_1");
+  act(() => button(container, "Settings").click());
+  expect(container.querySelector("#whatsapp-allow-anyone")).not.toBeNull();
 });
 
 for (const running of [true, false]) {

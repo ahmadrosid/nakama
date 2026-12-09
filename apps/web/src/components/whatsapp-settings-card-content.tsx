@@ -1,6 +1,9 @@
 import { Button } from "@nakama/ui/button";
 import { Card, CardContent } from "@nakama/ui/card";
 import { Switch } from "@nakama/ui/switch";
+import { useQuery } from "@tanstack/react-query";
+import { type ReactNode, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   ChannelConnectionStep,
   ChannelSettings,
@@ -13,6 +16,112 @@ import {
   WhatsAppPairPhoneRow,
   WhatsAppSettingsLinkingSection,
 } from "@/components/whatsapp-settings-linking-section";
+import { useAuth } from "@/context/use-auth";
+import { useChannelProfileId } from "@/hooks/use-app-queries";
+import { formatSessionRelativeTime } from "@/lib/chat-history";
+import { client, formatError } from "@/lib/client";
+import { queryKeys } from "@/lib/query-keys";
+
+function WhatsAppConversations() {
+  const profileId = useChannelProfileId();
+  const { activeOrg } = useAuth();
+  const orgId = activeOrg?.id ?? null;
+
+  const { data, error, isPending } = useQuery({
+    queryFn: () => client.forOrg(orgId).listWhatsAppConversations(profileId),
+    queryKey: [...queryKeys.whatsapp.conversations, orgId, profileId],
+  });
+
+  if (error) {
+    return (
+      <p className="text-destructive text-sm" role="alert">
+        {formatError(error)}
+      </p>
+    );
+  }
+
+  if (isPending) {
+    return <p className="text-muted-foreground text-sm">Loading…</p>;
+  }
+
+  if (data.conversations.length === 0) {
+    return <p className="text-muted-foreground text-sm">No conversations</p>;
+  }
+
+  return (
+    <div className="space-y-4">
+      {data.conversations.map((conversation) => (
+        <Card
+          className="w-full overflow-hidden shadow-none"
+          key={conversation.id}
+        >
+          <CardContent className="divide-y divide-border p-0">
+            <div className="flex flex-wrap items-baseline gap-2 px-4 py-3">
+              <h3 className="font-semibold text-sm">
+                {conversation.phone
+                  ? `+${conversation.phone}`
+                  : conversation.group
+                    ? "Group chat"
+                    : "Hidden number"}
+              </h3>
+              <span
+                className="text-muted-foreground text-xs"
+                hidden={!conversation.name}
+              >
+                {conversation.name}
+              </span>
+            </div>
+            {conversation.sessions.map((session) => (
+              <Link
+                className="flex items-center justify-between gap-3 px-4 py-3 text-sm hover:bg-muted/50"
+                key={session.id}
+                to={`/chat/${session.profileId}/${session.id}`}
+              >
+                <span className="min-w-0 truncate">
+                  {session.title || session.preview || "New chat"}
+                </span>
+                <span className="shrink-0 text-muted-foreground text-xs">
+                  {formatSessionRelativeTime(session.updatedAt)}
+                </span>
+              </Link>
+            ))}
+          </CardContent>
+        </Card>
+      ))}
+    </div>
+  );
+}
+
+function WhatsAppSections({ children }: { children: ReactNode }) {
+  const [tab, setTab] = useState<"settings" | "conversations">("settings");
+
+  return (
+    <div className="space-y-4">
+      <div aria-label="WhatsApp sections" className="flex gap-1" role="tablist">
+        {(
+          [
+            ["settings", "Settings"],
+            ["conversations", "Conversations"],
+          ] as const
+        ).map(([value, label]) => (
+          <Button
+            aria-selected={tab === value}
+            className={tab === value ? undefined : "text-muted-foreground"}
+            key={value}
+            onClick={() => setTab(value)}
+            role="tab"
+            size="sm"
+            type="button"
+            variant={tab === value ? "secondary" : "ghost"}
+          >
+            {label}
+          </Button>
+        ))}
+      </div>
+      {tab === "conversations" ? <WhatsAppConversations /> : children}
+    </div>
+  );
+}
 
 export function WhatsAppSettingsCardContent({
   connected,
@@ -168,7 +277,7 @@ export function WhatsAppSettingsCardContent({
   }
 
   return (
-    <div className="space-y-4">
+    <WhatsAppSections>
       <div
         className="group flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/5 px-5 py-4 data-[connected=true]:border-border data-[connected=true]:bg-card"
         data-connected={isConnected}
@@ -257,6 +366,6 @@ export function WhatsAppSettingsCardContent({
       </ChannelSettings>
 
       {footer}
-    </div>
+    </WhatsAppSections>
   );
 }

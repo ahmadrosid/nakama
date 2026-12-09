@@ -2325,6 +2325,22 @@ export interface WhatsAppSettingsResponse {
   requireGroupMention: boolean;
 }
 
+/** The chats one WhatsApp number or group has had with the agent. */
+export interface WhatsAppConversation {
+  group: boolean;
+  id: string;
+  /** Name saved for the number in the allowed list. */
+  name: string | null;
+  /** Digits of the sender's number; null when WhatsApp did not give it. */
+  phone: string | null;
+  /** Newest first. */
+  sessions: SessionSummary[];
+}
+
+export interface ListWhatsAppConversationsResponse {
+  conversations: WhatsAppConversation[];
+}
+
 export interface UpdateWhatsAppSettingsRequest {
   allowAnyone?: boolean;
   /** Display names keyed by phone; an empty name clears it. */

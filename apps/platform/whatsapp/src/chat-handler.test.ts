@@ -644,6 +644,38 @@ describe("createChatHandler", () => {
     });
   });
 
+  test("keeps the sender's number and past sessions for a chat under a hidden id", async () => {
+    await withTempHome(async (homeDir) => {
+      await writeWhatsAppConfigIni(homeDir, {
+        pairedJid: PAIRED_JID,
+        phoneNumber: "1234567890",
+      });
+
+      const { handler: handleMessage, sessionStore } =
+        await createTestHandler(homeDir);
+
+      const hiddenJid = "104784384290844@lid";
+
+      const inbound = {
+        jid: hiddenJid,
+        senderJid: hiddenJid,
+        senderJids: [hiddenJid, PAIRED_JID],
+      };
+
+      await handleMessage({ ...inbound, text: "hello" });
+      const first = sessionStore.get(hiddenJid);
+      expect(first?.phone).toBe(PAIRED_JID.split("@")[0]);
+      expect(first?.sessionIds).toEqual([first?.sessionId ?? ""]);
+
+      await handleMessage({ ...inbound, text: "/new" });
+      await handleMessage({ ...inbound, text: "/clear" });
+      expect(sessionStore.get(hiddenJid)?.phone).toBe(first?.phone);
+      expect(sessionStore.get(hiddenJid)?.sessionIds).toEqual(
+        first?.sessionIds
+      );
+    });
+  });
+
   test("/status names the agent and this chat's session", async () => {
     await withTempHome(async (homeDir) => {
       await writeWhatsAppConfigIni(homeDir, {

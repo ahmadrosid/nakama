@@ -68,6 +68,7 @@ import type {
   ListSessionsResponse,
   ListSkillsResponse,
   ListToolsResponse,
+  ListWhatsAppConversationsResponse,
   LoadedAttachmentBytes,
   ModelsResponse,
   MoveProfileRequest,
@@ -134,6 +135,7 @@ import type {
   VisionSettingsResponse,
   WebSearchProvider,
   WebSearchSettingsResponse,
+  WhatsAppConversation,
   WhatsAppSettingsResponse,
   XaiOAuthCredentials,
 } from "@nakama/core";
@@ -248,6 +250,7 @@ import {
   type ChannelOwner,
   isChannelOwner,
 } from "@nakama/core/channel-config-shared";
+import { ChannelSessionStore } from "@nakama/core/channel-session-store";
 import {
   commandCodeModelSupportsVision,
   defaultDiscoveryBaseUrl,
@@ -256,6 +259,10 @@ import {
 import { convertDocxToMarkdown } from "@nakama/core/docx-text";
 import { readTextIfExists } from "@nakama/core/fs";
 import { canAccessSuperNakamaProfile } from "@nakama/core/profiles";
+import {
+  getWhatsAppConfigDir,
+  whatsAppUserDigits,
+} from "@nakama/core/whatsapp-config";
 import {
   type DatabaseAdapter,
   mergeWorkspaceSettings,
@@ -492,6 +499,9 @@ const MAX_CHILD_SESSIONS = 5;
 
 /** How often the desktop reloads the team's model list from Nakama Cloud. */
 const NAKAMA_CLOUD_MODELS_TTL_MS = 5 * 60 * 1000;
+
+/** Newest WhatsApp sessions one conversations request reads. */
+const MAX_WHATSAPP_CONVERSATION_SESSIONS = 500;
 
 type ChatProfileAccess = Pick<
   CreateSessionOptions,
@@ -2123,6 +2133,82 @@ export class AgentService {
     orgId: ChannelConfigScope
   ): Promise<WhatsAppSettingsResponse> {
     return loadWhatsAppSettingsPublic(orgId);
+  }
+
+  /**
+   * WhatsApp chats grouped by the number that wrote in. Only the worker's
+   * chat file knows which number a session belongs to.
+   */
+  async listWhatsAppConversations(
+    owner: ChannelOwner,
+    access: ChatProfileAccess
+  ): Promise<ListWhatsAppConversationsResponse> {
+    const store = new ChannelSessionStore(
+      join(getWhatsAppConfigDir(owner), "chat-sessions.json")
+    );
+
+    const [{ sessions }, settings] = await Promise.all([
+      this.listSessions(owner.orgId, owner.profileId, "whatsapp", access, {
+        limit: MAX_WHATSAPP_CONVERSATION_SESSIONS,
+      }),
+      loadWhatsAppSettingsPublic(owner),
+      store.load(),
+    ]);
+
+    const sessionsById = new Map(
+      sessions.map((session) => [session.id, session])
+    );
+
+    const conversations = new Map<string, WhatsAppConversation>();
+
+    for (const [jid, record] of store.entries()) {
+      const group = jid.endsWith("@g.us");
+
+      const phone =
+        (!group &&
+          (record.phone ||
+            (jid.endsWith("@s.whatsapp.net") && whatsAppUserDigits(jid)))) ||
+        null;
+
+      const id = phone ?? jid;
+
+      const conversation = conversations.get(id) ?? {
+        group,
+        id,
+        name: (phone && settings.allowedPhoneDetails[phone]?.name) || null,
+        phone,
+        sessions: [],
+      };
+
+      for (const sessionId of new Set([
+        ...(record.sessionIds ?? []),
+        record.sessionId,
+      ])) {
+        const session = sessionsById.get(sessionId);
+
+        if (session && !conversation.sessions.includes(session)) {
+          conversation.sessions.push(session);
+        }
+      }
+
+      if (conversation.sessions.length > 0) {
+        conversations.set(id, conversation);
+      }
+    }
+
+    // ISO timestamps sort as plain strings.
+    const newestFirst = (a: { updatedAt: string }, b: { updatedAt: string }) =>
+      Number(a.updatedAt < b.updatedAt) - Number(a.updatedAt > b.updatedAt);
+
+    for (const conversation of conversations.values()) {
+      conversation.sessions.sort(newestFirst);
+    }
+
+    return {
+      conversations: [...conversations.values()].sort((a, b) =>
+        newestFirst(a.sessions[0]!, b.sessions[0]!)
+      ),
+    };
   }
 
   async setWhatsAppSettings(
