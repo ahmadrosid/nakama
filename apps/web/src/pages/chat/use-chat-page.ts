@@ -1949,10 +1949,9 @@ export function useChatPage() {
 
         setSession(retrySession);
         setSessionChannel(retryChannel);
+        activeSessionIdRef.current = retrySession.id;
 
-        if (cognitoRef.current) {
-          activeSessionIdRef.current = retrySession.id;
-        } else {
+        if (!cognitoRef.current) {
           localStorage.setItem(sessionStorageKey(profileId), retrySession.id);
           syncChatUrl(profileId, retrySession.id);
         }
