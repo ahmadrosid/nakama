@@ -182,7 +182,7 @@ export function DataPortabilityPanel() {
   }
 
   return (
-    <div className="min-w-0 divide-y divide-border">
+    <div className="min-w-0 divide-y divide-border dark:divide-border/40">
       {lastBackupError ? (
         <PanelError>
           Last scheduled backup failed on{" "}
