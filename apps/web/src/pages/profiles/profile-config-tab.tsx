@@ -48,7 +48,7 @@ import {
 } from "@/hooks/use-app-queries";
 import { useSystemStatusQuery } from "@/hooks/use-system-status";
 import { client, formatError } from "@/lib/client";
-import { canAccessIntegrationsPage, profilePath } from "@/lib/navigation";
+import { canAccessIntegrationsPage } from "@/lib/navigation";
 import { isProfileOwner } from "@/lib/profiles";
 import { queryKeys } from "@/lib/query-keys";
 import { buildProfileChannels } from "@/pages/profiles/profile-channels";
@@ -357,7 +357,7 @@ export function ProfileConnections() {
   const { channels, error, isPending } = useProfileChannels();
   const { hash } = useLocation();
 
-  // "Back to agent" on a channel page links here; the list is below the prompt.
+  // The header's "Back to agent" on a channel page links here; the list is below the prompt.
   useEffect(() => {
     if (hash === "#profile-connections") {
       document.getElementById("profile-connections")?.scrollIntoView();
@@ -456,18 +456,7 @@ export function ProfileChannelSettingsPage() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
-      <Link
-        className="block w-fit text-muted-foreground text-sm hover:text-foreground"
-        to={`${profilePath(profile.id)}#profile-connections`}
-      >
-        ← Back to agent
-      </Link>
-      <header className="space-y-2">
-        <h1 className="font-medium text-xl">{selected.name} settings</h1>
-        <p className="text-muted-foreground text-sm">
-          Manage your {selected.name} connection and who can message this agent.
-        </p>
-      </header>
+      <h1 className="font-medium text-xl">{selected.name} settings</h1>
       <ChannelProfileContext.Provider
         key={`${activeOrg?.id}:${profile.id}:${channel}`}
         value={profile.id}
