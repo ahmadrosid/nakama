@@ -1597,6 +1597,48 @@ describe("createChatHandler guild thread routing", () => {
     });
   });
 
+  test("an unauthorized mention does not claim a foreign thread", async () => {
+    await withTempHome(async (homeDir) => {
+      const streamedInputs: unknown[] = [];
+
+      const { handleMessage, threadStore } = await createPairedHandler(
+        homeDir,
+        {
+          onSendStream: async (input) => {
+            streamedInputs.push(input);
+
+            return "Should not reply";
+          },
+        }
+      );
+
+      const outsider = createGuildChatMessage({
+        content: "<@bot_id> hi",
+        inThread: true,
+        mentionsBot: true,
+        parentId: "guild_channel_1",
+        threadId: "user_thread_9",
+        userId: "555555555555555555",
+      });
+
+      await handleMessage(outsider.message);
+
+      expect(threadStore.hasThreadId("user_thread_9")).toBe(false);
+
+      const followUp = createGuildChatMessage({
+        content: "a note for my team",
+        inThread: true,
+        parentId: "guild_channel_1",
+        threadId: "user_thread_9",
+      });
+
+      await handleMessage(followUp.message);
+
+      expect(followUp.threadSentMessages).toHaveLength(0);
+      expect(streamedInputs).toHaveLength(0);
+    });
+  });
+
   test("thread messages reuse the parent channel org selection", async () => {
     await withTempHome(async (homeDir) => {
       const streamedInputs: unknown[] = [];
