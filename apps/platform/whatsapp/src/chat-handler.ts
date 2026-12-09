@@ -416,6 +416,21 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
         return;
       }
 
+      // A private chat can arrive under a hidden id. Keep the number WhatsApp
+      // sent with it, so the conversation list can show who wrote. A chat
+      // with yourself is the linked number's own chat.
+      let phoneJids: readonly string[] = inbound.senderJids;
+
+      if (isGroup) {
+        phoneJids = [];
+      } else if (inbound.fromMe) {
+        phoneJids = inbound.me ? [inbound.me.id] : [];
+      }
+
+      const phone = whatsAppUserDigits(
+        phoneJids.find((phoneJid) => isPnUser(phoneJid)) ?? ""
+      );
+
       openAccessTurns += stranger ? 1 : 0;
 
       try {
@@ -436,12 +451,7 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
             senderJid: inbound.senderJid,
             senderJids: inbound.senderJids,
           },
-          // A chat with yourself is the linked number's own chat.
-          inbound.fromMe && inbound.me
-            ? [inbound.me.id]
-            : inbound.fromMe
-              ? []
-              : inbound.senderJids
+          phone
         );
       } finally {
         openAccessTurns -= stranger ? 1 : 0;
@@ -626,7 +636,7 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
     jid: string,
     input: SendMessageInput,
     whatsappMessage: NonNullable<SendMessageRequest["whatsappMessage"]>,
-    phoneJids: readonly string[]
+    phone: string
   ): Promise<void> {
     const deliveryClient = client.forOrg(
       config.owner?.orgId ??
@@ -638,14 +648,6 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
     const session = await resolveSession(conversationKey);
     const record = sessionStore.get(conversationKey);
     const profileId = record?.profileId;
-
-    // A private chat can arrive under a hidden id. Keep the number WhatsApp
-    // sent with it, so the conversation list can show who wrote.
-    const phone = whatsappMessage.isGroup
-      ? ""
-      : whatsAppUserDigits(
-          phoneJids.find((phoneJid) => isPnUser(phoneJid)) ?? ""
-        );
 
     if (record && phone && record.phone !== phone) {
       sessionStore.set(conversationKey, { ...record, phone });
@@ -1040,10 +1042,10 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
     }
 
     sessionStore.set(conversationKey, {
-      phone: existing.phone,
-      profileId: existing.profileId,
-      sessionId: existing.sessionId,
-      sessionIds: existing.sessionIds,
+      ...existing,
+      artifactShareUrls: undefined,
+      deliverableArtifacts: undefined,
+      openQuestions: undefined,
       updatedAt: new Date().toISOString(),
     });
     await sessionStore.save();

@@ -82,7 +82,6 @@ export function Layout() {
               }
               label={shell.headerLabel}
               page={shell.page}
-              pathname={shell.pathname}
             />
             <AppShellError error={shell.error} />
             <main
@@ -230,18 +229,16 @@ function AppShellHeader({
   hideDesktop,
   label,
   page,
-  pathname,
 }: {
   hideDesktop: boolean;
   label: string | undefined;
   page: PageId;
-  pathname: string;
 }) {
   const hideTitle = page === "soul";
 
-  const channelProfileId = new RegExp(
-    `^${PAGE_PATHS.profiles}/([^/]+)/channels/[^/]+/?$`
-  ).exec(pathname)?.[1];
+  const channelProfileId = useMatch(
+    `${PAGE_PATHS.profiles}/:profileId/channels/:channel`
+  )?.params.profileId;
 
   const showCustomizeBack =
     channelProfileId !== undefined ||
@@ -258,7 +255,7 @@ function AppShellHeader({
 
   // SAFETY: PageId is a string union; the lookup falls back when the key is absent.
   const backPath = channelProfileId
-    ? `${profilePath(decodeURIComponent(channelProfileId))}#profile-connections`
+    ? `${profilePath(channelProfileId)}#profile-connections`
     : ({
         customize: PAGE_PATHS.chat,
         plugins: PAGE_PATHS["plugin-management"],

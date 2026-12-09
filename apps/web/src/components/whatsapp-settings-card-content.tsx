@@ -32,7 +32,7 @@ import {
 } from "@/components/whatsapp-settings-linking-section";
 import { useAuth } from "@/context/use-auth";
 import { useChannelProfileId } from "@/hooks/use-app-queries";
-import { formatSessionRelativeTime } from "@/lib/chat-history";
+import { buildChatPath, formatSessionRelativeTime } from "@/lib/chat-history";
 import { client, formatError } from "@/lib/client";
 import { queryKeys } from "@/lib/query-keys";
 
@@ -54,15 +54,11 @@ function sessionTitle(session: SessionSummary): string {
   return session.title || session.preview || "New chat";
 }
 
-function chatPath(session: SessionSummary): string {
-  return `/chat/${session.profileId}/${session.id}`;
-}
-
 function ChatLink({ session }: { session: SessionSummary }) {
   return (
     <Link
       className="flex items-center gap-3 px-4 py-3 hover:bg-muted/50"
-      to={chatPath(session)}
+      to={buildChatPath(session.profileId, session.id)}
     >
       <span className="min-w-0 flex-1 truncate font-medium text-sm">
         {sessionTitle(session)}
@@ -139,6 +135,7 @@ function WhatsAppConversations() {
   const { data, error, isPending } = useQuery({
     queryFn: () => client.forOrg(orgId).listWhatsAppConversations(profileId),
     queryKey: [...queryKeys.whatsapp.conversations, orgId, profileId],
+    staleTime: 30_000,
   });
 
   const conversations = data?.conversations ?? [];
@@ -206,7 +203,7 @@ function WhatsAppConversations() {
               <TableCell className="truncate">
                 <Link
                   className="font-medium hover:underline"
-                  to={chatPath(session)}
+                  to={buildChatPath(session.profileId, session.id)}
                 >
                   {sessionTitle(session)}
                 </Link>

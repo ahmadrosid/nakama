@@ -2169,59 +2169,74 @@ export class AgentService {
     const newestFirst = (a: { updatedAt: string }, b: { updatedAt: string }) =>
       Number(a.updatedAt < b.updatedAt) - Number(a.updatedAt > b.updatedAt);
 
+    const lookup = {
+      sharedChannels: SHARED_HISTORY_CHANNELS,
+      userId: access.user?.id ?? "",
+    };
+
+    // One read gets the newest open chats. A read by id scans all the
+    // agent's WhatsApp chats, so it is kept for the ids this read misses: a
+    // closed chat, or one older than the page.
+    const recent = new Map(
+      (
+        await this.db.listSessionSummaries(owner.profileId, ["whatsapp"], {
+          ...lookup,
+          limit: MAX_WHATSAPP_CONVERSATION_SESSIONS,
+        })
+      ).map((session) => [session.id, session])
+    );
+
     const conversations = new Map<string, WhatsAppConversation>();
     const listed = new Set<string>();
-    let lookups = 0;
     let truncated = false;
 
-    // The chat file names each session, so each one is read by id. That also
-    // finds a closed chat, and no page limit hides an old one.
     for (const [jid, record] of store
       .entries()
       .sort(([, a], [, b]) => newestFirst(a, b))) {
       const group = jid.endsWith("@g.us");
 
-      const phone =
-        (!group &&
-          (record.phone ||
-            (jid.endsWith("@s.whatsapp.net") && whatsAppUserDigits(jid)))) ||
-        null;
+      let phone: string | null = null;
+
+      if (!group) {
+        phone =
+          record.phone ||
+          (jid.endsWith("@s.whatsapp.net") ? whatsAppUserDigits(jid) : "") ||
+          null;
+      }
 
       const id = phone ?? jid;
 
       const conversation = conversations.get(id) ?? {
         group,
         id,
-        name: (phone && settings.allowedPhoneDetails[phone]?.name) || null,
+        name: phone ? settings.allowedPhoneDetails[phone]?.name || null : null,
         phone,
         sessions: [],
       };
 
-      for (const sessionId of new Set([
+      for (const sessionId of [
         record.sessionId,
         ...(record.sessionIds ?? []).toReversed(),
-      ])) {
+      ]) {
         if (listed.has(sessionId)) {
           continue;
         }
 
-        if (lookups >= MAX_WHATSAPP_CONVERSATION_SESSIONS) {
+        if (listed.size >= MAX_WHATSAPP_CONVERSATION_SESSIONS) {
           truncated = true;
           break;
         }
 
-        lookups += 1;
         listed.add(sessionId);
 
-        const [session] = await this.db.listSessionSummaries(
-          owner.profileId,
-          ["whatsapp"],
-          {
-            sessionId,
-            sharedChannels: SHARED_HISTORY_CHANNELS,
-            userId: access.user?.id ?? "",
-          }
-        );
+        const session =
+          recent.get(sessionId) ??
+          (
+            await this.db.listSessionSummaries(owner.profileId, ["whatsapp"], {
+              ...lookup,
+              sessionId,
+            })
+          )[0];
 
         if (session) {
           conversation.sessions.push(toSessionSummary(session));
