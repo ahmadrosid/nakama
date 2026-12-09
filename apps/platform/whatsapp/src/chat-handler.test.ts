@@ -468,6 +468,91 @@ describe("createChatHandler", () => {
     });
   });
 
+  test("an open number caps concurrent media downloads and skips pairing identity writes for strangers", async () => {
+    await withTempHome(async (homeDir) => {
+      await writeWhatsAppConfigIni(homeDir, {
+        allowAnyone: true,
+        pairedJid: PAIRED_JID,
+        phoneNumber: "1234567890",
+      });
+
+      const {
+        authStore,
+        calls,
+        handler: handleMessage,
+        sent,
+      } = await createTestHandler(homeDir);
+
+      const rememberIdentities = spyOn(authStore, "rememberIdentities");
+
+      let releaseDownloads!: () => void;
+
+      const downloadGate = new Promise<void>((resolve) => {
+        releaseDownloads = resolve;
+      });
+
+      let startedDownloads = 0;
+
+      const download = spyOn(
+        baileys,
+        "downloadContentFromMessage"
+      ).mockImplementation(async () => {
+        startedDownloads += 1;
+        await downloadGate;
+
+        // SAFETY: The fixture stream yields image bytes requested by the handler.
+        return Readable.from([Buffer.from("img bytes")]) as any;
+      });
+
+      try {
+        const stranger = (index: number) => `999999991${index}@s.whatsapp.net`;
+
+        const pending = Array.from({ length: 7 }, (_, index) =>
+          handleMessage({
+            jid: stranger(index),
+            media: { kind: "image", message: { mimetype: "image/jpeg" } },
+            text: "",
+          })
+        );
+
+        while (startedDownloads < 5 || sent.length < 2) {
+          if (startedDownloads >= 7) {
+            break;
+          }
+
+          await new Promise((resolve) => setTimeout(resolve, 5));
+        }
+
+        expect(startedDownloads).toBe(5);
+        expect(sent.length).toBeGreaterThanOrEqual(2);
+
+        releaseDownloads();
+        await Promise.all(pending);
+
+        expect(calls.sendStream).toBe(5);
+        expect(rememberIdentities).not.toHaveBeenCalled();
+
+        for (let index = 0; index < 5; index += 1) {
+          await handleMessage({
+            jid: stranger(index),
+            media: {
+              kind: "document",
+              message: { fileName: "bad.zip", mimetype: "application/zip" },
+            },
+            text: "",
+          });
+        }
+
+        await handleMessage({ jid: stranger(7), text: "still works" });
+        expect(calls.sendStream).toBe(6);
+      } finally {
+        releaseDownloads();
+        download.mockRestore();
+        rememberIdentities.mockRestore();
+      }
+    });
+  });
+
   test("stays silent when the account is not linked", async () => {
     await withTempHome(async (homeDir) => {
       await writeWhatsAppConfigIni(homeDir, {

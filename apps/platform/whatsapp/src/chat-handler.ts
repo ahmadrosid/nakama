@@ -288,7 +288,7 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
           authStore.getConfig()?.allowUnpairedGroupMembers === true;
       }
 
-      if (authorized) {
+      if (authorized && !stranger) {
         await authStore.rememberIdentities(senderJids);
       }
 
@@ -396,25 +396,28 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
         return;
       }
 
-      if (stranger && openAccessTurns >= MAX_OPEN_ACCESS_TURNS) {
-        await sendText(jid, OPEN_ACCESS_BUSY_REPLY);
+      if (stranger) {
+        if (openAccessTurns >= MAX_OPEN_ACCESS_TURNS) {
+          await sendText(jid, OPEN_ACCESS_BUSY_REPLY);
 
-        return;
+          return;
+        }
+
+        // Reserve the slot before media downloads so concurrent uploads cannot exceed the cap.
+        openAccessTurns += 1;
       }
-
-      const mediaInput = inbound.media
-        ? await buildWhatsAppMediaInput(inbound.media)
-        : null;
-
-      if (mediaInput?.kind === "reject") {
-        await sendText(jid, mediaInput.message);
-
-        return;
-      }
-
-      openAccessTurns += stranger ? 1 : 0;
 
       try {
+        const mediaInput = inbound.media
+          ? await buildWhatsAppMediaInput(inbound.media)
+          : null;
+
+        if (mediaInput?.kind === "reject") {
+          await sendText(jid, mediaInput.message);
+
+          return;
+        }
+
         await handleChatMessage(
           conversationKey,
           jid,
