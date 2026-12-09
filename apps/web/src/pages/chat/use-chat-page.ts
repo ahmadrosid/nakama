@@ -1,5 +1,8 @@
 import type { RemoteChatSession } from "@nakama/client";
-import { NakamaApiError } from "@nakama/core/api-error";
+import {
+  CHAT_RETRY_PROMPT_UNAVAILABLE_CODE,
+  NakamaApiError,
+} from "@nakama/core/api-error";
 import type {
   AgentChannel,
   AgentQuestionAnswer,
@@ -73,6 +76,7 @@ import {
   filePartsToDisplayDocuments,
   filePartsToDocumentAttachments,
   filePartsToImageAttachments,
+  stripImageDescriptionsFromDisplayText,
 } from "@/lib/chat-images";
 import {
   appendOutgoingMessages,
@@ -117,6 +121,7 @@ import { useChatComposerControls } from "@/pages/chat/use-chat-composer-controls
 
 interface SendMessageOptions {
   initialMessages?: ChatListItem[];
+  promptId?: string;
   questionnaireAnswers?: AgentQuestionAnswer[];
   reuseSavedPrompt?: boolean;
   sessionOverride?: RemoteChatSession;
@@ -348,6 +353,7 @@ export function useChatPage() {
   // Mirrors `turn` for code that must read it before the next render, such
   // as `sendMessage` deciding to queue. Write it only through `setTurn`.
   const turnRef = useRef<ChatTurn>(IDLE_TURN);
+  const sendRevisionRef = useRef(0);
   // Set when `resumeSession` loaded a chat, so messages queued during the
   // load are sent to that chat once the load ends.
   const drainAfterLoadRef = useRef(false);
@@ -383,6 +389,7 @@ export function useChatPage() {
     detachStreamRef.current = null;
     messageQueueRef.current = [];
     drainAfterLoadRef.current = false;
+    setBranchingMessageId(null);
     setQueuedMessages([]);
     setTurn(IDLE_TURN);
   }, [setTurn]);
@@ -998,15 +1005,11 @@ export function useChatPage() {
                 (item) => item.role === "user"
               );
 
-              const hasAttachments = Boolean(
-                lastUser?.images?.length || lastUser?.documents?.length
-              );
-
-              if (lastUser && (lastUser.content.trim() || hasAttachments)) {
+              if (lastUser && (lastUser.content.trim() || lastUser.promptId)) {
                 storeFailedChatTurn(sessionId, {
                   code,
                   error,
-                  hasAttachments: hasAttachments || undefined,
+                  promptId: lastUser.promptId,
                   text: lastUser.content,
                 });
               }
@@ -1446,6 +1449,7 @@ export function useChatPage() {
       options: SendMessageOptions = {},
       queueItem?: QueuedSend
     ) => {
+      sendRevisionRef.current += 1;
       const startedAt = new Date().toISOString();
       setTurn({ kind: "sending", startedAt });
       setError(null);
@@ -1453,6 +1457,10 @@ export function useChatPage() {
       const images = filePartsToImageAttachments(files);
       const documents = filePartsToDocumentAttachments(files);
       const displayDocuments = filePartsToDisplayDocuments(files);
+
+      const promptId =
+        options.promptId ??
+        (images.length || documents.length ? createClientId() : undefined);
 
       if (options.initialMessages) {
         setMessages(options.initialMessages);
@@ -1474,6 +1482,7 @@ export function useChatPage() {
           useImageAttachments && displayImages.length > 0
             ? displayImages
             : undefined,
+        promptId,
         questionnaireAnswers: options.questionnaireAnswers,
         thinkingEnabled: showThinking,
       };
@@ -1579,11 +1588,13 @@ export function useChatPage() {
         const announceTurn = !cognitoRef.current;
         const hidesAtStart = pageHidesNow();
 
-        await activeSession.sendStream(
+        const streamedReply = activeSession.sendStream(
           {
             documents: documents.length > 0 ? documents : undefined,
             images: images.length > 0 ? images : undefined,
             message: text,
+            promptId: options.reuseSavedPrompt ? undefined : promptId,
+            retryPromptId: options.reuseSavedPrompt ? promptId : undefined,
           },
           buildStreamHandlers(whileAttached(setMessages), {
             onContextUsage: whileAttached(setContextUsage),
@@ -1606,6 +1617,17 @@ export function useChatPage() {
           { signal: abortController.signal }
         );
 
+        const reply = await streamedReply.catch((error) => {
+          if (
+            error instanceof NakamaApiError &&
+            error.code === CHAT_RETRY_PROMPT_UNAVAILABLE_CODE
+          ) {
+            return null;
+          }
+
+          throw error;
+        });
+
         clearFailedChatTurn(activeSession.id);
 
         if (detached) {
@@ -1622,13 +1644,20 @@ export function useChatPage() {
           thinkingEffort: nextThinkingEffort,
         } = await client.getSessionMessages(activeSession.id);
 
+        if (detached) {
+          return;
+        }
+
         setMessages(chatMessagesToListItems(storedMessages, messageMeta));
         setAgentTodos(todos);
         setAgentQuestionnaire(questionnaire);
         setContextUsage(nextContextUsage ?? null);
         setSessionModel(nextSessionModel);
         setSessionThinkingEffort(nextThinkingEffort ?? null);
-        setLastSuccessfulTurnAt((previous) => nextSuccessfulTurnAt(previous));
+
+        if (reply !== null) {
+          setLastSuccessfulTurnAt((previous) => nextSuccessfulTurnAt(previous));
+        }
       } catch (err) {
         if (!activeSession) {
           if (detached) {
@@ -1665,19 +1694,14 @@ export function useChatPage() {
         const message = formatError(err);
         const code = err instanceof NakamaApiError ? err.code : undefined;
 
-        const hasAttachments =
-          images.length > 0 ||
-          documents.length > 0 ||
-          options.reuseSavedPrompt === true;
-
         // A detached turn owns no part of the page any more, so the failure is
         // only recorded against its session and surfaces when it is reopened.
         if (detached) {
-          if ((text.trim() || hasAttachments) && !pageLeaving) {
+          if ((text.trim() || promptId) && !pageLeaving) {
             storeFailedChatTurn(activeSession.id, {
               code,
               error: message,
-              hasAttachments: hasAttachments || undefined,
+              promptId,
               text,
             });
           }
@@ -1734,11 +1758,11 @@ export function useChatPage() {
         // non-turn issues (attachments, session expired, validation, etc.).
         setError(null);
 
-        if (activeSession && (text.trim() || hasAttachments) && !pageLeaving) {
+        if (activeSession && (text.trim() || promptId) && !pageLeaving) {
           storeFailedChatTurn(activeSession.id, {
             code,
             error: message,
-            hasAttachments: hasAttachments || undefined,
+            promptId,
             text,
           });
         }
@@ -2012,7 +2036,10 @@ export function useChatPage() {
         const prompt = findFailedRetryPrompt(messages, message);
 
         const promptHasAttachments = Boolean(
-          prompt?.images?.length || prompt?.documents?.length
+          prompt?.promptId ||
+          prompt?.images?.length ||
+          prompt?.imageAttachments?.length ||
+          prompt?.documents?.length
         );
 
         if (!(prompt && (prompt.content.trim() || promptHasAttachments))) {
@@ -2023,32 +2050,57 @@ export function useChatPage() {
 
         setBranchingMessageId(message.id);
         setError(null);
+        const loadId = sessionLoadRef.current;
+        const sendRevision = sendRevisionRef.current;
 
         try {
           let files: FileUIPart[] = [];
           let reuseSavedPrompt = false;
 
           if (promptHasAttachments) {
-            // The server keeps a failed prompt with its files, and a text
-            // resend answers it. Only a prompt it never saved needs the files.
-            const saved = session
-              ? chatMessagesToListItems(
-                  (await client.getSessionMessages(session.id)).messages
-                ).at(-1)
-              : undefined;
+            const history = session
+              ? (await client.getSessionMessages(session.id)).messages
+              : [];
+
+            if (
+              sessionLoadRef.current !== loadId ||
+              sendRevisionRef.current !== sendRevision
+            ) {
+              return;
+            }
+
+            const saved = history.at(-1);
 
             const savedMatchesPrompt =
               saved?.role === "user" &&
-              saved.content === prompt.content &&
-              (prompt.content.trim() !== "" ||
-                Boolean(saved.images?.length || saved.documents?.length));
+              (prompt.promptId
+                ? saved.promptId === prompt.promptId
+                : !saved.promptId &&
+                  prompt.content.trim() &&
+                  stripImageDescriptionsFromDisplayText(saved.content) ===
+                    prompt.content);
+
+            if (
+              session &&
+              prompt.promptId &&
+              !savedMatchesPrompt &&
+              history.some(
+                (item) =>
+                  item.role === "user" && item.promptId === prompt.promptId
+              )
+            ) {
+              clearFailedChatTurn(session.id);
+              await resumeSession(profileId, session.id);
+
+              return;
+            }
 
             if (savedMatchesPrompt) {
               reuseSavedPrompt = true;
             } else {
               const resend = failedPromptFiles(prompt);
 
-              if (!resend) {
+              if (!resend?.length) {
                 setError("Attach the files again to retry.");
 
                 return;
@@ -2066,13 +2118,21 @@ export function useChatPage() {
             initialMessages: messagesWithoutFailedTurn(messages, message, {
               keepPrompt: reuseSavedPrompt,
             }),
+            promptId: prompt.promptId,
             reuseSavedPrompt,
             sessionOverride: session ?? undefined,
           });
         } catch (err) {
-          setError(formatError(err));
+          if (
+            sessionLoadRef.current === loadId &&
+            sendRevisionRef.current === sendRevision
+          ) {
+            setError(formatError(err));
+          }
         } finally {
-          setBranchingMessageId(null);
+          if (sessionLoadRef.current === loadId) {
+            setBranchingMessageId(null);
+          }
         }
 
         return;
@@ -2094,7 +2154,15 @@ export function useChatPage() {
 
       await branchAndSendPrompt(prompt, prompt.content, message.id);
     },
-    [branchAndSendPrompt, busy, messages, profileId, sendMessage, session]
+    [
+      branchAndSendPrompt,
+      busy,
+      messages,
+      profileId,
+      resumeSession,
+      sendMessage,
+      session,
+    ]
   );
 
   /** Resend an edited user message; the reply is regenerated from it. */

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import type { SendMessageInput } from "@nakama/core";
 import { createInMemoryDatabaseAdapter } from "@nakama/db";
 import { AgentService } from "../../services/agent-service";
 import { sessionTurnRegistry } from "../../services/session-turn-registry";
@@ -168,6 +169,122 @@ describe("POST /v1/sessions/:id/messages", () => {
 
     return { body: await response.json(), response, started };
   }
+
+  test("retries only the requested saved prompt through HTTP", async () => {
+    const databaseAdapter = createInMemoryDatabaseAdapter();
+    const agent = new AgentService(null, null, databaseAdapter);
+    const { app } = createMinimalHonoApp({ agent, databaseAdapter });
+
+    const { email, password } = await seedOrgAdmin(databaseAdapter, {
+      orgId: ORG,
+      profileId: "profile_stop",
+      userId: "user_stop",
+    });
+
+    const auth = await loginUserSession(app, email, password, ORG);
+
+    const sessionId = await agent.createSession(
+      ORG,
+      "web",
+      "profile_stop",
+      "user_stop"
+    );
+
+    const payload = {
+      content: [
+        {
+          data: "bm90ZXM=",
+          filename: "notes.txt",
+          mediaType: "text/plain",
+          type: "document",
+        },
+      ],
+      promptId: "saved-prompt",
+      role: "user",
+    };
+
+    await databaseAdapter.appendMessagesForSession(sessionId, [
+      {
+        createdAt: new Date().toISOString(),
+        id: "msg_saved",
+        payload,
+        seq: 0,
+        sessionId,
+      },
+    ]);
+
+    const send = (input: SendMessageInput) =>
+      app.fetch(
+        new Request(`http://localhost:4310/v1/sessions/${sessionId}/messages`, {
+          body: JSON.stringify(input),
+          headers: auth.headers({
+            "Content-Type": "application/json",
+            "X-CSRF-Token": auth.csrfToken,
+          }),
+          method: "POST",
+        })
+      );
+
+    const questionnaire = {
+      id: "existing",
+      questions: [],
+      title: "Existing questions",
+    };
+
+    await databaseAdapter.updateSessionQuestionnaire(sessionId, questionnaire);
+
+    expect(
+      (await send({ message: "", retryPromptId: "different-prompt" })).status
+    ).toBe(409);
+    expect(await databaseAdapter.getSessionQuestionnaire(sessionId)).toEqual(
+      questionnaire
+    );
+    expect(
+      (await send({ message: "", retryPromptId: "saved-prompt" })).status
+    ).toBe(200);
+    expect(
+      (await send({ message: "", retryPromptId: "saved-prompt" })).status
+    ).toBe(409);
+    expect(
+      (
+        await send({
+          documents: [
+            {
+              data: "bm90ZXM=",
+              filename: "notes.txt",
+              mediaType: "text/plain",
+            },
+          ],
+          message: "",
+          promptId: "saved-prompt",
+        })
+      ).status
+    ).toBe(409);
+
+    const messages = await databaseAdapter.listMessagesForSession(sessionId);
+    expect(messages.map((entry) => entry.payload)).toEqual([
+      payload,
+      expect.objectContaining({ role: "assistant" }),
+    ]);
+
+    expect(
+      (
+        await send({
+          documents: [
+            { data: "bmV3", filename: "new.txt", mediaType: "text/plain" },
+          ],
+          message: "",
+          promptId: "new-prompt",
+        })
+      ).status
+    ).toBe(200);
+
+    const next = await databaseAdapter.listMessagesForSession(sessionId);
+    expect(next.at(-2)?.payload).toMatchObject({
+      promptId: "new-prompt",
+      role: "user",
+    });
+  });
 
   test("an origin the server cannot vouch for still runs the turn", async () => {
     const warn = spyOn(console, "warn").mockImplementation(() => undefined);

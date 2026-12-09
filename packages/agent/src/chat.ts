@@ -18,6 +18,7 @@ import type {
   ToolDefinition,
 } from "@nakama/core";
 import {
+  CHAT_RETRY_PROMPT_UNAVAILABLE_CODE,
   createId,
   MODEL_CONNECTION_CLOSED_MESSAGE,
   NakamaApiError,
@@ -590,38 +591,71 @@ async function sendMessage(
     whatsappMessage?: ToolContext["whatsappMessage"];
   }
 ): Promise<string> {
-  let userContent = normalizeUserContent(
-    input.message,
-    input.images,
-    input.documents
-  );
+  options.signal?.throwIfAborted();
 
-  if (options.preprocessUserContent) {
-    userContent = await options.preprocessUserContent(userContent);
+  const last = history.at(-1);
+  const unanswered = last?.role === "user" ? last : undefined;
+  const promptId = input.retryPromptId ?? input.promptId;
+
+  const saved =
+    promptId && unanswered?.promptId === promptId ? unanswered : undefined;
+
+  if (
+    promptId &&
+    !saved &&
+    (input.retryPromptId ||
+      history.some(
+        (message) => message.role === "user" && message.promptId === promptId
+      ))
+  ) {
+    throw new NakamaApiError(
+      "This message is no longer waiting for a reply.",
+      409,
+      undefined,
+      undefined,
+      { code: CHAT_RETRY_PROMPT_UNAVAILABLE_CODE }
+    );
+  }
+
+  let userContent = saved?.content;
+
+  if (userContent === undefined) {
+    userContent = normalizeUserContent(
+      input.message,
+      input.images,
+      input.documents
+    );
+
+    if (options.preprocessUserContent) {
+      userContent = await options.preprocessUserContent(userContent);
+      options.signal?.throwIfAborted();
+    }
+
+    // Older clients retry saved prompts by resending the text.
+    const legacyResend =
+      unanswered &&
+      !promptId &&
+      !unanswered.promptId &&
+      (unanswered.content === userContent ||
+        (Array.isArray(unanswered.content) &&
+          !Array.isArray(userContent) &&
+          userContent.trim() !== "" &&
+          getUserMessageText(unanswered.content) === userContent.trim()));
+
+    if (legacyResend) {
+      userContent = unanswered.content;
+    } else {
+      const message: ChatMessage = { content: userContent, role: "user" };
+
+      if (promptId) {
+        message.promptId = promptId;
+      }
+
+      history.push(message);
+    }
   }
 
   const userMessage = getUserMessageText(userContent);
-  const unanswered = history.at(-1);
-
-  // A failed turn leaves its prompt saved with no reply. Sending the same
-  // text again (Retry) answers that prompt instead of saving a second copy.
-  // A prompt saved with attachments matches on its text (including empty when
-  // the prompt only sent files): the resend carries text only, and the saved
-  // prompt still holds the files.
-  const isResendOfUnanswered =
-    unanswered?.role === "user" &&
-    (unanswered.content === userContent ||
-      (Array.isArray(unanswered.content) &&
-        !Array.isArray(userContent) &&
-        getUserMessageText(unanswered.content) === userContent.trim()));
-
-  if (isResendOfUnanswered) {
-    // The rest of the turn reads the attachments from the saved prompt.
-    userContent = unanswered.content;
-  } else {
-    history.push({ content: userContent, role: "user" });
-  }
-
   await options.onUserMessage?.();
 
   const multimodalTurn =

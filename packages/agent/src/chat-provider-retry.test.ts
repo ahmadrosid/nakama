@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 import type {
   ChatCompletionResult,
   GenerateChatInput,
@@ -444,7 +444,7 @@ describe("agent chat provider retry", () => {
     ]);
   });
 
-  test("an empty resend of a failed attachment-only prompt reuses the prompt and its file", async () => {
+  test("attachment-only Retry only reuses the requested unanswered prompt", async () => {
     const rateLimited = new NakamaApiError(
       "OpenRouter request failed (429): Provider returned error",
       502
@@ -466,17 +466,74 @@ describe("agent chat provider retry", () => {
     ];
 
     await expect(
-      session.sendStream({ documents, message: "" }, { onChunk() {} })
+      session.sendStream(
+        { documents, message: "", promptId: "saved-prompt" },
+        { onChunk() {} }
+      )
     ).rejects.toBeInstanceOf(NakamaApiError);
 
-    await session.sendStream("", { onChunk() {} });
+    await expect(
+      session.sendStream(
+        { message: "", retryPromptId: "other-prompt" },
+        { onChunk() {} }
+      )
+    ).rejects.toMatchObject({ status: 409 });
+    await session.sendStream(
+      { message: "", retryPromptId: "saved-prompt" },
+      { onChunk() {} }
+    );
+    await expect(
+      session.sendStream(
+        { message: "", retryPromptId: "saved-prompt" },
+        { onChunk() {} }
+      )
+    ).rejects.toMatchObject({ status: 409 });
 
     expect(session.getHistory()).toEqual([
       {
         content: [{ ...documents[0]!, type: "document" }],
+        promptId: "saved-prompt",
         role: "user",
       },
       { content: "Recovered", role: "assistant" },
+    ]);
+  });
+
+  test("an aborted prompt cannot start a turn after preprocessing finishes", async () => {
+    const { provider } = createFlakyProvider([], ["New reply"]);
+    const preprocessed = Promise.withResolvers<string>();
+    const controller = new AbortController();
+    const onUserMessage = mock(async () => undefined);
+
+    const session = createAgentChatSession(
+      { provider },
+      {
+        preprocessUserContent: (content) =>
+          content === "Old prompt"
+            ? preprocessed.promise
+            : Promise.resolve(content),
+      }
+    );
+
+    const aborted = session.sendStream(
+      "Old prompt",
+      { onChunk() {} },
+      {
+        onUserMessage,
+        signal: controller.signal,
+      }
+    );
+
+    controller.abort();
+
+    await session.sendStream("New prompt", { onChunk() {} });
+    preprocessed.resolve("Old prompt");
+
+    await expect(aborted).rejects.toMatchObject({ name: "AbortError" });
+    expect(onUserMessage).not.toHaveBeenCalled();
+    expect(session.getHistory()).toEqual([
+      { content: "New prompt", role: "user" },
+      { content: "New reply", role: "assistant" },
     ]);
   });
 

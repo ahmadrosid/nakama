@@ -935,6 +935,7 @@ type OutgoingMessageOptions = {
     mediaType: string;
     description?: string | null;
   }>;
+  promptId?: string;
   questionnaireAnswers?: AgentQuestionAnswer[];
 };
 
@@ -953,6 +954,7 @@ function buildOutgoingUserMessage(
         ? options.imageAttachments
         : undefined,
     images: images.length > 0 ? images : undefined,
+    promptId: options.promptId,
     questionnaireAnswers:
       options.questionnaireAnswers && options.questionnaireAnswers.length > 0
         ? options.questionnaireAnswers

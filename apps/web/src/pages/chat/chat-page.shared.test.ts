@@ -148,12 +148,13 @@ describe("appendFailedTurnIfNeeded", () => {
         },
       ],
       historyIndex: 0,
+      promptId: "notes-prompt",
     });
 
     const next = appendFailedTurnIfNeeded([saved], {
       code: "chatgpt_sign_in_expired",
       error: "Sign-in expired",
-      hasAttachments: true,
+      promptId: "notes-prompt",
       text: "",
     });
 
@@ -167,13 +168,35 @@ describe("appendFailedTurnIfNeeded", () => {
     });
   });
 
+  test("keeps the caption and failure when the attachment prompt was never saved", () => {
+    const previous = user("Look at this", {
+      historyIndex: 0,
+      promptId: "older-prompt",
+    });
+
+    const messages = appendFailedTurnIfNeeded([previous], {
+      code: "chatgpt_sign_in_expired",
+      error: "Sign-in expired",
+      promptId: "unsaved-prompt",
+      text: "Look at this",
+    });
+
+    expect(messages).toHaveLength(3);
+    expect(messages[1]).toMatchObject({
+      content: "Look at this",
+      promptId: "unsaved-prompt",
+      role: "user",
+    });
+    expect(messages[2]?.failedCode).toBe("chatgpt_sign_in_expired");
+  });
+
   test("ignores an empty-text failed turn when the attachment prompt is not in history", () => {
     const messages = [user("earlier", { historyIndex: 0 })];
 
     expect(
       appendFailedTurnIfNeeded(messages, {
         error: "429",
-        hasAttachments: true,
+        promptId: "notes-prompt",
         text: "",
       })
     ).toBe(messages);
@@ -270,21 +293,21 @@ describe("failed chat turn storage", () => {
     });
   });
 
-  test("round-trips an attachment-only failed turn when hasAttachments is set", () => {
+  test("round-trips an attachment-only failed turn with its prompt ID", () => {
     withLocalStorage(() => {
       const sessionId = `session_att_${Date.now()}`;
 
       storeFailedChatTurn(sessionId, {
         code: "chatgpt_sign_in_expired",
         error: "Session expired",
-        hasAttachments: true,
+        promptId: "notes-prompt",
         text: "",
       });
 
       expect(readFailedChatTurn(sessionId)).toEqual({
         code: "chatgpt_sign_in_expired",
         error: "Session expired",
-        hasAttachments: true,
+        promptId: "notes-prompt",
         text: "",
       });
     });

@@ -1,10 +1,15 @@
 import { expect, type Mock, spyOn, test } from "bun:test";
 import { NakamaClient, type StreamHandlers } from "@nakama/client";
 import {
+  CHAT_RETRY_PROMPT_UNAVAILABLE_CODE,
   CHATGPT_SIGN_IN_EXPIRED_CODE,
   NakamaApiError,
 } from "@nakama/core/api-error";
-import type { AgentChannel, ChatMessage } from "@nakama/core/contract";
+import type {
+  AgentChannel,
+  ChatMessage,
+  DocumentAttachment,
+} from "@nakama/core/contract";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
@@ -291,10 +296,12 @@ async function renderChatPage({
   activeTurn = false,
   initialEntry,
   messagesFor,
+  textOnlyModel = false,
 }: {
   /** The server says a turn is still running in every chat. */
   activeTurn?: boolean;
   initialEntry: string;
+  textOnlyModel?: boolean;
   messagesFor: (id: string) => {
     channel: AgentChannel;
     messages: ChatMessage[];
@@ -330,7 +337,7 @@ async function renderChatPage({
     spyOn(client, "getSessionMessages").mockImplementation(async (id) => ({
       ...messagesFor(id),
       messageMeta: [],
-      model: null,
+      model: textOnlyModel ? "or1::text-model" : null,
       questionnaire: null,
       todos: [],
     })),
@@ -366,7 +373,23 @@ async function renderChatPage({
                 error: null,
                 health: null,
                 loading: false,
-                models: null,
+                models: textOnlyModel
+                  ? {
+                      currentProviderId: "or1",
+                      displayName: "OpenRouter",
+                      models: [
+                        {
+                          id: "text-model",
+                          name: "Text model",
+                          provider: "openrouter",
+                          providerId: "or1",
+                          supportsVision: false,
+                        },
+                      ],
+                      provider: "openrouter",
+                      providers: [],
+                    }
+                  : null,
               }}
             >
               <Routes>
@@ -1867,7 +1890,10 @@ test("text typed while the first send makes the chat stays in the composer", asy
  */
 function createHeldSessions() {
   const sends: {
-    documentCount: number;
+    documents: DocumentAttachment[];
+    imageCount: number;
+    promptId?: string;
+    retryPromptId?: string;
     handlers?: StreamHandlers;
     message: string;
     reply: PromiseWithResolvers<string>;
@@ -1884,11 +1910,15 @@ function createHeldSessions() {
         spyOn(chat, "sendStream").mockImplementation((input, handlers) => {
           const reply = Promise.withResolvers<string>();
           sends.push({
-            documentCount:
-              input instanceof Object ? (input.documents?.length ?? 0) : 0,
+            documents: input instanceof Object ? (input.documents ?? []) : [],
             handlers: handlers instanceof Function ? undefined : handlers,
             message: input instanceof Object ? input.message : input,
+            imageCount:
+              input instanceof Object ? (input.images?.length ?? 0) : 0,
+            promptId: input instanceof Object ? input.promptId : undefined,
             reply,
+            retryPromptId:
+              input instanceof Object ? input.retryPromptId : undefined,
             sessionId: id,
           });
 
@@ -2150,6 +2180,7 @@ test.each([
                 type: "document_ref",
               },
             ],
+            promptId: sessions.sends[0]?.promptId,
             role: "user",
           },
         ];
@@ -2169,7 +2200,7 @@ test.each([
 
       expect(chat.page.error).toBeNull();
       expect(
-        sessions.sends.map((entry) => [entry.message, entry.documentCount])
+        sessions.sends.map((entry) => [entry.message, entry.documents.length])
       ).toEqual([
         ["read this", 1],
         ["read this", resentDocuments],
@@ -2219,6 +2250,7 @@ test.each([
                 type: "document_ref",
               },
             ],
+            promptId: sessions.sends[0]?.promptId,
             role: "user",
           },
         ];
@@ -2238,7 +2270,7 @@ test.each([
 
       expect(chat.page.error).toBeNull();
       expect(
-        sessions.sends.map((entry) => [entry.message, entry.documentCount])
+        sessions.sends.map((entry) => [entry.message, entry.documents.length])
       ).toEqual([
         ["", 1],
         ["", resentDocuments],
@@ -2260,23 +2292,293 @@ test.each([
   }
 );
 
-test("a failed attachment-only turn keeps its failure and code after reload when saved by server", async () => {
+const IMAGE_DATA =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMBAO+aHrkAAAAASUVORK5CYII=";
+
+const IMAGE_FILE = {
+  filename: "image.png",
+  mediaType: "image/png",
+  type: "file" as const,
+  url: `data:image/png;base64,${IMAGE_DATA}`,
+};
+
+test.each([false, true])(
+  "retries an image-only prompt on a text model (reopened saved chat: %s)",
+  async (savedAndReopened) => {
+    const sessions = createHeldSessions();
+    let history: ChatMessage[] = [];
+
+    const chat = await renderChatPage({
+      initialEntry: "/chat/default/source",
+      messagesFor: (id) => ({
+        channel: "web",
+        messages: id === "source" ? history : [],
+      }),
+      textOnlyModel: true,
+    });
+
+    try {
+      let send!: Promise<void>;
+      await act(async () => {
+        send = chat.page.sendMessage("", [IMAGE_FILE]);
+      });
+      await flush();
+      expect(chat.page.messages[0]?.imageAttachments).toHaveLength(1);
+
+      if (savedAndReopened) {
+        history = [
+          {
+            content: [
+              {
+                data: IMAGE_DATA,
+                description: "A dot",
+                mediaType: "image/png",
+                type: "image",
+              },
+            ],
+            promptId: sessions.sends[0]?.promptId,
+            role: "user",
+          },
+        ];
+      }
+
+      await act(async () => {
+        sessions.sends[0]!.reply.reject(
+          new NakamaApiError("Sign-in expired", 401, undefined, undefined, {
+            code: CHATGPT_SIGN_IN_EXPIRED_CODE,
+          })
+        );
+        await send;
+      });
+
+      if (savedAndReopened) {
+        await chat.navigate("/chat/default/other");
+        await flush();
+        await chat.navigate("/chat/default/source");
+        await flush();
+      }
+
+      const failed = chat.page.messages.at(-1)!;
+      expect(failed.failedCode).toBe(CHATGPT_SIGN_IN_EXPIRED_CODE);
+      await act(async () => {
+        void chat.page.handleTryAgainMessage(failed);
+      });
+      await flush();
+
+      expect(sessions.sends.map((entry) => entry.imageCount)).toEqual([
+        1,
+        savedAndReopened ? 0 : 1,
+      ]);
+
+      if (savedAndReopened) {
+        expect(sessions.sends[1]?.retryPromptId).toBe(
+          sessions.sends[0]?.promptId
+        );
+      }
+
+      await act(async () => {
+        sessions.sends[1]!.reply.resolve("reply");
+      });
+      await flush();
+    } finally {
+      clearFailedChatTurn("source");
+      await chat.restore();
+      sessions.restore();
+    }
+  }
+);
+
+test("Retry uploads the failed document when history only has an earlier unanswered document", async () => {
   const sessions = createHeldSessions();
 
   const history: ChatMessage[] = [
     {
       content: [
         {
-          attachmentId: "att_1",
-          filename: "notes.txt",
+          attachmentId: "att_first",
+          filename: "first.txt",
           mediaType: "text/plain",
           size: 5,
           type: "document_ref",
         },
       ],
+      promptId: "first-prompt",
       role: "user",
     },
   ];
+
+  const chat = await renderChatPage({
+    initialEntry: "/chat/default/source",
+    messagesFor: (id) => ({
+      channel: "web",
+      messages: id === "source" ? history : [],
+    }),
+  });
+
+  try {
+    let send!: Promise<void>;
+    await act(async () => {
+      send = chat.page.sendMessage("", [NOTES_FILE]);
+    });
+    await flush();
+
+    await act(async () => {
+      sessions.sends[0]!.reply.reject(new Error("Failed before save"));
+      await send;
+    });
+
+    await act(async () => {
+      void chat.page.handleTryAgainMessage(chat.page.messages.at(-1)!);
+    });
+    await flush();
+
+    expect(
+      sessions.sends.map((entry) =>
+        entry.documents.map((file) => file.filename)
+      )
+    ).toEqual([["notes.txt"], ["notes.txt"]]);
+    expect(sessions.sends[0]?.promptId).toBeTruthy();
+    expect(sessions.sends[1]?.promptId).toBe(sessions.sends[0]?.promptId);
+    expect(sessions.sends[1]?.retryPromptId).toBeUndefined();
+
+    await act(async () => {
+      sessions.sends[1]!.reply.reject(new Error("Failed before save again"));
+    });
+    await flush();
+    await chat.navigate("/chat/default/other");
+    await flush();
+    await chat.navigate("/chat/default/source");
+    await flush();
+
+    expect(chat.page.messages).toHaveLength(1);
+    expect(chat.page.messages[0]?.documents?.[0]?.filename).toBe("first.txt");
+  } finally {
+    clearFailedChatTurn("source");
+    await chat.restore();
+    sessions.restore();
+  }
+});
+
+test.each(["answered", "conflicted", "switched"] as const)(
+  "Retry does not restore stale attachment state (%s)",
+  async (outcome) => {
+    const sessions = createHeldSessions();
+    let history: ChatMessage[] = [];
+
+    const chat = await renderChatPage({
+      initialEntry: "/chat/default/source",
+      messagesFor: (id) => ({
+        channel: "web",
+        messages: id === "source" ? history : [],
+      }),
+    });
+
+    try {
+      let send!: Promise<void>;
+      await act(async () => {
+        send = chat.page.sendMessage("", [NOTES_FILE]);
+      });
+      await flush();
+
+      await act(async () => {
+        sessions.sends[0]!.reply.reject(new Error("Connection closed"));
+        await send;
+      });
+
+      history = [
+        {
+          content: [
+            {
+              attachmentId: "att_1",
+              filename: "notes.txt",
+              mediaType: "text/plain",
+              size: 5,
+              type: "document_ref",
+            },
+          ],
+          promptId: sessions.sends[0]?.promptId,
+          role: "user",
+        },
+        { content: "Saved reply", role: "assistant" },
+      ];
+
+      const response = await client.getSessionMessages("source");
+
+      if (outcome === "conflicted") {
+        response.messages = history.slice(0, 1);
+      }
+
+      const pending = Promise.withResolvers<typeof response>();
+      spyOn(client, "getSessionMessages").mockImplementationOnce(
+        () => pending.promise
+      );
+
+      let retry!: Promise<void>;
+      await act(async () => {
+        retry = chat.page.handleTryAgainMessage(chat.page.messages.at(-1)!);
+      });
+      await flush();
+
+      if (outcome === "switched") {
+        await chat.navigate("/chat/default/other");
+        await flush();
+      }
+
+      await act(async () => pending.resolve(response));
+      await flush();
+
+      if (outcome === "conflicted") {
+        expect(sessions.sends[1]?.retryPromptId).toBe(
+          sessions.sends[0]?.promptId
+        );
+
+        await act(async () => {
+          sessions.sends[1]!.reply.reject(
+            new NakamaApiError(
+              "This message is no longer waiting for a reply.",
+              409,
+              undefined,
+              undefined,
+              {
+                code: CHAT_RETRY_PROMPT_UNAVAILABLE_CODE,
+              }
+            )
+          );
+        });
+        await flush();
+      }
+
+      expect(sessions.sends).toHaveLength(outcome === "conflicted" ? 2 : 1);
+      await retry;
+      expect(chat.page.branchingMessageId).toBeNull();
+      expect(chat.page.messages.some((message) => message.failed)).toBe(false);
+
+      if (outcome !== "switched") {
+        expect(chat.page.messages.at(-1)?.content).toBe("Saved reply");
+      }
+    } finally {
+      clearFailedChatTurn("source");
+      await chat.restore();
+      sessions.restore();
+    }
+  }
+);
+
+test("a failed attachment-only turn keeps its failure and code after reload when saved by server", async () => {
+  const sessions = createHeldSessions();
+
+  const prompt: ChatMessage = {
+    content: [
+      {
+        attachmentId: "att_1",
+        filename: "notes.txt",
+        mediaType: "text/plain",
+        size: 5,
+        type: "document_ref",
+      },
+    ],
+    role: "user",
+  };
 
   const first = await renderChatPage({
     initialEntry: "/chat/default/source",
@@ -2301,6 +2603,7 @@ test("a failed attachment-only turn keeps its failure and code after reload when
       await send;
     });
 
+    prompt.promptId = sessions.sends[0]?.promptId;
     storedTurn = window.localStorage.getItem("nakama:failed-chat-turn:source");
     expect(storedTurn).not.toBeNull();
   } finally {
@@ -2311,7 +2614,7 @@ test("a failed attachment-only turn keeps its failure and code after reload when
 
   const reloaded = await renderChatPage({
     initialEntry: "/chat/default/source",
-    messagesFor: () => ({ channel: "web", messages: history }),
+    messagesFor: () => ({ channel: "web", messages: [prompt] }),
   });
 
   try {

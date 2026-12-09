@@ -374,7 +374,7 @@ export function markStreamingTurnFailed(
   return next;
 }
 
-/** Re-attach a stored failed turn after reload (server history rolls failed sends back). */
+/** File prompts need a matching history entry since the failure marker has no files. */
 export function appendFailedTurnIfNeeded(
   messages: ChatListItem[],
   failed: FailedChatTurn
@@ -385,14 +385,11 @@ export function appendFailedTurnIfNeeded(
 
   const last = messages.at(-1);
 
-  const lastHasAttachments = Boolean(
-    last?.images?.length || last?.documents?.length
-  );
-
   if (
     last?.role === "user" &&
-    last.content === failed.text &&
-    (failed.text.trim() !== "" || lastHasAttachments)
+    (failed.promptId
+      ? last.promptId === failed.promptId
+      : !last.promptId && failed.text.trim() && last.content === failed.text)
   ) {
     return [
       ...messages,
@@ -400,7 +397,11 @@ export function appendFailedTurnIfNeeded(
     ];
   }
 
-  if (!failed.text.trim()) {
+  if (
+    !failed.text.trim() ||
+    (failed.promptId &&
+      messages.some((message) => message.promptId === failed.promptId))
+  ) {
     return messages;
   }
 
@@ -409,6 +410,7 @@ export function appendFailedTurnIfNeeded(
     {
       content: failed.text,
       id: createClientId(),
+      promptId: failed.promptId,
       role: "user",
     },
     buildFailedAssistantMessage(failed.error, failed.code),
@@ -434,15 +436,13 @@ export function findFailedRetryPrompt(
   );
 }
 
-/**
- * The attachments of a prompt this page sent, ready to send again. Null when
- * one came from server history, which shows it by id and holds no bytes here.
- */
+/** History can refer to files whose bytes are unavailable on this page. */
 export function failedPromptFiles(prompt: ChatListItem): FileUIPart[] | null {
   const files: FileUIPart[] = [];
 
   for (const attachment of [
     ...(prompt.images ?? []),
+    ...(prompt.imageAttachments ?? []),
     ...(prompt.documents ?? []),
   ]) {
     if (!attachment.url?.startsWith("data:")) {
