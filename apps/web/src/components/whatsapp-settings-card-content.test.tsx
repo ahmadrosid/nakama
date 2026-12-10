@@ -1,6 +1,10 @@
-import { afterEach, expect, mock, spyOn, test } from "bun:test";
+import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 import type { WhatsAppConversation } from "@nakama/core";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  notifyManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import { act, type ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
@@ -38,6 +42,14 @@ function authContextForTest(
     user: null,
   };
 }
+
+// A query result that lands between tests renders outside act(). React then
+// schedules work that can run after the test DOM is gone.
+notifyManager.setNotifyFunction((notify) => act(notify));
+
+afterAll(() => {
+  notifyManager.setNotifyFunction((notify) => notify());
+});
 
 const cleanups: Array<() => void> = [];
 

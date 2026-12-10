@@ -153,6 +153,8 @@ export interface ValidateAutomationDeliveryOptions {
   orgId: string;
   /** Destination already stored for this automation, if any. */
   previousDelivery?: AutomationDelivery;
+  /** Profile that owned `previousDelivery`. Approval does not move to another bot. */
+  previousProfileId?: string;
   profileId?: string;
 }
 
@@ -162,9 +164,13 @@ export interface ValidateAutomationDeliveryOptions {
  */
 function hasSameDeliveryDestination(
   delivery: AutomationDelivery,
-  previous: AutomationDelivery | undefined
+  options: ValidateAutomationDeliveryOptions
 ): boolean {
+  const previous = options.previousDelivery;
+
   return (
+    options.previousProfileId !== undefined &&
+    options.previousProfileId === options.profileId &&
     previous?.channel === delivery.channel &&
     previous.chatId === delivery.chatId &&
     previous.channelId === delivery.channelId
@@ -187,8 +193,7 @@ export async function validateAutomationDelivery(
   const isApprover = canApproveAutomationDeliveryDestination(options.access);
 
   const mayOverrideDestination =
-    isApprover ||
-    hasSameDeliveryDestination(delivery, options.previousDelivery);
+    isApprover || hasSameDeliveryDestination(delivery, options);
 
   if (delivery.channel === "telegram") {
     const config = await loadTelegramConfigFile(owner);
