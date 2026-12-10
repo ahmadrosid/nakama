@@ -7534,21 +7534,23 @@ export class AgentService {
     }
 
     const session = createAgentChatSession(harness, {
-      archiveHistory: async (history) => {
-        if (this.sessions.peek(sessionId) !== persistedSession) {
-          throw new Error("Session changed during compaction. Try again.");
-        }
+      archiveHistory: cognito
+        ? undefined
+        : async (history) => {
+            if (this.sessions.peek(sessionId) !== persistedSession) {
+              throw new Error("Session changed during compaction. Try again.");
+            }
 
-        const recovery = await archiveSessionHistory(
-          this.db,
-          orgId,
-          sessionId,
-          history
-        );
+            const recovery = await archiveSessionHistory(
+              this.db,
+              orgId,
+              sessionId,
+              history
+            );
 
-        // The note names read_session_history, so a chat without it gets none.
-        return withPlatformGroups ? recovery : "";
-      },
+            // The note names read_session_history, so a chat without it gets none.
+            return withPlatformGroups ? recovery : "";
+          },
       channel,
       compaction,
       enableToolLoop: true,
