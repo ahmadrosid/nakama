@@ -202,6 +202,7 @@ export const queryKeys = {
   webPublicUrl: ["system", "webPublicUrl"] as const,
   webSearchSettings: ["webSearch", "settings"] as const,
   whatsapp: {
+    conversations: ["whatsapp", "conversations"] as const,
     settings: ["whatsapp", "settings"] as const,
   },
   workerLogs: ["workerLogs"] as const,

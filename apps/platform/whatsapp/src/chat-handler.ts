@@ -42,9 +42,11 @@ import {
   DEFAULT_WHATSAPP_REQUIRE_GROUP_MENTION,
   hasActivePairingCode,
   looksLikePairingCode,
+  whatsAppUserDigits,
 } from "@nakama/core/whatsapp-config";
 import {
   downloadContentFromMessage,
+  isPnUser,
   type WASocket,
 } from "@whiskeysockets/baileys";
 import type { WhatsAppAuthStore } from "./auth-store";
@@ -95,6 +97,8 @@ const ALREADY_LINKED_REPLY = "This number is already linked.";
  * senders who are not paired or allowlisted have a ceiling.
  */
 const MAX_OPEN_ACCESS_TURNS = 5;
+
+const MAX_CHAT_SESSION_HISTORY = 25;
 
 const OPEN_ACCESS_BUSY_REPLY = "I am busy now. Send your message again soon.";
 
@@ -412,6 +416,21 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
         return;
       }
 
+      // A private chat can arrive under a hidden id. Keep the number WhatsApp
+      // sent with it, so the conversation list can show who wrote. A chat
+      // with yourself is the linked number's own chat.
+      let phoneJids: readonly string[] = inbound.senderJids;
+
+      if (isGroup) {
+        phoneJids = [];
+      } else if (inbound.fromMe) {
+        phoneJids = inbound.me ? [inbound.me.id] : [];
+      }
+
+      const phone = whatsAppUserDigits(
+        phoneJids.find((phoneJid) => isPnUser(phoneJid)) ?? ""
+      );
+
       openAccessTurns += stranger ? 1 : 0;
 
       try {
@@ -431,7 +450,8 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
             isGroup,
             senderJid: inbound.senderJid,
             senderJids: inbound.senderJids,
-          }
+          },
+          phone
         );
       } finally {
         openAccessTurns -= stranger ? 1 : 0;
@@ -615,7 +635,8 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
     conversationKey: string,
     jid: string,
     input: SendMessageInput,
-    whatsappMessage: NonNullable<SendMessageRequest["whatsappMessage"]>
+    whatsappMessage: NonNullable<SendMessageRequest["whatsappMessage"]>,
+    phone: string
   ): Promise<void> {
     const deliveryClient = client.forOrg(
       config.owner?.orgId ??
@@ -625,7 +646,14 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
     );
 
     const session = await resolveSession(conversationKey);
-    const profileId = sessionStore.get(conversationKey)?.profileId;
+    const record = sessionStore.get(conversationKey);
+    const profileId = record?.profileId;
+
+    if (record && phone && record.phone !== phone) {
+      sessionStore.set(conversationKey, { ...record, phone });
+      await sessionStore.save();
+    }
+
     const socket = getSocket();
 
     const typingLoop = createTypingLoop(async () => {
@@ -915,9 +943,7 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
               session.profileId === profileId
           )
         ) {
-          sessionStore.delete(jid);
-          await sessionStore.save();
-
+          // The record stays, so the new session joins this chat's history.
           return createAndBindSession(jid, profileId);
         }
       }
@@ -955,9 +981,21 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
       profileId: resolvedProfileId,
     });
 
+    const existing = sessionStore.get(jid);
+
     sessionStore.set(jid, {
+      phone: existing?.phone,
       profileId: resolvedProfileId,
       sessionId: session.id,
+      // Earlier sessions of this chat, for the conversation list.
+      sessionIds: [
+        ...(existing?.profileId === resolvedProfileId
+          ? (existing.sessionIds ?? [existing.sessionId]).filter(
+              (id) => id !== session.id
+            )
+          : []),
+        session.id,
+      ].slice(-MAX_CHAT_SESSION_HISTORY),
       updatedAt: new Date().toISOString(),
     });
     sessionStore.setHotSession(jid, session);
@@ -1004,8 +1042,10 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
     }
 
     sessionStore.set(conversationKey, {
-      profileId: existing.profileId,
-      sessionId: existing.sessionId,
+      ...existing,
+      artifactShareUrls: undefined,
+      deliverableArtifacts: undefined,
+      openQuestions: undefined,
       updatedAt: new Date().toISOString(),
     });
     await sessionStore.save();
