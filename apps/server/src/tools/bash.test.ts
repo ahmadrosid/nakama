@@ -878,6 +878,11 @@ describe("bash tool Nakama state guard", () => {
       "echo {0..9}{0..9}{0..9}{0..9}",
       // `..` climb that lands back on the state dir
       `cat ${root}/orgs/org_test/profiles/p1/../../../../${head}*/${leaf}`,
+      // glob or brace on a secret name: the name patterns only see literal text
+      `cat ${root}/config.in[i]`,
+      `cat ${root}/config.{ini,x}`,
+      `cat ${root}/local-auth-toke?`,
+      `cat ${root}/data/sqlite/nakama.sqli?e`,
     ];
 
     for (const command of commands) {
@@ -930,6 +935,14 @@ describe("bash tool Nakama state guard", () => {
 
     expect(listed.exitCode).toBe(0);
     expect(listed.stdout).toContain("report.md");
+
+    const braced = await runBash(
+      { command: "cat {notes1.txt,report.md}" },
+      context
+    );
+
+    expect(braced.exitCode).toBe(0);
+    expect(braced.stdout).toBe("one\nmd\n");
 
     // A relative multi-level glob resolves against the cwd, so it stays inside
     // the workspace instead of drawing the OTHER_WORKSPACE refusal.

@@ -337,6 +337,10 @@ function refuseNakamaStateAccess(
     for (const alt of hasGlob && hasGlobChars(exp)
       ? expandBraces(exp)
       : [exp]) {
+      if (alt !== exp) {
+        checkLiteral(alt);
+      }
+
       for (const dir of cwds) {
         const p = path.resolve(dir, alt);
 
@@ -349,7 +353,8 @@ function refuseNakamaStateAccess(
         } else if (
           rootSegs.some((s) => globWordReachesScope(p, s, exemptDirs))
         ) {
-          reachesConfig = true;
+          // The state patterns test literal text, so `config.in[i]` slips past them.
+          throw new Error(NAKAMA_STATE_REFUSAL);
         }
       }
     }
