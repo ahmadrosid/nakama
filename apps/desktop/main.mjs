@@ -17,15 +17,17 @@ import {
   Menu,
   nativeTheme,
   safeStorage,
+  session,
   shell,
 } from "electron";
 import {
-  clearDesktopConfig,
+  createAskAgain,
   createLocalSignIn,
   ensureDesktopChoice,
   runFirstRun,
-  watchCloudSignOut,
+  watchCloudSignIn,
 } from "./first-run.mjs";
+import { titleBarOverlay, windowFrame } from "./window-frame.mjs";
 
 async function loadDesktopSecretsKey() {
   if (
@@ -461,13 +463,6 @@ export const windowIcon = app.isPackaged
   ? undefined
   : join(import.meta.dirname, "../web/public/icons/icon-512-v2.png");
 
-// The web app draws its own 40px title bar. Overlay colors follow its
-// --sidebar and --muted-foreground tokens so the native buttons blend in.
-const titleBarOverlay = () =>
-  nativeTheme.shouldUseDarkColors
-    ? { color: "#111113", height: 40, symbolColor: "#a1a1aa" }
-    : { color: "#fafafa", height: 40, symbolColor: "#737373" };
-
 export async function createWindow(url, { show = true } = {}) {
   const origin = new URL(serverUrl(url)).origin;
 
@@ -479,14 +474,7 @@ export async function createWindow(url, { show = true } = {}) {
     minWidth: 720,
     show,
     title: "Nakama",
-    ...(process.platform === "darwin" && {
-      titleBarStyle: "hiddenInset",
-      trafficLightPosition: { x: 14, y: 14 },
-    }),
-    ...(process.platform === "win32" && {
-      titleBarOverlay: titleBarOverlay(),
-      titleBarStyle: "hidden",
-    }),
+    ...windowFrame(),
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
@@ -575,16 +563,25 @@ export async function createWindow(url, { show = true } = {}) {
   return window;
 }
 
+// A run from source never uses the key or data of an installed app.
+export function desktopIdentity(isPackaged) {
+  const dev = isPackaged ? "" : " Dev";
+
+  return {
+    dataDirName: isPackaged ? ".nakama-desktop" : ".nakama-desktop-dev",
+    name: `Nakama${dev}`,
+    userDataName: `Nakama Desktop Electron${dev}`,
+  };
+}
+
 if (!process.argv.includes("--smoke-test")) {
   let localServer;
   let quitting = false;
   let recovery = null;
   let started = false;
-  app.setName("Nakama");
-  app.setPath(
-    "userData",
-    join(app.getPath("appData"), "Nakama Desktop Electron")
-  );
+  const identity = desktopIdentity(app.isPackaged);
+  app.setName(identity.name);
+  app.setPath("userData", join(app.getPath("appData"), identity.userDataName));
 
   if (app.requestSingleInstanceLock()) {
     app.on("second-instance", () => {
@@ -604,7 +601,7 @@ if (!process.argv.includes("--smoke-test")) {
           return createWindow(serverUrl(process.env.NAKAMA_DESKTOP_URL));
         }
 
-        const dataDir = join(app.getPath("home"), ".nakama-desktop");
+        const dataDir = join(app.getPath("home"), identity.dataDirName);
         const legacyDataDir = join(app.getPath("userData"), "server");
 
         try {
@@ -651,12 +648,14 @@ if (!process.argv.includes("--smoke-test")) {
         const firstRun = () =>
           runFirstRun({
             BrowserWindow,
+            frame: windowFrame(),
             ipcMain,
             openExternal: (url) => shell.openExternal(url),
             preload: join(import.meta.dirname, "preload.cjs"),
             signIn: createLocalSignIn({
               dataDir,
               serverUrl: localServer.url,
+              session: session.defaultSession,
             }),
             userDataDir,
           });
@@ -669,35 +668,23 @@ if (!process.argv.includes("--smoke-test")) {
         });
 
         const window = await createWindow(chatUrl);
-        let asking = false;
 
-        const askAgain = async () => {
-          if (asking || window.isDestroyed()) {
-            return;
-          }
-
-          asking = true;
-          window.hide();
-
-          try {
-            await clearDesktopConfig(userDataDir);
-            await firstRun();
-            await window.loadURL(chatUrl);
-            window.show();
-          } catch (error) {
+        const askAgain = createAskAgain({
+          chatUrl,
+          firstRun,
+          onFail: (error) => {
             if (error.message !== "first-run-closed") {
               dialog.showErrorBox("Cannot open Nakama", error.message);
             }
 
             app.quit();
-          } finally {
-            asking = false;
-          }
-        };
+          },
+          userDataDir,
+          window,
+        });
 
-        // After Sign out, ask again on the first launch page.
-        watchCloudSignOut(window.webContents.session, localServer.url, () => {
-          void askAgain();
+        watchCloudSignIn(window.webContents, localServer.url, (signIn) => {
+          void askAgain(signIn);
         });
 
         return window;

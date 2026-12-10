@@ -42,9 +42,11 @@ import {
   DEFAULT_WHATSAPP_REQUIRE_GROUP_MENTION,
   hasActivePairingCode,
   looksLikePairingCode,
+  whatsAppUserDigits,
 } from "@nakama/core/whatsapp-config";
 import {
   downloadContentFromMessage,
+  isPnUser,
   type WASocket,
 } from "@whiskeysockets/baileys";
 import type { WhatsAppAuthStore } from "./auth-store";
@@ -89,6 +91,21 @@ const LINK_IN_PRIVATE_REPLY =
   "This WhatsApp number is not linked yet. Open a private chat with this account and send your pairing code from Integrations → WhatsApp.";
 
 const ALREADY_LINKED_REPLY = "This number is already linked.";
+
+/**
+ * An open number admits any sender, so the turns that run at one time for
+ * senders who are not paired or allowlisted have a ceiling.
+ */
+const MAX_OPEN_ACCESS_TURNS = 5;
+
+const MAX_CHAT_SESSION_HISTORY = 25;
+
+const OPEN_ACCESS_BUSY_REPLY = "I am busy now. Send your message again soon.";
+
+/** Commands a sender admitted only by `allow_anyone` can run in their chat. */
+const OPEN_ACCESS_COMMANDS = new Set(["/help", "/start", "/new", "/clear"]);
+
+let openAccessTurns = 0;
 
 const PAIRING_PROMPT =
   "Welcome to Nakama.\n\n" +
@@ -206,6 +223,8 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
       let stopAuthorized =
         inbound.fromMe ||
         authStore.isAuthorized(stopSenderJids) ||
+        // An open number lets a stranger stop the turn in their own chat only.
+        (!isGroup && authStore.getConfig()?.allowAnyone === true) ||
         stopSenderJids.some((senderJid) =>
           isWhatsAppBotAddress(senderJid, inbound.me)
         );
@@ -236,12 +255,30 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
       const senderJids = [...inbound.senderJids];
       const pairingText = isGroup ? stripWhatsAppBotMention(trimmed) : trimmed;
 
-      let authorized =
+      const known =
         inbound.fromMe ||
         authStore.isAuthorized(senderJids) ||
         senderJids.some((senderJid) =>
           isWhatsAppBotAddress(senderJid, inbound.me)
         );
+
+      // Admitted only by the open number. Private chats only: groups keep
+      // their own allowUnpairedGroupMembers rule.
+      const stranger =
+        !(known || isGroup) && authStore.getConfig()?.allowAnyone === true;
+
+      // An open number must still pair a phone that sends a live code.
+      if (
+        stranger &&
+        looksLikePairingCode(pairingText) &&
+        hasActivePairingCode(authStore.getConfig())
+      ) {
+        await handlePairing(jid, trimmed);
+
+        return;
+      }
+
+      let authorized = known || stranger;
 
       if (!authorized && isGroup) {
         const resolvedSenderJids = await resolveGroupSenderJids(
@@ -297,7 +334,7 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
         return;
       }
 
-      if (looksLikePairingCode(pairingText)) {
+      if (!stranger && looksLikePairingCode(pairingText)) {
         await sendText(jid, ALREADY_LINKED_REPLY);
 
         return;
@@ -352,7 +389,19 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
       }
 
       if (trimmed.startsWith("/")) {
+        if (stranger && !OPEN_ACCESS_COMMANDS.has(command ?? "")) {
+          await sendText(jid, "Unknown command. Try /help");
+
+          return;
+        }
+
         await handleCommand(conversationKey, channelOrgKey, jid, trimmed);
+
+        return;
+      }
+
+      if (stranger && openAccessTurns >= MAX_OPEN_ACCESS_TURNS) {
+        await sendText(jid, OPEN_ACCESS_BUSY_REPLY);
 
         return;
       }
@@ -367,24 +416,46 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
         return;
       }
 
-      await handleChatMessage(
-        conversationKey,
-        jid,
-        {
-          message: withGroupContext(
-            withQuotedContext(attachUserText, inbound.quotedText),
-            isGroup
-          ),
-          ...mediaInput?.input,
-        },
-        {
-          chatJid: jid,
-          fromMe: inbound.fromMe,
-          isGroup,
-          senderJid: inbound.senderJid,
-          senderJids: inbound.senderJids,
-        }
+      // A private chat can arrive under a hidden id. Keep the number WhatsApp
+      // sent with it, so the conversation list can show who wrote. A chat
+      // with yourself is the linked number's own chat.
+      let phoneJids: readonly string[] = inbound.senderJids;
+
+      if (isGroup) {
+        phoneJids = [];
+      } else if (inbound.fromMe) {
+        phoneJids = inbound.me ? [inbound.me.id] : [];
+      }
+
+      const phone = whatsAppUserDigits(
+        phoneJids.find((phoneJid) => isPnUser(phoneJid)) ?? ""
       );
+
+      openAccessTurns += stranger ? 1 : 0;
+
+      try {
+        await handleChatMessage(
+          conversationKey,
+          jid,
+          {
+            message: withGroupContext(
+              withQuotedContext(attachUserText, inbound.quotedText),
+              isGroup
+            ),
+            ...mediaInput?.input,
+          },
+          {
+            chatJid: jid,
+            fromMe: inbound.fromMe,
+            isGroup,
+            senderJid: inbound.senderJid,
+            senderJids: inbound.senderJids,
+          },
+          phone
+        );
+      } finally {
+        openAccessTurns -= stranger ? 1 : 0;
+      }
     });
   };
 
@@ -564,7 +635,8 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
     conversationKey: string,
     jid: string,
     input: SendMessageInput,
-    whatsappMessage: NonNullable<SendMessageRequest["whatsappMessage"]>
+    whatsappMessage: NonNullable<SendMessageRequest["whatsappMessage"]>,
+    phone: string
   ): Promise<void> {
     const deliveryClient = client.forOrg(
       config.owner?.orgId ??
@@ -574,7 +646,14 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
     );
 
     const session = await resolveSession(conversationKey);
-    const profileId = sessionStore.get(conversationKey)?.profileId;
+    const record = sessionStore.get(conversationKey);
+    const profileId = record?.profileId;
+
+    if (record && phone && record.phone !== phone) {
+      sessionStore.set(conversationKey, { ...record, phone });
+      await sessionStore.save();
+    }
+
     const socket = getSocket();
 
     const typingLoop = createTypingLoop(async () => {
@@ -864,9 +943,7 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
               session.profileId === profileId
           )
         ) {
-          sessionStore.delete(jid);
-          await sessionStore.save();
-
+          // The record stays, so the new session joins this chat's history.
           return createAndBindSession(jid, profileId);
         }
       }
@@ -904,9 +981,21 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
       profileId: resolvedProfileId,
     });
 
+    const existing = sessionStore.get(jid);
+
     sessionStore.set(jid, {
+      phone: existing?.phone,
       profileId: resolvedProfileId,
       sessionId: session.id,
+      // Earlier sessions of this chat, for the conversation list.
+      sessionIds: [
+        ...(existing?.profileId === resolvedProfileId
+          ? (existing.sessionIds ?? [existing.sessionId]).filter(
+              (id) => id !== session.id
+            )
+          : []),
+        session.id,
+      ].slice(-MAX_CHAT_SESSION_HISTORY),
       updatedAt: new Date().toISOString(),
     });
     sessionStore.setHotSession(jid, session);
@@ -953,8 +1042,10 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
     }
 
     sessionStore.set(conversationKey, {
-      profileId: existing.profileId,
-      sessionId: existing.sessionId,
+      ...existing,
+      artifactShareUrls: undefined,
+      deliverableArtifacts: undefined,
+      openQuestions: undefined,
       updatedAt: new Date().toISOString(),
     });
     await sessionStore.save();
@@ -1143,6 +1234,7 @@ function isStopCommand(text: string): boolean {
 }
 
 export function resetChatLocksForTests(): void {
+  openAccessTurns = 0;
   chatLock.resetForTests();
 }
 

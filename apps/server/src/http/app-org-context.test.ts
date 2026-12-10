@@ -496,3 +496,161 @@ test("the desktop's Cloud status works for a local token in two or more orgs", a
   expect(status.status).toBe(200);
   expect(await status.json()).toMatchObject({ otherProviders: 1 });
 });
+
+test("Nakama Desktop makes the first person from the Cloud sign-in", async () => {
+  const options = createServerOptions();
+  const cloud = { hasAccount: true };
+
+  options.agent.nakamaCloudStatus = () => ({
+    account: cloud.hasAccount ? "ada@example.com" : null,
+    cloudUrl: "https://withnakama.com",
+    needsSignIn: false,
+    orgName: "Ada & Co",
+    otherProviders: 0,
+    signedIn: true,
+  });
+
+  await seedLocalClientUser(options.databaseAdapter);
+
+  const app = createHonoApp(options);
+  const headers = { Authorization: `Bearer ${await loadLocalAuthToken()}` };
+
+  const ask = () =>
+    app.fetch(
+      new Request("http://localhost:4310/v1/nakama-cloud/session", {
+        headers,
+        method: "POST",
+      })
+    );
+
+  const desktop = process.env.NAKAMA_DESKTOP;
+
+  try {
+    process.env.NAKAMA_DESKTOP = "1";
+
+    cloud.hasAccount = false;
+    expect((await ask()).status).toBe(409);
+    expect(await options.databaseAdapter.countHumanUsers()).toBe(0);
+    cloud.hasAccount = true;
+
+    const response = await ask();
+
+    const cookie = response.headers
+      .getSetCookie()
+      .map((value) => value.split(";")[0])
+      .join("; ");
+
+    const me = await app.fetch(
+      new Request("http://localhost:4310/v1/auth/me", { headers: { cookie } })
+    );
+
+    expect(response.status).toBe(204);
+    expect(await me.json()).toMatchObject({ email: "ada@example.com" });
+    expect(await options.databaseAdapter.countHumanUsers()).toBe(1);
+    expect(
+      await options.databaseAdapter.getOrganizationBySlug("ada-co")
+    ).toMatchObject({ name: "Ada & Co" });
+
+    // The second call signs the same person in and makes nobody new.
+    expect((await ask()).status).toBe(204);
+    expect(await options.databaseAdapter.countHumanUsers()).toBe(1);
+  } finally {
+    if (desktop === undefined) {
+      delete process.env.NAKAMA_DESKTOP;
+    } else {
+      process.env.NAKAMA_DESKTOP = desktop;
+    }
+  }
+});
+
+test("Nakama Desktop signs its window in only for one password-only person signed in to Cloud", async () => {
+  const options = createServerOptions();
+  const cloud = { needsSignIn: false, signedIn: true };
+
+  options.agent.nakamaCloudStatus = () => ({
+    account: "ada@example.com",
+    cloudUrl: "https://withnakama.com",
+    orgName: null,
+    otherProviders: 0,
+    ...cloud,
+  });
+
+  await seedLocalClientUser(options.databaseAdapter);
+  await createPlatformAdminUser(
+    options.databaseAdapter,
+    options.authService,
+    "ada@example.com"
+  );
+
+  const app = createHonoApp(options);
+  const headers = { Authorization: `Bearer ${await loadLocalAuthToken()}` };
+
+  const ask = () =>
+    app.fetch(
+      new Request("http://localhost:4310/v1/nakama-cloud/session", {
+        headers,
+        method: "POST",
+      })
+    );
+
+  const ada = await options.databaseAdapter.getUserByEmail("ada@example.com");
+
+  const setMfa = (enabled: boolean) =>
+    options.databaseAdapter.updateUserMfa(
+      ada?.id ?? "",
+      {
+        enabled,
+        mfaTotpLastStep: null,
+        pendingTotpSecretEnc: null,
+        totpSecretEnc: enabled ? "secret" : null,
+      },
+      new Date().toISOString()
+    );
+
+  const desktop = process.env.NAKAMA_DESKTOP;
+
+  try {
+    delete process.env.NAKAMA_DESKTOP;
+    expect((await ask()).status).toBe(404);
+    process.env.NAKAMA_DESKTOP = "1";
+
+    cloud.signedIn = false;
+    expect((await ask()).status).toBe(409);
+    cloud.signedIn = true;
+
+    cloud.needsSignIn = true;
+    expect((await ask()).status).toBe(409);
+    cloud.needsSignIn = false;
+
+    await setMfa(true);
+    expect((await ask()).status).toBe(409);
+    await setMfa(false);
+
+    const response = await ask();
+
+    const cookie = response.headers
+      .getSetCookie()
+      .map((value) => value.split(";")[0])
+      .join("; ");
+
+    const me = await app.fetch(
+      new Request("http://localhost:4310/v1/auth/me", { headers: { cookie } })
+    );
+
+    expect(response.status).toBe(204);
+    expect(await me.json()).toMatchObject({ email: "ada@example.com" });
+
+    await createPlatformAdminUser(
+      options.databaseAdapter,
+      options.authService,
+      "grace@example.com"
+    );
+    expect((await ask()).status).toBe(409);
+  } finally {
+    if (desktop === undefined) {
+      delete process.env.NAKAMA_DESKTOP;
+    } else {
+      process.env.NAKAMA_DESKTOP = desktop;
+    }
+  }
+});

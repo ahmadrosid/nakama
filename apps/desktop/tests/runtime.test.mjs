@@ -16,12 +16,13 @@ mock.module("electron", () => ({
     getSelectedStorageBackend: () => "mock",
     isEncryptionAvailable: () => true,
   },
+  session: {},
   shell: {},
 }));
 
 process.argv.push("--smoke-test");
 
-const { startLocalServer } = await import("../main.mjs");
+const { desktopIdentity, startLocalServer } = await import("../main.mjs");
 
 process.argv.pop();
 
@@ -76,4 +77,19 @@ test("a missing runtime rejects instead of hanging", async () => {
   await expect(
     startLocalServer(join(root, "missing"), join(root, "missing-data"))
   ).rejects.toThrow();
+});
+
+test("a run from source shares no name or folder with an installed app", () => {
+  const installed = desktopIdentity(true);
+  const source = desktopIdentity(false);
+
+  expect(installed).toEqual({
+    dataDirName: ".nakama-desktop",
+    name: "Nakama",
+    userDataName: "Nakama Desktop Electron",
+  });
+
+  for (const key of Object.keys(installed)) {
+    expect(source[key]).not.toBe(installed[key]);
+  }
 });

@@ -30,6 +30,7 @@ import {
   encryptWebhookSecret,
   enrichAutomation,
   isRunAtDue,
+  nextRunAsUserId,
   scopeToolLimit,
   toRunRecord,
   updatedToolLimit,
@@ -97,8 +98,19 @@ export class AutomationService {
   }> {
     const automations = await this.store.listForOrg(orgId);
 
+    const members = new Set(
+      (await this.db.listOrgMembers(orgId)).map((member) => member.userId)
+    );
+
+    // A person who left the org lends nothing, so the page sees nobody.
     const enriched = await Promise.all(
-      automations.map((automation) => this.enrichAutomation(automation))
+      automations.map(async (automation) => ({
+        ...(await this.enrichAutomation(automation)),
+        runAsUserId:
+          automation.runAsUserId && members.has(automation.runAsUserId)
+            ? automation.runAsUserId
+            : null,
+      }))
     );
 
     const unread = userId
@@ -287,15 +299,14 @@ export class AutomationService {
 
       const prompt = input.prompt?.trim() || existing.prompt;
 
-      // Whoever changes what a run does lends their Composio sign-ins, so
-      // nobody can steer another person's accounts. A pause, rename, or new
-      // schedule keeps the current person. The runner saves with no access.
-      const steers =
-        prompt !== existing.prompt ||
-        profileId !== existing.profileId ||
-        JSON.stringify(delivery) !== JSON.stringify(existing.delivery) ||
-        limitChanged ||
-        (trigger.type === "webhook" && existing.trigger.type !== "webhook");
+      const runAsUserId = await nextRunAsUserId(
+        this.db,
+        orgId,
+        existing,
+        { delivery, limitChanged, profileId, prompt, trigger },
+        input.runAsMe,
+        access
+      );
 
       const updated: StoredAutomation = {
         ...existing,
@@ -305,8 +316,7 @@ export class AutomationService {
         name: input.name?.trim() || existing.name,
         profileId,
         prompt,
-        runAsUserId:
-          access && steers ? (access.userId ?? null) : existing.runAsUserId,
+        runAsUserId,
         toolLimit,
         trigger,
         updatedAt: new Date().toISOString(),

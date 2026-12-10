@@ -1,3 +1,4 @@
+import { CHATGPT_SIGN_IN_EXPIRED_CODE } from "@nakama/core/api-error";
 import { Button } from "@nakama/ui/button";
 import {
   Dialog,
@@ -63,8 +64,14 @@ import { WorkspaceFilePreview } from "@/components/chat/workspace-file-preview";
 import { CodingAgentCommandLogo } from "@/components/coding-agent-logos";
 import { PluginSurface } from "@/components/PluginSurface";
 import { ProfileAvatar } from "@/components/ProfileAvatar";
+import { ProviderReconnectDialog } from "@/components/settings/provider-instance-dialogs";
+import { CHATGPT_SIGN_IN } from "@/components/subscription-sign-in.shared";
 import { useAuth } from "@/context/use-auth";
 import { useTheme } from "@/context/use-theme";
+import {
+  useProvidersQuery,
+  useUpdateProviderMutation,
+} from "@/hooks/use-app-queries";
 import { useOrgPlugins } from "@/hooks/use-plugins";
 import { useRafCoalescedValue } from "@/hooks/use-raf-coalesced-value";
 import { isArtifactMetaSidecarTool } from "@/lib/chat-artifacts";
@@ -101,7 +108,7 @@ import { isRunWorkflowTool } from "@/lib/chat-stream-workflow";
 import { client, formatError } from "@/lib/client";
 import { formatElapsedSeconds, useElapsedSeconds } from "@/lib/elapsed-time";
 import { readString } from "@/lib/json-readers";
-import { groupPath } from "@/lib/navigation";
+import { groupPath, PAGE_PATHS } from "@/lib/navigation";
 import { findPluginTool } from "@/lib/plugin-runtime";
 import { splitStreamingMarkdown } from "@/lib/streaming-markdown-seal";
 
@@ -163,13 +170,102 @@ export function AssistantTurnSegmentView({
   );
 }
 
+const PRIMARY_ACTION_CLASS =
+  "h-9 rounded-[10px] bg-foreground px-3.5 text-background hover:bg-foreground/85";
+
+function failedTurnSummary(signInExpired: boolean, canReconnect: boolean) {
+  if (canReconnect) {
+    return "The ChatGPT sign-in expired. Reconnect, or switch to another model.";
+  }
+
+  return signInExpired
+    ? "The ChatGPT sign-in expired. Ask an admin to reconnect it, or switch to another model."
+    : "Something went wrong while writing the reply. Retry, or switch to another model.";
+}
+
+/**
+ * Lets a platform admin sign in to ChatGPT again from the failed turn. The
+ * server allows this for platform admins only, so no one else gets the button.
+ */
+function ReconnectChatgptButton({
+  onReconnected,
+}: {
+  /** Not set when a retry is not allowed now. */
+  onReconnected?: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [dialogError, setDialogError] = useState<string | null>(null);
+  const { data, isPending } = useProvidersQuery();
+  const updateProvider = useUpdateProviderMutation();
+
+  const chatgptProviders =
+    data?.providers.filter((provider) => provider.type === "chatgpt") ?? [];
+
+  const instance =
+    chatgptProviders.length === 1 ? chatgptProviders[0] : undefined;
+
+  // The error does not name its provider. With no single ChatGPT provider (or
+  // a list that did not load), the admin reconnects the correct one in Settings.
+  if (!(isPending || instance)) {
+    return (
+      <Button
+        className={PRIMARY_ACTION_CLASS}
+        nativeButton={false}
+        render={<Link to={PAGE_PATHS.providers} />}
+      >
+        Reconnect ChatGPT
+      </Button>
+    );
+  }
+
+  return (
+    <>
+      <Button
+        className={PRIMARY_ACTION_CLASS}
+        disabled={isPending}
+        onClick={() => {
+          setDialogError(null);
+          setOpen(true);
+        }}
+        type="button"
+      >
+        Reconnect ChatGPT
+      </Button>
+      {instance ? (
+        <ProviderReconnectDialog
+          busy={updateProvider.isPending}
+          dialogError={dialogError}
+          instance={instance}
+          onConnected={(chatgptOAuth) => {
+            updateProvider.mutate(
+              { providerId: instance.id, request: { chatgptOAuth } },
+              {
+                onError: (error) => setDialogError(formatError(error)),
+                onSuccess: () => {
+                  setOpen(false);
+                  onReconnected?.();
+                },
+              }
+            );
+          }}
+          onOpenChange={setOpen}
+          open={open}
+          signIn={CHATGPT_SIGN_IN}
+        />
+      ) : null}
+    </>
+  );
+}
+
 function FailedTurnNotice({
+  code,
   error,
   modelLabel,
   onRetry,
   onSwitchModel,
   retryDisabled,
 }: {
+  code?: string;
   error: string;
   modelLabel?: string | null;
   onRetry?: () => void;
@@ -177,6 +273,9 @@ function FailedTurnNotice({
   retryDisabled: boolean;
 }) {
   const [detailsOpen, setDetailsOpen] = useState(true);
+  const { user } = useAuth();
+  const signInExpired = code === CHATGPT_SIGN_IN_EXPIRED_CODE;
+  const canReconnect = signInExpired && user?.isPlatformAdmin === true;
 
   return (
     <div className="flex w-full min-w-0 items-start gap-3" role="alert">
@@ -189,17 +288,26 @@ function FailedTurnNotice({
             The reply stopped before it finished
           </p>
           <p className="text-muted-foreground text-sm leading-relaxed">
-            Something went wrong while writing the reply. Retry, or switch to
-            another model.
+            {failedTurnSummary(signInExpired, canReconnect)}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {canReconnect ? (
+            <ReconnectChatgptButton
+              onReconnected={retryDisabled ? undefined : onRetry}
+            />
+          ) : null}
           {onRetry ? (
             <Button
-              className="h-9 rounded-[10px] bg-foreground px-3.5 text-background hover:bg-foreground/85"
+              className={
+                canReconnect
+                  ? "h-9 rounded-[10px] px-3.5"
+                  : PRIMARY_ACTION_CLASS
+              }
               disabled={retryDisabled}
               onClick={onRetry}
               type="button"
+              variant={canReconnect ? "outline" : "default"}
             >
               <Rotate02Icon aria-hidden className="size-3.5" />
               Retry
@@ -314,6 +422,7 @@ function AssistantTextContent({
   if (message.failed) {
     return (
       <FailedTurnNotice
+        code={message.failedCode}
         error={content || "The model did not respond."}
         modelLabel={modelLabel}
         onRetry={onRetry}

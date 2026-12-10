@@ -68,6 +68,7 @@ import type {
   ListSessionsResponse,
   ListSkillsResponse,
   ListToolsResponse,
+  ListWhatsAppConversationsResponse,
   LoadedAttachmentBytes,
   ModelsResponse,
   MoveProfileRequest,
@@ -134,6 +135,7 @@ import type {
   VisionSettingsResponse,
   WebSearchProvider,
   WebSearchSettingsResponse,
+  WhatsAppConversation,
   WhatsAppSettingsResponse,
   XaiOAuthCredentials,
 } from "@nakama/core";
@@ -248,6 +250,7 @@ import {
   type ChannelOwner,
   isChannelOwner,
 } from "@nakama/core/channel-config-shared";
+import { ChannelSessionStore } from "@nakama/core/channel-session-store";
 import {
   commandCodeModelSupportsVision,
   defaultDiscoveryBaseUrl,
@@ -256,6 +259,10 @@ import {
 import { convertDocxToMarkdown } from "@nakama/core/docx-text";
 import { readTextIfExists } from "@nakama/core/fs";
 import { canAccessSuperNakamaProfile } from "@nakama/core/profiles";
+import {
+  getWhatsAppConfigDir,
+  whatsAppUserDigits,
+} from "@nakama/core/whatsapp-config";
 import {
   type DatabaseAdapter,
   mergeWorkspaceSettings,
@@ -493,6 +500,9 @@ const MAX_CHILD_SESSIONS = 5;
 /** How often the desktop reloads the team's model list from Nakama Cloud. */
 const NAKAMA_CLOUD_MODELS_TTL_MS = 5 * 60 * 1000;
 
+/** Most WhatsApp sessions one conversations request reads. */
+const MAX_WHATSAPP_CONVERSATION_SESSIONS = 500;
+
 type ChatProfileAccess = Pick<
   CreateSessionOptions,
   "excludeSuperNakama" | "isPlatformAdmin" | "orgRole"
@@ -723,7 +733,10 @@ export class AgentService {
     );
     this.orgMemoryTools = createOrgMemoryTools(this.getOrgMemoryService());
     this._providerConfigured =
-      isProviderConfigured(userConfig) && provider !== null;
+      isProviderConfigured(userConfig) &&
+      (provider !== null ||
+        (this.nakamaCloud !== null &&
+          getActiveProviderInstance(userConfig)?.type === "nakama_cloud"));
   }
 
   private llmTurnQuotaCheckerFor(orgId: string | undefined) {
@@ -2122,6 +2135,131 @@ export class AgentService {
     return loadWhatsAppSettingsPublic(orgId);
   }
 
+  /**
+   * WhatsApp chats grouped by the number that wrote in. Only the worker's
+   * chat file knows which number a session belongs to.
+   */
+  async listWhatsAppConversations(
+    owner: ChannelOwner,
+    access: ChatProfileAccess
+  ): Promise<ListWhatsAppConversationsResponse> {
+    this.assertChatProfileAccess(
+      await this.requireProfile(owner.orgId, owner.profileId),
+      access
+    );
+
+    const store = new ChannelSessionStore(
+      join(getWhatsAppConfigDir(owner), "chat-sessions.json")
+    );
+
+    try {
+      await store.load();
+    } catch (error) {
+      console.error("Could not read the WhatsApp chat file:", error);
+
+      throw new NakamaApiError(
+        "The WhatsApp conversation list could not be read.",
+        500
+      );
+    }
+
+    const settings = await loadWhatsAppSettingsPublic(owner);
+
+    // ISO timestamps sort as plain strings.
+    const newestFirst = (a: { updatedAt: string }, b: { updatedAt: string }) =>
+      Number(a.updatedAt < b.updatedAt) - Number(a.updatedAt > b.updatedAt);
+
+    const lookup = {
+      sharedChannels: SHARED_HISTORY_CHANNELS,
+      userId: access.user?.id ?? "",
+    };
+
+    // One read gets the newest open chats. A read by id scans all the
+    // agent's WhatsApp chats, so it is kept for the ids this read misses: a
+    // closed chat, or one older than the page.
+    const recent = new Map(
+      (
+        await this.db.listSessionSummaries(owner.profileId, ["whatsapp"], {
+          ...lookup,
+          limit: MAX_WHATSAPP_CONVERSATION_SESSIONS,
+        })
+      ).map((session) => [session.id, session])
+    );
+
+    const conversations = new Map<string, WhatsAppConversation>();
+    const listed = new Set<string>();
+    let truncated = false;
+
+    for (const [jid, record] of store
+      .entries()
+      .sort(([, a], [, b]) => newestFirst(a, b))) {
+      const group = jid.endsWith("@g.us");
+
+      let phone: string | null = null;
+
+      if (!group) {
+        phone =
+          record.phone ||
+          (jid.endsWith("@s.whatsapp.net") ? whatsAppUserDigits(jid) : "") ||
+          null;
+      }
+
+      const id = phone ?? jid;
+
+      const conversation = conversations.get(id) ?? {
+        group,
+        id,
+        name: phone ? settings.allowedPhoneDetails[phone]?.name || null : null,
+        phone,
+        sessions: [],
+      };
+
+      for (const sessionId of [
+        record.sessionId,
+        ...(record.sessionIds ?? []).toReversed(),
+      ]) {
+        if (listed.has(sessionId)) {
+          continue;
+        }
+
+        if (listed.size >= MAX_WHATSAPP_CONVERSATION_SESSIONS) {
+          truncated = true;
+          break;
+        }
+
+        listed.add(sessionId);
+
+        const session =
+          recent.get(sessionId) ??
+          (
+            await this.db.listSessionSummaries(owner.profileId, ["whatsapp"], {
+              ...lookup,
+              sessionId,
+            })
+          )[0];
+
+        if (session) {
+          conversation.sessions.push(toSessionSummary(session));
+        }
+      }
+
+      if (conversation.sessions.length > 0) {
+        conversations.set(id, conversation);
+      }
+    }
+
+    for (const conversation of conversations.values()) {
+      conversation.sessions.sort(newestFirst);
+    }
+
+    return {
+      conversations: [...conversations.values()].sort((a, b) =>
+        newestFirst(a.sessions[0]!, b.sessions[0]!)
+      ),
+      truncated,
+    };
+  }
+
   async setWhatsAppSettings(
     orgId: ChannelConfigScope,
     input: UpdateWhatsAppSettingsRequest
@@ -2147,6 +2285,10 @@ export class AgentService {
     const save = () =>
       saveWhatsAppConfig(
         {
+          ...(input.allowAnyone !== undefined && {
+            // The route passes the body through, so only a real `true` opens the number.
+            allowAnyone: input.allowAnyone === true,
+          }),
           ...(input.allowedPhones !== undefined && {
             allowedPhones: input.allowedPhones,
           }),

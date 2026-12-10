@@ -27,7 +27,7 @@ import type {
   VisionSettings,
   XaiOAuthCredentials,
 } from "./contract";
-import { ensureDir, readTextOrNull, writeTextFile } from "./fs";
+import { ensureDir, readTextOrNull, withLockFile, writeTextFile } from "./fs";
 import {
   defaultOllamaBaseUrl,
   defaultOllamaLabel,
@@ -230,6 +230,10 @@ export function isProviderConfigured(
 
   if (active.type === "chatgpt") {
     return isChatgptProviderConnected(active);
+  }
+
+  if (active.type === "nakama_cloud") {
+    return Boolean(active.baseUrl?.trim() && active.nakamaCloud);
   }
 
   if (active.type === "openai_compatible") {
@@ -524,7 +528,7 @@ export async function saveUserThinkingSettings(
   const effort = validateThinkingEffort(settings.effort);
   const enabled = settings.enabled;
 
-  await userConfigSaveLock.withLock(getUserConfigPath(), async () => {
+  await withUserConfigSaveLock(async () => {
     const existing = await loadUserConfig();
 
     if (existing) {
@@ -583,7 +587,7 @@ export async function saveUserTimezone(
     throw new NakamaApiError(`Invalid timezone: ${trimmed}`, 400);
   }
 
-  return userConfigSaveLock.withLock(getUserConfigPath(), async () => {
+  return withUserConfigSaveLock(async () => {
     const existing = await loadUserConfig();
 
     if (existing) {
@@ -648,7 +652,7 @@ export async function saveUserWebPublicUrl(
 
   const normalized = normalizeBaseUrl(trimmed);
 
-  return userConfigSaveLock.withLock(getUserConfigPath(), async () => {
+  return withUserConfigSaveLock(async () => {
     const existing = await loadUserConfig();
 
     if (existing) {
@@ -683,12 +687,39 @@ export async function saveUserWebPublicUrl(
 
 // Each save reads the whole file and writes it back. Without this, a save
 // that started from an older read erases a provider saved after that read.
-// shortcut: One process only, same as providerPublicationLock.
 const userConfigSaveLock = createChatLock();
 
+/** A holder only reads and writes local files, so an older lock is from a crash. */
+const CONFIG_LOCK_STALE_MS = 10_000;
+
+const CONFIG_LOCK_WAIT_MS = 15_000;
+
 export function saveUserConfig(config: UserConfig): Promise<void> {
-  return userConfigSaveLock.withLock(getUserConfigPath(), () =>
-    writeUserConfig(config)
+  return withUserConfigSaveLock(() => writeUserConfig(config));
+}
+
+/**
+ * Runs a save that reads the config file and writes it back. The read has to
+ * be inside `fn` too, or the lock covers nothing. Saves in this process run
+ * in order, and a lock file keeps out the CLI and other processes that write
+ * the same file. Do only file work in `fn`: each other save waits for it. The
+ * lock is not re-entrant: `fn` must not call a locked save.
+ */
+export function withUserConfigSaveLock<T>(
+  fn: () => Promise<T>,
+  configPath = getUserConfigPath()
+): Promise<T> {
+  return userConfigSaveLock.withLock(configPath, () =>
+    withLockFile(
+      `${configPath}.lock`,
+      {
+        busy: () =>
+          new NakamaApiError("The config file is busy. Try again.", 503),
+        staleMs: CONFIG_LOCK_STALE_MS,
+        waitMs: CONFIG_LOCK_WAIT_MS,
+      },
+      fn
+    )
   );
 }
 
@@ -707,7 +738,10 @@ async function writeUserConfig(config: UserConfig): Promise<void> {
     ...existingParsed.global,
     default_provider_id: config.defaultProviderId ?? "",
     image_model: config.imageModel ?? "",
-    local_auth_token_hash: config.localAuthTokenHash,
+    // The token rotation owns the hash, so a config built with no hash must
+    // not remove it.
+    local_auth_token_hash:
+      config.localAuthTokenHash ?? existingParsed.global.local_auth_token_hash,
     thinking: thinking.enabled ? "on" : "off",
     thinking_effort: thinking.effort,
     timezone: config.timezone,

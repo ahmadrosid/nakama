@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   derivePluginToolName,
+  type GenerateChatInput,
   getProfileSoulDir,
   PLUGIN_MANIFEST_API_VERSION,
 } from "@nakama/core";
@@ -11,6 +12,7 @@ import {
   createInMemoryDatabaseAdapter,
   seedOrgDefaultProfile,
 } from "@nakama/db";
+import { createTurnTools } from "../../../../packages/agent/src/tool-loop";
 import {
   closePluginPackageRegistry,
   pluginPackage,
@@ -20,6 +22,7 @@ import { startStoppedTurn } from "./agent-service-test-fixtures";
 import { PluginService } from "./plugin-service";
 import { SkillsService } from "./skills-service";
 import {
+  MAX_UPFRONT_PLUGIN_TOOLS,
   pluginActorFromContext,
   resolveProfileStoredTools,
 } from "./tool-resolver";
@@ -34,20 +37,26 @@ export async function run(_input, context) {
 }
 `;
 
-function bundle(): ReturnType<typeof pluginPackage> {
+function bundle(extraActions = 0): ReturnType<typeof pluginPackage> {
+  const action = {
+    access: "member",
+    description: "Write a note",
+    effect: "write",
+    entry: "actions/write.js",
+    exposeAsTool: true,
+    inputSchema: { type: "object" },
+    key: "write",
+  };
+
   return pluginPackage({
     "actions/write.js": ACTION_JS,
     "nakama.plugin.json": JSON.stringify({
       actions: [
-        {
-          access: "member",
-          description: "Write a note",
-          effect: "write",
-          entry: "actions/write.js",
-          exposeAsTool: true,
-          inputSchema: { type: "object" },
-          key: "write",
-        },
+        action,
+        ...Array.from({ length: extraActions }, (_, index) => ({
+          ...action,
+          key: `write_${index}`,
+        })),
       ],
       apiVersion: PLUGIN_MANIFEST_API_VERSION,
       author: "Nakama",
@@ -86,6 +95,114 @@ describe("AgentService plugin capabilities", () => {
     }
 
     await rm(configDir, { force: true, recursive: true });
+  });
+
+  describe("NAKAMA_PLUGIN_TOOLS_UPFRONT", () => {
+    const previous = process.env.NAKAMA_PLUGIN_TOOLS_UPFRONT;
+
+    afterEach(() => {
+      if (previous === undefined) {
+        delete process.env.NAKAMA_PLUGIN_TOOLS_UPFRONT;
+      } else {
+        process.env.NAKAMA_PLUGIN_TOOLS_UPFRONT = previous;
+      }
+    });
+
+    async function enabledNotes(extraActions = 0) {
+      const db = createInMemoryDatabaseAdapter();
+      const profile = await seedOrgDefaultProfile(db, ORG_ID);
+      const plugins = new PluginService(db, configDir);
+
+      await plugins.installPluginPackage(bundle(extraActions));
+      const added = await plugins.addOrgPlugin(ORG_ID, "notes");
+      await plugins.enableOrgPlugin(ORG_ID, "notes", added.revision);
+
+      const tools = (await db.listTools()).filter(
+        (row) => row.pluginId === "notes"
+      );
+
+      return { db, plugins, profile, tools };
+    }
+
+    test("a chat turn sends assigned plugin tools up front only with the switch", async () => {
+      const { db, plugins, profile, tools } = await enabledNotes();
+      const toolName = tools[0]!.name;
+      const agent = new AgentService(null, null, db);
+      agent.setPluginService(plugins);
+
+      let sent: string[] = [];
+
+      const record = (input: GenerateChatInput) => {
+        sent = input.tools?.map((tool) => tool.name) ?? [];
+
+        return Promise.resolve({
+          assistantMessage: { content: "ok", role: "assistant", toolCalls: [] },
+          content: "ok",
+          toolCalls: [],
+        });
+      };
+
+      Object.assign(agent, {
+        _providerConfigured: true,
+        createHarnessForProfile: () => ({
+          provider: {
+            generateChat: record,
+            name: "openai",
+            streamChat: record,
+          },
+        }),
+      });
+
+      const sentInNewSession = async () => {
+        const sessionId = await agent.createSession(ORG_ID, "web", profile.id);
+        const session = await agent.sessions.get(sessionId, ORG_ID);
+        await session!.send({ message: "Write a note" });
+
+        return sent;
+      };
+
+      // Up front does not widen assignments.
+      process.env.NAKAMA_PLUGIN_TOOLS_UPFRONT = "1";
+      expect(await sentInNewSession()).not.toContain(toolName);
+
+      await db.assignToolToProfile(profile.id, tools[0]!.id);
+
+      const upfront = await sentInNewSession();
+      expect(upfront).toContain(toolName);
+      expect(upfront).not.toContain("find_tools");
+
+      delete process.env.NAKAMA_PLUGIN_TOOLS_UPFRONT;
+
+      const deferred = await sentInNewSession();
+      expect(deferred).not.toContain(toolName);
+      expect(deferred).toContain("find_tools");
+    });
+
+    test("a plugin tool list above the cap stays deferred", async () => {
+      const { db, plugins, profile, tools } = await enabledNotes(
+        MAX_UPFRONT_PLUGIN_TOOLS
+      );
+
+      expect(tools.length).toBe(MAX_UPFRONT_PLUGIN_TOOLS + 1);
+
+      for (const tool of tools) {
+        await db.assignToolToProfile(profile.id, tool.id);
+      }
+
+      process.env.NAKAMA_PLUGIN_TOOLS_UPFRONT = "1";
+
+      const names = createTurnTools(
+        await resolveProfileStoredTools(
+          await db.listToolsForProfile(profile.id),
+          db,
+          [],
+          { pluginService: plugins }
+        )
+      ).map((entry) => entry.name);
+
+      expect(names).toContain("find_tools");
+      expect(names).not.toContain(tools[0]!.name);
+    });
   });
 
   test("turn-boundary resolve rebuilds when plugin revision changes and keeps assignments", async () => {

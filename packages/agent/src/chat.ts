@@ -605,11 +605,20 @@ async function sendMessage(
 
   // A failed turn leaves its prompt saved with no reply. Sending the same
   // text again (Retry) answers that prompt instead of saving a second copy.
-  // Only a text prompt can match: a parts array is a new array every send.
+  // A prompt saved with attachments matches on its text: the resend carries
+  // text only, and the saved prompt still holds the files.
   const isResendOfUnanswered =
-    unanswered?.role === "user" && unanswered.content === userContent;
+    unanswered?.role === "user" &&
+    (unanswered.content === userContent ||
+      (Array.isArray(unanswered.content) &&
+        !Array.isArray(userContent) &&
+        userContent.trim() !== "" &&
+        getUserMessageText(unanswered.content) === userContent.trim()));
 
-  if (!isResendOfUnanswered) {
+  if (isResendOfUnanswered) {
+    // The rest of the turn reads the attachments from the saved prompt.
+    userContent = unanswered.content;
+  } else {
     history.push({ content: userContent, role: "user" });
   }
 

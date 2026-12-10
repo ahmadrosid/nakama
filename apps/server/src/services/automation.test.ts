@@ -200,6 +200,56 @@ describe("AutomationService", () => {
     expect(cleared?.runAsUserId).toBe("user_b");
   });
 
+  test("an automation with nobody to run as takes the person who offers", async () => {
+    const db = await createTestDb();
+
+    const service = new AutomationService(db, {
+      getUserTimezone: async () => "UTC",
+    });
+
+    const created = await service.create(ORG_ID, {
+      description: "",
+      name: "Briefing",
+      prompt: "Brief me",
+      trigger: { type: "manual" },
+    });
+
+    const offer = (access?: { orgRole: "member"; userId?: string }) =>
+      service.update(created.id, ORG_ID, { runAsMe: true }, access);
+
+    const runAs = async () =>
+      (await service.get(created.id, ORG_ID))?.runAsUserId;
+
+    const listed = async () =>
+      (await service.listForOrg(ORG_ID)).automations[0]?.runAsUserId;
+
+    // The runner has no person to give.
+    await offer();
+    expect(await runAs()).toBeNull();
+
+    await offer({ orgRole: "member", userId: "user_a" });
+    expect(await runAs()).toBe("user_a");
+
+    await offer({ orgRole: "member" });
+    expect(await runAs()).toBe("user_a");
+
+    await db.upsertOrgMember({
+      createdAt: new Date().toISOString(),
+      orgId: ORG_ID,
+      role: "member",
+      userId: "user_a",
+    });
+    await offer({ orgRole: "member", userId: "user_b" });
+    expect(await runAs()).toBe("user_a");
+    expect(await listed()).toBe("user_a");
+
+    // A person who left the org gives the place up.
+    await db.deleteOrgMember(ORG_ID, "user_a");
+    expect(await listed()).toBeNull();
+    await offer({ orgRole: "member", userId: "user_b" });
+    expect(await runAs()).toBe("user_b");
+  });
+
   test("scopes the tool limit on update", async () => {
     const db = await createTestDb();
     const now = new Date().toISOString();

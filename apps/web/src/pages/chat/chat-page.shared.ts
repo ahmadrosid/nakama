@@ -1,6 +1,7 @@
 import type { AgentChannel, SetupChecklistItem } from "@nakama/core/contract";
 import { parseUserContext } from "@nakama/core/user-context";
 import type { AgentActivity } from "@/components/moodstone";
+import type { FileUIPart } from "@/lib/ai-ui-types";
 import type { ChatListItem, FailedChatTurn } from "@/lib/chat-history";
 import { createClientId } from "@/lib/client-id";
 
@@ -315,10 +316,14 @@ export function editedPromptText(
   return next;
 }
 
-function buildFailedAssistantMessage(error: string): ChatListItem {
+function buildFailedAssistantMessage(
+  error: string,
+  code?: string
+): ChatListItem {
   return {
     content: error,
     failed: true,
+    failedCode: code,
     id: createClientId(),
     role: "assistant",
   };
@@ -327,7 +332,8 @@ function buildFailedAssistantMessage(error: string): ChatListItem {
 /** Convert a live streaming turn into a persistent failed marker. */
 export function markStreamingTurnFailed(
   messages: ChatListItem[],
-  error: string
+  error: string,
+  code?: string
 ): ChatListItem[] {
   const next = messages.map((message) => {
     if (message.role === "tool" && message.toolStatus === "running") {
@@ -350,6 +356,7 @@ export function markStreamingTurnFailed(
         ...message,
         content: error,
         failed: true,
+        failedCode: code,
         streaming: false,
         thinkingStreaming: false,
       };
@@ -361,7 +368,7 @@ export function markStreamingTurnFailed(
   const last = next.at(-1);
 
   if (last?.role === "user") {
-    return [...next, buildFailedAssistantMessage(error)];
+    return [...next, buildFailedAssistantMessage(error, code)];
   }
 
   return next;
@@ -379,7 +386,10 @@ export function appendFailedTurnIfNeeded(
   const last = messages.at(-1);
 
   if (last?.role === "user" && last.content === failed.text) {
-    return [...messages, buildFailedAssistantMessage(failed.error)];
+    return [
+      ...messages,
+      buildFailedAssistantMessage(failed.error, failed.code),
+    ];
   }
 
   return [
@@ -389,7 +399,7 @@ export function appendFailedTurnIfNeeded(
       id: createClientId(),
       role: "user",
     },
-    buildFailedAssistantMessage(failed.error),
+    buildFailedAssistantMessage(failed.error, failed.code),
   ];
 }
 
@@ -410,6 +420,32 @@ export function findFailedRetryPrompt(
       .slice(0, failedIndex)
       .findLast((message) => message.role === "user") ?? null
   );
+}
+
+/**
+ * The attachments of a prompt this page sent, ready to send again. Null when
+ * one came from server history, which shows it by id and holds no bytes here.
+ */
+export function failedPromptFiles(prompt: ChatListItem): FileUIPart[] | null {
+  const files: FileUIPart[] = [];
+
+  for (const attachment of [
+    ...(prompt.images ?? []),
+    ...(prompt.documents ?? []),
+  ]) {
+    if (!attachment.url?.startsWith("data:")) {
+      return null;
+    }
+
+    files.push({
+      filename: "filename" in attachment ? attachment.filename : undefined,
+      mediaType: attachment.mediaType,
+      type: "file",
+      url: attachment.url,
+    });
+  }
+
+  return files;
 }
 
 /**

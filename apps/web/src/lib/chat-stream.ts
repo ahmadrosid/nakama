@@ -747,6 +747,8 @@ export function buildStreamHandlers(
     onContextUsage?: (usage: ChatContextUsage) => void;
     /** Gets the reply the server sends with its done event. */
     onDone?: (reply: string) => void;
+    /** Runs for every ended tool, also when the turn is detached. */
+    onToolEnd?: StreamHandlers["onToolEnd"];
   } = {}
 ): StreamHandlers {
   return {
@@ -824,6 +826,7 @@ export function buildStreamHandlers(
     },
     onTodosUpdated: options.onTodosUpdated,
     onToolEnd: (event) => {
+      options.onToolEnd?.(event);
       setMessages((current) =>
         current.map((message) =>
           message.toolCallId === event.toolCallId
@@ -1010,7 +1013,7 @@ export function composerShelfPanelClass(
   edge: ComposerStackEdge = "start"
 ): string {
   return cn(
-    "relative z-0 mx-auto w-[calc(100%-2.5rem)] shrink-0 overflow-hidden border border-border border-b-0 bg-card shadow-xs",
+    "relative z-0 w-full shrink-0 overflow-hidden border border-border border-b-0 bg-card shadow-xs",
     edge === "start" ? "rounded-t-2xl rounded-b-none" : "rounded-none"
   );
 }

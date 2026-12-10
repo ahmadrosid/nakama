@@ -124,11 +124,11 @@ export function CustomizePage() {
                 <h2 className="type-section-title font-medium text-muted-foreground">
                   {section.title}
                 </h2>
-                <Card className="w-full overflow-hidden shadow-none">
+                <Card className="w-full overflow-hidden border-border dark:border-border/40 shadow-none dark:bg-sidebar">
                   <CardContent className="p-0">
                     <nav
                       aria-label={section.title}
-                      className="divide-y divide-border"
+                      className="divide-y divide-border dark:divide-border/40"
                     >
                       {section.items.map(({ href, icon: Icon, label }) => (
                         <Link

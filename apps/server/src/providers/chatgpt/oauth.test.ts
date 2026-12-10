@@ -144,7 +144,10 @@ describe("fetchChatgptCodexModels", () => {
             return Promise.resolve();
           }
         )
-      ).rejects.toMatchObject({ status: 400 });
+      ).rejects.toMatchObject({
+        code: "chatgpt_sign_in_expired",
+        status: 400,
+      });
       expect(refreshRequests).toBe(1);
       expect(modelRequests).toBe(failure === "refresh rejected" ? 1 : 2);
       expect(saved).toBe(failure === "refresh rejected" ? 0 : 1);

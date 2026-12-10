@@ -9,7 +9,7 @@ import type {
   ThinkingEffort,
 } from "@nakama/core/contract";
 import { isThinkingEffort } from "@nakama/core/thinking-effort";
-import { useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import {
   createContext,
   useCallback,
@@ -103,6 +103,7 @@ import {
 import {
   appendFailedTurnIfNeeded,
   editedPromptText,
+  failedPromptFiles,
   findFailedRetryPrompt,
   findRetryPrompt,
   markStreamingTurnFailed,
@@ -241,6 +242,16 @@ function useChatComposerDraft({
 
 const AUTOMATION_COMPOSER_PLACEHOLDER =
   "Describe what to automate and when, e.g. every weekday at 9am, summarize new support emails.";
+
+/**
+ * The profile list has no other way to learn about an agent made in a turn,
+ * and the new agent's "Start conversation" link needs it in the list.
+ */
+function refreshProfilesAfterCreate(queryClient: QueryClient, tool: string) {
+  if (tool === "create_profile") {
+    void invalidateQueries(queryClient, queryKeys.profiles.all);
+  }
+}
 
 export function useChatPage() {
   const queryClient = useQueryClient();
@@ -946,18 +957,63 @@ export function useChatPage() {
 
             const hidesAtStart = pageHidesNow();
 
-            const { reconnected } = await reconnectActiveSessionStream({
-              handlers: buildStreamHandlers(whileAttached(setMessages), {
-                onContextUsage: whileAttached(setContextUsage),
-                onDone: (reply) =>
-                  notifyTurnDone(nextProfileId, sessionId, reply, hidesAtStart),
-                onQuestionnaireUpdated: whileAttached(setAgentQuestionnaire),
-                onTodosUpdated: whileAttached(setAgentTodos),
-              }),
-              messages: listItems,
-              sessionId,
-              signal: abortController.signal,
-            });
+            let reconnected: boolean;
+
+            try {
+              ({ reconnected } = await reconnectActiveSessionStream({
+                handlers: buildStreamHandlers(whileAttached(setMessages), {
+                  onContextUsage: whileAttached(setContextUsage),
+                  onDone: (reply) =>
+                    notifyTurnDone(
+                      nextProfileId,
+                      sessionId,
+                      reply,
+                      hidesAtStart
+                    ),
+                  onQuestionnaireUpdated: whileAttached(setAgentQuestionnaire),
+                  onTodosUpdated: whileAttached(setAgentTodos),
+                  onToolEnd: (event) =>
+                    refreshProfilesAfterCreate(queryClient, event.tool),
+                }),
+                messages: listItems,
+                sessionId,
+                signal: abortController.signal,
+              }));
+            } catch (err) {
+              // A coded failure has a fix the failed-turn notice offers, so it
+              // is shown there, as a failed send is. A 404 is a deleted chat.
+              if (
+                !(err instanceof NakamaApiError && err.code) ||
+                err.status === 404
+              ) {
+                throw err;
+              }
+
+              const { code } = err;
+              const error = formatError(err);
+
+              const lastUser = listItems.findLast(
+                (item) => item.role === "user"
+              );
+
+              if (lastUser?.content.trim()) {
+                storeFailedChatTurn(sessionId, {
+                  code,
+                  error,
+                  text: lastUser.content,
+                });
+              }
+
+              if (!detached && isCurrentLoad()) {
+                setMessages((current) =>
+                  markStreamingTurnFailed(current, error, code)
+                );
+              }
+
+              // The failed turn is on the page. A reload of the history would
+              // drop it.
+              return;
+            }
 
             if (!isCurrentLoad()) {
               return;
@@ -1038,6 +1094,7 @@ export function useChatPage() {
       navigate,
       notifyTurnDone,
       profileId,
+      queryClient,
       releaseActiveStream,
       resetTurn,
       setProfileId,
@@ -1532,6 +1589,8 @@ export function useChatPage() {
             },
             onQuestionnaireUpdated: whileAttached(setAgentQuestionnaire),
             onTodosUpdated: whileAttached(setAgentTodos),
+            onToolEnd: (event) =>
+              refreshProfilesAfterCreate(queryClient, event.tool),
           }),
           { signal: abortController.signal }
         );
@@ -1593,12 +1652,17 @@ export function useChatPage() {
         }
 
         const message = formatError(err);
+        const code = err instanceof NakamaApiError ? err.code : undefined;
 
         // A detached turn owns no part of the page any more, so the failure is
         // only recorded against its session and surfaces when it is reopened.
         if (detached) {
           if (text.trim() && !pageLeaving) {
-            storeFailedChatTurn(activeSession.id, { error: message, text });
+            storeFailedChatTurn(activeSession.id, {
+              code,
+              error: message,
+              text,
+            });
           }
 
           return;
@@ -1654,10 +1718,16 @@ export function useChatPage() {
         setError(null);
 
         if (activeSession && text.trim() && !pageLeaving) {
-          storeFailedChatTurn(activeSession.id, { error: message, text });
+          storeFailedChatTurn(activeSession.id, {
+            code,
+            error: message,
+            text,
+          });
         }
 
-        setMessages((current) => markStreamingTurnFailed(current, message));
+        setMessages((current) =>
+          markStreamingTurnFailed(current, message, code)
+        );
       } finally {
         // Detached or not, the turn is over once the stream settles.
         if (turnSessionId) {
@@ -1927,21 +1997,39 @@ export function useChatPage() {
           return;
         }
 
-        if (prompt.images?.length || prompt.documents?.length) {
-          setError("Retry is available for text-only prompts.");
-
-          return;
-        }
-
         setBranchingMessageId(message.id);
         setError(null);
 
         try {
+          let files: FileUIPart[] = [];
+
+          if (prompt.images?.length || prompt.documents?.length) {
+            // The server keeps a failed prompt with its files, and a text
+            // resend answers it. Only a prompt it never saved needs the files.
+            const saved = session
+              ? chatMessagesToListItems(
+                  (await client.getSessionMessages(session.id)).messages
+                ).at(-1)
+              : undefined;
+
+            if (saved?.role !== "user" || saved.content !== prompt.content) {
+              const resend = failedPromptFiles(prompt);
+
+              if (!resend) {
+                setError("Attach the files again to retry.");
+
+                return;
+              }
+
+              files = resend;
+            }
+          }
+
           if (session) {
             clearFailedChatTurn(session.id);
           }
 
-          await sendMessage(prompt.content, [], {
+          await sendMessage(prompt.content, files, {
             initialMessages: messagesWithoutFailedTurn(messages, message),
             sessionOverride: session ?? undefined,
           });

@@ -86,6 +86,32 @@ describe("createDiscordOutboundAdapter", () => {
     });
   });
 
+  test("keeps an emoji whole when a long message is split", async () => {
+    await withDiscordConfig("bot_token=test-bot-token\n", async () => {
+      const calls: JsonObject[] = [];
+
+      const adapter = createDiscordOutboundAdapter({
+        fetchImpl: asTestFetch(async (_input, init) => {
+          calls.push(parseJsonObject(String(init?.body)));
+
+          return new Response("{}", { status: 200 });
+        }),
+      });
+
+      const text = `${"a".repeat(1995)}😀${"b".repeat(10)}`;
+
+      await expect(
+        adapter.send({ ...owner, channelId: "123456789012345678", text })
+      ).resolves.toEqual({ ok: true });
+
+      const sent = calls.map((call) => String(call.content));
+
+      expect(sent).toHaveLength(2);
+      expect(sent.every((part) => part.isWellFormed())).toBe(true);
+      expect(sent.join("")).toBe(text);
+    });
+  });
+
   test("opens a DM per paired user then posts to the returned channel", async () => {
     await withDiscordConfig(
       "bot_token=test-bot-token\npaired_user_ids=111111111111111111,222222222222222222\n",

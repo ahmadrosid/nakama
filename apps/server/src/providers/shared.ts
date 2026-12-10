@@ -690,6 +690,17 @@ const ACCOUNT_ERROR_KINDS = new Set(["billing_error", "insufficient_quota"]);
 
 const LOW_CREDIT_MESSAGE = /credit balance is too low/i;
 
+/** A provider's HTTP refusal. `status` is the one a client gets. */
+export class ProviderHttpError extends NakamaApiError {
+  /** The provider's own HTTP status. */
+  readonly upstreamStatus: number;
+
+  constructor(message: string, status: number, upstreamStatus: number) {
+    super(message, status);
+    this.upstreamStatus = upstreamStatus;
+  }
+}
+
 /**
  * A rejected API key or an exhausted credit balance is the caller's account to
  * fix, not a Nakama bug: 400 so the global error handler's `status >= 500`
@@ -700,7 +711,7 @@ export function buildProviderHttpError(
   label: string,
   status: number,
   body: string
-): NakamaApiError {
+): ProviderHttpError {
   const parsed = parseJsonRecord(body);
   // Raw bodies nest the error under `error`; OpenAI SDK errors arrive flat.
   const error = { ...parsed, ...readRecord(parsed.error) };
@@ -715,8 +726,9 @@ export function buildProviderHttpError(
 
   const clientStatus = accountRefused ? 400 : 502;
 
-  return new NakamaApiError(
+  return new ProviderHttpError(
     formatHttpErrorBody(label, status, body),
-    clientStatus
+    clientStatus,
+    status
   );
 }

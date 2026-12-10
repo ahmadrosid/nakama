@@ -1,5 +1,6 @@
 import { expect, type Mock, spyOn, test } from "bun:test";
-import { NakamaClient } from "@nakama/client";
+import { NakamaClient, type StreamHandlers } from "@nakama/client";
+import { NakamaApiError } from "@nakama/core/api-error";
 import type { AgentChannel, ChatMessage } from "@nakama/core/contract";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, StrictMode } from "react";
@@ -17,6 +18,7 @@ import { AppProvider } from "@/context/app-context";
 import { AppContext } from "@/context/app-context-shared";
 import { AuthProvider } from "@/context/auth-context";
 import { AuthContext } from "@/context/auth-context-shared";
+import { clearFailedChatTurn, readFailedChatTurn } from "@/lib/chat-history";
 import { client } from "@/lib/client";
 import { queryKeys } from "@/lib/query-keys";
 import { type ChatPageState, useChatPage } from "./use-chat-page";
@@ -385,6 +387,7 @@ async function renderChatPage({
     get pathname() {
       return pathname;
     },
+    queryClient,
     restore: async () => {
       await act(async () => root.unmount());
       queryClient.clear();
@@ -1861,6 +1864,8 @@ test("text typed while the first send makes the chat stays in the composer", asy
  */
 function createHeldSessions() {
   const sends: {
+    documentCount: number;
+    handlers?: StreamHandlers;
     message: string;
     reply: PromiseWithResolvers<string>;
     sessionId: string;
@@ -1873,9 +1878,12 @@ function createHeldSessions() {
     spyOn(client, "createChatSession").mockImplementation((id, channel) => {
       const chat = realCreateChatSession(id, channel);
       spies.push(
-        spyOn(chat, "sendStream").mockImplementation((input) => {
+        spyOn(chat, "sendStream").mockImplementation((input, handlers) => {
           const reply = Promise.withResolvers<string>();
           sends.push({
+            documentCount:
+              input instanceof Object ? (input.documents?.length ?? 0) : 0,
+            handlers: handlers instanceof Function ? undefined : handlers,
             message: input instanceof Object ? input.message : input,
             reply,
             sessionId: id,
@@ -1937,6 +1945,54 @@ test("a send holds the turn until its reply ends", async () => {
     expect(chat.page.canStop).toBe(false);
     expect(chat.page.turnStartedAt).toBeNull();
     expect(chat.page.error).toBeNull();
+  } finally {
+    await chat.restore();
+    sessions.restore();
+  }
+});
+
+test("an agent made in a turn refreshes the profile list", async () => {
+  const sessions = createHeldSessions();
+
+  const chat = await renderChatPage({
+    initialEntry: "/chat/default/source",
+    messagesFor: () => ({ channel: "web", messages: [] }),
+  });
+
+  try {
+    chat.queryClient.setQueryData(queryKeys.profiles.all, []);
+
+    let send!: Promise<void>;
+    await act(async () => {
+      send = chat.page.sendMessage("make an agent");
+    });
+    await flush();
+
+    const profilesState = () =>
+      chat.queryClient.getQueryState(queryKeys.profiles.all);
+
+    await act(async () => {
+      sessions.sends[0]!.handlers?.onToolEnd?.({
+        result: null,
+        tool: "read_file",
+        toolCallId: "call-1",
+      });
+    });
+    expect(profilesState()?.isInvalidated).toBe(false);
+
+    await act(async () => {
+      sessions.sends[0]!.handlers?.onToolEnd?.({
+        result: null,
+        tool: "create_profile",
+        toolCallId: "call-2",
+      });
+    });
+    expect(profilesState()?.isInvalidated).toBe(true);
+
+    await act(async () => {
+      sessions.sends[0]!.reply.resolve("reply");
+      await send;
+    });
   } finally {
     await chat.restore();
     sessions.restore();
@@ -2049,6 +2105,83 @@ test("a failed reply ends the turn and marks it failed", async () => {
     sessions.restore();
   }
 });
+
+const NOTES_FILE = {
+  filename: "notes.txt",
+  mediaType: "text/plain",
+  type: "file" as const,
+  url: `data:text/plain;base64,${btoa("notes")}`,
+};
+
+test.each([
+  { resentDocuments: 0, savedByServer: true },
+  { resentDocuments: 1, savedByServer: false },
+])(
+  "retry of a failed prompt with a file sends it again (saved by server: $savedByServer)",
+  async ({ resentDocuments, savedByServer }) => {
+    const sessions = createHeldSessions();
+    let history: ChatMessage[] = [];
+
+    const chat = await renderChatPage({
+      initialEntry: "/chat/default/source",
+      messagesFor: () => ({ channel: "web", messages: history }),
+    });
+
+    try {
+      let send!: Promise<void>;
+      await act(async () => {
+        send = chat.page.sendMessage("read this", [NOTES_FILE]);
+      });
+      await flush();
+
+      if (savedByServer) {
+        history = [
+          {
+            content: [
+              { text: "read this", type: "text" },
+              {
+                attachmentId: "att_1",
+                filename: "notes.txt",
+                mediaType: "text/plain",
+                size: 5,
+                type: "document_ref",
+              },
+            ],
+            role: "user",
+          },
+        ];
+      }
+
+      await act(async () => {
+        sessions.sends[0]!.reply.reject(new Error("Provider failed"));
+        await send;
+      });
+
+      const failed = chat.page.messages.find((message) => message.failed)!;
+
+      await act(async () => {
+        void chat.page.handleTryAgainMessage(failed);
+      });
+      await flush();
+
+      expect(chat.page.error).toBeNull();
+      expect(
+        sessions.sends.map((entry) => [entry.message, entry.documentCount])
+      ).toEqual([
+        ["read this", 1],
+        ["read this", resentDocuments],
+      ]);
+
+      await act(async () => {
+        sessions.sends[1]!.reply.resolve("reply");
+      });
+      await flush();
+    } finally {
+      await chat.restore();
+      sessions.restore();
+    }
+  }
+);
 
 test.each([false, true])(
   "a reply cut off by leaving the page is not saved as failed (leaving: %s)",
@@ -2222,5 +2355,40 @@ test("a reply resumed after a reload can be stopped", async () => {
     await chat.restore();
     subscribe.mockRestore();
     stopTurn.mockRestore();
+  }
+});
+
+test("a resumed reply that fails with a code is marked failed with that code", async () => {
+  const subscribe = spyOn(client, "subscribeSessionStream").mockRejectedValue(
+    new NakamaApiError("Sign-in expired", 400, undefined, undefined, {
+      code: "chatgpt_sign_in_expired",
+    })
+  );
+
+  const chat = await renderChatPage({
+    activeTurn: true,
+    initialEntry: "/chat/default/source",
+    messagesFor: () => ({
+      channel: "web",
+      messages: [{ content: "hello", role: "user" }],
+    }),
+  });
+
+  try {
+    await flush();
+
+    expect(chat.page.busy).toBe(false);
+    expect(chat.page.messages.at(-1)).toMatchObject({
+      failed: true,
+      failedCode: "chatgpt_sign_in_expired",
+    });
+    expect(readFailedChatTurn("source")).toMatchObject({
+      code: "chatgpt_sign_in_expired",
+      text: "hello",
+    });
+  } finally {
+    clearFailedChatTurn("source");
+    await chat.restore();
+    subscribe.mockRestore();
   }
 });

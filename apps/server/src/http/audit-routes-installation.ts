@@ -17,6 +17,7 @@ export const INSTALLATION_AUDIT_ROUTES: ReadonlyArray<
     "DELETE /v1/nakama-cloud",
     ["provider.nakama_cloud_sign_out", "provider", "nakama-cloud", null],
   ],
+  ["POST /v1/nakama-cloud/session", ["auth.desktop_session", "user"]],
   ["POST /v1/system/upgrade", ["system.upgrade", "installation", null, null]],
   [
     "PUT /v1/system/web-public-url",

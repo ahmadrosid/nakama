@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { ChatgptOAuthCredentials, CustomModelEntry } from "@nakama/core";
-import { NakamaApiError } from "@nakama/core";
+import { CHATGPT_SIGN_IN_EXPIRED_CODE, NakamaApiError } from "@nakama/core";
 import type { ChatgptOAuthDeviceStartResponse } from "@nakama/core/contract";
 import { z } from "zod";
 
@@ -23,8 +23,13 @@ const CHATGPT_DEVICE_REDIRECT_URI =
 
 export const CHATGPT_JWT_CLAIM_PATH = "https://api.openai.com/auth";
 
-const CHATGPT_SIGN_IN_EXPIRED_MESSAGE =
-  "ChatGPT sign-in expired. Reconnect in Settings → AI Providers (/settings/providers).";
+export function signInExpiredError(
+  message = "ChatGPT sign-in expired. A platform admin must reconnect it in Settings → AI Providers (/settings/providers)."
+): NakamaApiError {
+  return new NakamaApiError(message, 400, undefined, undefined, {
+    code: CHATGPT_SIGN_IN_EXPIRED_CODE,
+  });
+}
 
 const CHATGPT_DEVICE_CODE_TIMEOUT_MS = 15 * 60 * 1000;
 
@@ -145,7 +150,7 @@ async function readTokenResponse(
     (response.status === 400 || response.status === 401)
   ) {
     await response.body?.cancel();
-    throw new NakamaApiError(CHATGPT_SIGN_IN_EXPIRED_MESSAGE, 400);
+    throw signInExpiredError();
   }
 
   if (!response.ok) {
@@ -379,7 +384,7 @@ export async function fetchChatgptCodexModels(
     try {
       refreshed = await refreshChatgptOAuthToken(oauth.refreshToken);
     } catch {
-      throw new NakamaApiError(CHATGPT_SIGN_IN_EXPIRED_MESSAGE, 400);
+      throw signInExpiredError();
     }
 
     await onTokenRefresh(refreshed);
@@ -388,7 +393,7 @@ export async function fetchChatgptCodexModels(
 
   if (response.status === 401) {
     await response.body?.cancel();
-    throw new NakamaApiError(CHATGPT_SIGN_IN_EXPIRED_MESSAGE, 400);
+    throw signInExpiredError();
   }
 
   if (!response.ok) {

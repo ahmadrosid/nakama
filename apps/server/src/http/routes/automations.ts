@@ -118,6 +118,7 @@ export function registerAutomationRoutes(
       name: z.string().optional(),
       profileId: z.string().optional(),
       prompt: z.string().optional(),
+      runAsMe: z.boolean().optional(),
       toolLimit: toolLimitSchema.nullable().optional(),
       trigger: z
         .discriminatedUnion("type", [

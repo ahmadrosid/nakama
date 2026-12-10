@@ -1,3 +1,4 @@
+import { NakamaApiError } from "@nakama/core/api-error";
 import { DEFAULT_CHAT_STREAM_TIMEOUT_MS } from "@nakama/core/chat-stream-timeout";
 import type {
   AgentBrowserInstallEvent,
@@ -166,7 +167,17 @@ export async function readStreamEvents(
       }
 
       if (payload.type === "error") {
-        throw new Error(payload.error);
+        // The code lets the page offer a fix. Only a coded error keeps its
+        // status: other stream errors can carry an upstream provider's status.
+        throw payload.code
+          ? new NakamaApiError(
+              payload.error,
+              payload.status ?? 400,
+              undefined,
+              undefined,
+              { code: payload.code }
+            )
+          : new Error(payload.error);
       }
     },
     signal,

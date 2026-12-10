@@ -5,11 +5,14 @@ import { join } from "node:path";
 import {
   checkCloudServer,
   clearDesktopConfig,
+  createAskAgain,
   createLocalSignIn,
   defaultCloudUrl,
   existingChoice,
   normalizeCloudUrl,
   readDesktopConfig,
+  signWindowIn,
+  watchCloudSignIn,
   watchCloudSignOut,
   writeDesktopConfig,
 } from "../first-run.mjs";
@@ -247,4 +250,105 @@ describe("an install from before the first launch page", () => {
       "/v1/nakama-cloud",
     ]);
   });
+});
+
+const session = (me, calls = []) => ({
+  fetch: async (url, init = {}) => {
+    calls.push(`${init.method ?? "GET"} ${new URL(url).pathname}`);
+
+    return new Response(null, { status: init.method ? 204 : me });
+  },
+});
+
+test("a Cloud sign-in signs in a window that has no session", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "nakama-desktop-data-"));
+  await writeFile(join(dataDir, "local-auth-token"), "token-123\n");
+
+  const signIn = (calls, me) =>
+    createLocalSignIn({
+      dataDir,
+      fetchImpl: async () => Response.json({ signedIn: true }),
+      serverUrl: "http://127.0.0.1:5000",
+      session: session(me, calls),
+    })({ cloudUrl: "https://a.test", openExternal: async () => undefined });
+
+  const none = [];
+  const has = [];
+
+  await signIn(none, 401);
+  await signIn(has, 200);
+
+  expect(none).toEqual(["GET /v1/auth/me", "POST /v1/nakama-cloud/session"]);
+  expect(has).toEqual(["GET /v1/auth/me"]);
+});
+
+test("a failed window sign-in is reported, not thrown", async () => {
+  const reports = [];
+
+  await signWindowIn({
+    dataDir: "/missing",
+    report: (message) => reports.push(message),
+    serverUrl: "http://127.0.0.1:5000",
+    session: session(401),
+  });
+
+  expect(reports).toHaveLength(1);
+});
+
+test("only the local server's main frame can ask for the Cloud sign-in", () => {
+  let listener = null;
+  const asks = [];
+  const mainFrame = { url: "https://evil.test/login" };
+
+  watchCloudSignIn(
+    {
+      ipc: {
+        on: (_channel, callback) => {
+          listener = callback;
+        },
+      },
+      mainFrame,
+      session: { webRequest: { onCompleted: () => undefined } },
+    },
+    "http://127.0.0.1:5000",
+    (signIn) => asks.push(signIn)
+  );
+
+  listener({ senderFrame: { url: "http://127.0.0.1:5000/login" } });
+  listener({ senderFrame: mainFrame });
+  expect(asks).toEqual([]);
+
+  mainFrame.url = "http://127.0.0.1:5000/login";
+  listener({ senderFrame: mainFrame });
+  expect(asks).toEqual([true]);
+});
+
+test("a closed page keeps the app after a sign-in request, not after a sign out", async () => {
+  const ask = async (signIn) => {
+    const userDataDir = await mkdtemp(join(tmpdir(), "nakama-desktop-user-"));
+    await writeDesktopConfig(userDataDir, { choice: "local" });
+    const events = [];
+
+    await createAskAgain({
+      chatUrl: "http://127.0.0.1:5000/chat",
+      firstRun: async () => {
+        throw new Error("first-run-closed");
+      },
+      onFail: () => events.push("fail"),
+      userDataDir,
+      window: {
+        hide: () => undefined,
+        isDestroyed: () => false,
+        show: () => events.push("show"),
+      },
+    })(signIn);
+
+    return { config: await readDesktopConfig(userDataDir), events };
+  };
+
+  expect(await ask(true)).toEqual({
+    config: { choice: "local" },
+    events: ["show"],
+  });
+  expect(await ask(false)).toEqual({ config: null, events: ["fail"] });
 });

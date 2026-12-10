@@ -1614,7 +1614,15 @@ export type StreamEvent =
       contextUsage?: ChatContextUsage;
       usage?: ChatTurnUsage;
     }
-  | { type: "error"; error: string; usage?: ChatTurnUsage };
+  | {
+      type: "error";
+      /** Set when the client can offer a fix, such as a provider reconnect. */
+      code?: string;
+      error: string;
+      /** The HTTP status of the failure. Sent with `code`. */
+      status?: number;
+      usage?: ChatTurnUsage;
+    };
 
 export interface DraftAutomationRequest {
   channel: AgentChannel;
@@ -1652,6 +1660,8 @@ export interface UpdateAutomationRequest {
   name?: string;
   profileId?: string;
   prompt?: string;
+  /** Runs use the caller's Composio sign-ins, if no org member lends theirs now. */
+  runAsMe?: boolean;
   /** null removes the limit. */
   toolLimit?: AutomationToolLimit | null;
   trigger?: AutomationTrigger;
@@ -2303,6 +2313,7 @@ export interface WhatsAppAllowedPhoneDetail {
 }
 
 export interface WhatsAppSettingsResponse {
+  allowAnyone: boolean;
   allowedPhoneDetails: Record<string, WhatsAppAllowedPhoneDetail>;
   allowedPhones: string[];
   allowUnpairedGroupMembers: boolean;
@@ -2314,7 +2325,26 @@ export interface WhatsAppSettingsResponse {
   requireGroupMention: boolean;
 }
 
+/** The chats one WhatsApp number or group has had with the agent. */
+export interface WhatsAppConversation {
+  group: boolean;
+  id: string;
+  /** Name saved for the number in the allowed list. */
+  name: string | null;
+  /** Digits of the sender's number; null when WhatsApp did not give it. */
+  phone: string | null;
+  /** Newest first. */
+  sessions: SessionSummary[];
+}
+
+export interface ListWhatsAppConversationsResponse {
+  conversations: WhatsAppConversation[];
+  /** True when the read cap left older chats out. */
+  truncated: boolean;
+}
+
 export interface UpdateWhatsAppSettingsRequest {
+  allowAnyone?: boolean;
   /** Display names keyed by phone; an empty name clears it. */
   allowedPhoneNames?: Record<string, string>;
   allowedPhones?: string;

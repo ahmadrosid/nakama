@@ -1,5 +1,6 @@
 import type { AgentChatSession } from "@nakama/agent";
 import {
+  CHATGPT_SIGN_IN_EXPIRED_CODE,
   type ChatContextUsage,
   type ChatTurnUsage,
   formatServerError,
@@ -28,6 +29,8 @@ export type TurnEnd =
       usage?: ChatTurnUsage;
     }
   | {
+      /** The `NakamaApiError` code, so a client can offer a fix for it. */
+      code?: string;
       kind: "error";
       message: string;
       /** `stalled`: the provider sent nothing before the first-token deadline. */
@@ -196,6 +199,11 @@ export function terminalEvent(end: TurnEnd): StreamEvent {
     error: end.message,
     type: "error",
   };
+
+  if (end.code) {
+    event.code = end.code;
+    event.status = end.status;
+  }
 
   if (end.usage) {
     event.usage = end.usage;
@@ -385,9 +393,15 @@ export class TurnRunner {
       const cancelled = signal.aborted && timedOut === null;
 
       // A 504 timeout is exactly what an operator needs, so only a 4xx
-      // refusal and a cancel go unreported.
+      // refusal and a cancel go unreported. A dead provider sign-in is a 4xx
+      // the member cannot fix, so it is reported too.
       if (
-        !(cancelled || (error instanceof NakamaApiError && error.status < 500))
+        !(
+          cancelled ||
+          (error instanceof NakamaApiError &&
+            error.status < 500 &&
+            error.code !== CHATGPT_SIGN_IN_EXPIRED_CODE)
+        )
       ) {
         void this.report(error, { kind: "turn", source: "server" });
       }
@@ -405,6 +419,7 @@ export class TurnRunner {
       end = cancelled
         ? cancelledEnd(usage)
         : {
+            code: error instanceof NakamaApiError ? error.code : undefined,
             kind: "error",
             message: formatServerError(error),
             reason: timedOut ?? "failed",
