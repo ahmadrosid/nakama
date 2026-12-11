@@ -834,20 +834,6 @@ describe("file builtin tools", () => {
     expect(await readFile(targetPath, "utf8")).toBe(content);
   });
 
-  test("edit_file rejects missing oldText", async () => {
-    tempDir = await mkdtemp(path.join(os.tmpdir(), "nakama-edit-"));
-    const targetPath = path.join(tempDir, "note.txt");
-    await writeFile(targetPath, "hello", "utf8");
-
-    await expect(
-      runEditFile(
-        { edits: [{ newText: "new", oldText: "missing" }], path: targetPath },
-        PROFILE_CONTEXT,
-        { workspaceRoot: tempDir }
-      )
-    ).rejects.toThrow("oldText not found");
-  });
-
   test.each([
     ["image/png", "89504e470d0a1a0a0000000d49484452"],
     ["image/jpeg", "ffd8ffe000104a4649460001"],

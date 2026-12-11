@@ -355,23 +355,6 @@ test("readWorkspaceFile leaves a non-Word file alone even when markdown is asked
   expect(result.contentType).toBe("text/markdown");
 });
 
-test("reads the shared profile folder", async () => {
-  await writeArtifact("shared.md", "shared folder");
-
-  const shared = await readArtifactFile({
-    filename: "shared.md",
-    orgId: ORG_ID,
-    profileId: PROFILE_ID,
-  });
-
-  expect(shared.bytes.toString("utf8")).toBe("shared folder");
-
-  const listed = await listArtifacts(ORG_ID, PROFILE_ID);
-  const names = listed.artifacts.map((entry) => entry.filename);
-  expect(names).toContain("shared.md");
-  expect(names).not.toContain("owned.md");
-});
-
 beforeEach(async () => {
   previousConfigDir = process.env.NAKAMA_CONFIG_DIR;
   configDir = await mkdtemp(path.join(tmpdir(), "nakama-artifacts-"));

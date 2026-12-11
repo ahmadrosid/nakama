@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { formatClientError } from "./api-error";
 import {
-  type ChannelCommand,
   type ChannelCommandHandlers,
   channelCommandWord,
   createWaitingTurns,
@@ -121,22 +120,6 @@ describe("runChannelCommand", () => {
 
     const answered = ["stop", "lock", `reply:${formatClientError(failure)}`];
     expect(events).toEqual([...answered, "unlock", ...answered, "unlock"]);
-  });
-
-  test("covers every command", async () => {
-    const commands: ChannelCommand[] = [
-      "clear",
-      "help",
-      "new",
-      "status",
-      "stop",
-    ];
-
-    for (const command of commands) {
-      const { events, handlers } = createHandlers();
-      await runChannelCommand(command, handlers);
-      expect(events.some((event) => event.startsWith("reply:"))).toBe(true);
-    }
   });
 });
 

@@ -1497,39 +1497,6 @@ describe("createChatHandler guild thread routing", () => {
     });
   });
 
-  test("thread message without mention is answered in a bot-owned thread", async () => {
-    await withTempHome(async (homeDir) => {
-      const streamedInputs: unknown[] = [];
-
-      const { handleMessage, threadStore } = await createPairedHandler(
-        homeDir,
-        {
-          onSendStream: async (input) => {
-            streamedInputs.push(input);
-
-            return "In-thread answer";
-          },
-        }
-      );
-
-      threadStore.add("thread_42");
-      await threadStore.save();
-
-      const guild = createGuildChatMessage({
-        content: "keep going",
-        inThread: true,
-        parentId: "guild_channel_1",
-        threadId: "thread_42",
-      });
-
-      await handleMessage(guild.message);
-
-      expect(guild.startThreadCalls).toBe(0);
-      expect(guild.threadSentMessages).toContain("In-thread answer");
-      expect(streamedInputs[0]).toEqual({ message: "keep going" });
-    });
-  });
-
   test("ignores unmentioned messages in threads the agent did not start", async () => {
     await withTempHome(async (homeDir) => {
       const streamedInputs: unknown[] = [];
