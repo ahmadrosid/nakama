@@ -1,10 +1,13 @@
 import { describe, expect, test } from "bun:test";
+import { join } from "node:path";
 import type {
   ListProvidersResponse,
   ModelsResponse,
   OrgRole,
 } from "@nakama/core";
+import { ChannelSessionStore } from "@nakama/core/channel-session-store";
 import {
+  getWhatsAppConfigDir,
   loadWhatsAppConfigFile,
   syncWhatsAppOwnerPairing,
 } from "@nakama/core/whatsapp-config";
@@ -173,6 +176,138 @@ test("WhatsApp HTTP settings, profiles, QR codes and reconnect are isolated by o
     profileId: "profile_wa_b",
     allowedPhones: ["628222222222"],
   });
+
+  const ownerA = { orgId: "wa_a", profileId: "profile_wa_a" };
+  const first = await service.createSession("wa_a", "whatsapp", "profile_wa_a");
+
+  const second = await service.createSession(
+    "wa_a",
+    "whatsapp",
+    "profile_wa_a"
+  );
+
+  const hidden = await service.createSession(
+    "wa_a",
+    "whatsapp",
+    "profile_wa_a"
+  );
+
+  const unbound = await service.createSession(
+    "wa_a",
+    "whatsapp",
+    "profile_wa_a"
+  );
+
+  // A chat with no message is not listed.
+  for (const sessionId of [first, second, hidden, unbound]) {
+    await db.appendMessagesForSession(sessionId, [
+      {
+        createdAt: new Date().toISOString(),
+        id: "message_" + sessionId,
+        payload: { content: "hello", role: "user" },
+        seq: 0,
+        sessionId,
+      },
+    ]);
+  }
+
+  const chats = new ChannelSessionStore(
+    join(getWhatsAppConfigDir(ownerA), "chat-sessions.json")
+  );
+
+  const updatedAt = new Date().toISOString();
+  chats.set("628111111111@s.whatsapp.net", {
+    profileId: "profile_wa_a",
+    sessionId: second,
+    sessionIds: [first, second],
+    updatedAt,
+  });
+  chats.set("99887766@lid", {
+    phone: "628333333333",
+    profileId: "profile_wa_a",
+    sessionId: hidden,
+    updatedAt,
+  });
+  chats.set("5550001@lid", {
+    profileId: "profile_wa_a",
+    sessionId: "session_deleted",
+    updatedAt,
+  });
+  await chats.save();
+
+  const conversationsA = await callRoute(app, a, {
+    method: "GET",
+    path: "/v1/settings/whatsapp/conversations?profileId=profile_wa_a",
+  });
+
+  expect(conversationsA.status).toBe(200);
+
+  // SAFETY: The route returns ListWhatsAppConversationsResponse; the assertions below check each field read.
+  const { conversations } = (await conversationsA.json()) as {
+    conversations: {
+      name: string | null;
+      phone: string | null;
+      sessions: { id: string }[];
+    }[];
+  };
+
+  const byPhone = new Map(
+    conversations.map((conversation) => [
+      conversation.phone,
+      conversation.sessions.map((session) => session.id).sort(),
+    ])
+  );
+
+  expect(byPhone).toEqual(
+    new Map([
+      ["628111111111", [first, second].sort()],
+      ["628333333333", [hidden]],
+    ])
+  );
+  expect(JSON.stringify(conversations)).not.toContain(unbound);
+
+  // A closed chat stays in the number's history.
+  expect(await service.closeSession(first, "wa_a", { orgRole: "admin" })).toBe(
+    true
+  );
+
+  const afterClose = await callRoute(app, a, {
+    method: "GET",
+    path: "/v1/settings/whatsapp/conversations?profileId=profile_wa_a",
+  });
+
+  expect(JSON.stringify(await afterClose.json())).toContain(first);
+
+  const conversationsForeign = await callRoute(app, b, {
+    method: "GET",
+    path: "/v1/settings/whatsapp/conversations?profileId=profile_wa_a",
+  });
+
+  expect(conversationsForeign.status).toBe(404);
+
+  const conversationsB = await callRoute(app, b, {
+    method: "GET",
+    path: "/v1/settings/whatsapp/conversations?profileId=profile_wa_b",
+  });
+
+  expect(await conversationsB.json()).toEqual({
+    conversations: [],
+    truncated: false,
+  });
+
+  // A chat file that is not JSON gives a clear error, not a parse crash.
+  await Bun.write(
+    join(getWhatsAppConfigDir(ownerA), "chat-sessions.json"),
+    '{"628111111111@s.whatsapp.net": {'
+  );
+
+  const conversationsBroken = await callRoute(app, a, {
+    method: "GET",
+    path: "/v1/settings/whatsapp/conversations?profileId=profile_wa_a",
+  });
+
+  expect(conversationsBroken.status).toBe(500);
+  expect(await conversationsBroken.json()).not.toHaveProperty("stack");
 });
 
 const ORG_ID = "org_settings_rbac";
