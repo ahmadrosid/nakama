@@ -2380,6 +2380,7 @@ test.each([
 );
 
 test.each([
+  { owner: "parent", readiness: "unavailable" },
   { owner: "parent", readiness: "requires_setup" },
   { owner: "other", readiness: "ready" },
 ] as const)(
@@ -2620,6 +2621,7 @@ test.each([
 );
 
 test.each([
+  { owner: "parent", readiness: "unavailable" },
   { owner: "parent", readiness: "requires_setup" },
   { owner: "other", readiness: "ready" },
 ] as const)(
@@ -4093,6 +4095,7 @@ test.each([{ phase: "create" }, { phase: "refresh" }])(
 );
 
 test.each([
+  { parentOrgId: "parent", readiness: "unavailable", role: "member" },
   { parentOrgId: "parent", readiness: "requires_setup", role: "member" },
   { parentOrgId: null, readiness: "ready", role: "admin" },
   { parentOrgId: "parent", readiness: "ready", role: undefined },
@@ -4721,7 +4724,10 @@ test.each([
   }
 );
 
-test.each([{ readiness: "requires_setup" }] as const)(
+test.each([
+  { readiness: "unavailable" },
+  { readiness: "requires_setup" },
+] as const)(
   "unavailable root sources have no detail link %#",
   async ({ readiness }) => {
     const { container, queries, render } = await mountResourceReader(
