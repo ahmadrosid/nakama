@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import type { SendMessageInput } from "@nakama/core";
+import {
+  CHAT_RETRY_PROMPT_UNAVAILABLE_CODE,
+  type SendMessageInput,
+} from "@nakama/core";
 import { createInMemoryDatabaseAdapter } from "@nakama/db";
 import { AgentService } from "../../services/agent-service";
 import { sessionTurnRegistry } from "../../services/session-turn-registry";
@@ -114,6 +117,54 @@ describe("POST /v1/sessions/:id/messages", () => {
     } else {
       process.env.NAKAMA_WEB_PUBLIC_URL = savedPublicUrl;
     }
+  });
+
+  test("a JSON reply keeps the error code of the turn", async () => {
+    const databaseAdapter = createInMemoryDatabaseAdapter();
+    const agent = new AgentService(null, null, databaseAdapter);
+    const { app } = createMinimalHonoApp({ agent, databaseAdapter });
+
+    const { email, password } = await seedOrgAdmin(databaseAdapter, {
+      orgId: ORG,
+      profileId: "profile_stop",
+      userId: "user_stop",
+    });
+
+    const session = await loginUserSession(app, email, password, ORG);
+
+    const sessionId = await agent.createSession(
+      ORG,
+      "web",
+      "profile_stop",
+      "user_stop"
+    );
+
+    spyOn(agent.turns, "start").mockResolvedValue({
+      done: Promise.resolve({
+        code: CHAT_RETRY_PROMPT_UNAVAILABLE_CODE,
+        kind: "error",
+        message: "This message is no longer waiting for a reply.",
+        reason: "failed",
+        status: 409,
+      }),
+      status: "started",
+    });
+
+    const response = await app.fetch(
+      new Request(`http://localhost:4310/v1/sessions/${sessionId}/messages`, {
+        body: JSON.stringify({ message: "", retryPromptId: "prompt_1" }),
+        headers: session.headers({
+          "Content-Type": "application/json",
+          "X-CSRF-Token": session.csrfToken,
+        }),
+        method: "POST",
+      })
+    );
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      code: CHAT_RETRY_PROMPT_UNAVAILABLE_CODE,
+    });
   });
 
   async function sendFrom(

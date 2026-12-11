@@ -1212,10 +1212,9 @@ export function registerSessionRoutes(
       });
     }
 
-    return errorResponse(
-      end.message,
-      end.status,
-      end.usage ? { usage: end.usage } : undefined
-    );
+    return errorResponse(end.message, end.status, {
+      code: end.code,
+      usage: end.usage,
+    });
   });
 }
