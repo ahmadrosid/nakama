@@ -281,7 +281,12 @@ export class McpService {
           provider ? { authProvider: provider } : undefined
         );
 
-        record = { ...record, cachedTools, status: "connected" };
+        record = {
+          ...record,
+          cachedTools,
+          config: withOAuthGrant(record.config, grant),
+          status: "connected",
+        };
       } catch (error) {
         if (!provider?.authorizationUrl) {
           const message =
@@ -492,7 +497,8 @@ export class McpService {
       );
 
       // Re-read: connect may refresh and persist OAuth tokens via saveOAuthGrant.
-      const stored = (await this.db.getMcpServer(serverId)) ?? server;
+      // A missing row throws into the catch below, which does not write it back.
+      const stored = await this.requireServer(serverId);
 
       const updated: StoredMcpServerRecord = {
         ...stored,
@@ -510,7 +516,13 @@ export class McpService {
       const authorizationUrl = provider?.authorizationUrl;
       // Re-read: the provider persisted the pending grant during the attempt,
       // and the record this method started from predates it.
-      const stored = (await this.db.getMcpServer(serverId)) ?? server;
+      const stored = await this.db.getMcpServer(serverId);
+
+      if (!stored) {
+        // The row went away mid-connect: do not write it back.
+        await this.manager.disconnect(serverId);
+        throw new Error("MCP server not found.");
+      }
 
       const updated: StoredMcpServerRecord = {
         ...stored,

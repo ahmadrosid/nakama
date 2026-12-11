@@ -510,17 +510,29 @@ describe("MCP browser authorization", () => {
 
     await manager.disconnect(created.server.id);
 
-    using _connect = spyOn(manager, "connect").mockImplementationOnce(
-      async (_server, connectOptions) => {
-        await connectOptions?.authProvider?.saveTokens({
-          access_token: "refreshed-access-token",
-          refresh_token: "rotated-refresh-token",
-          token_type: "Bearer",
-        });
+    const live = await db.getMcpServer(created.server.id);
 
-        return [{ description: "echo", inputSchema: {}, name: "echo" }];
-      }
-    );
+    if (!live) {
+      throw new Error("Expected stored server");
+    }
+
+    // The remote rejects this access token, so the real connect must refresh.
+    await db.upsertMcpServer({
+      ...live,
+      config: {
+        ...z.record(z.string(), z.json()).parse(live.config),
+        oauth: {
+          ...readMcpOAuthGrant(live.config),
+          tokens: {
+            access_token: "expired-access-token",
+            refresh_token: "old-refresh-token",
+            token_type: "Bearer",
+          },
+        },
+      },
+    });
+
+    const before = remote.tokenRequests.length;
 
     const reconnected = await service.connectServer(created.server.id, {
       reauthorize: false,
@@ -530,8 +542,12 @@ describe("MCP browser authorization", () => {
 
     const stored = await db.getMcpServer(created.server.id);
     const grant = readMcpOAuthGrant(stored?.config);
-    expect(grant?.tokens?.access_token).toBe("refreshed-access-token");
-    expect(grant?.tokens?.refresh_token).toBe("rotated-refresh-token");
+    expect(remote.tokenRequests.length - before).toBe(1);
+    expect(remote.tokenRequests.at(-1)?.get("refresh_token")).toBe(
+      "old-refresh-token"
+    );
+    expect(grant?.tokens?.access_token).toBe(ACCESS_TOKEN);
+    expect(grant?.tokens?.refresh_token).toBe("fake-refresh-token");
 
     await manager.disconnectAll();
   });
