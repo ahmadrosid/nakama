@@ -1060,7 +1060,6 @@ describe("bash tool Nakama state guard", () => {
       `d=${parent}/${head}; d+=${last}; cat "$d/orgs/other/notes.txt"`,
       // biome-ignore lint/suspicious/noTemplateCurlyInString: shell syntax under test
       'a=local-auth; cat "${a}-token"',
-      'a=.nak; d=~/$a"ma"; cat "$d/orgs/other/notes.txt"',
       `a=${head}; d=${parent}/$a"${last}"; cat "$d/orgs/other/notes.txt"`,
       `cat ${parent}/$'\\x${dirName.charCodeAt(0).toString(16)}'${dirName.slice(1)}/orgs/other/notes.txt`,
     ];
@@ -1071,10 +1070,21 @@ describe("bash tool Nakama state guard", () => {
       ).rejects.toThrow();
     }
 
+    // `~` joined with variable parts, in a home that holds the config dir.
+    await expect(
+      runBash(
+        {
+          command: `a=${head}; d=~/$a"${last}"; cat "$d/orgs/other/notes.txt"; touch ${marker}`,
+          env: { HOME: parent },
+        },
+        context
+      )
+    ).rejects.toThrow();
+
     expect(await readdir(profileWorkspace)).not.toContain("ran.txt");
   });
 
-  test("refuses cd and pushd outside the profile workspace while allowing workspace navigation", async () => {
+  test("refuses cd and pushd into Nakama state while allowing other navigation", async () => {
     await setupConfigDir();
     const root = configDir.replaceAll("\\", "/");
     const parent = path.dirname(root).replaceAll("\\", "/");
@@ -1085,25 +1095,22 @@ describe("bash tool Nakama state guard", () => {
     });
 
     const refused = [
-      "cd",
-      "cd --",
-      "cd -L",
-      "cd ~",
       "cd -",
-      "cd /tmp",
+      `cd ${root}`,
+      `cd ${parent}`,
       "cd ..",
       'cd "$UNKNOWN_DIR"',
       "cd nested; cd ../..",
       "builtin cd ~",
-      "command cd /tmp",
-      "pushd ~",
-      "pushd /tmp",
+      `command cd ${parent}`,
+      `time -p cd ${parent}`,
+      `pushd ${parent}`,
       "pushd ..",
-      "pushd nested",
       'pushd "$UNKNOWN_DIR"',
       "pushd -n /tmp",
       `CDPATH=${parent} cd ${dirName}`,
       "env -C /tmp pwd",
+      "env -C/tmp pwd",
     ];
 
     for (const command of refused) {
@@ -1112,7 +1119,43 @@ describe("bash tool Nakama state guard", () => {
       ).rejects.toThrow();
     }
 
+    // A bare `cd` goes to the home dir, which here holds the config dir.
+    for (const command of ["cd", "cd --", "cd -L", "cd ~", "pushd ~"]) {
+      await expect(
+        runBash(
+          { command: `${command}; touch ${marker}`, env: { HOME: parent } },
+          context
+        )
+      ).rejects.toThrow();
+    }
+
     expect(await readdir(profileWorkspace)).not.toContain("ran.txt");
+
+    const outsideDir = await realpath(
+      await mkdtemp(path.join(os.tmpdir(), "nakama-cd-"))
+    );
+
+    try {
+      const outside = await runBash(
+        {
+          command: `cd ${outsideDir.replaceAll("\\", "/")} && ${process.platform === "win32" ? "pwd -W" : "pwd"}`,
+        },
+        context
+      );
+
+      expect(outside.exitCode).toBe(0);
+      expect(outside.stdout.trim()).toBe(outsideDir.replaceAll("\\", "/"));
+    } finally {
+      await rm(outsideDir, { force: true, recursive: true });
+    }
+
+    const pushed = await runBash(
+      { command: 'pushd nested > /dev/null && basename "$PWD"' },
+      context
+    );
+
+    expect(pushed.exitCode).toBe(0);
+    expect(pushed.stdout.trim()).toBe("nested");
 
     const stayedInWorkspace = await runBash(
       {
@@ -1406,5 +1449,179 @@ describe("bash tool Nakama state guard", () => {
         context
       )
     ).rejects.toThrow();
+  });
+
+  test("refuses commands that hide a path or a directory change from the gate", async () => {
+    await setupConfigDir();
+    const otherProfileDir = path.join(configDir, "orgs", "other");
+    await mkdir(otherProfileDir, { recursive: true });
+    await writeFile(path.join(otherProfileDir, "notes.txt"), "secret\n");
+    await mkdir(path.join(profileWorkspace, "a", "b"), { recursive: true });
+
+    const root = configDir.replaceAll("\\", "/");
+    const parent = path.dirname(root).replaceAll("\\", "/");
+    const dirName = path.basename(root);
+    const head = dirName.slice(0, -1);
+    const last = dirName.slice(-1);
+    const leaf = "orgs/other/notes.txt";
+    const marker = path.join(profileWorkspace, "ran.txt").replaceAll("\\", "/");
+
+    const commands = [
+      // dynamic text after a workspace-looking prefix
+      "cat \"reports/$(printf '/%s%s' . . . . . .)/other/notes.txt\"",
+      'x=/..; x=/..; cat "reports/$x$x$x/other/notes.txt"',
+      // array and indexed assignments
+      `a=(${parent}/${head}); cat \${a}${last}/${leaf}`,
+      `d=x; d[0]=${parent}/${head}; cat \${d}${last}/${leaf}`,
+      // values set by a builtin
+      `d=x; printf -vd %s ${parent}/${head}; cat \${d}${last}/${leaf}`,
+      `d=x; printf '-v' d %s ${parent}/${head}; cat \${d}${last}/${leaf}`,
+      `d=x; read -r d <<< ${parent}/${head}; cat \${d}${last}/${leaf}`,
+      `mkdir -p nested && cd nested && PWD=${parent}/${head} && cat \${PWD}${last}/${leaf}`,
+      // assignments that bash does not keep
+      `(d=x); cat ${parent}/${head}\${d}${last}/${leaf}`,
+      `d=x | true; cat ${parent}/${head}\${d}${last}/${leaf}`,
+      `f() { d=x; }; cat ${parent}/${head}\${d}${last}/${leaf}`,
+      // an unquoted value splits into words
+      "d='x ../../other/notes.txt'; cat $d",
+      `HOME=${path.dirname(parent)}; cat ~/${path.basename(parent)}/${dirName}/${leaf}`,
+      // a directory change that is not the first word
+      `function f { cd ${parent}; }; f; cat ${dirName}/${leaf}`,
+      `trap 'cd ${parent} && cat ${dirName}/${leaf}' EXIT`,
+      // a shell that takes its code from an option or stdin
+      "bash \"-c\" 'echo hi'",
+      "env bash -c 'echo hi'",
+      "timeout 5 sh -c 'echo hi'",
+      "bash <<< 'echo hi'",
+      "echo 'echo hi' | sh",
+      "echo 'echo hi' | xargs -I{} bash -c {}",
+      // quoted globs reach other programs unchanged
+      `python3 -c "import glob;print(glob.glob('${parent}/${head}*/${leaf}'))"`,
+      // heredoc delimiter with a space
+      'cat <<"E O F"\nx\nE O F\ncd ..\ncat ../other/notes.txt\n: "',
+      "cat <<EOF",
+      // bash evaluates the value again
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: shell syntax under test
+      "x='$(cd ..)'; echo \"ok ${x@P}\"",
+      "x='a[$(cd ..)]'; (( x ))",
+      "x='a[$(cd ..)]'; echo $(( x ))",
+      "x='a[$(cd ..)]'; let x",
+      "x='a[$(cd ..)]'; [[ $x -eq 0 ]]",
+      "declare -i n='a[$(cd ..)]'",
+    ];
+
+    for (const command of commands) {
+      await expect(
+        runBash({ command: `${command}; touch ${marker}` }, context)
+      ).rejects.toThrow();
+    }
+
+    // `cd ..` in a loop goes up one level for each pass.
+    await expect(
+      runBash(
+        {
+          command: `for i in 1 2 3 4 5 6; do cd ..; done; cat other/notes.txt; touch ${marker}`,
+          cwd: "a/b",
+        },
+        context
+      )
+    ).rejects.toThrow();
+
+    // The spawn step drops this key, so bash sees an empty value.
+    await expect(
+      runBash(
+        {
+          command: `cat ${parent}/${head}\${LD_X}${last}/${leaf}; touch ${marker}`,
+          env: { LD_X: "x" },
+        },
+        context
+      )
+    ).rejects.toThrow();
+
+    expect(await readdir(profileWorkspace)).not.toContain("ran.txt");
+  });
+
+  test("refuses an unclosed backtick with many backslashes without a stall", async () => {
+    await setupConfigDir();
+    const started = performance.now();
+
+    await expect(
+      runBash({ command: `echo \`${"\\a".repeat(30)}` }, context)
+    ).rejects.toThrow();
+
+    expect(performance.now() - started).toBeLessThan(2000);
+  }, 20_000);
+
+  test("runs usual commands with dynamic text outside path positions", async () => {
+    await setupConfigDir();
+
+    const cases: [string, RegExp][] = [
+      ['echo "$(date +%F)"', /^\d{4}-\d{2}-\d{2}$/],
+      ['v=$(printf ok); echo "$v"', /^ok$/],
+      ["echo $((1+2))", /^3$/],
+      ["i=4; echo $((i+1))", /^5$/],
+      ["for ((i=0;i<3;i++)); do echo $i; done | tail -n 1", /^2$/],
+      ['echo "$PATH" | grep -c .', /^1$/],
+      ['export PATH="$HOME/.bun/bin:$PATH"; echo ok', /^ok$/],
+      ['[ -z "$NAKAMA_TEST_UNSET" ] && echo empty', /^empty$/],
+      ["echo \"$(cat <<'EOF'\nplain text\nEOF\n)\"", /^plain text$/],
+      ["command -v sh > /dev/null && echo found", /^found$/],
+      [
+        "printf 'a\\nb\\n' | while read -r f; do echo \"got $f\"; done",
+        /^got a\ngot b$/,
+      ],
+      ["f() { local n=1; echo $n; }; f", /^1$/],
+      ["exec echo replaced", /^replaced$/],
+      ["trap 'echo bye' EXIT; echo hi", /^hi\nbye$/],
+      [
+        'case "$NAKAMA_TEST_UNSET" in a) echo a ;; *) echo other ;; esac',
+        /^other$/,
+      ],
+      ['x=2; if [[ $x -eq 2 && -n "$x" ]]; then echo two; fi', /^two$/],
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: shell syntax under test
+      ['arr=(a b); echo "${arr[1]}"', /^b$/],
+    ];
+
+    for (const [command, expected] of cases) {
+      const result = await runBash({ command }, context);
+
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout.trim()).toMatch(expected);
+    }
+  });
+
+  test("keeps a workspace that holds the config dir usable", async () => {
+    previousConfigDir = process.env.NAKAMA_CONFIG_DIR;
+    configDir = await realpath(
+      await mkdtemp(path.join(os.tmpdir(), "nakama-home-"))
+    );
+    process.env.NAKAMA_CONFIG_DIR = path.join(configDir, ".nakama");
+    const otherProfileDir = path.join(configDir, ".nakama", "orgs", "other");
+    await mkdir(otherProfileDir, { recursive: true });
+    await writeFile(path.join(otherProfileDir, "notes.txt"), "secret\n");
+    await mkdir(path.join(configDir, "projects"));
+
+    const ran = await runBash(
+      { command: 'cd projects && basename "$PWD" && echo "at $(date +%F)"' },
+      context,
+      { workspaceRoot: configDir }
+    );
+
+    expect(ran.exitCode).toBe(0);
+    expect(ran.stdout).toStartWith("projects\nat ");
+
+    for (const command of [
+      "cat .nakama/orgs/other/notes.txt",
+      "cd .nakama && ls",
+      "cd projects && cat ../.nakama/orgs/other/notes.txt",
+    ]) {
+      await expect(
+        runBash({ command: `${command}; touch ran.txt` }, context, {
+          workspaceRoot: configDir,
+        })
+      ).rejects.toThrow();
+    }
+
+    expect(await readdir(configDir)).not.toContain("ran.txt");
   });
 });
