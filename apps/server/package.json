@@ -22,7 +22,7 @@
     "@nakama/db": "workspace:*",
     "@openrouter/sdk": "^1.5.133",
     "@simplewebauthn/server": "^14.1.0",
-    "fflate": "^0.8.3",
+    "fflate": "^0.8.4",
     "hono": "^4.13.17",
     "openai": "^7.5.0",
     "pacote": "^22.0.0",

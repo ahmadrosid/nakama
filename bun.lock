@@ -106,7 +106,7 @@
         "@nakama/db": "workspace:*",
         "@openrouter/sdk": "^1.5.133",
         "@simplewebauthn/server": "^14.1.0",
-        "fflate": "^0.8.3",
+        "fflate": "^0.8.4",
         "hono": "^4.13.17",
         "openai": "^7.5.0",
         "pacote": "^22.0.0",
@@ -138,7 +138,7 @@
         "@streamdown/mermaid": "^1.0.3",
         "@tanstack/react-query": "^5.104.1",
         "croner": "^11.0.1",
-        "fflate": "^0.8.3",
+        "fflate": "^0.8.4",
         "hashvatar": "^0.1.2",
         "hugeicons-react": "^0.4.0",
         "qrcode.react": "^4.2.0",
@@ -182,7 +182,7 @@
         "@vscode/ripgrep": "^1.18.0",
         "croner": "^11.0.1",
         "docx": "^9.15.2",
-        "fflate": "^0.8.3",
+        "fflate": "^0.8.4",
         "imapflow": "^2.12.2",
         "mailparser": "^3.15.0",
         "marked": "^18.0.13",
@@ -1750,7 +1750,7 @@
 
     "fetch-cookie": ["fetch-cookie@2.2.0", "", { "dependencies": { "set-cookie-parser": "^2.4.8", "tough-cookie": "^4.0.0" } }, "sha512-h9AgfjURuCgA2+2ISl8GbavpUdR+WGAM2McW/ovn4tVccegp8ZqCKWSBR8uRdM8dDNlx5WdKRWxBYUwteLDCNQ=="],
 
-    "fflate": ["fflate@0.8.3", "", {}, "sha512-tbZNuJrLwGUp3zshBtdy4W+ORxZuIh8a5ilyIEQDC5rY1f3U20JMry0Ll3WBzU58EZKsEuJFXhb5gwv8CsPvgA=="],
+    "fflate": ["fflate@0.8.4", "", {}, "sha512-31zLjOeUJqsPvFbeH42HtJbWsD1yuoqmx8qkBr34rC7FbWbN8R8wdFydoXLcT2zM+LjOdXZxUQ6e7lcub5vuoQ=="],
 
     "figures": ["figures@6.1.0", "", { "dependencies": { "is-unicode-supported": "^2.0.0" } }, "sha512-d+l3qxjSesT4V7v2fh+QnmFnUWv9lSpjarhShNTgBOfA0ttejbQUAlHLitbjkoRiDulW0OPoQPYIGhIC8ohejg=="],
 

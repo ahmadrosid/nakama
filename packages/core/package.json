@@ -88,7 +88,7 @@
     "@vscode/ripgrep": "^1.18.0",
     "croner": "^11.0.1",
     "docx": "^9.15.2",
-    "fflate": "^0.8.3",
+    "fflate": "^0.8.4",
     "imapflow": "^2.12.2",
     "mailparser": "^3.15.0",
     "marked": "^18.0.13",
