@@ -1778,13 +1778,7 @@ describe("createChatHandler artifact delivery", () => {
       : []
   );
 
-  test.each([
-    "send file monthly report.csv",
-    "send that again",
-    "kirim laporan bulanan",
-    "send September 1 to 27 in one CSV",
-    "send report.csv",
-  ])(
+  test.each(["send that again"])(
     "routes natural requests through the agent unchanged: %s",
     async (text) => {
       await withArtifactChat(

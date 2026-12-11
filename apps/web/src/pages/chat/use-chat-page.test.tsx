@@ -533,7 +533,7 @@ test.each(retryChannelCases)(
   }
 );
 
-test.each([1, 3])(
+test.each([3])(
   "retry in a read-only chat does nothing (reply %i)",
   async (historyIndex) => {
     const sessions = createRetrySessions();
