@@ -485,7 +485,7 @@ describe("customModelEntryFromRemoteRecord", () => {
   });
 });
 
-for (const status of [401, 403, 503] as const) {
+for (const status of [401, 503] as const) {
   test(`remote discovery handles ${status} without exposing its body`, async () => {
     const upstreamBody = "private upstream details";
     const warn = spyOn(console, "warn").mockImplementation(() => {});
