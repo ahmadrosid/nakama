@@ -631,19 +631,22 @@ async function sendMessage(
       options.signal?.throwIfAborted();
     }
 
-    // Older clients retry saved prompts by resending the text.
+    // Older clients retry saved prompts by resending the text. Read the last
+    // message again: another send may have answered it during preprocessing.
+    const waiting = history.at(-1);
+
     const legacyResend =
-      unanswered &&
+      waiting?.role === "user" &&
       !promptId &&
-      !unanswered.promptId &&
-      (unanswered.content === userContent ||
-        (Array.isArray(unanswered.content) &&
+      !waiting.promptId &&
+      (waiting.content === userContent ||
+        (Array.isArray(waiting.content) &&
           !Array.isArray(userContent) &&
           userContent.trim() !== "" &&
-          getUserMessageText(unanswered.content) === userContent.trim()));
+          getUserMessageText(waiting.content) === userContent.trim()));
 
     if (legacyResend) {
-      userContent = unanswered.content;
+      userContent = waiting.content;
     } else {
       const message: ChatMessage = { content: userContent, role: "user" };
 

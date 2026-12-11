@@ -537,6 +537,51 @@ describe("agent chat provider retry", () => {
     ]);
   });
 
+  test("a resend checks for the unanswered prompt after preprocessing", async () => {
+    const rateLimited = new NakamaApiError(
+      "OpenRouter request failed (429): Provider returned error",
+      502
+    );
+
+    const { provider } = createFlakyProvider(
+      [rateLimited, rateLimited],
+      ["First", "Second"]
+    );
+
+    const gates: PromiseWithResolvers<void>[] = [];
+
+    const session = createAgentChatSession(
+      { provider },
+      {
+        preprocessUserContent: async (content) => {
+          const gate = Promise.withResolvers<void>();
+          gates.push(gate);
+          await gate.promise;
+
+          return content;
+        },
+      }
+    );
+
+    const failed = session.sendStream("Hello", { onChunk() {} });
+    gates[0]!.resolve();
+    await expect(failed).rejects.toBeInstanceOf(NakamaApiError);
+
+    const first = session.sendStream("Hello", { onChunk() {} });
+    const second = session.sendStream("Hello", { onChunk() {} });
+    gates[1]!.resolve();
+    await first;
+    gates[2]!.resolve();
+    await second;
+
+    expect(session.getHistory()).toEqual([
+      { content: "Hello", role: "user" },
+      { content: "First", role: "assistant" },
+      { content: "Hello", role: "user" },
+      { content: "Second", role: "assistant" },
+    ]);
+  });
+
   test("a different prompt after a failed turn still adds a new message", async () => {
     expect(await failThenResend("Hi again")).toEqual([
       { content: "Hello", role: "user" },
