@@ -489,4 +489,50 @@ describe("MCP browser authorization", () => {
     expect(connect).toHaveBeenCalledTimes(1);
     await manager.disconnectAll();
   });
+
+  test("preserves OAuth tokens refreshed during reconnect", async () => {
+    const db = createInMemoryDatabaseAdapter();
+    const manager = new McpClientManager();
+    const service = new McpService(db, manager);
+
+    const created = await service.createServer(
+      { config: { url: remote.url }, name: "refreshed", transport: "http" },
+      { callbackBaseUrl: CALLBACK_BASE_URL }
+    );
+
+    const url = z.string().parse(created.authorizationUrl);
+
+    await service.completeOAuth(created.server.id, {
+      callbackBaseUrl: CALLBACK_BASE_URL,
+      code: remote.issueCode(url),
+      state: z.string().parse(new URL(url).searchParams.get("state")),
+    });
+
+    await manager.disconnect(created.server.id);
+
+    using _connect = spyOn(manager, "connect").mockImplementationOnce(
+      async (_server, connectOptions) => {
+        await connectOptions?.authProvider?.saveTokens({
+          access_token: "refreshed-access-token",
+          refresh_token: "rotated-refresh-token",
+          token_type: "Bearer",
+        });
+
+        return [{ description: "echo", inputSchema: {}, name: "echo" }];
+      }
+    );
+
+    const reconnected = await service.connectServer(created.server.id, {
+      reauthorize: false,
+    });
+
+    expect(reconnected.server.status).toBe("connected");
+
+    const stored = await db.getMcpServer(created.server.id);
+    const grant = readMcpOAuthGrant(stored?.config);
+    expect(grant?.tokens?.access_token).toBe("refreshed-access-token");
+    expect(grant?.tokens?.refresh_token).toBe("rotated-refresh-token");
+
+    await manager.disconnectAll();
+  });
 });

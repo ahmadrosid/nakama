@@ -491,8 +491,11 @@ export class McpService {
         provider ? { authProvider: provider } : undefined
       );
 
+      // Re-read: connect may refresh and persist OAuth tokens via saveOAuthGrant.
+      const stored = (await this.db.getMcpServer(serverId)) ?? server;
+
       const updated: StoredMcpServerRecord = {
-        ...server,
+        ...stored,
         cachedTools,
         lastError: null,
         status: "connected",
