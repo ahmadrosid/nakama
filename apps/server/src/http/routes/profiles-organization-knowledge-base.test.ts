@@ -90,8 +90,12 @@ describe("profile knowledge base ZIP import", () => {
     const path = `/v1/profiles/${profileId}/knowledge-base/import-zip`;
 
     for (const zipBase64 of [
+      `${canonical}\n`,
+      ` ${canonical}`,
       `${canonical}!`,
       canonical.slice(0, -2),
+      `${canonical}=`,
+      `${canonical.slice(0, 4)}=${canonical.slice(4)}`,
       noncanonicalPadding,
     ]) {
       const response = await post(path, JSON.stringify({ zipBase64 }));
