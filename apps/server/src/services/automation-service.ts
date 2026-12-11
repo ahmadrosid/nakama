@@ -156,10 +156,7 @@ export class AutomationService {
 
     const delivery = normalizeAutomationDelivery(input.delivery);
     await validateAutomationDelivery(delivery, {
-      access: {
-        isPlatformAdmin: access?.isPlatformAdmin,
-        orgRole: access?.orgRole,
-      },
+      access,
       isEmailConfigured: this.canSendEmail
         ? () => this.canSendEmail!(profileId, orgId)
         : undefined,
@@ -277,15 +274,13 @@ export class AutomationService {
       }
 
       await validateAutomationDelivery(delivery, {
-        access: {
-          isPlatformAdmin: access?.isPlatformAdmin,
-          orgRole: access?.orgRole,
-        },
+        access,
         isEmailConfigured: this.canSendEmail
           ? () => this.canSendEmail!(profileId, orgId)
           : undefined,
         orgId,
         previousDelivery: existing.delivery,
+        previousProfileId: existing.profileId,
         profileId,
       });
 
