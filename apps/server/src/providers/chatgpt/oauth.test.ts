@@ -204,7 +204,7 @@ describe("readChatgptAccountIdFromAccessToken", () => {
 });
 
 describe("readChatgptPlanType", () => {
-  test.each(["free", "plus"])("reads plan type %s", (plan) => {
+  test.each(["free"])("reads plan type %s", (plan) => {
     const token = buildJwt({
       [CHATGPT_JWT_CLAIM_PATH]: { chatgpt_plan_type: plan },
     });

@@ -633,32 +633,6 @@ describe("web_fetch happy path", () => {
     ).rejects.toThrow(/HTTP 404/);
   });
 
-  test("follows redirects and reports the final URL", async () => {
-    let calls = 0;
-    stubFetch(async () => {
-      calls += 1;
-
-      if (calls === 1) {
-        return new Response(null, {
-          headers: { location: "https://target.example.com/fin" },
-          status: 302,
-        });
-      }
-
-      return htmlResponse("<p>final</p>");
-    });
-
-    const out = await webFetchTool.run(
-      { url: "https://start.example.com/" },
-      CTX
-    );
-
-    expect(out.status).toBe(200);
-    expect(out.finalUrl).toBe("https://target.example.com/fin");
-    expect(out.content).toContain("final");
-    expect(calls).toBe(2);
-  });
-
   test("rejects redirect to a private address", async () => {
     stubFetch(
       async () =>

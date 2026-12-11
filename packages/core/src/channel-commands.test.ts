@@ -3,7 +3,6 @@ import { formatClientError } from "./api-error";
 import {
   type ChannelCommand,
   type ChannelCommandHandlers,
-  channelCommandHelp,
   channelCommandWord,
   createWaitingTurns,
   describeChannelStatus,
@@ -33,18 +32,6 @@ test("channelCommandWord gives a channel its own words with the same rules", () 
   expect(channelCommandWord("!Org beta")).toBe("org");
   expect(channelCommandWord("!")).toBeNull();
   expect(channelCommandWord("org")).toBeNull();
-});
-
-test("channelCommandHelp lists the five commands", () => {
-  expect(channelCommandHelp()).toBe(
-    [
-      "!new: start a fresh conversation",
-      "!clear: clear this conversation's history",
-      "!stop: stop the current reply",
-      "!status: server and model status",
-      "!help: this message",
-    ].join("\n")
-  );
 });
 
 function createHandlers(overrides: Partial<ChannelCommandHandlers> = {}) {

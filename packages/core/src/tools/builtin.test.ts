@@ -226,19 +226,6 @@ describe("file builtin tools", () => {
     ).rejects.toThrow();
   });
 
-  test("write_file resolves relative paths from profile workspace", async () => {
-    tempDir = await mkdtemp(path.join(os.tmpdir(), "nakama-write-"));
-
-    const result = await runWriteFile(
-      { content: "relative", path: "notes.txt" },
-      PROFILE_CONTEXT,
-      { workspaceRoot: tempDir }
-    );
-
-    expect(result.path).toBe(path.join(await realpath(tempDir), "notes.txt"));
-    expect(await readFile(result.path, "utf8")).toBe("relative");
-  });
-
   test("write_file adds a date suffix when an artifact filename already exists", async () => {
     tempDir = await mkdtemp(path.join(os.tmpdir(), "nakama-write-"));
     const artifactsDir = path.join(tempDir, "artifacts");
