@@ -1,6 +1,10 @@
-import { afterEach, expect, mock, spyOn, test } from "bun:test";
+import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 import type { WhatsAppConversation } from "@nakama/core";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  notifyManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import { act, type ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
@@ -39,23 +43,31 @@ function authContextForTest(
   };
 }
 
-const cleanups: Array<() => void> = [];
+// A query result that lands between tests renders outside act(). React then
+// schedules work that can run after the test DOM is gone.
+notifyManager.setNotifyFunction((notify) => act(notify));
 
-afterEach(() => {
+afterAll(() => {
+  notifyManager.setNotifyFunction((notify) => notify());
+});
+
+const cleanups: Array<() => Promise<void> | void> = [];
+
+afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) {
-    cleanup();
+    await cleanup();
   }
 });
 
 function renderCard(
   overrides: Partial<ComponentProps<typeof WhatsAppSettingsCardContent>> = {},
-  conversations: WhatsAppConversation[] = []
+  conversations?: WhatsAppConversation[]
 ) {
   const api = client.forOrg(null);
   const scope = spyOn(client, "forOrg").mockReturnValue(api);
 
   const list = spyOn(api, "listWhatsAppConversations").mockResolvedValue({
-    conversations,
+    conversations: conversations ?? [],
     truncated: false,
   });
 
@@ -104,8 +116,20 @@ function renderCard(
   };
 
   const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
+    defaultOptions: {
+      queries: {
+        retry: false,
+        staleTime: conversations === undefined ? Number.POSITIVE_INFINITY : 0,
+      },
+    },
   });
+
+  if (conversations === undefined) {
+    queryClient.setQueryData(
+      [...queryKeys.whatsapp.conversations, null, undefined],
+      { conversations: [], truncated: false }
+    );
+  }
 
   const container = document.createElement("div");
   document.body.append(container);
@@ -121,8 +145,11 @@ function renderCard(
       </QueryClientProvider>
     )
   );
-  cleanups.push(() => {
-    act(() => root.unmount());
+  cleanups.push(async () => {
+    await queryClient.cancelQueries();
+    await act(async () => {
+      root.unmount();
+    });
     container.remove();
     queryClient.clear();
   });
@@ -374,11 +401,18 @@ test("card Edit opens allowed numbers for the selected profile", () => {
   queryClient.setQueryData([...queryKeys.systemStatus, null, "profile-a"], {
     whatsappWorker: { connected: true, paired: true, running: true },
   });
+  queryClient.setQueryData(
+    [...queryKeys.whatsapp.conversations, null, "profile-a"],
+    { conversations: [], truncated: false }
+  );
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
-  cleanups.push(() => {
-    act(() => root.unmount());
+  cleanups.push(async () => {
+    await queryClient.cancelQueries();
+    await act(async () => {
+      root.unmount();
+    });
     container.remove();
     queryClient.clear();
   });
@@ -484,8 +518,11 @@ test("a pending pairing code does not hide the QR code before linking", () => {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
-  cleanups.push(() => {
-    act(() => root.unmount());
+  cleanups.push(async () => {
+    await queryClient.cancelQueries();
+    await act(async () => {
+      root.unmount();
+    });
     container.remove();
     queryClient.clear();
   });
