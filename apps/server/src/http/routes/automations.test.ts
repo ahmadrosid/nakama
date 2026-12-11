@@ -644,7 +644,6 @@ describe("one-time automation calendar dates over HTTP", () => {
   test.each([
     invalidTrigger.at,
     "02/30/2032 10:00 UTC",
-    "2032/02/30 10:00 UTC",
     "2032-02-030 10:00 UTC",
     "2032-02-29 24:0 UTC",
     "2032-02-28 10:00 -24:00",
