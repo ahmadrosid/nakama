@@ -549,6 +549,72 @@ describe("createChatHandler", () => {
     });
   });
 
+  test("an open number releases its slots when media downloads stall", async () => {
+    await withTempHome(async (homeDir) => {
+      await writeWhatsAppConfigIni(homeDir, {
+        allowAnyone: true,
+        pairedJid: PAIRED_JID,
+        phoneNumber: "1234567890",
+      });
+
+      const {
+        calls,
+        handler: handleMessage,
+        sent,
+      } = await createTestHandler(homeDir, {
+        config: { phoneNumber: "1234567890", profileId: "default" },
+        mediaDownloadTimeoutMs: 20,
+      });
+
+      const stalledBodies: Readable[] = [];
+      let startedDownloads = 0;
+
+      const download = spyOn(
+        baileys,
+        "downloadContentFromMessage"
+      ).mockImplementation(() => {
+        startedDownloads += 1;
+
+        // Odd downloads never answer. Even downloads send one chunk, then stall.
+        if (startedDownloads % 2 === 1) {
+          return new Promise(() => {});
+        }
+
+        const body = new Readable({ read() {} });
+        body.push(Buffer.from("img"));
+        stalledBodies.push(body);
+
+        // SAFETY: The fixture stream yields image bytes requested by the handler.
+        return Promise.resolve(body as any);
+      });
+
+      try {
+        const stranger = (index: number) => `999999992${index}@s.whatsapp.net`;
+
+        await Promise.all(
+          Array.from({ length: 5 }, (_, index) =>
+            handleMessage({
+              jid: stranger(index),
+              media: { kind: "image", message: { mimetype: "image/jpeg" } },
+              text: "",
+            })
+          )
+        );
+
+        expect(startedDownloads).toBe(5);
+        expect(sent.length).toBe(5);
+        expect(calls.sendStream).toBe(0);
+        expect(stalledBodies.length).toBe(2);
+        expect(stalledBodies.every((body) => body.destroyed)).toBe(true);
+
+        await handleMessage({ jid: stranger(5), text: "still works" });
+        expect(calls.sendStream).toBe(1);
+      } finally {
+        download.mockRestore();
+      }
+    });
+  });
+
   test("stays silent when the account is not linked", async () => {
     await withTempHome(async (homeDir) => {
       await writeWhatsAppConfigIni(homeDir, {

@@ -107,6 +107,9 @@ const OPEN_ACCESS_COMMANDS = new Set(["/help", "/start", "/new", "/clear"]);
 
 let openAccessTurns = 0;
 
+/** A stalled download must not hold a chat lock or an open-access slot. */
+const MEDIA_DOWNLOAD_TIMEOUT_MS = 30_000;
+
 const PAIRING_PROMPT =
   "Welcome to Nakama.\n\n" +
   "Paste your pairing code from Integrations \u2192 WhatsApp in the web dashboard. " +
@@ -117,6 +120,8 @@ export interface ChatHandlerDeps {
   client: NakamaClient;
   config: WhatsAppBridgeConfig;
   getSocket: () => WASocket | null;
+  /** Deadline for one inbound media download. Default: 30 seconds. */
+  mediaDownloadTimeoutMs?: number;
   orgStore: ChannelOrgStore;
   sessionStore: ChannelSessionStore;
   whatsappContextToken?: string;
@@ -413,7 +418,10 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
 
       try {
         const mediaInput = inbound.media
-          ? await buildWhatsAppMediaInput(inbound.media)
+          ? await buildWhatsAppMediaInput(
+              inbound.media,
+              deps.mediaDownloadTimeoutMs ?? MEDIA_DOWNLOAD_TIMEOUT_MS
+            )
           : null;
 
         if (mediaInput?.kind === "reject") {
@@ -1105,7 +1113,8 @@ function normalizeInboundChat(
 }
 
 async function buildWhatsAppMediaInput(
-  media: NonNullable<WhatsAppInboundChat["media"]>
+  media: NonNullable<WhatsAppInboundChat["media"]>,
+  timeoutMs: number
 ): Promise<
   | { kind: "input"; input: Pick<SendMessageInput, "images" | "documents"> }
   | { kind: "reject"; message: string }
@@ -1159,8 +1168,40 @@ async function buildWhatsAppMediaInput(
     };
   }
 
+  // The deadline covers the request and the body. On expiry the request is
+  // aborted and the stream is destroyed, so the read loop throws.
+  const deadline = AbortSignal.timeout(timeoutMs);
+
+  let stream: Awaited<ReturnType<typeof downloadContentFromMessage>> | null =
+    null;
+
+  let onDeadline = () => {};
+
   try {
-    const stream = await downloadContentFromMessage(media.message, media.kind);
+    const expired = new Promise<never>((_resolve, reject) => {
+      onDeadline = () => {
+        stream?.destroy(new Error("WhatsApp media download timed out"));
+        reject(new Error("WhatsApp media download timed out"));
+      };
+    });
+
+    // The read loop is the only consumer of this rejection when it matters.
+    expired.catch(() => {});
+    deadline.addEventListener("abort", onDeadline, { once: true });
+
+    const opened = downloadContentFromMessage(media.message, media.kind, {
+      options: { signal: deadline },
+    }).then((download) => {
+      // The deadline passed while the request was open: nothing reads this.
+      if (deadline.aborted) {
+        download.destroy();
+      }
+
+      return download;
+    });
+
+    stream = await Promise.race([opened, expired]);
+
     const chunks: Buffer[] = [];
     let size = 0;
 
@@ -1197,6 +1238,8 @@ async function buildWhatsAppMediaInput(
       kind: "reject",
       message: "Could not download that file. Try again.",
     };
+  } finally {
+    deadline.removeEventListener("abort", onDeadline);
   }
 }
 
