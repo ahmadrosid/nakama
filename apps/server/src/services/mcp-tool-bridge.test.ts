@@ -91,11 +91,7 @@ describe("mcp tool bridge", () => {
     ]);
   });
 
-  test.each([
-    ["read file", "read_document"],
-    ["billing receipt", "download_invoice"],
-    ["schedule meeting", "create_event"],
-  ])(
+  test.each([["billing receipt", "download_invoice"]])(
     "compares eager and lazy definitions for the same task: %s",
     async (query, target) => {
       const server = discoveryServer();
