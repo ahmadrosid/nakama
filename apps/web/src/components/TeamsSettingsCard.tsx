@@ -216,7 +216,7 @@ export function TeamsSettingsCard() {
   });
 
   return (
-    <div className="divide-y divide-border rounded-xl border border-border bg-card">
+    <div className="divide-y divide-border dark:divide-border/40 rounded-xl border border-border dark:border-border/40 bg-sidebar">
       <SettingsRow
         description="The Directory (tenant) ID of the Microsoft Entra tenant the bot belongs to."
         label="Tenant ID"
