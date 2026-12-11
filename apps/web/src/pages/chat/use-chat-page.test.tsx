@@ -2840,3 +2840,261 @@ test("a resumed reply that fails with a code is marked failed with that code", a
     subscribe.mockRestore();
   }
 });
+
+const timedOutToolTurn = (promptId: string | undefined): ChatMessage[] => [
+  {
+    content: [
+      {
+        attachmentId: "att_1",
+        filename: "notes.txt",
+        mediaType: "text/plain",
+        size: 5,
+        type: "document_ref",
+      },
+    ],
+    promptId,
+    role: "user",
+  },
+  {
+    content: "",
+    role: "assistant",
+    toolCalls: [{ arguments: {}, id: "call_1", name: "read_file" }],
+  },
+  {
+    content: JSON.stringify({
+      error: "Turn cancelled before a result was received.",
+    }),
+    name: "read_file",
+    role: "tool",
+    toolCallId: "call_1",
+  },
+];
+
+test("Retry after a turn cut off in its tool calls sends the file again", async () => {
+  const sessions = createHeldSessions();
+  let history: ChatMessage[] = [];
+
+  const chat = await renderChatPage({
+    initialEntry: "/chat/default/source",
+    messagesFor: (id) => ({
+      channel: "web",
+      messages: id === "source" ? history : [],
+    }),
+  });
+
+  try {
+    let send!: Promise<void>;
+    await act(async () => {
+      send = chat.page.sendMessage("", [NOTES_FILE]);
+    });
+    await flush();
+
+    await act(async () => {
+      sessions.sends[0]!.reply.reject(
+        new NakamaApiError("Chat timed out", 504)
+      );
+      await send;
+    });
+
+    history = timedOutToolTurn(sessions.sends[0]?.promptId);
+
+    await act(async () => {
+      void chat.page.handleTryAgainMessage(chat.page.messages.at(-1)!);
+    });
+    await flush();
+
+    expect(sessions.sends).toHaveLength(2);
+    expect(sessions.sends[1]?.documents.map((file) => file.filename)).toEqual([
+      "notes.txt",
+    ]);
+    expect(sessions.sends[1]?.retryPromptId).toBeUndefined();
+    expect(sessions.sends[1]?.promptId).not.toBe(sessions.sends[0]?.promptId);
+  } finally {
+    clearFailedChatTurn("source");
+    await chat.restore();
+    sessions.restore();
+  }
+});
+
+test("a refused Retry keeps the failure when the prompt has no reply", async () => {
+  const sessions = createHeldSessions();
+  let history: ChatMessage[] = [];
+
+  const chat = await renderChatPage({
+    initialEntry: "/chat/default/source",
+    messagesFor: (id) => ({
+      channel: "web",
+      messages: id === "source" ? history : [],
+    }),
+  });
+
+  try {
+    let send!: Promise<void>;
+    await act(async () => {
+      send = chat.page.sendMessage("", [NOTES_FILE]);
+    });
+    await flush();
+
+    await act(async () => {
+      sessions.sends[0]!.reply.reject(
+        new NakamaApiError("Chat timed out", 504)
+      );
+      await send;
+    });
+
+    // Retry sees the prompt waiting; the server has moved on by the time it lands.
+    history = timedOutToolTurn(sessions.sends[0]?.promptId).slice(0, 1);
+
+    let retry!: Promise<void>;
+    await act(async () => {
+      retry = chat.page.handleTryAgainMessage(chat.page.messages.at(-1)!);
+    });
+    await flush();
+    expect(sessions.sends[1]?.retryPromptId).toBe(sessions.sends[0]?.promptId);
+
+    history = timedOutToolTurn(sessions.sends[0]?.promptId);
+    await act(async () => {
+      sessions.sends[1]!.reply.reject(
+        new NakamaApiError(
+          "This message is no longer waiting for a reply.",
+          409,
+          undefined,
+          undefined,
+          { code: CHAT_RETRY_PROMPT_UNAVAILABLE_CODE }
+        )
+      );
+    });
+    await flush();
+    await retry;
+
+    expect(chat.page.messages.at(-1)).toMatchObject({
+      failed: true,
+      failedCode: CHAT_RETRY_PROMPT_UNAVAILABLE_CODE,
+    });
+    expect(readFailedChatTurn("source")?.promptId).toBe(
+      sessions.sends[0]?.promptId
+    );
+  } finally {
+    clearFailedChatTurn("source");
+    await chat.restore();
+    sessions.restore();
+  }
+});
+
+test("a reload after a turn cut off in its tool calls keeps the failure", async () => {
+  const sessions = createHeldSessions();
+
+  window.localStorage.setItem(
+    "nakama:failed-chat-turn:source",
+    JSON.stringify({
+      error: "Chat timed out",
+      promptId: "notes-prompt",
+      text: "",
+    })
+  );
+
+  const chat = await renderChatPage({
+    initialEntry: "/chat/default/source",
+    messagesFor: (id) => ({
+      channel: "web",
+      messages: id === "source" ? timedOutToolTurn("notes-prompt") : [],
+    }),
+  });
+
+  try {
+    await flush();
+
+    expect(chat.page.messages.at(-1)).toMatchObject({
+      content: "Chat timed out",
+      failed: true,
+    });
+
+    await act(async () => {
+      await chat.page.handleTryAgainMessage(chat.page.messages.at(-1)!);
+    });
+    await flush();
+
+    expect(sessions.sends).toHaveLength(0);
+    expect(chat.page.error).not.toBeNull();
+    expect(chat.page.messages.at(-1)?.failed).toBe(true);
+  } finally {
+    clearFailedChatTurn("source");
+    await chat.restore();
+    sessions.restore();
+  }
+});
+
+test("Retry reports an error thrown after its send starts", async () => {
+  const sessions = createHeldSessions();
+  let history: ChatMessage[] = [];
+
+  const chat = await renderChatPage({
+    initialEntry: "/chat/default/source",
+    messagesFor: (id) => ({
+      channel: "web",
+      messages: id === "source" ? history : [],
+    }),
+  });
+
+  const storage = window.localStorage;
+
+  try {
+    let send!: Promise<void>;
+    await act(async () => {
+      send = chat.page.sendMessage("", [NOTES_FILE]);
+    });
+    await flush();
+
+    await act(async () => {
+      sessions.sends[0]!.reply.reject(
+        new NakamaApiError("Chat timed out", 504)
+      );
+      await send;
+    });
+
+    history = timedOutToolTurn(sessions.sends[0]?.promptId).slice(0, 1);
+
+    let retry!: Promise<void>;
+    await act(async () => {
+      retry = chat.page.handleTryAgainMessage(chat.page.messages.at(-1)!);
+    });
+    await flush();
+
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: {
+        clear: () => storage.clear(),
+        getItem: (key: string) => storage.getItem(key),
+        key: (index: number) => storage.key(index),
+        get length() {
+          return storage.length;
+        },
+        removeItem: (key: string) => storage.removeItem(key),
+        setItem: (key: string, value: string) => {
+          if (key.startsWith("nakama:failed-chat-turn:")) {
+            throw new Error("Storage is full");
+          }
+
+          storage.setItem(key, value);
+        },
+      },
+    });
+
+    await act(async () => {
+      sessions.sends[1]!.reply.reject(
+        new NakamaApiError("Chat timed out", 504)
+      );
+      await retry;
+    });
+
+    expect(chat.page.error).not.toBeNull();
+  } finally {
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: storage,
+    });
+    clearFailedChatTurn("source");
+    await chat.restore();
+    sessions.restore();
+  }
+});

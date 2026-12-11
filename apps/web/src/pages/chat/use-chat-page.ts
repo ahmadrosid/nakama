@@ -115,6 +115,7 @@ import {
   messagesWithoutFailedTurn,
   nextSuccessfulTurnAt,
   planPromptBranch,
+  promptHasReply,
   releaseChatStream,
 } from "@/pages/chat/chat-page.shared";
 import { useChatComposerControls } from "@/pages/chat/use-chat-composer-controls";
@@ -1622,13 +1623,23 @@ export function useChatPage() {
             error instanceof NakamaApiError &&
             error.code === CHAT_RETRY_PROMPT_UNAVAILABLE_CODE
           ) {
-            return null;
+            return error;
           }
 
           throw error;
         });
 
-        clearFailedChatTurn(activeSession.id);
+        // A refused retry is a failure unless the reload finds a reply.
+        const refusedTurn =
+          reply instanceof NakamaApiError && promptId
+            ? { code: reply.code, error: reply.message, promptId, text }
+            : null;
+
+        if (refusedTurn) {
+          storeFailedChatTurn(activeSession.id, refusedTurn);
+        } else {
+          clearFailedChatTurn(activeSession.id);
+        }
 
         if (detached) {
           return;
@@ -1648,14 +1659,27 @@ export function useChatPage() {
           return;
         }
 
-        setMessages(chatMessagesToListItems(storedMessages, messageMeta));
+        const storedItems = chatMessagesToListItems(
+          storedMessages,
+          messageMeta
+        );
+
+        const shownItems = refusedTurn
+          ? appendFailedTurnIfNeeded(storedItems, refusedTurn)
+          : storedItems;
+
+        if (refusedTurn && shownItems === storedItems) {
+          clearFailedChatTurn(activeSession.id);
+        }
+
+        setMessages(shownItems);
         setAgentTodos(todos);
         setAgentQuestionnaire(questionnaire);
         setContextUsage(nextContextUsage ?? null);
         setSessionModel(nextSessionModel);
         setSessionThinkingEffort(nextThinkingEffort ?? null);
 
-        if (reply !== null) {
+        if (!(reply instanceof NakamaApiError)) {
           setLastSuccessfulTurnAt((previous) => nextSuccessfulTurnAt(previous));
         }
       } catch (err) {
@@ -2052,9 +2076,11 @@ export function useChatPage() {
         setError(null);
         const loadId = sessionLoadRef.current;
         const sendRevision = sendRevisionRef.current;
+        let sendStarted = false;
 
         try {
           let files: FileUIPart[] = [];
+          let promptId = prompt.promptId;
           let reuseSavedPrompt = false;
 
           if (promptHasAttachments) {
@@ -2083,11 +2109,7 @@ export function useChatPage() {
             if (
               session &&
               prompt.promptId &&
-              !savedMatchesPrompt &&
-              history.some(
-                (item) =>
-                  item.role === "user" && item.promptId === prompt.promptId
-              )
+              promptHasReply(chatMessagesToListItems(history), prompt.promptId)
             ) {
               clearFailedChatTurn(session.id);
               await resumeSession(profileId, session.id);
@@ -2098,6 +2120,16 @@ export function useChatPage() {
             if (savedMatchesPrompt) {
               reuseSavedPrompt = true;
             } else {
+              // The server answers a saved prompt ID only while it is waiting.
+              if (
+                history.some(
+                  (item) =>
+                    item.role === "user" && item.promptId === prompt.promptId
+                )
+              ) {
+                promptId = undefined;
+              }
+
               const resend = failedPromptFiles(prompt);
 
               if (!resend?.length) {
@@ -2114,18 +2146,22 @@ export function useChatPage() {
             clearFailedChatTurn(session.id);
           }
 
-          await sendMessage(prompt.content, files, {
+          const sent = sendMessage(prompt.content, files, {
             initialMessages: messagesWithoutFailedTurn(messages, message, {
               keepPrompt: reuseSavedPrompt,
             }),
-            promptId: prompt.promptId,
+            promptId,
             reuseSavedPrompt,
             sessionOverride: session ?? undefined,
           });
+
+          // Once its send starts, an error is this retry's to show.
+          sendStarted = true;
+          await sent;
         } catch (err) {
           if (
             sessionLoadRef.current === loadId &&
-            sendRevisionRef.current === sendRevision
+            (sendStarted || sendRevisionRef.current === sendRevision)
           ) {
             setError(formatError(err));
           }

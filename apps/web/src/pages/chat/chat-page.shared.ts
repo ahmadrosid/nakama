@@ -383,13 +383,32 @@ export function appendFailedTurnIfNeeded(
     return messages;
   }
 
+  const { promptId } = failed;
+
+  const promptIndex = promptId
+    ? messages.findIndex((message) => message.promptId === promptId)
+    : -1;
+
+  if (promptId && promptIndex >= 0) {
+    const answered =
+      promptHasReply(messages, promptId) ||
+      messages
+        .slice(promptIndex + 1)
+        .some((message) => message.role === "user");
+
+    return answered
+      ? messages
+      : [...messages, buildFailedAssistantMessage(failed.error, failed.code)];
+  }
+
   const last = messages.at(-1);
 
   if (
+    !promptId &&
     last?.role === "user" &&
-    (failed.promptId
-      ? last.promptId === failed.promptId
-      : !last.promptId && failed.text.trim() && last.content === failed.text)
+    !last.promptId &&
+    failed.text.trim() &&
+    last.content === failed.text
   ) {
     return [
       ...messages,
@@ -397,11 +416,7 @@ export function appendFailedTurnIfNeeded(
     ];
   }
 
-  if (
-    !failed.text.trim() ||
-    (failed.promptId &&
-      messages.some((message) => message.promptId === failed.promptId))
-  ) {
+  if (!failed.text.trim()) {
     return messages;
   }
 
@@ -415,6 +430,35 @@ export function appendFailedTurnIfNeeded(
     },
     buildFailedAssistantMessage(failed.error, failed.code),
   ];
+}
+
+/**
+ * A turn cut off during its tool calls ends on them. A finished turn ends on
+ * an assistant message, or on a question the agent asked the user.
+ */
+export function promptHasReply(
+  messages: ChatListItem[],
+  promptId: string
+): boolean {
+  const index = messages.findIndex(
+    (message) => message.role === "user" && message.promptId === promptId
+  );
+
+  if (index < 0) {
+    return false;
+  }
+
+  const next = messages.findIndex(
+    (message, position) => position > index && message.role === "user"
+  );
+
+  const end = messages.slice(index + 1, next < 0 ? undefined : next).at(-1);
+
+  if (end?.role === "tool") {
+    return end.tool === "ask_user_question" && end.toolStatus === "done";
+  }
+
+  return end?.role === "assistant" && !end.failed;
 }
 
 export function findFailedRetryPrompt(
