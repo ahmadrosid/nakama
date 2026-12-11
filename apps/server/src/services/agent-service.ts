@@ -7535,8 +7535,17 @@ export class AgentService {
 
     const session = createAgentChatSession(harness, {
       archiveHistory: async (history) => {
-        if (this.sessions.peek(sessionId) !== persistedSession) {
+        // A cognito chat is held unwrapped, and a rebuild replaces it.
+        if (
+          this.sessions.peek(sessionId) !==
+          (cognito ? session : persistedSession)
+        ) {
           throw new Error("Session changed during compaction. Try again.");
+        }
+
+        // A cognito chat keeps nothing on disk.
+        if (cognito) {
+          return "";
         }
 
         const recovery = await archiveSessionHistory(
