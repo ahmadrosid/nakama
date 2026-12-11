@@ -11,7 +11,7 @@
   "dependencies": {
     "@agentclientprotocol/claude-agent-acp": "0.113.0",
     "@agentclientprotocol/codex-acp": "2.5.0",
-    "@agentclientprotocol/sdk": "2.0.2",
+    "@agentclientprotocol/sdk": "2.13.0",
     "@anthropic-ai/sdk": "^0.135.0",
     "@composio/core": "^0.29.0",
     "@google/genai": "^3.4.0",
@@ -22,7 +22,7 @@
     "@nakama/db": "workspace:*",
     "@openrouter/sdk": "^1.5.133",
     "@simplewebauthn/server": "^14.1.0",
-    "fflate": "^0.8.3",
+    "fflate": "^0.8.4",
     "hono": "^4.13.17",
     "openai": "^7.5.0",
     "pacote": "^22.0.0",
