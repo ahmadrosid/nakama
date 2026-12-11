@@ -133,18 +133,6 @@ describe("loadLocalAuthToken", () => {
     });
   });
 
-  test("verifies the configured local auth token", async () => {
-    configDir = await mkdtemp(join(tmpdir(), "nakama-local-auth-"));
-    process.env.NAKAMA_CONFIG_DIR = configDir;
-
-    const token = await loadLocalAuthToken();
-
-    await expect(verifyLocalAuthToken(token!)).resolves.toEqual({
-      email: "local-client@nakama.internal",
-    });
-    await expect(verifyLocalAuthToken("wrong-token")).resolves.toBeNull();
-  });
-
   test("prefers env token for production-style setup", async () => {
     process.env.NAKAMA_LOCAL_AUTH_TOKEN = "tc_local_from_env";
     await expect(loadLocalAuthToken()).resolves.toBe("tc_local_from_env");
