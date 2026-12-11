@@ -192,6 +192,33 @@ export function resolveWebSearchApiKey(
   return trimmed;
 }
 
+/** Checks that need only the request, so a bad request fails before the lock wait. */
+function assertWebSearchInput(input: UpdateWebSearchSettingsInput): void {
+  const { endpoint, provider } = input;
+
+  if (provider === null) {
+    return;
+  }
+
+  if (provider !== undefined && !isWebSearchProvider(provider)) {
+    throw new Error(`Unsupported web search provider: ${provider}.`);
+  }
+
+  if (endpoint === undefined) {
+    return;
+  }
+
+  // An endpoint with no provider would go to the provider that is in the
+  // file at lock time, which a concurrent save can change.
+  if (provider === undefined) {
+    throw new Error("Select a web search provider.");
+  }
+
+  if (!isValidBaseUrl(resolveWebSearchEndpoint(provider, endpoint))) {
+    throw new Error("Endpoint must be a valid http or https URL.");
+  }
+}
+
 function buildSavedWebSearchConfig(
   input: UpdateWebSearchSettingsInput,
   existing: WebSearchConfigFile | null
@@ -203,10 +230,6 @@ function buildSavedWebSearchConfig(
 
   if (!provider) {
     throw new Error("Select a web search provider.");
-  }
-
-  if (!isWebSearchProvider(provider)) {
-    throw new Error(`Unsupported web search provider: ${provider}.`);
   }
 
   // Switching vendors must not inherit the previous vendor's endpoint.
@@ -240,6 +263,8 @@ export async function saveWebSearchConfig(
   if (input.apiKey?.trim() && input.apiKey !== REDACTED_SECRET_VALUE) {
     throw new Error("Save the web search key through the secret settings API.");
   }
+
+  assertWebSearchInput(input);
 
   await withUserConfigSaveLock(async () => {
     const raw = await readTextOrNull(getUserConfigPath());
