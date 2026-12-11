@@ -23,7 +23,7 @@
     "@openrouter/sdk": "^1.5.133",
     "@simplewebauthn/server": "^14.1.0",
     "fflate": "^0.8.4",
-    "hono": "^4.13.17",
+    "hono": "^5.0.0",
     "openai": "^7.5.0",
     "pacote": "^22.0.0",
     "pm2": "^7.1.2",
