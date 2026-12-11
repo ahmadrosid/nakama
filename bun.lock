@@ -95,7 +95,7 @@
       "dependencies": {
         "@agentclientprotocol/claude-agent-acp": "0.113.0",
         "@agentclientprotocol/codex-acp": "2.5.0",
-        "@agentclientprotocol/sdk": "2.0.2",
+        "@agentclientprotocol/sdk": "2.13.0",
         "@anthropic-ai/sdk": "^0.135.0",
         "@composio/core": "^0.29.0",
         "@google/genai": "^3.4.0",
@@ -268,7 +268,7 @@
 
     "@agentclientprotocol/codex-acp": ["@agentclientprotocol/codex-acp@2.5.0", "", { "dependencies": { "@agentclientprotocol/sdk": "~2.1.0", "@openai/codex": "^0.165.0", "cross-spawn": "^7.0.6", "diff": "^9.0.0", "open": "^11.0.1", "vscode-jsonrpc": "^9.0.1", "zod": "^4.0.0" }, "bin": { "codex-acp": "dist/index.js" } }, "sha512-7e/4OhJwpvSTqsjiokoVYRV7O1XGem1CAsQgO1opmGYbRD5LvmydwDlJrldzQYO5TcPWueGzQ2Jdvyvp6l3qDw=="],
 
-    "@agentclientprotocol/sdk": ["@agentclientprotocol/sdk@2.0.2", "", { "peerDependencies": { "zod": "^3.25.76 || ^4.0.0" } }, "sha512-jLywRB42hZMRMc4aUgt0uRjkY9FQnMdybv4XgLl+ddi75QuJn8Vbl0+CHcVHJDC0+WDfi1KQXRWtHaR5vp6gHw=="],
+    "@agentclientprotocol/sdk": ["@agentclientprotocol/sdk@2.13.0", "", { "peerDependencies": { "@modelcontextprotocol/server": "^2.4.0", "zod": "^3.25.76 || ^4.0.0" }, "optionalPeers": ["@modelcontextprotocol/server"] }, "sha512-R3VzNabAYlzh+WdnyNIu7TjCw3LKOndczMtLozdXGg3k7jIuRk1TIk2mKy6srpU9tPVVk4PRzWpBfca5QHP//A=="],
 
     "@antfu/install-pkg": ["@antfu/install-pkg@1.1.0", "", { "dependencies": { "package-manager-detector": "^1.3.0", "tinyexec": "^1.0.1" } }, "sha512-MGQsmw10ZyI+EJo45CdSER4zEb+p31LpDAFp2Z3gkSd1yqVZGi0Ebx++YTEMonJy4oChEMLsxZ64j8FH6sSqtQ=="],
 
