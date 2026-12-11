@@ -489,4 +489,66 @@ describe("MCP browser authorization", () => {
     expect(connect).toHaveBeenCalledTimes(1);
     await manager.disconnectAll();
   });
+
+  test("preserves OAuth tokens refreshed during reconnect", async () => {
+    const db = createInMemoryDatabaseAdapter();
+    const manager = new McpClientManager();
+    const service = new McpService(db, manager);
+
+    const created = await service.createServer(
+      { config: { url: remote.url }, name: "refreshed", transport: "http" },
+      { callbackBaseUrl: CALLBACK_BASE_URL }
+    );
+
+    const url = z.string().parse(created.authorizationUrl);
+
+    await service.completeOAuth(created.server.id, {
+      callbackBaseUrl: CALLBACK_BASE_URL,
+      code: remote.issueCode(url),
+      state: z.string().parse(new URL(url).searchParams.get("state")),
+    });
+
+    await manager.disconnect(created.server.id);
+
+    const live = await db.getMcpServer(created.server.id);
+
+    if (!live) {
+      throw new Error("Expected stored server");
+    }
+
+    // The remote rejects this access token, so the real connect must refresh.
+    await db.upsertMcpServer({
+      ...live,
+      config: {
+        ...z.record(z.string(), z.json()).parse(live.config),
+        oauth: {
+          ...readMcpOAuthGrant(live.config),
+          tokens: {
+            access_token: "expired-access-token",
+            refresh_token: "old-refresh-token",
+            token_type: "Bearer",
+          },
+        },
+      },
+    });
+
+    const before = remote.tokenRequests.length;
+
+    const reconnected = await service.connectServer(created.server.id, {
+      reauthorize: false,
+    });
+
+    expect(reconnected.server.status).toBe("connected");
+
+    const stored = await db.getMcpServer(created.server.id);
+    const grant = readMcpOAuthGrant(stored?.config);
+    expect(remote.tokenRequests.length - before).toBe(1);
+    expect(remote.tokenRequests.at(-1)?.get("refresh_token")).toBe(
+      "old-refresh-token"
+    );
+    expect(grant?.tokens?.access_token).toBe(ACCESS_TOKEN);
+    expect(grant?.tokens?.refresh_token).toBe("fake-refresh-token");
+
+    await manager.disconnectAll();
+  });
 });
