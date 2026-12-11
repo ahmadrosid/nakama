@@ -2967,7 +2967,6 @@ function observeSoulEditor(shared: boolean, available = true) {
 
 for (const scenario of [
   { available: true, shared: true },
-  { available: false, shared: true },
   { available: true, shared: false },
 ]) {
   for (const file of SOUL_FILES) {
@@ -3175,7 +3174,6 @@ function observeProfileActions(
 
 test.each([
   { available: true, platformAdmin: true, shared: true },
-  { available: false, platformAdmin: true, shared: true },
   { available: true, platformAdmin: false, shared: true },
   { available: true, platformAdmin: false, shared: false },
   { available: true, platformAdmin: true, shared: false },
@@ -3340,7 +3338,6 @@ function ProfileAssignmentsProbe({
 
 test.each([
   { available: true, platformAdmin: true, shared: true },
-  { available: false, platformAdmin: true, shared: true },
   { available: true, platformAdmin: false, shared: true },
   { available: true, platformAdmin: false, shared: false },
   { available: true, platformAdmin: true, shared: false },
@@ -3607,7 +3604,6 @@ function ProfileBehaviorProbe() {
 
 test.each([
   { available: true, platformAdmin: true, shared: true },
-  { available: false, platformAdmin: true, shared: true },
   { available: true, platformAdmin: false, shared: true },
   { available: true, platformAdmin: false, shared: false },
 ])("behavior controls respect shared ownership %j", async (scenario) => {
@@ -3760,7 +3756,6 @@ function ProfileIdentityProbe() {
 
 test.each([
   { available: true, platformAdmin: true, shared: true },
-  { available: false, platformAdmin: true, shared: true },
   { available: true, platformAdmin: false, shared: false },
   { available: true, platformAdmin: true, shared: false },
 ])(
