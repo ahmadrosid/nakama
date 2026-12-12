@@ -2781,6 +2781,12 @@ export interface MarketplaceListingsResponse {
   submitUrl: string;
 }
 
+/** Where this install's marketplace lives. */
+export interface MarketplaceInfoResponse {
+  /** Where publishers submit an agent or a plugin for review. */
+  submitUrl: string;
+}
+
 export interface MarketplaceListingResponse {
   listing: MarketplaceListing;
 }

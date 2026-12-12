@@ -1,6 +1,7 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import { NakamaApiError } from "@nakama/core";
 import type {
+  MarketplaceInfoResponse,
   MarketplaceInstallPreviewResponse,
   MarketplaceInstallResponse,
   MarketplaceListingResponse,
@@ -11,6 +12,7 @@ import {
   getMarketplaceListing,
   installMarketplaceListing,
   type MarketplaceInstallActor,
+  marketplaceSubmitUrl,
   previewMarketplaceInstall,
   searchMarketplace,
 } from "../../services/marketplace";
@@ -91,6 +93,22 @@ export function registerMarketplaceRoutes(
   app.openAPIRegistry.registerPath(
     createRoute({
       method: "get",
+      operationId: "getMarketplaceInfo",
+      path: "/v1/marketplace/info",
+      responses: {
+        ...jsonOk(
+          z.object({ submitUrl: z.string() }),
+          "Where this install's marketplace lives"
+        ),
+        ...errors,
+      },
+      summary: "Read where to submit to the marketplace",
+      tags,
+    })
+  );
+  app.openAPIRegistry.registerPath(
+    createRoute({
+      method: "get",
       operationId: "getMarketplaceListing",
       path: "/v1/marketplace/listings/{slug}",
       request: { params: slugParams },
@@ -138,6 +156,12 @@ export function registerMarketplaceRoutes(
       tags,
     })
   );
+
+  app.get("/v1/marketplace/info", (c) => {
+    requireMarketplaceActor(c);
+
+    return json<MarketplaceInfoResponse>({ submitUrl: marketplaceSubmitUrl() });
+  });
 
   app.get("/v1/marketplace/listings", async (c) => {
     requireMarketplaceActor(c);

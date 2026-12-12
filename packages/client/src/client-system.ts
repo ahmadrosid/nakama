@@ -21,6 +21,11 @@ import type {
   ListAuditEventsParams,
   ListAuditEventsResponse,
   ListProvidersResponse,
+  MarketplaceInfoResponse,
+  MarketplaceInstallPreviewResponse,
+  MarketplaceInstallResponse,
+  MarketplaceListingKind,
+  MarketplaceListingsResponse,
   ModelsResponse,
   NakamaUpgradeResponse,
   NakamaVersionResponse,
@@ -300,12 +305,15 @@ export class SystemClient extends NakamaClientCore {
     );
   }
 
-  async exportProfilePack(profileId: string): Promise<{
+  async exportProfilePack(
+    profileId: string,
+    options: { forMarketplace?: boolean } = {}
+  ): Promise<{
     data: ArrayBuffer;
     filename: string;
   }> {
     const response = await this.fetchRaw(
-      `/v1/profiles/${encodeURIComponent(profileId)}/pack/export`
+      `/v1/profiles/${encodeURIComponent(profileId)}/pack/export${options.forMarketplace ? "?marketplace=1" : ""}`
     );
 
     return {
@@ -314,6 +322,46 @@ export class SystemClient extends NakamaClientCore {
         readContentDispositionFilename(response.headers) ??
         "nakama-profile-export.zip",
     };
+  }
+
+  async getMarketplaceInfo(): Promise<MarketplaceInfoResponse> {
+    return this.request<MarketplaceInfoResponse>("/v1/marketplace/info");
+  }
+
+  async listMarketplaceListings(
+    filter: { kind?: MarketplaceListingKind; query?: string } = {}
+  ): Promise<MarketplaceListingsResponse> {
+    const params = new URLSearchParams();
+
+    if (filter.kind) {
+      params.set("kind", filter.kind);
+    }
+
+    if (filter.query?.trim()) {
+      params.set("q", filter.query.trim());
+    }
+
+    return this.request<MarketplaceListingsResponse>(
+      `/v1/marketplace/listings?${params}`
+    );
+  }
+
+  async previewMarketplaceInstall(
+    slug: string
+  ): Promise<MarketplaceInstallPreviewResponse> {
+    return this.request<MarketplaceInstallPreviewResponse>(
+      `/v1/marketplace/listings/${encodeURIComponent(slug)}/install/preview`,
+      { method: "POST" }
+    );
+  }
+
+  async installMarketplaceListing(
+    slug: string
+  ): Promise<MarketplaceInstallResponse> {
+    return this.request<MarketplaceInstallResponse>(
+      `/v1/marketplace/listings/${encodeURIComponent(slug)}/install`,
+      { method: "POST" }
+    );
   }
 
   async previewProfilePackImport(

@@ -66,10 +66,14 @@ export interface MarketplaceInstallActor {
 }
 
 /** The marketplace catalog this install reads; another catalog can be named for testing. */
-export function marketplaceBaseUrl(): string {
+function marketplaceBaseUrl(): string {
   const configured = process.env.NAKAMA_MARKETPLACE_URL?.trim();
 
   return (configured || DEFAULT_MARKETPLACE_URL).replace(/\/+$/, "");
+}
+
+export function marketplaceSubmitUrl(): string {
+  return `${marketplaceBaseUrl()}/marketplace/submit`;
 }
 
 function unavailable(): NakamaApiError {
@@ -153,7 +157,7 @@ export async function searchMarketplace(filter: {
 
       return listing.success && usable(listing.data) ? [listing.data] : [];
     }),
-    submitUrl: `${marketplaceBaseUrl()}/marketplace/submit`,
+    submitUrl: marketplaceSubmitUrl(),
   };
 }
 

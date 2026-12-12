@@ -251,6 +251,14 @@ describe("marketplace routes", () => {
     ]);
     expect(body.submitUrl).toBe("https://withnakama.com/marketplace/submit");
     expect(requests).toEqual([`GET ${CATALOG}/listings?kind=agent&q=research`]);
+
+    const info = await context.app.fetch(
+      new Request(`${BASE}/v1/marketplace/info`, {
+        headers: context.member.headers({}, context.orgId),
+      })
+    );
+
+    expect(await info.json()).toEqual({ submitUrl: body.submitUrl });
   });
 
   test("the catalog is not readable without signing in", async () => {
