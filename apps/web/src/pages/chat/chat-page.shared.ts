@@ -367,7 +367,7 @@ export function markStreamingTurnFailed(
 
   const last = next.at(-1);
 
-  if (last?.role === "user") {
+  if (last?.role === "user" || last?.role === "tool") {
     return [...next, buildFailedAssistantMessage(error, code)];
   }
 
@@ -464,8 +464,17 @@ export function messagesWithoutFailedTurn(
     return messages;
   }
 
-  const start =
-    messages[failedIndex - 1]?.role === "user" ? failedIndex - 1 : failedIndex;
+  const promptIndex = messages
+    .slice(0, failedIndex)
+    .findLastIndex((message) => message.role === "user");
+
+  const onlyUnpersistedTurnItems =
+    promptIndex >= 0 &&
+    messages
+      .slice(promptIndex + 1, failedIndex)
+      .every((message) => message.historyIndex === undefined);
+
+  const start = onlyUnpersistedTurnItems ? promptIndex : failedIndex;
 
   return [...messages.slice(0, start), ...messages.slice(failedIndex + 1)];
 }

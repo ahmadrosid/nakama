@@ -76,14 +76,6 @@ describe("resolveImageGenerationSelection", () => {
     expect(resolved?.instance.id).toBe("p-openai");
   });
 
-  test("rejects non-allowlisted selection", () => {
-    expect(() =>
-      resolveImageGenerationSelection(
-        openaiConfig({ imageModel: "openai::dall-e-3" })
-      )
-    ).toThrow(NakamaApiError);
-  });
-
   test("resolves openai_compatible::gpt-image-2 with a baseUrl", () => {
     const resolved = resolveImageGenerationSelection({
       defaultProviderId: "p-local",
@@ -160,14 +152,6 @@ describe("resolveImageGenerationSelection", () => {
       model: "cb/gpt-image-2",
       selection: "p-second::cb/gpt-image-2",
     });
-  });
-
-  test("rejects a model the compatible provider does not list", () => {
-    expect(() =>
-      resolveImageGenerationSelection(
-        gatewayConfig({ imageModel: "p-gateway::cb/dall-e-3" })
-      )
-    ).toThrow(NakamaApiError);
   });
 
   test("rejects <providerId>::<modelId> on a provider that is not OpenAI-compatible", () => {

@@ -214,4 +214,38 @@ describe("email config", () => {
     const parsed = parseIniWithSections(raw ?? "");
     expect(parsed.sections[EMAIL_SECTION]?.password).toBeUndefined();
   });
+
+  test("preserves concurrent partial email updates", async () => {
+    configDir = await mkdtemp(join(tmpdir(), "nakama-email-config-"));
+    process.env.NAKAMA_CONFIG_DIR = configDir;
+
+    await saveEmailConfig({
+      from: "user@example.com",
+      imapHost: "imap1.example.com",
+      smtpHost: "smtp1.example.com",
+      username: "user@example.com",
+    });
+
+    await Promise.all([
+      saveEmailConfig({ imapHost: "imap2.example.com" }),
+      saveEmailConfig({ smtpHost: "smtp2.example.com" }),
+    ]);
+
+    const loaded = await loadEmailConfig();
+    expect(loaded?.imapHost).toBe("imap2.example.com");
+    expect(loaded?.smtpHost).toBe("smtp2.example.com");
+  });
+
+  test("keeps a from name saved before any host or username", async () => {
+    configDir = await mkdtemp(join(tmpdir(), "nakama-email-config-"));
+    process.env.NAKAMA_CONFIG_DIR = configDir;
+
+    const first = await saveEmailConfig({ fromName: "Acme Support" });
+    expect(first.fromName).toBe("Acme Support");
+    expect(first.configured).toBe(false);
+
+    const second = await saveEmailConfig({ imapHost: "imap.example.com" });
+    expect(second.fromName).toBe("Acme Support");
+    expect(second.imapHost).toBe("imap.example.com");
+  });
 });

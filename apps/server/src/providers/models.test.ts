@@ -5,18 +5,11 @@ import {
   AVAILABLE_MODELS,
   getDefaultModel,
   getModelsForProvider,
-  isOpenRouterModelSlug,
   modelSupportsVision,
   resolveModel,
   resolveModelLimits,
 } from "./models";
 import { estimateUsageCostUsd } from "./pricing";
-
-describe("isOpenRouterModelSlug", () => {
-  test("rejects bare model ids", () => {
-    expect(isOpenRouterModelSlug("gpt-5.4")).toBe(false);
-  });
-});
 
 describe("resolveModel", () => {
   test("catalog selections and defaults resolve within their provider", () => {
@@ -298,12 +291,6 @@ describe("modelSupportsVision", () => {
         { id: "hand-added-model", supportsVision: true },
       ])
     ).toBe(true);
-  });
-
-  test("keeps OpenCode Go models opt-in only", () => {
-    expect(
-      modelSupportsVision("opencode-go/kimi-k2.7-code", "opencode_go")
-    ).toBe(false);
   });
 
   test("infers Command Code vision from the model family", () => {

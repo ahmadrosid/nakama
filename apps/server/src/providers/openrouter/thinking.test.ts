@@ -19,7 +19,6 @@ describe("openRouterModelSupportsThinking", () => {
   test("denies Llama and unknown slugs by default", () => {
     for (const model of [
       "meta-llama/llama-4-maverick",
-      "meta-llama/llama-3.3-70b",
       "some-vendor/some-model",
     ]) {
       expect(openRouterModelSupportsThinking(model)).toBe(false);

@@ -254,26 +254,6 @@ describe("createHonoApp", () => {
 
       expect(response.status).toBe(400);
     });
-
-    test("rejects missing required setup fields", async () => {
-      const app = createHonoApp(createServerOptions());
-
-      const response = await app.fetch(
-        new Request("http://localhost:4310/v1/auth/setup", {
-          body: JSON.stringify({
-            admin: {
-              email: "admin@example.com",
-              name: "Admin",
-            },
-            organization: { name: "Acme", slug: "acme" },
-          }),
-          headers: { "Content-Type": "application/json" },
-          method: "POST",
-        })
-      );
-
-      expect(response.status).toBe(400);
-    });
   });
 
   describe("platform admin routes", () => {

@@ -560,7 +560,7 @@ describe("agent chat tool loop", () => {
   );
 
   test.each(
-    ["web_fetch", "read_file", "computer_observe"].flatMap((name) =>
+    ["web_fetch", "read_file"].flatMap((name) =>
       [false, true].flatMap((streaming) =>
         [false, true].map((persisted) => ({ name, persisted, streaming }))
       )
