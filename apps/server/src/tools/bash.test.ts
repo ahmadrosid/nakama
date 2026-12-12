@@ -1588,7 +1588,8 @@ describe("bash tool Nakama state guard", () => {
       expect(result.exitCode).toBe(0);
       expect(result.stdout.trim()).toMatch(expected);
     }
-  });
+    // 17 shells in sequence; a CI runner takes about 300 ms for each.
+  }, 20_000);
 
   test("keeps a workspace that holds the config dir usable", async () => {
     previousConfigDir = process.env.NAKAMA_CONFIG_DIR;
