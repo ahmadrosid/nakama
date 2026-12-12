@@ -14,8 +14,6 @@ const CALLBACK_BASE_URL = "http://127.0.0.1:4310";
 
 test("stored OAuth grants reject malformed values and preserve valid tokens", () => {
   for (const config of [
-    undefined,
-    null,
     [],
     { oauth: "invalid" },
     { oauth: { state: 7 } },

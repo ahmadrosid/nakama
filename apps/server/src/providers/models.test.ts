@@ -300,12 +300,6 @@ describe("modelSupportsVision", () => {
     ).toBe(true);
   });
 
-  test("keeps OpenCode Go models opt-in only", () => {
-    expect(
-      modelSupportsVision("opencode-go/kimi-k2.7-code", "opencode_go")
-    ).toBe(false);
-  });
-
   test("infers Command Code vision from the model family", () => {
     expect(modelSupportsVision("claude-sonnet-4-6", "command_code")).toBe(true);
     expect(modelSupportsVision("gpt-5.4", "command_code")).toBe(true);

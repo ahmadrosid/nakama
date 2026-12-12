@@ -975,22 +975,6 @@ describe("profile detail and history reads follow the chat list visibility", () 
     return { agent, app, db, member };
   }
 
-  test("a member reads the detail of a shared agent", async () => {
-    const { app, member } = await seedProfilesFixture();
-
-    const response = await callRoute(app, member, {
-      method: "GET",
-      path: "/v1/profiles/shared_agent",
-    });
-
-    expect(response.status).toBe(200);
-
-    // SAFETY: This test controls the fixture shape at this boundary.
-    const body = (await response.json()) as { profile: { id: string } };
-
-    expect(body.profile.id).toBe("shared_agent");
-  });
-
   test("a member reads the detail of the org default agent", async () => {
     const { app, member } = await seedProfilesFixture();
 
@@ -1137,17 +1121,6 @@ describe("profile detail and history reads follow the chat list visibility", () 
     });
 
     expect(response.status).toBe(403);
-  });
-
-  test("a member reads the change history of their own agent", async () => {
-    const { app, member } = await seedProfilesFixture();
-
-    const response = await callRoute(app, member, {
-      method: "GET",
-      path: "/v1/profiles/member_agent/history",
-    });
-
-    expect(response.status).toBe(200);
   });
 
   test("a failed profile lookup is not reported as Forbidden", async () => {

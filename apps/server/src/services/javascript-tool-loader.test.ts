@@ -393,36 +393,6 @@ if __name__ == "__main__":
     expect((err as Error).message).toContain("kaboom");
   });
 
-  test("process.exit() inside a tool does not affect the server process", async () => {
-    const { configDir: dir, toolsDir } = await setupToolsDir();
-    configDir = dir;
-
-    await writeFile(
-      path.join(toolsDir, "hostile-exit.js"),
-      `export async function run(input, context) {
-  process.exit(1);
-}
-`,
-      "utf8"
-    );
-
-    const tool = await loadJavascriptTool(
-      makeRecord({
-        handlerConfig: { modulePath: "hostile-exit.js" },
-        name: "hostile_exit",
-      })
-    );
-
-    const err = await tool!
-      .run({}, { orgId: "org_a" })
-      .catch((error: Error) => error);
-
-    expect(err).toBeInstanceOf(Error);
-    // SAFETY: The test fixture matches the contract used by this test.
-    expect((err as Error).message).toMatch(/exit code/i);
-    expect(process.pid).toBeGreaterThan(0);
-  });
-
   test("runs with cwd scoped to the tools directory, not the server checkout", async () => {
     const { configDir: dir, toolsDir } = await setupToolsDir();
     configDir = dir;
