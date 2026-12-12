@@ -235,4 +235,17 @@ describe("email config", () => {
     expect(loaded?.imapHost).toBe("imap2.example.com");
     expect(loaded?.smtpHost).toBe("smtp2.example.com");
   });
+
+  test("keeps a from name saved before any host or username", async () => {
+    configDir = await mkdtemp(join(tmpdir(), "nakama-email-config-"));
+    process.env.NAKAMA_CONFIG_DIR = configDir;
+
+    const first = await saveEmailConfig({ fromName: "Acme Support" });
+    expect(first.fromName).toBe("Acme Support");
+    expect(first.configured).toBe(false);
+
+    const second = await saveEmailConfig({ imapHost: "imap.example.com" });
+    expect(second.fromName).toBe("Acme Support");
+    expect(second.imapHost).toBe("imap.example.com");
+  });
 });
