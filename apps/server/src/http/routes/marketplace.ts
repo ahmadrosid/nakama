@@ -38,9 +38,9 @@ const listingSchema = z.object({}).passthrough().openapi("MarketplaceListing");
 
 const slugParams = z.object({ slug: z.string() });
 
-const installBody = z
-  .object({ expectedPin: z.string().max(200).optional() })
-  .catch({});
+const installBody = z.object({
+  expectedPin: z.string().max(200).optional(),
+});
 
 const jsonOk = (schema: z.ZodType, description: string) => ({
   200: { content: { "application/json": { schema } }, description },
@@ -215,9 +215,12 @@ export function registerMarketplaceRoutes(
     const actor = requireMarketplaceActor(c);
     const orgId = requireActiveOrgIdFromContext(c);
 
-    const body = installBody.parse(
+    // The body is optional: an install without a preview names no version.
+    const parsed = installBody.safeParse(
       await c.req.json<unknown>().catch(() => ({}))
     );
+
+    const body = parsed.success ? parsed.data : {};
 
     try {
       return json<MarketplaceInstallResponse>(

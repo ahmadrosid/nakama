@@ -64,7 +64,8 @@ before it appears, and everything is free to install.
 To publish a plugin, release it on npm (see [Build and publish](#build-and-publish))
 and submit the package name and version at `withnakama.com/marketplace/submit`.
 To publish an agent, open it, choose Export, then **Publish to marketplace**:
-this downloads a pack without memory or custom tools and opens the submit page.
+this downloads a pack without memory, knowledge base files or custom tools and
+opens the submit page.
 
 ## Plugin workers
 
