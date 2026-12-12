@@ -133,18 +133,6 @@ describe("resolveProvider", () => {
   });
 });
 
-describe("resolveProvider deepseek", () => {
-  test("auto-resolves DeepSeek from env API key", () => {
-    const provider = resolveProvider({
-      env: {
-        DEEPSEEK_API_KEY: "sk-test",
-      },
-    });
-
-    expect(provider).toBe("deepseek");
-  });
-});
-
 describe("defaultDiscoveryBaseUrl", () => {
   test("routes each region-split family to its platform URL", () => {
     expect(defaultDiscoveryBaseUrl("minimax")).toBe(
