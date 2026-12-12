@@ -294,7 +294,9 @@ warn_changed_tokens() {
   local changed
 
   [[ -f "$state/config.ini.at-start" && -f "$data/config.ini" ]] || return 0
-  changed="$(diff "$state/config.ini.at-start" "$data/config.ini" 2>/dev/null |
+  # diff exits 1 when the files differ; with pipefail that would end `stop`
+  # before it removes the snapshot.
+  changed="$({ diff "$state/config.ini.at-start" "$data/config.ini" 2>/dev/null || true; } |
     sed -n 's/^> \([A-Za-z0-9_]*token[A-Za-z0-9_]*\)=.*/\1/p' | sort -u | tr '\n' ' ')"
   [[ -z "$changed" ]] ||
     echo "warning: these logins refreshed in the snapshot, the live app may ask you to sign in again: $changed"
