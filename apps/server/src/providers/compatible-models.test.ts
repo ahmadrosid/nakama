@@ -11,7 +11,7 @@ import {
   inferRemoteModelVision,
 } from "./compatible-models";
 import { getDefaultModel, getModelsForProvider } from "./models";
-import { asTestFetch } from "./test-helpers";
+import { asTestFetch, stubDnsLookup } from "./test-helpers";
 
 let mockServer: ReturnType<typeof serve> | undefined;
 
@@ -314,6 +314,7 @@ test("a Netra model limit lookup that times out falls back and is retried later"
 });
 
 test("Netra discovery keeps only the migration target", async () => {
+  using _dns = stubDnsLookup();
   globalThis.fetch = asTestFetch(
     mock(async (input: RequestInfo | URL, init?: RequestInit) => {
       expect(String(input)).toBe("https://api.netraruntime.com/v1/models");

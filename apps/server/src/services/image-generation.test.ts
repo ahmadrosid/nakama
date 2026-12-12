@@ -7,7 +7,7 @@ import {
 } from "@nakama/db";
 import { IMAGE_GENERATION_SELECTION } from "../providers/models";
 import { estimateUsageCostUsd } from "../providers/pricing";
-import { asTestFetch } from "../providers/test-helpers";
+import { asTestFetch, stubDnsLookup } from "../providers/test-helpers";
 import { withMswCassette } from "../testing/llm-msw-cassette";
 import { AgentService } from "./agent-service";
 import {
@@ -474,6 +474,7 @@ describe("AgentService image generation usage (AE5)", () => {
   const ORG_ID = "org_image_test";
 
   test("successful generate increments gpt-image-2 stats and estimated cost", async () => {
+    using _dns = stubDnsLookup();
     const db = createInMemoryDatabaseAdapter();
     const tracker = new LlmUsageTracker(db);
 
@@ -582,6 +583,7 @@ describe("AgentService image generation usage (AE5)", () => {
   });
 
   test("missing usage object still records fallback tokens so cost moves", async () => {
+    using _dns = stubDnsLookup();
     const db = createInMemoryDatabaseAdapter();
     const tracker = new LlmUsageTracker(db);
 
