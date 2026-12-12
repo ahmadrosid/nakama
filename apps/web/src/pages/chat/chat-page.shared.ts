@@ -505,8 +505,8 @@ export function failedPromptFiles(prompt: ChatListItem): FileUIPart[] | null {
 }
 
 /**
- * Drop the failed assistant + its user prompt before re-sending. The send adds
- * the prompt again, and the server reuses a saved unanswered prompt.
+ * Drop the failed turn's unsaved rows before re-sending. The send adds the
+ * prompt again, unless it answers the saved one (`keepPrompt`).
  */
 export function messagesWithoutFailedTurn(
   messages: ChatListItem[],

@@ -3011,6 +3011,56 @@ test("Retry after a turn cut off in its tool calls sends the file again", async 
   }
 });
 
+test("Retry of a saved prompt drops the failed turn's tool rows and keeps the prompt", async () => {
+  const sessions = createHeldSessions();
+  let history: ChatMessage[] = [];
+
+  const chat = await renderChatPage({
+    initialEntry: "/chat/default/source",
+    messagesFor: (id) => ({
+      channel: "web",
+      messages: id === "source" ? history : [],
+    }),
+  });
+
+  try {
+    let send!: Promise<void>;
+    await act(async () => {
+      send = chat.page.sendMessage("", [NOTES_FILE]);
+    });
+    await flush();
+
+    const call = { tool: "read_file", toolCallId: "call_1" };
+    await act(async () => {
+      sessions.sends[0]!.handlers?.onToolStart?.({ ...call, input: {} });
+      sessions.sends[0]!.handlers?.onToolEnd?.({ ...call, result: "notes" });
+      sessions.sends[0]!.reply.reject(new NakamaApiError("Rate limited", 429));
+      await send;
+    });
+    expect(chat.page.messages.some((item) => item.role === "tool")).toBe(true);
+
+    // The server rolls the tool calls back and leaves the prompt waiting.
+    history = timedOutToolTurn(sessions.sends[0]?.promptId).slice(0, 1);
+
+    await act(async () => {
+      void chat.page.handleTryAgainMessage(chat.page.messages.at(-1)!);
+    });
+    await flush();
+
+    expect(sessions.sends[1]?.retryPromptId).toBe(sessions.sends[0]?.promptId);
+    expect(
+      chat.page.messages.map(({ promptId, role }) => ({ promptId, role }))
+    ).toEqual([
+      { promptId: sessions.sends[0]?.promptId, role: "user" },
+      { promptId: undefined, role: "assistant" },
+    ]);
+  } finally {
+    clearFailedChatTurn("source");
+    await chat.restore();
+    sessions.restore();
+  }
+});
+
 test("a refused Retry keeps the failure when the prompt has no reply", async () => {
   const sessions = createHeldSessions();
   let history: ChatMessage[] = [];
