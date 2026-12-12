@@ -33,8 +33,6 @@ import type {
   WebSearchProvider,
   WebSearchSettingsResponse,
 } from "@nakama/core/contract";
-import { withDisabledFetchIdle } from "@nakama/core/fetch-idle";
-import { createApiError } from "./client-helpers";
 import { SystemClient } from "./client-system";
 import { readAgentBrowserInstallStream } from "./stream";
 
@@ -295,24 +293,14 @@ export class SettingsClient extends SystemClient {
     } = {},
     options?: { signal?: AbortSignal }
   ): Promise<AgentBrowserStatusResponse> {
-    const response = await this.fetchImpl(
-      `${this.baseUrl}/v1/settings/agent-browser/install`,
-      withDisabledFetchIdle({
-        credentials: this.credentials,
-        headers: this.buildHeaders("POST", {
-          Accept: "text/event-stream",
-        }),
+    const response = await this.fetchStream(
+      "/v1/settings/agent-browser/install",
+      {
+        headers: { Accept: "text/event-stream" },
         method: "POST",
         signal: options?.signal,
-      })
+      }
     );
-
-    if (!response.ok) {
-      throw await createApiError(
-        response,
-        "/v1/settings/agent-browser/install"
-      );
-    }
 
     if (!response.body) {
       throw new Error("Server returned an empty stream.");

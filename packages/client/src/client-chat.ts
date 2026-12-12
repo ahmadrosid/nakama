@@ -22,8 +22,7 @@ import type {
   UpdateUserContextRequest,
   UserContextStatusResponse,
 } from "@nakama/core/contract";
-import { withDisabledFetchIdle } from "@nakama/core/fetch-idle";
-import { createApiError, readBoundedFile } from "./client-helpers";
+import { readBoundedFile } from "./client-helpers";
 import { ProfileFilesClient } from "./client-profile-files";
 import {
   normalizeStreamHandlers,
@@ -228,26 +227,17 @@ export class ChatClient extends ProfileFilesClient {
   ): Promise<{ reconnected: boolean; reply?: string }> {
     const handlers = normalizeStreamHandlers(handler);
 
-    const headers = this.buildHeaders("GET", {
-      Accept: "text/event-stream",
-    });
-
-    const response = await this.fetchImpl(
-      `${this.baseUrl}/v1/sessions/${encodeURIComponent(sessionId)}/stream`,
-      withDisabledFetchIdle({
-        credentials: this.credentials,
-        headers,
+    const response = await this.fetchStream(
+      `/v1/sessions/${encodeURIComponent(sessionId)}/stream`,
+      {
+        headers: { Accept: "text/event-stream" },
         method: "GET",
         signal: options?.signal,
-      })
+      }
     );
 
     if (response.status === 204) {
       return { reconnected: false };
-    }
-
-    if (!response.ok) {
-      throw await createApiError(response, `/v1/sessions/${sessionId}/stream`);
     }
 
     if (!response.body) {
@@ -406,12 +396,10 @@ export class ChatClient extends ProfileFilesClient {
           body.whatsappMessage = options.whatsappMessage;
         }
 
-        const headers = new Headers(
-          this.buildHeaders("POST", {
-            Accept: "text/event-stream",
-            "Content-Type": "application/json",
-          })
-        );
+        const headers = new Headers({
+          Accept: "text/event-stream",
+          "Content-Type": "application/json",
+        });
 
         if (options?.whatsappContextToken) {
           headers.set(
@@ -420,27 +408,26 @@ export class ChatClient extends ProfileFilesClient {
           );
         }
 
-        const response = await retryWhileTurnIsStopping(
-          async () => {
-            const attempt = await this.fetchImpl(
-              `${this.baseUrl}/v1/sessions/${sessionId}/messages?stream=true`,
-              withDisabledFetchIdle({
-                body: JSON.stringify(body),
-                credentials: this.credentials,
-                headers,
-                method: "POST",
-                signal: options?.signal,
-              })
-            );
+        const orgId = this.orgId;
 
-            if (!attempt.ok) {
-              throw await createApiError(
-                attempt,
-                `/v1/sessions/${sessionId}/messages`
+        const response = await retryWhileTurnIsStopping(
+          () => {
+            if (this.orgId !== orgId) {
+              throw new DOMException(
+                "The active organization changed.",
+                "AbortError"
               );
             }
 
-            return attempt;
+            return this.fetchStream(
+              `/v1/sessions/${sessionId}/messages?stream=true`,
+              {
+                body: JSON.stringify(body),
+                headers,
+                method: "POST",
+                signal: options?.signal,
+              }
+            );
           },
           { signal: options?.signal }
         );

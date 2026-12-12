@@ -22,6 +22,8 @@ export interface NakamaClientOptions {
   credentials?: RequestCredentials;
   fetch?: (...args: Parameters<typeof fetch>) => ReturnType<typeof fetch>;
   orgId?: string | null;
+  /** Reload this server's bearer token after a streaming request returns 401. */
+  reloadAuthToken?: () => Promise<string | null>;
 }
 
 export type StreamHandler = (delta: string) => void;

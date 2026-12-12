@@ -160,3 +160,37 @@ test("sendStream surfaces a 409 that never clears", async () => {
   );
   expect(attempts).toBeGreaterThan(1);
 }, 15_000);
+
+test("sendStream keeps its scope on auth reload and stops retrying 409 after an org switch", async () => {
+  const orgIds: Array<string | null> = [];
+
+  const client = new NakamaClient({
+    authToken: "old",
+    baseUrl: "http://localhost:4310",
+    fetch: async (_input, init) => {
+      orgIds.push(new Headers(init?.headers).get("X-Org-Id"));
+
+      if (orgIds.length === 1) {
+        return Response.json(
+          { error: "Authentication required" },
+          { status: 401 }
+        );
+      }
+
+      return Response.json({ error: conflict.message }, { status: 409 });
+    },
+    orgId: "org-a",
+    reloadAuthToken: async () => {
+      client.setOrgId("org-b");
+
+      return "new";
+    },
+  });
+
+  const session = client.createChatSession("session-conflict", "web");
+
+  await expect(session.sendStream("hello", () => {})).rejects.toMatchObject({
+    name: "AbortError",
+  });
+  expect(orgIds).toEqual(["org-a", "org-a"]);
+});
