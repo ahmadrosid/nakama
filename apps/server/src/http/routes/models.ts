@@ -2906,6 +2906,10 @@ export function registerModelRoutes(
         await agent.approveTelegramAccessRequest(await channelOwner(c), userId)
       );
     } catch (error) {
+      if (error instanceof ChannelConfigBusyError) {
+        return errorResponse("Telegram settings are busy. Try again.", 503);
+      }
+
       const message = error instanceof Error ? error.message : String(error);
 
       return errorResponse(message, 400);
@@ -2990,6 +2994,10 @@ export function registerModelRoutes(
         )
       );
     } catch (error) {
+      if (error instanceof ChannelConfigBusyError) {
+        return errorResponse("Telegram settings are busy. Try again.", 503);
+      }
+
       const message = error instanceof Error ? error.message : String(error);
 
       return errorResponse(message, 400);

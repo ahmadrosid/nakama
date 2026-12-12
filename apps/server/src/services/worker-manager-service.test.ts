@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readWorkerDesiredState, setWorkerDesiredRunning } from "@nakama/core";
-import { getChannelConfigDir } from "@nakama/core/channel-config-shared";
+import {
+  getChannelConfigDir,
+  withPairingConfigLock,
+} from "@nakama/core/channel-config-shared";
 import { saveWhatsAppConfig } from "@nakama/core/whatsapp-config";
 import { WorkerManagerService } from "./worker-manager-service";
 
@@ -66,6 +69,42 @@ afterEach(async () => {
 });
 
 describe("WorkerManagerService", () => {
+  test("a save runs at once when the stopped worker left its pairing lock", async () => {
+    const owner = { orgId: "org_lock", profileId: "profile_lock" };
+    const directory = getChannelConfigDir("telegram", owner);
+    const worker = Bun.spawn(["true"]);
+    await worker.exited;
+    await mkdir(directory, { recursive: true });
+    await writeFile(join(directory, "pairing.lock"), `${worker.pid}:dead\n`);
+
+    const service = new WorkerManagerService(projectRoot, createMockPm2());
+    const started = Date.now();
+
+    await service.saveChannelConfig(
+      "telegram",
+      owner,
+      () => withPairingConfigLock(directory, async () => {}),
+      false
+    );
+
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+
+  test("a save leaves a pairing lock that a live process holds", async () => {
+    const owner = { orgId: "org_lock", profileId: "profile_lock" };
+    const directory = getChannelConfigDir("telegram", owner);
+    const path = join(directory, "pairing.lock");
+    await mkdir(directory, { recursive: true });
+    await writeFile(path, `${process.pid}:live\n`);
+
+    await new WorkerManagerService(
+      projectRoot,
+      createMockPm2()
+    ).saveChannelConfig("telegram", owner, async () => {}, false);
+
+    expect(await readFile(path, "utf8")).toBe(`${process.pid}:live\n`);
+  });
+
   test("worker actions reject an unknown worker", async () => {
     const service = new WorkerManagerService(projectRoot, createMockPm2());
 

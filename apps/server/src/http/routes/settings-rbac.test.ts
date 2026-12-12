@@ -10,6 +10,7 @@ import {
   withPairingConfigLock,
 } from "@nakama/core/channel-config-shared";
 import { ChannelSessionStore } from "@nakama/core/channel-session-store";
+import { saveTelegramConfig } from "@nakama/core/telegram-config";
 import {
   getWhatsAppConfigDir,
   loadWhatsAppConfigFile,
@@ -32,7 +33,7 @@ import {
 
 setupTestConfigDir("nakama-settings-rbac-test-");
 
-test("a pairing code request while the config is locked returns 503", async () => {
+test("a channel config request while the config is locked returns 503", async () => {
   const db = createInMemoryDatabaseAdapter();
 
   const { app, authService } = createMinimalHonoApp({
@@ -56,25 +57,34 @@ test("a pairing code request while the config is locked returns 503", async () =
     "lock_org"
   );
 
+  const owner = { orgId: "lock_org", profileId: "profile_lock" };
+  await saveTelegramConfig(owner, { botToken: "123456:lock-test-token" });
+
+  const actions = {
+    discord: ["handshake"],
+    slack: ["handshake"],
+    telegram: ["handshake", "requests/42/approve"],
+  };
+
   const statuses = await Promise.all(
     (["telegram", "discord", "slack"] as const).map((channel) =>
-      withPairingConfigLock(
-        getChannelConfigDir(channel, {
-          orgId: "lock_org",
-          profileId: "profile_lock",
-        }),
-        async () =>
-          (
-            await callRoute(app, session, {
-              method: "POST",
-              path: `/v1/settings/${channel}/handshake?profileId=profile_lock`,
-            })
-          ).status
+      withPairingConfigLock(getChannelConfigDir(channel, owner), () =>
+        Promise.all(
+          actions[channel].map(
+            async (action) =>
+              (
+                await callRoute(app, session, {
+                  method: "POST",
+                  path: `/v1/settings/${channel}/${action}?profileId=profile_lock`,
+                })
+              ).status
+          )
+        )
       )
     )
   );
 
-  expect(statuses).toEqual([503, 503, 503]);
+  expect(statuses).toEqual([[503, 503], [503], [503]]);
 }, 15_000);
 
 type SystemStatusStub = Pick<ServerOptions["systemStatus"], "getStatus">;
