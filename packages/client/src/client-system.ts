@@ -355,12 +355,14 @@ export class SystemClient extends NakamaClientCore {
     );
   }
 
+  /** `expectedPin` is the previewed version; the install is refused if the listing has moved on. */
   async installMarketplaceListing(
-    slug: string
+    slug: string,
+    options: { expectedPin?: string } = {}
   ): Promise<MarketplaceInstallResponse> {
     return this.request<MarketplaceInstallResponse>(
       `/v1/marketplace/listings/${encodeURIComponent(slug)}/install`,
-      { method: "POST" }
+      { body: JSON.stringify(options), method: "POST" }
     );
   }
 

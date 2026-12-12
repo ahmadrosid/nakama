@@ -9,7 +9,10 @@ import { useEffect, useState } from "react";
 import { useAuth } from "@/context/use-auth";
 import { useMarketplaceListings } from "@/hooks/use-marketplace";
 import { formatError } from "@/lib/client";
-import { canManagePluginReleases } from "@/lib/navigation";
+import {
+  canAccessIntegrationsPage,
+  canManagePluginReleases,
+} from "@/lib/navigation";
 import { MarketplaceInstallDialog } from "@/pages/marketplace/marketplace-install-dialog";
 
 const KINDS: readonly { id: MarketplaceListingKind; label: string }[] = [
@@ -164,6 +167,7 @@ export function MarketplacePage() {
 
       {open ? (
         <MarketplaceInstallDialog
+          canInstallAgents={canAccessIntegrationsPage(activeOrg?.role)}
           canInstallPlugins={canManagePluginReleases(
             user?.isPlatformAdmin === true
           )}

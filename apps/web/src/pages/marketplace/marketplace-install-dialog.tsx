@@ -60,7 +60,9 @@ function Skipped({ items }: { items: ProfilePackSkippedItem[] }) {
 /** What happens on install, in a sentence. */
 function installNote(listing: MarketplaceListing, blocked: boolean): string {
   if (listing.kind === "agent") {
-    return "The agent is added to your agents. It never includes the publisher's memory or custom tool code.";
+    return blocked
+      ? "Only members of this workspace can install an agent into it."
+      : "The agent is added to your agents. It never includes the publisher's memory or custom tool code.";
   }
 
   return blocked
@@ -106,25 +108,38 @@ function ListingDetails({ listing }: { listing: MarketplaceListing }) {
  * workspace first, so the person sees what it will lack before installing.
  */
 export function MarketplaceInstallDialog({
+  canInstallAgents,
   canInstallPlugins,
   listing,
   onClose,
   orgId,
 }: {
+  canInstallAgents: boolean;
   canInstallPlugins: boolean;
   listing: MarketplaceListing;
   onClose: () => void;
   orgId: string;
 }) {
   const navigate = useNavigate();
-  const blocked = listing.kind === "plugin" && !canInstallPlugins;
+
+  const blocked =
+    listing.kind === "plugin" ? !canInstallPlugins : !canInstallAgents;
+
   const preview = useMarketplaceInstallPreview(orgId, listing.slug, !blocked);
   const install = useInstallMarketplaceListing(orgId);
   const error = install.error ?? preview.error;
 
   async function handleInstall() {
     try {
-      const installed = await install.mutateAsync(listing.slug);
+      const previewed = preview.data?.listing;
+
+      const installed = await install.mutateAsync({
+        // The install is refused if the listing moved on since the preview.
+        expectedPin:
+          previewed?.agent?.packSha256 ?? previewed?.plugin?.integrity,
+        slug: listing.slug,
+      });
+
       onClose();
 
       if (installed.kind === "agent" && installed.profileId) {

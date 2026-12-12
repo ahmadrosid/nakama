@@ -75,7 +75,7 @@ function button(label: string) {
   );
 }
 
-async function mount(isPlatformAdmin: boolean) {
+async function mount(isPlatformAdmin: boolean, role?: "member") {
   const listings = spyOn(client, "listMarketplaceListings").mockImplementation(
     async (filter) => ({
       listings: filter?.kind === "plugin" ? [plugin] : [agent],
@@ -85,7 +85,7 @@ async function mount(isPlatformAdmin: boolean) {
 
   // SAFETY: The marketplace page reads only the active org and the admin flag.
   const auth = {
-    activeOrg: { id: "org-a", role: "member" },
+    activeOrg: { id: "org-a", role },
     user: { id: "user-a", isPlatformAdmin },
   } as AuthContextValue;
 
@@ -155,7 +155,7 @@ test("a member installs an agent after seeing what this workspace lacks, and lan
     install.mockRestore();
   });
 
-  await mount(false);
+  await mount(false, "member");
 
   expect(document.body.textContent).toContain("12 installs");
   expect(
@@ -174,7 +174,10 @@ test("a member installs an agent after seeing what this workspace lacks, and lan
   await act(async () => button("Install")?.click());
   await settle();
 
-  expect(install).toHaveBeenCalledWith("research-buddy");
+  // The install names the version that was previewed.
+  expect(install).toHaveBeenCalledWith("research-buddy", {
+    expectedPin: agent.agent?.packSha256,
+  });
   expect(document.querySelector("output")?.textContent).toBe(
     "/profiles?profile=research-buddy"
   );
@@ -184,7 +187,7 @@ test("a member sees a plugin but cannot install it", async () => {
   const preview = spyOn(client, "previewMarketplaceInstall");
   cleanups.push(() => preview.mockRestore());
 
-  const { listings } = await mount(false);
+  const { listings } = await mount(false, "member");
 
   await act(async () =>
     document.querySelectorAll<HTMLButtonElement>('[role="tab"]')[1]?.click()
@@ -217,7 +220,7 @@ test("a failed install stays open and says why", async () => {
     install.mockRestore();
   });
 
-  await mount(false);
+  await mount(false, "member");
   await openListing("Research Buddy");
   await act(async () => button("Install")?.click());
   await settle();
@@ -227,4 +230,15 @@ test("a failed install stays open and says why", async () => {
   );
   expect(button("Install")?.disabled).toBe(false);
   expect(document.querySelector("output")).toBeNull();
+});
+
+test("a platform admin outside the workspace cannot install an agent into it", async () => {
+  const preview = spyOn(client, "previewMarketplaceInstall");
+  cleanups.push(() => preview.mockRestore());
+
+  await mount(true);
+  await openListing("Research Buddy");
+
+  expect(button("Install")).toBeUndefined();
+  expect(preview).not.toHaveBeenCalled();
 });

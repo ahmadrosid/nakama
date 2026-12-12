@@ -98,6 +98,7 @@ export const queryKeys = {
   orgJoinRequests: (orgId: string) =>
     ["orgMembers", orgId, "joinRequests"] as const,
   marketplace: {
+    all: ["marketplace"] as const,
     info: ["marketplace", "info"] as const,
     listings: (kind: string, query: string) =>
       ["marketplace", "listings", kind, query] as const,

@@ -65,7 +65,7 @@ export function registerProfilePortabilityRoutes(
         query: z.object({
           marketplace: z.literal("1").optional().openapi({
             description:
-              "Export for the marketplace: leaves out MEMORY.md and custom tools.",
+              "Export for the marketplace: leaves out MEMORY.md, the knowledge base and custom tools.",
           }),
         }),
       },

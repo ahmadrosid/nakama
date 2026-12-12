@@ -25,7 +25,7 @@ import { throwPluginHttpError } from "./plugins";
 const errorSchema = z.object({ error: z.string() });
 
 const errors = Object.fromEntries(
-  [403, 404, 422, 502].map((status) => [
+  [403, 404, 409, 422, 502].map((status) => [
     status,
     {
       content: { "application/json": { schema: errorSchema } },
@@ -37,6 +37,10 @@ const errors = Object.fromEntries(
 const listingSchema = z.object({}).passthrough().openapi("MarketplaceListing");
 
 const slugParams = z.object({ slug: z.string() });
+
+const installBody = z
+  .object({ expectedPin: z.string().max(200).optional() })
+  .catch({});
 
 const jsonOk = (schema: z.ZodType, description: string) => ({
   200: { content: { "application/json": { schema } }, description },
@@ -147,7 +151,13 @@ export function registerMarketplaceRoutes(
       method: "post",
       operationId: "installMarketplaceListing",
       path: "/v1/marketplace/listings/{slug}/install",
-      request: { params: slugParams },
+      request: {
+        body: {
+          content: { "application/json": { schema: installBody } },
+          required: false,
+        },
+        params: slugParams,
+      },
       responses: {
         ...jsonOk(z.object({}).passthrough(), "Installed agent or plugin"),
         ...errors,
@@ -205,6 +215,10 @@ export function registerMarketplaceRoutes(
     const actor = requireMarketplaceActor(c);
     const orgId = requireActiveOrgIdFromContext(c);
 
+    const body = installBody.parse(
+      await c.req.json<unknown>().catch(() => ({}))
+    );
+
     try {
       return json<MarketplaceInstallResponse>(
         await installMarketplaceListing(
@@ -214,7 +228,8 @@ export function registerMarketplaceRoutes(
           },
           orgId,
           c.req.param("slug"),
-          actor
+          actor,
+          body.expectedPin
         )
       );
     } catch (error) {

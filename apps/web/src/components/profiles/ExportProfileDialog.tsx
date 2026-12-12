@@ -52,7 +52,7 @@ export function ExportProfileDialog({
     }
   }
 
-  // The marketplace pack leaves out memory and custom tools. The person
+  // The marketplace pack leaves out memory, the knowledge base and custom tools. The person
   // uploads the downloaded file on the submit page, which opens beside it.
   async function handlePublish() {
     // Opened before the first await, or the browser blocks it as a popup.
@@ -95,7 +95,8 @@ export function ExportProfileDialog({
           <DialogDescription>
             This downloads a profile pack for {profileName}. To share it with
             other Nakama users, publish it to the marketplace: that pack leaves
-            out memory and custom tools, and is listed after review.
+            out memory, knowledge base files and custom tools. Its instructions,
+            examples and skills become public after review.
           </DialogDescription>
         </DialogHeader>
         <DialogFooter className="gap-3 border-t-0 bg-transparent p-0 pt-2 pb-2 sm:justify-end">

@@ -12,6 +12,7 @@ import { createInMemoryDatabaseAdapter } from "@nakama/db";
 import { unzipSync, zipSync } from "fflate";
 import { asTestFetch } from "../../providers/test-helpers";
 import { AgentService } from "../../services/agent-service";
+import { PluginHostError } from "../../services/plugin-service";
 import { createProfilePackExport } from "../../services/profile-portability";
 import { ProfileService } from "../../services/profile-service";
 import { setupTestConfigDir } from "../../test-config-dir";
@@ -186,10 +187,21 @@ async function setup() {
     orgId
   );
 
-  const post = (session: TestBrowserSession, pathname: string) =>
+  const post = (
+    session: TestBrowserSession,
+    pathname: string,
+    body?: Record<string, string>
+  ) =>
     app.fetch(
       new Request(`${BASE}${pathname}`, {
-        headers: session.headers({ "X-CSRF-Token": session.csrfToken }, orgId),
+        body: body ? JSON.stringify(body) : undefined,
+        headers: session.headers(
+          {
+            "Content-Type": "application/json",
+            "X-CSRF-Token": session.csrfToken,
+          },
+          orgId
+        ),
         method: "POST",
       })
     );
@@ -209,7 +221,12 @@ async function exportedPack(
 
   const soulDir = getProfileSoulDir(context.orgId, created.profile.id);
   await mkdir(soulDir, { recursive: true });
+  await mkdir(path.join(soulDir, "knowledge-base"), { recursive: true });
   await writeFile(path.join(soulDir, "MEMORY.md"), "The user's home address.");
+  await writeFile(
+    path.join(soulDir, "knowledge-base", "contract.md"),
+    "A private contract."
+  );
 
   const result = await createProfilePackExport(
     context.databaseAdapter,
@@ -272,15 +289,82 @@ describe("marketplace routes", () => {
     expect(response.status).toBe(401);
   });
 
-  test("the marketplace export leaves out memory", async () => {
+  test("the marketplace export leaves out memory and the knowledge base", async () => {
+    const context = await setup();
+    const privateFiles = ["MEMORY.md", "knowledge-base/contract.md"];
+
+    expect(Object.keys(unzipSync(await exportedPack(context, false)))).toEqual(
+      expect.arrayContaining(privateFiles)
+    );
+
+    const published = Object.keys(unzipSync(await exportedPack(context)));
+
+    expect(published.filter((name) => privateFiles.includes(name))).toEqual([]);
+  });
+
+  test("an install is refused when the listing changed after the preview", async () => {
+    const context = await setup();
+    const pack = await exportedPack(context);
+    serveCatalog([agentListing(pack)], { "research-buddy": pack });
+
+    const before = await context.databaseAdapter.listProfilesForOrg(
+      context.orgId
+    );
+
+    const stale = await context.post(
+      context.member,
+      "/v1/marketplace/listings/research-buddy/install",
+      { expectedPin: "0".repeat(64) }
+    );
+
+    expect(stale.status).toBe(409);
+    expect(
+      await context.databaseAdapter.listProfilesForOrg(context.orgId)
+    ).toHaveLength(before.length);
+
+    const current = await context.post(
+      context.member,
+      "/v1/marketplace/listings/research-buddy/install",
+      { expectedPin: sha256(pack) }
+    );
+
+    expect(current.status).toBe(200);
+  });
+
+  test("a plugin the workspace already has is not installed or counted again", async () => {
+    const context = await setup();
+    const requests = serveCatalog([pluginListing]);
+
+    context.addOrgPlugin.mockImplementation(async () => {
+      throw new PluginHostError("invalid_state");
+    });
+
+    const response = await context.post(
+      context.platformSession,
+      "/v1/marketplace/listings/notes/install"
+    );
+
+    expect(response.status).toBe(409);
+    expect(requests.filter((request) => request.startsWith("POST"))).toEqual(
+      []
+    );
+  });
+
+  test("a catalog answer in another shape is an outage, not an empty marketplace", async () => {
     const context = await setup();
 
-    expect(
-      Object.keys(unzipSync(await exportedPack(context, false)))
-    ).toContain("MEMORY.md");
-    expect(Object.keys(unzipSync(await exportedPack(context)))).not.toContain(
-      "MEMORY.md"
+    // SAFETY: This test controls the fixture shape at this boundary.
+    globalThis.fetch = asTestFetch(
+      mock(async () => Response.json({ error: "moved" }))
     );
+
+    const response = await context.app.fetch(
+      new Request(`${BASE}/v1/marketplace/listings`, {
+        headers: context.member.headers({}, context.orgId),
+      })
+    );
+
+    expect(response.status).toBe(502);
   });
 
   test("a member installs an agent as their own private agent", async () => {

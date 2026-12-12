@@ -100,6 +100,9 @@ const CUSTOM_TOOLS_ARCHIVE_DIR = "custom-tools";
 /** Never part of a marketplace pack. */
 export const MARKETPLACE_EXCLUDED_FILE = "MEMORY.md";
 
+/** Documents the owner uploaded for the agent; they stay private too. */
+const MARKETPLACE_EXCLUDED_DIR = "knowledge-base/";
+
 export const MAX_PROFILE_PACK_ENTRY_COUNT = 10_000;
 
 /** Only these workspace paths ever leave (export) or enter (import) a pack. */
@@ -192,8 +195,9 @@ type ToolAssignmentResolution =
 
 export interface CreateProfilePackOptions {
   /**
-   * A pack to publish on the marketplace: it leaves out MEMORY.md, which can
-   * hold private data, and custom tool code, which the marketplace refuses.
+   * A pack to publish on the marketplace: it leaves out MEMORY.md and the
+   * knowledge base, which can hold private data, and custom tool code, which
+   * the marketplace refuses.
    */
   forMarketplace?: boolean;
   includeCustomTools?: boolean;
@@ -260,7 +264,9 @@ export async function createProfilePackExport(
 
   const files = options.forMarketplace
     ? inventory.files.filter(
-        (file) => file.relativePath !== MARKETPLACE_EXCLUDED_FILE
+        (file) =>
+          file.relativePath !== MARKETPLACE_EXCLUDED_FILE &&
+          !file.relativePath.startsWith(MARKETPLACE_EXCLUDED_DIR)
       )
     : inventory.files;
 

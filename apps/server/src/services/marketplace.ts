@@ -10,7 +10,7 @@ import type {
 } from "@nakama/core/contract";
 import type { DatabaseAdapter } from "@nakama/db";
 import { z } from "zod";
-import type { PluginService } from "./plugin-service";
+import { PluginHostError, type PluginService } from "./plugin-service";
 import {
   importProfilePack,
   MARKETPLACE_EXCLUDED_FILE,
@@ -106,20 +106,17 @@ async function fetchCatalog(path: string, init?: RequestInit) {
   return response;
 }
 
-/** The catalog's answer in the shape asked for; null when it has another shape. */
-async function readCatalog<T>(
-  path: string,
-  schema: z.ZodType<T>
-): Promise<T | null> {
+/** The catalog's answer in the shape asked for. Any other answer is an outage. */
+async function readCatalog<T>(path: string, schema: z.ZodType<T>): Promise<T> {
   const response = await fetchCatalog(path);
+  const body: unknown = await response.json().catch(() => null);
+  const parsed = schema.safeParse(body);
 
-  try {
-    const parsed = schema.safeParse(await response.json());
-
-    return parsed.success ? parsed.data : null;
-  } catch {
+  if (!parsed.success) {
     throw unavailable();
   }
+
+  return parsed.data;
 }
 
 /** A listing is usable only when it carries the contents of its kind. */
@@ -152,7 +149,7 @@ export async function searchMarketplace(filter: {
 
   return {
     // One listing this version cannot read must not hide the rest.
-    listings: (body?.listings ?? []).flatMap((item) => {
+    listings: body.listings.flatMap((item) => {
       const listing = listingSchema.safeParse(item);
 
       return listing.success && usable(listing.data) ? [listing.data] : [];
@@ -173,11 +170,44 @@ export async function getMarketplaceListing(
     z.object({ listing: listingSchema })
   );
 
-  if (!(body && usable(body.listing))) {
+  if (!usable(body.listing)) {
     throw unavailable();
   }
 
   return body.listing;
+}
+
+/** The body, read no further than the limit; null when it is longer. */
+async function readAtMost(
+  response: Response,
+  limit: number
+): Promise<Buffer | null> {
+  const reader = response.body?.getReader();
+
+  if (!reader) {
+    return Buffer.alloc(0);
+  }
+
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+
+  for (;;) {
+    const { done, value } = await reader.read();
+
+    if (done) {
+      return Buffer.concat(chunks);
+    }
+
+    size += value.byteLength;
+
+    if (size > limit) {
+      await reader.cancel().catch(() => null);
+
+      return null;
+    }
+
+    chunks.push(value);
+  }
 }
 
 /** The listing's pack, only when it is the exact file the marketplace reviewed. */
@@ -192,9 +222,9 @@ async function downloadPack(listing: MarketplaceListing): Promise<Buffer> {
     );
   }
 
-  const data = Buffer.from(await response.arrayBuffer());
+  const data = await readAtMost(response, MAX_PACK_BYTES);
 
-  if (data.byteLength > MAX_PACK_BYTES) {
+  if (!data) {
     throw new NakamaApiError(
       "The marketplace sent a pack that is too large.",
       502
@@ -269,9 +299,12 @@ function requirePluginInstaller(actor: MarketplaceInstallActor): void {
   }
 }
 
-/** The install count is the catalog's; an install never fails because of it. */
-async function reportInstall(listing: MarketplaceListing): Promise<void> {
-  await fetchCatalog(`/listings/${listing.slug}/installed`, {
+/**
+ * The install count is the catalog's. An install neither fails nor waits
+ * because of it.
+ */
+function reportInstall(listing: MarketplaceListing): void {
+  fetchCatalog(`/listings/${listing.slug}/installed`, {
     method: "POST",
   }).catch(() => null);
 }
@@ -296,13 +329,27 @@ export async function previewMarketplaceInstall(
   return { listing, skippedAssignments: preview.skippedAssignments };
 }
 
+/** What pins a listing to one reviewed version: the pack hash or the package integrity. */
+function marketplaceListingPin(listing: MarketplaceListing): string {
+  return listing.agent?.packSha256 ?? listing.plugin?.integrity ?? "";
+}
+
 export async function installMarketplaceListing(
   deps: { db: DatabaseAdapter; plugins: PluginService | null },
   orgId: string,
   slug: string,
-  actor: MarketplaceInstallActor
+  actor: MarketplaceInstallActor,
+  /** The pin of the version the person previewed, when they previewed one. */
+  expectedPin?: string
 ): Promise<MarketplaceInstallResponse> {
   const listing = await getMarketplaceListing(slug);
+
+  if (expectedPin && expectedPin !== marketplaceListingPin(listing)) {
+    throw new NakamaApiError(
+      "This listing was updated after you opened it. Open it again to see the new version.",
+      409
+    );
+  }
 
   if (listing.kind === "plugin" && listing.plugin) {
     requirePluginInstaller(actor);
@@ -320,13 +367,25 @@ export async function installMarketplaceListing(
       { expectedIntegrity: listing.plugin.integrity }
     );
 
-    await deps.plugins.addOrgPlugin(
-      orgId,
-      installed.pluginId,
-      installed.version
-    );
+    try {
+      await deps.plugins.addOrgPlugin(
+        orgId,
+        installed.pluginId,
+        installed.version
+      );
+    } catch (error) {
+      // The workspace already has the plugin, turned on or at another version.
+      if (error instanceof PluginHostError && error.code === "invalid_state") {
+        throw new NakamaApiError(
+          "This workspace already has this plugin. Update or manage it from Plugins.",
+          409
+        );
+      }
 
-    await reportInstall(listing);
+      throw error;
+    }
+
+    reportInstall(listing);
 
     return {
       kind: "plugin",
@@ -351,7 +410,7 @@ export async function installMarketplaceListing(
     restoreCustomTools: false,
   });
 
-  await reportInstall(listing);
+  reportInstall(listing);
 
   return {
     kind: "agent",

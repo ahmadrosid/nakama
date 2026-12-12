@@ -34,7 +34,10 @@ export function useInstallMarketplaceListing(orgId: string) {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (slug: string) => client.installMarketplaceListing(slug),
+    mutationFn: (request: { expectedPin?: string; slug: string }) =>
+      client.installMarketplaceListing(request.slug, {
+        expectedPin: request.expectedPin,
+      }),
     onSuccess: async (installed) => {
       await invalidateQueries(
         queryClient,
@@ -42,6 +45,10 @@ export function useInstallMarketplaceListing(orgId: string) {
           ? queryKeys.profiles.all
           : queryKeys.plugins.all(orgId)
       );
+    },
+    // A refused install often means the listing changed, so read it again.
+    onError: async () => {
+      await invalidateQueries(queryClient, queryKeys.marketplace.all);
     },
   });
 }
