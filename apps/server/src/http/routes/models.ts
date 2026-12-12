@@ -14,6 +14,7 @@ import {
   type ImageGenerationSettingsResponse,
   type ListProvidersResponse,
   type ListTimezonesResponse,
+  type ListWhatsAppConversationsResponse,
   type ModelsResponse,
   NakamaApiError,
   type ProviderInstanceSummary,
@@ -3208,6 +3209,14 @@ export function registerModelRoutes(
 
     return json<WhatsAppSettingsResponse>(
       await agent.getWhatsAppSettings(await channelOwner(c))
+    );
+  });
+
+  app.get("/v1/settings/whatsapp/conversations", async (c) => {
+    const auth = getRequestAuth(c);
+
+    return json<ListWhatsAppConversationsResponse>(
+      await agent.listWhatsAppConversations(await channelOwner(c), auth)
     );
   });
 

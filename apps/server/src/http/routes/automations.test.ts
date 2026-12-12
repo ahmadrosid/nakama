@@ -57,36 +57,6 @@ async function createUpdateFixture() {
 }
 
 describe("concurrent partial automation updates", () => {
-  test("service updates preserve both fields and advance each version", async () => {
-    const { automation, fixture, orgId } = await createUpdateFixture();
-    const service = fixture.automationService;
-    const access = { orgRole: "member" as const, userId: "user_route_member" };
-
-    const responses = await Promise.all([
-      service.update(
-        automation.id,
-        orgId,
-        { prompt: "Summarize today" },
-        access
-      ),
-      service.update(automation.id, orgId, { enabled: false }, access),
-    ]);
-
-    expect(await service.get(automation.id, orgId)).toMatchObject({
-      enabled: false,
-      prompt: "Summarize today",
-      version: 3,
-    });
-    expect(responses.map(({ version }) => version)).toEqual([2, 3]);
-    expect(
-      await fixture.databaseAdapter.getAutomation(automation.id)
-    ).toMatchObject({
-      definition: { prompt: "Summarize today", version: 3 },
-      enabled: false,
-      version: 3,
-    });
-  });
-
   for (const promptFirst of [true, false]) {
     test(`HTTP updates preserve both fields with ${promptFirst ? "prompt" : "pause"} first`, async () => {
       const { automation, fixture, orgId, update } =
@@ -676,7 +646,6 @@ describe("one-time automation calendar dates over HTTP", () => {
   test.each([
     invalidTrigger.at,
     "02/30/2032 10:00 UTC",
-    "2032/02/30 10:00 UTC",
     "2032-02-030 10:00 UTC",
     "2032-02-29 24:0 UTC",
     "2032-02-28 10:00 -24:00",

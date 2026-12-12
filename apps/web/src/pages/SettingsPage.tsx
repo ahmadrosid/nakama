@@ -103,8 +103,8 @@ export function SettingsPage() {
       </Dialog>
       <div className="mx-auto max-w-3xl space-y-10">
         <SettingsSection title="General">
-          <Card className="w-full shadow-none">
-            <CardContent className="divide-y divide-border p-0">
+          <Card className="w-full border-border dark:border-border/40 dark:bg-sidebar shadow-none">
+            <CardContent className="divide-y divide-border dark:divide-border/40 p-0">
               <div className="flex min-h-14 flex-wrap items-center justify-between gap-3 px-4 py-3">
                 <p className="text-foreground text-sm">Appearance</p>
                 <ThemeToggle />
@@ -258,8 +258,8 @@ function InstanceSettings({
 }) {
   return (
     <SettingsSection title="Instance">
-      <Card className="w-full shadow-none">
-        <CardContent className="divide-y divide-border p-0">
+      <Card className="w-full border-border dark:border-border/40 dark:bg-sidebar shadow-none">
+        <CardContent className="divide-y divide-border dark:divide-border/40 p-0">
           {version ? (
             <VersionSettingsRow
               updateCheckEnabled={updateCheckEnabled}
@@ -290,7 +290,7 @@ function InstanceSettings({
       ) : null}
 
       {isPlatformAdmin ? (
-        <Card className="w-full overflow-hidden shadow-none">
+        <Card className="w-full overflow-hidden border-border dark:border-border/40 dark:bg-sidebar shadow-none">
           <CardContent className="p-0">
             <DataPortabilityPanel />
           </CardContent>
@@ -348,7 +348,7 @@ export function LlmProvidersPage() {
         >
           Routing
         </h2>
-        <div className="overflow-hidden rounded-xl border border-border">
+        <div className="overflow-hidden rounded-xl border border-border dark:border-border/40 dark:bg-sidebar">
           <div
             aria-hidden
             className="flex justify-between gap-3 bg-muted/40 px-4 py-2.5 text-muted-foreground text-xs"
@@ -359,7 +359,7 @@ export function LlmProvidersPage() {
               <span>Model</span>
             </span>
           </div>
-          <div className="divide-y divide-border border-border border-t">
+          <div className="divide-y divide-border dark:divide-border/40 border-border dark:border-border/40 border-t">
             <div id="image-parsing">
               <VisionSettingsCard />
             </div>

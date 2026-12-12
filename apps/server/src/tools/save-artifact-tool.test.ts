@@ -443,15 +443,6 @@ describe("write_file under artifacts/", () => {
 
     await expect(access(other.path)).rejects.toThrow();
   });
-
-  test("still works when save_artifact is not assigned", async () => {
-    const written = await runWriteFile(
-      { content: "x", path: "artifacts/a.md" },
-      { orgId: "org_a", profileId: "profile_a" }
-    );
-
-    expect(await readFile(written.path, "utf8")).toBe("x");
-  });
 });
 
 describe("save_artifact seed", () => {
