@@ -1,0 +1,352 @@
+import { createHash } from "node:crypto";
+import { NakamaApiError } from "@nakama/core";
+import type {
+  MarketplaceInstallPreviewResponse,
+  MarketplaceInstallResponse,
+  MarketplaceListing,
+  MarketplaceListingKind,
+  MarketplaceListingsResponse,
+  ProfilePackPreviewResponse,
+} from "@nakama/core/contract";
+import type { DatabaseAdapter } from "@nakama/db";
+import { z } from "zod";
+import type { PluginService } from "./plugin-service";
+import {
+  importProfilePack,
+  MARKETPLACE_EXCLUDED_FILE,
+  previewProfilePackImport,
+} from "./profile-portability";
+
+const DEFAULT_MARKETPLACE_URL = "https://withnakama.com";
+
+/** The catalog refuses larger packs, so a larger download is not one of its packs. */
+const MAX_PACK_BYTES = 1024 * 1024;
+
+const SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/;
+
+const names = z.array(z.string()).catch([]);
+
+const listingSchema = z.object({
+  agent: z
+    .object({
+      composioToolkitSlugs: names,
+      mcpServerNames: names,
+      model: z.string().nullable().catch(null),
+      packSha256: z.string().regex(/^[0-9a-f]{64}$/),
+      skillNames: names,
+      toolNames: names,
+    })
+    .nullable(),
+  category: z.string().catch(""),
+  description: z.string().catch(""),
+  installCount: z.number().catch(0),
+  kind: z.enum(["agent", "plugin"]),
+  name: z.string(),
+  plugin: z
+    .object({
+      integrity: z.string().regex(/^sha512-[A-Za-z0-9+/]+={0,2}$/),
+      minNakamaVersion: z.string().nullable().catch(null),
+      packageName: z.string(),
+      pluginId: z.string(),
+      version: z.string(),
+    })
+    .nullable(),
+  publisherName: z.string().catch(""),
+  slug: z.string().regex(SLUG),
+  summary: z.string().catch(""),
+  updatedAt: z.string().catch(""),
+  version: z.string().catch(""),
+});
+
+export interface MarketplaceInstallActor {
+  isOrgAdmin: boolean;
+  isOrgMember: boolean;
+  isPlatformAdmin: boolean;
+  userId: string;
+}
+
+/** The marketplace catalog this install reads; another catalog can be named for testing. */
+export function marketplaceBaseUrl(): string {
+  const configured = process.env.NAKAMA_MARKETPLACE_URL?.trim();
+
+  return (configured || DEFAULT_MARKETPLACE_URL).replace(/\/+$/, "");
+}
+
+function unavailable(): NakamaApiError {
+  return new NakamaApiError(
+    "The marketplace is unavailable. Try again in a moment.",
+    502
+  );
+}
+
+async function fetchCatalog(path: string, init?: RequestInit) {
+  let response: Response;
+
+  try {
+    response = await fetch(`${marketplaceBaseUrl()}/api/marketplace${path}`, {
+      ...init,
+      signal: AbortSignal.timeout(15_000),
+    });
+  } catch {
+    throw unavailable();
+  }
+
+  if (response.status === 404) {
+    throw new NakamaApiError("That listing is no longer available.", 404);
+  }
+
+  if (!response.ok) {
+    throw unavailable();
+  }
+
+  return response;
+}
+
+/** The catalog's answer in the shape asked for; null when it has another shape. */
+async function readCatalog<T>(
+  path: string,
+  schema: z.ZodType<T>
+): Promise<T | null> {
+  const response = await fetchCatalog(path);
+
+  try {
+    const parsed = schema.safeParse(await response.json());
+
+    return parsed.success ? parsed.data : null;
+  } catch {
+    throw unavailable();
+  }
+}
+
+/** A listing is usable only when it carries the contents of its kind. */
+function usable(listing: z.infer<typeof listingSchema>): boolean {
+  return listing.kind === "agent"
+    ? listing.agent !== null
+    : listing.plugin !== null;
+}
+
+export async function searchMarketplace(filter: {
+  kind?: MarketplaceListingKind;
+  query?: string;
+}): Promise<MarketplaceListingsResponse> {
+  const params = new URLSearchParams();
+
+  if (filter.kind) {
+    params.set("kind", filter.kind);
+  }
+
+  const query = filter.query?.trim();
+
+  if (query) {
+    params.set("q", query.slice(0, 100));
+  }
+
+  const body = await readCatalog(
+    `/listings?${params}`,
+    z.object({ listings: z.array(z.unknown()) })
+  );
+
+  return {
+    // One listing this version cannot read must not hide the rest.
+    listings: (body?.listings ?? []).flatMap((item) => {
+      const listing = listingSchema.safeParse(item);
+
+      return listing.success && usable(listing.data) ? [listing.data] : [];
+    }),
+    submitUrl: `${marketplaceBaseUrl()}/marketplace/submit`,
+  };
+}
+
+export async function getMarketplaceListing(
+  slug: string
+): Promise<MarketplaceListing> {
+  if (!SLUG.test(slug)) {
+    throw new NakamaApiError("That listing is no longer available.", 404);
+  }
+
+  const body = await readCatalog(
+    `/listings/${slug}`,
+    z.object({ listing: listingSchema })
+  );
+
+  if (!(body && usable(body.listing))) {
+    throw unavailable();
+  }
+
+  return body.listing;
+}
+
+/** The listing's pack, only when it is the exact file the marketplace reviewed. */
+async function downloadPack(listing: MarketplaceListing): Promise<Buffer> {
+  const response = await fetchCatalog(`/listings/${listing.slug}/pack`);
+  const declared = Number(response.headers.get("content-length") ?? 0);
+
+  if (declared > MAX_PACK_BYTES) {
+    throw new NakamaApiError(
+      "The marketplace sent a pack that is too large.",
+      502
+    );
+  }
+
+  const data = Buffer.from(await response.arrayBuffer());
+
+  if (data.byteLength > MAX_PACK_BYTES) {
+    throw new NakamaApiError(
+      "The marketplace sent a pack that is too large.",
+      502
+    );
+  }
+
+  const sha256 = createHash("sha256").update(data).digest("hex");
+
+  if (sha256 !== listing.agent?.packSha256) {
+    throw new NakamaApiError(
+      "The download does not match the reviewed listing, so it was not installed.",
+      502
+    );
+  }
+
+  return data;
+}
+
+/**
+ * The marketplace applies these rules at review. They are checked again here
+ * so that a catalog that serves something else still cannot install it.
+ */
+function assertMarketplacePack(preview: ProfilePackPreviewResponse): void {
+  const { meta } = preview.manifest;
+
+  if (
+    preview.topLevelPaths.includes(MARKETPLACE_EXCLUDED_FILE) ||
+    preview.topLevelPaths.includes("custom-tools") ||
+    (meta.customTools?.length ?? 0) > 0 ||
+    meta.sharedAgent
+  ) {
+    throw new NakamaApiError(
+      "This agent carries memory or custom tool code, which marketplace agents may not. It was not installed.",
+      422
+    );
+  }
+}
+
+async function loadAgentPack(
+  db: DatabaseAdapter,
+  orgId: string,
+  listing: MarketplaceListing
+) {
+  const data = await downloadPack(listing);
+
+  // Marketplace packs never restore custom tools or Python skill scripts,
+  // whoever installs them.
+  const preview = await previewProfilePackImport(db, orgId, data, {
+    allowPythonSkillTools: false,
+    isPlatformAdmin: false,
+    restoreCustomTools: false,
+  });
+
+  assertMarketplacePack(preview);
+
+  return { data, preview };
+}
+
+/** An agent is installed for someone in the org, so only its members install one. */
+function requireAgentInstaller(actor: MarketplaceInstallActor): void {
+  if (!actor.isOrgMember) {
+    throw new NakamaApiError("Forbidden", 403);
+  }
+}
+
+function requirePluginInstaller(actor: MarketplaceInstallActor): void {
+  if (!actor.isPlatformAdmin) {
+    throw new NakamaApiError(
+      "Only a platform admin can install a plugin. Ask your admin to install it.",
+      403
+    );
+  }
+}
+
+export async function previewMarketplaceInstall(
+  db: DatabaseAdapter,
+  orgId: string,
+  slug: string,
+  actor: MarketplaceInstallActor
+): Promise<MarketplaceInstallPreviewResponse> {
+  const listing = await getMarketplaceListing(slug);
+
+  if (listing.kind === "plugin") {
+    requirePluginInstaller(actor);
+
+    return { listing, skippedAssignments: [] };
+  }
+
+  requireAgentInstaller(actor);
+  const { preview } = await loadAgentPack(db, orgId, listing);
+
+  return { listing, skippedAssignments: preview.skippedAssignments };
+}
+
+export async function installMarketplaceListing(
+  deps: { db: DatabaseAdapter; plugins: PluginService | null },
+  orgId: string,
+  slug: string,
+  actor: MarketplaceInstallActor
+): Promise<MarketplaceInstallResponse> {
+  const listing = await getMarketplaceListing(slug);
+
+  if (listing.kind === "plugin" && listing.plugin) {
+    requirePluginInstaller(actor);
+
+    if (!deps.plugins) {
+      throw new NakamaApiError("Plugin service not configured", 500);
+    }
+
+    // The integrity pins the install to the tarball the marketplace reviewed.
+    const installed = await deps.plugins.installPluginPackage(
+      {
+        packageName: listing.plugin.packageName,
+        version: listing.plugin.version,
+      },
+      { expectedIntegrity: listing.plugin.integrity }
+    );
+
+    await deps.plugins.addOrgPlugin(
+      orgId,
+      installed.pluginId,
+      installed.version
+    );
+
+    // The count is the catalog's; an install must not fail because of it.
+    await fetchCatalog(`/listings/${listing.slug}/installed`, {
+      method: "POST",
+    }).catch(() => null);
+
+    return {
+      kind: "plugin",
+      listing,
+      pluginId: installed.pluginId,
+      skippedAssignments: [],
+    };
+  }
+
+  requireAgentInstaller(actor);
+  const { data } = await loadAgentPack(deps.db, orgId, listing);
+
+  const imported = await importProfilePack(deps.db, orgId, data, {
+    actorUserId: actor.userId,
+    allowPythonSkillTools: false,
+    confirm: true,
+    isPlatformAdmin: false,
+    name: listing.name,
+    // Members install for themselves: the agent is private and owned by them.
+    ownerUserId:
+      actor.isPlatformAdmin || actor.isOrgAdmin ? undefined : actor.userId,
+    restoreCustomTools: false,
+  });
+
+  return {
+    kind: "agent",
+    listing,
+    profileId: imported.profileId,
+    skippedAssignments: imported.skippedAssignments,
+  };
+}

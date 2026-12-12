@@ -97,6 +97,9 @@ const PROFILE_PACK_FORMAT_VERSION = 1;
 
 const CUSTOM_TOOLS_ARCHIVE_DIR = "custom-tools";
 
+/** Never part of a marketplace pack. */
+export const MARKETPLACE_EXCLUDED_FILE = "MEMORY.md";
+
 export const MAX_PROFILE_PACK_ENTRY_COUNT = 10_000;
 
 /** Only these workspace paths ever leave (export) or enter (import) a pack. */
@@ -188,6 +191,11 @@ type ToolAssignmentResolution =
   | { kind: "existing"; tool: StoredToolRecord };
 
 export interface CreateProfilePackOptions {
+  /**
+   * A pack to publish on the marketplace: it leaves out MEMORY.md, which can
+   * hold private data, and custom tool code, which the marketplace refuses.
+   */
+  forMarketplace?: boolean;
   includeCustomTools?: boolean;
   now?: Date;
 }
@@ -247,9 +255,24 @@ export async function createProfilePackExport(
     );
   }
 
-  const { files, skipped } = await inventoryProfileSoulDir(soulDir);
+  const inventory = await inventoryProfileSoulDir(soulDir);
+  const { skipped } = inventory;
+
+  const files = options.forMarketplace
+    ? inventory.files.filter(
+        (file) => file.relativePath !== MARKETPLACE_EXCLUDED_FILE
+      )
+    : inventory.files;
+
   const meta = await buildProfilePackMeta(db, profileId, profile);
   const shared = await db.getSharedAgentInstance(orgId, profileId);
+
+  if (shared && options.forMarketplace) {
+    throw new NakamaApiError(
+      "A shared agent cannot be published. Publish the original agent instead.",
+      400
+    );
+  }
 
   if (shared) {
     meta.sharedAgent = {
@@ -267,7 +290,7 @@ export async function createProfilePackExport(
     entries[file.relativePath] = await readFile(file.absolutePath);
   }
 
-  if (options.includeCustomTools ?? true) {
+  if (!options.forMarketplace && (options.includeCustomTools ?? true)) {
     const packedTools = await collectPackedCustomTools(db, orgId, profileId);
     meta.customTools = packedTools.tools;
     skipped.push(...packedTools.skipped);

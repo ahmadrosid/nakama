@@ -962,7 +962,7 @@ const PLUGIN_ERROR_STATUS = new Map(
   })
 );
 
-function throwPluginHttpError<T>(error: T): never {
+export function throwPluginHttpError<T>(error: T): never {
   if (error instanceof PluginHostError) {
     throw new NakamaApiError(
       error.code === "action_failed" ? error.message : error.code,
