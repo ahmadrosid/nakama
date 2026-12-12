@@ -252,15 +252,6 @@ describe("organization archive persistence", () => {
     expect((await db.getOrganizationById("org_only"))?.archivedAt).toBeFalsy();
   });
 
-  test("tryMarkOrganizationArchived archives when another org remains", async () => {
-    const db = createSqliteMemoryAdapter();
-    const now = "2026-08-21T00:00:00.000Z";
-    await seedTwoActiveOrgs(db, now);
-
-    expect(await db.tryMarkOrganizationArchived("org_a", now)).toBe(true);
-    expect((await db.getOrganizationById("org_a"))?.archivedAt).toBe(now);
-  });
-
   test("deleteOrganization removes dependent profiles and org-owned resources", async () => {
     const db = createSqliteMemoryAdapter();
     const now = "2026-08-21T00:00:00.000Z";

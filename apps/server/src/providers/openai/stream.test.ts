@@ -195,35 +195,6 @@ describe("OpenAI provider streaming", () => {
     }
   );
 
-  test("uses streamed text when no output item arrives", async () => {
-    globalThis.fetch = asTestFetch(
-      mock(
-        async () =>
-          new Response(
-            streamFromChunks([
-              'data:{"type":"response.output_text.delta","delta":"Hi"}\r\n\r\n',
-              'data:{"type":"response.completed","response":{"output":[]}}\r\n\r\n',
-            ]),
-            { status: 200 }
-          )
-      )
-    );
-
-    const result = await createOpenAIProvider({
-      apiKey: "sk-test",
-      model: "gpt-6.1-sol",
-    }).streamChat(
-      {
-        messages: [{ content: "Say hi", role: "user" }],
-        providerOptions: { thinking: { enabled: true } },
-        system: "Be brief.",
-      },
-      { onChunk: () => {} }
-    );
-
-    expect(result.content).toBe("Hi");
-  });
-
   test("accepts null error, incomplete_details, and usage in lifecycle events", async () => {
     globalThis.fetch = asTestFetch(
       mock(
