@@ -55,6 +55,7 @@ import {
   AssistantTurnSegmentView,
   GroupCreatedCard,
   LocalCitationPreview,
+  McpConnectCard,
   ProfileCreatedCard,
 } from "@/components/chat/assistant-tool-group";
 import { segmentAssistantTurn } from "@/components/chat/assistant-tool-group.shared";
@@ -101,6 +102,7 @@ import { sumChatUsage } from "@/lib/chat-usage";
 import { formatError } from "@/lib/client";
 import { formatElapsedSeconds, useElapsedSeconds } from "@/lib/elapsed-time";
 import { readRecord, readString } from "@/lib/json-readers";
+import { parseMcpServerProposal } from "@/lib/mcp-config-import";
 import { canManageAgent } from "@/lib/profiles";
 import { invalidateQueries } from "@/lib/query-client";
 import { queryKeys } from "@/lib/query-keys";
@@ -842,7 +844,25 @@ function CreatedProfiles({
     return group ? [group] : [];
   });
 
-  if (profiles.length === 0 && groups.length === 0) {
+  // One card for each server URL, from the last proposal for it.
+  const mcpProposals = [
+    ...new Map(
+      messages.flatMap((message) => {
+        const proposal =
+          message.tool === "propose_mcp_server"
+            ? parseMcpServerProposal(message.toolResult)
+            : null;
+
+        return proposal ? [[proposal.url, proposal] as const] : [];
+      })
+    ).values(),
+  ];
+
+  if (
+    profiles.length === 0 &&
+    groups.length === 0 &&
+    mcpProposals.length === 0
+  ) {
     return null;
   }
 
@@ -853,6 +873,9 @@ function CreatedProfiles({
       ))}
       {groups.map((group) => (
         <GroupCreatedCard group={group} key={group.id} />
+      ))}
+      {mcpProposals.map((proposal) => (
+        <McpConnectCard key={proposal.url} proposal={proposal} />
       ))}
     </div>
   );
