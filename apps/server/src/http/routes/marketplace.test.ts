@@ -286,7 +286,10 @@ describe("marketplace routes", () => {
   test("a member installs an agent as their own private agent", async () => {
     const context = await setup();
     const pack = await exportedPack(context);
-    serveCatalog([agentListing(pack)], { "research-buddy": pack });
+
+    const requests = serveCatalog([agentListing(pack)], {
+      "research-buddy": pack,
+    });
 
     const preview = await context.post(
       context.member,
@@ -294,6 +297,10 @@ describe("marketplace routes", () => {
     );
 
     expect(preview.status).toBe(200);
+    // A preview is not an install, so nothing is reported to the catalog.
+    expect(requests.filter((request) => request.startsWith("POST"))).toEqual(
+      []
+    );
 
     const response = await context.post(
       context.member,
@@ -316,6 +323,9 @@ describe("marketplace routes", () => {
       sharedWithTeam: false,
       systemPrompt: "Cite every source.",
     });
+    expect(requests.at(-1)).toBe(
+      `POST ${CATALOG}/listings/research-buddy/installed`
+    );
   });
 
   test("a download that is not the reviewed pack is not installed", async () => {

@@ -269,6 +269,13 @@ function requirePluginInstaller(actor: MarketplaceInstallActor): void {
   }
 }
 
+/** The install count is the catalog's; an install never fails because of it. */
+async function reportInstall(listing: MarketplaceListing): Promise<void> {
+  await fetchCatalog(`/listings/${listing.slug}/installed`, {
+    method: "POST",
+  }).catch(() => null);
+}
+
 export async function previewMarketplaceInstall(
   db: DatabaseAdapter,
   orgId: string,
@@ -319,10 +326,7 @@ export async function installMarketplaceListing(
       installed.version
     );
 
-    // The count is the catalog's; an install must not fail because of it.
-    await fetchCatalog(`/listings/${listing.slug}/installed`, {
-      method: "POST",
-    }).catch(() => null);
+    await reportInstall(listing);
 
     return {
       kind: "plugin",
@@ -346,6 +350,8 @@ export async function installMarketplaceListing(
       actor.isPlatformAdmin || actor.isOrgAdmin ? undefined : actor.userId,
     restoreCustomTools: false,
   });
+
+  await reportInstall(listing);
 
   return {
     kind: "agent",
