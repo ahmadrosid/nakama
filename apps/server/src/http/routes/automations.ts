@@ -8,7 +8,7 @@ import type {
   MarkAutomationRunsReadResponse,
   RunAutomationResponse,
 } from "@nakama/core";
-import { AGENT_CHANNELS } from "@nakama/core";
+import { AGENT_CHANNELS, type StoredAutomation } from "@nakama/core";
 import type { ServerOptions } from "../context";
 import {
   requireActiveOrgIdFromContext,
@@ -28,7 +28,22 @@ export function registerAutomationRoutes(
   app: HonoApp,
   options: ServerOptions
 ): void {
-  const { agent, automationService } = options;
+  const { agent, automationService, databaseAdapter } = options;
+
+  async function maskDepartedRunAs(
+    automation: StoredAutomation,
+    orgId: string
+  ): Promise<StoredAutomation> {
+    if (!automation.runAsUserId) {
+      return automation;
+    }
+
+    const member = databaseAdapter
+      ? await databaseAdapter.getOrgMember(orgId, automation.runAsUserId)
+      : null;
+
+    return member ? automation : { ...automation, runAsUserId: null };
+  }
 
   const errorSchema = z
     .object({ error: z.string() })
@@ -466,7 +481,9 @@ export function registerAutomationRoutes(
       return errorResponse("Automation not found", 404);
     }
 
-    return json<AutomationResponse>({ automation });
+    return json<AutomationResponse>({
+      automation: await maskDepartedRunAs(automation, orgId),
+    });
   });
 
   app.put("/v1/automations/:automationId", async (c) => {
@@ -487,7 +504,9 @@ export function registerAutomationRoutes(
         }
       );
 
-      return json<AutomationResponse>({ automation });
+      return json<AutomationResponse>({
+        automation: await maskDepartedRunAs(automation, orgId),
+      });
     } catch (error) {
       if (error instanceof Error) {
         if (error.message === "Automation not found.") {
