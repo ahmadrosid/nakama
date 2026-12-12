@@ -3,6 +3,7 @@ import type {
   McpStdioConfig,
   McpTransport,
 } from "@nakama/core/contract";
+import { readRecord, readString } from "@/lib/json-readers";
 
 export type ParsedMcpServerImport = {
   name: string;
@@ -13,6 +14,65 @@ export type ParsedMcpServerImport = {
 export type ParseMcpConfigResult =
   | { ok: true; server: ParsedMcpServerImport; importedCount: number }
   | { ok: false; error: string };
+
+/** Name, URL and sign-in type that a chat Connect card fills into the Add MCP server dialog. */
+export type McpServerProposal = {
+  name: string;
+  signIn: boolean;
+  url: string;
+};
+
+/** Window event a Connect card sends to open the Add MCP server dialog. */
+export const MCP_SERVER_PROPOSAL_EVENT = "nakama:add-mcp";
+
+const MCP_PROPOSAL_NAME_MAX = 64;
+
+const MCP_PROPOSAL_URL_MAX = 2048;
+
+/**
+ * Reads the result of the `propose_mcp_server` tool. The values come from
+ * model output, so a value the dialog must not show returns null.
+ */
+export function parseMcpServerProposal(
+  // oxlint-disable-next-line anti-slop/no-unknown-parameters -- This parser accepts untrusted provider or tool output and decodes it at this boundary.
+  result: unknown
+): McpServerProposal | null {
+  const record = readRecord(result);
+
+  if (record?.type !== "mcp_server_proposed") {
+    return null;
+  }
+
+  const name = readString(record.name)?.trim() ?? "";
+  const rawUrl = readString(record.url)?.trim() ?? "";
+
+  if (
+    !name ||
+    name.length > MCP_PROPOSAL_NAME_MAX ||
+    rawUrl.length > MCP_PROPOSAL_URL_MAX
+  ) {
+    return null;
+  }
+
+  let url: URL;
+
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    return null;
+  }
+
+  // A URL with a password in it would put a secret in the chat history.
+  if (
+    (url.protocol !== "https:" && url.protocol !== "http:") ||
+    url.username ||
+    url.password
+  ) {
+    return null;
+  }
+
+  return { name, signIn: record.signIn === true, url: rawUrl };
+}
 
 export function parseMcpConfigJson(text: string): ParseMcpConfigResult | null {
   const trimmed = text.trim();
