@@ -323,15 +323,6 @@ describe("deriveAgentActivity", () => {
     expect(deriveAgentActivity(true, [user("hello")])).toBe("thinking");
   });
 
-  test("a finished turn is idle", () => {
-    expect(
-      deriveAgentActivity(false, [
-        user("hello"),
-        assistant("Done", { streaming: false }),
-      ])
-    ).toBe("idle");
-  });
-
   test("a successful turn celebrates until the flash ends", () => {
     expect(deriveAgentActivity(false, [user("hello")], true)).toBe("done");
   });

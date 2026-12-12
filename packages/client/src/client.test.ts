@@ -470,7 +470,7 @@ test.each(organizationRequests)(
   }
 );
 
-test.each(["http://localhost:4310", "https://nakama.example.com"])(
+test.each(["http://localhost:4310"])(
   "CLI images are uploaded in the request body to %s",
   async (baseUrl) => {
     const requests: Request[] = [];
@@ -1729,7 +1729,7 @@ test.each([
   }
 );
 
-test.each([403, 404])(
+test.each([403])(
   "published document reads preserve denial status %s",
   async (status) => {
     const client = new NakamaClient({

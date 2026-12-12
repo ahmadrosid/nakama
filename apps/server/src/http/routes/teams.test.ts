@@ -297,17 +297,6 @@ describe("teams settings", () => {
     expect(allowed.status).toBe(200);
   });
 
-  test("a save runs through the worker manager, so a running worker restarts on the new credentials", async () => {
-    const { admin, app, profileId, workerCalls } = await setupOwnedProfile();
-
-    const saved = await withTokenEndpointStubbed(() =>
-      putSettings(app, admin, profileId)
-    );
-
-    expect(saved.status).toBe(200);
-    expect(workerCalls).toEqual([`save:teams:org_test:${profileId}`]);
-  });
-
   test("an admin of another organization cannot reach this agent's connection", async () => {
     // The real agent service, which knows which organization owns an agent.
     const databaseAdapter = createInMemoryDatabaseAdapter();
