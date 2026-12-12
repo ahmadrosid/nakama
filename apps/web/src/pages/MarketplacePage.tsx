@@ -85,25 +85,6 @@ export function MarketplacePage() {
 
   return (
     <div className="mx-auto min-w-0 max-w-4xl space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="space-y-1">
-          <h1 className="font-semibold text-xl">Marketplace</h1>
-          <p className="text-muted-foreground text-sm">
-            Agents and plugins shared by other Nakama users. Free to install.
-          </p>
-        </div>
-        {results.data ? (
-          <a
-            className="text-sm underline underline-offset-4"
-            href={results.data.submitUrl}
-            rel="noreferrer"
-            target="_blank"
-          >
-            Publish yours
-          </a>
-        ) : null}
-      </div>
-
       <div className="flex flex-wrap items-center gap-3">
         <div className="relative min-w-0 flex-1 basis-64">
           <Search01Icon
@@ -142,6 +123,16 @@ export function MarketplacePage() {
             </button>
           ))}
         </div>
+        {results.data ? (
+          <a
+            className="text-sm underline underline-offset-4"
+            href={results.data.submitUrl}
+            rel="noreferrer"
+            target="_blank"
+          >
+            Publish yours
+          </a>
+        ) : null}
       </div>
 
       {results.error ? (
