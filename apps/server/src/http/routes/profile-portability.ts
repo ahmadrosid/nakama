@@ -62,6 +62,12 @@ export function registerProfilePortabilityRoutes(
         params: z.object({
           profileId: z.string(),
         }),
+        query: z.object({
+          marketplace: z.literal("1").optional().openapi({
+            description:
+              "Export for the marketplace: leaves out MEMORY.md, the knowledge base and custom tools.",
+          }),
+        }),
       },
       responses: {
         200: {
@@ -181,6 +187,7 @@ export function registerProfilePortabilityRoutes(
 
     try {
       const result = await createProfilePackExport(db, orgId, profileId, {
+        forMarketplace: c.req.query("marketplace") === "1",
         includeCustomTools: auth.isPlatformAdmin,
       });
 

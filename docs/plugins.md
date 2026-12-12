@@ -44,6 +44,29 @@ Each save requires a stable `submissionKey`. Receipts reserve it under a SQLite 
 
 Connection settings live in an atomic, owner-only `connection.json` under the plugin data directory. Redacted reads never return tokens. Settings updates and receipt reservations share the database write lock, without holding it during HTTP. The host restores files with owner-only permissions, which the plugin rechecks on use. Same-org backups preserve the namespace; a different-org dataset fails closed. Full backups contain credentials and need appropriate protection. External Supermemory data needs its own backup. Managed server data lives under the organization’s plugin data directory. Nakama stops plugin workers during export and resumes them afterwards; restored plugins stay disabled. Re-downloadable worker caches are excluded, and normal export/import size limits still apply.
 
+## Marketplace
+
+The Marketplace page lists agents and plugins that other Nakama users shared.
+The catalog lives on Nakama Cloud (`withnakama.com`; set
+`NAKAMA_MARKETPLACE_URL` to read another catalog). Every listing is reviewed
+before it appears, and everything is free to install.
+
+- A plugin listing names an npm package at one exact version with its
+  integrity hash. Installing it is the same as installing that package from
+  npm, pinned to the reviewed tarball, so it needs a platform admin. The
+  plugin is added turned off.
+- An agent listing is a profile pack. Any org member can install one; it
+  becomes their own agent. Nakama installs the pack only when its SHA-256
+  matches the listing, and refuses a pack that carries `MEMORY.md` or custom
+  tool code. Tools, skills, MCP servers, and connectors are matched by name,
+  and the install preview lists the ones the workspace lacks.
+
+To publish a plugin, release it on npm (see [Build and publish](#build-and-publish))
+and submit the package name and version at `withnakama.com/marketplace/submit`.
+To publish an agent, open it, choose Export, then **Publish to marketplace**:
+this downloads a pack without memory, knowledge base files or custom tools and
+opens the submit page.
+
 ## Plugin workers
 
 Declare supervised Bun entrypoints in the manifest:

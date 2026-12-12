@@ -40,6 +40,7 @@ import { registerInternalAutomationRoutes } from "./routes/internal-automations"
 import { registerInternalCuratorRoutes } from "./routes/internal-curator";
 import { registerComputerRoutes, registerLlmRoutes } from "./routes/llm";
 import { DESKTOP_CHAT_BODY_LIMIT_BYTES } from "./routes/llm-request-safety";
+import { registerMarketplaceRoutes } from "./routes/marketplace";
 import { registerMcpOAuthRoutes, registerMcpRoutes } from "./routes/mcp";
 import { registerModelRoutes } from "./routes/models";
 import { registerNakamaCloudSignInRoutes } from "./routes/nakama-cloud";
@@ -489,6 +490,7 @@ export function createHonoApp(options: ServerOptions) {
   registerSkillRoutes(app, options);
   registerToolRoutes(app, options);
   registerPluginRoutes(app, options);
+  registerMarketplaceRoutes(app, options);
   registerGoogleMeetRoutes(app, options);
   registerAgentGroupRoutes(app, options);
   registerAutomationRoutes(app, options);

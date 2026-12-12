@@ -33,6 +33,7 @@ const UNAUDITED_ROUTES = new Set([
   "POST /v1/models/discover",
   "POST /v1/notify/:destinationId",
   "POST /v1/orgs/:orgId/memory/search",
+  "POST /v1/marketplace/listings/:slug/install/preview",
   "POST /v1/platform/audit-events/prune",
   "POST /v1/platform/audit-events/verify",
   "POST /v1/platform/data/import/preview",

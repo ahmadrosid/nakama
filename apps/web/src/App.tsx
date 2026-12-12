@@ -132,6 +132,11 @@ const GoogleMeetPage = lazyPage(
 
 const PluginPage = lazyPage(() => import("@/pages/PluginPage"), "PluginPage");
 
+const MarketplacePage = lazyPage(
+  () => import("@/pages/MarketplacePage"),
+  "MarketplacePage"
+);
+
 const PluginsPage = lazyPage(
   () => import("@/pages/PluginsPage"),
   "PluginsPage"
@@ -333,6 +338,7 @@ function AppShell() {
                   />
                   <Route element={<IntegrationsPage />} path="/integrations" />
                   <Route element={<IntegrationsPage />} path="/connectors" />
+                  <Route element={<MarketplacePage />} path="/marketplace" />
                   <Route
                     element={<IntegrationsPage />}
                     path="/settings/connections/:section"

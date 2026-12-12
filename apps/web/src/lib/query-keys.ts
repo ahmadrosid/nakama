@@ -97,6 +97,14 @@ export const queryKeys = {
   orgInvites: (orgId: string) => ["orgMembers", orgId, "invites"] as const,
   orgJoinRequests: (orgId: string) =>
     ["orgMembers", orgId, "joinRequests"] as const,
+  marketplace: {
+    all: ["marketplace"] as const,
+    info: ["marketplace", "info"] as const,
+    listings: (kind: string, query: string) =>
+      ["marketplace", "listings", kind, query] as const,
+    preview: (orgId: string, slug: string) =>
+      ["marketplace", "preview", orgId, slug] as const,
+  },
   orgMembers: (orgId: string) => ["orgMembers", orgId] as const,
   orgMemory: (orgId: string) => ["orgMemory", orgId] as const,
   orgMemoryHistory: (orgId: string) => ["orgMemoryHistory", orgId] as const,

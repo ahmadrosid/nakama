@@ -16,6 +16,7 @@ import {
   Settings01Icon,
   SharedWifiIcon,
   SlidersHorizontalIcon,
+  Store01Icon,
   UserGroupIcon,
   UserSquareIcon,
   WorkflowSquare01Icon,
@@ -44,7 +45,8 @@ export type PageId =
   | "notifications"
   | "workers"
   | "plugins"
-  | "plugin-management";
+  | "plugin-management"
+  | "marketplace";
 
 export interface NavItem {
   description: string;
@@ -107,6 +109,12 @@ const NAV_GROUPS: NavGroup[] = [
         "Connections",
         "Connect apps and manage plugins",
         PuzzleIcon
+      ),
+      navItem(
+        "marketplace",
+        "Marketplace",
+        "Install agents and plugins others have shared",
+        Store01Icon
       ),
     ],
     label: "Chat",
@@ -191,6 +199,7 @@ export const SIDEBAR_PAGE_IDS: readonly PageId[] = [
   "profiles",
   "groups",
   "composio",
+  "marketplace",
   "automations",
   "customize",
 ];
@@ -255,7 +264,7 @@ export function canOpenPage(pageId: PageId, access: PageAccess): boolean {
     return canAccessIntegrationsPage(access.orgRole);
   }
 
-  if (pageId === "composio") {
+  if (pageId === "composio" || pageId === "marketplace") {
     return access.isPlatformAdmin || canAccessIntegrationsPage(access.orgRole);
   }
 
@@ -508,6 +517,7 @@ export const PAGE_PATHS: Record<PageId, string> = {
   files: "/files",
   "google-meet": "/google-meet",
   groups: "/groups",
+  marketplace: "/marketplace",
   mcp: "/settings/mcp",
   notifications: "/notifications",
   organization: "/organization",
