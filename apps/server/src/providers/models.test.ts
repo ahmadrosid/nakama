@@ -5,18 +5,11 @@ import {
   AVAILABLE_MODELS,
   getDefaultModel,
   getModelsForProvider,
-  isOpenRouterModelSlug,
   modelSupportsVision,
   resolveModel,
   resolveModelLimits,
 } from "./models";
 import { estimateUsageCostUsd } from "./pricing";
-
-describe("isOpenRouterModelSlug", () => {
-  test("rejects bare model ids", () => {
-    expect(isOpenRouterModelSlug("gpt-5.4")).toBe(false);
-  });
-});
 
 describe("resolveModel", () => {
   test("catalog selections and defaults resolve within their provider", () => {

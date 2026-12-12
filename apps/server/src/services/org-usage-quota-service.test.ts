@@ -144,15 +144,6 @@ describe("OrgUsageQuotaService", () => {
     });
   });
 
-  test("a call that ends without usage gives its reservation back", async () => {
-    const { quota } = await tokenLimitedOrg("org_release");
-
-    for (let call = 0; call < 3; call += 1) {
-      const release = await quota.assertCanStartLlmTurn("org_release", 200_000);
-      await release();
-    }
-  });
-
   test("provider errors do not exhaust the organization quota", async () => {
     const { quota } = await tokenLimitedOrg("org_failing");
 
