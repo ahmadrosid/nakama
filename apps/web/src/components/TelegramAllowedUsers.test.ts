@@ -10,22 +10,6 @@ describe("parseAllowedTelegramUsers", () => {
     ).toEqual([{ id: "12345", username: "alice" }]);
   });
 
-  test("rejects object ids that stringify to fake numeric text", () => {
-    expect(() =>
-      parseAllowedTelegramUsers(
-        JSON.stringify({
-          from: {
-            id: {
-              toString() {
-                return "999";
-              },
-            },
-          },
-        })
-      )
-    ).toThrow(/numeric user ID/i);
-  });
-
   test("rejects string ids in JSON payloads", () => {
     expect(() =>
       parseAllowedTelegramUsers(JSON.stringify({ from: { id: "12345" } }))

@@ -308,6 +308,7 @@ describe("cross-destination authorization for automation delivery", () => {
             channel: "discord",
             channelId: "123456789012345679",
           },
+          previousProfileId: owner.profileId,
         }
       )
     ).resolves.toBeUndefined();
@@ -333,11 +334,42 @@ describe("cross-destination authorization for automation delivery", () => {
             channel: "discord",
             channelId: "123456789012345679",
           },
+          previousProfileId: owner.profileId,
         }
       )
     );
 
     expect(error.status).toBe(403);
+
+    await rm(configDir, { force: true, recursive: true });
+  });
+
+  test("an approved destination does not move to another profile's bot", async () => {
+    const configDir = await writeDiscordConfig(
+      "bot_token=test-token\npaired_user_ids=123456789012345678\n"
+    );
+
+    const { calls, fetchImpl } = recordingFetch(() =>
+      jsonResponse({ id: "555" })
+    );
+
+    const error = await captureRejection(() =>
+      validateAutomationDelivery(
+        { channel: "discord", channelId: "123456789012345679" },
+        {
+          ...member,
+          fetchImpl,
+          previousDelivery: {
+            channel: "discord",
+            channelId: "123456789012345679",
+          },
+          previousProfileId: "agent_b",
+        }
+      )
+    );
+
+    expect(error.status).toBe(403);
+    expect(calls).toEqual([]);
 
     await rm(configDir, { force: true, recursive: true });
   });
