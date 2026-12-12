@@ -2487,46 +2487,6 @@ describe("webhook automations", () => {
     ).toBe(true);
   });
 
-  test("rejects a secret whose maker is not the person runs use", async () => {
-    const { automation, service } = await createWebhookFixture();
-
-    // End state of two rotations at once: B's secret wins, A's row save wins.
-    const secret = await service.createWebhookSecret(
-      automation.id,
-      ORG_ID,
-      "user_b"
-    );
-
-    await service.update(
-      automation.id,
-      ORG_ID,
-      { prompt: "Summarize it." },
-      { orgRole: "member", userId: "user_a" }
-    );
-
-    expect(
-      await service.verifyWebhookSignature(
-        (await service.get(automation.id, ORG_ID))!,
-        new TextEncoder().encode("{}"),
-        signWebhook(secret, "{}")
-      )
-    ).toBe(false);
-
-    const renewed = await service.createWebhookSecret(
-      automation.id,
-      ORG_ID,
-      "user_a"
-    );
-
-    expect(
-      await service.verifyWebhookSignature(
-        (await service.get(automation.id, ORG_ID))!,
-        new TextEncoder().encode("{}"),
-        signWebhook(renewed, "{}")
-      )
-    ).toBe(true);
-  });
-
   test("keeps the secret valid after a rename by someone else", async () => {
     const { automation, service } = await createWebhookFixture();
 

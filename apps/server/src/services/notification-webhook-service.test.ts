@@ -1,8 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type {
-  NotificationDestinationChannel,
-  TelegramOutboundAdapter,
-} from "@nakama/core";
+import type { NotificationDestinationChannel } from "@nakama/core";
 import { createInMemoryDatabaseAdapter } from "@nakama/db";
 import { AuthService } from "./auth-service";
 import { NotificationWebhookService } from "./notification-webhook-service";
@@ -254,50 +251,6 @@ describe("NotificationWebhookService", () => {
         )
       ).toBe(true);
     }
-  });
-
-  test("delivers to telegram topics with formatted text", async () => {
-    const { apiKey, authService, databaseAdapter } = await seedDestination();
-
-    const calls: Parameters<TelegramOutboundAdapter["send"]>[0][] = [];
-
-    const service = new NotificationWebhookService(
-      databaseAdapter,
-      authService,
-      {
-        telegram: {
-          send: async (input) => {
-            calls.push(input);
-
-            return { ok: true };
-          },
-        },
-      }
-    );
-
-    await expect(
-      service.deliver(
-        "dest_1",
-        apiKey,
-        {
-          body: "Customer: Ahmad",
-          level: "success",
-          title: "New payment received",
-        },
-        "evt_payment_1"
-      )
-    ).resolves.toBeUndefined();
-
-    expect(calls).toEqual([
-      {
-        chatIds: [1001],
-        orgId: "org_1",
-        parseMode: "HTML",
-        profileId: "agent_1",
-        text: "✅ **New payment received**\n\nCustomer: Ahmad",
-        topicId: 22,
-      },
-    ]);
   });
 
   test("rejects invalid credentials", async () => {

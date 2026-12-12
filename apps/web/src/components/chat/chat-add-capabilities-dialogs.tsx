@@ -56,6 +56,7 @@ import {
 } from "@/hooks/use-resource-mutations";
 import { client, formatError } from "@/lib/client";
 import { readRecord, readString } from "@/lib/json-readers";
+import type { McpServerProposal } from "@/lib/mcp-config-import";
 import { pluginIcon, toolPlaygroundPath } from "@/lib/navigation";
 import { invalidateQueries } from "@/lib/query-client";
 import { PLUGIN_DESCRIPTIONS } from "@/pages/plugins/use-plugin-management";
@@ -666,6 +667,7 @@ export function ChatAddCapabilitiesDialogs({
   pluginOpen,
   onPluginOpenChange,
   mcpOpen,
+  mcpPrefill,
   onMcpOpenChange,
   onToolOpenChange,
   onSkillOpenChange,
@@ -673,6 +675,8 @@ export function ChatAddCapabilitiesDialogs({
   skillOpen,
   toolOpen,
 }: {
+  /** Values a chat Connect card gives to the Add MCP server form. */
+  mcpPrefill?: McpServerProposal | null;
   pluginOpen: boolean;
   onPluginOpenChange(open: boolean): void;
   mcpOpen: boolean;
@@ -798,6 +802,7 @@ export function ChatAddCapabilitiesDialogs({
         }}
         onSubmit={handleCreateMcp}
         open={mcpOpen}
+        prefill={mcpPrefill}
         profileId={profileId}
       />
       <ChatSkillDialog

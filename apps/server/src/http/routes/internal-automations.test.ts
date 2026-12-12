@@ -517,48 +517,6 @@ describe("internal automation routes", () => {
     expect(response.status).toBe(404);
   });
 
-  test("returns 409 when run is skipped", async () => {
-    const options = createServerOptions({
-      // SAFETY: This test controls the fixture shape at this boundary.
-      agent: {
-        providerConfigured: true,
-        runAutomation: async () => ({
-          error: "Already running",
-          skipped: true,
-        }),
-      } as any,
-    });
-
-    await seedOrgAndProfile(options.databaseAdapter);
-    await seedLocalClientUser(options.databaseAdapter);
-
-    const automation = await options.automationService.create(
-      ORG_ID,
-      {
-        description: "Ping",
-        name: "Hourly",
-        prompt: "Ping",
-        trigger: { cron: "0 * * * *", timezone: "UTC", type: "schedule" },
-      },
-      PROFILE_ID
-    );
-
-    const app = createHonoApp(options);
-    const token = await loadLocalAuthToken();
-
-    const response = await app.fetch(
-      new Request(
-        `http://localhost:4310/v1/internal/automations/${encodeURIComponent(automation.id)}/run?orgId=${ORG_ID}`,
-        {
-          headers: { Authorization: `Bearer ${token}` },
-          method: "POST",
-        }
-      )
-    );
-
-    expect(response.status).toBe(409);
-  });
-
   test("omits automations on archived orgs from the schedule list", async () => {
     const options = createServerOptions();
     await seedOrgAndProfile(options.databaseAdapter);

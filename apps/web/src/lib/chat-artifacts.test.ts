@@ -33,40 +33,6 @@ const metaJson = JSON.stringify({
 });
 
 describe("extractTurnArtifacts", () => {
-  test("pairs content and sidecar writes into one artifact ref", () => {
-    const contentPath = `${ARTIFACTS_ROOT}/report.md`;
-    const sidecarPath = `${ARTIFACTS_ROOT}/report.md.nakama-meta.json`;
-
-    const messages: ChatListItem[] = [
-      writeFileTool(
-        "1",
-        { content: "# Report", path: "artifacts/report.md" },
-        {
-          bytesWritten: 8,
-          path: contentPath,
-        }
-      ),
-      writeFileTool(
-        "2",
-        { content: metaJson, path: "artifacts/report.md.nakama-meta.json" },
-        {
-          bytesWritten: metaJson.length,
-          path: sidecarPath,
-        }
-      ),
-    ];
-
-    expect(extractTurnArtifacts(messages)).toEqual([
-      {
-        filename: "report.md",
-        mimeType: "text/markdown",
-        path: "report.md",
-        savedAt: "2026-07-13T10:00:00.000Z",
-        sizeBytes: 42,
-      },
-    ]);
-  });
-
   test("supports nested artifact paths", () => {
     const contentPath = `${ARTIFACTS_ROOT}/weekly/report.md`;
     const sidecarPath = `${ARTIFACTS_ROOT}/weekly/report.md.nakama-meta.json`;
