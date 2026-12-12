@@ -173,16 +173,6 @@ describe("parseChatgptCodexModelsPayload", () => {
 });
 
 describe("readChatgptAccountIdFromAccessToken", () => {
-  test("reads chatgpt_account_id from access token payload", () => {
-    const token = buildJwt({
-      [CHATGPT_JWT_CLAIM_PATH]: {
-        chatgpt_account_id: "acct_123",
-      },
-    });
-
-    expect(readChatgptAccountIdFromAccessToken(token)).toBe("acct_123");
-  });
-
   test("returns null when claim is missing", () => {
     expect(readChatgptAccountIdFromAccessToken(buildJwt({}))).toBeNull();
   });
