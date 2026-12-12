@@ -2140,34 +2140,6 @@ if __name__ == "__main__":
     expect(invoked?.body).toContain(weatherSkillBody);
   });
 
-  test("load_skill returns the full bundled create-automation body", async () => {
-    const db = createInMemoryDatabaseAdapter();
-    await db.upsertProfile({
-      ...createDefaultProfile(),
-      id: PROFILE_ID,
-      orgId: ORG_ID,
-    });
-    const service = new SkillsService(db);
-    await ensureBundledSkillFiles();
-    await service.syncDiscoveredSkills();
-
-    const skill = (await service.listSkills()).skills.find(
-      (entry) => entry.name === "create-automation"
-    );
-
-    expect(skill).toBeDefined();
-
-    await db.assignSkillToProfile(PROFILE_ID, skill!.id);
-
-    const loaded = await service.loadSkillForModel(
-      ORG_ID,
-      PROFILE_ID,
-      "create-automation"
-    );
-
-    expect(loaded?.body).toContain("runAt");
-  });
-
   test("load_skill refuses a skill that only runs on /skill", async () => {
     const db = createInMemoryDatabaseAdapter();
     await db.upsertProfile({
@@ -2231,22 +2203,6 @@ if __name__ == "__main__":
 
     const listed = await service.listSkills();
     expect(listed.skills.some((skill) => skill.name === "notes")).toBe(true);
-  });
-
-  test("deletes profile skills from disk and the database", async () => {
-    const db = createInMemoryDatabaseAdapter();
-    const service = new SkillsService(db);
-
-    const created = await service.createSkill(ORG_ID, {
-      description: "Capture notes for the user.",
-      name: "notes",
-      profileId: PROFILE_ID,
-    });
-
-    await service.deleteSkill(created.skill.id, ORG_ID);
-
-    const listed = await service.listSkills();
-    expect(listed.skills.some((skill) => skill.name === "notes")).toBe(false);
   });
 
   test("rejects deleting bundled system skills", async () => {

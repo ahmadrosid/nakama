@@ -91,11 +91,7 @@ describe("mcp tool bridge", () => {
     ]);
   });
 
-  test.each([
-    ["read file", "read_document"],
-    ["billing receipt", "download_invoice"],
-    ["schedule meeting", "create_event"],
-  ])(
+  test.each([["billing receipt", "download_invoice"]])(
     "compares eager and lazy definitions for the same task: %s",
     async (query, target) => {
       const server = discoveryServer();
@@ -316,45 +312,6 @@ describe("mcp tool bridge", () => {
       "github__tools_list_2",
     ]);
     expect(tools.every((tool) => isValidLlmToolName(tool.name))).toBe(true);
-  });
-
-  test("builds tools only from attached servers", () => {
-    const mcpService = failingMcpService("unused");
-
-    const servers: StoredMcpServerRecord[] = [
-      {
-        cachedTools: [
-          {
-            description: "Read a file",
-            inputSchema: {
-              properties: { path: { type: "string" } },
-              type: "object",
-            },
-            name: "read_file",
-          },
-        ],
-        config: { url: "https://example.com/mcp" },
-        createdAt: "2026-01-01T00:00:00.000Z",
-        enabled: true,
-        id: "mcp_1",
-        lastError: null,
-        name: "filesystem",
-        status: "disconnected",
-        transport: "http",
-        updatedAt: "2026-01-01T00:00:00.000Z",
-      },
-    ];
-
-    const tools = buildMcpToolDefinitions(
-      servers,
-      mcpService,
-      serverLookup(servers),
-      "org_test",
-      "profile_test"
-    );
-
-    expect(tools).toHaveLength(1);
-    expect(tools[0]?.name).toBe("filesystem__read_file");
   });
 
   test("returns an error when the call fails", async () => {

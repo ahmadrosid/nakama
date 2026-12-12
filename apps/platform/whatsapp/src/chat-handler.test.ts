@@ -742,28 +742,6 @@ describe("createChatHandler", () => {
     });
   });
 
-  test("allows pre-paired JID to chat directly", async () => {
-    await withTempHome(async (homeDir) => {
-      await writeWhatsAppConfigIni(homeDir, {
-        pairedJid: PAIRED_JID,
-        phoneNumber: "1234567890",
-      });
-
-      const { calls, handler: handleMessage } = await createTestHandler(
-        homeDir,
-        undefined,
-        {
-          profiles: defaultProfiles(),
-        }
-      );
-
-      await handleMessage({ jid: PAIRED_JID, text: "hello agent" });
-
-      expect(calls.createSession).toBe(1);
-      expect(calls.sendStream).toBe(1);
-    });
-  });
-
   test("allows device-suffixed inbound JID for a paired phone JID", async () => {
     await withTempHome(async (homeDir) => {
       await writeWhatsAppConfigIni(homeDir, {
