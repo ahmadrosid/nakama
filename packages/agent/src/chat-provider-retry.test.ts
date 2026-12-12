@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 import type {
   ChatCompletionResult,
   GenerateChatInput,
@@ -423,6 +423,144 @@ describe("agent chat provider retry", () => {
         role: "user",
       },
       { content: "Recovered", role: "assistant" },
+    ]);
+  });
+
+  test("attachment-only Retry only reuses the requested unanswered prompt", async () => {
+    const rateLimited = new NakamaApiError(
+      "OpenRouter request failed (429): Provider returned error",
+      502
+    );
+
+    const { provider } = createFlakyProvider(
+      [rateLimited, rateLimited],
+      ["Recovered"]
+    );
+
+    const session = createAgentChatSession({ provider });
+
+    const documents = [
+      {
+        data: Buffer.from("notes").toString("base64"),
+        filename: "notes.txt",
+        mediaType: "text/plain",
+      },
+    ];
+
+    await expect(
+      session.sendStream(
+        { documents, message: "", promptId: "saved-prompt" },
+        { onChunk() {} }
+      )
+    ).rejects.toBeInstanceOf(NakamaApiError);
+
+    await expect(
+      session.sendStream(
+        { message: "", retryPromptId: "other-prompt" },
+        { onChunk() {} }
+      )
+    ).rejects.toMatchObject({ status: 409 });
+    await session.sendStream(
+      { message: "", retryPromptId: "saved-prompt" },
+      { onChunk() {} }
+    );
+    await expect(
+      session.sendStream(
+        { message: "", retryPromptId: "saved-prompt" },
+        { onChunk() {} }
+      )
+    ).rejects.toMatchObject({ status: 409 });
+
+    expect(session.getHistory()).toEqual([
+      {
+        content: [{ ...documents[0]!, type: "document" }],
+        promptId: "saved-prompt",
+        role: "user",
+      },
+      { content: "Recovered", role: "assistant" },
+    ]);
+  });
+
+  test("an aborted prompt cannot start a turn after preprocessing finishes", async () => {
+    const { provider } = createFlakyProvider([], ["New reply"]);
+    const preprocessed = Promise.withResolvers<string>();
+    const controller = new AbortController();
+    const onUserMessage = mock(async () => undefined);
+
+    const session = createAgentChatSession(
+      { provider },
+      {
+        preprocessUserContent: (content) =>
+          content === "Old prompt"
+            ? preprocessed.promise
+            : Promise.resolve(content),
+      }
+    );
+
+    const aborted = session.sendStream(
+      "Old prompt",
+      { onChunk() {} },
+      {
+        onUserMessage,
+        signal: controller.signal,
+      }
+    );
+
+    controller.abort();
+
+    await session.sendStream("New prompt", { onChunk() {} });
+    preprocessed.resolve("Old prompt");
+
+    await expect(aborted).rejects.toMatchObject({ name: "AbortError" });
+    expect(onUserMessage).not.toHaveBeenCalled();
+    expect(session.getHistory()).toEqual([
+      { content: "New prompt", role: "user" },
+      { content: "New reply", role: "assistant" },
+    ]);
+  });
+
+  test("a resend checks for the unanswered prompt after preprocessing", async () => {
+    const rateLimited = new NakamaApiError(
+      "OpenRouter request failed (429): Provider returned error",
+      502
+    );
+
+    const { provider } = createFlakyProvider(
+      [rateLimited, rateLimited],
+      ["First", "Second"]
+    );
+
+    const gates: PromiseWithResolvers<void>[] = [];
+
+    const session = createAgentChatSession(
+      { provider },
+      {
+        preprocessUserContent: async (content) => {
+          const gate = Promise.withResolvers<void>();
+          gates.push(gate);
+          await gate.promise;
+
+          return content;
+        },
+      }
+    );
+
+    const failed = session.sendStream("Hello", { onChunk() {} });
+    gates[0]!.resolve();
+    await expect(failed).rejects.toBeInstanceOf(NakamaApiError);
+
+    const first = session.sendStream("Hello", { onChunk() {} });
+    const second = session.sendStream("Hello", { onChunk() {} });
+    gates[1]!.resolve();
+    await first;
+    gates[2]!.resolve();
+    await second;
+
+    expect(session.getHistory()).toEqual([
+      { content: "Hello", role: "user" },
+      { content: "First", role: "assistant" },
+      { content: "Hello", role: "user" },
+      { content: "Second", role: "assistant" },
     ]);
   });
 

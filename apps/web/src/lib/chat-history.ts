@@ -407,6 +407,7 @@ export interface ChatListItem {
     description?: string | null;
   }>;
   images?: Array<{ url: string; mediaType: string }>;
+  promptId?: string;
   questionnaireAnswers?: AgentQuestionAnswer[];
   role: "user" | "assistant" | "tool";
   streaming?: boolean;
@@ -435,6 +436,7 @@ export interface ChatListItem {
 export interface FailedChatTurn {
   code?: string;
   error: string;
+  promptId?: string;
   text: string;
 }
 
@@ -474,12 +476,23 @@ export function readFailedChatTurn(sessionId: string): FailedChatTurn | null {
     const text = typeof parsed.text === "string" ? parsed.text : "";
     // oxlint-disable-next-line anti-slop/no-runtime-typeof -- This guard validates decoded external data before the caller uses the domain value.
     const error = typeof parsed.error === "string" ? parsed.error.trim() : "";
+    const promptId = readRawString(parsed.promptId);
 
-    if (!(text.trim() && error)) {
+    if (!((text.trim() || promptId) && error)) {
       return null;
     }
 
-    return { code: readRawString(parsed.code) ?? undefined, error, text };
+    const turn: FailedChatTurn = {
+      code: readRawString(parsed.code) ?? undefined,
+      error,
+      text,
+    };
+
+    if (promptId) {
+      turn.promptId = promptId;
+    }
+
+    return turn;
   } catch {
     return null;
   }
@@ -698,6 +711,10 @@ export function chatMessagesToListItems(
 
       if (documents.length > 0) {
         item.documents = documents;
+      }
+
+      if (message.promptId) {
+        item.promptId = message.promptId;
       }
 
       if (questionnaireAnswers) {

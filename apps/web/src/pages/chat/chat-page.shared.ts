@@ -374,7 +374,7 @@ export function markStreamingTurnFailed(
   return next;
 }
 
-/** Re-attach a stored failed turn after reload (server history rolls failed sends back). */
+/** File prompts need a matching history entry since the failure marker has no files. */
 export function appendFailedTurnIfNeeded(
   messages: ChatListItem[],
   failed: FailedChatTurn
@@ -383,13 +383,41 @@ export function appendFailedTurnIfNeeded(
     return messages;
   }
 
+  const { promptId } = failed;
+
+  const promptIndex = promptId
+    ? messages.findIndex((message) => message.promptId === promptId)
+    : -1;
+
+  if (promptId && promptIndex >= 0) {
+    const answered =
+      promptHasReply(messages, promptId) ||
+      messages
+        .slice(promptIndex + 1)
+        .some((message) => message.role === "user");
+
+    return answered
+      ? messages
+      : [...messages, buildFailedAssistantMessage(failed.error, failed.code)];
+  }
+
   const last = messages.at(-1);
 
-  if (last?.role === "user" && last.content === failed.text) {
+  if (
+    !promptId &&
+    last?.role === "user" &&
+    !last.promptId &&
+    failed.text.trim() &&
+    last.content === failed.text
+  ) {
     return [
       ...messages,
       buildFailedAssistantMessage(failed.error, failed.code),
     ];
+  }
+
+  if (!failed.text.trim()) {
+    return messages;
   }
 
   return [
@@ -397,10 +425,40 @@ export function appendFailedTurnIfNeeded(
     {
       content: failed.text,
       id: createClientId(),
+      promptId: failed.promptId,
       role: "user",
     },
     buildFailedAssistantMessage(failed.error, failed.code),
   ];
+}
+
+/**
+ * A turn cut off during its tool calls ends on them. A finished turn ends on
+ * an assistant message, or on a question the agent asked the user.
+ */
+export function promptHasReply(
+  messages: ChatListItem[],
+  promptId: string
+): boolean {
+  const index = messages.findIndex(
+    (message) => message.role === "user" && message.promptId === promptId
+  );
+
+  if (index < 0) {
+    return false;
+  }
+
+  const next = messages.findIndex(
+    (message, position) => position > index && message.role === "user"
+  );
+
+  const end = messages.slice(index + 1, next < 0 ? undefined : next).at(-1);
+
+  if (end?.role === "tool") {
+    return end.tool === "ask_user_question" && end.toolStatus === "done";
+  }
+
+  return end?.role === "assistant" && !end.failed;
 }
 
 export function findFailedRetryPrompt(
@@ -422,15 +480,13 @@ export function findFailedRetryPrompt(
   );
 }
 
-/**
- * The attachments of a prompt this page sent, ready to send again. Null when
- * one came from server history, which shows it by id and holds no bytes here.
- */
+/** History can refer to files whose bytes are unavailable on this page. */
 export function failedPromptFiles(prompt: ChatListItem): FileUIPart[] | null {
   const files: FileUIPart[] = [];
 
   for (const attachment of [
     ...(prompt.images ?? []),
+    ...(prompt.imageAttachments ?? []),
     ...(prompt.documents ?? []),
   ]) {
     if (!attachment.url?.startsWith("data:")) {
@@ -449,12 +505,13 @@ export function failedPromptFiles(prompt: ChatListItem): FileUIPart[] | null {
 }
 
 /**
- * Drop the failed assistant + its user prompt before re-sending. The send adds
- * the prompt again, and the server reuses a saved unanswered prompt.
+ * Drop the failed turn's unsaved rows before re-sending. The send adds the
+ * prompt again, unless it answers the saved one (`keepPrompt`).
  */
 export function messagesWithoutFailedTurn(
   messages: ChatListItem[],
-  failedMessage: ChatListItem
+  failedMessage: ChatListItem,
+  options?: { keepPrompt?: boolean }
 ): ChatListItem[] {
   const failedIndex = messages.findIndex(
     (message) => message.id === failedMessage.id
@@ -474,7 +531,8 @@ export function messagesWithoutFailedTurn(
       .slice(promptIndex + 1, failedIndex)
       .every((message) => message.historyIndex === undefined);
 
-  const start = onlyUnpersistedTurnItems ? promptIndex : failedIndex;
+  const turnStart = options?.keepPrompt ? promptIndex + 1 : promptIndex;
+  const start = onlyUnpersistedTurnItems ? turnStart : failedIndex;
 
   return [...messages.slice(0, start), ...messages.slice(failedIndex + 1)];
 }

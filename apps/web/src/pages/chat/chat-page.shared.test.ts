@@ -192,6 +192,105 @@ describe("appendFailedTurnIfNeeded", () => {
       appendFailedTurnIfNeeded(messages, { error: "429", text: "retry me" })
     ).toBe(messages);
   });
+
+  test("reuses a saved attachment-only user message when text is empty", () => {
+    const saved = user("", {
+      documents: [
+        {
+          attachmentId: "att_1",
+          filename: "notes.txt",
+          mediaType: "text/plain",
+        },
+      ],
+      historyIndex: 0,
+      promptId: "notes-prompt",
+    });
+
+    const next = appendFailedTurnIfNeeded([saved], {
+      code: "chatgpt_sign_in_expired",
+      error: "Sign-in expired",
+      promptId: "notes-prompt",
+      text: "",
+    });
+
+    expect(next).toHaveLength(2);
+    expect(next[0]).toBe(saved);
+    expect(next[1]).toMatchObject({
+      content: "Sign-in expired",
+      failed: true,
+      failedCode: "chatgpt_sign_in_expired",
+      role: "assistant",
+    });
+  });
+
+  test("keeps the caption and failure when the attachment prompt was never saved", () => {
+    const previous = user("Look at this", {
+      historyIndex: 0,
+      promptId: "older-prompt",
+    });
+
+    const messages = appendFailedTurnIfNeeded([previous], {
+      code: "chatgpt_sign_in_expired",
+      error: "Sign-in expired",
+      promptId: "unsaved-prompt",
+      text: "Look at this",
+    });
+
+    expect(messages).toHaveLength(3);
+    expect(messages[1]).toMatchObject({
+      content: "Look at this",
+      promptId: "unsaved-prompt",
+      role: "user",
+    });
+    expect(messages[2]?.failedCode).toBe("chatgpt_sign_in_expired");
+  });
+
+  test("restores an attachment prompt's failure only while its turn has no reply", () => {
+    const prompt = user("", { historyIndex: 0, promptId: "notes-prompt" });
+
+    const toolCall: ChatListItem = {
+      content: "read_file",
+      id: "call_1",
+      role: "tool",
+      tool: "read_file",
+      toolCallId: "call_1",
+    };
+
+    const failed = {
+      error: "Chat timed out",
+      promptId: "notes-prompt",
+      text: "",
+    };
+
+    const cutOff = [prompt, toolCall];
+    const answered = [prompt, toolCall, assistant("Done")];
+    const followedUp = [prompt, toolCall, user("next question")];
+
+    const asked = [
+      prompt,
+      { ...toolCall, tool: "ask_user_question", toolStatus: "done" as const },
+    ];
+
+    expect(appendFailedTurnIfNeeded(cutOff, failed).at(-1)).toMatchObject({
+      content: "Chat timed out",
+      failed: true,
+    });
+    expect(appendFailedTurnIfNeeded(answered, failed)).toBe(answered);
+    expect(appendFailedTurnIfNeeded(followedUp, failed)).toBe(followedUp);
+    expect(appendFailedTurnIfNeeded(asked, failed)).toBe(asked);
+  });
+
+  test("ignores an empty-text failed turn when the attachment prompt is not in history", () => {
+    const messages = [user("earlier", { historyIndex: 0 })];
+
+    expect(
+      appendFailedTurnIfNeeded(messages, {
+        error: "429",
+        promptId: "notes-prompt",
+        text: "",
+      })
+    ).toBe(messages);
+  });
 });
 
 describe("failed turn retry helpers", () => {
@@ -317,6 +416,38 @@ describe("failed chat turn storage", () => {
       store.set(
         `nakama:failed-chat-turn:${sessionId}`,
         JSON.stringify({ error: "x" })
+      );
+
+      expect(readFailedChatTurn(sessionId)).toBeNull();
+    });
+  });
+
+  test("round-trips an attachment-only failed turn with its prompt ID", () => {
+    withLocalStorage(() => {
+      const sessionId = `session_att_${Date.now()}`;
+
+      storeFailedChatTurn(sessionId, {
+        code: "chatgpt_sign_in_expired",
+        error: "Session expired",
+        promptId: "notes-prompt",
+        text: "",
+      });
+
+      expect(readFailedChatTurn(sessionId)).toEqual({
+        code: "chatgpt_sign_in_expired",
+        error: "Session expired",
+        promptId: "notes-prompt",
+        text: "",
+      });
+    });
+  });
+
+  test("rejects blank text without attachments", () => {
+    withLocalStorage((store) => {
+      const sessionId = `session_blank_${Date.now()}`;
+      store.set(
+        `nakama:failed-chat-turn:${sessionId}`,
+        JSON.stringify({ error: "Rate limit", text: "   " })
       );
 
       expect(readFailedChatTurn(sessionId)).toBeNull();
