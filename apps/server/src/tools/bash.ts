@@ -1280,7 +1280,11 @@ function refuseNakamaStateAccess(
   for (const rawWord of flat.split(/[\s;|&<>()`]+/)) {
     const word = rawWord.replace(/^[\w-]+=/, "");
 
-    if (hasGlobChars(word) && (/^[/~]/.test(word) || word.includes(".."))) {
+    // `C:/...` is an absolute path on Windows.
+    if (
+      hasGlobChars(word) &&
+      (/^(?:[/~]|[A-Za-z]:\/)/.test(word) || word.includes(".."))
+    ) {
       checkCandidate(word, true);
     }
   }
