@@ -207,6 +207,18 @@ async function writeTelegramConfigFile(
   });
 }
 
+/** The install-wide config may sit behind a symlink, as it could before the lock. */
+function withTelegramConfigLock<T>(
+  orgId: TelegramConfigScope,
+  run: () => Promise<T>
+): Promise<T> {
+  return withPairingConfigLock(
+    getTelegramConfigDir(orgId),
+    run,
+    isChannelOwner(orgId)
+  );
+}
+
 function resolveTelegramBotToken(
   input: UpdateTelegramSettingsInput,
   existing: TelegramConfigFile | null
@@ -269,7 +281,17 @@ export async function saveTelegramConfig(
   orgId: TelegramConfigScope,
   input: UpdateTelegramSettingsInput
 ): Promise<TelegramSettingsPublic> {
-  return withPairingConfigLock(getTelegramConfigDir(orgId), async () => {
+  // The scan reads every Telegram config on the install: keep it out of the lock.
+  const checked = resolveTelegramBotToken(
+    input,
+    await loadTelegramConfigFile(orgId)
+  );
+
+  if (checked) {
+    await assertTelegramTokenUnclaimed(orgId, checked);
+  }
+
+  return withTelegramConfigLock(orgId, async () => {
     const existing = await loadTelegramConfigFile(orgId);
 
     const changed =
@@ -283,7 +305,10 @@ export async function saveTelegramConfig(
       next.profileId = orgId.profileId;
     }
 
-    await assertTelegramTokenUnclaimed(orgId, next.botToken);
+    // Another save replaced the token while this one waited.
+    if (next.botToken !== checked) {
+      await assertTelegramTokenUnclaimed(orgId, next.botToken);
+    }
 
     const rollback = isChannelOwner(orgId)
       ? await claimChannelIdentity(
@@ -348,7 +373,7 @@ async function assertTelegramTokenUnclaimed(
 export async function regenerateTelegramHandshake(
   orgId: TelegramConfigScope
 ): Promise<TelegramSettingsPublic> {
-  return withPairingConfigLock(getTelegramConfigDir(orgId), async () => {
+  return withTelegramConfigLock(orgId, async () => {
     const existing = await loadTelegramConfigFile(orgId);
 
     if (!existing?.botToken.trim()) {

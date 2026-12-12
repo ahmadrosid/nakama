@@ -97,6 +97,20 @@ describe("per-org telegram config", () => {
     });
   });
 
+  test("an install-wide config behind a symlink still saves", async () => {
+    await withTempHomedir("nakama-telegram-legacy-symlink-", async (home) => {
+      const target = join(home, "telegram-volume");
+      await mkdir(target, { recursive: true });
+      await mkdir(getUserConfigDir(), { recursive: true });
+      await symlink(target, getTelegramConfigDir(null));
+
+      await saveTelegramConfig(null, { botToken: "111:AAA" });
+      await regenerateTelegramHandshake(null);
+
+      expect((await loadTelegramConfigFile(null))?.handshakeCode).toBeTruthy();
+    });
+  });
+
   test("isolates agent credentials and pairing within an organization", async () => {
     await withTempHomedir("nakama-telegram-profile-", async () => {
       const first = { orgId: "org_a", profileId: "agent_a" };

@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   assertChannelPath,
   botTokenSecretRef,
+  ChannelConfigBusyError,
   type ChannelConfigScope,
   claimChannelIdentity,
   createPairingCodeSecret,
@@ -260,6 +261,18 @@ async function writeDiscordConfigFile(
   });
 }
 
+/** The install-wide config may sit behind a symlink, as it could before the lock. */
+function withDiscordConfigLock<T>(
+  scope: ChannelConfigScope,
+  run: () => Promise<T>
+): Promise<T> {
+  return withPairingConfigLock(
+    getDiscordConfigDir(scope),
+    run,
+    isChannelOwner(scope)
+  );
+}
+
 function resolveDiscordBotToken(
   input: UpdateDiscordSettingsInput,
   existing: DiscordConfigFile | null
@@ -336,7 +349,7 @@ export async function saveDiscordConfig(
     verified = { id, token };
   }
 
-  return withPairingConfigLock(getDiscordConfigDir(scope), async () => {
+  const saved = await withDiscordConfigLock(scope, async () => {
     const existing = await loadDiscordConfigFile(scope);
 
     const changed =
@@ -381,8 +394,11 @@ export async function saveDiscordConfig(
       await releaseChannelClaims("discord", scope, verified!.id);
     }
 
-    return withDiscordInviteUrl(toDiscordSettingsPublic(next), next.botToken);
+    return next;
   });
+
+  // Discord can take seconds to answer: ask after the lock is free.
+  return withDiscordInviteUrl(toDiscordSettingsPublic(saved), saved.botToken);
 }
 
 export async function addDiscordAllowedUserId(
@@ -398,43 +414,54 @@ export async function addDiscordAllowedUserId(
     return { message: "Invalid Discord user ID.", ok: false };
   }
 
-  return withPairingConfigLock(getDiscordConfigDir(scope), async () => {
-    const config = await loadDiscordConfigFile(scope);
+  try {
+    return await withDiscordConfigLock(scope, async () => {
+      const config = await loadDiscordConfigFile(scope);
 
-    if (!config) {
+      if (!config) {
+        return {
+          message: "Discord is not configured on the server yet.",
+          ok: false,
+        };
+      }
+
+      if (config.allowedUserIds.includes(trimmed)) {
+        return { alreadyAllowed: true, ok: true, userId: trimmed };
+      }
+
+      try {
+        await writeDiscordConfigFile(
+          {
+            ...config,
+            allowedUserIds: [...config.allowedUserIds, trimmed],
+          },
+          scope
+        );
+      } catch {
+        return {
+          message: "Could not update the Discord allowed list.",
+          ok: false,
+        };
+      }
+
+      return { alreadyAllowed: false, ok: true, userId: trimmed };
+    });
+  } catch (error) {
+    if (error instanceof ChannelConfigBusyError) {
       return {
-        message: "Discord is not configured on the server yet.",
+        message: "Discord settings are busy. Try again.",
         ok: false,
       };
     }
 
-    if (config.allowedUserIds.includes(trimmed)) {
-      return { alreadyAllowed: true, ok: true, userId: trimmed };
-    }
-
-    try {
-      await writeDiscordConfigFile(
-        {
-          ...config,
-          allowedUserIds: [...config.allowedUserIds, trimmed],
-        },
-        scope
-      );
-    } catch {
-      return {
-        message: "Could not update the Discord allowed list.",
-        ok: false,
-      };
-    }
-
-    return { alreadyAllowed: false, ok: true, userId: trimmed };
-  });
+    throw error;
+  }
 }
 
 export async function regenerateDiscordHandshake(
   scope: ChannelConfigScope = null
 ): Promise<DiscordSettingsPublic> {
-  return withPairingConfigLock(getDiscordConfigDir(scope), async () => {
+  const saved = await withDiscordConfigLock(scope, async () => {
     const existing = await loadDiscordConfigFile(scope);
 
     if (!existing?.botToken.trim()) {
@@ -451,8 +478,10 @@ export async function regenerateDiscordHandshake(
 
     await writeDiscordConfigFile(next, scope);
 
-    return withDiscordInviteUrl(toDiscordSettingsPublic(next), next.botToken);
+    return next;
   });
+
+  return withDiscordInviteUrl(toDiscordSettingsPublic(saved), saved.botToken);
 }
 
 export async function verifyAndPairDiscordUser(

@@ -5,6 +5,10 @@ import type {
   ModelsResponse,
   OrgRole,
 } from "@nakama/core";
+import {
+  getChannelConfigDir,
+  withPairingConfigLock,
+} from "@nakama/core/channel-config-shared";
 import { ChannelSessionStore } from "@nakama/core/channel-session-store";
 import {
   getWhatsAppConfigDir,
@@ -27,6 +31,51 @@ import {
 } from "../test-session-helpers";
 
 setupTestConfigDir("nakama-settings-rbac-test-");
+
+test("a pairing code request while the config is locked returns 503", async () => {
+  const db = createInMemoryDatabaseAdapter();
+
+  const { app, authService } = createMinimalHonoApp({
+    agent: new AgentService(null, null, db),
+    databaseAdapter: db,
+  });
+
+  await seedOrgAdmin(db, {
+    authService,
+    email: "busy@lock.test",
+    orgId: "lock_org",
+    password: "password123",
+    profileId: "profile_lock",
+    userId: "lock_user",
+  });
+
+  const session = await loginUserSession(
+    app,
+    "busy@lock.test",
+    "password123",
+    "lock_org"
+  );
+
+  const statuses = await Promise.all(
+    (["telegram", "discord", "slack"] as const).map((channel) =>
+      withPairingConfigLock(
+        getChannelConfigDir(channel, {
+          orgId: "lock_org",
+          profileId: "profile_lock",
+        }),
+        async () =>
+          (
+            await callRoute(app, session, {
+              method: "POST",
+              path: `/v1/settings/${channel}/handshake?profileId=profile_lock`,
+            })
+          ).status
+      )
+    )
+  );
+
+  expect(statuses).toEqual([503, 503, 503]);
+}, 15_000);
 
 type SystemStatusStub = Pick<ServerOptions["systemStatus"], "getStatus">;
 

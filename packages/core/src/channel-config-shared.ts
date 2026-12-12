@@ -317,10 +317,14 @@ export class ChannelConfigBusyError extends Error {}
  */
 export async function withPairingConfigLock<T>(
   configDir: string,
-  run: () => Promise<T>
+  run: () => Promise<T>,
+  checkPath = true
 ): Promise<T> {
   const path = join(configDir, PAIRING_LOCK_FILE);
-  assertChannelPath(path);
+
+  if (checkPath) {
+    assertChannelPath(path);
+  }
 
   return withLockFile(
     path,
