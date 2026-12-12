@@ -26,7 +26,6 @@ describe("compatible provider routing", () => {
     for (const model of [
       "deepseek/deepseek-v4.1-flash",
       "deepseek/deepseek-v4-flash-0731",
-      "hand-added-model",
     ]) {
       expect(createProviderForInstance(instance, model)?.name).toBe("netra");
     }

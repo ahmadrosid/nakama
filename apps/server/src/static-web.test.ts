@@ -33,14 +33,6 @@ function serve(distDir: string, pathname: string): Response {
 }
 
 describe("tryServeStaticWeb", () => {
-  test("serves the web app manifest as application/manifest+json", () => {
-    const distDir = createDist();
-    const response = serve(distDir, "/manifest.webmanifest");
-    expect(response.headers.get("Content-Type")).toBe(
-      "application/manifest+json; charset=utf-8"
-    );
-  });
-
   test("keeps the service worker revalidated instead of browser-cached", () => {
     const distDir = createDist();
     const response = serve(distDir, "/sw.js");

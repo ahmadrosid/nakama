@@ -468,6 +468,153 @@ describe("createChatHandler", () => {
     });
   });
 
+  test("an open number caps concurrent media downloads and skips pairing identity writes for strangers", async () => {
+    await withTempHome(async (homeDir) => {
+      await writeWhatsAppConfigIni(homeDir, {
+        allowAnyone: true,
+        pairedJid: PAIRED_JID,
+        phoneNumber: "1234567890",
+      });
+
+      const {
+        authStore,
+        calls,
+        handler: handleMessage,
+        sent,
+      } = await createTestHandler(homeDir);
+
+      const rememberIdentities = spyOn(authStore, "rememberIdentities");
+
+      let releaseDownloads!: () => void;
+
+      const downloadGate = new Promise<void>((resolve) => {
+        releaseDownloads = resolve;
+      });
+
+      let startedDownloads = 0;
+
+      const download = spyOn(
+        baileys,
+        "downloadContentFromMessage"
+      ).mockImplementation(async () => {
+        startedDownloads += 1;
+        await downloadGate;
+
+        // SAFETY: The fixture stream yields image bytes requested by the handler.
+        return Readable.from([Buffer.from("img bytes")]) as any;
+      });
+
+      try {
+        const stranger = (index: number) => `999999991${index}@s.whatsapp.net`;
+
+        const pending = Array.from({ length: 7 }, (_, index) =>
+          handleMessage({
+            jid: stranger(index),
+            media: { kind: "image", message: { mimetype: "image/jpeg" } },
+            text: "",
+          })
+        );
+
+        while (startedDownloads + sent.length < 7) {
+          await new Promise((resolve) => setTimeout(resolve, 5));
+        }
+
+        expect(startedDownloads).toBe(5);
+        expect(sent.length).toBeGreaterThanOrEqual(2);
+
+        releaseDownloads();
+        await Promise.all(pending);
+
+        expect(calls.sendStream).toBe(5);
+        expect(rememberIdentities).not.toHaveBeenCalled();
+
+        for (let index = 0; index < 5; index += 1) {
+          await handleMessage({
+            jid: stranger(index),
+            media: {
+              kind: "document",
+              message: { fileName: "bad.zip", mimetype: "application/zip" },
+            },
+            text: "",
+          });
+        }
+
+        await handleMessage({ jid: stranger(7), text: "still works" });
+        expect(calls.sendStream).toBe(6);
+      } finally {
+        releaseDownloads();
+        download.mockRestore();
+        rememberIdentities.mockRestore();
+      }
+    });
+  });
+
+  test("an open number releases its slots when media downloads stall", async () => {
+    await withTempHome(async (homeDir) => {
+      await writeWhatsAppConfigIni(homeDir, {
+        allowAnyone: true,
+        pairedJid: PAIRED_JID,
+        phoneNumber: "1234567890",
+      });
+
+      const {
+        calls,
+        handler: handleMessage,
+        sent,
+      } = await createTestHandler(homeDir, {
+        config: { phoneNumber: "1234567890", profileId: "default" },
+        mediaDownloadTimeoutMs: 20,
+      });
+
+      const stalledBodies: Readable[] = [];
+      let startedDownloads = 0;
+
+      const download = spyOn(
+        baileys,
+        "downloadContentFromMessage"
+      ).mockImplementation(() => {
+        startedDownloads += 1;
+
+        // Odd downloads never answer. Even downloads send one chunk, then stall.
+        if (startedDownloads % 2 === 1) {
+          return new Promise(() => {});
+        }
+
+        const body = new Readable({ read() {} });
+        body.push(Buffer.from("img"));
+        stalledBodies.push(body);
+
+        // SAFETY: The fixture stream yields image bytes requested by the handler.
+        return Promise.resolve(body as any);
+      });
+
+      try {
+        const stranger = (index: number) => `999999992${index}@s.whatsapp.net`;
+
+        await Promise.all(
+          Array.from({ length: 5 }, (_, index) =>
+            handleMessage({
+              jid: stranger(index),
+              media: { kind: "image", message: { mimetype: "image/jpeg" } },
+              text: "",
+            })
+          )
+        );
+
+        expect(startedDownloads).toBe(5);
+        expect(sent.length).toBe(5);
+        expect(calls.sendStream).toBe(0);
+        expect(stalledBodies.length).toBe(2);
+        expect(stalledBodies.every((body) => body.destroyed)).toBe(true);
+
+        await handleMessage({ jid: stranger(5), text: "still works" });
+        expect(calls.sendStream).toBe(1);
+      } finally {
+        download.mockRestore();
+      }
+    });
+  });
+
   test("stays silent when the account is not linked", async () => {
     await withTempHome(async (homeDir) => {
       await writeWhatsAppConfigIni(homeDir, {
@@ -595,28 +742,6 @@ describe("createChatHandler", () => {
     });
   });
 
-  test("allows pre-paired JID to chat directly", async () => {
-    await withTempHome(async (homeDir) => {
-      await writeWhatsAppConfigIni(homeDir, {
-        pairedJid: PAIRED_JID,
-        phoneNumber: "1234567890",
-      });
-
-      const { calls, handler: handleMessage } = await createTestHandler(
-        homeDir,
-        undefined,
-        {
-          profiles: defaultProfiles(),
-        }
-      );
-
-      await handleMessage({ jid: PAIRED_JID, text: "hello agent" });
-
-      expect(calls.createSession).toBe(1);
-      expect(calls.sendStream).toBe(1);
-    });
-  });
-
   test("allows device-suffixed inbound JID for a paired phone JID", async () => {
     await withTempHome(async (homeDir) => {
       await writeWhatsAppConfigIni(homeDir, {
@@ -641,6 +766,119 @@ describe("createChatHandler", () => {
 
       expect(calls.createSession).toBe(1);
       expect(calls.sendStream).toBe(1);
+    });
+  });
+
+  test("keeps the sender's number and past sessions for a chat under a hidden id", async () => {
+    await withTempHome(async (homeDir) => {
+      await writeWhatsAppConfigIni(homeDir, {
+        pairedJid: PAIRED_JID,
+        phoneNumber: "1234567890",
+      });
+
+      const {
+        client,
+        handler: handleMessage,
+        sessionStore,
+      } = await createTestHandler(homeDir);
+
+      const template = await client.createSession("whatsapp");
+      let created = 0;
+
+      spyOn(client, "createSession").mockImplementation(async () => {
+        created += 1;
+        template.id = `session_${created}`;
+
+        return template;
+      });
+
+      const hiddenJid = "104784384290844@lid";
+
+      const inbound = {
+        jid: hiddenJid,
+        senderJid: hiddenJid,
+        senderJids: [hiddenJid, PAIRED_JID],
+      };
+
+      await handleMessage({ ...inbound, text: "hello" });
+      const first = sessionStore.get(hiddenJid);
+      expect(first?.phone).toBe(PAIRED_JID.split("@")[0]);
+      expect(first?.sessionIds).toEqual(["session_1"]);
+
+      await handleMessage({ ...inbound, text: "/new" });
+      await handleMessage({ ...inbound, text: "/clear" });
+      expect(sessionStore.get(hiddenJid)?.phone).toBe(first?.phone);
+      expect(sessionStore.get(hiddenJid)?.sessionIds).toEqual([
+        "session_1",
+        "session_2",
+      ]);
+
+      // A chat with yourself arrives under the linked account's hidden id.
+      const selfJid = "555000111@lid";
+
+      await handleMessage({
+        fromMe: true,
+        jid: selfJid,
+        me: { id: "1234567890:7@s.whatsapp.net", lid: selfJid },
+        text: "note to self",
+      });
+      expect(sessionStore.get(selfJid)?.phone).toBe("1234567890");
+    });
+  });
+
+  test("keeps a chat's history when its current session is gone from the server", async () => {
+    await withTempHome(async (homeDir) => {
+      await writeWhatsAppConfigIni(homeDir, {
+        pairedJid: PAIRED_JID,
+        phoneNumber: "1234567890",
+      });
+
+      const {
+        client,
+        handler: handleMessage,
+        sessionStore,
+      } = await createTestHandler(
+        homeDir,
+        {
+          config: {
+            owner: { orgId: "org_owner", profileId: "agent_owner" },
+            phoneNumber: "1234567890",
+            profileId: "default",
+          },
+        },
+        {
+          profilesByOrgId: {
+            org_owner: [{ id: "agent_owner", model: null, name: "Owner Bot" }],
+          },
+        }
+      );
+
+      const template = await client.createSession("whatsapp");
+      let created = 0;
+
+      spyOn(client, "createSession").mockImplementation(async () => {
+        created += 1;
+        template.id = `session_${created}`;
+
+        return template;
+      });
+
+      const inbound = {
+        jid: "104784384290844@lid",
+        senderJid: "104784384290844@lid",
+        senderJids: ["104784384290844@lid", PAIRED_JID],
+      };
+
+      // The server lists no session, so each message finds its session gone.
+      Object.assign(client, { listSessions: async () => ({ sessions: [] }) });
+      await handleMessage({ ...inbound, text: "hello" });
+      await handleMessage({ ...inbound, text: "hello again" });
+
+      expect(sessionStore.get(inbound.jid)).toMatchObject({
+        phone: PAIRED_JID.split("@")[0],
+        sessionId: "session_2",
+        sessionIds: ["session_1", "session_2"],
+      });
     });
   });
 

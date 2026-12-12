@@ -147,6 +147,11 @@ type ChatTurn =
 
 const IDLE_TURN: ChatTurn = { kind: "idle" };
 
+/** How long the page waits for the server to end a stopped turn. */
+const STOPPED_TURN_WAIT_MS = 10_000;
+
+const STOPPED_TURN_POLL_MS = 250;
+
 let pageLeaving = false;
 
 if (typeof window !== "undefined") {
@@ -394,6 +399,63 @@ export function useChatPage() {
     setQueuedMessages([]);
     setTurn(IDLE_TURN);
   }, [setTurn]);
+
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  /**
+   * Load a stopped turn again from the server.
+   *
+   * The server saves a stopped turn a moment after Stop, and only the saved
+   * rows have a history index. Edit, Try again and Branch need that index.
+   */
+  const reloadStoppedTurn = useCallback(async (sessionId: string) => {
+    const stillShown = () =>
+      mountedRef.current &&
+      activeSessionIdRef.current === sessionId &&
+      turnRef.current.kind === "idle";
+
+    const deadline = Date.now() + STOPPED_TURN_WAIT_MS;
+
+    try {
+      while ((await client.getSessionStatus(sessionId)).active) {
+        // The stop did not end the turn in time, or the page moved on.
+        if (Date.now() >= deadline || !stillShown()) {
+          return;
+        }
+
+        await new Promise((resolve) =>
+          setTimeout(resolve, STOPPED_TURN_POLL_MS)
+        );
+      }
+
+      if (!stillShown()) {
+        return;
+      }
+
+      const stored = await client.getSessionMessages(sessionId);
+
+      if (!stillShown()) {
+        return;
+      }
+
+      setMessages(chatMessagesToListItems(stored.messages, stored.messageMeta));
+      setAgentTodos(stored.todos);
+      setAgentQuestionnaire(stored.questionnaire);
+      setContextUsage(stored.contextUsage ?? null);
+    } catch (err) {
+      if (stillShown()) {
+        setError(`The stopped reply could not be loaded: ${formatError(err)}`);
+      }
+    }
+  }, []);
 
   /**
    * Hand the current stream back before the page moves to another chat.
@@ -1074,6 +1136,7 @@ export function useChatPage() {
 
         if (isAbortError(err)) {
           setMessages((current) => finalizeStreamingMessages(current));
+          void reloadStoppedTurn(sessionId);
 
           return;
         }
@@ -1107,6 +1170,7 @@ export function useChatPage() {
       profileId,
       queryClient,
       releaseActiveStream,
+      reloadStoppedTurn,
       resetTurn,
       setProfileId,
       setTurn,
@@ -1710,6 +1774,7 @@ export function useChatPage() {
         if (isAbortError(err)) {
           if (!detached) {
             setMessages((current) => finalizeStreamingMessages(current));
+            void reloadStoppedTurn(activeSession.id);
           }
 
           return;
@@ -1857,6 +1922,7 @@ export function useChatPage() {
       queryClient,
       notifyTurnDone,
       setTurn,
+      reloadStoppedTurn,
     ]
   );
 
@@ -2017,10 +2083,9 @@ export function useChatPage() {
 
         setSession(retrySession);
         setSessionChannel(retryChannel);
+        activeSessionIdRef.current = retrySession.id;
 
-        if (cognitoRef.current) {
-          activeSessionIdRef.current = retrySession.id;
-        } else {
+        if (!cognitoRef.current) {
           localStorage.setItem(sessionStorageKey(profileId), retrySession.id);
           syncChatUrl(profileId, retrySession.id);
         }

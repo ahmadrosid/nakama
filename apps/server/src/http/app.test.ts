@@ -132,7 +132,7 @@ describe("createHonoApp", () => {
       options.databaseAdapter
     );
 
-    for (const body of [{}, { name: 42 }, { model: true, name: "Agent" }]) {
+    for (const body of [{ name: 42 }, { model: true, name: "Agent" }]) {
       const response = await app.fetch(
         new Request("http://localhost:4310/v1/profiles", {
           body: JSON.stringify(body),

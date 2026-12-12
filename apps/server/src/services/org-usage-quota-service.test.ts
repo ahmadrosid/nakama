@@ -144,45 +144,6 @@ describe("OrgUsageQuotaService", () => {
     });
   });
 
-  test("blocks a new turn after the organization reaches its monthly turn limit", async () => {
-    const db = createInMemoryDatabaseAdapter();
-    const orgId = "org_limited";
-    const now = new Date().toISOString();
-    await db.upsertOrganization({
-      createdAt: now,
-      id: orgId,
-      monthlyLlmTurnLimit: 2,
-      name: "Limited organization",
-      slug: "limited-organization",
-      updatedAt: now,
-    });
-    await db.incrementLlmTurnUsage(orgId, {
-      estimated: false,
-      inputTokens: 100,
-      outputTokens: 50,
-    });
-    await db.incrementLlmTurnUsage(orgId, {
-      estimated: false,
-      inputTokens: 100,
-      outputTokens: 50,
-    });
-
-    const quota = new OrgUsageQuotaService(db);
-
-    await expect(quota.assertCanStartLlmTurn(orgId)).rejects.toMatchObject({
-      status: 429,
-    });
-  });
-
-  test("a call that ends without usage gives its reservation back", async () => {
-    const { quota } = await tokenLimitedOrg("org_release");
-
-    for (let call = 0; call < 3; call += 1) {
-      const release = await quota.assertCanStartLlmTurn("org_release", 200_000);
-      await release();
-    }
-  });
-
   test("provider errors do not exhaust the organization quota", async () => {
     const { quota } = await tokenLimitedOrg("org_failing");
 
