@@ -247,25 +247,33 @@ export async function withLockFile<T>(
       await writeFile(path, owner, { flag: "wx", mode: PRIVATE_FILE_MODE });
       break;
     } catch (error) {
-      if (
-        !(error instanceof Error && "code" in error && error.code === "EEXIST")
-      ) {
+      // SAFETY: Filesystem errors carry errno codes used by this retry policy.
+      const code = (error as NodeJS.ErrnoException).code;
+
+      // Windows gives one of these codes, not EEXIST, for a lock file that its
+      // holder removes at that moment. The deadline keeps a real error visible.
+      const removing =
+        process.platform === "win32" &&
+        code !== undefined &&
+        WINDOWS_RENAME_RETRY_CODES.has(code);
+
+      if (!(code === "EEXIST" || removing)) {
         throw error;
       }
 
       const held = await lstat(path).catch(() => null);
 
-      if (!held) {
+      if (!(held || removing)) {
         continue;
       }
 
-      if (Date.now() - held.mtimeMs > options.staleMs) {
+      if (held && Date.now() - held.mtimeMs > options.staleMs) {
         await removeStaleLockFile(path, options.staleMs);
         continue;
       }
 
       if (Date.now() >= deadline) {
-        throw options.busy();
+        throw removing ? error : options.busy();
       }
 
       await sleep(25);

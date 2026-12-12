@@ -1,12 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import { writeFile } from "node:fs/promises";
+import { setTimeout as sleep } from "node:timers/promises";
+import { withPairingConfigLock } from "./channel-config-shared";
 import { withTempHome } from "./channel-test-helpers";
 import { parseSlackMemberIdInput } from "./contract";
 import {
+  getSlackConfigDir,
   getSlackConfigPath,
   isSlackWorkspaceMember,
   loadSlackSettingsPublic,
   parseSlackUserIds,
+  regenerateSlackHandshake,
   saveSlackConfig,
   toSlackSettingsPublic,
   verifyAndPairSlackUser,
@@ -168,6 +172,30 @@ describe("slack config", () => {
       const reloaded = await loadSlackSettingsPublic(OWNER_AGENT);
       expect(reloaded.configured).toBe(true);
       expect(reloaded.allowedUserIds).toEqual(["U01ABCDEF"]);
+    });
+  });
+
+  test("config writers wait for the pairing lock", async () => {
+    await withTempHome("nakama-slack-lock-wait-", async () => {
+      await saveSlackConfig(OWNER_AGENT, {
+        appToken: "xapp-1-A0APPONE-1-secret",
+        botToken: "xoxb-one",
+      });
+
+      let pending: Promise<unknown> | undefined;
+
+      await withPairingConfigLock(getSlackConfigDir(OWNER_AGENT), async () => {
+        pending = regenerateSlackHandshake(OWNER_AGENT);
+
+        const settledEarly = await Promise.race([
+          pending.then(() => true),
+          sleep(50).then(() => false),
+        ]);
+
+        expect(settledEarly).toBe(false);
+      });
+
+      await expect(pending!).resolves.toMatchObject({ configured: true });
     });
   });
 });
