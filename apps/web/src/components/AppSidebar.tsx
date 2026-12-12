@@ -5,7 +5,6 @@ import { ArrowLeft01Icon, ArrowRight01Icon } from "hugeicons-react";
 import type { ElementType } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { GroupRecents } from "@/components/agent-groups/group-recents";
-import { OrgSwitcher } from "@/components/OrgSwitcher";
 import { SidebarNotifications } from "@/components/SidebarNotifications";
 import { RecentChats } from "@/components/SidebarRecentChats";
 import { useAuth } from "@/context/use-auth";
@@ -161,30 +160,42 @@ function SidebarHeader({
   collapsible: boolean;
   onToggle: () => void;
 }) {
+  const { activeOrg } = useAuth();
+  const orgName = activeOrg?.name ?? "";
+
   if (collapsed) {
     return (
       <div className="app-shell-header">
-        <CollapsedOrgExpandControl onExpand={onToggle} />
+        <CollapsedOrgExpandControl onExpand={onToggle} orgName={orgName} />
       </div>
     );
   }
 
   return (
     <div className="app-shell-header">
-      <div className="flex min-w-0 flex-1">
-        <OrgSwitcher collapsed={false} />
-      </div>
+      <span className="min-w-0 flex-1 truncate pl-[3px] text-sm">
+        {orgName}
+      </span>
       {collapsible ? <SidebarCollapseButton onToggle={onToggle} /> : null}
     </div>
   );
 }
 
-function CollapsedOrgExpandControl({ onExpand }: { onExpand: () => void }) {
+function CollapsedOrgExpandControl({
+  onExpand,
+  orgName,
+}: {
+  onExpand: () => void;
+  orgName: string;
+}) {
   return (
     <div className="group relative flex size-9 shrink-0 items-center justify-center self-center">
-      <div className="transition-opacity duration-150 group-focus-within:pointer-events-none group-focus-within:opacity-0 group-hover:pointer-events-none group-hover:opacity-0">
-        <OrgSwitcher collapsed />
-      </div>
+      <span
+        className="flex size-8 items-center justify-center rounded-md bg-muted font-semibold text-foreground text-xs transition-opacity duration-150 group-focus-within:opacity-0 group-hover:opacity-0"
+        title={orgName}
+      >
+        {orgName.charAt(0).toUpperCase()}
+      </span>
       <Button
         aria-label="Expand sidebar"
         className="absolute inset-0 size-9 rounded-md p-0 text-muted-foreground opacity-0 transition-opacity duration-150 hover:bg-sidebar-accent/55 hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
