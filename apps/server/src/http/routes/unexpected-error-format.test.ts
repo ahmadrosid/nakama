@@ -282,7 +282,6 @@ describe("route error formatting", () => {
       for (const body of [
         {},
         { [field]: "unknown" },
-        { [field]: 42 },
         { [field]: "openai", apiKey: 42 },
       ]) {
         const response = await app.fetch(

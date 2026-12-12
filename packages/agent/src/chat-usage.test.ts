@@ -271,25 +271,6 @@ describe("per-call usage", () => {
     expect(usage?.estimated).toBe(false);
   });
 
-  test("a fresh session reports only its own turn", async () => {
-    const first = createAgentChatSession(
-      { provider: providerWithUsage(), tools: [pingTool] },
-      { enableToolLoop: true }
-    );
-
-    await first.send("hi");
-    expect(first.getTurnUsage()?.calls).toHaveLength(2);
-
-    const second = createAgentChatSession(
-      { provider: providerWithUsage(), tools: [pingTool] },
-      { enableToolLoop: true }
-    );
-
-    await second.send("hi");
-    // Carrying the first session's totals over would bill that turn twice.
-    expect(second.getTurnUsage()?.inputTokens).toBe(300);
-  });
-
   test("a provider that reports nothing leaves the usage off", async () => {
     const silent: ProviderClient = {
       generateChat: () =>

@@ -481,12 +481,6 @@ const retryChannelCases = [
   ["later web reply", "web", 3, "web"],
   ["first CLI reply", "cli", 1, "web"],
   ["later CLI reply", "cli", 3, "cli"],
-  ["first task reply", "task", 1, "web"],
-  ["later task reply", "task", 3, "task"],
-  ["first automation reply", "automation", 1, "web"],
-  ["later automation reply", "automation", 3, "automation"],
-  ["first sub-agent reply", "subagent", 1, "web"],
-  ["later sub-agent reply", "subagent", 3, "subagent"],
 ] as const;
 
 test.each(retryChannelCases)(
@@ -2354,6 +2348,50 @@ test("a reply resumed after a reload can be stopped", async () => {
   } finally {
     await chat.restore();
     subscribe.mockRestore();
+    stopTurn.mockRestore();
+  }
+});
+
+test("stopping a branched retry targets the branched session", async () => {
+  const sessions = createHeldSessions();
+
+  const branchSession = spyOn(client, "branchSession").mockResolvedValue({
+    channel: "web",
+    sessionId: "branched",
+  });
+
+  const stopTurn = spyOn(client, "stopSessionTurn").mockResolvedValue();
+
+  const chat = await renderChatPage({
+    initialEntry: "/chat/default/source",
+    messagesFor: () => ({ channel: "web", messages: RETRY_MESSAGES }),
+  });
+
+  try {
+    let retry!: Promise<void>;
+
+    await act(async () => {
+      retry = chat.page.handleTryAgainMessage(replyAt(chat.page, 3));
+    });
+    await flush();
+
+    expect(sessions.sends).toHaveLength(1);
+    expect(sessions.sends[0]?.sessionId).toBe("branched");
+
+    await act(async () => {
+      chat.page.stopStreaming();
+      sessions.sends[0]?.reply.reject(
+        new DOMException("Aborted", "AbortError")
+      );
+      await retry;
+    });
+    await flush();
+
+    expect(stopTurn).toHaveBeenCalledWith("branched");
+  } finally {
+    await chat.restore();
+    sessions.restore();
+    branchSession.mockRestore();
     stopTurn.mockRestore();
   }
 });

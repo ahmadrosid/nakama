@@ -132,6 +132,11 @@ import {
 } from "@/lib/chat-stream";
 import { formatError } from "@/lib/client";
 import { prepareChatUploadFiles } from "@/lib/compress-image";
+import {
+  MCP_SERVER_PROPOSAL_EVENT,
+  type McpServerProposal,
+  parseMcpServerProposal,
+} from "@/lib/mcp-config-import";
 import { encodeModelSelection } from "@/lib/models";
 import { enabledPluginNavEntries, profilePath } from "@/lib/navigation";
 import {
@@ -849,6 +854,8 @@ export function ChatComposer(props: ChatComposerProps) {
     !(props.disabled ?? false) &&
     user?.isPlatformAdmin === true;
 
+  const [mcpPrefill, setMcpPrefill] = useState<McpServerProposal | null>(null);
+
   const composerProps: ChatComposerProps = {
     ...props,
     onSubmit: (typedText, files) => {
@@ -924,6 +931,31 @@ export function ChatComposer(props: ChatComposerProps) {
       ? (composerProps.profileId ?? null)
       : null;
 
+  // A Connect card in a chat message opens the Add MCP server dialog filled.
+  useEffect(() => {
+    if (!addProfileId) {
+      return;
+    }
+
+    function onProposal(event: Event) {
+      const proposal =
+        event instanceof window.CustomEvent
+          ? parseMcpServerProposal(event.detail)
+          : null;
+
+      if (proposal) {
+        event.preventDefault();
+        setMcpPrefill(proposal);
+        setAddDialog("add-mcp");
+      }
+    }
+
+    window.addEventListener(MCP_SERVER_PROPOSAL_EVENT, onProposal);
+
+    return () =>
+      window.removeEventListener(MCP_SERVER_PROPOSAL_EVENT, onProposal);
+  }, [addProfileId]);
+
   const connectorsContext = useMemo(
     () =>
       addProfileId
@@ -962,8 +994,13 @@ export function ChatComposer(props: ChatComposerProps) {
                 {addProfileId ? (
                   <ChatAddCapabilitiesDialogs
                     mcpOpen={addDialog === "add-mcp"}
+                    mcpPrefill={mcpPrefill}
                     onMcpOpenChange={(open) => {
                       setAddDialog(open ? "add-mcp" : null);
+
+                      if (!open) {
+                        setMcpPrefill(null);
+                      }
                     }}
                     onPluginOpenChange={(open) =>
                       setAddDialog(open ? "add-plugin" : null)
