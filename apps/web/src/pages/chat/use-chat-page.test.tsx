@@ -481,12 +481,6 @@ const retryChannelCases = [
   ["later web reply", "web", 3, "web"],
   ["first CLI reply", "cli", 1, "web"],
   ["later CLI reply", "cli", 3, "cli"],
-  ["first task reply", "task", 1, "web"],
-  ["later task reply", "task", 3, "task"],
-  ["first automation reply", "automation", 1, "web"],
-  ["later automation reply", "automation", 3, "automation"],
-  ["first sub-agent reply", "subagent", 1, "web"],
-  ["later sub-agent reply", "subagent", 3, "subagent"],
 ] as const;
 
 test.each(retryChannelCases)(

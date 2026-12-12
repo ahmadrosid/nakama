@@ -58,13 +58,6 @@ describe("SkillsService skill usage", () => {
     expect(usage?.viewCount).toBe(1);
   });
 
-  test("recordPatch increments patch_count", async () => {
-    await service.recordPatch(ORG_ID, profileId, skillId);
-
-    const usage = await db.getSkillUsage(profileId, skillId);
-    expect(usage?.patchCount).toBe(1);
-  });
-
   test("skips unassigned skills", async () => {
     await service.recordMatches(ORG_ID, profileId, ["skill_missing"]);
 

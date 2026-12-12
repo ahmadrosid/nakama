@@ -1,5 +1,57 @@
 import { describe, expect, test } from "bun:test";
-import { parseMcpConfigJson } from "./mcp-config-import";
+import {
+  parseMcpConfigJson,
+  parseMcpServerProposal,
+} from "./mcp-config-import";
+
+describe("parseMcpServerProposal", () => {
+  const proposed = {
+    name: "monid",
+    signIn: true,
+    type: "mcp_server_proposed",
+    url: "https://mcp.monid.ai/v1?team=a+b&region=eu",
+  };
+
+  test("reads the name, URL and sign-in type of a tool result", () => {
+    expect(parseMcpServerProposal(proposed)).toEqual({
+      name: "monid",
+      signIn: true,
+      url: "https://mcp.monid.ai/v1?team=a+b&region=eu",
+    });
+  });
+
+  test("rejects other tool results and missing values", () => {
+    expect(parseMcpServerProposal(null)).toBeNull();
+    expect(parseMcpServerProposal("monid")).toBeNull();
+    expect(
+      parseMcpServerProposal({ ...proposed, type: "profile_created" })
+    ).toBeNull();
+    expect(parseMcpServerProposal({ ...proposed, name: " " })).toBeNull();
+    expect(parseMcpServerProposal({ ...proposed, url: undefined })).toBeNull();
+  });
+
+  test("rejects a URL that is not http(s) or that carries a secret", () => {
+    for (const url of [
+      "javascript:alert(1)",
+      "file:///etc/passwd",
+      "https://user:key@mcp.acme.test",
+    ]) {
+      expect(parseMcpServerProposal({ ...proposed, url })).toBeNull();
+    }
+  });
+
+  test("rejects a name or URL over the size cap", () => {
+    expect(
+      parseMcpServerProposal({ ...proposed, name: "a".repeat(65) })
+    ).toBeNull();
+    expect(
+      parseMcpServerProposal({
+        ...proposed,
+        url: `https://a.test/${"a".repeat(2048)}`,
+      })
+    ).toBeNull();
+  });
+});
 
 describe("parseMcpConfigJson", () => {
   test("parses Cursor-style mcpServers stdio config", () => {
