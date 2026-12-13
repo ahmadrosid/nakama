@@ -472,7 +472,12 @@ export async function buildComposioToolDefinitions(
     return [];
   }
 
-  await ensureComposioMcpConnection(mcpClientManager, connectionKey, session);
+  // composio__invoke_action reconnects, so a failed connection here is not fatal.
+  try {
+    await ensureComposioMcpConnection(mcpClientManager, connectionKey, session);
+  } catch (error) {
+    console.error("Composio MCP connection failed:", error);
+  }
 
   // Opening the session can mark refused accounts as needing reconnection,
   // so read the assignments again before offering their actions.

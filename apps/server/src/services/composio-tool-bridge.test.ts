@@ -114,6 +114,94 @@ describe("composio-tool-bridge", () => {
     ).toEqual([]);
   });
 
+  test("keeps Composio tools when the MCP connection fails while the turn starts", async () => {
+    const composioService: Parameters<typeof buildComposioToolDefinitions>[3] =
+      {
+        async getAssignedToolkitRecords() {
+          return [
+            {
+              allowedActions: null,
+              orgToolkit: {
+                cachedTools: [
+                  {
+                    description: "Send an email",
+                    inputSchema: { properties: {}, type: "object" },
+                    name: "Send Email",
+                    slug: "GMAIL_SEND_EMAIL",
+                  },
+                ],
+                createdAt: "2026-01-01T00:00:00.000Z",
+                displayName: "Gmail",
+                id: "ctk_1",
+                lastError: null,
+                orgId: "org_1",
+                status: "enabled",
+                toolkitSlug: "gmail",
+                updatedAt: "2026-01-01T00:00:00.000Z",
+              },
+              userConnection: {
+                connectedAccountId: "ca_1",
+                createdAt: "2026-01-01T00:00:00.000Z",
+                id: "cuc_1",
+                lastError: null,
+                oauthStateHash: null,
+                orgId: "org_1",
+                sessionIdEnc: null,
+                status: "connected",
+                toolkitId: "ctk_1",
+                updatedAt: "2026-01-01T00:00:00.000Z",
+                userId: "usr_1",
+              },
+            },
+          ];
+        },
+        async getProfileSessionEndpoint() {
+          return {
+            headers: {},
+            sessionId: "sess_1",
+            url: "https://mcp.example.com",
+          };
+        },
+        isAvailable: async () => true,
+      };
+
+    let connected = false;
+    const manager = new McpClientManager();
+
+    manager.connectHttpEndpoint = async () => {
+      if (!connected) {
+        connected = true;
+        throw new Error("MCP handshake timed out");
+      }
+
+      return [];
+    };
+
+    manager.isHttpEndpointConnected = () => false;
+    manager.callHttpEndpointTool = async () => ({ ok: true });
+
+    const tools = await buildComposioToolDefinitions(
+      "org_1",
+      "usr_1",
+      "profile_mcp_handshake",
+      composioService,
+      manager
+    );
+
+    expect(tools.map((tool) => tool.name)).toEqual([
+      "composio__search_actions",
+      "composio__invoke_action",
+    ]);
+
+    // The action call connects again.
+    expect(
+      await tools[1]?.run(
+        { action_slug: "GMAIL_SEND_EMAIL", toolkit_slug: "gmail" },
+        {}
+      )
+    ).toEqual({ ok: true });
+  });
+
   test("exposes search + invoke meta-tools for connected assignments", async () => {
     const composioService: Parameters<typeof buildComposioToolDefinitions>[3] =
       {
