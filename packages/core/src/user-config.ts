@@ -115,6 +115,7 @@ const PROVIDER_SECTION_PREFIX = "provider.";
 
 const PROVIDER_TYPE_LABELS: Record<UserProviderName, string> = {
   anthropic: "Anthropic",
+  api_route: "API Route",
   cerebras: "Cerebras",
   chatgpt: "ChatGPT (Plus/Pro)",
   cheaper_inference: "Cheaper Inference",

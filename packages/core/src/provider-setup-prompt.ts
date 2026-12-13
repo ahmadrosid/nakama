@@ -71,6 +71,7 @@ const PROVIDER_CHOICES: Array<{ id: UserProviderName; label: string }> = [
   { id: "zhipu", label: "GLM (Z.ai)" },
   { id: "zhipu_cn", label: "GLM (CN)" },
   { id: "openai_compatible", label: "Custom (OpenAI-compatible)" },
+  { id: "api_route", label: "API Route" },
 ];
 
 export async function promptForProviderConfig(
@@ -122,6 +123,24 @@ export async function promptForProviderConfig(
     if (!apiKey) {
       writeLine("API key is required.\n");
       continue;
+    }
+
+    if (provider === "api_route") {
+      const modelId = (await question("API Route model ID: ")).trim();
+
+      if (!modelId) {
+        writeLine("Enter an API Route model ID.\n");
+        continue;
+      }
+
+      return buildUserConfigFromInstance({
+        apiKey,
+        createdAt: new Date().toISOString(),
+        customModels: [{ default: true, id: modelId }],
+        id: createProviderInstanceId(),
+        label: defaultProviderLabel(provider, []),
+        type: provider,
+      });
     }
 
     if (provider === "netra") {
@@ -286,6 +305,7 @@ function resolveProviderChoice(input: string): UserProviderName | null {
     normalized === "groq" ||
     normalized === "cheaper_inference" ||
     normalized === "standardcompute" ||
+    normalized === "api_route" ||
     normalized === "together" ||
     normalized === "xiaomi" ||
     normalized === "meta" ||
