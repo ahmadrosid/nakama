@@ -332,9 +332,7 @@ function CognitoWelcome() {
         Cognito chat
       </h2>
       <p className="type-body text-muted-foreground text-sm">
-        Not saved, never in History, never written to memory. Reloading the page
-        ends it. It still uses memory, plugins, skills and this agent's
-        instructions.
+        Not saved to History or memory. A reload ends it.
       </p>
     </>
   );
@@ -420,7 +418,7 @@ export function ChatSessionBar({
   const pinned = Boolean(summary?.pinned);
 
   return (
-    <div className="-mx-6 flex h-12 shrink-0 items-center gap-2 border-border border-b px-4 max-sm:hidden">
+    <div className="-mx-6 flex h-12 shrink-0 items-center gap-2 border-border/50 border-b px-4 max-sm:hidden">
       <div className="flex h-7 min-w-0 flex-1 items-center gap-2">
         {profile ? (
           <ProfileAvatar
