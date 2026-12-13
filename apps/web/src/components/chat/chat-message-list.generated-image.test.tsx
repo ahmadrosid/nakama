@@ -226,21 +226,31 @@ test("an image file in a reply shows the image in its file card", async () => {
   ).not.toBeNull();
 });
 
-test("an image that fails to load keeps the plain file card", async () => {
-  const { container } = await renderReplyNamingScreenshot(async () => {
-    throw new Error("gone");
+test("an image card that fails to load turns back into the plain file card", async () => {
+  let failLoad: (error: Error) => void = () => {};
+
+  const { container } = await renderReplyNamingScreenshot(
+    () =>
+      new Promise((_resolve, reject) => {
+        failLoad = reject;
+      })
+  );
+
+  // While it loads, the card already holds a slot for the image.
+  await waitFor(() => container.querySelector('[aria-label="View shot.png"]'));
+
+  await act(async () => {
+    failLoad(new Error("gone"));
   });
 
-  await waitFor(() => container.querySelector('[aria-label="Open shot.png"]'));
+  await waitFor(() =>
+    container.querySelector('[aria-label="View shot.png"]') ? null : true
+  );
 
-  for (let attempt = 0; attempt < 10; attempt += 1) {
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    });
-  }
-
-  expect(container.querySelector('[aria-label="View shot.png"]')).toBeNull();
   expect(container.querySelector("img")).toBeNull();
+  expect(
+    container.querySelector('[aria-label="Open shot.png"]')
+  ).not.toBeNull();
 });
 
 test("a screenshot named only in bash output shows in the reply", async () => {
