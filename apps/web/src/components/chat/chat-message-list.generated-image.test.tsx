@@ -9,6 +9,7 @@ import {
   AuthContext,
   type AuthContextValue,
 } from "@/context/auth-context-shared";
+import { ChatAttachmentPanelProvider } from "@/context/chat-attachment-panel-context";
 import { ThemeProvider } from "@/context/theme-context";
 import { client } from "@/lib/client";
 
@@ -125,4 +126,110 @@ test("a generated image shows in the reply instead of a file card", async () => 
 
   expect(image.getAttribute("alt")).toBe("a red fox");
   expect(container.querySelector('[aria-label="Open in: fox.png"]')).toBeNull();
+});
+
+async function renderReplyNamingScreenshot(
+  readContent: () => Promise<{ contentType: string; data: ArrayBuffer }>
+) {
+  const spies = [
+    spyOn(client, "hasProfileArtifact").mockResolvedValue(true),
+    spyOn(client, "readProfileArtifactContent").mockImplementation(readContent),
+  ];
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+
+  cleanups.push(async () => {
+    await act(async () => root.unmount());
+    container.remove();
+
+    for (const spy of spies) {
+      spy.mockRestore();
+    }
+  });
+
+  await act(async () => {
+    root.render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <MemoryRouter>
+          <ThemeProvider>
+            <AuthContext.Provider
+              value={
+                /* SAFETY: the list reads only the active org and user. */
+                {
+                  activeOrg: { role: "member" },
+                  user: { id: "u", isPlatformAdmin: false },
+                } as AuthContextValue
+              }
+            >
+              <VirtuosoMockContext.Provider
+                value={{ itemHeight: 100, viewportHeight: 2000 }}
+              >
+                <ChatAttachmentPanelProvider>
+                  <ChatMessageList
+                    messages={[
+                      {
+                        content: "Take a screenshot of example.com",
+                        historyIndex: 0,
+                        id: "u1",
+                        role: "user",
+                      },
+                      {
+                        content: "Screenshot saved as `artifacts/shot.png`.",
+                        historyIndex: 1,
+                        id: "a1",
+                        role: "assistant",
+                      },
+                    ]}
+                    profileId="bob"
+                    sessionId="s1"
+                  />
+                </ChatAttachmentPanelProvider>
+              </VirtuosoMockContext.Provider>
+            </AuthContext.Provider>
+          </ThemeProvider>
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+  });
+
+  return container;
+}
+
+test("an image file in a reply shows the image in its file card", async () => {
+  const container = await renderReplyNamingScreenshot(async () => ({
+    contentType: "image/png",
+    data: new Uint8Array([137, 80, 78, 71]).buffer,
+  }));
+
+  const image = await waitFor(() =>
+    container.querySelector('[aria-label="View shot.png"] img')
+  );
+
+  expect(image.getAttribute("src")).toStartWith("blob:");
+  expect(
+    container.querySelector('[aria-label="Download shot.png"]')
+  ).not.toBeNull();
+});
+
+test("an image that fails to load keeps the plain file card", async () => {
+  const container = await renderReplyNamingScreenshot(async () => {
+    throw new Error("gone");
+  });
+
+  await waitFor(() => container.querySelector('[aria-label="Open shot.png"]'));
+
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+  }
+
+  expect(container.querySelector('[aria-label="View shot.png"]')).toBeNull();
+  expect(container.querySelector("img")).toBeNull();
 });
