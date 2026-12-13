@@ -12,50 +12,17 @@ import {
   isLoopbackComposioCallbackBaseUrl,
   resolveComposioCallbackBaseUrl,
 } from "./composio-callback-url";
+import { ensureComposioMcpConnection } from "./composio-mcp-connection";
 import type { ComposioService } from "./composio-service";
 import type { McpClientManager } from "./mcp-client-manager";
 
 const COMPOSIO_META_TOOL_PATTERN = /^COMPOSIO_(MANAGE|WAIT|SEARCH|MULTI)/;
-
-const composioSessionUrls = new Map<string, string>();
 
 const MAX_SEARCH_DESCRIPTION_CHARS = 120;
 
 const TRUNCATION_MARKER = "\n...[truncated]";
 
 const MAX_COMPOSIO_TOOL_RESULT_CHARS = 16_000;
-
-async function ensureComposioMcpConnection(
-  mcpClientManager: McpClientManager,
-  connectionKey: string,
-  session: { url: string; headers?: Record<string, string> }
-): Promise<void> {
-  const cachedUrl = composioSessionUrls.get(connectionKey);
-
-  if (cachedUrl !== session.url) {
-    if (cachedUrl !== undefined) {
-      await mcpClientManager.disconnectHttpEndpoint(connectionKey);
-    }
-
-    await mcpClientManager.connectHttpEndpoint(
-      connectionKey,
-      session.url,
-      session.headers
-    );
-    composioSessionUrls.set(connectionKey, session.url);
-
-    return;
-  }
-
-  if (!mcpClientManager.isHttpEndpointConnected(connectionKey)) {
-    await mcpClientManager.connectHttpEndpoint(
-      connectionKey,
-      session.url,
-      session.headers
-    );
-    composioSessionUrls.set(connectionKey, session.url);
-  }
-}
 
 function composioConnectionKey(
   orgId: string,
@@ -472,10 +439,14 @@ export async function buildComposioToolDefinitions(
     return [];
   }
 
+  let activeSession = session;
+  let needsFreshSession = false;
+
   // composio__invoke_action reconnects, so a failed connection here is not fatal.
   try {
     await ensureComposioMcpConnection(mcpClientManager, connectionKey, session);
   } catch (error) {
+    needsFreshSession = true;
     console.error("Composio MCP connection failed:", error);
   }
 
@@ -624,13 +595,43 @@ export async function buildComposioToolDefinitions(
         return notConnectedError(action.toolkitSlug);
       }
 
+      // A failed connection is not a missing account, so it does not go
+      // through the text match below. The raw error goes to the log.
       try {
+        if (needsFreshSession) {
+          // The cached endpoint can be dead, so open a new session.
+          const fresh = await composioService.getProfileSessionEndpoint(
+            orgId,
+            userId,
+            profileId,
+            { fresh: true }
+          );
+
+          if (!fresh) {
+            return notConnectedError(action.toolkitSlug);
+          }
+
+          activeSession = fresh;
+          needsFreshSession = false;
+        }
+
         await ensureComposioMcpConnection(
           mcpClientManager,
           connectionKey,
-          session
+          activeSession
         );
+      } catch (error) {
+        needsFreshSession = true;
+        console.error("[composio] MCP connection failed", error);
 
+        return {
+          code: "COMPOSIO_TRANSIENT",
+          error: "Composio could not be reached. Try again later.",
+          toolkitSlug: action.toolkitSlug,
+        } satisfies ComposioToolErrorResult;
+      }
+
+      try {
         const result = await mcpClientManager.callHttpEndpointTool(
           connectionKey,
           action.slug,

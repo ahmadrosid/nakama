@@ -155,30 +155,47 @@ describe("composio-tool-bridge", () => {
             },
           ];
         },
-        async getProfileSessionEndpoint() {
+        async getProfileSessionEndpoint(_org, _user, _profile, options) {
           return {
             headers: {},
             sessionId: "sess_1",
-            url: "https://mcp.example.com",
+            url: options?.fresh
+              ? "https://fresh.example.com"
+              : "https://dead.example.com",
           };
         },
         isAvailable: async () => true,
       };
 
-    let connected = false;
+    const connectedUrls: string[] = [];
+    let openUrl = "";
+    let freshEndpointUp = false;
     const manager = new McpClientManager();
 
-    manager.connectHttpEndpoint = async () => {
-      if (!connected) {
-        connected = true;
-        throw new Error("MCP handshake timed out");
+    manager.connectHttpEndpoint = async (_key, url) => {
+      connectedUrls.push(url);
+      // Let a parallel caller start before this connect ends.
+      await Promise.resolve();
+
+      // The text has "connect" in it, as a real network failure does.
+      if (!(freshEndpointUp && url === "https://fresh.example.com")) {
+        throw new Error("Unable to connect to the endpoint");
       }
+
+      openUrl = url;
 
       return [];
     };
 
-    manager.isHttpEndpointConnected = () => false;
-    manager.callHttpEndpointTool = async () => ({ ok: true });
+    manager.isHttpEndpointConnected = () => openUrl !== "";
+
+    manager.callHttpEndpointTool = async () => {
+      if (openUrl === "") {
+        throw new Error("no open connection");
+      }
+
+      return { ok: true };
+    };
 
     const tools = await buildComposioToolDefinitions(
       "org_1",
@@ -193,13 +210,25 @@ describe("composio-tool-bridge", () => {
       "composio__invoke_action",
     ]);
 
-    // The action call connects again.
+    const input = { action_slug: "GMAIL_SEND_EMAIL", toolkit_slug: "gmail" };
+
+    // An endpoint that cannot be reached is not a missing account.
+    expect(await tools[1]?.run(input, {})).toMatchObject({
+      code: "COMPOSIO_TRANSIENT",
+    });
+
+    freshEndpointUp = true;
+
+    // Parallel action calls open a new session and share one connection.
     expect(
-      await tools[1]?.run(
-        { action_slug: "GMAIL_SEND_EMAIL", toolkit_slug: "gmail" },
-        {}
-      )
-    ).toEqual({ ok: true });
+      await Promise.all([tools[1]?.run(input, {}), tools[1]?.run(input, {})])
+    ).toEqual([{ ok: true }, { ok: true }]);
+
+    expect(connectedUrls).toEqual([
+      "https://dead.example.com",
+      "https://fresh.example.com",
+      "https://fresh.example.com",
+    ]);
   });
 
   test("exposes search + invoke meta-tools for connected assignments", async () => {
