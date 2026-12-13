@@ -31,6 +31,7 @@ describe("saving models for discovery providers", () => {
     "groq",
     "cheaper_inference",
     "standardcompute",
+    "api_route",
     "zhipu",
     "zhipu_cn",
   ];
@@ -275,7 +276,7 @@ describe("saving models for discovery providers", () => {
     }
   });
 
-  test.each<ProviderName>(["command_code", "groq"])(
+  test.each<ProviderName>(["command_code", "groq", "api_route"])(
     "keeps the models picked on update for %s",
     async (type) => {
       const { create, listed, modelIds, savedModels, send } = await setup();
