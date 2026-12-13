@@ -105,6 +105,7 @@ export function migrateDatabase(db: Database): void {
   atomic(migrateOrgJoinRequests);
   atomic(migrateManagedSecretsTable);
   atomic(migrateArtifactsTable);
+  atomic(migrateMovedProfileRows);
   atomic((database) =>
     addNullableTextColumnIfMissing(database, "profiles", "acp_agent")
   );
@@ -2738,6 +2739,34 @@ CREATE TABLE IF NOT EXISTS file_pins (
   path TEXT NOT NULL,
   PRIMARY KEY (org_id, user_id, profile_id, path)
 );
+  `);
+}
+
+/**
+ * Profile moves once left these rows in the old org. They follow the profile
+ * to its org now; where that org already has a row with the same key, it wins.
+ * A profile whose org is gone keeps its rows where they are.
+ */
+function migrateMovedProfileRows(db: Database): void {
+  for (const table of ["artifacts", "file_pins", "regression_cases"]) {
+    db.exec(`
+      UPDATE OR IGNORE ${table}
+      SET org_id = (SELECT org_id FROM profiles WHERE id = ${table}.profile_id)
+      WHERE EXISTS (
+        SELECT 1 FROM profiles
+        WHERE id = ${table}.profile_id AND org_id <> ${table}.org_id
+          AND org_id IN (SELECT id FROM organizations)
+      )
+    `);
+  }
+
+  db.exec(`
+    UPDATE regression_case_runs
+    SET org_id = (SELECT org_id FROM regression_cases WHERE id = regression_case_runs.case_id)
+    WHERE EXISTS (
+      SELECT 1 FROM regression_cases
+      WHERE id = regression_case_runs.case_id AND org_id <> regression_case_runs.org_id
+    )
   `);
 }
 

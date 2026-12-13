@@ -2248,6 +2248,79 @@ test("an existing database gets the computers tables", () => {
   }
 });
 
+test("rows an older profile move left in the old org follow the profile on open", () => {
+  const db = new Database(":memory:");
+
+  try {
+    migrateDatabase(db);
+    db.exec(`
+      INSERT INTO organizations (id, name, slug, created_at, updated_at) VALUES
+        ('old-org', 'Old', 'old', 'now', 'now'),
+        ('new-org', 'New', 'new', 'now', 'now');
+      INSERT INTO users (id, email, password_hash, created_at, updated_at) VALUES ('ana', 'ana@example.com', 'unused', 'now', 'now');
+      INSERT INTO profiles (id, name, org_id, created_at, updated_at) VALUES ('moved', 'Moved', 'new-org', 'now', 'now');
+      INSERT INTO artifacts (org_id, profile_id, filename, user_id, created_at) VALUES
+        ('old-org', 'moved', 'report.html', 'ana', 'old'),
+        ('old-org', 'moved', 'plan.html', 'ana', 'old'),
+        ('new-org', 'moved', 'plan.html', 'ana', 'new');
+      INSERT INTO file_pins VALUES ('old-org', 'ana', 'moved', 'notes.md');
+      INSERT INTO regression_cases (id, org_id, profile_id, source_type, source_id, input, expected_result, created_at)
+        VALUES ('case_1', 'old-org', 'moved', 'session', 'session_1', 'in', 'out', 'now');
+      INSERT INTO regression_case_runs (id, org_id, case_id, status, created_at) VALUES ('run_1', 'old-org', 'case_1', 'completed', 'now');
+    `);
+
+    migrateDatabase(db);
+
+    expect(
+      db
+        .query(
+          "SELECT org_id, filename, created_at FROM artifacts ORDER BY org_id, filename"
+        )
+        .all()
+    ).toEqual([
+      { created_at: "new", filename: "plan.html", org_id: "new-org" },
+      { created_at: "old", filename: "report.html", org_id: "new-org" },
+      // The key already taken in the profile's org stays behind, unread.
+      { created_at: "old", filename: "plan.html", org_id: "old-org" },
+    ]);
+    expect(db.query("SELECT org_id FROM file_pins").all()).toEqual([
+      { org_id: "new-org" },
+    ]);
+    expect(db.query("SELECT org_id FROM regression_cases").all()).toEqual([
+      { org_id: "new-org" },
+    ]);
+    expect(db.query("SELECT org_id FROM regression_case_runs").all()).toEqual([
+      { org_id: "new-org" },
+    ]);
+  } finally {
+    db.close();
+  }
+});
+
+test("rows of a profile whose org is gone stay put and the database still opens", () => {
+  const db = new Database(":memory:");
+
+  try {
+    migrateDatabase(db);
+    // Old databases added profiles.org_id without a foreign key.
+    db.exec(`
+      PRAGMA foreign_keys = OFF;
+      INSERT INTO organizations (id, name, slug, created_at, updated_at) VALUES ('old-org', 'Old', 'old', 'now', 'now');
+      INSERT INTO profiles (id, name, org_id, created_at, updated_at) VALUES ('orphan', 'Orphan', 'deleted-org', 'now', 'now');
+      INSERT INTO artifacts (org_id, profile_id, filename, created_at) VALUES ('old-org', 'orphan', 'report.html', 'now');
+      PRAGMA foreign_keys = ON;
+    `);
+
+    migrateDatabase(db);
+
+    expect(db.query("SELECT org_id FROM artifacts").all()).toEqual([
+      { org_id: "old-org" },
+    ]);
+  } finally {
+    db.close();
+  }
+});
+
 describe("generate_image default-on migration", () => {
   const seedProfileAndTool = (db: Database) => {
     db.prepare(

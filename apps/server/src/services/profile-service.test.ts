@@ -20,6 +20,8 @@ import {
   ensureBuiltinToolDefinitions,
 } from "@nakama/db";
 import { setupTestConfigDir } from "../test-config-dir";
+import { runSaveArtifactTool } from "../tools/save-artifact-tool";
+import { AgentService } from "./agent-service";
 import { ProfileService } from "./profile-service";
 import { sessionHistoryArchivePath } from "./session-persistence";
 import { sessionTurnRegistry } from "./session-turn-registry";
@@ -2137,6 +2139,146 @@ describe("profile organization transfer", () => {
       raw.close(true);
       database.close();
     }
+  });
+
+  async function setupProfileData() {
+    const db = createInMemoryDatabaseAdapter();
+    const service = new ProfileService(db);
+    const now = new Date().toISOString();
+
+    for (const id of ["source", "destination"]) {
+      await db.upsertOrganization({
+        createdAt: now,
+        id,
+        name: id,
+        slug: id,
+        updatedAt: now,
+      });
+    }
+
+    for (const id of ["user_new", "user_old"]) {
+      await db.createUser({
+        createdAt: now,
+        email: `${id}@example.com`,
+        id,
+        passwordHash: "hash",
+        updatedAt: now,
+      });
+    }
+
+    const { profile } = await service.createProfile("source", {
+      name: "Moving bot",
+    });
+
+    const artifact = (orgId: string, userId: string) =>
+      db.upsertArtifactRecord({
+        channel: "web",
+        createdAt: now,
+        filename: "report.html",
+        orgId,
+        profileId: profile.id,
+        sessionId: null,
+        userId,
+      });
+
+    return { artifact, db, now, profile, service };
+  }
+
+  test("a moved profile keeps its artifacts, test cases and file pins", async () => {
+    const { db, now, profile, service } = await setupProfileData();
+    await runSaveArtifactTool(
+      { content: "Report", path: "artifacts/report.html" },
+      {
+        channel: "web",
+        orgId: "source",
+        profileId: profile.id,
+        userId: "user_new",
+      },
+      { db }
+    );
+    await db.createRegressionCase({
+      createdAt: now,
+      createdByUserId: null,
+      expectedResult: "A short answer",
+      id: "case_1",
+      input: "Hello",
+      orgId: "source",
+      privateToUserId: null,
+      profileId: profile.id,
+      sourceAutomationId: null,
+      sourceId: "session_1",
+      sourceType: "session",
+    });
+    await db.createRegressionCaseRun({
+      caseId: "case_1",
+      createdAt: now,
+      createdByUserId: null,
+      error: null,
+      id: "run_1",
+      orgId: "source",
+      output: "A short answer",
+      status: "completed",
+      verdict: null,
+      verdictAt: null,
+      verdictByUserId: null,
+    });
+    await db.setFilePinned("source", "user_new", profile.id, "notes.md", true);
+
+    await service.moveProfile("source", profile.id, {
+      organizationId: "destination",
+    });
+    // The source org's cascade must not reach the moved profile's rows.
+    await db.deleteOrganization("source");
+
+    // A member who is not an admin may read only the artifacts they saved.
+    const read = await new AgentService(null, null, db).readProfileArtifact(
+      "destination",
+      profile.id,
+      "report.html",
+      {},
+      "user_new"
+    );
+
+    expect(new TextDecoder().decode(read.bytes)).toBe("Report");
+    expect(
+      (await db.listRegressionCasesForProfile("destination", profile.id)).map(
+        (record) => record.id
+      )
+    ).toEqual(["case_1"]);
+    expect(
+      (await db.getRegressionCaseRun("destination", "case_1", "run_1"))?.id
+    ).toBe("run_1");
+    expect(
+      await db.listFilePins("destination", "user_new", profile.id)
+    ).toEqual(["notes.md"]);
+  });
+
+  test("a profile moved back keeps its current artifact and pin over ones an older move left in that org", async () => {
+    const { artifact, db, profile, service } = await setupProfileData();
+    // Rows an older move left behind in destination.
+    await artifact("destination", "user_old");
+    await db.setFilePinned(
+      "destination",
+      "user_new",
+      profile.id,
+      "notes.md",
+      true
+    );
+    await artifact("source", "user_new");
+    await db.setFilePinned("source", "user_new", profile.id, "notes.md", true);
+
+    await service.moveProfile("source", profile.id, {
+      organizationId: "destination",
+    });
+
+    expect(
+      (await db.listArtifactRecords("destination", profile.id)).map(
+        (record) => record.userId
+      )
+    ).toEqual(["user_new"]);
+    expect(
+      await db.listFilePins("destination", "user_new", profile.id)
+    ).toEqual(["notes.md"]);
   });
 });
 
