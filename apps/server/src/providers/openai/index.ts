@@ -65,7 +65,7 @@ interface OpenAIClientConfig {
 export function createOpenAIProvider(
   options: OpenAIProviderOptions
 ): ProviderClient {
-  const model = options.model ?? "gpt-5.4";
+  const model = options.model ?? "gpt-6-luna";
 
   const client: OpenAIClientConfig = {
     apiKey: options.apiKey,
