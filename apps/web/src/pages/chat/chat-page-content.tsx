@@ -180,9 +180,6 @@ export function ChatPageContent({
     readOnlySession,
   });
 
-  // A locked cognito chat looks like a normal one: it has no other mode.
-  const cognitoSurface = cognito && !cognitoLocked;
-
   const cognitoToggle =
     !cognitoLocked && shouldShowCognitoControl(cognito, isEmptyState) ? (
       <ChatCognitoControl
@@ -284,9 +281,9 @@ export function ChatPageContent({
   const content = isEmptyState ? (
     <ChatAttachmentPanelProvider below={below} key={session?.id ?? "new"}>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {cognitoSurface ? null : <NewChatTopBar toggle={cognitoToggle} />}
+        <NewChatTopBar toggle={cognitoToggle} />
         <ChatPageColumn centered>
-          {cognitoControl(emptyStateControlClass(cognitoSurface))}
+          {cognitoControl("sm:hidden")}
           <div className="mx-auto mb-12 flex w-full max-w-3xl flex-col gap-1">
             <EmptyChatBody onboarding={onboarding}>
               <ChatWelcome
@@ -626,11 +623,6 @@ function useChatCaseDraft(
       : null;
 
   return { caseTarget, openCase, setCaseDraft };
-}
-
-/** Off the cognito surface, the desktop top bar holds the toggle. */
-function emptyStateControlClass(cognitoSurface: boolean) {
-  return cognitoSurface ? undefined : "sm:hidden";
 }
 
 function NewChatTopBar({ toggle }: { toggle: ReactNode }) {
