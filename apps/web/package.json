@@ -24,7 +24,7 @@
     "@streamdown/mermaid": "^1.0.3",
     "@tanstack/react-query": "^5.104.1",
     "croner": "^11.0.1",
-    "fflate": "^0.8.3",
+    "fflate": "^0.8.4",
     "hashvatar": "^0.1.2",
     "hugeicons-react": "^0.4.0",
     "qrcode.react": "^4.2.0",

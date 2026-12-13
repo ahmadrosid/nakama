@@ -622,3 +622,42 @@ describe("super nakama create_group", () => {
     ).rejects.toThrow();
   });
 });
+
+describe("super nakama propose_mcp_server", () => {
+  // SAFETY: propose_mcp_server never touches the profile service.
+  const tool = createSuperNakamaTools(
+    {} as ProfileService,
+    new SuperNakamaSessionState()
+  ).find((candidate) => candidate.name === "propose_mcp_server");
+
+  const input = {
+    name: "monid",
+    signIn: true,
+    url: "https://mcp.monid.ai/v1",
+  };
+
+  test("returns the proposal for a platform admin and creates nothing", async () => {
+    expect(
+      await tool?.run(input, { isPlatformAdmin: true, orgId: ORG_ID })
+    ).toEqual({ ...input, type: "mcp_server_proposed" });
+  });
+
+  test("refuses a user who is not a platform admin", async () => {
+    await expect(tool?.run(input, { orgId: ORG_ID })).rejects.toThrow();
+    await expect(
+      tool?.run(input, { isPlatformAdmin: false, orgId: ORG_ID })
+    ).rejects.toThrow();
+  });
+
+  test("refuses a URL that is not http(s) or that carries a secret", async () => {
+    for (const url of [
+      "javascript:alert(1)",
+      "mcp.monid.ai/v1",
+      "https://user:key@mcp.monid.ai/v1",
+    ]) {
+      await expect(
+        tool?.run({ ...input, url }, { isPlatformAdmin: true, orgId: ORG_ID })
+      ).rejects.toThrow();
+    }
+  });
+});

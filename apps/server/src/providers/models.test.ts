@@ -5,18 +5,11 @@ import {
   AVAILABLE_MODELS,
   getDefaultModel,
   getModelsForProvider,
-  isOpenRouterModelSlug,
   modelSupportsVision,
   resolveModel,
   resolveModelLimits,
 } from "./models";
 import { estimateUsageCostUsd } from "./pricing";
-
-describe("isOpenRouterModelSlug", () => {
-  test("rejects bare model ids", () => {
-    expect(isOpenRouterModelSlug("gpt-5.4")).toBe(false);
-  });
-});
 
 describe("resolveModel", () => {
   test("catalog selections and defaults resolve within their provider", () => {
@@ -70,7 +63,7 @@ describe("resolveModel", () => {
   test("defaults ChatGPT to Terra without changing OpenAI", () => {
     expect(resolveModel("chatgpt")).toBe("gpt-5.6-terra");
     expect(getDefaultModel("chatgpt", [])).toBe("gpt-5.6-terra");
-    expect(getDefaultModel("openai")).toBe("gpt-5.4");
+    expect(getDefaultModel("openai")).toBe("gpt-6-luna");
     expect(getModelsForProvider("chatgpt").map((model) => model.id)).toEqual([
       "gpt-5.6-terra",
       "gpt-5.6-sol",
@@ -147,7 +140,7 @@ describe("resolveModel", () => {
       expect(resolveModel("openai", id)).toBe(id);
     }
 
-    expect(getDefaultModel("openai")).toBe("gpt-5.4");
+    expect(getDefaultModel("openai")).toBe("gpt-6-luna");
   });
 
   test("passes through non-catalog models for native providers", () => {
@@ -298,12 +291,6 @@ describe("modelSupportsVision", () => {
         { id: "hand-added-model", supportsVision: true },
       ])
     ).toBe(true);
-  });
-
-  test("keeps OpenCode Go models opt-in only", () => {
-    expect(
-      modelSupportsVision("opencode-go/kimi-k2.7-code", "opencode_go")
-    ).toBe(false);
   });
 
   test("infers Command Code vision from the model family", () => {

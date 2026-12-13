@@ -74,7 +74,7 @@ function MfaSettingsContent({
 
   return (
     <CardContent className="p-0">
-      <div className="border-border border-b px-4 py-3">
+      <div className="border-border dark:border-border/40 border-b px-4 py-3">
         <div className="flex items-center justify-between gap-4">
           <div>
             <p className="font-medium text-foreground text-sm">
@@ -91,7 +91,7 @@ function MfaSettingsContent({
           </span>
         </div>
       </div>
-      <div className="border-border border-b px-4 py-4">
+      <div className="border-border dark:border-border/40 border-b px-4 py-4">
         <div className="flex items-start justify-between gap-4">
           <div>
             <p className="font-medium text-sm">Passkey</p>
@@ -198,7 +198,7 @@ function MfaSettingsContent({
             </Button>
           </div>
         ) : null}
-        <div className="flex items-start justify-between gap-4 border-border border-t pt-4">
+        <div className="flex items-start justify-between gap-4 border-border dark:border-border/40 border-t pt-4">
           <div>
             <p className="font-medium text-sm">Backup codes</p>
             <p className="text-muted-foreground text-xs">
@@ -868,7 +868,7 @@ export function MfaSettingsCard() {
   }
 
   return (
-    <Card className="w-full overflow-hidden shadow-none">
+    <Card className="w-full overflow-hidden border-border dark:border-border/40 dark:bg-sidebar shadow-none">
       <MfaSettingsContent
         actions={{
           cancelTotpSetup,

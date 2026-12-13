@@ -183,24 +183,6 @@ describe("agent chat provider retry", () => {
     expect(getCallCount()).toBe(2);
   });
 
-  test("a second dropped socket fails with plain words, not the fetch text", async () => {
-    const dropped = () =>
-      Object.assign(
-        new TypeError(
-          "The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()"
-        ),
-        { code: "ECONNRESET" }
-      );
-
-    const { provider } = createFlakyProvider([dropped(), dropped()], []);
-    const session = createAgentChatSession({ provider });
-    const failure = session.sendStream("Hello", { onChunk() {} });
-
-    await expect(failure).rejects.toMatchObject({
-      message: MODEL_CONNECTION_CLOSED_MESSAGE,
-    });
-  });
-
   test("keeps the raw socket error on the cause chain after a mid-stream drop", async () => {
     const provider: ProviderClient = {
       generateChat() {

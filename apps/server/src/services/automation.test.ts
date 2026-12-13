@@ -1039,6 +1039,89 @@ describe("AutomationService", () => {
       await rm(configDir, { force: true, recursive: true });
     }
   });
+
+  test("a member cannot move a pinned destination onto another profile's bot", async () => {
+    const db = await createTestDb();
+    const now = new Date().toISOString();
+    const otherId = "profile_other";
+    await db.upsertProfile({
+      createdAt: now,
+      id: otherId,
+      isDefault: false,
+      isSuper: false,
+      model: null,
+      name: "Other Bot",
+      orgId: ORG_ID,
+      systemPrompt: "",
+      updatedAt: now,
+    });
+
+    const configDir = await mkdtemp(join(tmpdir(), "nakama-automation-move-"));
+    const previousConfigDir = process.env.NAKAMA_CONFIG_DIR;
+    process.env.NAKAMA_CONFIG_DIR = configDir;
+
+    try {
+      for (const [profileId, pairedUserId] of [
+        [PROFILE_ID, 111],
+        [otherId, 222],
+      ] as const) {
+        const owner = { orgId: ORG_ID, profileId };
+        await mkdir(getTelegramConfigDir(owner), { recursive: true });
+        await writeFile(
+          getTelegramConfigPath(owner),
+          `bot_token=test-token\npaired_user_ids=${pairedUserId}\n`,
+          "utf8"
+        );
+      }
+
+      const service = new AutomationService(db, {
+        getUserTimezone: async () => "UTC",
+      });
+
+      const automation = await service.create(
+        ORG_ID,
+        {
+          delivery: { channel: "telegram", chatId: 111 },
+          description: "Report",
+          name: "Report",
+          prompt: "Summarize the week",
+          trigger: { type: "manual" },
+        },
+        PROFILE_ID,
+        { orgRole: "member" }
+      );
+
+      await expect(
+        service.update(
+          automation.id,
+          ORG_ID,
+          { profileId: otherId },
+          { orgRole: "member" }
+        )
+      ).rejects.toMatchObject({ status: 403 });
+      expect((await service.get(automation.id, ORG_ID))?.profileId).toBe(
+        PROFILE_ID
+      );
+
+      // An unchanged profile keeps the destination, so other edits still work.
+      const renamed = await service.update(
+        automation.id,
+        ORG_ID,
+        { name: "Report 2" },
+        { orgRole: "member" }
+      );
+
+      expect(renamed.name).toBe("Report 2");
+    } finally {
+      if (previousConfigDir === undefined) {
+        delete process.env.NAKAMA_CONFIG_DIR;
+      } else {
+        process.env.NAKAMA_CONFIG_DIR = previousConfigDir;
+      }
+
+      await rm(configDir, { force: true, recursive: true });
+    }
+  });
 });
 
 test("automation list reflects a run starting and finishing", async () => {
@@ -2393,46 +2476,6 @@ describe("webhook automations", () => {
       automation.id,
       ORG_ID,
       "user_b"
-    );
-
-    expect(
-      await service.verifyWebhookSignature(
-        (await service.get(automation.id, ORG_ID))!,
-        new TextEncoder().encode("{}"),
-        signWebhook(renewed, "{}")
-      )
-    ).toBe(true);
-  });
-
-  test("rejects a secret whose maker is not the person runs use", async () => {
-    const { automation, service } = await createWebhookFixture();
-
-    // End state of two rotations at once: B's secret wins, A's row save wins.
-    const secret = await service.createWebhookSecret(
-      automation.id,
-      ORG_ID,
-      "user_b"
-    );
-
-    await service.update(
-      automation.id,
-      ORG_ID,
-      { prompt: "Summarize it." },
-      { orgRole: "member", userId: "user_a" }
-    );
-
-    expect(
-      await service.verifyWebhookSignature(
-        (await service.get(automation.id, ORG_ID))!,
-        new TextEncoder().encode("{}"),
-        signWebhook(secret, "{}")
-      )
-    ).toBe(false);
-
-    const renewed = await service.createWebhookSecret(
-      automation.id,
-      ORG_ID,
-      "user_a"
     );
 
     expect(

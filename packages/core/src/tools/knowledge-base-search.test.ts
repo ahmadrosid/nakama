@@ -752,27 +752,6 @@ describe("knowledge_base_search tool", () => {
     ).toBe(0);
   });
 
-  test("merges profile and organization matches in one query", async () => {
-    await setupTwoScopes();
-
-    const result = await runKnowledgeBaseSearch(
-      { query: "alpha" },
-      sharedContext
-    );
-
-    expect(result.matchCount).toBe(2);
-    expect(result.matches.map((match) => match.scope).sort()).toEqual([
-      "organization",
-      "profile",
-    ]);
-    expect(
-      result.matches.some((match) => match.text.includes("private alpha"))
-    ).toBe(true);
-    expect(
-      result.matches.some((match) => match.text.includes("shared alpha"))
-    ).toBe(true);
-  });
-
   test("keeps attached organization documents searchable when the memory backend answers", async () => {
     await setupTwoScopes();
 

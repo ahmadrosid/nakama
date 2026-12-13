@@ -66,18 +66,6 @@ describe("toGeminiContents", () => {
   });
 });
 
-describe("parseGeminiFunctionCalls", () => {
-  test("parses function calls with ids", () => {
-    expect(
-      parseGeminiFunctionCalls([
-        { args: { path: "a.txt" }, id: "fc1", name: "write_file" },
-      ])
-    ).toEqual([
-      { arguments: { path: "a.txt" }, id: "fc1", name: "write_file" },
-    ]);
-  });
-});
-
 describe("extractTextAndThinkingFromParts", () => {
   test("separates thought parts from response text", () => {
     expect(

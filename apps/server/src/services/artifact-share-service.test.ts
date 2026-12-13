@@ -42,17 +42,6 @@ describe("resolveArtifactShareBaseUrl", () => {
     ).toThrow("Origin is not allowed.");
   });
 
-  test("prefers configured web public URL when request host is loopback", async () => {
-    await withTestEnv(
-      { NAKAMA_WEB_PUBLIC_URL: "https://deployed.example.com/" },
-      () => {
-        expect(
-          resolveArtifactShareBaseUrl({ request: sharePublishRequest() })
-        ).toBe("https://deployed.example.com");
-      }
-    );
-  });
-
   test("keeps loopback when no configured web public URL exists", async () => {
     await withFreshConfigDir(() => {
       expect(

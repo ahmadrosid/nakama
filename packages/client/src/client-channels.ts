@@ -8,6 +8,7 @@ import type {
   ListComposioToolkitsResponse,
   ListNotificationDestinationsResponse,
   ListProfileComposioToolkitsResponse,
+  ListWhatsAppConversationsResponse,
   NotificationDestinationSummary,
   NotificationDestinationWithSecret,
   RegenerateNotificationDestinationKeyResponse,
@@ -489,6 +490,14 @@ export class ChannelsClient extends AutomationsClient {
   ): Promise<WhatsAppSettingsResponse> {
     return this.request<WhatsAppSettingsResponse>(
       `/v1/settings/whatsapp?profileId=${encodeURIComponent(profileId ?? "")}`
+    );
+  }
+
+  async listWhatsAppConversations(
+    profileId?: string
+  ): Promise<ListWhatsAppConversationsResponse> {
+    return this.request<ListWhatsAppConversationsResponse>(
+      `/v1/settings/whatsapp/conversations?profileId=${encodeURIComponent(profileId ?? "")}`
     );
   }
 

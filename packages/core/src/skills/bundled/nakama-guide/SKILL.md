@@ -1,6 +1,6 @@
 ---
 name: nakama-guide
-description: Map of the Nakama web app — each page, its path, what it controls, and who can open it. Use when the user asks where or how to find, set, or change something in Nakama itself (models, providers, image generation, tools, skills, members, channels, settings).
+description: Map of the Nakama web app — each page, its path, what it controls, and who can open it. Use when the user asks where or how to find, set, or change something in Nakama itself (models, providers, image generation, tools, skills, members, channels, settings), or to connect or set up an MCP server.
 ---
 
 # Nakama guide
@@ -13,6 +13,13 @@ Use this map when the user asks where something is in Nakama. Do not guess from 
 2. Say who can change it. If the page needs a platform admin, say that a platform admin must make the change.
 3. Give one or two steps, not a generic walkthrough.
 4. If the setting is not on this map, read the docs with `web_fetch` on `https://ahmadrosid.github.io/nakama/llms.txt` before you answer.
+
+## Connect an MCP server
+
+When the user wants to connect an MCP server, or a setup guide gives an MCP server URL:
+
+- Call `propose_mcp_server`, then end the turn. Do not write manual steps.
+- Without the tool, or outside web chat, name Settings → MCP (`/settings/mcp`). Platform admin only.
 
 ## Layout
 

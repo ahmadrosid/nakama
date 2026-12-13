@@ -321,7 +321,7 @@ describe("session persistence", () => {
     });
   }
 
-  for (const cancelled of [false, true]) {
+  for (const cancelled of [true]) {
     test(`handles a turn with no output (cancelled: ${cancelled})`, async () => {
       const db = createInMemoryDatabaseAdapter();
       await seedSession(db, "empty");

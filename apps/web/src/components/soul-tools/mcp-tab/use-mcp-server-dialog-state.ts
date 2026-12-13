@@ -19,6 +19,7 @@ import {
 import { useMcpServerDetailQuery } from "@/hooks/use-app-queries";
 import { client, formatError } from "@/lib/client";
 import {
+  type McpServerProposal,
   type ParsedMcpServerImport,
   parseMcpConfigJson,
 } from "@/lib/mcp-config-import";
@@ -100,11 +101,13 @@ function applyImportedServer(
 
 function applyMcpFormReset({
   open,
+  prefill,
   server,
   detail,
   setters,
 }: {
   open: boolean;
+  prefill?: McpServerProposal | null;
   server?: McpServerSummary | null;
   detail: ReturnType<typeof useMcpServerDetailQuery>["data"];
   setters: McpFormSetters;
@@ -118,9 +121,9 @@ function applyMcpFormReset({
   }
 
   if (!server) {
-    setters.setName("");
-    setters.setKind("http");
-    setters.setUrl("");
+    setters.setName(prefill?.name ?? "");
+    setters.setKind(prefill?.signIn ? "signin" : "http");
+    setters.setUrl(prefill?.url ?? "");
     setters.setHeaders([{ key: "Authorization", value: "" }]);
     setters.setCommand("");
     setters.setArgs([]);
@@ -319,14 +322,44 @@ function sendSignInTab(tab: Window | null, url: string | undefined): boolean {
   return true;
 }
 
+/** Changes when the form must be filled again: on open, and for new values. */
+function mcpFormResetKey({
+  open,
+  prefill,
+  server,
+  detail,
+}: {
+  open: boolean;
+  prefill?: McpServerProposal | null;
+  server?: McpServerSummary | null;
+  detail: ReturnType<typeof useMcpServerDetailQuery>["data"];
+}): string {
+  if (!open) {
+    return "closed";
+  }
+
+  if (server) {
+    return detail
+      ? `edit-${server.id}-${detail.name}-${detail.transport}`
+      : `edit-${server.id}-loading`;
+  }
+
+  return prefill
+    ? `create-${prefill.name}-${prefill.url}-${prefill.signIn}`
+    : "create";
+}
+
 export function useMcpServerDialogState({
   open,
   busy,
+  prefill,
   server,
   onSubmit,
 }: {
   open: boolean;
   busy: boolean;
+  /** Values a chat Connect card gives to a new server's form. */
+  prefill?: McpServerProposal | null;
   server?: McpServerSummary | null;
   /** Return the response so a server that needs a browser sign-in can start it here. */
   onSubmit: (
@@ -339,9 +372,13 @@ export function useMcpServerDialogState({
     open && server ? server.id : null
   );
 
-  const [name, setName] = useState("");
-  const [kind, setKind] = useState<McpServerKind>("http");
-  const [url, setUrl] = useState("");
+  const [name, setName] = useState(prefill?.name ?? "");
+
+  const [kind, setKind] = useState<McpServerKind>(
+    prefill?.signIn ? "signin" : "http"
+  );
+
+  const [url, setUrl] = useState(prefill?.url ?? "");
   const [headers, setHeaders] = useState<McpHeaderRow[]>([emptyHeaderRow()]);
   const [command, setCommand] = useState("");
   const [args, setArgs] = useState<string[]>([]);
@@ -374,13 +411,7 @@ export function useMcpServerDialogState({
   const canSubmit =
     !loadingForm && requiredFields.every((value) => value.trim().length > 0);
 
-  const formResetKey = open
-    ? server
-      ? detail
-        ? `edit-${server.id}-${detail.name}-${detail.transport}`
-        : `edit-${server.id}-loading`
-      : "create"
-    : "closed";
+  const formResetKey = mcpFormResetKey({ detail, open, prefill, server });
 
   const [prevFormResetKey, setPrevFormResetKey] = useState(formResetKey);
 
@@ -403,7 +434,7 @@ export function useMcpServerDialogState({
   if (formResetKey !== prevFormResetKey) {
     setPrevFormResetKey(formResetKey);
     setPendingAuth(null);
-    applyMcpFormReset({ detail, open, server, setters: formSetters });
+    applyMcpFormReset({ detail, open, prefill, server, setters: formSetters });
   }
 
   function buildRequest(): CreateMcpServerRequest {

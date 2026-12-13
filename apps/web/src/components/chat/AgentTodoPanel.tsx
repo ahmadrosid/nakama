@@ -1,9 +1,6 @@
 import { hasActiveAgentTodos } from "@nakama/core/agent-todo";
 import type { AgentTodo } from "@nakama/core/contract";
-import { Matrix } from "@nakama/ui/matrix";
-import { type Frame, snake3x2 } from "@nakama/ui/matrix-frames";
 import { cn } from "@nakama/ui/utils";
-import { ArrowDown01Icon, ListViewIcon } from "hugeicons-react";
 import { useState } from "react";
 import {
   type ComposerStackEdge,
@@ -17,39 +14,8 @@ interface AgentTodoPanelProps {
   todos: AgentTodo[];
 }
 
-const TODO_MATRIX_ROWS = 3;
-
-const TODO_MATRIX_COLS = 2;
-
-const TODO_MATRIX_SIZE = 3;
-
-const TODO_MATRIX_GAP = 1;
-
-const pendingPattern: Frame = [
-  [0, 0],
-  [0, 0],
-  [0, 0],
-];
-
-const completedPattern: Frame = [
-  [1, 1],
-  [1, 1],
-  [1, 1],
-];
-
-const cancelledPattern: Frame = [
-  [0, 0],
-  [0, 0],
-  [0, 0],
-];
-
-const todoMatrixStaticProps = {
-  className: "inline-flex h-4 w-auto shrink-0 items-center justify-center",
-  cols: TODO_MATRIX_COLS,
-  gap: TODO_MATRIX_GAP,
-  rows: TODO_MATRIX_ROWS,
-  size: TODO_MATRIX_SIZE,
-};
+// One timeline row: a 16px line plus the 10px gap to the next row.
+const TODO_ROW_PITCH_PX = 26;
 
 export function AgentTodoPanel({
   todos,
@@ -71,55 +37,75 @@ export function AgentTodoPanel({
     todos.find((todo) => todo.status === "in_progress") ??
     todos.find((todo) => todo.status === "pending");
 
-  const headerLabel = expanded
-    ? `Tasks ${completedCount}/${todos.length}`
-    : (runningTodo?.content ?? `Tasks ${completedCount}/${todos.length}`);
+  const position = runningTodo
+    ? todos.indexOf(runningTodo) + 1
+    : completedCount;
 
-  const list = (
-    <ul className={cn("space-y-1.5", stack ? "pr-3 pb-2.5 pl-7" : "mt-1")}>
-      {todos.map((todo, index) => (
-        <TodoRow index={index} key={todo.id} todo={todo} />
-      ))}
-    </ul>
+  const reachedIndex = todos.findLastIndex(
+    (todo) => todo.status === "completed" || todo.status === "in_progress"
   );
 
+  // The composer covers the bottom 8px of a stacked panel.
   const header = (
     <button
-      aria-expanded={expanded}
+      aria-expanded={false}
       className={cn(
-        "flex w-full items-center gap-1.5 text-left text-muted-foreground text-xs transition-colors hover:text-foreground",
-        stack ? "px-3 py-1.5" : "mb-0.5"
+        "flex w-full items-center gap-2 text-left text-foreground text-xs leading-4",
+        stack && "pt-[9px] pr-3 pb-[17px] pl-3.5"
       )}
-      onClick={() => setExpanded((current) => !current)}
+      onClick={() => setExpanded(true)}
       type="button"
     >
-      <ArrowDown01Icon
-        aria-hidden="true"
-        className={cn(
-          "size-3.5 shrink-0 transition-transform duration-200",
-          !expanded && "-rotate-90"
-        )}
-      />
-      {!expanded && runningTodo?.status === "in_progress" ? (
-        <TodoStatusIcon status="in_progress" />
-      ) : (
-        <ListViewIcon aria-hidden="true" className="size-3.5 shrink-0" />
-      )}
-      <span
-        className={cn(
-          "min-w-0 flex-1 truncate transition-opacity duration-200",
-          expanded && "tabular-nums"
-        )}
-      >
-        {headerLabel}
+      <TodoProgressRing completed={completedCount} total={todos.length} />
+      <span className="min-w-0 flex-1 truncate font-medium">
+        {runningTodo?.content ?? "Tasks"}
       </span>
+      <span className="shrink-0 text-muted-foreground tabular-nums">
+        {position} of {todos.length}
+      </span>
+      <TodoChevron className="rotate-180" />
     </button>
   );
 
-  const expandableList = (
-    <div className="todo-panel-expand" data-expanded={expanded}>
-      <div className="todo-panel-expand-inner overflow-hidden pb-1.5">
-        {list}
+  const timeline = (
+    <div
+      className="todo-panel-expand"
+      data-expanded={expanded}
+      inert={!expanded}
+    >
+      <div className="todo-panel-expand-inner overflow-hidden">
+        <div
+          className={cn("relative", stack && "pt-3.5 pr-3.5 pb-[22px] pl-4")}
+        >
+          <button
+            aria-expanded
+            aria-label="Collapse tasks"
+            className={cn(
+              "absolute z-10 flex size-4 items-center justify-center",
+              stack ? "top-3.5 right-3" : "top-0 right-0"
+            )}
+            onClick={() => setExpanded(false)}
+            type="button"
+          >
+            <TodoChevron />
+          </button>
+          <ol className="relative flex flex-col gap-2.5 pr-6 text-xs leading-4">
+            <span
+              aria-hidden="true"
+              className="absolute top-2 bottom-2 left-[7px] w-px bg-border"
+            />
+            {reachedIndex > 0 ? (
+              <span
+                aria-hidden="true"
+                className="absolute top-2 left-[7px] w-px bg-foreground"
+                style={{ height: reachedIndex * TODO_ROW_PITCH_PX }}
+              />
+            ) : null}
+            {todos.map((todo, index) => (
+              <TodoRow index={index} key={todo.id} todo={todo} />
+            ))}
+          </ol>
+        </div>
       </div>
     </div>
   );
@@ -131,8 +117,8 @@ export function AgentTodoPanel({
           aria-label="Agent task plan"
           className={composerShelfPanelClass(stackEdge)}
         >
-          {header}
-          {expandableList}
+          {expanded ? null : header}
+          {timeline}
         </aside>
       </div>
     );
@@ -147,8 +133,8 @@ export function AgentTodoPanel({
           : "mb-3 rounded-xl border border-border/80 bg-card px-4 py-3 shadow-sm"
       )}
     >
-      {header}
-      {expandableList}
+      {expanded ? null : header}
+      {timeline}
     </aside>
   );
 }
@@ -156,18 +142,17 @@ export function AgentTodoPanel({
 function TodoRow({ todo, index }: { todo: AgentTodo; index: number }) {
   return (
     <li
-      className="todo-item-enter flex min-w-0 items-center gap-2 pl-1 text-xs leading-none"
+      className="todo-item-enter relative flex min-w-0 items-center gap-2.5"
       style={{ animationDelay: `${index * 100}ms` }}
     >
-      <TodoStatusIcon key={todo.status} status={todo.status} />
+      <TodoStatusDot status={todo.status} />
       <span
         className={cn(
           "min-w-0 truncate transition-colors duration-300",
-          todo.status === "completed" || todo.status === "cancelled"
-            ? "text-muted-foreground"
-            : todo.status === "in_progress"
-              ? "todo-shimmer-text text-foreground"
-              : "text-muted-foreground"
+          todo.status === "in_progress"
+            ? "todo-shimmer-text font-medium text-foreground"
+            : "text-muted-foreground",
+          todo.status === "cancelled" && "line-through"
         )}
       >
         {todo.content}
@@ -176,53 +161,95 @@ function TodoRow({ todo, index }: { todo: AgentTodo; index: number }) {
   );
 }
 
-function TodoStatusIcon({ status }: { status: AgentTodo["status"] }) {
-  switch (status) {
-    case "in_progress":
-      return (
-        <Matrix
-          {...todoMatrixStaticProps}
-          ariaLabel="In progress"
-          fps={4}
-          frames={snake3x2}
-        />
-      );
-    case "completed":
-      return (
-        <Matrix
-          {...todoMatrixStaticProps}
-          ariaLabel="Completed"
-          palette={{
-            off: "hsl(142 76% 10%)",
-            on: "hsl(142 76% 36%)",
-          }}
-          pattern={completedPattern}
-        />
-      );
-    case "cancelled":
-      return (
-        <Matrix
-          {...todoMatrixStaticProps}
-          ariaLabel="Cancelled"
-          palette={{
-            off: "var(--muted-foreground)",
-            on: "var(--muted-foreground)",
-          }}
-          pattern={cancelledPattern}
-        />
-      );
-    default:
-      return (
-        <Matrix
-          {...todoMatrixStaticProps}
-          ariaLabel="Pending"
-          brightness={0.55}
-          palette={{
-            off: "var(--muted-foreground)",
-            on: "var(--muted-foreground)",
-          }}
-          pattern={pendingPattern}
-        />
-      );
+function TodoStatusDot({ status }: { status: AgentTodo["status"] }) {
+  if (status === "completed") {
+    return (
+      <span className="flex size-[15px] shrink-0 items-center justify-center rounded-full bg-foreground text-background">
+        <svg
+          aria-label="Completed"
+          fill="none"
+          height="9"
+          role="img"
+          stroke="currentColor"
+          strokeWidth="2"
+          viewBox="0 0 12 12"
+          width="9"
+        >
+          <path d="M2.5 6.2l2.3 2.3 4.7-5" />
+        </svg>
+      </span>
+    );
   }
+
+  if (status === "in_progress") {
+    return (
+      <span
+        aria-label="In progress"
+        className="flex size-[15px] shrink-0 items-center justify-center rounded-full border-2 border-primary bg-card"
+        role="img"
+      >
+        <span className="size-[5px] rounded-full bg-primary" />
+      </span>
+    );
+  }
+
+  return (
+    <span
+      aria-label={status === "cancelled" ? "Cancelled" : "Pending"}
+      className="size-[15px] shrink-0 rounded-full border-[1.5px] border-neutral-300 bg-card dark:border-border"
+      role="img"
+    />
+  );
+}
+
+function TodoProgressRing({
+  completed,
+  total,
+}: {
+  completed: number;
+  total: number;
+}) {
+  return (
+    <svg
+      aria-label={`${completed} of ${total} done`}
+      className="shrink-0"
+      fill="none"
+      height="16"
+      role="img"
+      strokeWidth="2"
+      viewBox="0 0 16 16"
+      width="16"
+    >
+      <circle className="stroke-border" cx="8" cy="8" r="6" />
+      {completed > 0 ? (
+        <circle
+          className="stroke-primary"
+          cx="8"
+          cy="8"
+          pathLength="100"
+          r="6"
+          strokeDasharray={`${(completed / total) * 100} 100`}
+          strokeLinecap="round"
+          transform="rotate(-90 8 8)"
+        />
+      ) : null}
+    </svg>
+  );
+}
+
+function TodoChevron({ className }: { className?: string }) {
+  return (
+    <svg
+      aria-hidden="true"
+      className={cn("shrink-0 text-muted-foreground", className)}
+      fill="none"
+      height="14"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      viewBox="0 0 14 14"
+      width="14"
+    >
+      <path d="M3.5 5.5l3.5 3.5 3.5-3.5" />
+    </svg>
+  );
 }

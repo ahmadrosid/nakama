@@ -206,11 +206,6 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
       return;
     }
 
-    if (isThread && groupDecision?.reason === "claim-thread") {
-      await trackOwnedThread(channelId);
-      debugLog(`[discord] claimed thread ${channelId}`);
-    }
-
     const resolvedParentId = isThread
       ? await resolveThreadParentChannelId(message)
       : undefined;
@@ -266,6 +261,12 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
 
     if (!isAuthorized) {
       return;
+    }
+
+    // After auth: a user the bot ignores must not make the thread bot-owned.
+    if (isThread && groupDecision?.reason === "claim-thread") {
+      await trackOwnedThread(channelId);
+      debugLog(`[discord] claimed thread ${channelId}`);
     }
 
     await inheritThreadOrg(channelOrgKey, parentOrgKey);

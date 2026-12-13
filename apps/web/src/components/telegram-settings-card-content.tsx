@@ -208,7 +208,7 @@ function TelegramAccessRequests() {
   }
 
   return (
-    <div className="divide-y divide-border">
+    <div className="divide-y divide-border dark:divide-border/40">
       <h3 className="px-4 py-3 font-medium text-sm">Asking for access</h3>
       {requests.map((request) => (
         <div
@@ -465,7 +465,9 @@ function TelegramConnectionStatus({
     <div
       className={cn(
         "flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-5 py-4",
-        running ? "border-border bg-card" : "border-amber-500/30 bg-amber-500/5"
+        running
+          ? "border-border dark:border-border/40 bg-sidebar"
+          : "border-amber-500/30 bg-amber-500/5"
       )}
     >
       <div className="flex items-center gap-3">
@@ -729,8 +731,8 @@ export function TelegramSettingsCardContent({
       >
         {workerActions}
       </TelegramConnectionStatus>
-      <Card className="w-full overflow-hidden shadow-none">
-        <CardContent className="divide-y divide-border p-0">
+      <Card className="w-full overflow-hidden border-border dark:border-border/40 bg-sidebar shadow-none">
+        <CardContent className="divide-y divide-border dark:divide-border/40 p-0">
           <TelegramInviteLink />
           <TelegramAccessRequests />
           {allowedUsersPanel}

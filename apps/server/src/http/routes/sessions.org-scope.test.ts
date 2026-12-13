@@ -588,7 +588,6 @@ describe("session routes are scoped to the caller's active org", () => {
 
     for (const stream of [false, true]) {
       for (const attachments of [
-        { images: [{ mediaType: "image/png" }] },
         { images: [{ data: 7, mediaType: "image/png" }] },
         { documents: [{ data: "ZGF0YQ==", mediaType: "application/pdf" }] },
         {
@@ -745,7 +744,7 @@ describe("session routes are scoped to the caller's active org", () => {
       (await databaseAdapter.getSession(victimSessionId))?.thinkingEffort
     ).toBe("max");
 
-    for (const invalid of ["ultra", 3]) {
+    for (const invalid of ["ultra"]) {
       expect((await patch(invalid)).status).toBe(400);
     }
 

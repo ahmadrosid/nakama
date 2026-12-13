@@ -45,8 +45,8 @@ export function BrowserSessionsCard() {
   const sessions = sessionsQuery.data?.sessions ?? [];
 
   return (
-    <Card className="w-full shadow-none">
-      <CardContent className="divide-y divide-border p-0">
+    <Card className="w-full border-border dark:border-border/40 dark:bg-sidebar shadow-none">
+      <CardContent className="divide-y divide-border dark:divide-border/40 p-0">
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div className="min-w-0 space-y-0.5">
             <p className="text-foreground text-sm">Active sessions</p>
@@ -134,8 +134,8 @@ export function ComputersCard() {
   const computers = computersQuery.data?.computers ?? [];
 
   return (
-    <Card className="w-full shadow-none">
-      <CardContent className="divide-y divide-border p-0">
+    <Card className="w-full border-border dark:border-border/40 dark:bg-sidebar shadow-none">
+      <CardContent className="divide-y divide-border dark:divide-border/40 p-0">
         <div className="space-y-0.5 px-4 py-3">
           <p className="font-medium text-foreground text-sm">Computers</p>
           {error ? (
@@ -223,7 +223,7 @@ export function NakamaCloudCard() {
   const who = [status.account, status.orgName].filter(Boolean).join(" · ");
 
   return (
-    <Card className="w-full shadow-none">
+    <Card className="w-full border-border dark:border-border/40 dark:bg-sidebar shadow-none">
       <CardContent className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
         <div className="min-w-0 space-y-0.5">
           <p className="font-medium text-foreground text-sm">

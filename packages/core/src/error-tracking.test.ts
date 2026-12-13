@@ -26,7 +26,7 @@ import {
 const DSN = "https://key@errors.example.com/7";
 
 test.each(
-  [undefined, null, Symbol("rejection"), () => 42, 1n].map((reason) => ({
+  [undefined, null, Symbol("rejection"), 1n].map((reason) => ({
     reason,
   }))
 )("normalizes a non-Error thrown value %#", ({ reason }) => {

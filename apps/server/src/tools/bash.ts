@@ -189,13 +189,15 @@ export async function runBash(
       ).resolved
     : workspaceRoot;
 
-  refuseNakamaStateAccess(command, cwd, [
-    workspaceRoot,
-    getProfileSoulDir(orgId, profileId),
-  ]);
-
   const timeoutMs = readTimeout(input.timeoutMs);
   const env = input.env ?? {};
+
+  refuseNakamaStateAccess(
+    command,
+    cwd,
+    [workspaceRoot, getProfileSoulDir(orgId, profileId)],
+    env
+  );
 
   return runShellCommand(command, cwd, timeoutMs, env, {
     codingAgentMode,
@@ -212,155 +214,1244 @@ const NAKAMA_SECRET_FILE_PATTERN =
 const NAKAMA_STATE_PATTERN =
   /\.(?:sqlite3?|db|ini|key)\b|\bsqlite3\b|token|\/auth\b/i;
 
-const SHELL_WORD_DELIMITER = /[\s;|&<>()`]+/;
-
 const OTHER_WORKSPACE_REFUSAL =
   "Refused: this command reaches into Nakama's org data outside this profile's workspace. Bash can only read this profile's own files. Use the Nakama tools assigned to this profile for anything else.";
 
 const NAKAMA_STATE_REFUSAL =
   "Refused: this command reads Nakama's internal state (local auth token, config.ini, credential keys, or server SQLite databases). The bash tool cannot call the Nakama API or read its databases. Use the Nakama tools assigned to this profile; if no tool fits, tell the user what is missing.";
 
+const UNRESOLVED_COMMAND_REFUSAL =
+  "Refused: this command uses eval, a directory change or source outside this profile's workspace, or dynamic shell expansion that the bash gate cannot resolve safely. Use literal workspace paths or the Nakama tools assigned to this profile.";
+
+/** Run a string as shell code, or change shell state the gate cannot follow. */
+const REFUSED_CMD_RE = /^(?:eval|builtin|let|enable|coproc)$/;
+
+const SHELL_NAME_RE = /^(?:sh|bash|zsh|dash|ksh|ash)$/;
+
+/** Commands the gate follows by name, so a word that can name several is refused. */
+const TRACKED_CMD_RE =
+  /^(?:cd|pushd|popd|source|\.|trap|command|exec|export|unset|read|mapfile|readarray|getopts|local|declare|typeset|readonly|printf|env)$/;
+
+/** Commands that print or compare their arguments and never open them as paths. */
+const LOOSE_CMD_RE =
+  /^(?:echo|printf|test|\[|\[\[|true|false|:|export|sleep|exit|return|kill|wait|seq|basename|dirname)$/;
+
+/** Commands that run another command, which can be a shell. */
+const WRAPPER_CMD_RE =
+  /^(?:env|xargs|timeout|nice|ionice|nohup|setsid|stdbuf|sudo|doas|find)$/;
+
+const MESSAGE_FLAG_RE = /^(?:-m|--message|-b|--body|-t|--title)$/;
+
+/** A changed value here changes how bash reads paths the gate already resolved. */
+const PROTECTED_VAR_RE = /^(?:HOME|PWD|CDPATH|IFS)$/;
+
+/** Bash or the login profile sets these, so the spawn env value is not the shell value. */
+const SHELL_MANAGED_VAR_RE =
+  /^(?:_|PWD|OLDPWD|SHLVL|PATH|IFS|NAKAMA_TOOL_PATH|BASH.*)$/;
+
+const ASSIGN_WORD_RE = /^[A-Za-z_]\w*(?:\[[^\]]*\])?\+?=/;
+
+const NAME_RE = /^[A-Za-z_]\w*$/;
+
+const INT_RE = /^\s*(?:-?\d+)?\s*$/;
+
+const BREAK_WORD_RE =
+  /^(?:then|do|else|elif|fi|done|esac|if|while|until|case|in|[{}]|!|time|nohup)$/;
+
+const OP_RE =
+  /^(?:\d*[<>]\(|\d*(?:<<<|<<-|<<|>>|<>|<&|>&|[<>])|&>>|&>|&&|\|\||\|&|;;|[;|&()\n])/;
+
+const DOUBLE_DOT_RE = /(?:^|[\\/])\.\.(?:$|[\\/])/;
+
+interface GateState {
+  blockDepth: number;
+  caseDepth: number;
+  condOpen: boolean;
+  cwds: string[];
+  globVars: Set<string>;
+  hasFunction: boolean;
+  numVars: Set<string>;
+  parenDepth: number;
+  vars: Map<string, string[] | null>;
+  visited: Set<string>;
+}
+
 /**
- * Defense in depth, not a sandbox: refuse commands that name Nakama's secret
- * files or reach into the config dir for credentials and databases. Profile
- * workspaces under the config dir stay usable.
+ * Defense in depth, not a sandbox: refuse Nakama secret files, config-dir
+ * state access, workspace escapes, and dynamic expansion in path positions.
  */
 function refuseNakamaStateAccess(
   command: string,
   cwd: string,
-  workspaceDirs: string[]
-): void {
-  // Fold quoting, backslashes, and ${VAR} into one shape before matching.
-  const normalized = command
-    .replaceAll("\\", "/")
-    .replace(/["']/g, "")
-    .replace(/\$\{(\w+)\}/g, "$$$1");
-
-  if (NAKAMA_SECRET_FILE_PATTERN.test(normalized)) {
-    throw new Error(NAKAMA_STATE_REFUSAL);
-  }
-
-  if (
-    NAKAMA_STATE_PATTERN.test(normalized) &&
-    reachesNakamaConfigDir(normalized, cwd, workspaceDirs)
-  ) {
-    throw new Error(NAKAMA_STATE_REFUSAL);
-  }
-
-  // Other orgs' and profiles' files hold no secret-shaped name, so the
-  // pattern gate above never sees them. Anything under orgs/ outside this
-  // profile's workspace is refused.
-  if (reachesNakamaConfigDir(normalized, cwd, workspaceDirs, "orgs")) {
-    throw new Error(OTHER_WORKSPACE_REFUSAL);
-  }
-}
-
-function reachesNakamaConfigDir(
-  command: string,
-  cwd: string,
   workspaceDirs: string[],
-  subdir = ""
-): boolean {
+  env: Record<string, string> = {}
+): void {
+  // Bash gets the merged env, so the gate binds the same keys and values.
+  const spawnEnv = mergeCodingAgentSpawnEnv(getToolExecutionEnv(), env);
+
+  if (spawnEnv.CDPATH?.trim()) {
+    throw new Error(UNRESOLVED_COMMAND_REFUSAL);
+  }
+
   const configDir = path.resolve(getUserConfigDir());
   const configRoots = [configDir, resolveWithRealpath(configDir)];
-  const scopes = configRoots.map((root) => path.join(root, subdir));
+  const homeDir = spawnEnv.HOME ? path.resolve(spawnEnv.HOME) : homedir();
+  const initialCwd = path.resolve(cwd);
 
-  const exemptDirs = workspaceDirs
-    .flatMap((dir) => [path.resolve(dir), resolveWithRealpath(dir)])
-    .filter((dir) =>
-      configRoots.some((root) => isInsideDir(dir, root) && dir !== root)
-    );
+  const wsDirs = workspaceDirs.flatMap((d) => [
+    path.resolve(d),
+    resolveWithRealpath(d),
+  ]);
 
-  // With a subdir, a parent of it inside the config dir counts too:
-  // `grep -r x ~/.nakama` reads orgs/.
-  const reachesState = (target: string) =>
-    configRoots.some((root) => isInsideDir(target, root)) &&
-    scopes.some(
-      (scope) =>
-        isInsideDir(target, scope) ||
-        (subdir !== "" && isInsideDir(scope, target))
-    ) &&
-    !exemptDirs.some((dir) => isInsideDir(target, dir));
+  const exemptDirs = wsDirs.filter((d) =>
+    configRoots.some((r) => isInsideDir(d, r) && d !== r)
+  );
 
-  const homeRelative = path
-    .relative(homedir(), configDir)
-    .replaceAll("\\", "/");
+  const inOpenConfig = (target: string) =>
+    configRoots.some((r) => isInsideDir(target, r)) &&
+    !exemptDirs.some((d) => isInsideDir(target, d));
 
-  const prefixes = new Map<string, string>([["$NAKAMA_CONFIG_DIR", configDir]]);
+  const orgsScopes = configRoots.map((r) => path.join(r, "orgs"));
+  const orgsSegs = orgsScopes.map(pathSegments);
+  const rootSegs = configRoots.map(pathSegments);
 
-  for (const root of configRoots) {
-    prefixes.set(root.replaceAll("\\", "/"), root);
-  }
+  const prefixes = [
+    "$NAKAMA_CONFIG_DIR",
+    ...configRoots.map((r) => r.replaceAll("\\", "/")),
+    ...[homedir(), homeDir].flatMap((b) => {
+      const r = path.relative(b, configDir).replaceAll("\\", "/");
 
-  if (homeRelative && !homeRelative.startsWith("..")) {
-    for (const home of ["~", "$HOME"]) {
-      prefixes.set(`${home}/${homeRelative}`, configDir);
+      return r && !r.startsWith("..") ? [`~/${r}`, `$HOME/${r}`] : [];
+    }),
+  ];
+
+  const configPathRe = new RegExp(
+    `(?:${[...new Set(prefixes)].map(escapeRegExpChar).join("|")})(/[^\\s;|&<>()\`"']*)?(?=$|[\\s;|&<>()\`"'])`,
+    "g"
+  );
+
+  let subDepth = 0;
+  let reachesConfig = false;
+  let sawStatePattern = false;
+
+  let st: GateState = {
+    blockDepth: 0,
+    caseDepth: 0,
+    condOpen: false,
+    cwds: [initialCwd],
+    globVars: new Set(),
+    hasFunction: false,
+    numVars: new Set(),
+    parenDepth: 0,
+    vars: new Map(),
+    visited: new Set([initialCwd]),
+  };
+
+  const setVar = (
+    name: string,
+    values: string[] | null,
+    glob = false,
+    numeric = false
+  ) => {
+    if (PROTECTED_VAR_RE.test(name)) {
+      throw new Error(UNRESOLVED_COMMAND_REFUSAL);
     }
-  }
 
-  for (const [prefix, root] of prefixes) {
-    let index = command.indexOf(prefix);
+    st.vars.set(name, values);
+    st.globVars[glob ? "add" : "delete"](name);
+    st.numVars[numeric ? "add" : "delete"](name);
+  };
 
-    while (index !== -1) {
-      const rest = command.slice(index + prefix.length);
-      const tail = rest.split(SHELL_WORD_DELIMITER)[0] ?? "";
+  const checkPath = (target: string) => {
+    if (!inOpenConfig(target)) {
+      return;
+    }
+
+    // Include configDir itself because `ls ~/.nakama` or `grep -r x ~/.nakama` reads orgs/.
+    if (
+      orgsScopes.some((o) => isInsideDir(target, o) || isInsideDir(o, target))
+    ) {
+      throw new Error(OTHER_WORKSPACE_REFUSAL);
+    }
+
+    reachesConfig = true;
+  };
+
+  const checkLiteral = (text: string) => {
+    const norm = text.replaceAll("\\", "/");
+
+    if (NAKAMA_SECRET_FILE_PATTERN.test(norm)) {
+      throw new Error(NAKAMA_STATE_REFUSAL);
+    }
+
+    sawStatePattern ||= NAKAMA_STATE_PATTERN.test(norm);
+
+    for (const m of norm.matchAll(configPathRe)) {
+      checkPath(path.join(configDir, m[1] ?? ""));
+    }
+  };
+
+  const checkCandidate = (value: string, hasGlob: boolean) => {
+    checkLiteral(value);
+    const exp = expandHomePrefix(value, homeDir);
+
+    for (const alt of hasGlob && hasGlobChars(exp)
+      ? expandBraces(exp)
+      : [exp]) {
+      if (alt !== exp) {
+        checkLiteral(alt);
+      }
+
+      for (const dir of st.cwds) {
+        const p = path.resolve(dir, alt);
+
+        if (!(hasGlob && hasGlobChars(alt))) {
+          checkPath(p);
+        } else if (
+          orgsSegs.some((s) => globWordReachesScope(p, s, exemptDirs))
+        ) {
+          throw new Error(OTHER_WORKSPACE_REFUSAL);
+        } else if (
+          rootSegs.some((s) => globWordReachesScope(p, s, exemptDirs))
+        ) {
+          // The state patterns test literal text, so `config.in[i]` slips past them.
+          throw new Error(NAKAMA_STATE_REFUSAL);
+        }
+      }
+    }
+  };
+
+  const isWsPath = (raw: string, mode: "exact" | "glob") => {
+    if (!raw || /^~[^/]/.test(raw)) {
+      return false;
+    }
+
+    const exp = expandHomePrefix(raw, homeDir);
+
+    return (mode === "glob" ? expandBraces(exp) : [exp]).every((alt) =>
+      st.cwds.every((dir) => {
+        const p = path.resolve(dir, alt);
+
+        return mode === "exact"
+          ? wsDirs.some((d) => isInsideDir(p, d)) && !inOpenConfig(p)
+          : isPathPinnedToDirs(p, wsDirs);
+      })
+    );
+  };
+
+  // Bash evaluates a variable's text again in arithmetic, so each name must hold a number.
+  const checkArith = (inner: string) => {
+    const text = inner
+      .replace(/\$[#?]/g, "0")
+      .replace(/\$\{?([A-Za-z_]\w*)\}?/g, " $1 ");
+
+    if (!/^[\w\s+\-*/%<>=!&|^~?:,()]*$/.test(text)) {
+      throw new Error(UNRESOLVED_COMMAND_REFUSAL);
+    }
+
+    for (const [name] of text.matchAll(/(?<!\w)[A-Za-z_]\w*/g)) {
+      const bound = st.vars.get(name);
 
       if (
-        (tail === "" || tail.startsWith("/")) &&
-        reachesState(path.join(root, tail))
+        st.vars.has(name) &&
+        !st.numVars.has(name) &&
+        !bound?.every((v) => INT_RE.test(v))
       ) {
-        return true;
+        throw new Error(UNRESOLVED_COMMAND_REFUSAL);
       }
-
-      index = command.indexOf(prefix, index + prefix.length);
-    }
-  }
-
-  // Globs never match the literal prefixes above: the shell expands
-  // `~/.nak?ma/config.ini`, a glob inside a variable assignment, a bracket
-  // expression, or a brace list only at command time. Substitute the
-  // assignments this command makes, expand brace alternatives, resolve the
-  // word against the cwd (which folds `..`), then compare segment by segment
-  // against the scope root. A word pinned inside an exempt workspace keeps
-  // its trailing globs, so ordinary workspace globs still run.
-  const scopeSegments = pathSegments(path.join(configDir, subdir));
-  const assignments = collectShellAssignments(command);
-
-  for (const rawWord of command.split(SHELL_WORD_DELIMITER)) {
-    const word = rawWord.replace(/^\w+=/, "");
-    const substituted = substituteShellVars(word, assignments, configDir);
-
-    if (!hasGlobChars(substituted)) {
-      continue;
     }
 
-    for (const alternative of expandBraces(substituted)) {
-      const resolved = path.resolve(cwd, alternative);
+    for (const m of text.matchAll(
+      /([A-Za-z_]\w*)\s*(?:<<|>>|[-+*/%&|^])?=(?!=)|(?:\+\+|--)\s*([A-Za-z_]\w*)|([A-Za-z_]\w*)\s*(?:\+\+|--)/g
+    )) {
+      setVar(m[1] ?? m[2] ?? m[3] ?? "", null, false, true);
+    }
+  };
 
-      // A brace list can expand to a plain path (`~/.nak{ma,x}/...`), so those
-      // alternatives go through the literal containment check instead.
-      if (hasGlobChars(alternative)) {
-        if (globWordReachesScope(resolved, scopeSegments, exemptDirs)) {
-          return true;
+  // `${x@P}` runs the value as a prompt; subscripts and offsets are arithmetic.
+  const checkParamExpr = (expr: string) => {
+    const sub = /^[!#]?[A-Za-z_]\w*\[([^\]]*)\]/.exec(expr);
+
+    const slice =
+      /^!?(?:[A-Za-z_]\w*|[@*\d])(?:\[[^\]]*\])?:(?![-=+?])(.*)$/s.exec(expr);
+
+    if (
+      /@P$/.test(expr) ||
+      (sub && !/^(?:\d+|[@*])$/.test(sub[1] ?? "")) ||
+      (slice && !/^[\d\s:+\-*/()]*$/.test(slice[1] ?? ""))
+    ) {
+      throw new Error(UNRESOLVED_COMMAND_REFUSAL);
+    }
+  };
+
+  /** `loose` accepts a word the gate cannot resolve, for positions that are not paths. */
+  const resolveWord = (
+    raw: string,
+    mode: "arg" | "cmd" | "heredoc" | "raw" = "raw",
+    loose = false
+  ) => {
+    const isHeredoc = mode === "heredoc";
+    let inDq = isHeredoc;
+    let hasUnresolved = false;
+    let hasGlob = false;
+    let trailing = "";
+    let values = [""];
+
+    const addLit = (text: string, unquoted: boolean) => {
+      if (hasUnresolved) {
+        trailing += text;
+      } else {
+        hasGlob ||= unquoted && hasGlobChars(text);
+        values = values.map((v) => `${v}${text}`);
+      }
+    };
+
+    const markDyn = () => {
+      hasUnresolved = true;
+      trailing += " ";
+    };
+
+    for (let i = 0; i < raw.length; i += 1) {
+      const ch = raw[i]!;
+
+      if (!inDq && i === 0 && ch === "~" && raw[1] && raw[1] !== "/") {
+        markDyn();
+      } else if (ch === "'" && !inDq) {
+        const end = raw.indexOf("'", i + 1);
+        addLit(raw.slice(i + 1, end === -1 ? undefined : end), false);
+        i = end === -1 ? raw.length : end;
+      } else if (ch === '"' && !isHeredoc) {
+        inDq = !inDq;
+      } else if (ch === "\\") {
+        const next = raw[i + 1];
+
+        if (!isHeredoc && next === "\n") {
+          i += 1;
+        } else {
+          const esc =
+            !inDq ||
+            (!isHeredoc && next === '"') ||
+            (next !== undefined && /[$`\\]/.test(next));
+
+          addLit(esc ? (next ?? "\\") : "\\", false);
+          i += esc && next !== undefined ? 1 : 0;
         }
-      } else if (reachesState(resolved)) {
-        return true;
+      } else if (ch === "$" && raw.startsWith("((", i + 1)) {
+        const end = scanArith(raw, i + 3);
+        checkArith(raw.slice(i + 3, end - 2));
+        markDyn();
+        i = end - 1;
+      } else if (ch === "`" || (ch === "$" && raw[i + 1] === "(")) {
+        const bt = ch === "`";
+        const sub = scanSub(raw, i + (bt ? 1 : 2), bt ? "`" : ")", inDq);
+        const saved = st;
+
+        // A substitution is a subshell: nothing it sets comes back.
+        st = {
+          blockDepth: 0,
+          caseDepth: 0,
+          condOpen: false,
+          cwds: saved.cwds.slice(),
+          globVars: new Set(saved.globVars),
+          hasFunction: saved.hasFunction,
+          numVars: new Set(saved.numVars),
+          parenDepth: 0,
+          vars: new Map(saved.vars),
+          visited: new Set(saved.visited),
+        };
+
+        subDepth += 1;
+        checkCommand(sub.inner);
+        subDepth -= 1;
+        st = saved;
+        markDyn();
+        i = sub.nextIndex - 1;
+      } else if (ch === "$") {
+        const next = raw[i + 1] ?? "";
+
+        if (!inDq && next === "'") {
+          throw new Error(UNRESOLVED_COMMAND_REFUSAL);
+        } else if (!inDq && next === '"') {
+          inDq = true;
+          i += 1;
+        } else if (/^[{A-Za-z_$!?#*@0-9-]$/.test(next)) {
+          const sub = next === "{" ? scanSub(raw, i + 2, "}") : null;
+
+          const expr = sub
+            ? sub.inner
+            : (/^[A-Za-z_]\w*/.exec(raw.slice(i + 1))?.[0] ?? next);
+
+          i = (sub ? sub.nextIndex : i + 1 + expr.length) - 1;
+
+          if (/^[$!?#-]$/.test(expr)) {
+            addLit("0", false);
+          } else if (/^[0-9*@]$/.test(expr)) {
+            markDyn();
+          } else if (NAME_RE.test(expr)) {
+            const bound = expr === "PWD" ? st.cwds : st.vars.get(expr);
+
+            if (!bound) {
+              markDyn();
+            } else if (
+              !inDq &&
+              bound.some((v) => /\s/.test(v) && /[/\\~]|\.\./.test(v))
+            ) {
+              // Bash splits an unquoted value into words, each its own path.
+              for (const piece of bound.flatMap((v) => v.split(/\s+/))) {
+                checkCandidate(piece, true);
+              }
+
+              markDyn();
+            } else if (hasUnresolved) {
+              trailing += ` ${bound.join(" ")} `;
+            } else {
+              hasGlob ||=
+                st.globVars.has(expr) || (!inDq && bound.some(hasGlobChars));
+
+              values = values.flatMap((l) => bound.map((r) => `${l}${r}`));
+
+              if (
+                values.length > MAX_BRACE_ALTERNATIVES ||
+                values.some((v) => v.length > 8192)
+              ) {
+                throw new Error(NAKAMA_STATE_REFUSAL);
+              }
+            }
+          } else {
+            checkParamExpr(expr);
+            subDepth += 1;
+            resolveWord(expr, "heredoc");
+            subDepth -= 1;
+            markDyn();
+          }
+        } else {
+          addLit("$", !inDq);
+        }
+      } else {
+        addLit(ch, !inDq);
+      }
+    }
+
+    if (hasUnresolved) {
+      // Check the literal parts even when unresolved so secrets still get caught.
+      checkLiteral(`${values.join(" ")} ${trailing}`);
+
+      // Unknown text can hold `..` or an absolute path, so no literal prefix makes it safe.
+      if (!(loose || isHeredoc)) {
+        throw new Error(UNRESOLVED_COMMAND_REFUSAL);
+      }
+    }
+
+    for (const val of values) {
+      checkCandidate(val, hasGlob);
+    }
+
+    const keyMatch =
+      mode === "arg" && /^"?(?:--?[A-Za-z0-9_-]+|[A-Za-z_]\w*)=/.exec(raw);
+
+    if (keyMatch) {
+      resolveWord(
+        (raw.startsWith('"') ? '"' : "") + raw.slice(keyMatch[0].length),
+        "raw",
+        loose
+      );
+    }
+
+    return { hasGlob, hasUnresolved, values: hasUnresolved ? [] : values };
+  };
+
+  /** Refuse a shell that takes its code from `-c`, stdin or a dynamic option. */
+  const checkShellArgs = (args: string[], needsScript: boolean) => {
+    for (let j = 0; j < args.length; j += 1) {
+      const arg = unquoteWord(args[j]!);
+
+      if (/[$`]/.test(arg)) {
+        throw new Error(UNRESOLVED_COMMAND_REFUSAL);
+      }
+
+      if (!/^[-+]/.test(arg) || arg === "--version" || arg === "--help") {
+        return;
+      }
+
+      if (arg === "--") {
+        needsScript &&= j + 1 >= args.length;
+        break;
+      }
+
+      if (
+        /^[-+][A-Za-z]*[csi]/.test(arg) ||
+        /^--(?:rcfile|init-file)/.test(arg)
+      ) {
+        throw new Error(UNRESOLVED_COMMAND_REFUSAL);
+      }
+
+      j += /^[-+][A-Za-z]*[oO]$/.test(arg) ? 1 : 0;
+    }
+
+    if (needsScript) {
+      throw new Error(UNRESOLVED_COMMAND_REFUSAL);
+    }
+  };
+
+  /** `[[ a -eq b ]]` evaluates both operands as arithmetic; `-v x[i]` evaluates `i`. */
+  const checkCond = (words: string[]) => {
+    const res = words.map((w) => resolveWord(w, "raw", true));
+
+    words.forEach((w, j) => {
+      const isArith = /^-(?:eq|ne|lt|le|gt|ge)$/.test(w);
+
+      if (
+        (w === "-v" && /[[$`]/.test(words[j + 1] ?? "")) ||
+        (isArith &&
+          [res[j - 1], res[j + 1]].some(
+            (r) =>
+              !r || r.hasUnresolved || !r.values.every((v) => INT_RE.test(v))
+          ))
+      ) {
+        throw new Error(UNRESOLVED_COMMAND_REFUSAL);
+      }
+    });
+
+    st.condOpen = !words.includes("]]");
+  };
+
+  const checkSimple = (rawWords: string[], prevOp: string, nextOp: string) => {
+    let start = 0;
+
+    for (; start < rawWords.length; start += 1) {
+      const w = rawWords[start]!;
+
+      if (!BREAK_WORD_RE.test(w)) {
+        if (rawWords[start - 1] === "time" && w.startsWith("-")) {
+          continue;
+        }
+
+        break;
+      }
+
+      st.blockDepth += /^(?:if|case|while|until|\{)$/.test(w) ? 1 : 0;
+      st.blockDepth -= /^(?:fi|esac|done|\})$/.test(w) ? 1 : 0;
+      st.caseDepth += w === "case" ? 1 : 0;
+      st.caseDepth -= w === "esac" ? 1 : 0;
+    }
+
+    let words = rawWords.slice(start);
+
+    if (rawWords[start - 1] === "case" && words[0]) {
+      resolveWord(words[0], "raw", true);
+      const inAt = words.indexOf("in");
+      words = inAt === -1 ? [] : words.slice(inAt + 1);
+    }
+
+    if (words.length === 0) {
+      return;
+    }
+
+    if (st.condOpen) {
+      checkCond(words);
+
+      return;
+    }
+
+    // `pattern)` in a case block: matched as text, not run.
+    if (st.caseDepth > 0 && nextOp === ")" && st.parenDepth === 0) {
+      for (const w of words) {
+        resolveWord(w, "raw", true);
+      }
+
+      return;
+    }
+
+    if (words[0] === "function") {
+      st.hasFunction = true;
+
+      return;
+    }
+
+    // A value is known only when the assignment runs once, in this shell, in order.
+    const isCertain =
+      !st.hasFunction &&
+      st.blockDepth === 0 &&
+      st.parenDepth === 0 &&
+      (prevOp === ";" || prevOp === "\n") &&
+      !/^(?:\||\|&|&|\))$/.test(nextOp);
+
+    if (words[0] === "for" || words[0] === "select") {
+      st.blockDepth += 1;
+      const name = words[1];
+
+      if (name && NAME_RE.test(name)) {
+        const items =
+          words[2] === "in"
+            ? words.slice(3).map((w) => resolveWord(w, "raw", true))
+            : [];
+
+        const ok =
+          words[2] === "in" &&
+          items.every(
+            (r) =>
+              !r.hasUnresolved &&
+              (!r.hasGlob || r.values.every((v) => isWsPath(v, "glob")))
+          );
+
+        setVar(
+          name,
+          ok ? items.flatMap((r) => r.values) : null,
+          ok && items.some((r) => r.hasGlob)
+        );
+      }
+
+      return;
+    }
+
+    const assign = (raw: string, persist: boolean, isLast: boolean) => {
+      const m = /^([A-Za-z_]\w*)(\[[^\]]*\])?(\+?=)(.*)$/s.exec(raw);
+      const name = m?.[1];
+
+      if (
+        !name ||
+        (m[2] && !/^\[\d+\]$/.test(m[2])) ||
+        (!persist && name === "CDPATH")
+      ) {
+        throw new Error(UNRESOLVED_COMMAND_REFUSAL);
+      }
+
+      const r = resolveWord(m[4] ?? "", "raw", true);
+
+      if (persist) {
+        // `a[0]=`, `a+=` and `a=(...)` change the value in ways the gate does not model.
+        const ok =
+          isCertain &&
+          !m[2] &&
+          m[3] === "=" &&
+          !r.hasUnresolved &&
+          !(isLast && nextOp === "(");
+
+        setVar(name, ok ? r.values : null, ok && r.hasGlob);
+      }
+    };
+
+    const assignEnd = words.findIndex((w) => !ASSIGN_WORD_RE.test(w));
+
+    for (let i = 0; i < (assignEnd === -1 ? words.length : assignEnd); i += 1) {
+      assign(words[i]!, assignEnd === -1, i === words.length - 1);
+    }
+
+    if (assignEnd === -1) {
+      return;
+    }
+
+    let at = assignEnd;
+    let cmdRes = resolveWord(words[at]!, "cmd");
+
+    // `command` and `exec` run the next word in this shell, so read through them.
+    for (;;) {
+      const name = cmdRes.values.length === 1 ? cmdRes.values[0] : null;
+      const next = unquoteWord(words[at + 1] ?? "");
+
+      if (name === "command" && !/^-[vV]/.test(next)) {
+        at += 1;
+
+        while (/^(?:-p|--)$/.test(unquoteWord(words[at] ?? ""))) {
+          at += 1;
+        }
+      } else if (name === "exec" && !next.startsWith("-")) {
+        at += 1;
+      } else if (name === "exec") {
+        throw new Error(UNRESOLVED_COMMAND_REFUSAL);
+      } else {
+        break;
+      }
+
+      if (at >= words.length) {
+        return;
+      }
+
+      cmdRes = resolveWord(words[at]!, "cmd");
+    }
+
+    const args = words.slice(at + 1);
+    const plainArgs = args.map(unquoteWord);
+    const baseOf = (v: string) => path.posix.basename(v.replaceAll("\\", "/"));
+    const cmd = cmdRes.values.length === 1 ? cmdRes.values[0]! : null;
+    const cmdBase = cmd === null ? null : baseOf(cmd);
+
+    if (
+      cmdRes.values.some(
+        (v) =>
+          REFUSED_CMD_RE.test(v) ||
+          (cmdRes.values.length > 1 &&
+            (SHELL_NAME_RE.test(baseOf(v)) || TRACKED_CMD_RE.test(v)))
+      )
+    ) {
+      throw new Error(UNRESOLVED_COMMAND_REFUSAL);
+    }
+
+    if (cmdBase && SHELL_NAME_RE.test(cmdBase)) {
+      checkShellArgs(args, true);
+    }
+
+    if (cmdBase && WRAPPER_CMD_RE.test(cmdBase)) {
+      const shellAt = plainArgs.findIndex((a) => SHELL_NAME_RE.test(baseOf(a)));
+
+      if (
+        cmdBase === "env" &&
+        plainArgs.some((a) =>
+          /^-[A-Za-z]*[CS]|^--(?:chdir|split-string)/.test(a)
+        )
+      ) {
+        throw new Error(UNRESOLVED_COMMAND_REFUSAL);
+      }
+
+      if (shellAt !== -1) {
+        checkShellArgs(args.slice(shellAt + 1), cmdBase !== "find");
+      }
+    }
+
+    if (cmd === "popd" || (cmd === "pushd" && args.length === 0)) {
+      if (args.length > 0) {
+        throw new Error(UNRESOLVED_COMMAND_REFUSAL);
+      }
+
+      st.cwds = [...st.visited];
+
+      return;
+    }
+
+    if (cmd === "cd" || cmd === "pushd") {
+      let i = cmd === "cd" ? args.findIndex((a) => !/^-[LPe@]+$/.test(a)) : 0;
+      i = i === -1 ? args.length : i + (args[i] === "--" ? 1 : 0);
+      const r = i === args.length - 1 ? resolveWord(args[i]!) : null;
+
+      const dir =
+        i === args.length && cmd === "cd"
+          ? "~"
+          : r && !r.hasGlob && r.values.length === 1
+            ? r.values[0]!
+            : "";
+
+      const target = expandHomePrefix(dir, homeDir);
+
+      // A loop or a function body can repeat the step, so one `..` is not one level.
+      const repeats =
+        (st.hasFunction || st.blockDepth !== 0) &&
+        !path.isAbsolute(target) &&
+        DOUBLE_DOT_RE.test(target);
+
+      const next = st.cwds.map((d) => path.resolve(d, target));
+
+      // The config dir, and each dir above it that is not a workspace, stay closed.
+      if (
+        !dir ||
+        /^[-+]/.test(dir) ||
+        repeats ||
+        next.some(
+          (n) =>
+            inOpenConfig(n) ||
+            (configRoots.some((root) => isInsideDir(root, n)) &&
+              !wsDirs.some((d) => isInsideDir(n, d)))
+        )
+      ) {
+        throw new Error(UNRESOLVED_COMMAND_REFUSAL);
+      }
+
+      for (const n of next) {
+        st.visited.add(n);
+      }
+
+      st.cwds = [
+        ...new Set(
+          cmd === "cd" && isCertain && nextOp === "&&"
+            ? next
+            : [...next, ...st.cwds]
+        ),
+      ];
+
+      return;
+    }
+
+    if (cmd === "source" || cmd === ".") {
+      const idx = args[0] === "--" ? 1 : 0;
+      const r = args[idx] ? resolveWord(args[idx]!) : null;
+
+      if (
+        !r ||
+        r.values.length === 0 ||
+        r.values.some((v) => !isWsPath(v, r.hasGlob ? "glob" : "exact"))
+      ) {
+        throw new Error(UNRESOLVED_COMMAND_REFUSAL);
+      }
+
+      for (const arg of args.slice(idx + 1)) {
+        resolveWord(arg, "arg");
+      }
+
+      return;
+    }
+
+    if (cmd === "trap") {
+      const idx = plainArgs[0] === "--" ? 1 : 0;
+
+      // The action runs later in this shell, at a point the gate cannot place.
+      if (args[idx] && !plainArgs[idx]!.startsWith("-")) {
+        st.hasFunction = true;
+
+        for (const action of resolveWord(args[idx]!).values) {
+          checkCommand(action);
+        }
+      }
+
+      for (const arg of args.slice(idx + 1)) {
+        resolveWord(arg);
+      }
+
+      return;
+    }
+
+    if (cmd === "[[") {
+      checkCond(args);
+
+      return;
+    }
+
+    if (cmd && /^(?:local|declare|typeset|readonly)$/.test(cmd)) {
+      args.forEach((arg, j) => {
+        // `-i` makes each assignment arithmetic; `-n` makes the name an alias for another.
+        if (/^[-+][A-Za-z]*[in]/.test(plainArgs[j]!)) {
+          throw new Error(UNRESOLVED_COMMAND_REFUSAL);
+        }
+
+        if (ASSIGN_WORD_RE.test(arg)) {
+          assign(arg, true, j === args.length - 1);
+        } else if (NAME_RE.test(plainArgs[j]!)) {
+          setVar(plainArgs[j]!, null);
+        } else {
+          resolveWord(arg, "raw", true);
+        }
+      });
+
+      return;
+    }
+
+    if (cmd && /^(?:read|mapfile|readarray|getopts)$/.test(cmd)) {
+      args.forEach((arg, j) => {
+        resolveWord(arg, "raw", true);
+
+        if (plainArgs[j]!.includes("[")) {
+          throw new Error(UNRESOLVED_COMMAND_REFUSAL);
+        }
+
+        if (NAME_RE.test(plainArgs[j]!)) {
+          setVar(plainArgs[j]!, null);
+        }
+      });
+
+      for (const name of ["REPLY", "MAPFILE", "OPTARG", "OPTIND"]) {
+        setVar(name, null);
+      }
+
+      return;
+    }
+
+    if (cmd === "printf") {
+      const flagAt = plainArgs.findIndex((a) => a.startsWith("-v"));
+
+      const name =
+        flagAt === -1
+          ? ""
+          : plainArgs[flagAt]!.slice(2) || (plainArgs[flagAt + 1] ?? "");
+
+      if (NAME_RE.test(name)) {
+        setVar(name, null);
+      } else if (/[[$`]/.test(name)) {
+        throw new Error(UNRESOLVED_COMMAND_REFUSAL);
+      }
+    }
+
+    if (
+      cmd &&
+      /^(?:test|\[)$/.test(cmd) &&
+      plainArgs.some((a, j) => a === "-v" && /[[$`]/.test(args[j + 1] ?? ""))
+    ) {
+      throw new Error(UNRESOLVED_COMMAND_REFUSAL);
+    }
+
+    const loose = cmd !== null && LOOSE_CMD_RE.test(cmd);
+    const takesMessage = cmd === "git" || cmd === "gh";
+
+    args.forEach((arg, j) => {
+      if (cmd === "export" && ASSIGN_WORD_RE.test(arg)) {
+        assign(arg, true, j === args.length - 1);
+
+        return;
+      }
+
+      const isMessage =
+        takesMessage &&
+        (MESSAGE_FLAG_RE.test(plainArgs[j - 1] ?? "") ||
+          /^(?:--(?:message|body|title)=|-m.)/.test(plainArgs[j]!));
+
+      resolveWord(
+        arg,
+        cmd === "export" || cmd === "unset" ? "raw" : "arg",
+        loose || isMessage
+      );
+
+      if (cmd === "unset" && NAME_RE.test(arg)) {
+        setVar(arg, null);
+      }
+    });
+  };
+
+  const checkCommand = (text: string) => {
+    if (subDepth > 16) {
+      throw new Error(UNRESOLVED_COMMAND_REFUSAL);
+    }
+
+    const stripped = text.replaceAll("\\", "/").replace(/["']/g, "");
+
+    if (NAKAMA_SECRET_FILE_PATTERN.test(stripped)) {
+      throw new Error(NAKAMA_STATE_REFUSAL);
+    }
+
+    sawStatePattern ||= NAKAMA_STATE_PATTERN.test(stripped);
+
+    const heredocs: { dash: boolean; delim: string; quoted: boolean }[] = [];
+    let words: string[] = [];
+    let expectRedir = false;
+    let prevOp = ";";
+
+    const flush = (op: string) => {
+      if (words.length > 0) {
+        checkSimple(words, prevOp, op);
+
+        // A failed `cd` leaves the shell in any dir it was in before.
+        if (op !== "&&") {
+          st.cwds = [...st.visited];
+        }
+      }
+
+      words = [];
+      expectRedir = false;
+      prevOp = op;
+    };
+
+    for (let i = 0; i < text.length;) {
+      const rest = text.slice(i);
+      const skip = /^(?:[^\S\n]+|#[^\n]*)/.exec(rest);
+
+      if (skip) {
+        i += skip[0].length;
+        continue;
+      }
+
+      const op = OP_RE.exec(rest)?.[0];
+
+      if (op) {
+        if (op.length > 1 && op.endsWith("(")) {
+          throw new Error(UNRESOLVED_COMMAND_REFUSAL);
+        }
+
+        i += op.length;
+
+        if (op === "\n") {
+          flush("\n");
+
+          for (const doc of heredocs.splice(0)) {
+            const end = findHeredocEnd(text, i, doc.delim, doc.dash);
+            checkLiteral(end.body);
+
+            for (const line of doc.quoted ? [] : end.body.split("\n")) {
+              if (line.trim()) {
+                resolveWord(line, "heredoc");
+              }
+            }
+
+            i = end.nextIndex + (text[end.nextIndex] === "\n" ? 1 : 0);
+          }
+        } else if (/<<-?$/.test(op) && !op.endsWith("<<<")) {
+          const doc = readHeredocDelim(text, i);
+          heredocs.push({ ...doc, dash: op.endsWith("-") });
+          i = doc.nextIndex;
+        } else if (/^\d*[<>]|^&>/.test(op)) {
+          expectRedir = true;
+        } else if (op === "(") {
+          const emptyParens = /^[ \t]*\)/.exec(text.slice(i));
+
+          const defines =
+            emptyParens &&
+            !ASSIGN_WORD_RE.test(words[0] ?? "") &&
+            (words.length === 1 || words[0] === "function");
+
+          if (defines) {
+            st.hasFunction = true;
+            words = [];
+            i += emptyParens[0].length;
+          } else if (text[i] === "(") {
+            // `(( ... ))`: an arithmetic command, or the head of a C-style `for`.
+            const end = text.indexOf("))", i + 1);
+            const isFor = words.length === 1 && words[0] === "for";
+
+            if (end === -1) {
+              throw new Error(UNRESOLVED_COMMAND_REFUSAL);
+            }
+
+            if (isFor) {
+              st.blockDepth += 1;
+              words = [];
+            } else {
+              flush(";");
+            }
+
+            const inner = text.slice(i + 1, end);
+
+            for (const part of isFor ? inner.split(";") : [inner]) {
+              checkArith(part);
+            }
+
+            i = end + 2;
+          } else {
+            flush("(");
+            st.parenDepth += 1;
+          }
+        } else {
+          flush(op);
+          st.parenDepth -= op === ")" && st.parenDepth > 0 ? 1 : 0;
+        }
+
+        continue;
+      }
+
+      const end = scanSub(text, i, null).nextIndex;
+      const raw = text.slice(i, end);
+      i = end;
+
+      if (expectRedir) {
+        resolveWord(raw);
+        expectRedir = false;
+      } else if (raw === "{" && words[0] === "function") {
+        st.hasFunction = true;
+        words = [];
+      } else if (words.length > 0 && raw === "}") {
+        flush(";");
+        st.blockDepth -= 1;
+      } else {
+        words.push(raw);
+      }
+    }
+
+    flush(";");
+
+    // No newline after `<<EOF`: bash would read the body from text the gate did not see.
+    if (heredocs.length > 0) {
+      throw new Error(UNRESOLVED_COMMAND_REFUSAL);
+    }
+
+    if (sawStatePattern && reachesConfig) {
+      throw new Error(NAKAMA_STATE_REFUSAL);
+    }
+  };
+
+  for (const value of Object.values(env)) {
+    checkCandidate(value, false);
+  }
+
+  for (const [key, value] of Object.entries(spawnEnv)) {
+    if (NAME_RE.test(key) && !SHELL_MANAGED_VAR_RE.test(key)) {
+      st.vars.set(key, [value]);
+    }
+  }
+
+  // Unset in bash means empty, which moves a `$VAR/..` path to the root.
+  st.vars.set("HOME", spawnEnv.HOME ? [homeDir] : [homeDir, ""]);
+
+  if (!st.vars.has("NAKAMA_CONFIG_DIR")) {
+    st.vars.set("NAKAMA_CONFIG_DIR", [configDir, ""]);
+  }
+
+  // Quotes hide a glob from bash but not from `sh`, `python -c` or `find`, so
+  // check each path-shaped word of the raw text too.
+  const flat = command
+    .replaceAll("\\", "/")
+    .replace(/["']/g, "")
+    .replace(/\$\{?HOME\}?(?!\w)/g, () => homeDir)
+    .replace(/\$\{?NAKAMA_CONFIG_DIR\}?(?!\w)/g, () => configDir);
+
+  for (const rawWord of flat.split(/[\s;|&<>()`]+/)) {
+    const word = rawWord.replace(/^[\w-]+=/, "");
+
+    // `C:/...` is an absolute path on Windows.
+    if (
+      hasGlobChars(word) &&
+      (/^(?:[/~]|[A-Za-z]:\/)/.test(word) || word.includes(".."))
+    ) {
+      checkCandidate(word, true);
+    }
+  }
+
+  checkCommand(command);
+}
+
+function unquoteWord(word: string): string {
+  return word.replace(/["'\\]/g, "");
+}
+
+/** Index after the `))` that closes `$((` or `((`; `start` is the first inner char. */
+function scanArith(src: string, start: number): number {
+  let depth = 2;
+
+  for (let i = start; i < src.length; i += 1) {
+    depth += src[i] === "(" ? 1 : src[i] === ")" ? -1 : 0;
+
+    if (depth === 0) {
+      // `$((a) )` is a command substitution in bash, not arithmetic.
+      if (src[i - 1] !== ")") {
+        break;
+      }
+
+      return i + 1;
+    }
+  }
+
+  throw new Error(UNRESOLVED_COMMAND_REFUSAL);
+}
+
+/** The delimiter word after `<<`, read with the same quote rules as bash. */
+function readHeredocDelim(src: string, start: number) {
+  const from = start + (/^[ \t]*/.exec(src.slice(start))?.[0].length ?? 0);
+  const nextIndex = scanSub(src, from, null).nextIndex;
+  const raw = src.slice(from, nextIndex);
+
+  if (!raw || /[$`]/.test(raw)) {
+    throw new Error(UNRESOLVED_COMMAND_REFUSAL);
+  }
+
+  return {
+    delim: unquoteWord(raw),
+    nextIndex,
+    quoted: /["'\\]/.test(raw),
+  };
+}
+
+function findHeredocEnd(
+  src: string,
+  from: number,
+  delim: string,
+  dash: boolean
+) {
+  const tail = src.slice(from);
+
+  const m = new RegExp(
+    `^${dash ? "\\t*" : ""}${escapeRegExpChar(delim)}\\r?$`,
+    "m"
+  ).exec(tail);
+
+  if (!m) {
+    throw new Error(UNRESOLVED_COMMAND_REFUSAL);
+  }
+
+  return {
+    body: tail.slice(0, m.index),
+    nextIndex: from + m.index + m[0].length,
+  };
+}
+
+function scanSub(
+  src: string,
+  start: number,
+  close: ")" | "}" | "`" | null,
+  outerDq = false
+) {
+  if (close === "`") {
+    const m = /^(?:\\.|[^`\\])*`/s.exec(src.slice(start));
+
+    if (!m) {
+      throw new Error(UNRESOLVED_COMMAND_REFUSAL);
+    }
+
+    return {
+      inner: m[0]
+        .slice(0, -1)
+        .replace(outerDq ? /\\([$"`\\])/g : /\\([$`\\])/g, "$1"),
+      nextIndex: start + m[0].length,
+    };
+  }
+
+  const heredocs: { dash: boolean; delim: string }[] = [];
+  let depth = 1;
+  let inDq = false;
+
+  for (let i = start; i < src.length; i += 1) {
+    const ch = src[i]!;
+
+    if (!inDq && close === null && /[\s;|&()<>]/.test(ch)) {
+      if ((ch === "<" || ch === ">") && src[i + 1] === "(") {
+        throw new Error(UNRESOLVED_COMMAND_REFUSAL);
+      }
+
+      return { inner: "", nextIndex: i };
+    }
+
+    if (ch === "\\") {
+      i += 1;
+    } else if (ch === '"') {
+      inDq = !inDq;
+    } else if (!inDq && ch === "'") {
+      i = src.indexOf("'", i + 1);
+
+      if (i === -1) {
+        break;
+      }
+    } else if (ch === "`") {
+      i = scanSub(src, i + 1, "`", inDq).nextIndex - 1;
+    } else if (ch === "$" && src.startsWith("((", i + 1)) {
+      i = scanArith(src, i + 3) - 1;
+    } else if (
+      ch === "$" &&
+      (src[i + 1] === "(" || (close === null && src[i + 1] === "{"))
+    ) {
+      i = scanSub(src, i + 2, src[i + 1] === "(" ? ")" : "}").nextIndex - 1;
+    } else if (!inDq && close === ")" && src.startsWith("<<", i)) {
+      // A heredoc body is text: its quotes and parens do not count here.
+      if (src[i + 2] === "<") {
+        i += 2;
+      } else {
+        const dash = src[i + 2] === "-";
+        const doc = readHeredocDelim(src, i + (dash ? 3 : 2));
+        heredocs.push({ dash, delim: doc.delim });
+        i = doc.nextIndex - 1;
+      }
+    } else if (!inDq && ch === "\n" && heredocs.length > 0) {
+      for (const doc of heredocs.splice(0)) {
+        i = findHeredocEnd(src, i + 1, doc.delim, doc.dash).nextIndex;
+      }
+
+      i -= src[i] === "\n" ? 1 : 0;
+    } else if (!inDq && close && ch === (close === ")" ? "(" : "{")) {
+      depth += 1;
+    } else if (!inDq && close && ch === close) {
+      depth -= 1;
+
+      if (depth === 0) {
+        return { inner: src.slice(start, i), nextIndex: i + 1 };
       }
     }
   }
 
-  return command
-    .split(SHELL_WORD_DELIMITER)
-    .some(
-      (word) => word.includes("..") && reachesState(path.resolve(cwd, word))
-    );
+  if (close !== null) {
+    throw new Error(UNRESOLVED_COMMAND_REFUSAL);
+  }
+
+  return { inner: "", nextIndex: src.length };
 }
 
 function isInsideDir(target: string, dir: string): boolean {
   const relative = path.relative(comparablePath(dir), comparablePath(target));
 
-  return (
-    relative === "" || !(relative.startsWith("..") || path.isAbsolute(relative))
+  return !(
+    relative === ".." ||
+    relative.startsWith(`..${path.sep}`) ||
+    path.isAbsolute(relative)
   );
 }
 
@@ -511,68 +1602,9 @@ function escapeRegExpChar(ch: string): string {
   return ch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** `NAME=value` assignments this command makes, in order. */
-function collectShellAssignments(command: string): Map<string, string> {
-  const assignments = new Map<string, string>();
-
-  for (const word of command.split(SHELL_WORD_DELIMITER)) {
-    const match = /^([A-Za-z_]\w*)=(.*)$/.exec(word);
-
-    if (match?.[1] !== undefined) {
-      assignments.set(match[1], match[2] ?? "");
-    }
-  }
-
-  return assignments;
-}
-
-/**
- * Expand the variable references a later word may hide the config dir behind.
- * A name assigned earlier in the same command wins; the shorthands this gate
- * already knows stay expanded. Unknown names stay literal, which keeps the
- * comparison conservative.
- */
-function substituteShellVars(
-  word: string,
-  assignments: Map<string, string>,
-  configDir: string
-): string {
-  const withVars = word.replace(
-    /\$\{?([A-Za-z_]\w*)\}?/g,
-    (whole, name: string) => {
-      const assigned = assignments.get(name);
-
-      if (assigned !== undefined) {
-        return assigned;
-      }
-
-      if (name === "HOME") {
-        return homedir();
-      }
-
-      if (name === "NAKAMA_CONFIG_DIR") {
-        return configDir;
-      }
-
-      return whole;
-    }
-  );
-
-  return expandHomePrefix(withVars, configDir);
-}
-
-/** Expand the leading home and config-dir shorthands a glob word may hide behind. */
-function expandHomePrefix(word: string, configDir: string): string {
+function expandHomePrefix(word: string, homeDir: string): string {
   if (word === "~" || word.startsWith("~/")) {
-    return `${homedir()}${word.slice(1)}`;
-  }
-
-  if (word === "$HOME" || word.startsWith("$HOME/")) {
-    return `${homedir()}${word.slice("$HOME".length)}`;
-  }
-
-  if (word.startsWith("$NAKAMA_CONFIG_DIR")) {
-    return `${configDir}${word.slice("$NAKAMA_CONFIG_DIR".length)}`;
+    return `${homeDir}${word.slice(1)}`;
   }
 
   return word;
@@ -728,6 +1760,30 @@ function expandBraces(word: string): string[] {
   return current;
 }
 
+function isPathPinnedToDirs(resolvedPath: string, dirs: string[]): boolean {
+  const words = pathSegments(resolvedPath);
+
+  for (const dir of dirs) {
+    const dirSegments = pathSegments(dir);
+
+    if (dirSegments.length === 0 || words.length < dirSegments.length) {
+      continue;
+    }
+
+    let pinned = true;
+
+    for (let index = 0; pinned && index < dirSegments.length; index += 1) {
+      pinned = words[index] === dirSegments[index];
+    }
+
+    if (pinned) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 /**
  * True when the glob word can name the scope root or anything under it. A word
  * whose leading segments equal an exempt workspace path is pinned there, so
@@ -751,25 +1807,7 @@ function globWordReachesScope(
     }
   }
 
-  for (const dir of exemptDirs) {
-    const exemptSegments = pathSegments(dir);
-
-    if (exemptSegments.length === 0 || words.length < exemptSegments.length) {
-      continue;
-    }
-
-    let pinned = true;
-
-    for (let index = 0; pinned && index < exemptSegments.length; index += 1) {
-      pinned = words[index] === exemptSegments[index];
-    }
-
-    if (pinned) {
-      return false;
-    }
-  }
-
-  return true;
+  return !isPathPinnedToDirs(word, exemptDirs);
 }
 
 export function resolveHostBash(

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { NakamaApiError, type UserConfig } from "@nakama/core";
 import { createInMemoryDatabaseAdapter } from "@nakama/db";
-import { asTestFetch } from "../providers/test-helpers";
+import { asTestFetch, stubDnsLookup } from "../providers/test-helpers";
 import { AgentService } from "./agent-service";
 import {
   generateImageWithOpenAI,
@@ -67,6 +67,7 @@ describe("generateImageWithOpenAI request body", () => {
   ])(
     "$model at $size sends response_format $format and area $area",
     async ({ area, format, model, size }) => {
+      using _dns = stubDnsLookup();
       let body = "";
       const originalFetch = globalThis.fetch;
       globalThis.fetch = asTestFetch(async (_input, init) => {
@@ -101,6 +102,7 @@ describe("generateImageWithOpenAI request body", () => {
 
 describe("AgentService MiniMax image generation", () => {
   test("saves a MiniMax image model and generates through the MiniMax API", async () => {
+    using _dns = stubDnsLookup();
     const db = createInMemoryDatabaseAdapter();
     const tracker = new LlmUsageTracker(db);
     const config = minimaxConfig("minimax", "");

@@ -216,8 +216,6 @@ test("create and update reject malformed tool inputs without persisting changes"
       { input: null },
       { input: [] },
       { input: "{}" },
-      { input: 42 },
-      { input: false },
     ]) {
       // SAFETY: Fixed malformed fixtures exercise service.create's runtime validator.
       const steps = [

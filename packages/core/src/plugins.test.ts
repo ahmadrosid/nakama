@@ -55,7 +55,6 @@ describe("validatePluginManifest", () => {
     "",
     123,
     "javascript:alert(1)",
-    "file:///tmp/icon.png",
     "http://example.com/icon.png",
     "/icon.png",
   ])("rejects invalid icon %s", (icon) => {

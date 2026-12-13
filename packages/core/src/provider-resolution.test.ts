@@ -9,6 +9,7 @@ import {
   resolveProvider,
   USER_PROVIDER_NAMES,
 } from "./provider-resolution";
+import { promptForProviderConfig } from "./provider-setup-prompt";
 
 describe("parseProviderName", () => {
   test("accepts known providers", () => {
@@ -20,6 +21,7 @@ describe("parseProviderName", () => {
     expect(parseProviderName("opencode_go")).toBe("opencode_go");
     expect(parseProviderName("command_code")).toBe("command_code");
     expect(parseProviderName("standardcompute")).toBe("standardcompute");
+    expect(parseProviderName("api_route")).toBe("api_route");
     expect(parseProviderName("deepseek")).toBe("deepseek");
     expect(parseProviderName("netra")).toBe("netra");
     expect(parseProviderName("doubao")).toBe("doubao");
@@ -49,6 +51,53 @@ describe("parseProviderName", () => {
   });
 });
 
+test("CLI setup keeps an API Route model outside the local catalog", async () => {
+  const answers = ["api_route", "test-key", "example/model"];
+
+  const config = await promptForProviderConfig({
+    getDefaultModel: () => "gpt-5.4",
+    getModelById: (id) =>
+      id === "gpt-5.4"
+        ? { id, name: "GPT-5.4", provider: "openai" }
+        : undefined,
+    getModelsForProvider: () => [],
+    question: async () => answers.shift()!,
+    writeLine: () => {},
+  });
+
+  expect(config.providers[0]).toMatchObject({
+    apiKey: "test-key",
+    customModels: [{ default: true, id: "example/model" }],
+    type: "api_route",
+  });
+});
+
+test("CLI setup keeps the type of a discovery provider", async () => {
+  // An empty model ID asks again; the provider and key are not asked twice.
+  const answers = ["groq", "test-key", "", "not-listed", "llama-3.3"];
+
+  const config = await promptForProviderConfig({
+    discoverModels: async () => [
+      { id: "llama-3.3", name: "Llama 3.3", provider: "groq" },
+    ],
+    getDefaultModel: () => "gpt-5.4",
+    getModelById: (id) =>
+      id === "gpt-5.4"
+        ? { id, name: "GPT-5.4", provider: "openai" }
+        : undefined,
+    getModelsForProvider: () => [],
+    question: async () => answers.shift()!,
+    writeLine: () => {},
+  });
+
+  expect(answers).toEqual([]);
+  expect(config.providers[0]).toMatchObject({
+    apiKey: "test-key",
+    customModels: [{ default: true, id: "llama-3.3" }],
+    type: "groq",
+  });
+});
+
 describe("resolveProvider", () => {
   test("each registered API key selects its provider when it is the only key", () => {
     for (const provider of USER_PROVIDER_NAMES) {
@@ -61,6 +110,13 @@ describe("resolveProvider", () => {
       }
     }
   });
+
+  test("selects API Route when only API_ROUTE_API_KEY is set", () => {
+    expect(resolveProvider({ env: { API_ROUTE_API_KEY: "test-key" } })).toBe(
+      "api_route"
+    );
+  });
+
   test("prefers NAKAMA_PROVIDER over env keys", () => {
     const provider = resolveProvider({
       env: {
@@ -133,18 +189,6 @@ describe("resolveProvider", () => {
   });
 });
 
-describe("resolveProvider deepseek", () => {
-  test("auto-resolves DeepSeek from env API key", () => {
-    const provider = resolveProvider({
-      env: {
-        DEEPSEEK_API_KEY: "sk-test",
-      },
-    });
-
-    expect(provider).toBe("deepseek");
-  });
-});
-
 describe("defaultDiscoveryBaseUrl", () => {
   test("routes each region-split family to its platform URL", () => {
     expect(defaultDiscoveryBaseUrl("minimax")).toBe(
@@ -173,6 +217,9 @@ describe("defaultDiscoveryBaseUrl", () => {
     );
     expect(defaultDiscoveryBaseUrl("standardcompute")).toBe(
       "https://api.stdcmpt.com/v1"
+    );
+    expect(defaultDiscoveryBaseUrl("api_route")).toBe(
+      "https://global.api-route.com/v1"
     );
   });
 

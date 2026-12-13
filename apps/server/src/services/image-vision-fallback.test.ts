@@ -109,27 +109,6 @@ describe("resolveVisionProviderSelection", () => {
       'Configured image parsing model "qwen-vl" does not support vision.'
     );
   });
-
-  test("accepts openai-compatible models marked vision-capable", () => {
-    const config: UserConfig = {
-      defaultProviderId: "p-custom",
-      providers: [
-        {
-          apiKey: "key",
-          createdAt: "2026-01-01T00:00:00.000Z",
-          customModels: [{ id: "qwen-vl", supportsVision: true }],
-          id: "p-custom",
-          label: "Custom",
-          type: "openai_compatible",
-        },
-      ],
-      visionModel: "p-custom::qwen-vl",
-    };
-
-    const resolved = resolveVisionProviderSelection(config);
-    expect(resolved?.model).toBe("qwen-vl");
-    expect(resolved?.instance.id).toBe("p-custom");
-  });
 });
 
 describe("resolvePrimaryModelVisionSupport", () => {

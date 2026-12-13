@@ -43,8 +43,8 @@ test.each(["fresh", "upgrade"])(
                  ('team', 'Team', 'team', 'now', 'now');
         INSERT INTO profiles (id, name, org_id, created_at, updated_at)
           VALUES ('team-profile', 'Team agent', 'team', 'now', 'now');
-        INSERT INTO users (id, email, name, created_at, updated_at)
-          VALUES ('team-user', 'team@example.com', 'Team user', 'now', 'now');
+        INSERT INTO users (id, email, password_hash, name, created_at, updated_at)
+          VALUES ('team-user', 'team@example.com', 'x', 'Team user', 'now', 'now');
         INSERT INTO org_members (org_id, user_id, role, created_at)
           VALUES ('team', 'team-user', 'admin', 'now');
       `);

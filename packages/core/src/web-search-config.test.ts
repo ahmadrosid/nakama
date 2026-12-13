@@ -10,6 +10,7 @@ import {
   loadUserConfig,
   parseIniWithSections,
   saveUserConfig,
+  withUserConfigSaveLock,
 } from "./user-config";
 import {
   isWebSearchConfigComplete,
@@ -218,5 +219,50 @@ describe("web search config", () => {
 
     expect((await loadWebSearchSettingsPublic()).configured).toBe(true);
     expect(isWebSearchProvider("youcom")).toBe(true);
+  });
+
+  test("does not resurrect a cleared provider on concurrent save", async () => {
+    await useTempConfigDir();
+    await saveWebSearchConfig({ provider: "exa" });
+
+    await Promise.allSettled([
+      saveWebSearchConfig({ provider: null }),
+      saveWebSearchConfig({ endpoint: "https://proxy.example/search" }),
+    ]);
+
+    expect(await loadWebSearchConfig()).toBeNull();
+  });
+
+  test("does not attach an endpoint to a provider the request did not name", async () => {
+    await useTempConfigDir();
+    await saveWebSearchConfig({ provider: "exa" });
+
+    const [, endpointOnly] = await Promise.allSettled([
+      saveWebSearchConfig({ provider: "firecrawl" }),
+      saveWebSearchConfig({ endpoint: "https://exa-proxy.example/search" }),
+    ]);
+
+    expect(endpointOnly.status).toBe("rejected");
+    expect(await loadWebSearchConfig()).toEqual({
+      apiKey: "",
+      endpoint: "https://api.firecrawl.dev/v2/search",
+      provider: "firecrawl",
+    });
+  });
+
+  test("rejects a bad request without a wait for the config lock", async () => {
+    await useTempConfigDir();
+
+    await withUserConfigSaveLock(async () => {
+      await expect(
+        saveWebSearchConfig({ endpoint: "not-a-url", provider: "exa" })
+      ).rejects.toBeInstanceOf(Error);
+      await expect(
+        // SAFETY: request bodies arrive unvalidated, so an unknown provider can get here.
+        saveWebSearchConfig({ provider: "bing" as never })
+      ).rejects.toBeInstanceOf(Error);
+    });
+
+    expect(await loadWebSearchConfig()).toBeNull();
   });
 });

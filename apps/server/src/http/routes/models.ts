@@ -14,6 +14,7 @@ import {
   type ImageGenerationSettingsResponse,
   type ListProvidersResponse,
   type ListTimezonesResponse,
+  type ListWhatsAppConversationsResponse,
   type ModelsResponse,
   NakamaApiError,
   type ProviderInstanceSummary,
@@ -2730,6 +2731,10 @@ export function registerModelRoutes(
         await agent.setTelegramSettings(orgId, body)
       );
     } catch (error) {
+      if (error instanceof ChannelConfigBusyError) {
+        return errorResponse("Telegram settings are busy. Try again.", 503);
+      }
+
       if (error instanceof NakamaApiError) {
         return errorResponse(error.message, error.status);
       }
@@ -2748,6 +2753,10 @@ export function registerModelRoutes(
         await agent.regenerateTelegramHandshake(orgId)
       );
     } catch (error) {
+      if (error instanceof ChannelConfigBusyError) {
+        return errorResponse("Telegram settings are busy. Try again.", 503);
+      }
+
       const message = error instanceof Error ? error.message : String(error);
 
       return errorResponse(message, 400);
@@ -2897,6 +2906,10 @@ export function registerModelRoutes(
         await agent.approveTelegramAccessRequest(await channelOwner(c), userId)
       );
     } catch (error) {
+      if (error instanceof ChannelConfigBusyError) {
+        return errorResponse("Telegram settings are busy. Try again.", 503);
+      }
+
       const message = error instanceof Error ? error.message : String(error);
 
       return errorResponse(message, 400);
@@ -2981,6 +2994,10 @@ export function registerModelRoutes(
         )
       );
     } catch (error) {
+      if (error instanceof ChannelConfigBusyError) {
+        return errorResponse("Telegram settings are busy. Try again.", 503);
+      }
+
       const message = error instanceof Error ? error.message : String(error);
 
       return errorResponse(message, 400);
@@ -3003,6 +3020,10 @@ export function registerModelRoutes(
         await agent.setDiscordSettings(body, await channelOwner(c))
       );
     } catch (error) {
+      if (error instanceof ChannelConfigBusyError) {
+        return errorResponse("Discord settings are busy. Try again.", 503);
+      }
+
       if (error instanceof NakamaApiError) {
         return errorResponse(error.message, error.status);
       }
@@ -3019,6 +3040,10 @@ export function registerModelRoutes(
         await agent.regenerateDiscordHandshake(await channelOwner(c))
       );
     } catch (error) {
+      if (error instanceof ChannelConfigBusyError) {
+        return errorResponse("Discord settings are busy. Try again.", 503);
+      }
+
       const message = error instanceof Error ? error.message : String(error);
 
       return errorResponse(message, 400);
@@ -3072,6 +3097,10 @@ export function registerModelRoutes(
         await saveSlackConfig(owner, { ...body, appToken, botToken })
       );
     } catch (error) {
+      if (error instanceof ChannelConfigBusyError) {
+        return errorResponse("Slack settings are busy. Try again.", 503);
+      }
+
       const message = error instanceof Error ? error.message : String(error);
 
       return errorResponse(message, 400);
@@ -3084,6 +3113,10 @@ export function registerModelRoutes(
     try {
       return json<SlackSettingsResponse>(await regenerateSlackHandshake(owner));
     } catch (error) {
+      if (error instanceof ChannelConfigBusyError) {
+        return errorResponse("Slack settings are busy. Try again.", 503);
+      }
+
       const message = error instanceof Error ? error.message : String(error);
 
       return errorResponse(message, 400);
@@ -3208,6 +3241,14 @@ export function registerModelRoutes(
 
     return json<WhatsAppSettingsResponse>(
       await agent.getWhatsAppSettings(await channelOwner(c))
+    );
+  });
+
+  app.get("/v1/settings/whatsapp/conversations", async (c) => {
+    const auth = getRequestAuth(c);
+
+    return json<ListWhatsAppConversationsResponse>(
+      await agent.listWhatsAppConversations(await channelOwner(c), auth)
     );
   });
 

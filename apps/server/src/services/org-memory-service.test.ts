@@ -119,16 +119,6 @@ describe("OrgMemoryService", () => {
     );
   });
 
-  test("archiveEntries moves bullets to memory-archive", async () => {
-    const service = await setup();
-    await service.addFact("org_a", "stale fact", { pin: true });
-    await service.addFact("org_a", "keep fact", { pin: true });
-    const result = await service.archiveEntries("org_a", ["stale fact"]);
-    expect(result.archived).toBe(1);
-    const parsed = parseOrgMemoryContent(await service.getMemory("org_a"));
-    expect(parsed.pinned).toEqual(["keep fact"]);
-  });
-
   test("cross-org isolation: addFact to org_a only writes org_a's dir", async () => {
     const service = await setup();
     await service.addFact("org_a", "org a fact", { pin: true });

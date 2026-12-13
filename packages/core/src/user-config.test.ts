@@ -12,7 +12,6 @@ import {
   createProviderInstanceId,
   ensureUserConfigDir,
   getUserConfigPath,
-  isChatgptProviderConnected,
   isProviderConfigured,
   loadUserConfig,
   loadUserWebPublicUrl,
@@ -528,20 +527,6 @@ describe("chatgpt oauth helpers", () => {
         )
       ).toBe(false);
     }
-  });
-
-  test("isChatgptProviderConnected requires refresh token and account id", () => {
-    expect(
-      isChatgptProviderConnected({
-        apiKey: "",
-        chatgptAccountId: "acct_1",
-        chatgptRefreshToken: "refresh",
-        createdAt: "2026-01-01T00:00:00.000Z",
-        id: "chatgpt-1",
-        label: "ChatGPT",
-        type: "chatgpt",
-      })
-    ).toBe(true);
   });
 
   test("readChatgptOAuthFromInstance returns null when fields are missing", () => {

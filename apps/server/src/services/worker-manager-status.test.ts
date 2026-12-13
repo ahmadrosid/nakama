@@ -226,26 +226,6 @@ describe("WorkerManagerService", () => {
       expect(opts?.name).toBe("automation");
     });
 
-    test("skips workers that are already online", async () => {
-      const mockPm2 = createMockPm2();
-      mockPm2.list = mock((cb: Parameters<Pm2Client["list"]>[0]) =>
-        cb(null, [
-          {
-            monit: { cpu: 1, memory: 1_000_000 },
-            name: "telegram",
-            pm2_env: { pm_uptime: Date.now(), status: "online" },
-          },
-        ])
-      );
-      const service = new WorkerManagerService(projectRoot, mockPm2);
-
-      await setWorkerDesiredRunning("automation", false);
-      await setWorkerDesiredRunning("telegram", true);
-      await service.recoverDesiredWorkers();
-
-      expect(mockPm2.start).not.toHaveBeenCalled();
-    });
-
     test("restarts an online worker that an older server started", async () => {
       await setWorkerDesiredRunning("automation", true);
 

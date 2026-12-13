@@ -351,7 +351,7 @@ export function ComposioSettingsCard() {
   if (form.isLoading) {
     return (
       <IntegrationCardShell busyLabel="Loading Composio settings">
-        <div className="flex items-center justify-between gap-4 border-border border-b px-4 py-3">
+        <div className="flex items-center justify-between gap-4 border-border dark:border-border/40 border-b px-4 py-3">
           <div className="skeleton-shimmer h-4 w-24 rounded" />
           <div className="skeleton-shimmer h-6 w-24 shrink-0 rounded-full" />
         </div>
@@ -365,7 +365,7 @@ export function ComposioSettingsCard() {
 
   return (
     <IntegrationCardShell>
-      <div className="flex items-center justify-between gap-4 border-border border-b px-4 py-3">
+      <div className="flex items-center justify-between gap-4 border-border dark:border-border/40 border-b px-4 py-3">
         <p className="font-medium text-foreground text-sm">Composio</p>
         <ComposioStatusBadge status={composioStatus(form)} />
       </div>

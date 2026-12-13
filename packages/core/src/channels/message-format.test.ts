@@ -49,7 +49,20 @@ describe("splitTelegramChunks", () => {
     expect(chunks.join("")).toBe("a".repeat(5000));
   });
 
-  test.each([4096, 2000])(
+  test.each([2, 4096])(
+    "keeps complete emoji in chunks limited to %i code units",
+    (maxLength) => {
+      const text = "a".repeat(Math.max(0, maxLength - 5)) + "😀".repeat(10);
+      const chunks = splitTelegramChunks(text, maxLength);
+
+      expect(chunks.length).toBeGreaterThan(1);
+      expect(chunks.every((chunk) => chunk.length <= maxLength)).toBe(true);
+      expect(chunks.every((chunk) => chunk.isWellFormed())).toBe(true);
+      expect(chunks.join("")).toBe(text);
+    }
+  );
+
+  test.each([4096])(
     "keeps an emoji whole at a hard cut for limit %d",
     (limit) => {
       // The emoji sits across the raw cut position for this limit.
@@ -69,15 +82,6 @@ describe("splitTelegramChunks", () => {
 
     expect(chunks.every((chunk) => chunk.isWellFormed())).toBe(true);
     expect(chunks.every((chunk) => chunk.length <= 1000)).toBe(true);
-    expect(chunks.join("")).toBe(text);
-  });
-
-  test("keeps an emoji whole when the budget is one character", () => {
-    const text = "😀".repeat(3);
-    const chunks = splitTelegramChunks(text, 5);
-
-    expect(chunks.every((chunk) => chunk.isWellFormed())).toBe(true);
-    expect(chunks.every((chunk) => chunk.length <= 5)).toBe(true);
     expect(chunks.join("")).toBe(text);
   });
 

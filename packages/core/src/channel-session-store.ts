@@ -21,6 +21,8 @@ export interface ChatSessionRecord {
   artifactShareUrls?: Record<string, string>;
   deliverableArtifacts?: DeliverableChannelArtifact[];
   openQuestions?: ChannelOpenQuestions;
+  /** WhatsApp only: digits of the sender's number, when WhatsApp gave it. */
+  phone?: string;
   profileId: string;
   sessionId: string;
   /** Sessions this chat has been bound to. The API lists every session on the channel, so pickers filter to these. */
@@ -73,6 +75,7 @@ const ChatSessionRecordSchema = z.object({
     .optional(),
   // A bad saved question drops only that question, not the chat's session.
   openQuestions: OpenQuestionsSchema.optional().catch(undefined),
+  phone: z.string().optional(),
   profileId: z.string(),
   sessionId: z.string(),
   sessionIds: z.array(z.string()).optional(),
@@ -109,6 +112,10 @@ export class ChannelSessionStore {
 
   get(chatId: string): ChatSessionRecord | undefined {
     return this.map[chatId];
+  }
+
+  entries(): [string, ChatSessionRecord][] {
+    return Object.entries(this.map);
   }
 
   set(chatId: string, record: ChatSessionRecord): void {

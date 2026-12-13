@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { CreateSessionRequest, GenerateChatInput } from "@nakama/core";
+import { pathExists } from "@nakama/core/fs";
 import { createInMemoryDatabaseAdapter } from "@nakama/db";
 import { AgentService } from "../../services/agent-service";
 import { createDefaultProfile } from "../../services/agent-service-test-fixtures";
+import { sessionHistoryArchivePath } from "../../services/session-persistence";
 import { WorkerManagerService } from "../../services/worker-manager-service";
 import { setupTestConfigDir } from "../../test-config-dir";
 import { createMinimalHonoApp } from "../test-app-helpers";
@@ -16,7 +18,23 @@ const ORG_ID = "org_cognito";
 
 async function createScenario() {
   const databaseAdapter = createInMemoryDatabaseAdapter();
-  const agent = new AgentService(null, null, databaseAdapter);
+
+  const agent = new AgentService(
+    {
+      defaultProviderId: "provider-test",
+      providers: [
+        {
+          apiKey: "test-key",
+          createdAt: new Date().toISOString(),
+          id: "provider-test",
+          label: "Test provider",
+          type: "openai",
+        },
+      ],
+    },
+    null,
+    databaseAdapter
+  );
 
   const answer = {
     assistantMessage: { content: "ok", role: "assistant", toolCalls: [] },
@@ -24,15 +42,15 @@ async function createScenario() {
     toolCalls: [],
   };
 
+  const provider = {
+    generateChat: (_input: GenerateChatInput) => Promise.resolve(answer),
+    name: "openai",
+    streamChat: (_input: GenerateChatInput) => Promise.resolve(answer),
+  };
+
   Object.assign(agent, {
     _providerConfigured: true,
-    createHarnessForProfile: () => ({
-      provider: {
-        generateChat: (_input: GenerateChatInput) => Promise.resolve(answer),
-        name: "openai",
-        streamChat: (_input: GenerateChatInput) => Promise.resolve(answer),
-      },
-    }),
+    createHarnessForProfile: () => ({ provider }),
   });
   const workerManager = new WorkerManagerService("/tmp/test-project");
 
@@ -57,7 +75,7 @@ async function createScenario() {
     ORG_ID
   );
 
-  return { app, databaseAdapter, session, workerManager };
+  return { app, databaseAdapter, provider, session, workerManager };
 }
 
 async function createSessionOverHttp(
@@ -178,6 +196,99 @@ describe("POST /v1/sessions with cognito", () => {
     expect(await databaseAdapter.getSession(sessionId)).toBeNull();
     expect(await databaseAdapter.listMessagesForSession(sessionId)).toEqual([]);
     expect(await databaseAdapter.listSessions()).toEqual([]);
+  });
+
+  test("compacts cognito history without writing an archive", async () => {
+    const { app, databaseAdapter, session } = await createScenario();
+
+    const sessionId = await createSessionOverHttp(app, session, {
+      cognito: true,
+    });
+
+    for (let turn = 0; turn < 3; turn += 1) {
+      expect((await sendOverHttp(app, session, sessionId)).status).toBe(200);
+    }
+
+    const response = await app.request(`/v1/sessions/${sessionId}/compact`, {
+      body: JSON.stringify({ force: true }),
+      headers: session.headers({
+        "Content-Type": "application/json",
+        "X-CSRF-Token": session.csrfToken,
+      }),
+      method: "POST",
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      action: "summarized",
+      messagesAfter: 5,
+      messagesBefore: 6,
+    });
+    expect((await sendOverHttp(app, session, sessionId)).status).toBe(200);
+    expect(await databaseAdapter.getSession(sessionId)).toBeNull();
+    expect(await databaseAdapter.listMessagesForSession(sessionId)).toEqual([]);
+    expect(await pathExists(sessionHistoryArchivePath(ORG_ID, sessionId))).toBe(
+      false
+    );
+  });
+
+  test("a compaction that a settings change overtakes fails and keeps the history", async () => {
+    const { app, provider, session } = await createScenario();
+
+    const sessionId = await createSessionOverHttp(app, session, {
+      cognito: true,
+    });
+
+    for (let turn = 0; turn < 3; turn += 1) {
+      expect((await sendOverHttp(app, session, sessionId)).status).toBe(200);
+    }
+
+    const headers = session.headers({
+      "Content-Type": "application/json",
+      "X-CSRF-Token": session.csrfToken,
+    });
+
+    const summaryStarted = Promise.withResolvers<void>();
+    const summaryReleased = Promise.withResolvers<void>();
+    const answer = provider.generateChat;
+
+    provider.generateChat = async (input) => {
+      summaryStarted.resolve();
+      await summaryReleased.promise;
+
+      return answer(input);
+    };
+
+    const compaction = app.request(`/v1/sessions/${sessionId}/compact`, {
+      body: JSON.stringify({ force: true }),
+      headers,
+      method: "POST",
+    });
+
+    await summaryStarted.promise;
+
+    const settings = await app.request(`/v1/sessions/${sessionId}`, {
+      body: JSON.stringify({ thinkingEffort: "high" }),
+      headers,
+      method: "PATCH",
+    });
+
+    expect(settings.status).toBe(204);
+    summaryReleased.resolve();
+    expect((await compaction).status).toBeGreaterThanOrEqual(400);
+    provider.generateChat = answer;
+
+    const retry = await app.request(`/v1/sessions/${sessionId}/compact`, {
+      body: JSON.stringify({ force: true }),
+      headers,
+      method: "POST",
+    });
+
+    expect(retry.status).toBe(200);
+    expect(await retry.json()).toMatchObject({
+      action: "summarized",
+      messagesBefore: 6,
+    });
   });
 
   test("the session is absent from GET /v1/sessions", async () => {
