@@ -145,7 +145,9 @@ const REPLY_NAMING_SCREENSHOT: ChatListItem[] = [
 ];
 
 async function renderReplyNamingScreenshot(
-  readContent: () => Promise<{ contentType: string; data: ArrayBuffer }>,
+  readContent: (
+    ...args: Parameters<typeof client.readProfileArtifactContent>
+  ) => Promise<{ contentType: string; data: ArrayBuffer }>,
   messages: ChatListItem[] = REPLY_NAMING_SCREENSHOT
 ) {
   const spies = [
@@ -202,11 +204,14 @@ async function renderReplyNamingScreenshot(
     );
   });
 
-  return container;
+  return {
+    container,
+    unmount: () => act(async () => root.unmount()),
+  };
 }
 
 test("an image file in a reply shows the image in its file card", async () => {
-  const container = await renderReplyNamingScreenshot(async () => ({
+  const { container } = await renderReplyNamingScreenshot(async () => ({
     contentType: "image/png",
     data: new Uint8Array([137, 80, 78, 71]).buffer,
   }));
@@ -222,7 +227,7 @@ test("an image file in a reply shows the image in its file card", async () => {
 });
 
 test("an image that fails to load keeps the plain file card", async () => {
-  const container = await renderReplyNamingScreenshot(async () => {
+  const { container } = await renderReplyNamingScreenshot(async () => {
     throw new Error("gone");
   });
 
@@ -239,7 +244,7 @@ test("an image that fails to load keeps the plain file card", async () => {
 });
 
 test("a screenshot named only in bash output shows in the reply", async () => {
-  const container = await renderReplyNamingScreenshot(
+  const { container } = await renderReplyNamingScreenshot(
     async () => ({
       contentType: "image/png",
       data: new Uint8Array([137, 80, 78, 71]).buffer,
@@ -280,4 +285,76 @@ test("a screenshot named only in bash output shows in the reply", async () => {
   await waitFor(() =>
     container.querySelector('[aria-label="View shot.png"] img')
   );
+});
+
+const BASH_TOOL_MESSAGE = {
+  content: "",
+  historyIndex: 1,
+  id: "t1",
+  role: "tool",
+  tool: "bash",
+  toolStatus: "done",
+} as const;
+
+test("files that bash output only lists get no card", async () => {
+  const { container } = await renderReplyNamingScreenshot(
+    async () => ({
+      contentType: "image/png",
+      data: new Uint8Array([137, 80, 78, 71]).buffer,
+    }),
+    [
+      {
+        content: "list my screenshots",
+        historyIndex: 0,
+        id: "u1",
+        role: "user",
+      },
+      {
+        ...BASH_TOOL_MESSAGE,
+        toolInput: { command: "ls artifacts/*.png" },
+        toolResult: {
+          exitCode: 0,
+          stderr: "",
+          stdout: "artifacts/old.png\nartifacts/shot.png\n",
+          timedOut: false,
+        },
+      },
+      {
+        content: "You have two screenshots.",
+        historyIndex: 2,
+        id: "a1",
+        role: "assistant",
+      },
+    ]
+  );
+
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+  }
+
+  expect(container.querySelector('[aria-label="Open shot.png"]')).toBeNull();
+  expect(container.querySelector('[aria-label="Open old.png"]')).toBeNull();
+});
+
+test("an image card that goes away stops its download", async () => {
+  const signals: AbortSignal[] = [];
+
+  const { unmount } = await renderReplyNamingScreenshot(
+    (_profileId, _path, options) => {
+      if (options?.signal) {
+        signals.push(options.signal);
+      }
+
+      return new Promise(() => {});
+    }
+  );
+
+  const signal = await waitFor(() => signals[0]);
+  expect(signal.aborted).toBe(false);
+
+  await unmount();
+
+  expect(signal.aborted).toBe(true);
 });
