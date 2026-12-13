@@ -72,6 +72,32 @@ test("CLI setup keeps an API Route model outside the local catalog", async () =>
   });
 });
 
+test("CLI setup keeps the type of a discovery provider", async () => {
+  // An empty model ID asks again; the provider and key are not asked twice.
+  const answers = ["groq", "test-key", "", "not-listed", "llama-3.3"];
+
+  const config = await promptForProviderConfig({
+    discoverModels: async () => [
+      { id: "llama-3.3", name: "Llama 3.3", provider: "groq" },
+    ],
+    getDefaultModel: () => "gpt-5.4",
+    getModelById: (id) =>
+      id === "gpt-5.4"
+        ? { id, name: "GPT-5.4", provider: "openai" }
+        : undefined,
+    getModelsForProvider: () => [],
+    question: async () => answers.shift()!,
+    writeLine: () => {},
+  });
+
+  expect(answers).toEqual([]);
+  expect(config.providers[0]).toMatchObject({
+    apiKey: "test-key",
+    customModels: [{ default: true, id: "llama-3.3" }],
+    type: "groq",
+  });
+});
+
 describe("resolveProvider", () => {
   test("each registered API key selects its provider when it is the only key", () => {
     for (const provider of USER_PROVIDER_NAMES) {

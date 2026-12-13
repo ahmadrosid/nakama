@@ -11,7 +11,10 @@ import type {
   ProviderModelOption,
   ProviderName,
 } from "./contract";
-import { NETRA_AGENT_MODEL_ID } from "./discovery-providers";
+import {
+  isDiscoveryModelProvider,
+  NETRA_AGENT_MODEL_ID,
+} from "./discovery-providers";
 import {
   defaultOllamaBaseUrl,
   defaultOllamaLabel,
@@ -28,7 +31,7 @@ import {
 
 export interface ProviderSetupPromptOptions {
   discoverModels?: (
-    provider: "netra",
+    provider: UserProviderName,
     apiKey: string
   ) => Promise<ProviderModelOption[]>;
   getDefaultModel: (provider: UserProviderName) => string;
@@ -125,12 +128,41 @@ export async function promptForProviderConfig(
       continue;
     }
 
-    if (provider === "api_route") {
-      const modelId = (await question("API Route model ID: ")).trim();
+    if (provider !== "netra" && isDiscoveryModelProvider(provider)) {
+      let models: ProviderModelOption[] = [];
 
-      if (!modelId) {
-        writeLine("Enter an API Route model ID.\n");
-        continue;
+      try {
+        models = (await options.discoverModels?.(provider, apiKey)) ?? [];
+      } catch {
+        writeLine(
+          "Model discovery failed. Check the API key. The model ID is not checked.\n"
+        );
+      }
+
+      if (models.length > 0) {
+        writeLine("\nAvailable models:");
+
+        for (const model of models) {
+          writeLine(`  ${model.id}`);
+        }
+      }
+
+      let modelId = "";
+
+      // Ask again here so the provider and API key are kept.
+      while (!modelId) {
+        const input = (await question("Model ID: ")).trim();
+
+        if (!input) {
+          writeLine("Enter a model ID.\n");
+        } else if (
+          models.length > 0 &&
+          !models.some((model) => model.id === input)
+        ) {
+          writeLine("Enter a model ID from the list.\n");
+        } else {
+          modelId = input;
+        }
       }
 
       return buildUserConfigFromInstance({
