@@ -3428,6 +3428,7 @@ export type ProviderName =
   | "groq"
   | "cheaper_inference"
   | "standardcompute"
+  | "api_route"
   | "together"
   | "xiaomi"
   | "meta"

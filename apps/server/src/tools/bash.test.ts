@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import {
   chmod,
   mkdir,
@@ -124,8 +125,23 @@ async function waitForPositivePid(pidPath: string): Promise<number> {
 function isProcessAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
+  } catch {
+    return false;
+  }
 
+  if (process.platform !== "linux") {
     return true;
+  }
+
+  // A killed orphan stays a zombie until PID 1 reaps it, and signal 0 still
+  // reaches a zombie. Some container inits reap only after a second or two.
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+
+    // The state field comes after the command name, which can hold ")".
+    return (
+      stat.slice(stat.lastIndexOf(")") + 2, stat.lastIndexOf(")") + 3) !== "Z"
+    );
   } catch {
     return false;
   }
@@ -734,7 +750,10 @@ const timer = setInterval(() => {
 
     expect(result.exitCode).toBe(0);
     expect(result.stdout).not.toContain("HIJACKED");
-    expect(result.stdout.trim()).toBe("keep=kept preload= node=");
+    // The shell keeps what the server process has; only the call's keys go.
+    expect(result.stdout.trim()).toBe(
+      `keep=kept preload=${process.env.LD_PRELOAD ?? ""} node=${process.env.NODE_OPTIONS ?? ""}`
+    );
   });
 
   test("prunes coding-agent logs to the newest 10 and leaves other artifacts", async () => {

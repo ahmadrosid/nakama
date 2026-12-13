@@ -44,6 +44,7 @@ import {
   listChannelOwners,
   moveBotTokenToSecrets,
   removeChannelConnection,
+  removeOrphanedPairingLock,
 } from "@nakama/core/channel-config-shared";
 import { resolveDiscordApplicationId } from "@nakama/core/discord-config";
 import { parseIni, readTextOrNull, writeTextFile } from "@nakama/core/fs";
@@ -645,6 +646,7 @@ export class WorkerManagerService {
       try {
         await this.stopWorker(platform, owner);
         stopped = true;
+        await removeOrphanedPairingLock(key);
 
         return await save();
       } finally {

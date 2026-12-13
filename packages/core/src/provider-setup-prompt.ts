@@ -11,7 +11,10 @@ import type {
   ProviderModelOption,
   ProviderName,
 } from "./contract";
-import { NETRA_AGENT_MODEL_ID } from "./discovery-providers";
+import {
+  isDiscoveryModelProvider,
+  NETRA_AGENT_MODEL_ID,
+} from "./discovery-providers";
 import {
   defaultOllamaBaseUrl,
   defaultOllamaLabel,
@@ -28,7 +31,7 @@ import {
 
 export interface ProviderSetupPromptOptions {
   discoverModels?: (
-    provider: "netra",
+    provider: UserProviderName,
     apiKey: string
   ) => Promise<ProviderModelOption[]>;
   getDefaultModel: (provider: UserProviderName) => string;
@@ -71,6 +74,7 @@ const PROVIDER_CHOICES: Array<{ id: UserProviderName; label: string }> = [
   { id: "zhipu", label: "GLM (Z.ai)" },
   { id: "zhipu_cn", label: "GLM (CN)" },
   { id: "openai_compatible", label: "Custom (OpenAI-compatible)" },
+  { id: "api_route", label: "API Route" },
 ];
 
 export async function promptForProviderConfig(
@@ -122,6 +126,53 @@ export async function promptForProviderConfig(
     if (!apiKey) {
       writeLine("API key is required.\n");
       continue;
+    }
+
+    if (provider !== "netra" && isDiscoveryModelProvider(provider)) {
+      let models: ProviderModelOption[] = [];
+
+      try {
+        models = (await options.discoverModels?.(provider, apiKey)) ?? [];
+      } catch {
+        writeLine(
+          "Model discovery failed. Check the API key. The model ID is not checked.\n"
+        );
+      }
+
+      if (models.length > 0) {
+        writeLine("\nAvailable models:");
+
+        for (const model of models) {
+          writeLine(`  ${model.id}`);
+        }
+      }
+
+      let modelId = "";
+
+      // Ask again here so the provider and API key are kept.
+      while (!modelId) {
+        const input = (await question("Model ID: ")).trim();
+
+        if (!input) {
+          writeLine("Enter a model ID.\n");
+        } else if (
+          models.length > 0 &&
+          !models.some((model) => model.id === input)
+        ) {
+          writeLine("Enter a model ID from the list.\n");
+        } else {
+          modelId = input;
+        }
+      }
+
+      return buildUserConfigFromInstance({
+        apiKey,
+        createdAt: new Date().toISOString(),
+        customModels: [{ default: true, id: modelId }],
+        id: createProviderInstanceId(),
+        label: defaultProviderLabel(provider, []),
+        type: provider,
+      });
     }
 
     if (provider === "netra") {
@@ -286,6 +337,7 @@ function resolveProviderChoice(input: string): UserProviderName | null {
     normalized === "groq" ||
     normalized === "cheaper_inference" ||
     normalized === "standardcompute" ||
+    normalized === "api_route" ||
     normalized === "together" ||
     normalized === "xiaomi" ||
     normalized === "meta" ||
