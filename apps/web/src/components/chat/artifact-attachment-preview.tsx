@@ -305,11 +305,12 @@ export function FilePreviewCard({
   const row = (
     <div
       className={cn(
-        "flex w-full min-w-0 max-w-full items-center gap-2.5 p-1.5",
+        "flex min-w-0 max-w-full items-center gap-2.5 p-1.5",
         media
-          ? "border-border border-t pl-3"
+          ? // Width 0 so a long name never widens the card past the image.
+            "w-0 min-w-full border-border border-t pl-3"
           : "rounded-xl border border-border bg-background dark:bg-secondary",
-        media ? null : className
+        media ? null : cn("w-full", className)
       )}
     >
       <div className="flex min-w-0 flex-1 items-center gap-2.5">
@@ -357,20 +358,24 @@ export function FilePreviewCard({
   return (
     <div
       className={cn(
-        "w-full min-w-0 max-w-full overflow-hidden rounded-xl border border-border bg-background dark:bg-secondary",
+        // As wide as the image, so a narrow or small image gets no side bars.
+        "flex w-fit min-w-64 max-w-full flex-col overflow-hidden rounded-xl border border-border bg-background dark:bg-secondary",
         className
       )}
     >
       <button
         aria-label={`View ${filename}`}
-        className="flex min-h-40 w-full cursor-pointer items-center justify-center bg-muted outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
+        className={cn(
+          "flex w-full cursor-pointer items-center justify-center bg-muted outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset",
+          imageUrl ? null : "min-h-40"
+        )}
         onClick={onOpen}
         type="button"
       >
         {imageUrl ? (
           <img
             alt={filename}
-            className="max-h-96 w-full object-contain"
+            className="block max-h-96 w-auto max-w-full object-contain"
             src={imageUrl}
           />
         ) : null}
