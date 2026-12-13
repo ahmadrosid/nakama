@@ -317,10 +317,14 @@ export class ChannelConfigBusyError extends Error {}
  */
 export async function withPairingConfigLock<T>(
   configDir: string,
-  run: () => Promise<T>
+  run: () => Promise<T>,
+  checkPath = true
 ): Promise<T> {
   const path = join(configDir, PAIRING_LOCK_FILE);
-  assertChannelPath(path);
+
+  if (checkPath) {
+    assertChannelPath(path);
+  }
 
   return withLockFile(
     path,
@@ -331,6 +335,38 @@ export async function withPairingConfigLock<T>(
     },
     run
   );
+}
+
+/**
+ * Removes a pairing lock whose holder process is gone. A stopped worker cannot
+ * release its lock, and a save must not wait until that lock goes stale.
+ */
+export async function removeOrphanedPairingLock(
+  configDir: string
+): Promise<void> {
+  const path = join(configDir, PAIRING_LOCK_FILE);
+  assertChannelPath(path);
+
+  const pid = Number((await readTextOrNull(path))?.split(":")[0]);
+
+  if (!(Number.isInteger(pid) && pid > 0)) {
+    return;
+  }
+
+  try {
+    process.kill(pid, 0);
+
+    return;
+  } catch (error) {
+    // Only "no such process" proves the holder is gone.
+    if (
+      !(error instanceof Error && "code" in error && error.code === "ESRCH")
+    ) {
+      return;
+    }
+  }
+
+  await rm(path, { force: true });
 }
 
 export type HandshakeSecret = {
