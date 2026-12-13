@@ -167,6 +167,8 @@ export async function readStreamEvents(
       }
 
       if (payload.type === "error") {
+        handlers.onError?.(payload.error);
+
         // The code lets the page offer a fix. Only a coded error keeps its
         // status: other stream errors can carry an upstream provider's status.
         throw payload.code

@@ -318,12 +318,14 @@ export function editedPromptText(
 
 function buildFailedAssistantMessage(
   error: string,
-  code?: string
+  code?: string,
+  failedOnServer?: boolean
 ): ChatListItem {
   return {
     content: error,
     failed: true,
     failedCode: code,
+    failedOnServer,
     id: createClientId(),
     role: "assistant",
   };
@@ -333,7 +335,8 @@ function buildFailedAssistantMessage(
 export function markStreamingTurnFailed(
   messages: ChatListItem[],
   error: string,
-  code?: string
+  code?: string,
+  failedOnServer?: boolean
 ): ChatListItem[] {
   const next = messages.map((message) => {
     if (message.role === "tool" && message.toolStatus === "running") {
@@ -357,6 +360,7 @@ export function markStreamingTurnFailed(
         content: error,
         failed: true,
         failedCode: code,
+        failedOnServer,
         streaming: false,
         thinkingStreaming: false,
       };
@@ -368,7 +372,7 @@ export function markStreamingTurnFailed(
   const last = next.at(-1);
 
   if (last?.role === "user" || last?.role === "tool") {
-    return [...next, buildFailedAssistantMessage(error, code)];
+    return [...next, buildFailedAssistantMessage(error, code, failedOnServer)];
   }
 
   return next;
@@ -391,14 +395,21 @@ export function appendFailedTurnIfNeeded(
 
   if (promptId && promptIndex >= 0) {
     const answered =
-      promptHasReply(messages, promptId) ||
+      (!failed.failedOnServer && promptHasReply(messages, promptId)) ||
       messages
         .slice(promptIndex + 1)
         .some((message) => message.role === "user");
 
     return answered
       ? messages
-      : [...messages, buildFailedAssistantMessage(failed.error, failed.code)];
+      : [
+          ...messages,
+          buildFailedAssistantMessage(
+            failed.error,
+            failed.code,
+            failed.failedOnServer
+          ),
+        ];
   }
 
   const last = messages.at(-1);
@@ -412,7 +423,11 @@ export function appendFailedTurnIfNeeded(
   ) {
     return [
       ...messages,
-      buildFailedAssistantMessage(failed.error, failed.code),
+      buildFailedAssistantMessage(
+        failed.error,
+        failed.code,
+        failed.failedOnServer
+      ),
     ];
   }
 
@@ -428,7 +443,11 @@ export function appendFailedTurnIfNeeded(
       promptId: failed.promptId,
       role: "user",
     },
-    buildFailedAssistantMessage(failed.error, failed.code),
+    buildFailedAssistantMessage(
+      failed.error,
+      failed.code,
+      failed.failedOnServer
+    ),
   ];
 }
 

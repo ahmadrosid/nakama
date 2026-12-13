@@ -747,6 +747,7 @@ export function buildStreamHandlers(
     onContextUsage?: (usage: ChatContextUsage) => void;
     /** Gets the reply the server sends with its done event. */
     onDone?: (reply: string) => void;
+    onError?: StreamHandlers["onError"];
     /** Runs for every ended tool, also when the turn is detached. */
     onToolEnd?: StreamHandlers["onToolEnd"];
   } = {}
@@ -781,6 +782,7 @@ export function buildStreamHandlers(
     },
     onContextUsage: options.onContextUsage,
     onDone: options.onDone,
+    onError: options.onError,
     onQuestionnaireUpdated: options.onQuestionnaireUpdated,
     onSubAgentActivity: (event) => {
       setMessages((current) =>

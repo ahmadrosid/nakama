@@ -399,6 +399,8 @@ export interface ChatListItem {
   failed?: boolean;
   /** Client-only: the failed turn's error code, when the page can offer a fix. */
   failedCode?: string;
+  /** Client-only: the server ended the turn, so text saved after the prompt is cut off. */
+  failedOnServer?: boolean;
   historyIndex?: number;
   id: string;
   imageAttachments?: Array<{
@@ -436,6 +438,7 @@ export interface ChatListItem {
 export interface FailedChatTurn {
   code?: string;
   error: string;
+  failedOnServer?: boolean;
   promptId?: string;
   text: string;
 }
@@ -490,6 +493,10 @@ export function readFailedChatTurn(sessionId: string): FailedChatTurn | null {
 
     if (promptId) {
       turn.promptId = promptId;
+    }
+
+    if (parsed.failedOnServer === true) {
+      turn.failedOnServer = true;
     }
 
     return turn;

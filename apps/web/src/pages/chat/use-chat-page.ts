@@ -1028,6 +1028,7 @@ export function useChatPage() {
               };
 
             const hidesAtStart = pageHidesNow();
+            let failedOnServer = false;
 
             let reconnected: boolean;
 
@@ -1042,6 +1043,9 @@ export function useChatPage() {
                       reply,
                       hidesAtStart
                     ),
+                  onError: () => {
+                    failedOnServer = true;
+                  },
                   onQuestionnaireUpdated: whileAttached(setAgentQuestionnaire),
                   onTodosUpdated: whileAttached(setAgentTodos),
                   onToolEnd: (event) =>
@@ -1072,6 +1076,7 @@ export function useChatPage() {
                 storeFailedChatTurn(sessionId, {
                   code,
                   error,
+                  failedOnServer,
                   promptId: lastUser.promptId,
                   text: lastUser.content,
                 });
@@ -1079,7 +1084,7 @@ export function useChatPage() {
 
               if (!detached && isCurrentLoad()) {
                 setMessages((current) =>
-                  markStreamingTurnFailed(current, error, code)
+                  markStreamingTurnFailed(current, error, code, failedOnServer)
                 );
               }
 
@@ -1567,6 +1572,7 @@ export function useChatPage() {
       let activeSession = options.sessionOverride ?? session;
       let shouldDrainQueue = true;
       let detached = false;
+      let failedOnServer = false;
       let turnSessionId: string | null = null;
       // Held from the start, so opening another chat while the session is
       // still being created detaches this send too.
@@ -1673,6 +1679,9 @@ export function useChatPage() {
                   hidesAtStart
                 );
               }
+            },
+            onError: () => {
+              failedOnServer = true;
             },
             onQuestionnaireUpdated: whileAttached(setAgentQuestionnaire),
             onTodosUpdated: whileAttached(setAgentTodos),
@@ -1790,6 +1799,7 @@ export function useChatPage() {
             storeFailedChatTurn(activeSession.id, {
               code,
               error: message,
+              failedOnServer,
               promptId,
               text,
             });
@@ -1851,13 +1861,14 @@ export function useChatPage() {
           storeFailedChatTurn(activeSession.id, {
             code,
             error: message,
+            failedOnServer,
             promptId,
             text,
           });
         }
 
         setMessages((current) =>
-          markStreamingTurnFailed(current, message, code)
+          markStreamingTurnFailed(current, message, code, failedOnServer)
         );
       } finally {
         // Detached or not, the turn is over once the stream settles.
@@ -2171,9 +2182,11 @@ export function useChatPage() {
                   stripImageDescriptionsFromDisplayText(saved.content) ===
                     prompt.content);
 
+            // Text saved before a server error is a cut-off reply.
             if (
               session &&
               prompt.promptId &&
+              !message.failedOnServer &&
               promptHasReply(chatMessagesToListItems(history), prompt.promptId)
             ) {
               clearFailedChatTurn(session.id);

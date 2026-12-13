@@ -3169,6 +3169,250 @@ test("a reload after a turn cut off in its tool calls keeps the failure", async 
   }
 });
 
+const cutOffReplyTurn = (promptId: string | undefined): ChatMessage[] => [
+  {
+    content: [
+      { text: "Summarize the notes", type: "text" },
+      {
+        attachmentId: "att_1",
+        filename: "notes.txt",
+        mediaType: "text/plain",
+        size: 5,
+        type: "document_ref",
+      },
+    ],
+    promptId,
+    role: "user",
+  },
+  { content: "The notes say", role: "assistant" },
+];
+
+test.each([
+  { sends: 2, serverError: true },
+  { sends: 1, serverError: false },
+])(
+  "Retry after a reply cut off partway (server error: $serverError)",
+  async ({ sends, serverError }) => {
+    const sessions = createHeldSessions();
+    let history: ChatMessage[] = [];
+
+    const chat = await renderChatPage({
+      initialEntry: "/chat/default/source",
+      messagesFor: (id) => ({
+        channel: "web",
+        messages: id === "source" ? history : [],
+      }),
+    });
+
+    try {
+      let send!: Promise<void>;
+      await act(async () => {
+        send = chat.page.sendMessage("Summarize the notes", [NOTES_FILE]);
+      });
+      await flush();
+
+      await act(async () => {
+        sessions.sends[0]!.handlers?.onChunk("The notes say");
+
+        if (serverError) {
+          sessions.sends[0]!.handlers?.onError?.("Chat timed out");
+        }
+
+        sessions.sends[0]!.reply.reject(new Error("Chat timed out"));
+        await send;
+      });
+
+      expect(readFailedChatTurn("source")?.failedOnServer).toBe(
+        serverError || undefined
+      );
+
+      // The server saved the text that streamed before the turn ended.
+      history = cutOffReplyTurn(sessions.sends[0]?.promptId);
+
+      await act(async () => {
+        void chat.page.handleTryAgainMessage(chat.page.messages.at(-1)!);
+      });
+      await flush();
+
+      expect(sessions.sends).toHaveLength(sends);
+
+      if (serverError) {
+        expect(sessions.sends[1]?.message).toBe("Summarize the notes");
+        expect(
+          sessions.sends[1]?.documents.map((file) => file.filename)
+        ).toEqual(["notes.txt"]);
+        expect(sessions.sends[1]?.retryPromptId).toBeUndefined();
+        expect(sessions.sends[1]?.promptId).not.toBe(
+          sessions.sends[0]?.promptId
+        );
+      }
+    } finally {
+      clearFailedChatTurn("source");
+      await chat.restore();
+      sessions.restore();
+    }
+  }
+);
+
+test.each([true, false])(
+  "a reload after a reply cut off partway (server error: %p)",
+  async (failedOnServer) => {
+    const sessions = createHeldSessions();
+
+    window.localStorage.setItem(
+      "nakama:failed-chat-turn:source",
+      JSON.stringify({
+        error: "Chat timed out",
+        failedOnServer,
+        promptId: "notes-prompt",
+        text: "Summarize the notes",
+      })
+    );
+
+    const chat = await renderChatPage({
+      initialEntry: "/chat/default/source",
+      messagesFor: (id) => ({
+        channel: "web",
+        messages: id === "source" ? cutOffReplyTurn("notes-prompt") : [],
+      }),
+    });
+
+    try {
+      await flush();
+
+      expect(
+        chat.page.messages.map(({ content, failed, role }) => ({
+          content,
+          failed,
+          role,
+        }))
+      ).toEqual([
+        { content: "Summarize the notes", failed: undefined, role: "user" },
+        { content: "The notes say", failed: undefined, role: "assistant" },
+        ...(failedOnServer
+          ? [
+              {
+                content: "Chat timed out",
+                failed: true,
+                role: "assistant" as const,
+              },
+            ]
+          : []),
+      ]);
+
+      if (failedOnServer) {
+        // History has no file bytes, and the saved prompt already has a reply.
+        await act(async () => {
+          await chat.page.handleTryAgainMessage(chat.page.messages.at(-1)!);
+        });
+        await flush();
+
+        expect(sessions.sends).toHaveLength(0);
+        expect(chat.page.error).not.toBeNull();
+        expect(chat.page.messages.at(-1)?.failed).toBe(true);
+      }
+    } finally {
+      clearFailedChatTurn("source");
+      await chat.restore();
+      sessions.restore();
+    }
+  }
+);
+
+test("a reply cut off after the user opens another chat keeps its failure", async () => {
+  const sessions = createHeldSessions();
+  let history: ChatMessage[] = [];
+
+  const chat = await renderChatPage({
+    initialEntry: "/chat/default/source",
+    messagesFor: (id) => ({
+      channel: "web",
+      messages: id === "source" ? history : [],
+    }),
+  });
+
+  try {
+    let send!: Promise<void>;
+    await act(async () => {
+      send = chat.page.sendMessage("Summarize the notes", [NOTES_FILE]);
+    });
+    await flush();
+    await chat.navigate("/chat/default/other");
+    await flush();
+
+    await act(async () => {
+      sessions.sends[0]!.handlers?.onChunk("The notes say");
+      sessions.sends[0]!.handlers?.onError?.("Chat timed out");
+      sessions.sends[0]!.reply.reject(new Error("Chat timed out"));
+      await send;
+    });
+
+    history = cutOffReplyTurn(sessions.sends[0]?.promptId);
+    await chat.navigate("/chat/default/source");
+    await flush();
+
+    expect(chat.page.messages.at(-2)?.content).toBe("The notes say");
+    expect(chat.page.messages.at(-1)).toMatchObject({
+      content: "Chat timed out",
+      failed: true,
+    });
+  } finally {
+    clearFailedChatTurn("source");
+    await chat.restore();
+    sessions.restore();
+  }
+});
+
+test("a resumed reply cut off with a coded error keeps its failure on Retry", async () => {
+  const sessions = createHeldSessions();
+  let history = cutOffReplyTurn("notes-prompt").slice(0, 1);
+
+  const subscribe = spyOn(client, "subscribeSessionStream").mockImplementation(
+    async (_id, handler) => {
+      if (!(handler instanceof Function)) {
+        handler.onChunk("The notes say");
+        handler.onError?.("Sign-in expired");
+      }
+
+      history = cutOffReplyTurn("notes-prompt");
+
+      throw new NakamaApiError("Sign-in expired", 400, undefined, undefined, {
+        code: "chatgpt_sign_in_expired",
+      });
+    }
+  );
+
+  const chat = await renderChatPage({
+    activeTurn: true,
+    initialEntry: "/chat/default/source",
+    messagesFor: (id) => ({
+      channel: "web",
+      messages: id === "source" ? history : [],
+    }),
+  });
+
+  try {
+    await flush();
+
+    expect(readFailedChatTurn("source")?.failedOnServer).toBe(true);
+
+    // History has no file bytes, and the saved prompt already has a reply.
+    await act(async () => {
+      await chat.page.handleTryAgainMessage(chat.page.messages.at(-1)!);
+    });
+    await flush();
+
+    expect(sessions.sends).toHaveLength(0);
+    expect(chat.page.error).not.toBeNull();
+    expect(chat.page.messages.at(-1)?.failed).toBe(true);
+  } finally {
+    clearFailedChatTurn("source");
+    await chat.restore();
+    subscribe.mockRestore();
+    sessions.restore();
+  }
+});
+
 test("Retry reports an error thrown after its send starts", async () => {
   const sessions = createHeldSessions();
   let history: ChatMessage[] = [];
