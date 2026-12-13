@@ -734,7 +734,10 @@ const timer = setInterval(() => {
 
     expect(result.exitCode).toBe(0);
     expect(result.stdout).not.toContain("HIJACKED");
-    expect(result.stdout.trim()).toBe("keep=kept preload= node=");
+    // The shell keeps what the server process has; only the call's keys go.
+    expect(result.stdout.trim()).toBe(
+      `keep=kept preload=${process.env.LD_PRELOAD ?? ""} node=${process.env.NODE_OPTIONS ?? ""}`
+    );
   });
 
   test("prunes coding-agent logs to the newest 10 and leaves other artifacts", async () => {

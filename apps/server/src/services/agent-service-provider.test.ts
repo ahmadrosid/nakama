@@ -12,7 +12,7 @@ import {
   createInMemoryDatabaseAdapter,
   mergeWorkspaceSettings,
 } from "@nakama/db";
-import { asTestFetch } from "../providers/test-helpers";
+import { asTestFetch, stubDnsLookup } from "../providers/test-helpers";
 import { setupTestConfigDir } from "../test-config-dir";
 import { AgentService } from "./agent-service";
 import { createDefaultProfile } from "./agent-service-test-fixtures";
@@ -71,6 +71,8 @@ test("rejects a Netra provider when the model endpoint rejects its API key", asy
 });
 
 test("discovers the supported Netra model without a custom base URL", async () => {
+  using _dns = stubDnsLookup();
+
   using fetchMock = spyOn(globalThis, "fetch").mockImplementation(
     asTestFetch(async () =>
       Response.json({ data: [{ id: NETRA_AGENT_MODEL_ID }] })
@@ -95,6 +97,7 @@ describe("discoverModelsForProvider", () => {
   setupTestConfigDir("nakama-discovery-provider-");
 
   test("uses the provider default base URL for discovery providers", async () => {
+    using _dns = stubDnsLookup();
     let seenUrl = "";
 
     using fetchMock = spyOn(globalThis, "fetch").mockImplementation(
