@@ -2396,6 +2396,63 @@ test("stopping a branched retry targets the branched session", async () => {
   }
 });
 
+test("a stopped reply can be tried again without a reload", async () => {
+  const sessions = createHeldSessions();
+  const stopTurn = spyOn(client, "stopSessionTurn").mockResolvedValue();
+
+  const branchSession = spyOn(client, "branchSession").mockResolvedValue({
+    channel: "web",
+    sessionId: "branched",
+  });
+
+  let stored = RETRY_MESSAGES.slice(0, 2);
+
+  const chat = await renderChatPage({
+    initialEntry: "/chat/default/source",
+    messagesFor: () => ({ channel: "web", messages: stored }),
+  });
+
+  try {
+    let send!: Promise<void>;
+
+    await act(async () => {
+      send = chat.page.sendMessage("hello");
+    });
+    await flush();
+
+    // The server saves the stopped turn; the page has only unsaved rows.
+    stored = [
+      ...stored,
+      { content: "hello", role: "user" },
+      { content: "partial", role: "assistant" },
+    ];
+
+    await act(async () => {
+      chat.page.stopStreaming();
+      sessions.sends[0]?.reply.reject(
+        new DOMException("Aborted", "AbortError")
+      );
+      await send;
+    });
+    await flush();
+
+    await act(async () => {
+      void chat.page.handleTryAgainMessage(replyAt(chat.page, 3));
+    });
+    await flush();
+
+    expect(chat.page.error).toBeNull();
+    expect(branchSession).toHaveBeenCalledTimes(1);
+    expect(sessions.sends[1]?.message).toBe("hello");
+    expect(sessions.sends[1]?.sessionId).toBe("branched");
+  } finally {
+    await chat.restore();
+    sessions.restore();
+    stopTurn.mockRestore();
+    branchSession.mockRestore();
+  }
+});
+
 test("a resumed reply that fails with a code is marked failed with that code", async () => {
   const subscribe = spyOn(client, "subscribeSessionStream").mockRejectedValue(
     new NakamaApiError("Sign-in expired", 400, undefined, undefined, {
