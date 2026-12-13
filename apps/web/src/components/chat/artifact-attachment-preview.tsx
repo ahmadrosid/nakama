@@ -14,6 +14,7 @@ import {
 } from "hugeicons-react";
 import type { ReactNode } from "react";
 import { useArtifactAttachmentPreviewPanel } from "@/components/chat/use-artifact-attachment-preview-panel";
+import { useAuthenticatedImagePreview } from "@/components/chat/use-artifact-preview-content";
 import { isXlsxFile } from "@/lib/artifact-spreadsheet";
 import {
   buildArtifactContentUrl,
@@ -38,12 +39,22 @@ export function ArtifactAttachmentPreview({
   className,
   variant = "chip",
 }: ArtifactAttachmentPreviewProps) {
+  const ownerProfileId = artifact.ownerProfileId ?? profileId;
+
   const { isImage, isVideo, openPanel } = useArtifactAttachmentPreviewPanel({
     artifact,
     id,
     // Preview, download, share and save all go through this id.
-    profileId: artifact.ownerProfileId ?? profileId,
+    profileId: ownerProfileId,
   });
+
+  // An image file card shows the image itself; only the chip variant does.
+  const showImage = isImage && variant === "chip";
+
+  const image = useAuthenticatedImagePreview(
+    showImage ? ownerProfileId : null,
+    showImage ? artifact.path : null
+  );
 
   if (variant === "overlay") {
     return (
@@ -88,11 +99,13 @@ export function ArtifactAttachmentPreview({
     <FilePreviewCard
       artifact={artifact}
       className={className}
+      // A failed load falls back to the plain file card.
+      imageUrl={showImage && !image.error ? (image.url ?? "") : null}
       isImage={isImage}
       isVideo={isVideo}
       onDownload={() => {
         const link = document.createElement("a");
-        link.href = `${client.baseUrl}${buildArtifactContentUrl(artifact.ownerProfileId ?? profileId, artifact.path)}`;
+        link.href = `${client.baseUrl}${buildArtifactContentUrl(ownerProfileId, artifact.path)}`;
         link.download = artifact.filename;
         document.body.append(link);
         link.click();
@@ -250,6 +263,7 @@ function FilePreviewTile({
 export function FilePreviewCard({
   artifact,
   className,
+  imageUrl = null,
   isImage,
   isVideo,
   onOpen,
@@ -257,6 +271,8 @@ export function FilePreviewCard({
 }: {
   artifact: ChatArtifactRef;
   className?: string;
+  /** Shows the image above the file row; "" while it loads. */
+  imageUrl?: string | null;
   isImage: boolean;
   isVideo: boolean;
   onOpen: () => void;
@@ -284,15 +300,21 @@ export function FilePreviewCard({
       ? extension.toUpperCase().slice(0, 4)
       : label.toUpperCase();
 
-  return (
+  const media = imageUrl != null;
+
+  const row = (
     <div
       className={cn(
-        "flex w-full min-w-0 max-w-full items-center gap-2.5 rounded-xl border border-border bg-background p-1.5 dark:bg-secondary",
-        className
+        "flex min-w-0 max-w-full items-center gap-2.5 p-1.5",
+        media
+          ? // Width 0 so a long name never widens the card past the image.
+            "w-0 min-w-full border-border border-t pl-3"
+          : "rounded-xl border border-border bg-background dark:bg-secondary",
+        media ? null : cn("w-full", className)
       )}
     >
       <div className="flex min-w-0 flex-1 items-center gap-2.5">
-        <FilePreviewTile Icon={Icon} kind={kind} />
+        {media ? null : <FilePreviewTile Icon={Icon} kind={kind} />}
         <span className="flex min-w-0 flex-1 items-baseline gap-2">
           <span
             className="min-w-0 truncate font-medium text-foreground text-sm"
@@ -326,6 +348,42 @@ export function FilePreviewCard({
           <Download04Icon aria-hidden className="size-3.5" />
         </Button>
       </div>
+    </div>
+  );
+
+  if (!media) {
+    return row;
+  }
+
+  return (
+    <div
+      className={cn(
+        "flex min-w-64 max-w-full flex-col overflow-hidden rounded-xl border border-border bg-background dark:bg-secondary",
+        // As wide as the image, so a narrow or small image gets no side bars.
+        // While it loads, hold a full-width 16:9 slot (an agent-browser
+        // screenshot is 1280x720), so the reply does not jump on load.
+        imageUrl ? "w-fit" : "w-full",
+        className
+      )}
+    >
+      <button
+        aria-label={`View ${filename}`}
+        className={cn(
+          "flex w-full cursor-pointer items-center justify-center bg-muted outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset",
+          imageUrl ? null : "aspect-video max-h-96"
+        )}
+        onClick={onOpen}
+        type="button"
+      >
+        {imageUrl ? (
+          <img
+            alt={filename}
+            className="block max-h-96 w-auto max-w-full object-contain"
+            src={imageUrl}
+          />
+        ) : null}
+      </button>
+      {row}
     </div>
   );
 }

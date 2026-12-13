@@ -57,6 +57,7 @@ Nakama supports these built-in provider types:
 | Cheaper Inference | OpenAI-compatible gateway via `api.cheaperinference.com/v1` (`CHEAPER_INFERENCE_API_KEY`); one key for models from several labs; the model list is discovered from the account |
 | Command Code | One key for Claude, GPT, DeepSeek, Qwen, GLM, Kimi and other models via `api.commandcode.ai/provider/v1` (`CMD_API_KEY`); Claude models use the Anthropic Messages endpoint; the model list is discovered from the account |
 | Standard Compute | OpenAI-compatible gateway via `api.stdcmpt.com/v1` (`STANDARDCOMPUTE_API_KEY`); one key for models from several labs; the routed `StandardCompute` model sends each request to the cheapest enabled model that can handle it, with automatic fallback; the model list is discovered from the account |
+| API Route | Supply your API key in AI Providers or set `API_ROUTE_API_KEY` to enable API Route. Nakama discovers the models available to your account at the OpenAI-compatible endpoint `https://global.api-route.com/v1`. API Route bills you separately for API usage. Nakama does not charge for it. |
 | Together AI | Open-source and hosted models via Together |
 | Xiaomi MiMo | MiMo models via `api.xiaomimimo.com` (pay-as-you-go; override base URL for Token Plan clusters) |
 | Meta Model API | Muse Spark and Muse Wonder models via `api.meta.ai` |

@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createInMemoryDatabaseAdapter } from "@nakama/db";
-import { asTestFetch } from "../providers/test-helpers";
+import { asTestFetch, stubDnsLookup } from "../providers/test-helpers";
 import { AgentService } from "./agent-service";
 import { ManagedSecrets } from "./managed-secrets";
 
@@ -19,6 +19,7 @@ describe("API key check on save", () => {
   ) {
     const configDir = await mkdtemp(path.join(tmpdir(), "nakama-key-check-"));
     process.env.NAKAMA_CONFIG_DIR = configDir;
+    using _dns = stubDnsLookup();
 
     using _fetchMock = spyOn(globalThis, "fetch").mockImplementation(
       asTestFetch(respond)

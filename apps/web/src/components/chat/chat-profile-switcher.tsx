@@ -7,9 +7,12 @@ import {
   DropdownMenuTrigger,
 } from "@nakama/ui/dropdown-menu";
 import { cn } from "@nakama/ui/utils";
-import { ArrowDown01Icon } from "hugeicons-react";
+import { ArrowDown01Icon, PencilEdit02Icon } from "hugeicons-react";
+import { Link } from "react-router-dom";
 import { ProfileAvatar } from "@/components/ProfileAvatar";
+import { useAuth } from "@/context/use-auth";
 import { composerIconButtonClass } from "@/lib/chat-stream";
+import { canManageAgent } from "@/lib/profiles";
 
 function profileLabel(profile: ProfileSummary): string {
   return profile.isSuper ? `${profile.name} (super)` : profile.name;
@@ -32,6 +35,9 @@ export function ChatProfileSwitcher({
   disabled?: boolean;
   className?: string;
 }) {
+  const { activeOrg, user } = useAuth();
+  const isOrgAdmin = activeOrg?.role === "admin";
+
   const switchLabel = activeProfile
     ? `Switch profile (${activeProfile.name})`
     : "Switch profile";
@@ -71,7 +77,7 @@ export function ChatProfileSwitcher({
             {activeProfile ? (
               <ProfileAvatar
                 active
-                className="size-4"
+                className="size-4 outline-0"
                 profile={activeProfile}
                 size="xs"
               />
@@ -91,7 +97,7 @@ export function ChatProfileSwitcher({
         ) : activeProfile ? (
           <ProfileAvatar
             active
-            className="size-7"
+            className="size-7 outline-0"
             profile={activeProfile}
             size="sm"
           />
@@ -101,20 +107,40 @@ export function ChatProfileSwitcher({
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-auto min-w-52">
         {profiles.map((profile) => (
-          <DropdownMenuItem
-            disabled={profile.id === profileId}
-            key={profile.id}
-            onClick={() => onProfileSwitch(profile.id)}
-          >
-            <span className="flex min-w-0 items-center gap-2.5">
-              <ProfileAvatar
-                active={profile.id === profileId}
-                profile={profile}
-                size="sm"
-              />
-              <span className="whitespace-nowrap">{profileLabel(profile)}</span>
-            </span>
-          </DropdownMenuItem>
+          <div className="flex items-center gap-1" key={profile.id}>
+            <DropdownMenuItem
+              className="min-w-0 flex-1"
+              disabled={profile.id === profileId}
+              onClick={() => onProfileSwitch(profile.id)}
+            >
+              <span className="flex min-w-0 items-center gap-2.5">
+                <ProfileAvatar
+                  active={profile.id === profileId}
+                  className="outline-0"
+                  profile={profile}
+                  size="sm"
+                />
+                <span className="whitespace-nowrap">
+                  {profileLabel(profile)}
+                </span>
+              </span>
+            </DropdownMenuItem>
+            {profile.id === profileId &&
+            canManageAgent(profile, user, isOrgAdmin) ? (
+              <DropdownMenuItem
+                aria-label={`Edit ${profile.name}`}
+                className="size-7 shrink-0 justify-center p-0 text-muted-foreground"
+                render={
+                  <Link
+                    to={`/profiles?profile=${encodeURIComponent(profile.id)}`}
+                  />
+                }
+                title={`Edit ${profile.name}`}
+              >
+                <PencilEdit02Icon aria-hidden />
+              </DropdownMenuItem>
+            ) : null}
+          </div>
         ))}
       </DropdownMenuContent>
     </DropdownMenu>
