@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
+import { createAgentChatSession } from "@nakama/agent";
 import { NakamaApiError } from "@nakama/core";
 import { asTestFetch, streamFromChunks } from "../test-helpers";
 import { createAnthropicProvider } from "./index";
@@ -238,5 +239,85 @@ describe("Anthropic cache buckets", () => {
       outputTokens: 7,
       totalTokens: 6367,
     });
+  });
+
+  test("turns and re-compaction succeed on Anthropic after summarization compaction", async () => {
+    const firstRoles: Array<string | undefined> = [];
+
+    const provider = createAnthropicProvider({
+      apiKey: "sk-ant-test",
+      fetch: asTestFetch(
+        async (_input: RequestInfo | URL, init?: RequestInit) => {
+          const body: {
+            messages?: Array<{ role?: string }>;
+            stream?: boolean;
+          } = JSON.parse(String(init?.body));
+
+          firstRoles.push(body.messages?.[0]?.role);
+
+          if (body.messages?.[0]?.role !== "user") {
+            return Response.json(
+              {
+                error: {
+                  message: 'messages: first message must use the "user" role',
+                  type: "invalid_request_error",
+                },
+                type: "error",
+              },
+              { status: 400 }
+            );
+          }
+
+          if (body.stream) {
+            return new Response(
+              streamFromChunks([
+                'event: message_start\r\ndata:{"type":"message_start","message":{"usage":{"input_tokens":10}}}\r\n\r\n',
+                'event: content_block_start\r\ndata:{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}\r\n\r\n',
+                'event: content_block_delta\r\ndata:{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Streamed reply"}}\r\n\r\n',
+                'event: message_delta\r\ndata:{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":5}}\r\n\r\n',
+              ]),
+              { headers: { "Content-Type": "text/event-stream" }, status: 200 }
+            );
+          }
+
+          return Response.json({
+            content: [{ text: "Summary or reply", type: "text" }],
+            stop_reason: "end_turn",
+            usage: { input_tokens: 10, output_tokens: 5 },
+          });
+        }
+      ),
+      model: "claude-sonnet-4-6",
+    });
+
+    const session = createAgentChatSession(
+      { provider },
+      { compaction: { contextWindow: 128_000, maxOutputTokens: 4096 } }
+    );
+
+    await session.send("Turn one");
+    await session.send("Turn two");
+    await session.send("Turn three");
+
+    const compacted = await session.compact({ force: true });
+    expect(compacted.action).toBe("summarized");
+    expect(session.getHistory()[0]).toMatchObject({
+      role: "assistant",
+      summary: true,
+    });
+
+    const streamedChunks: string[] = [];
+
+    const reply = await session.sendStream("Turn four", {
+      onChunk: (delta) => streamedChunks.push(delta),
+    });
+
+    expect(reply).toBe("Streamed reply");
+    expect(streamedChunks.join("")).toBe("Streamed reply");
+
+    await session.send("Turn five");
+    const recompacted = await session.compact({ force: true });
+    expect(recompacted.action).toBe("summarized");
+    expect(firstRoles.every((role) => role === "user")).toBe(true);
   });
 });

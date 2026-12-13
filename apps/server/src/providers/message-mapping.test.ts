@@ -248,4 +248,30 @@ describe("provider user content mapping", () => {
       },
     ]);
   });
+
+  test("toAnthropicMessages anchors a leading compacted summary with a user turn", async () => {
+    const result = await toAnthropicMessages([
+      {
+        content: "## Goal\n- Ship the patch.",
+        role: "assistant",
+        summary: true,
+      },
+      {
+        content: "Continue.",
+        role: "user",
+      },
+    ]);
+
+    expect(result[0]?.role).toBe("user");
+    expect(result.slice(1)).toEqual([
+      {
+        content: [{ text: "## Goal\n- Ship the patch.", type: "text" }],
+        role: "assistant",
+      },
+      {
+        content: "Continue.",
+        role: "user",
+      },
+    ]);
+  });
 });

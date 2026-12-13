@@ -33,6 +33,8 @@ const MAX_PAUSE_CONTINUATIONS = 5;
 
 const WEB_SEARCH_MAX_USES = 5;
 
+const COMPACTED_SUMMARY_USER_ANCHOR = "Summarize the conversation so far.";
+
 type AnthropicReplay = {
   model: string;
   system: string;
@@ -87,6 +89,8 @@ export async function toAnthropicMessages(
     }
 
     if (message.role === "assistant") {
+      let mappedAssistant: MessageParam | null = null;
+
       if (
         message.providerContent?.length &&
         message.providerContent.every(
@@ -115,31 +119,40 @@ export async function toAnthropicMessages(
         }
 
         if (content.length) {
-          result.push({ content, role: "assistant" });
+          mappedAssistant = { content, role: "assistant" };
+        }
+      } else {
+        const blocks: ContentBlockParam[] = [];
+
+        if (message.content.trim()) {
+          blocks.push({ text: message.content, type: "text" });
         }
 
-        continue;
+        for (const call of message.toolCalls ?? []) {
+          blocks.push({
+            id: call.id,
+            input: call.arguments,
+            name: call.name,
+            type: "tool_use",
+          });
+        }
+
+        mappedAssistant = {
+          content: blocks.length > 0 ? blocks : message.content,
+          role: "assistant",
+        };
       }
 
-      const blocks: ContentBlockParam[] = [];
+      if (mappedAssistant) {
+        // Anthropic requires messages[0] to use the "user" role; anchor a
+        // leading compacted summary without mutating stored history.
+        if (message.summary && result.length === 0) {
+          result.push({ content: COMPACTED_SUMMARY_USER_ANCHOR, role: "user" });
+        }
 
-      if (message.content.trim()) {
-        blocks.push({ text: message.content, type: "text" });
+        result.push(mappedAssistant);
       }
 
-      for (const call of message.toolCalls ?? []) {
-        blocks.push({
-          id: call.id,
-          input: call.arguments,
-          name: call.name,
-          type: "tool_use",
-        });
-      }
-
-      result.push({
-        content: blocks.length > 0 ? blocks : message.content,
-        role: "assistant",
-      });
       continue;
     }
 
