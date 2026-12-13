@@ -19,6 +19,7 @@ import {
   promptForProviderConfig,
   type UserProviderName,
 } from "@nakama/core";
+import { defaultDiscoveryBaseUrl } from "@nakama/core/discovery-providers";
 import { printLine } from "./terminal-safe";
 
 export class LoginForm implements Component, Focusable {
@@ -382,11 +383,21 @@ export async function ensureProviderConfiguredViaCli(
 
   try {
     const config = await promptForProviderConfig({
-      discoverModels: async (_provider, apiKey) => {
-        const response = await client.discoverModels({
-          apiKey,
-          provider: "netra",
-        });
+      discoverModels: async (provider, apiKey) => {
+        if (provider === "netra") {
+          const response = await client.discoverModels({ apiKey, provider });
+
+          return response.models;
+        }
+
+        const baseUrl = defaultDiscoveryBaseUrl(provider);
+
+        // No fixed endpoint to list from: the prompt takes the ID as typed.
+        if (!baseUrl) {
+          return [];
+        }
+
+        const response = await client.discoverModels({ apiKey, baseUrl });
 
         return response.models;
       },

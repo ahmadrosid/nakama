@@ -189,6 +189,10 @@ function providerLabel(providerName: ProviderName): string {
     return "Standard Compute";
   }
 
+  if (providerName === "api_route") {
+    return "API Route";
+  }
+
   if (providerName === "vercel_ai_gateway") {
     return "Vercel AI Gateway";
   }
