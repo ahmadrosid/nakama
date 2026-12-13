@@ -11,6 +11,7 @@ import {
 } from "@/context/auth-context-shared";
 import { ChatAttachmentPanelProvider } from "@/context/chat-attachment-panel-context";
 import { ThemeProvider } from "@/context/theme-context";
+import type { ChatListItem } from "@/lib/chat-history";
 import { client } from "@/lib/client";
 
 const cleanups: Array<() => Promise<void>> = [];
@@ -128,8 +129,24 @@ test("a generated image shows in the reply instead of a file card", async () => 
   expect(container.querySelector('[aria-label="Open in: fox.png"]')).toBeNull();
 });
 
+const REPLY_NAMING_SCREENSHOT: ChatListItem[] = [
+  {
+    content: "Take a screenshot of example.com",
+    historyIndex: 0,
+    id: "u1",
+    role: "user",
+  },
+  {
+    content: "Screenshot saved as `artifacts/shot.png`.",
+    historyIndex: 1,
+    id: "a1",
+    role: "assistant",
+  },
+];
+
 async function renderReplyNamingScreenshot(
-  readContent: () => Promise<{ contentType: string; data: ArrayBuffer }>
+  readContent: () => Promise<{ contentType: string; data: ArrayBuffer }>,
+  messages: ChatListItem[] = REPLY_NAMING_SCREENSHOT
 ) {
   const spies = [
     spyOn(client, "hasProfileArtifact").mockResolvedValue(true),
@@ -172,20 +189,7 @@ async function renderReplyNamingScreenshot(
               >
                 <ChatAttachmentPanelProvider>
                   <ChatMessageList
-                    messages={[
-                      {
-                        content: "Take a screenshot of example.com",
-                        historyIndex: 0,
-                        id: "u1",
-                        role: "user",
-                      },
-                      {
-                        content: "Screenshot saved as `artifacts/shot.png`.",
-                        historyIndex: 1,
-                        id: "a1",
-                        role: "assistant",
-                      },
-                    ]}
+                    messages={messages}
                     profileId="bob"
                     sessionId="s1"
                   />
@@ -232,4 +236,48 @@ test("an image that fails to load keeps the plain file card", async () => {
 
   expect(container.querySelector('[aria-label="View shot.png"]')).toBeNull();
   expect(container.querySelector("img")).toBeNull();
+});
+
+test("a screenshot named only in bash output shows in the reply", async () => {
+  const container = await renderReplyNamingScreenshot(
+    async () => ({
+      contentType: "image/png",
+      data: new Uint8Array([137, 80, 78, 71]).buffer,
+    }),
+    [
+      {
+        content: "open example.com and take a screenshot",
+        historyIndex: 0,
+        id: "u1",
+        role: "user",
+      },
+      {
+        content: "",
+        historyIndex: 1,
+        id: "t1",
+        role: "tool",
+        tool: "bash",
+        toolInput: {
+          command: "agent-browser screenshot artifacts/shot.png",
+        },
+        toolResult: {
+          exitCode: 0,
+          stderr: "",
+          stdout: "✓ Screenshot saved to artifacts/shot.png\n",
+          timedOut: false,
+        },
+        toolStatus: "done",
+      },
+      {
+        content: "Done. I saved the screenshot as shot.png.",
+        historyIndex: 2,
+        id: "a1",
+        role: "assistant",
+      },
+    ]
+  );
+
+  await waitFor(() =>
+    container.querySelector('[aria-label="View shot.png"] img')
+  );
 });

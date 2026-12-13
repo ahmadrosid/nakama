@@ -378,7 +378,8 @@ export function extractArtifactPathsFromText(
 /**
  * Extract artifact chips from an assistant turn's tool messages and text.
  * Prefers content + `.nakama-meta.json` sidecar pairs; falls back to content-only
- * writes under artifacts/ and `artifacts/...` mentions in assistant text.
+ * writes under artifacts/ and `artifacts/...` mentions in assistant text or
+ * `bash` output.
  */
 export function extractTurnArtifacts(
   messages: ChatListItem[]
@@ -473,13 +474,19 @@ export function extractTurnArtifacts(
   }
 
   for (const message of messages) {
-    if (message.role !== "assistant" || !message.content.trim()) {
+    // `bash` saves files too (an agent-browser screenshot) and its output names them.
+    const text =
+      message.role === "assistant"
+        ? message.content
+        : message.role === "tool" && message.tool === "bash"
+          ? (readRawString(readRecord(message.toolResult)?.stdout) ?? "")
+          : "";
+
+    if (!text.trim()) {
       continue;
     }
 
-    for (const { path, ownerProfileId } of extractArtifactPathsFromText(
-      message.content
-    )) {
+    for (const { path, ownerProfileId } of extractArtifactPathsFromText(text)) {
       // Same relative path in two profiles is two files.
       const key = ownerProfileId ? `profiles/${ownerProfileId}/${path}` : path;
 
