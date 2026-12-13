@@ -32,6 +32,9 @@ const ARTIFACTS_SEGMENT = "/artifacts/";
 
 const ARTIFACTS_PREFIX = "artifacts/";
 
+/** A `bash` output line that reports a saved file ("Screenshot saved to …"). */
+const BASH_SAVED_FILE_LINE = /\b(?:saved|written|wrote)\b/i;
+
 const ARTIFACT_PATH_IN_TEXT =
   /(?:\bprofiles\/([\w-]+)\/)?\bartifacts\/((?:[\w.-]+\/)*[\w.-]+\.[A-Za-z0-9][A-Za-z0-9._-]*)\b/g;
 
@@ -378,7 +381,8 @@ export function extractArtifactPathsFromText(
 /**
  * Extract artifact chips from an assistant turn's tool messages and text.
  * Prefers content + `.nakama-meta.json` sidecar pairs; falls back to content-only
- * writes under artifacts/ and `artifacts/...` mentions in assistant text.
+ * writes under artifacts/ and `artifacts/...` mentions in assistant text or
+ * in `bash` output lines that report a saved file.
  */
 export function extractTurnArtifacts(
   messages: ChatListItem[]
@@ -473,13 +477,23 @@ export function extractTurnArtifacts(
   }
 
   for (const message of messages) {
-    if (message.role !== "assistant" || !message.content.trim()) {
+    // `bash` saves files too (an agent-browser screenshot). Only lines that say
+    // so count: `ls artifacts/*` output must not turn into a card per file.
+    const text =
+      message.role === "assistant"
+        ? message.content
+        : message.role === "tool" && message.tool === "bash"
+          ? (readRawString(readRecord(message.toolResult)?.stdout) ?? "")
+              .split("\n")
+              .filter((line) => BASH_SAVED_FILE_LINE.test(line))
+              .join("\n")
+          : "";
+
+    if (!text.trim()) {
       continue;
     }
 
-    for (const { path, ownerProfileId } of extractArtifactPathsFromText(
-      message.content
-    )) {
+    for (const { path, ownerProfileId } of extractArtifactPathsFromText(text)) {
       // Same relative path in two profiles is two files.
       const key = ownerProfileId ? `profiles/${ownerProfileId}/${path}` : path;
 
