@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   formatLocalCitations,
+  mergeFinishedWork,
   segmentAssistantTurn,
   toolGroupElapsedSeconds,
 } from "@/components/chat/assistant-tool-group.shared";
@@ -46,6 +47,43 @@ function item(
     ...partial,
   };
 }
+
+test("a finished turn shows its work as one group above the reply", () => {
+  const segments = segmentAssistantTurn([
+    item({ id: "t1", role: "tool", toolStatus: "done" }),
+    item({ content: "Progress", id: "a1", role: "assistant" }),
+    item({ id: "t2", role: "tool", toolStatus: "done" }),
+    item({ content: "Final reply", id: "a2", role: "assistant" }),
+  ]);
+
+  const merged = mergeFinishedWork(segments);
+
+  expect(
+    merged.map((segment) =>
+      segment.kind === "text"
+        ? segment.message.id
+        : segment.tools.map((tool) => tool.id)
+    )
+  ).toEqual([["t1", "t2"], "a1", "a2"]);
+
+  // A running turn keeps the order of events.
+  const running = segmentAssistantTurn(
+    [
+      item({ id: "t1", role: "tool", toolStatus: "done" }),
+      item({ content: "Reply", id: "a1", role: "assistant", streaming: true }),
+    ],
+    true
+  );
+
+  expect(mergeFinishedWork(running)).toBe(running);
+
+  // No reply to merge around, so the order stays.
+  const workOnly = segmentAssistantTurn([
+    item({ id: "t1", role: "tool", toolStatus: "done" }),
+  ]);
+
+  expect(mergeFinishedWork(workOnly)).toBe(workOnly);
+});
 
 describe("groupMessagesIntoTurns", () => {
   test("keeps the latest work active between batches until the response ends", () => {

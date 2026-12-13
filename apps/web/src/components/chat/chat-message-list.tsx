@@ -58,7 +58,10 @@ import {
   McpConnectCard,
   ProfileCreatedCard,
 } from "@/components/chat/assistant-tool-group";
-import { segmentAssistantTurn } from "@/components/chat/assistant-tool-group.shared";
+import {
+  mergeFinishedWork,
+  segmentAssistantTurn,
+} from "@/components/chat/assistant-tool-group.shared";
 import { BrowserSignInCard } from "@/components/chat/browser-live-view-panel-bridge";
 import { ToolCredentialCard } from "@/components/chat/chat-add-capabilities-dialogs";
 import { ChatUsageBadge } from "@/components/chat/chat-usage-badge";
@@ -607,7 +610,10 @@ function AssistantTurn({
   usedPluginTools: string[];
 }) {
   const turnMessages = messages.map(({ message }) => message);
-  const segments = segmentAssistantTurn(turnMessages, workStreamActive);
+
+  const segments = mergeFinishedWork(
+    segmentAssistantTurn(turnMessages, workStreamActive)
+  );
 
   // A generated image shows as the image itself, not as a file card.
   const generatedImages = turnMessages.filter((message) =>
@@ -628,6 +634,7 @@ function AssistantTurn({
   const anchorMessage = findAssistantTurnAnchor(turnMessages);
   const turnComplete = isAssistantTurnComplete(turnMessages);
   const interactiveTurnComplete = !readOnly && turnComplete;
+
   // A later tool call (`rm`, delete_file) or the Files page can remove a file
   // the transcript still names; its chip would only open a 404.
   const artifactExists = useArtifactsExist(artifacts, profileId, turnComplete);

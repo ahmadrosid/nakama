@@ -131,6 +131,62 @@ export type AssistantTurnSegment =
     }
   | { kind: "text"; message: ChatListItem; thinking?: ChatListItem };
 
+function mergeThinking(prior: ChatListItem, next: ChatListItem): ChatListItem {
+  return {
+    ...next,
+    createdAt: prior.createdAt,
+    id: prior.id,
+    thinking: [prior.thinking, next.thinking].filter(Boolean).join("\n\n"),
+    thinkingDurationMs:
+      prior.thinkingDurationMs !== undefined &&
+      next.thinkingDurationMs !== undefined
+        ? prior.thinkingDurationMs + next.thinkingDurationMs
+        : undefined,
+  };
+}
+
+/**
+ * A finished turn shows all its work as one group above the reply, not one
+ * group between each part of the reply. A running turn keeps the order of
+ * events, so the live step stays in place.
+ */
+export function mergeFinishedWork(
+  segments: AssistantTurnSegment[]
+): AssistantTurnSegment[] {
+  const texts = segments.filter((segment) => segment.kind === "text");
+  const works = segments.filter((segment) => segment.kind === "work");
+  const first = works[0];
+
+  const running =
+    texts.some((segment) => segment.message.streaming) ||
+    works.some(
+      (segment) =>
+        segment.active ||
+        segment.tools.some((tool) => tool.toolStatus === "running")
+    );
+
+  if (texts.length === 0 || !first || running) {
+    return segments;
+  }
+
+  const work: Extract<AssistantTurnSegment, { kind: "work" }> = {
+    active: false,
+    groupId: first.groupId,
+    kind: "work",
+    tools: works.flatMap((segment) => segment.tools),
+  };
+
+  for (const { thinking } of works) {
+    if (thinking) {
+      work.thinking = work.thinking
+        ? mergeThinking(work.thinking, thinking)
+        : thinking;
+    }
+  }
+
+  return [work, ...texts];
+}
+
 export function segmentAssistantTurn(
   messages: ChatListItem[],
   streamActive = false
@@ -164,21 +220,8 @@ export function segmentAssistantTurn(
           work.thinking = { ...work.thinking, thinkingStreaming: false };
         }
       } else {
-        const prior = work.thinking;
-        work.thinking = prior
-          ? {
-              ...message,
-              createdAt: prior.createdAt,
-              id: prior.id,
-              thinking: [prior.thinking, message.thinking]
-                .filter(Boolean)
-                .join("\n\n"),
-              thinkingDurationMs:
-                prior.thinkingDurationMs !== undefined &&
-                message.thinkingDurationMs !== undefined
-                  ? prior.thinkingDurationMs + message.thinkingDurationMs
-                  : undefined,
-            }
+        work.thinking = work.thinking
+          ? mergeThinking(work.thinking, message)
           : message;
       }
     }
