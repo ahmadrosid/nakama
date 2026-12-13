@@ -358,8 +358,11 @@ export function FilePreviewCard({
   return (
     <div
       className={cn(
+        "flex min-w-64 max-w-full flex-col overflow-hidden rounded-xl border border-border bg-background dark:bg-secondary",
         // As wide as the image, so a narrow or small image gets no side bars.
-        "flex w-fit min-w-64 max-w-full flex-col overflow-hidden rounded-xl border border-border bg-background dark:bg-secondary",
+        // While it loads, hold a full-width 16:9 slot (an agent-browser
+        // screenshot is 1280x720), so the reply does not jump on load.
+        imageUrl ? "w-fit" : "w-full",
         className
       )}
     >
@@ -367,7 +370,7 @@ export function FilePreviewCard({
         aria-label={`View ${filename}`}
         className={cn(
           "flex w-full cursor-pointer items-center justify-center bg-muted outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset",
-          imageUrl ? null : "min-h-40"
+          imageUrl ? null : "aspect-video max-h-96"
         )}
         onClick={onOpen}
         type="button"
