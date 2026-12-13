@@ -39,10 +39,7 @@ async function resolveAccessToken(
     return current;
   }
 
-  const refreshed = await refreshChatgptOAuthToken(current.refreshToken);
-  await options.onTokenRefresh?.(refreshed);
-
-  return refreshed;
+  return refreshChatgptOAuthToken(current.refreshToken, options.onTokenRefresh);
 }
 
 /**
@@ -64,10 +61,7 @@ async function replaceRejectedToken(
     return latest;
   }
 
-  const refreshed = await refreshChatgptOAuthToken(latest.refreshToken);
-  await options.onTokenRefresh?.(refreshed);
-
-  return refreshed;
+  return refreshChatgptOAuthToken(latest.refreshToken, options.onTokenRefresh);
 }
 
 export function createChatgptProvider(

@@ -180,18 +180,28 @@ export async function generateImageWithChatgpt(
   stopped.catch(() => undefined);
 
   const refresh = async (refreshToken: string) => {
-    const redeem = refreshChatgptOAuthToken(refreshToken);
+    let saveFailed = false;
+
+    const redeem = refreshChatgptOAuthToken(refreshToken, async (next) => {
+      try {
+        await chatgpt.onTokenRefresh?.(next);
+      } catch (error) {
+        saveFailed = true;
+        throw error;
+      }
+    });
+
     redeem.catch(() => undefined);
-    let next: ChatgptOAuthCredentials;
 
     try {
-      next = await Promise.race([redeem, stopped]);
+      return await Promise.race([redeem, stopped]);
     } catch (error) {
       if (signal.aborted) {
         return rethrowTimeout(error);
       }
 
-      if (error instanceof NakamaApiError) {
+      // A failed save is not an expired sign-in.
+      if (saveFailed || error instanceof NakamaApiError) {
         throw error;
       }
 
@@ -200,11 +210,6 @@ export async function generateImageWithChatgpt(
         502
       );
     }
-
-    // Outside the try: a failed save is not an expired sign-in.
-    await chatgpt.onTokenRefresh?.(next);
-
-    return next;
   };
 
   let oauth = chatgptOAuthNeedsRefresh(chatgpt.oauth)

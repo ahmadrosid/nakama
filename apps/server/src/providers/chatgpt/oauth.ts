@@ -379,15 +379,30 @@ export async function fetchChatgptCodexModels(
   // and persist rotated credentials before making another request.
   if (response.status === 401 && onTokenRefresh) {
     await response.body?.cancel();
+    let saveFailed = false;
     let refreshed: ChatgptOAuthCredentials;
 
     try {
-      refreshed = await refreshChatgptOAuthToken(oauth.refreshToken);
-    } catch {
+      refreshed = await refreshChatgptOAuthToken(
+        oauth.refreshToken,
+        async (next) => {
+          try {
+            await onTokenRefresh(next);
+          } catch (error) {
+            saveFailed = true;
+            throw error;
+          }
+        }
+      );
+    } catch (error) {
+      // A failed save is not an expired sign-in.
+      if (saveFailed) {
+        throw error;
+      }
+
       throw signInExpiredError();
     }
 
-    await onTokenRefresh(refreshed);
     response = await fetchModels(refreshed);
   }
 
@@ -414,7 +429,9 @@ export async function fetchChatgptCodexModels(
 
 /**
  * A refresh token works once. Calls that race on the same token share one
- * redeem, so a second redeem cannot invalidate the new token chain.
+ * redeem, so a second redeem cannot invalidate the new token chain. The token
+ * stays claimed until the first `save` settles, since the config holds it
+ * until then. Every call still saves the tokens it gets.
  */
 const pendingChatgptRefreshes = new Map<
   string,
@@ -425,21 +442,37 @@ const pendingChatgptRefreshes = new Map<
 const CHATGPT_REFRESH_TIMEOUT_MS = 30_000;
 
 export function refreshChatgptOAuthToken(
-  refreshToken: string
+  refreshToken: string,
+  save?: (oauth: ChatgptOAuthCredentials) => Promise<void>
 ): Promise<ChatgptOAuthCredentials> {
   const pending = pendingChatgptRefreshes.get(refreshToken);
 
   if (pending) {
-    return pending;
+    return save ? pending.then(saveAndReturn(save)) : pending;
   }
 
-  const refresh = redeemChatgptRefreshToken(refreshToken).finally(() => {
-    pendingChatgptRefreshes.delete(refreshToken);
-  });
+  const redeemed = redeemChatgptRefreshToken(refreshToken);
 
-  pendingChatgptRefreshes.set(refreshToken, refresh);
+  const saved = save ? redeemed.then(saveAndReturn(save)) : redeemed;
 
-  return refresh;
+  // A failed save fails only the call that saved; others still get the tokens.
+  const shared = saved.catch(() => redeemed);
+  const release = () => pendingChatgptRefreshes.delete(refreshToken);
+
+  shared.then(release, release);
+  pendingChatgptRefreshes.set(refreshToken, shared);
+
+  return saved;
+}
+
+function saveAndReturn(
+  save: (oauth: ChatgptOAuthCredentials) => Promise<void>
+) {
+  return async (oauth: ChatgptOAuthCredentials) => {
+    await save(oauth);
+
+    return oauth;
+  };
 }
 
 async function redeemChatgptRefreshToken(

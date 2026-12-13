@@ -351,6 +351,101 @@ describe("AgentService model list", () => {
   });
 });
 
+describe("ChatGPT model discovery", () => {
+  setupTestConfigDir("nakama-chatgpt-discovery-");
+
+  test("a discovery that starts while another saves new tokens uses them", async () => {
+    const claims = Buffer.from(
+      JSON.stringify({
+        "https://api.openai.com/auth": { chatgpt_account_id: "acct_1" },
+      })
+    ).toString("base64url");
+
+    const spent = new Set<string>();
+    let refreshRequests = 0;
+
+    using _fetch = spyOn(globalThis, "fetch").mockImplementation(
+      asTestFetch((input, init?) => {
+        if (!String(input).includes("/oauth/token")) {
+          return Promise.resolve(
+            Response.json({
+              models: [{ display_name: "GPT-6.1 Sol", slug: "gpt-6.1-sol" }],
+            })
+          );
+        }
+
+        refreshRequests++;
+
+        const token = new URLSearchParams(String(init?.body)).get(
+          "refresh_token"
+        );
+
+        // A refresh token works once.
+        if (!token || spent.has(token)) {
+          return Promise.resolve(new Response(null, { status: 400 }));
+        }
+
+        spent.add(token);
+
+        return Promise.resolve(
+          Response.json({
+            access_token: `h.${claims}.s`,
+            expires_in: 3600,
+            refresh_token: "replacement",
+          })
+        );
+      })
+    );
+
+    const service = new AgentService(
+      {
+        defaultProviderId: "chatgpt",
+        providers: [
+          {
+            apiKey: "",
+            chatgptAccessToken: `h.${claims}.s`,
+            chatgptAccountId: "acct_1",
+            chatgptRefreshToken: "refresh",
+            chatgptTokenExpiresAt: "2000-01-01T00:00:00.000Z",
+            createdAt: "2026-01-01T00:00:00.000Z",
+            id: "chatgpt",
+            label: "ChatGPT",
+            type: "chatgpt",
+          },
+        ],
+      },
+      null,
+      createInMemoryDatabaseAdapter()
+    );
+
+    const save = service.persistChatgptOAuth.bind(service);
+    const saveStarted = Promise.withResolvers<void>();
+    const finishSave = Promise.withResolvers<void>();
+
+    using _save = spyOn(service, "persistChatgptOAuth").mockImplementation(
+      async (providerId, oauth) => {
+        saveStarted.resolve();
+        await finishSave.promise;
+        await save(providerId, oauth);
+      }
+    );
+
+    const first = service.discoverModelsForProvider("chatgpt");
+    await saveStarted.promise;
+    // The saved config still holds the spent refresh token.
+    const second = service.discoverModelsForProvider("chatgpt");
+    finishSave.resolve();
+
+    const results = await Promise.allSettled([first, second]);
+
+    expect(results.map((result) => result.status)).toEqual([
+      "fulfilled",
+      "fulfilled",
+    ]);
+    expect(refreshRequests).toBe(1);
+  });
+});
+
 describe("AgentService vision settings", () => {
   setupTestConfigDir("nakama-vision-settings-");
 

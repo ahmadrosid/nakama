@@ -153,6 +153,33 @@ describe("fetchChatgptCodexModels", () => {
       expect(saved).toBe(failure === "refresh rejected" ? 0 : 1);
     }
   );
+
+  test("keeps a failed token save apart from an expired sign-in", async () => {
+    const saveError = new Error("Config write failed");
+    // SAFETY: The mock returns a native Response and accepts the standard fetch arguments used by this test.
+    globalThis.fetch = (async (input) =>
+      String(input).includes("/oauth/token")
+        ? Response.json({
+            access_token: buildJwt({
+              [CHATGPT_JWT_CLAIM_PATH]: { chatgpt_account_id: "acct_1" },
+            }),
+            expires_in: 3600,
+            refresh_token: "replacement",
+          })
+        : new Response(null, { status: 401 })) as typeof fetch;
+
+    await expect(
+      fetchChatgptCodexModels(
+        {
+          accessToken: "rejected",
+          accountId: "acct_1",
+          expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+          refreshToken: "save-fails",
+        },
+        () => Promise.reject(saveError)
+      )
+    ).rejects.toBe(saveError);
+  });
 });
 
 describe("parseChatgptCodexModelsPayload", () => {
@@ -315,6 +342,79 @@ describe("refreshChatgptOAuthToken", () => {
     expect(second).toEqual(first);
 
     await refreshChatgptOAuthToken("shared");
+    expect(refreshRequests).toBe(2);
+  });
+
+  test("a call that joins a refresh still saves the new tokens", async () => {
+    let refreshRequests = 0;
+    // SAFETY: The mock returns a native Response and accepts the standard fetch arguments used by this test.
+    globalThis.fetch = (async (_input: RequestInfo | URL) => {
+      refreshRequests++;
+
+      return Response.json({
+        access_token: buildJwt({
+          [CHATGPT_JWT_CLAIM_PATH]: { chatgpt_account_id: "acct_1" },
+        }),
+        expires_in: 3600,
+        refresh_token: `replacement-${refreshRequests}`,
+      });
+    }) as typeof fetch;
+
+    const saved: string[] = [];
+
+    // The first call has nothing to save with.
+    await Promise.all([
+      refreshChatgptOAuthToken("join"),
+      refreshChatgptOAuthToken("join", async (oauth) => {
+        saved.push(oauth.refreshToken);
+      }),
+    ]);
+
+    expect(refreshRequests).toBe(1);
+    expect(saved).toEqual(["replacement-1"]);
+  });
+
+  test("a call made while the new tokens are saved waits and shares them", async () => {
+    let refreshRequests = 0;
+    // SAFETY: The mock returns a native Response and accepts the standard fetch arguments used by this test.
+    globalThis.fetch = (async (_input: RequestInfo | URL) => {
+      refreshRequests++;
+
+      return Response.json({
+        access_token: buildJwt({
+          [CHATGPT_JWT_CLAIM_PATH]: { chatgpt_account_id: "acct_1" },
+        }),
+        expires_in: 3600,
+        refresh_token: `replacement-${refreshRequests}`,
+      });
+    }) as typeof fetch;
+
+    const saveError = new Error("Config write failed");
+    const saveStarted = Promise.withResolvers<void>();
+    const finishSave = Promise.withResolvers<void>();
+
+    const first = refreshChatgptOAuthToken("during-save", async () => {
+      saveStarted.resolve();
+      await finishSave.promise;
+    });
+
+    await saveStarted.promise;
+    let secondSettled = false;
+
+    const second = refreshChatgptOAuthToken("during-save").finally(() => {
+      secondSettled = true;
+    });
+
+    await Bun.sleep(0);
+    expect(secondSettled).toBe(false);
+    finishSave.reject(saveError);
+
+    // The failed save is the first call's error only.
+    await expect(first).rejects.toBe(saveError);
+    expect((await second).refreshToken).toBe("replacement-1");
+    expect(refreshRequests).toBe(1);
+
+    await refreshChatgptOAuthToken("during-save");
     expect(refreshRequests).toBe(2);
   });
 });

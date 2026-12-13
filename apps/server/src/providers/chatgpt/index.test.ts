@@ -366,6 +366,66 @@ describe("createChatgptProvider", () => {
     expect(saved).toEqual(["replacement"]);
   });
 
+  test("a turn that starts while another saves new tokens uses them", async () => {
+    const spent = new Set<string>();
+    let refreshRequests = 0;
+
+    let stored = {
+      ...validOauth(),
+      expiresAt: new Date(Date.now() - 1000).toISOString(),
+    };
+
+    globalThis.fetch = asTestFetch(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (!String(input).includes("/oauth/token")) {
+          return textStreamResponse("Done");
+        }
+
+        refreshRequests++;
+
+        const token = new URLSearchParams(String(init?.body)).get(
+          "refresh_token"
+        );
+
+        // A refresh token works once.
+        if (!token || spent.has(token)) {
+          return new Response(null, { status: 400 });
+        }
+
+        spent.add(token);
+
+        return refreshedTokenResponse();
+      }
+    );
+
+    const saveStarted = Promise.withResolvers<void>();
+    const finishSave = Promise.withResolvers<void>();
+
+    const provider = createChatgptProvider({
+      getOAuth: () => stored,
+      model: "gpt-6.1-sol",
+      onTokenRefresh: async (oauth) => {
+        saveStarted.resolve();
+        await finishSave.promise;
+        stored = oauth;
+      },
+    });
+
+    const first = provider.generateChat(ask);
+    await saveStarted.promise;
+    // The saved config still holds the spent refresh token.
+    const second = provider.generateChat(ask);
+    finishSave.resolve();
+
+    const results = await Promise.allSettled([first, second]);
+
+    expect(results.map((result) => result.status)).toEqual([
+      "fulfilled",
+      "fulfilled",
+    ]);
+    expect(refreshRequests).toBe(1);
+  });
+
   test("uses a token another turn already replaced, without a second refresh", async () => {
     let current = validOauth();
     let refreshRequests = 0;

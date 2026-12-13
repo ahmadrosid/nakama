@@ -4505,8 +4505,9 @@ export class AgentService {
       }
 
       if (chatgptOAuthNeedsRefresh(oauth)) {
-        oauth = await refreshChatgptOAuthToken(oauth.refreshToken);
-        await this.persistChatgptOAuth(providerId, oauth);
+        oauth = await refreshChatgptOAuthToken(oauth.refreshToken, (next) =>
+          this.persistChatgptOAuth(providerId, next)
+        );
       }
 
       const entries = await fetchChatgptCodexModels(oauth, (refreshed) =>
