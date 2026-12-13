@@ -48,6 +48,15 @@ interface LiveSession {
 
 const liveSessions = new Map<string, LiveSession>();
 
+interface StartInFlight {
+  agent: AcpAgentConfig;
+  cwd: string;
+  started: Promise<LiveSession>;
+}
+
+/** The latest start per chat key. A call for the same agent waits for it, so parallel calls share one agent. */
+const startsInFlight = new Map<string, StartInFlight>();
+
 /**
  * Chat provider backed by an ACP agent. The agent runs its own model loop and
  * tools. Nakama sends the new user message, shows the streamed updates, and
@@ -195,9 +204,34 @@ export function stopAcpSession(sessionKey: string): void {
 }
 
 /** Returns a live agent session with an ACP session id, starting either if needed. */
-async function ensureSession(
-  options: AcpProviderOptions
-): Promise<LiveSession> {
+function ensureSession(options: AcpProviderOptions): Promise<LiveSession> {
+  const key = options.sessionKey;
+  const previous = startsInFlight.get(key);
+  const start = () => openSession(options);
+
+  // A failed start already gave its caller the error, so this call tries again.
+  // A start for another agent is not waited for: it may never answer.
+  const started =
+    previous && sameAgent(previous, options)
+      ? previous.started.then(start, start)
+      : start();
+
+  const entry = { agent: options.agent, cwd: options.cwd, started };
+
+  startsInFlight.set(key, entry);
+
+  const forget = () => {
+    if (startsInFlight.get(key) === entry) {
+      startsInFlight.delete(key);
+    }
+  };
+
+  started.then(forget, forget);
+
+  return started;
+}
+
+async function openSession(options: AcpProviderOptions): Promise<LiveSession> {
   const live = await getOrStartProcess(options);
 
   try {
@@ -351,7 +385,10 @@ function scheduleIdleStop(live: LiveSession): void {
   live.idleTimer.unref?.();
 }
 
-function sameAgent(live: LiveSession, options: AcpProviderOptions): boolean {
+function sameAgent(
+  live: Pick<LiveSession, "agent" | "cwd">,
+  options: AcpProviderOptions
+): boolean {
   return (
     live.cwd === options.cwd &&
     live.agent.command === options.agent.command &&
