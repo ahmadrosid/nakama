@@ -332,9 +332,7 @@ function CognitoWelcome() {
         Cognito chat
       </h2>
       <p className="type-body text-muted-foreground text-sm">
-        Not saved, never in History, never written to memory. Reloading the page
-        ends it. It still uses memory, plugins, skills and this agent's
-        instructions.
+        Not saved to History or memory. A reload ends it.
       </p>
     </>
   );
