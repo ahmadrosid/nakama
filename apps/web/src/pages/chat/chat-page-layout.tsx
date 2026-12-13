@@ -360,16 +360,33 @@ export function ChatWelcome({
         entrance animation.
       */}
       <div
-        className="fade-in-0 slide-in-from-top-1 flex animate-in flex-col gap-2 duration-300 motion-reduce:animate-none"
+        className="fade-in-0 slide-in-from-top-1 grid animate-in duration-300 motion-reduce:animate-none"
         key={welcomeAnimationKey(cognito)}
       >
-        {cognito ? (
-          <CognitoWelcome />
-        ) : (
+        {/*
+          Both texts share one grid cell, so the block keeps the height of the
+          taller one and the composer does not move on toggle.
+        */}
+        <div
+          aria-hidden={cognito || undefined}
+          className={cn(
+            "col-start-1 row-start-1 flex flex-col gap-2",
+            cognito && "invisible"
+          )}
+        >
           <h2 className="type-section-title text-2xl tracking-tight">
             {greeting()}
           </h2>
-        )}
+        </div>
+        <div
+          aria-hidden={cognito ? undefined : true}
+          className={cn(
+            "col-start-1 row-start-1 flex flex-col gap-2",
+            !cognito && "invisible"
+          )}
+        >
+          <CognitoWelcome />
+        </div>
       </div>
       <div className="flex items-center gap-2 self-start">
         <span className="type-body text-muted-foreground text-sm">
