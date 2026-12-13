@@ -517,22 +517,26 @@ export function listGroupSessionUploads(
   );
 }
 
-/** The newest `limit` main-chat messages, oldest first; context reads omit notices before limiting. */
+/**
+ * The newest `limit` main-chat messages up to `throughId`, oldest first;
+ * context reads omit notices before limiting.
+ */
 export function listAgentGroupMessages(
   orgId: string,
   sessionId: string,
   limit = 200,
-  includeNotices = true
+  includeNotices = true,
+  throughId = Number.MAX_SAFE_INTEGER
 ): AgentGroupMessage[] {
   return withGroupDb(orgId, (db) =>
     db
-      .query<MessageRow, [string, number]>(
+      .query<MessageRow, [string, number, number]>(
         `SELECT * FROM (SELECT ${MESSAGE_COLUMNS}
-          WHERE m.session_id = ? AND m.thread_root_id IS NULL
+          WHERE m.session_id = ? AND m.thread_root_id IS NULL AND m.id <= ?
           ${includeNotices ? "" : "AND (m.author_profile_id IS NULL OR m.content <> '')"}
           ORDER BY m.id DESC LIMIT ?) ORDER BY id`
       )
-      .all(sessionId, limit)
+      .all(sessionId, throughId, limit)
       .map(toMessage)
   );
 }

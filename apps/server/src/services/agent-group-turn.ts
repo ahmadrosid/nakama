@@ -280,8 +280,9 @@ export function threadTranscript(
     orgId,
     sessionId,
     CONTEXT_MESSAGES,
-    false
-  ).filter((message) => message.id <= rootId);
+    false,
+    rootId
+  );
 
   const thread = listAgentGroupThreadMessages(orgId, sessionId, rootId);
 
