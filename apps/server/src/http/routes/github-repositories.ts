@@ -124,6 +124,8 @@ function runGh(args: string[]) {
 }
 
 function gitClone(url: string, target: string, signal: AbortSignal) {
+  const env = getToolExecutionEnv();
+
   return new Promise<void>((resolve, reject) => {
     execFile(
       "git",
@@ -133,8 +135,9 @@ function gitClone(url: string, target: string, signal: AbortSignal) {
         // password. BatchMode stops ssh from asking about a new host key or a
         // key passphrase.
         env: {
-          ...getToolExecutionEnv(),
-          GIT_SSH_COMMAND: "ssh -o BatchMode=yes",
+          ...env,
+          // Added to the user's own ssh command, if any, so its key and agent stay.
+          GIT_SSH_COMMAND: `${env.GIT_SSH_COMMAND || "ssh"} -o BatchMode=yes`,
           GIT_TERMINAL_PROMPT: "0",
         },
         maxBuffer: GIT_MAX_OUTPUT_BYTES,
@@ -359,7 +362,7 @@ export function registerGithubRepositoryRoutes(app: HonoApp): void {
   });
 
   // The folders on this computer that Code mode shows, so only the desktop
-  // app serves it. A folder that is gone is left out.
+  // app serves it. A folder that is gone or cannot be read is left out.
   app.get("/v1/code/projects", async (c) => {
     requireActiveOrgIdFromContext(c);
 
@@ -376,17 +379,12 @@ export function registerGithubRepositoryRoutes(app: HonoApp): void {
           projects.push(await toCodeProject(project));
         }
       } catch (error) {
+        const code =
+          error instanceof Error && "code" in error ? error.code : null;
+
         // One folder that cannot be read must not hide the others.
-        if (
-          !(
-            error instanceof Error &&
-            "code" in error &&
-            error.code === "ENOENT"
-          )
-        ) {
-          console.error("[code-projects] cannot read project folder", {
-            code: error instanceof Error && "code" in error ? error.code : null,
-          });
+        if (code !== "ENOENT") {
+          console.error("[code-projects] cannot read project folder", { code });
         }
       }
     }
@@ -396,8 +394,6 @@ export function registerGithubRepositoryRoutes(app: HonoApp): void {
 
   // Takes a project off the list. The folder on disk stays as it is.
   app.delete("/v1/code/projects", async (c) => {
-    requireActiveOrgIdFromContext(c);
-    // It writes to this computer as its user: an admin only.
     requireOrgAdminFromContext(c);
 
     if (process.env.NAKAMA_DESKTOP !== "1") {
@@ -426,8 +422,6 @@ export function registerGithubRepositoryRoutes(app: HonoApp): void {
   // Adds a folder the person picked on this computer, so only the desktop app
   // serves it. Adding a folder twice answers with the saved project.
   app.post("/v1/code/projects", async (c) => {
-    requireActiveOrgIdFromContext(c);
-    // It writes to this computer as its user: an admin only.
     requireOrgAdminFromContext(c);
 
     if (process.env.NAKAMA_DESKTOP !== "1") {
@@ -475,8 +469,6 @@ export function registerGithubRepositoryRoutes(app: HonoApp): void {
   // the desktop app serves it. A folder that already holds the same GitHub
   // repository is added as it is.
   app.post("/v1/code/github/clone", async (c) => {
-    requireActiveOrgIdFromContext(c);
-    // It writes to this computer as its user: an admin only.
     requireOrgAdminFromContext(c);
 
     if (process.env.NAKAMA_DESKTOP !== "1") {

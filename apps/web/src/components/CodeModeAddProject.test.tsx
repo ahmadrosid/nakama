@@ -55,21 +55,17 @@ async function type(input: HTMLInputElement, text: string) {
 }
 
 test("Clone turns off when the pasted URL leaves the search box", async () => {
-  const spies = [
-    spyOn(client, "listGithubRepositories").mockResolvedValue({
-      repositories: [],
-      status: "ready",
-    }),
-  ];
+  const spy = spyOn(client, "listGithubRepositories").mockResolvedValue({
+    repositories: [],
+    status: "ready",
+  });
 
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
 
   cleanups.push(async () => {
-    for (const spy of spies) {
-      spy.mockRestore();
-    }
+    spy.mockRestore();
 
     await act(async () => root.unmount());
     container.remove();

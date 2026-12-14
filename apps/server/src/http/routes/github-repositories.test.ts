@@ -434,6 +434,36 @@ describe("github clone route", () => {
     }
   );
 
+  // The fake git is a shell script, which Windows cannot run.
+  test.skipIf(process.platform === "win32")(
+    "keeps the user's own ssh command",
+    async () => {
+      const userCommand = process.env.GIT_SSH_COMMAND;
+
+      process.env.GIT_SSH_COMMAND = "ssh -i ~/.ssh/work";
+      fakeBin(
+        "git",
+        '/bin/mkdir "$4/.git"; echo "$GIT_SSH_COMMAND" > "$4/ssh"'
+      );
+
+      try {
+        const response = await cloneRepository(
+          "git@github.com:acme/billing-api.git"
+        );
+
+        expect(response.status).toBe(201);
+        expect(
+          readFileSync(
+            path.join(homeDir, "code", "billing-api", "ssh"),
+            "utf8"
+          ).trim()
+        ).toBe("ssh -i ~/.ssh/work -o BatchMode=yes");
+      } finally {
+        restore("GIT_SSH_COMMAND", userCommand);
+      }
+    }
+  );
+
   test("refuses a member who is not an admin", async () => {
     fakeBin("git", "exit 0");
 
