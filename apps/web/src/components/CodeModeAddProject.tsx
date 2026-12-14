@@ -1,4 +1,7 @@
-import type { GithubRepositoriesResponse } from "@nakama/core/contract";
+import type {
+  CodeProject,
+  GithubRepositoriesResponse,
+} from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
 import {
   Dialog,
@@ -28,6 +31,7 @@ import {
 } from "@nakama/ui/select";
 import { toast } from "@nakama/ui/toast";
 import { cn } from "@nakama/ui/utils";
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import {
   Add01Icon,
   Folder01Icon,
@@ -38,16 +42,35 @@ import {
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { formatSessionRelativeTime } from "@/lib/chat-history";
 import { client, formatError } from "@/lib/client";
+import { selectCodeProject } from "@/lib/code-mode";
+import { queryKeys } from "@/lib/query-keys";
+
+declare global {
+  interface Window {
+    /** Set by the desktop preload (`apps/desktop/preload.cjs`). */
+    nakamaDesktop?: {
+      pickFolder: () => Promise<string | null>;
+      showInFolder: (folder: string) => Promise<void>;
+    };
+  }
+}
 
 type AddProjectDialogKind = "github" | "new";
 
-// Nothing creates or stores projects yet: only Start from GitHub acts, and
-// it clones into ~/code. Local folder has no native picker to open, so it stays disabled.
+// GitHub clones into ~/code and local folder adds a folder as it is. Create
+// new repository only holds input yet.
 const ADD_PROJECT_CHOICES = [
-  { dialog: "new", icon: Add01Icon, label: "Create new repository" },
-  { dialog: "github", icon: GithubIcon, label: "Start from GitHub" },
-  { dialog: null, icon: Folder01Icon, label: "Start from local folder" },
+  { action: "new", icon: Add01Icon, label: "Create new repository" },
+  { action: "github", icon: GithubIcon, label: "Start from GitHub" },
+  { action: "folder", icon: Folder01Icon, label: "Start from local folder" },
 ] as const;
+
+/** Makes a new project the current one and shows it in the rail. */
+function showAddedProject(queryClient: QueryClient, project: CodeProject) {
+  selectCodeProject(project.path);
+  void queryClient.invalidateQueries({ queryKey: queryKeys.codeProjects });
+  toast(`Added ${project.name}`);
+}
 
 const PROJECTS_DIR = "~/code";
 
@@ -263,6 +286,7 @@ function AddProjectDialog({
   const [cloning, setCloning] = useState(false);
   const [cloneError, setCloneError] = useState<string | null>(null);
   const cloneRequest = useRef<AbortController | null>(null);
+  const queryClient = useQueryClient();
   const github = kind === "github";
   const name = github ? repositoryName(value) : value.trim();
   const destination = `${PROJECTS_DIR}/${name || "…"}`;
@@ -283,7 +307,7 @@ function AddProjectDialog({
         controller.signal
       );
 
-      toast(`Cloned into ${result.path}`);
+      showAddedProject(queryClient, result.project);
       onClose();
     } catch (cause) {
       if (!controller.signal.aborted) {
@@ -391,6 +415,26 @@ function AddProjectDialog({
 
 export function AddProjectButton() {
   const [dialog, setDialog] = useState<AddProjectDialogKind | null>(null);
+  const queryClient = useQueryClient();
+  const picker = window.nakamaDesktop;
+
+  async function addLocalFolder() {
+    if (!picker) {
+      return;
+    }
+
+    try {
+      const folder = await picker.pickFolder();
+
+      if (folder) {
+        const { project } = await client.addCodeProject(folder);
+
+        showAddedProject(queryClient, project);
+      }
+    } catch (cause) {
+      toast(formatError(cause));
+    }
+  }
 
   return (
     <>
@@ -413,9 +457,13 @@ export function AddProjectButton() {
           {ADD_PROJECT_CHOICES.map((choice) => (
             <DropdownMenuItem
               className="h-8 gap-2.5 px-2"
-              disabled={choice.dialog === null}
+              disabled={choice.action === "folder" && !picker}
               key={choice.label}
-              onClick={() => setDialog(choice.dialog)}
+              onClick={() =>
+                choice.action === "folder"
+                  ? void addLocalFolder()
+                  : setDialog(choice.action)
+              }
             >
               <choice.icon
                 aria-hidden

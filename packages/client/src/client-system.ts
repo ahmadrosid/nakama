@@ -10,6 +10,8 @@ import type {
   ChatgptOAuthDeviceCompleteResponse,
   ChatgptOAuthDeviceStartResponse,
   CheckProviderResponse,
+  CodeProjectResponse,
+  CodeProjectsResponse,
   CodingHarnessSettingsResponse,
   ConfigureProviderRequest,
   ConfigureProviderResponse,
@@ -17,7 +19,6 @@ import type {
   CreateProviderResponse,
   DataImportPreviewResponse,
   DeleteProviderResponse,
-  GithubCloneResponse,
   GithubRepositoriesResponse,
   HealthResponse,
   ListAuditEventsParams,
@@ -109,11 +110,29 @@ export class SystemClient extends NakamaClientCore {
     );
   }
 
+  async listCodeProjects(): Promise<CodeProjectsResponse> {
+    return this.request<CodeProjectsResponse>("/v1/code/projects");
+  }
+
+  async addCodeProject(path: string): Promise<CodeProjectResponse> {
+    return this.request<CodeProjectResponse>("/v1/code/projects", {
+      body: JSON.stringify({ path }),
+      method: "POST",
+    });
+  }
+
+  async removeCodeProject(absolutePath: string): Promise<void> {
+    return this.request<void>(
+      `/v1/code/projects?path=${encodeURIComponent(absolutePath)}`,
+      { method: "DELETE" }
+    );
+  }
+
   async cloneGithubRepository(
     url: string,
     signal?: AbortSignal
-  ): Promise<GithubCloneResponse> {
-    return this.request<GithubCloneResponse>("/v1/code/github/clone", {
+  ): Promise<CodeProjectResponse> {
+    return this.request<CodeProjectResponse>("/v1/code/github/clone", {
       body: JSON.stringify({ url }),
       method: "POST",
       signal,
