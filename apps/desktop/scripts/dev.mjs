@@ -70,6 +70,7 @@ if (!remoteUrl) {
           DATABASE_URL: `file:${join(dataDir, "sqlite/nakama.sqlite")}`,
           NAKAMA_CONFIG_DIR: dataDir,
           NAKAMA_DESKTOP: "1",
+          NAKAMA_DESKTOP_CODE_MODE: "1",
           NAKAMA_HOST: "127.0.0.1",
           NAKAMA_PORT: "0",
         },

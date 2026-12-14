@@ -168,9 +168,11 @@ export function registerNakamaCloudSignInRoutes(
     );
   });
 
-  // Code mode has no setup wizard: this computer is the account.
+  // Code mode has no setup wizard: this computer is the account. Other
+  // desktop builds have a person with a password, so the token alone must not
+  // sign that person in.
   app.post("/v1/desktop/session", async (c) => {
-    if (!isThisComputerApp(c)) {
+    if (process.env.NAKAMA_DESKTOP_CODE_MODE !== "1" || !isThisComputerApp(c)) {
       return c.json({ error: "Not found" }, 404);
     }
 

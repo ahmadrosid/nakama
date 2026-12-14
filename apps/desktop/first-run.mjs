@@ -341,7 +341,7 @@ export function signWindowInToThisComputer(options) {
 }
 
 /** A runtime built with --code-mode carries a `code-mode` marker file. */
-async function isCodeModeRuntime(runtime) {
+export async function isCodeModeRuntime(runtime) {
   try {
     await access(join(runtime, "code-mode"));
 

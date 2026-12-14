@@ -7,17 +7,23 @@ import { seedLocalClientUser } from "../test-org-helpers";
 
 setupTestConfigDir("nakama-desktop-session-test-");
 
-const savedDesktop = process.env.NAKAMA_DESKTOP;
+const FLAGS = ["NAKAMA_DESKTOP", "NAKAMA_DESKTOP_CODE_MODE"] as const;
+
+const saved = FLAGS.map((name) => process.env[name]);
 
 beforeEach(() => {
-  process.env.NAKAMA_DESKTOP = "1";
+  for (const name of FLAGS) {
+    process.env[name] = "1";
+  }
 });
 
 afterEach(() => {
-  if (savedDesktop === undefined) {
-    delete process.env.NAKAMA_DESKTOP;
-  } else {
-    process.env.NAKAMA_DESKTOP = savedDesktop;
+  for (const [index, name] of FLAGS.entries()) {
+    if (saved[index] === undefined) {
+      delete process.env[name];
+    } else {
+      process.env[name] = saved[index];
+    }
   }
 });
 
@@ -83,4 +89,17 @@ test("only this computer's own app on desktop can ask", async () => {
   delete process.env.NAKAMA_DESKTOP;
   expect((await ask()).status).toBe(404);
   expect(await databaseAdapter.countHumanUsers()).toBe(0);
+});
+
+test("a desktop build without Code mode signs nobody in", async () => {
+  const { ask, databaseAdapter } = await setup();
+
+  await ask();
+  delete process.env.NAKAMA_DESKTOP_CODE_MODE;
+
+  const response = await ask();
+
+  expect(response.status).toBe(404);
+  expect(response.headers.getSetCookie()).toEqual([]);
+  expect(await databaseAdapter.countHumanUsers()).toBe(1);
 });
