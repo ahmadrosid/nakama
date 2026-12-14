@@ -1,6 +1,6 @@
 import { Spinner } from "@nakama/ui/spinner";
 import { useEffect, useState } from "react";
-import { Navigate } from "react-router-dom";
+import { Navigate, useLocation } from "react-router-dom";
 import { SetupLayout } from "@/components/SetupLayout";
 import { SetupWizard } from "@/components/setup-wizard/SetupWizard";
 import { useAppContext } from "@/context/use-app-context";
@@ -9,6 +9,7 @@ import { pathForPage, SETUP_PATH } from "@/lib/navigation";
 
 export function SetupWizardPage() {
   const { health, loading } = useAppContext();
+  const location = useLocation();
 
   const {
     activeOrg,
@@ -45,7 +46,11 @@ export function SetupWizardPage() {
     return <Navigate replace state={{ from: SETUP_PATH }} to="/login" />;
   }
 
-  if (isFullyConfigured && !wizardInProgress) {
+  // Agent mode sends a person here to pick a model provider.
+  const providerSetup =
+    new URLSearchParams(location.search).get("provider") === "1";
+
+  if (isFullyConfigured && !wizardInProgress && !providerSetup) {
     return <Navigate replace to={pathForPage("chat")} />;
   }
 

@@ -56,6 +56,7 @@ export const DISCOVERY_MODEL_PROVIDERS: ReadonlySet<ProviderName> =
     "groq",
     "cheaper_inference",
     "standardcompute",
+    "api_route",
     "zhipu",
     "zhipu_cn",
   ]);
@@ -66,6 +67,7 @@ export const DISCOVERY_MODEL_PROVIDERS: ReadonlySet<ProviderName> =
 export const DISCOVERY_PROVIDER_BASE_URLS: Readonly<
   Partial<Record<ProviderName, string>>
 > = {
+  api_route: "https://global.api-route.com/v1",
   cheaper_inference: "https://api.cheaperinference.com/v1",
   command_code: "https://api.commandcode.ai/provider/v1",
   groq: "https://api.groq.com/openai/v1",

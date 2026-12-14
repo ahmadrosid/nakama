@@ -26,6 +26,7 @@ import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { GroupAvatar } from "@/components/agent-groups/GroupAvatar";
 import { GroupDialog } from "@/components/agent-groups/group-dialog";
+import { ModeSwitch } from "@/components/CodeModeSidebar";
 import { ProfileAdminPlusButton } from "@/components/ProfileAdminPlusButton";
 import { ProfileAvatar } from "@/components/ProfileAvatar";
 import { ProfileCreateDialog } from "@/components/ProfileCreateDialog";
@@ -41,6 +42,7 @@ import {
   useToggleRailPin,
 } from "@/hooks/use-agent-groups";
 import { useSelectProfile } from "@/hooks/use-select-profile";
+import { isCodeModeAvailable } from "@/lib/code-mode";
 import {
   groupPath,
   groupRouteFromPath,
@@ -394,6 +396,8 @@ export function ProfileRail({ onNavigate }: { onNavigate?: () => void } = {}) {
           src={logoSrc}
         />
       </div>
+
+      {isCodeModeAvailable() ? <ModeSwitch /> : null}
 
       {canSort ? <RailSortMenu onSort={setSort} sort={sort} /> : null}
 

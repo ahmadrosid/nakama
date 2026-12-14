@@ -62,7 +62,10 @@ export function createAttachmentSaver(
 
 export function createAttachmentLoader(
   db: DatabaseAdapter,
-  context: Pick<AttachmentServiceContext, "orgId" | "profileId">
+  context: Pick<AttachmentServiceContext, "orgId" | "profileId"> & {
+    sessionId: string;
+    isCognitoAttachmentOwned?: (attachmentId: string) => boolean;
+  }
 ): LoadAttachmentBytes {
   return async (attachmentId) => {
     const record = await db.getAttachment(attachmentId);
@@ -70,7 +73,12 @@ export function createAttachmentLoader(
     if (
       !record ||
       record.orgId !== context.orgId ||
-      record.profileId !== context.profileId
+      record.profileId !== context.profileId ||
+      (record.sessionId === null
+        ? !(
+            record.ephemeral && context.isCognitoAttachmentOwned?.(attachmentId)
+          )
+        : record.sessionId !== context.sessionId)
     ) {
       return null;
     }

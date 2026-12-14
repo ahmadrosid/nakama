@@ -17,6 +17,7 @@ import type {
   CreateProviderResponse,
   DataImportPreviewResponse,
   DeleteProviderResponse,
+  GithubRepositoriesResponse,
   HealthResponse,
   ListAuditEventsParams,
   ListAuditEventsResponse,
@@ -98,6 +99,12 @@ export class SystemClient extends NakamaClientCore {
         body: JSON.stringify({ providerPassthroughEnabled }),
         method: "PUT",
       }
+    );
+  }
+
+  async listGithubRepositories(): Promise<GithubRepositoriesResponse> {
+    return this.request<GithubRepositoriesResponse>(
+      "/v1/code/github/repositories"
     );
   }
 

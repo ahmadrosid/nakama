@@ -409,6 +409,20 @@ export interface CodingHarnessSettingsResponse {
   providerPassthroughEnabled: boolean;
 }
 
+export interface GithubRepository {
+  cloneUrl: string;
+  description: string | null;
+  fullName: string;
+  isPrivate: boolean;
+  pushedAt: string | null;
+}
+
+/** "missing": no `gh` on this computer. "signed-out": `gh` has no login. */
+export interface GithubRepositoriesResponse {
+  repositories: GithubRepository[];
+  status: "missing" | "ready" | "signed-out";
+}
+
 export interface SystemStatusResponse {
   automationWorker: AutomationWorkerStatus;
   checkedAt: string;
@@ -3360,6 +3374,7 @@ export type ProviderName =
   | "groq"
   | "cheaper_inference"
   | "standardcompute"
+  | "api_route"
   | "together"
   | "xiaomi"
   | "meta"
