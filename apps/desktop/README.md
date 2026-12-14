@@ -19,7 +19,7 @@ bun install
 bun run desktop
 ```
 
-`bun run desktop` opens Electron on the web dev server, so web edits reload in the window, with Code mode on. It uses the dev server's data, as `bun run dev:web` does. To run the bundled local server as a packaged app does, use `bun run --cwd apps/desktop dev:runtime`.
+`bun run desktop` opens Electron on the web dev server, so web edits reload in the window, with Code mode on. It runs this checkout's server as the desktop app does, on its own data in `~/.nakama-desktop-dev-source`, so you set up a provider there once and it never touches `~/.nakama`. To run the bundled local server as a packaged app does, use `bun run --cwd apps/desktop dev:runtime`.
 
 Create the macOS app, DMG, and ZIP:
 
