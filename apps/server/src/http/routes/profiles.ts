@@ -1949,7 +1949,7 @@ export function registerProfileRoutes(
 
     return new Response(new Uint8Array(document.bytes), {
       headers: {
-        "Content-Disposition": `${c.req.query("inline") === "1" ? "inline" : "attachment"}; filename="${document.filename.replace(/["\\]/g, "_")}"`,
+        "Content-Disposition": `${c.req.query("inline") === "1" ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(document.filename)}`,
         "Content-Type": document.contentType,
       },
     });
@@ -1980,7 +1980,7 @@ export function registerProfileRoutes(
 
       return new Response(new Uint8Array(document.bytes), {
         headers: {
-          "Content-Disposition": `${c.req.query("inline") === "1" ? "inline" : "attachment"}; filename="${document.filename.replace(/["\\]/g, "_")}"`,
+          "Content-Disposition": `${c.req.query("inline") === "1" ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(document.filename)}`,
           "Content-Type": document.contentType,
         },
       });

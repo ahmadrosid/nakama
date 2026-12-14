@@ -501,7 +501,7 @@ function createApp() {
   };
 }
 
-async function setupPublishedKnowledge() {
+async function setupPublishedKnowledge(filename = "handbook.txt") {
   const { app, authService, databaseAdapter: db, profileService } = createApp();
   const now = new Date().toISOString();
 
@@ -534,10 +534,10 @@ async function setupPublishedKnowledge() {
   }
 
   const { document } =
-    await profileService.uploadOrganizationKnowledgeBaseDocument(
-      "org_parent",
-      textDocument("Published parent bytes")
-    );
+    await profileService.uploadOrganizationKnowledgeBaseDocument("org_parent", {
+      ...textDocument("Published parent bytes"),
+      filename,
+    });
 
   const privateDocument =
     await profileService.uploadOrganizationKnowledgeBaseDocument("org_parent", {
@@ -865,7 +865,7 @@ describe("published parent knowledge reads", () => {
       expect(downloaded.status).toBe(200);
       expect(downloaded.headers.get("Content-Type")).toBe("text/plain");
       expect(downloaded.headers.get("Content-Disposition")).toBe(
-        'attachment; filename="handbook.txt"'
+        "attachment; filename*=UTF-8''handbook.txt"
       );
       expect(await downloaded.text()).toBe("Published parent bytes");
 
@@ -877,10 +877,23 @@ describe("published parent knowledge reads", () => {
 
       expect(preview.status).toBe(200);
       expect(preview.headers.get("Content-Disposition")).toBe(
-        'inline; filename="handbook.txt"'
+        "inline; filename*=UTF-8''handbook.txt"
       );
       expect(await preview.text()).toBe("Published parent bytes");
     }
+  });
+
+  test("published documents download with a non-Latin-1 filename", async () => {
+    const filename = "Laporan \u2013 \u5831\u544a.txt";
+    const { read } = await setupPublishedKnowledge(filename);
+
+    const downloaded = await read("org_team_a", undefined, "?inline=1");
+
+    expect(downloaded.status).toBe(200);
+    expect(downloaded.headers.get("Content-Disposition")).toBe(
+      `inline; filename*=UTF-8''${encodeURIComponent(filename)}`
+    );
+    expect(await downloaded.text()).toBe("Published parent bytes");
   });
 
   test("publication IDs do not grant private, foreign, or parent tenant access", async () => {
@@ -1624,6 +1637,41 @@ describe("organization knowledge base routes", () => {
     );
 
     expect(replacement.status).toBe(409);
+  }, 20_000);
+
+  test("documents download with a non-Latin-1 filename", async () => {
+    const { app, orgId, post, session } = await setupSession(
+      "platform-kb-unicode@example.com"
+    );
+
+    const filename = "Laporan \u2013 \u5831\u544a.txt";
+    const path = `/v1/orgs/${orgId}/knowledge-base`;
+
+    const created = await post(
+      path,
+      JSON.stringify({
+        document: { ...textDocument("Unicode handbook body"), filename },
+      })
+    );
+
+    expect(created.status).toBe(201);
+
+    // SAFETY: This test controls the fixture shape at this boundary.
+    const { document } = (await created.json()) as {
+      document: { id: string };
+    };
+
+    const response = await app.fetch(
+      new Request(`${BASE}${path}/${document.id}/content?inline=1`, {
+        headers: session.headers({}, orgId),
+      })
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Disposition")).toBe(
+      `inline; filename*=UTF-8''${encodeURIComponent(filename)}`
+    );
+    expect(await response.text()).toBe("Unicode handbook body");
   }, 20_000);
 
   test("content preview of an unknown document is not a server error", async () => {

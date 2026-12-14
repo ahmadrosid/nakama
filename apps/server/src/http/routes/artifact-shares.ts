@@ -150,7 +150,6 @@ export function registerArtifactShareRoutes(
         return json(metadata);
       }
 
-      const downloadName = metadata.filename.replace(/["\\]/g, "_");
       const disposition = metadata.inlineAllowed ? "inline" : "attachment";
 
       const contentType = metadata.inlineAllowed
@@ -161,10 +160,10 @@ export function registerArtifactShareRoutes(
 
       return new Response(new Uint8Array(bytes), {
         headers: {
-          "Content-Disposition": `${disposition}; filename="${downloadName}"`,
+          "Content-Disposition": `${disposition}; filename*=UTF-8''${encodeURIComponent(metadata.filename)}`,
           "Content-Type": contentType,
           "Referrer-Policy": "no-referrer",
-          "X-Artifact-Filename": metadata.filename,
+          "X-Artifact-Filename": encodeURIComponent(metadata.filename),
           "X-Inline-Allowed": metadata.inlineAllowed ? "1" : "0",
         },
       });
