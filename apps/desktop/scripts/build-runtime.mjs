@@ -16,9 +16,17 @@ if (
   throw new Error("Build the desktop runtime on macOS ARM64 or Windows x64.");
 }
 
+// `bun run desktop` passes --code-mode; release builds leave Code mode off.
 const web = Bun.spawn(
   [process.execPath, "run", "--filter", "@nakama/web", "build"],
-  { cwd: root, stderr: "inherit", stdout: "inherit" }
+  {
+    cwd: root,
+    env: process.argv.includes("--code-mode")
+      ? { ...process.env, VITE_CODE_MODE: "1" }
+      : process.env,
+    stderr: "inherit",
+    stdout: "inherit",
+  }
 );
 
 if ((await web.exited) !== 0) {
