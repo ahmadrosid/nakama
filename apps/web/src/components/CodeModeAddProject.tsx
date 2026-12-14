@@ -26,6 +26,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@nakama/ui/select";
+import { toast } from "@nakama/ui/toast";
 import { cn } from "@nakama/ui/utils";
 import {
   Add01Icon,
@@ -34,14 +35,14 @@ import {
   LockIcon,
   Search01Icon,
 } from "hugeicons-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { formatSessionRelativeTime } from "@/lib/chat-history";
 import { client, formatError } from "@/lib/client";
 
 type AddProjectDialogKind = "github" | "new";
 
-// Nothing creates, clones or stores projects yet, so the dialogs only hold
-// input. Local folder has no native picker to open, so it stays disabled.
+// Nothing creates or stores projects yet: only Start from GitHub acts, and
+// it clones into ~/code. Local folder has no native picker to open, so it stays disabled.
 const ADD_PROJECT_CHOICES = [
   { dialog: "new", icon: Add01Icon, label: "Create new repository" },
   { dialog: "github", icon: GithubIcon, label: "Start from GitHub" },
@@ -259,9 +260,39 @@ function AddProjectDialog({
   onClose: () => void;
 }) {
   const [value, setValue] = useState("");
+  const [cloning, setCloning] = useState(false);
+  const [cloneError, setCloneError] = useState<string | null>(null);
+  const cloneRequest = useRef<AbortController | null>(null);
   const github = kind === "github";
   const name = github ? repositoryName(value) : value.trim();
   const destination = `${PROJECTS_DIR}/${name || "…"}`;
+
+  // Closing the dialog stops a clone in progress; the server removes the folder.
+  useEffect(() => () => cloneRequest.current?.abort(), []);
+
+  async function clone() {
+    const controller = new AbortController();
+
+    cloneRequest.current = controller;
+    setCloning(true);
+    setCloneError(null);
+
+    try {
+      const result = await client.cloneGithubRepository(
+        value,
+        controller.signal
+      );
+
+      toast(`Cloned into ${result.path}`);
+      onClose();
+    } catch (cause) {
+      if (!controller.signal.aborted) {
+        setCloneError(formatError(cause));
+      }
+    } finally {
+      setCloning(false);
+    }
+  }
 
   return (
     <Dialog onOpenChange={(open) => !open && onClose()} open>
@@ -330,13 +361,28 @@ function AddProjectDialog({
             </button>
           </div>
         )}
+        {cloneError ? (
+          <p className="text-[13px] text-destructive" role="alert">
+            {cloneError}
+          </p>
+        ) : null}
         <DialogFooter>
           <Button onClick={onClose} type="button" variant="outline">
             Cancel
           </Button>
-          <Button disabled type="button">
-            {github ? "Clone" : "Create project"}
-          </Button>
+          {github ? (
+            <Button
+              disabled={cloning || !isRepositoryUrl(value)}
+              onClick={() => void clone()}
+              type="button"
+            >
+              {cloning ? "Cloning…" : "Clone"}
+            </Button>
+          ) : (
+            <Button disabled type="button">
+              Create project
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

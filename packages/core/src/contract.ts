@@ -423,6 +423,11 @@ export interface GithubRepositoriesResponse {
   status: "missing" | "ready" | "signed-out";
 }
 
+/** Where the repository landed, as the user sees it: `~/code/<name>`. */
+export interface GithubCloneResponse {
+  path: string;
+}
+
 export interface SystemStatusResponse {
   automationWorker: AutomationWorkerStatus;
   checkedAt: string;

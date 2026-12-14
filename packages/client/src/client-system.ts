@@ -17,6 +17,7 @@ import type {
   CreateProviderResponse,
   DataImportPreviewResponse,
   DeleteProviderResponse,
+  GithubCloneResponse,
   GithubRepositoriesResponse,
   HealthResponse,
   ListAuditEventsParams,
@@ -106,6 +107,17 @@ export class SystemClient extends NakamaClientCore {
     return this.request<GithubRepositoriesResponse>(
       "/v1/code/github/repositories"
     );
+  }
+
+  async cloneGithubRepository(
+    url: string,
+    signal?: AbortSignal
+  ): Promise<GithubCloneResponse> {
+    return this.request<GithubCloneResponse>("/v1/code/github/clone", {
+      body: JSON.stringify({ url }),
+      method: "POST",
+      signal,
+    });
   }
 
   async getNakamaVersion(): Promise<NakamaVersionResponse> {
