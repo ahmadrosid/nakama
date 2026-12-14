@@ -23,8 +23,9 @@ import {
 import {
   createAskAgain,
   createLocalSignIn,
-  ensureDesktopChoice,
+  prepareFirstLaunch,
   runFirstRun,
+  signWindowInToThisComputer,
   watchCloudSignIn,
 } from "./first-run.mjs";
 import { titleBarOverlay, windowFrame } from "./window-frame.mjs";
@@ -598,7 +599,18 @@ if (!process.argv.includes("--smoke-test")) {
       .whenReady()
       .then(async () => {
         if (process.env.NAKAMA_DESKTOP_URL) {
-          return createWindow(serverUrl(process.env.NAKAMA_DESKTOP_URL));
+          // `bun run desktop` names its server's data folder.
+          const url = serverUrl(process.env.NAKAMA_DESKTOP_URL);
+
+          if (process.env.NAKAMA_DEV_DATA_DIR) {
+            await signWindowInToThisComputer({
+              dataDir: process.env.NAKAMA_DEV_DATA_DIR,
+              serverUrl: new URL(url).origin,
+              session: session.defaultSession,
+            });
+          }
+
+          return createWindow(url);
         }
 
         const dataDir = join(app.getPath("home"), identity.dataDirName);
@@ -660,10 +672,12 @@ if (!process.argv.includes("--smoke-test")) {
             userDataDir,
           });
 
-        await ensureDesktopChoice({
+        await prepareFirstLaunch({
           dataDir,
           firstRun,
+          runtime: recovery.runtime,
           serverUrl: localServer.url,
+          session: session.defaultSession,
           userDataDir,
         });
 

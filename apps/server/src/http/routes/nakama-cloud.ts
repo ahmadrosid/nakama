@@ -1,6 +1,8 @@
 import { randomBytes } from "node:crypto";
+import { userInfo } from "node:os";
 import { z } from "@hono/zod-openapi";
 import { LOCAL_CLIENT_USER_ID } from "@nakama/core/local-auth";
+import type { Context } from "hono";
 import type { ServerOptions } from "../context";
 import { requirePlatformAdminFromContext } from "../org-guards";
 import {
@@ -8,7 +10,7 @@ import {
   getRequestAuth,
   readJson,
 } from "../shared";
-import type { HonoApp } from "../types";
+import type { AppEnv, HonoApp } from "../types";
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
@@ -64,47 +66,36 @@ export function registerNakamaCloudSignInRoutes(
     return c.json(await agent.startNakamaCloudSignIn(request.data), 200);
   });
 
-  app.post("/v1/nakama-cloud/session", async (c) => {
-    if (
-      process.env.NAKAMA_DESKTOP !== "1" ||
-      getRequestAuth(c).mode !== "local-token"
-    ) {
-      return c.json({ error: "Not found" }, 404);
-    }
-
+  // A new install has no person yet: `account` makes the person and the
+  // organization and asks for no password. An install with one person signs
+  // that person in. Anything else needs a real sign-in.
+  const signThisComputerIn = async (
+    c: Context<AppEnv>,
+    account: { email: string; orgName: string } | null
+  ) => {
     if (!(authService && databaseAdapter)) {
       return c.json({ error: "Authentication not configured" }, 500);
     }
 
-    const cloud = agent.nakamaCloudStatus();
-
-    if (!cloud.signedIn || cloud.needsSignIn) {
-      return c.json({ error: "Sign in to Nakama Cloud first." }, 409);
-    }
-
-    // A new install has no person yet. The Cloud sign-in is the account, so
-    // make the person and the organization from it and ask for no password.
     if (
-      cloud.account &&
+      account &&
       orgService &&
       (await databaseAdapter.countHumanUsers()) === 0
     ) {
-      const orgName = cloud.orgName?.trim() || "My organization";
-
       const { organization, user } = await orgService.bootstrapInitialSetup({
         admin: {
-          email: cloud.account,
-          name: cloud.account.split("@")[0] ?? cloud.account,
-          // Nobody knows this password: the person signs in through Cloud.
+          email: account.email,
+          name: account.email.split("@")[0] ?? account.email,
+          // Nobody knows this password: this computer's token is the way in.
           passwordHash: await authService.hashPassword(
             randomBytes(32).toString("base64url")
           ),
           phone: "",
         },
         organization: {
-          name: orgName,
+          name: account.orgName,
           slug:
-            orgName
+            account.orgName
               .toLowerCase()
               .replace(/[^a-z0-9]+/g, "-")
               .replace(/^-|-$/g, "") || "organization",
@@ -149,6 +140,46 @@ export function registerNakamaCloudSignInRoutes(
     c.set("auditResourceId", person.id);
 
     return c.body(null, { headers: session.headers, status: 204 });
+  };
+
+  const isThisComputerApp = (c: Context<AppEnv>) =>
+    process.env.NAKAMA_DESKTOP === "1" &&
+    getRequestAuth(c).mode === "local-token";
+
+  app.post("/v1/nakama-cloud/session", async (c) => {
+    if (!isThisComputerApp(c)) {
+      return c.json({ error: "Not found" }, 404);
+    }
+
+    const cloud = agent.nakamaCloudStatus();
+
+    if (!cloud.signedIn || cloud.needsSignIn) {
+      return c.json({ error: "Sign in to Nakama Cloud first." }, 409);
+    }
+
+    return await signThisComputerIn(
+      c,
+      cloud.account
+        ? {
+            email: cloud.account,
+            orgName: cloud.orgName?.trim() || "My organization",
+          }
+        : null
+    );
+  });
+
+  // Code mode has no setup wizard: this computer is the account.
+  app.post("/v1/desktop/session", async (c) => {
+    if (!isThisComputerApp(c)) {
+      return c.json({ error: "Not found" }, 404);
+    }
+
+    return await signThisComputerIn(c, {
+      email: `${userInfo().username}@this-computer.local`
+        .toLowerCase()
+        .replace(/[^a-z0-9@._-]+/g, "-"),
+      orgName: "My organization",
+    });
   });
 
   app.delete("/v1/nakama-cloud", async (c) => {
