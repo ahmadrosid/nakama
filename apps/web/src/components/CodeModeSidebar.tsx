@@ -1,8 +1,17 @@
+import { Button } from "@nakama/ui/button";
+import { Input } from "@nakama/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nakama/ui/tooltip";
 import { cn } from "@nakama/ui/utils";
-import { Folder01Icon, SourceCodeIcon, UserSquareIcon } from "hugeicons-react";
+import {
+  Add01Icon,
+  Folder01Icon,
+  GitPullRequestIcon,
+  PlusSignSquareIcon,
+  Search01Icon,
+  SourceCodeIcon,
+  UserSquareIcon,
+} from "hugeicons-react";
 import { Link, useLocation } from "react-router-dom";
-import { SidebarNotifications } from "@/components/SidebarNotifications";
 import { SidebarUserMenu } from "@/components/SidebarUserMenu";
 import { useTheme } from "@/context/use-theme";
 import { useAppMode } from "@/lib/code-mode";
@@ -17,6 +26,12 @@ import { markLogoSrc } from "@/lib/theme";
 const MODES = [
   { icon: UserSquareIcon, label: "Agent mode", mode: "agent" },
   { icon: SourceCodeIcon, label: "Code mode", mode: "code" },
+] as const;
+
+// Sessions and pull requests need a repository, and nothing adds one yet.
+const REPOSITORY_NAV = [
+  { icon: PlusSignSquareIcon, label: "New session" },
+  { icon: GitPullRequestIcon, label: "Pull requests" },
 ] as const;
 
 const CODE_NAV_PAGES: PageId[] = ["automations", "customize"];
@@ -80,11 +95,29 @@ export function CodeModeRail() {
         />
       </div>
       <ModeSwitch />
-      <div className="min-h-0 flex-1" />
+      <div className="flex min-h-0 flex-1 flex-col items-center px-2 py-1">
+        <AddProjectButton />
+      </div>
       <div className="flex shrink-0 flex-col items-center gap-1">
         <SidebarUserMenu />
       </div>
     </div>
+  );
+}
+
+function AddProjectButton() {
+  return (
+    <Button
+      aria-label="Add project"
+      className="shrink-0 text-muted-foreground hover:text-foreground"
+      disabled
+      size="icon-sm"
+      title="Add project"
+      type="button"
+      variant="ghost"
+    >
+      <Add01Icon aria-hidden className="size-4" />
+    </Button>
   );
 }
 
@@ -104,12 +137,28 @@ export function CodeModeSidebar() {
           className="size-3.5 shrink-0 text-muted-foreground"
           strokeWidth={1.75}
         />
-        <span className="min-w-0 flex-1 truncate font-medium text-sm">
-          Code
+        <span className="min-w-0 flex-1 truncate font-medium text-muted-foreground text-sm">
+          No repository
         </span>
+        <AddProjectButton />
       </div>
       <nav className="flex min-h-0 flex-1 flex-col">
         <div className="sidebar-nav-group-items shrink-0">
+          {REPOSITORY_NAV.map((item) => (
+            <button
+              className="sidebar-nav-link disabled:pointer-events-none disabled:opacity-50"
+              disabled
+              key={item.label}
+              type="button"
+            >
+              <item.icon
+                aria-hidden
+                className="sidebar-nav-icon"
+                strokeWidth={1.75}
+              />
+              <span className="sidebar-nav-label truncate">{item.label}</span>
+            </button>
+          ))}
           {CODE_NAV_PAGES.map((pageId) => {
             const item = findNavItem(pageId);
 
@@ -136,12 +185,28 @@ export function CodeModeSidebar() {
             );
           })}
         </div>
-        <div className="mt-5 min-h-0 flex-1 px-2">
-          <h2 className="mb-1.5 text-muted-foreground text-sm">Sessions</h2>
-          <p className="text-muted-foreground text-xs">No sessions yet</p>
+        <div className="mt-5 flex min-h-0 flex-1 flex-col">
+          <h2 className="mb-1.5 px-2 text-muted-foreground text-sm">
+            Sessions
+          </h2>
+          <div className="relative mb-3 px-2">
+            <Search01Icon
+              aria-hidden
+              className="pointer-events-none absolute top-1/2 right-4.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+              aria-label="Search sessions"
+              className="border-border/60 bg-white pr-8 pl-2 shadow-none"
+              disabled
+              placeholder="Search sessions"
+              type="text"
+            />
+          </div>
+          <p className="px-3 py-2 text-muted-foreground text-xs">
+            No sessions yet
+          </p>
         </div>
       </nav>
-      <SidebarNotifications collapsed={false} />
     </aside>
   );
 }
