@@ -1,4 +1,11 @@
 import { Button } from "@nakama/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@nakama/ui/dialog";
 import { Input } from "@nakama/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nakama/ui/tooltip";
 import { cn } from "@nakama/ui/utils";
@@ -18,7 +25,7 @@ import {
   UserSquareIcon,
   Wrench01Icon,
 } from "hugeicons-react";
-import { Fragment, useState } from "react";
+import { Fragment, type ReactNode, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { SidebarUserMenu } from "@/components/SidebarUserMenu";
 import { useTheme } from "@/context/use-theme";
@@ -114,19 +121,196 @@ export function CodeModeRail() {
   );
 }
 
-function AddProjectButton() {
+const PROJECT_SOURCES = [
+  { label: "Local folder", source: "folder" },
+  { label: "Git repository", source: "git" },
+  { label: "New project", source: "new" },
+] as const;
+
+type ProjectSource = (typeof PROJECT_SOURCES)[number]["source"];
+
+const PROJECTS_DIR = "~/code";
+
+const PROJECT_SUBMIT_LABEL: Record<ProjectSource, string> = {
+  folder: "Add project",
+  git: "Clone",
+  new: "Create project",
+};
+
+function repositoryName(url: string) {
+  const last = url.trim().replace(/\/+$/, "").split(/[/:]/).pop() ?? "";
+
+  return last.replace(/\.git$/, "");
+}
+
+function DestinationLine({ prefix, name }: { name: string; prefix: string }) {
   return (
-    <Button
-      aria-label="Add project"
-      className="shrink-0 text-muted-foreground hover:text-foreground"
-      disabled
-      size="icon-sm"
-      title="Add project"
-      type="button"
-      variant="ghost"
-    >
-      <Add01Icon aria-hidden className="size-4" />
-    </Button>
+    <div className="flex items-center gap-1.5 text-[13px]">
+      <span className="min-w-0 truncate text-muted-foreground">
+        {prefix} {PROJECTS_DIR}/{name || "…"}
+      </span>
+      {/* Choosing another folder needs a native picker the desktop app lacks. */}
+      <button
+        className="shrink-0 font-medium text-foreground disabled:opacity-50"
+        disabled
+        type="button"
+      >
+        Change
+      </button>
+    </div>
+  );
+}
+
+function ProjectField({
+  children,
+  id,
+  label,
+}: {
+  children: ReactNode;
+  id: string;
+  label: string;
+}) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label className="font-medium text-[13px] text-foreground" htmlFor={id}>
+        {label}
+      </label>
+      {children}
+    </div>
+  );
+}
+
+/**
+ * Add project dialog. Nothing stores projects yet, so the fields only hold
+ * input and the submit button stays disabled, like the sidebar items.
+ */
+function AddProjectDialog({
+  onOpenChange,
+  open,
+}: {
+  onOpenChange: (open: boolean) => void;
+  open: boolean;
+}) {
+  const [source, setSource] = useState<ProjectSource>("folder");
+  const [folder, setFolder] = useState("");
+  const [repositoryUrl, setRepositoryUrl] = useState("");
+  const [name, setName] = useState("");
+
+  return (
+    <Dialog onOpenChange={onOpenChange} open={open}>
+      <DialogContent className="sm:max-w-140">
+        <DialogHeader>
+          <DialogTitle>Add project</DialogTitle>
+        </DialogHeader>
+        <div
+          aria-label="Project source"
+          className="flex w-full items-center rounded-lg bg-muted p-0.5"
+          role="tablist"
+        >
+          {PROJECT_SOURCES.map((option) => {
+            const active = option.source === source;
+
+            return (
+              <button
+                aria-selected={active}
+                className={cn(
+                  "h-7 flex-1 rounded-md text-[13px] transition-colors",
+                  active
+                    ? "bg-background font-medium text-foreground shadow"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+                key={option.source}
+                onClick={() => setSource(option.source)}
+                role="tab"
+                type="button"
+              >
+                {option.label}
+              </button>
+            );
+          })}
+        </div>
+        {source === "folder" ? (
+          <ProjectField id="add-project-folder" label="Project folder">
+            <div className="flex items-center gap-2">
+              <Input
+                autoFocus
+                id="add-project-folder"
+                onChange={(event) => setFolder(event.target.value)}
+                placeholder="~/code/nakama"
+                value={folder}
+              />
+              {/* The desktop app has no native folder picker yet. */}
+              <Button disabled type="button" variant="outline">
+                <Folder01Icon aria-hidden className="size-3.5" />
+                Browse
+              </Button>
+            </div>
+          </ProjectField>
+        ) : null}
+        {source === "git" ? (
+          <>
+            <ProjectField id="add-project-url" label="Repository URL">
+              <Input
+                autoFocus
+                id="add-project-url"
+                onChange={(event) => setRepositoryUrl(event.target.value)}
+                placeholder="https://github.com/acme/billing-api.git"
+                value={repositoryUrl}
+              />
+            </ProjectField>
+            <DestinationLine
+              name={repositoryName(repositoryUrl)}
+              prefix="Clones into"
+            />
+          </>
+        ) : null}
+        {source === "new" ? (
+          <ProjectField id="add-project-name" label="Project name">
+            <Input
+              autoFocus
+              id="add-project-name"
+              onChange={(event) => setName(event.target.value)}
+              placeholder="billing-api"
+              value={name}
+            />
+            <DestinationLine name={name.trim()} prefix="Creates in" />
+          </ProjectField>
+        ) : null}
+        <DialogFooter>
+          <Button
+            onClick={() => onOpenChange(false)}
+            type="button"
+            variant="outline"
+          >
+            Cancel
+          </Button>
+          <Button disabled type="button">
+            {PROJECT_SUBMIT_LABEL[source]}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function AddProjectButton() {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <>
+      <Button
+        aria-label="Add project"
+        className="shrink-0 text-muted-foreground hover:text-foreground"
+        onClick={() => setOpen(true)}
+        size="icon-sm"
+        title="Add project"
+        type="button"
+        variant="ghost"
+      >
+        <Add01Icon aria-hidden className="size-4" />
+      </Button>
+      {open ? <AddProjectDialog onOpenChange={setOpen} open /> : null}
+    </>
   );
 }
 
