@@ -14,8 +14,28 @@ import {
   DropdownMenuTrigger,
 } from "@nakama/ui/dropdown-menu";
 import { Input } from "@nakama/ui/input";
-import { Add01Icon, Folder01Icon, GithubIcon, LockIcon } from "hugeicons-react";
-import { useEffect, useState } from "react";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from "@nakama/ui/input-group";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@nakama/ui/select";
+import { cn } from "@nakama/ui/utils";
+import {
+  Add01Icon,
+  Folder01Icon,
+  GithubIcon,
+  LockIcon,
+  Search01Icon,
+} from "hugeicons-react";
+import { type ReactNode, useEffect, useState } from "react";
+import { formatSessionRelativeTime } from "@/lib/chat-history";
 import { client, formatError } from "@/lib/client";
 
 type AddProjectDialogKind = "github" | "new";
@@ -30,10 +50,16 @@ const ADD_PROJECT_CHOICES = [
 
 const PROJECTS_DIR = "~/code";
 
+const ALL_ACCOUNTS = "all";
+
 function repositoryName(url: string) {
   const last = url.trim().replace(/\/+$/, "").split(/[/:]/).pop() ?? "";
 
   return last.replace(/\.git$/, "");
+}
+
+function isRepositoryUrl(text: string) {
+  return /^(https:\/\/|ssh:\/\/|git@)/.test(text.trim());
 }
 
 const GITHUB_STATUS_TEXT = {
@@ -42,17 +68,23 @@ const GITHUB_STATUS_TEXT = {
     "GitHub CLI is not signed in. Run gh auth login, or paste a repository URL.",
 } as const;
 
-/** The repositories the `gh` account can reach, filtered by the typed text. */
+/**
+ * The repositories the `gh` account can reach, filtered by account and by the
+ * typed text. A pasted URL is picked as it is typed.
+ */
 function GithubRepositoryList({
   onPick,
-  query,
+  picked,
 }: {
   onPick: (cloneUrl: string) => void;
-  query: string;
+  picked: string;
 }) {
   const [result, setResult] = useState<
     GithubRepositoriesResponse | { error: string } | null
   >(null);
+
+  const [query, setQuery] = useState("");
+  const [account, setAccount] = useState(ALL_ACCOUNTS);
 
   useEffect(() => {
     let cancelled = false;
@@ -75,66 +107,146 @@ function GithubRepositoryList({
     };
   }, []);
 
-  if (!result) {
-    return <p className="text-[13px] text-muted-foreground">Loading…</p>;
-  }
+  const ready = result && "status" in result && result.status === "ready";
+  const allRepositories = ready ? result.repositories : [];
 
-  if ("error" in result) {
-    return (
+  const owners = [
+    ...new Set(
+      allRepositories.map((repository) => repository.fullName.split("/")[0])
+    ),
+  ].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+
+  const needle = query.trim().toLowerCase();
+
+  const repositories = allRepositories.filter(
+    (repository) =>
+      (account === ALL_ACCOUNTS ||
+        repository.fullName.split("/")[0] === account) &&
+      (repository.cloneUrl === query.trim() ||
+        repository.fullName.toLowerCase().includes(needle))
+  );
+
+  let body: ReactNode;
+
+  if (!result) {
+    body = <p className="text-[13px] text-muted-foreground">Loading…</p>;
+  } else if ("error" in result) {
+    body = (
       <p className="text-[13px] text-destructive" role="alert">
         {result.error}
       </p>
     );
-  }
-
-  if (result.status !== "ready") {
-    return (
+  } else if (result.status !== "ready") {
+    body = (
       <p className="text-[13px] text-muted-foreground">
         {GITHUB_STATUS_TEXT[result.status]}
       </p>
     );
-  }
-
-  const needle = query.trim().toLowerCase();
-
-  const repositories = result.repositories.filter(
-    (repository) =>
-      repository.cloneUrl === query.trim() ||
-      repository.fullName.toLowerCase().includes(needle)
-  );
-
-  if (repositories.length === 0) {
-    return (
+  } else if (repositories.length === 0) {
+    body = (
       <p className="text-[13px] text-muted-foreground">
         No matching repository
       </p>
     );
+  } else {
+    body = (
+      <div className="flex max-h-72 flex-col divide-y overflow-y-auto rounded-lg border">
+        {repositories.map((repository) => {
+          const selected = repository.cloneUrl === picked;
+
+          return (
+            <button
+              aria-pressed={selected}
+              className={cn(
+                "flex shrink-0 items-start gap-3 px-3 py-2.5 text-left hover:bg-muted",
+                selected &&
+                  "bg-sidebar-accent shadow-[inset_2px_0_0_var(--primary)] hover:bg-sidebar-accent"
+              )}
+              key={repository.fullName}
+              onClick={() => onPick(repository.cloneUrl)}
+              type="button"
+            >
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-foreground">
+                <GithubIcon aria-hidden className="size-4" strokeWidth={1.75} />
+              </span>
+              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className="truncate font-medium text-foreground text-sm">
+                  {repository.fullName}
+                </span>
+                <span className="truncate text-[13px] text-muted-foreground">
+                  {repository.description ?? "No description"}
+                </span>
+              </span>
+              <span className="flex shrink-0 items-center gap-1 pt-0.5 text-muted-foreground text-xs">
+                {repository.isPrivate ? (
+                  <LockIcon
+                    aria-label="Private"
+                    className="size-3.5"
+                    strokeWidth={1.75}
+                  />
+                ) : null}
+                {repository.pushedAt
+                  ? `Updated ${formatSessionRelativeTime(repository.pushedAt)}`
+                  : null}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    );
   }
 
   return (
-    <div className="-mx-1 flex max-h-56 flex-col overflow-y-auto">
-      {repositories.map((repository) => (
-        <button
-          className="flex h-9 shrink-0 items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-muted"
-          key={repository.fullName}
-          onClick={() => onPick(repository.cloneUrl)}
-          type="button"
+    <div className="flex min-w-0 flex-col gap-4">
+      <div className="flex items-center gap-2">
+        <Select
+          disabled={owners.length === 0}
+          onValueChange={(value) => setAccount(value ?? ALL_ACCOUNTS)}
+          value={account}
         >
-          <span className="shrink-0 font-medium text-foreground">
-            {repository.fullName}
-          </span>
-          {repository.isPrivate ? (
-            <LockIcon
-              aria-label="Private"
-              className="size-3.5 shrink-0 text-muted-foreground"
+          <SelectTrigger aria-label="GitHub account" className="w-50 shrink-0">
+            <GithubIcon
+              aria-hidden
+              className="text-muted-foreground"
               strokeWidth={1.75}
             />
-          ) : null}
-          <span className="min-w-0 truncate text-[13px] text-muted-foreground">
-            {repository.description}
-          </span>
-        </button>
-      ))}
+            <SelectValue>
+              {account === ALL_ACCOUNTS ? "All accounts" : account}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent align="start">
+            {[ALL_ACCOUNTS, ...owners].map((owner) => (
+              <SelectItem key={owner} value={owner}>
+                <GithubIcon
+                  aria-hidden
+                  className="text-muted-foreground"
+                  strokeWidth={1.75}
+                />
+                {owner === ALL_ACCOUNTS ? "All accounts" : owner}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <InputGroup>
+          <InputGroupAddon>
+            <Search01Icon aria-hidden strokeWidth={1.75} />
+          </InputGroupAddon>
+          <InputGroupInput
+            aria-label="Search repositories"
+            autoFocus
+            onChange={(event) => {
+              setQuery(event.target.value);
+
+              if (isRepositoryUrl(event.target.value)) {
+                onPick(event.target.value.trim());
+              }
+            }}
+            placeholder="Search or paste a URL"
+            value={query}
+          />
+        </InputGroup>
+      </div>
+      {body}
     </div>
   );
 }
@@ -149,6 +261,7 @@ function AddProjectDialog({
   const [value, setValue] = useState("");
   const github = kind === "github";
   const name = github ? repositoryName(value) : value.trim();
+  const destination = `${PROJECTS_DIR}/${name || "…"}`;
 
   return (
     <Dialog onOpenChange={(open) => !open && onClose()} open>
@@ -158,39 +271,65 @@ function AddProjectDialog({
             {github ? "Start from GitHub" : "Create new repository"}
           </DialogTitle>
         </DialogHeader>
-        <div className="flex flex-col gap-1.5">
-          <label
-            className="font-medium text-[13px] text-foreground"
-            htmlFor="add-project-field"
-          >
-            {github ? "Repository URL" : "Project name"}
-          </label>
-          <Input
-            autoFocus
-            id="add-project-field"
-            onChange={(event) => setValue(event.target.value)}
-            placeholder={
-              github ? "https://github.com/acme/billing-api.git" : "billing-api"
-            }
-            value={value}
-          />
-        </div>
         {github ? (
-          <GithubRepositoryList onPick={setValue} query={value} />
-        ) : null}
-        <div className="flex items-center gap-1.5 text-[13px]">
-          <span className="min-w-0 truncate text-muted-foreground">
-            {github ? "Clones into" : "Creates in"} {PROJECTS_DIR}/{name || "…"}
-          </span>
-          {/* Choosing another folder needs a native picker the desktop app lacks. */}
-          <button
-            className="shrink-0 font-medium text-foreground disabled:opacity-50"
-            disabled
-            type="button"
-          >
-            Change
-          </button>
-        </div>
+          <GithubRepositoryList onPick={setValue} picked={value} />
+        ) : (
+          <div className="flex flex-col gap-1.5">
+            <label
+              className="font-medium text-[13px] text-foreground"
+              htmlFor="add-project-field"
+            >
+              Project name
+            </label>
+            <Input
+              autoFocus
+              id="add-project-field"
+              onChange={(event) => setValue(event.target.value)}
+              placeholder="billing-api"
+              value={value}
+            />
+          </div>
+        )}
+        {github ? (
+          <div className="flex flex-col gap-1.5">
+            <label
+              className="font-medium text-[13px] text-foreground"
+              htmlFor="add-project-destination"
+            >
+              Clone into
+            </label>
+            <div className="flex items-center gap-2">
+              <InputGroup>
+                <InputGroupAddon>
+                  <Folder01Icon aria-hidden strokeWidth={1.75} />
+                </InputGroupAddon>
+                <InputGroupInput
+                  id="add-project-destination"
+                  readOnly
+                  value={destination}
+                />
+              </InputGroup>
+              {/* Choosing another folder needs a native picker the desktop app lacks. */}
+              <Button disabled type="button" variant="outline">
+                Choose…
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex items-center gap-1.5 text-[13px]">
+            <span className="min-w-0 truncate text-muted-foreground">
+              Creates in {destination}
+            </span>
+            {/* Choosing another folder needs a native picker the desktop app lacks. */}
+            <button
+              className="shrink-0 font-medium text-foreground disabled:opacity-50"
+              disabled
+              type="button"
+            >
+              Change
+            </button>
+          </div>
+        )}
         <DialogFooter>
           <Button onClick={onClose} type="button" variant="outline">
             Cancel
