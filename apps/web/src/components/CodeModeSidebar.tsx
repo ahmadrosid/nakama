@@ -4,15 +4,21 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@nakama/ui/tooltip";
 import { cn } from "@nakama/ui/utils";
 import {
   Add01Icon,
+  ArrowDown01Icon,
   ArrowRight01Icon,
+  ArrowUp02Icon,
+  FileEditIcon,
   Folder01Icon,
+  GitBranchIcon,
   GitPullRequestIcon,
   PlusSignSquareIcon,
   Search01Icon,
+  SecurityCheckIcon,
   SourceCodeIcon,
   UserSquareIcon,
+  Wrench01Icon,
 } from "hugeicons-react";
-import { Fragment } from "react";
+import { Fragment, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { SidebarUserMenu } from "@/components/SidebarUserMenu";
 import { useTheme } from "@/context/use-theme";
@@ -248,5 +254,147 @@ export function CodeModeSidebar() {
         )}
       </nav>
     </aside>
+  );
+}
+
+const SESSION_MODES = [
+  { icon: Wrench01Icon, label: "Build", mode: "build" },
+  { icon: FileEditIcon, label: "Plan", mode: "plan" },
+] as const;
+
+const SUGGESTED_TASKS = [
+  "Explore codebase",
+  "Review latest commit",
+  "Write tests",
+] as const;
+
+const COMPOSER_PICKER_CLASS =
+  "flex h-7 items-center gap-1.5 rounded-full border border-border bg-background px-2.5 font-medium text-[13px] text-foreground shadow-xs disabled:opacity-50";
+
+/**
+ * Code mode new session. Sending, pickers and suggestions need a repository,
+ * and nothing adds one yet, so they stay disabled like the sidebar items.
+ */
+export function CodeModeNewSession() {
+  const [sessionMode, setSessionMode] =
+    useState<(typeof SESSION_MODES)[number]["mode"]>("build");
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <header className="app-shell-header hidden px-4 sm:flex">
+        <h1 className="min-w-0 truncate px-1 font-semibold text-[15px] text-foreground tracking-tight">
+          New session
+        </h1>
+      </header>
+      <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-4 pb-16 sm:px-8">
+        <h2 className="mb-6 text-center font-semibold text-[28px] text-foreground tracking-tight">
+          What should we work on?
+        </h2>
+        <div className="flex w-full max-w-160 flex-col gap-1 rounded-[18px] bg-sidebar-accent p-1">
+          <div className="flex h-7 items-center justify-between gap-2 pr-2 pl-0.5">
+            <div className="flex items-center gap-0.5">
+              {SESSION_MODES.map((option) => {
+                const active = option.mode === sessionMode;
+
+                return (
+                  <button
+                    aria-pressed={active}
+                    className={cn(
+                      "flex h-6 items-center gap-1.5 rounded-full px-2.5 text-[13px] text-sidebar-accent-foreground transition-colors",
+                      active
+                        ? "bg-background font-semibold shadow-xs"
+                        : "font-medium hover:bg-background/60"
+                    )}
+                    key={option.mode}
+                    onClick={() => setSessionMode(option.mode)}
+                    type="button"
+                  >
+                    <option.icon
+                      aria-hidden
+                      className="size-3.5"
+                      strokeWidth={1.75}
+                    />
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
+            <button
+              className="flex items-center gap-1 font-medium text-[13px] text-sidebar-accent-foreground disabled:opacity-50"
+              disabled
+              type="button"
+            >
+              <GitBranchIcon
+                aria-hidden
+                className="size-3.5"
+                strokeWidth={1.75}
+              />
+              New worktree
+              <ArrowDown01Icon aria-hidden className="size-3" />
+            </button>
+          </div>
+          <div className="flex flex-col gap-1.5 rounded-[14px] bg-background px-3 pt-2.5 pb-2 shadow-sm">
+            <textarea
+              aria-label="Task"
+              className="field-sizing-content max-h-60 min-h-11 w-full resize-none bg-transparent px-0.5 text-[15px] text-foreground leading-normal outline-none placeholder:text-muted-foreground"
+              placeholder="Describe a task"
+            />
+            <div className="flex items-center gap-1">
+              <Button
+                aria-label="Attach files"
+                className="text-muted-foreground"
+                disabled
+                size="icon-sm"
+                title="Attach files"
+                type="button"
+                variant="ghost"
+              >
+                <Add01Icon aria-hidden className="size-4.5" />
+              </Button>
+              <button className={COMPOSER_PICKER_CLASS} disabled type="button">
+                Model
+                <ArrowDown01Icon
+                  aria-hidden
+                  className="size-3 text-muted-foreground"
+                />
+              </button>
+              <button className={COMPOSER_PICKER_CLASS} disabled type="button">
+                <SecurityCheckIcon
+                  aria-hidden
+                  className="size-3.5"
+                  strokeWidth={1.75}
+                />
+                Ask
+                <ArrowDown01Icon
+                  aria-hidden
+                  className="size-3 text-muted-foreground"
+                />
+              </button>
+              <button
+                aria-label="Start session"
+                className="ml-auto flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground disabled:opacity-50"
+                disabled
+                title="Start session"
+                type="button"
+              >
+                <ArrowUp02Icon aria-hidden className="size-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+        <div className="mt-4 flex flex-wrap justify-center gap-2">
+          {SUGGESTED_TASKS.map((task) => (
+            <button
+              className="rounded-full border border-border px-3.5 py-1.5 text-[13px] text-muted-foreground disabled:opacity-50"
+              disabled
+              key={task}
+              type="button"
+            >
+              {task}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
   );
 }

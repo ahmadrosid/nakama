@@ -16,7 +16,11 @@ import {
   useNavigate,
 } from "react-router-dom";
 import { AppSidebar } from "@/components/AppSidebar";
-import { CodeModeRail, CodeModeSidebar } from "@/components/CodeModeSidebar";
+import {
+  CodeModeNewSession,
+  CodeModeRail,
+  CodeModeSidebar,
+} from "@/components/CodeModeSidebar";
 import { CommandPalette } from "@/components/CommandPalette";
 import { MobileNavDrawer } from "@/components/MobileNavDrawer";
 import { WebPushPrompt } from "@/components/notifications/web-push-prompt";
@@ -102,7 +106,12 @@ export function Layout() {
               tabIndex={-1}
             >
               <RouteBoundary resetKey={shell.pathname}>
-                {switchingOrg ? null : <Outlet />}
+                {switchingOrg ? null : mode === "code" &&
+                  shell.page === "chat" ? (
+                  <CodeModeNewSession />
+                ) : (
+                  <Outlet />
+                )}
               </RouteBoundary>
             </main>
           </div>
