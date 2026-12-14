@@ -261,9 +261,13 @@ function GithubRepositoryList({
             onChange={(event) => {
               setQuery(event.target.value);
 
-              if (isRepositoryUrl(event.target.value)) {
-                onPick(event.target.value.trim());
-              }
+              // A new search drops the pick, so Clone never uses a URL that
+              // is no longer in the box.
+              onPick(
+                isRepositoryUrl(event.target.value)
+                  ? event.target.value.trim()
+                  : ""
+              );
             }}
             placeholder="Search or paste a URL"
             value={query}

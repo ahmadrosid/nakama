@@ -15,7 +15,11 @@ import { getUserConfigDir } from "@nakama/core";
 import { createInMemoryDatabaseAdapter } from "@nakama/db";
 import { setupTestConfigDir } from "../../test-config-dir";
 import { createMinimalHonoApp } from "../test-app-helpers";
-import { setupFreshInstallSession } from "../test-session-helpers";
+import {
+  loginUserSession,
+  seedOrgAdmin,
+  setupFreshInstallSession,
+} from "../test-session-helpers";
 
 setupTestConfigDir("nakama-github-repositories-test-");
 
@@ -166,6 +170,43 @@ async function removeProject(folder: string) {
         session.orgId!
       ),
       method: "DELETE",
+    })
+  );
+}
+
+async function memberRequest(
+  pathname: string,
+  init: { body?: string; method: string }
+) {
+  const databaseAdapter = createInMemoryDatabaseAdapter();
+  const { app } = createMinimalHonoApp({ databaseAdapter });
+
+  await setupFreshInstallSession(app, databaseAdapter, "admin@org.com");
+
+  const member = await seedOrgAdmin(databaseAdapter, {
+    email: "member@org.com",
+    orgId: "org_code_member",
+    role: "member",
+    userId: "user_code_member",
+  });
+
+  const session = await loginUserSession(
+    app,
+    member.email,
+    member.password,
+    member.orgId
+  );
+
+  return app.fetch(
+    new Request(`${BASE}${pathname}`, {
+      ...init,
+      headers: session.headers(
+        {
+          "content-type": "application/json",
+          "X-CSRF-Token": session.csrfToken,
+        },
+        member.orgId
+      ),
     })
   );
 }
@@ -370,6 +411,41 @@ describe("github clone route", () => {
     }
   );
 
+  // The fake git is a shell script, which Windows cannot run.
+  test.skipIf(process.platform === "win32")(
+    "runs ssh in batch mode so it cannot wait for an answer",
+    async () => {
+      fakeBin(
+        "git",
+        '/bin/mkdir "$4/.git"; echo "$GIT_SSH_COMMAND" > "$4/ssh"'
+      );
+
+      const response = await cloneRepository(
+        "git@github.com:acme/billing-api.git"
+      );
+
+      expect(response.status).toBe(201);
+      expect(
+        readFileSync(
+          path.join(homeDir, "code", "billing-api", "ssh"),
+          "utf8"
+        ).trim()
+      ).toBe("ssh -o BatchMode=yes");
+    }
+  );
+
+  test("refuses a member who is not an admin", async () => {
+    fakeBin("git", "exit 0");
+
+    const response = await memberRequest("/v1/code/github/clone", {
+      body: JSON.stringify({ url: "https://github.com/acme/billing-api" }),
+      method: "POST",
+    });
+
+    expect(response.status).toBe(403);
+    expect(existsSync(path.join(homeDir, "code"))).toBe(false);
+  });
+
   test("is not served outside the desktop app", async () => {
     delete process.env.NAKAMA_DESKTOP;
     fakeBin("git", "exit 0");
@@ -406,6 +482,49 @@ describe("code projects route", () => {
 
     expect(again.status).toBe(200);
     expect(await listProjects()).toEqual({ projects: [project] });
+  });
+
+  test("lists the other projects when one folder cannot be read", async () => {
+    const folder = path.join(homeDir, "work", "padalang");
+    const file = path.join(homeDir, "notes.txt");
+
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(file, "not a folder");
+    writeFileSync(
+      path.join(getUserConfigDir(), "code-projects.json"),
+      JSON.stringify({
+        projects: [
+          // A path under a file: stat fails with ENOTDIR, not ENOENT.
+          { name: "broken", path: path.join(file, "broken") },
+          { name: "padalang", path: folder },
+        ],
+      })
+    );
+
+    expect(await listProjects()).toEqual({
+      projects: [
+        {
+          absolutePath: folder,
+          branch: null,
+          name: "padalang",
+          path: "~/work/padalang",
+        },
+      ],
+    });
+  });
+
+  test("refuses a member who is not an admin", async () => {
+    const folder = path.join(homeDir, "work", "padalang");
+
+    mkdirSync(folder, { recursive: true });
+
+    const response = await memberRequest("/v1/code/projects", {
+      body: JSON.stringify({ path: folder }),
+      method: "POST",
+    });
+
+    expect(response.status).toBe(403);
+    expect(await listProjects()).toEqual({ projects: [] });
   });
 
   test("refuses a relative path", async () => {
@@ -454,6 +573,21 @@ describe("code project removal", () => {
     expect(response.status).toBe(204);
     expect(await listProjects()).toEqual({ projects: [] });
     expect(existsSync(folder)).toBe(true);
+  });
+
+  test("refuses a member who is not an admin", async () => {
+    const folder = path.join(homeDir, "work", "padalang");
+
+    mkdirSync(folder, { recursive: true });
+    expect((await addProject(folder)).status).toBe(200);
+
+    const response = await memberRequest(
+      `/v1/code/projects?path=${encodeURIComponent(folder)}`,
+      { method: "DELETE" }
+    );
+
+    expect(response.status).toBe(403);
+    expect((await listProjects()).projects).toHaveLength(1);
   });
 
   test("answers 404 for a folder that is not in the list", async () => {

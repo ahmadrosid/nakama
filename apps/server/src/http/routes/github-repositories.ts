@@ -13,7 +13,10 @@ import {
   writeTextFile,
 } from "@nakama/core";
 import { getToolExecutionEnv } from "../../lib/ensure-process-path";
-import { requireActiveOrgIdFromContext } from "../org-guards";
+import {
+  requireActiveOrgIdFromContext,
+  requireOrgAdminFromContext,
+} from "../org-guards";
 import { json, readJson } from "../shared";
 import type { HonoApp } from "../types";
 
@@ -126,8 +129,14 @@ function gitClone(url: string, target: string, signal: AbortSignal) {
       "git",
       ["clone", "--", url, target],
       {
-        // A private repository with no saved login must fail, not wait for a password.
-        env: { ...getToolExecutionEnv(), GIT_TERMINAL_PROMPT: "0" },
+        // A private repository with no saved login must fail, not wait for a
+        // password. BatchMode stops ssh from asking about a new host key or a
+        // key passphrase.
+        env: {
+          ...getToolExecutionEnv(),
+          GIT_SSH_COMMAND: "ssh -o BatchMode=yes",
+          GIT_TERMINAL_PROMPT: "0",
+        },
         maxBuffer: GIT_MAX_OUTPUT_BYTES,
         signal,
         timeout: GIT_CLONE_TIMEOUT_MS,
@@ -367,6 +376,7 @@ export function registerGithubRepositoryRoutes(app: HonoApp): void {
           projects.push(await toCodeProject(project));
         }
       } catch (error) {
+        // One folder that cannot be read must not hide the others.
         if (
           !(
             error instanceof Error &&
@@ -374,7 +384,9 @@ export function registerGithubRepositoryRoutes(app: HonoApp): void {
             error.code === "ENOENT"
           )
         ) {
-          throw error;
+          console.error("[code-projects] cannot read project folder", {
+            code: error instanceof Error && "code" in error ? error.code : null,
+          });
         }
       }
     }
@@ -385,6 +397,8 @@ export function registerGithubRepositoryRoutes(app: HonoApp): void {
   // Takes a project off the list. The folder on disk stays as it is.
   app.delete("/v1/code/projects", async (c) => {
     requireActiveOrgIdFromContext(c);
+    // It writes to this computer as its user: an admin only.
+    requireOrgAdminFromContext(c);
 
     if (process.env.NAKAMA_DESKTOP !== "1") {
       throw new NakamaApiError("Not found", 404);
@@ -413,6 +427,8 @@ export function registerGithubRepositoryRoutes(app: HonoApp): void {
   // serves it. Adding a folder twice answers with the saved project.
   app.post("/v1/code/projects", async (c) => {
     requireActiveOrgIdFromContext(c);
+    // It writes to this computer as its user: an admin only.
+    requireOrgAdminFromContext(c);
 
     if (process.env.NAKAMA_DESKTOP !== "1") {
       throw new NakamaApiError("Not found", 404);
@@ -460,6 +476,8 @@ export function registerGithubRepositoryRoutes(app: HonoApp): void {
   // repository is added as it is.
   app.post("/v1/code/github/clone", async (c) => {
     requireActiveOrgIdFromContext(c);
+    // It writes to this computer as its user: an admin only.
+    requireOrgAdminFromContext(c);
 
     if (process.env.NAKAMA_DESKTOP !== "1") {
       throw new NakamaApiError("Not found", 404);

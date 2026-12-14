@@ -69,8 +69,14 @@ export function disableBunIdleTimeoutForLongHeldRequest(
     new URL(request.url).pathname ===
       "/v1/internal/telegram/agent-group-messages";
 
+  // A Code mode clone answers after `git clone` ends, which can take minutes.
+  const codeCloneRequest =
+    request.method === "POST" &&
+    /^\/v1\/code\/github\/clone\/?$/.test(new URL(request.url).pathname);
+
   if (
     isLongHeldAutomationRunRequest(request) ||
+    codeCloneRequest ||
     telegramGroupRequest ||
     pluginRequest ||
     acpMcpRequest ||
