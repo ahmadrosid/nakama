@@ -289,12 +289,9 @@ export function CodeModeNewSession() {
         </h1>
       </header>
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-4 pb-16 sm:px-8">
-        <div className="mb-6 flex flex-col items-center gap-4">
-          <RepositoryIllustration />
-          <h2 className="text-center font-semibold text-[28px] text-foreground tracking-tight">
-            What should we work on?
-          </h2>
-        </div>
+        <h2 className="mb-6 text-center font-semibold text-[28px] text-foreground tracking-tight">
+          What should we work on?
+        </h2>
         <div className="flex w-full max-w-160 flex-col gap-1 rounded-[18px] bg-sidebar-accent p-1">
           <div className="flex h-7 items-center justify-between gap-2 pr-2 pl-0.5">
             <div className="flex items-center gap-0.5">
@@ -400,23 +397,6 @@ export function CodeModeNewSession() {
             </button>
           ))}
         </div>
-      </div>
-    </div>
-  );
-}
-
-function RepositoryIllustration() {
-  return (
-    <div aria-hidden className="relative h-17.5 w-22">
-      <div className="absolute top-2 left-2 h-5 w-8 rounded-sm bg-primary" />
-      <div className="absolute top-3.75 left-2 h-12.25 w-18 rounded-md bg-primary shadow-sm" />
-      <div className="absolute top-2 left-4 h-12 w-13.5 -rotate-9 rounded-sm border border-primary/20 bg-sidebar-accent" />
-      <div className="absolute top-1.25 left-4.5 flex h-12 w-13.5 rotate-7 flex-col gap-1 rounded-sm border border-border bg-background p-2 shadow-sm">
-        <div className="h-0.75 w-5 rounded-full bg-primary/40" />
-        <div className="h-0.75 w-8 rounded-full bg-border" />
-      </div>
-      <div className="absolute bottom-1 left-1.5 flex h-10.75 w-19 items-center justify-center rounded-md border border-primary/40 bg-linear-to-b from-[color-mix(in_srgb,var(--primary)_14%,var(--background))] to-[color-mix(in_srgb,var(--primary)_28%,var(--background))] text-primary shadow-sm">
-        <SourceCodeIcon className="size-6" strokeWidth={1.75} />
       </div>
     </div>
   );
