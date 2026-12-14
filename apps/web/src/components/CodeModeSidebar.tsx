@@ -1,17 +1,4 @@
 import { Button } from "@nakama/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@nakama/ui/dialog";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@nakama/ui/dropdown-menu";
 import { Input } from "@nakama/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nakama/ui/tooltip";
 import { cn } from "@nakama/ui/utils";
@@ -23,7 +10,6 @@ import {
   FileEditIcon,
   Folder01Icon,
   GitBranchIcon,
-  GithubIcon,
   GitPullRequestIcon,
   PlusSignSquareIcon,
   Search01Icon,
@@ -34,6 +20,7 @@ import {
 } from "hugeicons-react";
 import { Fragment, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
+import { AddProjectButton } from "@/components/CodeModeAddProject";
 import { SidebarUserMenu } from "@/components/SidebarUserMenu";
 import { useTheme } from "@/context/use-theme";
 import { useSidebarCollapsed } from "@/hooks/use-sidebar-collapsed";
@@ -125,131 +112,6 @@ export function CodeModeRail() {
         <SidebarUserMenu />
       </div>
     </div>
-  );
-}
-
-type AddProjectDialogKind = "github" | "new";
-
-// Nothing creates, clones or stores projects yet, so the dialogs only hold
-// input. Local folder has no native picker to open, so it stays disabled.
-const ADD_PROJECT_CHOICES = [
-  { dialog: "new", icon: Add01Icon, label: "Create new repository" },
-  { dialog: "github", icon: GithubIcon, label: "Start from GitHub" },
-  { dialog: null, icon: Folder01Icon, label: "Start from local folder" },
-] as const;
-
-const PROJECTS_DIR = "~/code";
-
-function repositoryName(url: string) {
-  const last = url.trim().replace(/\/+$/, "").split(/[/:]/).pop() ?? "";
-
-  return last.replace(/\.git$/, "");
-}
-
-function AddProjectDialog({
-  kind,
-  onClose,
-}: {
-  kind: AddProjectDialogKind;
-  onClose: () => void;
-}) {
-  const [value, setValue] = useState("");
-  const github = kind === "github";
-  const name = github ? repositoryName(value) : value.trim();
-
-  return (
-    <Dialog onOpenChange={(open) => !open && onClose()} open>
-      <DialogContent className="sm:max-w-140">
-        <DialogHeader>
-          <DialogTitle>
-            {github ? "Start from GitHub" : "Create new repository"}
-          </DialogTitle>
-        </DialogHeader>
-        <div className="flex flex-col gap-1.5">
-          <label
-            className="font-medium text-[13px] text-foreground"
-            htmlFor="add-project-field"
-          >
-            {github ? "Repository URL" : "Project name"}
-          </label>
-          <Input
-            autoFocus
-            id="add-project-field"
-            onChange={(event) => setValue(event.target.value)}
-            placeholder={
-              github ? "https://github.com/acme/billing-api.git" : "billing-api"
-            }
-            value={value}
-          />
-        </div>
-        <div className="flex items-center gap-1.5 text-[13px]">
-          <span className="min-w-0 truncate text-muted-foreground">
-            {github ? "Clones into" : "Creates in"} {PROJECTS_DIR}/{name || "…"}
-          </span>
-          {/* Choosing another folder needs a native picker the desktop app lacks. */}
-          <button
-            className="shrink-0 font-medium text-foreground disabled:opacity-50"
-            disabled
-            type="button"
-          >
-            Change
-          </button>
-        </div>
-        <DialogFooter>
-          <Button onClick={onClose} type="button" variant="outline">
-            Cancel
-          </Button>
-          <Button disabled type="button">
-            {github ? "Clone" : "Create project"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function AddProjectButton() {
-  const [dialog, setDialog] = useState<AddProjectDialogKind | null>(null);
-
-  return (
-    <>
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          render={
-            <Button
-              aria-label="Add project"
-              className="shrink-0 text-muted-foreground hover:text-foreground"
-              size="icon-sm"
-              title="Add project"
-              type="button"
-              variant="ghost"
-            />
-          }
-        >
-          <Add01Icon aria-hidden className="size-4" />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent className="w-56">
-          {ADD_PROJECT_CHOICES.map((choice) => (
-            <DropdownMenuItem
-              className="h-8 gap-2.5 px-2"
-              disabled={choice.dialog === null}
-              key={choice.label}
-              onClick={() => setDialog(choice.dialog)}
-            >
-              <choice.icon
-                aria-hidden
-                className="text-muted-foreground"
-                strokeWidth={1.75}
-              />
-              {choice.label}
-            </DropdownMenuItem>
-          ))}
-        </DropdownMenuContent>
-      </DropdownMenu>
-      {dialog ? (
-        <AddProjectDialog kind={dialog} onClose={() => setDialog(null)} />
-      ) : null}
-    </>
   );
 }
 
