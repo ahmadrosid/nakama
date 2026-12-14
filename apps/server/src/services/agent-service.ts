@@ -3315,6 +3315,9 @@ export class AgentService {
     const attachment = await createAttachmentLoader(this.db, {
       orgId,
       profileId: record.profileId,
+      sessionId: sessionRecord.id,
+      isCognitoAttachmentOwned: (id) =>
+        this.sessions.cognitoByAttachment(id)?.id === sessionRecord.id,
     })(attachmentId);
 
     if (attachment && renderWord) {
@@ -7466,6 +7469,10 @@ export class AgentService {
     const loadAttachment = createAttachmentLoader(this.db, {
       orgId,
       profileId,
+      sessionId,
+      isCognitoAttachmentOwned: cognito
+        ? (id) => this.sessions.cognitoByAttachment(id)?.id === sessionId
+        : undefined,
     });
 
     const hasSkillManage = tools.some((tool) => tool.name === "skill_manage");

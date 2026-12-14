@@ -64,6 +64,33 @@ describe("search_files tool", () => {
     expect(result.matches[0]?.text).toBe("abc.def");
   });
 
+  test("does not search attachment bytes or accept their path", async () => {
+    workspaceRoot = await mkdtemp(path.join(os.tmpdir(), "nakama-search-"));
+    await mkdir(path.join(workspaceRoot, "attachments"));
+    await writeFile(
+      path.join(workspaceRoot, "attachments", "secret"),
+      "private-token"
+    );
+    await writeFile(path.join(workspaceRoot, "public.txt"), "private-token");
+    const context = { orgId: "org_test", profileId: "profile_test" };
+    const options = { workspaceRoot };
+
+    const result = await runSearchFiles(
+      { query: "private-token" },
+      context,
+      options
+    );
+
+    expect(result.matches.map((match) => match.file)).toEqual(["public.txt"]);
+    await expect(
+      runSearchFiles(
+        { path: "attachments", query: "private-token" },
+        context,
+        options
+      )
+    ).rejects.toBeInstanceOf(PathGuardError);
+  });
+
   test("applies glob filters", async () => {
     workspaceRoot = await mkdtemp(path.join(os.tmpdir(), "nakama-search-"));
     await writeFile(
