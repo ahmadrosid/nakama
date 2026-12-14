@@ -30,10 +30,11 @@ function readAppMode(): AppMode {
     return chosenMode;
   }
 
+  // Code mode leads until the person picks agent mode.
   try {
-    return localStorage.getItem(APP_MODE_KEY) === "code" ? "code" : "agent";
+    return localStorage.getItem(APP_MODE_KEY) === "agent" ? "agent" : "code";
   } catch {
-    return "agent";
+    return "code";
   }
 }
 
