@@ -70,6 +70,7 @@ if (!remoteUrl) {
           DATABASE_URL: `file:${join(dataDir, "sqlite/nakama.sqlite")}`,
           NAKAMA_CONFIG_DIR: dataDir,
           NAKAMA_DESKTOP: "1",
+          NAKAMA_DESKTOP_CODE_MODE: "1",
           NAKAMA_HOST: "127.0.0.1",
           NAKAMA_PORT: "0",
         },
@@ -139,14 +140,22 @@ while (web && !(await webReady())) {
   await Bun.sleep(500);
 }
 
+const electronEnv = {
+  ...process.env,
+  NAKAMA_DESKTOP_URL: remoteUrl ?? `${webUrl}/chat`,
+};
+
+// The app signs its window in to this computer's account, which needs the
+// server's local token. Not for a server somewhere else.
+if (!remoteUrl) {
+  electronEnv.NAKAMA_DEV_DATA_DIR = dataDir;
+}
+
 electron = Bun.spawn(
   [process.platform === "win32" ? "electron.cmd" : "electron", "."],
   {
     cwd: desktopRoot,
-    env: {
-      ...process.env,
-      NAKAMA_DESKTOP_URL: remoteUrl ?? `${webUrl}/chat`,
-    },
+    env: electronEnv,
     stderr: "inherit",
     stdin: "inherit",
     stdout: "inherit",
