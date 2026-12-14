@@ -2,7 +2,6 @@ import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { withDevSecretsKey } from "@nakama/core/src/dev-secrets-key.ts";
 
 // Runs this checkout's Nakama server as the desktop app runs it, the web dev
 // server on top of it, and opens Electron on that, so web edits reload in the
@@ -10,6 +9,11 @@ import { withDevSecretsKey } from "@nakama/core/src/dev-secrets-key.ts";
 // may lack this checkout's routes. With NAKAMA_DESKTOP_URL set, it opens
 // Electron on that URL and starts nothing.
 const root = fileURLToPath(new URL("../../../", import.meta.url));
+
+// By path: this package does not depend on @nakama/core.
+const { withDevSecretsKey } = await import(
+  join(root, "packages/core/src/dev-secrets-key.ts")
+);
 
 const desktopRoot = fileURLToPath(new URL("../", import.meta.url));
 
