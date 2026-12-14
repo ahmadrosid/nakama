@@ -7,11 +7,9 @@ import {
   ArrowDown01Icon,
   ArrowRight01Icon,
   ArrowUp02Icon,
-  DocumentCodeIcon,
   FileEditIcon,
   Folder01Icon,
   GitBranchIcon,
-  GitCommitIcon,
   GitPullRequestIcon,
   PlusSignSquareIcon,
   Search01Icon,
@@ -265,9 +263,9 @@ const SESSION_MODES = [
 ] as const;
 
 const SUGGESTED_TASKS = [
-  { icon: Search01Icon, label: "Explore codebase" },
-  { icon: GitCommitIcon, label: "Review latest commit" },
-  { icon: DocumentCodeIcon, label: "Write tests" },
+  "Explore codebase",
+  "Review latest commit",
+  "Write tests",
 ] as const;
 
 const COMPOSER_PICKER_CLASS =
@@ -387,13 +385,12 @@ export function CodeModeNewSession() {
         <div className="mt-4 flex flex-wrap justify-center gap-2">
           {SUGGESTED_TASKS.map((task) => (
             <button
-              className="flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-[13px] text-muted-foreground disabled:opacity-50"
+              className="rounded-full border border-border px-3.5 py-1.5 text-[13px] text-muted-foreground disabled:opacity-50"
               disabled
-              key={task.label}
+              key={task}
               type="button"
             >
-              <task.icon aria-hidden className="size-4" strokeWidth={1.75} />
-              {task.label}
+              {task}
             </button>
           ))}
         </div>
