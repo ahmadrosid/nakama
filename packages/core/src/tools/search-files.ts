@@ -1,7 +1,12 @@
 import { z } from "zod";
 import type { ToolContext, ToolDefinition } from "../contract";
 import { getProfileSoulDir } from "../soul/resolve";
-import { guardFilePath, resolveWorkspaceRoot } from "./paths";
+import {
+  guardFilePath,
+  isWorkspaceAttachmentPath,
+  PathGuardError,
+  resolveWorkspaceRoot,
+} from "./paths";
 import { buildRipgrepArgs, type RipgrepMatch, runRipgrep } from "./ripgrep";
 import {
   jsonSchemaFromZod,
@@ -73,6 +78,10 @@ export async function runSearchFiles(
     parsed.path ?? null
   );
 
+  if (isWorkspaceAttachmentPath(workspaceRoot, searchRoot)) {
+    throw new PathGuardError("Attachment files are private", "SPECIAL_FILE");
+  }
+
   const args = buildRipgrepArgs({
     glob: parsed.glob ?? null,
     maxResults: parsed.maxResults,
@@ -80,6 +89,9 @@ export async function runSearchFiles(
     regex: parsed.regex,
     searchRoot,
   });
+
+  // Exclude attachments when the search starts above their directory.
+  args.splice(args.indexOf("--"), 0, "--glob", "!**/attachments/**");
 
   const searchResult = await runRipgrep(args, {
     maxResults: parsed.maxResults,

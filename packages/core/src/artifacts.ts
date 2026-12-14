@@ -42,7 +42,11 @@ import {
   getProfileSoulDir,
 } from "./soul/resolve";
 import { buildToolExecutionContext } from "./tools/context";
-import { guardFilePath, PathGuardError } from "./tools/paths";
+import {
+  guardFilePath,
+  isWorkspaceAttachmentPath,
+  PathGuardError,
+} from "./tools/paths";
 import { jsonSchemaFromZod, parseToolInput } from "./tools/schema";
 
 const ARTIFACT_META_SUFFIX = ".nakama-meta.json";
@@ -529,7 +533,7 @@ export function listWorkspaceFiles(
   profileId: string,
   folder = ""
 ): Promise<ListWorkspaceFilesResponse> {
-  return listFolder(getProfileSoulDir(orgId, profileId), folder);
+  return listFolder(getProfileSoulDir(orgId, profileId), folder, true);
 }
 
 /** The group's shared folder, which its agents write to. */
@@ -543,9 +547,15 @@ export function listGroupFiles(
 
 async function listFolder(
   root: string,
-  folder: string
+  folder: string,
+  hideAttachments = false
 ): Promise<ListWorkspaceFilesResponse> {
   const directory = await resolveWorkspacePath(root, folder);
+
+  if (hideAttachments && isWorkspaceAttachmentPath(root, directory)) {
+    throw new NakamaApiError("File not found", 404);
+  }
+
   let children;
 
   try {
@@ -570,6 +580,10 @@ async function listFolder(
   const entries: WorkspaceEntry[] = [];
 
   for (const child of children) {
+    if (hideAttachments && !folder && child.name === "attachments") {
+      continue;
+    }
+
     // Do not follow symlinks into another profile or outside the workspace.
     if (!(child.isFile() || child.isDirectory())) {
       continue;
@@ -577,6 +591,11 @@ async function listFolder(
 
     const filename = path.posix.join(folder, child.name);
     const filePath = await resolveWorkspacePath(root, filename);
+
+    if (hideAttachments && isWorkspaceAttachmentPath(root, filePath)) {
+      continue;
+    }
+
     const info = await stat(filePath);
     entries.push({
       filename,
@@ -602,11 +621,19 @@ export function getWorkspaceEntry(
   profileId: string,
   filename: string
 ) {
-  return entryAt(getProfileSoulDir(orgId, profileId), filename);
+  return entryAt(getProfileSoulDir(orgId, profileId), filename, true);
 }
 
-async function entryAt(root: string, filename: string) {
+async function entryAt(
+  root: string,
+  filename: string,
+  hideAttachments = false
+) {
   const filePath = await resolveWorkspacePath(root, filename);
+
+  if (hideAttachments && isWorkspaceAttachmentPath(root, filePath)) {
+    throw new NakamaApiError("File not found", 404);
+  }
 
   const info = await stat(filePath).catch((error) => {
     if (error instanceof Error) {
@@ -638,7 +665,12 @@ export function readWorkspaceFile(
   filename: string,
   options: { render?: "markdown" } = {}
 ) {
-  return readFileAt(getProfileSoulDir(orgId, profileId), filename, options);
+  return readFileAt(
+    getProfileSoulDir(orgId, profileId),
+    filename,
+    options,
+    true
+  );
 }
 
 export function readGroupFile(
@@ -653,9 +685,10 @@ export function readGroupFile(
 async function readFileAt(
   root: string,
   filename: string,
-  options: { render?: "markdown" }
+  options: { render?: "markdown" },
+  hideAttachments = false
 ) {
-  const file = await entryAt(root, filename);
+  const file = await entryAt(root, filename, hideAttachments);
 
   assertHtmlArtifactSize(filename, file.entry.sizeBytes, file.contentType);
   assertHtmlArtifactSize(file.filePath, file.entry.sizeBytes, file.contentType);
