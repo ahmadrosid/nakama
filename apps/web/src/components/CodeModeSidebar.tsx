@@ -20,6 +20,7 @@ import {
 } from "hugeicons-react";
 import { Fragment, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
+import { AddProjectButton } from "@/components/CodeModeAddProject";
 import { SidebarUserMenu } from "@/components/SidebarUserMenu";
 import { useTheme } from "@/context/use-theme";
 import { useSidebarCollapsed } from "@/hooks/use-sidebar-collapsed";
@@ -111,22 +112,6 @@ export function CodeModeRail() {
         <SidebarUserMenu />
       </div>
     </div>
-  );
-}
-
-function AddProjectButton() {
-  return (
-    <Button
-      aria-label="Add project"
-      className="shrink-0 text-muted-foreground hover:text-foreground"
-      disabled
-      size="icon-sm"
-      title="Add project"
-      type="button"
-      variant="ghost"
-    >
-      <Add01Icon aria-hidden className="size-4" />
-    </Button>
   );
 }
 

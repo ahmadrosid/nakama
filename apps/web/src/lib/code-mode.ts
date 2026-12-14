@@ -21,6 +21,32 @@ export function isCodeModeAvailable(): boolean {
   );
 }
 
+const PROVIDER_SETUP_KEY = "nakama-provider-setup-seen";
+
+/**
+ * Code mode starts with no setup. The model provider step runs once, when the
+ * person first opens agent mode, and again only until they finish or skip it.
+ */
+export function needsProviderSetup(mode: AppMode, providerConfigured: boolean) {
+  if (!isCodeModeAvailable() || mode !== "agent" || providerConfigured) {
+    return false;
+  }
+
+  try {
+    return localStorage.getItem(PROVIDER_SETUP_KEY) !== "1";
+  } catch {
+    return false;
+  }
+}
+
+export function markProviderSetupSeen() {
+  try {
+    localStorage.setItem(PROVIDER_SETUP_KEY, "1");
+  } catch {
+    // Without storage the wizard is not forced again, so nobody is trapped.
+  }
+}
+
 function readAppMode(): AppMode {
   if (!isCodeModeAvailable()) {
     return "agent";

@@ -1,4 +1,12 @@
-import { cp, mkdir, readdir, realpath, rename, rm } from "node:fs/promises";
+import {
+  cp,
+  mkdir,
+  readdir,
+  realpath,
+  rename,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -88,6 +96,11 @@ for (const name of await readdir(join(root, "apps"))) {
     await mkdir(join(output, "apps", name), { recursive: true });
     await cp(manifest, join(output, "apps", name, "package.json"));
   }
+}
+
+// The app reads this to skip the setup wizard; release builds do not have it.
+if (process.argv.includes("--code-mode")) {
+  await writeFile(join(output, "code-mode"), "");
 }
 
 await cp(join(root, "apps/web/dist"), join(output, "apps/web/dist"), {
