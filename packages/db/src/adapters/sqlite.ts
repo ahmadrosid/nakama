@@ -1850,7 +1850,7 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
       FROM sessions s
       LEFT JOIN session_user_order o ON o.session_id = s.id AND o.user_id = ?12
       LEFT JOIN session_messages m ON m.session_id = s.id
-      WHERE s.profile_id = ?1
+      WHERE s.profile_id IN (SELECT value FROM json_each(?1))
         AND s.channel IN (SELECT value FROM json_each(?2))
         AND (?8 IS NULL OR s.id = ?8)
         AND (?13 IS NULL OR s.coding_workspace_root = ?13)
@@ -7018,7 +7018,7 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
       return listSessionStepsStmt.all(orgId, sessionId, afterId);
     },
 
-    async listSessionSummaries(profileId, channels, options = {}) {
+    async listSessionSummaries(profileIds, channels, options = {}) {
       const {
         after,
         codingWorkspaceRoot,
@@ -7031,7 +7031,7 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
 
       return listSessionSummariesStmt
         .all(
-          profileId,
+          JSON.stringify(profileIds),
           JSON.stringify(channels),
           after ? Number(after.pinned) : null,
           after?.updatedAt ?? null,

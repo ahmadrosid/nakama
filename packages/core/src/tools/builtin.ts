@@ -244,7 +244,8 @@ export function refuseMemoryFileWrite(
   resolvedPath: string,
   workspaceRoot: string
 ): void {
-  if (!context.forbidMemoryWrites) {
+  // A Code mode project is not the profile workspace: no memory files there.
+  if (!context.forbidMemoryWrites || codeModeWorkspaceRoot(context)) {
     return;
   }
 
@@ -332,10 +333,12 @@ function refuseAttachmentPath(
       getProfileSoulDir(orgId, profileId),
       resolvedPath
     ) ||
-    isWorkspaceAttachmentPath(
-      fileToolWorkspaceRoot(context, options),
-      resolvedPath
-    )
+    // A Code mode project may hold its own `attachments/` folder.
+    (!codeModeWorkspaceRoot(context) &&
+      isWorkspaceAttachmentPath(
+        fileToolWorkspaceRoot(context, options),
+        resolvedPath
+      ))
   ) {
     throw new PathGuardError("Attachment files are private", "SPECIAL_FILE");
   }
@@ -435,6 +438,7 @@ export async function runWriteFile(
 
   if (
     context.forbidArtifactFileWrites &&
+    !codeModeWorkspaceRoot(context) &&
     targetsArtifact(parsed.path, filePath, workspaceRoot)
   ) {
     throw new Error(
@@ -568,6 +572,7 @@ export async function runDeleteFile(
   // artifact deletes it and saves a new one under the old name, losing the original.
   if (
     context.forbidArtifactFileWrites &&
+    !codeModeWorkspaceRoot(context) &&
     targetsArtifact(
       parsed.path,
       guarded.resolved,

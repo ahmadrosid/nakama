@@ -17,9 +17,9 @@ import type {
   CodingHarnessSettingsResponse,
   ConfigureProviderRequest,
   ConfigureProviderResponse,
+  CreateCodeSessionResponse,
   CreateProviderRequest,
   CreateProviderResponse,
-  CreateSessionResponse,
   DataImportPreviewResponse,
   DeleteProviderResponse,
   GithubAccountResponse,
@@ -151,8 +151,8 @@ export class SystemClient extends NakamaClientCore {
   async createCodeSession(
     projectPath: string,
     model?: string
-  ): Promise<CreateSessionResponse> {
-    return this.request<CreateSessionResponse>("/v1/code/sessions", {
+  ): Promise<CreateCodeSessionResponse> {
+    return this.request<CreateCodeSessionResponse>("/v1/code/sessions", {
       body: JSON.stringify({ model, projectPath }),
       method: "POST",
     });

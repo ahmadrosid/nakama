@@ -59,17 +59,27 @@ export function registerSessionRoutes(
   // existing session repeats the check, or holding the ID would be enough.
   const requireSessionAccess = async (
     c: Parameters<typeof requireActiveOrgIdFromContext>[0],
-    { runsTools = false }: { runsTools?: boolean } = {}
+    {
+      runsTools = false,
+      usesCodeProject = false,
+    }: { runsTools?: boolean; usesCodeProject?: boolean } = {}
   ) => {
     const auth = getRequestAuth(c);
     const orgId = requireActiveOrgIdFromContext(c);
     const sessionId = decodeURIComponent(c.req.param("sessionId") ?? "");
-    await agent.assertSessionProfileAccess(
-      sessionId,
-      orgId,
-      auth,
-      runsTools ? { localClient: auth.mode === "local-token" } : {}
-    );
+    const access: Parameters<typeof agent.assertSessionProfileAccess>[3] = {};
+
+    if (runsTools) {
+      access.localClient = auth.mode === "local-token";
+    }
+
+    // A code chat works only in a project that is still saved and on disk.
+    if (usesCodeProject) {
+      access.codeProjectSaved = async (root) =>
+        (await findSavedCodeProject(root)) !== null;
+    }
+
+    await agent.assertSessionProfileAccess(sessionId, orgId, auth, access);
 
     return { orgId, sessionId };
   };
@@ -1102,6 +1112,7 @@ export function registerSessionRoutes(
 
     const { orgId, sessionId } = await requireSessionAccess(c, {
       runsTools: true,
+      usesCodeProject: true,
     });
 
     const body = await readJson(c.req.raw, branchSessionRequestSchema);
@@ -1125,21 +1136,8 @@ export function registerSessionRoutes(
 
     const { orgId, sessionId } = await requireSessionAccess(c, {
       runsTools: true,
+      usesCodeProject: true,
     });
-
-    // A code chat runs only in a project that is still saved and on disk
-    const codeRoot = await agent.getCodeSessionRoot(
-      sessionId,
-      orgId,
-      getRequestAuth(c)
-    );
-
-    if (codeRoot && !(await findSavedCodeProject(codeRoot))) {
-      return errorResponse(
-        "This project is gone or no longer in Code mode.",
-        409
-      );
-    }
 
     const body = await readJson(c.req.raw, sendMessageRequestSchema);
 

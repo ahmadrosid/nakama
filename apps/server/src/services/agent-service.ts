@@ -2182,7 +2182,7 @@ export class AgentService {
     // closed chat, or one older than the page.
     const recent = new Map(
       (
-        await this.db.listSessionSummaries(owner.profileId, ["whatsapp"], {
+        await this.db.listSessionSummaries([owner.profileId], ["whatsapp"], {
           ...lookup,
           limit: MAX_WHATSAPP_CONVERSATION_SESSIONS,
         })
@@ -2235,10 +2235,14 @@ export class AgentService {
         const session =
           recent.get(sessionId) ??
           (
-            await this.db.listSessionSummaries(owner.profileId, ["whatsapp"], {
-              ...lookup,
-              sessionId,
-            })
+            await this.db.listSessionSummaries(
+              [owner.profileId],
+              ["whatsapp"],
+              {
+                ...lookup,
+                sessionId,
+              }
+            )
           )[0];
 
         if (session) {
@@ -3223,7 +3227,11 @@ export class AgentService {
     sessionId: string,
     orgId: string,
     access: ChatProfileAccess,
-    options: { localClient?: boolean } = {}
+    options: {
+      localClient?: boolean;
+      /** For a code chat: is its project still saved in Code mode? */
+      codeProjectSaved?: (root: string) => Promise<boolean>;
+    } = {}
   ): Promise<void> {
     const record = await this.getSessionRecordForOrg(sessionId, orgId);
 
@@ -3235,19 +3243,36 @@ export class AgentService {
       );
       await this.assertSessionOwner(record, access);
 
+      const isCode = record.channel === "code";
+
       // Only the local CLI can set this folder, so only it can run tools there.
+      // A code chat is the exception: an admin in desktop Code mode.
       if (
         options.localClient === false &&
         record.codingWorkspaceRoot &&
+        !(isCode && access.orgRole === "admin" && isDesktopCodeMode())
+      ) {
+        throw new NakamaApiError(
+          isCode
+            ? access.orgRole === "admin"
+              ? "Turn on Code mode in the desktop app to continue this chat."
+              : "Only admins can continue Code mode chats."
+            : "This chat runs in a local folder. Continue it from the CLI.",
+          403
+        );
+      }
+
+      if (
+        isCode &&
+        options.codeProjectSaved &&
         !(
-          record.channel === "code" &&
-          access.orgRole === "admin" &&
-          isDesktopCodeMode()
+          record.codingWorkspaceRoot &&
+          (await options.codeProjectSaved(record.codingWorkspaceRoot))
         )
       ) {
         throw new NakamaApiError(
-          "This chat runs in a local folder. Continue it from the CLI.",
-          403
+          "This project is gone or no longer in Code mode.",
+          409
         );
       }
     }
@@ -3599,22 +3624,45 @@ export class AgentService {
 
   async listSessions(
     orgId: string,
-    profileId: string,
+    profileIdOrDefault: string | undefined,
     channels: AgentChannel | readonly AgentChannel[],
     access: ChatProfileAccess,
     page?: { cursor?: string; limit: number },
     query?: string,
     filter: { codingWorkspaceRoot?: string } = {}
   ): Promise<ListSessionsResponse> {
-    this.assertChatProfileAccess(
-      await this.requireProfile(orgId, profileId),
-      access
-    );
+    // A project's code chats keep the profile they started on, which may no
+    // longer be the default: list them on every profile the caller can use.
+    const profileIds = filter.codingWorkspaceRoot
+      ? (await this.db.listProfilesForOrg(orgId))
+          .filter((profile) => {
+            try {
+              this.assertChatProfileAccess(profile, access);
+
+              return true;
+            } catch (error) {
+              // Only the access check's refusal leaves a profile out.
+              if (error instanceof NakamaApiError && error.status === 403) {
+                return false;
+              }
+
+              throw error;
+            }
+          })
+          .map((profile) => profile.id)
+      : [profileIdOrDefault ?? (await this.resolveSessionProfile(orgId))];
+
+    if (!filter.codingWorkspaceRoot) {
+      this.assertChatProfileAccess(
+        await this.requireProfile(orgId, profileIds[0] ?? ""),
+        access
+      );
+    }
 
     const cursor = page?.cursor ? decodeSessionCursor(page.cursor) : undefined;
 
     const rows = await this.db.listSessionSummaries(
-      profileId,
+      profileIds,
       Array.isArray(channels) ? channels : [channels],
       {
         after: cursor,
@@ -3658,7 +3706,7 @@ export class AgentService {
     }
 
     const [session] = await this.db.listSessionSummaries(
-      record.profileId,
+      [record.profileId],
       [record.channel],
       { sessionId }
     );
@@ -6810,24 +6858,20 @@ export class AgentService {
     return profile;
   }
 
-  async getDefaultProfileId(orgId: string): Promise<string> {
-    return await this.resolveSessionProfile(orgId);
-  }
-
   /**
-   * A code chat's project folder, after the same access check as any chat.
-   * Null for a missing session or one that is not a code chat.
+   * A code chat's project folder and profile, after the same access check as
+   * any chat. Null for a missing session or one that is not a code chat.
    */
-  async getCodeSessionRoot(
+  async getCodeSession(
     sessionId: string,
     orgId: string,
     access: ChatProfileAccess
-  ): Promise<string | null> {
+  ): Promise<{ profileId: string; root: string } | null> {
     await this.assertSessionProfileAccess(sessionId, orgId, access);
     const record = await this.getSessionRecordForOrg(sessionId, orgId);
 
-    return record?.channel === "code"
-      ? (record.codingWorkspaceRoot ?? null)
+    return record?.channel === "code" && record.codingWorkspaceRoot
+      ? { profileId: record.profileId, root: record.codingWorkspaceRoot }
       : null;
   }
 

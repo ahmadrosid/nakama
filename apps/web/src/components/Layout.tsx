@@ -16,11 +16,9 @@ import {
   useNavigate,
 } from "react-router-dom";
 import { AppSidebar } from "@/components/AppSidebar";
+import { CodeModeNewSession } from "@/components/CodeModeNewSession";
 import { CodeModeSettings } from "@/components/CodeModeSettings";
-import {
-  CodeModeNewSession,
-  CodeModeSidebar,
-} from "@/components/CodeModeSidebar";
+import { CodeModeSidebar } from "@/components/CodeModeSidebar";
 import { CommandPalette } from "@/components/CommandPalette";
 import { MobileNavDrawer } from "@/components/MobileNavDrawer";
 import { WebPushPrompt } from "@/components/notifications/web-push-prompt";
@@ -109,7 +107,7 @@ export function Layout() {
             >
               <RouteBoundary resetKey={shell.pathname}>
                 {switchingOrg ? null : mode === "code" &&
-                  shell.page === "chat" ? (
+                  shell.pathname === PAGE_PATHS.chat ? (
                   <CodeModeNewSession />
                 ) : codeSettings ? (
                   <CodeModeSettings />
@@ -243,8 +241,10 @@ function appShellMainClassName(page: PageId, pathname: string): string {
 
   return cn(
     "min-h-0 flex-1",
+    // A flush page scrolls inside itself. A scrollbar gutter here would only
+    // leave an empty strip on the right that full-width rules stop short of.
     flush
-      ? "flex flex-col overflow-hidden sm:[scrollbar-gutter:stable]"
+      ? "flex flex-col overflow-hidden"
       : "overflow-y-auto overflow-x-hidden sm:[scrollbar-gutter:stable]",
     flush || skillDetail ? null : "p-4 sm:p-6"
   );

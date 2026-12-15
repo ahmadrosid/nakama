@@ -130,3 +130,55 @@ export function useAppMode() {
 export function useSelectedCodeProject() {
   return useSyncExternalStore(subscribe, readCodeProject);
 }
+
+// A new code chat's first task, by session id, until the chat page sends it
+// or puts it back in its composer. Session storage keeps it over a reload.
+const CODE_TASK_KEY_PREFIX = "nakama-code-task:";
+
+// Keeps tasks for this visit when storage is unavailable.
+const codeTasks = new Map<string, string>();
+
+// A preview belongs to the first turn in this window. A reload drops it.
+let codeBrowserPreview: { sessionId: string; url: string } | undefined;
+
+export function queueCodeTask(
+  sessionId: string,
+  task: string,
+  previewUrl?: string
+) {
+  codeBrowserPreview = previewUrl ? { sessionId, url: previewUrl } : undefined;
+  codeTasks.set(sessionId, task);
+
+  try {
+    sessionStorage.setItem(`${CODE_TASK_KEY_PREFIX}${sessionId}`, task);
+  } catch {
+    // Private mode or a full quota: `codeTasks` keeps it for this visit.
+  }
+}
+
+export function takeCodeTask(sessionId: string): string | undefined {
+  let stored: string | null = null;
+
+  try {
+    stored = sessionStorage.getItem(`${CODE_TASK_KEY_PREFIX}${sessionId}`);
+    sessionStorage.removeItem(`${CODE_TASK_KEY_PREFIX}${sessionId}`);
+  } catch {
+    // Storage is unavailable: `codeTasks` holds the task.
+  }
+
+  const task = codeTasks.get(sessionId) ?? stored ?? undefined;
+  codeTasks.delete(sessionId);
+
+  return task;
+}
+
+export function takeCodeBrowserPreview(sessionId: string): string | undefined {
+  if (codeBrowserPreview?.sessionId !== sessionId) {
+    return undefined;
+  }
+
+  const { url } = codeBrowserPreview;
+  codeBrowserPreview = undefined;
+
+  return url;
+}
