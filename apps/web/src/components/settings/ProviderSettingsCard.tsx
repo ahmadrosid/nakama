@@ -10,6 +10,7 @@ import {
 import {
   Table,
   TableBody,
+  TableCell,
   TableHead,
   TableHeader,
   TableRow,
@@ -34,6 +35,8 @@ import { ProviderInstanceCard } from "./provider-instance-card";
 
 interface ProviderSettingsCardProps {
   addOpen: boolean;
+  /** Drops the Auth column and shows the sign-in kind under each name. */
+  compact?: boolean;
   formError: string | null;
   onAddOpenChange: (open: boolean) => void;
   onFormError: (error: string | null) => void;
@@ -41,6 +44,7 @@ interface ProviderSettingsCardProps {
 
 export function ProviderSettingsCard({
   addOpen,
+  compact = false,
   formError,
   onAddOpenChange: setAddOpen,
   onFormError,
@@ -70,6 +74,8 @@ export function ProviderSettingsCard({
   const providers = providersResponse?.providers ?? [];
   const catalog = catalogResponse?.models ?? [];
   const isConfigured = providers.length > 0;
+  // Code mode keeps the table and Add provider with no providers yet.
+  const showTable = isConfigured || compact;
 
   const catalogError = catalogQueryError
     ? formatError(catalogQueryError)
@@ -83,7 +89,7 @@ export function ProviderSettingsCard({
 
   return (
     <>
-      {isConfigured ? (
+      {showTable ? (
         <section aria-labelledby="providers-heading" className="space-y-3">
           <div className="flex items-center justify-between gap-3">
             <h2
@@ -106,7 +112,7 @@ export function ProviderSettingsCard({
             <TableHeader>
               <TableRow className="text-xs hover:bg-transparent">
                 <TableHead>Provider</TableHead>
-                <TableHead>Auth</TableHead>
+                {compact ? null : <TableHead>Auth</TableHead>}
                 <TableHead>Models</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead>
@@ -115,10 +121,18 @@ export function ProviderSettingsCard({
               </TableRow>
             </TableHeader>
             <TableBody>
+              {isConfigured ? null : (
+                <TableRow className="hover:bg-transparent">
+                  <TableCell className="text-muted-foreground" colSpan={4}>
+                    No providers
+                  </TableCell>
+                </TableRow>
+              )}
               {providers.map((instance) => (
                 <ProviderInstanceCard
                   autoFocus={instance.id === addedProviderId}
                   catalog={catalog}
+                  compact={compact}
                   instance={instance}
                   isDefault={
                     providersResponse?.defaultProviderId === instance.id

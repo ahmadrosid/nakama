@@ -231,10 +231,47 @@ function ProviderStatus({
   );
 }
 
+/** `authLabel` shows under the name when the provider has no endpoint. */
+function ProviderNameCell({
+  authLabel,
+  endpoint,
+  isDefault,
+  label,
+}: {
+  authLabel: string | null;
+  endpoint: string | null;
+  isDefault: boolean;
+  label: string;
+}) {
+  const detail = endpoint ?? authLabel;
+
+  return (
+    <TableCell className="max-w-64">
+      <p className="flex min-w-0 items-center gap-2 font-medium text-foreground">
+        <span className="truncate">{label}</span>
+        {isDefault ? (
+          <span className="shrink-0 rounded-md border border-border px-1.5 font-normal text-muted-foreground text-xs">
+            Default
+          </span>
+        ) : null}
+      </p>
+      {detail ? (
+        <p
+          className={`truncate text-muted-foreground text-xs ${endpoint ? "font-mono" : ""}`}
+          title={endpoint ?? undefined}
+        >
+          {detail}
+        </p>
+      ) : null}
+    </TableCell>
+  );
+}
+
 function ProviderInstanceRow({
   instance,
   card,
   canManage,
+  compact,
   isDefault,
   autoFocus,
   onMakeDefault,
@@ -242,6 +279,7 @@ function ProviderInstanceRow({
   instance: ProviderInstanceSummary;
   card: ReturnType<typeof useProviderInstanceCard>;
   canManage: boolean;
+  compact: boolean;
   isDefault: boolean;
   autoFocus: boolean;
   onMakeDefault?: () => void;
@@ -255,7 +293,7 @@ function ProviderInstanceRow({
     }
   }, [autoFocus]);
 
-  const endpoint = instance.baseUrl?.trim() || null;
+  const authLabel = providerAuthLabel(card, instance);
 
   const connected =
     instance.hasApiKey || instance.secretSource === "environment";
@@ -270,27 +308,17 @@ function ProviderInstanceRow({
       ref={rowRef}
       tabIndex={-1}
     >
-      <TableCell className="max-w-64">
-        <p className="flex min-w-0 items-center gap-2 font-medium text-foreground">
-          <span className="truncate">{instance.label}</span>
-          {isDefault ? (
-            <span className="shrink-0 rounded-md border border-border px-1.5 font-normal text-muted-foreground text-xs">
-              Default
-            </span>
-          ) : null}
-        </p>
-        {endpoint ? (
-          <p
-            className="truncate font-mono text-muted-foreground text-xs"
-            title={endpoint}
-          >
-            {endpoint}
-          </p>
-        ) : null}
-      </TableCell>
-      <TableCell className="whitespace-nowrap text-muted-foreground">
-        {providerAuthLabel(card, instance)}
-      </TableCell>
+      <ProviderNameCell
+        authLabel={compact ? authLabel : null}
+        endpoint={instance.baseUrl?.trim() || null}
+        isDefault={isDefault}
+        label={instance.label}
+      />
+      {compact ? null : (
+        <TableCell className="whitespace-nowrap text-muted-foreground">
+          {authLabel}
+        </TableCell>
+      )}
       <TableCell className="whitespace-nowrap">
         {providerModelCountLabel(instance.modelCount)}
       </TableCell>
@@ -604,6 +632,7 @@ export function ProviderInstanceCard({
   isSole = false,
   nextDefaultLabel,
   autoFocus = false,
+  compact = false,
   onMakeDefault,
 }: {
   instance: ProviderInstanceSummary;
@@ -622,6 +651,8 @@ export function ProviderInstanceCard({
   isSole?: boolean;
   nextDefaultLabel?: string;
   autoFocus?: boolean;
+  /** Shows the sign-in kind under the name instead of in its own column. */
+  compact?: boolean;
   onMakeDefault?: () => void;
 }) {
   const card = useProviderInstanceCard({
@@ -641,6 +672,7 @@ export function ProviderInstanceCard({
         autoFocus={autoFocus}
         canManage={canManage}
         card={card}
+        compact={compact}
         instance={instance}
         isDefault={isDefault}
         onMakeDefault={onMakeDefault}

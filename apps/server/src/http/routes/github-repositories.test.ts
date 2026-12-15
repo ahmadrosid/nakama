@@ -82,6 +82,23 @@ async function listRepositories() {
   );
 }
 
+async function readAccount() {
+  const databaseAdapter = createInMemoryDatabaseAdapter();
+  const { app } = createMinimalHonoApp({ databaseAdapter });
+
+  const session = await setupFreshInstallSession(
+    app,
+    databaseAdapter,
+    "admin@org.com"
+  );
+
+  return app.fetch(
+    new Request(`${BASE}/v1/code/github/account`, {
+      headers: session.headers({}, session.orgId!),
+    })
+  );
+}
+
 async function cloneRepository(url: string) {
   const databaseAdapter = createInMemoryDatabaseAdapter();
   const { app } = createMinimalHonoApp({ databaseAdapter });
@@ -301,6 +318,69 @@ describe("github repositories route", () => {
     fakeGh(`echo '${JSON.stringify(REPOSITORIES)}'`);
 
     const response = await listRepositories();
+
+    expect(response.status).toBe(404);
+  });
+});
+
+describe("github account route", () => {
+  // The fake gh is a shell script, which Windows cannot run.
+  test.skipIf(process.platform === "win32")(
+    "returns the login gh is signed in to",
+    async () => {
+      fakeGh('[ "$1 $2 $3 $4" = "api user --jq .login" ] && echo acme-dev');
+
+      const response = await readAccount();
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        login: "acme-dev",
+        status: "ready",
+      });
+    }
+  );
+
+  // The fake gh is a shell script, which Windows cannot run.
+  test.skipIf(process.platform === "win32").each([
+    ["has no login", "exit 4"],
+    ["token is revoked", "echo 'gh: Bad credentials (HTTP 401)' >&2; exit 1"],
+  ])("reports signed-out when the gh %s", async (_case, script) => {
+    fakeGh(script);
+
+    const response = await readAccount();
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      login: null,
+      status: "signed-out",
+    });
+  });
+
+  test("reports missing when gh is not installed", async () => {
+    const response = await readAccount();
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ login: null, status: "missing" });
+  });
+
+  // The fake gh is a shell script, which Windows cannot run.
+  test.skipIf(process.platform === "win32")(
+    "answers 502 when gh sends no login",
+    async () => {
+      fakeGh("echo '<html>token=secret</html>'");
+
+      const response = await readAccount();
+
+      expect(response.status).toBe(502);
+      expect(await response.text()).not.toContain("secret");
+    }
+  );
+
+  test("is not served outside the desktop app", async () => {
+    delete process.env.NAKAMA_DESKTOP;
+    fakeGh("echo acme-dev");
+
+    const response = await readAccount();
 
     expect(response.status).toBe(404);
   });
