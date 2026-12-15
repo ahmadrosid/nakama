@@ -92,7 +92,10 @@ export function useAcpChatControls({
     sessionId,
   });
 
-  const providerModelGroups = useMemo(() => acpModelGroups(model), [model]);
+  const providerModelGroups = useMemo(
+    () => acpModelGroups(model, agentKey),
+    [model, agentKey]
+  );
 
   const effortOptions = useMemo(
     () =>
