@@ -42,20 +42,15 @@ function SettingsGroup({
 
 function SettingRow({
   children,
-  description,
   label,
 }: {
   children: ReactNode;
-  description?: string;
   label: string;
 }) {
   return (
     <div className="flex items-center gap-4 px-4 py-3">
       <div className="min-w-0 flex-1">
         <p className="font-medium text-[13px] text-foreground">{label}</p>
-        {description ? (
-          <p className="text-muted-foreground text-xs">{description}</p>
-        ) : null}
       </div>
       <div className="flex shrink-0 items-center">{children}</div>
     </div>
@@ -123,10 +118,7 @@ export function CodeModeSettings() {
       />
 
       <SettingsGroup title="Permissions">
-        <SettingRow
-          description="Used by new sessions."
-          label="Default permission"
-        >
+        <SettingRow label="Default permission">
           <button className={PICKER_CLASS} disabled type="button">
             <SecurityCheckIcon
               aria-hidden
@@ -140,10 +132,7 @@ export function CodeModeSettings() {
             />
           </button>
         </SettingRow>
-        <SettingRow
-          description="These never need approval."
-          label="Allowed commands"
-        >
+        <SettingRow label="Allowed commands">
           <button
             className="flex items-center gap-1 text-[13px] text-muted-foreground disabled:opacity-50"
             disabled
@@ -156,16 +145,10 @@ export function CodeModeSettings() {
       </SettingsGroup>
 
       <SettingsGroup title="GitHub">
-        <SettingRow
-          description="Used to read and create pull requests."
-          label="GitHub CLI"
-        >
+        <SettingRow label="GitHub CLI">
           <GithubCliStatus />
         </SettingRow>
-        <SettingRow
-          description="Added to every new branch."
-          label="Branch prefix"
-        >
+        <SettingRow label="Branch prefix">
           <Input
             aria-label="Branch prefix"
             className="h-7 w-40 font-mono text-xs"
@@ -173,10 +156,7 @@ export function CodeModeSettings() {
             placeholder="nakama/"
           />
         </SettingRow>
-        <SettingRow
-          description="Keeps sessions in separate folders."
-          label="Worktree for each session"
-        >
+        <SettingRow label="Worktree for each session">
           <Switch
             aria-label="Worktree for each session"
             checked
@@ -187,7 +167,7 @@ export function CodeModeSettings() {
       </SettingsGroup>
 
       <SettingsGroup title="Model">
-        <SettingRow description="Used by new sessions." label="Default model">
+        <SettingRow label="Default model">
           <button className={PICKER_CLASS} disabled type="button">
             Model
             <ArrowDown01Icon

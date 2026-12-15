@@ -59,8 +59,10 @@ export function Layout() {
   usePushPresence();
   const switchingOrg = useOrgFromNotification();
   const btwOpen = useBtwChatStore((store) => store.chat !== null);
+
   // In Code mode the Settings item opens the Code mode settings.
-  const codeSettings = mode === "code" && shell.page === "customize";
+  const codeSettings =
+    mode === "code" && shell.pathname === PAGE_PATHS.customize;
 
   return (
     <TooltipProvider delay={0}>

@@ -134,9 +134,13 @@ test("the GitHub CLI row shows no account when gh is signed out", async () => {
     status: "signed-out",
   });
 
-  await waitFor(() => githubRow(container)?.querySelector(".bg-destructive"));
+  const row = await waitFor(() => {
+    const found = githubRow(container);
 
-  expect(githubRow(container)?.querySelector(".bg-emerald-500")).toBeNull();
+    return found?.textContent?.includes("Not signed in") ? found : null;
+  });
+
+  expect(row.textContent).not.toContain("acme-dev");
 });
 
 test("Add provider opens its dialog when no provider is saved yet", async () => {
