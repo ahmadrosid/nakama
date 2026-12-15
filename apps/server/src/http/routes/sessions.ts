@@ -726,6 +726,10 @@ export function registerSessionRoutes(
     const body: CreateSessionRequest = parsedBody.data;
     const channel = parseChannel(body.channel);
 
+    if (channel === "code") {
+      return errorResponse("Start Code mode chats from Code mode.", 400);
+    }
+
     if (
       body.codingWorkspaceRoot !== undefined &&
       (channel !== "cli" || auth.mode !== "local-token")

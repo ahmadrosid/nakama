@@ -9,6 +9,7 @@ import { markdownToDocx } from "../docx-write";
 import { MAX_IMAGE_BYTES } from "../message-content";
 import { getGlobalSkillsDir } from "../skills/paths";
 import { getProfileSoulDir } from "../soul/resolve";
+import { codeModeWorkspaceRoot } from "./context";
 import { emailTool } from "./email";
 import { extractDocumentTextTool } from "./extract-document-text";
 import { knowledgeBaseSearchTool } from "./knowledge-base-search";
@@ -310,7 +311,9 @@ function fileToolWorkspaceRoot(
   const { orgId, profileId } = requireProfileScope(context);
 
   const workspaceRoot =
-    options.workspaceRoot ?? getProfileSoulDir(orgId, profileId);
+    options.workspaceRoot ??
+    codeModeWorkspaceRoot(context) ??
+    getProfileSoulDir(orgId, profileId);
 
   assertAbsoluteWorkspaceRoot(workspaceRoot);
 

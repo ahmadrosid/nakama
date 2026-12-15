@@ -198,6 +198,7 @@ export interface ListRegressionCasesResponse {
 export const AGENT_CHANNELS = [
   "web",
   "cli",
+  "code",
   "telegram",
   "whatsapp",
   "discord",
@@ -439,6 +440,25 @@ export interface CodeProject {
   branch: string | null;
   name: string;
   path: string;
+}
+
+export interface CodeSessionChangedFile {
+  /** Lines added, or null for a binary or untracked file. */
+  added: number | null;
+  path: string;
+  removed: number | null;
+  untracked: boolean;
+}
+
+export interface CodeSessionChangesResponse {
+  added: number;
+  branch: string;
+  files: CodeSessionChangedFile[];
+  removed: number;
+}
+
+export interface CodeSessionDiffResponse {
+  diff: string;
 }
 
 export interface CodeProjectsResponse {

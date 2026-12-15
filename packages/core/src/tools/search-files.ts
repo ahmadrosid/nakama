@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { ToolContext, ToolDefinition } from "../contract";
 import { getProfileSoulDir } from "../soul/resolve";
+import { codeModeWorkspaceRoot } from "./context";
 import {
   guardFilePath,
   isWorkspaceAttachmentPath,
@@ -70,7 +71,9 @@ export async function runSearchFiles(
   const parsed = parseToolInput(searchFilesInputSchema, input);
 
   const workspaceRoot = await resolveWorkspaceRoot(
-    options.workspaceRoot ?? getProfileSoulDir(orgId, profileId)
+    options.workspaceRoot ??
+      codeModeWorkspaceRoot(context) ??
+      getProfileSoulDir(orgId, profileId)
   );
 
   const searchRoot = await resolveSearchRoot(
