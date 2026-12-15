@@ -6,6 +6,7 @@ directories:
   output: dist/electron
 files:
   - main.mjs
+  - code-browser.mjs
   - first-run.mjs
   - first-run.html
   - secrets-key.mjs

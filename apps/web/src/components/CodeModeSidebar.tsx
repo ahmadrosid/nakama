@@ -362,6 +362,13 @@ async function stopCodeTurn(turn: CodeTurn) {
 }
 
 function CodeModeSessionComposer({ project }: { project: CodeProject | null }) {
+  const bridge = window.nakamaDesktop?.codeBrowser;
+  const [preview, setPreview] = useState("");
+  const [browserId, setBrowserId] = useState<string>();
+  const [frame, setFrame] = useState("");
+  const [manual, setManual] = useState(false);
+  const [transferring, setTransferring] = useState(false);
+  const [browserError, setBrowserError] = useState("");
   const [task, setTask] = useState("");
   const [reply, setReply] = useState("");
   const [error, setError] = useState("");
@@ -382,6 +389,74 @@ function CodeModeSessionComposer({ project }: { project: CodeProject | null }) {
     []
   );
 
+  useEffect(() => {
+    if (!browserId || !bridge) {
+      return;
+    }
+
+    let closed = false;
+    let timer: ReturnType<typeof setTimeout>;
+
+    const refresh = async () => {
+      try {
+        const image = await bridge("frame", browserId);
+
+        if (closed) {
+          return;
+        }
+
+        if (image) {
+          setFrame(image);
+        }
+
+        timer = setTimeout(refresh, 200);
+      } catch {
+        if (!closed) {
+          setBrowserError(
+            "The browser stopped. Start a new session to reopen it."
+          );
+        }
+      }
+    };
+
+    void refresh();
+
+    return () => {
+      closed = true;
+      clearTimeout(timer);
+      void bridge("close", browserId).catch(console.error);
+    };
+  }, [bridge, browserId]);
+
+  async function browserAction(
+    action: "input" | "take" | "hand-back",
+    input?: string | { x: number; y: number }
+  ) {
+    if (!browserId || !bridge || transferring) {
+      return;
+    }
+
+    setBrowserError("");
+
+    if (action !== "input") {
+      setTransferring(true);
+    }
+
+    try {
+      await bridge(action, browserId, input);
+
+      if (action !== "input") {
+        setManual(action === "take");
+      }
+    } catch {
+      setBrowserError("Browser action could not complete.");
+    } finally {
+      if (action !== "input") {
+        setTransferring(false);
+      }
+    }
+  }
+
   async function start() {
     const prompt = task.trim();
 
@@ -394,15 +469,31 @@ function CodeModeSessionComposer({ project }: { project: CodeProject | null }) {
     setRunning(true);
     setError("");
     setReply("");
+    setFrame("");
+    setManual(false);
+    setBrowserError("");
 
     try {
-      const { sessionId } = await client.createCodeSession(project.path);
+      const { sessionId } = await client.createCodeSession(
+        project.absolutePath
+      );
 
       if (turn.stopRequested) {
         return;
       }
 
       turn.sessionId = sessionId;
+
+      if (bridge && preview.trim()) {
+        await bridge("open", sessionId, preview.trim());
+
+        if (turn.stopRequested) {
+          return;
+        }
+
+        setBrowserId(sessionId);
+      }
+
       await client.createChatSession(sessionId, "code").sendStream(prompt, {
         onChunk: (text) => setReply((current) => current + text),
         onDone: setReply,
@@ -414,8 +505,14 @@ function CodeModeSessionComposer({ project }: { project: CodeProject | null }) {
         );
       }
     } finally {
+      if (bridge && turn.sessionId && preview.trim()) {
+        await bridge("close", turn.sessionId).catch(console.error);
+      }
+
       turn.finished = true;
       turnRef.current = null;
+      setBrowserId(undefined);
+      setFrame("");
       setRunning(false);
       setStopping(false);
     }
@@ -453,74 +550,152 @@ function CodeModeSessionComposer({ project }: { project: CodeProject | null }) {
           New session
         </h1>
       </header>
-      <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-4 pb-16 sm:px-8">
-        <h2 className="mb-6 text-center font-semibold text-[28px] text-foreground tracking-tight">
-          What should we work on?
-        </h2>
-        <div className="flex w-full max-w-160 flex-col gap-2 rounded-[14px] border border-border bg-background px-3 pt-2.5 pb-2 shadow-xs">
-          <textarea
-            aria-label="Task"
-            className="field-sizing-content max-h-60 min-h-10 w-full resize-none bg-transparent text-foreground text-sm leading-normal outline-none placeholder:text-muted-foreground"
-            disabled={running}
-            onChange={(event) => setTask(event.target.value)}
-            placeholder={
-              project ? `What should ${project.name} build?` : "Describe a task"
-            }
-            value={task}
-          />
-          <div className="flex items-center gap-1.5">
-            <Button
-              aria-label="Attach files"
-              className="-ml-1 text-muted-foreground"
-              disabled
-              size="icon-sm"
-              title="Attach files"
-              type="button"
-              variant="ghost"
-            >
-              <Add01Icon aria-hidden className="size-3.5" />
-            </Button>
-            <button className={COMPOSER_PICKER_CLASS} disabled type="button">
-              Model
-            </button>
-            <button
-              aria-label={running ? "Stop session" : "Start session"}
-              className="ml-auto flex h-7 min-w-7 shrink-0 items-center justify-center rounded-md bg-primary px-2 text-primary-foreground shadow-sm disabled:opacity-50"
-              disabled={running ? stopping : !project || !task.trim()}
-              onClick={() => void (running ? stop() : start())}
-              type="button"
-            >
-              {running ? (
-                stopping ? (
-                  "Stopping…"
-                ) : (
-                  "Stop"
-                )
-              ) : (
-                <ArrowUp02Icon aria-hidden="true" className="size-4" />
-              )}
-            </button>
-          </div>
-        </div>
-        {error && <p role="alert">{error}</p>}
-        {reply && (
-          <div className="mt-4 max-w-160 whitespace-pre-wrap" role="log">
-            {reply}
-          </div>
-        )}
-        <div className="mt-4 flex flex-wrap justify-center gap-2">
-          {SUGGESTED_TASKS.map((suggestion) => (
-            <button
-              className="rounded-full border border-border px-3.5 py-1.5 text-[13px] text-foreground/75 transition-colors hover:bg-muted/50 hover:text-foreground"
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center overflow-y-auto px-4 pb-16 sm:px-8">
+          <h2 className="mb-6 text-center font-semibold text-[28px] text-foreground tracking-tight">
+            What should we work on?
+          </h2>
+          <div className="flex w-full max-w-160 flex-col gap-2 rounded-[14px] border border-border bg-background px-3 pt-2.5 pb-2 shadow-xs">
+            <textarea
+              aria-label="Task"
+              className="field-sizing-content max-h-60 min-h-10 w-full resize-none bg-transparent text-foreground text-sm leading-normal outline-none placeholder:text-muted-foreground"
               disabled={running}
-              key={suggestion}
-              onClick={() => setTask(suggestion)}
-              type="button"
-            >
-              {suggestion}
-            </button>
-          ))}
+              onChange={(event) => setTask(event.target.value)}
+              placeholder={
+                project
+                  ? `What should ${project.name} build?`
+                  : "Describe a task"
+              }
+              value={task}
+            />
+            <div className="flex items-center gap-1.5">
+              <Button
+                aria-label="Attach files"
+                className="-ml-1 text-muted-foreground"
+                disabled
+                size="icon-sm"
+                title="Attach files"
+                type="button"
+                variant="ghost"
+              >
+                <Add01Icon aria-hidden className="size-3.5" />
+              </Button>
+              <button className={COMPOSER_PICKER_CLASS} disabled type="button">
+                Model
+              </button>
+              <button
+                aria-label={running ? "Stop session" : "Start session"}
+                className="ml-auto flex h-7 min-w-7 shrink-0 items-center justify-center rounded-md bg-primary px-2 text-primary-foreground shadow-sm disabled:opacity-50"
+                disabled={running ? stopping : !project || !task.trim()}
+                onClick={() => void (running ? stop() : start())}
+                type="button"
+              >
+                {running ? (
+                  stopping ? (
+                    "Stopping…"
+                  ) : (
+                    "Stop"
+                  )
+                ) : (
+                  <ArrowUp02Icon aria-hidden="true" className="size-4" />
+                )}
+              </button>
+            </div>
+          </div>
+          {bridge && (
+            <label className="mt-4 flex w-full max-w-160 flex-col gap-1 text-sm">
+              Preview URL
+              <input
+                className="rounded-md border bg-background px-3 py-2"
+                disabled={running}
+                onChange={(event) => setPreview(event.target.value)}
+                placeholder="http://127.0.0.1:3000"
+                type="url"
+                value={preview}
+              />
+            </label>
+          )}
+          {error && <p role="alert">{error}</p>}
+          {reply && (
+            <div className="mt-4 max-w-160 whitespace-pre-wrap" role="log">
+              {reply}
+            </div>
+          )}
+          <div className="mt-4 flex flex-wrap justify-center gap-2">
+            {SUGGESTED_TASKS.map((suggestion) => (
+              <button
+                className="rounded-full border border-border px-3.5 py-1.5 text-[13px] text-foreground/75 transition-colors hover:bg-muted/50 hover:text-foreground"
+                disabled={running}
+                key={suggestion}
+                onClick={() => setTask(suggestion)}
+                type="button"
+              >
+                {suggestion}
+              </button>
+            ))}
+          </div>
         </div>
+        {browserId && (
+          <section
+            aria-label="Browser"
+            className="flex w-[45%] min-w-0 flex-col gap-3 overflow-y-auto border-l p-3"
+          >
+            <header className="flex items-center justify-between gap-2">
+              <h2 className="font-semibold">Browser</h2>
+              <Button
+                disabled={transferring}
+                onClick={() =>
+                  void browserAction(manual ? "hand-back" : "take")
+                }
+                variant="outline"
+              >
+                {manual ? "Hand back to agent" : "Take control"}
+              </Button>
+            </header>
+            {browserError && <p role="alert">{browserError}</p>}
+            {frame && (
+              <button
+                aria-label="Project preview"
+                className="overflow-hidden rounded-md border disabled:cursor-default"
+                disabled={!manual || transferring}
+                onClick={(event) => {
+                  const image = event.currentTarget.querySelector("img");
+
+                  if (!image || event.detail === 0) {
+                    return;
+                  }
+
+                  const rect = image.getBoundingClientRect();
+                  void browserAction("input", {
+                    x:
+                      ((event.clientX - rect.left) * image.naturalWidth) /
+                      rect.width,
+                    y:
+                      ((event.clientY - rect.top) * image.naturalHeight) /
+                      rect.height,
+                  });
+                }}
+                onKeyDown={(event) => {
+                  if (
+                    event.key.length === 1 &&
+                    !(event.altKey || event.ctrlKey || event.metaKey)
+                  ) {
+                    event.preventDefault();
+                    void browserAction("input", event.key);
+                  }
+                }}
+                type="button"
+              >
+                <img
+                  alt="Live project preview"
+                  className="block w-full"
+                  draggable={false}
+                  src={frame}
+                />
+              </button>
+            )}
+          </section>
+        )}
       </div>
     </div>
   );

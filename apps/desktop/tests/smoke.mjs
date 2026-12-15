@@ -36,6 +36,7 @@ const timeout = setTimeout(
 async function run() {
   app.setPath("userData", await mkdtemp(join(tmpdir(), "nakama-wrapper-")));
   await app.whenReady();
+
   const updater = new EventEmitter();
   let checks = 0;
   let choice = 1;

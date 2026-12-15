@@ -1,0 +1,331 @@
+diff --git a/cli/Cargo.toml b/cli/Cargo.toml
+index 6d5a274..6b23d8d 100644
+--- a/cli/Cargo.toml
++++ b/cli/Cargo.toml
+@@ -19 +19 @@ getrandom = "0.2"
+-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "time", "sync", "signal", "process"] }
++tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "io-std", "fs", "time", "sync", "signal", "process"] }
+diff --git a/cli/src/main.rs b/cli/src/main.rs
+index 9878fc1..e9ef9cb 100644
+--- a/cli/src/main.rs
++++ b/cli/src/main.rs
+@@ -1345,0 +1346,24 @@ fn main() {
++    if env::args().nth(1).as_deref() == Some("private-stdio") {
++        env::set_var("AGENT_BROWSER_PRIVATE_DEVTOOLS_PIPE", "1");
++        #[cfg(unix)]
++        unsafe {
++            libc::signal(libc::SIGPIPE, libc::SIG_IGN);
++        }
++        let worker = std::thread::Builder::new()
++            .name("private-stdio".to_string())
++            .stack_size(16 * 1024 * 1024)
++            .spawn(|| {
++                let rt = tokio::runtime::Runtime::new().map_err(|error| error.to_string())?;
++                rt.block_on(native::daemon::run_private_stdio())
++            });
++        let result = match worker {
++            Ok(worker) => worker.join().unwrap_or_else(|_| Err("Private stdio worker panicked".to_string())),
++            Err(error) => Err(error.to_string()),
++        };
++        if let Err(error) = result {
++            eprintln!("Private browser session: {error}");
++            std::process::exit(1);
++        }
++        return;
++    }
++
+diff --git a/cli/src/native/browser.rs b/cli/src/native/browser.rs
+index 5952b19..169cf63 100644
+--- a/cli/src/native/browser.rs
++++ b/cli/src/native/browser.rs
+@@ -524 +524,9 @@ impl BrowserManager {
+-            let client = Arc::new(CdpClient::connect(&ws_url).await?);
++            let mut process = process;
++            let pipes = match &mut process {
++                BrowserProcess::Chrome(chrome) => chrome.devtools_pipes.take(),
++                _ => None,
++            };
++            let client = Arc::new(match pipes {
++                Some((read, write)) => CdpClient::connect_pipes(read, write),
++                None => CdpClient::connect(&ws_url).await?,
++            });
+diff --git a/cli/src/native/cdp/chrome.rs b/cli/src/native/cdp/chrome.rs
+index 6e1b9ec..918ad8e 100644
+--- a/cli/src/native/cdp/chrome.rs
++++ b/cli/src/native/cdp/chrome.rs
+@@ -15,0 +16 @@ pub struct ChromeProcess {
++    pub(crate) devtools_pipes: Option<(std::fs::File, std::fs::File)>,
+@@ -796 +797 @@ fn try_launch_chrome(chrome_path: &Path, options: &LaunchOptions) -> Result<Chro
+-        args,
++        mut args,
+@@ -800,0 +802,6 @@ fn try_launch_chrome(chrome_path: &Path, options: &LaunchOptions) -> Result<Chro
++    let private_pipes = std::env::var_os("AGENT_BROWSER_PRIVATE_DEVTOOLS_PIPE").is_some();
++    if private_pipes {
++        args.retain(|arg| !arg.starts_with("--remote-debugging-"));
++        args.push("--remote-debugging-pipe".into());
++    }
++
+@@ -824,0 +832,24 @@ fn try_launch_chrome(chrome_path: &Path, options: &LaunchOptions) -> Result<Chro
++    #[cfg(unix)]
++    let (to_chrome, from_chrome, child_pipe_fds) = if private_pipes {
++        use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
++        let (child_read, parent_write) = std::io::pipe().map_err(|e| e.to_string())?;
++        let (parent_read, child_write) = std::io::pipe().map_err(|e| e.to_string())?;
++        let duplicate = |fd| {
++            // Keep the sources above fd 4 so remapping cannot clobber either one.
++            let result = unsafe { libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, 5) };
++            if result < 0 {
++                return Err(std::io::Error::last_os_error().to_string());
++            }
++            Ok(unsafe { OwnedFd::from_raw_fd(result) })
++        };
++        let read_fd = duplicate(child_read.as_raw_fd())?;
++        let write_fd = duplicate(child_write.as_raw_fd())?;
++        (
++            Some(std::fs::File::from(OwnedFd::from(parent_write))),
++            Some(std::fs::File::from(OwnedFd::from(parent_read))),
++            Some((read_fd, write_fd)),
++        )
++    } else {
++        (None, None, None)
++    };
++
+@@ -860 +891,2 @@ fn try_launch_chrome(chrome_path: &Path, options: &LaunchOptions) -> Result<Chro
+-            cmd.pre_exec(|| {
++            cmd.pre_exec(move || {
++                use std::os::fd::AsRawFd;
+@@ -861,0 +894,7 @@ fn try_launch_chrome(chrome_path: &Path, options: &LaunchOptions) -> Result<Chro
++                if let Some((ref read_fd, ref write_fd)) = child_pipe_fds {
++                    if libc::dup2(read_fd.as_raw_fd(), 3) < 0
++                        || libc::dup2(write_fd.as_raw_fd(), 4) < 0
++                    {
++                        return Err(std::io::Error::last_os_error());
++                    }
++                }
+@@ -868,0 +908,2 @@ fn try_launch_chrome(chrome_path: &Path, options: &LaunchOptions) -> Result<Chro
++    #[cfg(unix)]
++    let devtools_pipes = from_chrome.zip(to_chrome);
+@@ -870 +911 @@ fn try_launch_chrome(chrome_path: &Path, options: &LaunchOptions) -> Result<Chro
+-    let spawned = Child::spawn(chrome_path, &args, options.effectively_headless());
++    let spawned = Child::spawn_with_devtools(chrome_path, &args, options.effectively_headless(), private_pipes);
+@@ -882 +923,7 @@ fn try_launch_chrome(chrome_path: &Path, options: &LaunchOptions) -> Result<Chro
+-    let ws_url = match wait_for_devtools_active_port(&mut child, &user_data_dir, deadline) {
++    #[cfg(windows)]
++    let devtools_pipes = child.devtools_pipes.take();
++
++    let ws_url = if private_pipes {
++        String::new()
++    } else {
++        match wait_for_devtools_active_port(&mut child, &user_data_dir, deadline) {
+@@ -903,0 +951 @@ fn try_launch_chrome(chrome_path: &Path, options: &LaunchOptions) -> Result<Chro
++        }
+@@ -916,0 +965 @@ fn try_launch_chrome(chrome_path: &Path, options: &LaunchOptions) -> Result<Chro
++        devtools_pipes,
+@@ -2335,0 +2385 @@ mod tests {
++                devtools_pipes: None,
+diff --git a/cli/src/native/cdp/client.rs b/cli/src/native/cdp/client.rs
+index 97885a4..a845508 100644
+--- a/cli/src/native/cdp/client.rs
++++ b/cli/src/native/cdp/client.rs
+@@ -3,0 +4 @@ use std::net::Shutdown;
++use std::pin::Pin;
+@@ -8 +9,2 @@ use std::time::Duration;
+-use futures_util::{SinkExt, StreamExt};
++use futures_util::{Sink, SinkExt, Stream, StreamExt};
++use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+@@ -23,10 +25,2 @@ type PendingMap = Arc<Mutex<HashMap<u64, oneshot::Sender<CdpMessage>>>>;
+-type WsTx = Arc<
+-    Mutex<
+-        futures_util::stream::SplitSink<
+-            tokio_tungstenite::WebSocketStream<
+-                tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+-            >,
+-            Message,
+-        >,
+-    >,
+->;
++type TransportError = tokio_tungstenite::tungstenite::Error;
++type WsTx = Arc<Mutex<Pin<Box<dyn Sink<Message, Error = TransportError> + Send>>>>;
+@@ -154 +148 @@ pub struct CdpClient {
+-    socket: socket2::Socket,
++    socket: Option<socket2::Socket>,
+@@ -250,2 +244,42 @@ impl CdpClient {
+-        let (ws_tx, mut ws_rx) = ws_stream.split();
+-        let ws_tx = Arc::new(Mutex::new(ws_tx));
++        let (tx, rx) = ws_stream.split();
++        Ok(Self::from_transport(tx, rx, Some(socket)))
++    }
++
++    pub(crate) fn connect_pipes(read: std::fs::File, write: std::fs::File) -> Self {
++        const MAX_CDP_BYTES: u64 = 64 * 1024 * 1024;
++        let reader = BufReader::new(tokio::fs::File::from_std(read));
++        let rx = futures_util::stream::try_unfold(reader, |mut reader| async move {
++            let mut bytes = Vec::new();
++            let len = (&mut reader).take(MAX_CDP_BYTES + 1).read_until(0, &mut bytes).await?;
++            if len == 0 {
++                return Ok(None);
++            }
++            if len as u64 > MAX_CDP_BYTES || bytes.pop() != Some(0) {
++                return Err(TransportError::Io(std::io::Error::new(
++                    std::io::ErrorKind::InvalidData,
++                    "Invalid Chrome DevTools pipe frame",
++                )));
++            }
++            let text = String::from_utf8(bytes).map_err(|error| {
++                TransportError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, error))
++            })?;
++            Ok(Some((Message::Text(text), reader)))
++        });
++        let tx = futures_util::sink::unfold(tokio::fs::File::from_std(write), |mut writer, message| async move {
++            if let Message::Text(text) = message {
++                writer.write_all(text.as_bytes()).await?;
++                writer.write_all(&[0]).await?;
++                writer.flush().await?;
++            }
++            Ok::<_, TransportError>(writer)
++        });
++        Self::from_transport(tx, rx, None)
++    }
++
++    fn from_transport(
++        tx: impl Sink<Message, Error = TransportError> + Send + 'static,
++        rx: impl Stream<Item = Result<Message, TransportError>> + Send + 'static,
++        socket: Option<socket2::Socket>,
++    ) -> Self {
++        let ws_tx: WsTx = Arc::new(Mutex::new(Box::pin(tx)));
++        let mut ws_rx = Box::pin(rx);
+@@ -395 +429 @@ impl CdpClient {
+-        let keepalive_handle = tokio::spawn(async move {
++        let keepalive_handle = socket.as_ref().map(|_| tokio::spawn(async move {
+@@ -410 +444 @@ impl CdpClient {
+-        });
++        }));
+@@ -412 +446 @@ impl CdpClient {
+-        Ok(Self {
++        Self {
+@@ -424 +458 @@ impl CdpClient {
+-            keepalive_handle: Mutex::new(Some(keepalive_handle)),
++            keepalive_handle: Mutex::new(keepalive_handle),
+@@ -426 +460 @@ impl CdpClient {
+-        })
++        }
+@@ -461 +495,3 @@ impl CdpClient {
+-        let _ = self.socket.shutdown(Shutdown::Both);
++        if let Some(socket) = &self.socket {
++            let _ = socket.shutdown(Shutdown::Both);
++        }
+diff --git a/cli/src/native/cdp/windows_process.rs b/cli/src/native/cdp/windows_process.rs
+index 6838149..2e71bf2 100644
+--- a/cli/src/native/cdp/windows_process.rs
++++ b/cli/src/native/cdp/windows_process.rs
+@@ -50,0 +51 @@ pub(super) struct Child {
++    pub devtools_pipes: Option<(File, File)>,
+@@ -62,0 +64 @@ impl Child {
++    #[cfg(test)]
+@@ -63,0 +66,9 @@ impl Child {
++        Self::spawn_with_devtools(program, args, headless, false)
++    }
++
++    pub fn spawn_with_devtools(
++        program: &Path,
++        args: &[String],
++        headless: bool,
++        private_pipes: bool,
++    ) -> io::Result<Self> {
+@@ -73 +84 @@ impl Child {
+-        command_line.push(0);
++
+@@ -125 +136,18 @@ impl Child {
+-        let handles = [raw(&null_handle), raw(&stderr_handle)];
++        let mut handles = vec![raw(&null_handle), raw(&stderr_handle)];
++        let child_pipes;
++        let devtools_pipes = if private_pipes {
++            let (child_read, parent_write) = io::pipe()?;
++            let (parent_read, child_write) = io::pipe()?;
++            let read = inheritable(child_read.as_raw_handle() as HANDLE)?;
++            let write = inheritable(child_write.as_raw_handle() as HANDLE)?;
++            let flag = format!("--remote-debugging-io-pipes={},{}", raw(&read) as u32, raw(&write) as u32);
++            command_line.push(b' ' as u16);
++            command_line.extend(quoted(OsStr::new(&flag))?);
++            handles.extend([raw(&read), raw(&write)]);
++            child_pipes = Some((read, write));
++            Some((File::from(OwnedHandle::from(parent_read)), File::from(OwnedHandle::from(parent_write))))
++        } else {
++            child_pipes = None;
++            None
++        };
++        command_line.push(0);
+@@ -161,0 +190 @@ impl Child {
++        drop(child_pipes);
+@@ -171,0 +201 @@ impl Child {
++            devtools_pipes,
+diff --git a/cli/src/native/daemon.rs b/cli/src/native/daemon.rs
+index 28689d2..60195e6 100644
+--- a/cli/src/native/daemon.rs
++++ b/cli/src/native/daemon.rs
+@@ -10 +10 @@ use std::time::Duration;
+-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
++use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+@@ -22,0 +23,62 @@ use crate::connection::INTERNAL_DAEMON_SHUTDOWN_ACTION;
++const MAX_PRIVATE_REQUEST_BYTES: u64 = 64 * 1024;
++
++// One owner supplies newline-delimited commands over inherited pipes. This
++// path never initializes the daemon socket or WebSocket frame server.
++pub async fn run_private_stdio() -> Result<(), String> {
++    let mut state = DaemonState::new();
++    let served = serve_private_stdio(&mut state).await;
++    let closed = close_all_browser_backends(&mut state).await;
++
++    if let Err(error) = closed {
++        if served.is_ok() {
++            return Err(error);
++        }
++        eprintln!("Private browser cleanup: {error}");
++    }
++    served
++}
++
++async fn serve_private_stdio(state: &mut DaemonState) -> Result<(), String> {
++    let mut reader = BufReader::new(tokio::io::stdin());
++    let mut writer = tokio::io::stdout();
++    let mut line = Vec::new();
++
++    loop {
++        line.clear();
++        let count = (&mut reader)
++            .take(MAX_PRIVATE_REQUEST_BYTES + 1)
++            .read_until(b'\n', &mut line)
++            .await
++            .map_err(|error| error.to_string())?;
++        if count == 0 {
++            return Ok(());
++        }
++        if count as u64 > MAX_PRIVATE_REQUEST_BYTES || line.last() != Some(&b'\n') {
++            return Err("Invalid private command frame".to_string());
++        }
++
++        let command: Value = serde_json::from_slice(&line).map_err(|error| error.to_string())?;
++        let action = command.get("action").and_then(Value::as_str).unwrap_or("");
++        let response = if matches!(
++            action,
++            "navigate" | "evaluate" | "snapshot" | "screenshot" | "inserttext" | "mouse" | "stream_status" | "close"
++        ) {
++            execute_command(&command, state).await
++        } else {
++            serde_json::json!({
++                "id": command.get("id"),
++                "success": false,
++                "error": "Command unavailable in private stdio mode"
++            })
++        };
++
++        let mut bytes = serde_json::to_vec(&response).map_err(|error| error.to_string())?;
++        bytes.push(b'\n');
++        writer.write_all(&bytes).await.map_err(|error| error.to_string())?;
++        writer.flush().await.map_err(|error| error.to_string())?;
++        if close_completed_response(action, &response) {
++            return Ok(());
++        }
++    }
++}
++
