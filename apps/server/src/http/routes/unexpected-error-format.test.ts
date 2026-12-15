@@ -156,6 +156,7 @@ describe("route error formatting", () => {
     const { app, databaseAdapter } = createMinimalHonoApp({
       agent: {
         assertSessionProfileAccess: async () => undefined,
+        getCodeSessionRoot: async () => null,
         turns: turnsWith(async () => chat),
       },
     });
@@ -189,6 +190,7 @@ describe("route error formatting", () => {
       const { app, databaseAdapter } = createMinimalHonoApp({
         agent: {
           assertSessionProfileAccess: async () => undefined,
+          getCodeSessionRoot: async () => null,
           turns: turnsWith(async () => {
             throw error;
           }),
@@ -231,6 +233,7 @@ describe("route error formatting", () => {
     const { app, databaseAdapter } = createMinimalHonoApp({
       agent: {
         assertSessionProfileAccess: async () => undefined,
+        getCodeSessionRoot: async () => null,
         turns: turnsWith(async () => {
           throw new Error("SQLITE_CORRUPT: database disk image is malformed");
         }),
