@@ -8,15 +8,12 @@ import {
   DialogTitle,
 } from "@nakama/ui/dialog";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuTrigger,
+  DropdownMenuSeparator,
 } from "@nakama/ui/dropdown-menu";
 import { Input } from "@nakama/ui/input";
-import { cn } from "@nakama/ui/utils";
-import { Add01Icon, ArrowDown01Icon, Edit03Icon } from "hugeicons-react";
-import { type ComponentProps, useEffect, useRef, useState } from "react";
+import { Add01Icon, Edit03Icon, Tick02Icon } from "hugeicons-react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useAuth } from "@/context/use-auth";
 
 const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -57,52 +54,6 @@ function orgSubmitError(err: Error, fallback: string): string {
   }
 
   return fallback;
-}
-
-interface OrgSwitcherProps {
-  collapsed?: boolean;
-}
-
-function OrgSwitcherTrigger({
-  className,
-  collapsed,
-  initial,
-  label,
-  isTeam,
-  ...props
-}: {
-  collapsed: boolean;
-  initial: string;
-  label: string;
-  isTeam: boolean;
-} & ComponentProps<typeof Button>) {
-  return (
-    <Button
-      aria-label={`Current ${isTeam ? "team" : "organization"}: ${label}`}
-      className={cn(
-        "font-normal hover:bg-sidebar-accent/60 motion-reduce:transition-none",
-        collapsed
-          ? "sidebar-nav-link sidebar-nav-link--collapsed p-0"
-          : "h-auto w-full min-w-0 justify-start gap-2 py-1.5 pr-2 pl-[3px] text-left",
-        className
-      )}
-      title={collapsed ? label : undefined}
-      type="button"
-      variant="ghost"
-      {...props}
-    >
-      {collapsed ? (
-        <span className="flex size-8 items-center justify-center rounded-md bg-muted font-semibold text-foreground text-xs">
-          {initial}
-        </span>
-      ) : (
-        <>
-          <span className="min-w-0 flex-1 truncate text-sm">{label}</span>
-          <ArrowDown01Icon className="size-3.5 shrink-0 text-muted-foreground" />
-        </>
-      )}
-    </Button>
-  );
 }
 
 function OrgSwitcherCreateDialog({
@@ -361,7 +312,14 @@ function useOrgSwitcherDialogs() {
   };
 }
 
-export function OrgSwitcher({ collapsed = false }: OrgSwitcherProps) {
+/**
+ * The organization group for a dropdown menu, with the dialogs it opens. The
+ * dialogs go outside the menu, because the menu content unmounts on close.
+ */
+export function useOrgSwitcher(): {
+  dialogs: ReactNode;
+  menuGroup: ReactNode;
+} | null {
   const { user, orgs, activeOrg, switchOrg } = useAuth();
   const dialogs = useOrgSwitcherDialogs();
 
@@ -369,121 +327,106 @@ export function OrgSwitcher({ collapsed = false }: OrgSwitcherProps) {
     return null;
   }
 
-  const label = activeOrg?.name ?? "Organization";
-  const initial = label.charAt(0).toUpperCase();
+  return {
+    dialogs: (
+      <>
+        {user.isPlatformAdmin ? (
+          <OrgSwitcherCreateDialog
+            error={dialogs.error}
+            isSubmitting={dialogs.isSubmitting}
+            name={dialogs.name}
+            onNameChange={dialogs.setName}
+            onOpenChange={dialogs.setCreateOpen}
+            onSlugChange={(value) => {
+              dialogs.slugEditedRef.current = true;
+              dialogs.setSlug(value);
+            }}
+            onSubmit={(event) => void dialogs.handleCreate(event)}
+            open={dialogs.createOpen}
+            slug={dialogs.slug}
+          />
+        ) : null}
 
-  return (
-    <>
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          render={
-            <OrgSwitcherTrigger
-              collapsed={collapsed}
-              initial={initial}
-              isTeam={Boolean(activeOrg?.parentOrgId)}
-              label={label}
-            />
-          }
-        />
-
-        <DropdownMenuContent
-          align="start"
-          className="w-64 p-0"
-          side={collapsed ? "right" : "bottom"}
-          sideOffset={8}
-        >
-          <div className="border-border/50 border-b px-2 py-1.5">
-            <p className="font-medium text-muted-foreground text-xs">
-              {orgs.some((org) => org.parentOrgId)
-                ? "Select organization or team"
-                : "Select organization"}
-            </p>
-          </div>
-          <div className="p-1">
-            {activeOrg && !orgs.some((org) => org.id === activeOrg.id) ? (
-              <DropdownMenuItem>{activeOrg.name}</DropdownMenuItem>
-            ) : null}
-            {orgs.map((org) => (
-              <DropdownMenuItem
-                aria-label={`Switch to ${org.parentOrgId ? "team" : "organization"} ${org.name}`}
-                className="pr-1"
-                key={org.id}
-                onClick={() => {
-                  if (org.id !== activeOrg?.id) {
-                    void switchOrg(org.id);
-                  }
-                }}
-              >
-                <span className="min-w-0 flex-1 truncate">{org.name}</span>
-                {org.parentOrgId ? (
-                  <span className="shrink-0 text-muted-foreground text-xs">
-                    Team
-                  </span>
-                ) : null}
-                {canEditOrg(org, Boolean(user.isPlatformAdmin)) ? (
-                  <Button
-                    aria-label={`Edit ${org.name}`}
-                    className="pointer-events-none shrink-0 text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 group-hover/dropdown-menu-item:pointer-events-auto group-hover/dropdown-menu-item:opacity-100"
-                    onClick={(event) => {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      dialogs.openEditDialog(org);
-                    }}
-                    onPointerDown={(event) => {
-                      event.preventDefault();
-                      event.stopPropagation();
-                    }}
-                    size="icon-xs"
-                    type="button"
-                    variant="ghost"
-                  >
-                    <Edit03Icon aria-hidden className="size-3.5" />
-                  </Button>
-                ) : null}
-              </DropdownMenuItem>
-            ))}
-          </div>
-
-          {user.isPlatformAdmin ? (
-            <div className="border-border/50 border-t bg-muted/30 p-1">
-              <DropdownMenuItem
-                className="cursor-pointer text-muted-foreground"
-                onClick={dialogs.openCreateDialog}
-              >
-                <Add01Icon className="size-4" />
-                Create organization
-              </DropdownMenuItem>
-            </div>
-          ) : null}
-        </DropdownMenuContent>
-      </DropdownMenu>
-
-      {user.isPlatformAdmin ? (
-        <OrgSwitcherCreateDialog
+        <OrgSwitcherEditDialog
           error={dialogs.error}
           isSubmitting={dialogs.isSubmitting}
           name={dialogs.name}
           onNameChange={dialogs.setName}
-          onOpenChange={dialogs.setCreateOpen}
-          onSlugChange={(value) => {
-            dialogs.slugEditedRef.current = true;
-            dialogs.setSlug(value);
-          }}
-          onSubmit={(event) => void dialogs.handleCreate(event)}
-          open={dialogs.createOpen}
-          slug={dialogs.slug}
+          onOpenChange={dialogs.handleEditOpenChange}
+          onSubmit={(event) => void dialogs.handleEdit(event)}
+          open={dialogs.editOpen}
         />
-      ) : null}
-
-      <OrgSwitcherEditDialog
-        error={dialogs.error}
-        isSubmitting={dialogs.isSubmitting}
-        name={dialogs.name}
-        onNameChange={dialogs.setName}
-        onOpenChange={dialogs.handleEditOpenChange}
-        onSubmit={(event) => void dialogs.handleEdit(event)}
-        open={dialogs.editOpen}
-      />
-    </>
-  );
+      </>
+    ),
+    menuGroup: (
+      <>
+        <div className="px-1.5 py-1 font-medium text-muted-foreground text-xs">
+          {orgs.some((org) => org.parentOrgId)
+            ? "Select organization or team"
+            : "Select organization"}
+        </div>
+        {activeOrg && !orgs.some((org) => org.id === activeOrg.id) ? (
+          <DropdownMenuItem aria-current="true">
+            <span className="min-w-0 flex-1 truncate">{activeOrg.name}</span>
+            <Tick02Icon aria-hidden className="text-primary" />
+          </DropdownMenuItem>
+        ) : null}
+        {orgs.map((org) => (
+          <DropdownMenuItem
+            aria-current={org.id === activeOrg?.id ? "true" : undefined}
+            aria-label={`Switch to ${org.parentOrgId ? "team" : "organization"} ${org.name}`}
+            className="pr-1"
+            key={org.id}
+            onClick={() => {
+              if (org.id !== activeOrg?.id) {
+                void switchOrg(org.id);
+              }
+            }}
+          >
+            <span className="min-w-0 flex-1 truncate">{org.name}</span>
+            {org.parentOrgId ? (
+              <span className="shrink-0 text-muted-foreground text-xs">
+                Team
+              </span>
+            ) : null}
+            {canEditOrg(org, Boolean(user.isPlatformAdmin)) ? (
+              <Button
+                aria-label={`Edit ${org.name}`}
+                className="pointer-events-none shrink-0 text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 group-hover/dropdown-menu-item:pointer-events-auto group-hover/dropdown-menu-item:opacity-100"
+                onClick={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  dialogs.openEditDialog(org);
+                }}
+                onPointerDown={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                }}
+                size="icon-xs"
+                type="button"
+                variant="ghost"
+              >
+                <Edit03Icon aria-hidden className="size-3.5" />
+              </Button>
+            ) : null}
+            {org.id === activeOrg?.id ? (
+              <Tick02Icon aria-hidden className="text-primary" />
+            ) : null}
+          </DropdownMenuItem>
+        ))}
+        {user.isPlatformAdmin ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              className="text-muted-foreground"
+              onClick={dialogs.openCreateDialog}
+            >
+              <Add01Icon className="size-4" />
+              Create organization
+            </DropdownMenuItem>
+          </>
+        ) : null}
+      </>
+    ),
+  };
 }
