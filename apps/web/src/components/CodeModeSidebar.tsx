@@ -4,20 +4,16 @@ import { cn } from "@nakama/ui/utils";
 import { useQuery } from "@tanstack/react-query";
 import {
   Add01Icon,
-  ArrowDown01Icon,
   ArrowRight01Icon,
   ArrowUp02Icon,
-  FileEditIcon,
   FilterHorizontalIcon,
-  GitBranchIcon,
+  FourFinger03Icon,
   GitPullRequestIcon,
   Message01Icon,
   PencilEdit02Icon,
   Search01Icon,
-  SecurityCheckIcon,
   SidebarLeftIcon,
   SourceCodeIcon,
-  Wrench01Icon,
 } from "hugeicons-react";
 import { type ReactElement, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
@@ -320,11 +316,6 @@ export function CodeModeSidebar() {
   );
 }
 
-const SESSION_MODES = [
-  { icon: Wrench01Icon, label: "Build", mode: "build" },
-  { icon: FileEditIcon, label: "Plan", mode: "plan" },
-] as const;
-
 const SUGGESTED_TASKS = [
   "Explore codebase",
   "Review latest commit",
@@ -332,15 +323,15 @@ const SUGGESTED_TASKS = [
 ] as const;
 
 const COMPOSER_PICKER_CLASS =
-  "flex h-7 items-center gap-1.5 rounded-full border border-border bg-background px-2.5 font-medium text-[13px] text-foreground shadow-xs disabled:opacity-50";
+  "flex h-7 items-center gap-1.5 rounded-full px-2 font-medium text-[13px] text-foreground disabled:opacity-50";
 
 /**
- * Code mode new session. Sending, pickers and suggestions need a repository,
- * and nothing adds one yet, so they stay disabled like the sidebar items.
+ * Code mode new session. Sending and the pickers are not built yet, so they
+ * stay disabled; a suggestion fills the task box.
  */
 export function CodeModeNewSession() {
-  const [sessionMode, setSessionMode] =
-    useState<(typeof SESSION_MODES)[number]["mode"]>("build");
+  const { active } = useCodeProjects();
+  const [task, setTask] = useState("");
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -353,107 +344,59 @@ export function CodeModeNewSession() {
         <h2 className="mb-6 text-center font-semibold text-[28px] text-foreground tracking-tight">
           What should we work on?
         </h2>
-        <div className="flex w-full max-w-160 flex-col gap-1 rounded-[18px] bg-sidebar-accent p-1">
-          <div className="flex h-7 items-center justify-between gap-2 pr-2 pl-0.5">
-            <div className="flex items-center gap-0.5">
-              {SESSION_MODES.map((option) => {
-                const active = option.mode === sessionMode;
-
-                return (
-                  <button
-                    aria-pressed={active}
-                    className={cn(
-                      "flex h-6 items-center gap-1.5 rounded-full px-2.5 text-[13px] text-sidebar-accent-foreground transition-colors",
-                      active
-                        ? "bg-background font-semibold shadow-xs"
-                        : "font-medium hover:bg-background/60"
-                    )}
-                    key={option.mode}
-                    onClick={() => setSessionMode(option.mode)}
-                    type="button"
-                  >
-                    <option.icon
-                      aria-hidden
-                      className="size-3.5"
-                      strokeWidth={1.75}
-                    />
-                    {option.label}
-                  </button>
-                );
-              })}
-            </div>
-            <button
-              className="flex items-center gap-1 font-medium text-[13px] text-sidebar-accent-foreground disabled:opacity-50"
+        <div className="flex w-full max-w-160 flex-col gap-2 rounded-[14px] border border-border bg-background px-3 pt-2.5 pb-2 shadow-xs">
+          <textarea
+            aria-label="Task"
+            className="field-sizing-content max-h-60 min-h-10 w-full resize-none bg-transparent text-foreground text-sm leading-normal outline-none placeholder:text-muted-foreground"
+            onChange={(event) => setTask(event.target.value)}
+            placeholder={
+              active ? `What should ${active.name} build?` : "Describe a task"
+            }
+            value={task}
+          />
+          <div className="flex items-center gap-1.5">
+            <Button
+              aria-label="Attach files"
+              className="-ml-1 text-muted-foreground"
               disabled
+              size="icon-sm"
+              title="Attach files"
               type="button"
+              variant="ghost"
             >
-              <GitBranchIcon
+              <Add01Icon aria-hidden className="size-3.5" />
+            </Button>
+            <button className={COMPOSER_PICKER_CLASS} disabled type="button">
+              Model
+            </button>
+            <button className={COMPOSER_PICKER_CLASS} disabled type="button">
+              <FourFinger03Icon
                 aria-hidden
                 className="size-3.5"
                 strokeWidth={1.75}
               />
-              New worktree
-              <ArrowDown01Icon aria-hidden className="size-3" />
+              Ask
             </button>
-          </div>
-          <div className="flex flex-col gap-1.5 rounded-[14px] bg-background px-3 pt-2.5 pb-2 shadow-sm">
-            <textarea
-              aria-label="Task"
-              className="field-sizing-content max-h-60 min-h-11 w-full resize-none bg-transparent px-0.5 text-[15px] text-foreground leading-normal outline-none placeholder:text-muted-foreground"
-              placeholder="Describe a task"
-            />
-            <div className="flex items-center gap-1">
-              <Button
-                aria-label="Attach files"
-                className="text-muted-foreground"
-                disabled
-                size="icon-sm"
-                title="Attach files"
-                type="button"
-                variant="ghost"
-              >
-                <Add01Icon aria-hidden className="size-4.5" />
-              </Button>
-              <button className={COMPOSER_PICKER_CLASS} disabled type="button">
-                Model
-                <ArrowDown01Icon
-                  aria-hidden
-                  className="size-3 text-muted-foreground"
-                />
-              </button>
-              <button className={COMPOSER_PICKER_CLASS} disabled type="button">
-                <SecurityCheckIcon
-                  aria-hidden
-                  className="size-3.5"
-                  strokeWidth={1.75}
-                />
-                Ask
-                <ArrowDown01Icon
-                  aria-hidden
-                  className="size-3 text-muted-foreground"
-                />
-              </button>
-              <button
-                aria-label="Start session"
-                className="ml-auto flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground disabled:opacity-50"
-                disabled
-                title="Start session"
-                type="button"
-              >
-                <ArrowUp02Icon aria-hidden className="size-4" />
-              </button>
-            </div>
+            <button
+              aria-label="Start session"
+              className="ml-auto flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground disabled:opacity-50"
+              disabled
+              title="Start session"
+              type="button"
+            >
+              <ArrowUp02Icon aria-hidden className="size-3.5" />
+            </button>
           </div>
         </div>
         <div className="mt-4 flex flex-wrap justify-center gap-2">
-          {SUGGESTED_TASKS.map((task) => (
+          {SUGGESTED_TASKS.map((suggestion) => (
             <button
-              className="rounded-full border border-border px-3.5 py-1.5 text-[13px] text-muted-foreground disabled:opacity-50"
-              disabled
-              key={task}
+              className="rounded-full border border-border px-3.5 py-1.5 text-[13px] text-foreground/75 transition-colors hover:bg-muted/50 hover:text-foreground"
+              key={suggestion}
+              onClick={() => setTask(suggestion)}
               type="button"
             >
-              {task}
+              {suggestion}
             </button>
           ))}
         </div>
