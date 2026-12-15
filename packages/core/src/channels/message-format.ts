@@ -64,7 +64,7 @@ interface AutomationDeliveryMessage {
   text: string;
 }
 
-export function splitTelegramChunks(
+export function splitMessageChunks(
   text: string,
   maxLength = TELEGRAM_MAX_LENGTH
 ): string[] {
@@ -91,7 +91,16 @@ export function splitTelegramChunks(
       break;
     }
 
-    const budget = Math.max(1, maxLength - prefix.length - FENCE_CLOSE.length);
+    const fenceClose =
+      openFence === null ? FENCE_CLOSE : `\n${fenceRun(openFence)}`;
+
+    const budget = Math.max(
+      1,
+      maxLength -
+        prefix.length -
+        Math.max(fenceClose.length, FENCE_CLOSE.length)
+    );
+
     let splitAt = findSplitIndex(remaining, budget);
 
     // A one-unit budget must consume the pair to keep splitting moving.
@@ -102,11 +111,13 @@ export function splitTelegramChunks(
     const body = remaining.slice(0, splitAt).trimEnd();
     const fenceAfter = fenceStateAfter(body, openFence);
 
-    chunks.push(`${prefix}${body}${fenceAfter === null ? "" : FENCE_CLOSE}`);
+    chunks.push(
+      `${prefix}${body}${fenceAfter === null ? "" : `\n${fenceRun(fenceAfter)}`}`
+    );
     // A fence line too long to repeat reopens as a bare fence.
     openFence =
       fenceAfter !== null && fenceAfter.length > maxLength / 2
-        ? "```"
+        ? fenceRun(fenceAfter)
         : fenceAfter;
 
     let rest = remaining.slice(splitAt);
@@ -150,11 +161,26 @@ function fenceStateAfter(
 
   for (const line of body.split("\n")) {
     const trimmedLine = line.trim();
+    const run = fenceRun(trimmedLine);
 
-    if (trimmedLine.startsWith("```")) {
-      state = state === null ? trimmedLine : null;
+    if (run.length < 3) {
+      continue;
+    }
+
+    if (state === null) {
+      // "```npm i```" opens and closes on one line: not a block.
+      if (!trimmedLine.slice(run.length).includes("```")) {
+        state = trimmedLine;
+      }
+    } else if (trimmedLine === run && run.length >= fenceRun(state).length) {
+      state = null;
     }
   }
 
   return state;
+}
+
+/** Leading backtick run of a fence line. */
+function fenceRun(line: string): string {
+  return /^`*/.exec(line)?.[0] ?? "";
 }
