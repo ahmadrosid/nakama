@@ -10,7 +10,6 @@ import {
 import {
   Table,
   TableBody,
-  TableCell,
   TableHead,
   TableHeader,
   TableRow,
@@ -35,7 +34,7 @@ import { ProviderInstanceCard } from "./provider-instance-card";
 
 interface ProviderSettingsCardProps {
   addOpen: boolean;
-  /** Drops the Auth column and shows the sign-in kind under each name. */
+  /** One line per provider, with its actions in a menu. */
   compact?: boolean;
   formError: string | null;
   onAddOpenChange: (open: boolean) => void;
@@ -74,8 +73,6 @@ export function ProviderSettingsCard({
   const providers = providersResponse?.providers ?? [];
   const catalog = catalogResponse?.models ?? [];
   const isConfigured = providers.length > 0;
-  // Code mode keeps the table and Add provider with no providers yet.
-  const showTable = isConfigured || compact;
 
   const catalogError = catalogQueryError
     ? formatError(catalogQueryError)
@@ -87,9 +84,105 @@ export function ProviderSettingsCard({
     return <ProviderSettingsSkeleton />;
   }
 
+  const rows = providers.map((instance) => (
+    <ProviderInstanceCard
+      autoFocus={instance.id === addedProviderId}
+      catalog={catalog}
+      compact={compact}
+      instance={instance}
+      isDefault={providersResponse?.defaultProviderId === instance.id}
+      isSole={providers.length === 1}
+      key={instance.id}
+      // The server makes the first other provider the default.
+      nextDefaultLabel={
+        providers.find((other) => other.id !== instance.id)?.label
+      }
+      onDelete={async (providerId) => {
+        const result = await deleteProviderMutation.mutateAsync(providerId);
+
+        const nextDefault =
+          providersResponse?.defaultProviderId === providerId
+            ? providers.find((other) => other.id === result.defaultProviderId)
+                ?.label
+            : undefined;
+
+        toast(
+          nextDefault
+            ? `Removed ${instance.label}. ${nextDefault} is now the default.`
+            : `Removed ${instance.label}.`
+        );
+        onFormError(null);
+      }}
+      onError={onFormError}
+      onMakeDefault={
+        providers.length > 1
+          ? async () => {
+              try {
+                await client.setDefaultProvider(instance.id);
+                await refetchProviders();
+                toast(`${instance.label} is now the default.`);
+                onFormError(null);
+              } catch (error) {
+                onFormError(formatError(error));
+              }
+            }
+          : undefined
+      }
+      onManage={async (providerId, action) => {
+        await client.manageProviderSecret(providerId, action);
+        await Promise.all([refetchProviders(), refetchModels()]);
+        onFormError(null);
+      }}
+      onUpdate={async (providerId, request) => {
+        await updateProviderMutation.mutateAsync({
+          providerId,
+          request,
+        });
+
+        // A key save says its own result.
+        if (!("apiKey" in request)) {
+          toast("Provider updated.");
+        }
+
+        onFormError(null);
+      }}
+    />
+  ));
+
   return (
     <>
-      {showTable ? (
+      {compact ? (
+        // Code mode: one line per provider, and Add with no provider yet.
+        <section aria-labelledby="providers-heading" className="space-y-2">
+          <div className="flex items-center justify-between gap-3">
+            <h2
+              className="font-medium text-[13px] text-muted-foreground"
+              id="providers-heading"
+            >
+              Providers
+            </h2>
+            <Button
+              aria-label="Add provider"
+              onClick={() => setAddOpen(true)}
+              size="sm"
+              type="button"
+              variant="ghost"
+            >
+              <Add01Icon aria-hidden className="size-3.5" />
+              Add
+            </Button>
+          </div>
+          <div className="divide-y divide-border rounded-lg border border-border dark:divide-border/40 dark:border-border/40 dark:bg-sidebar">
+            {isConfigured ? (
+              rows
+            ) : (
+              <p className="flex h-11 items-center px-3 text-[13px] text-muted-foreground">
+                No providers
+              </p>
+            )}
+          </div>
+        </section>
+      ) : isConfigured ? (
         <section aria-labelledby="providers-heading" className="space-y-3">
           <div className="flex items-center justify-between gap-3">
             <h2
@@ -112,7 +205,7 @@ export function ProviderSettingsCard({
             <TableHeader>
               <TableRow className="text-xs hover:bg-transparent">
                 <TableHead>Provider</TableHead>
-                {compact ? null : <TableHead>Auth</TableHead>}
+                <TableHead>Auth</TableHead>
                 <TableHead>Models</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead>
@@ -120,83 +213,7 @@ export function ProviderSettingsCard({
                 </TableHead>
               </TableRow>
             </TableHeader>
-            <TableBody>
-              {isConfigured ? null : (
-                <TableRow className="hover:bg-transparent">
-                  <TableCell className="text-muted-foreground" colSpan={4}>
-                    No providers
-                  </TableCell>
-                </TableRow>
-              )}
-              {providers.map((instance) => (
-                <ProviderInstanceCard
-                  autoFocus={instance.id === addedProviderId}
-                  catalog={catalog}
-                  compact={compact}
-                  instance={instance}
-                  isDefault={
-                    providersResponse?.defaultProviderId === instance.id
-                  }
-                  isSole={providers.length === 1}
-                  key={instance.id}
-                  // The server makes the first other provider the default.
-                  nextDefaultLabel={
-                    providers.find((other) => other.id !== instance.id)?.label
-                  }
-                  onDelete={async (providerId) => {
-                    const result =
-                      await deleteProviderMutation.mutateAsync(providerId);
-
-                    const nextDefault =
-                      providersResponse?.defaultProviderId === providerId
-                        ? providers.find(
-                            (other) => other.id === result.defaultProviderId
-                          )?.label
-                        : undefined;
-
-                    toast(
-                      nextDefault
-                        ? `Removed ${instance.label}. ${nextDefault} is now the default.`
-                        : `Removed ${instance.label}.`
-                    );
-                    onFormError(null);
-                  }}
-                  onError={onFormError}
-                  onMakeDefault={
-                    providers.length > 1
-                      ? async () => {
-                          try {
-                            await client.setDefaultProvider(instance.id);
-                            await refetchProviders();
-                            toast(`${instance.label} is now the default.`);
-                            onFormError(null);
-                          } catch (error) {
-                            onFormError(formatError(error));
-                          }
-                        }
-                      : undefined
-                  }
-                  onManage={async (providerId, action) => {
-                    await client.manageProviderSecret(providerId, action);
-                    await Promise.all([refetchProviders(), refetchModels()]);
-                    onFormError(null);
-                  }}
-                  onUpdate={async (providerId, request) => {
-                    await updateProviderMutation.mutateAsync({
-                      providerId,
-                      request,
-                    });
-
-                    // A key save says its own result.
-                    if (!("apiKey" in request)) {
-                      toast("Provider updated.");
-                    }
-
-                    onFormError(null);
-                  }}
-                />
-              ))}
-            </TableBody>
+            <TableBody>{rows}</TableBody>
           </Table>
         </section>
       ) : (

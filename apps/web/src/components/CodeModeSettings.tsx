@@ -1,5 +1,3 @@
-import { Card, CardContent } from "@nakama/ui/card";
-import { Input } from "@nakama/ui/input";
 import { Switch } from "@nakama/ui/switch";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -13,9 +11,9 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { client } from "@/lib/client";
 import { queryKeys } from "@/lib/query-keys";
 
-// Same look as the disabled pickers in the Code mode composer.
+// Borderless, like the pickers in the Code mode composer.
 const PICKER_CLASS =
-  "flex h-7 items-center gap-1.5 rounded-lg border border-border px-2.5 text-[13px] text-foreground disabled:opacity-50";
+  "flex h-7 items-center gap-1.5 rounded-md px-2 text-[13px] text-foreground disabled:opacity-50";
 
 function SettingsGroup({
   children,
@@ -28,14 +26,15 @@ function SettingsGroup({
 
   return (
     <section aria-labelledby={headingId} className="space-y-2">
-      <h2 className="font-medium text-foreground text-sm" id={headingId}>
+      <h2
+        className="font-medium text-[13px] text-muted-foreground"
+        id={headingId}
+      >
         {title}
       </h2>
-      <Card className="w-full border-border shadow-none dark:border-border/40 dark:bg-sidebar">
-        <CardContent className="divide-y divide-border p-0 dark:divide-border/40">
-          {children}
-        </CardContent>
-      </Card>
+      <div className="divide-y divide-border rounded-lg border border-border dark:divide-border/40 dark:border-border/40 dark:bg-sidebar">
+        {children}
+      </div>
     </section>
   );
 }
@@ -48,10 +47,8 @@ function SettingRow({
   label: string;
 }) {
   return (
-    <div className="flex items-center gap-4 px-4 py-3">
-      <div className="min-w-0 flex-1">
-        <p className="font-medium text-[13px] text-foreground">{label}</p>
-      </div>
+    <div className="flex h-11 items-center justify-between gap-4 px-3">
+      <p className="min-w-0 truncate text-[13px] text-foreground">{label}</p>
       <div className="flex shrink-0 items-center">{children}</div>
     </div>
   );
@@ -73,12 +70,14 @@ function GithubCliStatus() {
   });
 
   if (isPending) {
-    return <span className="text-[13px] text-muted-foreground">Checking…</span>;
+    return (
+      <span className="px-2 text-[13px] text-muted-foreground">Checking…</span>
+    );
   }
 
   if (isError) {
     return (
-      <span className="text-[13px] text-destructive" role="status">
+      <span className="px-2 text-[13px] text-destructive" role="status">
         Could not check
       </span>
     );
@@ -92,7 +91,7 @@ function GithubCliStatus() {
         : "Not installed";
 
   return (
-    <span className="flex items-center gap-1.5 text-[13px] text-foreground">
+    <span className="flex items-center gap-1.5 px-2 text-[13px] text-foreground">
       <StatusDot ok={data.status === "ready"} />
       {text}
     </span>
@@ -108,7 +107,7 @@ export function CodeModeSettings() {
   const [addProviderOpen, setAddProviderOpen] = useState(false);
 
   return (
-    <div className="mx-auto max-w-160 space-y-7 py-1">
+    <div className="mx-auto max-w-150 space-y-6 py-1">
       <ProviderSettingsCard
         addOpen={addProviderOpen}
         compact
@@ -117,8 +116,17 @@ export function CodeModeSettings() {
         onFormError={setFormError}
       />
 
-      <SettingsGroup title="Permissions">
-        <SettingRow label="Default permission">
+      <SettingsGroup title="Sessions">
+        <SettingRow label="Default model">
+          <button className={PICKER_CLASS} disabled type="button">
+            Model
+            <ArrowDown01Icon
+              aria-hidden
+              className="size-3 text-muted-foreground"
+            />
+          </button>
+        </SettingRow>
+        <SettingRow label="Permission">
           <button className={PICKER_CLASS} disabled type="button">
             <SecurityCheckIcon
               aria-hidden
@@ -134,27 +142,13 @@ export function CodeModeSettings() {
         </SettingRow>
         <SettingRow label="Allowed commands">
           <button
-            className="flex items-center gap-1 text-[13px] text-muted-foreground disabled:opacity-50"
+            className="flex items-center gap-1 px-2 text-[13px] text-muted-foreground disabled:opacity-50"
             disabled
             type="button"
           >
-            No commands
+            None
             <ArrowRight01Icon aria-hidden className="size-3.5" />
           </button>
-        </SettingRow>
-      </SettingsGroup>
-
-      <SettingsGroup title="GitHub">
-        <SettingRow label="GitHub CLI">
-          <GithubCliStatus />
-        </SettingRow>
-        <SettingRow label="Branch prefix">
-          <Input
-            aria-label="Branch prefix"
-            className="h-7 w-40 font-mono text-xs"
-            disabled
-            placeholder="nakama/"
-          />
         </SettingRow>
         <SettingRow label="Worktree for each session">
           <Switch
@@ -166,19 +160,10 @@ export function CodeModeSettings() {
         </SettingRow>
       </SettingsGroup>
 
-      <SettingsGroup title="Model">
-        <SettingRow label="Default model">
-          <button className={PICKER_CLASS} disabled type="button">
-            Model
-            <ArrowDown01Icon
-              aria-hidden
-              className="size-3 text-muted-foreground"
-            />
-          </button>
+      <SettingsGroup title="General">
+        <SettingRow label="GitHub CLI">
+          <GithubCliStatus />
         </SettingRow>
-      </SettingsGroup>
-
-      <SettingsGroup title="Appearance">
         <SettingRow label="Theme">
           <ThemeToggle compact />
         </SettingRow>
