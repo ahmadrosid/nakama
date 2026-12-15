@@ -2267,6 +2267,7 @@ test("rows an older profile move left in the old org follow the profile on open"
       INSERT INTO regression_cases (id, org_id, profile_id, source_type, source_id, input, expected_result, created_at)
         VALUES ('case_1', 'old-org', 'moved', 'session', 'session_1', 'in', 'out', 'now');
       INSERT INTO regression_case_runs (id, org_id, case_id, status, created_at) VALUES ('run_1', 'old-org', 'case_1', 'completed', 'now');
+      DELETE FROM applied_data_migrations WHERE id = 'moved_profile_rows';
     `);
 
     migrateDatabase(db);
@@ -2280,8 +2281,6 @@ test("rows an older profile move left in the old org follow the profile on open"
     ).toEqual([
       { created_at: "new", filename: "plan.html", org_id: "new-org" },
       { created_at: "old", filename: "report.html", org_id: "new-org" },
-      // The key already taken in the profile's org stays behind, unread.
-      { created_at: "old", filename: "plan.html", org_id: "old-org" },
     ]);
     expect(db.query("SELECT org_id FROM file_pins").all()).toEqual([
       { org_id: "new-org" },
@@ -2292,6 +2291,17 @@ test("rows an older profile move left in the old org follow the profile on open"
     expect(db.query("SELECT org_id FROM regression_case_runs").all()).toEqual([
       { org_id: "new-org" },
     ]);
+
+    // It runs once: a later open leaves rows alone.
+    db.exec(
+      "INSERT INTO artifacts (org_id, profile_id, filename, created_at) VALUES ('old-org', 'moved', 'later.html', 'now')"
+    );
+    migrateDatabase(db);
+    expect(
+      db
+        .query("SELECT org_id FROM artifacts WHERE filename = 'later.html'")
+        .all()
+    ).toEqual([{ org_id: "old-org" }]);
   } finally {
     db.close();
   }
@@ -2308,6 +2318,7 @@ test("rows of a profile whose org is gone stay put and the database still opens"
       INSERT INTO organizations (id, name, slug, created_at, updated_at) VALUES ('old-org', 'Old', 'old', 'now', 'now');
       INSERT INTO profiles (id, name, org_id, created_at, updated_at) VALUES ('orphan', 'Orphan', 'deleted-org', 'now', 'now');
       INSERT INTO artifacts (org_id, profile_id, filename, created_at) VALUES ('old-org', 'orphan', 'report.html', 'now');
+      DELETE FROM applied_data_migrations WHERE id = 'moved_profile_rows';
       PRAGMA foreign_keys = ON;
     `);
 

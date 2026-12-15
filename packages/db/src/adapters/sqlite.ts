@@ -1455,11 +1455,15 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
         );
       }
 
-      // An older move may have left rows with the same key in the target org; the moved row replaces them.
+      // Rows an older move left in another org are stale: drop them so they cannot come back.
       for (const table of ["artifacts", "file_pins"]) {
         db.query(
-          `UPDATE OR REPLACE ${table} SET org_id = ? WHERE profile_id = ?`
-        ).run(targetOrgId, profileId);
+          `DELETE FROM ${table} WHERE profile_id = ? AND org_id <> ?`
+        ).run(profileId, sourceOrgId);
+        db.query(`UPDATE ${table} SET org_id = ? WHERE profile_id = ?`).run(
+          targetOrgId,
+          profileId
+        );
       }
 
       db.query(

@@ -2264,6 +2264,13 @@ describe("profile organization transfer", () => {
       "notes.md",
       true
     );
+    await db.setFilePinned(
+      "destination",
+      "user_new",
+      profile.id,
+      "stale.md",
+      true
+    );
     await artifact("source", "user_new");
     await db.setFilePinned("source", "user_new", profile.id, "notes.md", true);
 
