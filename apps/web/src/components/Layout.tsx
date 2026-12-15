@@ -235,7 +235,7 @@ function isFlushContentPage(page: PageId, pathname: string): boolean {
   );
 }
 
-export function appShellMainClassName(page: PageId, pathname: string): string {
+function appShellMainClassName(page: PageId, pathname: string): string {
   const flush = isFlushContentPage(page, pathname);
   const skillDetail = pathname.startsWith(`${PAGE_PATHS.profiles}/skills/`);
 
