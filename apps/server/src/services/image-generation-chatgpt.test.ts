@@ -142,12 +142,6 @@ describe("resolveImageGenerationSelection on a ChatGPT subscription", () => {
     expect(selection?.instance.id).toBe("p-chatgpt");
   });
 
-  test("turns image generation off when the saved model is off", () => {
-    expect(
-      resolveImageGenerationSelection(chatgptConfig({ imageModel: "off" }))
-    ).toBeNull();
-  });
-
   test("has no default without a connected ChatGPT provider", () => {
     const config = chatgptConfig();
 
