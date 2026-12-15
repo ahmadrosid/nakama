@@ -1,0 +1,58 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { markProviderSetupSeen, needsProviderSetup } from "./code-mode";
+
+const store = new Map<string, string>();
+
+const savedStorage = Object.getOwnPropertyDescriptor(
+  globalThis,
+  "localStorage"
+);
+
+const savedAgent = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+
+beforeEach(() => {
+  store.clear();
+  process.env.VITE_CODE_MODE = "1";
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => store.set(key, value),
+    },
+  });
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    value: { userAgent: "Mozilla/5.0 Electron/45.0.0" },
+  });
+});
+
+afterEach(() => {
+  delete process.env.VITE_CODE_MODE;
+
+  for (const [name, saved] of [
+    ["localStorage", savedStorage],
+    ["navigator", savedAgent],
+  ] as const) {
+    if (saved) {
+      Object.defineProperty(globalThis, name, saved);
+    } else {
+      Reflect.deleteProperty(globalThis, name);
+    }
+  }
+});
+
+test("agent mode asks for the provider once, until the person finishes", () => {
+  expect(needsProviderSetup("agent", false)).toBe(true);
+  expect(needsProviderSetup("code", false)).toBe(false);
+  expect(needsProviderSetup("agent", true)).toBe(false);
+
+  markProviderSetupSeen();
+
+  expect(needsProviderSetup("agent", false)).toBe(false);
+});
+
+test("builds without Code mode never ask", () => {
+  delete process.env.VITE_CODE_MODE;
+
+  expect(needsProviderSetup("agent", false)).toBe(false);
+});

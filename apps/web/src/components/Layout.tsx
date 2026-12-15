@@ -16,6 +16,11 @@ import {
   useNavigate,
 } from "react-router-dom";
 import { AppSidebar } from "@/components/AppSidebar";
+import {
+  CodeModeNewSession,
+  CodeModeRail,
+  CodeModeSidebar,
+} from "@/components/CodeModeSidebar";
 import { CommandPalette } from "@/components/CommandPalette";
 import { MobileNavDrawer } from "@/components/MobileNavDrawer";
 import { WebPushPrompt } from "@/components/notifications/web-push-prompt";
@@ -27,6 +32,7 @@ import { useAgentGroupQuery } from "@/hooks/use-agent-groups";
 import { useOrgPlugins } from "@/hooks/use-plugins";
 import { useChatSessionSummary } from "@/hooks/use-resource-mutations";
 import { useOrgFromNotification, usePushPresence } from "@/hooks/use-web-push";
+import { useAppMode } from "@/lib/code-mode";
 import {
   enabledPluginNavEntries,
   findNavItem,
@@ -48,6 +54,7 @@ const BtwChatHost = lazy(() =>
 
 export function Layout() {
   const shell = useAppShell();
+  const { mode } = useAppMode();
   usePushPresence();
   const switchingOrg = useOrgFromNotification();
   const btwOpen = useBtwChatStore((store) => store.chat !== null);
@@ -67,8 +74,17 @@ export function Layout() {
           {/* The rail and sidebar cost a fixed 296px, so on a phone they live
             in MobileNavDrawer instead of the layout. */}
           <div className="hidden h-full sm:flex">
-            <ProfileRail />
-            <AppSidebar />
+            {mode === "code" ? (
+              <>
+                <CodeModeRail />
+                <CodeModeSidebar />
+              </>
+            ) : (
+              <>
+                <ProfileRail />
+                <AppSidebar />
+              </>
+            )}
           </div>
           <div
             className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden pr-[env(safe-area-inset-right)]"
@@ -90,7 +106,12 @@ export function Layout() {
               tabIndex={-1}
             >
               <RouteBoundary resetKey={shell.pathname}>
-                {switchingOrg ? null : <Outlet />}
+                {switchingOrg ? null : mode === "code" &&
+                  shell.page === "chat" ? (
+                  <CodeModeNewSession />
+                ) : (
+                  <Outlet />
+                )}
               </RouteBoundary>
             </main>
           </div>

@@ -584,6 +584,12 @@ export function useChatPage() {
     thinkingEffortVisible,
   } = composer;
 
+  // A saved pick can name a provider that is gone, and an ACP agent picks its
+  // model itself, so a new session asks only for a model the workspace has.
+  const newSessionModel = acpProfile
+    ? null
+    : knownModelSelection(sessionModel, providerModelGroups);
+
   const providerModelGroupsRef = useRef(providerModelGroups);
 
   useEffect(() => {
@@ -1561,7 +1567,7 @@ export function useChatPage() {
         if (!activeSession) {
           activeSession = await client.createSession("web", {
             cognito: cognitoRef.current || undefined,
-            model: sessionModel ?? undefined,
+            model: newSessionModel ?? undefined,
             profileId,
             thinkingEffort: sessionThinkingEffort ?? undefined,
           });
@@ -1743,7 +1749,7 @@ export function useChatPage() {
           try {
             const nextSession = await client.createSession("web", {
               cognito: cognitoRef.current || undefined,
-              model: sessionModel ?? undefined,
+              model: newSessionModel ?? undefined,
               profileId,
               thinkingEffort: sessionThinkingEffort ?? undefined,
             });
@@ -1851,7 +1857,7 @@ export function useChatPage() {
       syncChatUrl,
       showThinking,
       activeModelSupportsVision,
-      sessionModel,
+      newSessionModel,
       sessionThinkingEffort,
       queryClient,
       notifyTurnDone,
@@ -2003,7 +2009,7 @@ export function useChatPage() {
         } else {
           retrySession = await client.createSession(retryChannel, {
             cognito: cognitoRef.current || undefined,
-            model: sessionModel ?? undefined,
+            model: newSessionModel ?? undefined,
             profileId,
             thinkingEffort: sessionThinkingEffort ?? undefined,
           });
@@ -2041,7 +2047,7 @@ export function useChatPage() {
       readOnlySession,
       sendMessage,
       session,
-      sessionModel,
+      newSessionModel,
       sessionThinkingEffort,
       syncChatUrl,
     ]

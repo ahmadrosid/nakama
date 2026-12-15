@@ -117,6 +117,13 @@ export function setAcpToolAccess(
   });
 }
 
+/** True when the key has tools registered for the agent's MCP calls. */
+export function hasAcpToolAccess(sessionKey: string): boolean {
+  const token = tokenBySessionKey.get(sessionKey);
+
+  return token !== undefined && accessByToken.has(token);
+}
+
 /** Forget a finished run's token and tools, so the endpoint stops serving them. */
 export function clearAcpToolAccess(sessionKey: string): void {
   const token = tokenBySessionKey.get(sessionKey);

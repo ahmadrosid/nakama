@@ -1,7 +1,7 @@
 import { Button } from "@nakama/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nakama/ui/tooltip";
 import { cn } from "@nakama/ui/utils";
-import { ArrowLeft01Icon, ArrowRight01Icon } from "hugeicons-react";
+import { ArrowRight01Icon, SidebarLeftIcon } from "hugeicons-react";
 import type { ElementType } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { GroupRecents } from "@/components/agent-groups/group-recents";
@@ -202,16 +202,15 @@ function CollapsedOrgExpandControl({ onExpand }: { onExpand: () => void }) {
 function SidebarCollapseButton({ onToggle }: { onToggle: () => void }) {
   return (
     <Button
-      aria-expanded
       aria-label="Collapse sidebar"
-      className="shrink-0 self-center text-muted-foreground hover:text-foreground"
+      className="shrink-0 self-center bg-muted text-muted-foreground hover:text-foreground"
       onClick={onToggle}
       size="icon-sm"
       title="Collapse sidebar"
       type="button"
       variant="ghost"
     >
-      <ArrowLeft01Icon className="size-4" strokeWidth={1.75} />
+      <SidebarLeftIcon aria-hidden className="size-4" strokeWidth={1.75} />
     </Button>
   );
 }
