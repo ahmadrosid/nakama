@@ -115,6 +115,26 @@ describe("disableBunIdleTimeoutForLongHeldRequest", () => {
   });
 });
 
+test("a Code mode clone stays open until git ends", () => {
+  for (const [path, method, expected] of [
+    ["/v1/code/github/clone", "POST", [0]],
+    ["/v1/code/github/repositories", "GET", []],
+  ] as const) {
+    const calls: number[] = [];
+
+    disableBunIdleTimeoutForLongHeldRequest(
+      new Request(`http://127.0.0.1:4310${path}`, { method }),
+      {
+        timeout(_request, seconds) {
+          calls.push(seconds);
+        },
+      }
+    );
+
+    expect(calls).toEqual([...expected]);
+  }
+});
+
 test("a regression case rerun stays open until the run ends", () => {
   for (const [path, method, expected] of [
     ["/v1/profiles/agent_1/regression-cases/regcase_1/runs", "POST", [0]],

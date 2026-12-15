@@ -91,7 +91,7 @@ const FALLBACK_DEFAULT_MODELS: Partial<Record<ProviderName, string>> = {
   xiaomi: "mimo-v2.5-pro",
 };
 
-const DEFAULT_FALLBACK_MODEL = "gpt-5.4";
+const DEFAULT_FALLBACK_MODEL = "gpt-6-luna";
 
 const DEFAULT_CONTEXT_WINDOW = 128_000;
 

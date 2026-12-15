@@ -63,7 +63,7 @@ describe("resolveModel", () => {
   test("defaults ChatGPT to Terra without changing OpenAI", () => {
     expect(resolveModel("chatgpt")).toBe("gpt-5.6-terra");
     expect(getDefaultModel("chatgpt", [])).toBe("gpt-5.6-terra");
-    expect(getDefaultModel("openai")).toBe("gpt-5.4");
+    expect(getDefaultModel("openai")).toBe("gpt-6-luna");
     expect(getModelsForProvider("chatgpt").map((model) => model.id)).toEqual([
       "gpt-5.6-terra",
       "gpt-5.6-sol",
@@ -140,7 +140,7 @@ describe("resolveModel", () => {
       expect(resolveModel("openai", id)).toBe(id);
     }
 
-    expect(getDefaultModel("openai")).toBe("gpt-5.4");
+    expect(getDefaultModel("openai")).toBe("gpt-6-luna");
   });
 
   test("passes through non-catalog models for native providers", () => {

@@ -18,7 +18,11 @@ import { AppProvider } from "@/context/app-context";
 import { AppContext } from "@/context/app-context-shared";
 import { AuthProvider } from "@/context/auth-context";
 import { AuthContext } from "@/context/auth-context-shared";
-import { clearFailedChatTurn, readFailedChatTurn } from "@/lib/chat-history";
+import {
+  clearFailedChatTurn,
+  lastChatModelStorageKey,
+  readFailedChatTurn,
+} from "@/lib/chat-history";
 import { client } from "@/lib/client";
 import { queryKeys } from "@/lib/query-keys";
 import { type ChatPageState, useChatPage } from "./use-chat-page";
@@ -2487,3 +2491,171 @@ test("a resumed reply that fails with a code is marked failed with that code", a
     subscribe.mockRestore();
   }
 });
+
+test.each([
+  { acp: false, expected: undefined, saved: "gone::old-model" },
+  {
+    acp: false,
+    expected: "or1::google/gemini-3.6-flash",
+    saved: "or1::google/gemini-3.6-flash",
+  },
+  // An ACP agent picks its own model, so even a known pick is not sent.
+  { acp: true, expected: undefined, saved: "or1::google/gemini-3.6-flash" },
+])(
+  "a new chat asks only for a saved model the workspace has (ACP: $acp, saved: $saved)",
+  async ({ acp, expected, saved }) => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    const previousStorage = Object.getOwnPropertyDescriptor(
+      globalThis,
+      "localStorage"
+    );
+
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: window.localStorage,
+    });
+    window.localStorage.setItem(lastChatModelStorageKey("profileA"), saved);
+    const previousProfile = useActiveChatProfileStore.getState();
+    useActiveChatProfileStore.setState({
+      orgId: "orgA",
+      profileId: "profileA",
+    });
+
+    const profile = {
+      acpAgent: acp ? { args: [], command: "agent" } : null,
+      id: "profileA",
+      name: "A",
+    };
+
+    const streamMocks: ReturnType<typeof spyOn>[] = [];
+
+    const createSession = spyOn(client, "createSession").mockImplementation(
+      async () => {
+        const chat = client.createChatSession("created", "web");
+        streamMocks.push(
+          spyOn(chat, "sendStream").mockImplementation(async () => "reply")
+        );
+
+        return chat;
+      }
+    );
+
+    const spies = [
+      // SAFETY: These fixture fields cover the session view used by this test.
+      spyOn(client, "getSessionMessages").mockResolvedValue({
+        channel: "web",
+        messageMeta: [],
+        messages: [],
+        model: null,
+        questionnaire: null,
+        todos: [],
+      } as never),
+      // SAFETY: The page reads only `active` from this session status fixture.
+      spyOn(client, "getSessionStatus").mockResolvedValue({
+        active: false,
+      } as never),
+      // SAFETY: The test does not use thinking settings.
+      spyOn(client, "getThinkingSettings").mockResolvedValue({} as never),
+      // SAFETY: The models query waits only for providerConfigured.
+      spyOn(client, "health").mockResolvedValue({
+        ok: true,
+        providerConfigured: true,
+      } as never),
+      // SAFETY: The page reads only the model list and provider id here.
+      spyOn(client, "getModels").mockResolvedValue({
+        currentProviderId: "or1",
+        models: [
+          {
+            id: "google/gemini-3.6-flash",
+            name: "Gemini 3.6 Flash",
+            provider: "openrouter",
+            providerId: "or1",
+          },
+        ],
+      } as never),
+      spyOn(client, "getProfileAcpSettings").mockResolvedValue({
+        settings: [],
+      }),
+      // SAFETY: The test reads only profile id and skills from this fixture.
+      spyOn(client, "getProfile").mockResolvedValue({
+        profile: { id: "profileA", skills: [] },
+      } as never),
+      // SAFETY: The page reads only profile id, name and agent here.
+      spyOn(client, "listProfiles").mockResolvedValue({
+        profiles: [profile],
+      } as never),
+    ];
+
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    let page!: ChatPageState;
+
+    function Probe() {
+      page = useChatPage();
+
+      return null;
+    }
+
+    const settle = () =>
+      act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+
+    try {
+      await act(async () =>
+        root.render(
+          <MemoryRouter initialEntries={["/chat?new=1&profile=profileA"]}>
+            <QueryClientProvider client={queryClient}>
+              <AuthContext.Provider
+                value={
+                  /* SAFETY: The test supplies every auth value read by this page. */
+                  {
+                    activeOrg: { id: "orgA", name: "orgA" },
+                    isAuthenticated: true,
+                    isLoading: false,
+                    user: { activeOrgId: "orgA", id: "user", orgId: "orgA" },
+                  } as never
+                }
+              >
+                <AppProvider>
+                  <Routes>
+                    <Route
+                      element={<Probe />}
+                      path="/chat/:profileId?/:sessionId?"
+                    />
+                  </Routes>
+                </AppProvider>
+              </AuthContext.Provider>
+            </QueryClientProvider>
+          </MemoryRouter>
+        )
+      );
+      await settle();
+
+      await act(async () => page.sendMessage("hello"));
+
+      expect(createSession).toHaveBeenCalledTimes(1);
+      expect(createSession.mock.calls[0]?.[1]?.model).toBe(expected);
+    } finally {
+      await act(async () => root.unmount());
+      createSession.mockRestore();
+
+      for (const spy of [...spies, ...streamMocks]) {
+        spy.mockRestore();
+      }
+
+      queryClient.clear();
+      useActiveChatProfileStore.setState(previousProfile);
+      window.localStorage.clear();
+
+      if (previousStorage) {
+        Object.defineProperty(globalThis, "localStorage", previousStorage);
+      } else {
+        Reflect.deleteProperty(globalThis, "localStorage");
+      }
+    }
+  }
+);

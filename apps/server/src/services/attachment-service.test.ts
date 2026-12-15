@@ -45,6 +45,7 @@ describe("attachment service", () => {
     const load = createAttachmentLoader(db, {
       orgId: context.orgId,
       profileId: context.profileId,
+      sessionId: context.sessionId,
     });
 
     const refs = await persistInlineAttachmentsInContent(
@@ -85,5 +86,55 @@ describe("attachment service", () => {
 
     const loaded = await load(attachmentId);
     expect(loaded?.bytes.toString()).toBe("jpeg");
+    expect(
+      await createAttachmentLoader(db, {
+        orgId: context.orgId,
+        profileId: context.profileId,
+        sessionId: "session_2",
+      })(attachmentId)
+    ).toBeNull();
+  });
+
+  test("loads a Cognito attachment only while its chat owns it", async () => {
+    tempConfigDir = mkdtempSync(join(tmpdir(), "nakama-att-svc-"));
+    process.env.NAKAMA_CONFIG_DIR = tempConfigDir;
+
+    const db = createInMemoryDatabaseAdapter();
+
+    const save = createAttachmentSaver(db, {
+      channel: "web",
+      ephemeral: true,
+      orgId: "org_1",
+      profileId: "profile_1",
+      sessionId: null,
+    });
+
+    const { attachmentId } = await save({
+      bytes: Buffer.from("private"),
+      kind: "document",
+      mediaType: "text/plain",
+    });
+
+    const context = {
+      orgId: "org_1",
+      profileId: "profile_1",
+      sessionId: "cognito_1",
+    };
+
+    expect(await createAttachmentLoader(db, context)(attachmentId)).toBeNull();
+    expect(
+      await createAttachmentLoader(db, {
+        ...context,
+        isCognitoAttachmentOwned: () => false,
+      })(attachmentId)
+    ).toBeNull();
+    expect(
+      (
+        await createAttachmentLoader(db, {
+          ...context,
+          isCognitoAttachmentOwned: (id) => id === attachmentId,
+        })(attachmentId)
+      )?.bytes.toString()
+    ).toBe("private");
   });
 });

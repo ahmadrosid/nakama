@@ -5,6 +5,7 @@ const BUILTIN_LABELS: Record<
   string
 > = {
   anthropic: "Anthropic",
+  api_route: "API Route",
   cerebras: "Cerebras",
   chatgpt: "ChatGPT (Plus/Pro)",
   cheaper_inference: "Cheaper Inference",

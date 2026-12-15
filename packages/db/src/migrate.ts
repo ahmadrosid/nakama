@@ -105,6 +105,7 @@ export function migrateDatabase(db: Database): void {
   atomic(migrateOrgJoinRequests);
   atomic(migrateManagedSecretsTable);
   atomic(migrateArtifactsTable);
+  atomic(migrateMovedProfileRows);
   atomic((database) =>
     addNullableTextColumnIfMissing(database, "profiles", "acp_agent")
   );
@@ -2739,6 +2740,62 @@ CREATE TABLE IF NOT EXISTS file_pins (
   PRIMARY KEY (org_id, user_id, profile_id, path)
 );
   `);
+}
+
+/**
+ * Profile moves once left these rows in the old org. They follow the profile
+ * to its org now; where that org already has a row with the same key, it wins
+ * and the old row is dropped. A profile whose org is gone keeps its rows where
+ * they are. Runs once, recorded in applied_data_migrations.
+ */
+function migrateMovedProfileRows(db: Database): void {
+  const migrationId = "moved_profile_rows";
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS applied_data_migrations (
+      id TEXT PRIMARY KEY NOT NULL,
+      applied_at TEXT NOT NULL
+    )
+  `);
+
+  if (
+    db
+      .prepare<{ id: string }, SQLQueryBindings[]>(
+        "SELECT id FROM applied_data_migrations WHERE id = ?"
+      )
+      .get(migrationId)
+  ) {
+    return;
+  }
+
+  for (const table of ["artifacts", "file_pins", "regression_cases"]) {
+    const misplaced = `EXISTS (
+        SELECT 1 FROM profiles
+        WHERE id = ${table}.profile_id AND org_id <> ${table}.org_id
+          AND org_id IN (SELECT id FROM organizations)
+      )`;
+
+    db.exec(`
+      UPDATE OR IGNORE ${table}
+      SET org_id = (SELECT org_id FROM profiles WHERE id = ${table}.profile_id)
+      WHERE ${misplaced}
+    `);
+    // Left only where the profile's org already had the same key.
+    db.exec(`DELETE FROM ${table} WHERE ${misplaced}`);
+  }
+
+  db.exec(`
+    UPDATE regression_case_runs
+    SET org_id = (SELECT org_id FROM regression_cases WHERE id = regression_case_runs.case_id)
+    WHERE EXISTS (
+      SELECT 1 FROM regression_cases
+      WHERE id = regression_case_runs.case_id AND org_id <> regression_case_runs.org_id
+    )
+  `);
+
+  db.prepare(
+    "INSERT INTO applied_data_migrations (id, applied_at) VALUES (?, ?)"
+  ).run(migrationId, new Date().toISOString());
 }
 
 function migrateArtifactsTable(db: Database): void {

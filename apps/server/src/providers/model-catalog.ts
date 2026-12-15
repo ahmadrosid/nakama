@@ -149,6 +149,7 @@ const BASE_MODELS: ProviderModelOption[] = withVisionDefaults([
   },
   {
     contextWindow: 1_050_000,
+    default: true,
     id: "gpt-6-luna",
     inputPerMillionUsd: 0.1,
     maxOutputTokens: 128_000,
@@ -187,7 +188,6 @@ const BASE_MODELS: ProviderModelOption[] = withVisionDefaults([
   },
   {
     contextWindow: 1_050_000,
-    default: true,
     id: "gpt-5.4",
     inputPerMillionUsd: 2.5,
     maxOutputTokens: 128_000,

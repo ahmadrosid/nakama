@@ -1,4 +1,12 @@
-import { cp, mkdir, readdir, realpath, rename, rm } from "node:fs/promises";
+import {
+  cp,
+  mkdir,
+  readdir,
+  realpath,
+  rename,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,9 +24,17 @@ if (
   throw new Error("Build the desktop runtime on macOS ARM64 or Windows x64.");
 }
 
+// `bun run desktop` passes --code-mode; release builds leave Code mode off.
 const web = Bun.spawn(
   [process.execPath, "run", "--filter", "@nakama/web", "build"],
-  { cwd: root, stderr: "inherit", stdout: "inherit" }
+  {
+    cwd: root,
+    env: process.argv.includes("--code-mode")
+      ? { ...process.env, VITE_CODE_MODE: "1" }
+      : process.env,
+    stderr: "inherit",
+    stdout: "inherit",
+  }
 );
 
 if ((await web.exited) !== 0) {
@@ -80,6 +96,11 @@ for (const name of await readdir(join(root, "apps"))) {
     await mkdir(join(output, "apps", name), { recursive: true });
     await cp(manifest, join(output, "apps", name, "package.json"));
   }
+}
+
+// The app reads this to skip the setup wizard; release builds do not have it.
+if (process.argv.includes("--code-mode")) {
+  await writeFile(join(output, "code-mode"), "");
 }
 
 await cp(join(root, "apps/web/dist"), join(output, "apps/web/dist"), {
