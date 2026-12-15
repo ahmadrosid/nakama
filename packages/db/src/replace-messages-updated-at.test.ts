@@ -55,7 +55,7 @@ describe("replaceMessagesForSession bumps session updatedAt", () => {
       ]);
 
       const summaries = await database.adapter.listSessionSummaries(
-        "profile_test",
+        ["profile_test"],
         ["web"]
       );
 
@@ -85,7 +85,7 @@ describe("replaceMessagesForSession bumps session updatedAt", () => {
       ]);
 
       const afterReplace = (
-        await database.adapter.listSessionSummaries("profile_test", ["web"])
+        await database.adapter.listSessionSummaries(["profile_test"], ["web"])
       )[0]!.updatedAt;
 
       await database.adapter.appendMessagesForSession("session_test", [
@@ -99,7 +99,7 @@ describe("replaceMessagesForSession bumps session updatedAt", () => {
       ]);
 
       const afterAppend = (
-        await database.adapter.listSessionSummaries("profile_test", ["web"])
+        await database.adapter.listSessionSummaries(["profile_test"], ["web"])
       )[0]!.updatedAt;
 
       expect(afterAppend).toBe(afterReplace);
