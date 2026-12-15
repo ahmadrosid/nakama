@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ThinkingState } from "@/components/chat/ThinkingState";
 import { useRafCoalescedValue } from "@/hooks/use-raf-coalesced-value";
-import { formatElapsedSeconds } from "@/lib/elapsed-time";
+import { formatElapsedSeconds, workedLabel } from "@/lib/elapsed-time";
 import { splitThinkingLines } from "@/lib/thinking-text";
 import styles from "./ThinkingReasoning.module.css";
 
@@ -302,16 +302,6 @@ function ThinkingReasoningHeader({
       <WorkChevron />
     </button>
   );
-}
-
-/** Finished work reads as "Worked for 38s"; without a duration, `fallback`. */
-export function workedLabel(
-  elapsedSeconds: number | null,
-  fallback: string
-): string {
-  return elapsedSeconds === null
-    ? fallback
-    : `Worked for ${formatElapsedSeconds(elapsedSeconds)}`;
 }
 
 /** Points right when the work list is closed and down when it is open. */

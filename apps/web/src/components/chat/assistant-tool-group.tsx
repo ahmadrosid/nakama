@@ -59,7 +59,6 @@ import {
 import {
   ThinkingReasoning,
   WorkChevron,
-  workedLabel,
 } from "@/components/chat/ThinkingReasoning";
 import thinkingStyles from "@/components/chat/ThinkingReasoning.module.css";
 import { WebFetchToolRow } from "@/components/chat/WebFetchToolRow";
@@ -111,7 +110,11 @@ import {
 } from "@/lib/chat-stream-web-search";
 import { isRunWorkflowTool } from "@/lib/chat-stream-workflow";
 import { client, formatError } from "@/lib/client";
-import { formatElapsedSeconds, useElapsedSeconds } from "@/lib/elapsed-time";
+import {
+  formatElapsedSeconds,
+  useElapsedSeconds,
+  workedLabel,
+} from "@/lib/elapsed-time";
 import { readString } from "@/lib/json-readers";
 import {
   MCP_SERVER_PROPOSAL_EVENT,
