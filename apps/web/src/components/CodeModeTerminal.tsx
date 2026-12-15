@@ -411,6 +411,7 @@ function TerminalView({
 
 /** Terminal tabs for one Code mode chat, with a new-terminal button. */
 function CodeTerminalPanel({ sessionId }: { sessionId: string }) {
+  const { hide } = useChatAttachmentPanel();
   const queryClient = useQueryClient();
   const queryKey = queryKeys.codeTerminals(sessionId);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -440,6 +441,15 @@ function CodeTerminalPanel({ sessionId }: { sessionId: string }) {
     onSettled: () => queryClient.invalidateQueries({ queryKey }),
   });
 
+  const closeTab = (terminalId: string) => {
+    // Closing the last tab closes the panel too.
+    if (list.length === 1) {
+      hide(PANEL_ID);
+    }
+
+    close.mutate(terminalId);
+  };
+
   // Opening the panel on a chat with no shell starts one.
   useEffect(() => {
     if (terminals.isSuccess && list.length === 0 && !startedRef.current) {
@@ -452,41 +462,51 @@ function CodeTerminalPanel({ sessionId }: { sessionId: string }) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex h-9 shrink-0 items-center gap-1 border-border/50 border-b px-2">
-        <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
-          {list.map((terminal, index) => (
-            <div
-              className={cn(
-                "group flex h-7 shrink-0 items-center rounded-md text-sm",
-                terminal.id === active?.id
-                  ? "bg-accent text-foreground"
-                  : "text-muted-foreground hover:bg-accent/60"
-              )}
-              key={terminal.id}
-            >
-              <button
-                className="flex h-full items-center gap-1.5 pr-1 pl-2"
-                onClick={() => setActiveId(terminal.id)}
-                type="button"
+      <div className="flex h-12 shrink-0 items-center gap-1 border-border/50 border-b px-3">
+        <div className="flex min-w-0 items-center gap-1 overflow-x-auto">
+          {list.map((terminal, index) => {
+            const label = index === 0 ? "Terminal" : `Terminal ${index + 1}`;
+            const selected = terminal.id === active?.id;
+
+            return (
+              <div
+                className={cn(
+                  "flex h-7 shrink-0 items-center gap-1.5 rounded-md text-[13px]",
+                  selected
+                    ? "bg-muted/80 pr-1.5 pl-2 font-medium text-foreground"
+                    : "px-2 text-muted-foreground hover:bg-muted/50"
+                )}
+                key={terminal.id}
               >
-                <ComputerTerminal01Icon aria-hidden className="size-3.5" />
-                {index === 0
-                  ? terminal.title
-                  : `${terminal.title} ${index + 1}`}
-              </button>
-              <button
-                aria-label={`Close ${terminal.title}`}
-                className="mr-1 grid size-5 place-items-center rounded-sm opacity-60 hover:bg-background hover:opacity-100"
-                onClick={() => close.mutate(terminal.id)}
-                type="button"
-              >
-                <Cancel01Icon aria-hidden className="size-3" />
-              </button>
-            </div>
-          ))}
+                <button
+                  aria-pressed={selected}
+                  className="flex h-full items-center gap-1.5"
+                  onClick={() => setActiveId(terminal.id)}
+                  type="button"
+                >
+                  <ComputerTerminal01Icon
+                    aria-hidden
+                    className="size-3.5 shrink-0"
+                  />
+                  {label}
+                </button>
+                {selected ? (
+                  <button
+                    aria-label={`Close ${label}`}
+                    className="grid size-4 place-items-center rounded-sm text-muted-foreground hover:text-foreground"
+                    onClick={() => closeTab(terminal.id)}
+                    type="button"
+                  >
+                    <Cancel01Icon aria-hidden className="size-3" />
+                  </button>
+                ) : null}
+              </div>
+            );
+          })}
         </div>
         <Button
           aria-label="New terminal"
+          className="shrink-0 text-muted-foreground"
           disabled={create.isPending}
           onClick={() => create.mutate()}
           size="icon-sm"
@@ -539,6 +559,7 @@ export function CodeTerminalButton({
           : show({
               bodyClassName: "flex min-h-0 flex-col p-0",
               content: <CodeTerminalPanel sessionId={sessionId} />,
+              hideHeader: true,
               id: PANEL_ID,
               title: "Terminal",
             })
