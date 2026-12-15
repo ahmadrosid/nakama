@@ -62,47 +62,110 @@ function readControl(text: string): TerminalControl {
   };
 }
 
-/** Any CSS color as #rrggbb; the terminal does not read oklch(). */
-function toHex(color: string, fallback: string): string {
-  const context = document.createElement("canvas").getContext("2d");
+const MONO_FALLBACK = "ui-monospace, SFMono-Regular, Menlo, monospace";
+
+/** ANSI colors for a dark panel. */
+const DARK_PALETTE = {
+  black: "#484f58",
+  blue: "#58a6ff",
+  brightBlack: "#6e7681",
+  brightBlue: "#79c0ff",
+  brightCyan: "#56d4dd",
+  brightGreen: "#56d364",
+  brightMagenta: "#d2a8ff",
+  brightRed: "#ffa198",
+  brightWhite: "#ffffff",
+  brightYellow: "#e3b341",
+  cyan: "#39c5cf",
+  green: "#3fb950",
+  magenta: "#bc8cff",
+  red: "#ff7b72",
+  selectionBackground: "#264f78",
+  white: "#b1bac4",
+  yellow: "#d29922",
+};
+
+/** ANSI colors for a light panel: darker, so yellow and cyan read on white. */
+const LIGHT_PALETTE = {
+  black: "#24292f",
+  blue: "#0969da",
+  brightBlack: "#57606a",
+  brightBlue: "#218bff",
+  brightCyan: "#3192aa",
+  brightGreen: "#1a7f37",
+  brightMagenta: "#a475f9",
+  brightRed: "#a40e26",
+  brightWhite: "#8c959f",
+  brightYellow: "#633c01",
+  cyan: "#1b7c83",
+  green: "#116329",
+  magenta: "#8250df",
+  red: "#cf222e",
+  selectionBackground: "#b6d7ff",
+  white: "#6e7781",
+  yellow: "#7d4e00",
+};
+
+/**
+ * Any CSS color as #rrggbb, or null when it is not opaque. The terminal reads
+ * only hex, and the app's tokens include oklch().
+ */
+function toHex(color: string): string | null {
+  const context = document.createElement("canvas").getContext("2d", {
+    willReadFrequently: true,
+  });
 
   if (!(context && color)) {
-    return fallback;
+    return null;
   }
 
   context.fillStyle = color;
   context.fillRect(0, 0, 1, 1);
 
-  const [r = 0, g = 0, b = 0] = context.getImageData(0, 0, 1, 1).data;
+  const [r = 0, g = 0, b = 0, alpha = 0] = context.getImageData(
+    0,
+    0,
+    1,
+    1
+  ).data;
 
-  return `#${[r, g, b].map((value) => value.toString(16).padStart(2, "0")).join("")}`;
+  return alpha < 255
+    ? null
+    : `#${[r, g, b].map((value) => value.toString(16).padStart(2, "0")).join("")}`;
 }
 
-/** The colors of the terminal's surface and the app's monospace font. */
-function terminalLook(element: HTMLElement) {
-  const style = getComputedStyle(element);
+/** The panel's colors with the palette for its theme. */
+function terminalTheme(host: HTMLElement, dark: boolean) {
+  let background: string | null = null;
 
-  const font =
-    getComputedStyle(document.documentElement)
-      .getPropertyValue("--font-mono")
-      .trim() || "ui-monospace, SFMono-Regular, Menlo, monospace";
+  // The first painted background above the canvas, so the two match.
+  for (let node = host.parentElement; node && !background;) {
+    background = toHex(getComputedStyle(node).backgroundColor);
+    node = node.parentElement;
+  }
 
-  const background = toHex(style.backgroundColor, "#ffffff");
-  const foreground = toHex(style.color, "#1d1c1a");
+  background ??= dark ? "#0a0a0b" : "#ffffff";
+
+  const foreground =
+    toHex(getComputedStyle(host).color) ?? (dark ? "#fafafa" : "#0a0a0a");
 
   return {
-    font,
-    theme: {
-      background,
-      cursor: foreground,
-      cursorAccent: background,
-      foreground,
-      selectionBackground: toHex(
-        style.getPropertyValue("--color-accent") || "rgba(127,127,127,0.3)",
-        "#d4d4d4"
-      ),
-    },
+    ...(dark ? DARK_PALETTE : LIGHT_PALETTE),
+    background,
+    cursor: foreground,
+    cursorAccent: background,
+    foreground,
   };
+}
+
+function isDarkPage() {
+  return document.documentElement.classList.contains("dark");
+}
+
+function nextFrame() {
+  return new Promise<void>((resolve) => {
+    requestAnimationFrame(() => resolve());
+  });
 }
 
 function connectUrl(sessionId: string, terminalId: string, cursor: number) {
@@ -249,42 +312,58 @@ function TerminalView({
     let fit: FitAddon | null = null;
     let follow: { stop: () => void } | null = null;
 
-    loadGhostty()
-      .then(({ ghostty, mod }) => {
-        if (disposed) {
-          return;
-        }
+    // The shell starts at the first size this view sends, and draws its
+    // prompt for that width. So measure with the real font, after the panel
+    // has its final width: a later change makes zsh draw a second prompt.
+    const start = async () => {
+      const { ghostty, mod } = await loadGhostty();
 
-        const look = terminalLook(host.parentElement ?? host);
+      const font =
+        getComputedStyle(document.documentElement)
+          .getPropertyValue("--font-mono")
+          .trim() || MONO_FALLBACK;
 
-        // The fit below sets the real size, and the shell starts at it.
-        term = new mod.Terminal({
-          cursorBlink: true,
-          cursorStyle: "bar",
-          fontFamily: look.font,
-          fontSize: 12,
-          ghostty,
-          scrollback: 10_000,
-          theme: look.theme,
-        });
+      await document.fonts.load(`12px ${font}`).catch(() => []);
 
-        termRef.current = term;
+      if (disposed) {
+        return;
+      }
 
-        fit = new mod.FitAddon();
-        fitRef.current = fit;
-        term.loadAddon(fit);
-        term.open(host);
-        fit.fit();
-        fit.observeResize();
-        term.focus();
-
-        follow = followTerminal(sessionId, terminal.id, term, setExitCode);
-      })
-      .catch((error) => {
-        if (!disposed) {
-          setFailed(formatError(error));
-        }
+      term = new mod.Terminal({
+        cursorBlink: true,
+        cursorStyle: "bar",
+        fontFamily: font,
+        fontSize: 12,
+        ghostty,
+        scrollback: 10_000,
+        theme: terminalTheme(host, isDarkPage()),
       });
+
+      termRef.current = term;
+      fit = new mod.FitAddon();
+      fitRef.current = fit;
+      term.loadAddon(fit);
+      term.open(host);
+      fit.fit();
+
+      await nextFrame();
+      await nextFrame();
+
+      if (disposed) {
+        return;
+      }
+
+      fit.fit();
+      fit.observeResize();
+      term.focus();
+      follow = followTerminal(sessionId, terminal.id, term, setExitCode);
+    };
+
+    start().catch((error) => {
+      if (!disposed) {
+        setFailed(formatError(error));
+      }
+    });
 
     return () => {
       disposed = true;
@@ -300,17 +379,18 @@ function TerminalView({
   useEffect(() => {
     const host = hostRef.current;
 
-    if (host && termRef.current && resolvedTheme) {
-      termRef.current.options.theme = terminalLook(
-        host.parentElement ?? host
-      ).theme;
+    if (host && termRef.current) {
+      termRef.current.options.theme = terminalTheme(
+        host,
+        resolvedTheme === "dark"
+      );
       // A theme change measures the font again, which can change the cell size.
       fitRef.current?.fit();
     }
   }, [resolvedTheme]);
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col bg-background text-foreground">
+    <div className="relative flex min-h-0 flex-1 flex-col text-foreground">
       <div className="min-h-0 flex-1 overflow-hidden px-3 py-2" ref={hostRef} />
       {failed ? (
         <p className="border-border/50 border-t px-3 py-2 text-destructive text-sm">
