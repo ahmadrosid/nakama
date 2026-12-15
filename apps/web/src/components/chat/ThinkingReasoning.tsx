@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ThinkingState } from "@/components/chat/ThinkingState";
 import { useRafCoalescedValue } from "@/hooks/use-raf-coalesced-value";
-import { formatElapsedSeconds } from "@/lib/elapsed-time";
+import { formatElapsedSeconds, workedLabel } from "@/lib/elapsed-time";
 import { splitThinkingLines } from "@/lib/thinking-text";
 import styles from "./ThinkingReasoning.module.css";
 
@@ -260,14 +260,14 @@ function ThinkingReasoningHeader({
 
   const doneLabel = stepLabelOverride ?? (
     <span className={styles.verb}>
-      {stepCount > 0 ? stepLabel : "Activity"}
+      {workedLabel(elapsedSeconds, stepCount > 0 ? stepLabel : "Activity")}
     </span>
   );
 
   const durationLabel =
-    elapsedSeconds === null
+    elapsedSeconds === null || !stepLabelOverride
       ? ""
-      : `${stepLabelOverride ? " · " : " for "}${formatElapsedSeconds(elapsedSeconds)}`;
+      : ` · ${formatElapsedSeconds(elapsedSeconds)}`;
 
   const liveLabel =
     activityLabel ??
@@ -299,23 +299,30 @@ function ThinkingReasoningHeader({
           `${liveLabel}${liveStepLabel}`
         )}
       </span>
-      <svg
-        aria-hidden="true"
-        className={styles.chevron}
-        height="12"
-        viewBox="0 0 24 24"
-        width="12"
-      >
-        <path
-          d="m4.5 15.75 7.5-7.5 7.5 7.5"
-          fill="none"
-          stroke="currentColor"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          strokeWidth="1.8"
-        />
-      </svg>
+      <WorkChevron />
     </button>
+  );
+}
+
+/** Points right when the work list is closed and down when it is open. */
+export function WorkChevron() {
+  return (
+    <svg
+      aria-hidden="true"
+      className={styles.chevron}
+      height="14"
+      viewBox="0 0 24 24"
+      width="14"
+    >
+      <path
+        d="m9 18 6-6-6-6"
+        fill="none"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="1.5"
+      />
+    </svg>
   );
 }
 

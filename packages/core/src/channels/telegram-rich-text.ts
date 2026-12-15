@@ -1,4 +1,4 @@
-import { splitTelegramChunks } from "./message-format";
+import { splitMessageChunks } from "./message-format";
 
 const TELEGRAM_MAX_LENGTH = 4096;
 
@@ -81,7 +81,7 @@ export function splitTelegramRichChunks(
   text: string,
   maxLength = TELEGRAM_MAX_LENGTH
 ): string[] {
-  return splitTelegramChunks(convertMarkdownTables(text), maxLength).flatMap(
+  return splitMessageChunks(convertMarkdownTables(text), maxLength).flatMap(
     (chunk) => fitRenderedChunk(chunk, maxLength)
   );
 }
@@ -94,7 +94,7 @@ function fitRenderedChunk(chunk: string, maxLength: number): string[] {
   }
 
   const budget = Math.floor((chunk.length * maxLength) / renderedLength);
-  const pieces = splitTelegramChunks(chunk, budget);
+  const pieces = splitMessageChunks(chunk, budget);
 
   if (
     pieces.length < 2 ||
