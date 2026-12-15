@@ -16,15 +16,13 @@ import {
 import {
   Table,
   TableBody,
-  TableCell,
   TableHead,
   TableHeader,
   TableRow,
 } from "@nakama/ui/table";
 import { toast } from "@nakama/ui/toast";
-import { Add01Icon, Alert02Icon, Delete02Icon } from "hugeicons-react";
+import { Add01Icon, Alert02Icon } from "hugeicons-react";
 import { useState } from "react";
-import { ProviderLogo } from "@/components/coding-agent-logos";
 import {
   ProviderSetupForm,
   ProviderSetupFormBody,
@@ -41,11 +39,8 @@ import {
 import { useProviderSetupForm } from "@/hooks/use-provider-setup-form";
 import { client, formatError } from "@/lib/client";
 import type { SelectedProvider } from "@/lib/models";
-import {
-  ProviderConnectedBadge,
-  ProviderInstanceCard,
-} from "./provider-instance-card";
-import { providerModelCountLabel } from "./provider-instance-labels";
+import { CodingAgentProviderRow } from "./coding-agent-provider-row";
+import { ProviderInstanceCard } from "./provider-instance-card";
 
 const NO_CODING_AGENTS: CodingAgentProviderSummary[] = [];
 
@@ -327,55 +322,6 @@ export function ProviderSettingsCard({
         open={addOpen}
       />
     </>
-  );
-}
-
-function CodingAgentProviderRow({
-  busy,
-  onRemove,
-  provider,
-}: {
-  busy: boolean;
-  onRemove: () => Promise<void>;
-  provider: CodingAgentProviderSummary;
-}) {
-  return (
-    <TableRow>
-      <TableCell className="max-w-64">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <ProviderLogo label={provider.label} type="acp" />
-          <div className="min-w-0">
-            <p className="truncate font-medium text-foreground">
-              {provider.label}
-            </p>
-            <p className="text-muted-foreground text-xs">Coding agent</p>
-          </div>
-        </div>
-      </TableCell>
-      <TableCell className="whitespace-nowrap text-muted-foreground">
-        Host login
-      </TableCell>
-      <TableCell className="whitespace-nowrap">
-        {providerModelCountLabel(provider.models.length)}
-      </TableCell>
-      <TableCell>
-        <ProviderConnectedBadge ok />
-      </TableCell>
-      <TableCell className="whitespace-nowrap py-1.5 pr-2 text-right">
-        <Button
-          aria-label={`Remove ${provider.label}`}
-          className="text-destructive hover:text-destructive"
-          disabled={busy}
-          onClick={() => void onRemove()}
-          size="icon"
-          title={`Remove ${provider.label}`}
-          type="button"
-          variant="ghost"
-        >
-          <Delete02Icon aria-hidden className="size-4" />
-        </Button>
-      </TableCell>
-    </TableRow>
   );
 }
 

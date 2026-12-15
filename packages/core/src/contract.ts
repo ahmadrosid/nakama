@@ -2657,9 +2657,15 @@ export interface CodingAgentProviderSummary {
   acpAgent: AcpAgentConfig;
   agent: CodingAgentId;
   createdAt: string;
+  /** The models the agent picker shows: the newest ones, unless an admin changed them. */
+  enabledModelIds: string[];
   label: string;
   /** The models the agent listed when it was added. */
   models: Array<{ id: string; name: string }>;
+}
+
+export interface UpdateCodingAgentProviderRequest {
+  enabledModelIds: string[];
 }
 
 export interface ListCodingAgentProvidersResponse {

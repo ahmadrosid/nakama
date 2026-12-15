@@ -927,6 +927,23 @@ export function useCreateCodingAgentProviderMutation() {
   });
 }
 
+export function useUpdateCodingAgentProviderMutation() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      agent,
+      enabledModelIds,
+    }: {
+      agent: CodingAgentId;
+      enabledModelIds: string[];
+    }) => client.updateCodingAgentProvider(agent, { enabledModelIds }),
+    onSuccess: async () => {
+      await invalidateQueries(queryClient, queryKeys.codingAgentProviders);
+    },
+  });
+}
+
 export function useDeleteCodingAgentProviderMutation() {
   const queryClient = useQueryClient();
 

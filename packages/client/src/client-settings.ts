@@ -20,6 +20,7 @@ import type {
   TranscriptionSettings,
   TranscriptionSettingsResponse,
   UpdateAgentBrowserSettingsRequest,
+  UpdateCodingAgentProviderRequest,
   UpdateEmailSettingsRequest,
   UpdateErrorTrackingSettingsRequest,
   UpdateImageGenerationRequest,
@@ -55,6 +56,16 @@ export class SettingsClient extends SystemClient {
     return this.request<CodingAgentProviderSummary>(
       "/v1/coding-agent-providers",
       { body: JSON.stringify({ agent }), method: "POST" }
+    );
+  }
+
+  async updateCodingAgentProvider(
+    agent: CodingAgentId,
+    request: UpdateCodingAgentProviderRequest
+  ): Promise<CodingAgentProviderSummary> {
+    return this.request<CodingAgentProviderSummary>(
+      `/v1/coding-agent-providers/${encodeURIComponent(agent)}`,
+      { body: JSON.stringify(request), method: "PATCH" }
     );
   }
 

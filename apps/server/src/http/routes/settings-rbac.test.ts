@@ -402,6 +402,11 @@ const INSTALL_WRITES: { body?: unknown; method: string; path: string }[] = [
     method: "POST",
     path: "/v1/coding-agent-providers",
   },
+  {
+    body: { enabledModelIds: ["sonnet"] },
+    method: "PATCH",
+    path: "/v1/coding-agent-providers/claude",
+  },
   { method: "DELETE", path: "/v1/coding-agent-providers/claude" },
   {
     body: { apiKey: "sk-test", type: "openai" },

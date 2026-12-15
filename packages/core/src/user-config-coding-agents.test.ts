@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   getUserConfigPath,
+  latestCodingAgentModelIds,
   loadCodingAgentProviders,
   loadUserConfig,
   saveCodingAgentProvider,
@@ -34,6 +35,7 @@ describe("coding agent providers", () => {
     const claude = {
       agent: "claude" as const,
       createdAt: "2026-12-16T00:00:00.000Z",
+      enabledModelIds: ["sonnet"],
       models: [{ id: "sonnet", name: "Sonnet" }],
     };
 
@@ -41,6 +43,7 @@ describe("coding agent providers", () => {
     await saveCodingAgentProvider("codex", {
       agent: "codex",
       createdAt: "2026-12-16T00:00:00.000Z",
+      enabledModelIds: ["gpt-5-codex"],
       models: [{ id: "gpt-5-codex", name: "GPT-5 Codex" }],
     });
     await saveUserConfig({
@@ -75,5 +78,36 @@ describe("coding agent providers", () => {
     );
 
     expect(await loadCodingAgentProviders()).toEqual([]);
+  });
+
+  test("a section saved with no on list shows the newest models", async () => {
+    await writeFile(
+      getUserConfigPath(),
+      [
+        "[coding_agent.claude]",
+        'models_json = [{"id":"opus-4-8","name":"Opus 4.8"},{"id":"opus-5","name":"Opus 5"}]',
+      ].join("\n")
+    );
+
+    expect((await loadCodingAgentProviders())[0]?.enabledModelIds).toEqual([
+      "opus-5",
+    ]);
+  });
+});
+
+describe("latestCodingAgentModelIds", () => {
+  test("keeps the newest model of each family and models with no version", () => {
+    expect(
+      latestCodingAgentModelIds([
+        { id: "default", name: "Default (recommended)" },
+        { id: "fable-5", name: "Fable 5" },
+        { id: "fable-5-1", name: "Fable 5.1" },
+        { id: "haiku-4-5", name: "Haiku 4.5" },
+        { id: "sonnet-5", name: "Sonnet 5" },
+        { id: "opus-5", name: "Opus 5" },
+        { id: "opus-4-8", name: "Opus 4.8" },
+        { id: "sonnet-4-6", name: "Sonnet 4.6" },
+      ])
+    ).toEqual(["default", "fable-5-1", "haiku-4-5", "sonnet-5", "opus-5"]);
   });
 });

@@ -179,6 +179,7 @@ import {
   isProviderConfigured,
   isWebSearchProvider,
   isWritableSoulFileKey,
+  latestCodingAgentModelIds,
   listArtifacts,
   listTelegramAccessRequests,
   loadCodingAgentProviders,
@@ -5102,6 +5103,7 @@ export class AgentService {
                 acpAgent: preset.agent,
                 agent: record.agent,
                 createdAt: record.createdAt,
+                enabledModelIds: record.enabledModelIds,
                 label: CODING_AGENT_LABELS[record.agent],
                 models: record.models,
               },
@@ -5140,10 +5142,49 @@ export class AgentService {
       throw new NakamaApiError(`${label} did not list any models.`, 400);
     }
 
-    const record = { agent, createdAt: new Date().toISOString(), models };
+    const record = {
+      agent,
+      createdAt: new Date().toISOString(),
+      enabledModelIds: latestCodingAgentModelIds(models),
+      models,
+    };
+
     await saveCodingAgentProvider(agent, record);
 
     return { ...record, acpAgent: preset.agent, label };
+  }
+
+  /** Sets which of the agent's models the picker shows. At least one stays on. */
+  async updateCodingAgentProvider(
+    agent: CodingAgentId,
+    enabledModelIds: string[]
+  ): Promise<CodingAgentProviderSummary> {
+    const preset = listAcpAgentPresets().find((entry) => entry.id === agent);
+
+    const record = (await loadCodingAgentProviders()).find(
+      (entry) => entry.agent === agent
+    );
+
+    if (!(preset && record)) {
+      throw new NakamaApiError("Coding agent not found.", 404);
+    }
+
+    const enabled = record.models
+      .map((model) => model.id)
+      .filter((id) => enabledModelIds.includes(id));
+
+    if (enabled.length === 0) {
+      throw new NakamaApiError("Turn on at least one model.", 400);
+    }
+
+    const updated = { ...record, enabledModelIds: enabled };
+    await saveCodingAgentProvider(agent, updated);
+
+    return {
+      ...updated,
+      acpAgent: preset.agent,
+      label: CODING_AGENT_LABELS[agent],
+    };
   }
 
   /** Profiles that run this agent keep running it; only the provider entry goes. */

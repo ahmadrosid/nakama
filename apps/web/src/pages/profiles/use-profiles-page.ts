@@ -261,13 +261,17 @@ export function useProfilesPage() {
         return {
           // Only the agent that is not running yet: a running agent lists its live models.
           acpAgentKey: acpAgentSettingsKey(provider.acpAgent),
-          models: provider.models.map((model) => ({
-            id: model.id,
-            name: model.name,
-            provider: "acp" as const,
-            providerId,
-            providerLabel: provider.label,
-          })),
+          // Older models stay off until an admin turns them on in AI providers.
+          enabledModelIds: new Set(provider.enabledModelIds),
+          models: provider.models
+            .filter((model) => provider.enabledModelIds.includes(model.id))
+            .map((model) => ({
+              id: model.id,
+              name: model.name,
+              provider: "acp" as const,
+              providerId,
+              providerLabel: provider.label,
+            })),
           providerId,
           providerLabel: provider.label,
         };

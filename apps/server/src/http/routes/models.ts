@@ -471,6 +471,10 @@ export function registerModelRoutes(
     .object({ agent: z.enum(CODING_AGENT_IDS) })
     .openapi("CreateCodingAgentProviderRequest");
 
+  const updateCodingAgentProviderRequestSchema = z
+    .object({ enabledModelIds: z.array(z.string().min(1)).max(500) })
+    .openapi("UpdateCodingAgentProviderRequest");
+
   const checkProviderKeyRequestSchema = z
     .object({
       apiKey: z.string().max(4096),
@@ -2123,6 +2127,32 @@ export function registerModelRoutes(
     try {
       return json<CodingAgentProviderSummary>(
         await agent.createCodingAgentProvider(body.agent)
+      );
+    } catch (error) {
+      if (error instanceof NakamaApiError) {
+        return errorResponse(error.message, error.status);
+      }
+
+      throw error;
+    }
+  });
+
+  app.patch("/v1/coding-agent-providers/:agent", async (c) => {
+    requirePlatformAdminFromContext(c);
+    const parsed = z.enum(CODING_AGENT_IDS).safeParse(c.req.param("agent"));
+
+    if (!parsed.success) {
+      return errorResponse("Unknown coding agent.", 404);
+    }
+
+    const body = await readJson(
+      c.req.raw,
+      updateCodingAgentProviderRequestSchema
+    );
+
+    try {
+      return json<CodingAgentProviderSummary>(
+        await agent.updateCodingAgentProvider(parsed.data, body.enabledModelIds)
       );
     } catch (error) {
       if (error instanceof NakamaApiError) {

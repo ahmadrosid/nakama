@@ -252,6 +252,7 @@ test("a coding agent picked in Add provider is added with its own request", asyn
     acpAgent: { args: [], command: "claude" },
     agent: "claude",
     createdAt: "2026-12-16T00:00:00.000Z",
+    enabledModelIds: ["sonnet"],
     label: "Claude Code",
     models: [{ id: "sonnet", name: "Sonnet" }],
   });

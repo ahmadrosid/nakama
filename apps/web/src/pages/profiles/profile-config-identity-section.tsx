@@ -263,8 +263,26 @@ function ProfileAgentPicker({
     (group) => !(hasAcpAgent && group.acpAgentKey === state.activeAcpAgentKey)
   );
 
+  // The running agent lists every model. Show the ones turned on in AI
+  // providers, and the current one.
+  const activeCodingAgent = state.codingAgentModelGroups.find(
+    (group) => group.acpAgentKey === state.activeAcpAgentKey
+  );
+
+  const liveModelGroups = activeCodingAgent
+    ? acpModelGroups.map((group) => ({
+        ...group,
+        models: group.models.filter(
+          (option) =>
+            activeCodingAgent.enabledModelIds.has(option.id) ||
+            encodeModelSelection(group.providerId, option.id) ===
+              acpCurrentModelSelection
+        ),
+      }))
+    : acpModelGroups;
+
   const providerModelGroups = [
-    ...(hasAcpAgent ? acpModelGroups : []),
+    ...(hasAcpAgent ? liveModelGroups : []),
     ...state.providerModelGroups,
     ...codingAgentGroups,
   ];

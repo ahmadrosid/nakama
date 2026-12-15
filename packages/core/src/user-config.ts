@@ -694,12 +694,66 @@ const CODING_AGENT_SECTION_PREFIX = "coding_agent.";
 export interface CodingAgentProviderRecord {
   agent: CodingAgentId;
   createdAt: string;
+  /** The models the picker shows. The rest stay off until an admin turns them on. */
+  enabledModelIds: string[];
   models: Array<{ id: string; name: string }>;
 }
 
 const codingAgentModelsSchema = z.array(
   z.object({ id: z.string().min(1), name: z.string().min(1) })
 );
+
+const codingAgentEnabledSchema = z.array(z.string().min(1));
+
+/**
+ * The newest model of each family, by the version in its name: "Opus 5" over
+ * "Opus 4.8". A model with no version, such as "Default", stays. The agent's
+ * order is kept.
+ */
+export function latestCodingAgentModelIds(
+  models: CodingAgentProviderRecord["models"]
+): string[] {
+  const newest = new Map<string, { id: string; version: number[] }>();
+  const latest = new Set<string>();
+
+  for (const model of models) {
+    const version = model.name.match(/\d+(?:\.\d+)*/)?.[0];
+
+    if (!version) {
+      latest.add(model.id);
+
+      continue;
+    }
+
+    const family = model.name.replace(version, "").trim().toLowerCase();
+    const parts = version.split(".").map(Number);
+    const current = newest.get(family);
+
+    if (!current || compareVersionParts(parts, current.version) > 0) {
+      newest.set(family, { id: model.id, version: parts });
+    }
+  }
+
+  for (const entry of newest.values()) {
+    latest.add(entry.id);
+  }
+
+  return models
+    .filter((model) => latest.has(model.id))
+    .map((model) => model.id);
+}
+
+function compareVersionParts(left: number[], right: number[]): number {
+  for (let index = 0; index < Math.max(left.length, right.length); index++) {
+    const difference = (left[index] ?? 0) - (right[index] ?? 0);
+
+    if (difference !== 0) {
+      return difference;
+    }
+  }
+
+  return 0;
+}
 
 /** The coding agents added as AI providers. A section that does not parse is skipped. */
 export async function loadCodingAgentProviders(): Promise<
@@ -724,11 +778,24 @@ export async function loadCodingAgentProviders(): Promise<
       (id) => id === sectionName.slice(CODING_AGENT_SECTION_PREFIX.length)
     );
 
-    const models = parseCodingAgentModels(values.models_json);
+    const models = parseJsonValue(values.models_json, codingAgentModelsSchema);
 
-    if (agent && models) {
-      records.push({ agent, createdAt: values.created_at ?? "", models });
+    if (!(agent && models)) {
+      continue;
     }
+
+    // Only ids the agent still lists. None left: the newest models again.
+    const enabled = (
+      parseJsonValue(values.enabled_json, codingAgentEnabledSchema) ?? []
+    ).filter((id) => models.some((model) => model.id === id));
+
+    records.push({
+      agent,
+      createdAt: values.created_at ?? "",
+      enabledModelIds:
+        enabled.length > 0 ? enabled : latestCodingAgentModelIds(models),
+      models,
+    });
   }
 
   return records;
@@ -750,6 +817,7 @@ export function saveCodingAgentProvider(
     if (record) {
       parsed.sections[sectionName] = {
         created_at: record.createdAt,
+        enabled_json: JSON.stringify(record.enabledModelIds),
         models_json: JSON.stringify(record.models),
       };
     } else {
@@ -760,12 +828,13 @@ export function saveCodingAgentProvider(
   });
 }
 
-/** Null for JSON that does not parse or does not match: the caller skips that section. */
-function parseCodingAgentModels(
-  value: string | undefined
-): CodingAgentProviderRecord["models"] | null {
+/** Null for JSON that does not parse or does not match: the caller skips or replaces it. */
+function parseJsonValue<T>(
+  value: string | undefined,
+  schema: z.ZodType<T>
+): T | null {
   try {
-    const parsed = codingAgentModelsSchema.safeParse(JSON.parse(value ?? ""));
+    const parsed = schema.safeParse(JSON.parse(value ?? ""));
 
     return parsed.success ? parsed.data : null;
   } catch {
