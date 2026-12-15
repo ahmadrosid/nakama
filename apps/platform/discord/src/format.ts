@@ -1,3 +1,4 @@
+import { splitTelegramChunks } from "@nakama/core";
 import type { AgentTodo } from "@nakama/core/contract";
 
 const DISCORD_MAX_MESSAGE_LENGTH = 2000;
@@ -8,78 +9,8 @@ export type DiscordTodoRunState =
   | "stopped"
   | "failed";
 
-export function splitDiscordMessage(
-  text: string,
-  maxLen = DISCORD_MAX_MESSAGE_LENGTH
-): string[] {
-  const trimmed = text.trim();
-
-  if (!trimmed) {
-    return [];
-  }
-
-  if (trimmed.length <= maxLen) {
-    return [trimmed];
-  }
-
-  const paragraphs = trimmed.split(/\n\n+/);
-  const chunks: string[] = [];
-  let current = "";
-
-  for (const paragraph of paragraphs) {
-    const candidate = current ? `${current}\n\n${paragraph}` : paragraph;
-
-    if (candidate.length <= maxLen) {
-      current = candidate;
-      continue;
-    }
-
-    if (current) {
-      chunks.push(current);
-      current = "";
-    }
-
-    if (paragraph.length <= maxLen) {
-      current = paragraph;
-      continue;
-    }
-
-    for (const hardChunk of hardSplit(paragraph, maxLen)) {
-      chunks.push(hardChunk);
-    }
-  }
-
-  if (current) {
-    chunks.push(current);
-  }
-
-  return chunks;
-}
-
-function hardSplit(text: string, maxLen: number): string[] {
-  const chunks: string[] = [];
-  let remaining = text;
-
-  while (remaining.length > maxLen) {
-    let splitAt = remaining.lastIndexOf("\n", maxLen);
-
-    if (splitAt <= 0) {
-      splitAt = remaining.lastIndexOf(" ", maxLen);
-    }
-
-    if (splitAt <= 0) {
-      splitAt = maxLen;
-    }
-
-    chunks.push(remaining.slice(0, splitAt).trimEnd());
-    remaining = remaining.slice(splitAt).trimStart();
-  }
-
-  if (remaining.length > 0) {
-    chunks.push(remaining);
-  }
-
-  return chunks;
+export function splitDiscordMessage(text: string): string[] {
+  return splitTelegramChunks(text, DISCORD_MAX_MESSAGE_LENGTH);
 }
 
 export function renderDiscordTodoStatus(
