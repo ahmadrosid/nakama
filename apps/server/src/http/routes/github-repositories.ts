@@ -231,6 +231,25 @@ async function readStoredProjects(): Promise<StoredProject[]> {
   return parsed.data.projects;
 }
 
+// The saved Code mode project at this folder, or null. Compares real paths.
+export async function findSavedCodeProject(
+  folder: string
+): Promise<StoredProject | null> {
+  const real = await realpath(folder).catch(() => null);
+
+  if (!real) {
+    return null;
+  }
+
+  for (const project of await readStoredProjects()) {
+    if ((await realpath(project.path).catch(() => null)) === real) {
+      return project;
+    }
+  }
+
+  return null;
+}
+
 // One server writes the list, so taking turns in this process is enough.
 let projectsUpdate: Promise<unknown> = Promise.resolve();
 

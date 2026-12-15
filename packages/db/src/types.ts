@@ -1605,10 +1605,10 @@ export interface DatabaseAdapter {
    * Newest first, pinned ahead. `after` is the last row of the previous page;
    * `sessionId` narrows the list to that one session. `userId` keeps the
    * sessions that user owns, plus every session on a `sharedChannels` channel
-   * or whose parent is on one.
+   * or whose parent is on one. Lists the sessions of all `profileIds`.
    */
   listSessionSummaries(
-    profileId: string,
+    profileIds: readonly string[],
     channels: readonly string[],
     options?: {
       after?: Pick<
@@ -1620,6 +1620,7 @@ export interface DatabaseAdapter {
       query?: string;
       sessionId?: string;
       sharedChannels?: readonly string[];
+      codingWorkspaceRoot?: string;
       userId?: string;
     }
   ): Promise<StoredSessionSummaryRecord[]>;

@@ -12,9 +12,12 @@ import type {
   CheckProviderResponse,
   CodeProjectResponse,
   CodeProjectsResponse,
+  CodeSessionChangesResponse,
+  CodeSessionDiffResponse,
   CodingHarnessSettingsResponse,
   ConfigureProviderRequest,
   ConfigureProviderResponse,
+  CreateCodeSessionResponse,
   CreateProviderRequest,
   CreateProviderResponse,
   DataImportPreviewResponse,
@@ -25,6 +28,7 @@ import type {
   ListAuditEventsParams,
   ListAuditEventsResponse,
   ListProvidersResponse,
+  ListSessionsResponse,
   ModelsResponse,
   NakamaUpgradeResponse,
   NakamaVersionResponse,
@@ -142,6 +146,50 @@ export class SystemClient extends NakamaClientCore {
       method: "POST",
       signal,
     });
+  }
+
+  async createCodeSession(
+    projectPath: string,
+    model?: string
+  ): Promise<CreateCodeSessionResponse> {
+    return this.request<CreateCodeSessionResponse>("/v1/code/sessions", {
+      body: JSON.stringify({ model, projectPath }),
+      method: "POST",
+    });
+  }
+
+  async listCodeSessions(
+    projectPath: string,
+    options: { cursor?: string | null; query?: string } = {}
+  ): Promise<ListSessionsResponse> {
+    const params = new URLSearchParams({ projectPath });
+
+    if (options.cursor) {
+      params.set("cursor", options.cursor);
+    }
+
+    if (options.query) {
+      params.set("q", options.query);
+    }
+
+    return this.request<ListSessionsResponse>(`/v1/code/sessions?${params}`);
+  }
+
+  async getCodeSessionChanges(
+    sessionId: string
+  ): Promise<CodeSessionChangesResponse> {
+    return this.request<CodeSessionChangesResponse>(
+      `/v1/code/sessions/${encodeURIComponent(sessionId)}/changes`
+    );
+  }
+
+  async getCodeSessionDiff(
+    sessionId: string,
+    filePath: string
+  ): Promise<CodeSessionDiffResponse> {
+    return this.request<CodeSessionDiffResponse>(
+      `/v1/code/sessions/${encodeURIComponent(sessionId)}/changes/diff?path=${encodeURIComponent(filePath)}`
+    );
   }
 
   async getNakamaVersion(): Promise<NakamaVersionResponse> {

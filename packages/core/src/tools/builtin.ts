@@ -9,6 +9,7 @@ import { markdownToDocx } from "../docx-write";
 import { MAX_IMAGE_BYTES } from "../message-content";
 import { getGlobalSkillsDir } from "../skills/paths";
 import { getProfileSoulDir } from "../soul/resolve";
+import { codeModeWorkspaceRoot } from "./context";
 import { emailTool } from "./email";
 import { extractDocumentTextTool } from "./extract-document-text";
 import { knowledgeBaseSearchTool } from "./knowledge-base-search";
@@ -243,7 +244,8 @@ export function refuseMemoryFileWrite(
   resolvedPath: string,
   workspaceRoot: string
 ): void {
-  if (!context.forbidMemoryWrites) {
+  // A Code mode project is not the profile workspace: no memory files there.
+  if (!context.forbidMemoryWrites || codeModeWorkspaceRoot(context)) {
     return;
   }
 
@@ -310,7 +312,9 @@ function fileToolWorkspaceRoot(
   const { orgId, profileId } = requireProfileScope(context);
 
   const workspaceRoot =
-    options.workspaceRoot ?? getProfileSoulDir(orgId, profileId);
+    options.workspaceRoot ??
+    codeModeWorkspaceRoot(context) ??
+    getProfileSoulDir(orgId, profileId);
 
   assertAbsoluteWorkspaceRoot(workspaceRoot);
 
@@ -329,10 +333,12 @@ function refuseAttachmentPath(
       getProfileSoulDir(orgId, profileId),
       resolvedPath
     ) ||
-    isWorkspaceAttachmentPath(
-      fileToolWorkspaceRoot(context, options),
-      resolvedPath
-    )
+    // A Code mode project may hold its own `attachments/` folder.
+    (!codeModeWorkspaceRoot(context) &&
+      isWorkspaceAttachmentPath(
+        fileToolWorkspaceRoot(context, options),
+        resolvedPath
+      ))
   ) {
     throw new PathGuardError("Attachment files are private", "SPECIAL_FILE");
   }
@@ -432,6 +438,7 @@ export async function runWriteFile(
 
   if (
     context.forbidArtifactFileWrites &&
+    !codeModeWorkspaceRoot(context) &&
     targetsArtifact(parsed.path, filePath, workspaceRoot)
   ) {
     throw new Error(
@@ -565,6 +572,7 @@ export async function runDeleteFile(
   // artifact deletes it and saves a new one under the old name, losing the original.
   if (
     context.forbidArtifactFileWrites &&
+    !codeModeWorkspaceRoot(context) &&
     targetsArtifact(
       parsed.path,
       guarded.resolved,

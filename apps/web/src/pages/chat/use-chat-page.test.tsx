@@ -24,6 +24,7 @@ import {
   readFailedChatTurn,
 } from "@/lib/chat-history";
 import { client } from "@/lib/client";
+import { queueCodeTask, takeCodeTask } from "@/lib/code-mode";
 import { queryKeys } from "@/lib/query-keys";
 import { type ChatPageState, useChatPage } from "./use-chat-page";
 
@@ -2351,6 +2352,51 @@ test("a reply resumed after a reload can be stopped", async () => {
     expect(chat.page.turnStartedAt).toBeNull();
   } finally {
     await chat.restore();
+    subscribe.mockRestore();
+    stopTurn.mockRestore();
+  }
+});
+
+test("a code chat's first task waits until the chat is idle, then sends", async () => {
+  const sessions = createRetrySessions();
+
+  const subscribe = spyOn(client, "subscribeSessionStream").mockImplementation(
+    (_id, _handlers, options) =>
+      new Promise((_resolve, reject) => {
+        options?.signal?.addEventListener("abort", () =>
+          reject(new DOMException("Aborted", "AbortError"))
+        );
+      })
+  );
+
+  const stopTurn = spyOn(client, "stopSessionTurn").mockResolvedValue();
+
+  queueCodeTask("source", "Fix the build");
+
+  const chat = await renderChatPage({
+    activeTurn: true,
+    initialEntry: "/chat/default/source",
+    messagesFor: () => ({ channel: "web", messages: [] }),
+  });
+
+  try {
+    await flush();
+
+    // A reply still runs: the task is not taken into a queue a failed load
+    // would clear.
+    expect(chat.page.busy).toBe(true);
+    expect(chat.page.queuedMessages).toEqual([]);
+    expect(sessions.sent).toEqual([]);
+
+    await act(async () => chat.page.stopStreaming());
+    await flush();
+
+    expect(sessions.sent).toEqual(["source"]);
+    expect(takeCodeTask("source")).toBeUndefined();
+  } finally {
+    takeCodeTask("source");
+    await chat.restore();
+    sessions.restore();
     subscribe.mockRestore();
     stopTurn.mockRestore();
   }
