@@ -277,7 +277,7 @@ export function CodeModeNewSession() {
         <h2 className="mb-6 text-center font-semibold text-[28px] text-foreground tracking-tight">
           What should we work on?
         </h2>
-        <div className="flex w-full max-w-160 flex-col gap-2 rounded-[14px] border border-border bg-background px-3 pt-2.5 pb-2 shadow-xs">
+        <div className="flex w-full max-w-160 flex-col gap-2 rounded-[14px] border border-border bg-card px-3 pt-2.5 pb-2 shadow-xs">
           <textarea
             aria-label="Task"
             className="field-sizing-content max-h-60 min-h-10 w-full resize-none bg-transparent text-foreground text-sm leading-normal outline-none placeholder:text-muted-foreground"
