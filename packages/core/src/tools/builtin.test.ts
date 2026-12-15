@@ -71,6 +71,39 @@ describe("file builtin tools", () => {
     expect(await readFile(targetPath, "utf8")).toBe("hello world");
   });
 
+  test("file tools cannot read or change attachment bytes", async () => {
+    tempDir = await mkdtemp(path.join(os.tmpdir(), "nakama-files-"));
+    const attachmentDir = path.join(tempDir, "attachments");
+    await mkdir(attachmentDir);
+    await writeFile(path.join(attachmentDir, "att_private"), "private-token");
+    const options = { workspaceRoot: tempDir };
+    const pathInput = { path: "attachments/att_private" };
+
+    await expect(
+      runReadFile(pathInput, PROFILE_CONTEXT, options)
+    ).rejects.toBeInstanceOf(PathGuardError);
+    await expect(
+      runWriteFile(
+        { ...pathInput, content: "changed" },
+        PROFILE_CONTEXT,
+        options
+      )
+    ).rejects.toBeInstanceOf(PathGuardError);
+    await expect(
+      runEditFile(
+        { ...pathInput, edits: [{ oldText: "private", newText: "changed" }] },
+        PROFILE_CONTEXT,
+        options
+      )
+    ).rejects.toBeInstanceOf(PathGuardError);
+    await expect(
+      runDeleteFile(pathInput, PROFILE_CONTEXT, options)
+    ).rejects.toBeInstanceOf(PathGuardError);
+    expect(
+      await readFile(path.join(attachmentDir, "att_private"), "utf8")
+    ).toBe("private-token");
+  });
+
   test("a group shared folder is readable by another profile, and only with sharedDir set", async () => {
     tempDir = await mkdtemp(path.join(os.tmpdir(), "nakama-shared-"));
     const sharedDir = path.join(tempDir, "shared");
@@ -1024,7 +1057,7 @@ describe("file builtin tools", () => {
   test("write_file refuses Word extensions instead of faking a document", async () => {
     tempDir = await mkdtemp(path.join(os.tmpdir(), "nakama-write-"));
 
-    expect(
+    await expect(
       runWriteFile(
         {
           content: "<html><body>hi</body></html>",
@@ -1035,7 +1068,7 @@ describe("file builtin tools", () => {
       )
     ).rejects.toThrow(/write_docx/);
 
-    expect(
+    await expect(
       runWriteFile(
         {
           content: "<html><body>hi</body></html>",
@@ -1398,7 +1431,7 @@ describe("file builtin tools", () => {
   test("write_docx rejects a non-.docx path", async () => {
     tempDir = await mkdtemp(path.join(os.tmpdir(), "nakama-docx-"));
 
-    expect(
+    await expect(
       runWriteDocx(
         { markdown: "# Hi", path: path.join(tempDir, "laporan.txt") },
         PROFILE_CONTEXT,

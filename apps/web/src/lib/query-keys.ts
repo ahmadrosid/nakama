@@ -45,6 +45,7 @@ export const queryKeys = {
   backupStatus: ["data", "backupStatus"] as const,
   browserSessions: ["browserSessions"] as const,
   cerebrasModels: ["cerebrasModels"] as const,
+  codeProjects: ["codeProjects"] as const,
   composio: {
     profileToolkits: (profileId: string) =>
       ["composio", "profiles", profileId] as const,
@@ -61,6 +62,7 @@ export const queryKeys = {
   errorTracking: {
     settings: ["error-tracking", "settings"] as const,
   },
+  githubAccount: ["githubAccount"] as const,
   health: ["health"] as const,
   imageGenerationSettings: ["imageGeneration", "settings"] as const,
   videoGenerationSettings: ["videoGeneration", "settings"] as const,

@@ -12,10 +12,6 @@ export interface ComposioSettingsPublic {
   configured: boolean;
 }
 
-export interface UpdateComposioSettingsInput {
-  apiKey?: string;
-}
-
 export function getComposioConfigDir(): string {
   return join(getUserConfigDir(), "composio");
 }
@@ -79,10 +75,4 @@ export async function loadComposioSettingsPublic(
   env: Record<string, string | undefined> = process.env
 ): Promise<ComposioSettingsPublic> {
   return toComposioSettingsPublic(await loadComposioConfigFile(), env);
-}
-
-export async function saveComposioConfig(
-  _input: UpdateComposioSettingsInput
-): Promise<ComposioSettingsPublic> {
-  throw new Error("Save the Composio key through the secret settings API.");
 }

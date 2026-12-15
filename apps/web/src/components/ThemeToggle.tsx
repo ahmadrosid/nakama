@@ -13,7 +13,8 @@ const THEME_OPTIONS: {
   { icon: Moon02Icon, id: "dark", label: "Dark" },
 ];
 
-export function ThemeToggle() {
+/** `compact` is the smaller, text-only form the Code mode settings use. */
+export function ThemeToggle({ compact = false }: { compact?: boolean }) {
   const { theme, setTheme } = useTheme();
 
   return (
@@ -26,7 +27,8 @@ export function ThemeToggle() {
           <button
             aria-pressed={selected}
             className={cn(
-              "flex h-8 items-center gap-1.5 rounded-md px-3 text-sm outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50",
+              "flex items-center gap-1.5 rounded-md outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50",
+              compact ? "h-6 px-2.5 text-xs" : "h-8 px-3 text-sm",
               selected
                 ? "bg-background font-medium text-foreground shadow-sm"
                 : "text-muted-foreground hover:text-foreground"
@@ -35,7 +37,13 @@ export function ThemeToggle() {
             onClick={() => setTheme(option.id)}
             type="button"
           >
-            <Icon aria-hidden="true" className="size-3.5" strokeWidth={1.75} />
+            {compact ? null : (
+              <Icon
+                aria-hidden="true"
+                className="size-3.5"
+                strokeWidth={1.75}
+              />
+            )}
             {option.label}
           </button>
         );

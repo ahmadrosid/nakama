@@ -14,6 +14,7 @@ import {
   saveStoredAccountDraft,
 } from "@/components/setup-wizard/setup-wizard.shared";
 import { useAppContext } from "@/context/use-app-context";
+import { markProviderSetupSeen } from "@/lib/code-mode";
 import { pathForPage } from "@/lib/navigation";
 
 const NEXT_STEP: Record<SetupStepId, SetupStepId> = {
@@ -68,6 +69,8 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
   }, [firstStep]);
 
   const handleComplete = useCallback(() => {
+    markProviderSetupSeen();
+
     if (onComplete) {
       onComplete();
     } else {
