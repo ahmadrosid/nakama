@@ -2182,7 +2182,7 @@ export class AgentService {
     // closed chat, or one older than the page.
     const recent = new Map(
       (
-        await this.db.listSessionSummaries(owner.profileId, ["whatsapp"], {
+        await this.db.listSessionSummaries([owner.profileId], ["whatsapp"], {
           ...lookup,
           limit: MAX_WHATSAPP_CONVERSATION_SESSIONS,
         })
@@ -2235,10 +2235,14 @@ export class AgentService {
         const session =
           recent.get(sessionId) ??
           (
-            await this.db.listSessionSummaries(owner.profileId, ["whatsapp"], {
-              ...lookup,
-              sessionId,
-            })
+            await this.db.listSessionSummaries(
+              [owner.profileId],
+              ["whatsapp"],
+              {
+                ...lookup,
+                sessionId,
+              }
+            )
           )[0];
 
         if (session) {
@@ -3627,18 +3631,38 @@ export class AgentService {
     query?: string,
     filter: { codingWorkspaceRoot?: string } = {}
   ): Promise<ListSessionsResponse> {
-    const profileId =
-      profileIdOrDefault ?? (await this.resolveSessionProfile(orgId));
+    // A project's code chats keep the profile they started on, which may no
+    // longer be the default: list them on every profile the caller can use.
+    const profileIds = filter.codingWorkspaceRoot
+      ? (await this.db.listProfilesForOrg(orgId))
+          .filter((profile) => {
+            try {
+              this.assertChatProfileAccess(profile, access);
 
-    this.assertChatProfileAccess(
-      await this.requireProfile(orgId, profileId),
-      access
-    );
+              return true;
+            } catch (error) {
+              // Only the access check's refusal leaves a profile out.
+              if (error instanceof NakamaApiError && error.status === 403) {
+                return false;
+              }
+
+              throw error;
+            }
+          })
+          .map((profile) => profile.id)
+      : [profileIdOrDefault ?? (await this.resolveSessionProfile(orgId))];
+
+    if (!filter.codingWorkspaceRoot) {
+      this.assertChatProfileAccess(
+        await this.requireProfile(orgId, profileIds[0] ?? ""),
+        access
+      );
+    }
 
     const cursor = page?.cursor ? decodeSessionCursor(page.cursor) : undefined;
 
     const rows = await this.db.listSessionSummaries(
-      profileId,
+      profileIds,
       Array.isArray(channels) ? channels : [channels],
       {
         after: cursor,
@@ -3682,7 +3706,7 @@ export class AgentService {
     }
 
     const [session] = await this.db.listSessionSummaries(
-      record.profileId,
+      [record.profileId],
       [record.channel],
       { sessionId }
     );

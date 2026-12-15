@@ -27,6 +27,7 @@ import { useRunningTurnsStore } from "@/context/running-turns-store";
 import { useAuth } from "@/context/use-auth";
 import { HISTORY_SESSION_CHANNELS } from "@/lib/chat-history";
 import { client } from "@/lib/client";
+import { useAppMode } from "@/lib/code-mode";
 import { invalidateQueries } from "@/lib/query-client";
 import { queryKeys } from "@/lib/query-keys";
 import { sessionListPollInterval, withFirstPage } from "@/lib/session-list";
@@ -1127,12 +1128,21 @@ export function useChatSessionSummary(
   profileId: string,
   sessionId: string | null
 ) {
-  const { data: sessions, isLoading } = useHistorySessionsQuery(profileId);
+  const {
+    data: sessions,
+    hasNextPage,
+    isLoading,
+  } = useHistorySessionsQuery(profileId);
+
+  const { mode } = useAppMode();
   const listed = sessions.find((session) => session.id === sessionId);
 
+  // Ask for the chat only when the list could not hold it: it has more pages,
+  // or this is Code mode, whose chats it never lists. A new chat that is not
+  // listed yet has no messages, and the summary route answers 404 for it.
   const { data: unlisted } = useSessionSummaryQuery(
     profileId,
-    listed || isLoading ? null : sessionId
+    listed || isLoading || !(hasNextPage || mode === "code") ? null : sessionId
   );
 
   return listed ?? unlisted;

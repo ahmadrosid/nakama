@@ -51,13 +51,15 @@ function codeMode() {
 const profile = { id: "p1", name: "Ada" } as ProfileSummary;
 
 async function renderBar(summary: SessionSummary) {
+  const getSession = spyOn(client, "getSession").mockResolvedValue(summary);
+
   const spies = [
     // The history list leaves out code chats.
     spyOn(client, "listSessions").mockResolvedValue({
       nextCursor: null,
       sessions: [],
     }),
-    spyOn(client, "getSession").mockResolvedValue(summary),
+    getSession,
   ];
 
   const container = document.createElement("div");
@@ -88,7 +90,7 @@ async function renderBar(summary: SessionSummary) {
     );
   });
 
-  return container;
+  return { container, getSession };
 }
 
 function summaryFor(title: string | null): SessionSummary {
@@ -96,8 +98,10 @@ function summaryFor(title: string | null): SessionSummary {
   return { id: "s1", profileId: "p1", title } as SessionSummary;
 }
 
-test("a chat the history list leaves out, such as a code chat, shows its generated title", async () => {
-  const container = await renderBar(summaryFor("Fix the login redirect"));
+test("a code chat, which the history list leaves out, shows its generated title", async () => {
+  codeMode();
+
+  const { container } = await renderBar(summaryFor("Fix the login redirect"));
 
   const heading = await waitFor(() =>
     container.querySelector("h1")?.textContent === "Fix the login redirect"
@@ -111,14 +115,23 @@ test("a chat the history list leaves out, such as a code chat, shows its generat
 test("Code mode leaves the profile avatar out of the chat header", async () => {
   codeMode();
 
-  const container = await renderBar(summaryFor(null));
+  const { container } = await renderBar(summaryFor(null));
 
   expect(container.querySelector("h1")?.textContent).toBe("New chat");
   expect(container.querySelector("img")).toBeNull();
 });
 
 test("agent mode keeps the profile avatar in the chat header", async () => {
-  const container = await renderBar(summaryFor(null));
+  const { container } = await renderBar(summaryFor(null));
 
   expect(container.querySelector("img")).not.toBeNull();
+});
+
+test("agent mode does not ask for a new chat the full history list lacks", async () => {
+  const { container, getSession } = await renderBar(summaryFor(null));
+
+  await act(() => Bun.sleep(30));
+
+  expect(container.querySelector("h1")?.textContent).toBe("New chat");
+  expect(getSession).not.toHaveBeenCalled();
 });

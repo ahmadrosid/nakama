@@ -265,11 +265,14 @@ export function registerCodeSessionRoutes(
       });
     }
 
+    // --directory: a new folder is one entry ("dir/"), not every file in it,
+    // so a folder such as node_modules does not overflow the output cap.
     const untracked = await git(root, [
       "ls-files",
       "-z",
       ...(hasHead ? [] : ["--cached"]),
       "--others",
+      "--directory",
       "--exclude-standard",
     ]);
 
@@ -320,12 +323,11 @@ export function registerCodeSessionRoutes(
 
     const isUntracked = listed;
 
-    // ls-files also matches the files inside a folder.
-    const entry = isUntracked
-      ? await lstat(path.join(root, file)).catch(() => null)
-      : null;
+    // Missing is fine only for a tracked file, which may be deleted. A folder
+    // is never a file: ls-files and git diff both match the files inside it.
+    const entry = await lstat(path.join(root, file)).catch(() => null);
 
-    if (isUntracked && !(entry?.isFile() || entry?.isSymbolicLink())) {
+    if (entry ? !(entry.isFile() || entry.isSymbolicLink()) : isUntracked) {
       return errorResponse("path must be a file inside the project.", 400);
     }
 

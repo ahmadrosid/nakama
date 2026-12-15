@@ -1959,20 +1959,35 @@ export function useChatPage() {
     void executeSend(next.text, next.files, next.options, next);
   }, [executeSend, readOnlySession, turn]);
 
-  // Code mode opens a new code chat with its first task queued for it.
-  // A send while the chat still loads queues until it is on the page.
+  // Code mode opens a new code chat with its first task queued for it. It is
+  // taken only once the chat is on the page and idle, so the send goes out at
+  // once: a send that queues behind a load is dropped if the load fails.
   useEffect(() => {
-    if (!routeSession || session?.id !== routeSession.sessionId) {
+    if (
+      !routeSession ||
+      session?.id !== routeSession.sessionId ||
+      turn.kind !== "idle" ||
+      readOnlySession ||
+      !profileId
+    ) {
       return;
     }
 
-    // Taking it removes it, so a rerun does not send it twice.
+    // Taking it removes it, so a rerun does not send it twice. A failed send
+    // shows its error on the page.
     const codeTask = takeCodeTask(routeSession.sessionId);
 
     if (codeTask) {
-      sendMessage(codeTask).catch(() => undefined);
+      void sendMessage(codeTask);
     }
-  }, [routeSession, sendMessage, session?.id]);
+  }, [
+    profileId,
+    readOnlySession,
+    routeSession,
+    sendMessage,
+    session?.id,
+    turn.kind,
+  ]);
 
   // A new chat opened with send=1 sends its draft once its profile is active.
   useEffect(() => {
