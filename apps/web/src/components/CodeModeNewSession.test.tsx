@@ -36,7 +36,7 @@ function menuItem(title: string) {
   );
 }
 
-test("the permission picker starts at Ask and switches to the picked mode", async () => {
+test("the permission picker shows Full access and stays off, since code chats do not ask yet", async () => {
   const spy = spyOn(client, "listCodeProjects").mockResolvedValue({
     projects: [],
   });
@@ -74,16 +74,8 @@ test("the permission picker starts at Ask and switches to the picked mode", asyn
       'button[aria-label^="Permissions"]'
     );
 
-  expect(trigger()?.textContent).toBe("Ask");
-
-  await act(async () => trigger()?.click());
-  const fullAccess = await waitFor(() => menuItem("Full access"));
-  await act(async () => fullAccess.click());
-
   expect(trigger()?.textContent).toBe("Full access");
-  expect(trigger()?.getAttribute("aria-label")).toBe(
-    "Permissions: Full access"
-  );
+  expect(trigger()?.disabled).toBe(true);
 });
 
 test("starting a session creates a code chat with the picked model, opens it and queues the task", async () => {
@@ -99,22 +91,8 @@ test("starting a session creates a code chat with the picked model, opens it and
       ],
     }),
     spyOn(client, "createCodeSession").mockResolvedValue({
-      sessionId: "s1",
-    }),
-    spyOn(client, "getSession").mockResolvedValue({
-      active: false,
-      branchMessageIndex: null,
-      channel: "code",
-      createdAt: "2026-12-15T00:00:00.000Z",
-      id: "s1",
-      messageCount: 0,
-      parentSessionId: null,
-      pinned: false,
-      preview: null,
       profileId: "p1",
-      sortPosition: null,
-      title: null,
-      updatedAt: "2026-12-15T00:00:00.000Z",
+      sessionId: "s1",
     }),
   ];
 
@@ -176,11 +154,11 @@ test("starting a session creates a code chat with the picked model, opens it and
     );
   });
 
-  // The default provider's default model is picked; the user picks another.
+  // With no pick the profile's model runs; the user picks one.
   const modelTrigger = () =>
     container.querySelector<HTMLButtonElement>('button[aria-label^="Model"]');
 
-  expect(modelTrigger()?.textContent).toBe("Two");
+  expect(modelTrigger()?.textContent).toBe("Profile model");
 
   await act(async () => modelTrigger()?.click());
   const one = await waitFor(() => menuItem("One"));

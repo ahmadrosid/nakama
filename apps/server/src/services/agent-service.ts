@@ -3250,7 +3250,9 @@ export class AgentService {
       ) {
         throw new NakamaApiError(
           isCode
-            ? "Only admins can continue Code mode chats."
+            ? access.orgRole === "admin"
+              ? "Turn on Code mode in the desktop app to continue this chat."
+              : "Only admins can continue Code mode chats."
             : "This chat runs in a local folder. Continue it from the CLI.",
           403
         );
@@ -6833,19 +6835,19 @@ export class AgentService {
   }
 
   /**
-   * A code chat's project folder, after the same access check as any chat.
-   * Null for a missing session or one that is not a code chat.
+   * A code chat's project folder and profile, after the same access check as
+   * any chat. Null for a missing session or one that is not a code chat.
    */
-  async getCodeSessionRoot(
+  async getCodeSession(
     sessionId: string,
     orgId: string,
     access: ChatProfileAccess
-  ): Promise<string | null> {
+  ): Promise<{ profileId: string; root: string } | null> {
     await this.assertSessionProfileAccess(sessionId, orgId, access);
     const record = await this.getSessionRecordForOrg(sessionId, orgId);
 
-    return record?.channel === "code"
-      ? (record.codingWorkspaceRoot ?? null)
+    return record?.channel === "code" && record.codingWorkspaceRoot
+      ? { profileId: record.profileId, root: record.codingWorkspaceRoot }
       : null;
   }
 

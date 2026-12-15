@@ -55,9 +55,12 @@ const PERMISSIONS = [
 
 type PermissionMode = (typeof PERMISSIONS)[number]["mode"];
 
-/** Picks how much the session may do without asking. It starts at Ask. */
+/**
+ * How much the session may do without asking. Code chats do not ask yet, so it
+ * shows Full access and stays off until the server takes the mode.
+ */
 function PermissionPicker() {
-  const [mode, setMode] = useState<PermissionMode>("ask");
+  const [mode, setMode] = useState<PermissionMode>("full");
 
   const current =
     PERMISSIONS.find((option) => option.mode === mode) ?? PERMISSIONS[0];
@@ -73,6 +76,7 @@ function PermissionPicker() {
               "transition-colors hover:bg-muted/60 data-popup-open:bg-muted/60",
               mode === "full" && "text-destructive"
             )}
+            disabled
             type="button"
           />
         }
@@ -134,23 +138,17 @@ function PermissionPicker() {
   );
 }
 
-type ModelOption = { isDefault: boolean; label: string; value: string };
+type ModelOption = { label: string; value: string };
 
-/**
- * The configured models. The provider is named only when there are several.
- * The default is the default provider's default model.
- */
+/** The configured models. The provider is named only when there are several. */
 function useModelOptions(): ModelOption[] {
   const { models } = useAppContext();
 
   return useMemo(() => {
     const groups = groupModelsByProvider(models?.models ?? []);
-    const defaultProviderId = models?.currentProviderId ?? null;
 
     return groups.flatMap((group) =>
       group.models.map((model) => ({
-        isDefault:
-          model.default === true && group.providerId === defaultProviderId,
         label:
           groups.length > 1
             ? `${model.name} · ${group.providerLabel}`
@@ -181,7 +179,7 @@ function ModelPicker({
       <DropdownMenuTrigger
         render={
           <button
-            aria-label={`Model: ${current?.label ?? "none"}`}
+            aria-label={`Model: ${current?.label ?? "Profile model"}`}
             className={cn(
               COMPOSER_PICKER_CLASS,
               "min-w-0 transition-colors hover:bg-muted/60 data-popup-open:bg-muted/60"
@@ -191,7 +189,7 @@ function ModelPicker({
           />
         }
       >
-        <span className="truncate">{current?.label ?? "Model"}</span>
+        <span className="truncate">{current?.label ?? "Profile model"}</span>
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="start"
@@ -231,12 +229,10 @@ export function CodeModeNewSession() {
   const modelOptions = useModelOptions();
   const [pickedModel, setPickedModel] = useState<string | null>(null);
 
-  // The pick, while it is still configured; else the default model.
+  // The pick, while it is still configured. With none, the session runs on
+  // the profile's model, as an agent chat does.
   const model =
-    modelOptions.find((option) => option.value === pickedModel)?.value ??
-    modelOptions.find((option) => option.isDefault)?.value ??
-    modelOptions[0]?.value ??
-    null;
+    modelOptions.find((option) => option.value === pickedModel)?.value ?? null;
 
   const start = useMutation({
     mutationFn: async ({
@@ -245,20 +241,22 @@ export function CodeModeNewSession() {
     }: {
       model: string | null;
       projectPath: string;
+      task: string;
     }) => {
-      const { sessionId } = await client.createCodeSession(
+      const session = await client.createCodeSession(
         projectPath,
         sessionModel ?? undefined
       );
 
-      return { projectPath, session: await client.getSession(sessionId) };
+      return { projectPath, session };
     },
-    onSuccess: ({ projectPath, session }) => {
+    onSuccess: ({ projectPath, session }, variables) => {
       void queryClient.invalidateQueries({
         queryKey: queryKeys.codeSessions(projectPath),
       });
-      queueCodeTask(session.id, task.trim());
-      navigate(buildChatPath(session.profileId, session.id));
+      // The task as it was sent, not what the box holds now.
+      queueCodeTask(session.sessionId, variables.task);
+      navigate(buildChatPath(session.profileId, session.sessionId));
     },
   });
 
@@ -266,7 +264,11 @@ export function CodeModeNewSession() {
 
   const submit = () => {
     if (active && canStart) {
-      start.mutate({ model, projectPath: active.absolutePath });
+      start.mutate({
+        model,
+        projectPath: active.absolutePath,
+        task: task.trim(),
+      });
     }
   };
 

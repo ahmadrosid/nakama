@@ -1144,6 +1144,19 @@ export function useChatPage() {
           return;
         }
 
+        // A new code chat that did not load: put its first task back in the
+        // composer, so the user can send it once the chat is there.
+        const codeTask = takeCodeTask(sessionId);
+
+        if (codeTask) {
+          setComposerEntry((current) => ({
+            initialInput: codeTask,
+            placeholder: current.placeholder,
+            revision: current.revision + 1,
+            scopeKey: composerDraftKey,
+          }));
+        }
+
         setError(formatError(err));
       } finally {
         if (isCurrentLoad()) {
@@ -1161,6 +1174,7 @@ export function useChatPage() {
       }
     },
     [
+      composerDraftKey,
       navigate,
       notifyTurnDone,
       profileId,
@@ -1168,6 +1182,7 @@ export function useChatPage() {
       releaseActiveStream,
       reloadStoppedTurn,
       resetTurn,
+      setComposerEntry,
       setProfileId,
       setTurn,
       syncChatUrl,

@@ -461,6 +461,12 @@ export interface CodeSessionDiffResponse {
   diff: string;
 }
 
+export interface CreateCodeSessionResponse {
+  /** The profile the chat runs on: the chat page's route needs it. */
+  profileId: string;
+  sessionId: string;
+}
+
 export interface CodeProjectsResponse {
   projects: CodeProject[];
 }

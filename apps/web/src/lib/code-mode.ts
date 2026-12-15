@@ -131,15 +131,34 @@ export function useSelectedCodeProject() {
   return useSyncExternalStore(subscribe, readCodeProject);
 }
 
-// A new code chat's first task, by session id, until the chat page sends it.
+// A new code chat's first task, by session id, until the chat page sends it
+// or puts it back in its composer. Session storage keeps it over a reload.
+const CODE_TASK_KEY_PREFIX = "nakama-code-task:";
+
+// Keeps tasks for this visit when storage is unavailable.
 const codeTasks = new Map<string, string>();
 
 export function queueCodeTask(sessionId: string, task: string) {
   codeTasks.set(sessionId, task);
+
+  try {
+    sessionStorage.setItem(`${CODE_TASK_KEY_PREFIX}${sessionId}`, task);
+  } catch {
+    // Private mode or a full quota: `codeTasks` keeps it for this visit.
+  }
 }
 
 export function takeCodeTask(sessionId: string): string | undefined {
-  const task = codeTasks.get(sessionId);
+  let stored: string | null = null;
+
+  try {
+    stored = sessionStorage.getItem(`${CODE_TASK_KEY_PREFIX}${sessionId}`);
+    sessionStorage.removeItem(`${CODE_TASK_KEY_PREFIX}${sessionId}`);
+  } catch {
+    // Storage is unavailable: `codeTasks` holds the task.
+  }
+
+  const task = codeTasks.get(sessionId) ?? stored ?? undefined;
   codeTasks.delete(sessionId);
 
   return task;

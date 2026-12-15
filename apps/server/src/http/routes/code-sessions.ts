@@ -7,7 +7,7 @@ import {
   type CodeSessionChangedFile,
   type CodeSessionChangesResponse,
   type CodeSessionDiffResponse,
-  type CreateSessionResponse,
+  type CreateCodeSessionResponse,
   type ListSessionsResponse,
   MAX_SESSION_SEARCH_LENGTH,
   NakamaApiError,
@@ -120,15 +120,17 @@ export function registerCodeSessionRoutes(
       throw new NakamaApiError("Not found", 404);
     }
 
-    const root = await agent.getCodeSessionRoot(
+    const session = await agent.getCodeSession(
       c.req.param("sessionId") ?? "",
       orgId,
       auth
     );
 
-    if (!root) {
+    if (!session) {
       throw new NakamaApiError("Session not found", 404);
     }
+
+    const { root } = session;
 
     if (!(await findSavedCodeProject(root))) {
       throw new NakamaApiError(
@@ -168,7 +170,18 @@ export function registerCodeSessionRoutes(
       }
     );
 
-    return json<CreateSessionResponse>({ sessionId }, 201);
+    // A new chat has no messages, so the session summary routes do not list
+    // it yet: answer with the profile the chat page needs.
+    const created = await agent.getCodeSession(sessionId, orgId, auth);
+
+    if (!created) {
+      throw new NakamaApiError("Session not found", 404);
+    }
+
+    return json<CreateCodeSessionResponse>(
+      { profileId: created.profileId, sessionId },
+      201
+    );
   });
 
   app.get("/v1/code/sessions", async (c) => {
@@ -287,17 +300,25 @@ export function registerCodeSessionRoutes(
 
     const hasHead = await repoHasHead(root);
 
-    const isUntracked =
-      !hasHead ||
+    // With no commit yet, every file git lists is new. Ignored files are
+    // never listed, so they are never shown.
+    const listed =
       (
         await git(root, [
           "ls-files",
+          ...(hasHead ? [] : ["--cached"]),
           "--others",
           "--exclude-standard",
           "--",
           file,
         ])
       ).trim() !== "";
+
+    if (!(hasHead || listed)) {
+      return errorResponse("path must be a file inside the project.", 400);
+    }
+
+    const isUntracked = listed;
 
     // ls-files also matches the files inside a folder.
     const entry = isUntracked

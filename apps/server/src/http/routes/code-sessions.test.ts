@@ -53,6 +53,13 @@ function restore(key: string, value: string | undefined) {
   }
 }
 
+function tempFolder(): string {
+  const folder = realpathSync(mkdtempSync(path.join(tmpdir(), "code-dir-")));
+  folders.push(folder);
+
+  return folder;
+}
+
 function tempRepo(): string {
   const folder = realpathSync(mkdtempSync(path.join(tmpdir(), "code-repo-")));
   folders.push(folder);
@@ -156,7 +163,11 @@ async function createScenario() {
     ORG_ID
   );
 
-  const call = (route: string, method = "GET", body?: Record<string, string>) =>
+  const call = (
+    route: string,
+    method = "GET",
+    body?: Record<string, string | number>
+  ) =>
     app.fetch(
       new Request(`${BASE}${route}`, {
         body: body === undefined ? undefined : JSON.stringify(body),
@@ -488,5 +499,132 @@ describe("code sessions", () => {
       // SAFETY: the route returns CodeSessionDiffResponse.
       expect(((await diff.json()) as { diff: string }).diff).not.toBe("");
     }
+  });
+
+  test("answers a new chat with its profile, before it has messages", async () => {
+    const { addProject, call } = await createScenario();
+    const folder = tempRepo();
+    await addProject(folder);
+
+    const response = await call("/v1/code/sessions", "POST", {
+      projectPath: folder,
+    });
+
+    // SAFETY: the route returns CreateCodeSessionResponse.
+    const body = (await response.json()) as {
+      profileId: string;
+      sessionId: string;
+    };
+
+    expect(response.status).toBe(201);
+    expect(body.profileId).toBe("profile_owner");
+    expect(body.sessionId).toBeString();
+  });
+
+  test("a repo with no commits lists its files and hides ignored ones", async () => {
+    const { addProject, call, createCodeSession } = await createScenario();
+    const folder = tempFolder();
+    execFileSync("git", ["init", "-q"], { cwd: folder });
+    writeFileSync(path.join(folder, ".gitignore"), ".env\n");
+    writeFileSync(path.join(folder, ".env"), "SECRET=1\n");
+    writeFileSync(path.join(folder, "a.txt"), "hi\n");
+    await addProject(folder);
+    const sessionId = await createCodeSession(folder);
+
+    const changes = await call(`/v1/code/sessions/${sessionId}/changes`);
+
+    // SAFETY: the route returns CodeSessionChangesResponse.
+    const body = (await changes.json()) as { files: { path: string }[] };
+
+    expect(changes.status).toBe(200);
+    expect(body.files.map((file) => file.path).sort()).toEqual([
+      ".gitignore",
+      "a.txt",
+    ]);
+
+    const diff = await call(
+      `/v1/code/sessions/${sessionId}/changes/diff?path=a.txt`
+    );
+
+    expect(diff.status).toBe(200);
+    // SAFETY: the route returns CodeSessionDiffResponse.
+    expect(((await diff.json()) as { diff: string }).diff).toContain("+hi");
+
+    for (const file of [".env", ".git/config"]) {
+      const hidden = await call(
+        `/v1/code/sessions/${sessionId}/changes/diff?path=${encodeURIComponent(file)}`
+      );
+
+      expect(hidden.status).toBe(400);
+    }
+  });
+
+  test("a folder that is not a repo gets no raw git error", async () => {
+    const { addProject, call, createCodeSession } = await createScenario();
+    const folder = tempFolder();
+    await addProject(folder);
+    const sessionId = await createCodeSession(folder);
+
+    const response = await call(`/v1/code/sessions/${sessionId}/changes`);
+
+    expect(response.status).toBe(409);
+    expect(await response.text()).not.toContain("fatal:");
+  });
+
+  test("refuses the diff of a folder", async () => {
+    const { addProject, call, createCodeSession } = await createScenario();
+    const folder = tempRepo();
+    mkdirSync(path.join(folder, "newdir"));
+    writeFileSync(path.join(folder, "newdir", "x.txt"), "x\n");
+    await addProject(folder);
+    const sessionId = await createCodeSession(folder);
+
+    const response = await call(
+      `/v1/code/sessions/${sessionId}/changes/diff?path=newdir`
+    );
+
+    expect(response.status).toBe(400);
+  });
+
+  test("a removed project also stops branching its chats", async () => {
+    const { addProject, call, createCodeSession } = await createScenario();
+    const folder = tempRepo();
+    await addProject(folder);
+    const sessionId = await createCodeSession(folder);
+    await call(`/v1/sessions/${sessionId}/messages`, "POST", { message: "hi" });
+
+    await call(
+      `/v1/code/projects?path=${encodeURIComponent(folder)}`,
+      "DELETE"
+    );
+
+    const response = await call(`/v1/sessions/${sessionId}/branch`, "POST", {
+      messageIndex: 0,
+    });
+
+    expect(response.status).toBe(409);
+  });
+
+  test("a code chat's file tools use the project's own attachments folder", async () => {
+    const { addProject, call, callToolNext, createCodeSession } =
+      await createScenario();
+
+    const folder = tempRepo();
+    await addProject(folder);
+    const sessionId = await createCodeSession(folder);
+
+    callToolNext({
+      arguments: { content: "upload\n", path: "attachments/upload.ts" },
+      id: "call-1",
+      name: "write_file",
+    });
+
+    await call(`/v1/sessions/${sessionId}/messages`, "POST", {
+      message: "write attachments/upload.ts",
+    });
+
+    expect(
+      readFileSync(path.join(folder, "attachments", "upload.ts"), "utf8")
+    ).toBe("upload\n");
   });
 });
