@@ -1,5 +1,5 @@
 import { loadTelegramConfigFile } from "../telegram-config";
-import { splitTelegramChunks } from "./message-format";
+import { splitMessageChunks } from "./message-format";
 import {
   renderTelegramPlainText,
   renderTelegramRichText,
@@ -53,7 +53,7 @@ export function createTelegramOutboundAdapter(
         const chunks =
           input.parseMode === "HTML"
             ? splitTelegramRichChunks(input.text)
-            : splitTelegramChunks(input.text);
+            : splitMessageChunks(input.text);
 
         if (chunks.length === 0) {
           return { error: "Message text is empty.", ok: false };

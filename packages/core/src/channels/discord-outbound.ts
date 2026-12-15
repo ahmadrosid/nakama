@@ -4,7 +4,7 @@ import {
   DISCORD_USER_AGENT,
   loadDiscordConfigFile,
 } from "../discord-config";
-import { splitTelegramChunks } from "./message-format";
+import { splitMessageChunks } from "./message-format";
 import type { ChannelSendResult, DiscordOutboundAdapter } from "./types";
 
 const DISCORD_MESSAGE_MAX_LENGTH = 2000;
@@ -52,7 +52,7 @@ export function createDiscordOutboundAdapter(
           return { error: "Discord bot token is not configured.", ok: false };
         }
 
-        const chunks = splitTelegramChunks(
+        const chunks = splitMessageChunks(
           input.text,
           DISCORD_MESSAGE_MAX_LENGTH
         );

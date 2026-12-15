@@ -16,11 +16,9 @@ import {
   useNavigate,
 } from "react-router-dom";
 import { AppSidebar } from "@/components/AppSidebar";
+import { CodeModeNewSession } from "@/components/CodeModeNewSession";
 import { CodeModeSettings } from "@/components/CodeModeSettings";
-import {
-  CodeModeNewSession,
-  CodeModeSidebar,
-} from "@/components/CodeModeSidebar";
+import { CodeModeSidebar } from "@/components/CodeModeSidebar";
 import { CommandPalette } from "@/components/CommandPalette";
 import { MobileNavDrawer } from "@/components/MobileNavDrawer";
 import { WebPushPrompt } from "@/components/notifications/web-push-prompt";
@@ -32,7 +30,7 @@ import { useAgentGroupQuery } from "@/hooks/use-agent-groups";
 import { useOrgPlugins } from "@/hooks/use-plugins";
 import { useChatSessionSummary } from "@/hooks/use-resource-mutations";
 import { useOrgFromNotification, usePushPresence } from "@/hooks/use-web-push";
-import { useAppMode } from "@/lib/code-mode";
+import { useAppMode, useModeShortcut } from "@/lib/code-mode";
 import {
   enabledPluginNavEntries,
   findNavItem,
@@ -55,6 +53,7 @@ const BtwChatHost = lazy(() =>
 export function Layout() {
   const shell = useAppShell();
   const { mode } = useAppMode();
+  useModeShortcut();
   usePushPresence();
   const switchingOrg = useOrgFromNotification();
   const btwOpen = useBtwChatStore((store) => store.chat !== null);
@@ -92,8 +91,9 @@ export function Layout() {
             data-app-shell-content=""
           >
             <AppShellHeader
-              hideBack={codeSettings}
+              hideBack={codeSettings || shell.page === "pull-requests"}
               hideDesktop={
+                shell.page === "pull-requests" ||
                 shell.pathname.startsWith(`${PAGE_PATHS.profiles}/skills/`) ||
                 // A group chat takes the full desktop column, like agent chat.
                 groupRouteFromPath(shell.pathname) !== null
@@ -109,7 +109,7 @@ export function Layout() {
             >
               <RouteBoundary resetKey={shell.pathname}>
                 {switchingOrg ? null : mode === "code" &&
-                  shell.page === "chat" ? (
+                  shell.pathname === PAGE_PATHS.chat ? (
                   <CodeModeNewSession />
                 ) : codeSettings ? (
                   <CodeModeSettings />
@@ -231,6 +231,7 @@ function isFlushContentPage(page: PageId, pathname: string): boolean {
     page === "automations" ||
     page === "files" ||
     page === "plugins" ||
+    page === "pull-requests" ||
     pathname.startsWith(`${PAGE_PATHS.groups}/`) ||
     pathname.startsWith(`${PAGE_PATHS.profiles}/skills/`) ||
     pathname.startsWith(`${PAGE_PATHS.soul}/playground/`)
@@ -243,8 +244,10 @@ function appShellMainClassName(page: PageId, pathname: string): string {
 
   return cn(
     "min-h-0 flex-1",
+    // A flush page scrolls inside itself. A scrollbar gutter here would only
+    // leave an empty strip on the right that full-width rules stop short of.
     flush
-      ? "flex flex-col overflow-hidden sm:[scrollbar-gutter:stable]"
+      ? "flex flex-col overflow-hidden"
       : "overflow-y-auto overflow-x-hidden sm:[scrollbar-gutter:stable]",
     flush || skillDetail ? null : "p-4 sm:p-6"
   );

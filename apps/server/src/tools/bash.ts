@@ -120,6 +120,22 @@ export const bashTool: ToolDefinition<BashInput, BashOutput> = {
   },
 };
 
+// Desktop Code Mode: tools run on this computer, in a saved project.
+export function isDesktopCodeMode(): boolean {
+  return (
+    process.env.NAKAMA_DESKTOP === "1" &&
+    process.env.NAKAMA_DESKTOP_CODE_MODE === "1"
+  );
+}
+
+// Runs on this machine: CLI terminal or desktop Code mode.
+function runsLocally(context: ToolContext): boolean {
+  return (
+    context.channel === "cli" ||
+    (context.channel === "code" && isDesktopCodeMode())
+  );
+}
+
 export async function runBash(
   input: BashInput,
   context: ToolContext,
@@ -138,8 +154,8 @@ export async function runBash(
 
   // Seeding and assignment also drop bash when it is off, but a profile can
   // still hold it from before (or via clone), so this is the gate that counts.
-  // The CLI channel is the operator's own terminal.
-  if (context.channel !== "cli" && !isTenantBashEnabled()) {
+  // The CLI or desktop Code mode channel is the operator's own terminal.
+  if (!(runsLocally(context) || isTenantBashEnabled())) {
     throw new Error(TENANT_BASH_DISABLED);
   }
 
@@ -153,7 +169,7 @@ export async function runBash(
     input.codingAgent === true || commandLooksLikeCursorAgent(command);
 
   // The CLI channel stays on host bash: it is the operator's own terminal.
-  if (context.channel !== "cli" && resolveBashBackend() === "remote") {
+  if (!runsLocally(context) && resolveBashBackend() === "remote") {
     return runRemoteBash({
       codingAgent: codingAgentMode,
       command,
@@ -167,7 +183,7 @@ export async function runBash(
   }
 
   const codingWorkspace =
-    context.channel === "cli" || codingAgentMode
+    runsLocally(context) || codingAgentMode
       ? context.codingWorkspaceRoot
       : undefined;
 

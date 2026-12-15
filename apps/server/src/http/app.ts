@@ -29,12 +29,14 @@ import { registerAuditEventRoutes } from "./routes/audit-events";
 import { registerAuthRoutes } from "./routes/auth";
 import { registerAutomationWorkerSettingsRoutes } from "./routes/automation-worker-settings";
 import { registerAutomationRoutes } from "./routes/automations";
+import { registerCodeSessionRoutes } from "./routes/code-sessions";
 import { registerCodingHarnessSettingsRoutes } from "./routes/coding-harnesses";
 import {
   registerComposioOAuthRoutes,
   registerComposioRoutes,
 } from "./routes/composio";
 import { registerDataPortabilityRoutes } from "./routes/data-portability";
+import { registerGithubPullRequestRoutes } from "./routes/github-pull-requests";
 import { registerGithubRepositoryRoutes } from "./routes/github-repositories";
 import { registerGoogleMeetRoutes } from "./routes/google-meet";
 import { registerInternalAutomationRoutes } from "./routes/internal-automations";
@@ -498,6 +500,8 @@ export function createHonoApp(options: ServerOptions) {
   registerAutomationWorkerSettingsRoutes(app, options);
   registerCodingHarnessSettingsRoutes(app, options);
   registerGithubRepositoryRoutes(app);
+  registerCodeSessionRoutes(app, options);
+  registerGithubPullRequestRoutes(app);
   registerComposioRoutes(app, options);
   registerPlatformOrgRoutes(app, options);
   registerDataPortabilityRoutes(app, options);

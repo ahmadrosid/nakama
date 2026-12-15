@@ -1,3 +1,5 @@
+import type { ListCodePullRequestsParams } from "@nakama/core/contract";
+
 export const queryKeys = {
   acpAgentPresets: ["acpAgentPresets"] as const,
   acpSettings: {
@@ -46,6 +48,9 @@ export const queryKeys = {
   browserSessions: ["browserSessions"] as const,
   cerebrasModels: ["cerebrasModels"] as const,
   codeProjects: ["codeProjects"] as const,
+  codePullRequests: (params: ListCodePullRequestsParams) =>
+    ["codePullRequests", params] as const,
+  codeSessions: (projectPath: string) => ["codeSessions", projectPath] as const,
   composio: {
     profileToolkits: (profileId: string) =>
       ["composio", "profiles", profileId] as const,

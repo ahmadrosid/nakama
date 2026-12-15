@@ -325,6 +325,7 @@ import {
   resolveXaiOAuthCredentials,
 } from "../providers/xai-oauth/oauth";
 import { createAskUserQuestionTools } from "../tools/ask-user-question-tool";
+import { isDesktopCodeMode } from "../tools/bash";
 import { formatImageMentionContext } from "../tools/generate-image-tool";
 import { resolveVideoGenerationSelection } from "../tools/generate-video-tool";
 import { groupMemoryTool } from "../tools/group-memory-tool";
@@ -460,6 +461,7 @@ import type { SkillsService } from "./skills-service";
 import { SuperNakamaSessionState } from "./super-nakama-session-state";
 import { telegramManagedBotPairing } from "./telegram-managed-bot-pairing";
 import {
+  resolveCodeSessionTools,
   resolveProfileStoredTools,
   type ServerToolOverrides,
 } from "./tool-resolver";
@@ -2180,7 +2182,7 @@ export class AgentService {
     // closed chat, or one older than the page.
     const recent = new Map(
       (
-        await this.db.listSessionSummaries(owner.profileId, ["whatsapp"], {
+        await this.db.listSessionSummaries([owner.profileId], ["whatsapp"], {
           ...lookup,
           limit: MAX_WHATSAPP_CONVERSATION_SESSIONS,
         })
@@ -2233,10 +2235,14 @@ export class AgentService {
         const session =
           recent.get(sessionId) ??
           (
-            await this.db.listSessionSummaries(owner.profileId, ["whatsapp"], {
-              ...lookup,
-              sessionId,
-            })
+            await this.db.listSessionSummaries(
+              [owner.profileId],
+              ["whatsapp"],
+              {
+                ...lookup,
+                sessionId,
+              }
+            )
           )[0];
 
         if (session) {
@@ -3221,7 +3227,11 @@ export class AgentService {
     sessionId: string,
     orgId: string,
     access: ChatProfileAccess,
-    options: { localClient?: boolean } = {}
+    options: {
+      localClient?: boolean;
+      /** For a code chat: is its project still saved in Code mode? */
+      codeProjectSaved?: (root: string) => Promise<boolean>;
+    } = {}
   ): Promise<void> {
     const record = await this.getSessionRecordForOrg(sessionId, orgId);
 
@@ -3233,11 +3243,36 @@ export class AgentService {
       );
       await this.assertSessionOwner(record, access);
 
+      const isCode = record.channel === "code";
+
       // Only the local CLI can set this folder, so only it can run tools there.
-      if (options.localClient === false && record.codingWorkspaceRoot) {
+      // A code chat is the exception: an admin in desktop Code mode.
+      if (
+        options.localClient === false &&
+        record.codingWorkspaceRoot &&
+        !(isCode && access.orgRole === "admin" && isDesktopCodeMode())
+      ) {
         throw new NakamaApiError(
-          "This chat runs in a local folder. Continue it from the CLI.",
+          isCode
+            ? access.orgRole === "admin"
+              ? "Turn on Code mode in the desktop app to continue this chat."
+              : "Only admins can continue Code mode chats."
+            : "This chat runs in a local folder. Continue it from the CLI.",
           403
+        );
+      }
+
+      if (
+        isCode &&
+        options.codeProjectSaved &&
+        !(
+          record.codingWorkspaceRoot &&
+          (await options.codeProjectSaved(record.codingWorkspaceRoot))
+        )
+      ) {
+        throw new NakamaApiError(
+          "This project is gone or no longer in Code mode.",
+          409
         );
       }
     }
@@ -3589,21 +3624,45 @@ export class AgentService {
 
   async listSessions(
     orgId: string,
-    profileId: string,
+    profileIdOrDefault: string | undefined,
     channels: AgentChannel | readonly AgentChannel[],
     access: ChatProfileAccess,
     page?: { cursor?: string; limit: number },
-    query?: string
+    query?: string,
+    filter: { codingWorkspaceRoot?: string } = {}
   ): Promise<ListSessionsResponse> {
-    this.assertChatProfileAccess(
-      await this.requireProfile(orgId, profileId),
-      access
-    );
+    // A project's code chats keep the profile they started on, which may no
+    // longer be the default: list them on every profile the caller can use.
+    const profileIds = filter.codingWorkspaceRoot
+      ? (await this.db.listProfilesForOrg(orgId))
+          .filter((profile) => {
+            try {
+              this.assertChatProfileAccess(profile, access);
+
+              return true;
+            } catch (error) {
+              // Only the access check's refusal leaves a profile out.
+              if (error instanceof NakamaApiError && error.status === 403) {
+                return false;
+              }
+
+              throw error;
+            }
+          })
+          .map((profile) => profile.id)
+      : [profileIdOrDefault ?? (await this.resolveSessionProfile(orgId))];
+
+    if (!filter.codingWorkspaceRoot) {
+      this.assertChatProfileAccess(
+        await this.requireProfile(orgId, profileIds[0] ?? ""),
+        access
+      );
+    }
 
     const cursor = page?.cursor ? decodeSessionCursor(page.cursor) : undefined;
 
     const rows = await this.db.listSessionSummaries(
-      profileId,
+      profileIds,
       Array.isArray(channels) ? channels : [channels],
       {
         after: cursor,
@@ -3614,6 +3673,7 @@ export class AgentService {
         // Everyone, admins included, lists only their own chats. A caller
         // with no user has none.
         userId: access.user?.id ?? "",
+        codingWorkspaceRoot: filter.codingWorkspaceRoot,
       }
     );
 
@@ -3646,7 +3706,7 @@ export class AgentService {
     }
 
     const [session] = await this.db.listSessionSummaries(
-      record.profileId,
+      [record.profileId],
       [record.channel],
       { sessionId }
     );
@@ -5612,10 +5672,11 @@ export class AgentService {
       meta
     );
 
-    // Both change the chat itself, so open chats are rebuilt.
+    // These change the chat itself, so open chats are rebuilt.
     if (
       request.model !== undefined ||
-      request.platformToolsEnabled !== undefined
+      request.platformToolsEnabled !== undefined ||
+      request.thinkingEffort !== undefined
     ) {
       await this.sessions.invalidateProfile(profileId);
     }
@@ -6798,6 +6859,23 @@ export class AgentService {
     return profile;
   }
 
+  /**
+   * A code chat's project folder and profile, after the same access check as
+   * any chat. Null for a missing session or one that is not a code chat.
+   */
+  async getCodeSession(
+    sessionId: string,
+    orgId: string,
+    access: ChatProfileAccess
+  ): Promise<{ profileId: string; root: string } | null> {
+    await this.assertSessionProfileAccess(sessionId, orgId, access);
+    const record = await this.getSessionRecordForOrg(sessionId, orgId);
+
+    return record?.channel === "code" && record.codingWorkspaceRoot
+      ? { profileId: record.profileId, root: record.codingWorkspaceRoot }
+      : null;
+  }
+
   private async resolveSessionProfile(
     orgId: string,
     profileId?: string
@@ -7347,6 +7425,14 @@ export class AgentService {
         ? codingWorkspaceRoot
         : undefined;
 
+    // A code chat must never fall back to the profile folder.
+    if (channel === "code" && !codingRoot) {
+      throw new NakamaApiError(
+        "This project folder is gone. Add it to Code mode again.",
+        409
+      );
+    }
+
     // The kind decides the platform tools and prompt lines: a child chat gets
     // the in-memory sub-agent's limits, a cognito chat no skill_manage.
     const policy = turnPolicy(kind, channel);
@@ -7360,14 +7446,21 @@ export class AgentService {
         ? "member"
         : orgRole;
 
-    let tools = await this.resolveProfileTools(profile, kind, {
-      actorRole:
-        pluginOrgRole === "admin" || pluginOrgRole === "member"
-          ? pluginOrgRole
-          : undefined,
-      channel,
-      userId,
-    });
+    let tools =
+      channel === "code"
+        ? resolveCodeSessionTools(
+            this.db,
+            this.userConfig,
+            this.orgService ?? undefined
+          )
+        : await this.resolveProfileTools(profile, kind, {
+            actorRole:
+              pluginOrgRole === "admin" || pluginOrgRole === "member"
+                ? pluginOrgRole
+                : undefined,
+            channel,
+            userId,
+          });
 
     // Part of the "no tools" contract: session-history and channel-artifact
     // helpers are also platform groups, so a profile that resolved to zero
@@ -7431,7 +7524,10 @@ export class AgentService {
       undefined,
       {
         ...workspaceThinking,
-        effort: record.thinkingEffort ?? workspaceThinking.effort,
+        effort:
+          record.thinkingEffort ??
+          profile.thinkingEffort ??
+          workspaceThinking.effort,
       },
       sessionId
     );

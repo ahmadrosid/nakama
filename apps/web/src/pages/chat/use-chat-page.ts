@@ -88,6 +88,7 @@ import {
 } from "@/lib/chat-stream-resume";
 import { client, formatError } from "@/lib/client";
 import { createClientId } from "@/lib/client-id";
+import { takeCodeTask } from "@/lib/code-mode";
 import {
   decodeModelSelection,
   knownModelSelection,
@@ -563,6 +564,7 @@ export function useChatPage() {
     models: models?.models,
     profileId: profileId || null,
     profileModel: activeProfile?.model,
+    profileThinkingEffort: activeProfile?.thinkingEffort,
     readOnlySession,
     saveThinkingPending: saveThinkingSettingsMutation.isPending,
     sessionId: session?.id ?? null,
@@ -818,9 +820,14 @@ export function useChatPage() {
         return;
       }
 
-      // An admin's pick stays the install default. Everyone else, or a chat
-      // that already has its own effort, changes only this chat.
-      if (canManageInstallSettings && sessionThinkingEffort === null) {
+      // An admin's pick stays the install default. Everyone else, a chat that
+      // already has its own effort, or an agent with its own effort changes
+      // only this chat.
+      if (
+        canManageInstallSettings &&
+        sessionThinkingEffort === null &&
+        !activeProfile?.thinkingEffort
+      ) {
         void saveThinkingSettingsMutation
           .mutateAsync(buildThinkingSettingsPayload(effort))
           .catch((err) => {
@@ -856,6 +863,7 @@ export function useChatPage() {
     [
       composer.setAcpEffort,
       acpProfile,
+      activeProfile?.thinkingEffort,
       canManageInstallSettings,
       profileId,
       savedThinkingEffort,
@@ -1143,6 +1151,19 @@ export function useChatPage() {
           return;
         }
 
+        // A new code chat that did not load: put its first task back in the
+        // composer, so the user can send it once the chat is there.
+        const codeTask = takeCodeTask(sessionId);
+
+        if (codeTask) {
+          setComposerEntry((current) => ({
+            initialInput: codeTask,
+            placeholder: current.placeholder,
+            revision: current.revision + 1,
+            scopeKey: composerDraftKey,
+          }));
+        }
+
         setError(formatError(err));
       } finally {
         if (isCurrentLoad()) {
@@ -1160,6 +1181,7 @@ export function useChatPage() {
       }
     },
     [
+      composerDraftKey,
       navigate,
       notifyTurnDone,
       profileId,
@@ -1167,6 +1189,7 @@ export function useChatPage() {
       releaseActiveStream,
       reloadStoppedTurn,
       resetTurn,
+      setComposerEntry,
       setProfileId,
       setTurn,
       syncChatUrl,
@@ -1808,7 +1831,10 @@ export function useChatPage() {
         // The sessions list still wants the new title and preview, but nothing
         // else here belongs to a detached turn: the page has moved on and
         // releaseActiveStream already cleared the flags and the queue.
-        void invalidateQueries(queryClient, queryKeys.sessions(profileId));
+        // Code chats have their own list, in the Code mode sidebar.
+        void invalidateQueries(queryClient, queryKeys.sessions(profileId), [
+          "codeSessions",
+        ]);
         // A turn can remove an artifact owned by any profile.
         void invalidateQueries(queryClient, ["artifacts"]);
         // A turn's first automation turns the profile's automations on.
@@ -1939,6 +1965,36 @@ export function useChatPage() {
     );
     void executeSend(next.text, next.files, next.options, next);
   }, [executeSend, readOnlySession, turn]);
+
+  // Code mode opens a new code chat with its first task queued for it. It is
+  // taken only once the chat is on the page and idle, so the send goes out at
+  // once: a send that queues behind a load is dropped if the load fails.
+  useEffect(() => {
+    if (
+      !routeSession ||
+      session?.id !== routeSession.sessionId ||
+      turn.kind !== "idle" ||
+      readOnlySession ||
+      !profileId
+    ) {
+      return;
+    }
+
+    // Taking it removes it, so a rerun does not send it twice. A failed send
+    // shows its error on the page.
+    const codeTask = takeCodeTask(routeSession.sessionId);
+
+    if (codeTask) {
+      void sendMessage(codeTask);
+    }
+  }, [
+    profileId,
+    readOnlySession,
+    routeSession,
+    sendMessage,
+    session?.id,
+    turn.kind,
+  ]);
 
   // A new chat opened with send=1 sends its draft once its profile is active.
   useEffect(() => {

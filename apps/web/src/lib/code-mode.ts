@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 
 type AppMode = "agent" | "code";
 
@@ -112,6 +112,42 @@ export function selectCodeProject(path: string) {
   notify();
 }
 
+export function isMacPlatform(): boolean {
+  return navigator.userAgent.includes("Mac");
+}
+
+export function useModeShortcut() {
+  useEffect(() => {
+    if (!isCodeModeAvailable()) {
+      return;
+    }
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      const primary = isMacPlatform()
+        ? event.metaKey && !event.ctrlKey
+        : event.ctrlKey && !event.metaKey;
+
+      // An editor or field that handles the key itself calls preventDefault.
+      if (
+        event.defaultPrevented ||
+        event.key.toLowerCase() !== "j" ||
+        !primary ||
+        event.altKey ||
+        event.shiftKey
+      ) {
+        return;
+      }
+
+      event.preventDefault();
+      setAppMode(readAppMode() === "code" ? "agent" : "code");
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+}
+
 function subscribe(listener: () => void) {
   listeners.add(listener);
 
@@ -129,4 +165,37 @@ export function useAppMode() {
 /** The path of the project picked last. It can name a project that is gone. */
 export function useSelectedCodeProject() {
   return useSyncExternalStore(subscribe, readCodeProject);
+}
+
+// A new code chat's first task, by session id, until the chat page sends it
+// or puts it back in its composer. Session storage keeps it over a reload.
+const CODE_TASK_KEY_PREFIX = "nakama-code-task:";
+
+// Keeps tasks for this visit when storage is unavailable.
+const codeTasks = new Map<string, string>();
+
+export function queueCodeTask(sessionId: string, task: string) {
+  codeTasks.set(sessionId, task);
+
+  try {
+    sessionStorage.setItem(`${CODE_TASK_KEY_PREFIX}${sessionId}`, task);
+  } catch {
+    // Private mode or a full quota: `codeTasks` keeps it for this visit.
+  }
+}
+
+export function takeCodeTask(sessionId: string): string | undefined {
+  let stored: string | null = null;
+
+  try {
+    stored = sessionStorage.getItem(`${CODE_TASK_KEY_PREFIX}${sessionId}`);
+    sessionStorage.removeItem(`${CODE_TASK_KEY_PREFIX}${sessionId}`);
+  } catch {
+    // Storage is unavailable: `codeTasks` holds the task.
+  }
+
+  const task = codeTasks.get(sessionId) ?? stored ?? undefined;
+  codeTasks.delete(sessionId);
+
+  return task;
 }

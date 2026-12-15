@@ -1,38 +1,31 @@
 import { Button } from "@nakama/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@nakama/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nakama/ui/tooltip";
 import { cn } from "@nakama/ui/utils";
 import { useQuery } from "@tanstack/react-query";
 import {
-  Add01Icon,
-  Alert02Icon,
   ArrowRight01Icon,
-  ArrowUp02Icon,
+  CommandIcon,
   FilterHorizontalIcon,
-  FourFinger03Icon,
-  GitPullRequestIcon,
   Message01Icon,
   PencilEdit02Icon,
   Search01Icon,
-  SecurityCheckIcon,
   SidebarLeftIcon,
   SourceCodeIcon,
-  Tick02Icon,
 } from "hugeicons-react";
-import { type ReactElement, useState } from "react";
+import type { ReactElement } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { AddProjectButton } from "@/components/CodeModeAddProject";
 import { CodeModeProjectMenu } from "@/components/CodeModeProjectMenu";
 import { SidebarUserMenu } from "@/components/SidebarUserMenu";
 import { useTheme } from "@/context/use-theme";
 import { useSidebarCollapsed } from "@/hooks/use-sidebar-collapsed";
-import { client } from "@/lib/client";
-import { useAppMode, useSelectedCodeProject } from "@/lib/code-mode";
+import { buildChatPath } from "@/lib/chat-history";
+import { client, formatError } from "@/lib/client";
+import {
+  isMacPlatform,
+  useAppMode,
+  useSelectedCodeProject,
+} from "@/lib/code-mode";
 import {
   findNavItem,
   PAGE_PATHS,
@@ -47,10 +40,10 @@ const MODES = [
   { icon: SourceCodeIcon, label: "Code mode", mode: "code" },
 ] as const;
 
-const CODE_NAV_PAGES: PageId[] = ["automations", "customize"];
+const CODE_NAV_PAGES: PageId[] = ["pull-requests", "automations", "customize"];
 
 /** The saved projects, and the picked one or else the first. */
-function useCodeProjects() {
+export function useCodeProjects() {
   const query = useQuery({
     queryFn: () => client.listCodeProjects(),
     queryKey: queryKeys.codeProjects,
@@ -64,7 +57,88 @@ function useCodeProjects() {
     projects[0] ??
     null;
 
-  return { active, failed: query.isError, projects };
+  return {
+    active,
+    failed: query.isError,
+    loading: query.isPending,
+    projects,
+    retry: query.refetch,
+  };
+}
+
+// Titles come after a chat's first turn, so the list checks back now and then.
+const CODE_SESSIONS_REFRESH_MS = 15_000;
+
+/** The project's code chats, newest first. */
+function CodeSessionList({ projectPath }: { projectPath: string }) {
+  const { pathname } = useLocation();
+
+  const query = useQuery({
+    queryFn: () => client.listCodeSessions(projectPath),
+    queryKey: queryKeys.codeSessions(projectPath),
+    refetchInterval: CODE_SESSIONS_REFRESH_MS,
+  });
+
+  if (query.isError) {
+    return (
+      <p className="px-2 py-1.5 text-destructive text-xs">
+        {formatError(query.error)}
+      </p>
+    );
+  }
+
+  const sessions = query.data?.sessions ?? [];
+
+  if (sessions.length === 0) {
+    return (
+      <p className="px-2 py-1.5 text-muted-foreground text-xs">
+        {query.isPending ? "Loading…" : "No sessions yet"}
+      </p>
+    );
+  }
+
+  return (
+    <ul className="flex min-h-0 flex-1 flex-col gap-px overflow-y-auto px-2">
+      {sessions.map((session) => {
+        const href = buildChatPath(session.profileId, session.id);
+
+        return (
+          <li key={session.id}>
+            <Link
+              aria-current={pathname === href ? "page" : undefined}
+              className={cn(
+                "block truncate rounded-md px-2 py-1.5 text-[13px] text-foreground hover:bg-muted/60",
+                pathname === href && "bg-muted"
+              )}
+              to={href}
+            >
+              {session.title || session.preview || "New session"}
+            </Link>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+const SHORTCUT_KEY_CLASS =
+  "flex h-4 min-w-4 items-center justify-center rounded-sm bg-background/20 px-1 font-sans text-2xs text-background";
+
+function ModeShortcutKeys() {
+  return (
+    <span className="flex items-center gap-0.5">
+      <kbd className={SHORTCUT_KEY_CLASS} data-slot="kbd">
+        {isMacPlatform() ? (
+          <CommandIcon aria-label="Command" className="size-3" />
+        ) : (
+          "Ctrl"
+        )}
+      </kbd>
+      <kbd className={SHORTCUT_KEY_CLASS} data-slot="kbd">
+        J
+      </kbd>
+    </span>
+  );
 }
 
 /** Switches the sidebar between agent and code mode. */
@@ -81,6 +155,7 @@ export function ModeSwitch() {
             <TooltipTrigger
               render={
                 <button
+                  aria-keyshortcuts={isMacPlatform() ? "Meta+J" : "Control+J"}
                   aria-label={option.label}
                   aria-pressed={active}
                   className={cn(
@@ -102,6 +177,7 @@ export function ModeSwitch() {
             />
             <TooltipContent side="bottom" sideOffset={6}>
               {option.label}
+              {active ? null : <ModeShortcutKeys />}
             </TooltipContent>
           </Tooltip>
         );
@@ -217,7 +293,7 @@ export function CodeModeSidebar() {
           newSession
         ) : (
           <>
-            {/* Sessions are not built yet, so search and filter stay off. */}
+            {/* Search and filter are not built yet, so they stay off. */}
             <div className="flex shrink-0 items-center gap-1.5 px-2 pb-1">
               <label className="flex h-7 min-w-0 flex-1 items-center gap-2 text-muted-foreground">
                 <Search01Icon
@@ -253,9 +329,13 @@ export function CodeModeSidebar() {
                 {newSession}
               </div>
             </div>
-            <p className="px-2 py-1.5 text-muted-foreground text-xs">
-              No sessions yet
-            </p>
+            {active ? (
+              <CodeSessionList projectPath={active.absolutePath} />
+            ) : (
+              <p className="px-2 py-1.5 text-muted-foreground text-xs">
+                No sessions yet
+              </p>
+            )}
           </>
         )}
       </nav>
@@ -272,23 +352,6 @@ export function CodeModeSidebar() {
             collapsed ? "flex-col" : "ml-auto"
           )}
         >
-          <IconAction label="Pull requests" side={tooltipSide}>
-            {/* Pull requests are not built yet. */}
-            <Button
-              aria-label="Pull requests"
-              className="text-muted-foreground"
-              disabled
-              size="icon-sm"
-              type="button"
-              variant="ghost"
-            >
-              <GitPullRequestIcon
-                aria-hidden
-                className="size-4"
-                strokeWidth={1.75}
-              />
-            </Button>
-          </IconAction>
           {CODE_NAV_PAGES.map((pageId) => {
             const item = findNavItem(pageId);
 
@@ -322,171 +385,5 @@ export function CodeModeSidebar() {
         </div>
       </div>
     </aside>
-  );
-}
-
-const COMPOSER_PICKER_CLASS =
-  "flex h-7 items-center gap-1.5 rounded-full px-2 font-medium text-[13px] text-foreground disabled:opacity-50";
-
-const PERMISSIONS = [
-  {
-    description: "Nakama asks before it edits files or runs commands.",
-    icon: FourFinger03Icon,
-    label: "Ask",
-    mode: "ask",
-    title: "Ask for approval",
-  },
-  {
-    description: "A reviewer checks each action and approves the safe ones.",
-    icon: SecurityCheckIcon,
-    label: "Auto",
-    mode: "auto",
-    title: "Approve for me",
-  },
-  {
-    description:
-      "Nakama runs everything without asking. Use it only in a trusted repo.",
-    icon: Alert02Icon,
-    label: "Full access",
-    mode: "full",
-    title: "Full access",
-  },
-] as const;
-
-type PermissionMode = (typeof PERMISSIONS)[number]["mode"];
-
-/** Picks how much the session may do without asking. It starts at Ask. */
-function PermissionPicker() {
-  const [mode, setMode] = useState<PermissionMode>("ask");
-
-  const current =
-    PERMISSIONS.find((option) => option.mode === mode) ?? PERMISSIONS[0];
-
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <button
-            aria-label={`Permissions: ${current.title}`}
-            className={cn(
-              COMPOSER_PICKER_CLASS,
-              "transition-colors hover:bg-muted/60 data-popup-open:bg-muted/60",
-              mode === "full" && "text-destructive"
-            )}
-            type="button"
-          />
-        }
-      >
-        <current.icon aria-hidden className="size-3.5" strokeWidth={1.75} />
-        {current.label}
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-85" side="top">
-        {PERMISSIONS.map((option) => {
-          const selected = option.mode === mode;
-
-          return (
-            <DropdownMenuItem
-              className={cn(
-                "items-start gap-2.5 px-2 py-1.5",
-                selected && "bg-muted"
-              )}
-              key={option.mode}
-              onClick={() => setMode(option.mode)}
-            >
-              <span
-                className={cn(
-                  "mt-px flex size-7 shrink-0 items-center justify-center rounded-md",
-                  option.mode === "full"
-                    ? "bg-destructive/10 text-destructive"
-                    : "bg-muted text-foreground"
-                )}
-              >
-                <option.icon
-                  aria-hidden
-                  className="size-4"
-                  strokeWidth={1.75}
-                />
-              </span>
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span className="font-medium text-[13px] text-foreground leading-5">
-                  {option.title}
-                </span>
-                <span className="text-muted-foreground text-xs leading-4">
-                  {option.description}
-                </span>
-              </span>
-              {selected ? (
-                <Tick02Icon
-                  aria-hidden
-                  className="mt-[3px] size-3.5 text-foreground"
-                  strokeWidth={1.75}
-                />
-              ) : null}
-            </DropdownMenuItem>
-          );
-        })}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
-
-/**
- * Code mode new session. Sending and the model picker are not built yet, so
- * they stay disabled.
- */
-export function CodeModeNewSession() {
-  const { active } = useCodeProjects();
-  const [task, setTask] = useState("");
-
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <header className="app-shell-header hidden px-4 sm:flex">
-        <h1 className="min-w-0 truncate px-1 font-semibold text-[15px] text-foreground tracking-tight">
-          New session
-        </h1>
-      </header>
-      <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-4 pb-16 sm:px-8">
-        <h2 className="mb-6 text-center font-semibold text-[28px] text-foreground tracking-tight">
-          What should we work on?
-        </h2>
-        <div className="flex w-full max-w-160 flex-col gap-2 rounded-[14px] border border-border bg-background px-3 pt-2.5 pb-2 shadow-xs">
-          <textarea
-            aria-label="Task"
-            className="field-sizing-content max-h-60 min-h-10 w-full resize-none bg-transparent text-foreground text-sm leading-normal outline-none placeholder:text-muted-foreground"
-            onChange={(event) => setTask(event.target.value)}
-            placeholder={
-              active ? `What should ${active.name} build?` : "Describe a task"
-            }
-            value={task}
-          />
-          <div className="flex items-center gap-1.5">
-            <Button
-              aria-label="Attach files"
-              className="-ml-1 text-muted-foreground"
-              disabled
-              size="icon-sm"
-              title="Attach files"
-              type="button"
-              variant="ghost"
-            >
-              <Add01Icon aria-hidden className="size-3.5" />
-            </Button>
-            <button className={COMPOSER_PICKER_CLASS} disabled type="button">
-              Model
-            </button>
-            <PermissionPicker />
-            <button
-              aria-label="Start session"
-              className="ml-auto flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground disabled:opacity-50"
-              disabled
-              title="Start session"
-              type="button"
-            >
-              <ArrowUp02Icon aria-hidden className="size-3.5" />
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
   );
 }
