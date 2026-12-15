@@ -3,8 +3,15 @@
 import { cn } from "@nakama/ui/utils";
 import { cjk } from "@streamdown/cjk";
 import { code } from "@streamdown/code";
-import { math } from "@streamdown/math";
-import { type ComponentProps, type HTMLAttributes, memo } from "react";
+import type { MathPlugin } from "@streamdown/math";
+import {
+  type ComponentProps,
+  type HTMLAttributes,
+  memo,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import {
   type Components,
   defaultUrlTransform,
@@ -88,7 +95,50 @@ const lazyMermaidPlugin = createLazyMermaidPlugin(
   () => import("@streamdown/mermaid")
 );
 
-const streamdownPlugins = { cjk, code, math, mermaid: lazyMermaidPlugin };
+const streamdownPlugins = { cjk, code, mermaid: lazyMermaidPlugin };
+
+/**
+ * KaTeX is about 86 KB gzip. It joins the plugin set only for a message that
+ * can hold math, so a chat without formulas never pays for it.
+ *
+ * Inline `$x$` is on (`singleDollarTextMath`), which is how the platform writes
+ * math in chat. The pair must be closed on the same line with no space just
+ * inside it, so a price like `$5` and a line of `$5 and $10` stay text.
+ */
+const MATH_DELIMITER = /\$\$|\\\(|\\\[|\$(?!\s)[^$\n]{1,200}?(?<!\s)\$/;
+
+function useMathPlugin(children: string | undefined): MathPlugin | null {
+  const [plugin, setPlugin] = useState<MathPlugin | null>(null);
+  const wantsMath = children !== undefined && MATH_DELIMITER.test(children);
+
+  useEffect(() => {
+    if (!(wantsMath && !plugin)) {
+      return;
+    }
+
+    let cancelled = false;
+
+    const load = async () => {
+      try {
+        const { createMathPlugin } = await import("@streamdown/math");
+
+        if (!cancelled) {
+          setPlugin(createMathPlugin({ singleDollarTextMath: true }));
+        }
+      } catch {
+        // KaTeX is optional: without it the formula stays as source text.
+      }
+    };
+
+    void load();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [plugin, wantsMath]);
+
+  return plugin;
+}
 
 function renderExternalLinkSafetyModal(props: LinkSafetyModalProps) {
   return <ExternalLinkSafetyModal {...props} />;
@@ -144,7 +194,8 @@ function messageResponseBodyPropsEqual(
     prevProps.isAnimating === nextProps.isAnimating &&
     prevProps.shikiTheme === nextProps.shikiTheme &&
     prevProps.linkSafety === nextProps.linkSafety &&
-    prevProps.components === nextProps.components
+    prevProps.components === nextProps.components &&
+    prevProps.plugins === nextProps.plugins
   );
 }
 
@@ -152,6 +203,17 @@ MessageResponseBody.displayName = "MessageResponseBody";
 
 export function MessageResponse(props: MessageResponseProps) {
   const { resolvedTheme } = useTheme();
+  const mathPlugin = useMathPlugin(props.children);
+
+  const plugins = useMemo(() => {
+    if (props.plugins) {
+      return props.plugins;
+    }
+
+    return mathPlugin
+      ? { ...streamdownPlugins, math: mathPlugin }
+      : streamdownPlugins;
+  }, [mathPlugin, props.plugins]);
 
   const shikiTheme =
     props.shikiTheme ??
@@ -159,5 +221,7 @@ export function MessageResponse(props: MessageResponseProps) {
       ? (["github-dark", "github-dark"] as const)
       : (["github-light", "github-light"] as const));
 
-  return <MessageResponseBody {...props} shikiTheme={shikiTheme} />;
+  return (
+    <MessageResponseBody {...props} plugins={plugins} shikiTheme={shikiTheme} />
+  );
 }

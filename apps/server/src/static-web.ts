@@ -58,6 +58,7 @@ export function tryServeStaticWeb(
 
   const url = new URL(request.url);
   const pathname = url.pathname;
+  const encoding = request.headers.get("Accept-Encoding");
 
   if (isApiPath(pathname)) {
     return null;
@@ -79,14 +80,14 @@ export function tryServeStaticWeb(
       const indexPath = resolveDistFile(distDir, "index.html");
 
       if (indexPath) {
-        return fileResponse(indexPath, request.method, pathname);
+        return fileResponse(indexPath, request.method, pathname, encoding);
       }
     }
 
     return null;
   }
 
-  return fileResponse(filePath, request.method, pathname);
+  return fileResponse(filePath, request.method, pathname, encoding);
 }
 
 function isApiPath(pathname: string): boolean {
@@ -134,20 +135,73 @@ function cacheControlFor(pathname: string, extension: string): string {
 function fileResponse(
   filePath: string,
   method: string,
-  pathname: string
+  pathname: string,
+  acceptEncoding: string | null
 ): Response {
   const file = Bun.file(filePath);
   const extension = filePath.slice(filePath.lastIndexOf(".")).toLowerCase();
   const contentType = CONTENT_TYPES.get(extension) ?? file.type;
 
-  const headers = {
+  const variant = pickEncoding(filePath, acceptEncoding);
+
+  const headers = new Headers({
     "Cache-Control": cacheControlFor(pathname, extension),
     "Content-Type": contentType,
-  };
+    // Caches must key on the encoding, or a gzip payload reaches a client that
+    // never asked for it.
+    Vary: "Accept-Encoding",
+  });
+
+  if (variant) {
+    headers.set("Content-Encoding", variant.encoding);
+  }
 
   if (method === "HEAD") {
     return new Response(null, { headers });
   }
 
-  return new Response(file, { headers });
+  return new Response(variant ? Bun.file(variant.path) : file, { headers });
+}
+
+/**
+ * `bun run build` leaves `.br` and `.gz` next to each text asset, so a request
+ * costs a file read instead of a compression pass.
+ */
+function pickEncoding(
+  filePath: string,
+  acceptEncoding: string | null
+): { encoding: string; path: string } | null {
+  if (!acceptEncoding) {
+    return null;
+  }
+
+  const accepted = new Map(
+    acceptEncoding.split(",").map((part) => {
+      const [name, ...params] = part.trim().toLowerCase().split(";");
+
+      const quality = params
+        .map((param) => param.trim())
+        .find((param) => param.startsWith("q="));
+
+      const q = quality ? Number.parseFloat(quality.slice(2)) : 1;
+
+      return [name.trim(), Number.isFinite(q) ? q : 1] as const;
+    })
+  );
+
+  for (const encoding of ["br", "gzip"] as const) {
+    const q = accepted.get(encoding) ?? accepted.get("*");
+
+    if (q === undefined || q <= 0) {
+      continue;
+    }
+
+    const candidate = `${filePath}.${encoding === "br" ? "br" : "gz"}`;
+
+    if (existsSync(candidate)) {
+      return { encoding, path: candidate };
+    }
+  }
+
+  return null;
 }

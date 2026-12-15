@@ -5,6 +5,7 @@
 import { readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { brotliCompressSync, constants, gzipSync } from "node:zlib";
 import { zipSync } from "fflate";
 import {
   buildVersion,
@@ -86,6 +87,67 @@ async function typeCheckWorker(): Promise<void> {
   }
 }
 
+/** Text the server can send compressed; anything else is already compressed. */
+const PRECOMPRESS_EXTENSIONS = new Set([
+  ".css",
+  ".html",
+  ".js",
+  ".json",
+  ".svg",
+  ".txt",
+  ".webmanifest",
+  ".xml",
+]);
+
+/** Below this, `Content-Encoding` costs more than it saves. */
+const PRECOMPRESS_MIN_BYTES = 1024;
+
+/**
+ * Writes `.br` and `.gz` next to every text asset, so the server sends bytes
+ * that are already compressed instead of spending CPU per request. The service
+ * worker's precache list comes from the manifest, so these files are not
+ * mistaken for build output.
+ */
+async function precompressDist(dir: string): Promise<void> {
+  let raw = 0;
+  let brotli = 0;
+  let files = 0;
+
+  for (const entry of await readdir(dir, { recursive: true })) {
+    const filePath = join(dir, entry);
+    const dot = filePath.lastIndexOf(".");
+
+    if (dot === -1 || !PRECOMPRESS_EXTENSIONS.has(filePath.slice(dot))) {
+      continue;
+    }
+
+    const bytes = await readFile(filePath);
+
+    if (bytes.byteLength < PRECOMPRESS_MIN_BYTES) {
+      continue;
+    }
+
+    const br = brotliCompressSync(bytes, {
+      params: { [constants.BROTLI_PARAM_QUALITY]: 11 },
+    });
+
+    await Promise.all([
+      writeFile(`${filePath}.br`, br),
+      writeFile(`${filePath}.gz`, gzipSync(bytes, { level: 9 })),
+    ]);
+
+    raw += bytes.byteLength;
+    brotli += br.byteLength;
+    files += 1;
+  }
+
+  if (files > 0) {
+    console.log(
+      `build-sw: precompressed ${files} files, ${(raw / 1024).toFixed(0)} KB -> ${(brotli / 1024).toFixed(0)} KB brotli.`
+    );
+  }
+}
+
 // Ship the unpacked Chrome extension independently of the retired plugin workspace.
 const extensionDir = join(webRoot, "public/google-meet-extension");
 
@@ -103,3 +165,5 @@ await writeFile(
   join(distDir, "google-meet-extension.zip"),
   zipSync(extensionFiles)
 );
+
+await precompressDist(distDir);

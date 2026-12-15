@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { brotliCompressSync, brotliDecompressSync, gzipSync } from "node:zlib";
 import { tryServeStaticWeb } from "./static-web";
 
 function createDist(): string {
@@ -97,5 +98,58 @@ describe("tryServeStaticWeb", () => {
     );
     expect(response?.headers.get("Cache-Control")).toBe("no-cache");
     expect(await response?.text()).toBe("");
+  });
+
+  test("sends the precompressed asset a client accepts", async () => {
+    const distDir = createDist();
+    const raw = "export const value = 1;".repeat(64);
+    writeFileSync(join(distDir, "assets", "chunk-def456.js"), raw);
+    writeFileSync(
+      join(distDir, "assets", "chunk-def456.js.br"),
+      brotliCompressSync(raw)
+    );
+    writeFileSync(join(distDir, "assets", "chunk-def456.js.gz"), gzipSync(raw));
+
+    const response = tryServeStaticWeb(
+      new Request("http://localhost:4310/assets/chunk-def456.js", {
+        headers: { "Accept-Encoding": "br, gzip" },
+      }),
+      distDir
+    );
+
+    expect(response?.headers.get("Content-Encoding")).toBe("br");
+    expect(response?.headers.get("Vary")).toBe("Accept-Encoding");
+    expect(response?.headers.get("Cache-Control")).toBe(
+      "public, max-age=31536000, immutable"
+    );
+
+    const decoded = brotliDecompressSync(
+      Buffer.from(await response!.arrayBuffer())
+    ).toString();
+
+    expect(decoded).toBe(raw);
+  });
+
+  test("falls back to the identity asset when nothing is accepted", async () => {
+    const distDir = createDist();
+    const raw = "export const value = 1;".repeat(64);
+    writeFileSync(join(distDir, "assets", "chunk-def456.js"), raw);
+    writeFileSync(
+      join(distDir, "assets", "chunk-def456.js.br"),
+      brotliCompressSync(raw)
+    );
+
+    for (const acceptEncoding of [null, "identity", "br;q=0, gzip;q=0"]) {
+      const response = tryServeStaticWeb(
+        new Request("http://localhost:4310/assets/chunk-def456.js", {
+          headers: acceptEncoding ? { "Accept-Encoding": acceptEncoding } : {},
+        }),
+        distDir
+      );
+
+      expect(response?.headers.get("Content-Encoding")).toBeNull();
+      expect(response?.headers.get("Vary")).toBe("Accept-Encoding");
+      expect(await response?.text()).toBe(raw);
+    }
   });
 });
