@@ -69,6 +69,15 @@ test("a new desktop install makes its first person and signs them in", async () 
   });
 });
 
+test("a new desktop install names its organization Personal", async () => {
+  const { ask, databaseAdapter, whoAmI } = await setup();
+
+  const { orgId } = await (await whoAmI(await ask())).json();
+  const organization = await databaseAdapter.getOrganizationById(orgId);
+
+  expect(organization).toMatchObject({ name: "Personal", slug: "personal" });
+});
+
 test("the next launch signs the same person in and makes nobody new", async () => {
   const { ask, databaseAdapter, whoAmI } = await setup();
 
