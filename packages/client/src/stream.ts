@@ -25,7 +25,7 @@ const TURN_CONFLICT_RETRY_MS = 3000;
 
 const TURN_CONFLICT_POLL_MS = 150;
 
-export function isActiveTurnConflict(error: Error | string): boolean {
+function isActiveTurnConflict(error: Error | string): boolean {
   return (
     error instanceof Error && error.message.includes("already in progress")
   );

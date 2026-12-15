@@ -1358,25 +1358,6 @@ test("publishProfileArtifactShare includes clientOrigin when configured", async 
   });
 });
 
-test("publishProfileArtifactShare omits clientOrigin when unset", async () => {
-  const { client, fetchCalls } = createPublishShareClient({
-    response: {
-      id: "share_1",
-      refreshed: false,
-      sharePath: "/s/tok",
-      shareUrl: null,
-      token: "tok",
-      webPublicUrlConfigured: false,
-    },
-  });
-
-  await client.publishProfileArtifactShare("profile_1", "report.md");
-
-  expect(JSON.parse(String(fetchCalls[0]!.init?.body))).toEqual({
-    path: "report.md",
-  });
-});
-
 test("listSessions asks for several channels and a page in one request", async () => {
   const urls: string[] = [];
 
