@@ -1,5 +1,8 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
-import type { GithubAccountResponse } from "@nakama/core/contract";
+import type {
+  GithubAccountResponse,
+  ProviderInstanceSummary,
+} from "@nakama/core/contract";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -34,24 +37,26 @@ async function waitFor<T>(find: () => T | null | undefined): Promise<T> {
   throw new Error("Element not found");
 }
 
-async function renderSettings(account: GithubAccountResponse) {
+const DEEPSEEK: ProviderInstanceSummary = {
+  createdAt: "2026-12-01T00:00:00Z",
+  hasApiKey: true,
+  id: "provider_1",
+  label: "DeepSeek",
+  modelCount: 4,
+  type: "deepseek",
+};
+
+async function renderSettings(
+  account: GithubAccountResponse,
+  providers: ProviderInstanceSummary[] = [DEEPSEEK]
+) {
   const accountSpy = spyOn(client, "getGithubAccount").mockResolvedValue(
     account
   );
 
-  // One provider: with none, the page shows the setup form instead.
   const providersSpy = spyOn(client, "listProviders").mockResolvedValue({
-    defaultProviderId: "provider_1",
-    providers: [
-      {
-        createdAt: "2026-12-01T00:00:00Z",
-        hasApiKey: true,
-        id: "provider_1",
-        label: "DeepSeek",
-        modelCount: 4,
-        type: "deepseek",
-      },
-    ],
+    defaultProviderId: providers[0]?.id ?? null,
+    providers,
   });
 
   const modelsSpy = spyOn(client, "getModels").mockResolvedValue({
@@ -84,7 +89,7 @@ async function renderSettings(account: GithubAccountResponse) {
       >
         <AuthContext.Provider
           value={
-            /* SAFETY: The closed Add provider form reads only isAuthenticated. */
+            /* SAFETY: The Add provider form reads only isAuthenticated before a submit. */
             { isAuthenticated: false } as AuthContextValue
           }
         >
@@ -132,4 +137,21 @@ test("the GitHub CLI row shows no account when gh is signed out", async () => {
   await waitFor(() => githubRow(container)?.querySelector(".bg-destructive"));
 
   expect(githubRow(container)?.querySelector(".bg-emerald-500")).toBeNull();
+});
+
+test("Add provider opens its dialog when no provider is saved yet", async () => {
+  const { container } = await renderSettings(
+    { login: "acme-dev", status: "ready" },
+    []
+  );
+
+  const addButton = await waitFor(() =>
+    [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+      (button) => button.textContent?.trim() === "Add provider"
+    )
+  );
+
+  await act(async () => addButton.click());
+
+  await waitFor(() => document.querySelector('[role="dialog"]'));
 });
