@@ -7,6 +7,7 @@ import {
   type CodeProject,
   type CodeProjectResponse,
   type CodeProjectsResponse,
+  type GithubAccountResponse,
   type GithubRepositoriesResponse,
   getUserConfigDir,
   NakamaApiError,
@@ -73,7 +74,8 @@ const repositoriesSchema = z.array(
   })
 );
 
-function runGh(args: string[]) {
+/** `failure` is the message a member sees when `gh` fails for another reason. */
+function runGh(args: string[], failure: string) {
   return new Promise<
     | { kind: "ok"; stdout: string }
     | { kind: "missing" }
@@ -100,7 +102,11 @@ function runGh(args: string[]) {
 
         if (code === "ENOENT") {
           resolve({ kind: "missing" });
-        } else if (code === GH_AUTH_EXIT_CODE) {
+        } else if (
+          code === GH_AUTH_EXIT_CODE ||
+          // A revoked or expired token: `gh api` exits 1 with HTTP 401.
+          stderr.includes("HTTP 401")
+        ) {
           resolve({ kind: "signed-out" });
         } else {
           // The raw `gh` text can name accounts and scopes: log it, do not send it.
@@ -111,9 +117,7 @@ function runGh(args: string[]) {
           });
           reject(
             new NakamaApiError(
-              error.killed
-                ? "GitHub CLI took too long to answer."
-                : "GitHub CLI could not list repositories.",
+              error.killed ? "GitHub CLI took too long to answer." : failure,
               error.killed ? 504 : 502
             )
           );
@@ -315,18 +319,21 @@ export function registerGithubRepositoryRoutes(app: HonoApp): void {
       throw new NakamaApiError("Not found", 404);
     }
 
-    const result = await runGh([
-      "api",
-      "--method",
-      "GET",
-      "user/repos",
-      "-f",
-      "affiliation=owner,collaborator,organization_member",
-      "-f",
-      "per_page=100",
-      "-f",
-      "sort=pushed",
-    ]);
+    const result = await runGh(
+      [
+        "api",
+        "--method",
+        "GET",
+        "user/repos",
+        "-f",
+        "affiliation=owner,collaborator,organization_member",
+        "-f",
+        "per_page=100",
+        "-f",
+        "sort=pushed",
+      ],
+      "GitHub CLI could not list repositories."
+    );
 
     if (result.kind !== "ok") {
       return json<GithubRepositoriesResponse>({
@@ -359,6 +366,33 @@ export function registerGithubRepositoryRoutes(app: HonoApp): void {
       })),
       status: "ready",
     });
+  });
+
+  // The account `gh` uses on this computer, so only the desktop app serves it.
+  app.get("/v1/code/github/account", async (c) => {
+    requireActiveOrgIdFromContext(c);
+
+    if (process.env.NAKAMA_DESKTOP !== "1") {
+      throw new NakamaApiError("Not found", 404);
+    }
+
+    const result = await runGh(
+      ["api", "user", "--jq", ".login"],
+      "GitHub CLI could not read the account."
+    );
+
+    if (result.kind !== "ok") {
+      return json<GithubAccountResponse>({ login: null, status: result.kind });
+    }
+
+    const login = result.stdout.trim();
+
+    // A GitHub login is at most 39 letters, digits and hyphens.
+    if (!/^[A-Za-z0-9-]{1,39}$/.test(login)) {
+      throw new NakamaApiError("GitHub CLI sent a reply we cannot read.", 502);
+    }
+
+    return json<GithubAccountResponse>({ login, status: "ready" });
   });
 
   // The folders on this computer that Code mode shows, so only the desktop

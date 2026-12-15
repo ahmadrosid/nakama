@@ -62,6 +62,7 @@ export const queryKeys = {
   errorTracking: {
     settings: ["error-tracking", "settings"] as const,
   },
+  githubAccount: ["githubAccount"] as const,
   health: ["health"] as const,
   imageGenerationSettings: ["imageGeneration", "settings"] as const,
   videoGenerationSettings: ["videoGeneration", "settings"] as const,
