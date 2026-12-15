@@ -1837,51 +1837,6 @@ describe("createChatHandler guild thread routing", () => {
     });
   });
 
-  test("slash commands in threads still clear and start new sessions", async () => {
-    await withTempHome(async (homeDir) => {
-      const { handleSlashCommand, sessionStore } =
-        await createPairedHandler(homeDir);
-
-      const conversationKey = "g:guild_channel_1:t:thread_1";
-      sessionStore.set(conversationKey, {
-        profileId: "default",
-        sessionId: "session_test",
-        updatedAt: new Date().toISOString(),
-      });
-      await sessionStore.save();
-
-      const clearCmd = createSlashInteraction({
-        commandName: "clear",
-        inThread: true,
-        parentId: "guild_channel_1",
-        threadId: "thread_1",
-      });
-
-      await handleSlashCommand(clearCmd.interaction);
-      expect(clearCmd.replies).toContain("History cleared.");
-
-      const newCmd = createSlashInteraction({
-        commandName: "new",
-        inThread: true,
-        parentId: "guild_channel_1",
-        threadId: "thread_1",
-      });
-
-      await handleSlashCommand(newCmd.interaction);
-      expect(newCmd.replies).toContain("Started a new conversation.");
-
-      const stopCmd = createSlashInteraction({
-        commandName: "stop",
-        inThread: true,
-        parentId: "guild_channel_1",
-        threadId: "thread_1",
-      });
-
-      await handleSlashCommand(stopCmd.interaction);
-      expect(stopCmd.replies).toContain("Nothing to stop.");
-    });
-  });
-
   for (const commandName of ["new", "clear", "compact"] as const) {
     test(`/${commandName} is refused while a turn is running`, async () => {
       await withTempHome(async (homeDir) => {

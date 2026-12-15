@@ -397,46 +397,6 @@ export function appendOrgMemorySection(
  * end and an overflow hint is appended pointing the agent at
  * `org_memory_search`.
  */
-export interface OrgMemoryApprovePreview {
-  destination: "pinned" | "recent-log";
-  destinationLabel: string;
-  memoryLine: string;
-  promptInjection: string;
-}
-
-/** Simulate approveProposal writes for admin UI previews. */
-export function previewOrgMemoryAfterApprove(
-  liveContent: string | null | undefined,
-  bullet: string,
-  options: {
-    pin?: boolean;
-    byteCap?: number;
-    recentLogLimit?: number;
-    dateUtc?: string;
-  } = {}
-): OrgMemoryApprovePreview {
-  const pin = options.pin ?? false;
-  const dateUtc = options.dateUtc ?? new Date().toISOString().slice(0, 10);
-  const text = normalizeOrgMemoryBullet(bullet);
-
-  const rebuilt = applyApprovedOrgMemoryBullet(liveContent, bullet, {
-    dateUtc,
-    pin,
-  });
-
-  const promptInjection = composeOrgMemorySummary(rebuilt, {
-    byteCap: options.byteCap ?? 2048,
-    recentLogLimit: options.recentLogLimit ?? 20,
-  });
-
-  return {
-    destination: pin ? "pinned" : "recent-log",
-    destinationLabel: pin ? "## Pinned" : `## ${dateUtc}`,
-    memoryLine: `- ${text}`,
-    promptInjection,
-  };
-}
-
 export function composeOrgMemorySummary(
   content?: string | null,
   options: OrgMemorySummaryOptions = {}
