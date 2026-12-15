@@ -3,6 +3,7 @@ import { userInfo } from "node:os";
 import { z } from "@hono/zod-openapi";
 import { LOCAL_CLIENT_USER_ID } from "@nakama/core/local-auth";
 import type { Context } from "hono";
+import { DEFAULT_ORG_NAME } from "../../seed";
 import type { ServerOptions } from "../context";
 import { requirePlatformAdminFromContext } from "../org-guards";
 import {
@@ -11,8 +12,6 @@ import {
   readJson,
 } from "../shared";
 import type { AppEnv, HonoApp } from "../types";
-
-const DEFAULT_ORG_NAME = "Personal";
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
