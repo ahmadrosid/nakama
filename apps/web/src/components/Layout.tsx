@@ -19,7 +19,6 @@ import { AppSidebar } from "@/components/AppSidebar";
 import { CodeModeSettings } from "@/components/CodeModeSettings";
 import {
   CodeModeNewSession,
-  CodeModeRail,
   CodeModeSidebar,
 } from "@/components/CodeModeSidebar";
 import { CommandPalette } from "@/components/CommandPalette";
@@ -80,10 +79,7 @@ export function Layout() {
             in MobileNavDrawer instead of the layout. */}
           <div className="hidden h-full sm:flex">
             {mode === "code" ? (
-              <>
-                <CodeModeRail />
-                <CodeModeSidebar />
-              </>
+              <CodeModeSidebar />
             ) : (
               <>
                 <ProfileRail />
