@@ -1,0 +1,268 @@
+import { execFile } from "node:child_process";
+import path from "node:path";
+import { promisify } from "node:util";
+import { z } from "@hono/zod-openapi";
+import {
+  type CodeSessionChangedFile,
+  type CodeSessionChangesResponse,
+  type CodeSessionDiffResponse,
+  type CreateSessionResponse,
+  type ListSessionsResponse,
+  MAX_SESSION_SEARCH_LENGTH,
+  NakamaApiError,
+} from "@nakama/core";
+import { getToolExecutionEnv } from "../../lib/ensure-process-path";
+import { isDesktopCodeMode } from "../../tools/bash";
+import type { ServerOptions } from "../context";
+import {
+  requireActiveOrgIdFromContext,
+  requireOrgMemberFromContext,
+} from "../org-guards";
+import { errorResponse, json, readJson } from "../shared";
+import type { HonoApp } from "../types";
+import { findSavedCodeProject } from "./github-repositories";
+
+const execFileAsync = promisify(execFile);
+
+const GIT_TIMEOUT_MS = 10_000;
+
+const GIT_MAX_OUTPUT_BYTES = 1024 * 1024;
+
+const CODE_SESSION_PAGE_SIZE = 50;
+
+const createCodeSessionSchema = z.object({
+  model: z.string().trim().min(1).optional(),
+  projectPath: z.string().min(1),
+});
+
+/** Runs git in the project. Exit code 1 is a result only when `allowExitOne`. */
+async function git(
+  cwd: string,
+  args: string[],
+  allowExitOne = false
+): Promise<string> {
+  try {
+    const { stdout } = await execFileAsync("git", args, {
+      cwd,
+      env: getToolExecutionEnv(),
+      maxBuffer: GIT_MAX_OUTPUT_BYTES,
+      timeout: GIT_TIMEOUT_MS,
+      windowsHide: true,
+    });
+
+    return stdout;
+  } catch (error) {
+    // SAFETY: execFile errors carry the exit code (or errno name) and output.
+    const { code, killed, stderr, stdout } = error as {
+      code?: number | string;
+      killed?: boolean;
+      stderr?: string;
+      stdout?: string;
+    };
+
+    if (allowExitOne && code === 1 && stdout !== undefined) {
+      return stdout;
+    }
+
+    if (code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") {
+      throw new NakamaApiError("This change is too large to show.", 413);
+    }
+
+    if (killed) {
+      throw new NakamaApiError("Git took too long to answer.", 504);
+    }
+
+    if (code === "ENOENT") {
+      throw new NakamaApiError("Git is not installed on this computer.", 409);
+    }
+
+    throw new NakamaApiError(
+      stderr?.trim().split("\n")[0] || "Git could not read this project.",
+      409
+    );
+  }
+}
+
+export function registerCodeSessionRoutes(
+  app: HonoApp,
+  options: ServerOptions
+): void {
+  const { agent } = options;
+
+  // The session's project, only for a code chat whose folder is still saved.
+  const requireCodeSessionRoot = async (
+    c: Parameters<typeof requireActiveOrgIdFromContext>[0]
+  ) => {
+    const auth = requireOrgMemberFromContext(c);
+    const orgId = requireActiveOrgIdFromContext(c);
+
+    if (!isDesktopCodeMode()) {
+      throw new NakamaApiError("Not found", 404);
+    }
+
+    const root = await agent.getCodeSessionRoot(
+      decodeURIComponent(c.req.param("sessionId") ?? ""),
+      orgId,
+      auth
+    );
+
+    if (!root) {
+      throw new NakamaApiError("Session not found", 404);
+    }
+
+    if (!(await findSavedCodeProject(root))) {
+      throw new NakamaApiError(
+        "This project is gone or no longer in Code mode.",
+        409
+      );
+    }
+
+    return root;
+  };
+
+  app.post("/v1/code/sessions", async (c) => {
+    const auth = requireOrgMemberFromContext(c);
+    const orgId = requireActiveOrgIdFromContext(c);
+
+    if (!isDesktopCodeMode()) {
+      throw new NakamaApiError("Not found", 404);
+    }
+
+    const body = await readJson(c.req.raw, createCodeSessionSchema);
+    const project = await findSavedCodeProject(body.projectPath);
+
+    if (!project) {
+      return errorResponse("Add this folder to Code mode first.", 400);
+    }
+
+    const sessionId = await agent.createSession(
+      orgId,
+      "code",
+      undefined,
+      auth.user.id,
+      {
+        codingWorkspaceRoot: project.path,
+        isPlatformAdmin: auth.isPlatformAdmin,
+        model: body.model,
+        orgRole: auth.orgRole,
+      }
+    );
+
+    return json<CreateSessionResponse>({ sessionId }, 201);
+  });
+
+  app.get("/v1/code/sessions", async (c) => {
+    const auth = requireOrgMemberFromContext(c);
+    const orgId = requireActiveOrgIdFromContext(c);
+
+    if (!isDesktopCodeMode()) {
+      throw new NakamaApiError("Not found", 404);
+    }
+
+    const project = await findSavedCodeProject(
+      c.req.query("projectPath") ?? ""
+    );
+
+    if (!project) {
+      return errorResponse("Add this folder to Code mode first.", 400);
+    }
+
+    const query = c.req.query("q")?.trim() || undefined;
+
+    if (query && query.length > MAX_SESSION_SEARCH_LENGTH) {
+      return errorResponse(
+        `q must be at most ${MAX_SESSION_SEARCH_LENGTH} characters.`,
+        400
+      );
+    }
+
+    return json<ListSessionsResponse>(
+      await agent.listSessions(
+        orgId,
+        await agent.getDefaultProfileId(orgId),
+        "code",
+        auth,
+        { cursor: c.req.query("cursor"), limit: CODE_SESSION_PAGE_SIZE },
+        query,
+        { codingWorkspaceRoot: project.path }
+      )
+    );
+  });
+
+  app.get("/v1/code/sessions/:sessionId/changes", async (c) => {
+    const root = await requireCodeSessionRoot(c);
+
+    const branch = (
+      await git(root, ["rev-parse", "--abbrev-ref", "HEAD"])
+    ).trim();
+
+    const files: CodeSessionChangedFile[] = [];
+
+    // Each line: "added<TAB>removed<TAB>path". Binary files show "-".
+    const numstat = await git(root, [
+      "diff",
+      "--numstat",
+      "--no-renames",
+      "HEAD",
+    ]);
+
+    for (const line of numstat.split("\n").filter(Boolean)) {
+      const [added = "-", removed = "-", ...rest] = line.split("\t");
+
+      files.push({
+        added: added === "-" ? null : Number(added),
+        path: rest.join("\t"),
+        removed: removed === "-" ? null : Number(removed),
+        untracked: false,
+      });
+    }
+
+    const untracked = await git(root, [
+      "ls-files",
+      "--others",
+      "--exclude-standard",
+    ]);
+
+    for (const file of untracked.split("\n").filter(Boolean)) {
+      files.push({ added: null, path: file, removed: null, untracked: true });
+    }
+
+    return json<CodeSessionChangesResponse>({
+      added: files.reduce((sum, file) => sum + (file.added ?? 0), 0),
+      branch,
+      files,
+      removed: files.reduce((sum, file) => sum + (file.removed ?? 0), 0),
+    });
+  });
+
+  app.get("/v1/code/sessions/:sessionId/changes/diff", async (c) => {
+    const root = await requireCodeSessionRoot(c);
+    const file = path.normalize(c.req.query("path") ?? "");
+
+    if (
+      file === "." ||
+      path.isAbsolute(file) ||
+      file === ".." ||
+      file.startsWith(`..${path.sep}`)
+    ) {
+      return errorResponse("path must be a file inside the project.", 400);
+    }
+
+    const isUntracked =
+      (
+        await git(root, [
+          "ls-files",
+          "--others",
+          "--exclude-standard",
+          "--",
+          file,
+        ])
+      ).trim() !== "";
+
+    const diff = isUntracked
+      ? await git(root, ["diff", "--no-index", "--", "/dev/null", file], true)
+      : await git(root, ["diff", "--no-renames", "HEAD", "--", file]);
+
+    return json<CodeSessionDiffResponse>({ diff });
+  });
+}

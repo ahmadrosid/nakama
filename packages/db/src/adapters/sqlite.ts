@@ -1853,6 +1853,7 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
       WHERE s.profile_id = ?1
         AND s.channel IN (SELECT value FROM json_each(?2))
         AND (?8 IS NULL OR s.id = ?8)
+        AND (?13 IS NULL OR s.coding_workspace_root = ?13)
         AND (
           ?10 IS NULL
           OR s.user_id = ?10
@@ -7018,8 +7019,15 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
     },
 
     async listSessionSummaries(profileId, channels, options = {}) {
-      const { after, limit, query, sessionId, sharedChannels, userId } =
-        options;
+      const {
+        after,
+        codingWorkspaceRoot,
+        limit,
+        query,
+        sessionId,
+        sharedChannels,
+        userId,
+      } = options;
 
       return listSessionSummariesStmt
         .all(
@@ -7035,7 +7043,8 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
           query ? likeContains(query) : null,
           userId ?? null,
           JSON.stringify(sharedChannels ?? []),
-          userId ?? null
+          userId ?? null,
+          codingWorkspaceRoot ?? null
         )
         .map((row) => toSessionSummaryRecord(row));
     },

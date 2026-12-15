@@ -325,6 +325,7 @@ import {
   resolveXaiOAuthCredentials,
 } from "../providers/xai-oauth/oauth";
 import { createAskUserQuestionTools } from "../tools/ask-user-question-tool";
+import { isDesktopCodeMode } from "../tools/bash";
 import { formatImageMentionContext } from "../tools/generate-image-tool";
 import { resolveVideoGenerationSelection } from "../tools/generate-video-tool";
 import { groupMemoryTool } from "../tools/group-memory-tool";
@@ -460,6 +461,7 @@ import type { SkillsService } from "./skills-service";
 import { SuperNakamaSessionState } from "./super-nakama-session-state";
 import { telegramManagedBotPairing } from "./telegram-managed-bot-pairing";
 import {
+  resolveCodeSessionTools,
   resolveProfileStoredTools,
   type ServerToolOverrides,
 } from "./tool-resolver";
@@ -3234,7 +3236,11 @@ export class AgentService {
       await this.assertSessionOwner(record, access);
 
       // Only the local CLI can set this folder, so only it can run tools there.
-      if (options.localClient === false && record.codingWorkspaceRoot) {
+      if (
+        options.localClient === false &&
+        record.codingWorkspaceRoot &&
+        !(record.channel === "code" && isDesktopCodeMode())
+      ) {
         throw new NakamaApiError(
           "This chat runs in a local folder. Continue it from the CLI.",
           403
@@ -3593,7 +3599,8 @@ export class AgentService {
     channels: AgentChannel | readonly AgentChannel[],
     access: ChatProfileAccess,
     page?: { cursor?: string; limit: number },
-    query?: string
+    query?: string,
+    filter: { codingWorkspaceRoot?: string } = {}
   ): Promise<ListSessionsResponse> {
     this.assertChatProfileAccess(
       await this.requireProfile(orgId, profileId),
@@ -3614,6 +3621,7 @@ export class AgentService {
         // Everyone, admins included, lists only their own chats. A caller
         // with no user has none.
         userId: access.user?.id ?? "",
+        codingWorkspaceRoot: filter.codingWorkspaceRoot,
       }
     );
 
@@ -6798,6 +6806,27 @@ export class AgentService {
     return profile;
   }
 
+  async getDefaultProfileId(orgId: string): Promise<string> {
+    return await this.resolveSessionProfile(orgId);
+  }
+
+  /**
+   * A code chat's project folder, after the same access check as any chat.
+   * Null for a missing session or one that is not a code chat.
+   */
+  async getCodeSessionRoot(
+    sessionId: string,
+    orgId: string,
+    access: ChatProfileAccess
+  ): Promise<string | null> {
+    await this.assertSessionProfileAccess(sessionId, orgId, access);
+    const record = await this.getSessionRecordForOrg(sessionId, orgId);
+
+    return record?.channel === "code"
+      ? (record.codingWorkspaceRoot ?? null)
+      : null;
+  }
+
   private async resolveSessionProfile(
     orgId: string,
     profileId?: string
@@ -7360,14 +7389,21 @@ export class AgentService {
         ? "member"
         : orgRole;
 
-    let tools = await this.resolveProfileTools(profile, kind, {
-      actorRole:
-        pluginOrgRole === "admin" || pluginOrgRole === "member"
-          ? pluginOrgRole
-          : undefined,
-      channel,
-      userId,
-    });
+    let tools =
+      channel === "code"
+        ? resolveCodeSessionTools(
+            this.db,
+            this.userConfig,
+            this.orgService ?? undefined
+          )
+        : await this.resolveProfileTools(profile, kind, {
+            actorRole:
+              pluginOrgRole === "admin" || pluginOrgRole === "member"
+                ? pluginOrgRole
+                : undefined,
+            channel,
+            userId,
+          });
 
     // Part of the "no tools" contract: session-history and channel-artifact
     // helpers are also platform groups, so a profile that resolved to zero

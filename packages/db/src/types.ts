@@ -1620,6 +1620,7 @@ export interface DatabaseAdapter {
       query?: string;
       sessionId?: string;
       sharedChannels?: readonly string[];
+      codingWorkspaceRoot?: string;
       userId?: string;
     }
   ): Promise<StoredSessionSummaryRecord[]>;

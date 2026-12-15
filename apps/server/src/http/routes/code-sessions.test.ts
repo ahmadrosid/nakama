@@ -1,0 +1,371 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { execFileSync } from "node:child_process";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import {
+  type GenerateChatInput,
+  getProfileSoulDir,
+  type ToolCall,
+} from "@nakama/core";
+import { createInMemoryDatabaseAdapter } from "@nakama/db";
+import { AgentService } from "../../services/agent-service";
+import { setupTestConfigDir } from "../../test-config-dir";
+import { createMinimalHonoApp } from "../test-app-helpers";
+import { loginUserSession, seedOrgAdmin } from "../test-session-helpers";
+
+setupTestConfigDir("nakama-code-sessions-test-");
+
+const BASE = "http://localhost:4310";
+
+const ORG_ID = "org_code";
+
+const PASSWORD = "password123";
+
+const CODE_TOOLS = [
+  "bash",
+  "delete_file",
+  "edit_file",
+  "read_file",
+  "search_files",
+  "write_file",
+];
+
+const saved = {
+  codeMode: process.env.NAKAMA_DESKTOP_CODE_MODE,
+  desktop: process.env.NAKAMA_DESKTOP,
+};
+
+const folders: string[] = [];
+
+function restore(key: string, value: string | undefined) {
+  if (value === undefined) {
+    delete process.env[key];
+  } else {
+    process.env[key] = value;
+  }
+}
+
+function tempRepo(): string {
+  const folder = realpathSync(mkdtempSync(path.join(tmpdir(), "code-repo-")));
+  folders.push(folder);
+
+  const run = (...args: string[]) =>
+    execFileSync("git", args, { cwd: folder, stdio: "ignore" });
+
+  run("init", "-q");
+  writeFileSync(path.join(folder, "f.txt"), "a\nb\n");
+  run("add", ".");
+  run("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init");
+
+  return folder;
+}
+
+async function createScenario() {
+  const databaseAdapter = createInMemoryDatabaseAdapter();
+
+  const agent = new AgentService(
+    {
+      defaultProviderId: "provider-test",
+      providers: [
+        {
+          apiKey: "test-key",
+          createdAt: new Date().toISOString(),
+          id: "provider-test",
+          label: "Test provider",
+          type: "openai",
+        },
+      ],
+    },
+    null,
+    databaseAdapter
+  );
+
+  const seenTools: string[][] = [];
+
+  const answer = {
+    assistantMessage: { content: "ok", role: "assistant", toolCalls: [] },
+    content: "ok",
+    toolCalls: [],
+  };
+
+  let pendingToolCall: ToolCall | null = null;
+
+  const reply = (input: GenerateChatInput) => {
+    seenTools.push((input.tools ?? []).map((tool) => tool.name).sort());
+
+    const toolCall = pendingToolCall;
+
+    pendingToolCall = null;
+
+    if (!toolCall) {
+      return Promise.resolve(answer);
+    }
+
+    return Promise.resolve({
+      assistantMessage: {
+        content: "",
+        role: "assistant",
+        toolCalls: [toolCall],
+      },
+      content: "",
+      toolCalls: [toolCall],
+    });
+  };
+
+  Object.assign(agent, {
+    _providerConfigured: true,
+    createHarnessForProfile: () => ({
+      provider: { generateChat: reply, name: "openai", streamChat: reply },
+    }),
+  });
+
+  const { app } = createMinimalHonoApp({ agent, databaseAdapter });
+
+  await seedOrgAdmin(databaseAdapter, {
+    email: "owner@example.com",
+    orgId: ORG_ID,
+    password: PASSWORD,
+    profileId: "profile_owner",
+    userId: "user_owner",
+  });
+
+  // Code mode chats use the default profile.
+  const profile = await databaseAdapter.getProfile("profile_owner");
+
+  if (!profile) {
+    throw new Error("seedOrgAdmin did not create the profile.");
+  }
+
+  await databaseAdapter.upsertProfile({ ...profile, isDefault: true });
+
+  // A real profile has its folder; the file tools' guards read it.
+  mkdirSync(getProfileSoulDir(ORG_ID, "profile_owner"), { recursive: true });
+
+  const session = await loginUserSession(
+    app,
+    "owner@example.com",
+    PASSWORD,
+    ORG_ID
+  );
+
+  const call = (route: string, method = "GET", body?: Record<string, string>) =>
+    app.fetch(
+      new Request(`${BASE}${route}`, {
+        body: body === undefined ? undefined : JSON.stringify(body),
+        headers: session.headers({
+          "Content-Type": "application/json",
+          "X-CSRF-Token": session.csrfToken,
+        }),
+        method,
+      })
+    );
+
+  const addProject = async (folder: string) => {
+    expect(
+      (await call("/v1/code/projects", "POST", { path: folder })).status
+    ).toBe(200);
+  };
+
+  const createCodeSession = async (folder: string) => {
+    const response = await call("/v1/code/sessions", "POST", {
+      projectPath: folder,
+    });
+
+    expect(response.status).toBe(201);
+
+    // SAFETY: the route returns CreateSessionResponse.
+    return ((await response.json()) as { sessionId: string }).sessionId;
+  };
+
+  const callToolNext = (toolCall: ToolCall) => {
+    pendingToolCall = toolCall;
+  };
+
+  return { addProject, call, callToolNext, createCodeSession, seenTools };
+}
+
+beforeEach(() => {
+  process.env.NAKAMA_DESKTOP = "1";
+  process.env.NAKAMA_DESKTOP_CODE_MODE = "1";
+});
+
+afterEach(() => {
+  restore("NAKAMA_DESKTOP", saved.desktop);
+  restore("NAKAMA_DESKTOP_CODE_MODE", saved.codeMode);
+
+  for (const folder of folders.splice(0)) {
+    rmSync(folder, { force: true, recursive: true });
+  }
+});
+
+describe("code sessions", () => {
+  test("is not served outside desktop Code mode", async () => {
+    const { call } = await createScenario();
+    process.env.NAKAMA_DESKTOP_CODE_MODE = "0";
+
+    const response = await call("/v1/code/sessions", "POST", {
+      projectPath: tmpdir(),
+    });
+
+    expect(response.status).toBe(404);
+  });
+
+  test("starts a chat only in a saved project", async () => {
+    const { addProject, call, createCodeSession } = await createScenario();
+    const folder = tempRepo();
+
+    const unsaved = await call("/v1/code/sessions", "POST", {
+      projectPath: folder,
+    });
+
+    expect(unsaved.status).toBe(400);
+
+    await addProject(folder);
+    expect(await createCodeSession(folder)).toBeString();
+  });
+
+  test("the sessions route refuses the code channel", async () => {
+    const { call } = await createScenario();
+
+    const response = await call("/v1/sessions", "POST", {
+      channel: "code",
+      profileId: "profile_owner",
+    });
+
+    expect(response.status).toBe(400);
+  });
+
+  test("a code chat sends from the browser and gets the coding tools", async () => {
+    const { addProject, call, createCodeSession, seenTools } =
+      await createScenario();
+
+    const folder = tempRepo();
+    await addProject(folder);
+    const sessionId = await createCodeSession(folder);
+
+    const response = await call(`/v1/sessions/${sessionId}/messages`, "POST", {
+      message: "hello",
+    });
+
+    expect(response.status).toBe(200);
+    expect(
+      seenTools.at(-1)?.filter((name) => CODE_TOOLS.includes(name))
+    ).toEqual(CODE_TOOLS);
+  });
+
+  test("a web chat keeps its profile tools", async () => {
+    const { call, seenTools } = await createScenario();
+
+    const created = await call("/v1/sessions", "POST", {
+      channel: "web",
+      profileId: "profile_owner",
+    });
+
+    // SAFETY: the route returns CreateSessionResponse.
+    const { sessionId } = (await created.json()) as { sessionId: string };
+
+    await call(`/v1/sessions/${sessionId}/messages`, "POST", {
+      message: "hello",
+    });
+
+    expect(seenTools.at(-1)).not.toContain("bash");
+  });
+
+  test("lists only the code chats of one project", async () => {
+    const { addProject, call, createCodeSession } = await createScenario();
+    const first = tempRepo();
+    const second = tempRepo();
+    await addProject(first);
+    await addProject(second);
+    const mine = await createCodeSession(first);
+    const other = await createCodeSession(second);
+
+    // The list leaves out chats with no messages.
+    for (const id of [mine, other]) {
+      await call(`/v1/sessions/${id}/messages`, "POST", { message: "hi" });
+    }
+
+    const response = await call(
+      `/v1/code/sessions?projectPath=${encodeURIComponent(first)}`
+    );
+
+    // SAFETY: the route returns ListSessionsResponse.
+    const body = (await response.json()) as { sessions: { id: string }[] };
+
+    expect(response.status).toBe(200);
+    expect(body.sessions.map((session) => session.id)).toEqual([mine]);
+  });
+
+  test("reports changed and new files, and a file's diff", async () => {
+    const { addProject, call, createCodeSession } = await createScenario();
+    const folder = tempRepo();
+    await addProject(folder);
+    const sessionId = await createCodeSession(folder);
+    writeFileSync(path.join(folder, "f.txt"), "a\nc\nd\n");
+    writeFileSync(path.join(folder, "new.txt"), "hi\n");
+
+    const changes = await call(`/v1/code/sessions/${sessionId}/changes`);
+
+    expect(changes.status).toBe(200);
+    expect(await changes.json()).toMatchObject({
+      added: 2,
+      files: [
+        { added: 2, path: "f.txt", removed: 1, untracked: false },
+        { added: null, path: "new.txt", removed: null, untracked: true },
+      ],
+      removed: 1,
+    });
+
+    const diff = await call(
+      `/v1/code/sessions/${sessionId}/changes/diff?path=f.txt`
+    );
+
+    expect(diff.status).toBe(200);
+    // SAFETY: the route returns CodeSessionDiffResponse.
+    expect(((await diff.json()) as { diff: string }).diff).toContain("+c");
+  });
+
+  test("refuses a diff path outside the project", async () => {
+    const { addProject, call, createCodeSession } = await createScenario();
+    const folder = tempRepo();
+    await addProject(folder);
+    const sessionId = await createCodeSession(folder);
+
+    const response = await call(
+      `/v1/code/sessions/${sessionId}/changes/diff?path=${encodeURIComponent("../secret")}`
+    );
+
+    expect(response.status).toBe(400);
+  });
+  test("a code chat's file tools write in the project folder", async () => {
+    const { addProject, call, callToolNext, createCodeSession } =
+      await createScenario();
+
+    const folder = tempRepo();
+
+    await addProject(folder);
+
+    const sessionId = await createCodeSession(folder);
+
+    callToolNext({
+      arguments: { content: "hi\n", path: "hello.txt" },
+      id: "call-1",
+      name: "write_file",
+    });
+
+    const response = await call(`/v1/sessions/${sessionId}/messages`, "POST", {
+      message: "write hello.txt",
+    });
+
+    expect(response.status).toBe(200);
+    expect(readFileSync(path.join(folder, "hello.txt"), "utf8")).toBe("hi\n");
+  });
+});
