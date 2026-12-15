@@ -76,7 +76,7 @@ export function CodeModeProjectTile({
                 className={cn(
                   "relative flex size-8 shrink-0 items-center justify-center rounded-md font-semibold text-xs transition-colors",
                   current
-                    ? "bg-sidebar-accent text-sidebar-accent-foreground before:absolute before:-left-2 before:h-4 before:w-0.5 before:rounded-full before:bg-primary"
+                    ? "bg-sidebar-accent text-sidebar-accent-foreground before:absolute before:-left-3 before:h-5 before:w-1 before:rounded-r-full before:bg-primary"
                     : "bg-muted text-muted-foreground hover:text-foreground",
                   menuOpen &&
                     "ring-2 ring-primary/45 ring-offset-2 ring-offset-sidebar"
