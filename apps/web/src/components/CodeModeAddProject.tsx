@@ -53,7 +53,7 @@ declare global {
       codeBrowser?: (
         action: "open" | "close" | "frame" | "input" | "take" | "hand-back",
         id: string,
-        value?: string | { x: number; y: number }
+        value?: string | { key: string } | { x: number; y: number }
       ) => Promise<string | null | undefined>;
       pickFolder: () => Promise<string | null>;
       showInFolder: (folder: string) => Promise<void>;

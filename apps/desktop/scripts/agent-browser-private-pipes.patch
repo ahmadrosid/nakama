@@ -308,7 +308,7 @@ index 28689d2..60195e6 100644
 +        let action = command.get("action").and_then(Value::as_str).unwrap_or("");
 +        let response = if matches!(
 +            action,
-+            "navigate" | "evaluate" | "snapshot" | "screenshot" | "inserttext" | "mouse" | "stream_status" | "close"
++            "navigate" | "evaluate" | "snapshot" | "screenshot" | "inserttext" | "mouse" | "click" | "press" | "stream_status" | "close"
 +        ) {
 +            execute_command(&command, state).await
 +        } else {

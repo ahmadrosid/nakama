@@ -1,7 +1,25 @@
 import { Button } from "@nakama/ui/button";
 import { useEffect, useState } from "react";
 
-export function CodeBrowserPanel({ sessionId }: { sessionId: string }) {
+const EDIT_KEYS = new Set([
+  "ArrowDown",
+  "ArrowLeft",
+  "ArrowRight",
+  "ArrowUp",
+  "Backspace",
+  "Delete",
+  "Enter",
+  "Escape",
+  "Tab",
+]);
+
+export function CodeBrowserPanel({
+  openError,
+  sessionId,
+}: {
+  openError: string;
+  sessionId: string;
+}) {
   const bridge = window.nakamaDesktop?.codeBrowser;
   const [frame, setFrame] = useState("");
   const [manual, setManual] = useState(false);
@@ -9,47 +27,52 @@ export function CodeBrowserPanel({ sessionId }: { sessionId: string }) {
   const [browserError, setBrowserError] = useState("");
 
   useEffect(() => {
-    if (!bridge) {
+    if (!bridge || openError) {
       return;
     }
 
     let closed = false;
-    let timer: ReturnType<typeof setTimeout>;
+    let busy = false;
 
-    const refresh = async () => {
-      try {
-        const image = await bridge("frame", sessionId);
-
-        if (closed) {
-          return;
-        }
-
-        if (image) {
-          setFrame(image);
-        }
-
-        timer = setTimeout(refresh, 200);
-      } catch {
-        if (!closed) {
-          setBrowserError(
-            "The browser stopped. Start a new session to reopen it."
-          );
-        }
+    // One frame request at a time; a slow frame skips the next ticks.
+    const timer = setInterval(() => {
+      if (busy) {
+        return;
       }
-    };
 
-    void refresh();
+      busy = true;
+      bridge("frame", sessionId)
+        .then(
+          (image) => {
+            if (!closed && image) {
+              setFrame(image);
+            }
+          },
+          () => {
+            clearInterval(timer);
 
+            if (!closed) {
+              setBrowserError(
+                "The browser stopped. Start a new session to reopen it."
+              );
+            }
+          }
+        )
+        .finally(() => {
+          busy = false;
+        });
+    }, 200);
+
+    // The turn closes the browser; leaving this chat only stops the frames.
     return () => {
       closed = true;
-      clearTimeout(timer);
-      void bridge("close", sessionId).catch(console.error);
+      clearInterval(timer);
     };
-  }, [bridge, sessionId]);
+  }, [bridge, openError, sessionId]);
 
   async function browserAction(
     action: "input" | "take" | "hand-back",
-    input?: string | { x: number; y: number }
+    input?: string | { key: string } | { x: number; y: number }
   ) {
     if (!bridge || transferring) {
       return;
@@ -91,7 +114,9 @@ export function CodeBrowserPanel({ sessionId }: { sessionId: string }) {
           {manual ? "Hand back to agent" : "Take control"}
         </Button>
       </header>
-      {browserError && <p role="alert">{browserError}</p>}
+      {(openError || browserError) && (
+        <p role="alert">{openError || browserError}</p>
+      )}
       {frame && (
         <button
           aria-label="Project preview"
@@ -114,12 +139,16 @@ export function CodeBrowserPanel({ sessionId }: { sessionId: string }) {
             });
           }}
           onKeyDown={(event) => {
-            if (
-              event.key.length === 1 &&
-              !(event.altKey || event.ctrlKey || event.metaKey)
-            ) {
+            if (event.altKey || event.ctrlKey || event.metaKey) {
+              return;
+            }
+
+            if (event.key.length === 1) {
               event.preventDefault();
               void browserAction("input", event.key);
+            } else if (EDIT_KEYS.has(event.key)) {
+              event.preventDefault();
+              void browserAction("input", { key: event.key });
             }
           }}
           type="button"

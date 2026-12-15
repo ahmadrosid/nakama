@@ -60,6 +60,27 @@ export function installCodeBrowserPanel(window, child, origin, executable) {
     return target.run((command) => command("inserttext", { text }));
   }
 
+  function clickRef(target, ref) {
+    if (
+      Object.prototype.toString.call(ref) !== "[object String]" ||
+      !/^@?e\d{1,6}$/.test(ref)
+    ) {
+      throw new Error("Use a ref from the latest snapshot, such as @e3.");
+    }
+
+    const selector = ref.startsWith("@") ? ref : `@${ref}`;
+
+    return target.run((command) => command("click", { selector }));
+  }
+
+  function press(target, key) {
+    if (!EDIT_KEYS.has(key)) {
+      throw new Error("Press an editing key.");
+    }
+
+    return target.run((command) => command("press", { key }));
+  }
+
   const onAgentRequest = async (message) => {
     if (message?.type !== "code-browser-command") {
       return;
@@ -87,7 +108,9 @@ export function installCodeBrowserPanel(window, child, origin, executable) {
         }
 
         case "click":
-          await click(target, message.x, message.y);
+          await (message.ref === undefined
+            ? click(target, message.x, message.y)
+            : clickRef(target, message.ref));
           reply.result = "Clicked";
           break;
         case "type":
@@ -151,6 +174,11 @@ export function installCodeBrowserPanel(window, child, origin, executable) {
 
         const opening = startPrivateBrowser(executable, url, id);
         browser = opening;
+        void opening.closed.then(() => {
+          if (browser === opening) {
+            browser = undefined;
+          }
+        });
 
         try {
           await opening.run((command) =>
@@ -191,15 +219,31 @@ export function installCodeBrowserPanel(window, child, origin, executable) {
             throw new Error("Take control before using the browser.");
           }
 
-          return Object.prototype.toString.call(value) === "[object String]"
-            ? type(target, value)
-            : click(target, value?.x, value?.y);
+          if (Object.prototype.toString.call(value) === "[object String]") {
+            return type(target, value);
+          }
+
+          return value?.key === undefined
+            ? click(target, value?.x, value?.y)
+            : press(target, value.key);
         default:
           throw new Error("Unknown browser panel action.");
       }
     }
   );
 }
+
+const EDIT_KEYS = new Set([
+  "ArrowDown",
+  "ArrowLeft",
+  "ArrowRight",
+  "ArrowUp",
+  "Backspace",
+  "Delete",
+  "Enter",
+  "Escape",
+  "Tab",
+]);
 
 const PACKAGED_BROWSER_LIFETIME = 10 * 60 * 1000;
 
@@ -255,9 +299,10 @@ function startPrivateBrowser(executable, url, id) {
   const rejectPending = (error) => pending?.reject(error);
   child.on("error", rejectPending);
   child.stdin.on("error", rejectPending);
-  child.once("close", () =>
-    rejectPending(new Error("The private browser stopped."))
-  );
+  child.once("close", () => {
+    rejectPending(new Error("The private browser stopped."));
+    void close().catch(console.error);
+  });
   child.stdout.setEncoding("utf8");
   child.stdout.on("data", (chunk) => {
     buffer += chunk;
@@ -269,27 +314,25 @@ function startPrivateBrowser(executable, url, id) {
       return;
     }
 
-    const end = buffer.indexOf("\n");
-
-    if (end < 0) {
-      return;
-    }
-
-    try {
-      const response = JSON.parse(buffer.slice(0, end));
+    for (let end = buffer.indexOf("\n"); end >= 0; end = buffer.indexOf("\n")) {
+      const line = buffer.slice(0, end);
       buffer = buffer.slice(end + 1);
 
-      if (!pending || response.id !== pending.id) {
-        throw new Error("Unexpected browser response.");
-      }
+      try {
+        const response = JSON.parse(line);
 
-      if (response.success) {
-        pending.resolve(response.data);
-      } else {
-        pending.reject(new Error("The browser command failed."));
+        if (!pending || response.id !== pending.id) {
+          throw new Error("Unexpected browser response.");
+        }
+
+        if (response.success) {
+          pending.resolve(response.data);
+        } else {
+          pending.reject(new Error("The browser command failed."));
+        }
+      } catch (error) {
+        rejectPending(error);
       }
-    } catch (error) {
-      rejectPending(error);
     }
   });
 
@@ -342,7 +385,11 @@ function startPrivateBrowser(executable, url, id) {
   }
 
   function frame() {
-    if (closing || stopping || active) {
+    if (closing || stopping) {
+      throw new Error("The browser is closed.");
+    }
+
+    if (active) {
       return null;
     }
 
@@ -415,6 +462,7 @@ function startPrivateBrowser(executable, url, id) {
 
   return {
     close,
+    closed: exited,
     frame,
     id,
     get owner() {

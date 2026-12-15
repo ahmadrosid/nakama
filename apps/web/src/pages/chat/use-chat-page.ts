@@ -307,6 +307,7 @@ export function useChatPage() {
 
   const [sessionChannel, setSessionChannel] = useState<AgentChannel>("web");
   const [codeBrowserSessionId, setCodeBrowserSessionId] = useState<string>();
+  const [codeBrowserError, setCodeBrowserError] = useState("");
   const [messages, setMessages] = useState<ChatListItem[]>([]);
   const [agentTodos, setAgentTodos] = useState<AgentTodo[]>([]);
 
@@ -1573,6 +1574,7 @@ export function useChatPage() {
       let detached = false;
       let turnSessionId: string | null = null;
       let openedBrowserId: string | undefined;
+      let browserPanelId: string | undefined;
       const browserCommand = window.nakamaDesktop?.codeBrowser;
       // Held from the start, so opening another chat while the session is
       // still being created detaches this send too.
@@ -1647,12 +1649,20 @@ export function useChatPage() {
           sessionChannel === "code" &&
           browserCommand
         ) {
-          await browserCommand(
-            "open",
-            turnSessionId,
-            options.codeBrowserPreview
-          );
-          openedBrowserId = turnSessionId;
+          browserPanelId = turnSessionId;
+          setCodeBrowserError("");
+
+          // The task still goes out when the preview cannot open.
+          try {
+            await browserCommand(
+              "open",
+              turnSessionId,
+              options.codeBrowserPreview
+            );
+            openedBrowserId = turnSessionId;
+          } catch (error) {
+            setCodeBrowserError(formatError(error));
+          }
 
           if (detached || abortController.signal.aborted) {
             return;
@@ -1842,8 +1852,11 @@ export function useChatPage() {
       } finally {
         if (openedBrowserId && browserCommand) {
           void browserCommand("close", openedBrowserId).catch(console.error);
+        }
+
+        if (browserPanelId) {
           setCodeBrowserSessionId((id) =>
-            id === openedBrowserId ? undefined : id
+            id === browserPanelId ? undefined : id
           );
         }
 
@@ -2257,6 +2270,7 @@ export function useChatPage() {
     canStop,
     chatStatus,
     cognito,
+    codeBrowserError,
     codeBrowserSessionId,
     composerDisabled,
     composerDraftKey,

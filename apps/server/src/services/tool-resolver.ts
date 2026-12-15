@@ -270,6 +270,10 @@ export function resolveCodeSessionTools(
 
 const browserCommand = z.object({
   action: z.enum(["snapshot", "click", "type"]),
+  ref: z
+    .string()
+    .regex(/^@?e\d{1,6}$/)
+    .optional(),
   text: z.string().max(1024).optional(),
   x: z.number().min(0).max(4096).optional(),
   y: z.number().min(0).max(4096).optional(),
@@ -284,13 +288,14 @@ const browserResponse = z.object({
 
 const codeBrowserTool: ToolDefinition = {
   description:
-    "Use the open Desktop Browser panel for this Code session. Snapshot reads the page. Click uses a visible item's coordinates and type enters text into the focused field. The person can take manual control at any time.",
+    "Use the open Desktop Browser panel for this Code session. Snapshot reads the page. Click uses a ref from the latest snapshot, such as @e3, and type enters text into the focused field. The person can take manual control at any time.",
   name: "code_browser",
   parameters: {
     type: "object",
     additionalProperties: false,
     properties: {
       action: { type: "string", enum: ["snapshot", "click", "type"] },
+      ref: { type: "string" },
       text: { type: "string" },
       x: { type: "number" },
       y: { type: "number" },
@@ -342,7 +347,11 @@ const codeBrowserTool: ToolDefinition = {
         }
       };
 
-      const timeout = setTimeout(onAbort, 15_000);
+      // Longer than Electron's worst case: a frame capture, then a command.
+      const timeout = setTimeout(() => {
+        cleanup();
+        reject(new Error("The browser did not respond in time."));
+      }, 30_000);
 
       process.on("message", onMessage);
       process.once("disconnect", onAbort);
@@ -353,6 +362,7 @@ const codeBrowserTool: ToolDefinition = {
           {
             action: fields.action,
             id,
+            ref: fields.ref,
             sessionId,
             text: fields.text,
             type: "code-browser-command",
