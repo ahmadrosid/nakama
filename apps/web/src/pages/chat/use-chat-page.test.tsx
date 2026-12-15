@@ -18,7 +18,11 @@ import { AppProvider } from "@/context/app-context";
 import { AppContext } from "@/context/app-context-shared";
 import { AuthProvider } from "@/context/auth-context";
 import { AuthContext } from "@/context/auth-context-shared";
-import { clearFailedChatTurn, readFailedChatTurn } from "@/lib/chat-history";
+import {
+  clearFailedChatTurn,
+  lastChatModelStorageKey,
+  readFailedChatTurn,
+} from "@/lib/chat-history";
 import { client } from "@/lib/client";
 import { queryKeys } from "@/lib/query-keys";
 import { type ChatPageState, useChatPage } from "./use-chat-page";
@@ -2488,9 +2492,18 @@ test("a resumed reply that fails with a code is marked failed with that code", a
   }
 });
 
-test.each([false, true])(
-  "a new chat does not ask for a saved model whose provider is gone (ACP: %s)",
-  async (acp) => {
+test.each([
+  { acp: false, expected: undefined, saved: "gone::old-model" },
+  {
+    acp: false,
+    expected: "or1::google/gemini-3.6-flash",
+    saved: "or1::google/gemini-3.6-flash",
+  },
+  // An ACP agent picks its own model, so even a known pick is not sent.
+  { acp: true, expected: undefined, saved: "or1::google/gemini-3.6-flash" },
+])(
+  "a new chat asks only for a saved model the workspace has (ACP: $acp, saved: $saved)",
+  async ({ acp, expected, saved }) => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
@@ -2504,10 +2517,7 @@ test.each([false, true])(
       configurable: true,
       value: window.localStorage,
     });
-    window.localStorage.setItem(
-      "nakama:last-model:profileA",
-      "gone::old-model"
-    );
+    window.localStorage.setItem(lastChatModelStorageKey("profileA"), saved);
     const previousProfile = useActiveChatProfileStore.getState();
     useActiveChatProfileStore.setState({
       orgId: "orgA",
@@ -2626,10 +2636,9 @@ test.each([false, true])(
       await settle();
 
       await act(async () => page.sendMessage("hello"));
-      await settle();
 
       expect(createSession).toHaveBeenCalledTimes(1);
-      expect(createSession.mock.calls[0]?.[1]?.model).toBeUndefined();
+      expect(createSession.mock.calls[0]?.[1]?.model).toBe(expected);
     } finally {
       await act(async () => root.unmount());
       createSession.mockRestore();
