@@ -3223,7 +3223,11 @@ export class AgentService {
     sessionId: string,
     orgId: string,
     access: ChatProfileAccess,
-    options: { localClient?: boolean } = {}
+    options: {
+      localClient?: boolean;
+      /** For a code chat: is its project still saved in Code mode? */
+      codeProjectSaved?: (root: string) => Promise<boolean>;
+    } = {}
   ): Promise<void> {
     const record = await this.getSessionRecordForOrg(sessionId, orgId);
 
@@ -3235,19 +3239,34 @@ export class AgentService {
       );
       await this.assertSessionOwner(record, access);
 
+      const isCode = record.channel === "code";
+
       // Only the local CLI can set this folder, so only it can run tools there.
+      // A code chat is the exception: an admin in desktop Code mode.
       if (
         options.localClient === false &&
         record.codingWorkspaceRoot &&
+        !(isCode && access.orgRole === "admin" && isDesktopCodeMode())
+      ) {
+        throw new NakamaApiError(
+          isCode
+            ? "Only admins can continue Code mode chats."
+            : "This chat runs in a local folder. Continue it from the CLI.",
+          403
+        );
+      }
+
+      if (
+        isCode &&
+        options.codeProjectSaved &&
         !(
-          record.channel === "code" &&
-          access.orgRole === "admin" &&
-          isDesktopCodeMode()
+          record.codingWorkspaceRoot &&
+          (await options.codeProjectSaved(record.codingWorkspaceRoot))
         )
       ) {
         throw new NakamaApiError(
-          "This chat runs in a local folder. Continue it from the CLI.",
-          403
+          "This project is gone or no longer in Code mode.",
+          409
         );
       }
     }
@@ -3599,13 +3618,16 @@ export class AgentService {
 
   async listSessions(
     orgId: string,
-    profileId: string,
+    profileIdOrDefault: string | undefined,
     channels: AgentChannel | readonly AgentChannel[],
     access: ChatProfileAccess,
     page?: { cursor?: string; limit: number },
     query?: string,
     filter: { codingWorkspaceRoot?: string } = {}
   ): Promise<ListSessionsResponse> {
+    const profileId =
+      profileIdOrDefault ?? (await this.resolveSessionProfile(orgId));
+
     this.assertChatProfileAccess(
       await this.requireProfile(orgId, profileId),
       access
@@ -6808,10 +6830,6 @@ export class AgentService {
     }
 
     return profile;
-  }
-
-  async getDefaultProfileId(orgId: string): Promise<string> {
-    return await this.resolveSessionProfile(orgId);
   }
 
   /**

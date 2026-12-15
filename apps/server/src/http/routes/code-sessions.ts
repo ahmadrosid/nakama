@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { lstat } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import { z } from "@hono/zod-openapi";
@@ -81,11 +82,25 @@ async function git(
       throw new NakamaApiError("Git is not installed on this computer.", 409);
     }
 
+    // Raw git text can hold host paths: log it, answer with fixed copy.
+    console.error("[code-sessions] git failed", { args, code, stderr });
+
     throw new NakamaApiError(
-      stderr?.trim().split("\n")[0] || "Git could not read this project.",
+      /not a git repository/i.test(stderr ?? "")
+        ? "This project is not a Git repository."
+        : /dubious ownership/i.test(stderr ?? "")
+          ? "Git does not trust this folder's owner."
+          : "Git could not read this project.",
       409
     );
   }
+}
+
+async function repoHasHead(root: string): Promise<boolean> {
+  return (
+    (await git(root, ["rev-parse", "--verify", "-q", "HEAD"], true)).trim() !==
+    ""
+  );
 }
 
 export function registerCodeSessionRoutes(
@@ -106,7 +121,7 @@ export function registerCodeSessionRoutes(
     }
 
     const root = await agent.getCodeSessionRoot(
-      decodeURIComponent(c.req.param("sessionId") ?? ""),
+      c.req.param("sessionId") ?? "",
       orgId,
       auth
     );
@@ -184,7 +199,7 @@ export function registerCodeSessionRoutes(
     return json<ListSessionsResponse>(
       await agent.listSessions(
         orgId,
-        await agent.getDefaultProfileId(orgId),
+        undefined,
         "code",
         auth,
         { cursor: c.req.query("cursor"), limit: CODE_SESSION_PAGE_SIZE },
@@ -197,27 +212,34 @@ export function registerCodeSessionRoutes(
   app.get("/v1/code/sessions/:sessionId/changes", async (c) => {
     const root = await requireCodeSessionRoot(c);
 
-    const branch = (
-      await git(root, ["rev-parse", "--abbrev-ref", "HEAD"])
-    ).trim();
+    // A new repository has no commit yet: then every file is new.
+    const hasHead = await repoHasHead(root);
+
+    // Empty on a detached HEAD.
+    const branch =
+      (
+        await git(root, ["symbolic-ref", "--short", "-q", "HEAD"], true)
+      ).trim() || "HEAD";
 
     const files: CodeSessionChangedFile[] = [];
 
     // -z: each record is "added<TAB>removed<TAB>path<NUL>", path unquoted.
     // --relative -- .: only this folder, paths relative to it.
     // Binary files show "-".
-    const numstat = await git(root, [
-      "diff",
-      "--numstat",
-      "-z",
-      "--no-renames",
-      "--no-ext-diff",
-      "--no-textconv",
-      "--relative",
-      "HEAD",
-      "--",
-      ".",
-    ]);
+    const numstat = hasHead
+      ? await git(root, [
+          "diff",
+          "--numstat",
+          "-z",
+          "--no-renames",
+          "--no-ext-diff",
+          "--no-textconv",
+          "--relative",
+          "HEAD",
+          "--",
+          ".",
+        ])
+      : "";
 
     for (const record of numstat.split("\0").filter(Boolean)) {
       const [added = "-", removed = "-"] = record.split("\t", 2);
@@ -233,6 +255,7 @@ export function registerCodeSessionRoutes(
     const untracked = await git(root, [
       "ls-files",
       "-z",
+      ...(hasHead ? [] : ["--cached"]),
       "--others",
       "--exclude-standard",
     ]);
@@ -262,7 +285,10 @@ export function registerCodeSessionRoutes(
       return errorResponse("path must be a file inside the project.", 400);
     }
 
+    const hasHead = await repoHasHead(root);
+
     const isUntracked =
+      !hasHead ||
       (
         await git(root, [
           "ls-files",
@@ -272,6 +298,15 @@ export function registerCodeSessionRoutes(
           file,
         ])
       ).trim() !== "";
+
+    // ls-files also matches the files inside a folder.
+    const entry = isUntracked
+      ? await lstat(path.join(root, file)).catch(() => null)
+      : null;
+
+    if (isUntracked && !(entry?.isFile() || entry?.isSymbolicLink())) {
+      return errorResponse("path must be a file inside the project.", 400);
+    }
 
     const diff = isUntracked
       ? await git(
