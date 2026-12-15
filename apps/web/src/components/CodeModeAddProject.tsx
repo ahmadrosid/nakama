@@ -35,6 +35,7 @@ import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import {
   Add01Icon,
   Folder01Icon,
+  FolderAddIcon,
   GithubIcon,
   LockIcon,
   Search01Icon,
@@ -448,14 +449,14 @@ export function AddProjectButton() {
             <Button
               aria-label="Add project"
               className="shrink-0 text-muted-foreground hover:text-foreground"
-              size="icon-sm"
+              size="icon-xs"
               title="Add project"
               type="button"
               variant="ghost"
             />
           }
         >
-          <Add01Icon aria-hidden className="size-4" />
+          <FolderAddIcon aria-hidden className="size-3.5" strokeWidth={1.75} />
         </DropdownMenuTrigger>
         <DropdownMenuContent className="w-56">
           {ADD_PROJECT_CHOICES.map((choice) => (
