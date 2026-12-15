@@ -8,7 +8,8 @@
   "main": "main.mjs",
   "scripts": {
     "build:runtime": "bun scripts/build-runtime.mjs",
-    "dev": "bun run build:runtime && electron .",
+    "dev": "bun scripts/dev.mjs",
+    "dev:runtime": "bun scripts/build-runtime.mjs --code-mode && electron .",
     "package": "bun run build:runtime && electron-builder --mac --arm64 --publish never",
     "package:store": "pwsh -NoProfile -File scripts/package-store.ps1",
     "package:windows": "bun run build:runtime && electron-builder --win nsis --x64 --publish never",

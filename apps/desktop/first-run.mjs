@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import { join } from "node:path";
 
@@ -233,7 +233,7 @@ export async function existingChoice({
  * First launch: sign in to Nakama Cloud, or use your own API keys. An
  * install from before this page keeps the providers it has.
  */
-export async function ensureDesktopChoice({
+async function ensureDesktopChoice({
   dataDir,
   fetchImpl = fetch,
   firstRun,
@@ -304,6 +304,8 @@ export function createLocalSignIn({
 
 export async function signWindowIn({
   dataDir,
+  // Code mode signs in to this computer's own account, not a Cloud one.
+  path = "/v1/nakama-cloud/session",
   report = console.error,
   serverUrl,
   session,
@@ -319,10 +321,11 @@ export async function signWindowIn({
       await readFile(join(dataDir, "local-auth-token"), "utf8")
     ).trim();
 
-    const response = await session.fetch(
-      `${serverUrl}/v1/nakama-cloud/session`,
-      { headers: { authorization: `Bearer ${token}` }, method: "POST", signal }
-    );
+    const response = await session.fetch(`${serverUrl}${path}`, {
+      headers: { authorization: `Bearer ${token}` },
+      method: "POST",
+      signal,
+    });
 
     if (!response.ok && response.status !== 409) {
       report(`Sign-in to this computer failed (${response.status}).`);
@@ -330,6 +333,40 @@ export async function signWindowIn({
   } catch (error) {
     report(error.message);
   }
+}
+
+/** Code mode has no setup: this computer is the account. */
+export function signWindowInToThisComputer(options) {
+  return signWindowIn({ ...options, path: "/v1/desktop/session" });
+}
+
+/** A runtime built with --code-mode carries a `code-mode` marker file. */
+export async function isCodeModeRuntime(runtime) {
+  try {
+    await access(join(runtime, "code-mode"));
+
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Code mode has no setup: this computer is the account, and the model choice
+ * waits for Agent mode. Other builds ask the first launch question.
+ */
+export async function prepareFirstLaunch({ runtime, session, ...options }) {
+  if (await isCodeModeRuntime(runtime)) {
+    await signWindowInToThisComputer({
+      dataDir: options.dataDir,
+      serverUrl: options.serverUrl,
+      session,
+    });
+
+    return;
+  }
+
+  await ensureDesktopChoice(options);
 }
 
 /** The first launch page. Resolves with the saved choice. */
