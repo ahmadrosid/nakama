@@ -567,6 +567,7 @@ export function useChatPage() {
     models: models?.models,
     profileId: profileId || null,
     profileModel: activeProfile?.model,
+    profileThinkingEffort: activeProfile?.thinkingEffort,
     readOnlySession,
     saveThinkingPending: saveThinkingSettingsMutation.isPending,
     sessionId: session?.id ?? null,
@@ -822,9 +823,14 @@ export function useChatPage() {
         return;
       }
 
-      // An admin's pick stays the install default. Everyone else, or a chat
-      // that already has its own effort, changes only this chat.
-      if (canManageInstallSettings && sessionThinkingEffort === null) {
+      // An admin's pick stays the install default. Everyone else, a chat that
+      // already has its own effort, or an agent with its own effort changes
+      // only this chat.
+      if (
+        canManageInstallSettings &&
+        sessionThinkingEffort === null &&
+        !activeProfile?.thinkingEffort
+      ) {
         void saveThinkingSettingsMutation
           .mutateAsync(buildThinkingSettingsPayload(effort))
           .catch((err) => {
@@ -860,6 +866,7 @@ export function useChatPage() {
     [
       composer.setAcpEffort,
       acpProfile,
+      activeProfile?.thinkingEffort,
       canManageInstallSettings,
       profileId,
       savedThinkingEffort,

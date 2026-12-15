@@ -432,6 +432,45 @@ export interface GithubAccountResponse {
   status: GithubCliStatus;
 }
 
+export interface CodePullRequest {
+  additions: number;
+  author: string;
+  branch: string;
+  checks: "failing" | "passing" | "pending" | "running" | null;
+  deletions: number;
+  isDraft: boolean;
+  number: number;
+  review: "approved" | "awaiting" | "changes-requested";
+  title: string;
+  updatedAt: string;
+  url: string;
+}
+
+export interface ListCodePullRequestsParams {
+  after?: string;
+  before?: string;
+  last?: number;
+  page: number;
+  pageSize: 10 | 25 | 50;
+  path: string;
+  review?: "any" | "approved" | "awaiting" | "changes-requested";
+  search?: string;
+  show?: "everyone" | "mine" | "reviewing";
+  sort: "newest" | "oldest" | "updated";
+  state: "closed" | "merged" | "open";
+}
+
+export interface CodePullRequestsResponse {
+  counts: { closed: number; merged: number; open: number };
+  endCursor: string | null;
+  page: number;
+  pageSize: number;
+  pullRequests: CodePullRequest[];
+  startCursor: string | null;
+  status: GithubCliStatus | "no-access" | "no-remote";
+  total: number;
+}
+
 /** A folder Code mode works in. `path` is as the user sees it: `~/code/<name>`. */
 export interface CodeProject {
   /** The folder on this computer, for the desktop app and the clipboard. */
@@ -2674,6 +2713,8 @@ export interface ProfileSummary {
   /** null = inherit org default; true/false = force gate on/off for this profile */
   skillsWriteApproval?: boolean | null;
   soulActive: boolean;
+  /** Effort for this agent's chats. Null follows the install effort. */
+  thinkingEffort?: ThinkingEffort | null;
   toolCount: number;
   updatedAt: string;
 }
@@ -3021,6 +3062,8 @@ export interface UpdateProfileRequest {
     "MEMORY.md"?: string;
   };
   systemPrompt?: string;
+  /** Null goes back to the install thinking effort. */
+  thinkingEffort?: ThinkingEffort | null;
 }
 
 export type ProfileChangeSource =

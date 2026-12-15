@@ -26,6 +26,8 @@ interface ChatComposerControlsInput {
   models: ProviderModelOption[] | undefined;
   profileId: string | null;
   profileModel: string | null | undefined;
+  /** The agent's effort. Null follows the install effort. */
+  profileThinkingEffort: ThinkingEffort | null | undefined;
   readOnlySession: boolean;
   saveThinkingPending: boolean;
   sessionId: string | null;
@@ -48,6 +50,7 @@ export function useChatComposerControls({
   models,
   profileId,
   profileModel,
+  profileThinkingEffort,
   readOnlySession,
   saveThinkingPending,
   sessionId,
@@ -93,10 +96,14 @@ export function useChatComposerControls({
 
   const activeModelSupportsThinking = resolveModelThinkingSupport(activeModel);
 
-  // This chat's own effort, else the install effort. The picker shows it
-  // lowered to what the active model takes, and saves compare against it.
+  // This chat's own effort, else the agent's, else the install effort. The
+  // picker shows it lowered to what the active model takes, and saves compare
+  // against it.
   const savedThinkingEffort =
-    sessionThinkingEffort ?? thinkingSettingsEffort ?? DEFAULT_THINKING_EFFORT;
+    sessionThinkingEffort ??
+    profileThinkingEffort ??
+    thinkingSettingsEffort ??
+    DEFAULT_THINKING_EFFORT;
 
   const workspaceEffortOptions = useMemo(
     () => thinkingEffortOptionsFor(activeModel),

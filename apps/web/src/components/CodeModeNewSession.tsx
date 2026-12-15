@@ -1,8 +1,10 @@
+import type { ProviderModelOption } from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@nakama/ui/dropdown-menu";
 import { cn } from "@nakama/ui/utils";
@@ -13,12 +15,15 @@ import {
   ArrowUp02Icon,
   FourFinger03Icon,
   SecurityCheckIcon,
+  SlidersHorizontalIcon,
   Tick02Icon,
 } from "hugeicons-react";
-import { useMemo, useState } from "react";
+import { Fragment, type KeyboardEvent, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useCodeProjects } from "@/components/CodeModeSidebar";
+import { ModelLogo } from "@/components/coding-agent-logos";
 import { useAppContext } from "@/context/use-app-context";
+import { useAuth } from "@/context/use-auth";
 import { useProfilesQuery } from "@/hooks/use-app-queries";
 import { buildChatPath } from "@/lib/chat-history";
 import { client, formatError } from "@/lib/client";
@@ -28,6 +33,7 @@ import {
   encodeModelSelection,
   groupModelsByProvider,
 } from "@/lib/models";
+import { canOpenPage, PAGE_PATHS } from "@/lib/navigation";
 import { findDefaultProfile } from "@/lib/profiles";
 import { queryKeys } from "@/lib/query-keys";
 
@@ -144,7 +150,15 @@ function PermissionPicker() {
   );
 }
 
-type ModelOption = { label: string; value: string };
+type ModelOption = {
+  label: string;
+  model: Pick<
+    ProviderModelOption,
+    "id" | "name" | "provider" | "providerLabel"
+  >;
+  providerLabel: string;
+  value: string;
+};
 
 /**
  * The configured models, and the one a session runs on with no pick: the
@@ -167,6 +181,8 @@ function useModelOptions(): {
           groups.length > 1
             ? `${model.name} · ${group.providerLabel}`
             : model.name,
+        model,
+        providerLabel: group.providerLabel,
         value: encodeModelSelection(
           model.providerId ?? group.providerId,
           model.id
@@ -195,10 +211,35 @@ function ModelPicker({
   options: ModelOption[];
   value: string | null;
 }) {
+  const navigate = useNavigate();
+  const { activeOrg, user } = useAuth();
+  const [open, setOpen] = useState(false);
   const current = options.find((option) => option.value === value);
 
+  const pick = (next: string) => {
+    onChange(next);
+    setOpen(false);
+  };
+
+  // Keys 1-9 pick the first nine models, in the order the list shows them.
+  const selectByNumberKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    const option = /^[1-9]$/.test(event.key)
+      ? options[Number(event.key) - 1]
+      : undefined;
+
+    if (option && !(event.altKey || event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      pick(option.value);
+    }
+  };
+
+  const canManageProviders = canOpenPage("providers", {
+    isPlatformAdmin: user?.isPlatformAdmin === true,
+    orgRole: activeOrg?.role,
+  });
+
   return (
-    <DropdownMenu>
+    <DropdownMenu onOpenChange={setOpen} open={open}>
       <DropdownMenuTrigger
         render={
           <button
@@ -216,25 +257,59 @@ function ModelPicker({
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="start"
-        className="max-h-72 w-72 overflow-y-auto"
+        className="max-h-96 w-75 overflow-y-auto"
+        onKeyDown={selectByNumberKey}
         side="top"
       >
-        {options.map((option) => (
-          <DropdownMenuItem
-            className="gap-2 text-[13px]"
-            key={option.value}
-            onClick={() => onChange(option.value)}
-          >
-            <span className="min-w-0 flex-1 truncate">{option.label}</span>
-            {option.value === value ? (
-              <Tick02Icon
-                aria-hidden
-                className="size-3.5 text-foreground"
-                strokeWidth={1.75}
-              />
-            ) : null}
-          </DropdownMenuItem>
-        ))}
+        {options.map((option, index) => {
+          const groupStart =
+            options[index - 1]?.providerLabel !== option.providerLabel;
+
+          return (
+            <Fragment key={option.value}>
+              {groupStart && index > 0 ? <DropdownMenuSeparator /> : null}
+              {groupStart ? (
+                <div className="flex h-8 items-center px-2 font-medium text-muted-foreground text-xs">
+                  {option.providerLabel}
+                </div>
+              ) : null}
+              <DropdownMenuItem
+                className="h-8 gap-2.5 px-2 py-0 font-medium text-[13px]"
+                onClick={() => pick(option.value)}
+              >
+                <ModelLogo model={option.model} />
+                <span className="min-w-0 flex-1 truncate">
+                  {option.model.name}
+                </span>
+                <span className="flex size-5 shrink-0 items-center justify-center">
+                  {option.value === value ? (
+                    <Tick02Icon
+                      aria-hidden
+                      className="size-3.5 text-foreground"
+                      strokeWidth={1.75}
+                    />
+                  ) : index < 9 ? (
+                    <kbd className="flex h-5 min-w-5 items-center justify-center rounded-[4px] border border-border px-1 font-mono text-[11px] text-muted-foreground leading-none">
+                      {index + 1}
+                    </kbd>
+                  ) : null}
+                </span>
+              </DropdownMenuItem>
+            </Fragment>
+          );
+        })}
+        {canManageProviders ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              className="h-8 gap-2.5 px-2 py-0 font-medium text-[13px]"
+              onClick={() => navigate(PAGE_PATHS.providers)}
+            >
+              <SlidersHorizontalIcon aria-hidden strokeWidth={1.75} />
+              Manage providers
+            </DropdownMenuItem>
+          </>
+        ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
   );
