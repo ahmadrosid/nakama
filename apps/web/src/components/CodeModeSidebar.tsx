@@ -325,12 +325,6 @@ export function CodeModeSidebar() {
   );
 }
 
-const SUGGESTED_TASKS = [
-  "Explore codebase",
-  "Review latest commit",
-  "Write tests",
-] as const;
-
 const COMPOSER_PICKER_CLASS =
   "flex h-7 items-center gap-1.5 rounded-full px-2 font-medium text-[13px] text-foreground disabled:opacity-50";
 
@@ -438,7 +432,7 @@ function PermissionPicker() {
 
 /**
  * Code mode new session. Sending and the model picker are not built yet, so
- * they stay disabled; a suggestion fills the task box.
+ * they stay disabled.
  */
 export function CodeModeNewSession() {
   const { active } = useCodeProjects();
@@ -491,18 +485,6 @@ export function CodeModeNewSession() {
               <ArrowUp02Icon aria-hidden className="size-3.5" />
             </button>
           </div>
-        </div>
-        <div className="mt-4 flex flex-wrap justify-center gap-2">
-          {SUGGESTED_TASKS.map((suggestion) => (
-            <button
-              className="rounded-full border border-border px-3.5 py-1.5 text-[13px] text-foreground/75 transition-colors hover:bg-muted/50 hover:text-foreground"
-              key={suggestion}
-              onClick={() => setTask(suggestion)}
-              type="button"
-            >
-              {suggestion}
-            </button>
-          ))}
         </div>
       </div>
     </div>
