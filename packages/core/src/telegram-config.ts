@@ -21,7 +21,6 @@ import {
   withPairingConfigLock,
   writeBotChannelIniConfig,
 } from "./channel-config-shared";
-import { readEnvValue } from "./config";
 import {
   pathExists,
   readDirectoryOrEmpty,
@@ -532,37 +531,6 @@ export function removeTelegramAccessRequest(
 
     return { requests: remaining, result: remaining };
   });
-}
-
-export function resolveTelegramConfigFromSources(options: {
-  env?: Record<string, string | undefined>;
-  file?: TelegramConfigFile | null;
-}): TelegramConfigFile | null {
-  const env = options.env ?? process.env;
-  const file = options.file ?? null;
-
-  const botToken =
-    readEnvValue(env, "TELEGRAM_BOT_TOKEN") || file?.botToken?.trim() || "";
-
-  if (!botToken) {
-    return null;
-  }
-
-  const envAllowlist = env.TELEGRAM_ALLOWED_USER_IDS?.trim();
-
-  return {
-    allowedUserIds: envAllowlist
-      ? parseAllowedUserIds(envAllowlist)
-      : (file?.allowedUserIds ?? []),
-    botToken,
-    handshakeCode: file?.handshakeCode ?? null,
-    handshakeExpiresAt: file?.handshakeExpiresAt ?? null,
-    pairedUserIds: file?.pairedUserIds ?? [],
-    profileId:
-      env.NAKAMA_TELEGRAM_PROFILE_ID?.trim() ||
-      file?.profileId?.trim() ||
-      DEFAULT_TELEGRAM_PROFILE_ID,
-  };
 }
 
 /**
