@@ -8,27 +8,6 @@ import type {
 /** A stable empty list, so hooks that depend on the presets do not re-run every render. */
 export const NO_ACP_AGENT_PRESETS: AcpAgentPresetSummary[] = [];
 
-/**
- * The preset a saved agent came from. Null for the built-in chat, and for a
- * custom command that is not one of the presets.
- */
-export function presetIdForAgent(
-  agent: AcpAgentConfig | null | undefined,
-  presets: AcpAgentPresetSummary[]
-): string | null {
-  if (!agent) {
-    return null;
-  }
-
-  const match = presets.find(
-    (preset) =>
-      preset.agent.command === agent.command &&
-      preset.agent.args.join("\u0000") === agent.args.join("\u0000")
-  );
-
-  return match?.id ?? null;
-}
-
 export function acpAgentSettingsKey(
   agent: AcpAgentConfig | null | undefined
 ): string {
