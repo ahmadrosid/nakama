@@ -8,7 +8,7 @@ import type {
 } from "@nakama/core";
 import { clampThinkingEffort } from "@nakama/core/thinking-effort";
 
-export function parseModelCommandArg(raw: string) {
+function parseModelCommandArg(raw: string) {
   const trimmed = raw.trim();
   const separator = trimmed.indexOf("::");
 
