@@ -16,6 +16,7 @@ import { isDesktopCodeMode } from "../../tools/bash";
 import type { ServerOptions } from "../context";
 import {
   requireActiveOrgIdFromContext,
+  requireOrgAdminFromContext,
   requireOrgMemberFromContext,
 } from "../org-guards";
 import { errorResponse, json, readJson } from "../shared";
@@ -42,13 +43,17 @@ async function git(
   allowExitOne = false
 ): Promise<string> {
   try {
-    const { stdout } = await execFileAsync("git", args, {
-      cwd,
-      env: getToolExecutionEnv(),
-      maxBuffer: GIT_MAX_OUTPUT_BYTES,
-      timeout: GIT_TIMEOUT_MS,
-      windowsHide: true,
-    });
+    const { stdout } = await execFileAsync(
+      "git",
+      ["-c", "core.quotePath=false", ...args],
+      {
+        cwd,
+        env: { ...getToolExecutionEnv(), GIT_LITERAL_PATHSPECS: "1" },
+        maxBuffer: GIT_MAX_OUTPUT_BYTES,
+        timeout: GIT_TIMEOUT_MS,
+        windowsHide: true,
+      }
+    );
 
     return stdout;
   } catch (error) {
@@ -121,7 +126,7 @@ export function registerCodeSessionRoutes(
   };
 
   app.post("/v1/code/sessions", async (c) => {
-    const auth = requireOrgMemberFromContext(c);
+    const auth = requireOrgAdminFromContext(c);
     const orgId = requireActiveOrgIdFromContext(c);
 
     if (!isDesktopCodeMode()) {
@@ -198,20 +203,28 @@ export function registerCodeSessionRoutes(
 
     const files: CodeSessionChangedFile[] = [];
 
-    // Each line: "added<TAB>removed<TAB>path". Binary files show "-".
+    // -z: each record is "added<TAB>removed<TAB>path<NUL>", path unquoted.
+    // --relative -- .: only this folder, paths relative to it.
+    // Binary files show "-".
     const numstat = await git(root, [
       "diff",
       "--numstat",
+      "-z",
       "--no-renames",
+      "--no-ext-diff",
+      "--no-textconv",
+      "--relative",
       "HEAD",
+      "--",
+      ".",
     ]);
 
-    for (const line of numstat.split("\n").filter(Boolean)) {
-      const [added = "-", removed = "-", ...rest] = line.split("\t");
+    for (const record of numstat.split("\0").filter(Boolean)) {
+      const [added = "-", removed = "-"] = record.split("\t", 2);
 
       files.push({
         added: added === "-" ? null : Number(added),
-        path: rest.join("\t"),
+        path: record.slice(added.length + removed.length + 2),
         removed: removed === "-" ? null : Number(removed),
         untracked: false,
       });
@@ -219,11 +232,12 @@ export function registerCodeSessionRoutes(
 
     const untracked = await git(root, [
       "ls-files",
+      "-z",
       "--others",
       "--exclude-standard",
     ]);
 
-    for (const file of untracked.split("\n").filter(Boolean)) {
+    for (const file of untracked.split("\0").filter(Boolean)) {
       files.push({ added: null, path: file, removed: null, untracked: true });
     }
 
@@ -260,8 +274,29 @@ export function registerCodeSessionRoutes(
       ).trim() !== "";
 
     const diff = isUntracked
-      ? await git(root, ["diff", "--no-index", "--", "/dev/null", file], true)
-      : await git(root, ["diff", "--no-renames", "HEAD", "--", file]);
+      ? await git(
+          root,
+          [
+            "diff",
+            "--no-index",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--",
+            "/dev/null",
+            file,
+          ],
+          true
+        )
+      : await git(root, [
+          "diff",
+          "--no-renames",
+          "--no-ext-diff",
+          "--no-textconv",
+          "--relative",
+          "HEAD",
+          "--",
+          file,
+        ]);
 
     return json<CodeSessionDiffResponse>({ diff });
   });

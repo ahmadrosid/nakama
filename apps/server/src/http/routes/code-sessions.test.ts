@@ -189,7 +189,15 @@ async function createScenario() {
     pendingToolCall = toolCall;
   };
 
-  return { addProject, call, callToolNext, createCodeSession, seenTools };
+  return {
+    addProject,
+    app,
+    call,
+    callToolNext,
+    createCodeSession,
+    databaseAdapter,
+    seenTools,
+  };
 }
 
 beforeEach(() => {
@@ -367,5 +375,118 @@ describe("code sessions", () => {
 
     expect(response.status).toBe(200);
     expect(readFileSync(path.join(folder, "hello.txt"), "utf8")).toBe("hi\n");
+  });
+  test("only an org admin starts a code chat", async () => {
+    const { addProject, app, databaseAdapter } = await createScenario();
+
+    const folder = tempRepo();
+
+    await addProject(folder);
+
+    await seedOrgAdmin(databaseAdapter, {
+      email: "member@example.com",
+      orgId: ORG_ID,
+      password: PASSWORD,
+      role: "member",
+      userId: "user_member",
+    });
+
+    const member = await loginUserSession(
+      app,
+      "member@example.com",
+      PASSWORD,
+      ORG_ID
+    );
+
+    const response = await app.fetch(
+      new Request(`${BASE}/v1/code/sessions`, {
+        body: JSON.stringify({ projectPath: folder }),
+        headers: member.headers({
+          "Content-Type": "application/json",
+          "X-CSRF-Token": member.csrfToken,
+        }),
+        method: "POST",
+      })
+    );
+
+    expect(response.status).toBe(403);
+  });
+  test("a removed or deleted project stops its chats", async () => {
+    const { addProject, call, createCodeSession } = await createScenario();
+
+    const removed = tempRepo();
+
+    const deleted = tempRepo();
+
+    await addProject(removed);
+    await addProject(deleted);
+
+    const removedChat = await createCodeSession(removed);
+
+    const deletedChat = await createCodeSession(deleted);
+
+    await call(
+      `/v1/code/projects?path=${encodeURIComponent(removed)}`,
+      "DELETE"
+    );
+    rmSync(deleted, { force: true, recursive: true });
+
+    for (const sessionId of [removedChat, deletedChat]) {
+      const response = await call(
+        `/v1/sessions/${sessionId}/messages`,
+        "POST",
+        {
+          message: "hello",
+        }
+      );
+
+      expect(response.status).toBe(409);
+    }
+  });
+  test("changes stay inside a subfolder project and keep odd file names", async () => {
+    const { addProject, call, createCodeSession } = await createScenario();
+
+    const repo = tempRepo();
+
+    const project = path.join(repo, "app");
+
+    mkdirSync(project);
+    writeFileSync(path.join(project, "x.txt"), "x\n");
+    execFileSync("git", ["add", "."], { cwd: repo });
+    execFileSync(
+      "git",
+      ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "app"],
+      { cwd: repo }
+    );
+
+    // A change outside the project must not show up.
+    writeFileSync(path.join(repo, "f.txt"), "outside\n");
+    writeFileSync(path.join(project, "x.txt"), "y\n");
+    writeFileSync(path.join(project, "café.txt"), "c\n");
+
+    await addProject(project);
+
+    const sessionId = await createCodeSession(project);
+
+    const changes = await call(`/v1/code/sessions/${sessionId}/changes`);
+
+    // SAFETY: the route returns CodeSessionChangesResponse.
+    const body = (await changes.json()) as {
+      files: { path: string; untracked: boolean }[];
+    };
+
+    expect(body.files).toEqual([
+      expect.objectContaining({ path: "x.txt", untracked: false }),
+      expect.objectContaining({ path: "café.txt", untracked: true }),
+    ]);
+
+    for (const file of ["x.txt", "café.txt"]) {
+      const diff = await call(
+        `/v1/code/sessions/${sessionId}/changes/diff?path=${encodeURIComponent(file)}`
+      );
+
+      // SAFETY: the route returns CodeSessionDiffResponse.
+      expect(((await diff.json()) as { diff: string }).diff).not.toBe("");
+    }
   });
 });

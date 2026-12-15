@@ -3239,7 +3239,11 @@ export class AgentService {
       if (
         options.localClient === false &&
         record.codingWorkspaceRoot &&
-        !(record.channel === "code" && isDesktopCodeMode())
+        !(
+          record.channel === "code" &&
+          access.orgRole === "admin" &&
+          isDesktopCodeMode()
+        )
       ) {
         throw new NakamaApiError(
           "This chat runs in a local folder. Continue it from the CLI.",
@@ -7375,6 +7379,14 @@ export class AgentService {
       codingWorkspaceRoot && existsSync(codingWorkspaceRoot)
         ? codingWorkspaceRoot
         : undefined;
+
+    // A code chat must never fall back to the profile folder.
+    if (channel === "code" && !codingRoot) {
+      throw new NakamaApiError(
+        "This project folder is gone. Add it to Code mode again.",
+        409
+      );
+    }
 
     // The kind decides the platform tools and prompt lines: a child chat gets
     // the in-memory sub-agent's limits, a cognito chat no skill_manage.

@@ -44,6 +44,7 @@ import {
   streamTurnSubscribe,
 } from "../shared";
 import type { HonoApp } from "../types";
+import { findSavedCodeProject } from "./github-repositories";
 import { pushTurnEnded } from "./web-push";
 
 const MAX_SESSION_PAGE_SIZE = 100;
@@ -1125,6 +1126,20 @@ export function registerSessionRoutes(
     const { orgId, sessionId } = await requireSessionAccess(c, {
       runsTools: true,
     });
+
+    // A code chat runs only in a project that is still saved and on disk
+    const codeRoot = await agent.getCodeSessionRoot(
+      sessionId,
+      orgId,
+      getRequestAuth(c)
+    );
+
+    if (codeRoot && !(await findSavedCodeProject(codeRoot))) {
+      return errorResponse(
+        "This project is gone or no longer in Code mode.",
+        409
+      );
+    }
 
     const body = await readJson(c.req.raw, sendMessageRequestSchema);
 

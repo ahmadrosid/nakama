@@ -30,6 +30,7 @@ export const INSTALLATION_AUDIT_ROUTES: ReadonlyArray<
     "DELETE /v1/code/projects",
     ["code_project.remove", "code_project", null, null],
   ],
+  ["POST /v1/code/sessions", ["session.create", "session"]],
   [
     "PUT /v1/system/web-public-url",
     ["system.update", "installation", null, null],
