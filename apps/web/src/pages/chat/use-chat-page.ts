@@ -88,6 +88,7 @@ import {
 } from "@/lib/chat-stream-resume";
 import { client, formatError } from "@/lib/client";
 import { createClientId } from "@/lib/client-id";
+import { takeCodeTask } from "@/lib/code-mode";
 import {
   decodeModelSelection,
   knownModelSelection,
@@ -1939,6 +1940,21 @@ export function useChatPage() {
     );
     void executeSend(next.text, next.files, next.options, next);
   }, [executeSend, readOnlySession, turn]);
+
+  // Code mode opens a new code chat with its first task queued for it.
+  // A send while the chat still loads queues until it is on the page.
+  useEffect(() => {
+    if (!routeSession || session?.id !== routeSession.sessionId) {
+      return;
+    }
+
+    // Taking it removes it, so a rerun does not send it twice.
+    const codeTask = takeCodeTask(routeSession.sessionId);
+
+    if (codeTask) {
+      sendMessage(codeTask).catch(() => undefined);
+    }
+  }, [routeSession, sendMessage, session?.id]);
 
   // A new chat opened with send=1 sends its draft once its profile is active.
   useEffect(() => {

@@ -7,7 +7,7 @@ import {
 } from "@nakama/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nakama/ui/tooltip";
 import { cn } from "@nakama/ui/utils";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Add01Icon,
   Alert02Icon,
@@ -25,14 +25,19 @@ import {
   Tick02Icon,
 } from "hugeicons-react";
 import { type ReactElement, useState } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { AddProjectButton } from "@/components/CodeModeAddProject";
 import { CodeModeProjectMenu } from "@/components/CodeModeProjectMenu";
 import { SidebarUserMenu } from "@/components/SidebarUserMenu";
 import { useTheme } from "@/context/use-theme";
 import { useSidebarCollapsed } from "@/hooks/use-sidebar-collapsed";
-import { client } from "@/lib/client";
-import { useAppMode, useSelectedCodeProject } from "@/lib/code-mode";
+import { buildChatPath } from "@/lib/chat-history";
+import { client, formatError } from "@/lib/client";
+import {
+  queueCodeTask,
+  useAppMode,
+  useSelectedCodeProject,
+} from "@/lib/code-mode";
 import {
   findNavItem,
   PAGE_PATHS,
@@ -65,6 +70,61 @@ function useCodeProjects() {
     null;
 
   return { active, failed: query.isError, projects };
+}
+
+// Titles come after a chat's first turn, so the list checks back now and then.
+const CODE_SESSIONS_REFRESH_MS = 15_000;
+
+/** The project's code chats, newest first. */
+function CodeSessionList({ projectPath }: { projectPath: string }) {
+  const { pathname } = useLocation();
+
+  const query = useQuery({
+    queryFn: () => client.listCodeSessions(projectPath),
+    queryKey: queryKeys.codeSessions(projectPath),
+    refetchInterval: CODE_SESSIONS_REFRESH_MS,
+  });
+
+  if (query.isError) {
+    return (
+      <p className="px-2 py-1.5 text-destructive text-xs">
+        {formatError(query.error)}
+      </p>
+    );
+  }
+
+  const sessions = query.data?.sessions ?? [];
+
+  if (sessions.length === 0) {
+    return (
+      <p className="px-2 py-1.5 text-muted-foreground text-xs">
+        {query.isPending ? "Loading…" : "No sessions yet"}
+      </p>
+    );
+  }
+
+  return (
+    <ul className="flex min-h-0 flex-1 flex-col gap-px overflow-y-auto px-2">
+      {sessions.map((session) => {
+        const href = buildChatPath(session.profileId, session.id);
+
+        return (
+          <li key={session.id}>
+            <Link
+              aria-current={pathname === href ? "page" : undefined}
+              className={cn(
+                "block truncate rounded-md px-2 py-1.5 text-[13px] text-foreground hover:bg-muted/60",
+                pathname === href && "bg-muted"
+              )}
+              to={href}
+            >
+              {session.title || session.preview || "New session"}
+            </Link>
+          </li>
+        );
+      })}
+    </ul>
+  );
 }
 
 /** Switches the sidebar between agent and code mode. */
@@ -217,7 +277,7 @@ export function CodeModeSidebar() {
           newSession
         ) : (
           <>
-            {/* Sessions are not built yet, so search and filter stay off. */}
+            {/* Search and filter are not built yet, so they stay off. */}
             <div className="flex shrink-0 items-center gap-1.5 px-2 pb-1">
               <label className="flex h-7 min-w-0 flex-1 items-center gap-2 text-muted-foreground">
                 <Search01Icon
@@ -253,9 +313,13 @@ export function CodeModeSidebar() {
                 {newSession}
               </div>
             </div>
-            <p className="px-2 py-1.5 text-muted-foreground text-xs">
-              No sessions yet
-            </p>
+            {active ? (
+              <CodeSessionList projectPath={active.path} />
+            ) : (
+              <p className="px-2 py-1.5 text-muted-foreground text-xs">
+                No sessions yet
+              </p>
+            )}
           </>
         )}
       </nav>
@@ -431,12 +495,38 @@ function PermissionPicker() {
 }
 
 /**
- * Code mode new session. Sending and the model picker are not built yet, so
- * they stay disabled.
+ * Code mode new session. It starts a code chat in the picked project and opens
+ * it in the chat page, which sends the task. The model picker is not built
+ * yet, so it stays disabled.
  */
 export function CodeModeNewSession() {
   const { active } = useCodeProjects();
   const [task, setTask] = useState("");
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+
+  const start = useMutation({
+    mutationFn: async (projectPath: string) => {
+      const { sessionId } = await client.createCodeSession(projectPath);
+
+      return { projectPath, session: await client.getSession(sessionId) };
+    },
+    onSuccess: ({ projectPath, session }) => {
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.codeSessions(projectPath),
+      });
+      queueCodeTask(session.id, task.trim());
+      navigate(buildChatPath(session.profileId, session.id));
+    },
+  });
+
+  const canStart = Boolean(active && task.trim()) && !start.isPending;
+
+  const submit = () => {
+    if (active && canStart) {
+      start.mutate(active.path);
+    }
+  };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -454,6 +544,16 @@ export function CodeModeNewSession() {
             aria-label="Task"
             className="field-sizing-content max-h-60 min-h-10 w-full resize-none bg-transparent text-foreground text-sm leading-normal outline-none placeholder:text-muted-foreground"
             onChange={(event) => setTask(event.target.value)}
+            onKeyDown={(event) => {
+              if (
+                event.key === "Enter" &&
+                !event.shiftKey &&
+                !event.nativeEvent.isComposing
+              ) {
+                event.preventDefault();
+                submit();
+              }
+            }}
             placeholder={
               active ? `What should ${active.name} build?` : "Describe a task"
             }
@@ -478,7 +578,8 @@ export function CodeModeNewSession() {
             <button
               aria-label="Start session"
               className="ml-auto flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground disabled:opacity-50"
-              disabled
+              disabled={!canStart}
+              onClick={submit}
               title="Start session"
               type="button"
             >
@@ -486,6 +587,11 @@ export function CodeModeNewSession() {
             </button>
           </div>
         </div>
+        {start.isError ? (
+          <p className="mt-2 text-destructive text-sm" role="alert">
+            {formatError(start.error)}
+          </p>
+        ) : null}
       </div>
     </div>
   );

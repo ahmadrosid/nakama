@@ -130,3 +130,17 @@ export function useAppMode() {
 export function useSelectedCodeProject() {
   return useSyncExternalStore(subscribe, readCodeProject);
 }
+
+// A new code chat's first task, by session id, until the chat page sends it.
+const codeTasks = new Map<string, string>();
+
+export function queueCodeTask(sessionId: string, task: string) {
+  codeTasks.set(sessionId, task);
+}
+
+export function takeCodeTask(sessionId: string): string | undefined {
+  const task = codeTasks.get(sessionId);
+  codeTasks.delete(sessionId);
+
+  return task;
+}

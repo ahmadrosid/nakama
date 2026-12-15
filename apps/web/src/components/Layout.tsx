@@ -109,7 +109,7 @@ export function Layout() {
             >
               <RouteBoundary resetKey={shell.pathname}>
                 {switchingOrg ? null : mode === "code" &&
-                  shell.page === "chat" ? (
+                  shell.pathname === PAGE_PATHS.chat ? (
                   <CodeModeNewSession />
                 ) : codeSettings ? (
                   <CodeModeSettings />
