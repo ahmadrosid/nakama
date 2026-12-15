@@ -14,7 +14,6 @@ import {
   recordTelegramAccessRequest,
   regenerateTelegramHandshake,
   removeTelegramAccessRequest,
-  resolveTelegramConfigFromSources,
   saveTelegramConfig,
   verifyAndPairTelegramUser,
 } from "./telegram-config";
@@ -43,22 +42,11 @@ describeSharedChannelConfigTests({
     unauthorized: 3,
   },
   botToken: "1234567890:TEST",
-  env: {
-    allowlistKey: "TELEGRAM_ALLOWED_USER_IDS",
-    allowlistParsed: [42, 43],
-    allowlistValue: "42, 43",
-    botTokenKey: "TELEGRAM_BOT_TOKEN",
-  },
   isUserAuthorized: isTelegramUserAuthorized,
   loadConfigFile: () => loadTelegramConfigFile(null),
   mask: maskBotToken,
   name: "telegram",
   regenerate: () => regenerateTelegramHandshake(null),
-  resolveConfigFromSources: resolveTelegramConfigFromSources,
-  resolveFile: {
-    allowedUserIds: [99],
-    pairedUserIds: [1],
-  },
   sampleId: 9001,
   saveConfig: (input) => saveTelegramConfig(null, input),
   verifyAndPair: (handshakeInput, userId) =>

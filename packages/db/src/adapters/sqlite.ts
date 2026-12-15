@@ -1445,6 +1445,7 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
         "attachments",
         "profile_change_events",
         "profile_skill_usage",
+        "regression_cases",
         "skill_proposals",
         "skill_suggestions",
       ]) {
@@ -1453,6 +1454,21 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
           profileId
         );
       }
+
+      // Rows an older move left in another org are stale: drop them so they cannot come back.
+      for (const table of ["artifacts", "file_pins"]) {
+        db.query(
+          `DELETE FROM ${table} WHERE profile_id = ? AND org_id <> ?`
+        ).run(profileId, sourceOrgId);
+        db.query(`UPDATE ${table} SET org_id = ? WHERE profile_id = ?`).run(
+          targetOrgId,
+          profileId
+        );
+      }
+
+      db.query(
+        "UPDATE regression_case_runs SET org_id = ? WHERE case_id IN (SELECT id FROM regression_cases WHERE profile_id = ?)"
+      ).run(targetOrgId, profileId);
 
       db.query(
         "UPDATE attachments SET storage_path = ? || substr(storage_path, length(?) + 1) WHERE profile_id = ? AND substr(storage_path, 1, length(?)) = ?"

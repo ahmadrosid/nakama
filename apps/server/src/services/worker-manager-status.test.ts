@@ -189,7 +189,7 @@ describe("WorkerManagerService", () => {
       );
       const service = new WorkerManagerService(projectRoot, mockPm2);
 
-      expect(service.getWorkerLogs("whatsapp", 10)).rejects.toThrow(
+      await expect(service.getWorkerLogs("whatsapp", 10)).rejects.toThrow(
         "PM2 describe failed"
       );
     });
@@ -287,7 +287,7 @@ describe("WorkerManagerService", () => {
       );
       const service = new WorkerManagerService(projectRoot, mockPm2);
 
-      expect(service.clearWorkerLogs("whatsapp")).rejects.toThrow(
+      await expect(service.clearWorkerLogs("whatsapp")).rejects.toThrow(
         "PM2 flush failed"
       );
     });
