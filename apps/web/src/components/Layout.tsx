@@ -235,14 +235,16 @@ function isFlushContentPage(page: PageId, pathname: string): boolean {
   );
 }
 
-function appShellMainClassName(page: PageId, pathname: string): string {
+export function appShellMainClassName(page: PageId, pathname: string): string {
   const flush = isFlushContentPage(page, pathname);
   const skillDetail = pathname.startsWith(`${PAGE_PATHS.profiles}/skills/`);
 
   return cn(
     "min-h-0 flex-1",
+    // A flush page scrolls inside itself. A scrollbar gutter here would only
+    // leave an empty strip on the right that full-width rules stop short of.
     flush
-      ? "flex flex-col overflow-hidden sm:[scrollbar-gutter:stable]"
+      ? "flex flex-col overflow-hidden"
       : "overflow-y-auto overflow-x-hidden sm:[scrollbar-gutter:stable]",
     flush || skillDetail ? null : "p-4 sm:p-6"
   );
