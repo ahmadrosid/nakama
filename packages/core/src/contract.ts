@@ -2674,6 +2674,8 @@ export interface ProfileSummary {
   /** null = inherit org default; true/false = force gate on/off for this profile */
   skillsWriteApproval?: boolean | null;
   soulActive: boolean;
+  /** Effort for this agent's chats. Null follows the install effort. */
+  thinkingEffort?: ThinkingEffort | null;
   toolCount: number;
   updatedAt: string;
 }
@@ -3021,6 +3023,8 @@ export interface UpdateProfileRequest {
     "MEMORY.md"?: string;
   };
   systemPrompt?: string;
+  /** Null goes back to the install thinking effort. */
+  thinkingEffort?: ThinkingEffort | null;
 }
 
 export type ProfileChangeSource =

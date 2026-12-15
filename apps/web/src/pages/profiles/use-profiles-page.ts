@@ -4,8 +4,10 @@ import type {
   ImageAttachment,
   InstallSkillRequest,
   ProfileDetail,
+  ThinkingEffort,
 } from "@nakama/core/contract";
 import { parseDataUrl } from "@nakama/core/message-content";
+import { clampThinkingEffort } from "@nakama/core/thinking-effort";
 import { BASH_TOOL_ID } from "@nakama/core/tools/protected";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -19,6 +21,7 @@ import {
   useProfileQuery,
   useProfilesQuery,
   useSkillsQuery,
+  useThinkingSettings,
   useToolsQuery,
 } from "@/hooks/use-app-queries";
 import {
@@ -43,19 +46,23 @@ import {
   useUpdateProfileMutation,
   useUploadProfileAvatarMutation,
 } from "@/hooks/use-resource-mutations";
-import {
-  acpAgentSettingsKey,
-  NO_ACP_AGENT_PRESETS,
-  presetIdForAgent,
-} from "@/lib/acp-settings";
+import { acpAgentSettingsKey, NO_ACP_AGENT_PRESETS } from "@/lib/acp-settings";
 import { resolveProfilesPageProfileId } from "@/lib/chat-history";
 import { formatError } from "@/lib/client";
 import {
+  effectiveProfileModelSelection,
   extractModelId,
+  findSelectedModel,
   groupModelsByProvider,
   profileModelSelectionValue,
+  resolveModelThinkingSupport,
 } from "@/lib/models";
 import { isProfileOwner } from "@/lib/profiles";
+import {
+  DEFAULT_THINKING_EFFORT,
+  shouldShowThinkingEffort,
+  thinkingEffortOptionsFor,
+} from "@/lib/thinking-settings";
 import {
   type ProfileDetailTab,
   type ProfileSaveStatus,
@@ -217,6 +224,7 @@ export function useProfilesPage() {
   } = useSkillsQuery();
 
   const { data: modelsResponse } = useModelsQuery();
+  const { data: thinkingSettings } = useThinkingSettings();
 
   const {
     data: detail = null,
@@ -245,8 +253,6 @@ export function useProfilesPage() {
     sessionId: null,
   });
 
-  const acpAgentId = presetIdForAgent(detail?.acpAgent, acpAgentPresets);
-  const { mutateAsync: updateProfile } = updateMutation;
   const cloneProfileMutation = useCloneProfileMutation();
   const deleteMutation = useDeleteProfileMutation();
   const uploadAvatarMutation = useUploadProfileAvatarMutation();
@@ -309,6 +315,43 @@ export function useProfilesPage() {
   const modelSelectionValue = useMemo(
     () => profileModelSelectionValue(editModel, providerModelGroups),
     [editModel, providerModelGroups]
+  );
+
+  // The model new chats start on, so the effort menu offers what it accepts.
+  const effortModel = useMemo(
+    () =>
+      findSelectedModel(
+        effectiveProfileModelSelection(
+          editModel,
+          providerModelGroups,
+          modelsResponse?.currentProviderId
+        ),
+        providerModelGroups
+      ),
+    [editModel, modelsResponse?.currentProviderId, providerModelGroups]
+  );
+
+  const thinkingEffortOptions = useMemo(
+    () => thinkingEffortOptionsFor(effortModel),
+    [effortModel]
+  );
+
+  const savedThinkingEffort =
+    detail?.thinkingEffort ??
+    thinkingSettings?.effort ??
+    DEFAULT_THINKING_EFFORT;
+
+  // Show what the server sends: an effort above what the model takes is lowered.
+  const thinkingEffortValue = effortModel
+    ? clampThinkingEffort(
+        savedThinkingEffort,
+        effortModel.id,
+        effortModel.provider
+      )
+    : savedThinkingEffort;
+
+  const thinkingEffortVisible = shouldShowThinkingEffort(
+    resolveModelThinkingSupport(effortModel)
   );
 
   const modelInCatalog = useMemo(() => {
@@ -577,29 +620,27 @@ export function useProfilesPage() {
     [canManageProfile, scheduleSave]
   );
 
-  // Saved right away, not debounced: the agent is a choice, not text. An empty
-  // preset id returns the profile to the built-in chat.
-  const handleEditAcpAgent = useCallback(
-    async (presetId: string) => {
+  // Saved right away, not debounced: the effort is a choice, not text.
+  const { mutateAsync: updateProfile } = updateMutation;
+
+  const handleEditThinkingEffort = useCallback(
+    async (effort: ThinkingEffort) => {
       if (!(selectedId && canManageProfile)) {
         return;
       }
-
-      const agent =
-        acpAgentPresets.find((preset) => preset.id === presetId)?.agent ?? null;
 
       setError(null);
 
       try {
         await updateProfile({
-          input: { acpAgent: agent },
+          input: { thinkingEffort: effort },
           profileId: selectedId,
         });
       } catch (err) {
         setError(formatError(err));
       }
     },
-    [acpAgentPresets, canManageProfile, selectedId, updateProfile]
+    [canManageProfile, selectedId, updateProfile]
   );
 
   const switchingProfileRef = useRef(false);
@@ -1312,7 +1353,6 @@ export function useProfilesPage() {
     : null;
 
   return {
-    acpAgentId,
     acpAgentPresets,
     acpCurrentModelSelection: acpModelControls.currentModelSelection,
     acpEffortOptions: acpModelControls.effortOptions,
@@ -1369,10 +1409,10 @@ export function useProfilesPage() {
     handleDeleteConfirm,
     handleDeleteOpenChange,
     handleDeleteSkill,
-    handleEditAcpAgent,
     handleEditModelChange,
     handleEditNameChange,
     handleEditPromptChange,
+    handleEditThinkingEffort,
     handleInstallSkill,
     handleProfileImported,
     handleRemoveAssignmentConfirm,
@@ -1414,6 +1454,9 @@ export function useProfilesPage() {
     unassignMutation,
     unassignSkillMutation,
     uploadAvatarMutation,
+    thinkingEffortOptions,
+    thinkingEffortValue,
+    thinkingEffortVisible,
   };
 }
 
