@@ -30,7 +30,7 @@ import { useAgentGroupQuery } from "@/hooks/use-agent-groups";
 import { useOrgPlugins } from "@/hooks/use-plugins";
 import { useChatSessionSummary } from "@/hooks/use-resource-mutations";
 import { useOrgFromNotification, usePushPresence } from "@/hooks/use-web-push";
-import { useAppMode } from "@/lib/code-mode";
+import { useAppMode, useModeShortcut } from "@/lib/code-mode";
 import {
   enabledPluginNavEntries,
   findNavItem,
@@ -53,6 +53,7 @@ const BtwChatHost = lazy(() =>
 export function Layout() {
   const shell = useAppShell();
   const { mode } = useAppMode();
+  useModeShortcut();
   usePushPresence();
   const switchingOrg = useOrgFromNotification();
   const btwOpen = useBtwChatStore((store) => store.chat !== null);

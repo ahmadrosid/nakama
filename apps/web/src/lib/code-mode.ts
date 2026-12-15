@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 
 type AppMode = "agent" | "code";
 
@@ -114,6 +114,40 @@ export function selectCodeProject(path: string) {
 
 export function isMacPlatform(): boolean {
   return navigator.userAgent.includes("Mac");
+}
+
+function toggleAppMode() {
+  setAppMode(readAppMode() === "code" ? "agent" : "code");
+}
+
+export function useModeShortcut() {
+  useEffect(() => {
+    if (!isCodeModeAvailable()) {
+      return;
+    }
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      const primary = isMacPlatform()
+        ? event.metaKey && !event.ctrlKey
+        : event.ctrlKey && !event.metaKey;
+
+      if (
+        event.key.toLowerCase() !== "j" ||
+        !primary ||
+        event.altKey ||
+        event.shiftKey
+      ) {
+        return;
+      }
+
+      event.preventDefault();
+      toggleAppMode();
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 }
 
 function subscribe(listener: () => void) {

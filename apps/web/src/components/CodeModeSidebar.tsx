@@ -4,6 +4,7 @@ import { cn } from "@nakama/ui/utils";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowRight01Icon,
+  CommandIcon,
   FilterHorizontalIcon,
   Message01Icon,
   PencilEdit02Icon,
@@ -20,7 +21,11 @@ import { useTheme } from "@/context/use-theme";
 import { useSidebarCollapsed } from "@/hooks/use-sidebar-collapsed";
 import { buildChatPath } from "@/lib/chat-history";
 import { client, formatError } from "@/lib/client";
-import { useAppMode, useSelectedCodeProject } from "@/lib/code-mode";
+import {
+  isMacPlatform,
+  useAppMode,
+  useSelectedCodeProject,
+} from "@/lib/code-mode";
 import {
   findNavItem,
   PAGE_PATHS,
@@ -116,6 +121,26 @@ function CodeSessionList({ projectPath }: { projectPath: string }) {
   );
 }
 
+const SHORTCUT_KEY_CLASS =
+  "flex h-4 min-w-4 items-center justify-center rounded-sm bg-background/20 px-1 font-sans text-2xs text-background";
+
+function ModeShortcutKeys() {
+  return (
+    <span className="flex items-center gap-0.5">
+      <kbd className={SHORTCUT_KEY_CLASS} data-slot="kbd">
+        {isMacPlatform() ? (
+          <CommandIcon aria-label="Command" className="size-3" />
+        ) : (
+          "Ctrl"
+        )}
+      </kbd>
+      <kbd className={SHORTCUT_KEY_CLASS} data-slot="kbd">
+        J
+      </kbd>
+    </span>
+  );
+}
+
 /** Switches the sidebar between agent and code mode. */
 export function ModeSwitch() {
   const { mode, setMode } = useAppMode();
@@ -130,6 +155,7 @@ export function ModeSwitch() {
             <TooltipTrigger
               render={
                 <button
+                  aria-keyshortcuts={isMacPlatform() ? "Meta+J" : "Control+J"}
                   aria-label={option.label}
                   aria-pressed={active}
                   className={cn(
@@ -151,6 +177,7 @@ export function ModeSwitch() {
             />
             <TooltipContent side="bottom" sideOffset={6}>
               {option.label}
+              {active ? null : <ModeShortcutKeys />}
             </TooltipContent>
           </Tooltip>
         );
