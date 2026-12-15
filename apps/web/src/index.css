@@ -613,6 +613,11 @@
     @apply w-14 items-center bg-sidebar/60;
   }
 
+  /* Code mode has no rail, so its sidebar takes the rail's width too. */
+  .sidebar-shell--wide:not([data-collapsed]) {
+    @apply w-74;
+  }
+
   .sidebar-shell nav {
     @apply motion-reduce:transition-none;
   }

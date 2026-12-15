@@ -158,7 +158,7 @@ describe("agent chat cancellation", () => {
       { signal: controller.signal }
     );
 
-    expect(promise).rejects.toThrow();
+    await expect(promise).rejects.toThrow();
     await promise.catch((cause: Error) => {
       expect(cause.name).toBe("AbortError");
     });

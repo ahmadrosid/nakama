@@ -151,8 +151,16 @@ if (!remoteUrl) {
   electronEnv.NAKAMA_DEV_DATA_DIR = dataDir;
 }
 
+// A DevTools port lets an agent drive and screenshot the window. Off unless
+// set, and bound to 127.0.0.1 by Chromium.
+const debugPort = process.env.NAKAMA_DESKTOP_DEBUG_PORT;
+
 electron = Bun.spawn(
-  [process.platform === "win32" ? "electron.cmd" : "electron", "."],
+  [
+    process.platform === "win32" ? "electron.cmd" : "electron",
+    ".",
+    ...(debugPort ? [`--remote-debugging-port=${debugPort}`] : []),
+  ],
   {
     cwd: desktopRoot,
     env: electronEnv,

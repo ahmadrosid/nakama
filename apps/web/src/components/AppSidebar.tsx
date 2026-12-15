@@ -5,6 +5,7 @@ import { ArrowRight01Icon, SidebarLeftIcon } from "hugeicons-react";
 import type { ElementType } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { GroupRecents } from "@/components/agent-groups/group-recents";
+import { ModeSwitch } from "@/components/CodeModeSidebar";
 import { OrgSwitcher } from "@/components/OrgSwitcher";
 import { SidebarNotifications } from "@/components/SidebarNotifications";
 import { RecentChats } from "@/components/SidebarRecentChats";
@@ -17,6 +18,7 @@ import {
   useSidebarCollapsed,
 } from "@/hooks/use-sidebar-collapsed";
 import { chatProfileIdFromPath } from "@/lib/chat-history";
+import { isCodeModeAvailable } from "@/lib/code-mode";
 import {
   enabledPluginNavEntries,
   groupPath,
@@ -174,6 +176,7 @@ function SidebarHeader({
       <div className="flex min-w-0 flex-1">
         <OrgSwitcher collapsed={false} />
       </div>
+      {isCodeModeAvailable() ? <ModeSwitch /> : null}
       {collapsible ? <SidebarCollapseButton onToggle={onToggle} /> : null}
     </div>
   );

@@ -1220,7 +1220,8 @@ export class ComposioService {
   async getProfileSessionEndpoint(
     orgId: string,
     userId: string,
-    profileId: string
+    profileId: string,
+    options: { fresh?: boolean } = {}
   ): Promise<ComposioSessionMcpEndpoint | null> {
     const actingUserId = await this.resolveComposioActingUserId(orgId, userId);
 
@@ -1300,7 +1301,8 @@ export class ComposioService {
 
     const cached = this.profileSessionCache.get(cacheKey);
 
-    if (cached?.fingerprint === fingerprint) {
+    // `fresh` skips an endpoint the caller could not connect to.
+    if (!options.fresh && cached?.fingerprint === fingerprint) {
       return cached.endpoint;
     }
 
