@@ -5672,10 +5672,11 @@ export class AgentService {
       meta
     );
 
-    // Both change the chat itself, so open chats are rebuilt.
+    // These change the chat itself, so open chats are rebuilt.
     if (
       request.model !== undefined ||
-      request.platformToolsEnabled !== undefined
+      request.platformToolsEnabled !== undefined ||
+      request.thinkingEffort !== undefined
     ) {
       await this.sessions.invalidateProfile(profileId);
     }
@@ -7523,7 +7524,10 @@ export class AgentService {
       undefined,
       {
         ...workspaceThinking,
-        effort: record.thinkingEffort ?? workspaceThinking.effort,
+        effort:
+          record.thinkingEffort ??
+          profile.thinkingEffort ??
+          workspaceThinking.effort,
       },
       sessionId
     );
