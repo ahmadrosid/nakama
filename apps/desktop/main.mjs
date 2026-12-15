@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { access, mkdir, open, rename } from "node:fs/promises";
-import { delimiter, join } from "node:path";
+import { delimiter, isAbsolute, join } from "node:path";
 import {
   app,
   BrowserWindow,
@@ -379,6 +379,40 @@ export async function createWindow(url, { show = true } = {}) {
     ) {
       nativeTheme.themeSource = theme;
     }
+  });
+
+  const fromThisPage = (event) =>
+    event.senderFrame === window.webContents.mainFrame &&
+    new URL(event.senderFrame.url).origin === origin;
+
+  // Code mode's "Start from local folder": the page gets only the folder the
+  // person picks in the native dialog.
+  window.webContents.ipc.handle("nakama:pick-folder", async (event) => {
+    if (!fromThisPage(event)) {
+      throw new Error("Only the Nakama page can open the folder picker.");
+    }
+
+    const { canceled, filePaths } = await dialog.showOpenDialog(window, {
+      properties: ["openDirectory", "createDirectory"],
+    });
+
+    return canceled ? null : (filePaths[0] ?? null);
+  });
+
+  // Code mode's "Show in Finder". It only reveals the item, never opens or
+  // runs it, so a page cannot launch an app through it.
+  window.webContents.ipc.handle("nakama:show-in-folder", (event, folder) => {
+    if (!fromThisPage(event)) {
+      throw new Error("Only the Nakama page can show a folder.");
+    }
+
+    const target = String(folder);
+
+    if (!isAbsolute(target)) {
+      throw new Error("Show in folder needs an absolute path.");
+    }
+
+    shell.showItemInFolder(target);
   });
 
   if (process.platform === "win32") {

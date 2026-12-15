@@ -423,6 +423,24 @@ export interface GithubRepositoriesResponse {
   status: "missing" | "ready" | "signed-out";
 }
 
+/** A folder Code mode works in. `path` is as the user sees it: `~/code/<name>`. */
+export interface CodeProject {
+  /** The folder on this computer, for the desktop app and the clipboard. */
+  absolutePath: string;
+  /** The checked-out branch, or null when HEAD is detached or unreadable. */
+  branch: string | null;
+  name: string;
+  path: string;
+}
+
+export interface CodeProjectsResponse {
+  projects: CodeProject[];
+}
+
+export interface CodeProjectResponse {
+  project: CodeProject;
+}
+
 export interface SystemStatusResponse {
   automationWorker: AutomationWorkerStatus;
   checkedAt: string;
