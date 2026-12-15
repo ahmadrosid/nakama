@@ -1445,6 +1445,7 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
         "attachments",
         "profile_change_events",
         "profile_skill_usage",
+        "regression_cases",
         "skill_proposals",
         "skill_suggestions",
       ]) {
@@ -1453,6 +1454,21 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
           profileId
         );
       }
+
+      // Rows an older move left in another org are stale: drop them so they cannot come back.
+      for (const table of ["artifacts", "file_pins"]) {
+        db.query(
+          `DELETE FROM ${table} WHERE profile_id = ? AND org_id <> ?`
+        ).run(profileId, sourceOrgId);
+        db.query(`UPDATE ${table} SET org_id = ? WHERE profile_id = ?`).run(
+          targetOrgId,
+          profileId
+        );
+      }
+
+      db.query(
+        "UPDATE regression_case_runs SET org_id = ? WHERE case_id IN (SELECT id FROM regression_cases WHERE profile_id = ?)"
+      ).run(targetOrgId, profileId);
 
       db.query(
         "UPDATE attachments SET storage_path = ? || substr(storage_path, length(?) + 1) WHERE profile_id = ? AND substr(storage_path, 1, length(?)) = ?"
@@ -1834,9 +1850,10 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
       FROM sessions s
       LEFT JOIN session_user_order o ON o.session_id = s.id AND o.user_id = ?12
       LEFT JOIN session_messages m ON m.session_id = s.id
-      WHERE s.profile_id = ?1
+      WHERE s.profile_id IN (SELECT value FROM json_each(?1))
         AND s.channel IN (SELECT value FROM json_each(?2))
         AND (?8 IS NULL OR s.id = ?8)
+        AND (?13 IS NULL OR s.coding_workspace_root = ?13)
         AND (
           ?10 IS NULL
           OR s.user_id = ?10
@@ -7001,13 +7018,20 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
       return listSessionStepsStmt.all(orgId, sessionId, afterId);
     },
 
-    async listSessionSummaries(profileId, channels, options = {}) {
-      const { after, limit, query, sessionId, sharedChannels, userId } =
-        options;
+    async listSessionSummaries(profileIds, channels, options = {}) {
+      const {
+        after,
+        codingWorkspaceRoot,
+        limit,
+        query,
+        sessionId,
+        sharedChannels,
+        userId,
+      } = options;
 
       return listSessionSummariesStmt
         .all(
-          profileId,
+          JSON.stringify(profileIds),
           JSON.stringify(channels),
           after ? Number(after.pinned) : null,
           after?.updatedAt ?? null,
@@ -7019,7 +7043,8 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
           query ? likeContains(query) : null,
           userId ?? null,
           JSON.stringify(sharedChannels ?? []),
-          userId ?? null
+          userId ?? null,
+          codingWorkspaceRoot ?? null
         )
         .map((row) => toSessionSummaryRecord(row));
     },

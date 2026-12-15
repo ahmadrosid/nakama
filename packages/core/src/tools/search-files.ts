@@ -1,7 +1,13 @@
 import { z } from "zod";
 import type { ToolContext, ToolDefinition } from "../contract";
 import { getProfileSoulDir } from "../soul/resolve";
-import { guardFilePath, resolveWorkspaceRoot } from "./paths";
+import { codeModeWorkspaceRoot } from "./context";
+import {
+  guardFilePath,
+  isWorkspaceAttachmentPath,
+  PathGuardError,
+  resolveWorkspaceRoot,
+} from "./paths";
 import { buildRipgrepArgs, type RipgrepMatch, runRipgrep } from "./ripgrep";
 import {
   jsonSchemaFromZod,
@@ -64,14 +70,23 @@ export async function runSearchFiles(
 
   const parsed = parseToolInput(searchFilesInputSchema, input);
 
+  const codeRoot = options.workspaceRoot
+    ? undefined
+    : codeModeWorkspaceRoot(context);
+
   const workspaceRoot = await resolveWorkspaceRoot(
-    options.workspaceRoot ?? getProfileSoulDir(orgId, profileId)
+    options.workspaceRoot ?? codeRoot ?? getProfileSoulDir(orgId, profileId)
   );
 
   const searchRoot = await resolveSearchRoot(
     workspaceRoot,
     parsed.path ?? null
   );
+
+  // A Code mode project may hold its own `attachments/` folder.
+  if (!codeRoot && isWorkspaceAttachmentPath(workspaceRoot, searchRoot)) {
+    throw new PathGuardError("Attachment files are private", "SPECIAL_FILE");
+  }
 
   const args = buildRipgrepArgs({
     glob: parsed.glob ?? null,
@@ -80,6 +95,11 @@ export async function runSearchFiles(
     regex: parsed.regex,
     searchRoot,
   });
+
+  // Exclude attachments when the search starts above their directory.
+  if (!codeRoot) {
+    args.splice(args.indexOf("--"), 0, "--glob", "!**/attachments/**");
+  }
 
   const searchResult = await runRipgrep(args, {
     maxResults: parsed.maxResults,

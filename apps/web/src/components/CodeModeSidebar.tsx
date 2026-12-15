@@ -1,0 +1,374 @@
+import { Button } from "@nakama/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@nakama/ui/tooltip";
+import { cn } from "@nakama/ui/utils";
+import { useQuery } from "@tanstack/react-query";
+import {
+  ArrowRight01Icon,
+  FilterHorizontalIcon,
+  GitPullRequestIcon,
+  Message01Icon,
+  PencilEdit02Icon,
+  Search01Icon,
+  SidebarLeftIcon,
+  SourceCodeIcon,
+} from "hugeicons-react";
+import type { ReactElement } from "react";
+import { Link, useLocation } from "react-router-dom";
+import { AddProjectButton } from "@/components/CodeModeAddProject";
+import { CodeModeProjectMenu } from "@/components/CodeModeProjectMenu";
+import { SidebarUserMenu } from "@/components/SidebarUserMenu";
+import { useTheme } from "@/context/use-theme";
+import { useSidebarCollapsed } from "@/hooks/use-sidebar-collapsed";
+import { buildChatPath } from "@/lib/chat-history";
+import { client, formatError } from "@/lib/client";
+import { useAppMode, useSelectedCodeProject } from "@/lib/code-mode";
+import {
+  findNavItem,
+  PAGE_PATHS,
+  type PageId,
+  pageIdFromPath,
+} from "@/lib/navigation";
+import { queryKeys } from "@/lib/query-keys";
+import { markLogoSrc } from "@/lib/theme";
+
+const MODES = [
+  { icon: Message01Icon, label: "Agent mode", mode: "agent" },
+  { icon: SourceCodeIcon, label: "Code mode", mode: "code" },
+] as const;
+
+const CODE_NAV_PAGES: PageId[] = ["automations", "customize"];
+
+/** The saved projects, and the picked one or else the first. */
+export function useCodeProjects() {
+  const query = useQuery({
+    queryFn: () => client.listCodeProjects(),
+    queryKey: queryKeys.codeProjects,
+  });
+
+  const selectedPath = useSelectedCodeProject();
+  const projects = query.data?.projects ?? [];
+
+  const active =
+    projects.find((project) => project.path === selectedPath) ??
+    projects[0] ??
+    null;
+
+  return { active, failed: query.isError, projects };
+}
+
+// Titles come after a chat's first turn, so the list checks back now and then.
+const CODE_SESSIONS_REFRESH_MS = 15_000;
+
+/** The project's code chats, newest first. */
+function CodeSessionList({ projectPath }: { projectPath: string }) {
+  const { pathname } = useLocation();
+
+  const query = useQuery({
+    queryFn: () => client.listCodeSessions(projectPath),
+    queryKey: queryKeys.codeSessions(projectPath),
+    refetchInterval: CODE_SESSIONS_REFRESH_MS,
+  });
+
+  if (query.isError) {
+    return (
+      <p className="px-2 py-1.5 text-destructive text-xs">
+        {formatError(query.error)}
+      </p>
+    );
+  }
+
+  const sessions = query.data?.sessions ?? [];
+
+  if (sessions.length === 0) {
+    return (
+      <p className="px-2 py-1.5 text-muted-foreground text-xs">
+        {query.isPending ? "Loading…" : "No sessions yet"}
+      </p>
+    );
+  }
+
+  return (
+    <ul className="flex min-h-0 flex-1 flex-col gap-px overflow-y-auto px-2">
+      {sessions.map((session) => {
+        const href = buildChatPath(session.profileId, session.id);
+
+        return (
+          <li key={session.id}>
+            <Link
+              aria-current={pathname === href ? "page" : undefined}
+              className={cn(
+                "block truncate rounded-md px-2 py-1.5 text-[13px] text-foreground hover:bg-muted/60",
+                pathname === href && "bg-muted"
+              )}
+              to={href}
+            >
+              {session.title || session.preview || "New session"}
+            </Link>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** Switches the sidebar between agent and code mode. */
+export function ModeSwitch() {
+  const { mode, setMode } = useAppMode();
+
+  return (
+    <div className="flex shrink-0 gap-0.5 rounded-lg bg-muted p-0.5">
+      {MODES.map((option) => {
+        const active = option.mode === mode;
+
+        return (
+          <Tooltip key={option.mode}>
+            <TooltipTrigger
+              render={
+                <button
+                  aria-label={option.label}
+                  aria-pressed={active}
+                  className={cn(
+                    "flex h-6 w-7 items-center justify-center rounded-md transition-colors",
+                    active
+                      ? "bg-background text-foreground shadow"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                  onClick={() => setMode(option.mode)}
+                  type="button"
+                >
+                  <option.icon
+                    aria-hidden
+                    className="size-3.5"
+                    strokeWidth={1.75}
+                  />
+                </button>
+              }
+            />
+            <TooltipContent side="bottom" sideOffset={6}>
+              {option.label}
+            </TooltipContent>
+          </Tooltip>
+        );
+      })}
+    </div>
+  );
+}
+
+/** An icon button with a tooltip, for the footer and the collapsed sidebar. */
+function IconAction({
+  children,
+  label,
+  side,
+}: {
+  children: ReactElement;
+  label: string;
+  side: "right" | "top";
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger render={children} />
+      <TooltipContent side={side} sideOffset={8}>
+        {label}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+/**
+ * Code mode sidebar. It has no organization switcher or rail: code work is
+ * local, and the header picks the project.
+ */
+export function CodeModeSidebar() {
+  const location = useLocation();
+  const page = pageIdFromPath(location.pathname);
+  const { resolvedTheme } = useTheme();
+  // Same stored state and Ctrl/Cmd+B shortcut as the agent sidebar.
+  const { collapsed, toggle } = useSidebarCollapsed({ shortcut: true });
+  const { active, failed, projects } = useCodeProjects();
+  const tooltipSide = collapsed ? "right" : "top";
+
+  const newSession = (
+    <IconAction label="New session" side={tooltipSide}>
+      <Button
+        aria-label="New session"
+        className="text-muted-foreground hover:text-foreground"
+        nativeButton={false}
+        render={<Link to={PAGE_PATHS.chat} />}
+        size={collapsed ? "icon-sm" : "icon-xs"}
+        variant="ghost"
+      >
+        <PencilEdit02Icon
+          aria-hidden
+          className={collapsed ? "size-4" : "size-3.5"}
+          strokeWidth={1.75}
+        />
+      </Button>
+    </IconAction>
+  );
+
+  return (
+    <aside
+      aria-label="Code navigation"
+      className="sidebar-shell sidebar-shell--wide flex h-full shrink-0 flex-col overflow-hidden border-border/50 border-r"
+      data-collapsed={collapsed || undefined}
+    >
+      <div className="app-shell-header">
+        {collapsed ? (
+          <Button
+            aria-label="Expand sidebar"
+            className="text-muted-foreground hover:text-foreground"
+            onClick={toggle}
+            size="icon-sm"
+            title="Expand sidebar"
+            type="button"
+            variant="ghost"
+          >
+            <ArrowRight01Icon aria-hidden className="size-4" />
+          </Button>
+        ) : (
+          <>
+            <img
+              alt="Nakama"
+              className="ml-1 size-5 shrink-0 object-contain"
+              src={markLogoSrc(resolvedTheme)}
+            />
+            <CodeModeProjectMenu
+              active={active}
+              failed={failed}
+              projects={projects}
+            />
+            <ModeSwitch />
+            <Button
+              aria-label="Collapse sidebar"
+              className="-mr-1 shrink-0 bg-muted text-muted-foreground hover:text-foreground"
+              onClick={toggle}
+              size="icon-sm"
+              title="Collapse sidebar"
+              type="button"
+              variant="ghost"
+            >
+              <SidebarLeftIcon
+                aria-hidden
+                className="size-4"
+                strokeWidth={1.75}
+              />
+            </Button>
+          </>
+        )}
+      </div>
+      <nav className="flex min-h-0 flex-1 flex-col">
+        {collapsed ? (
+          newSession
+        ) : (
+          <>
+            {/* Search and filter are not built yet, so they stay off. */}
+            <div className="flex shrink-0 items-center gap-1.5 px-2 pb-1">
+              <label className="flex h-7 min-w-0 flex-1 items-center gap-2 text-muted-foreground">
+                <Search01Icon
+                  aria-hidden
+                  className="size-3.5 shrink-0"
+                  strokeWidth={1.75}
+                />
+                <input
+                  aria-label="Search sessions"
+                  className="min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground"
+                  disabled
+                  placeholder="Search"
+                  type="text"
+                />
+              </label>
+              <div className="-mr-1 flex shrink-0 items-center gap-0.5">
+                <Button
+                  aria-label="Filter sessions"
+                  className="text-muted-foreground"
+                  disabled
+                  size="icon-xs"
+                  title="Filter sessions"
+                  type="button"
+                  variant="ghost"
+                >
+                  <FilterHorizontalIcon
+                    aria-hidden
+                    className="size-3.5"
+                    strokeWidth={1.75}
+                  />
+                </Button>
+                <AddProjectButton />
+                {newSession}
+              </div>
+            </div>
+            {active ? (
+              <CodeSessionList projectPath={active.absolutePath} />
+            ) : (
+              <p className="px-2 py-1.5 text-muted-foreground text-xs">
+                No sessions yet
+              </p>
+            )}
+          </>
+        )}
+      </nav>
+      <div
+        className={cn(
+          "flex shrink-0 items-center gap-0.5",
+          collapsed ? "flex-col-reverse gap-1.5 py-3" : "px-3 pt-2 pb-3"
+        )}
+      >
+        <SidebarUserMenu />
+        <div
+          className={cn(
+            "flex items-center gap-0.5 text-muted-foreground",
+            collapsed ? "flex-col" : "ml-auto"
+          )}
+        >
+          <IconAction label="Pull requests" side={tooltipSide}>
+            {/* Pull requests are not built yet. */}
+            <Button
+              aria-label="Pull requests"
+              className="text-muted-foreground"
+              disabled
+              size="icon-sm"
+              type="button"
+              variant="ghost"
+            >
+              <GitPullRequestIcon
+                aria-hidden
+                className="size-4"
+                strokeWidth={1.75}
+              />
+            </Button>
+          </IconAction>
+          {CODE_NAV_PAGES.map((pageId) => {
+            const item = findNavItem(pageId);
+
+            if (!item) {
+              return null;
+            }
+
+            return (
+              <IconAction key={pageId} label={item.label} side={tooltipSide}>
+                <Button
+                  aria-current={page === pageId ? "page" : undefined}
+                  aria-label={item.label}
+                  className={cn(
+                    "text-muted-foreground hover:text-foreground",
+                    page === pageId && "bg-muted text-foreground"
+                  )}
+                  nativeButton={false}
+                  render={<Link to={PAGE_PATHS[pageId]} />}
+                  size="icon-sm"
+                  variant="ghost"
+                >
+                  <item.icon
+                    aria-hidden
+                    className="size-4"
+                    strokeWidth={1.75}
+                  />
+                </Button>
+              </IconAction>
+            );
+          })}
+        </div>
+      </div>
+    </aside>
+  );
+}

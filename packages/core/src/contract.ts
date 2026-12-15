@@ -198,6 +198,7 @@ export interface ListRegressionCasesResponse {
 export const AGENT_CHANNELS = [
   "web",
   "cli",
+  "code",
   "telegram",
   "whatsapp",
   "discord",
@@ -407,6 +408,71 @@ export interface UpdateAutomationWorkerSettingsRequest {
 export interface CodingHarnessSettingsResponse {
   loginCommands: CodingHarnessLoginCommand[];
   providerPassthroughEnabled: boolean;
+}
+
+export interface GithubRepository {
+  cloneUrl: string;
+  description: string | null;
+  fullName: string;
+  isPrivate: boolean;
+  pushedAt: string | null;
+}
+
+/** "missing": no `gh` on this computer. "signed-out": `gh` has no login. */
+type GithubCliStatus = "missing" | "ready" | "signed-out";
+
+export interface GithubRepositoriesResponse {
+  repositories: GithubRepository[];
+  status: GithubCliStatus;
+}
+
+/** The account `gh` is signed in to. `login` is null unless `status` is "ready". */
+export interface GithubAccountResponse {
+  login: string | null;
+  status: GithubCliStatus;
+}
+
+/** A folder Code mode works in. `path` is as the user sees it: `~/code/<name>`. */
+export interface CodeProject {
+  /** The folder on this computer, for the desktop app and the clipboard. */
+  absolutePath: string;
+  /** The checked-out branch, or null when HEAD is detached or unreadable. */
+  branch: string | null;
+  name: string;
+  path: string;
+}
+
+export interface CodeSessionChangedFile {
+  /** Lines added, or null for a binary or untracked file. */
+  added: number | null;
+  path: string;
+  removed: number | null;
+  untracked: boolean;
+}
+
+export interface CodeSessionChangesResponse {
+  added: number;
+  branch: string;
+  files: CodeSessionChangedFile[];
+  removed: number;
+}
+
+export interface CodeSessionDiffResponse {
+  diff: string;
+}
+
+export interface CreateCodeSessionResponse {
+  /** The profile the chat runs on: the chat page's route needs it. */
+  profileId: string;
+  sessionId: string;
+}
+
+export interface CodeProjectsResponse {
+  projects: CodeProject[];
+}
+
+export interface CodeProjectResponse {
+  project: CodeProject;
 }
 
 export interface SystemStatusResponse {
@@ -2608,6 +2674,8 @@ export interface ProfileSummary {
   /** null = inherit org default; true/false = force gate on/off for this profile */
   skillsWriteApproval?: boolean | null;
   soulActive: boolean;
+  /** Effort for this agent's chats. Null follows the install effort. */
+  thinkingEffort?: ThinkingEffort | null;
   toolCount: number;
   updatedAt: string;
 }
@@ -2955,6 +3023,8 @@ export interface UpdateProfileRequest {
     "MEMORY.md"?: string;
   };
   systemPrompt?: string;
+  /** Null goes back to the install thinking effort. */
+  thinkingEffort?: ThinkingEffort | null;
 }
 
 export type ProfileChangeSource =

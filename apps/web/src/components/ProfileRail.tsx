@@ -427,7 +427,7 @@ export function ProfileRail({ onNavigate }: { onNavigate?: () => void } = {}) {
 
       <RailMenu canSort={canSort} onSort={setSort} sort={sort} />
 
-      <div className="no-scrollbar flex min-h-0 w-full flex-1 flex-col items-center gap-1.5 overflow-y-auto py-1">
+      <div className="no-scrollbar flex min-h-0 w-full flex-1 flex-col items-center gap-1.5 overflow-y-auto px-2 py-1">
         {pinnedItems.map(renderItem)}
         {pinnedItems.length > 0 && agentItems.length + groupItems.length > 0 ? (
           <RailDivider />

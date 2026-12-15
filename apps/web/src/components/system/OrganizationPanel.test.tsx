@@ -3749,12 +3749,19 @@ function ProfileIdentityProbe() {
       </button>
       <button
         onClick={async () => {
-          await state.handleEditAcpAgent("");
           await state.handleAvatarRemove();
         }}
         type="button"
       >
         Attempt identity actions
+      </button>
+      <button
+        onClick={async () => {
+          await state.handleEditThinkingEffort("high");
+        }}
+        type="button"
+      >
+        Attempt effort save
       </button>
     </>
   );
@@ -3851,9 +3858,10 @@ test.each([
         'button[aria-label="Select model"]'
       )?.disabled
     ).toBe(readOnly);
+    expect(container.querySelector('[aria-label="Chat agent"]')).toBeNull();
     expect(
       container.querySelector<HTMLButtonElement>(
-        'button[aria-label="Chat agent"]'
+        'button[aria-label="Reasoning effort"]'
       )?.disabled
     ).toBe(readOnly);
     expect(name.value).toBe(response.profile.name);
@@ -3875,6 +3883,9 @@ test.each([
         actions
           .find((button) => button.textContent === "Attempt identity actions")!
           .click();
+        actions
+          .find((button) => button.textContent === "Attempt effort save")!
+          .click();
         await settle();
       });
       expect(update).not.toHaveBeenCalled();
@@ -3887,6 +3898,16 @@ test.each([
         model: "provider-a::same-model",
         name: "Changed name",
         systemPrompt: "Changed prompt",
+      });
+
+      await act(async () => {
+        actions
+          .find((button) => button.textContent === "Attempt effort save")!
+          .click();
+        await settle();
+      });
+      expect(update).toHaveBeenLastCalledWith(response.profile.id, {
+        thinkingEffort: "high",
       });
     }
   }

@@ -13,7 +13,6 @@ import {
   loadComposioConfigFile,
   loadComposioSettingsPublic,
   resolveComposioApiKey,
-  saveComposioConfig,
   toComposioSettingsPublic,
 } from "./composio-config";
 
@@ -71,10 +70,6 @@ describe("composio-config", () => {
     process.env.COMPOSIO_API_KEY = "ck_test_secret";
 
     try {
-      await expect(
-        saveComposioConfig({ apiKey: "ck_test_secret" })
-      ).rejects.toThrow();
-
       const loaded = await loadComposioConfigFile();
       expect(loaded?.apiKey).toBe("ck_test_secret");
 

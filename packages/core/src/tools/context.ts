@@ -55,3 +55,12 @@ export function buildToolExecutionContext(context: ToolContext): ToolContext {
     workspaceRoot: getProfileSoulDir(orgId, profileId),
   };
 }
+
+/** A Code mode chat's project folder. File tools work there, not in the profile. */
+export function codeModeWorkspaceRoot(
+  context: ToolContext
+): string | undefined {
+  return context.channel === "code"
+    ? context.codingWorkspaceRoot?.trim() || undefined
+    : undefined;
+}

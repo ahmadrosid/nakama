@@ -20,7 +20,6 @@ import {
   withPairingConfigLock,
   writeBotChannelIniConfig,
 } from "./channel-config-shared";
-import { readEnvValue } from "./config";
 
 export {
   hasActiveHandshakeCode,
@@ -498,35 +497,4 @@ export async function verifyAndPairDiscordUser(
     userId,
     write: (config) => writeDiscordConfigFile(config, scope),
   });
-}
-
-export function resolveDiscordConfigFromSources(options: {
-  env?: Record<string, string | undefined>;
-  file?: DiscordConfigFile | null;
-}): DiscordConfigFile | null {
-  const env = options.env ?? process.env;
-  const file = options.file ?? null;
-
-  const botToken =
-    readEnvValue(env, "DISCORD_BOT_TOKEN") || file?.botToken?.trim() || "";
-
-  if (!botToken) {
-    return null;
-  }
-
-  const envAllowlist = env.DISCORD_ALLOWED_USER_IDS?.trim();
-
-  return {
-    allowedUserIds: envAllowlist
-      ? parseAllowedUserIds(envAllowlist)
-      : (file?.allowedUserIds ?? []),
-    botToken,
-    handshakeCode: file?.handshakeCode ?? null,
-    handshakeExpiresAt: file?.handshakeExpiresAt ?? null,
-    pairedUserIds: file?.pairedUserIds ?? [],
-    profileId:
-      env.NAKAMA_DISCORD_PROFILE_ID?.trim() ||
-      file?.profileId?.trim() ||
-      DEFAULT_DISCORD_PROFILE_ID,
-  };
 }

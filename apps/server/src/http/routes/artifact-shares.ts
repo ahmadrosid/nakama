@@ -13,7 +13,7 @@ import {
   requireActiveOrgIdFromContext,
   requireOrgMemberFromContext,
 } from "../org-guards";
-import { json, readJson } from "../shared";
+import { contentDisposition, encodeRfc5987, json, readJson } from "../shared";
 import type { HonoApp } from "../types";
 
 export function registerArtifactShareRoutes(
@@ -150,7 +150,6 @@ export function registerArtifactShareRoutes(
         return json(metadata);
       }
 
-      const downloadName = metadata.filename.replace(/["\\]/g, "_");
       const disposition = metadata.inlineAllowed ? "inline" : "attachment";
 
       const contentType = metadata.inlineAllowed
@@ -161,10 +160,16 @@ export function registerArtifactShareRoutes(
 
       return new Response(new Uint8Array(bytes), {
         headers: {
-          "Content-Disposition": `${disposition}; filename="${downloadName}"`,
+          "Content-Disposition": contentDisposition(
+            disposition,
+            metadata.filename
+          ),
           "Content-Type": contentType,
           "Referrer-Policy": "no-referrer",
-          "X-Artifact-Filename": metadata.filename,
+          // The raw name when it is a valid header value; percent-encoded when not.
+          "X-Artifact-Filename": /^[\x20-\x7e]*$/.test(metadata.filename)
+            ? metadata.filename
+            : encodeRfc5987(metadata.filename),
           "X-Inline-Allowed": metadata.inlineAllowed ? "1" : "0",
         },
       });

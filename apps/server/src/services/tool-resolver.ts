@@ -234,6 +234,28 @@ function buildServerTools(
   return map;
 }
 
+const CODE_SESSION_BUILTIN_TOOLS = new Set([
+  "read_file",
+  "write_file",
+  "edit_file",
+  "delete_file",
+  "search_files",
+]);
+
+// Code mode chats always get the same tools, whatever the profile holds.
+export function resolveCodeSessionTools(
+  db: DatabaseAdapter,
+  userConfig?: UserConfig | null,
+  orgService?: OrgService
+): ToolDefinition[] {
+  const bash = buildServerTools(db, userConfig, {}, orgService).get("bash");
+
+  return [
+    ...builtinTools.filter((tool) => CODE_SESSION_BUILTIN_TOOLS.has(tool.name)),
+    ...(bash ? [bash] : []),
+  ];
+}
+
 function createCodingAgentAwareBashTool(
   db: DatabaseAdapter,
   userConfig?: UserConfig | null,
