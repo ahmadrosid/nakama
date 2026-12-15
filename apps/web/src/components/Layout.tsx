@@ -30,7 +30,7 @@ import { useAgentGroupQuery } from "@/hooks/use-agent-groups";
 import { useOrgPlugins } from "@/hooks/use-plugins";
 import { useChatSessionSummary } from "@/hooks/use-resource-mutations";
 import { useOrgFromNotification, usePushPresence } from "@/hooks/use-web-push";
-import { useAppMode } from "@/lib/code-mode";
+import { useAppMode, useModeShortcut } from "@/lib/code-mode";
 import {
   enabledPluginNavEntries,
   findNavItem,
@@ -53,6 +53,7 @@ const BtwChatHost = lazy(() =>
 export function Layout() {
   const shell = useAppShell();
   const { mode } = useAppMode();
+  useModeShortcut();
   usePushPresence();
   const switchingOrg = useOrgFromNotification();
   const btwOpen = useBtwChatStore((store) => store.chat !== null);
@@ -90,8 +91,9 @@ export function Layout() {
             data-app-shell-content=""
           >
             <AppShellHeader
-              hideBack={codeSettings}
+              hideBack={codeSettings || shell.page === "pull-requests"}
               hideDesktop={
+                shell.page === "pull-requests" ||
                 shell.pathname.startsWith(`${PAGE_PATHS.profiles}/skills/`) ||
                 // A group chat takes the full desktop column, like agent chat.
                 groupRouteFromPath(shell.pathname) !== null
@@ -229,6 +231,7 @@ function isFlushContentPage(page: PageId, pathname: string): boolean {
     page === "automations" ||
     page === "files" ||
     page === "plugins" ||
+    page === "pull-requests" ||
     pathname.startsWith(`${PAGE_PATHS.groups}/`) ||
     pathname.startsWith(`${PAGE_PATHS.profiles}/skills/`) ||
     pathname.startsWith(`${PAGE_PATHS.soul}/playground/`)
