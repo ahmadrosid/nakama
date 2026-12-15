@@ -1,3 +1,4 @@
+import type { CodeProject } from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nakama/ui/tooltip";
 import { cn } from "@nakama/ui/utils";
@@ -7,7 +8,6 @@ import {
   ArrowRight01Icon,
   ArrowUp02Icon,
   FilterHorizontalIcon,
-  FourFinger03Icon,
   GitPullRequestIcon,
   Message01Icon,
   PencilEdit02Icon,
@@ -15,7 +15,7 @@ import {
   SidebarLeftIcon,
   SourceCodeIcon,
 } from "hugeicons-react";
-import { type ReactElement, useState } from "react";
+import { type ReactElement, useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { AddProjectButton } from "@/components/CodeModeAddProject";
 import { CodeModeProjectMenu } from "@/components/CodeModeProjectMenu";
@@ -325,13 +325,126 @@ const SUGGESTED_TASKS = [
 const COMPOSER_PICKER_CLASS =
   "flex h-7 items-center gap-1.5 rounded-full px-2 font-medium text-[13px] text-foreground disabled:opacity-50";
 
-/**
- * Code mode new session. Sending and the pickers are not built yet, so they
- * stay disabled; a suggestion fills the task box.
- */
 export function CodeModeNewSession() {
   const { active } = useCodeProjects();
+
+  return <CodeModeSessionComposer key={active?.path} project={active} />;
+}
+
+interface CodeTurn {
+  sessionId?: string;
+  finished: boolean;
+  stopRequested: boolean;
+}
+
+async function stopCodeTurn(turn: CodeTurn) {
+  turn.stopRequested = true;
+
+  if (!turn.sessionId || turn.finished) {
+    return;
+  }
+
+  const deadline = Date.now() + 5000;
+
+  while (!turn.finished && Date.now() < deadline) {
+    if ((await client.getSessionStatus(turn.sessionId)).active) {
+      await client.stopSessionTurn(turn.sessionId);
+
+      return;
+    }
+
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+
+  if (!turn.finished) {
+    throw new Error("Code session is still starting. Try Stop again.");
+  }
+}
+
+function CodeModeSessionComposer({ project }: { project: CodeProject | null }) {
   const [task, setTask] = useState("");
+  const [reply, setReply] = useState("");
+  const [error, setError] = useState("");
+  const [running, setRunning] = useState(false);
+  const [stopping, setStopping] = useState(false);
+  const turnRef = useRef<CodeTurn>(null);
+
+  useEffect(
+    () => () => {
+      const turn = turnRef.current;
+
+      if (turn && !turn.stopRequested) {
+        stopCodeTurn(turn).catch((failure) =>
+          console.error("Failed to stop the Code session", failure)
+        );
+      }
+    },
+    []
+  );
+
+  async function start() {
+    const prompt = task.trim();
+
+    if (!project || !prompt || turnRef.current) {
+      return;
+    }
+
+    const turn: CodeTurn = { finished: false, stopRequested: false };
+    turnRef.current = turn;
+    setRunning(true);
+    setError("");
+    setReply("");
+
+    try {
+      const { sessionId } = await client.createCodeSession(project.path);
+
+      if (turn.stopRequested) {
+        return;
+      }
+
+      turn.sessionId = sessionId;
+      await client.createChatSession(sessionId, "code").sendStream(prompt, {
+        onChunk: (text) => setReply((current) => current + text),
+        onDone: setReply,
+      });
+    } catch (failure) {
+      if (!turn.stopRequested) {
+        setError(
+          failure instanceof Error ? failure.message : "Code session failed."
+        );
+      }
+    } finally {
+      turn.finished = true;
+      turnRef.current = null;
+      setRunning(false);
+      setStopping(false);
+    }
+  }
+
+  async function stop() {
+    const turn = turnRef.current;
+
+    if (!turn || stopping) {
+      return;
+    }
+
+    setStopping(true);
+    setError("");
+
+    try {
+      await stopCodeTurn(turn);
+    } catch (failure) {
+      if (turnRef.current === turn) {
+        turn.stopRequested = false;
+        setError(
+          failure instanceof Error
+            ? failure.message
+            : "Could not stop the Code session."
+        );
+        setStopping(false);
+      }
+    }
+  }
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -348,9 +461,10 @@ export function CodeModeNewSession() {
           <textarea
             aria-label="Task"
             className="field-sizing-content max-h-60 min-h-10 w-full resize-none bg-transparent text-foreground text-sm leading-normal outline-none placeholder:text-muted-foreground"
+            disabled={running}
             onChange={(event) => setTask(event.target.value)}
             placeholder={
-              active ? `What should ${active.name} build?` : "Describe a task"
+              project ? `What should ${project.name} build?` : "Describe a task"
             }
             value={task}
           />
@@ -369,29 +483,36 @@ export function CodeModeNewSession() {
             <button className={COMPOSER_PICKER_CLASS} disabled type="button">
               Model
             </button>
-            <button className={COMPOSER_PICKER_CLASS} disabled type="button">
-              <FourFinger03Icon
-                aria-hidden
-                className="size-3.5"
-                strokeWidth={1.75}
-              />
-              Ask
-            </button>
             <button
-              aria-label="Start session"
-              className="ml-auto flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground disabled:opacity-50"
-              disabled
-              title="Start session"
+              aria-label={running ? "Stop session" : "Start session"}
+              className="ml-auto flex h-7 min-w-7 shrink-0 items-center justify-center rounded-md bg-primary px-2 text-primary-foreground shadow-sm disabled:opacity-50"
+              disabled={running ? stopping : !project || !task.trim()}
+              onClick={() => void (running ? stop() : start())}
               type="button"
             >
-              <ArrowUp02Icon aria-hidden className="size-3.5" />
+              {running ? (
+                stopping ? (
+                  "Stopping…"
+                ) : (
+                  "Stop"
+                )
+              ) : (
+                <ArrowUp02Icon aria-hidden="true" className="size-4" />
+              )}
             </button>
           </div>
         </div>
+        {error && <p role="alert">{error}</p>}
+        {reply && (
+          <div className="mt-4 max-w-160 whitespace-pre-wrap" role="log">
+            {reply}
+          </div>
+        )}
         <div className="mt-4 flex flex-wrap justify-center gap-2">
           {SUGGESTED_TASKS.map((suggestion) => (
             <button
               className="rounded-full border border-border px-3.5 py-1.5 text-[13px] text-foreground/75 transition-colors hover:bg-muted/50 hover:text-foreground"
+              disabled={running}
               key={suggestion}
               onClick={() => setTask(suggestion)}
               type="button"
