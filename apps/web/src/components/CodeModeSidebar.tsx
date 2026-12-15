@@ -15,6 +15,7 @@ import {
   PlusSignSquareIcon,
   Search01Icon,
   SecurityCheckIcon,
+  SidebarLeftIcon,
   SourceCodeIcon,
   UserSquareIcon,
   Wrench01Icon,
@@ -128,7 +129,7 @@ export function CodeModeRail() {
         />
       </div>
       <ModeSwitch />
-      <div className="flex min-h-0 flex-1 flex-col items-center gap-1.5 overflow-y-auto px-2 py-1">
+      <div className="flex min-h-0 w-full flex-1 flex-col items-center gap-1.5 overflow-y-auto px-2 py-1">
         {projects.map((project) => (
           <CodeModeProjectTile
             current={project.path === active?.path}
@@ -190,16 +191,21 @@ export function CodeModeSidebar() {
               {active?.name ??
                 (failed ? "Projects did not load" : "No repository")}
             </span>
-            {active?.branch ? (
-              <span className="flex min-w-0 max-w-28 shrink-0 items-center gap-1 rounded-md border px-1.5 py-0.5 text-muted-foreground text-xs">
-                <GitBranchIcon
-                  aria-hidden
-                  className="size-3 shrink-0"
-                  strokeWidth={1.75}
-                />
-                <span className="truncate">{active.branch}</span>
-              </span>
-            ) : null}
+            <Button
+              aria-label="Collapse sidebar"
+              className="shrink-0 bg-muted text-muted-foreground hover:text-foreground"
+              onClick={toggle}
+              size="icon-sm"
+              title="Collapse sidebar"
+              type="button"
+              variant="ghost"
+            >
+              <SidebarLeftIcon
+                aria-hidden
+                className="size-4"
+                strokeWidth={1.75}
+              />
+            </Button>
             <AddProjectButton />
           </>
         )}
