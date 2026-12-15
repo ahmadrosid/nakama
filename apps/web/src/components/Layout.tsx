@@ -90,8 +90,9 @@ export function Layout() {
             data-app-shell-content=""
           >
             <AppShellHeader
-              hideBack={codeSettings}
+              hideBack={codeSettings || shell.page === "pull-requests"}
               hideDesktop={
+                shell.page === "pull-requests" ||
                 shell.pathname.startsWith(`${PAGE_PATHS.profiles}/skills/`) ||
                 // A group chat takes the full desktop column, like agent chat.
                 groupRouteFromPath(shell.pathname) !== null
@@ -229,6 +230,7 @@ function isFlushContentPage(page: PageId, pathname: string): boolean {
     page === "automations" ||
     page === "files" ||
     page === "plugins" ||
+    page === "pull-requests" ||
     pathname.startsWith(`${PAGE_PATHS.groups}/`) ||
     pathname.startsWith(`${PAGE_PATHS.profiles}/skills/`) ||
     pathname.startsWith(`${PAGE_PATHS.soul}/playground/`)

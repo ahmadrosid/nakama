@@ -5,7 +5,6 @@ import { useQuery } from "@tanstack/react-query";
 import {
   ArrowRight01Icon,
   FilterHorizontalIcon,
-  GitPullRequestIcon,
   Message01Icon,
   PencilEdit02Icon,
   Search01Icon,
@@ -36,7 +35,7 @@ const MODES = [
   { icon: SourceCodeIcon, label: "Code mode", mode: "code" },
 ] as const;
 
-const CODE_NAV_PAGES: PageId[] = ["automations", "customize"];
+const CODE_NAV_PAGES: PageId[] = ["pull-requests", "automations", "customize"];
 
 /** The saved projects, and the picked one or else the first. */
 export function useCodeProjects() {
@@ -53,7 +52,13 @@ export function useCodeProjects() {
     projects[0] ??
     null;
 
-  return { active, failed: query.isError, projects };
+  return {
+    active,
+    failed: query.isError,
+    loading: query.isPending,
+    projects,
+    retry: query.refetch,
+  };
 }
 
 // Titles come after a chat's first turn, so the list checks back now and then.
@@ -320,23 +325,6 @@ export function CodeModeSidebar() {
             collapsed ? "flex-col" : "ml-auto"
           )}
         >
-          <IconAction label="Pull requests" side={tooltipSide}>
-            {/* Pull requests are not built yet. */}
-            <Button
-              aria-label="Pull requests"
-              className="text-muted-foreground"
-              disabled
-              size="icon-sm"
-              type="button"
-              variant="ghost"
-            >
-              <GitPullRequestIcon
-                aria-hidden
-                className="size-4"
-                strokeWidth={1.75}
-              />
-            </Button>
-          </IconAction>
           {CODE_NAV_PAGES.map((pageId) => {
             const item = findNavItem(pageId);
 

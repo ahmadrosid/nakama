@@ -112,6 +112,10 @@ export function selectCodeProject(path: string) {
   notify();
 }
 
+export function isMacPlatform(): boolean {
+  return navigator.userAgent.includes("Mac");
+}
+
 function subscribe(listener: () => void) {
   listeners.add(listener);
 
