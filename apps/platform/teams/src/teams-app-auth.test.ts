@@ -386,4 +386,106 @@ describe("teams app turn scheduling", () => {
       }
     }
   });
+
+  for (const [name, conversation, command] of [
+    [
+      "a personal chat",
+      {
+        conversationType: "personal",
+        id: "conv_full",
+        tenantId: "33333333-3333-4333-8333-333333333333",
+      },
+      (text: string) => ({ text }),
+    ],
+    [
+      "a channel thread",
+      {
+        conversationType: "channel",
+        id: "19:full@thread.tacv2;messageid=2002",
+        tenantId: "33333333-3333-4333-8333-333333333333",
+      },
+      (text: string) => ({
+        entities: [
+          {
+            mentioned: { id: "bot", name: "Nakama" },
+            text: "<at>Nakama</at>",
+            type: "mention" as const,
+          },
+        ],
+        text: `<at>Nakama</at> ${text}`,
+      }),
+    ],
+  ] as const) {
+    test(`!stop reaches ${name} whose turn slots are all taken`, async () => {
+      const releases: (() => void)[] = [];
+      const stopId = `act_stop_${conversation.conversationType}`;
+
+      runTurn = (activity) => {
+        received.push(activity);
+
+        return new Promise<void>((resolve) => {
+          releases.push(resolve);
+        });
+      };
+
+      try {
+        // One stuck turn and three waiting behind it fill the chat's slots.
+        for (let index = 0; index < 4; index += 1) {
+          const response = await post(
+            `${stopId}_${index}`,
+            signToken(claims()),
+            undefined,
+            { conversation }
+          );
+
+          expect(response.status).toBeLessThan(300);
+        }
+
+        const stop = await post(stopId, signToken(claims()), undefined, {
+          conversation,
+          ...command("!stop"),
+        });
+
+        expect(stop.status).toBeLessThan(300);
+        expect(await waitFor(() => received.some((a) => a.id === stopId))).toBe(
+          true
+        );
+
+        // !new waits for the chat lock, so it still needs a slot.
+        const fresh = await post(
+          `${stopId}_new`,
+          signToken(claims()),
+          undefined,
+          {
+            conversation,
+            ...command("!new"),
+          }
+        );
+
+        expect(fresh.status).toBeGreaterThanOrEqual(500);
+
+        for (const release of releases.splice(0)) {
+          release();
+        }
+
+        // The !stop held no slot, so the chat has room for four turns again.
+        for (let index = 0; index < 4; index += 1) {
+          const response = await post(
+            `${stopId}_again_${index}`,
+            signToken(claims()),
+            undefined,
+            { conversation }
+          );
+
+          expect(response.status).toBeLessThan(300);
+        }
+      } finally {
+        runTurn = record;
+
+        for (const release of releases) {
+          release();
+        }
+      }
+    });
+  }
 });
