@@ -12,6 +12,8 @@ import {
 } from "../shared";
 import type { AppEnv, HonoApp } from "../types";
 
+const DEFAULT_ORG_NAME = "Personal";
+
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 const signInRequestSchema = z.object({
@@ -162,7 +164,7 @@ export function registerNakamaCloudSignInRoutes(
       cloud.account
         ? {
             email: cloud.account,
-            orgName: cloud.orgName?.trim() || "My organization",
+            orgName: cloud.orgName?.trim() || DEFAULT_ORG_NAME,
           }
         : null
     );
@@ -180,7 +182,7 @@ export function registerNakamaCloudSignInRoutes(
       email: `${userInfo().username}@this-computer.local`
         .toLowerCase()
         .replace(/[^a-z0-9@._-]+/g, "-"),
-      orgName: "My organization",
+      orgName: DEFAULT_ORG_NAME,
     });
   });
 
