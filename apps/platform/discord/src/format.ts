@@ -1,4 +1,4 @@
-import { splitTelegramChunks } from "@nakama/core";
+import { splitMessageChunks } from "@nakama/core";
 import type { AgentTodo } from "@nakama/core/contract";
 
 const DISCORD_MAX_MESSAGE_LENGTH = 2000;
@@ -10,7 +10,12 @@ export type DiscordTodoRunState =
   | "failed";
 
 export function splitDiscordMessage(text: string): string[] {
-  return splitTelegramChunks(text, DISCORD_MAX_MESSAGE_LENGTH);
+  return splitMessageChunks(text, DISCORD_MAX_MESSAGE_LENGTH);
+}
+
+/** First chunk of `text`, for a message edit that cannot add messages. */
+export function cutDiscordMessage(text: string): string {
+  return splitDiscordMessage(text)[0] ?? "";
 }
 
 export function renderDiscordTodoStatus(
