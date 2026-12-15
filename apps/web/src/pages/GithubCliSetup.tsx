@@ -48,12 +48,6 @@ export function GithubCliSetup({
           ? "Install GitHub CLI to see pull requests"
           : "Sign in to GitHub to see pull requests"}
       </h2>
-      {missing ? (
-        <p className="mt-1.5 text-balance text-center text-muted-foreground text-sm">
-          Nakama reads pull requests through the gh command. Install it and sign
-          in once.
-        </p>
-      ) : null}
       <ol className="mt-5 w-full divide-y rounded-xl border">
         {missing ? (
           <SetupStep

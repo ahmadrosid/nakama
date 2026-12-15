@@ -364,8 +364,16 @@ export async function readRemoteRepository(folder: string, remotes: string[]) {
     }
 
     return null;
-  } catch {
-    return null;
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      "code" in error &&
+      (error.code === "ENOENT" || error.code === "ENOTDIR")
+    ) {
+      return null;
+    }
+
+    throw error;
   }
 }
 

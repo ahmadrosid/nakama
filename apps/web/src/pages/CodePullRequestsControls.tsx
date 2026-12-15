@@ -167,6 +167,8 @@ function FilterSubmenu<T extends string>({
 }
 
 export function Pager({
+  hasNext,
+  hasPrevious,
   loading,
   onFirst,
   onLast,
@@ -177,6 +179,8 @@ export function Pager({
   pages,
   pageSize,
 }: {
+  hasNext: boolean;
+  hasPrevious: boolean;
   loading: boolean;
   onFirst: () => void;
   onLast: () => void;
@@ -227,7 +231,7 @@ export function Pager({
         </Button>
         <Button
           aria-label="Previous page"
-          disabled={atStart}
+          disabled={atStart || !hasPrevious}
           onClick={onPrevious}
           size="icon-sm"
           title="Previous page"
@@ -241,7 +245,7 @@ export function Pager({
         </span>
         <Button
           aria-label="Next page"
-          disabled={atEnd}
+          disabled={atEnd || !hasNext}
           onClick={onNext}
           size="icon-sm"
           title="Next page"

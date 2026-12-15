@@ -167,26 +167,6 @@ function cappedTotal(total: number, capped: boolean) {
   return capped ? Math.min(total, GITHUB_SEARCH_LIMIT) : total;
 }
 
-function useCountsStale(
-  filters: Filters,
-  placeholder: boolean,
-  data: CodePullRequestsResponse | undefined
-) {
-  const settled = useRef(filters);
-
-  useEffect(() => {
-    if (data && !placeholder) {
-      settled.current = filters;
-    }
-  });
-
-  return (
-    placeholder &&
-    (settled.current.review !== filters.review ||
-      settled.current.show !== filters.show)
-  );
-}
-
 function isEmptyLaterPage(
   data: CodePullRequestsResponse | undefined,
   placeholder: boolean,
@@ -225,6 +205,8 @@ function PagerBar({
 
   return (
     <Pager
+      hasNext={data.endCursor !== null}
+      hasPrevious={page === 2 || data.startCursor !== null}
       loading={loading}
       onFirst={() => onPosition(FIRST_PAGE)}
       onLast={() =>
@@ -245,6 +227,28 @@ function PagerBar({
       pageSize={pageSize}
       pages={pages}
     />
+  );
+}
+
+/** True while a placeholder shows counts for other filters or search text. */
+function useCountsStale(
+  current: Filters & { search: string },
+  placeholder: boolean,
+  data: CodePullRequestsResponse | undefined
+) {
+  const settled = useRef(current);
+
+  useEffect(() => {
+    if (data && !placeholder) {
+      settled.current = current;
+    }
+  });
+
+  return (
+    placeholder &&
+    (settled.current.review !== current.review ||
+      settled.current.show !== current.show ||
+      settled.current.search !== current.search)
   );
 }
 
@@ -295,7 +299,11 @@ function ProjectPullRequests({
 
   const total = data ? cappedTotal(data.total, capped) : 0;
 
-  const countsStale = useCountsStale(filters, query.isPlaceholderData, data);
+  const countsStale = useCountsStale(
+    { ...filters, search },
+    query.isPlaceholderData,
+    data
+  );
 
   const pages = Math.max(1, Math.ceil(total / view.pageSize));
 

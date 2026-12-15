@@ -116,10 +116,6 @@ export function isMacPlatform(): boolean {
   return navigator.userAgent.includes("Mac");
 }
 
-function toggleAppMode() {
-  setAppMode(readAppMode() === "code" ? "agent" : "code");
-}
-
 export function useModeShortcut() {
   useEffect(() => {
     if (!isCodeModeAvailable()) {
@@ -131,7 +127,9 @@ export function useModeShortcut() {
         ? event.metaKey && !event.ctrlKey
         : event.ctrlKey && !event.metaKey;
 
+      // An editor or field that handles the key itself calls preventDefault.
       if (
+        event.defaultPrevented ||
         event.key.toLowerCase() !== "j" ||
         !primary ||
         event.altKey ||
@@ -141,7 +139,7 @@ export function useModeShortcut() {
       }
 
       event.preventDefault();
-      toggleAppMode();
+      setAppMode(readAppMode() === "code" ? "agent" : "code");
     };
 
     window.addEventListener("keydown", onKeyDown);

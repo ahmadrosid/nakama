@@ -297,7 +297,8 @@ export function registerGithubPullRequestRoutes(app: HonoApp): void {
         .filter(Boolean)
         .join(" ");
 
-    const search = searchQuery(state.filter, [...filters, `"${text}"`]);
+    const terms = text ? [...filters, `"${text}"`] : filters;
+    const search = searchQuery(state.filter, terms);
 
     const pageArguments = find
       ? [
@@ -335,11 +336,11 @@ export function registerGithubPullRequestRoutes(app: HonoApp): void {
         "-f",
         `search=${search}`,
         "-f",
-        `open=${searchQuery("is:open", filters)}`,
+        `open=${searchQuery("is:open", terms)}`,
         "-f",
-        `merged=${searchQuery("is:merged", filters)}`,
+        `merged=${searchQuery("is:merged", terms)}`,
         "-f",
-        `closed=${searchQuery("is:closed is:unmerged", filters)}`,
+        `closed=${searchQuery("is:closed is:unmerged", terms)}`,
         "-F",
         `find=${find}`,
         ...pageArguments,

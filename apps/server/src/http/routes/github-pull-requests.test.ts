@@ -249,6 +249,7 @@ describe.skipIf(process.platform === "win32")("pull requests route", () => {
     expect(search).toContain("is:open");
     expect(search).toContain("review:none");
     expect(search).toContain("author:@me");
+    expect(search).not.toContain('""');
   });
 
   test("keeps search text inside its quotes", async () => {
@@ -264,6 +265,7 @@ describe.skipIf(process.platform === "win32")("pull requests route", () => {
 
     expect(search.startsWith("repo:acme/billing-api is:pr is:open")).toBe(true);
     expect(search.split('"')).toHaveLength(3);
+    expect(ghArgument("merged")).toContain('"x  repo:cli/cli"');
   });
 
   test("passes a cursor with a dash or an underscore to the next page", async () => {
