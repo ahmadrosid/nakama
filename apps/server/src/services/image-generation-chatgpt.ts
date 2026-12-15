@@ -212,9 +212,14 @@ export async function generateImageWithChatgpt(
     }
   };
 
-  let oauth = chatgptOAuthNeedsRefresh(chatgpt.oauth)
-    ? await refresh(chatgpt.oauth.refreshToken)
+  // Another call may have rotated expired tokens since this input was made.
+  const saved = chatgptOAuthNeedsRefresh(chatgpt.oauth)
+    ? (chatgpt.getOAuth?.() ?? chatgpt.oauth)
     : chatgpt.oauth;
+
+  let oauth = chatgptOAuthNeedsRefresh(saved)
+    ? await refresh(saved.refreshToken)
+    : saved;
 
   const requestBody = JSON.stringify({
     input: [{ content: [{ text: prompt, type: "input_text" }], role: "user" }],

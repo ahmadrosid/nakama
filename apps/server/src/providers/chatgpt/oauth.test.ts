@@ -1,14 +1,18 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, jest, test } from "bun:test";
+import { NakamaApiError } from "@nakama/core";
 import type { ProviderJsonRecord } from "../shared";
 import { asTestFetch } from "../test-helpers";
 import {
   CHATGPT_JWT_CLAIM_PATH,
+  clearChatgptRefreshes,
   fetchChatgptCodexModels,
   parseChatgptCodexModelsPayload,
   readChatgptAccountIdFromAccessToken,
   readChatgptPlanType,
   refreshChatgptOAuthToken,
 } from "./oauth";
+
+afterEach(clearChatgptRefreshes);
 
 function buildJwt(payload: ProviderJsonRecord): string {
   const header = Buffer.from(
@@ -341,7 +345,32 @@ describe("refreshChatgptOAuthToken", () => {
     expect(refreshRequests).toBe(1);
     expect(second).toEqual(first);
 
-    await refreshChatgptOAuthToken("shared");
+    // A late call still holds the spent token, so it gets the same tokens.
+    expect(await refreshChatgptOAuthToken("shared")).toEqual(first);
+    expect(refreshRequests).toBe(1);
+  });
+
+  test("a failed redeem is not kept, so the next call tries again", async () => {
+    let refreshRequests = 0;
+    // SAFETY: The mock returns a native Response and accepts the standard fetch arguments used by this test.
+    globalThis.fetch = (async (_input: RequestInfo | URL) => {
+      refreshRequests++;
+
+      return refreshRequests === 1
+        ? new Response(null, { status: 503 })
+        : Response.json({
+            access_token: buildJwt({
+              [CHATGPT_JWT_CLAIM_PATH]: { chatgpt_account_id: "acct_1" },
+            }),
+            expires_in: 3600,
+            refresh_token: "replacement",
+          });
+    }) as typeof fetch;
+
+    await expect(refreshChatgptOAuthToken("redeem-fails")).rejects.toThrow();
+    expect((await refreshChatgptOAuthToken("redeem-fails")).refreshToken).toBe(
+      "replacement"
+    );
     expect(refreshRequests).toBe(2);
   });
 
@@ -374,7 +403,50 @@ describe("refreshChatgptOAuthToken", () => {
     expect(saved).toEqual(["replacement-1"]);
   });
 
-  test("a call made while the new tokens are saved waits and shares them", async () => {
+  test("a call that joins during a save waits for it and does not save again", async () => {
+    let refreshRequests = 0;
+    // SAFETY: The mock returns a native Response and accepts the standard fetch arguments used by this test.
+    globalThis.fetch = (async (_input: RequestInfo | URL) => {
+      refreshRequests++;
+
+      return Response.json({
+        access_token: buildJwt({
+          [CHATGPT_JWT_CLAIM_PATH]: { chatgpt_account_id: "acct_1" },
+        }),
+        expires_in: 3600,
+        refresh_token: `replacement-${refreshRequests}`,
+      });
+    }) as typeof fetch;
+
+    const events: string[] = [];
+    const saveStarted = Promise.withResolvers<void>();
+    const finishSave = Promise.withResolvers<void>();
+
+    const first = refreshChatgptOAuthToken("during-save", async () => {
+      saveStarted.resolve();
+      await finishSave.promise;
+      events.push("first saved");
+    });
+
+    await saveStarted.promise;
+
+    const second = refreshChatgptOAuthToken("during-save", async () => {
+      events.push("second saved");
+    }).then((oauth) => {
+      events.push("second done");
+
+      return oauth;
+    });
+
+    finishSave.resolve();
+
+    await first;
+    expect((await second).refreshToken).toBe("replacement-1");
+    expect(events).toEqual(["first saved", "second done"]);
+    expect(refreshRequests).toBe(1);
+  });
+
+  test("a failed save fails only its call, and the next call saves", async () => {
     let refreshRequests = 0;
     // SAFETY: The mock returns a native Response and accepts the standard fetch arguments used by this test.
     globalThis.fetch = (async (_input: RequestInfo | URL) => {
@@ -390,31 +462,69 @@ describe("refreshChatgptOAuthToken", () => {
     }) as typeof fetch;
 
     const saveError = new Error("Config write failed");
+    const saved: string[] = [];
     const saveStarted = Promise.withResolvers<void>();
     const finishSave = Promise.withResolvers<void>();
 
-    const first = refreshChatgptOAuthToken("during-save", async () => {
+    const first = refreshChatgptOAuthToken("save-fails-once", async () => {
       saveStarted.resolve();
       await finishSave.promise;
     });
 
     await saveStarted.promise;
-    let secondSettled = false;
 
-    const second = refreshChatgptOAuthToken("during-save").finally(() => {
-      secondSettled = true;
-    });
+    const second = refreshChatgptOAuthToken(
+      "save-fails-once",
+      async (oauth) => {
+        saved.push(oauth.refreshToken);
+      }
+    );
 
-    await Bun.sleep(0);
-    expect(secondSettled).toBe(false);
     finishSave.reject(saveError);
 
-    // The failed save is the first call's error only.
     await expect(first).rejects.toBe(saveError);
     expect((await second).refreshToken).toBe("replacement-1");
-    expect(refreshRequests).toBe(1);
+    expect(saved).toEqual(["replacement-1"]);
 
-    await refreshChatgptOAuthToken("during-save");
-    expect(refreshRequests).toBe(2);
+    // A late call after a good save does not save again.
+    await refreshChatgptOAuthToken("save-fails-once", async (oauth) => {
+      saved.push(oauth.refreshToken);
+    });
+
+    expect(saved).toEqual(["replacement-1"]);
+    expect(refreshRequests).toBe(1);
+  });
+
+  test("a stalled save times out as a save error, not an expired sign-in", async () => {
+    jest.useFakeTimers();
+
+    try {
+      // SAFETY: The mock returns a native Response and accepts the standard fetch arguments used by this test.
+      globalThis.fetch = (async (_input: RequestInfo | URL) =>
+        Response.json({
+          access_token: buildJwt({
+            [CHATGPT_JWT_CLAIM_PATH]: { chatgpt_account_id: "acct_1" },
+          }),
+          expires_in: 3600,
+          refresh_token: "replacement",
+        })) as typeof fetch;
+
+      const saveStarted = Promise.withResolvers<void>();
+
+      const stalled = refreshChatgptOAuthToken("save-stalls", () => {
+        saveStarted.resolve();
+
+        return new Promise<void>(() => undefined);
+      });
+
+      stalled.catch(() => undefined);
+      await saveStarted.promise;
+      jest.advanceTimersByTime(30_000);
+
+      await expect(stalled).rejects.toBeInstanceOf(NakamaApiError);
+      await expect(stalled).rejects.toMatchObject({ status: 504 });
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

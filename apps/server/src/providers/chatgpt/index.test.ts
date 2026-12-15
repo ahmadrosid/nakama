@@ -10,12 +10,17 @@ import {
 import { type ProviderJsonRecord, parseJsonRecord } from "../shared";
 import { asTestFetch, streamFromChunks } from "../test-helpers";
 import { createChatgptProvider } from "./index";
-import { CHATGPT_CODEX_BASE_URL, CHATGPT_JWT_CLAIM_PATH } from "./oauth";
+import {
+  CHATGPT_CODEX_BASE_URL,
+  CHATGPT_JWT_CLAIM_PATH,
+  clearChatgptRefreshes,
+} from "./oauth";
 
 const originalFetch = globalThis.fetch;
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
+  clearChatgptRefreshes();
 });
 
 function validOauth() {

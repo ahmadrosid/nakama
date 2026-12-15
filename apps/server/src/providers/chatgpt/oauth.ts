@@ -396,7 +396,7 @@ export async function fetchChatgptCodexModels(
       );
     } catch (error) {
       // A failed save is not an expired sign-in.
-      if (saveFailed) {
+      if (saveFailed || error instanceof ChatgptTokenSaveTimeoutError) {
         throw error;
       }
 
@@ -428,51 +428,137 @@ export async function fetchChatgptCodexModels(
 }
 
 /**
- * A refresh token works once. Calls that race on the same token share one
- * redeem, so a second redeem cannot invalidate the new token chain. The token
- * stays claimed until the first `save` settles, since the config holds it
- * until then. Every call still saves the tokens it gets.
+ * A refresh token works once. Calls that use the same token share one redeem,
+ * so a second redeem cannot invalidate the new token chain. The tokens stay
+ * here for a while after the redeem, because a call can still hold the spent
+ * token: it read the config before the save, or the save failed.
+ *
+ * The first call that brings a `save` saves the tokens. Later calls wait for
+ * that save and do not save again, so a late save cannot write spent tokens
+ * over newer ones. When a save fails, the next call with a `save` tries again.
  */
-const pendingChatgptRefreshes = new Map<
-  string,
-  Promise<ChatgptOAuthCredentials>
->();
+interface ChatgptRefresh {
+  oauth: Promise<ChatgptOAuthCredentials>;
+  /** The save in flight or done. Null before the first save or after a failed one. */
+  save: Promise<void> | null;
+}
+
+const chatgptRefreshes = new Map<string, ChatgptRefresh>();
 
 /** A stalled token endpoint must not hang the turn that waits on it. */
 const CHATGPT_REFRESH_TIMEOUT_MS = 30_000;
+
+/** A stalled config write must not hang the turns that wait on it. */
+const CHATGPT_TOKEN_SAVE_TIMEOUT_MS = 30_000;
+
+/** How long a redeemed token keeps its new tokens for late calls. */
+const CHATGPT_REDEEMED_TOKEN_TTL_MS = 5 * 60 * 1000;
+
+/** The save did not finish in time. It is not an expired sign-in. */
+class ChatgptTokenSaveTimeoutError extends NakamaApiError {
+  constructor() {
+    super("Saving the new ChatGPT tokens timed out. Try again.", 504);
+  }
+}
 
 export function refreshChatgptOAuthToken(
   refreshToken: string,
   save?: (oauth: ChatgptOAuthCredentials) => Promise<void>
 ): Promise<ChatgptOAuthCredentials> {
-  const pending = pendingChatgptRefreshes.get(refreshToken);
+  const refresh =
+    chatgptRefreshes.get(refreshToken) ?? startChatgptRefresh(refreshToken);
 
-  if (pending) {
-    return save ? pending.then(saveAndReturn(save)) : pending;
+  if (!save) {
+    return refresh.oauth;
   }
 
-  const redeemed = redeemChatgptRefreshToken(refreshToken);
-
-  const saved = save ? redeemed.then(saveAndReturn(save)) : redeemed;
-
-  // A failed save fails only the call that saved; others still get the tokens.
-  const shared = saved.catch(() => redeemed);
-  const release = () => pendingChatgptRefreshes.delete(refreshToken);
-
-  shared.then(release, release);
-  pendingChatgptRefreshes.set(refreshToken, shared);
-
-  return saved;
-}
-
-function saveAndReturn(
-  save: (oauth: ChatgptOAuthCredentials) => Promise<void>
-) {
-  return async (oauth: ChatgptOAuthCredentials) => {
-    await save(oauth);
+  return refresh.oauth.then(async (oauth) => {
+    await withSaveDeadline(saveChatgptRefreshOnce(refresh, oauth, save));
 
     return oauth;
+  });
+}
+
+/** Forgets every redeemed token. Tests call it so they do not share tokens. */
+export function clearChatgptRefreshes(): void {
+  chatgptRefreshes.clear();
+}
+
+function startChatgptRefresh(refreshToken: string): ChatgptRefresh {
+  const refresh: ChatgptRefresh = {
+    oauth: redeemChatgptRefreshToken(refreshToken),
+    save: null,
   };
+
+  const release = () => {
+    if (chatgptRefreshes.get(refreshToken) === refresh) {
+      chatgptRefreshes.delete(refreshToken);
+    }
+  };
+
+  refresh.oauth.then(
+    () => {
+      setTimeout(release, CHATGPT_REDEEMED_TOKEN_TTL_MS).unref?.();
+    },
+    // A failed redeem is not kept, so the next call can try again.
+    release
+  );
+
+  chatgptRefreshes.set(refreshToken, refresh);
+
+  return refresh;
+}
+
+async function saveChatgptRefreshOnce(
+  refresh: ChatgptRefresh,
+  oauth: ChatgptOAuthCredentials,
+  save: (oauth: ChatgptOAuthCredentials) => Promise<void>
+): Promise<void> {
+  // Wait for the save of another call. Its failure is that call's error, so
+  // save here instead.
+  while (refresh.save) {
+    const running = refresh.save;
+
+    try {
+      await running;
+
+      return;
+    } catch {
+      if (refresh.save === running) {
+        refresh.save = null;
+      }
+    }
+  }
+
+  const own = save(oauth);
+  refresh.save = own;
+
+  try {
+    await own;
+  } catch (error) {
+    if (refresh.save === own) {
+      refresh.save = null;
+    }
+
+    throw error;
+  }
+}
+
+async function withSaveDeadline(saving: Promise<void>): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const deadline = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(
+      () => reject(new ChatgptTokenSaveTimeoutError()),
+      CHATGPT_TOKEN_SAVE_TIMEOUT_MS
+    );
+  });
+
+  try {
+    await Promise.race([saving, deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function redeemChatgptRefreshToken(

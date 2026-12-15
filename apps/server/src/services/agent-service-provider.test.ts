@@ -1,4 +1,4 @@
-import { describe, expect, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -12,6 +12,7 @@ import {
   createInMemoryDatabaseAdapter,
   mergeWorkspaceSettings,
 } from "@nakama/db";
+import { clearChatgptRefreshes } from "../providers/chatgpt/oauth";
 import { asTestFetch, stubDnsLookup } from "../providers/test-helpers";
 import { setupTestConfigDir } from "../test-config-dir";
 import { AgentService } from "./agent-service";
@@ -353,6 +354,7 @@ describe("AgentService model list", () => {
 
 describe("ChatGPT model discovery", () => {
   setupTestConfigDir("nakama-chatgpt-discovery-");
+  afterEach(clearChatgptRefreshes);
 
   test("a discovery that starts while another saves new tokens uses them", async () => {
     const claims = Buffer.from(
