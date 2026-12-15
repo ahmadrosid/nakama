@@ -296,6 +296,7 @@ import {
 import {
   acpMcpServerFor,
   clearAcpToolAccess,
+  hasAcpToolAccess,
   setAcpToolAccess,
 } from "../providers/acp/acp-mcp-tools";
 import {
@@ -3314,6 +3315,9 @@ export class AgentService {
     const attachment = await createAttachmentLoader(this.db, {
       orgId,
       profileId: record.profileId,
+      sessionId: sessionRecord.id,
+      isCognitoAttachmentOwned: (id) =>
+        this.sessions.cognitoByAttachment(id)?.id === sessionRecord.id,
     })(attachmentId);
 
     if (attachment && renderWord) {
@@ -4028,21 +4032,31 @@ export class AgentService {
   }
 
   /**
-   * The agent reads its MCP tool list when it connects, which happens when its
-   * session starts. A draft starts that session before any chat exists, so the
-   * draft registers the profile's tools first. The chat overwrites the context
-   * when it starts.
+   * The agent reads its MCP tool list once, when its session starts. A draft,
+   * or a chat's settings read before its first turn, starts that session, so the
+   * profile's tools go in first. `replace: false` keeps tools a built chat set.
    */
-  private async registerAcpDraftTools(
+  private async registerAcpProfileTools(
     orgId: string,
-    profile: StoredProfileRecord
+    profile: StoredProfileRecord,
+    sessionKey: string,
+    { replace }: { replace: boolean }
   ): Promise<void> {
+    if (!replace && hasAcpToolAccess(sessionKey)) {
+      return;
+    }
+
     const tools = await this.resolveProfileTools(profile, "acp_draft", {
       userId: null,
     });
 
+    // A turn may have built the chat while the tools resolved.
+    if (!replace && hasAcpToolAccess(sessionKey)) {
+      return;
+    }
+
     setAcpToolAccess(
-      acpDraftKey(orgId, profile.id),
+      sessionKey,
       tools,
       buildToolExecutionContext({
         channel: "web",
@@ -4066,7 +4080,13 @@ export class AgentService {
     const profile = await this.requireProfile(orgId, record.profileId);
 
     // Same key buildChatSession uses, so the settings and the chat share one agent.
-    return acpOptionsForProfile(profile, `${orgId}:${sessionId}`);
+    const sessionKey = `${orgId}:${sessionId}`;
+
+    await this.registerAcpProfileTools(orgId, profile, sessionKey, {
+      replace: false,
+    });
+
+    return acpOptionsForProfile(profile, sessionKey);
   }
 
   /** The settings a profile's next chat will start with, before it has a session. */
@@ -4075,7 +4095,12 @@ export class AgentService {
     profileId: string
   ): Promise<AcpSessionSettingsResponse> {
     const profile = await this.requireProfile(orgId, profileId);
-    await this.registerAcpDraftTools(orgId, profile);
+    await this.registerAcpProfileTools(
+      orgId,
+      profile,
+      acpDraftKey(orgId, profileId),
+      { replace: true }
+    );
 
     const agentOptions = acpOptionsForProfile(
       profile,
@@ -4099,7 +4124,12 @@ export class AgentService {
       throw new NakamaApiError("Shared agent configuration is read-only.", 403);
     }
 
-    await this.registerAcpDraftTools(orgId, profile);
+    await this.registerAcpProfileTools(
+      orgId,
+      profile,
+      acpDraftKey(orgId, profileId),
+      { replace: true }
+    );
 
     const agentOptions = acpOptionsForProfile(
       profile,
@@ -7439,6 +7469,10 @@ export class AgentService {
     const loadAttachment = createAttachmentLoader(this.db, {
       orgId,
       profileId,
+      sessionId,
+      isCognitoAttachmentOwned: cognito
+        ? (id) => this.sessions.cognitoByAttachment(id)?.id === sessionId
+        : undefined,
     });
 
     const hasSkillManage = tools.some((tool) => tool.name === "skill_manage");

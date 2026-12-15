@@ -1,0 +1,169 @@
+import { mkdirSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+// Runs this checkout's Nakama server as the desktop app runs it, the web dev
+// server on top of it, and opens Electron on that, so web edits reload in the
+// desktop window. A server another checkout already runs is never reused: it
+// may lack this checkout's routes. With NAKAMA_DESKTOP_URL set, it opens
+// Electron on that URL and starts nothing.
+const root = fileURLToPath(new URL("../../../", import.meta.url));
+
+// By path: this package does not depend on @nakama/core.
+const { withDevSecretsKey } = await import(
+  join(root, "packages/core/src/dev-secrets-key.ts")
+);
+
+const desktopRoot = fileURLToPath(new URL("../", import.meta.url));
+
+// A free port of our own: another checkout's dev server may hold 3003.
+const probe = Bun.listen({
+  hostname: "localhost",
+  port: 0,
+  socket: { data() {} },
+});
+
+const webPort = probe.port;
+
+probe.stop(true);
+
+const webUrl = `http://localhost:${webPort}`;
+
+const remoteUrl = process.env.NAKAMA_DESKTOP_URL;
+
+// Its own data, so it never shares a database or workers with a server that
+// runs on `~/.nakama`.
+const dataDir = join(homedir(), ".nakama-desktop-dev-source");
+
+let server = null;
+
+let web = null;
+
+let electron = null;
+
+function stop() {
+  electron?.kill();
+  web?.kill();
+  server?.kill();
+}
+
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+  process.on(signal, () => {
+    stop();
+    process.exit(0);
+  });
+}
+
+if (!remoteUrl) {
+  mkdirSync(join(dataDir, "sqlite"), { recursive: true });
+
+  const serverUrl = await new Promise((resolve, reject) => {
+    // The desktop server only runs with a parent channel, and reports its
+    // address on it.
+    server = Bun.spawn(
+      [process.execPath, "run", join(root, "apps/server/src/index.ts")],
+      {
+        cwd: root,
+        env: {
+          ...withDevSecretsKey(),
+          DATABASE_URL: `file:${join(dataDir, "sqlite/nakama.sqlite")}`,
+          NAKAMA_CONFIG_DIR: dataDir,
+          NAKAMA_DESKTOP: "1",
+          NAKAMA_DESKTOP_CODE_MODE: "1",
+          NAKAMA_HOST: "127.0.0.1",
+          NAKAMA_PORT: "0",
+        },
+        ipc(message) {
+          if (message?.type === "nakama-ready") {
+            resolve(message.url);
+          }
+        },
+        stderr: "inherit",
+        stdin: "ignore",
+        stdout: "inherit",
+      }
+    );
+
+    void server.exited.then((code) =>
+      reject(new Error(`Nakama server stopped before it was ready (${code}).`))
+    );
+  }).catch((error) => {
+    stop();
+    throw error;
+  });
+
+  web = Bun.spawn([process.execPath, "run", "dev:web"], {
+    cwd: root,
+    env: {
+      ...process.env,
+      NAKAMA_SERVER_URL: serverUrl,
+      NAKAMA_WEB_PORT: String(webPort),
+      VITE_CODE_MODE: "1",
+    },
+    stderr: "inherit",
+    stdin: "ignore",
+    stdout: "inherit",
+  });
+}
+
+void server?.exited.then((code) => {
+  console.error(`Nakama server stopped (${code}).`);
+  stop();
+  process.exit(1);
+});
+
+void web?.exited.then((code) => {
+  if (!electron) {
+    console.error(`Web dev server stopped before it was ready (${code}).`);
+    stop();
+    process.exit(1);
+  }
+});
+
+async function webReady() {
+  try {
+    return (await fetch(webUrl)).ok;
+  } catch {
+    return false;
+  }
+}
+
+const deadline = Date.now() + 120_000;
+
+while (web && !(await webReady())) {
+  if (Date.now() > deadline) {
+    stop();
+    throw new Error(`Web dev server did not start at ${webUrl}.`);
+  }
+
+  await Bun.sleep(500);
+}
+
+const electronEnv = {
+  ...process.env,
+  NAKAMA_DESKTOP_URL: remoteUrl ?? `${webUrl}/chat`,
+};
+
+// The app signs its window in to this computer's account, which needs the
+// server's local token. Not for a server somewhere else.
+if (!remoteUrl) {
+  electronEnv.NAKAMA_DEV_DATA_DIR = dataDir;
+}
+
+electron = Bun.spawn(
+  [process.platform === "win32" ? "electron.cmd" : "electron", "."],
+  {
+    cwd: desktopRoot,
+    env: electronEnv,
+    stderr: "inherit",
+    stdin: "inherit",
+    stdout: "inherit",
+  }
+);
+
+const code = await electron.exited;
+
+stop();
+
+process.exit(code ?? 0);

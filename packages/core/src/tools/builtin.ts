@@ -17,6 +17,7 @@ import {
   fileSizeLimit,
   getCustomToolsDir,
   guardFilePath,
+  isWorkspaceAttachmentPath,
   PathGuardError,
   type PathGuardOptions,
   resolveWithRealpath,
@@ -316,6 +317,27 @@ function fileToolWorkspaceRoot(
   return workspaceRoot;
 }
 
+function refuseAttachmentPath(
+  context: ToolContext,
+  resolvedPath: string,
+  options: FileToolRunOptions
+): void {
+  const { orgId, profileId } = requireProfileScope(context);
+
+  if (
+    isWorkspaceAttachmentPath(
+      getProfileSoulDir(orgId, profileId),
+      resolvedPath
+    ) ||
+    isWorkspaceAttachmentPath(
+      fileToolWorkspaceRoot(context, options),
+      resolvedPath
+    )
+  ) {
+    throw new PathGuardError("Attachment files are private", "SPECIAL_FILE");
+  }
+}
+
 function buildFileGuardOptions(
   context: ToolContext,
   options: FileToolRunOptions = {}
@@ -394,6 +416,8 @@ export async function runWriteFile(
     ...guardOptions,
     cwd: artifactRoot,
   });
+
+  refuseAttachmentPath(context, guarded.resolved, options);
 
   refuseProfileSkillMarkdownWrite(context, guarded.resolved);
   refuseMemoryFileWrite(
@@ -480,6 +504,8 @@ export async function runWriteDocx(
     cwd: fileToolWorkspaceRoot(context, options),
   });
 
+  refuseAttachmentPath(context, guarded.resolved, options);
+
   refuseProfileSkillMarkdownWrite(context, guarded.resolved);
   refuseMemoryFileWrite(
     context,
@@ -524,6 +550,8 @@ export async function runDeleteFile(
     undefined,
     guardOptions
   );
+
+  refuseAttachmentPath(context, guarded.resolved, options);
 
   refuseProfileSkillMarkdownWrite(context, guarded.resolved);
   refuseMemoryFileWrite(
@@ -581,6 +609,8 @@ export async function runEditFile(
     undefined,
     guardOptions
   );
+
+  refuseAttachmentPath(context, guarded.resolved, options);
 
   refuseProfileSkillMarkdownWrite(context, guarded.resolved);
   refuseMemoryFileWrite(
@@ -1077,6 +1107,7 @@ export async function runReadFile(
     );
 
     filePath = guarded.resolved;
+    refuseAttachmentPath(context, filePath, options);
     maxBytes = Math.min(maxBytes, fileSizeLimit(filePath, guardOptions));
 
     if (

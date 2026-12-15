@@ -672,6 +672,25 @@ export function json<T>(body: T, status = 200, headers?: Headers): Response {
   return Response.json(body, { headers: responseHeaders, status });
 }
 
+// RFC 5987 ext-value: encodeURIComponent leaves ' ( ) * as-is, which the
+// grammar does not allow.
+export function encodeRfc5987(value: string): string {
+  return encodeURIComponent(value).replace(
+    /['()*]/g,
+    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`
+  );
+}
+
+// An ASCII `filename` for old parsers plus a UTF-8 `filename*` for the real name.
+export function contentDisposition(
+  disposition: "attachment" | "inline",
+  filename: string
+): string {
+  const asciiName = filename.replace(/[^\x20-\x7e]|["\\]/g, "_");
+
+  return `${disposition}; filename="${asciiName}"; filename*=UTF-8''${encodeRfc5987(filename)}`;
+}
+
 export function errorResponse(
   message: string,
   status: number,

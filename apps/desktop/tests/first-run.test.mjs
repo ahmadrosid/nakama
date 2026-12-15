@@ -282,6 +282,22 @@ test("a Cloud sign-in signs in a window that has no session", async () => {
   expect(has).toEqual(["GET /v1/auth/me"]);
 });
 
+test("Code mode signs the window in to this computer's own account", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "nakama-desktop-data-"));
+  await writeFile(join(dataDir, "local-auth-token"), "token-123\n");
+
+  const calls = [];
+
+  await signWindowIn({
+    dataDir,
+    path: "/v1/desktop/session",
+    serverUrl: "http://127.0.0.1:5000",
+    session: session(401, calls),
+  });
+
+  expect(calls).toEqual(["GET /v1/auth/me", "POST /v1/desktop/session"]);
+});
+
 test("a failed window sign-in is reported, not thrown", async () => {
   const reports = [];
 
