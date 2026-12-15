@@ -46,6 +46,7 @@ export const queryKeys = {
   browserSessions: ["browserSessions"] as const,
   cerebrasModels: ["cerebrasModels"] as const,
   codeProjects: ["codeProjects"] as const,
+  githubAccount: ["githubAccount"] as const,
   composio: {
     profileToolkits: (profileId: string) =>
       ["composio", "profiles", profileId] as const,

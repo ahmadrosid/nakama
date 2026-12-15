@@ -418,9 +418,17 @@ export interface GithubRepository {
 }
 
 /** "missing": no `gh` on this computer. "signed-out": `gh` has no login. */
+type GithubCliStatus = "missing" | "ready" | "signed-out";
+
 export interface GithubRepositoriesResponse {
   repositories: GithubRepository[];
-  status: "missing" | "ready" | "signed-out";
+  status: GithubCliStatus;
+}
+
+/** The account `gh` is signed in to. `login` is null unless `status` is "ready". */
+export interface GithubAccountResponse {
+  login: string | null;
+  status: GithubCliStatus;
 }
 
 /** A folder Code mode works in. `path` is as the user sees it: `~/code/<name>`. */

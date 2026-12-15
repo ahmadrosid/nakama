@@ -16,6 +16,7 @@ import {
   useNavigate,
 } from "react-router-dom";
 import { AppSidebar } from "@/components/AppSidebar";
+import { CodeModeSettings } from "@/components/CodeModeSettings";
 import {
   CodeModeNewSession,
   CodeModeRail,
@@ -58,6 +59,8 @@ export function Layout() {
   usePushPresence();
   const switchingOrg = useOrgFromNotification();
   const btwOpen = useBtwChatStore((store) => store.chat !== null);
+  // In Code mode the Settings item opens the Code mode settings.
+  const codeSettings = mode === "code" && shell.page === "customize";
 
   return (
     <TooltipProvider delay={0}>
@@ -91,6 +94,7 @@ export function Layout() {
             data-app-shell-content=""
           >
             <AppShellHeader
+              hideBack={codeSettings}
               hideDesktop={
                 shell.pathname.startsWith(`${PAGE_PATHS.profiles}/skills/`) ||
                 // A group chat takes the full desktop column, like agent chat.
@@ -109,6 +113,8 @@ export function Layout() {
                 {switchingOrg ? null : mode === "code" &&
                   shell.page === "chat" ? (
                   <CodeModeNewSession />
+                ) : codeSettings ? (
+                  <CodeModeSettings />
                 ) : (
                   <Outlet />
                 )}
@@ -247,10 +253,12 @@ function appShellMainClassName(page: PageId, pathname: string): string {
 }
 
 function AppShellHeader({
+  hideBack,
   hideDesktop,
   label,
   page,
 }: {
+  hideBack: boolean;
   hideDesktop: boolean;
   label: string | undefined;
   page: PageId;
@@ -295,7 +303,7 @@ function AppShellHeader({
       )}
     >
       <MobileNavDrawer className="sm:hidden" />
-      {(showCustomizeBack || page === "customize") && (
+      {!hideBack && (showCustomizeBack || page === "customize") && (
         <Button
           aria-label={backLabel}
           className="shrink-0 text-muted-foreground hover:text-foreground"

@@ -34,6 +34,8 @@ import { ProviderInstanceCard } from "./provider-instance-card";
 
 interface ProviderSettingsCardProps {
   addOpen: boolean;
+  /** Drops the Auth column and shows the sign-in kind under each name. */
+  compact?: boolean;
   formError: string | null;
   onAddOpenChange: (open: boolean) => void;
   onFormError: (error: string | null) => void;
@@ -41,6 +43,7 @@ interface ProviderSettingsCardProps {
 
 export function ProviderSettingsCard({
   addOpen,
+  compact = false,
   formError,
   onAddOpenChange: setAddOpen,
   onFormError,
@@ -106,7 +109,7 @@ export function ProviderSettingsCard({
             <TableHeader>
               <TableRow className="text-xs hover:bg-transparent">
                 <TableHead>Provider</TableHead>
-                <TableHead>Auth</TableHead>
+                {compact ? null : <TableHead>Auth</TableHead>}
                 <TableHead>Models</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead>
@@ -119,6 +122,7 @@ export function ProviderSettingsCard({
                 <ProviderInstanceCard
                   autoFocus={instance.id === addedProviderId}
                   catalog={catalog}
+                  compact={compact}
                   instance={instance}
                   isDefault={
                     providersResponse?.defaultProviderId === instance.id

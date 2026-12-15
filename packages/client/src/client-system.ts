@@ -19,6 +19,7 @@ import type {
   CreateProviderResponse,
   DataImportPreviewResponse,
   DeleteProviderResponse,
+  GithubAccountResponse,
   GithubRepositoriesResponse,
   HealthResponse,
   ListAuditEventsParams,
@@ -108,6 +109,10 @@ export class SystemClient extends NakamaClientCore {
     return this.request<GithubRepositoriesResponse>(
       "/v1/code/github/repositories"
     );
+  }
+
+  async getGithubAccount(): Promise<GithubAccountResponse> {
+    return this.request<GithubAccountResponse>("/v1/code/github/account");
   }
 
   async listCodeProjects(): Promise<CodeProjectsResponse> {
