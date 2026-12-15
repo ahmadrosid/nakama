@@ -18,7 +18,7 @@ import {
   SlidersHorizontalIcon,
   Tick02Icon,
 } from "hugeicons-react";
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, type KeyboardEvent, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useCodeProjects } from "@/components/CodeModeSidebar";
 import { ModelLogo } from "@/components/coding-agent-logos";
@@ -210,7 +210,25 @@ function ModelPicker({
 }) {
   const navigate = useNavigate();
   const { activeOrg, user } = useAuth();
+  const [open, setOpen] = useState(false);
   const current = options.find((option) => option.value === value);
+
+  const pick = (next: string) => {
+    onChange(next);
+    setOpen(false);
+  };
+
+  // Keys 1-9 pick the first nine models, in the order the list shows them.
+  const selectByNumberKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    const option = /^[1-9]$/.test(event.key)
+      ? options[Number(event.key) - 1]
+      : undefined;
+
+    if (option && !(event.altKey || event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      pick(option.value);
+    }
+  };
 
   const canManageProviders = canOpenPage("providers", {
     isPlatformAdmin: user?.isPlatformAdmin === true,
@@ -218,7 +236,7 @@ function ModelPicker({
   });
 
   return (
-    <DropdownMenu>
+    <DropdownMenu onOpenChange={setOpen} open={open}>
       <DropdownMenuTrigger
         render={
           <button
@@ -237,6 +255,7 @@ function ModelPicker({
       <DropdownMenuContent
         align="start"
         className="max-h-96 w-75 overflow-y-auto"
+        onKeyDown={selectByNumberKey}
         side="top"
       >
         {options.map((option, index) => {
@@ -247,25 +266,31 @@ function ModelPicker({
             <Fragment key={option.value}>
               {groupStart && index > 0 ? <DropdownMenuSeparator /> : null}
               {groupStart ? (
-                <div className="px-2 py-1.5 font-medium text-muted-foreground text-xs">
+                <div className="flex h-8 items-center px-2 font-medium text-muted-foreground text-xs">
                   {option.providerLabel}
                 </div>
               ) : null}
               <DropdownMenuItem
-                className="h-8 gap-2.5 px-2 font-medium text-[13px]"
-                onClick={() => onChange(option.value)}
+                className="h-8 gap-2.5 px-2 py-0 font-medium text-[13px]"
+                onClick={() => pick(option.value)}
               >
                 <ModelLogo model={option.model} />
                 <span className="min-w-0 flex-1 truncate">
                   {option.model.name}
                 </span>
-                {option.value === value ? (
-                  <Tick02Icon
-                    aria-hidden
-                    className="size-3.5 text-foreground"
-                    strokeWidth={1.75}
-                  />
-                ) : null}
+                <span className="flex size-5 shrink-0 items-center justify-center">
+                  {option.value === value ? (
+                    <Tick02Icon
+                      aria-hidden
+                      className="size-3.5 text-foreground"
+                      strokeWidth={1.75}
+                    />
+                  ) : index < 9 ? (
+                    <kbd className="flex h-5 min-w-5 items-center justify-center rounded-[4px] border border-border px-1 font-mono text-[11px] text-muted-foreground leading-none">
+                      {index + 1}
+                    </kbd>
+                  ) : null}
+                </span>
               </DropdownMenuItem>
             </Fragment>
           );
@@ -274,7 +299,7 @@ function ModelPicker({
           <>
             <DropdownMenuSeparator />
             <DropdownMenuItem
-              className="h-8 gap-2.5 px-2 font-medium text-[13px]"
+              className="h-8 gap-2.5 px-2 py-0 font-medium text-[13px]"
               onClick={() => navigate(PAGE_PATHS.providers)}
             >
               <SlidersHorizontalIcon aria-hidden strokeWidth={1.75} />

@@ -9,6 +9,7 @@ import {
   AuthContext,
   type AuthContextValue,
 } from "@/context/auth-context-shared";
+import { encodeModelSelection } from "@/lib/models";
 
 const cleanups: Array<() => Promise<void>> = [];
 
@@ -47,9 +48,11 @@ function findByText(selector: string, text: string) {
 
 async function openPicker({
   isPlatformAdmin,
+  onModelChange = () => undefined,
   onThinkingEffortChange,
 }: {
   isPlatformAdmin: boolean;
+  onModelChange?: (selection: string) => void;
   onThinkingEffortChange: (effort: string) => void;
 }) {
   const container = document.createElement("div");
@@ -73,7 +76,7 @@ async function openPicker({
                 chatStatus="ready"
                 currentModelSelection={null}
                 error={null}
-                onModelChange={() => undefined}
+                onModelChange={onModelChange}
                 onSubmit={() => undefined}
                 onThinkingEffortChange={onThinkingEffortChange}
                 profileId="agent-a"
@@ -89,6 +92,13 @@ async function openPicker({
                     ],
                     providerId: "anthropic",
                     providerLabel: "Anthropic",
+                  },
+                  {
+                    models: [
+                      { id: "gpt-5.2", name: "GPT-5.2", provider: "openai" },
+                    ],
+                    providerId: "openai",
+                    providerLabel: "OpenAI",
                   },
                 ]}
                 renderModelLabel={() => "Sonnet 5.5"}
@@ -153,4 +163,24 @@ test("only users who can open the providers page get Manage providers", async ()
   });
 
   expect(findByText("a", "Manage providers")).toBeUndefined();
+});
+
+test("number keys pick models in list order", async () => {
+  const onModelChange = mock((_selection: string) => undefined);
+
+  await openPicker({
+    isPlatformAdmin: false,
+    onModelChange,
+    onThinkingEffortChange: () => undefined,
+  });
+
+  await act(async () =>
+    document
+      .querySelector("[cmdk-root]")
+      ?.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "2" }))
+  );
+
+  expect(onModelChange).toHaveBeenCalledWith(
+    encodeModelSelection("openai", "gpt-5.2")
+  );
 });
