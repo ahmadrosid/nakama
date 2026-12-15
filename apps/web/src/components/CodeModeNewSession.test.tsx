@@ -90,6 +90,10 @@ test("starting a session creates a code chat with the picked model, opens it and
         },
       ],
     }),
+    spyOn(client, "listProfiles").mockResolvedValue({
+      // SAFETY: the composer reads only isDefault and model of a profile.
+      profiles: [{ id: "p1", isDefault: true, model: "pv1::m1" } as never],
+    }),
     spyOn(client, "createCodeSession").mockResolvedValue({
       profileId: "p1",
       sessionId: "s1",
@@ -154,17 +158,19 @@ test("starting a session creates a code chat with the picked model, opens it and
     );
   });
 
-  // With no pick the profile's model runs; the user picks one.
+  // With no pick the picker shows the profile's model; the user picks another.
   const modelTrigger = () =>
     container.querySelector<HTMLButtonElement>('button[aria-label^="Model"]');
 
-  expect(modelTrigger()?.textContent).toBe("Profile model");
+  await waitFor(() =>
+    modelTrigger()?.textContent === "One" ? modelTrigger() : null
+  );
 
   await act(async () => modelTrigger()?.click());
-  const one = await waitFor(() => menuItem("One"));
-  await act(async () => one.click());
+  const two = await waitFor(() => menuItem("Two"));
+  await act(async () => two.click());
 
-  expect(modelTrigger()?.textContent).toBe("One");
+  expect(modelTrigger()?.textContent).toBe("Two");
 
   const task = await waitFor(() =>
     container.querySelector<HTMLTextAreaElement>('textarea[placeholder*="app"]')
@@ -192,7 +198,7 @@ test("starting a session creates a code chat with the picked model, opens it and
 
   await waitFor(() => container.querySelector('[data-testid="chat"]'));
 
-  expect(spies[1]).toHaveBeenCalledWith("/repo/app", "pv1::m1");
+  expect(spies[2]).toHaveBeenCalledWith("/repo/app", "pv1::m2");
   expect(takeCodeTask("s1")).toBe("Fix the build");
   expect(takeCodeTask("s1")).toBeUndefined();
 });

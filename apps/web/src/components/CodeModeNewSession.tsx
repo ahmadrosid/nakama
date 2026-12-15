@@ -19,10 +19,16 @@ import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useCodeProjects } from "@/components/CodeModeSidebar";
 import { useAppContext } from "@/context/use-app-context";
+import { useProfilesQuery } from "@/hooks/use-app-queries";
 import { buildChatPath } from "@/lib/chat-history";
 import { client, formatError } from "@/lib/client";
 import { queueCodeTask } from "@/lib/code-mode";
-import { encodeModelSelection, groupModelsByProvider } from "@/lib/models";
+import {
+  effectiveProfileModelSelection,
+  encodeModelSelection,
+  groupModelsByProvider,
+} from "@/lib/models";
+import { findDefaultProfile } from "@/lib/profiles";
 import { queryKeys } from "@/lib/query-keys";
 
 const COMPOSER_PICKER_CLASS =
@@ -140,14 +146,22 @@ function PermissionPicker() {
 
 type ModelOption = { label: string; value: string };
 
-/** The configured models. The provider is named only when there are several. */
-function useModelOptions(): ModelOption[] {
+/**
+ * The configured models, and the one a session runs on with no pick: the
+ * default profile's model. The provider is named only when there are several.
+ */
+function useModelOptions(): {
+  options: ModelOption[];
+  profileModel: string | null;
+} {
   const { models } = useAppContext();
+  const { data: profiles = [] } = useProfilesQuery();
+  const profileModel = findDefaultProfile(profiles)?.model ?? null;
 
   return useMemo(() => {
     const groups = groupModelsByProvider(models?.models ?? []);
 
-    return groups.flatMap((group) =>
+    const options = groups.flatMap((group) =>
       group.models.map((model) => ({
         label:
           groups.length > 1
@@ -159,7 +173,16 @@ function useModelOptions(): ModelOption[] {
         ),
       }))
     );
-  }, [models]);
+
+    return {
+      options,
+      profileModel: effectiveProfileModelSelection(
+        profileModel,
+        groups,
+        models?.currentProviderId
+      ),
+    };
+  }, [models, profileModel]);
 }
 
 /** Picks the new session's model. */
@@ -179,7 +202,7 @@ function ModelPicker({
       <DropdownMenuTrigger
         render={
           <button
-            aria-label={`Model: ${current?.label ?? "Profile model"}`}
+            aria-label={`Model: ${current?.label ?? "Model"}`}
             className={cn(
               COMPOSER_PICKER_CLASS,
               "min-w-0 transition-colors hover:bg-muted/60 data-popup-open:bg-muted/60"
@@ -189,7 +212,7 @@ function ModelPicker({
           />
         }
       >
-        <span className="truncate">{current?.label ?? "Profile model"}</span>
+        <span className="truncate">{current?.label ?? "Model"}</span>
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="start"
@@ -226,11 +249,11 @@ export function CodeModeNewSession() {
   const [task, setTask] = useState("");
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const modelOptions = useModelOptions();
+  const { options: modelOptions, profileModel } = useModelOptions();
   const [pickedModel, setPickedModel] = useState<string | null>(null);
 
   // The pick, while it is still configured. With none, the session runs on
-  // the profile's model, as an agent chat does.
+  // the profile's model, as an agent chat does, so none is sent.
   const model =
     modelOptions.find((option) => option.value === pickedModel)?.value ?? null;
 
@@ -318,7 +341,7 @@ export function CodeModeNewSession() {
             <ModelPicker
               onChange={setPickedModel}
               options={modelOptions}
-              value={model}
+              value={model ?? profileModel}
             />
             <PermissionPicker />
             <button
