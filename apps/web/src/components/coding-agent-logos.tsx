@@ -2,6 +2,7 @@ import type { ProviderModelOption } from "@nakama/core/contract";
 import { cn } from "@nakama/ui/utils";
 import { AiChipIcon } from "hugeicons-react";
 import type { ReactNode } from "react";
+import { ACP_AGENT_LABELS } from "@/lib/acp-settings";
 
 function LogoFrame({
   children,
@@ -258,16 +259,28 @@ function DeepSeekLogo({ className }: { className?: string }) {
 export function ModelLogo({
   model,
 }: {
-  model: Pick<ProviderModelOption, "id" | "provider">;
+  model: Pick<ProviderModelOption, "id" | "provider" | "providerLabel">;
 }) {
+  // An ACP agent names its models by alias ("opus", "default"), so its
+  // group label says whose they are.
+  const acpAgent = model.provider === "acp" ? model.providerLabel : undefined;
+
   let logo = (
     <AiChipIcon className="size-4 text-muted-foreground" strokeWidth={1.75} />
   );
 
-  if (model.provider === "anthropic" || /claude/i.test(model.id)) {
+  if (
+    model.provider === "anthropic" ||
+    acpAgent === ACP_AGENT_LABELS.claude ||
+    /claude/i.test(model.id)
+  ) {
     logo = <ClaudeLogo className="size-3.5" />;
   } else if (model.provider === "deepseek" || /deepseek/i.test(model.id)) {
     logo = <DeepSeekLogo className="size-[15px]" />;
+  } else if (acpAgent === ACP_AGENT_LABELS.codex) {
+    logo = <CodexLogo className="size-[15px] text-foreground" />;
+  } else if (acpAgent === ACP_AGENT_LABELS.opencode) {
+    logo = <OpenCodeLogo className="size-3.5" />;
   } else if (model.provider === "openai" || model.provider === "chatgpt") {
     logo = <OpenAILogo className="size-[15px] text-foreground" />;
   } else if (model.provider === "ollama") {

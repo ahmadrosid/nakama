@@ -152,7 +152,10 @@ function PermissionPicker() {
 
 type ModelOption = {
   label: string;
-  model: Pick<ProviderModelOption, "id" | "name" | "provider">;
+  model: Pick<
+    ProviderModelOption,
+    "id" | "name" | "provider" | "providerLabel"
+  >;
   providerLabel: string;
   value: string;
 };
