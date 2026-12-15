@@ -51,7 +51,13 @@ import {
   requireProfileManageFromContext,
   requireRootOrgSharedSetAccess,
 } from "../org-guards";
-import { getRequestAuth, json, readJson, readOptionalJson } from "../shared";
+import {
+  contentDisposition,
+  getRequestAuth,
+  json,
+  readJson,
+  readOptionalJson,
+} from "../shared";
 import type { AppEnv, HonoApp } from "../types";
 
 const ORG_ADMIN_PROFILE_SETTING_KEYS = new Set([
@@ -1949,7 +1955,10 @@ export function registerProfileRoutes(
 
     return new Response(new Uint8Array(document.bytes), {
       headers: {
-        "Content-Disposition": `${c.req.query("inline") === "1" ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(document.filename)}`,
+        "Content-Disposition": contentDisposition(
+          c.req.query("inline") === "1" ? "inline" : "attachment",
+          document.filename
+        ),
         "Content-Type": document.contentType,
       },
     });
@@ -1980,7 +1989,10 @@ export function registerProfileRoutes(
 
       return new Response(new Uint8Array(document.bytes), {
         headers: {
-          "Content-Disposition": `${c.req.query("inline") === "1" ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(document.filename)}`,
+          "Content-Disposition": contentDisposition(
+            c.req.query("inline") === "1" ? "inline" : "attachment",
+            document.filename
+          ),
           "Content-Type": document.contentType,
         },
       });

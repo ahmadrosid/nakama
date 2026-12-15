@@ -223,7 +223,7 @@ describe("artifact share routes", () => {
 
     expect(publicResponse.status).toBe(200);
     expect(publicResponse.headers.get("Content-Disposition")).toBe(
-      `inline; filename*=UTF-8''${encodeURIComponent(filename)}`
+      "inline; filename=\"laporan _ __.md\"; filename*=UTF-8''laporan%20%E2%80%93%20%E5%A0%B1%E5%91%8A.md"
     );
     expect(publicResponse.headers.get("X-Artifact-Filename")).toBe(
       encodeURIComponent(filename)

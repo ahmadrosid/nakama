@@ -865,7 +865,7 @@ describe("published parent knowledge reads", () => {
       expect(downloaded.status).toBe(200);
       expect(downloaded.headers.get("Content-Type")).toBe("text/plain");
       expect(downloaded.headers.get("Content-Disposition")).toBe(
-        "attachment; filename*=UTF-8''handbook.txt"
+        "attachment; filename=\"handbook.txt\"; filename*=UTF-8''handbook.txt"
       );
       expect(await downloaded.text()).toBe("Published parent bytes");
 
@@ -877,21 +877,21 @@ describe("published parent knowledge reads", () => {
 
       expect(preview.status).toBe(200);
       expect(preview.headers.get("Content-Disposition")).toBe(
-        "inline; filename*=UTF-8''handbook.txt"
+        "inline; filename=\"handbook.txt\"; filename*=UTF-8''handbook.txt"
       );
       expect(await preview.text()).toBe("Published parent bytes");
     }
   });
 
   test("published documents download with a non-Latin-1 filename", async () => {
-    const filename = "Laporan \u2013 \u5831\u544a.txt";
+    const filename = "Laporan's \u2013 \u5831\u544a.txt";
     const { read } = await setupPublishedKnowledge(filename);
 
     const downloaded = await read("org_team_a", undefined, "?inline=1");
 
     expect(downloaded.status).toBe(200);
     expect(downloaded.headers.get("Content-Disposition")).toBe(
-      `inline; filename*=UTF-8''${encodeURIComponent(filename)}`
+      "inline; filename=\"Laporan's _ __.txt\"; filename*=UTF-8''Laporan%27s%20%E2%80%93%20%E5%A0%B1%E5%91%8A.txt"
     );
     expect(await downloaded.text()).toBe("Published parent bytes");
   });
@@ -1644,7 +1644,7 @@ describe("organization knowledge base routes", () => {
       "platform-kb-unicode@example.com"
     );
 
-    const filename = "Laporan \u2013 \u5831\u544a.txt";
+    const filename = "Laporan's \u2013 \u5831\u544a.txt";
     const path = `/v1/orgs/${orgId}/knowledge-base`;
 
     const created = await post(
@@ -1669,7 +1669,7 @@ describe("organization knowledge base routes", () => {
 
     expect(response.status).toBe(200);
     expect(response.headers.get("Content-Disposition")).toBe(
-      `inline; filename*=UTF-8''${encodeURIComponent(filename)}`
+      "inline; filename=\"Laporan's _ __.txt\"; filename*=UTF-8''Laporan%27s%20%E2%80%93%20%E5%A0%B1%E5%91%8A.txt"
     );
     expect(await response.text()).toBe("Unicode handbook body");
   }, 20_000);
