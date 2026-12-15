@@ -86,7 +86,7 @@ test("starting a session creates a code chat, opens it and queues the task", asy
           absolutePath: "/repo/app",
           branch: "main",
           name: "app",
-          path: "/repo/app",
+          path: "~/repo/app",
         },
       ],
     }),

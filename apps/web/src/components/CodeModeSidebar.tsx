@@ -314,7 +314,7 @@ export function CodeModeSidebar() {
               </div>
             </div>
             {active ? (
-              <CodeSessionList projectPath={active.path} />
+              <CodeSessionList projectPath={active.absolutePath} />
             ) : (
               <p className="px-2 py-1.5 text-muted-foreground text-xs">
                 No sessions yet
@@ -524,7 +524,7 @@ export function CodeModeNewSession() {
 
   const submit = () => {
     if (active && canStart) {
-      start.mutate(active.path);
+      start.mutate(active.absolutePath);
     }
   };
 
