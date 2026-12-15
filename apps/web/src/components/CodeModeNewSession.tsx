@@ -80,14 +80,18 @@ function PermissionPicker() {
         <current.icon aria-hidden className="size-3.5" strokeWidth={1.75} />
         {current.label}
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-85" side="top">
+      <DropdownMenuContent
+        align="start"
+        className="flex w-85 flex-col gap-1"
+        side="top"
+      >
         {PERMISSIONS.map((option) => {
           const selected = option.mode === mode;
 
           return (
             <DropdownMenuItem
               className={cn(
-                "items-start gap-2.5 px-2 py-1.5",
+                "items-start gap-3 px-2.5 py-2",
                 selected && "bg-muted"
               )}
               key={option.mode}
