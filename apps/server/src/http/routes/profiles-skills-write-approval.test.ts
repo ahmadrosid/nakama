@@ -163,4 +163,50 @@ describe("profile skillsWriteApproval auth", () => {
 
     expect(forbiddenResp.status).toBe(403);
   });
+
+  test("the agent effort saves a known level or null, and nothing else", async () => {
+    const { app, databaseAdapter } = createApp();
+
+    const session = await setupFreshInstallSession(
+      app,
+      databaseAdapter,
+      "platform@org.com"
+    );
+
+    const orgId = session.orgId!;
+    const profileId = (await databaseAdapter.listProfilesForOrg(orgId))[0]!.id;
+
+    const putEffort = (thinkingEffort: string | null) =>
+      app.fetch(
+        new Request(`${BASE}/v1/profiles/${profileId}`, {
+          body: JSON.stringify({ thinkingEffort }),
+          headers: session.headers(
+            { "X-CSRF-Token": session.csrfToken },
+            orgId
+          ),
+          method: "PUT",
+        })
+      );
+
+    const savedEffort = async () =>
+      (await databaseAdapter.getProfile(profileId))?.thinkingEffort ?? null;
+
+    const highResp = await putEffort("high");
+
+    expect(highResp.status).toBe(200);
+
+    // SAFETY: This test controls the fixture shape at this boundary.
+    const highBody = (await highResp.json()) as {
+      profile: { thinkingEffort: string | null };
+    };
+
+    expect(highBody.profile.thinkingEffort).toBe("high");
+    expect(await savedEffort()).toBe("high");
+
+    expect((await putEffort("extreme")).status).toBe(400);
+    expect(await savedEffort()).toBe("high");
+
+    expect((await putEffort(null)).status).toBe(200);
+    expect(await savedEffort()).toBeNull();
+  });
 });

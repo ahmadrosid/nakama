@@ -4,7 +4,7 @@ import {
   installErrorHandlers,
   installErrorTrackingSink,
   log,
-  splitTelegramChunks,
+  splitMessageChunks,
 } from "@nakama/core";
 import { hasActiveStreams } from "@nakama/core/channel-active-stream";
 import { channelOwnerFromEnv } from "@nakama/core/channel-config-shared";
@@ -101,7 +101,7 @@ function createSlackApi(botToken: string): SlackApi {
       ).user,
     postMessage: async (channel, text, threadTs) => {
       // A payload's markdown blocks share a 12,000 character budget.
-      for (const chunk of splitTelegramChunks(text, 11_000)) {
+      for (const chunk of splitMessageChunks(text, 11_000)) {
         const message = { channel, text: chunk, thread_ts: threadTs };
         // The markdown block renders the model's Markdown as-is. Plain text is
         // retried only when Slack rejects the block itself: after a timeout the

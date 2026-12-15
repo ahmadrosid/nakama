@@ -35,6 +35,7 @@ import {
   canChatWithProfile,
   filterProfilesForChatAccess,
 } from "@nakama/core/profiles";
+import { THINKING_EFFORTS } from "@nakama/core/thinking-effort";
 import type { Context } from "hono";
 import { listAcpAgentPresets } from "../../providers/acp/acp-agent-presets";
 import { ArtifactShareService } from "../../services/artifact-share-service";
@@ -280,7 +281,10 @@ export function registerProfileRoutes(
     .openapi("CreateProfileRequest");
 
   const updateProfileSchema = z
-    .object({ platformToolsEnabled: z.boolean().optional() })
+    .object({
+      platformToolsEnabled: z.boolean().optional(),
+      thinkingEffort: z.enum(THINKING_EFFORTS).nullable().optional(),
+    })
     .passthrough()
     .openapi("UpdateProfileRequest");
 

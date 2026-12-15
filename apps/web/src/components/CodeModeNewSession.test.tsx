@@ -5,8 +5,18 @@ import { createRoot } from "react-dom/client";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { CodeModeNewSession } from "@/components/CodeModeNewSession";
 import { AppContext } from "@/context/app-context-shared";
+import {
+  AuthContext,
+  type AuthContextValue,
+} from "@/context/auth-context-shared";
 import { client } from "@/lib/client";
 import { takeCodeTask } from "@/lib/code-mode";
+
+// SAFETY: the model picker reads only activeOrg and user from the auth context.
+const auth = {
+  activeOrg: { role: "member" },
+  user: { isPlatformAdmin: false },
+} as AuthContextValue;
 
 const cleanups: Array<() => Promise<void>> = [];
 
@@ -61,9 +71,11 @@ test("the permission picker shows Full access and stays off, since code chats do
             { models: null } as never
           }
         >
-          <MemoryRouter>
-            <CodeModeNewSession />
-          </MemoryRouter>
+          <AuthContext.Provider value={auth}>
+            <MemoryRouter>
+              <CodeModeNewSession />
+            </MemoryRouter>
+          </AuthContext.Provider>
         </AppContext.Provider>
       </QueryClientProvider>
     );
@@ -144,15 +156,17 @@ test("starting a session creates a code chat with the picked model, opens it and
             } as never
           }
         >
-          <MemoryRouter initialEntries={["/chat"]}>
-            <Routes>
-              <Route element={<CodeModeNewSession />} path="/chat" />
-              <Route
-                element={<p data-testid="chat">opened</p>}
-                path="/chat/:profileId/:sessionId"
-              />
-            </Routes>
-          </MemoryRouter>
+          <AuthContext.Provider value={auth}>
+            <MemoryRouter initialEntries={["/chat"]}>
+              <Routes>
+                <Route element={<CodeModeNewSession />} path="/chat" />
+                <Route
+                  element={<p data-testid="chat">opened</p>}
+                  path="/chat/:profileId/:sessionId"
+                />
+              </Routes>
+            </MemoryRouter>
+          </AuthContext.Provider>
         </AppContext.Provider>
       </QueryClientProvider>
     );

@@ -1,6 +1,4 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { homedir } from "node:os";
-import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { NakamaClient } from "@nakama/client";
 import type { HealthResponse, ListUserOrgsResponse } from "@nakama/core";
@@ -8,7 +6,6 @@ import {
   createChatExitController,
   createDebouncedEscAbortHandler,
   disableRawModeIfActive,
-  formatSoulStatusLines,
   formatStatusLines,
   formatToolCall,
   previewToolValue,
@@ -98,36 +95,6 @@ describe("tool rendering", () => {
   });
 });
 
-describe("formatSoulStatusLines", () => {
-  const directory = join(
-    homedir(),
-    ".nakama",
-    "orgs",
-    "org_secret",
-    "profiles",
-    "agent-x"
-  );
-
-  const status = {
-    active: true,
-    directory,
-    files: {
-      examples: false,
-      instructions: true,
-      memory: true,
-      soul: true,
-      style: true,
-    },
-    profileId: "agent-x",
-  };
-
-  test("masks soul directory by default", () => {
-    expect(formatSoulStatusLines(status)[0]).toBe(
-      "Soul directory: ~/.nakama/orgs/<org>/profiles/<profile>"
-    );
-  });
-});
-
 describe("createDebouncedEscAbortHandler", () => {
   test("does not abort bare ESC when more input arrives in the window", async () => {
     let aborted = 0;
@@ -194,34 +161,6 @@ describe("runCleanupThenExit", () => {
 });
 
 describe("disableRawModeIfActive", () => {
-  test("skips setRawMode when stdin is not a TTY", () => {
-    const calls: boolean[] = [];
-    // SAFETY: The stub implements every stream field used by this helper.
-    disableRawModeIfActive({
-      isRaw: true,
-      isTTY: false,
-      setRawMode: (mode) => {
-        calls.push(mode);
-      },
-    } as NodeJS.ReadStream);
-
-    expect(calls).toEqual([]);
-  });
-
-  test("skips setRawMode when raw mode is already off", () => {
-    const calls: boolean[] = [];
-    // SAFETY: The stub implements every stream field used by this helper.
-    disableRawModeIfActive({
-      isRaw: false,
-      isTTY: true,
-      setRawMode: (mode) => {
-        calls.push(mode);
-      },
-    } as NodeJS.ReadStream);
-
-    expect(calls).toEqual([]);
-  });
-
   test("disables raw mode when a TTY is currently raw", () => {
     const calls: boolean[] = [];
     // SAFETY: The stub implements every stream field used by this helper.

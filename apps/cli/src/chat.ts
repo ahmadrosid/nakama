@@ -1724,7 +1724,7 @@ function formatProfilesLines(
   return lines;
 }
 
-export function formatSoulStatusLines(
+function formatSoulStatusLines(
   status: SoulStatusResponse,
   verbose = false
 ): string[] {

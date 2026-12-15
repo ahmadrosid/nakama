@@ -12,6 +12,7 @@ import type {
   CheckProviderResponse,
   CodeProjectResponse,
   CodeProjectsResponse,
+  CodePullRequestsResponse,
   CodeSessionChangesResponse,
   CodeSessionDiffResponse,
   CodingHarnessSettingsResponse,
@@ -27,6 +28,7 @@ import type {
   HealthResponse,
   ListAuditEventsParams,
   ListAuditEventsResponse,
+  ListCodePullRequestsParams,
   ListProvidersResponse,
   ListSessionsResponse,
   ModelsResponse,
@@ -117,6 +119,24 @@ export class SystemClient extends NakamaClientCore {
 
   async getGithubAccount(): Promise<GithubAccountResponse> {
     return this.request<GithubAccountResponse>("/v1/code/github/account");
+  }
+
+  async listCodePullRequests(
+    params: ListCodePullRequestsParams,
+    signal?: AbortSignal
+  ): Promise<CodePullRequestsResponse> {
+    const query = new URLSearchParams();
+
+    for (const [key, value] of Object.entries(params)) {
+      if (value !== undefined) {
+        query.set(key, String(value));
+      }
+    }
+
+    return this.request<CodePullRequestsResponse>(
+      `/v1/code/github/pull-requests?${query}`,
+      { signal }
+    );
   }
 
   async listCodeProjects(): Promise<CodeProjectsResponse> {
