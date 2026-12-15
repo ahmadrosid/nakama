@@ -37,16 +37,20 @@ import {
   Add01Icon,
   Alert02Icon,
   ArrowExpand01Icon,
+  ArrowRight01Icon,
   ArrowShrink02Icon,
   ArrowUp02Icon,
   Cancel01Icon,
   CommandLineIcon,
+  DashboardSpeed01Icon,
   File01Icon,
   Folder01Icon,
   Image01Icon,
   Plug01Icon,
   PuzzleIcon,
   Settings01Icon,
+  SlidersHorizontalIcon,
+  Tick02Icon,
   WifiOff01Icon,
 } from "hugeicons-react";
 import {
@@ -61,7 +65,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   type AttachmentsContext,
   PromptInput,
@@ -84,6 +88,7 @@ import { ChatSkillPicker } from "@/components/chat/chat-skill-picker";
 import { ChatSkillTokenOverlay } from "@/components/chat/chat-skill-token-overlay";
 import { ImageAttachmentPreview } from "@/components/chat/image-attachment-preview";
 import { TextAttachmentPreview } from "@/components/chat/text-attachment-preview";
+import { ModelLogo } from "@/components/coding-agent-logos";
 import { useAuth } from "@/context/use-auth";
 import { useOptionalChatAttachmentPanel } from "@/context/use-chat-attachment-panel";
 import {
@@ -138,7 +143,12 @@ import {
   parseMcpServerProposal,
 } from "@/lib/mcp-config-import";
 import { encodeModelSelection } from "@/lib/models";
-import { enabledPluginNavEntries, profilePath } from "@/lib/navigation";
+import {
+  canOpenPage,
+  enabledPluginNavEntries,
+  PAGE_PATHS,
+  profilePath,
+} from "@/lib/navigation";
 import {
   isPastedTextDocument,
   LONG_PASTE_WORD_THRESHOLD,
@@ -1442,13 +1452,17 @@ function RecentModelsGroup({
     <CommandGroup heading="Recent">
       {recent.map(({ group, model, value }) => (
         <CommandItem
+          className="h-8 gap-2.5 font-medium text-[13px]"
           data-checked={currentModelSelection === value}
           disabled={busy}
           key={`recent:${value}`}
           onSelect={() => onSelect(value)}
           value={`recent ${modelItemValue(group.providerLabel, model)}`}
         >
-          {model.name} · {group.providerLabel}
+          <ModelLogo model={model} />
+          <span className="min-w-0 flex-1 truncate">
+            {model.name} · {group.providerLabel}
+          </span>
         </CommandItem>
       ))}
     </CommandGroup>
@@ -1544,7 +1558,7 @@ function resolveModelPickerState(props: ChatComposerFullProps) {
   };
 }
 
-function ChatModelEffortRow({
+function ChatModelEffortMenu({
   disabled,
   effort,
   onEffortChange,
@@ -1555,33 +1569,56 @@ function ChatModelEffortRow({
   onEffortChange?: (effort: string) => void;
   options: Array<{ label: string; value: string }>;
 }) {
+  const label = options.find((option) => option.value === effort)?.label;
+
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-border/60 border-t p-2 pl-3">
-      <span aria-hidden className="font-medium text-muted-foreground text-xs">
-        Thinking effort
-      </span>
-      <fieldset className="flex gap-0.5 rounded-lg bg-muted p-0.5">
-        <legend className="sr-only">Thinking effort</legend>
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        aria-label={`Thinking effort: ${label ?? effort}`}
+        className={modelMenuRowClass}
+        disabled={disabled}
+        openOnHover
+      >
+        <DashboardSpeed01Icon
+          aria-hidden
+          className="size-4 shrink-0"
+          strokeWidth={1.75}
+        />
+        <span className="flex-1 text-left">Effort</span>
+        <span className="font-normal text-muted-foreground">
+          {label ?? effort}
+        </span>
+        <ArrowRight01Icon
+          aria-hidden
+          className="size-3.5 shrink-0 text-muted-foreground"
+        />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="end"
+        className="w-48"
+        side="inline-end"
+        sideOffset={8}
+      >
         {options.map((option) => (
-          <button
-            aria-pressed={option.value === effort}
-            className={cn(
-              "h-7 rounded-md px-2.5 font-medium text-muted-foreground text-xs transition-colors hover:text-foreground disabled:pointer-events-none disabled:opacity-50",
-              option.value === effort &&
-                "bg-background text-foreground shadow-xs"
-            )}
-            disabled={disabled}
+          <DropdownMenuCheckboxItem
+            checked={option.value === effort}
+            className="h-8 gap-2.5 px-2 font-medium text-[13px]"
             key={option.value}
-            onClick={() => onEffortChange?.(option.value)}
-            type="button"
+            onCheckedChange={() => onEffortChange?.(option.value)}
           >
-            {shortEffortLabel(option.value, option.label)}
-          </button>
+            <span className="flex-1">{option.label}</span>
+            {option.value === effort ? (
+              <Tick02Icon aria-hidden className="size-3.5" strokeWidth={1.75} />
+            ) : null}
+          </DropdownMenuCheckboxItem>
         ))}
-      </fieldset>
-    </div>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
+
+const modelMenuRowClass =
+  "flex h-8 w-full items-center gap-2.5 rounded-sm px-2 font-medium text-[13px] text-foreground outline-hidden hover:bg-muted focus-visible:bg-muted disabled:pointer-events-none disabled:opacity-50 data-popup-open:bg-muted";
 
 function ChatModelPicker({
   props,
@@ -1596,6 +1633,12 @@ function ChatModelPicker({
   const [modelSearch, setModelSearch] = useState("");
   const [showModelSearch, setShowModelSearch] = useState(false);
   const [modelList, setModelList] = useState<HTMLDivElement | null>(null);
+  const { activeOrg, user } = useAuth();
+
+  const canManageProviders = canOpenPage("providers", {
+    isPlatformAdmin: user?.isPlatformAdmin === true,
+    orgRole: activeOrg?.role,
+  });
 
   const closeModelPicker = () => {
     setModelPickerOpen(false);
@@ -1679,7 +1722,7 @@ function ChatModelPicker({
         </PopoverTrigger>
         <PopoverContent
           align="start"
-          className="max-w-[min(24rem,92vw)] overflow-hidden p-0"
+          className="w-75 max-w-[92vw] overflow-hidden p-0"
         >
           <Command
             className="rounded-lg bg-transparent p-0"
@@ -1737,13 +1780,17 @@ function ChatModelPicker({
 
                     return (
                       <CommandItem
+                        className="h-8 gap-2.5 font-medium text-[13px]"
                         data-checked={props.currentModelSelection === value}
                         disabled={busy}
                         key={`${providerId}:${model.id}`}
                         onSelect={() => selectModel(value)}
                         value={modelItemValue(group.providerLabel, model)}
                       >
-                        {model.name}
+                        <ModelLogo model={model} />
+                        <span className="min-w-0 flex-1 truncate">
+                          {model.name}
+                        </span>
                       </CommandItem>
                     );
                   })}
@@ -1751,13 +1798,31 @@ function ChatModelPicker({
               ))}
             </CommandList>
           </Command>
-          {effort ? (
-            <ChatModelEffortRow
-              disabled={props.thinkingEffortDisabled}
-              effort={effort}
-              onEffortChange={props.onThinkingEffortChange}
-              options={effortOptions}
-            />
+          {effort || canManageProviders ? (
+            <div className="flex flex-col gap-1 border-border/60 border-t p-1">
+              {effort ? (
+                <ChatModelEffortMenu
+                  disabled={props.thinkingEffortDisabled}
+                  effort={effort}
+                  onEffortChange={props.onThinkingEffortChange}
+                  options={effortOptions}
+                />
+              ) : null}
+              {canManageProviders ? (
+                <Link
+                  className={modelMenuRowClass}
+                  onClick={closeModelPicker}
+                  to={PAGE_PATHS.providers}
+                >
+                  <SlidersHorizontalIcon
+                    aria-hidden
+                    className="size-4 shrink-0"
+                    strokeWidth={1.75}
+                  />
+                  Manage providers
+                </Link>
+              ) : null}
+            </div>
           ) : null}
         </PopoverContent>
       </Popover>

@@ -1,4 +1,6 @@
+import type { ProviderModelOption } from "@nakama/core/contract";
 import { cn } from "@nakama/ui/utils";
+import { AiChipIcon } from "hugeicons-react";
 import type { ReactNode } from "react";
 
 function LogoFrame({
@@ -204,5 +206,24 @@ export function CodingAgentLogo({
         {name.slice(0, 1).toUpperCase()}
       </span>
     </LogoFrame>
+  );
+}
+
+/** Claude mark for Claude models, from Anthropic or a router; else a chip. */
+export function ModelLogo({
+  model,
+}: {
+  model: Pick<ProviderModelOption, "id" | "provider">;
+}) {
+  if (model.provider === "anthropic" || /claude/i.test(model.id)) {
+    return <ClaudeLogo className="size-3.5 shrink-0" />;
+  }
+
+  return (
+    <AiChipIcon
+      aria-hidden
+      className="size-4 shrink-0 text-muted-foreground"
+      strokeWidth={1.75}
+    />
   );
 }
