@@ -102,7 +102,11 @@ function runGh(args: string[], failure: string) {
 
         if (code === "ENOENT") {
           resolve({ kind: "missing" });
-        } else if (code === GH_AUTH_EXIT_CODE) {
+        } else if (
+          code === GH_AUTH_EXIT_CODE ||
+          // A revoked or expired token: `gh api` exits 1 with HTTP 401.
+          stderr.includes("HTTP 401")
+        ) {
           resolve({ kind: "signed-out" });
         } else {
           // The raw `gh` text can name accounts and scopes: log it, do not send it.
