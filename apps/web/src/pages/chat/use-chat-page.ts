@@ -1824,7 +1824,10 @@ export function useChatPage() {
         // The sessions list still wants the new title and preview, but nothing
         // else here belongs to a detached turn: the page has moved on and
         // releaseActiveStream already cleared the flags and the queue.
-        void invalidateQueries(queryClient, queryKeys.sessions(profileId));
+        // Code chats have their own list, in the Code mode sidebar.
+        void invalidateQueries(queryClient, queryKeys.sessions(profileId), [
+          "codeSessions",
+        ]);
         // A turn can remove an artifact owned by any profile.
         void invalidateQueries(queryClient, ["artifacts"]);
         // A turn's first automation turns the profile's automations on.

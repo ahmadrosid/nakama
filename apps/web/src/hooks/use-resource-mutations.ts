@@ -186,7 +186,9 @@ export function useUpdateSessionMutation() {
       input: UpdateSessionRequest;
     }) => client.updateSession(sessionId, input),
     onSuccess: (_data, variables) =>
-      invalidateQueries(queryClient, queryKeys.sessions(variables.profileId)),
+      invalidateQueries(queryClient, queryKeys.sessions(variables.profileId), [
+        "codeSessions",
+      ]),
   });
 }
 
@@ -211,7 +213,8 @@ export function useDeleteSessionMutation() {
 
   return useMutation({
     mutationFn: (sessionId: string) => client.deleteSession(sessionId),
-    onSuccess: () => invalidateQueries(queryClient, ["sessions"]),
+    onSuccess: () =>
+      invalidateQueries(queryClient, ["sessions"], ["codeSessions"]),
   });
 }
 
@@ -727,12 +730,25 @@ export function useHistorySessionsQuery(
   };
 }
 
-/** One chat's summary, for a chat on a page the list has not loaded. */
+/**
+ * One chat's summary, for a chat the list does not hold: one on a page it has
+ * not loaded, or a code chat, which it never lists. Polls like the list while
+ * the chat runs a turn or waits for its title.
+ */
 function useSessionSummaryQuery(profileId: string, sessionId: string | null) {
+  const localTurn = useRunningTurnsStore((state) =>
+    sessionId ? state.sessionIds.includes(sessionId) : false
+  );
+
   return useQuery({
     enabled: Boolean(sessionId),
     queryFn: () => client.getSession(sessionId!),
     queryKey: queryKeys.sessionSummary(profileId, sessionId ?? ""),
+    refetchInterval: (query) =>
+      sessionListPollInterval(
+        query.state.data ? [query.state.data] : undefined,
+        { localTurn }
+      ),
     retry: false,
   });
 }
@@ -1105,18 +1121,18 @@ export function useDeleteKnowledgeBaseDocumentMutation() {
 
 /**
  * One chat's summary: from the Recents list, which polls for new titles, or
- * fetched when the chat sits on a page the list has not loaded.
+ * fetched when the list does not hold the chat.
  */
 export function useChatSessionSummary(
   profileId: string,
   sessionId: string | null
 ) {
-  const { data: sessions, hasNextPage } = useHistorySessionsQuery(profileId);
+  const { data: sessions, isLoading } = useHistorySessionsQuery(profileId);
   const listed = sessions.find((session) => session.id === sessionId);
 
   const { data: unlisted } = useSessionSummaryQuery(
     profileId,
-    listed || !hasNextPage ? null : sessionId
+    listed || isLoading ? null : sessionId
   );
 
   return listed ?? unlisted;
