@@ -8,6 +8,7 @@ import {
   installErrorTrackingSink,
   removeLegacyKnowledgeSearchIndexes,
 } from "@nakama/core";
+import { resolveLocalAuthToken } from "@nakama/core/local-auth";
 import type { Server, WebSocketHandler } from "bun";
 import { ensureProcessPath } from "./lib/ensure-process-path";
 import { createPluginAgentHost } from "./services/plugin-agent-host";
@@ -731,6 +732,9 @@ if (humanUserCount > 0 && !agent.providerConfigured) {
 }
 
 if (process.env.NAKAMA_DESKTOP === "1") {
+  // The desktop window signs in with this token, so it must exist before the
+  // window opens. Workers made it later, after the first sign-in failed.
+  await resolveLocalAuthToken();
   process.send?.({ type: "nakama-ready", url: serverUrl });
 }
 

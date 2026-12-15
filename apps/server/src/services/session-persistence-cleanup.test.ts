@@ -6,6 +6,7 @@ import {
   type ChatMessage,
   getUserConfigDir,
   type ProviderClient,
+  readAttachmentBytes,
   saveAttachmentBytes,
 } from "@nakama/core";
 import {
@@ -15,10 +16,7 @@ import {
 } from "@nakama/db";
 import { setupTestConfigDir } from "../test-config-dir";
 import { AgentService } from "./agent-service";
-import {
-  createAttachmentLoader,
-  createAttachmentSaver,
-} from "./attachment-service";
+import { createAttachmentSaver } from "./attachment-service";
 import { ProfileService } from "./profile-service";
 import {
   archiveSessionHistory,
@@ -289,17 +287,18 @@ describe("session persistence", () => {
 
       await replaceSessionHistory(db, foreignId, history);
 
-      const load = createAttachmentLoader(db, {
-        orgId: "org_1",
-        profileId: "profile",
-      });
-
       const branch = await service.branchSession(sourceId, 0, "org_1");
       expect(await service.purgeSession(sourceId, "org_1")).toBe(true);
-      expect((await load(attachmentId))?.bytes.toString()).toBe("shared");
+      expect(
+        (
+          await readAttachmentBytes("org_1", "profile", attachmentId)
+        )?.toString()
+      ).toBe("shared");
 
       expect(await service.purgeSession(branch!.sessionId, "org_1")).toBe(true);
-      expect(await load(attachmentId)).toBeNull();
+      expect(
+        await readAttachmentBytes("org_1", "profile", attachmentId)
+      ).toBeNull();
       expect(await db.getAttachment(attachmentId)).toBeNull();
     } finally {
       database.close();

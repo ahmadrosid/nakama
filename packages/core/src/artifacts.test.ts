@@ -13,6 +13,7 @@ import path from "node:path";
 import { z } from "zod";
 import { MAX_HTML_ARTIFACT_BYTES } from "./artifact-mime";
 import {
+  getWorkspaceEntry,
   listArtifacts,
   listArtifactsTool,
   listGroupFiles,
@@ -737,6 +738,30 @@ test("workspace browsing includes root files, empty folders and nested files", a
   const file = await readWorkspaceFile(ORG_ID, PROFILE_ID, "SOUL.md");
   expect(file.contentType).toBe("text/markdown");
   expect(await Bun.file(file.filePath).text()).toBe("# Soul");
+});
+
+test("workspace browsing hides attachment bytes", async () => {
+  const root = getProfileSoulDir(ORG_ID, PROFILE_ID);
+  await mkdir(path.join(root, "attachments"), { recursive: true });
+  await writeFile(
+    path.join(root, "attachments", "att_private"),
+    "private-token"
+  );
+
+  expect(
+    (await listWorkspaceFiles(ORG_ID, PROFILE_ID)).entries.some(
+      (entry) => entry.filename === "attachments"
+    )
+  ).toBe(false);
+  await expect(
+    listWorkspaceFiles(ORG_ID, PROFILE_ID, "attachments")
+  ).rejects.toMatchObject({ status: 404 });
+  await expect(
+    getWorkspaceEntry(ORG_ID, PROFILE_ID, "attachments/att_private")
+  ).rejects.toMatchObject({ status: 404 });
+  await expect(
+    readWorkspaceFile(ORG_ID, PROFILE_ID, "attachments/att_private")
+  ).rejects.toMatchObject({ status: 404 });
 });
 
 test("workspace paths reject traversal and symlinks outside the profile", async () => {
