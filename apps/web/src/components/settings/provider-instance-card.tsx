@@ -5,7 +5,6 @@ import type {
 } from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
 import { TableCell, TableRow } from "@nakama/ui/table";
-import { useQuery } from "@tanstack/react-query";
 import {
   Delete02Icon,
   Key01Icon,
@@ -19,6 +18,7 @@ import { isCatalogShortlistProvider } from "@/components/catalog-provider-model-
 import { ModelUsageContext } from "@/components/model-list-editor.shared";
 import { OpenRouterProviderModelFields } from "@/components/OpenRouterProviderModelFields";
 import { ShortlistBrowseProviderModelFields } from "@/components/ShortlistBrowseProviderModelFields";
+import { ProviderInstanceCompactRow } from "@/components/settings/provider-instance-compact-row";
 import {
   ProviderCompatibleEditDialog,
   ProviderManageModelsDialog,
@@ -26,6 +26,12 @@ import {
   ProviderRemoveDialog,
   ProviderReplaceKeyDialog,
 } from "@/components/settings/provider-instance-dialogs";
+import {
+  providerAuthLabel,
+  providerKeyActionLabel,
+  providerModelCountLabel,
+  useProviderCheck,
+} from "@/components/settings/provider-instance-labels";
 import { useProviderInstanceCard } from "@/components/settings/use-provider-instance-card";
 import { isShortlistBrowseProvider } from "@/components/shortlist-browse-providers.shared";
 import {
@@ -39,13 +45,11 @@ import {
   useVideoGenerationSettings,
   useVisionSettings,
 } from "@/hooks/use-app-queries";
-import { client } from "@/lib/client";
 import {
   decodeModelSelection,
   groupModelsByProvider,
   profileModelSelectionValue,
 } from "@/lib/models";
-import { queryKeys } from "@/lib/query-keys";
 
 function ProviderActionButton({
   label,
@@ -94,10 +98,6 @@ function canManageProviderModels(card: {
   );
 }
 
-function providerModelCountLabel(modelCount: number): string {
-  return modelCount === 1 ? "1 model" : `${modelCount} models`;
-}
-
 function compatibleRemoteProvider(
   card: ReturnType<typeof useProviderInstanceCard>
 ): "ollama" | "netra" | "openai_compatible" {
@@ -110,54 +110,6 @@ function compatibleRemoteProvider(
   }
 
   return "openai_compatible";
-}
-
-function providerKeyActionLabel(
-  card: ReturnType<typeof useProviderInstanceCard>,
-  hasApiKey: boolean
-): string {
-  if (card.isXaiOAuth) {
-    return hasApiKey ? "Reconnect Grok" : "Connect Grok";
-  }
-
-  if (card.isChatgpt) {
-    return hasApiKey ? "Reconnect ChatGPT" : "Connect ChatGPT";
-  }
-
-  return hasApiKey ? "Update key" : "Add key";
-}
-
-function providerAuthLabel(
-  card: ReturnType<typeof useProviderInstanceCard>,
-  instance: ProviderInstanceSummary
-): string {
-  if (instance.secretSource === "environment") {
-    return `Env ${instance.secretEnvName}`;
-  }
-
-  if (card.isChatgpt || card.isXaiOAuth) {
-    return "Sign-in";
-  }
-
-  return instance.hasApiKey ? "API key" : "None";
-}
-
-function providerCheckWarning(
-  status: string | undefined,
-  label: string
-): string | null {
-  switch (status) {
-    case "error":
-      return "Could not check";
-    case "rejected":
-      return "Key rejected";
-    case "needs-key":
-      return "Needs a key";
-    case "unreachable":
-      return `Cannot reach ${label}`;
-    default:
-      return null;
-  }
 }
 
 function ProviderConnectedBadge({ ok }: { ok: boolean }) {
@@ -185,23 +137,10 @@ function ProviderStatus({
   connected: boolean;
   instance: ProviderInstanceSummary;
 }) {
-  // A live check, so a key the provider stopped taking shows here and not
-  // first in a chat. Once per provider every 10 minutes.
-  const {
-    data: check,
-    isError,
-    isFetching: checking,
-    refetch: checkAgain,
-  } = useQuery({
-    // Local and custom endpoints can be checked without a key.
-    enabled: checkable,
-    queryFn: () => client.checkProvider(instance.id),
-    queryKey: queryKeys.providerCheck(instance.id),
-    staleTime: 10 * 60_000,
-  });
-
-  const status = isError ? "error" : check?.status;
-  const warning = providerCheckWarning(status, instance.label);
+  const { checkAgain, checking, status, warning } = useProviderCheck(
+    instance,
+    checkable
+  );
 
   if (!warning) {
     return <ProviderConnectedBadge ok={connected || status === "ok"} />;
@@ -231,47 +170,10 @@ function ProviderStatus({
   );
 }
 
-/** `authLabel` shows under the name when the provider has no endpoint. */
-function ProviderNameCell({
-  authLabel,
-  endpoint,
-  isDefault,
-  label,
-}: {
-  authLabel: string | null;
-  endpoint: string | null;
-  isDefault: boolean;
-  label: string;
-}) {
-  const detail = endpoint ?? authLabel;
-
-  return (
-    <TableCell className="max-w-64">
-      <p className="flex min-w-0 items-center gap-2 font-medium text-foreground">
-        <span className="truncate">{label}</span>
-        {isDefault ? (
-          <span className="shrink-0 rounded-md border border-border px-1.5 font-normal text-muted-foreground text-xs">
-            Default
-          </span>
-        ) : null}
-      </p>
-      {detail ? (
-        <p
-          className={`truncate text-muted-foreground text-xs ${endpoint ? "font-mono" : ""}`}
-          title={endpoint ?? undefined}
-        >
-          {detail}
-        </p>
-      ) : null}
-    </TableCell>
-  );
-}
-
 function ProviderInstanceRow({
   instance,
   card,
   canManage,
-  compact,
   isDefault,
   autoFocus,
   onMakeDefault,
@@ -279,7 +181,6 @@ function ProviderInstanceRow({
   instance: ProviderInstanceSummary;
   card: ReturnType<typeof useProviderInstanceCard>;
   canManage: boolean;
-  compact: boolean;
   isDefault: boolean;
   autoFocus: boolean;
   onMakeDefault?: () => void;
@@ -293,7 +194,7 @@ function ProviderInstanceRow({
     }
   }, [autoFocus]);
 
-  const authLabel = providerAuthLabel(card, instance);
+  const endpoint = instance.baseUrl?.trim() || null;
 
   const connected =
     instance.hasApiKey || instance.secretSource === "environment";
@@ -308,17 +209,27 @@ function ProviderInstanceRow({
       ref={rowRef}
       tabIndex={-1}
     >
-      <ProviderNameCell
-        authLabel={compact ? authLabel : null}
-        endpoint={instance.baseUrl?.trim() || null}
-        isDefault={isDefault}
-        label={instance.label}
-      />
-      {compact ? null : (
-        <TableCell className="whitespace-nowrap text-muted-foreground">
-          {authLabel}
-        </TableCell>
-      )}
+      <TableCell className="max-w-64">
+        <p className="flex min-w-0 items-center gap-2 font-medium text-foreground">
+          <span className="truncate">{instance.label}</span>
+          {isDefault ? (
+            <span className="shrink-0 rounded-md border border-border px-1.5 font-normal text-muted-foreground text-xs">
+              Default
+            </span>
+          ) : null}
+        </p>
+        {endpoint ? (
+          <p
+            className="truncate font-mono text-muted-foreground text-xs"
+            title={endpoint}
+          >
+            {endpoint}
+          </p>
+        ) : null}
+      </TableCell>
+      <TableCell className="whitespace-nowrap text-muted-foreground">
+        {providerAuthLabel(card, instance)}
+      </TableCell>
       <TableCell className="whitespace-nowrap">
         {providerModelCountLabel(instance.modelCount)}
       </TableCell>
@@ -651,7 +562,7 @@ export function ProviderInstanceCard({
   isSole?: boolean;
   nextDefaultLabel?: string;
   autoFocus?: boolean;
-  /** Shows the sign-in kind under the name instead of in its own column. */
+  /** One line per provider, with its actions in a menu. */
   compact?: boolean;
   onMakeDefault?: () => void;
 }) {
@@ -665,14 +576,14 @@ export function ProviderInstanceCard({
   });
 
   const canManage = canManageProviderModels(card);
+  const Row = compact ? ProviderInstanceCompactRow : ProviderInstanceRow;
 
   return (
     <>
-      <ProviderInstanceRow
+      <Row
         autoFocus={autoFocus}
         canManage={canManage}
         card={card}
-        compact={compact}
         instance={instance}
         isDefault={isDefault}
         onMakeDefault={onMakeDefault}

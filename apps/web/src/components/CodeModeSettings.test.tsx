@@ -114,7 +114,7 @@ async function renderSettings(
 }
 
 function githubRow(container: HTMLElement) {
-  return container.querySelector('[aria-labelledby="code-settings-github"]');
+  return container.querySelector('[aria-labelledby="code-settings-general"]');
 }
 
 test("the GitHub CLI row shows the account gh is signed in to", async () => {
@@ -146,12 +146,37 @@ test("Add provider opens its dialog when no provider is saved yet", async () => 
   );
 
   const addButton = await waitFor(() =>
-    [...container.querySelectorAll<HTMLButtonElement>("button")].find(
-      (button) => button.textContent?.trim() === "Add provider"
+    container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Add provider"]'
     )
   );
 
   await act(async () => addButton.click());
+
+  await waitFor(() => document.querySelector('[role="dialog"]'));
+});
+
+test("a provider row's menu opens the remove dialog", async () => {
+  const { container } = await renderSettings({
+    login: "acme-dev",
+    status: "ready",
+  });
+
+  const menuButton = await waitFor(() =>
+    container.querySelector<HTMLButtonElement>(
+      'button[aria-label="DeepSeek actions"]'
+    )
+  );
+
+  await act(async () => menuButton.click());
+
+  const remove = await waitFor(() =>
+    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+      (item) => item.textContent?.trim() === "Remove"
+    )
+  );
+
+  await act(async () => remove.click());
 
   await waitFor(() => document.querySelector('[role="dialog"]'));
 });
