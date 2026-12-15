@@ -22,8 +22,10 @@ import { ArrowDown01Icon } from "hugeicons-react";
 import { useState } from "react";
 import { useAuth } from "@/context/use-auth";
 import { useUpdateProfileMutation } from "@/hooks/use-resource-mutations";
+import { ACP_PROVIDER_ID } from "@/lib/acp-settings";
 import { formatError } from "@/lib/client";
 import {
+  decodeModelSelection,
   encodeModelSelection,
   extractModelId,
   profileModelLabel,
@@ -33,7 +35,10 @@ import {
   EditableProfileAvatar,
   ProfileSaveIndicator,
 } from "@/pages/profiles/profiles-ui";
-import type { ProfilesPageState } from "@/pages/profiles/use-profiles-page";
+import {
+  CODING_AGENT_PROVIDER_PREFIX,
+  type ProfilesPageState,
+} from "@/pages/profiles/use-profiles-page";
 
 type IdentityState = Pick<
   ProfilesPageState,
@@ -58,6 +63,10 @@ type IdentityState = Pick<
   | "handleAvatarPreset"
   | "handleAvatarSelected"
   | "handleAvatarRemove"
+  | "activeAcpAgentKey"
+  | "codingAgentModelGroups"
+  | "handleLeaveAcpAgent"
+  | "handleSelectCodingAgentModel"
   | "acpCurrentModelSelection"
   | "acpEffortOptions"
   | "acpEffortValue"
@@ -248,22 +257,49 @@ function ProfileAgentPicker({
     acpModelGroups,
   } = state;
 
-  // An ACP agent brings its own model list; the built-in chat uses the
-  // configured providers.
+  // A running coding agent lists its live models first. Picking a model of
+  // another coding agent switches to it; picking an LLM model leaves it.
+  const codingAgentGroups = state.codingAgentModelGroups.filter(
+    (group) => !(hasAcpAgent && group.acpAgentKey === state.activeAcpAgentKey)
+  );
+
+  const providerModelGroups = [
+    ...(hasAcpAgent ? acpModelGroups : []),
+    ...state.providerModelGroups,
+    ...codingAgentGroups,
+  ];
+
+  const onModelChange = (value: string) => {
+    const providerId = decodeModelSelection(value)?.providerId ?? "";
+
+    if (providerId === ACP_PROVIDER_ID) {
+      state.setAcpModel(value);
+    } else if (providerId.startsWith(CODING_AGENT_PROVIDER_PREFIX)) {
+      void state.handleSelectCodingAgentModel(
+        providerId,
+        decodeModelSelection(value)?.modelId ?? ""
+      );
+    } else if (hasAcpAgent) {
+      void state.handleLeaveAcpAgent(value);
+    } else {
+      state.handleEditModelChange(value);
+    }
+  };
+
   const model = hasAcpAgent
     ? {
         editModel: acpCurrentModelSelection,
         modelInCatalog: true,
         modelSelectionValue: acpCurrentModelSelection,
-        onChange: state.setAcpModel,
-        providerModelGroups: acpModelGroups,
+        onChange: onModelChange,
+        providerModelGroups,
       }
     : {
         editModel: state.editModel,
         modelInCatalog: state.modelInCatalog,
         modelSelectionValue: state.modelSelectionValue,
-        onChange: state.handleEditModelChange,
-        providerModelGroups: state.providerModelGroups,
+        onChange: onModelChange,
+        providerModelGroups,
       };
 
   // The same goes for effort: the agent's levels, or the workspace's.

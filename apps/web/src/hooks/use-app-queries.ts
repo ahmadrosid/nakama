@@ -1,4 +1,5 @@
 import type {
+  CodingAgentId,
   SendEmailTestRequest,
   StartTelegramPairingRequest,
   TelegramPairingStartResponse,
@@ -900,6 +901,40 @@ export function useDeleteProviderMutation() {
     mutationFn: (providerId: string) => client.deleteProvider(providerId),
     onSuccess: async () => {
       await invalidateProviderQueries(queryClient);
+    },
+  });
+}
+
+/** Platform admins only: the server refuses everyone else. */
+export function useCodingAgentProvidersQuery(options?: { enabled?: boolean }) {
+  return useQuery({
+    enabled: options?.enabled ?? true,
+    queryFn: async () => (await client.listCodingAgentProviders()).providers,
+    queryKey: queryKeys.codingAgentProviders,
+    staleTime: defaultStaleTime,
+  });
+}
+
+export function useCreateCodingAgentProviderMutation() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (agent: CodingAgentId) =>
+      client.createCodingAgentProvider(agent),
+    onSuccess: async () => {
+      await invalidateQueries(queryClient, queryKeys.codingAgentProviders);
+    },
+  });
+}
+
+export function useDeleteCodingAgentProviderMutation() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (agent: CodingAgentId) =>
+      client.deleteCodingAgentProvider(agent),
+    onSuccess: async () => {
+      await invalidateQueries(queryClient, queryKeys.codingAgentProviders);
     },
   });
 }

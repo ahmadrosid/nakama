@@ -1,10 +1,13 @@
 import type {
   AgentBrowserStatusResponse,
+  CodingAgentId,
+  CodingAgentProviderSummary,
   ComposioSettingsResponse,
   EmailSettingsResponse,
   ErrorTrackingSettingsResponse,
   ImageGenerationSettings,
   ImageGenerationSettingsResponse,
+  ListCodingAgentProvidersResponse,
   ListTimezonesResponse,
   SendEmailTestRequest,
   SendEmailTestResponse,
@@ -38,8 +41,30 @@ import { createApiError } from "./client-helpers";
 import { SystemClient } from "./client-system";
 import { readAgentBrowserInstallStream } from "./stream";
 
-/** Workspace settings: timezone, thinking, vision, speech, images, search, email, error tracking, browser. */
+/** Workspace settings: timezone, thinking, vision, speech, images, search, email, error tracking, browser, coding agents. */
 export class SettingsClient extends SystemClient {
+  async listCodingAgentProviders(): Promise<ListCodingAgentProvidersResponse> {
+    return this.request<ListCodingAgentProvidersResponse>(
+      "/v1/coding-agent-providers"
+    );
+  }
+
+  async createCodingAgentProvider(
+    agent: CodingAgentId
+  ): Promise<CodingAgentProviderSummary> {
+    return this.request<CodingAgentProviderSummary>(
+      "/v1/coding-agent-providers",
+      { body: JSON.stringify({ agent }), method: "POST" }
+    );
+  }
+
+  async deleteCodingAgentProvider(agent: CodingAgentId): Promise<void> {
+    await this.request<void>(
+      `/v1/coding-agent-providers/${encodeURIComponent(agent)}`,
+      { method: "DELETE" }
+    );
+  }
+
   async getTimezone(): Promise<string> {
     const response = await this.request<TimezoneSettingsResponse>(
       "/v1/settings/timezone"

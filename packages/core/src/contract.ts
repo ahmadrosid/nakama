@@ -2640,6 +2640,36 @@ export interface AcpAgentPresetsResponse {
   presets: AcpAgentPresetSummary[];
 }
 
+/** The ACP agent presets that can be added as AI providers. */
+export const CODING_AGENT_IDS = ["claude", "codex", "opencode"] as const;
+
+export type CodingAgentId = (typeof CODING_AGENT_IDS)[number];
+
+export const CODING_AGENT_LABELS: Record<CodingAgentId, string> = {
+  claude: "Claude Code",
+  codex: "Codex",
+  opencode: "OpenCode",
+};
+
+/** A coding agent on the server's computer, added as an AI provider. */
+export interface CodingAgentProviderSummary {
+  /** What a profile saves when it picks one of this agent's models. */
+  acpAgent: AcpAgentConfig;
+  agent: CodingAgentId;
+  createdAt: string;
+  label: string;
+  /** The models the agent listed when it was added. */
+  models: Array<{ id: string; name: string }>;
+}
+
+export interface ListCodingAgentProvidersResponse {
+  providers: CodingAgentProviderSummary[];
+}
+
+export interface CreateCodingAgentProviderRequest {
+  agent: CodingAgentId;
+}
+
 export interface ProfileSummary {
   /** Set when chat turns run through an ACP agent. The composer shows the agent's settings. */
   acpAgent?: AcpAgentConfig | null;

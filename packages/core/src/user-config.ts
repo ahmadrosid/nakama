@@ -16,16 +16,18 @@ import {
   validateDisplayName,
 } from "./compatible-provider-config";
 import { readEnvValue } from "./config";
-import type {
-  ChatgptOAuthCredentials,
-  CustomModelEntry,
-  OpenRouterRoutingSettings,
-  ProviderChatOptions,
-  ThinkingEffort,
-  ThinkingSettings,
-  TranscriptionSettings,
-  VisionSettings,
-  XaiOAuthCredentials,
+import {
+  type ChatgptOAuthCredentials,
+  CODING_AGENT_IDS,
+  type CodingAgentId,
+  type CustomModelEntry,
+  type OpenRouterRoutingSettings,
+  type ProviderChatOptions,
+  type ThinkingEffort,
+  type ThinkingSettings,
+  type TranscriptionSettings,
+  type VisionSettings,
+  type XaiOAuthCredentials,
 } from "./contract";
 import { ensureDir, readTextOrNull, withLockFile, writeTextFile } from "./fs";
 import {
@@ -684,6 +686,91 @@ export async function saveUserWebPublicUrl(
 
     return normalized;
   });
+}
+
+const CODING_AGENT_SECTION_PREFIX = "coding_agent.";
+
+/** A coding agent added as an AI provider, as the config file keeps it. */
+export interface CodingAgentProviderRecord {
+  agent: CodingAgentId;
+  createdAt: string;
+  models: Array<{ id: string; name: string }>;
+}
+
+const codingAgentModelsSchema = z.array(
+  z.object({ id: z.string().min(1), name: z.string().min(1) })
+);
+
+/** The coding agents added as AI providers. A section that does not parse is skipped. */
+export async function loadCodingAgentProviders(): Promise<
+  CodingAgentProviderRecord[]
+> {
+  const raw = await readTextOrNull(getUserConfigPath());
+
+  if (raw === null) {
+    return [];
+  }
+
+  const records: CodingAgentProviderRecord[] = [];
+
+  for (const [sectionName, values] of Object.entries(
+    parseIniWithSections(raw).sections
+  )) {
+    if (!sectionName.startsWith(CODING_AGENT_SECTION_PREFIX)) {
+      continue;
+    }
+
+    const agent = CODING_AGENT_IDS.find(
+      (id) => id === sectionName.slice(CODING_AGENT_SECTION_PREFIX.length)
+    );
+
+    const models = parseCodingAgentModels(values.models_json);
+
+    if (agent && models) {
+      records.push({ agent, createdAt: values.created_at ?? "", models });
+    }
+  }
+
+  return records;
+}
+
+/** Adds or replaces one coding agent provider; `null` removes it. */
+export function saveCodingAgentProvider(
+  agent: CodingAgentId,
+  record: CodingAgentProviderRecord | null
+): Promise<void> {
+  return withUserConfigSaveLock(async () => {
+    const raw = await readTextOrNull(getUserConfigPath());
+
+    const parsed =
+      raw === null ? { global: {}, sections: {} } : parseIniWithSections(raw);
+
+    const sectionName = `${CODING_AGENT_SECTION_PREFIX}${agent}`;
+
+    if (record) {
+      parsed.sections[sectionName] = {
+        created_at: record.createdAt,
+        models_json: JSON.stringify(record.models),
+      };
+    } else {
+      delete parsed.sections[sectionName];
+    }
+
+    await writeParsedConfigIni(parsed.global, parsed.sections);
+  });
+}
+
+/** Null for JSON that does not parse or does not match: the caller skips that section. */
+function parseCodingAgentModels(
+  value: string | undefined
+): CodingAgentProviderRecord["models"] | null {
+  try {
+    const parsed = codingAgentModelsSchema.safeParse(JSON.parse(value ?? ""));
+
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
 }
 
 // Each save reads the whole file and writes it back. Without this, a save

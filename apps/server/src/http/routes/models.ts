@@ -2,6 +2,8 @@ import { createRoute, z } from "@hono/zod-openapi";
 import {
   type AgentBrowserStatusResponse,
   type CheckProviderResponse,
+  CODING_AGENT_IDS,
+  type CodingAgentProviderSummary,
   type ComposioSettingsResponse,
   type ConfigureProviderResponse,
   type CreateProviderResponse,
@@ -12,6 +14,7 @@ import {
   formatServerError,
   type GenerateImageResponse,
   type ImageGenerationSettingsResponse,
+  type ListCodingAgentProvidersResponse,
   type ListProvidersResponse,
   type ListTimezonesResponse,
   type ListWhatsAppConversationsResponse,
@@ -463,6 +466,10 @@ export function registerModelRoutes(
     })
     .passthrough()
     .openapi("CreateProviderRequest");
+
+  const createCodingAgentProviderRequestSchema = z
+    .object({ agent: z.enum(CODING_AGENT_IDS) })
+    .openapi("CreateCodingAgentProviderRequest");
 
   const checkProviderKeyRequestSchema = z
     .object({
@@ -2093,6 +2100,50 @@ export function registerModelRoutes(
     return json<DeleteProviderResponse>(
       await agent.deleteProvider(decodeURIComponent(c.req.param("providerId")))
     );
+  });
+
+  // Coding agents run on the server's computer, so only a platform admin
+  // sees or changes them.
+  app.get("/v1/coding-agent-providers", async (c) => {
+    requirePlatformAdminFromContext(c);
+
+    return json<ListCodingAgentProvidersResponse>(
+      await agent.listCodingAgentProviders()
+    );
+  });
+
+  app.post("/v1/coding-agent-providers", async (c) => {
+    requirePlatformAdminFromContext(c);
+
+    const body = await readJson(
+      c.req.raw,
+      createCodingAgentProviderRequestSchema
+    );
+
+    try {
+      return json<CodingAgentProviderSummary>(
+        await agent.createCodingAgentProvider(body.agent)
+      );
+    } catch (error) {
+      if (error instanceof NakamaApiError) {
+        return errorResponse(error.message, error.status);
+      }
+
+      throw error;
+    }
+  });
+
+  app.delete("/v1/coding-agent-providers/:agent", async (c) => {
+    requirePlatformAdminFromContext(c);
+    const parsed = z.enum(CODING_AGENT_IDS).safeParse(c.req.param("agent"));
+
+    if (!parsed.success) {
+      return errorResponse("Unknown coding agent.", 404);
+    }
+
+    await agent.deleteCodingAgentProvider(parsed.data);
+
+    return new Response(null, { status: 204 });
   });
 
   app.put("/v1/providers/:providerId/secret", async (c) => {

@@ -85,6 +85,14 @@ export const INSTALLATION_AUDIT_ROUTES: ReadonlyArray<
   ],
   ["POST /v1/providers", ["provider.create", "provider", null, null]],
   [
+    "POST /v1/coding-agent-providers",
+    ["provider.create", "provider", null, null],
+  ],
+  [
+    "DELETE /v1/coding-agent-providers/:agent",
+    ["provider.delete", "provider", ":agent", null],
+  ],
+  [
     "PATCH /v1/providers/:providerId",
     ["provider.update", "provider", ":providerId", null],
   ],

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   type AgentChatSession,
@@ -30,6 +31,8 @@ import type {
   ChatMessage,
   CheckProviderResponse,
   CloneProfileRequest,
+  CodingAgentId,
+  CodingAgentProviderSummary,
   CompactionResponse,
   ComposioSettingsResponse,
   ConfigureProviderRequest,
@@ -62,6 +65,7 @@ import type {
   KnowledgeBaseDuplicateAction,
   ListArtifactsOptions,
   ListArtifactsResponse,
+  ListCodingAgentProvidersResponse,
   ListKnowledgeBaseResponse,
   ListProfilesResponse,
   ListProvidersResponse,
@@ -148,6 +152,7 @@ import {
   buildThinkingProviderOptions,
   buildToolExecutionContext,
   buildUserContextStatus,
+  CODING_AGENT_LABELS,
   canReadOrgSharedSet,
   chatgptOAuthNeedsRefresh,
   cloudflareBaseUrlFromAccountId,
@@ -176,6 +181,7 @@ import {
   isWritableSoulFileKey,
   listArtifacts,
   listTelegramAccessRequests,
+  loadCodingAgentProviders,
   loadComposioSettingsPublic,
   loadDiscordSettingsPublic,
   loadEmailConfig,
@@ -223,6 +229,7 @@ import {
   resolveCloudflareAccountInput,
   resolveDiscordApplicationId,
   resolveOllamaHostMode,
+  saveCodingAgentProvider,
   saveDiscordConfig,
   saveEmailConfig,
   saveErrorTrackingDsn,
@@ -293,6 +300,7 @@ import {
   readApiKeyForInstance,
   resolveModelLimits,
 } from "../providers";
+import { listAcpAgentPresets } from "../providers/acp/acp-agent-presets";
 import {
   acpMcpServerFor,
   clearAcpToolAccess,
@@ -304,6 +312,7 @@ import {
   adoptAcpDraftSession,
   createAcpProvider,
   getAcpConfigOptions,
+  readAcpAgentModels,
   setAcpConfigOption,
   stopAcpSession,
 } from "../providers/acp/acp-provider";
@@ -5077,6 +5086,69 @@ export class AgentService {
 
       return { defaultProviderId };
     });
+  }
+
+  /** Coding agents added as AI providers, with the launch command for this server. */
+  async listCodingAgentProviders(): Promise<ListCodingAgentProvidersResponse> {
+    const presets = listAcpAgentPresets();
+
+    return {
+      providers: (await loadCodingAgentProviders()).flatMap((record) => {
+        const preset = presets.find((entry) => entry.id === record.agent);
+
+        return preset
+          ? [
+              {
+                acpAgent: preset.agent,
+                agent: record.agent,
+                createdAt: record.createdAt,
+                label: CODING_AGENT_LABELS[record.agent],
+                models: record.models,
+              },
+            ]
+          : [];
+      }),
+    };
+  }
+
+  /**
+   * Starts the agent once to read its models, then saves it. An agent that
+   * cannot start, or lists no models, is not saved.
+   */
+  async createCodingAgentProvider(
+    agent: CodingAgentId
+  ): Promise<CodingAgentProviderSummary> {
+    const preset = listAcpAgentPresets().find((entry) => entry.id === agent);
+
+    if (!preset) {
+      throw new NakamaApiError("Unknown coding agent.", 400);
+    }
+
+    const label = CODING_AGENT_LABELS[agent];
+    let models: Array<{ id: string; name: string }>;
+
+    try {
+      models = await readAcpAgentModels(preset.agent, tmpdir());
+    } catch (error) {
+      throw new NakamaApiError(
+        `${label} did not start on this computer: ${error instanceof Error ? error.message : String(error)}`,
+        400
+      );
+    }
+
+    if (models.length === 0) {
+      throw new NakamaApiError(`${label} did not list any models.`, 400);
+    }
+
+    const record = { agent, createdAt: new Date().toISOString(), models };
+    await saveCodingAgentProvider(agent, record);
+
+    return { ...record, acpAgent: preset.agent, label };
+  }
+
+  /** Profiles that run this agent keep running it; only the provider entry goes. */
+  async deleteCodingAgentProvider(agent: CodingAgentId): Promise<void> {
+    await saveCodingAgentProvider(agent, null);
   }
 
   private async unpublishProviderModels(

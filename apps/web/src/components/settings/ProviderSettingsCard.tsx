@@ -1,4 +1,10 @@
-import type { ProviderInstanceSummary } from "@nakama/core/contract";
+import {
+  CODING_AGENT_IDS,
+  CODING_AGENT_LABELS,
+  type CodingAgentId,
+  type CodingAgentProviderSummary,
+  type ProviderInstanceSummary,
+} from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@nakama/ui/card";
 import {
@@ -10,18 +16,23 @@ import {
 import {
   Table,
   TableBody,
+  TableCell,
   TableHead,
   TableHeader,
   TableRow,
 } from "@nakama/ui/table";
 import { toast } from "@nakama/ui/toast";
-import { Add01Icon, Alert02Icon } from "hugeicons-react";
+import { Add01Icon, Alert02Icon, Delete02Icon } from "hugeicons-react";
 import { useState } from "react";
+import { ProviderLogo } from "@/components/coding-agent-logos";
 import {
   ProviderSetupForm,
   ProviderSetupFormBody,
 } from "@/components/ProviderSetupForm";
 import {
+  useCodingAgentProvidersQuery,
+  useCreateCodingAgentProviderMutation,
+  useDeleteCodingAgentProviderMutation,
   useDeleteProviderMutation,
   useModelsQuery,
   useProvidersQuery,
@@ -30,7 +41,13 @@ import {
 import { useProviderSetupForm } from "@/hooks/use-provider-setup-form";
 import { client, formatError } from "@/lib/client";
 import type { SelectedProvider } from "@/lib/models";
-import { ProviderInstanceCard } from "./provider-instance-card";
+import {
+  ProviderConnectedBadge,
+  ProviderInstanceCard,
+} from "./provider-instance-card";
+import { providerModelCountLabel } from "./provider-instance-labels";
+
+const NO_CODING_AGENTS: CodingAgentProviderSummary[] = [];
 
 interface ProviderSettingsCardProps {
   addOpen: boolean;
@@ -67,12 +84,19 @@ export function ProviderSettingsCard({
     enabled: (providersResponse?.providers.length ?? 0) > 0,
   });
 
+  // Only the full table lists coding agents.
+  const {
+    data: codingAgents = NO_CODING_AGENTS,
+    isLoading: codingAgentsLoading,
+  } = useCodingAgentProvidersQuery({ enabled: !compact });
+
   const updateProviderMutation = useUpdateProviderMutation();
   const deleteProviderMutation = useDeleteProviderMutation();
+  const deleteCodingAgentMutation = useDeleteCodingAgentProviderMutation();
 
   const providers = providersResponse?.providers ?? [];
   const catalog = catalogResponse?.models ?? [];
-  const isConfigured = providers.length > 0;
+  const isConfigured = providers.length > 0 || codingAgents.length > 0;
 
   const catalogError = catalogQueryError
     ? formatError(catalogQueryError)
@@ -80,7 +104,7 @@ export function ProviderSettingsCard({
 
   const displayError = formError ?? catalogError;
 
-  if (providersLoading || catalogLoading) {
+  if (providersLoading || catalogLoading || codingAgentsLoading) {
     return <ProviderSettingsSkeleton />;
   }
 
@@ -149,6 +173,25 @@ export function ProviderSettingsCard({
     />
   ));
 
+  const codingAgentRows = codingAgents.map((provider) => (
+    <CodingAgentProviderRow
+      busy={deleteCodingAgentMutation.isPending}
+      key={provider.agent}
+      onRemove={async () => {
+        try {
+          await deleteCodingAgentMutation.mutateAsync(provider.agent);
+          toast(`Removed ${provider.label}.`);
+          onFormError(null);
+        } catch (error) {
+          onFormError(formatError(error));
+        }
+      }}
+      provider={provider}
+    />
+  ));
+
+  const addedAgents = new Set(codingAgents.map((provider) => provider.agent));
+
   return (
     <>
       {compact ? (
@@ -213,7 +256,10 @@ export function ProviderSettingsCard({
                 </TableHead>
               </TableRow>
             </TableHeader>
-            <TableBody>{rows}</TableBody>
+            <TableBody>
+              {rows}
+              {codingAgentRows}
+            </TableBody>
           </Table>
         </section>
       ) : (
@@ -257,6 +303,19 @@ export function ProviderSettingsCard({
       ) : null}
 
       <AddProviderDialog
+        codingAgents={
+          compact
+            ? undefined
+            : {
+                available: CODING_AGENT_IDS.filter(
+                  (agent) => !addedAgents.has(agent)
+                ),
+                onAdded: (provider) => {
+                  toast(`${provider.label} added.`);
+                  onFormError(null);
+                },
+              }
+        }
         key={addFormKey}
         onAdded={(provider) => {
           setAddedProviderId(provider.id);
@@ -268,6 +327,55 @@ export function ProviderSettingsCard({
         open={addOpen}
       />
     </>
+  );
+}
+
+function CodingAgentProviderRow({
+  busy,
+  onRemove,
+  provider,
+}: {
+  busy: boolean;
+  onRemove: () => Promise<void>;
+  provider: CodingAgentProviderSummary;
+}) {
+  return (
+    <TableRow>
+      <TableCell className="max-w-64">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <ProviderLogo label={provider.label} type="acp" />
+          <div className="min-w-0">
+            <p className="truncate font-medium text-foreground">
+              {provider.label}
+            </p>
+            <p className="text-muted-foreground text-xs">Coding agent</p>
+          </div>
+        </div>
+      </TableCell>
+      <TableCell className="whitespace-nowrap text-muted-foreground">
+        Host login
+      </TableCell>
+      <TableCell className="whitespace-nowrap">
+        {providerModelCountLabel(provider.models.length)}
+      </TableCell>
+      <TableCell>
+        <ProviderConnectedBadge ok />
+      </TableCell>
+      <TableCell className="whitespace-nowrap py-1.5 pr-2 text-right">
+        <Button
+          aria-label={`Remove ${provider.label}`}
+          className="text-destructive hover:text-destructive"
+          disabled={busy}
+          onClick={() => void onRemove()}
+          size="icon"
+          title={`Remove ${provider.label}`}
+          type="button"
+          variant="ghost"
+        >
+          <Delete02Icon aria-hidden className="size-4" />
+        </Button>
+      </TableCell>
+    </TableRow>
   );
 }
 
@@ -286,12 +394,18 @@ function ProviderSettingsSkeleton() {
 }
 
 export function AddProviderDialog({
+  codingAgents,
   open,
   onOpenChange,
   onAdded,
   onClosed,
   provider,
 }: {
+  /** Set to offer the coding agents not added yet. */
+  codingAgents?: {
+    available: readonly CodingAgentId[];
+    onAdded: (provider: CodingAgentProviderSummary) => void;
+  };
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onAdded: (provider: ProviderInstanceSummary) => void;
@@ -299,6 +413,10 @@ export function AddProviderDialog({
   /** The provider the form opens on. */
   provider?: SelectedProvider;
 }) {
+  const [codingAgent, setCodingAgent] = useState<CodingAgentId | null>(null);
+  const [codingAgentError, setCodingAgentError] = useState<string | null>(null);
+  const createCodingAgentMutation = useCreateCodingAgentProviderMutation();
+
   const form = useProviderSetupForm({
     initialProvider: provider,
     onSuccess: (result) => {
@@ -343,6 +461,42 @@ export function AddProviderDialog({
           <DialogTitle>Add provider</DialogTitle>
         </DialogHeader>
         <ProviderSetupFormBody
+          codingAgent={
+            codingAgents
+              ? {
+                  busy: createCodingAgentMutation.isPending,
+                  error: codingAgentError,
+                  onSelect: (agent) => {
+                    setCodingAgent(agent);
+                    setCodingAgentError(null);
+                  },
+                  onSubmit: async () => {
+                    if (!codingAgent) {
+                      return;
+                    }
+
+                    setCodingAgentError(null);
+
+                    try {
+                      const created =
+                        await createCodingAgentMutation.mutateAsync(
+                          codingAgent
+                        );
+
+                      onOpenChange(false);
+                      codingAgents.onAdded(created);
+                    } catch (error) {
+                      setCodingAgentError(formatError(error));
+                    }
+                  },
+                  options: codingAgents.available.map((agent) => ({
+                    id: agent,
+                    label: CODING_AGENT_LABELS[agent],
+                  })),
+                  selected: codingAgent,
+                }
+              : undefined
+          }
           discardPrompt={
             confirmingDiscard
               ? {

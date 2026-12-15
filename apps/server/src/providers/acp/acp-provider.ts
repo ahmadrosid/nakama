@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import * as acp from "@agentclientprotocol/sdk";
 import type {
   AcpAgentConfig,
@@ -16,6 +17,7 @@ import {
 import { isEditInsideFolder } from "./acp-edit-policy";
 import { isNakamaToolPermission, moveAcpToolAccess } from "./acp-mcp-tools";
 import { createAcpUpdateMapper } from "./acp-session-events";
+import { toAcpSessionSettings } from "./acp-session-settings";
 
 const IDLE_TIMEOUT_MS = 10 * 60 * 1000;
 
@@ -132,6 +134,51 @@ export async function getAcpConfigOptions(
   const live = await ensureSession(options);
 
   return live.configOptions;
+}
+
+const MODEL_READ_TIMEOUT_MS = 60_000;
+
+/**
+ * Starts the agent once to read the models it offers, then stops it. A coding
+ * agent provider keeps this list, so the model picker does not start an agent.
+ */
+export async function readAcpAgentModels(
+  agent: AcpAgentConfig,
+  cwd: string
+): Promise<Array<{ id: string; name: string }>> {
+  const sessionKey = `models:${randomUUID()}`;
+  const stop = () => stopAcpSession(sessionKey);
+  const pending = getAcpConfigOptions({ agent, cwd, sessionKey });
+  // The agent may still start after a timeout. It is stopped then, too.
+  void pending.then(stop, stop);
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  try {
+    const configOptions = await Promise.race([
+      pending,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error("The agent did not start in 60 seconds.")),
+          MODEL_READ_TIMEOUT_MS
+        );
+      }),
+    ]);
+
+    const model = toAcpSessionSettings(configOptions).find(
+      (setting) => setting.category === "model"
+    );
+
+    return (
+      model?.options.map((option) => ({
+        id: option.value,
+        name: option.name,
+      })) ?? []
+    );
+  } finally {
+    clearTimeout(timer);
+    stop();
+  }
 }
 
 /** Changes one agent setting, such as the model, for the rest of this chat. */
