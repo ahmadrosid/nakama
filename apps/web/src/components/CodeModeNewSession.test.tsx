@@ -3,7 +3,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { CodeModeNewSession } from "@/components/CodeModeSidebar";
+import { CodeModeNewSession } from "@/components/CodeModeNewSession";
+import { AppContext } from "@/context/app-context-shared";
 import { client } from "@/lib/client";
 import { takeCodeTask } from "@/lib/code-mode";
 
@@ -54,9 +55,16 @@ test("the permission picker starts at Ask and switches to the picked mode", asyn
   await act(async () => {
     root.render(
       <QueryClientProvider client={new QueryClient()}>
-        <MemoryRouter>
-          <CodeModeNewSession />
-        </MemoryRouter>
+        <AppContext.Provider
+          value={
+            /* SAFETY: The composer reads only models from the app context. */
+            { models: null } as never
+          }
+        >
+          <MemoryRouter>
+            <CodeModeNewSession />
+          </MemoryRouter>
+        </AppContext.Provider>
       </QueryClientProvider>
     );
   });
@@ -78,7 +86,7 @@ test("the permission picker starts at Ask and switches to the picked mode", asyn
   );
 });
 
-test("starting a session creates a code chat, opens it and queues the task", async () => {
+test("starting a session creates a code chat with the picked model, opens it and queues the task", async () => {
   const spies = [
     spyOn(client, "listCodeProjects").mockResolvedValue({
       projects: [
@@ -126,18 +134,59 @@ test("starting a session creates a code chat, opens it and queues the task", asy
   await act(async () => {
     root.render(
       <QueryClientProvider client={new QueryClient()}>
-        <MemoryRouter initialEntries={["/chat"]}>
-          <Routes>
-            <Route element={<CodeModeNewSession />} path="/chat" />
-            <Route
-              element={<p data-testid="chat">opened</p>}
-              path="/chat/:profileId/:sessionId"
-            />
-          </Routes>
-        </MemoryRouter>
+        <AppContext.Provider
+          value={
+            /* SAFETY: The composer reads only models from the app context. */
+            {
+              models: {
+                currentProviderId: "pv1",
+                displayName: null,
+                models: [
+                  {
+                    id: "m1",
+                    name: "One",
+                    provider: "openai",
+                    providerId: "pv1",
+                  },
+                  {
+                    default: true,
+                    id: "m2",
+                    name: "Two",
+                    provider: "openai",
+                    providerId: "pv1",
+                  },
+                ],
+                provider: null,
+                providers: [],
+              },
+            } as never
+          }
+        >
+          <MemoryRouter initialEntries={["/chat"]}>
+            <Routes>
+              <Route element={<CodeModeNewSession />} path="/chat" />
+              <Route
+                element={<p data-testid="chat">opened</p>}
+                path="/chat/:profileId/:sessionId"
+              />
+            </Routes>
+          </MemoryRouter>
+        </AppContext.Provider>
       </QueryClientProvider>
     );
   });
+
+  // The default provider's default model is picked; the user picks another.
+  const modelTrigger = () =>
+    container.querySelector<HTMLButtonElement>('button[aria-label^="Model"]');
+
+  expect(modelTrigger()?.textContent).toBe("Two");
+
+  await act(async () => modelTrigger()?.click());
+  const one = await waitFor(() => menuItem("One"));
+  await act(async () => one.click());
+
+  expect(modelTrigger()?.textContent).toBe("One");
 
   const task = await waitFor(() =>
     container.querySelector<HTMLTextAreaElement>('textarea[placeholder*="app"]')
@@ -165,7 +214,7 @@ test("starting a session creates a code chat, opens it and queues the task", asy
 
   await waitFor(() => container.querySelector('[data-testid="chat"]'));
 
-  expect(spies[1]).toHaveBeenCalledWith("/repo/app");
+  expect(spies[1]).toHaveBeenCalledWith("/repo/app", "pv1::m1");
   expect(takeCodeTask("s1")).toBe("Fix the build");
   expect(takeCodeTask("s1")).toBeUndefined();
 });

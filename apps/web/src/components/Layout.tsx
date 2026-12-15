@@ -16,11 +16,9 @@ import {
   useNavigate,
 } from "react-router-dom";
 import { AppSidebar } from "@/components/AppSidebar";
+import { CodeModeNewSession } from "@/components/CodeModeNewSession";
 import { CodeModeSettings } from "@/components/CodeModeSettings";
-import {
-  CodeModeNewSession,
-  CodeModeSidebar,
-} from "@/components/CodeModeSidebar";
+import { CodeModeSidebar } from "@/components/CodeModeSidebar";
 import { CommandPalette } from "@/components/CommandPalette";
 import { MobileNavDrawer } from "@/components/MobileNavDrawer";
 import { WebPushPrompt } from "@/components/notifications/web-push-prompt";
