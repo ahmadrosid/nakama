@@ -64,6 +64,12 @@ function readAppMode(): AppMode {
   }
 }
 
+function notify() {
+  for (const listener of listeners) {
+    listener();
+  }
+}
+
 function setAppMode(mode: AppMode) {
   chosenMode = mode;
 
@@ -73,9 +79,37 @@ function setAppMode(mode: AppMode) {
     // Private mode or a full quota: `chosenMode` keeps it for this visit.
   }
 
-  for (const listener of listeners) {
-    listener();
+  notify();
+}
+
+const CODE_PROJECT_KEY = "nakama-code-project";
+
+// Keeps the pick for this visit when storage is unavailable.
+let chosenProject: string | null = null;
+
+function readCodeProject(): string | null {
+  if (chosenProject) {
+    return chosenProject;
   }
+
+  try {
+    return localStorage.getItem(CODE_PROJECT_KEY);
+  } catch {
+    return null;
+  }
+}
+
+/** Remembers the Code mode project by its path, as `CodeProject.path` gives it. */
+export function selectCodeProject(path: string) {
+  chosenProject = path;
+
+  try {
+    localStorage.setItem(CODE_PROJECT_KEY, path);
+  } catch {
+    // Private mode or a full quota: `chosenProject` keeps it for this visit.
+  }
+
+  notify();
 }
 
 function subscribe(listener: () => void) {
@@ -90,4 +124,9 @@ export function useAppMode() {
   const mode = useSyncExternalStore(subscribe, readAppMode);
 
   return { mode, setMode: setAppMode };
+}
+
+/** The path of the project picked last. It can name a project that is gone. */
+export function useSelectedCodeProject() {
+  return useSyncExternalStore(subscribe, readCodeProject);
 }

@@ -2,6 +2,7 @@ import { Button } from "@nakama/ui/button";
 import { Input } from "@nakama/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nakama/ui/tooltip";
 import { cn } from "@nakama/ui/utils";
+import { useQuery } from "@tanstack/react-query";
 import {
   Add01Icon,
   ArrowDown01Icon,
@@ -14,6 +15,7 @@ import {
   PlusSignSquareIcon,
   Search01Icon,
   SecurityCheckIcon,
+  SidebarLeftIcon,
   SourceCodeIcon,
   UserSquareIcon,
   Wrench01Icon,
@@ -21,16 +23,19 @@ import {
 import { Fragment, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { AddProjectButton } from "@/components/CodeModeAddProject";
+import { CodeModeProjectTile } from "@/components/CodeModeProjectTile";
 import { SidebarUserMenu } from "@/components/SidebarUserMenu";
 import { useTheme } from "@/context/use-theme";
 import { useSidebarCollapsed } from "@/hooks/use-sidebar-collapsed";
-import { useAppMode } from "@/lib/code-mode";
+import { client } from "@/lib/client";
+import { useAppMode, useSelectedCodeProject } from "@/lib/code-mode";
 import {
   findNavItem,
   PAGE_PATHS,
   type PageId,
   pageIdFromPath,
 } from "@/lib/navigation";
+import { queryKeys } from "@/lib/query-keys";
 import { markLogoSrc } from "@/lib/theme";
 
 const MODES = [
@@ -38,13 +43,31 @@ const MODES = [
   { icon: SourceCodeIcon, label: "Code mode", mode: "code" },
 ] as const;
 
-// Sessions and pull requests need a repository, and nothing adds one yet.
+// Sessions and pull requests are not built yet.
 const REPOSITORY_NAV = [
   { icon: PlusSignSquareIcon, label: "New session" },
   { icon: GitPullRequestIcon, label: "Pull requests" },
 ] as const;
 
 const CODE_NAV_PAGES: PageId[] = ["automations", "customize"];
+
+/** The saved projects, and the picked one or else the first. */
+function useCodeProjects() {
+  const query = useQuery({
+    queryFn: () => client.listCodeProjects(),
+    queryKey: queryKeys.codeProjects,
+  });
+
+  const selectedPath = useSelectedCodeProject();
+  const projects = query.data?.projects ?? [];
+
+  const active =
+    projects.find((project) => project.path === selectedPath) ??
+    projects[0] ??
+    null;
+
+  return { active, failed: query.isError, projects };
+}
 
 /** Switches the rail and sidebar between agent and code mode. */
 export function ModeSwitch() {
@@ -91,6 +114,7 @@ export function ModeSwitch() {
 
 export function CodeModeRail() {
   const { resolvedTheme } = useTheme();
+  const { active, projects } = useCodeProjects();
 
   return (
     <div
@@ -105,7 +129,14 @@ export function CodeModeRail() {
         />
       </div>
       <ModeSwitch />
-      <div className="flex min-h-0 flex-1 flex-col items-center px-2 py-1">
+      <div className="flex min-h-0 w-full flex-1 flex-col items-center gap-1.5 overflow-y-auto px-2 py-1">
+        {projects.map((project) => (
+          <CodeModeProjectTile
+            current={project.path === active?.path}
+            key={project.path}
+            project={project}
+          />
+        ))}
         <AddProjectButton />
       </div>
       <div className="flex shrink-0 flex-col items-center gap-1">
@@ -121,6 +152,7 @@ export function CodeModeSidebar() {
   const page = pageIdFromPath(location.pathname);
   // Same stored state and Ctrl/Cmd+B shortcut as the agent sidebar.
   const { collapsed, toggle } = useSidebarCollapsed({ shortcut: true });
+  const { active, failed } = useCodeProjects();
 
   return (
     <aside
@@ -148,9 +180,32 @@ export function CodeModeSidebar() {
               className="size-3.5 shrink-0 text-muted-foreground"
               strokeWidth={1.75}
             />
-            <span className="min-w-0 flex-1 truncate font-medium text-muted-foreground text-sm">
-              No repository
+            <span
+              className={cn(
+                "min-w-0 flex-1 truncate font-medium text-sm",
+                active ? "text-foreground" : "text-muted-foreground",
+                failed && !active && "text-destructive"
+              )}
+              title={active?.path}
+            >
+              {active?.name ??
+                (failed ? "Projects did not load" : "No repository")}
             </span>
+            <Button
+              aria-label="Collapse sidebar"
+              className="shrink-0 bg-muted text-muted-foreground hover:text-foreground"
+              onClick={toggle}
+              size="icon-sm"
+              title="Collapse sidebar"
+              type="button"
+              variant="ghost"
+            >
+              <SidebarLeftIcon
+                aria-hidden
+                className="size-4"
+                strokeWidth={1.75}
+              />
+            </Button>
             <AddProjectButton />
           </>
         )}

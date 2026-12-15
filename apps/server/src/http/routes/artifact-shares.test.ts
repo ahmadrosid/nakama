@@ -1,16 +1,16 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { mkdir, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import * as core from "@nakama/core";
 import { getProfileArtifactsDir } from "@nakama/core";
 import { MAX_HTML_ARTIFACT_BYTES } from "@nakama/core/artifact-mime";
-import {
-  createInMemoryDatabaseAdapter,
-  type DatabaseAdapter,
-} from "@nakama/db";
-import { AgentService } from "../../services/agent-service";
 import { setupTestConfigDir, withTestEnv } from "../../test-config-dir";
-import { createMinimalHonoApp } from "../test-app-helpers";
+import {
+  createApp,
+  publishArtifactShareRequest,
+  saveArtifactRequest,
+  seedProfileArtifact,
+} from "../test-artifact-share-helpers";
 import {
   loginUserSession,
   seedOrgAdmin,
@@ -19,94 +19,6 @@ import {
 } from "../test-session-helpers";
 
 setupTestConfigDir("nakama-artifact-shares-test-");
-
-function createApp(databaseAdapter = createInMemoryDatabaseAdapter()) {
-  return createMinimalHonoApp({
-    agent: new AgentService(null, null, databaseAdapter),
-    databaseAdapter,
-  });
-}
-
-function saveArtifactRequest(params: {
-  content: string;
-  orgId: string;
-  path: string;
-  profileId: string;
-  session: TestBrowserSession;
-}): Request {
-  return new Request(
-    `http://localhost:4310/v1/profiles/${params.profileId}/artifacts/content?path=${encodeURIComponent(params.path)}`,
-    {
-      body: JSON.stringify({ content: params.content }),
-      headers: params.session.headers(
-        {
-          "Content-Type": "application/json",
-          "X-CSRF-Token": params.session.csrfToken,
-        },
-        params.orgId
-      ),
-      method: "PUT",
-    }
-  );
-}
-
-async function seedProfileArtifact(params: {
-  content: string;
-  databaseAdapter: DatabaseAdapter;
-  filename: string;
-  meta?: string;
-  name: string;
-  orgId: string;
-  profileId: string;
-}): Promise<string> {
-  const now = new Date().toISOString();
-  await params.databaseAdapter.upsertProfile({
-    createdAt: now,
-    id: params.profileId,
-    isSuper: false,
-    model: "openrouter/auto",
-    name: params.name,
-    orgId: params.orgId,
-    systemPrompt: "test",
-    updatedAt: now,
-  });
-
-  const artifactsDir = getProfileArtifactsDir(params.orgId, params.profileId);
-  await mkdir(artifactsDir, { recursive: true });
-  await writeFile(join(artifactsDir, params.filename), params.content);
-
-  if (params.meta !== undefined) {
-    await writeFile(
-      join(artifactsDir, `${params.filename}.nakama-meta.json`),
-      params.meta
-    );
-  }
-
-  return now;
-}
-
-function publishArtifactShareRequest(params: {
-  body: core.PublishArtifactShareRequest;
-  host?: string;
-  orgId: string;
-  profileId: string;
-  session: TestBrowserSession;
-}): Request {
-  return new Request(
-    `http://${params.host ?? "localhost"}:4310/v1/profiles/${params.profileId}/artifacts/shares`,
-    {
-      body: JSON.stringify(params.body),
-      headers: params.session.headers(
-        {
-          "Content-Type": "application/json",
-          "X-CSRF-Token": params.session.csrfToken,
-        },
-        params.orgId
-      ),
-      method: "POST",
-    }
-  );
-}
 
 describe("artifact share routes", () => {
   test("a member cannot publish or revoke a share of someone else's artifact", async () => {
@@ -272,6 +184,51 @@ describe("artifact share routes", () => {
 
     expect(afterRevoke.status).toBe(404);
     void authService;
+  });
+
+  test("anonymous visitor can read a share with a non-Latin-1 filename", async () => {
+    const { app, databaseAdapter } = createApp();
+    const session = await setupFreshInstallSession(app, databaseAdapter);
+    const orgId = session.orgId!;
+    const profileId = "profile_share_unicode";
+    const filename = "laporan – 報告.md";
+
+    await seedProfileArtifact({
+      content: "# Laporan",
+      databaseAdapter,
+      filename,
+      name: "Share Unicode",
+      orgId,
+      profileId,
+    });
+
+    const publishResponse = await app.fetch(
+      publishArtifactShareRequest({
+        body: { path: filename },
+        orgId,
+        profileId,
+        session,
+      })
+    );
+
+    expect(publishResponse.status).toBe(201);
+    // SAFETY: This test controls the fixture shape at this boundary.
+    const published = (await publishResponse.json()) as { token: string };
+
+    const publicResponse = await app.fetch(
+      new Request(
+        `http://localhost:4310/v1/public/artifact-shares/${encodeURIComponent(published.token)}`
+      )
+    );
+
+    expect(publicResponse.status).toBe(200);
+    expect(publicResponse.headers.get("Content-Disposition")).toBe(
+      "inline; filename=\"laporan _ __.md\"; filename*=UTF-8''laporan%20%E2%80%93%20%E5%A0%B1%E5%91%8A.md"
+    );
+    expect(publicResponse.headers.get("X-Artifact-Filename")).toBe(
+      encodeURIComponent(filename)
+    );
+    expect(await publicResponse.text()).toBe("# Laporan");
   });
 
   test("public video share resolves octet-stream to video/mp4 for inline playback", async () => {
