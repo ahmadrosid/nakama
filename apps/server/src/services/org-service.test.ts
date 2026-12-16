@@ -41,7 +41,6 @@ import {
   createDatabase,
   createInMemoryDatabaseAdapter,
   type DatabaseAdapter,
-  mergeWorkspaceSettings,
   type StoredProfileRecord,
 } from "@nakama/db";
 import { NakamaClient } from "../../../../packages/client/src/client";
@@ -53,7 +52,6 @@ import { startStoppedTurn } from "./agent-service-test-fixtures";
 import { AuthService } from "./auth-service";
 import { AutomationRunner } from "./automation-runner";
 import { AutomationService } from "./automation-service";
-import { enrichCodingAgentBashInput } from "./coding-agent-bash-env";
 import {
   deleteOrgToolCredentials,
   loadToolApiKey,
@@ -4254,52 +4252,6 @@ if __name__ == "__main__":
         await saveUserConfig(config);
         const source = (await db.getProfile("profile_template"))!;
         await db.upsertProfile({ ...source, model: "second::same-model" });
-        const codingContext = { orgId: "org_team_a", profileId: profile.id };
-        await db.upsertWorkspaceSettings(
-          mergeWorkspaceSettings(null, {
-            codingAgentHarnesses: [
-              {
-                args: [],
-                command: "echo",
-                enabled: true,
-                id: "coding-harness-codex",
-                kind: "codex",
-                name: "Codex",
-              },
-            ],
-            codingAgentProviderPassthrough: true,
-            id: "workspace-settings",
-            imageModel: null,
-            selectedCodingAgentHarness: null,
-            transcriptionModel: null,
-            updatedAt: new Date().toISOString(),
-            visionModel: null,
-          })
-        );
-        const codingInput = { command: "echo task" };
-
-        const initialCoding = await enrichCodingAgentBashInput(
-          db,
-          codingInput,
-          codingContext,
-          config,
-          orgService
-        );
-
-        expect(initialCoding.env?.OPENAI_API_KEY).toBe("second-key");
-        expect(initialCoding.env?.OPENAI_MODEL).toBe("same-model");
-        await expect(
-          enrichCodingAgentBashInput(
-            db,
-            codingInput,
-            { ...codingContext, orgId: "org_team_b" },
-            config,
-            orgService
-          )
-        ).rejects.toMatchObject({ status: 404 });
-        await expect(
-          enrichCodingAgentBashInput(db, codingInput, codingContext, config)
-        ).rejects.toMatchObject({ status: 503 });
 
         const modelPublication = await orgService.publishSharedResource(
           "org_parent",
@@ -4380,15 +4332,6 @@ if __name__ == "__main__":
         Object.assign(agent, { userConfig: config });
         await db.upsertProfile({ ...source, model: "first::same-model" });
 
-        const changedCoding = await enrichCodingAgentBashInput(
-          db,
-          codingInput,
-          codingContext,
-          config,
-          orgService
-        );
-
-        expect(changedCoding.env?.OPENAI_API_KEY).toBe("first-key");
         expect((await db.getProfile(profile.id))!.model).toBe(profile.model);
         expect(await startStoppedTurn(agent, id, "org_team_a")).toBe("started");
         const second = (await agent.sessions.get(id, "org_team_a"))!;
@@ -4418,20 +4361,6 @@ if __name__ == "__main__":
         Object.assign(agent, { userConfig: config });
         expect(await startStoppedTurn(agent, id, "org_team_a")).toBe("started");
         expect(await agent.sessions.get(id, "org_team_a")).toBe(overridden);
-        await orgService.unpublishSharedResource(
-          "org_parent",
-          publication.id,
-          "user_creator"
-        );
-        await expect(
-          enrichCodingAgentBashInput(
-            db,
-            codingInput,
-            codingContext,
-            config,
-            orgService
-          )
-        ).rejects.toMatchObject({ status: 404 });
       } finally {
         if (previousConfig) {
           await saveUserConfig(previousConfig);

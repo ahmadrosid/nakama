@@ -49,10 +49,6 @@
                 "parameters": {
                   "additionalProperties": false,
                   "properties": {
-                    "codingAgent": {
-                      "description": "When true, Nakama merges coding-agent spawn env (provider passthrough) for this command.",
-                      "type": "boolean"
-                    },
                     "command": {
                       "description": "Shell command to run.",
                       "type": "string"
@@ -222,10 +218,6 @@
                 "parameters": {
                   "additionalProperties": false,
                   "properties": {
-                    "codingAgent": {
-                      "description": "When true, Nakama merges coding-agent spawn env (provider passthrough) for this command.",
-                      "type": "boolean"
-                    },
                     "command": {
                       "description": "Shell command to run.",
                       "type": "string"
@@ -472,10 +464,6 @@
                 "parameters": {
                   "additionalProperties": false,
                   "properties": {
-                    "codingAgent": {
-                      "description": "When true, Nakama merges coding-agent spawn env (provider passthrough) for this command.",
-                      "type": "boolean"
-                    },
                     "command": {
                       "description": "Shell command to run.",
                       "type": "string"
@@ -715,10 +703,6 @@
                 "parameters": {
                   "additionalProperties": false,
                   "properties": {
-                    "codingAgent": {
-                      "description": "When true, Nakama merges coding-agent spawn env (provider passthrough) for this command.",
-                      "type": "boolean"
-                    },
                     "command": {
                       "description": "Shell command to run.",
                       "type": "string"
@@ -837,10 +821,6 @@
             "parameters": {
               "additionalProperties": false,
               "properties": {
-                "codingAgent": {
-                  "description": "When true, Nakama merges coding-agent spawn env (provider passthrough) for this command.",
-                  "type": "boolean"
-                },
                 "command": {
                   "description": "Shell command to run.",
                   "type": "string"

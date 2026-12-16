@@ -392,22 +392,12 @@ export interface McpStatus {
   serverCount: number;
 }
 
-export interface CodingHarnessLoginCommand {
-  command: string;
-  name: string;
-}
-
 export interface AutomationWorkerSettingsResponse {
   pollIntervalMinutes: number;
 }
 
 export interface UpdateAutomationWorkerSettingsRequest {
   pollIntervalMinutes: number;
-}
-
-export interface CodingHarnessSettingsResponse {
-  loginCommands: CodingHarnessLoginCommand[];
-  providerPassthroughEnabled: boolean;
 }
 
 export interface GithubRepository {

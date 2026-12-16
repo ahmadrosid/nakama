@@ -390,6 +390,31 @@ test("adds automation transcripts to existing databases idempotently", () => {
   }
 });
 
+test("drops the coding harness columns from workspace settings", () => {
+  const db = new Database(":memory:");
+
+  try {
+    migrateDatabase(db);
+    db.exec(`
+      ALTER TABLE workspace_settings ADD COLUMN coding_agent_harnesses TEXT NOT NULL DEFAULT '[]';
+      ALTER TABLE workspace_settings ADD COLUMN selected_coding_agent_harness TEXT;
+      ALTER TABLE workspace_settings ADD COLUMN coding_agent_provider_passthrough INTEGER NOT NULL DEFAULT 1;
+    `);
+    migrateDatabase(db);
+
+    const columns = db
+      .query<{ name: string }, SQLQueryBindings[]>(
+        "PRAGMA table_info(workspace_settings)"
+      )
+      .all()
+      .map((column) => column.name);
+
+    expect(columns.filter((name) => name.includes("coding_agent"))).toEqual([]);
+  } finally {
+    db.close();
+  }
+});
+
 test("adds the artifacts owner table to existing databases", () => {
   const db = new Database(":memory:");
 

@@ -3,7 +3,6 @@ import {
   Bug01Icon,
   Building03Icon,
   Clock01Icon,
-  CodeIcon,
   Coins01Icon,
   DashboardSquare01Icon,
   Folder01Icon,
@@ -644,11 +643,6 @@ const INTEGRATION_SECTIONS = [
     icon: Plug01Icon,
     id: "composio",
     label: "Composio",
-  },
-  {
-    icon: CodeIcon,
-    id: "coding-agents",
-    label: "Coding agents",
   },
   {
     icon: Bug01Icon,
