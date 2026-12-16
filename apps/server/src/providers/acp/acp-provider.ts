@@ -159,12 +159,17 @@ export interface AcpAgentModelList {
 
 export async function readAcpAgentModels(
   agent: AcpAgentConfig,
-  cwd: string
+  cwd: string,
+  /** Tests pass short deadlines. */
+  deadlines: { startMs: number; switchMs: number } = {
+    startMs: MODEL_READ_TIMEOUT_MS,
+    switchMs: MODEL_SWITCH_TIMEOUT_MS,
+  }
 ): Promise<AcpAgentModelList> {
   const options = { agent, cwd, sessionKey: `models:${randomUUID()}` };
 
   try {
-    return await listModelsWithEfforts(options);
+    return await listModelsWithEfforts(options, deadlines);
   } finally {
     stopAcpSession(options.sessionKey);
   }
@@ -200,12 +205,13 @@ async function withStepDeadline<T>(
 
 /** Each model's effort levels: the agent may offer other levels per model. */
 async function listModelsWithEfforts(
-  options: AcpProviderOptions
+  options: AcpProviderOptions,
+  deadlines: { startMs: number; switchMs: number }
 ): Promise<AcpAgentModelList> {
   const configOptions = await withStepDeadline(
     getAcpConfigOptions(options),
-    MODEL_READ_TIMEOUT_MS,
-    "The agent did not start in 60 seconds.",
+    deadlines.startMs,
+    `The agent did not start in ${deadlines.startMs / 1000} seconds.`,
     options.sessionKey
   );
 
@@ -220,8 +226,8 @@ async function listModelsWithEfforts(
       model && option.value !== model.currentValue
         ? await withStepDeadline(
             setAcpConfigOption(options, model.id, option.value),
-            MODEL_SWITCH_TIMEOUT_MS,
-            `The agent did not switch to ${option.name} in 20 seconds.`,
+            deadlines.switchMs,
+            `The agent did not switch to ${option.name} in ${deadlines.switchMs / 1000} seconds.`,
             options.sessionKey
           )
         : configOptions;
