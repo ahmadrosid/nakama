@@ -499,7 +499,7 @@ export function findFailedRetryPrompt(
   );
 }
 
-/** History can refer to files whose bytes are unavailable on this page. */
+/** Null if a file came from history, which has no bytes here; empty if the prompt has none. */
 export function failedPromptFiles(prompt: ChatListItem): FileUIPart[] | null {
   const files: FileUIPart[] = [];
 
