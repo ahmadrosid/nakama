@@ -9,7 +9,7 @@ import {
   ComputerTerminal01Icon,
   PlusSignIcon,
 } from "hugeicons-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useChatAttachmentPanel } from "@/context/use-chat-attachment-panel";
 import { useTheme } from "@/context/use-theme";
 import { client, formatError } from "@/lib/client";
@@ -281,22 +281,24 @@ function followTerminal(
   };
 }
 
-/** One shell: a ghostty-web canvas joined to the server PTY by a socket. */
+/**
+ * One shell: a ghostty-web canvas joined to the server PTY by a socket.
+ * `onExit` runs when the shell ends, such as after `exit`.
+ */
 function TerminalView({
-  onRestart,
+  onExit,
   sessionId,
   terminal,
 }: {
-  onRestart: () => void;
+  onExit: () => void;
   sessionId: string;
   terminal: CodeTerminal;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
-  // From the socket; before it answers, the list's value applies.
-  const [exitedWith, setExitCode] = useState<number | null>(null);
-  const exitCode = exitedWith ?? terminal.exitCode;
+  // Reads the latest onExit without restarting the shell when it changes.
+  const handleExit = useEffectEvent(onExit);
   const [failed, setFailed] = useState<string | null>(null);
   const { resolvedTheme } = useTheme();
 
@@ -356,7 +358,8 @@ function TerminalView({
       fit.fit();
       fit.observeResize();
       term.focus();
-      follow = followTerminal(sessionId, terminal.id, term, setExitCode);
+      // A shell that already ended reports its exit as the socket opens.
+      follow = followTerminal(sessionId, terminal.id, term, () => handleExit());
     };
 
     start().catch((error) => {
@@ -402,14 +405,6 @@ function TerminalView({
           {failed}
         </p>
       ) : null}
-      {exitCode === null ? null : (
-        <div className="flex items-center justify-between gap-2 border-border/50 border-t px-3 py-2 text-muted-foreground text-sm">
-          <span>Exited with code {exitCode}</span>
-          <Button onClick={onRestart} size="sm" variant="outline">
-            Restart
-          </Button>
-        </div>
-      )}
     </div>
   );
 }
@@ -523,10 +518,7 @@ function CodeTerminalPanel({ sessionId }: { sessionId: string }) {
       {active ? (
         <TerminalView
           key={active.id}
-          onRestart={() => {
-            close.mutate(active.id);
-            create.mutate();
-          }}
+          onExit={() => closeTab(active.id)}
           sessionId={sessionId}
           terminal={active}
         />
