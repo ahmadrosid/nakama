@@ -52,6 +52,45 @@ describe("coding agent providers", () => {
     expect(existsSync(folders[0]?.path ?? "")).toBe(false);
   });
 
+  test("the list offers only the agents this server can start", async () => {
+    const saved = {
+      HOME: process.env.HOME,
+      OPENCODE_PATH: process.env.OPENCODE_PATH,
+      PATH: process.env.PATH,
+    };
+
+    try {
+      // No OpenCode binary in reach: an empty PATH and home folder.
+      process.env.HOME = tmpdir();
+      process.env.PATH = "";
+      delete process.env.OPENCODE_PATH;
+
+      const service = new AgentService(
+        null,
+        null,
+        createInMemoryDatabaseAdapter()
+      );
+
+      expect(
+        (await service.listCodingAgentProviders()).installedAgents
+      ).not.toContain("opencode");
+
+      process.env.OPENCODE_PATH = "/opt/opencode/bin/opencode";
+
+      expect(
+        (await service.listCodingAgentProviders()).installedAgents
+      ).toContain("opencode");
+    } finally {
+      for (const [name, value] of Object.entries(saved)) {
+        if (value === undefined) {
+          delete process.env[name];
+        } else {
+          process.env[name] = value;
+        }
+      }
+    }
+  });
+
   test("a second add of the same agent is refused and keeps the saved one", async () => {
     const read = spyOn(acpProvider, "readAcpAgentModels").mockResolvedValue({
       currentModelId: "sonnet-5",
