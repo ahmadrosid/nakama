@@ -41,6 +41,9 @@ export class NakamaApiError extends Error {
  */
 export const CHATGPT_SIGN_IN_EXPIRED_CODE = "chatgpt_sign_in_expired";
 
+export const CHAT_RETRY_PROMPT_UNAVAILABLE_CODE =
+  "chat_retry_prompt_unavailable";
+
 /** 401 after local-token reload did not yield a different token (or file missing). */
 export class NakamaAuthExpiredError extends NakamaApiError {
   constructor(message: string, path?: string) {
