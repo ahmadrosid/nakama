@@ -457,6 +457,7 @@ export function ChatAttachmentPanelProvider({
         onResizeEnd={commitWidth}
         onWidthChange={setWidth}
         resizable={sizing.resizable}
+        showHeader={!config.hideHeader}
         subtitle={config.subtitle}
         title={config.title}
         typeLabel={config.typeLabel}

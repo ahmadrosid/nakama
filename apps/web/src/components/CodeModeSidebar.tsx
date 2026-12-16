@@ -3,10 +3,12 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@nakama/ui/tooltip";
 import { cn } from "@nakama/ui/utils";
 import { useQuery } from "@tanstack/react-query";
 import {
+  ArrowLeft01Icon,
   ArrowRight01Icon,
   CommandIcon,
   FilterHorizontalIcon,
   Message01Icon,
+  OptionIcon,
   PencilEdit02Icon,
   Search01Icon,
   SidebarLeftIcon,
@@ -23,6 +25,7 @@ import { buildChatPath } from "@/lib/chat-history";
 import { client, formatError } from "@/lib/client";
 import {
   isMacPlatform,
+  MODE_SHORTCUT_KEYS,
   useAppMode,
   useSelectedCodeProject,
 } from "@/lib/code-mode";
@@ -124,18 +127,31 @@ function CodeSessionList({ projectPath }: { projectPath: string }) {
 const SHORTCUT_KEY_CLASS =
   "flex h-4 min-w-4 items-center justify-center rounded-sm bg-background/20 px-1 font-sans text-2xs text-background";
 
-function ModeShortcutKeys() {
+/** Option+Cmd+arrow on a Mac, Ctrl+Alt+arrow elsewhere. */
+function ModeShortcutKeys({ mode }: { mode: "agent" | "code" }) {
+  const Arrow = mode === "agent" ? ArrowLeft01Icon : ArrowRight01Icon;
+
   return (
     <span className="flex items-center gap-0.5">
       <kbd className={SHORTCUT_KEY_CLASS} data-slot="kbd">
         {isMacPlatform() ? (
-          <CommandIcon aria-label="Command" className="size-3" />
+          <OptionIcon aria-label="Option" className="size-3" />
         ) : (
           "Ctrl"
         )}
       </kbd>
       <kbd className={SHORTCUT_KEY_CLASS} data-slot="kbd">
-        J
+        {isMacPlatform() ? (
+          <CommandIcon aria-label="Command" className="size-3" />
+        ) : (
+          "Alt"
+        )}
+      </kbd>
+      <kbd className={SHORTCUT_KEY_CLASS} data-slot="kbd">
+        <Arrow
+          aria-label={mode === "agent" ? "Left arrow" : "Right arrow"}
+          className="size-3"
+        />
       </kbd>
     </span>
   );
@@ -155,7 +171,7 @@ export function ModeSwitch() {
             <TooltipTrigger
               render={
                 <button
-                  aria-keyshortcuts={isMacPlatform() ? "Meta+J" : "Control+J"}
+                  aria-keyshortcuts={`${isMacPlatform() ? "Alt+Meta" : "Control+Alt"}+${MODE_SHORTCUT_KEYS[option.mode]}`}
                   aria-label={option.label}
                   aria-pressed={active}
                   className={cn(
@@ -177,7 +193,7 @@ export function ModeSwitch() {
             />
             <TooltipContent side="bottom" sideOffset={6}>
               {option.label}
-              {active ? null : <ModeShortcutKeys />}
+              {active ? null : <ModeShortcutKeys mode={option.mode} />}
             </TooltipContent>
           </Tooltip>
         );

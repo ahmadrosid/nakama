@@ -22,6 +22,7 @@ export type CreateMinimalHonoAppOverrides = {
   agent?: ServerOptions["agent"] | object;
   authService?: AuthService;
   automationService?: ServerOptions["automationService"] | object;
+  codeTerminals?: ServerOptions["codeTerminals"];
   composioService?: ServerOptions["composioService"];
   computerAuth?: ServerOptions["computerAuth"];
   databaseAdapter?: DatabaseAdapter;
@@ -75,6 +76,7 @@ export function createMinimalHonoApp(
     authService,
     automationService: (overrides.automationService ??
       {}) as ServerOptions["automationService"],
+    codeTerminals: overrides.codeTerminals,
     composioService: overrides.composioService,
     computerAuth: overrides.computerAuth,
     databaseAdapter,

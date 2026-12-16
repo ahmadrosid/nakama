@@ -51,6 +51,7 @@ export const queryKeys = {
   codePullRequests: (params: ListCodePullRequestsParams) =>
     ["codePullRequests", params] as const,
   codeSessions: (projectPath: string) => ["codeSessions", projectPath] as const,
+  codeTerminals: (sessionId: string) => ["codeTerminals", sessionId] as const,
   composio: {
     profileToolkits: (profileId: string) =>
       ["composio", "profiles", profileId] as const,
