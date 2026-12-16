@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   type AgentChatSession,
@@ -30,6 +32,8 @@ import type {
   ChatMessage,
   CheckProviderResponse,
   CloneProfileRequest,
+  CodingAgentId,
+  CodingAgentProviderSummary,
   CompactionResponse,
   ComposioSettingsResponse,
   ConfigureProviderRequest,
@@ -62,6 +66,7 @@ import type {
   KnowledgeBaseDuplicateAction,
   ListArtifactsOptions,
   ListArtifactsResponse,
+  ListCodingAgentProvidersResponse,
   ListKnowledgeBaseResponse,
   ListProfilesResponse,
   ListProvidersResponse,
@@ -148,6 +153,7 @@ import {
   buildThinkingProviderOptions,
   buildToolExecutionContext,
   buildUserContextStatus,
+  CODING_AGENT_LABELS,
   canReadOrgSharedSet,
   chatgptOAuthNeedsRefresh,
   cloudflareBaseUrlFromAccountId,
@@ -159,6 +165,8 @@ import {
   createSmtpSender,
   DEFAULT_THINKING_EFFORT,
   DEFAULT_THINKING_ENABLED,
+  defaultCodingAgentModelEfforts,
+  defaultCodingAgentModelIds,
   defaultOllamaBaseUrl,
   deleteArtifactFile,
   deleteAttachmentBytes,
@@ -176,6 +184,7 @@ import {
   isWritableSoulFileKey,
   listArtifacts,
   listTelegramAccessRequests,
+  loadCodingAgentProviders,
   loadComposioSettingsPublic,
   loadDiscordSettingsPublic,
   loadEmailConfig,
@@ -223,6 +232,8 @@ import {
   resolveCloudflareAccountInput,
   resolveDiscordApplicationId,
   resolveOllamaHostMode,
+  sanitizeCodingAgentModelEfforts,
+  saveCodingAgentProvider,
   saveDiscordConfig,
   saveEmailConfig,
   saveErrorTrackingDsn,
@@ -293,6 +304,7 @@ import {
   readApiKeyForInstance,
   resolveModelLimits,
 } from "../providers";
+import { listAcpAgentPresets } from "../providers/acp/acp-agent-presets";
 import {
   acpMcpServerFor,
   clearAcpToolAccess,
@@ -304,6 +316,7 @@ import {
   adoptAcpDraftSession,
   createAcpProvider,
   getAcpConfigOptions,
+  readAcpAgentModels,
   setAcpConfigOption,
   stopAcpSession,
 } from "../providers/acp/acp-provider";
@@ -5079,6 +5092,180 @@ export class AgentService {
     });
   }
 
+  /** Coding agents added as AI providers, with the launch command for this server. */
+  async listCodingAgentProviders(): Promise<ListCodingAgentProvidersResponse> {
+    const presets = listAcpAgentPresets();
+
+    return {
+      providers: (await loadCodingAgentProviders()).flatMap((record) => {
+        const preset = presets.find((entry) => entry.id === record.agent);
+
+        return preset
+          ? [
+              {
+                acpAgent: preset.agent,
+                agent: record.agent,
+                createdAt: record.createdAt,
+                enabledModelIds: record.enabledModelIds,
+                label: CODING_AGENT_LABELS[record.agent],
+                modelEfforts: record.modelEfforts,
+                models: record.models,
+              },
+            ]
+          : [];
+      }),
+    };
+  }
+
+  /** Starts the agent once to read its models, and stops it. Nothing is saved. */
+  async readCodingAgentModels(agent: CodingAgentId): Promise<{
+    acpAgent: CodingAgentProviderSummary["acpAgent"];
+    enabledModelIds: string[];
+    modelEfforts: Record<string, string>;
+    models: CodingAgentProviderSummary["models"];
+  }> {
+    const preset = listAcpAgentPresets().find((entry) => entry.id === agent);
+
+    if (!preset) {
+      throw new NakamaApiError("Unknown coding agent.", 400);
+    }
+
+    const label = CODING_AGENT_LABELS[agent];
+    let models: CodingAgentProviderSummary["models"];
+    let currentModelId: string | null;
+
+    // A private, empty folder: an agent reads project config (such as hooks)
+    // from its folder, and anyone on the host can write to the shared tmpdir.
+    const cwd = await mkdtemp(join(tmpdir(), "nakama-agent-models-"));
+
+    try {
+      ({ currentModelId, models } = await readAcpAgentModels(
+        preset.agent,
+        cwd
+      ));
+    } catch (error) {
+      throw new NakamaApiError(
+        `${label} did not start on this computer: ${error instanceof Error ? error.message : String(error)}`,
+        400
+      );
+    } finally {
+      await rm(cwd, { force: true, recursive: true });
+    }
+
+    if (models.length === 0) {
+      throw new NakamaApiError(`${label} did not list any models.`, 400);
+    }
+
+    return {
+      acpAgent: preset.agent,
+      enabledModelIds: defaultCodingAgentModelIds(models, currentModelId),
+      modelEfforts: defaultCodingAgentModelEfforts(models),
+      models,
+    };
+  }
+
+  /**
+   * Reads the agent's models again, then saves it with the models the admin
+   * turned on, in their order, or the newest ones. An agent that cannot start
+   * is not saved.
+   */
+  async createCodingAgentProvider(
+    agent: CodingAgentId,
+    choice: {
+      enabledModelIds?: string[];
+      modelEfforts?: Record<string, string>;
+    } = {}
+  ): Promise<CodingAgentProviderSummary> {
+    const existing = (await loadCodingAgentProviders()).some(
+      (entry) => entry.agent === agent
+    );
+
+    // A second add would drop the admin's saved models and efforts.
+    if (existing) {
+      throw new NakamaApiError(
+        `${CODING_AGENT_LABELS[agent]} is already added.`,
+        409
+      );
+    }
+
+    const read = await this.readCodingAgentModels(agent);
+
+    // Only ids the agent lists now: the request may come from an older read.
+    const enabled = choice.enabledModelIds
+      ? orderedCodingAgentModelIds(read.models, choice.enabledModelIds)
+      : read.enabledModelIds;
+
+    if (enabled.length === 0) {
+      throw new NakamaApiError("Turn on at least one model.", 400);
+    }
+
+    const record = {
+      agent,
+      createdAt: new Date().toISOString(),
+      enabledModelIds: enabled,
+      modelEfforts: sanitizeCodingAgentModelEfforts(
+        read.models,
+        choice.modelEfforts ?? {}
+      ),
+      models: read.models,
+    };
+
+    await saveCodingAgentProvider(agent, record);
+
+    return {
+      ...record,
+      acpAgent: read.acpAgent,
+      label: CODING_AGENT_LABELS[agent],
+    };
+  }
+
+  /** Sets which models the picker shows, their order and efforts. At least one stays on. */
+  async updateCodingAgentProvider(
+    agent: CodingAgentId,
+    choice: { enabledModelIds: string[]; modelEfforts?: Record<string, string> }
+  ): Promise<CodingAgentProviderSummary> {
+    const preset = listAcpAgentPresets().find((entry) => entry.id === agent);
+
+    const record = (await loadCodingAgentProviders()).find(
+      (entry) => entry.agent === agent
+    );
+
+    if (!(preset && record)) {
+      throw new NakamaApiError("Coding agent not found.", 404);
+    }
+
+    const enabled = orderedCodingAgentModelIds(
+      record.models,
+      choice.enabledModelIds
+    );
+
+    if (enabled.length === 0) {
+      throw new NakamaApiError("Turn on at least one model.", 400);
+    }
+
+    const updated = {
+      ...record,
+      enabledModelIds: enabled,
+      modelEfforts: sanitizeCodingAgentModelEfforts(
+        record.models,
+        choice.modelEfforts ?? record.modelEfforts
+      ),
+    };
+
+    await saveCodingAgentProvider(agent, updated);
+
+    return {
+      ...updated,
+      acpAgent: preset.agent,
+      label: CODING_AGENT_LABELS[agent],
+    };
+  }
+
+  /** Profiles that run this agent keep running it; only the provider entry goes. */
+  async deleteCodingAgentProvider(agent: CodingAgentId): Promise<void> {
+    await saveCodingAgentProvider(agent, null);
+  }
+
   private async unpublishProviderModels(
     providerId: string,
     instance?: ProviderInstance
@@ -8349,6 +8536,16 @@ const agentJsonValueSchema = z.json();
 const agentJsonRecordSchema = z.record(z.string(), agentJsonValueSchema);
 
 type AgentJsonRecord = z.infer<typeof agentJsonRecordSchema>;
+
+/** The requested ids the agent lists, in request order, each once. */
+function orderedCodingAgentModelIds(
+  models: CodingAgentProviderSummary["models"],
+  requested: string[]
+): string[] {
+  return [...new Set(requested)].filter((id) =>
+    models.some((model) => model.id === id)
+  );
+}
 
 function acpOptionsForProfile(
   profile: StoredProfileRecord,

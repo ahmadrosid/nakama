@@ -4,6 +4,7 @@ import {
   type AcpProviderOptions,
   createAcpProvider,
   getAcpConfigOptions,
+  readAcpAgentModels,
   setAcpConfigOption,
   stopAcpSession,
 } from "./acp-provider";
@@ -73,5 +74,36 @@ describe("ACP agent settings", () => {
     });
 
     expect(result.content).toBe("fake: Be brief.\n\nfirst");
+  });
+});
+
+describe("readAcpAgentModels", () => {
+  test("returns the models the agent lists", async () => {
+    const models = await readAcpAgentModels(
+      { args: [FAKE_AGENT], command: "bun" },
+      process.cwd()
+    );
+
+    const efforts = [
+      { id: "low", name: "Low" },
+      { id: "high", name: "High" },
+    ];
+
+    expect(models).toEqual({
+      currentModelId: "fake-fast",
+      models: [
+        { efforts, id: "fake-fast", name: "Fast" },
+        { efforts, id: "fake-smart", name: "Smart" },
+      ],
+    });
+  });
+
+  test("fails when the agent cannot start", async () => {
+    await expect(
+      readAcpAgentModels(
+        { args: [], command: "nakama-missing-agent-binary" },
+        process.cwd()
+      )
+    ).rejects.toThrow();
   });
 });

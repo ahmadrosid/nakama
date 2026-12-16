@@ -20,6 +20,7 @@ import {
   useState,
 } from "react";
 import { PromptInputProvider } from "@/components/ai-elements/prompt-input";
+import { CodeTerminalButton } from "@/components/CodeModeTerminal";
 import { ArtifactStreamingPanelBridge } from "@/components/chat/artifact-streaming-panel-bridge";
 import { BrowserLiveViewPanelBridge } from "@/components/chat/browser-live-view-panel-bridge";
 import { ChatCognitoControl } from "@/components/chat/chat-cognito-control";
@@ -501,6 +502,10 @@ function ChatConversation({
               actions={
                 <>
                   {cognitoToggle}
+                  <CodeTerminalButton
+                    channel={sessionChannel}
+                    sessionId={session.id}
+                  />
                   <ChatStatusButton />
                 </>
               }

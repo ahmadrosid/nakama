@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import * as acp from "@agentclientprotocol/sdk";
 import type {
   AcpAgentConfig,
@@ -16,6 +17,7 @@ import {
 import { isEditInsideFolder } from "./acp-edit-policy";
 import { isNakamaToolPermission, moveAcpToolAccess } from "./acp-mcp-tools";
 import { createAcpUpdateMapper } from "./acp-session-events";
+import { toAcpSessionSettings } from "./acp-session-settings";
 
 const IDLE_TIMEOUT_MS = 10 * 60 * 1000;
 
@@ -132,6 +134,114 @@ export async function getAcpConfigOptions(
   const live = await ensureSession(options);
 
   return live.configOptions;
+}
+
+const MODEL_READ_TIMEOUT_MS = 60_000;
+
+const MODEL_SWITCH_TIMEOUT_MS = 20_000;
+
+/**
+ * Starts the agent once to read the models it offers, then stops it. A coding
+ * agent provider keeps this list, so the model picker does not start an agent.
+ */
+interface AcpAgentModel {
+  /** The reasoning effort levels the agent offers with this model; empty when none. */
+  efforts: Array<{ id: string; name: string }>;
+  id: string;
+  name: string;
+}
+
+export interface AcpAgentModelList {
+  /** The model the agent starts on by itself, when it names one. */
+  currentModelId: string | null;
+  models: AcpAgentModel[];
+}
+
+export async function readAcpAgentModels(
+  agent: AcpAgentConfig,
+  cwd: string
+): Promise<AcpAgentModelList> {
+  const options = { agent, cwd, sessionKey: `models:${randomUUID()}` };
+
+  try {
+    return await listModelsWithEfforts(options);
+  } finally {
+    stopAcpSession(options.sessionKey);
+  }
+}
+
+/**
+ * Each step gets its own deadline: an agent with many models takes many
+ * steps. A step that ends after its deadline stops the agent it started.
+ */
+async function withStepDeadline<T>(
+  step: Promise<T>,
+  ms: number,
+  message: string,
+  sessionKey: string
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  try {
+    return await Promise.race([
+      step,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          const stop = () => stopAcpSession(sessionKey);
+          void step.then(stop, stop);
+          reject(new Error(message));
+        }, ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Each model's effort levels: the agent may offer other levels per model. */
+async function listModelsWithEfforts(
+  options: AcpProviderOptions
+): Promise<AcpAgentModelList> {
+  const configOptions = await withStepDeadline(
+    getAcpConfigOptions(options),
+    MODEL_READ_TIMEOUT_MS,
+    "The agent did not start in 60 seconds.",
+    options.sessionKey
+  );
+
+  const model = toAcpSessionSettings(configOptions).find(
+    (setting) => setting.category === "model"
+  );
+
+  const models: AcpAgentModel[] = [];
+
+  for (const option of model?.options ?? []) {
+    const current =
+      model && option.value !== model.currentValue
+        ? await withStepDeadline(
+            setAcpConfigOption(options, model.id, option.value),
+            MODEL_SWITCH_TIMEOUT_MS,
+            `The agent did not switch to ${option.name} in 20 seconds.`,
+            options.sessionKey
+          )
+        : configOptions;
+
+    const effort = toAcpSessionSettings(current).find(
+      (setting) => setting.category === "thought_level"
+    );
+
+    models.push({
+      efforts:
+        effort?.options.map((entry) => ({
+          id: entry.value,
+          name: entry.name,
+        })) ?? [],
+      id: option.value,
+      name: option.name,
+    });
+  }
+
+  return { currentModelId: model?.currentValue ?? null, models };
 }
 
 /** Changes one agent setting, such as the model, for the rest of this chat. */

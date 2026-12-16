@@ -116,6 +116,19 @@ export function isMacPlatform(): boolean {
   return navigator.userAgent.includes("Mac");
 }
 
+/** Option+Cmd (Ctrl+Alt off a Mac) plus an arrow picks a mode. */
+export const MODE_SHORTCUT_KEYS = {
+  agent: "ArrowLeft",
+  code: "ArrowRight",
+} as const;
+
+/** True for the platform's primary key alone: Cmd on a Mac, Ctrl elsewhere. */
+export function isPrimaryKey(event: KeyboardEvent): boolean {
+  return isMacPlatform()
+    ? event.metaKey && !event.ctrlKey
+    : event.ctrlKey && !event.metaKey;
+}
+
 export function useModeShortcut() {
   useEffect(() => {
     if (!isCodeModeAvailable()) {
@@ -123,23 +136,27 @@ export function useModeShortcut() {
     }
 
     const onKeyDown = (event: KeyboardEvent) => {
-      const primary = isMacPlatform()
-        ? event.metaKey && !event.ctrlKey
-        : event.ctrlKey && !event.metaKey;
-
       // An editor or field that handles the key itself calls preventDefault.
       if (
         event.defaultPrevented ||
-        event.key.toLowerCase() !== "j" ||
-        !primary ||
-        event.altKey ||
+        !isPrimaryKey(event) ||
+        !event.altKey ||
         event.shiftKey
       ) {
         return;
       }
 
-      event.preventDefault();
-      setAppMode(readAppMode() === "code" ? "agent" : "code");
+      const mode =
+        event.key === MODE_SHORTCUT_KEYS.agent
+          ? "agent"
+          : event.key === MODE_SHORTCUT_KEYS.code
+            ? "code"
+            : null;
+
+      if (mode) {
+        event.preventDefault();
+        setAppMode(mode);
+      }
     };
 
     window.addEventListener("keydown", onKeyDown);

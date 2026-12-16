@@ -225,31 +225,43 @@ describe("createDiscordOutboundAdapter", () => {
     });
   });
 
-  test("stops the loop on the first 403 or 429", async () => {
+  test("keeps sending DMs to the other users after one fails", async () => {
     await withDiscordConfig(
-      "bot_token=test-bot-token\npaired_user_ids=111111111111111111,222222222222222222\n",
+      "bot_token=test-bot-token\npaired_user_ids=111111111111111111,222222222222222222,333333333333333333\n",
       async () => {
-        const urls: string[] = [];
+        const sentTo: string[] = [];
 
         const adapter = createDiscordOutboundAdapter({
-          fetchImpl: asTestFetch(async (input) => {
-            urls.push(String(input));
+          fetchImpl: asTestFetch(async (input, init) => {
+            const url = String(input);
 
-            if (String(input).endsWith("/users/@me/channels")) {
-              return Response.json({ id: "dm-1" });
+            if (url.endsWith("/users/@me/channels")) {
+              const body = parseJsonObject(String(init?.body));
+
+              return Response.json({ id: `dm-${String(body.recipient_id)}` });
             }
 
-            return new Response("missing access", { status: 403 });
+            if (url.includes("dm-111111111111111111")) {
+              return Response.json(
+                { code: 50_007, message: "Cannot send messages to this user" },
+                { status: 403 }
+              );
+            }
+
+            sentTo.push(url);
+
+            return new Response("{}", { status: 200 });
           }),
         });
 
-        const result = await adapter.send({ ...owner, text: "hello" });
+        const result = await adapter.send({ ...owner, text: "report" });
+
         expect(result.ok).toBe(false);
         expect(result.error).toContain("403");
-        expect(urls.filter((url) => url.includes("/messages"))).toHaveLength(1);
-        expect(
-          urls.filter((url) => url.includes("/users/@me/channels"))
-        ).toHaveLength(1);
+        expect(sentTo).toEqual([
+          "https://discord.com/api/v10/channels/dm-222222222222222222/messages",
+          "https://discord.com/api/v10/channels/dm-333333333333333333/messages",
+        ]);
       }
     );
   });

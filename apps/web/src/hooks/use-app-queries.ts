@@ -1,9 +1,12 @@
 import type {
+  CodingAgentId,
+  CreateCodingAgentProviderRequest,
   SendEmailTestRequest,
   StartTelegramPairingRequest,
   TelegramPairingStartResponse,
   TelegramPairingStatusResponse,
   ThinkingEffort,
+  UpdateCodingAgentProviderRequest,
   UpdateDiscordSettingsRequest,
   UpdateEmailSettingsRequest,
   UpdateErrorTrackingSettingsRequest,
@@ -900,6 +903,73 @@ export function useDeleteProviderMutation() {
     mutationFn: (providerId: string) => client.deleteProvider(providerId),
     onSuccess: async () => {
       await invalidateProviderQueries(queryClient);
+    },
+  });
+}
+
+/** Platform admins only: the server refuses everyone else. */
+export function useCodingAgentProvidersQuery(options?: { enabled?: boolean }) {
+  return useQuery({
+    enabled: options?.enabled ?? true,
+    queryFn: async () => (await client.listCodingAgentProviders()).providers,
+    queryKey: queryKeys.codingAgentProviders,
+    staleTime: defaultStaleTime,
+  });
+}
+
+/** Starts the agent on the server to list its models; nothing is saved. */
+export function useCodingAgentModelsQuery(agent: CodingAgentId | null) {
+  return useQuery({
+    enabled: agent !== null,
+    queryFn: async () => {
+      if (!agent) {
+        throw new Error("No coding agent picked.");
+      }
+
+      return client.readCodingAgentModels(agent);
+    },
+    queryKey: queryKeys.codingAgentModels(agent),
+    // A failed start (not installed) shows its error; a retry starts it again.
+    retry: false,
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function useCreateCodingAgentProviderMutation() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (request: CreateCodingAgentProviderRequest) =>
+      client.createCodingAgentProvider(request),
+    onSuccess: async () => {
+      await invalidateQueries(queryClient, queryKeys.codingAgentProviders);
+    },
+  });
+}
+
+export function useUpdateCodingAgentProviderMutation() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      agent,
+      ...request
+    }: UpdateCodingAgentProviderRequest & { agent: CodingAgentId }) =>
+      client.updateCodingAgentProvider(agent, request),
+    onSuccess: async () => {
+      await invalidateQueries(queryClient, queryKeys.codingAgentProviders);
+    },
+  });
+}
+
+export function useDeleteCodingAgentProviderMutation() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (agent: CodingAgentId) =>
+      client.deleteCodingAgentProvider(agent),
+    onSuccess: async () => {
+      await invalidateQueries(queryClient, queryKeys.codingAgentProviders);
     },
   });
 }
