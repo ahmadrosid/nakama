@@ -844,6 +844,8 @@ export function registerSessionRoutes(
       return errorResponse("Session not found", 404);
     }
 
+    options.codeTerminals?.closeSession(sessionId);
+
     return new Response(null, { status: 204 });
   });
 

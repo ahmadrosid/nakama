@@ -31,6 +31,15 @@ export const INSTALLATION_AUDIT_ROUTES: ReadonlyArray<
     ["code_project.remove", "code_project", null, null],
   ],
   ["POST /v1/code/sessions", ["session.create", "session"]],
+  // Desktop Code mode: starts or ends a shell on this computer.
+  [
+    "POST /v1/code/sessions/:sessionId/terminals",
+    ["code_terminal.create", "session", ":sessionId"],
+  ],
+  [
+    "DELETE /v1/code/sessions/:sessionId/terminals/:terminalId",
+    ["code_terminal.close", "session", ":sessionId"],
+  ],
   [
     "PUT /v1/system/web-public-url",
     ["system.update", "installation", null, null],

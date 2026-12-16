@@ -23,6 +23,8 @@ interface AttachmentDetailPanelProps {
   onResizeEnd?: (width: number) => void;
   onWidthChange: (width: number) => void;
   resizable?: boolean;
+  /** False when the content draws its own header row, such as tabs. */
+  showHeader?: boolean;
   subtitle?: string | null;
   title: string;
   typeLabel?: string | null;
@@ -37,6 +39,7 @@ export function AttachmentDetailPanel({
   children,
   headerActions,
   headerClassName,
+  showHeader = true,
   bodyClassName,
   resizable = true,
   fullscreen = false,
@@ -146,42 +149,46 @@ export function AttachmentDetailPanel({
         />
       ) : null}
       <div className="@container relative flex min-h-0 flex-1 flex-col">
-        <div
-          className={cn(
-            "h-12 shrink-0 items-center gap-3 border-border border-b px-4",
-            leading ? "grid grid-cols-[1fr_auto_1fr]" : "flex justify-between",
-            headerClassName
-          )}
-        >
-          <div className="flex min-w-0 flex-1 items-center gap-2">
-            <div className="min-w-0">
-              <h2 className="truncate font-medium text-sm">{title}</h2>
-              {leading ? null : subtitle ? (
-                <p className="mt-0.5 truncate text-muted-foreground text-xs">
-                  {subtitle}
-                </p>
+        {showHeader ? (
+          <div
+            className={cn(
+              "h-12 shrink-0 items-center gap-3 border-border border-b px-4",
+              leading
+                ? "grid grid-cols-[1fr_auto_1fr]"
+                : "flex justify-between",
+              headerClassName
+            )}
+          >
+            <div className="flex min-w-0 flex-1 items-center gap-2">
+              <div className="min-w-0">
+                <h2 className="truncate font-medium text-sm">{title}</h2>
+                {leading ? null : subtitle ? (
+                  <p className="mt-0.5 truncate text-muted-foreground text-xs">
+                    {subtitle}
+                  </p>
+                ) : null}
+              </div>
+              {typeLabel ? (
+                <span className="@lg:inline hidden shrink-0 rounded border border-border px-1.5 font-medium text-[11px] text-muted-foreground uppercase tracking-wide">
+                  {typeLabel}
+                </span>
               ) : null}
             </div>
-            {typeLabel ? (
-              <span className="@lg:inline hidden shrink-0 rounded border border-border px-1.5 font-medium text-[11px] text-muted-foreground uppercase tracking-wide">
-                {typeLabel}
-              </span>
-            ) : null}
+            {leading}
+            <div className="flex shrink-0 items-center justify-end gap-1">
+              {headerActions}
+              <Button
+                aria-label="Close attachment panel"
+                onClick={onClose}
+                size="icon-sm"
+                type="button"
+                variant="ghost"
+              >
+                <Cancel01Icon className="size-4" />
+              </Button>
+            </div>
           </div>
-          {leading}
-          <div className="flex shrink-0 items-center justify-end gap-1">
-            {headerActions}
-            <Button
-              aria-label="Close attachment panel"
-              onClick={onClose}
-              size="icon-sm"
-              type="button"
-              variant="ghost"
-            >
-              <Cancel01Icon className="size-4" />
-            </Button>
-          </div>
-        </div>
+        ) : null}
         <div
           className={cn("min-h-0 flex-1 overflow-y-auto p-4", bodyClassName)}
         >

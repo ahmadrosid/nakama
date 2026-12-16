@@ -500,6 +500,21 @@ export interface CodeSessionDiffResponse {
   diff: string;
 }
 
+/** A shell in the Code mode Terminal tab, in its chat's project folder. */
+export interface CodeTerminal {
+  cols: number;
+  /** Null while the shell runs. */
+  exitCode: number | null;
+  id: string;
+  rows: number;
+  /** The shell's name, such as `zsh`. */
+  title: string;
+}
+
+export interface CodeTerminalsResponse {
+  terminals: CodeTerminal[];
+}
+
 export interface CreateCodeSessionResponse {
   /** The profile the chat runs on: the chat page's route needs it. */
   profileId: string;
