@@ -9,15 +9,11 @@ import {
   Tick02Icon,
 } from "hugeicons-react";
 import { createContext, type ReactNode, use, useEffect, useState } from "react";
-import type { CustomRenderer, CustomRendererProps } from "streamdown";
-import {
-  followTerminal,
-  showTerminalPanel,
-  type TerminalSink,
-} from "@/components/CodeModeTerminal";
-import { useChatAttachmentPanel } from "@/context/use-chat-attachment-panel";
+import type { CustomRendererProps } from "streamdown";
+import { useShowTerminalPanel } from "@/components/CodeModeTerminal";
 import { client, formatError } from "@/lib/client";
 import { isCodeModeAvailable } from "@/lib/code-mode";
+import { followTerminal, type TerminalSink } from "@/lib/code-terminal-socket";
 import { queryKeys } from "@/lib/query-keys";
 
 /** The Code mode chat whose shell commands can run in place, or null. */
@@ -41,6 +37,20 @@ export function CodeRunProvider({
       : null;
 
   return <CodeRunContext value={runnable}>{children}</CodeRunContext>;
+}
+
+/** The message a code block is in, so each reply keeps its own runs. */
+const CodeRunMessageContext = createContext<string | null>(null);
+
+/** Marks the shell code blocks inside as part of message `id`. */
+export function CodeRunMessage({
+  children,
+  id,
+}: {
+  children: ReactNode;
+  id: string;
+}) {
+  return <CodeRunMessageContext value={id}>{children}</CodeRunMessageContext>;
 }
 
 /** True inside a chat whose shell code blocks can run. */
@@ -97,12 +107,18 @@ function rememberRun(key: string, terminalId: string) {
   }
 }
 
-function runKey(sessionId: string, command: string) {
-  return `${sessionId}\n${command}`;
+function runKey(sessionId: string, messageId: string | null, command: string) {
+  return `${sessionId}\n${messageId ?? ""}\n${command}`;
 }
+
+// Control, bidi and zero-width characters, which a reader cannot see but a
+// shell runs. A block with one gets no Run button.
+const HIDDEN_CHARACTER =
+  /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\ufeff]/;
 
 /** Shows the output of the terminal `terminalId` as plain text. */
 function useRunOutput(sessionId: string, terminalId: string | null) {
+  const queryClient = useQueryClient();
   const [output, setOutput] = useState("");
 
   useEffect(() => {
@@ -121,18 +137,28 @@ function useRunOutput(sessionId: string, terminalId: string | null) {
       onResize: () => ({ dispose: () => undefined }),
       rows: RUN_ROWS,
       write: (data) => {
-        text = (text + decoder.decode(data, { stream: true })).slice(
-          -RUN_OUTPUT_LIMIT
-        );
+        text += decoder.decode(data, { stream: true });
+
+        // Cut at a line break, so no escape sequence is cut in two.
+        if (text.length > RUN_OUTPUT_LIMIT) {
+          const kept = text.slice(-RUN_OUTPUT_LIMIT);
+          text = kept.slice(kept.indexOf("\n") + 1);
+        }
+
         setOutput(text);
       },
     };
 
     // The first viewer's size starts the command.
-    const follow = followTerminal(sessionId, terminalId, sink, () => undefined);
+    // On exit, read the list again, so the block offers Run again.
+    const follow = followTerminal(sessionId, terminalId, sink, () => {
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.codeTerminals(sessionId),
+      });
+    });
 
     return () => follow.stop();
-  }, [sessionId, terminalId]);
+  }, [queryClient, sessionId, terminalId]);
 
   return runOutputLines(output);
 }
@@ -178,15 +204,33 @@ function CopyCommandButton({ text }: { text: string }) {
 }
 
 /**
+ * The terminal `terminalId` of the chat, or undefined once it is closed: a
+ * closed terminal took its output with it, so the block can run again.
+ */
+function useRunTerminal(sessionId: string | null, terminalId: string | null) {
+  const terminals = useQuery({
+    enabled: Boolean(sessionId && terminalId),
+    queryFn: () => client.listCodeTerminals(sessionId ?? ""),
+    queryKey: queryKeys.codeTerminals(sessionId ?? ""),
+  });
+
+  return terminalId === null
+    ? undefined
+    : terminals.data?.terminals.find((terminal) => terminal.id === terminalId);
+}
+
+/**
  * A shell code block in a Code mode chat. Run starts the command in a new
  * terminal in the project folder and shows its last output lines here.
  */
-function CodeRunBlock({ code, isIncomplete }: CustomRendererProps) {
+export function CodeRunBlock({ code, isIncomplete }: CustomRendererProps) {
   const sessionId = use(CodeRunContext);
-  const panel = useChatAttachmentPanel();
+  const messageId = use(CodeRunMessageContext);
+  const showPanel = useShowTerminalPanel(sessionId ?? "");
   const queryClient = useQueryClient();
   const command = code.trim();
-  const key = sessionId ? runKey(sessionId, command) : "";
+  const key = sessionId ? runKey(sessionId, messageId, command) : "";
+  const runnable = !(isIncomplete || HIDDEN_CHARACTER.test(command));
 
   const [terminalId, setTerminalId] = useState<string | null>(
     () => runTerminals.get(key) ?? null
@@ -201,7 +245,7 @@ function CodeRunBlock({ code, isIncomplete }: CustomRendererProps) {
       }),
     onError: (error) => toast(formatError(error)),
     onSuccess: async (terminal, target) => {
-      rememberRun(runKey(target, command), terminal.id);
+      rememberRun(runKey(target, messageId, command), terminal.id);
       // Refresh the list first, so the block does not show Run again.
       await queryClient.invalidateQueries({
         queryKey: queryKeys.codeTerminals(target),
@@ -210,17 +254,9 @@ function CodeRunBlock({ code, isIncomplete }: CustomRendererProps) {
     },
   });
 
-  // A closed terminal took its output with it, so the block can run again.
-  const terminals = useQuery({
-    enabled: Boolean(sessionId && terminalId),
-    queryFn: () => client.listCodeTerminals(sessionId ?? ""),
-    queryKey: queryKeys.codeTerminals(sessionId ?? ""),
-  });
-
-  const live =
-    terminalId !== null &&
-    terminals.data?.terminals.some((terminal) => terminal.id === terminalId) ===
-      true;
+  const entry = useRunTerminal(sessionId, terminalId);
+  const live = entry !== undefined;
+  const running = entry?.exitCode === null;
 
   const lines = useRunOutput(sessionId ?? "", live ? terminalId : null);
 
@@ -234,15 +270,16 @@ function CodeRunBlock({ code, isIncomplete }: CustomRendererProps) {
           <Button
             aria-label="Open in terminal"
             className="text-muted-foreground"
-            onClick={() => showTerminalPanel(panel.show, sessionId, terminalId)}
+            onClick={() => showPanel(entry.id)}
             size="icon-sm"
             variant="ghost"
           >
             <ComputerTerminal01Icon aria-hidden className="size-3.5" />
           </Button>
-        ) : (
+        ) : null}
+        {running ? null : (
           <>
-            {sessionId && !isIncomplete ? (
+            {sessionId && runnable ? (
               <Button
                 aria-label="Run command"
                 disabled={run.isPending}
@@ -265,9 +302,3 @@ function CodeRunBlock({ code, isIncomplete }: CustomRendererProps) {
     </div>
   );
 }
-
-/** Streamdown renderer for shell code blocks in a Code mode chat. */
-export const codeRunRenderer: CustomRenderer = {
-  component: CodeRunBlock,
-  language: ["bash", "sh", "shell", "zsh"],
-};

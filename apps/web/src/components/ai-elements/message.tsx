@@ -15,10 +15,7 @@ import {
 import { ExternalLinkSafetyModal } from "@/components/ai-elements/external-link-safety-modal";
 import { createLazyMermaidPlugin } from "@/components/ai-elements/lazy-mermaid-plugin";
 import { MarkdownA } from "@/components/ai-elements/markdown-a";
-import {
-  codeRunRenderer,
-  useCodeRunEnabled,
-} from "@/components/CodeModeRunBlock";
+import { CodeRunBlock, useCodeRunEnabled } from "@/components/CodeModeRunBlock";
 import { useTheme } from "@/context/use-theme";
 import type { UIMessage } from "@/lib/ai-ui-types";
 
@@ -95,7 +92,12 @@ const lazyMermaidPlugin = createLazyMermaidPlugin(
 const streamdownPlugins = { cjk, code, math, mermaid: lazyMermaidPlugin };
 
 /** In a Code mode chat, shell code blocks get a Run button. */
-const codeRunPlugins = { ...streamdownPlugins, renderers: [codeRunRenderer] };
+const codeRunPlugins = {
+  ...streamdownPlugins,
+  renderers: [
+    { component: CodeRunBlock, language: ["bash", "sh", "shell", "zsh"] },
+  ],
+};
 
 function renderExternalLinkSafetyModal(props: LinkSafetyModalProps) {
   return <ExternalLinkSafetyModal {...props} />;

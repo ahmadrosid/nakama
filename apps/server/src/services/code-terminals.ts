@@ -72,10 +72,14 @@ function clampSize(
  * show, so on Windows the command is typed in, as a person would.
  */
 function windowsRunKeys(run: string): string {
-  const exit =
-    "$nakamaOk = $?; exit $(if ($LASTEXITCODE) { $LASTEXITCODE } elseif ($nakamaOk) { 0 } else { 1 })";
+  // `$?` says if the last command worked. Only a native command sets
+  // `$LASTEXITCODE`, so reset it first: an earlier failure must not count.
+  const reset = "$global:LASTEXITCODE = 0";
 
-  return `${run.replace(/\r?\n/g, "\r")}\r${exit}\r`;
+  const exit =
+    "$nakamaOk = $?; exit $(if ($nakamaOk) { 0 } elseif ($LASTEXITCODE) { $LASTEXITCODE } else { 1 })";
+
+  return `${reset}\r${run.replace(/\r?\n/g, "\r")}\r${exit}\r`;
 }
 
 /** The user's shell, or that shell running `run` once and then ending. */
@@ -130,7 +134,8 @@ export class CodeTerminalService {
 
   /**
    * A shell, or with `run` a shell that runs that one command. At the cap, the
-   * oldest terminal that already ended makes room. Null when all still run.
+   * oldest terminal of this chat that already ended makes room. Null when
+   * there is none: another chat keeps the output of its ended terminals.
    */
   create(
     sessionId: string,
@@ -139,14 +144,15 @@ export class CodeTerminalService {
   ): CodeTerminal | null {
     if (this.terminals.size >= MAX_TERMINALS) {
       const ended = [...this.terminals.values()].find(
-        (terminal) => terminal.exitCode !== null
+        (terminal) =>
+          terminal.sessionId === sessionId && terminal.exitCode !== null
       );
 
       if (!ended) {
         return null;
       }
 
-      this.close(ended.sessionId, ended.id);
+      this.close(sessionId, ended.id);
     }
 
     const run = options.run ?? null;
@@ -171,12 +177,18 @@ export class CodeTerminalService {
 
     this.terminals.set(terminal.id, terminal);
 
+    // A command starts now, at the size it asked for. If it waited for a
+    // viewer that never comes, it would hold a slot that it never frees.
+    if (run) {
+      this.spawn(terminal);
+    }
+
     return toInfo(terminal);
   }
 
   /**
-   * Starts the shell at the first viewer's size. A shell started at a guessed
-   * size draws its first prompt for the wrong width.
+   * Starts a plain shell at the first viewer's size. A shell started at a
+   * guessed size draws its first prompt for the wrong width.
    */
   private spawn(terminal: LiveTerminal): void {
     const proc = Bun.spawn(terminal.command, {

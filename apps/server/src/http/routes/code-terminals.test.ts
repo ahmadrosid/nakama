@@ -200,30 +200,93 @@ describe("code terminals", () => {
     }
   });
 
-  test("a terminal that ended makes room at the cap", async () => {
-    const { call, connect, createTerminal, server, sessionId } =
+  /** Ids and exit codes of a chat's terminals. */
+  const terminalListSchema = z.object({
+    terminals: z.array(
+      z.object({ exitCode: z.number().nullable(), id: z.string() })
+    ),
+  });
+
+  test("a command runs with no viewer, and once ended makes room at the cap", async () => {
+    const { call, createTerminal, server, sessionId } =
       await terminalScenario();
 
+    const list = async () =>
+      terminalListSchema.parse(
+        await (await call(`/v1/code/sessions/${sessionId}/terminals`)).json()
+      ).terminals;
+
     try {
+      // No viewer connects: the command still starts and ends.
       const ended = await createTerminal("exit 0");
-      const viewer = connect(ended.id);
-      await viewer.opened;
-      viewer.socket.send(JSON.stringify({ resize: [80, 24] }));
-      await waitFor(() => viewer.state.controls.length > 1, "exit");
-      viewer.socket.close();
+
+      let exitCode: number | null = null;
+
+      for (let tries = 0; tries < 100 && exitCode === null; tries++) {
+        await Bun.sleep(20);
+        exitCode =
+          (await list()).find((terminal) => terminal.id === ended.id)
+            ?.exitCode ?? null;
+      }
+
+      expect(exitCode).toBe(0);
 
       for (let index = 0; index < 8; index += 1) {
         await createTerminal();
       }
 
-      const list = await call(`/v1/code/sessions/${sessionId}/terminals`);
-
-      const { terminals } = z
-        .object({ terminals: z.array(z.object({ id: z.string() })) })
-        .parse(await list.json());
-
+      const terminals = await list();
       expect(terminals).toHaveLength(8);
       expect(terminals.map((terminal) => terminal.id)).not.toContain(ended.id);
+    } finally {
+      server.stop(true);
+    }
+  });
+
+  test("the cap does not close an ended terminal of another chat", async () => {
+    const scenarioParts = await terminalScenario();
+    const { call, createTerminal, folder, server, sessionId } = scenarioParts;
+
+    try {
+      const otherId = await scenarioParts.createCodeSession(folder);
+
+      const created = await call(
+        `/v1/code/sessions/${otherId}/terminals`,
+        "POST",
+        { command: "exit 0" }
+      );
+
+      expect(created.status).toBe(201);
+
+      const ended = z.object({ id: z.string() }).parse(await created.json());
+
+      const otherList = async () =>
+        terminalListSchema.parse(
+          await (await call(`/v1/code/sessions/${otherId}/terminals`)).json()
+        ).terminals;
+
+      for (let tries = 0; tries < 100; tries++) {
+        if ((await otherList())[0]?.exitCode !== null) {
+          break;
+        }
+
+        await Bun.sleep(20);
+      }
+
+      for (let index = 0; index < 7; index += 1) {
+        await createTerminal();
+      }
+
+      const full = await call(
+        `/v1/code/sessions/${sessionId}/terminals`,
+        "POST",
+        { cols: 80, rows: 24 }
+      );
+
+      expect(full.status).not.toBe(201);
+      expect((await otherList()).map((terminal) => terminal.id)).toEqual([
+        ended.id,
+      ]);
     } finally {
       server.stop(true);
     }
