@@ -206,4 +206,34 @@ describe("createTelegramOutboundAdapter", () => {
       });
     });
   });
+
+  test("keeps sending to the other chats after one chat fails", async () => {
+    await useTempHome(async () => {
+      const calls: JsonObject[] = [];
+
+      const adapter = createTelegramOutboundAdapter({
+        fetchImpl: asTestFetch(async (_input, init) => {
+          const body = parseJsonObject(String(init?.body));
+          calls.push(body);
+
+          return body.chat_id === 1001
+            ? new Response("Forbidden: bot was blocked by the user", {
+                status: 403,
+              })
+            : new Response("ok", { status: 200 });
+        }),
+      });
+
+      await expect(
+        adapter.send({ ...owner, chatIds: [1001, 1002, 1003], text: "report" })
+      ).resolves.toEqual({
+        error:
+          "Telegram API error (403): Forbidden: bot was blocked by the user",
+        ok: false,
+      });
+
+      expect(calls).toContainEqual({ chat_id: 1002, text: "report" });
+      expect(calls).toContainEqual({ chat_id: 1003, text: "report" });
+    });
+  });
 });
