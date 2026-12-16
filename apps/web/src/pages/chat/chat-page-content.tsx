@@ -20,6 +20,10 @@ import {
   useState,
 } from "react";
 import { PromptInputProvider } from "@/components/ai-elements/prompt-input";
+import {
+  CodeChangesCard,
+  CodeChangesControl,
+} from "@/components/CodeModeChanges";
 import { CodeRunProvider } from "@/components/CodeModeRunBlock";
 import { CodeTerminalButton } from "@/components/CodeModeTerminal";
 import { ArtifactStreamingPanelBridge } from "@/components/chat/artifact-streaming-panel-bridge";
@@ -58,6 +62,7 @@ import {
   ChatPageColumn,
   ChatSessionBar,
   ChatWelcome,
+  NewChatTopBar,
 } from "@/pages/chat/chat-page-layout";
 import {
   ChatStatusArtifactOpener,
@@ -459,6 +464,14 @@ function ChatConversation({
   const rememberId = session && !cognito ? session.id : undefined;
   const modelLabel = renderModelLabel(currentModelSelection);
 
+  // A new element each render would render every turn again.
+  const changesCard = useMemo(
+    () => (
+      <CodeChangesCard busy={busy} channel={sessionChannel} session={session} />
+    ),
+    [busy, session, sessionChannel]
+  );
+
   const statusData = useMemo(
     () => ({
       busy,
@@ -503,6 +516,11 @@ function ChatConversation({
               actions={
                 <>
                   {cognitoToggle}
+                  <CodeChangesControl
+                    busy={busy}
+                    channel={sessionChannel}
+                    sessionId={session.id}
+                  />
                   <CodeTerminalButton
                     channel={sessionChannel}
                     sessionId={session.id}
@@ -528,6 +546,7 @@ function ChatConversation({
                   actionsDisabled={busy || readOnlySession}
                   branchingMessageId={branchingMessageId}
                   contentClassName="mx-auto w-full max-w-3xl px-4"
+                  lastWorkFooter={changesCard}
                   messages={messages}
                   modelLabel={
                     currentModelSelection
@@ -637,15 +656,4 @@ function useChatCaseDraft(
       : null;
 
   return { caseTarget, openCase, setCaseDraft };
-}
-
-function NewChatTopBar({ toggle }: { toggle: ReactNode }) {
-  return (
-    <div className="flex h-12 shrink-0 items-center border-border/50 border-b bg-background px-4 max-sm:hidden">
-      <h1 className="truncate px-2 font-semibold text-[15px] tracking-tight">
-        New chat
-      </h1>
-      {toggle ? <div className="ml-auto">{toggle}</div> : null}
-    </div>
-  );
 }

@@ -501,3 +501,15 @@ export function ChatSessionBar({
     </div>
   );
 }
+
+/** The title row of a chat with no messages yet. */
+export function NewChatTopBar({ toggle }: { toggle: ReactNode }) {
+  return (
+    <div className="flex h-12 shrink-0 items-center border-border/50 border-b bg-background px-4 max-sm:hidden">
+      <h1 className="truncate px-2 font-semibold text-[15px] tracking-tight">
+        New chat
+      </h1>
+      {toggle ? <div className="ml-auto">{toggle}</div> : null}
+    </div>
+  );
+}
