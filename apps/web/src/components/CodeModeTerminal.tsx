@@ -391,7 +391,12 @@ function TerminalView({
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col text-foreground">
-      <div className="min-h-0 flex-1 overflow-hidden px-3 py-2" ref={hostRef} />
+      {/* ghostty-web makes this element editable for key input; hide the
+          browser's own caret so only the terminal cursor shows. */}
+      <div
+        className="min-h-0 flex-1 overflow-hidden px-3 py-2 caret-transparent outline-none"
+        ref={hostRef}
+      />
       {failed ? (
         <p className="border-border/50 border-t px-3 py-2 text-destructive text-sm">
           {failed}
