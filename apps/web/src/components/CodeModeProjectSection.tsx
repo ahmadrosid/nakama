@@ -1,0 +1,375 @@
+import type { CodeProject, SessionSummary } from "@nakama/core/contract";
+import { Button } from "@nakama/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@nakama/ui/dropdown-menu";
+import { cn } from "@nakama/ui/utils";
+import { useQuery } from "@tanstack/react-query";
+import {
+  Add01Icon,
+  ArrowDown01Icon,
+  Delete02Icon,
+  GitBranchIcon,
+  MoreHorizontalIcon,
+  PencilEdit02Icon,
+} from "hugeicons-react";
+import { useEffect, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import { useCodeChanges } from "@/components/CodeModeChanges";
+import { CodeModeProjectMenu } from "@/components/CodeModeProjectMenu";
+import { codeSessionTitle } from "@/components/CodeModeSessionSwitcher";
+import {
+  RecentChatsDialogs,
+  type SessionTarget,
+} from "@/components/sidebar-recents";
+import {
+  useDeleteSessionMutation,
+  useUpdateSessionMutation,
+} from "@/hooks/use-resource-mutations";
+import { useLocalStorageFlag } from "@/hooks/use-sidebar-collapsed";
+import { buildChatPath } from "@/lib/chat-history";
+import { client, formatError } from "@/lib/client";
+import { selectCodeProject } from "@/lib/code-mode";
+import { PAGE_PATHS } from "@/lib/navigation";
+import { queryKeys } from "@/lib/query-keys";
+
+// Titles come after a chat's first turn, so the list checks back now and then.
+const CODE_SESSIONS_REFRESH_MS = 15_000;
+
+function SessionStatus({ session }: { session: SessionSummary }) {
+  return (
+    <span className="flex size-3.5 shrink-0 items-center justify-center">
+      {session.active ? (
+        <span className="size-2 rounded-full bg-primary">
+          <span className="sr-only">Running</span>
+        </span>
+      ) : (
+        <GitBranchIcon aria-hidden className="size-3.5" strokeWidth={1.75} />
+      )}
+    </span>
+  );
+}
+
+/**
+ * The branch of the folder the open chat works in, as the chat header reads
+ * it. The header loads it, so the sidebar sends no request of its own.
+ */
+function OpenSessionBranch({ sessionId }: { sessionId: string }) {
+  const branch = useCodeChanges(sessionId, { enabled: false }).data?.branch;
+
+  return branch ? (
+    <span className="truncate text-2xs text-muted-foreground">{branch}</span>
+  ) : null;
+}
+
+/** Rename and delete, on hover or focus. */
+function SessionMenu({
+  onDelete,
+  onRename,
+  session,
+}: {
+  onDelete: (target: SessionTarget) => void;
+  onRename: (target: SessionTarget) => void;
+  session: SessionSummary;
+}) {
+  const target = { id: session.id, title: codeSessionTitle(session) };
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            aria-label={`More actions for ${target.title}`}
+            className="absolute top-1/2 right-1 size-6 -translate-y-1/2 rounded-sm bg-background text-muted-foreground opacity-0 hover:bg-background hover:text-foreground focus-visible:opacity-100 group-focus-within/row:opacity-100 group-hover/row:opacity-100 data-popup-open:opacity-100"
+            size="icon-xs"
+            title="More actions"
+            variant="ghost"
+          />
+        }
+      >
+        <MoreHorizontalIcon
+          aria-hidden
+          className="size-3.5"
+          strokeWidth={1.75}
+        />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem onClick={() => onRename(target)}>
+          <PencilEdit02Icon aria-hidden className="size-4" />
+          Rename
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          className="text-destructive"
+          onClick={() => onDelete(target)}
+        >
+          <Delete02Icon aria-hidden className="size-4" />
+          Delete
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function SessionRow({
+  open,
+  session,
+}: {
+  open: boolean;
+  session: SessionSummary;
+}) {
+  const href = buildChatPath(session.profileId, session.id);
+
+  if (open) {
+    return (
+      <Link
+        aria-current="page"
+        className="flex min-w-0 items-start gap-2.5 rounded-md bg-foreground/10 py-1.5 pr-2 pl-2 text-muted-foreground group-focus-within/row:pr-8 group-hover/row:pr-8"
+        to={href}
+      >
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate font-medium text-[13px] text-foreground">
+            {codeSessionTitle(session)}
+          </span>
+          <OpenSessionBranch sessionId={session.id} />
+        </span>
+        <span className="mt-[3px] flex">
+          <SessionStatus session={session} />
+        </span>
+      </Link>
+    );
+  }
+
+  return (
+    <Link
+      className="flex h-8 min-w-0 items-center gap-2.5 rounded-md px-2 text-[13px] text-muted-foreground group-focus-within/row:bg-muted/60 group-focus-within/row:pr-8 group-focus-within/row:text-foreground group-hover/row:bg-muted/60 group-hover/row:pr-8 group-hover/row:text-foreground"
+      to={href}
+    >
+      <span className="min-w-0 flex-1 truncate">
+        {codeSessionTitle(session)}
+      </span>
+      <SessionStatus session={session} />
+    </Link>
+  );
+}
+
+const SECTION_COLLAPSED_KEY_PREFIX = "nakama-code-section-collapsed:";
+
+/** One project and its code chats, newest first. */
+function ProjectSection({
+  active,
+  project,
+}: {
+  active: boolean;
+  project: CodeProject;
+}) {
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const updateSession = useUpdateSessionMutation();
+  const deleteSession = useDeleteSessionMutation();
+  const [renameTarget, setRenameTarget] = useState<SessionTarget | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<SessionTarget | null>(null);
+  const collapsedKey = `${SECTION_COLLAPSED_KEY_PREFIX}${project.path}`;
+
+  const { collapsed, toggle } = useLocalStorageFlag(collapsedKey, () => {
+    try {
+      return localStorage.getItem(collapsedKey) === "true";
+    } catch {
+      return false;
+    }
+  });
+
+  const query = useQuery({
+    queryFn: () => client.listCodeSessions(project.absolutePath),
+    queryKey: queryKeys.codeSessions(project.absolutePath),
+    // Only the project in use gets new titles often.
+    refetchInterval: active ? CODE_SESSIONS_REFRESH_MS : false,
+  });
+
+  const sessions = query.data?.sessions ?? [];
+
+  const isOpen = (session: SessionSummary) =>
+    pathname === buildChatPath(session.profileId, session.id);
+
+  const hasOpenChat = sessions.some(isOpen);
+
+  // The open chat's project is the one in use: new sessions, pull requests
+  // and the chat switcher follow it.
+  useEffect(() => {
+    if (hasOpenChat) {
+      selectCodeProject(project.path);
+    }
+  }, [hasOpenChat, project.path]);
+
+  const findSession = (id: string) =>
+    sessions.find((session) => session.id === id);
+
+  return (
+    <section
+      aria-label={project.name}
+      className="group/section flex flex-col gap-0.5"
+    >
+      <div className="flex h-7 items-center gap-1 px-2">
+        <CodeModeProjectMenu
+          onRemoved={() => {
+            if (hasOpenChat) {
+              navigate(PAGE_PATHS.chat);
+            }
+          }}
+          project={project}
+        >
+          <button
+            aria-expanded={!collapsed}
+            className="-ml-1 flex h-6 min-w-0 items-center gap-1 rounded-md px-1 text-left text-muted-foreground transition-colors hover:text-foreground data-popup-open:bg-muted data-popup-open:text-foreground"
+            onClick={toggle}
+            title={project.path}
+            type="button"
+          >
+            <span className="min-w-0 truncate font-medium text-xs">
+              {project.name}
+            </span>
+            <ArrowDown01Icon
+              aria-hidden
+              className={cn(
+                "size-3 shrink-0 transition-transform",
+                collapsed && "-rotate-90"
+              )}
+            />
+          </button>
+        </CodeModeProjectMenu>
+        <span className="-mr-0.5 ml-auto flex items-center gap-0.5">
+          <Button
+            aria-label={`New session in ${project.name}`}
+            className={cn(
+              "size-5 rounded-sm text-muted-foreground hover:text-foreground",
+              !active &&
+                "opacity-0 focus-visible:opacity-100 group-hover/section:opacity-100"
+            )}
+            nativeButton={false}
+            onClick={() => selectCodeProject(project.path)}
+            render={<Link to={PAGE_PATHS.chat} />}
+            size="icon-xs"
+            title={`New session in ${project.name}`}
+            variant="ghost"
+          >
+            <Add01Icon aria-hidden className="size-3.5" strokeWidth={1.75} />
+          </Button>
+        </span>
+      </div>
+      {collapsed ? null : query.isError ? (
+        <p className="px-2 py-1.5 text-destructive text-xs">
+          {formatError(query.error)}
+        </p>
+      ) : sessions.length === 0 ? (
+        <p className="px-2 py-1.5 text-muted-foreground text-xs">
+          {query.isPending ? "Loading…" : "No sessions yet"}
+        </p>
+      ) : (
+        <ul className="flex flex-col gap-0.5">
+          {sessions.map((session) => (
+            <li className="group/row relative" key={session.id}>
+              <SessionRow open={isOpen(session)} session={session} />
+              <SessionMenu
+                onDelete={setDeleteTarget}
+                onRename={setRenameTarget}
+                session={session}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+      <RecentChatsDialogs
+        deleteTarget={deleteTarget}
+        onDelete={async () => {
+          const session = deleteTarget && findSession(deleteTarget.id);
+
+          if (!session) {
+            setDeleteTarget(null);
+
+            return;
+          }
+
+          await deleteSession.mutateAsync(session.id);
+          setDeleteTarget(null);
+
+          if (isOpen(session)) {
+            navigate(PAGE_PATHS.chat, { replace: true });
+          }
+        }}
+        onRename={async (event) => {
+          event.preventDefault();
+
+          const session = renameTarget && findSession(renameTarget.id);
+          const title = renameTarget?.title.trim();
+
+          if (!(session && title) || updateSession.isPending) {
+            return;
+          }
+
+          await updateSession.mutateAsync({
+            input: { title },
+            profileId: session.profileId,
+            sessionId: session.id,
+          });
+          setRenameTarget(null);
+        }}
+        onRenameTitleChange={(title) =>
+          setRenameTarget((current) =>
+            current ? { ...current, title } : current
+          )
+        }
+        renameTarget={renameTarget}
+        setDeleteTarget={setDeleteTarget}
+        setRenameTarget={setRenameTarget}
+      />
+    </section>
+  );
+}
+
+/** Every saved project, each with a section of its chats. */
+export function ProjectSections({
+  active,
+  failed,
+  loading,
+  projects,
+}: {
+  active: CodeProject | null;
+  failed: boolean;
+  loading: boolean;
+  projects: CodeProject[];
+}) {
+  if (projects.length === 0) {
+    let message = "No projects yet";
+
+    if (failed) {
+      message = "Projects did not load";
+    } else if (loading) {
+      message = "Loading…";
+    }
+
+    return (
+      <p
+        className={cn(
+          "px-2 py-1.5 text-xs",
+          failed ? "text-destructive" : "text-muted-foreground"
+        )}
+      >
+        {message}
+      </p>
+    );
+  }
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pt-2 pb-2">
+      {projects.map((project) => (
+        <ProjectSection
+          active={project.path === active?.path}
+          key={project.path}
+          project={project}
+        />
+      ))}
+    </div>
+  );
+}
