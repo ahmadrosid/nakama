@@ -98,19 +98,10 @@ export class AutomationService {
   }> {
     const automations = await this.store.listForOrg(orgId);
 
-    const members = new Set(
-      (await this.db.listOrgMembers(orgId)).map((member) => member.userId)
-    );
-
-    // A person who left the org lends nothing, so the page sees nobody.
     const enriched = await Promise.all(
-      automations.map(async (automation) => ({
-        ...(await this.enrichAutomation(automation)),
-        runAsUserId:
-          automation.runAsUserId && members.has(automation.runAsUserId)
-            ? automation.runAsUserId
-            : null,
-      }))
+      automations.map(async (automation) =>
+        this.hideDepartedRunAs(await this.enrichAutomation(automation), orgId)
+      )
     );
 
     const unread = userId
@@ -118,6 +109,21 @@ export class AutomationService {
       : undefined;
 
     return { automations: enriched, unread };
+  }
+
+  // A person who left the org lends nothing, so the page sees nobody.
+  async hideDepartedRunAs(
+    automation: StoredAutomation,
+    orgId: string
+  ): Promise<StoredAutomation> {
+    if (
+      !automation.runAsUserId ||
+      (await this.db.getOrgMember(orgId, automation.runAsUserId))
+    ) {
+      return automation;
+    }
+
+    return { ...automation, runAsUserId: null };
   }
 
   async get(id: string, orgId?: string): Promise<StoredAutomation | null> {
