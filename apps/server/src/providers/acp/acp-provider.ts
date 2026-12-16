@@ -54,10 +54,18 @@ interface StartInFlight {
   agent: AcpAgentConfig;
   cwd: string;
   started: Promise<LiveSession>;
+  /** Shared by the calls that wait on each other. A stop or a start for another agent sets it. */
+  token: StartToken;
+}
+
+interface StartToken {
+  cancelled: boolean;
 }
 
 /** The latest start per chat key. A call for the same agent waits for it, so parallel calls share one agent. */
 const startsInFlight = new Map<string, StartInFlight>();
+
+const STOPPED_BEFORE_START = "The agent was stopped before it started.";
 
 /**
  * Chat provider backed by an ACP agent. The agent runs its own model loop and
@@ -299,34 +307,52 @@ export function adoptAcpDraftSession(
 
 /** Stops the agent for one chat session. Call when the chat is closed. */
 export function stopAcpSession(sessionKey: string): void {
-  const live = liveSessions.get(sessionKey);
+  // A start still in flight kills its agent when it ends, and the calls
+  // waiting behind it do not start another.
+  const starting = startsInFlight.get(sessionKey);
 
-  if (!live) {
-    return;
+  if (starting) {
+    starting.token.cancelled = true;
+    startsInFlight.delete(sessionKey);
   }
 
+  const live = liveSessions.get(sessionKey);
+
+  if (live) {
+    stopLive(live);
+  }
+}
+
+function stopLive(live: LiveSession): void {
   if (live.idleTimer) {
     clearTimeout(live.idleTimer);
   }
 
   live.process.kill();
-  liveSessions.delete(sessionKey);
+  liveSessions.delete(live.key);
 }
 
 /** Returns a live agent session with an ACP session id, starting either if needed. */
 function ensureSession(options: AcpProviderOptions): Promise<LiveSession> {
   const key = options.sessionKey;
   const previous = startsInFlight.get(key);
-  const start = () => openSession(options);
+
+  const shared =
+    previous && sameAgent(previous, options) ? previous : undefined;
+
+  // A start for another agent is not waited for: it may never answer. It is
+  // cancelled, so it kills its agent when it ends and does not store it.
+  if (previous && !shared) {
+    previous.token.cancelled = true;
+  }
+
+  const token = shared?.token ?? { cancelled: false };
+  const start = () => openSession(options, token);
 
   // A failed start already gave its caller the error, so this call tries again.
-  // A start for another agent is not waited for: it may never answer.
-  const started =
-    previous && sameAgent(previous, options)
-      ? previous.started.then(start, start)
-      : start();
+  const started = shared ? shared.started.then(start, start) : start();
 
-  const entry = { agent: options.agent, cwd: options.cwd, started };
+  const entry = { agent: options.agent, cwd: options.cwd, started, token };
 
   startsInFlight.set(key, entry);
 
@@ -341,8 +367,15 @@ function ensureSession(options: AcpProviderOptions): Promise<LiveSession> {
   return started;
 }
 
-async function openSession(options: AcpProviderOptions): Promise<LiveSession> {
-  const live = await getOrStartProcess(options);
+async function openSession(
+  options: AcpProviderOptions,
+  token: StartToken
+): Promise<LiveSession> {
+  if (token.cancelled) {
+    throw new Error(STOPPED_BEFORE_START);
+  }
+
+  const live = await getOrStartProcess(options, token);
 
   try {
     if (live.sessionId === null) {
@@ -416,7 +449,8 @@ function optionAccepts(
 }
 
 async function getOrStartProcess(
-  options: AcpProviderOptions
+  options: AcpProviderOptions,
+  token: StartToken
 ): Promise<LiveSession> {
   const existing = liveSessions.get(options.sessionKey);
 
@@ -425,7 +459,8 @@ async function getOrStartProcess(
   }
 
   if (existing) {
-    stopAcpSession(options.sessionKey);
+    // Not stopAcpSession: that would cancel this start too.
+    stopLive(existing);
   }
 
   const route: LiveSession["route"] = { key: options.sessionKey, mapper: null };
@@ -459,6 +494,12 @@ async function getOrStartProcess(
       })
   );
 
+  // Stopped, or another agent started for this chat, while this one started.
+  if (token.cancelled) {
+    process.kill();
+    throw new Error(STOPPED_BEFORE_START);
+  }
+
   const session: LiveSession = {
     agent: options.agent,
     configOptions: [],
@@ -489,7 +530,7 @@ function scheduleIdleStop(live: LiveSession): void {
   live.idleTimer = setTimeout(() => {
     // A mapper means a turn is running. Its end arms the timer again.
     if (liveSessions.get(live.key) === live && !live.route.mapper) {
-      stopAcpSession(live.key);
+      stopLive(live);
     }
   }, IDLE_TIMEOUT_MS);
   live.idleTimer.unref?.();

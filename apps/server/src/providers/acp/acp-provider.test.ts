@@ -331,8 +331,47 @@ await import(${JSON.stringify(FAKE_AGENT)});
 
       expect(configOptions.length).toBeGreaterThan(0);
     } finally {
-      process.kill(await waitForPidFile(pidFile, 5000));
+      try {
+        process.kill(await waitForPidFile(pidFile, 5000));
+      } catch {
+        // No pid or already gone: keep the test's own error.
+      }
 
+      rmSync(directory, { force: true, recursive: true });
+    }
+  });
+
+  test("a stop while the agent starts ends that agent", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "nakama-acp-stop-"));
+    const pidFile = join(directory, "pid");
+    const agent = join(directory, "agent.ts");
+
+    writeFileSync(
+      agent,
+      `import { writeFileSync } from "node:fs";
+writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
+await import(${JSON.stringify(FAKE_AGENT)});
+`
+    );
+
+    const options = {
+      agent: { args: [agent], command: "bun" },
+      cwd,
+      sessionKey: nextSessionKey(),
+    };
+
+    try {
+      const starting = getAcpConfigOptions(options);
+
+      stopAcpSession(options.sessionKey);
+
+      expect((await Promise.allSettled([starting]))[0]?.status).toBe(
+        "rejected"
+      );
+      expect(await waitForExit(await waitForPidFile(pidFile, 5000), 5000)).toBe(
+        true
+      );
+    } finally {
       rmSync(directory, { force: true, recursive: true });
     }
   });
