@@ -5113,13 +5113,12 @@ export class AgentService {
     };
   }
 
-  /**
-   * Starts the agent once to read its models, then saves it. An agent that
-   * cannot start, or lists no models, is not saved.
-   */
-  async createCodingAgentProvider(
-    agent: CodingAgentId
-  ): Promise<CodingAgentProviderSummary> {
+  /** Starts the agent once to read its models, and stops it. Nothing is saved. */
+  async readCodingAgentModels(agent: CodingAgentId): Promise<{
+    acpAgent: CodingAgentProviderSummary["acpAgent"];
+    enabledModelIds: string[];
+    models: CodingAgentProviderSummary["models"];
+  }> {
     const preset = listAcpAgentPresets().find((entry) => entry.id === agent);
 
     if (!preset) {
@@ -5127,7 +5126,7 @@ export class AgentService {
     }
 
     const label = CODING_AGENT_LABELS[agent];
-    let models: Array<{ id: string; name: string }>;
+    let models: CodingAgentProviderSummary["models"];
 
     try {
       models = await readAcpAgentModels(preset.agent, tmpdir());
@@ -5142,16 +5141,48 @@ export class AgentService {
       throw new NakamaApiError(`${label} did not list any models.`, 400);
     }
 
+    return {
+      acpAgent: preset.agent,
+      enabledModelIds: latestCodingAgentModelIds(models),
+      models,
+    };
+  }
+
+  /**
+   * Reads the agent's models again, then saves it with the models the admin
+   * turned on, or the newest ones. An agent that cannot start is not saved.
+   */
+  async createCodingAgentProvider(
+    agent: CodingAgentId,
+    enabledModelIds?: string[]
+  ): Promise<CodingAgentProviderSummary> {
+    const read = await this.readCodingAgentModels(agent);
+
+    // Only ids the agent lists now: the request may come from an older read.
+    const enabled = enabledModelIds
+      ? read.models
+          .map((model) => model.id)
+          .filter((id) => enabledModelIds.includes(id))
+      : read.enabledModelIds;
+
+    if (enabled.length === 0) {
+      throw new NakamaApiError("Turn on at least one model.", 400);
+    }
+
     const record = {
       agent,
       createdAt: new Date().toISOString(),
-      enabledModelIds: latestCodingAgentModelIds(models),
-      models,
+      enabledModelIds: enabled,
+      models: read.models,
     };
 
     await saveCodingAgentProvider(agent, record);
 
-    return { ...record, acpAgent: preset.agent, label };
+    return {
+      ...record,
+      acpAgent: read.acpAgent,
+      label: CODING_AGENT_LABELS[agent],
+    };
   }
 
   /** Sets which of the agent's models the picker shows. At least one stays on. */

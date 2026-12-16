@@ -1,6 +1,5 @@
 import type { CodingAgentProviderSummary } from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
-import { Checkbox } from "@nakama/ui/checkbox";
 import { TableCell, TableRow } from "@nakama/ui/table";
 import { toast } from "@nakama/ui/toast";
 import { Delete02Icon, Settings02Icon } from "hugeicons-react";
@@ -8,6 +7,7 @@ import { useState } from "react";
 import { ProviderLogo } from "@/components/coding-agent-logos";
 import { useUpdateCodingAgentProviderMutation } from "@/hooks/use-app-queries";
 import { formatError } from "@/lib/client";
+import { CodingAgentModelChecklist } from "./coding-agent-models";
 import { ProviderConnectedBadge } from "./provider-instance-card";
 import { ProviderManageModelsDialog } from "./provider-instance-dialogs";
 import { providerModelCountLabel } from "./provider-instance-labels";
@@ -102,34 +102,12 @@ export function CodingAgentProviderRow({
           open={manageOpen}
           title={`${provider.label} models`}
         >
-          <ul className="max-h-80 divide-y divide-border overflow-y-auto rounded-lg border border-border">
-            {provider.models.map((model) => (
-              <li key={model.id}>
-                <label className="flex cursor-pointer items-center gap-3 px-3 py-2.5 text-sm">
-                  <Checkbox
-                    checked={draft.has(model.id)}
-                    disabled={updateMutation.isPending}
-                    onCheckedChange={(checked) =>
-                      setDraft((current) => {
-                        const next = new Set(current);
-
-                        if (checked) {
-                          next.add(model.id);
-                        } else {
-                          next.delete(model.id);
-                        }
-
-                        return next;
-                      })
-                    }
-                  />
-                  <span className="min-w-0 flex-1 truncate text-foreground">
-                    {model.name}
-                  </span>
-                </label>
-              </li>
-            ))}
-          </ul>
+          <CodingAgentModelChecklist
+            disabled={updateMutation.isPending}
+            enabled={draft}
+            models={provider.models}
+            onChange={setDraft}
+          />
         </ProviderManageModelsDialog>
       </TableCell>
     </TableRow>

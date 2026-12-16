@@ -3,6 +3,7 @@ import {
   type AgentBrowserStatusResponse,
   type CheckProviderResponse,
   CODING_AGENT_IDS,
+  type CodingAgentModelsResponse,
   type CodingAgentProviderSummary,
   type ComposioSettingsResponse,
   type ConfigureProviderResponse,
@@ -468,7 +469,10 @@ export function registerModelRoutes(
     .openapi("CreateProviderRequest");
 
   const createCodingAgentProviderRequestSchema = z
-    .object({ agent: z.enum(CODING_AGENT_IDS) })
+    .object({
+      agent: z.enum(CODING_AGENT_IDS),
+      enabledModelIds: z.array(z.string().min(1)).max(500).optional(),
+    })
     .openapi("CreateCodingAgentProviderRequest");
 
   const updateCodingAgentProviderRequestSchema = z
@@ -2126,8 +2130,32 @@ export function registerModelRoutes(
 
     try {
       return json<CodingAgentProviderSummary>(
-        await agent.createCodingAgentProvider(body.agent)
+        await agent.createCodingAgentProvider(body.agent, body.enabledModelIds)
       );
+    } catch (error) {
+      if (error instanceof NakamaApiError) {
+        return errorResponse(error.message, error.status);
+      }
+
+      throw error;
+    }
+  });
+
+  // Starts the agent to list its models for the Add provider form. Saves nothing.
+  app.post("/v1/coding-agent-providers/:agent/models", async (c) => {
+    requirePlatformAdminFromContext(c);
+    const parsed = z.enum(CODING_AGENT_IDS).safeParse(c.req.param("agent"));
+
+    if (!parsed.success) {
+      return errorResponse("Unknown coding agent.", 404);
+    }
+
+    try {
+      const { enabledModelIds, models } = await agent.readCodingAgentModels(
+        parsed.data
+      );
+
+      return json<CodingAgentModelsResponse>({ enabledModelIds, models });
     } catch (error) {
       if (error instanceof NakamaApiError) {
         return errorResponse(error.message, error.status);

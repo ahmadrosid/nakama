@@ -75,6 +75,8 @@ export function ProviderSetupForm({
 interface CodingAgentChoice {
   busy: boolean;
   error: string | null;
+  /** The agent's own fields, such as its models. */
+  fields: ReactNode;
   onSelect: (agent: CodingAgentId | null) => void;
   onSubmit: () => Promise<void>;
   options: Array<{ id: CodingAgentId; label: string }>;
@@ -152,6 +154,7 @@ export function ProviderSetupFormBody({
 
       {codingAgent?.selected ? (
         <>
+          {codingAgent.fields}
           {codingAgent.error ? (
             <p className="text-destructive text-sm" role="alert">
               {codingAgent.error}

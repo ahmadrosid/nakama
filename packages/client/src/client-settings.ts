@@ -1,8 +1,10 @@
 import type {
   AgentBrowserStatusResponse,
   CodingAgentId,
+  CodingAgentModelsResponse,
   CodingAgentProviderSummary,
   ComposioSettingsResponse,
+  CreateCodingAgentProviderRequest,
   EmailSettingsResponse,
   ErrorTrackingSettingsResponse,
   ImageGenerationSettings,
@@ -51,11 +53,21 @@ export class SettingsClient extends SystemClient {
   }
 
   async createCodingAgentProvider(
-    agent: CodingAgentId
+    request: CreateCodingAgentProviderRequest
   ): Promise<CodingAgentProviderSummary> {
     return this.request<CodingAgentProviderSummary>(
       "/v1/coding-agent-providers",
-      { body: JSON.stringify({ agent }), method: "POST" }
+      { body: JSON.stringify(request), method: "POST" }
+    );
+  }
+
+  /** Starts the agent on the server to list its models. Saves nothing. */
+  async readCodingAgentModels(
+    agent: CodingAgentId
+  ): Promise<CodingAgentModelsResponse> {
+    return this.request<CodingAgentModelsResponse>(
+      `/v1/coding-agent-providers/${encodeURIComponent(agent)}/models`,
+      { method: "POST" }
     );
   }
 

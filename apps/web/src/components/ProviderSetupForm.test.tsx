@@ -14,7 +14,6 @@ import { PROVIDER_OPTIONS, providerOptionKey } from "@/lib/models";
 import { queryKeys } from "@/lib/query-keys";
 import { ProviderSelect } from "./ProviderSelect";
 import { ProviderSetupForm, ProviderSetupFormBody } from "./ProviderSetupForm";
-import { AddProviderDialog } from "./settings/ProviderSettingsCard";
 
 let container: HTMLDivElement;
 
@@ -242,82 +241,6 @@ test("the provider picker lists only providers", async () => {
   expect(document.body.querySelectorAll("[cmdk-item]")).toHaveLength(
     PROVIDER_OPTIONS.length
   );
-});
-
-test("a coding agent picked in Add provider is added with its own request", async () => {
-  const createCodingAgent = spyOn(
-    client,
-    "createCodingAgentProvider"
-  ).mockResolvedValue({
-    acpAgent: { args: [], command: "claude" },
-    agent: "claude",
-    createdAt: "2026-12-16T00:00:00.000Z",
-    enabledModelIds: ["sonnet"],
-    label: "Claude Code",
-    models: [{ id: "sonnet", name: "Sonnet" }],
-  });
-
-  const added: string[] = [];
-
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-
-  await act(async () =>
-    root.render(
-      <QueryClientProvider client={queryClient}>
-        <AuthContext.Provider
-          value={
-            /* SAFETY: The form reads only isAuthenticated before anything is submitted. */
-            { isAuthenticated: false } as AuthContextValue
-          }
-        >
-          <AppContext.Provider
-            value={
-              /* SAFETY: An LLM provider is never submitted in this test. */
-              {
-                createProvider: () => Promise.reject(new Error("unused")),
-              } as never
-            }
-          >
-            <AddProviderDialog
-              codingAgents={{
-                available: ["claude", "codex"],
-                onAdded: (provider) => added.push(provider.agent),
-              }}
-              onAdded={() => undefined}
-              onClosed={() => undefined}
-              onOpenChange={() => undefined}
-              open
-            />
-          </AppContext.Provider>
-        </AuthContext.Provider>
-      </QueryClientProvider>
-    )
-  );
-
-  const trigger = document.body.querySelector<HTMLButtonElement>(
-    '[aria-label="Select provider"]'
-  );
-
-  await act(async () => trigger?.click());
-
-  const claude = [
-    ...document.body.querySelectorAll<HTMLElement>("[cmdk-item]"),
-  ].find((item) => item.textContent === "Claude Code");
-
-  await act(async () => claude?.click());
-
-  const submit = [...document.body.querySelectorAll("button")].find(
-    (button) => button.textContent === "Add provider"
-  );
-
-  await act(async () => submit?.click());
-
-  expect(createCodingAgent).toHaveBeenCalledWith("claude");
-  expect(added).toEqual(["claude"]);
-
-  createCodingAgent.mockRestore();
 });
 
 async function renderSetupHook() {

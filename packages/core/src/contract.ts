@@ -2713,6 +2713,14 @@ export interface ListCodingAgentProvidersResponse {
 
 export interface CreateCodingAgentProviderRequest {
   agent: CodingAgentId;
+  /** Unset: the newest model of each family. */
+  enabledModelIds?: string[];
+}
+
+/** The models an agent lists now, before it is added. */
+export interface CodingAgentModelsResponse {
+  enabledModelIds: string[];
+  models: Array<{ id: string; name: string }>;
 }
 
 export interface ProfileSummary {

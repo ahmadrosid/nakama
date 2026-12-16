@@ -1,5 +1,6 @@
 import type {
   CodingAgentId,
+  CreateCodingAgentProviderRequest,
   SendEmailTestRequest,
   StartTelegramPairingRequest,
   TelegramPairingStartResponse,
@@ -915,12 +916,30 @@ export function useCodingAgentProvidersQuery(options?: { enabled?: boolean }) {
   });
 }
 
+/** Starts the agent on the server to list its models; nothing is saved. */
+export function useCodingAgentModelsQuery(agent: CodingAgentId | null) {
+  return useQuery({
+    enabled: agent !== null,
+    queryFn: async () => {
+      if (!agent) {
+        throw new Error("No coding agent picked.");
+      }
+
+      return client.readCodingAgentModels(agent);
+    },
+    queryKey: [...queryKeys.codingAgentProviders, "models", agent],
+    // A failed start (not installed) shows its error; a retry starts it again.
+    retry: false,
+    staleTime: 5 * 60_000,
+  });
+}
+
 export function useCreateCodingAgentProviderMutation() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (agent: CodingAgentId) =>
-      client.createCodingAgentProvider(agent),
+    mutationFn: (request: CreateCodingAgentProviderRequest) =>
+      client.createCodingAgentProvider(request),
     onSuccess: async () => {
       await invalidateQueries(queryClient, queryKeys.codingAgentProviders);
     },
