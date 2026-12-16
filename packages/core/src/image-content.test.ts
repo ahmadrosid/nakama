@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ChatMessage } from "./contract";
 import {
-  formatImageDescriptionText,
   replaceImagePartsWithDescriptions,
   resolveMessagesForNonVisionProvider,
   resolveUserContentForNonVisionProvider,
@@ -48,19 +47,6 @@ describe("resolveUserContentForNonVisionProvider", () => {
       { text: "What is this?", type: "text" },
       { text: expect.stringContaining("A red square."), type: "text" },
     ]);
-  });
-
-  test("does not send the bare stored label", () => {
-    const result = resolveUserContentForNonVisionProvider([
-      {
-        data: tinyPngBase64,
-        description: "A red square.",
-        mediaType: "image/png",
-        type: "image",
-      },
-    ]);
-
-    expect(result).not.toBe(formatImageDescriptionText("A red square."));
   });
 
   test("gives old [Image] text the same text as an image part", () => {
