@@ -9,6 +9,7 @@ const EDIT_KEYS = new Set([
   "ArrowUp",
   "Backspace",
   "Delete",
+  "Enter",
   "Escape",
   "Tab",
 ]);
