@@ -62,3 +62,44 @@ test("Stop closes this chat's browser and ends the frames", async () => {
 
   act(() => root.unmount());
 });
+
+test("Enter goes to the browser while the user has control", async () => {
+  const bridge = mock((action: string) =>
+    Promise.resolve(action === "frame" ? "data:image/jpeg;base64,AA==" : null)
+  );
+
+  window.nakamaDesktop = {
+    codeBrowser: bridge,
+    pickFolder: () => Promise.resolve(null),
+    showInFolder: () => Promise.resolve(),
+  };
+
+  const element = document.createElement("div");
+  document.body.append(element);
+  const root = createRoot(element);
+
+  await act(async () => {
+    root.render(
+      <CodeBrowserPanel
+        openError=""
+        previewUrl="http://127.0.0.1:5173/"
+        sessionId="chat-a"
+      />
+    );
+  });
+  await act(() => Bun.sleep(250));
+  await act(async () => {
+    button("Take control")?.click();
+  });
+
+  const preview = document.querySelector("[aria-label='Project preview']");
+  await act(async () => {
+    preview?.dispatchEvent(
+      new KeyboardEvent("keydown", { bubbles: true, key: "Enter" })
+    );
+  });
+
+  expect(bridge).toHaveBeenCalledWith("input", "chat-a", { key: "Enter" });
+
+  act(() => root.unmount());
+});
