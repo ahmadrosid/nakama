@@ -165,6 +165,7 @@ import {
   DEFAULT_THINKING_EFFORT,
   DEFAULT_THINKING_ENABLED,
   defaultCodingAgentModelEfforts,
+  defaultCodingAgentModelIds,
   defaultOllamaBaseUrl,
   deleteArtifactFile,
   deleteAttachmentBytes,
@@ -180,7 +181,6 @@ import {
   isProviderConfigured,
   isWebSearchProvider,
   isWritableSoulFileKey,
-  latestCodingAgentModelIds,
   listArtifacts,
   listTelegramAccessRequests,
   loadCodingAgentProviders,
@@ -5131,9 +5131,13 @@ export class AgentService {
 
     const label = CODING_AGENT_LABELS[agent];
     let models: CodingAgentProviderSummary["models"];
+    let currentModelId: string | null;
 
     try {
-      models = await readAcpAgentModels(preset.agent, tmpdir());
+      ({ currentModelId, models } = await readAcpAgentModels(
+        preset.agent,
+        tmpdir()
+      ));
     } catch (error) {
       throw new NakamaApiError(
         `${label} did not start on this computer: ${error instanceof Error ? error.message : String(error)}`,
@@ -5147,7 +5151,7 @@ export class AgentService {
 
     return {
       acpAgent: preset.agent,
-      enabledModelIds: latestCodingAgentModelIds(models),
+      enabledModelIds: defaultCodingAgentModelIds(models, currentModelId),
       modelEfforts: defaultCodingAgentModelEfforts(models),
       models,
     };

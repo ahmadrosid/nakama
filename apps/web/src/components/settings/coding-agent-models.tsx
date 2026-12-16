@@ -28,19 +28,32 @@ export interface CodingAgentModelChoice {
 }
 
 /** "Default (recommended)" shows as "Default" with a Recommended badge. */
+/**
+ * "Default (recommended)" shows as "Default" with a Recommended badge.
+ * OpenCode names a model "OpenCode Go/Kimi K3": the part after the slash is
+ * the name, the part before it the provider.
+ */
 function displayName(model: CodingAgentModel): {
   name: string;
   recommended: boolean;
 } {
-  const match = model.name.match(/^(.*?)\s*\(recommended\)$/i);
+  const slash = model.name.lastIndexOf("/");
+  const name = slash > 0 ? model.name.slice(slash + 1).trim() : model.name;
+  const match = name.match(/^(.*?)\s*\(recommended\)$/i);
 
   return match?.[1]
     ? { name: match[1], recommended: true }
-    : { name: model.name, recommended: false };
+    : { name, recommended: false };
 }
 
-/** OpenCode names its models `provider/model`: the provider shows beside the name. */
+/** The provider shown beside the name: from the model's name, else from its `provider/model` id. */
 function modelSource(model: CodingAgentModel): string | null {
+  const slash = model.name.lastIndexOf("/");
+
+  if (slash > 0) {
+    return model.name.slice(0, slash).trim();
+  }
+
   const provider = model.id.includes("/") ? model.id.split("/")[0] : "";
 
   return provider ? provider.charAt(0).toUpperCase() + provider.slice(1) : null;

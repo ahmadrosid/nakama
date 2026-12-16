@@ -783,6 +783,31 @@ export function latestCodingAgentModelIds(
   return models.flatMap((model) => (latest.has(model.id) ? [model.id] : []));
 }
 
+/** More than this many newest models, and only the agent's own model starts on. */
+const MAX_DEFAULT_CODING_AGENT_MODELS = 6;
+
+/**
+ * The models a new coding agent starts with: the newest of each family. An
+ * agent whose names do not group into families, such as OpenCode with one
+ * name per provider and model, starts with only the model it picks itself.
+ */
+export function defaultCodingAgentModelIds(
+  models: Array<{ id: string; name: string }>,
+  currentModelId: string | null
+): string[] {
+  const latest = latestCodingAgentModelIds(models);
+
+  if (latest.length <= MAX_DEFAULT_CODING_AGENT_MODELS) {
+    return latest;
+  }
+
+  const current = models.find((model) => model.id === currentModelId);
+
+  return [current?.id ?? models[0]?.id].filter(
+    (id): id is string => id !== undefined
+  );
+}
+
 function compareVersionParts(left: number[], right: number[]): number {
   for (let index = 0; index < Math.max(left.length, right.length); index++) {
     const difference = (left[index] ?? 0) - (right[index] ?? 0);
@@ -833,7 +858,7 @@ export async function loadCodingAgentProviders(): Promise<
       agent,
       createdAt: values.created_at ?? "",
       enabledModelIds:
-        enabled.length > 0 ? enabled : latestCodingAgentModelIds(models),
+        enabled.length > 0 ? enabled : defaultCodingAgentModelIds(models, null),
       modelEfforts: sanitizeCodingAgentModelEfforts(
         models,
         parseJsonValue(values.efforts_json, codingAgentEffortsSchema) ?? {}

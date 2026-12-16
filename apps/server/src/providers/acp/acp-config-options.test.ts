@@ -89,10 +89,13 @@ describe("readAcpAgentModels", () => {
       { id: "high", name: "High" },
     ];
 
-    expect(models).toEqual([
-      { efforts, id: "fake-fast", name: "Fast" },
-      { efforts, id: "fake-smart", name: "Smart" },
-    ]);
+    expect(models).toEqual({
+      currentModelId: "fake-fast",
+      models: [
+        { efforts, id: "fake-fast", name: "Fast" },
+        { efforts, id: "fake-smart", name: "Smart" },
+      ],
+    });
   });
 
   test("fails when the agent cannot start", async () => {

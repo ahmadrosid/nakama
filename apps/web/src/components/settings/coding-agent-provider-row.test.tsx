@@ -113,7 +113,8 @@ test("more chips than two rows hide behind Show more and a search", async () => 
   const models = [
     { efforts: [], id: "anthropic/opus-5", name: "Opus 5" },
     { efforts: [], id: "anthropic/sonnet-5", name: "Sonnet 5" },
-    { efforts: [], id: "bedrock/sonnet-5", name: "Sonnet 5" },
+    // OpenCode puts the provider in the name.
+    { efforts: [], id: "bedrock/sonnet-5", name: "Bedrock/Sonnet 5" },
     { efforts: [], id: "google/gemini-3-pro", name: "Gemini 3 Pro" },
   ];
 

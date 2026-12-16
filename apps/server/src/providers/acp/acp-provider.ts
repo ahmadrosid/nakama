@@ -142,17 +142,23 @@ const MODEL_READ_TIMEOUT_MS = 60_000;
  * Starts the agent once to read the models it offers, then stops it. A coding
  * agent provider keeps this list, so the model picker does not start an agent.
  */
-export interface AcpAgentModel {
+interface AcpAgentModel {
   /** The reasoning effort levels the agent offers with this model; empty when none. */
   efforts: Array<{ id: string; name: string }>;
   id: string;
   name: string;
 }
 
+export interface AcpAgentModelList {
+  /** The model the agent starts on by itself, when it names one. */
+  currentModelId: string | null;
+  models: AcpAgentModel[];
+}
+
 export async function readAcpAgentModels(
   agent: AcpAgentConfig,
   cwd: string
-): Promise<AcpAgentModel[]> {
+): Promise<AcpAgentModelList> {
   const options = { agent, cwd, sessionKey: `models:${randomUUID()}` };
   const stop = () => stopAcpSession(options.sessionKey);
   const pending = listModelsWithEfforts(options);
@@ -180,7 +186,7 @@ export async function readAcpAgentModels(
 /** Each model's effort levels: the agent may offer other levels per model. */
 async function listModelsWithEfforts(
   options: AcpProviderOptions
-): Promise<AcpAgentModel[]> {
+): Promise<AcpAgentModelList> {
   const configOptions = await getAcpConfigOptions(options);
 
   const model = toAcpSessionSettings(configOptions).find(
@@ -210,7 +216,7 @@ async function listModelsWithEfforts(
     });
   }
 
-  return models;
+  return { currentModelId: model?.currentValue ?? null, models };
 }
 
 /** Changes one agent setting, such as the model, for the rest of this chat. */

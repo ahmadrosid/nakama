@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   defaultCodingAgentModelEfforts,
+  defaultCodingAgentModelIds,
   getUserConfigPath,
   latestCodingAgentModelIds,
   loadCodingAgentProviders,
@@ -145,5 +146,31 @@ describe("defaultCodingAgentModelEfforts", () => {
         { efforts: [], id: "qwen", name: "Qwen3 Coder" },
       ])
     ).toEqual({ sonnet: "high" });
+  });
+});
+
+describe("defaultCodingAgentModelIds", () => {
+  test("keeps the newest of each family when there are a few", () => {
+    expect(
+      defaultCodingAgentModelIds(
+        [
+          { id: "opus-5", name: "Opus 5" },
+          { id: "opus-4-8", name: "Opus 4.8" },
+        ],
+        "opus-4-8"
+      )
+    ).toEqual(["opus-5"]);
+  });
+
+  test("starts only the agent's own model when names do not group", () => {
+    // Each name is its own family, as with OpenCode.
+    const models = [..."abcdefghij"].map((letter) => ({
+      id: `provider-${letter}/model`,
+      name: `Provider ${letter.toUpperCase()}/Model`,
+    }));
+
+    expect(defaultCodingAgentModelIds(models, "provider-g/model")).toEqual([
+      "provider-g/model",
+    ]);
   });
 });
