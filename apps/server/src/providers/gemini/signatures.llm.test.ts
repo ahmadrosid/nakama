@@ -37,7 +37,7 @@ test("Gemini resumes a signed tool turn after history serialization", async () =
         ])
       );
       const assistant = JSON.parse(JSON.stringify(first.assistantMessage));
-      expect((await toGeminiContents([assistant]))[0]).toMatchObject({
+      expect((await toGeminiContents([assistant])).at(-1)).toMatchObject({
         parts: first.assistantMessage.providerContent,
       });
       const call = first.toolCalls[0]!;

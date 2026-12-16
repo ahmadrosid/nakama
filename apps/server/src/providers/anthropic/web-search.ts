@@ -23,6 +23,7 @@ import { z } from "zod";
 import { resolveModelLimits } from "../models";
 import {
   buildTokenUsage,
+  LEADING_ASSISTANT_USER_ANCHOR,
   normalizeThinkingEffort,
   notifyToolInputDelta,
   parseJsonRecord,
@@ -32,8 +33,6 @@ import {
 const MAX_PAUSE_CONTINUATIONS = 5;
 
 const WEB_SEARCH_MAX_USES = 5;
-
-const COMPACTED_SUMMARY_USER_ANCHOR = "Summarize the conversation so far.";
 
 type AnthropicReplay = {
   model: string;
@@ -137,17 +136,19 @@ export async function toAnthropicMessages(
           });
         }
 
-        mappedAssistant = {
-          content: blocks.length > 0 ? blocks : message.content,
-          role: "assistant",
-        };
+        // An empty compacted summary has nothing to send, and Anthropic
+        // rejects empty assistant content.
+        if (blocks.length > 0 || !message.summary) {
+          mappedAssistant = {
+            content: blocks.length > 0 ? blocks : message.content,
+            role: "assistant",
+          };
+        }
       }
 
       if (mappedAssistant) {
-        // Anthropic requires messages[0] to use the "user" role; anchor a
-        // leading compacted summary without mutating stored history.
-        if (message.summary && result.length === 0) {
-          result.push({ content: COMPACTED_SUMMARY_USER_ANCHOR, role: "user" });
+        if (result.length === 0) {
+          result.push({ content: LEADING_ASSISTANT_USER_ANCHOR, role: "user" });
         }
 
         result.push(mappedAssistant);
