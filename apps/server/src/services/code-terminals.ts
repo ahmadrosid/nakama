@@ -49,6 +49,8 @@ interface LiveTerminal {
   /** Null until the first viewer sends its size. */
   proc: Subprocess | null;
   rows: number;
+  /** The one command this terminal runs, or null for a plain shell. */
+  run: string | null;
   sessionId: string;
   sockets: Set<TerminalSocket>;
   /** Byte offset of `chunks[0]`. */
@@ -64,18 +66,39 @@ function clampSize(
   return value === undefined ? fallback : Math.min(Math.max(value, 2), max);
 }
 
-function shellCommand(): string[] {
+/**
+ * Keys that run `run` in an interactive PowerShell and then exit with its
+ * result. PowerShell given `-Command` writes to a stdout that ConPTY does not
+ * show, so on Windows the command is typed in, as a person would.
+ */
+function windowsRunKeys(run: string): string {
+  // `$?` says if the last command worked. Only a native command sets
+  // `$LASTEXITCODE`, so reset it first: an earlier failure must not count.
+  const reset = "$global:LASTEXITCODE = 0";
+
+  const exit =
+    "$nakamaOk = $?; exit $(if ($nakamaOk) { 0 } elseif ($LASTEXITCODE) { $LASTEXITCODE } else { 1 })";
+
+  return `${reset}\r${run.replace(/\r?\n/g, "\r")}\r${exit}\r`;
+}
+
+/** The user's shell, or that shell running `run` once and then ending. */
+function shellCommand(run: string | null): string[] {
   if (process.platform === "win32") {
+    // `run` is typed in after the start: see windowsRunKeys.
     return [Bun.which("pwsh.exe") ?? "powershell.exe", "-NoLogo"];
   }
 
   // A desktop app opened from the Dock can start with no SHELL.
-  return [process.env.SHELL || userInfo().shell || "/bin/sh", "-l"];
+  const shell = [process.env.SHELL || userInfo().shell || "/bin/sh", "-l"];
+
+  return run ? [...shell, "-c", run] : shell;
 }
 
 function toInfo(terminal: LiveTerminal): CodeTerminal {
   return {
     cols: terminal.cols,
+    command: terminal.run,
     exitCode: terminal.exitCode,
     id: terminal.id,
     rows: terminal.rows,
@@ -109,28 +132,43 @@ export class CodeTerminalService {
     );
   }
 
-  /** Null when the computer already runs the most terminals allowed. */
+  /**
+   * A shell, or with `run` a shell that runs that one command. At the cap, the
+   * oldest terminal of this chat that already ended makes room. Null when
+   * there is none: another chat keeps the output of its ended terminals.
+   */
   create(
     sessionId: string,
     cwd: string,
-    size: { cols?: number; rows?: number }
+    options: { cols?: number; rows?: number; run?: string }
   ): CodeTerminal | null {
     if (this.terminals.size >= MAX_TERMINALS) {
-      return null;
+      const ended = [...this.terminals.values()].find(
+        (terminal) =>
+          terminal.sessionId === sessionId && terminal.exitCode !== null
+      );
+
+      if (!ended) {
+        return null;
+      }
+
+      this.close(sessionId, ended.id);
     }
 
-    const command = shellCommand();
+    const run = options.run ?? null;
+    const command = shellCommand(run);
 
     const terminal: LiveTerminal = {
       chunks: [],
-      cols: clampSize(size.cols, MAX_COLS, 80),
+      cols: clampSize(options.cols, MAX_COLS, 80),
       command,
       cwd,
       end: 0,
       exitCode: null,
       id: crypto.randomUUID(),
       proc: null,
-      rows: clampSize(size.rows, MAX_ROWS, 24),
+      rows: clampSize(options.rows, MAX_ROWS, 24),
+      run,
       sessionId,
       sockets: new Set(),
       start: 0,
@@ -139,12 +177,18 @@ export class CodeTerminalService {
 
     this.terminals.set(terminal.id, terminal);
 
+    // A command starts now, at the size it asked for. If it waited for a
+    // viewer that never comes, it would hold a slot that it never frees.
+    if (run) {
+      this.spawn(terminal);
+    }
+
     return toInfo(terminal);
   }
 
   /**
-   * Starts the shell at the first viewer's size. A shell started at a guessed
-   * size draws its first prompt for the wrong width.
+   * Starts a plain shell at the first viewer's size. A shell started at a
+   * guessed size draws its first prompt for the wrong width.
    */
   private spawn(terminal: LiveTerminal): void {
     const proc = Bun.spawn(terminal.command, {
@@ -164,6 +208,10 @@ export class CodeTerminalService {
     });
 
     terminal.proc = proc;
+
+    if (terminal.run && process.platform === "win32") {
+      proc.terminal?.write(windowsRunKeys(terminal.run));
+    }
 
     void proc.exited.then((exitCode) => {
       terminal.exitCode = exitCode;

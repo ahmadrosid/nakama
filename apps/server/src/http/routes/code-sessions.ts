@@ -42,6 +42,8 @@ const createCodeSessionSchema = z.object({
 // The service clamps the size; out-of-range numbers are not an error.
 const createCodeTerminalSchema = z.object({
   cols: z.number().int().optional(),
+  /** One command to run in place of a plain shell. */
+  command: z.string().trim().min(1).max(16_000).optional(),
   rows: z.number().int().optional(),
 });
 
@@ -397,7 +399,12 @@ export function registerCodeSessionRoutes(
   app.post("/v1/code/sessions/:sessionId/terminals", async (c) => {
     const { root, sessionId, terminals } = await requireTerminals(c);
     const body = await readJson(c.req.raw, createCodeTerminalSchema);
-    const terminal = terminals.create(sessionId, root, body);
+
+    const terminal = terminals.create(sessionId, root, {
+      cols: body.cols,
+      rows: body.rows,
+      run: body.command,
+    });
 
     if (!terminal) {
       return errorResponse(

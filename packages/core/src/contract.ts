@@ -493,6 +493,8 @@ export interface CodeSessionDiffResponse {
 /** A shell in the Code mode Terminal tab, in its chat's project folder. */
 export interface CodeTerminal {
   cols: number;
+  /** The one command this terminal runs, or null for a plain shell. */
+  command: string | null;
   /** Null while the shell runs. */
   exitCode: number | null;
   id: string;
