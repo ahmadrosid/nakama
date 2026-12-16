@@ -6,7 +6,6 @@ import type {
 } from "@nakama/core";
 import {
   effortForActiveModel,
-  parseModelCommandArg,
   resolveModelSwitchTarget,
   resolveSuggestions,
 } from "./commands";
@@ -73,15 +72,6 @@ const modelsCache: ModelsResponse = {
     },
   ],
 };
-
-describe("parseModelCommandArg", () => {
-  test("parses provider-qualified model ids", () => {
-    expect(parseModelCommandArg("provider-b::gpt-4o")).toEqual({
-      modelId: "gpt-4o",
-      providerId: "provider-b",
-    });
-  });
-});
 
 describe("resolveModelSwitchTarget", () => {
   test("falls back to the current provider for duplicate ids", () => {

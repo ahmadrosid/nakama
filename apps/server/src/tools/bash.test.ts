@@ -8,7 +8,6 @@ import {
   readFile,
   realpath,
   rm,
-  utimes,
   writeFile,
 } from "node:fs/promises";
 import os from "node:os";
@@ -135,13 +134,17 @@ function isProcessAlive(pid: number): boolean {
 
   // A killed orphan stays a zombie until PID 1 reaps it, and signal 0 still
   // reaches a zombie. Some container inits reap only after a second or two.
+  // While PID 1 reaps it, the state is X (dead) for a moment, not Z.
   try {
     const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
 
     // The state field comes after the command name, which can hold ")".
-    return (
-      stat.slice(stat.lastIndexOf(")") + 2, stat.lastIndexOf(")") + 3) !== "Z"
+    const state = stat.slice(
+      stat.lastIndexOf(")") + 2,
+      stat.lastIndexOf(")") + 3
     );
+
+    return state !== "Z" && state !== "X";
   } catch {
     return false;
   }
@@ -157,12 +160,11 @@ const childPidCommand =
 describe("bash tool", () => {
   let workspaceRoot = "";
 
-  test("coding-agent commands preserve quoted arguments in a workspace with spaces", async () => {
+  test("commands preserve quoted arguments in a workspace with spaces", async () => {
     workspaceRoot = await mkdtemp(path.join(os.tmpdir(), "nakama bash "));
 
     const result = await runBash(
       {
-        codingAgent: true,
         command: "printf '%s' 'quoted argument with spaces' > result.txt",
       },
       { orgId: "org_test", profileId: "profile_test" },
@@ -233,8 +235,11 @@ describe("bash tool", () => {
           expect(result).toMatchObject({ timedOut: true });
         }
 
-        // Reaping descendants can lag the shell's close event slightly.
-        for (let i = 0; i < 50 && isProcessAlive(pid); i++) {
+        // Reaping descendants can lag the shell's close event, more on a busy
+        // runner. Wait on a deadline instead of a fixed number of polls.
+        const deadline = Date.now() + 3000;
+
+        while (isProcessAlive(pid) && Date.now() < deadline) {
           await Bun.sleep(10);
         }
 
@@ -466,7 +471,7 @@ const timer = setInterval(() => {
     );
   });
 
-  test("CLI commands use the launch directory without coding-agent mode", async () => {
+  test("CLI commands use the launch directory", async () => {
     workspaceRoot = await mkdtemp(path.join(os.tmpdir(), "nakama-bash-"));
 
     const context = {
@@ -505,23 +510,11 @@ const timer = setInterval(() => {
     ).rejects.toBeInstanceOf(PathGuardError);
   });
 
-  test("coding-agent workspace selection respects explicit overrides", async () => {
+  test("an explicit workspace wins over the coding workspace off local channels", async () => {
     workspaceRoot = await mkdtemp(path.join(os.tmpdir(), "nakama-bash-"));
 
     const codingWorkspaceRoot = await mkdtemp(
       path.join(os.tmpdir(), "nakama-coding-workspace-")
-    );
-
-    const codingResult = await runBash(
-      {
-        codingAgent: true,
-        command: process.platform === "win32" ? "pwd -W" : "pwd",
-      },
-      {
-        codingWorkspaceRoot,
-        orgId: "org_test",
-        profileId: "profile_test",
-      }
     );
 
     const ordinaryResult = await runBash(
@@ -534,9 +527,6 @@ const timer = setInterval(() => {
       { workspaceRoot }
     );
 
-    expect(codingResult.stdout.trim().split("\n")[0]).toBe(
-      (await realpath(codingWorkspaceRoot)).replaceAll("\\", "/")
-    );
     expect(ordinaryResult.stdout.trim()).toBe(
       (await realpath(workspaceRoot)).replaceAll("\\", "/")
     );
@@ -650,83 +640,6 @@ const timer = setInterval(() => {
     }
   );
 
-  test("summarizes Cursor stream-json for coding-agent runs and saves a full log", async () => {
-    workspaceRoot = await mkdtemp(path.join(os.tmpdir(), "nakama-bash-"));
-    const agentPath = path.join(workspaceRoot, "agent");
-
-    const stream = [
-      '{"type":"system","subtype":"init","model":"composer-2","cwd":"/tmp/repo"}',
-      ...Array.from({ length: 80 }, (_, i) =>
-        JSON.stringify({
-          subtype: "started",
-          tool_call: { readToolCall: { args: { path: `pad-${i}.ts` } } },
-          type: "tool_call",
-        })
-      ),
-      '{"type":"assistant","message":{"content":[{"type":"text","text":"Patched the flaky test."}]}}',
-      '{"type":"result","subtype":"success","result":"All checks passed.","duration_ms":42}',
-      "",
-    ].join("\n");
-
-    await writeFile(
-      agentPath,
-      `#!/bin/bash\ncat <<'EOF'\n${stream}EOF\n`,
-      "utf8"
-    );
-    await chmod(agentPath, 0o755);
-
-    const result = await runBash(
-      {
-        codingAgent: true,
-        command:
-          "./agent -p 'fix the flaky test' --output-format stream-json --yolo",
-      },
-      { orgId: "org_test", profileId: "profile_test" },
-      { workspaceRoot }
-    );
-
-    expect(result.exitCode).toBe(0);
-    expect(result.stdout).toContain("# Cursor Agent result");
-    expect(result.stdout).toContain("Patched the flaky test.");
-    expect(result.stdout).toContain("All checks passed.");
-    expect(result.stdout).toContain(
-      `Full coding-agent log: ${path.join("artifacts", "coding-agent-runs")}${path.sep}`
-    );
-    expect(result.stdout).not.toContain('...[truncated]\n{"type":"system"');
-
-    const logDir = path.join(workspaceRoot, "artifacts", "coding-agent-runs");
-    const logs = await readdir(logDir);
-    expect(logs.length).toBe(1);
-    const logBody = await readFile(path.join(logDir, logs[0]!), "utf8");
-    expect(logBody).toContain('"type":"result"');
-    expect(logBody).toContain("All checks passed.");
-  });
-
-  test("keep-tails long plain coding-agent stdout instead of head-truncating", async () => {
-    workspaceRoot = await mkdtemp(path.join(os.tmpdir(), "nakama-bash-"));
-    const agentPath = path.join(workspaceRoot, "agent");
-    const body = `${"n".repeat(40_000)}TAIL_MARKER_OK`;
-    await writeFile(
-      agentPath,
-      `#!/bin/bash\ncat <<'EOF'\n${body}EOF\n`,
-      "utf8"
-    );
-    await chmod(agentPath, 0o755);
-
-    const result = await runBash(
-      {
-        codingAgent: true,
-        command: "./agent -p 'hello' --output-format text --yolo",
-      },
-      { orgId: "org_test", profileId: "profile_test" },
-      { workspaceRoot }
-    );
-
-    expect(result.exitCode).toBe(0);
-    expect(result.stdout).toContain("TAIL_MARKER_OK");
-    expect(result.stdout).toContain("Full coding-agent log:");
-  });
-
   // `/bin/bash -lc` sources BASH_ENV before it runs the command, so an env key
   // the model chose is arbitrary code execution unless it is stripped.
   test("drops env keys that hijack the shell before the command runs", async () => {
@@ -756,42 +669,30 @@ const timer = setInterval(() => {
     );
   });
 
-  test("prunes coding-agent logs to the newest 10 and leaves other artifacts", async () => {
+  test("keeps server secrets and secret keys the model names out of the shell", async () => {
     workspaceRoot = await mkdtemp(path.join(os.tmpdir(), "nakama-bash-"));
-    const logDir = path.join(workspaceRoot, "artifacts", "coding-agent-runs");
-    await mkdir(logDir, { recursive: true });
-    await writeFile(path.join(logDir, "keep-me.txt"), "user file", "utf8");
+    const previous = process.env.NAKAMA_SECRETS_KEY;
+    process.env.NAKAMA_SECRETS_KEY = "server-master-key";
 
-    const now = Date.now();
+    try {
+      const result = await runBash(
+        {
+          command:
+            'echo "master=$NAKAMA_SECRETS_KEY mail=$NAKAMA_EMAIL_PASSWORD keep=$KEEP_ME"',
+          env: { KEEP_ME: "kept", NAKAMA_EMAIL_PASSWORD: "password" },
+        },
+        { orgId: "org_test", profileId: "profile_test" },
+        { workspaceRoot }
+      );
 
-    for (let i = 0; i < 15; i++) {
-      const name = `old-${String(i).padStart(2, "0")}.log`;
-      const filePath = path.join(logDir, name);
-      await writeFile(filePath, `old ${i}`, "utf8");
-      const stamp = new Date(now - (15 - i) * 60_000);
-      await utimes(filePath, stamp, stamp);
+      expect(result.stdout.trim()).toBe("master= mail= keep=kept");
+    } finally {
+      if (previous === undefined) {
+        delete process.env.NAKAMA_SECRETS_KEY;
+      } else {
+        process.env.NAKAMA_SECRETS_KEY = previous;
+      }
     }
-
-    const agentPath = path.join(workspaceRoot, "agent");
-    await writeFile(agentPath, "#!/bin/bash\necho done\n", "utf8");
-    await chmod(agentPath, 0o755);
-
-    const result = await runBash(
-      {
-        codingAgent: true,
-        command: "./agent -p 'hello' --output-format text --yolo",
-      },
-      { orgId: "org_test", profileId: "profile_test" },
-      { workspaceRoot }
-    );
-
-    expect(result.exitCode).toBe(0);
-    const remaining = await readdir(logDir);
-    const logs = remaining.filter((name) => name.endsWith(".log"));
-    expect(logs).toHaveLength(10);
-    expect(remaining).toContain("keep-me.txt");
-    expect(remaining).not.toContain("old-00.log");
-    expect(logs.some((name) => !name.startsWith("old-"))).toBe(true);
   });
 });
 
@@ -981,7 +882,8 @@ describe("bash tool Nakama state guard", () => {
 
     expect(relative.exitCode).toBe(0);
     expect(relative.stdout.trim()).toBe("q3");
-  });
+    // 4 shells in sequence; a busy Windows runner can take over a second each.
+  }, 10_000);
 
   test("NAKAMA_TENANT_BASH=0 refuses every channel but the CLI", async () => {
     await setupConfigDir();

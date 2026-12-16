@@ -90,27 +90,6 @@ function parseDelimitedSpreadsheet(
   return { rows: rows.length > 0 ? rows : [[""]], truncated };
 }
 
-function serializeDelimitedSpreadsheet(
-  rows: SpreadsheetRows,
-  delimiter: string
-): string {
-  return `${rows
-    .map((row) =>
-      row
-        .map((value) => {
-          const cell = String(value ?? "");
-
-          if (!(cell.includes(delimiter) || /["\r\n]/.test(cell))) {
-            return cell;
-          }
-
-          return `"${cell.replace(/"/g, '""')}"`;
-        })
-        .join(delimiter)
-    )
-    .join("\n")}\n`;
-}
-
 export function parseSpreadsheetText(
   filename: string,
   content: string,
@@ -126,16 +105,6 @@ export function parseSpreadsheetText(
     rows: normalizeSpreadsheetRows(parsed.rows),
     truncated: parsed.truncated,
   };
-}
-
-export function serializeSpreadsheetText(
-  filename: string,
-  rows: SpreadsheetRows
-): string {
-  return serializeDelimitedSpreadsheet(
-    normalizeSpreadsheetRows(rows),
-    delimiterForFilename(filename)
-  );
 }
 
 function normalizeSpreadsheetRows(rows: SpreadsheetRows): SpreadsheetRows {

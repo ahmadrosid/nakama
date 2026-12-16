@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   type AgentChatSession,
@@ -30,6 +32,8 @@ import type {
   ChatMessage,
   CheckProviderResponse,
   CloneProfileRequest,
+  CodingAgentId,
+  CodingAgentProviderSummary,
   CompactionResponse,
   ComposioSettingsResponse,
   ConfigureProviderRequest,
@@ -62,6 +66,7 @@ import type {
   KnowledgeBaseDuplicateAction,
   ListArtifactsOptions,
   ListArtifactsResponse,
+  ListCodingAgentProvidersResponse,
   ListKnowledgeBaseResponse,
   ListProfilesResponse,
   ListProvidersResponse,
@@ -148,6 +153,8 @@ import {
   buildThinkingProviderOptions,
   buildToolExecutionContext,
   buildUserContextStatus,
+  CODING_AGENT_IDS,
+  CODING_AGENT_LABELS,
   canReadOrgSharedSet,
   chatgptOAuthNeedsRefresh,
   cloudflareBaseUrlFromAccountId,
@@ -159,6 +166,8 @@ import {
   createSmtpSender,
   DEFAULT_THINKING_EFFORT,
   DEFAULT_THINKING_ENABLED,
+  defaultCodingAgentModelEfforts,
+  defaultCodingAgentModelIds,
   defaultOllamaBaseUrl,
   deleteArtifactFile,
   deleteAttachmentBytes,
@@ -176,6 +185,7 @@ import {
   isWritableSoulFileKey,
   listArtifacts,
   listTelegramAccessRequests,
+  loadCodingAgentProviders,
   loadComposioSettingsPublic,
   loadDiscordSettingsPublic,
   loadEmailConfig,
@@ -206,7 +216,6 @@ import {
   partitionTools,
   persistInlineAttachmentsInContent,
   readArtifactFile,
-  readBundledSkillBody,
   readChatgptOAuthFromInstance,
   readEnvValue,
   readXaiOAuthFromInstance,
@@ -223,6 +232,8 @@ import {
   resolveCloudflareAccountInput,
   resolveDiscordApplicationId,
   resolveOllamaHostMode,
+  sanitizeCodingAgentModelEfforts,
+  saveCodingAgentProvider,
   saveDiscordConfig,
   saveEmailConfig,
   saveErrorTrackingDsn,
@@ -294,6 +305,10 @@ import {
   resolveModelLimits,
 } from "../providers";
 import {
+  isAcpAgentInstalled,
+  listAcpAgentPresets,
+} from "../providers/acp/acp-agent-presets";
+import {
   acpMcpServerFor,
   clearAcpToolAccess,
   hasAcpToolAccess,
@@ -304,6 +319,7 @@ import {
   adoptAcpDraftSession,
   createAcpProvider,
   getAcpConfigOptions,
+  readAcpAgentModels,
   setAcpConfigOption,
   stopAcpSession,
 } from "../providers/acp/acp-provider";
@@ -325,6 +341,7 @@ import {
   resolveXaiOAuthCredentials,
 } from "../providers/xai-oauth/oauth";
 import { createAskUserQuestionTools } from "../tools/ask-user-question-tool";
+import { isDesktopCodeMode } from "../tools/bash";
 import { formatImageMentionContext } from "../tools/generate-image-tool";
 import { resolveVideoGenerationSelection } from "../tools/generate-video-tool";
 import { groupMemoryTool } from "../tools/group-memory-tool";
@@ -373,16 +390,6 @@ import {
   TRANSCRIPTION_MODEL_REQUIRED_MESSAGE,
 } from "./audio-transcription";
 import type { AutomationRunner } from "./automation-runner";
-import {
-  buildCodingAgentCommandTemplate,
-  formatCodingAgentCommandContext,
-  getBackendSkillName,
-} from "./coding-agent-command";
-import {
-  type CodingAgentHarnessStatus,
-  getCodingHarnessInstallCommand,
-  listInstalledCodingAgentHarnesses,
-} from "./coding-agent-harness-service";
 import type { ComposioService } from "./composio-service";
 import {
   buildComposioConnectTools,
@@ -460,6 +467,7 @@ import type { SkillsService } from "./skills-service";
 import { SuperNakamaSessionState } from "./super-nakama-session-state";
 import { telegramManagedBotPairing } from "./telegram-managed-bot-pairing";
 import {
+  resolveCodeSessionTools,
   resolveProfileStoredTools,
   type ServerToolOverrides,
 } from "./tool-resolver";
@@ -2180,7 +2188,7 @@ export class AgentService {
     // closed chat, or one older than the page.
     const recent = new Map(
       (
-        await this.db.listSessionSummaries(owner.profileId, ["whatsapp"], {
+        await this.db.listSessionSummaries([owner.profileId], ["whatsapp"], {
           ...lookup,
           limit: MAX_WHATSAPP_CONVERSATION_SESSIONS,
         })
@@ -2233,10 +2241,14 @@ export class AgentService {
         const session =
           recent.get(sessionId) ??
           (
-            await this.db.listSessionSummaries(owner.profileId, ["whatsapp"], {
-              ...lookup,
-              sessionId,
-            })
+            await this.db.listSessionSummaries(
+              [owner.profileId],
+              ["whatsapp"],
+              {
+                ...lookup,
+                sessionId,
+              }
+            )
           )[0];
 
         if (session) {
@@ -3221,7 +3233,11 @@ export class AgentService {
     sessionId: string,
     orgId: string,
     access: ChatProfileAccess,
-    options: { localClient?: boolean } = {}
+    options: {
+      localClient?: boolean;
+      /** For a code chat: is its project still saved in Code mode? */
+      codeProjectSaved?: (root: string) => Promise<boolean>;
+    } = {}
   ): Promise<void> {
     const record = await this.getSessionRecordForOrg(sessionId, orgId);
 
@@ -3233,11 +3249,36 @@ export class AgentService {
       );
       await this.assertSessionOwner(record, access);
 
+      const isCode = record.channel === "code";
+
       // Only the local CLI can set this folder, so only it can run tools there.
-      if (options.localClient === false && record.codingWorkspaceRoot) {
+      // A code chat is the exception: an admin in desktop Code mode.
+      if (
+        options.localClient === false &&
+        record.codingWorkspaceRoot &&
+        !(isCode && access.orgRole === "admin" && isDesktopCodeMode())
+      ) {
         throw new NakamaApiError(
-          "This chat runs in a local folder. Continue it from the CLI.",
+          isCode
+            ? access.orgRole === "admin"
+              ? "Turn on Code mode in the desktop app to continue this chat."
+              : "Only admins can continue Code mode chats."
+            : "This chat runs in a local folder. Continue it from the CLI.",
           403
+        );
+      }
+
+      if (
+        isCode &&
+        options.codeProjectSaved &&
+        !(
+          record.codingWorkspaceRoot &&
+          (await options.codeProjectSaved(record.codingWorkspaceRoot))
+        )
+      ) {
+        throw new NakamaApiError(
+          "This project is gone or no longer in Code mode.",
+          409
         );
       }
     }
@@ -3589,21 +3630,45 @@ export class AgentService {
 
   async listSessions(
     orgId: string,
-    profileId: string,
+    profileIdOrDefault: string | undefined,
     channels: AgentChannel | readonly AgentChannel[],
     access: ChatProfileAccess,
     page?: { cursor?: string; limit: number },
-    query?: string
+    query?: string,
+    filter: { codingWorkspaceRoot?: string } = {}
   ): Promise<ListSessionsResponse> {
-    this.assertChatProfileAccess(
-      await this.requireProfile(orgId, profileId),
-      access
-    );
+    // A project's code chats keep the profile they started on, which may no
+    // longer be the default: list them on every profile the caller can use.
+    const profileIds = filter.codingWorkspaceRoot
+      ? (await this.db.listProfilesForOrg(orgId))
+          .filter((profile) => {
+            try {
+              this.assertChatProfileAccess(profile, access);
+
+              return true;
+            } catch (error) {
+              // Only the access check's refusal leaves a profile out.
+              if (error instanceof NakamaApiError && error.status === 403) {
+                return false;
+              }
+
+              throw error;
+            }
+          })
+          .map((profile) => profile.id)
+      : [profileIdOrDefault ?? (await this.resolveSessionProfile(orgId))];
+
+    if (!filter.codingWorkspaceRoot) {
+      this.assertChatProfileAccess(
+        await this.requireProfile(orgId, profileIds[0] ?? ""),
+        access
+      );
+    }
 
     const cursor = page?.cursor ? decodeSessionCursor(page.cursor) : undefined;
 
     const rows = await this.db.listSessionSummaries(
-      profileId,
+      profileIds,
       Array.isArray(channels) ? channels : [channels],
       {
         after: cursor,
@@ -3614,6 +3679,7 @@ export class AgentService {
         // Everyone, admins included, lists only their own chats. A caller
         // with no user has none.
         userId: access.user?.id ?? "",
+        codingWorkspaceRoot: filter.codingWorkspaceRoot,
       }
     );
 
@@ -3646,7 +3712,7 @@ export class AgentService {
     }
 
     const [session] = await this.db.listSessionSummaries(
-      record.profileId,
+      [record.profileId],
       [record.channel],
       { sessionId }
     );
@@ -5019,6 +5085,185 @@ export class AgentService {
     });
   }
 
+  /** Coding agents added as AI providers, with the launch command for this server. */
+  async listCodingAgentProviders(): Promise<ListCodingAgentProvidersResponse> {
+    const presets = listAcpAgentPresets();
+
+    return {
+      installedAgents: CODING_AGENT_IDS.filter((agent) => {
+        const preset = presets.find((entry) => entry.id === agent);
+
+        return preset ? isAcpAgentInstalled(preset.agent) : false;
+      }),
+      providers: (await loadCodingAgentProviders()).flatMap((record) => {
+        const preset = presets.find((entry) => entry.id === record.agent);
+
+        return preset
+          ? [
+              {
+                acpAgent: preset.agent,
+                agent: record.agent,
+                createdAt: record.createdAt,
+                enabledModelIds: record.enabledModelIds,
+                label: CODING_AGENT_LABELS[record.agent],
+                modelEfforts: record.modelEfforts,
+                models: record.models,
+              },
+            ]
+          : [];
+      }),
+    };
+  }
+
+  /** Starts the agent once to read its models, and stops it. Nothing is saved. */
+  async readCodingAgentModels(agent: CodingAgentId): Promise<{
+    acpAgent: CodingAgentProviderSummary["acpAgent"];
+    enabledModelIds: string[];
+    modelEfforts: Record<string, string>;
+    models: CodingAgentProviderSummary["models"];
+  }> {
+    const preset = listAcpAgentPresets().find((entry) => entry.id === agent);
+
+    if (!preset) {
+      throw new NakamaApiError("Unknown coding agent.", 400);
+    }
+
+    const label = CODING_AGENT_LABELS[agent];
+    let models: CodingAgentProviderSummary["models"];
+    let currentModelId: string | null;
+
+    // A private, empty folder: an agent reads project config (such as hooks)
+    // from its folder, and anyone on the host can write to the shared tmpdir.
+    const cwd = await mkdtemp(join(tmpdir(), "nakama-agent-models-"));
+
+    try {
+      ({ currentModelId, models } = await readAcpAgentModels(
+        preset.agent,
+        cwd
+      ));
+    } catch (error) {
+      throw new NakamaApiError(
+        `${label} did not start on this computer: ${error instanceof Error ? error.message : String(error)}`,
+        400
+      );
+    } finally {
+      await rm(cwd, { force: true, recursive: true });
+    }
+
+    if (models.length === 0) {
+      throw new NakamaApiError(`${label} did not list any models.`, 400);
+    }
+
+    return {
+      acpAgent: preset.agent,
+      enabledModelIds: defaultCodingAgentModelIds(models, currentModelId),
+      modelEfforts: defaultCodingAgentModelEfforts(models),
+      models,
+    };
+  }
+
+  /**
+   * Reads the agent's models again, then saves it with the models the admin
+   * turned on, in their order, or the newest ones. An agent that cannot start
+   * is not saved.
+   */
+  async createCodingAgentProvider(
+    agent: CodingAgentId,
+    choice: {
+      enabledModelIds?: string[];
+      modelEfforts?: Record<string, string>;
+    } = {}
+  ): Promise<CodingAgentProviderSummary> {
+    const existing = (await loadCodingAgentProviders()).some(
+      (entry) => entry.agent === agent
+    );
+
+    // A second add would drop the admin's saved models and efforts.
+    if (existing) {
+      throw new NakamaApiError(
+        `${CODING_AGENT_LABELS[agent]} is already added.`,
+        409
+      );
+    }
+
+    const read = await this.readCodingAgentModels(agent);
+
+    // Only ids the agent lists now: the request may come from an older read.
+    const enabled = choice.enabledModelIds
+      ? orderedCodingAgentModelIds(read.models, choice.enabledModelIds)
+      : read.enabledModelIds;
+
+    if (enabled.length === 0) {
+      throw new NakamaApiError("Turn on at least one model.", 400);
+    }
+
+    const record = {
+      agent,
+      createdAt: new Date().toISOString(),
+      enabledModelIds: enabled,
+      modelEfforts: sanitizeCodingAgentModelEfforts(
+        read.models,
+        choice.modelEfforts ?? {}
+      ),
+      models: read.models,
+    };
+
+    await saveCodingAgentProvider(agent, record);
+
+    return {
+      ...record,
+      acpAgent: read.acpAgent,
+      label: CODING_AGENT_LABELS[agent],
+    };
+  }
+
+  /** Sets which models the picker shows, their order and efforts. At least one stays on. */
+  async updateCodingAgentProvider(
+    agent: CodingAgentId,
+    choice: { enabledModelIds: string[]; modelEfforts?: Record<string, string> }
+  ): Promise<CodingAgentProviderSummary> {
+    const preset = listAcpAgentPresets().find((entry) => entry.id === agent);
+
+    const record = (await loadCodingAgentProviders()).find(
+      (entry) => entry.agent === agent
+    );
+
+    if (!(preset && record)) {
+      throw new NakamaApiError("Coding agent not found.", 404);
+    }
+
+    const enabled = orderedCodingAgentModelIds(
+      record.models,
+      choice.enabledModelIds
+    );
+
+    if (enabled.length === 0) {
+      throw new NakamaApiError("Turn on at least one model.", 400);
+    }
+
+    const updated = {
+      ...record,
+      enabledModelIds: enabled,
+      modelEfforts: sanitizeCodingAgentModelEfforts(
+        record.models,
+        choice.modelEfforts ?? record.modelEfforts
+      ),
+    };
+
+    await saveCodingAgentProvider(agent, updated);
+
+    return {
+      ...updated,
+      acpAgent: preset.agent,
+      label: CODING_AGENT_LABELS[agent],
+    };
+  }
+
+  /** Profiles that run this agent keep running it; only the provider entry goes. */
+  async deleteCodingAgentProvider(agent: CodingAgentId): Promise<void> {
+    await saveCodingAgentProvider(agent, null);
+  }
+
   private async unpublishProviderModels(
     providerId: string,
     instance?: ProviderInstance
@@ -5612,10 +5857,11 @@ export class AgentService {
       meta
     );
 
-    // Both change the chat itself, so open chats are rebuilt.
+    // These change the chat itself, so open chats are rebuilt.
     if (
       request.model !== undefined ||
-      request.platformToolsEnabled !== undefined
+      request.platformToolsEnabled !== undefined ||
+      request.thinkingEffort !== undefined
     ) {
       await this.sessions.invalidateProfile(profileId);
     }
@@ -6798,6 +7044,23 @@ export class AgentService {
     return profile;
   }
 
+  /**
+   * A code chat's project folder and profile, after the same access check as
+   * any chat. Null for a missing session or one that is not a code chat.
+   */
+  async getCodeSession(
+    sessionId: string,
+    orgId: string,
+    access: ChatProfileAccess
+  ): Promise<{ profileId: string; root: string } | null> {
+    await this.assertSessionProfileAccess(sessionId, orgId, access);
+    const record = await this.getSessionRecordForOrg(sessionId, orgId);
+
+    return record?.channel === "code" && record.codingWorkspaceRoot
+      ? { profileId: record.profileId, root: record.codingWorkspaceRoot }
+      : null;
+  }
+
   private async resolveSessionProfile(
     orgId: string,
     profileId?: string
@@ -7213,12 +7476,8 @@ export class AgentService {
         resolved = [
           ...resolved,
           createLoadSkillTool({
-            extraContext: (skill, context) =>
-              this.formatSkillHostContext(
-                profile,
-                skill.name,
-                context.codingWorkspaceRoot
-              ),
+            extraContext: (skill) =>
+              this.formatSkillHostContext(profile, skill.name),
             recordUsage: kind !== "cognito",
             skillsService: this.skillsService,
           }),
@@ -7347,6 +7606,14 @@ export class AgentService {
         ? codingWorkspaceRoot
         : undefined;
 
+    // A code chat must never fall back to the profile folder.
+    if (channel === "code" && !codingRoot) {
+      throw new NakamaApiError(
+        "This project folder is gone. Add it to Code mode again.",
+        409
+      );
+    }
+
     // The kind decides the platform tools and prompt lines: a child chat gets
     // the in-memory sub-agent's limits, a cognito chat no skill_manage.
     const policy = turnPolicy(kind, channel);
@@ -7360,14 +7627,17 @@ export class AgentService {
         ? "member"
         : orgRole;
 
-    let tools = await this.resolveProfileTools(profile, kind, {
-      actorRole:
-        pluginOrgRole === "admin" || pluginOrgRole === "member"
-          ? pluginOrgRole
-          : undefined,
-      channel,
-      userId,
-    });
+    let tools =
+      channel === "code"
+        ? resolveCodeSessionTools()
+        : await this.resolveProfileTools(profile, kind, {
+            actorRole:
+              pluginOrgRole === "admin" || pluginOrgRole === "member"
+                ? pluginOrgRole
+                : undefined,
+            channel,
+            userId,
+          });
 
     // Part of the "no tools" contract: session-history and channel-artifact
     // helpers are also platform groups, so a profile that resolved to zero
@@ -7431,7 +7701,10 @@ export class AgentService {
       undefined,
       {
         ...workspaceThinking,
-        effort: record.thinkingEffort ?? workspaceThinking.effort,
+        effort:
+          record.thinkingEffort ??
+          profile.thinkingEffort ??
+          workspaceThinking.effort,
       },
       sessionId
     );
@@ -7754,8 +8027,7 @@ export class AgentService {
 
           const hostContext = await this.formatSkillHostContext(
             profile,
-            explicitSkill.name,
-            codingRoot
+            explicitSkill.name
           );
 
           if (hostContext) {
@@ -7816,11 +8088,10 @@ export class AgentService {
     return persistedSession;
   }
 
-  /** Live host facts that the create-profile and coding-agent skills need. */
+  /** Live host facts that the create-profile skill needs. */
   private async formatSkillHostContext(
     profile: StoredProfileRecord,
-    skillName: string,
-    codingWorkspaceRoot: string | undefined
+    skillName: string
   ): Promise<string> {
     const orgId = profile.orgId;
 
@@ -7830,14 +8101,6 @@ export class AgentService {
 
     if (profile.isSuper && skillName === "create-profile") {
       return await this.formatProfileAuthoringToolContext(orgId);
-    }
-
-    if (skillName === "coding-agent") {
-      return await this.formatCodingDelegationContext(
-        orgId,
-        profile.id,
-        codingWorkspaceRoot
-      );
     }
 
     return "";
@@ -7871,99 +8134,6 @@ export class AgentService {
       "Use this current tool inventory to choose a small, relevant starter tool set. Do not assign every tool by default.",
       ...lines,
     ].join("\n");
-  }
-
-  private async formatCodingDelegationContext(
-    orgId: string,
-    profileId: string,
-    codingWorkspaceRoot?: string
-  ): Promise<string> {
-    const profile = await this.requireExecutionProfile(orgId, profileId);
-    const installed = await listInstalledCodingAgentHarnesses(this.db);
-
-    const workspaceRoot =
-      codingWorkspaceRoot ?? getProfileSoulDir(orgId, profileId);
-
-    const probeContext = {
-      profileModel: profile?.model ?? null,
-      userConfig: this.userConfig,
-    };
-
-    const [firstInstalled, secondInstalled] = installed;
-
-    if (!firstInstalled) {
-      const installLines = [
-        "# Coding Agent Harness",
-        "No coding agent CLI is installed on this host.",
-        "Install one with bash (shared host — confirm with the operator before global installs), then retry:",
-        "",
-        `- Codex: \`${getCodingHarnessInstallCommand("codex")}\``,
-        `- Claude Code: \`${getCodingHarnessInstallCommand("claude_code")}\``,
-        `- OpenCode: \`${getCodingHarnessInstallCommand("opencode")}\``,
-        `- pi: \`${getCodingHarnessInstallCommand("pi")}\``,
-        "",
-        "Cursor Agent CLI (`agent`) cannot be auto-installed. Tell the user to install and authenticate it on the host themselves, then verify with `agent --version`.",
-      ];
-
-      return installLines.join("\n");
-    }
-
-    if (secondInstalled) {
-      const names = installed
-        .map((harness) => `- ${harness.name} (\`${harness.command}\`)`)
-        .join("\n");
-
-      return [
-        "# Coding Agent Harness",
-        "Multiple coding agent CLIs are installed. Ask the user which one to use before running a coding task.",
-        "Do not pick one silently.",
-        "",
-        "Installed:",
-        names,
-        "",
-        "After the user chooses, run that CLI via `bash` with `codingAgent: true` (or a command that starts with the harness binary).",
-      ].join("\n");
-    }
-
-    return this.formatSingleCodingHarnessContext(
-      firstInstalled,
-      workspaceRoot,
-      probeContext
-    );
-  }
-
-  private async formatSingleCodingHarnessContext(
-    harness: CodingAgentHarnessStatus,
-    workspaceRoot: string,
-    probeContext: {
-      userConfig: UserConfig | null;
-      profileModel: string | null;
-    }
-  ): Promise<string> {
-    try {
-      const template = await buildCodingAgentCommandTemplate(
-        harness,
-        "<task prompt>",
-        workspaceRoot,
-        probeContext
-      );
-
-      const backendSkillName = getBackendSkillName(harness.kind);
-      const backendSkill = await readBundledSkillBody(backendSkillName);
-
-      return [
-        formatCodingAgentCommandContext(template),
-        "",
-        "# Backend Guidance",
-        backendSkill,
-      ].join("\n");
-    } catch {
-      return [
-        "# Coding Agent Harness",
-        `${harness.name} is installed (\`${harness.command}\`) but is not ready yet.`,
-        "Check Settings → AI Providers (/settings/providers) for passthrough compatibility, or retry after the CLI finishes installing.",
-      ].join("\n");
-    }
   }
 
   private async resolveProfileSystemPrompt(
@@ -8253,6 +8423,16 @@ const agentJsonValueSchema = z.json();
 const agentJsonRecordSchema = z.record(z.string(), agentJsonValueSchema);
 
 type AgentJsonRecord = z.infer<typeof agentJsonRecordSchema>;
+
+/** The requested ids the agent lists, in request order, each once. */
+function orderedCodingAgentModelIds(
+  models: CodingAgentProviderSummary["models"],
+  requested: string[]
+): string[] {
+  return [...new Set(requested)].filter((id) =>
+    models.some((model) => model.id === id)
+  );
+}
 
 function acpOptionsForProfile(
   profile: StoredProfileRecord,

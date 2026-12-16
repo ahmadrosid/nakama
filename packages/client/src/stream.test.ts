@@ -43,6 +43,18 @@ describe("readStreamEvents", () => {
     });
   });
 
+  test("an error event is reported before the stream rejects", async () => {
+    const errors: string[] = [];
+
+    const failure = readStreamEvents(
+      streamFromChunks(['data: {"type":"error","error":"Chat timed out"}\n\n']),
+      { onChunk: () => {}, onError: (error) => errors.push(error) }
+    );
+
+    await expect(failure).rejects.toThrow("Chat timed out");
+    expect(errors).toEqual(["Chat timed out"]);
+  });
+
   test("reads CRLF events when the delimiter spans chunks", async () => {
     const deltas: string[] = [];
 

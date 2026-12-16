@@ -1,36 +1,42 @@
 import { Button } from "@nakama/ui/button";
-import { Input } from "@nakama/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nakama/ui/tooltip";
 import { cn } from "@nakama/ui/utils";
 import { useQuery } from "@tanstack/react-query";
 import {
-  Add01Icon,
-  ArrowDown01Icon,
+  ArrowLeft01Icon,
   ArrowRight01Icon,
-  ArrowUp02Icon,
-  FileEditIcon,
-  Folder01Icon,
-  GitBranchIcon,
-  GitPullRequestIcon,
-  PlusSignSquareIcon,
+  CommandIcon,
+  FilterHorizontalIcon,
+  Message01Icon,
+  OptionIcon,
+  PencilEdit02Icon,
   Search01Icon,
-  SecurityCheckIcon,
   SidebarLeftIcon,
   SourceCodeIcon,
-  UserSquareIcon,
-  Wrench01Icon,
 } from "hugeicons-react";
-import { Fragment, useState } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { type ReactElement, useEffect, useRef } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { AddProjectButton } from "@/components/CodeModeAddProject";
-import { CodeModeProjectTile } from "@/components/CodeModeProjectTile";
+import { CodeModeProjectMenu } from "@/components/CodeModeProjectMenu";
+import {
+  CodeModeSessionSwitcher,
+  codeSessionTitle,
+} from "@/components/CodeModeSessionSwitcher";
 import { SidebarUserMenu } from "@/components/SidebarUserMenu";
 import { useTheme } from "@/context/use-theme";
 import { useSidebarCollapsed } from "@/hooks/use-sidebar-collapsed";
-import { client } from "@/lib/client";
-import { useAppMode, useSelectedCodeProject } from "@/lib/code-mode";
+import { buildChatPath } from "@/lib/chat-history";
+import { client, formatError } from "@/lib/client";
+import {
+  isMacPlatform,
+  MODE_SHORTCUT_KEYS,
+  useAppMode,
+  useSelectedCodeProject,
+} from "@/lib/code-mode";
 import {
   findNavItem,
+  groupRouteFromPath,
+  navHrefForPage,
   PAGE_PATHS,
   type PageId,
   pageIdFromPath,
@@ -39,20 +45,14 @@ import { queryKeys } from "@/lib/query-keys";
 import { markLogoSrc } from "@/lib/theme";
 
 const MODES = [
-  { icon: UserSquareIcon, label: "Agent mode", mode: "agent" },
+  { icon: Message01Icon, label: "Agent mode", mode: "agent" },
   { icon: SourceCodeIcon, label: "Code mode", mode: "code" },
 ] as const;
 
-// Sessions and pull requests are not built yet.
-const REPOSITORY_NAV = [
-  { icon: PlusSignSquareIcon, label: "New session" },
-  { icon: GitPullRequestIcon, label: "Pull requests" },
-] as const;
-
-const CODE_NAV_PAGES: PageId[] = ["automations", "customize"];
+const CODE_NAV_PAGES: PageId[] = ["pull-requests", "automations", "customize"];
 
 /** The saved projects, and the picked one or else the first. */
-function useCodeProjects() {
+export function useCodeProjects() {
   const query = useQuery({
     queryFn: () => client.listCodeProjects(),
     queryKey: queryKeys.codeProjects,
@@ -66,15 +66,117 @@ function useCodeProjects() {
     projects[0] ??
     null;
 
-  return { active, failed: query.isError, projects };
+  return {
+    active,
+    failed: query.isError,
+    loading: query.isPending,
+    projects,
+    retry: query.refetch,
+  };
 }
 
-/** Switches the rail and sidebar between agent and code mode. */
-export function ModeSwitch() {
+// Titles come after a chat's first turn, so the list checks back now and then.
+const CODE_SESSIONS_REFRESH_MS = 15_000;
+
+/** The project's code chats, newest first. */
+function CodeSessionList({ projectPath }: { projectPath: string }) {
+  const { pathname } = useLocation();
+
+  const query = useQuery({
+    queryFn: () => client.listCodeSessions(projectPath),
+    queryKey: queryKeys.codeSessions(projectPath),
+    refetchInterval: CODE_SESSIONS_REFRESH_MS,
+  });
+
+  if (query.isError) {
+    return (
+      <p className="px-2 py-1.5 text-destructive text-xs">
+        {formatError(query.error)}
+      </p>
+    );
+  }
+
+  const sessions = query.data?.sessions ?? [];
+
+  if (sessions.length === 0) {
+    return (
+      <p className="px-2 py-1.5 text-muted-foreground text-xs">
+        {query.isPending ? "Loading…" : "No sessions yet"}
+      </p>
+    );
+  }
+
+  return (
+    <ul className="flex min-h-0 flex-1 flex-col gap-px overflow-y-auto px-2">
+      {sessions.map((session) => {
+        const href = buildChatPath(session.profileId, session.id);
+
+        return (
+          <li key={session.id}>
+            <Link
+              aria-current={pathname === href ? "page" : undefined}
+              className={cn(
+                "block truncate rounded-md px-2 py-1.5 text-[13px] text-foreground hover:bg-muted/60",
+                pathname === href && "bg-muted"
+              )}
+              to={href}
+            >
+              {codeSessionTitle(session)}
+            </Link>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+const SHORTCUT_KEY_CLASS =
+  "flex h-4 min-w-4 items-center justify-center rounded-sm bg-background/20 px-1 font-sans text-2xs text-background";
+
+/** Option+Cmd+arrow on a Mac, Ctrl+Alt+arrow elsewhere. */
+function ModeShortcutKeys({ mode }: { mode: "agent" | "code" }) {
+  const Arrow = mode === "agent" ? ArrowLeft01Icon : ArrowRight01Icon;
+
+  return (
+    <span className="flex items-center gap-0.5">
+      <kbd className={SHORTCUT_KEY_CLASS} data-slot="kbd">
+        {isMacPlatform() ? (
+          <OptionIcon aria-label="Option" className="size-3" />
+        ) : (
+          "Ctrl"
+        )}
+      </kbd>
+      <kbd className={SHORTCUT_KEY_CLASS} data-slot="kbd">
+        {isMacPlatform() ? (
+          <CommandIcon aria-label="Command" className="size-3" />
+        ) : (
+          "Alt"
+        )}
+      </kbd>
+      <kbd className={SHORTCUT_KEY_CLASS} data-slot="kbd">
+        <Arrow
+          aria-label={mode === "agent" ? "Left arrow" : "Right arrow"}
+          className="size-3"
+        />
+      </kbd>
+    </span>
+  );
+}
+
+/**
+ * Switches the sidebar between agent and code mode. `vertical` is for the
+ * collapsed sidebar, which is too narrow for both buttons in a row.
+ */
+export function ModeSwitch({ vertical = false }: { vertical?: boolean }) {
   const { mode, setMode } = useAppMode();
 
   return (
-    <div className="flex shrink-0 flex-col gap-0.5 rounded-lg bg-muted p-0.5">
+    <div
+      className={cn(
+        "flex shrink-0 gap-0.5 rounded-lg bg-muted p-0.5",
+        vertical && "flex-col"
+      )}
+    >
       {MODES.map((option) => {
         const active = option.mode === mode;
 
@@ -83,10 +185,12 @@ export function ModeSwitch() {
             <TooltipTrigger
               render={
                 <button
+                  aria-keyshortcuts={`${isMacPlatform() ? "Alt+Meta" : "Control+Alt"}+${MODE_SHORTCUT_KEYS[option.mode]}`}
                   aria-label={option.label}
                   aria-pressed={active}
                   className={cn(
-                    "flex size-8 items-center justify-center rounded-md transition-colors",
+                    "flex h-6 w-7 items-center justify-center rounded-md transition-colors",
+                    vertical && "h-7",
                     active
                       ? "bg-background text-foreground shadow"
                       : "text-muted-foreground hover:text-foreground"
@@ -96,14 +200,18 @@ export function ModeSwitch() {
                 >
                   <option.icon
                     aria-hidden
-                    className="size-4"
+                    className="size-3.5"
                     strokeWidth={1.75}
                   />
                 </button>
               }
             />
-            <TooltipContent side="right" sideOffset={8}>
+            <TooltipContent
+              side={vertical ? "right" : "bottom"}
+              sideOffset={vertical ? 8 : 6}
+            >
               {option.label}
+              {active ? null : <ModeShortcutKeys mode={option.mode} />}
             </TooltipContent>
           </Tooltip>
         );
@@ -112,54 +220,156 @@ export function ModeSwitch() {
   );
 }
 
-export function CodeModeRail() {
-  const { resolvedTheme } = useTheme();
-  const { active, projects } = useCodeProjects();
-
+/** An icon button with a tooltip, for the footer and the collapsed sidebar. */
+function IconAction({
+  children,
+  label,
+  side,
+}: {
+  children: ReactElement;
+  label: string;
+  side: "right" | "top";
+}) {
   return (
-    <div
-      aria-label="Modes"
-      className="flex h-full w-14 shrink-0 flex-col items-center gap-2 border-border/50 border-r bg-sidebar/60 py-3"
-    >
-      <div className="flex size-7 shrink-0 items-center justify-center">
-        <img
-          alt="Nakama"
-          className="size-5.5 -translate-y-px object-contain"
-          src={markLogoSrc(resolvedTheme)}
-        />
-      </div>
-      <ModeSwitch />
-      <div className="flex min-h-0 w-full flex-1 flex-col items-center gap-1.5 overflow-y-auto px-2 py-1">
-        {projects.map((project) => (
-          <CodeModeProjectTile
-            current={project.path === active?.path}
-            key={project.path}
-            project={project}
-          />
-        ))}
-        <AddProjectButton />
-      </div>
-      <div className="flex shrink-0 flex-col items-center gap-1">
-        <SidebarUserMenu />
-      </div>
-    </div>
+    <Tooltip>
+      <TooltipTrigger render={children} />
+      <TooltipContent side={side} sideOffset={8}>
+        {label}
+      </TooltipContent>
+    </Tooltip>
   );
 }
 
-/** Code mode sidebar. It has no organization switcher: code work is local. */
-export function CodeModeSidebar() {
+/**
+ * An open chat belongs to one mode. When the mode changes, the page goes to a
+ * new chat in that mode. Pages that both modes have stay open.
+ */
+export function useLeaveChatOnModeChange() {
+  const { mode } = useAppMode();
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const shownMode = useRef(mode);
+
+  useEffect(() => {
+    if (shownMode.current === mode) {
+      return;
+    }
+
+    shownMode.current = mode;
+
+    if (
+      pathname.startsWith(`${PAGE_PATHS.chat}/`) ||
+      groupRouteFromPath(pathname)
+    ) {
+      navigate(mode === "code" ? PAGE_PATHS.chat : navHrefForPage("chat"));
+    }
+  }, [mode, navigate, pathname]);
+}
+
+/**
+ * An open chat belongs to one project. When the project changes (picked, added
+ * or removed), the page goes to a new session in the project now shown.
+ */
+function useLeaveChatOnProjectChange(
+  projectPath: string | null,
+  loading: boolean
+) {
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const shownPath = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (loading || shownPath.current === projectPath) {
+      return;
+    }
+
+    const changed = shownPath.current !== null;
+
+    shownPath.current = projectPath;
+
+    if (changed && pathname.startsWith(`${PAGE_PATHS.chat}/`)) {
+      navigate(PAGE_PATHS.chat);
+    }
+  }, [loading, navigate, pathname, projectPath]);
+}
+
+function CollapseButton({ onClick }: { onClick: () => void }) {
+  return (
+    <Button
+      aria-label="Collapse sidebar"
+      className="-mr-1 shrink-0 bg-muted text-muted-foreground hover:text-foreground"
+      onClick={onClick}
+      size="icon-sm"
+      title="Collapse sidebar"
+      type="button"
+      variant="ghost"
+    >
+      <SidebarLeftIcon aria-hidden className="size-4" strokeWidth={1.75} />
+    </Button>
+  );
+}
+
+/**
+ * Code mode sidebar. It has no organization switcher or rail: code work is
+ * local, and the header picks the project.
+ */
+export function CodeModeSidebar({
+  variant = "shell",
+}: {
+  /** `drawer` is the copy inside MobileNavDrawer, as in AppSidebar. */
+  variant?: "drawer" | "shell";
+}) {
   const location = useLocation();
   const page = pageIdFromPath(location.pathname);
+  const { resolvedTheme } = useTheme();
+
   // Same stored state and Ctrl/Cmd+B shortcut as the agent sidebar.
-  const { collapsed, toggle } = useSidebarCollapsed({ shortcut: true });
-  const { active, failed } = useCodeProjects();
+  const { collapsed: shellCollapsed, toggle } = useSidebarCollapsed({
+    shortcut: variant === "shell",
+  });
+
+  const collapsed = variant === "shell" && shellCollapsed;
+  const { active, failed, loading, projects } = useCodeProjects();
+
+  useLeaveChatOnProjectChange(active?.path ?? null, loading);
+  const tooltipSide = collapsed ? "right" : "top";
+
+  const newSession = (
+    <IconAction
+      label={`New session (${isMacPlatform() ? "⌘N" : "Ctrl+N"})`}
+      side={tooltipSide}
+    >
+      <Button
+        aria-keyshortcuts={isMacPlatform() ? "Meta+N" : "Control+N"}
+        aria-label="New session"
+        className="text-muted-foreground hover:text-foreground"
+        nativeButton={false}
+        render={<Link to={PAGE_PATHS.chat} />}
+        size={collapsed ? "icon-sm" : "icon-xs"}
+        variant="ghost"
+      >
+        <PencilEdit02Icon
+          aria-hidden
+          className={collapsed ? "size-4" : "size-3.5"}
+          strokeWidth={1.75}
+        />
+      </Button>
+    </IconAction>
+  );
 
   return (
     <aside
       aria-label="Code navigation"
-      className="sidebar-shell flex h-full shrink-0 flex-col overflow-hidden border-border/50 border-r"
+      className={cn(
+        "sidebar-shell flex h-full shrink-0 flex-col overflow-hidden border-border/50 border-r",
+        variant === "drawer" ? "w-full border-r-0" : "sidebar-shell--wide"
+      )}
       data-collapsed={collapsed || undefined}
     >
+      {/* The drawer copy mounts beside the shell one: one set of keys only. */}
+      {variant === "shell" ? (
+        <CodeModeSessionSwitcher projectPath={active?.absolutePath ?? null} />
+      ) : null}
       <div className="app-shell-header">
         {collapsed ? (
           <Button
@@ -175,61 +385,88 @@ export function CodeModeSidebar() {
           </Button>
         ) : (
           <>
-            <Folder01Icon
-              aria-hidden
-              className="size-3.5 shrink-0 text-muted-foreground"
-              strokeWidth={1.75}
+            <img
+              alt="Nakama"
+              className="ml-1 size-5 shrink-0 object-contain"
+              src={markLogoSrc(resolvedTheme)}
             />
-            <span
-              className={cn(
-                "min-w-0 flex-1 truncate font-medium text-sm",
-                active ? "text-foreground" : "text-muted-foreground",
-                failed && !active && "text-destructive"
-              )}
-              title={active?.path}
-            >
-              {active?.name ??
-                (failed ? "Projects did not load" : "No repository")}
-            </span>
-            <Button
-              aria-label="Collapse sidebar"
-              className="shrink-0 bg-muted text-muted-foreground hover:text-foreground"
-              onClick={toggle}
-              size="icon-sm"
-              title="Collapse sidebar"
-              type="button"
-              variant="ghost"
-            >
-              <SidebarLeftIcon
-                aria-hidden
-                className="size-4"
-                strokeWidth={1.75}
-              />
-            </Button>
-            <AddProjectButton />
+            <CodeModeProjectMenu
+              active={active}
+              failed={failed}
+              projects={projects}
+            />
+            <ModeSwitch />
+            {variant === "shell" ? <CollapseButton onClick={toggle} /> : null}
           </>
         )}
       </div>
       <nav className="flex min-h-0 flex-1 flex-col">
-        <div className="sidebar-nav-group-items shrink-0">
-          {REPOSITORY_NAV.map((item) => (
-            <button
-              className={cn(
-                "sidebar-nav-link disabled:pointer-events-none disabled:opacity-50",
-                collapsed && "sidebar-nav-link--collapsed"
-              )}
-              disabled
-              key={item.label}
-              type="button"
-            >
-              <item.icon
-                aria-hidden
-                className="sidebar-nav-icon"
-                strokeWidth={1.75}
-              />
-              <span className="sidebar-nav-label truncate">{item.label}</span>
-            </button>
-          ))}
+        {collapsed ? (
+          <>
+            <ModeSwitch vertical />
+            {newSession}
+          </>
+        ) : (
+          <>
+            {/* Search and filter are not built yet, so they stay off. */}
+            <div className="flex shrink-0 items-center gap-1.5 px-2 pb-1">
+              <label className="flex h-7 min-w-0 flex-1 items-center gap-2 text-muted-foreground">
+                <Search01Icon
+                  aria-hidden
+                  className="size-3.5 shrink-0"
+                  strokeWidth={1.75}
+                />
+                <input
+                  aria-label="Search sessions"
+                  className="min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground"
+                  disabled
+                  placeholder="Search"
+                  type="text"
+                />
+              </label>
+              <div className="-mr-1 flex shrink-0 items-center gap-0.5">
+                <Button
+                  aria-label="Filter sessions"
+                  className="text-muted-foreground"
+                  disabled
+                  size="icon-xs"
+                  title="Filter sessions"
+                  type="button"
+                  variant="ghost"
+                >
+                  <FilterHorizontalIcon
+                    aria-hidden
+                    className="size-3.5"
+                    strokeWidth={1.75}
+                  />
+                </Button>
+                <AddProjectButton />
+                {newSession}
+              </div>
+            </div>
+            {active ? (
+              <CodeSessionList projectPath={active.absolutePath} />
+            ) : (
+              <p className="px-2 py-1.5 text-muted-foreground text-xs">
+                No sessions yet
+              </p>
+            )}
+          </>
+        )}
+      </nav>
+      <div
+        className={cn(
+          "flex shrink-0 items-center gap-0.5",
+          collapsed ? "flex-col-reverse gap-1.5 py-3" : "px-3 pt-2 pb-3"
+        )}
+      >
+        <SidebarUserMenu />
+        <div
+          className={cn(
+            "flex items-center gap-0.5 text-muted-foreground",
+            collapsed ? "flex-col" : "ml-auto"
+          )}
+        >
           {CODE_NAV_PAGES.map((pageId) => {
             const item = findNavItem(pageId);
 
@@ -237,204 +474,31 @@ export function CodeModeSidebar() {
               return null;
             }
 
-            const link = (
-              <Link
-                aria-current={page === pageId ? "page" : undefined}
-                className={cn(
-                  "sidebar-nav-link",
-                  collapsed && "sidebar-nav-link--collapsed"
-                )}
-                data-active={page === pageId || undefined}
-                title={collapsed ? undefined : item.description}
-                to={PAGE_PATHS[pageId]}
-              >
-                <item.icon
-                  aria-hidden
-                  className="sidebar-nav-icon"
-                  strokeWidth={1.75}
-                />
-                <span className="sidebar-nav-label truncate">{item.label}</span>
-              </Link>
-            );
-
-            return collapsed ? (
-              <Tooltip key={pageId}>
-                <TooltipTrigger render={link} />
-                <TooltipContent side="right" sideOffset={8}>
-                  {item.label}
-                </TooltipContent>
-              </Tooltip>
-            ) : (
-              <Fragment key={pageId}>{link}</Fragment>
+            return (
+              <IconAction key={pageId} label={item.label} side={tooltipSide}>
+                <Button
+                  aria-current={page === pageId ? "page" : undefined}
+                  aria-label={item.label}
+                  className={cn(
+                    "text-muted-foreground hover:text-foreground",
+                    page === pageId && "bg-muted text-foreground"
+                  )}
+                  nativeButton={false}
+                  render={<Link to={PAGE_PATHS[pageId]} />}
+                  size="icon-sm"
+                  variant="ghost"
+                >
+                  <item.icon
+                    aria-hidden
+                    className="size-4"
+                    strokeWidth={1.75}
+                  />
+                </Button>
+              </IconAction>
             );
           })}
         </div>
-        {collapsed ? null : (
-          <div className="mt-5 flex min-h-0 flex-1 flex-col">
-            <h2 className="mb-1.5 px-2 text-muted-foreground text-sm">
-              Sessions
-            </h2>
-            <div className="relative mb-3 px-2">
-              <Search01Icon
-                aria-hidden
-                className="pointer-events-none absolute top-1/2 right-4.5 size-3.5 -translate-y-1/2 text-muted-foreground"
-              />
-              <Input
-                aria-label="Search sessions"
-                className="border-border/60 bg-white pr-8 pl-2 shadow-none"
-                disabled
-                placeholder="Search sessions"
-                type="text"
-              />
-            </div>
-            <p className="px-3 py-2 text-muted-foreground text-xs">
-              No sessions yet
-            </p>
-          </div>
-        )}
-      </nav>
-    </aside>
-  );
-}
-
-const SESSION_MODES = [
-  { icon: Wrench01Icon, label: "Build", mode: "build" },
-  { icon: FileEditIcon, label: "Plan", mode: "plan" },
-] as const;
-
-const SUGGESTED_TASKS = [
-  "Explore codebase",
-  "Review latest commit",
-  "Write tests",
-] as const;
-
-const COMPOSER_PICKER_CLASS =
-  "flex h-7 items-center gap-1.5 rounded-full border border-border bg-background px-2.5 font-medium text-[13px] text-foreground shadow-xs disabled:opacity-50";
-
-/**
- * Code mode new session. Sending, pickers and suggestions need a repository,
- * and nothing adds one yet, so they stay disabled like the sidebar items.
- */
-export function CodeModeNewSession() {
-  const [sessionMode, setSessionMode] =
-    useState<(typeof SESSION_MODES)[number]["mode"]>("build");
-
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <header className="app-shell-header hidden px-4 sm:flex">
-        <h1 className="min-w-0 truncate px-1 font-semibold text-[15px] text-foreground tracking-tight">
-          New session
-        </h1>
-      </header>
-      <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-4 pb-16 sm:px-8">
-        <h2 className="mb-6 text-center font-semibold text-[28px] text-foreground tracking-tight">
-          What should we work on?
-        </h2>
-        <div className="flex w-full max-w-160 flex-col gap-1 rounded-[18px] bg-sidebar-accent p-1">
-          <div className="flex h-7 items-center justify-between gap-2 pr-2 pl-0.5">
-            <div className="flex items-center gap-0.5">
-              {SESSION_MODES.map((option) => {
-                const active = option.mode === sessionMode;
-
-                return (
-                  <button
-                    aria-pressed={active}
-                    className={cn(
-                      "flex h-6 items-center gap-1.5 rounded-full px-2.5 text-[13px] text-sidebar-accent-foreground transition-colors",
-                      active
-                        ? "bg-background font-semibold shadow-xs"
-                        : "font-medium hover:bg-background/60"
-                    )}
-                    key={option.mode}
-                    onClick={() => setSessionMode(option.mode)}
-                    type="button"
-                  >
-                    <option.icon
-                      aria-hidden
-                      className="size-3.5"
-                      strokeWidth={1.75}
-                    />
-                    {option.label}
-                  </button>
-                );
-              })}
-            </div>
-            <button
-              className="flex items-center gap-1 font-medium text-[13px] text-sidebar-accent-foreground disabled:opacity-50"
-              disabled
-              type="button"
-            >
-              <GitBranchIcon
-                aria-hidden
-                className="size-3.5"
-                strokeWidth={1.75}
-              />
-              New worktree
-              <ArrowDown01Icon aria-hidden className="size-3" />
-            </button>
-          </div>
-          <div className="flex flex-col gap-1.5 rounded-[14px] bg-background px-3 pt-2.5 pb-2 shadow-sm">
-            <textarea
-              aria-label="Task"
-              className="field-sizing-content max-h-60 min-h-11 w-full resize-none bg-transparent px-0.5 text-[15px] text-foreground leading-normal outline-none placeholder:text-muted-foreground"
-              placeholder="Describe a task"
-            />
-            <div className="flex items-center gap-1">
-              <Button
-                aria-label="Attach files"
-                className="text-muted-foreground"
-                disabled
-                size="icon-sm"
-                title="Attach files"
-                type="button"
-                variant="ghost"
-              >
-                <Add01Icon aria-hidden className="size-4.5" />
-              </Button>
-              <button className={COMPOSER_PICKER_CLASS} disabled type="button">
-                Model
-                <ArrowDown01Icon
-                  aria-hidden
-                  className="size-3 text-muted-foreground"
-                />
-              </button>
-              <button className={COMPOSER_PICKER_CLASS} disabled type="button">
-                <SecurityCheckIcon
-                  aria-hidden
-                  className="size-3.5"
-                  strokeWidth={1.75}
-                />
-                Ask
-                <ArrowDown01Icon
-                  aria-hidden
-                  className="size-3 text-muted-foreground"
-                />
-              </button>
-              <button
-                aria-label="Start session"
-                className="ml-auto flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground disabled:opacity-50"
-                disabled
-                title="Start session"
-                type="button"
-              >
-                <ArrowUp02Icon aria-hidden className="size-4" />
-              </button>
-            </div>
-          </div>
-        </div>
-        <div className="mt-4 flex flex-wrap justify-center gap-2">
-          {SUGGESTED_TASKS.map((task) => (
-            <button
-              className="rounded-full border border-border px-3.5 py-1.5 text-[13px] text-muted-foreground disabled:opacity-50"
-              disabled
-              key={task}
-              type="button"
-            >
-              {task}
-            </button>
-          ))}
-        </div>
       </div>
-    </div>
+    </aside>
   );
 }

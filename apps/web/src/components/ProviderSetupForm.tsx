@@ -1,9 +1,11 @@
 import { resolveCloudflareAccountInput } from "@nakama/core/cloudflare-provider-config";
-import type { CreateProviderResponse } from "@nakama/core/contract";
+import type {
+  CodingAgentId,
+  CreateProviderResponse,
+} from "@nakama/core/contract";
 import { isDiscoveryModelProvider } from "@nakama/core/discovery-providers";
 import { ollamaRequiresApiKey } from "@nakama/core/ollama-provider-config";
 import { Button } from "@nakama/ui/button";
-import { DialogFooter } from "@nakama/ui/dialog";
 import { FormField } from "@nakama/ui/form-field";
 import { Input } from "@nakama/ui/input";
 import {
@@ -19,7 +21,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@nakama/ui/select";
-import { Spinner } from "@nakama/ui/spinner";
 import { ViewIcon, ViewOffIcon } from "hugeicons-react";
 import { type ReactNode, useState } from "react";
 import { CatalogProviderModelFields } from "@/components/CatalogProviderModelFields";
@@ -37,17 +38,15 @@ import { OllamaProviderModelFields } from "@/components/OllamaProviderModelField
 import { OllamaProviderSetupFields } from "@/components/OllamaProviderSetupFields";
 import { OpenRouterProviderModelFields } from "@/components/OpenRouterProviderModelFields";
 import { ProviderSelect } from "@/components/ProviderSelect";
+import {
+  type DiscardPrompt,
+  ProviderSetupActions,
+} from "@/components/provider-setup-actions";
 import { ShortlistBrowseProviderModelFields } from "@/components/ShortlistBrowseProviderModelFields";
-import { DiscardChangesConfirm } from "@/components/settings/provider-instance-dialogs";
 import { isShortlistBrowseProvider } from "@/components/shortlist-browse-providers.shared";
 import { focusModelsField } from "@/hooks/focus-models-field";
 import { useProviderSetupForm } from "@/hooks/use-provider-setup-form";
 import { apiKeyPlaceholder, isLocalBaseUrl } from "@/lib/models";
-
-interface DiscardPrompt {
-  onDiscard: () => void;
-  onKeep: () => void;
-}
 
 interface ProviderSetupFormProps {
   density?: "default" | "compact";
@@ -72,8 +71,23 @@ export function ProviderSetupForm({
   return <ProviderSetupFormBody form={form} {...props} />;
 }
 
+/** A coding agent picked in the provider list instead of an LLM provider. */
+interface CodingAgentChoice {
+  busy: boolean;
+  error: string | null;
+  /** The agent's own fields, such as its models. */
+  fields: ReactNode;
+  onSelect: (agent: CodingAgentId | null) => void;
+  onSubmit: () => Promise<void>;
+  options: Array<{ id: CodingAgentId; label: string }>;
+  selected: CodingAgentId | null;
+  /** A short count beside the footer buttons, such as "5 of 14 models on". */
+  summary: string | null;
+}
+
 /** The form for a caller that owns its state, such as a dialog that asks before it drops typed work. */
 export function ProviderSetupFormBody({
+  codingAgent,
   form,
   submitLabel = "Save & continue",
   showHeading = true,
@@ -82,6 +96,7 @@ export function ProviderSetupFormBody({
   onCancel,
   discardPrompt = null,
 }: ProviderSetupFormProps & {
+  codingAgent?: CodingAgentChoice;
   form: ReturnType<typeof useProviderSetupForm>;
 }) {
   const ollamaKeyRequired = ollamaRequiresApiKey(form.ollamaHostMode);
@@ -104,7 +119,16 @@ export function ProviderSetupFormBody({
   return (
     <form
       className={`min-w-0 ${formSpacing}`}
-      onSubmit={(event) => void form.handleSubmit(event)}
+      onSubmit={(event) => {
+        if (codingAgent?.selected) {
+          event.preventDefault();
+          void codingAgent.onSubmit();
+
+          return;
+        }
+
+        void form.handleSubmit(event);
+      }}
     >
       {showHeading ? (
         <div>
@@ -116,24 +140,49 @@ export function ProviderSetupFormBody({
 
       <FormField density={density} id="provider" label="Provider">
         <ProviderSelect
+          codingAgents={codingAgent?.options}
           configuredTypes={form.configuredTypes}
-          disabled={form.busy}
+          disabled={form.busy || codingAgent?.busy}
           id="provider"
-          onValueChange={form.handleProviderSelect}
+          onCodingAgentSelect={codingAgent?.onSelect}
+          onValueChange={(value, option) => {
+            codingAgent?.onSelect(null);
+            form.handleProviderSelect(value, option);
+          }}
+          selectedCodingAgent={codingAgent?.selected ?? null}
           value={form.selectedOptionKey}
         />
       </FormField>
 
-      <ProviderSetupDetails
-        apiKeyOptional={apiKeyOptional}
-        canConnect={canConnect}
-        density={density}
-        discardPrompt={discardPrompt}
-        form={form}
-        onCancel={onCancel}
-        showModelPicker={showModelPicker}
-        submitLabel={submitLabel}
-      />
+      {codingAgent?.selected ? (
+        <>
+          {codingAgent.fields}
+          {codingAgent.error ? (
+            <p className="text-destructive text-sm" role="alert">
+              {codingAgent.error}
+            </p>
+          ) : null}
+          <ProviderSetupActions
+            busy={codingAgent.busy}
+            discardPrompt={discardPrompt}
+            onCancel={onCancel}
+            primary
+            submitLabel={submitLabel}
+            summary={codingAgent.summary}
+          />
+        </>
+      ) : (
+        <ProviderSetupDetails
+          apiKeyOptional={apiKeyOptional}
+          canConnect={canConnect}
+          density={density}
+          discardPrompt={discardPrompt}
+          form={form}
+          onCancel={onCancel}
+          showModelPicker={showModelPicker}
+          submitLabel={submitLabel}
+        />
+      )}
     </form>
   );
 }
@@ -573,64 +622,6 @@ function ProviderSetupExtraFields({
   }
 
   return <DefaultModelSelectField density={density} form={form} />;
-}
-
-// Submit stays on: a press with something missing says what, in place.
-function ProviderSetupActions({
-  busy,
-  discardPrompt,
-  onCancel,
-  primary,
-  submitLabel,
-}: {
-  busy: boolean;
-  discardPrompt: DiscardPrompt | null;
-  onCancel?: () => void;
-  /** False while another step (a sign-in) must come first: no submit yet. */
-  primary: boolean;
-  submitLabel: string;
-}) {
-  const submit = primary ? (
-    <Button disabled={busy} type="submit">
-      {busy ? (
-        <>
-          <Spinner className="mr-2" />
-          Saving…
-        </>
-      ) : (
-        submitLabel
-      )}
-    </Button>
-  ) : null;
-
-  if (!onCancel) {
-    return <div className="flex flex-wrap gap-2 pt-1">{submit}</div>;
-  }
-
-  if (discardPrompt) {
-    return (
-      <DialogFooter className="sticky -bottom-4 z-10 bg-muted">
-        <DiscardChangesConfirm
-          onDiscard={discardPrompt.onDiscard}
-          onKeep={discardPrompt.onKeep}
-        />
-      </DialogFooter>
-    );
-  }
-
-  return (
-    <DialogFooter className="sticky -bottom-4 z-10 bg-muted">
-      <Button
-        disabled={busy}
-        onClick={onCancel}
-        type="button"
-        variant="outline"
-      >
-        Cancel
-      </Button>
-      {submit}
-    </DialogFooter>
-  );
 }
 
 function ProviderSetupDetails({

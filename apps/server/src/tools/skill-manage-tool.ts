@@ -83,6 +83,7 @@ function requireProfileId(context: ToolContext): string {
 export const SKILL_MANAGE_CHANNELS = {
   automation: false,
   cli: true,
+  code: false,
   discord: false,
   slack: false,
   subagent: false,

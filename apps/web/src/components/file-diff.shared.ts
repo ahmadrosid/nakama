@@ -187,3 +187,38 @@ function isObject(value: unknown): value is object {
   // oxlint-disable-next-line anti-slop/no-runtime-typeof -- JSON.parse returns an unknown value here.
   return value !== null && typeof value === "object";
 }
+
+const HUNK_HEADER = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
+
+/** Rows of one file's `git diff` text. Empty for a binary file. */
+export function parseGitDiffRows(diff: string): FileDiffRow[] {
+  const rows: FileDiffRow[] = [];
+  let old = 0;
+  let cur = 0;
+  let inHunk = false;
+
+  for (const line of diff.split(/\r?\n/)) {
+    const hunk = HUNK_HEADER.exec(line);
+
+    if (hunk) {
+      old = Number(hunk[1]);
+      cur = Number(hunk[2]);
+      inHunk = true;
+    } else if (line.startsWith("diff --git ")) {
+      // A file that became a symlink has two sections.
+      inHunk = false;
+    } else if (inHunk) {
+      const text = line.slice(1);
+
+      if (line.startsWith("+")) {
+        rows.push({ cur: cur++, old: null, text, type: "add" });
+      } else if (line.startsWith("-")) {
+        rows.push({ cur: null, old: old++, text, type: "del" });
+      } else if (line.startsWith(" ")) {
+        rows.push({ cur: cur++, old: old++, text, type: "ctx" });
+      }
+    }
+  }
+
+  return rows;
+}

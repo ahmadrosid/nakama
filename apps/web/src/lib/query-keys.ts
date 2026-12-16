@@ -1,3 +1,5 @@
+import type { ListCodePullRequestsParams } from "@nakama/core/contract";
+
 export const queryKeys = {
   acpAgentPresets: ["acpAgentPresets"] as const,
   acpSettings: {
@@ -46,6 +48,14 @@ export const queryKeys = {
   browserSessions: ["browserSessions"] as const,
   cerebrasModels: ["cerebrasModels"] as const,
   codeProjects: ["codeProjects"] as const,
+  codePullRequests: (params: ListCodePullRequestsParams) =>
+    ["codePullRequests", params] as const,
+  codeSessionChanges: (sessionId: string) =>
+    ["codeSessionChanges", sessionId] as const,
+  codeSessionDiff: (sessionId: string, path: string) =>
+    ["codeSessionDiff", sessionId, path] as const,
+  codeSessions: (projectPath: string) => ["codeSessions", projectPath] as const,
+  codeTerminals: (sessionId: string) => ["codeTerminals", sessionId] as const,
   composio: {
     profileToolkits: (profileId: string) =>
       ["composio", "profiles", profileId] as const,
@@ -130,6 +140,11 @@ export const queryKeys = {
   providerModelDiscovery: (providerId: string) =>
     ["providers", providerId, "modelDiscovery"] as const,
   providers: ["providers"] as const,
+  // Under "providers", so a provider change refreshes it too.
+  codingAgentProviders: ["providers", "codingAgents"] as const,
+  // Not under "providers": a refetch starts the agent on the server.
+  codingAgentModels: (agent: string | null) =>
+    ["codingAgentModels", agent] as const,
   railPins: ["railPins"] as const,
   railUsage: ["railUsage"] as const,
   remoteModelDiscovery: (options: {

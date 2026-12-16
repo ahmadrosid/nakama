@@ -35,6 +35,22 @@ bun run --cwd apps/desktop package:windows
 
 The build includes Bun, the production server and worker dependencies, and the built web UI. Outputs are in `apps/desktop/dist/electron/`. Local builds are unsigned without signing credentials. macOS targets macOS 15 (Sequoia) or later on Apple Silicon; Windows targets Windows 10 build 19041+ and Windows 11 x64. CI tests the unpacked runtime, not an installed GUI.
 
+### Code mode browser preview
+
+To include the browser panel in a desktop package, build `agent-browser` from commit
+`aff6125c023b810ea3f2e5deec5379e9a4270bdc` (v0.38.1). In that checkout, apply
+[the private pipes patch](scripts/agent-browser-private-pipes.patch) with
+`git apply --unidiff-zero`, then run `cargo build --locked --manifest-path cli/Cargo.toml`.
+Set `NAKAMA_DESKTOP_PRIVATE_BROWSER` to the absolute path of the resulting
+`agent-browser` or `agent-browser.exe` binary before running the package command above.
+
+The package enables Code mode and includes the driver. Install Google Chrome on the
+machine that runs the app. In Code mode, enter an HTTP preview URL on `127.0.0.1`
+with a port, then start a session.
+
+To use the browser panel in `bun run desktop`, set the same variable when you start it:
+`NAKAMA_DESKTOP_PRIVATE_BROWSER=/absolute/path/to/agent-browser bun run desktop`.
+
 ## Local data
 
 Complete the normal setup wizard on first launch. Configure your model provider as on the web; cloud models still require internet access and provider credentials.

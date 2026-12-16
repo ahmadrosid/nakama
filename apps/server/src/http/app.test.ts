@@ -327,7 +327,6 @@ describe("createHonoApp", () => {
 
     for (const path of [
       "/v1/settings/automation-worker",
-      "/v1/settings/coding-harnesses",
       "/v1/notification-destinations",
       "/v1/notify/:destinationId",
       "/v1/platform/data/export",

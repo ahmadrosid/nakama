@@ -7,7 +7,6 @@ import {
   useParams,
   useSearchParams,
 } from "react-router-dom";
-import { CodingAgentsSettingsCard } from "@/components/CodingAgentsSettingsCard";
 import { ComposioConnectionsCard } from "@/components/ComposioConnectionsCard";
 import { ErrorTrackingSettingsCard } from "@/components/ErrorTrackingSettingsCard";
 import { NotificationDestinationsCard } from "@/components/NotificationDestinationsCard";
@@ -23,8 +22,7 @@ function resolveSection(value: string | null): IntegrationSectionId {
   if (
     value === "notifications" ||
     value === "composio" ||
-    value === "error-tracking" ||
-    value === "coding-agents"
+    value === "error-tracking"
   ) {
     return value;
   }
@@ -39,10 +37,6 @@ function IntegrationSectionPanel({
   canUseOrgIntegrations: boolean;
   section: IntegrationSectionId;
 }) {
-  if (section === "coding-agents") {
-    return <CodingAgentsSettingsCard />;
-  }
-
   if (section === "composio") {
     return canUseOrgIntegrations ? (
       <ComposioConnectionsCard bordered embedded />
@@ -87,6 +81,11 @@ export function IntegrationsPage() {
         to={`${integrationSectionPath(target)}${remaining.size ? `?${remaining}` : ""}`}
       />
     );
+  }
+
+  // Coding agents moved to AI providers; keep old links working.
+  if (section === "coding-agents") {
+    return <Navigate replace to={PAGE_PATHS.providers} />;
   }
 
   if (!onConnectors && section === "composio") {

@@ -299,44 +299,12 @@ export interface StoredWorkspaceSettingsRecord {
   auditRetentionDays: number;
   /** Workspace-global interval for refreshing automation schedules and curator work. */
   automationWorkerPollIntervalMs: number;
-  codingAgentHarnesses: StoredCodingAgentHarnessRecord[];
-  /**
-   * When true (default), coding CLIs get Nakama provider credentials at spawn.
-   * When false, harness-native vendor login on the host is used instead.
-   */
-  codingAgentProviderPassthrough: boolean;
   id: string;
   imageModel: string | null;
-  selectedCodingAgentHarness: string | null;
   transcriptionModel: string | null;
   updatedAt: string;
   videoModel: string | null;
   visionModel: string | null;
-}
-
-export type StoredCodingAgentHarnessKind =
-  | "codex"
-  | "claude_code"
-  | "opencode"
-  | "pi"
-  | "cursor_agent";
-
-export interface StoredCodingAgentHarnessProbeCache {
-  authenticated: boolean | null;
-  checkedAt: string;
-  nextStep: "install" | "retry" | null;
-  ready: boolean;
-  statusMessage: string | null;
-}
-
-export interface StoredCodingAgentHarnessRecord {
-  args: string[];
-  command: string;
-  enabled: boolean;
-  id: string;
-  kind: StoredCodingAgentHarnessKind;
-  name: string;
-  probeCache?: StoredCodingAgentHarnessProbeCache | null;
 }
 
 export type StoredNotificationDestinationRecord = {
@@ -1605,10 +1573,10 @@ export interface DatabaseAdapter {
    * Newest first, pinned ahead. `after` is the last row of the previous page;
    * `sessionId` narrows the list to that one session. `userId` keeps the
    * sessions that user owns, plus every session on a `sharedChannels` channel
-   * or whose parent is on one.
+   * or whose parent is on one. Lists the sessions of all `profileIds`.
    */
   listSessionSummaries(
-    profileId: string,
+    profileIds: readonly string[],
     channels: readonly string[],
     options?: {
       after?: Pick<
@@ -1620,6 +1588,7 @@ export interface DatabaseAdapter {
       query?: string;
       sessionId?: string;
       sharedChannels?: readonly string[];
+      codingWorkspaceRoot?: string;
       userId?: string;
     }
   ): Promise<StoredSessionSummaryRecord[]>;

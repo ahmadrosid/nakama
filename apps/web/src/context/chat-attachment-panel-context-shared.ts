@@ -8,6 +8,8 @@ export interface ChatAttachmentPanelConfig {
   fixedWidth?: number;
   fullscreen?: boolean;
   headerActions?: ReactNode;
+  /** The content draws its own header row, such as tabs. */
+  hideHeader?: boolean;
   id: string;
   leading?: ReactNode;
   onClose?: () => void | Promise<void>;

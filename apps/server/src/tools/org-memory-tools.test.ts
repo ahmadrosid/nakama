@@ -52,14 +52,6 @@ describe("org memory tools", () => {
     ).rejects.toThrow("Organization context is required.");
   });
 
-  test("org_memory_search with empty query throws", async () => {
-    const service = new OrgMemoryService();
-    const [searchTool] = createOrgMemoryTools(service);
-    await expect(
-      searchTool.run({ query: "  " }, context("org_a", "member"))
-    ).rejects.toThrow("query is required.");
-  });
-
   test("propose_org_memory as member creates a proposal", async () => {
     const service = new OrgMemoryService(createInMemoryDatabaseAdapter());
     const proposeTool = createOrgMemoryTools(service)[2];

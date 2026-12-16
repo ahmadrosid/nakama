@@ -1,10 +1,15 @@
 import type {
   AgentBrowserStatusResponse,
+  CodingAgentId,
+  CodingAgentModelsResponse,
+  CodingAgentProviderSummary,
   ComposioSettingsResponse,
+  CreateCodingAgentProviderRequest,
   EmailSettingsResponse,
   ErrorTrackingSettingsResponse,
   ImageGenerationSettings,
   ImageGenerationSettingsResponse,
+  ListCodingAgentProvidersResponse,
   ListTimezonesResponse,
   SendEmailTestRequest,
   SendEmailTestResponse,
@@ -17,6 +22,7 @@ import type {
   TranscriptionSettings,
   TranscriptionSettingsResponse,
   UpdateAgentBrowserSettingsRequest,
+  UpdateCodingAgentProviderRequest,
   UpdateEmailSettingsRequest,
   UpdateErrorTrackingSettingsRequest,
   UpdateImageGenerationRequest,
@@ -38,8 +44,50 @@ import { createApiError } from "./client-helpers";
 import { SystemClient } from "./client-system";
 import { readAgentBrowserInstallStream } from "./stream";
 
-/** Workspace settings: timezone, thinking, vision, speech, images, search, email, error tracking, browser. */
+/** Workspace settings: timezone, thinking, vision, speech, images, search, email, error tracking, browser, coding agents. */
 export class SettingsClient extends SystemClient {
+  async listCodingAgentProviders(): Promise<ListCodingAgentProvidersResponse> {
+    return this.request<ListCodingAgentProvidersResponse>(
+      "/v1/coding-agent-providers"
+    );
+  }
+
+  async createCodingAgentProvider(
+    request: CreateCodingAgentProviderRequest
+  ): Promise<CodingAgentProviderSummary> {
+    return this.request<CodingAgentProviderSummary>(
+      "/v1/coding-agent-providers",
+      { body: JSON.stringify(request), method: "POST" }
+    );
+  }
+
+  /** Starts the agent on the server to list its models. Saves nothing. */
+  async readCodingAgentModels(
+    agent: CodingAgentId
+  ): Promise<CodingAgentModelsResponse> {
+    return this.request<CodingAgentModelsResponse>(
+      `/v1/coding-agent-providers/${encodeURIComponent(agent)}/models`,
+      { method: "POST" }
+    );
+  }
+
+  async updateCodingAgentProvider(
+    agent: CodingAgentId,
+    request: UpdateCodingAgentProviderRequest
+  ): Promise<CodingAgentProviderSummary> {
+    return this.request<CodingAgentProviderSummary>(
+      `/v1/coding-agent-providers/${encodeURIComponent(agent)}`,
+      { body: JSON.stringify(request), method: "PATCH" }
+    );
+  }
+
+  async deleteCodingAgentProvider(agent: CodingAgentId): Promise<void> {
+    await this.request<void>(
+      `/v1/coding-agent-providers/${encodeURIComponent(agent)}`,
+      { method: "DELETE" }
+    );
+  }
+
   async getTimezone(): Promise<string> {
     const response = await this.request<TimezoneSettingsResponse>(
       "/v1/settings/timezone"

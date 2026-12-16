@@ -9,7 +9,7 @@ import {
   removeLegacyKnowledgeSearchIndexes,
 } from "@nakama/core";
 import { resolveLocalAuthToken } from "@nakama/core/local-auth";
-import type { Server, WebSocketHandler } from "bun";
+import type { Server, ServerWebSocket, WebSocketHandler } from "bun";
 import { ensureProcessPath } from "./lib/ensure-process-path";
 import { createPluginAgentHost } from "./services/plugin-agent-host";
 
@@ -66,6 +66,7 @@ import {
   disableBunIdleTimeoutForLongHeldRequest,
   disableBunIdleTimeoutForSse,
 } from "./http/sse-idle-timeout";
+import type { ServerSocketData } from "./http/types";
 import { createProviderForInstance } from "./providers/create";
 import { runFirstBootSeed } from "./seed";
 import { AgentService } from "./services/agent-service";
@@ -74,6 +75,10 @@ import { AuthService } from "./services/auth-service";
 import { AutomationDeliveryService } from "./services/automation-delivery-service";
 import { AutomationRunner } from "./services/automation-runner";
 import { AutomationService } from "./services/automation-service";
+import {
+  CodeTerminalService,
+  type CodeTerminalSocketData,
+} from "./services/code-terminals";
 import {
   isLoopbackComposioCallbackBaseUrl,
   resolveComposioCallbackBaseUrl,
@@ -129,6 +134,7 @@ import {
   createAutomationRunHistoryTools,
   createAutomationTools,
 } from "./tools/automation-tools";
+import { isDesktopCodeMode } from "./tools/bash";
 import { isTenantBashEnabled } from "./tools/bash-config";
 import { createGenerateImageTool } from "./tools/generate-image-tool";
 import { createGenerateVideoTool } from "./tools/generate-video-tool";
@@ -592,10 +598,14 @@ const systemStatus = new SystemStatusService(
 
 const webDistDir = resolveWebDistDir(projectRoot);
 
+// Desktop Code mode only: other installs never start a shell.
+const codeTerminals = isDesktopCodeMode() ? new CodeTerminalService() : null;
+
 const app = createHonoApp({
   agent,
   authService,
   automationService,
+  codeTerminals,
   composioService,
   computerAuth: new ComputerAuthService(
     database.adapter,
@@ -635,11 +645,26 @@ const app = createHonoApp({
 const server = startServer({
   canFallbackToNextPort,
   // The limiter needs the peer address, and Bun only exposes it on `server`.
-  fetch: (request: Request, server: Server<CaptureSocketData>) =>
+  fetch: (request: Request, server: Server<ServerSocketData>) =>
     app.fetch(request, { server }),
   host,
   preferredPort: requestedPort,
-  websocket: googleMeetService.captureSocket,
+  websocket: {
+    close: (ws, code, reason) =>
+      isCodeTerminalSocket(ws)
+        ? codeTerminals?.socket.close?.(ws, code, reason)
+        : googleMeetService.captureSocket.close?.(meetSocket(ws), code, reason),
+    // Meet audio frames set the cap; the terminal page splits pastes under it.
+    maxPayloadLength: googleMeetService.captureSocket.maxPayloadLength,
+    message: (ws, message) =>
+      isCodeTerminalSocket(ws)
+        ? codeTerminals?.socket.message?.(ws, message)
+        : googleMeetService.captureSocket.message?.(meetSocket(ws), message),
+    open: (ws) =>
+      isCodeTerminalSocket(ws)
+        ? codeTerminals?.socket.open?.(ws)
+        : googleMeetService.captureSocket.open?.(meetSocket(ws)),
+  },
 });
 
 const serverUrl = writeRuntimeServerUrl(
@@ -651,7 +676,8 @@ const shutdownRuntime = registerRuntimeCleanup(
   serverUrl,
   database,
   mcpClientManager,
-  googleMeetService
+  googleMeetService,
+  codeTerminals
 );
 
 // Stop before recovering workers if Electron disappeared during initialization.
@@ -793,11 +819,11 @@ function startServer(options: {
   canFallbackToNextPort: boolean;
   fetch: (
     request: Request,
-    server: Server<CaptureSocketData>
+    server: Server<ServerSocketData>
   ) => Response | Promise<Response>;
-  /** The only socket today is Meet capture, upgraded at `GET /v1/meet/capture`. */
-  websocket: WebSocketHandler<CaptureSocketData>;
-}): Server<CaptureSocketData> {
+  /** Meet capture (`GET /v1/meet/capture`) and Code mode terminal sockets. */
+  websocket: WebSocketHandler<ServerSocketData>;
+}): Server<ServerSocketData> {
   const lastPort = options.canFallbackToNextPort
     ? Math.min(options.preferredPort + 2000, 65_535)
     : options.preferredPort;
@@ -806,7 +832,7 @@ function startServer(options: {
 
   for (let port = options.preferredPort; port <= lastPort; port += 1) {
     try {
-      return Bun.serve<CaptureSocketData>({
+      return Bun.serve<ServerSocketData>({
         async fetch(request, server) {
           disableBunIdleTimeoutForLongHeldRequest(request, server);
           const response = await options.fetch(request, server);
@@ -841,6 +867,19 @@ function startServer(options: {
   throw (
     lastError ?? new Error("Failed to find an open port for the Nakama server.")
   );
+}
+
+function isCodeTerminalSocket(
+  ws: ServerWebSocket<ServerSocketData>
+): ws is ServerWebSocket<CodeTerminalSocketData> {
+  return "codeTerminalId" in ws.data;
+}
+
+function meetSocket(
+  ws: ServerWebSocket<ServerSocketData>
+): ServerWebSocket<CaptureSocketData> {
+  // SAFETY: only Meet capture upgrades a socket without a terminal id.
+  return ws as ServerWebSocket<CaptureSocketData>;
 }
 
 function isAddressInUseError(error: Error): boolean {
@@ -887,11 +926,12 @@ function killLeftoverPm2Daemon(pidPath: string): void {
 }
 
 function registerRuntimeCleanup(
-  server: Server<CaptureSocketData>,
+  server: Server<ServerSocketData>,
   serverUrl: string,
   database: Database,
   mcpClientManager: McpClientManager,
-  googleMeetService: GoogleMeetService
+  googleMeetService: GoogleMeetService,
+  codeTerminals: CodeTerminalService | null
 ): () => Promise<void> {
   let cleanedUp = false;
 
@@ -901,6 +941,7 @@ function registerRuntimeCleanup(
     }
 
     cleanedUp = true;
+    codeTerminals?.closeAll();
     void shutdownPluginRuntime(1500);
     void mcpClientManager.disconnectAll();
     clearRuntimeServerUrl(serverUrl);
