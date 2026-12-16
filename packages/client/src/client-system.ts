@@ -42,7 +42,7 @@ import type {
   XaiOAuthDeviceCompleteResponse,
   XaiOAuthDeviceStartResponse,
 } from "@nakama/core/contract";
-import { NakamaClientCore } from "./client-core";
+import { CodeClient } from "./client-code";
 import type { JsonValue } from "./client-helpers";
 import {
   createUploadFetch,
@@ -52,7 +52,7 @@ import {
 import type { TransferProgress } from "./types";
 
 /** Server status, data import and export, workers, models, and providers. */
-export class SystemClient extends NakamaClientCore {
+export class SystemClient extends CodeClient {
   async health(): Promise<HealthResponse> {
     return this.request<HealthResponse>("/health");
   }

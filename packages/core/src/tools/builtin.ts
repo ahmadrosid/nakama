@@ -9,6 +9,7 @@ import { markdownToDocx } from "../docx-write";
 import { MAX_IMAGE_BYTES } from "../message-content";
 import { getGlobalSkillsDir } from "../skills/paths";
 import { getProfileSoulDir } from "../soul/resolve";
+import { codeModeWorkspaceRoot } from "./context";
 import { emailTool } from "./email";
 import { extractDocumentTextTool } from "./extract-document-text";
 import { knowledgeBaseSearchTool } from "./knowledge-base-search";
@@ -17,6 +18,7 @@ import {
   fileSizeLimit,
   getCustomToolsDir,
   guardFilePath,
+  isWorkspaceAttachmentPath,
   PathGuardError,
   type PathGuardOptions,
   resolveWithRealpath,
@@ -242,7 +244,8 @@ export function refuseMemoryFileWrite(
   resolvedPath: string,
   workspaceRoot: string
 ): void {
-  if (!context.forbidMemoryWrites) {
+  // A Code mode project is not the profile workspace: no memory files there.
+  if (!context.forbidMemoryWrites || codeModeWorkspaceRoot(context)) {
     return;
   }
 
@@ -309,11 +312,36 @@ function fileToolWorkspaceRoot(
   const { orgId, profileId } = requireProfileScope(context);
 
   const workspaceRoot =
-    options.workspaceRoot ?? getProfileSoulDir(orgId, profileId);
+    options.workspaceRoot ??
+    codeModeWorkspaceRoot(context) ??
+    getProfileSoulDir(orgId, profileId);
 
   assertAbsoluteWorkspaceRoot(workspaceRoot);
 
   return workspaceRoot;
+}
+
+function refuseAttachmentPath(
+  context: ToolContext,
+  resolvedPath: string,
+  options: FileToolRunOptions
+): void {
+  const { orgId, profileId } = requireProfileScope(context);
+
+  if (
+    isWorkspaceAttachmentPath(
+      getProfileSoulDir(orgId, profileId),
+      resolvedPath
+    ) ||
+    // A Code mode project may hold its own `attachments/` folder.
+    (!codeModeWorkspaceRoot(context) &&
+      isWorkspaceAttachmentPath(
+        fileToolWorkspaceRoot(context, options),
+        resolvedPath
+      ))
+  ) {
+    throw new PathGuardError("Attachment files are private", "SPECIAL_FILE");
+  }
 }
 
 function buildFileGuardOptions(
@@ -395,6 +423,8 @@ export async function runWriteFile(
     cwd: artifactRoot,
   });
 
+  refuseAttachmentPath(context, guarded.resolved, options);
+
   refuseProfileSkillMarkdownWrite(context, guarded.resolved);
   refuseMemoryFileWrite(
     context,
@@ -408,6 +438,7 @@ export async function runWriteFile(
 
   if (
     context.forbidArtifactFileWrites &&
+    !codeModeWorkspaceRoot(context) &&
     targetsArtifact(parsed.path, filePath, workspaceRoot)
   ) {
     throw new Error(
@@ -480,6 +511,8 @@ export async function runWriteDocx(
     cwd: fileToolWorkspaceRoot(context, options),
   });
 
+  refuseAttachmentPath(context, guarded.resolved, options);
+
   refuseProfileSkillMarkdownWrite(context, guarded.resolved);
   refuseMemoryFileWrite(
     context,
@@ -525,6 +558,8 @@ export async function runDeleteFile(
     guardOptions
   );
 
+  refuseAttachmentPath(context, guarded.resolved, options);
+
   refuseProfileSkillMarkdownWrite(context, guarded.resolved);
   refuseMemoryFileWrite(
     context,
@@ -537,6 +572,7 @@ export async function runDeleteFile(
   // artifact deletes it and saves a new one under the old name, losing the original.
   if (
     context.forbidArtifactFileWrites &&
+    !codeModeWorkspaceRoot(context) &&
     targetsArtifact(
       parsed.path,
       guarded.resolved,
@@ -581,6 +617,8 @@ export async function runEditFile(
     undefined,
     guardOptions
   );
+
+  refuseAttachmentPath(context, guarded.resolved, options);
 
   refuseProfileSkillMarkdownWrite(context, guarded.resolved);
   refuseMemoryFileWrite(
@@ -1077,6 +1115,7 @@ export async function runReadFile(
     );
 
     filePath = guarded.resolved;
+    refuseAttachmentPath(context, filePath, options);
     maxBytes = Math.min(maxBytes, fileSizeLimit(filePath, guardOptions));
 
     if (

@@ -14,6 +14,7 @@ import {
   resetChannelConversationState,
   resolveHandshakeOnSave,
   verifyAndPairBotChannelUser,
+  withPairingConfigLock,
 } from "./channel-config-shared";
 import type { JsonValue } from "./contract";
 import { parseSlackMemberIdInput } from "./contract";
@@ -377,84 +378,96 @@ export async function saveSlackConfig(
   owner: ChannelOwner,
   input: UpdateSlackSettingsInput
 ): Promise<SlackSettingsPublic> {
-  const existing = await loadSlackConfigFile(owner);
-  const botToken = input.botToken?.trim() || existing?.botToken || "";
-  const appToken = input.appToken?.trim() || existing?.appToken || "";
+  return withPairingConfigLock(
+    getChannelConfigDir("slack", owner),
+    async () => {
+      const existing = await loadSlackConfigFile(owner);
+      const botToken = input.botToken?.trim() || existing?.botToken || "";
+      const appToken = input.appToken?.trim() || existing?.appToken || "";
 
-  if (!(botToken && appToken)) {
-    throw new Error("Bot token and app token are required.");
-  }
+      if (!(botToken && appToken)) {
+        throw new Error("Bot token and app token are required.");
+      }
 
-  const allowedRaw =
-    input.allowedUserIds === undefined
-      ? (existing?.allowedUserIds.join(",") ?? "")
-      : input.allowedUserIds;
+      const allowedRaw =
+        input.allowedUserIds === undefined
+          ? (existing?.allowedUserIds.join(",") ?? "")
+          : input.allowedUserIds;
 
-  const allowedUserIds = parseSlackUserIds(allowedRaw);
+      const allowedUserIds = parseSlackUserIds(allowedRaw);
 
-  const next: SlackConfigFile = {
-    allowedUserIds,
-    allowWorkspace:
-      input.allowWorkspace === undefined
-        ? (existing?.allowWorkspace ?? false)
-        : input.allowWorkspace === true,
-    appToken,
-    botToken,
-    ...resolveHandshakeOnSave(existing, allowedUserIds),
-    // The dashboard edits one access list (paired + allowed), so a paired
-    // member left out of the submitted list loses access too.
-    pairedUserIds:
-      input.allowedUserIds === undefined
-        ? (existing?.pairedUserIds ?? [])
-        : (existing?.pairedUserIds ?? []).filter((id) =>
-            allowedUserIds.includes(id)
-          ),
-    profileId: owner.profileId,
-  };
+      const next: SlackConfigFile = {
+        allowedUserIds,
+        allowWorkspace:
+          input.allowWorkspace === undefined
+            ? (existing?.allowWorkspace ?? false)
+            : input.allowWorkspace === true,
+        appToken,
+        botToken,
+        ...resolveHandshakeOnSave(existing, allowedUserIds),
+        // The dashboard edits one access list (paired + allowed), so a paired
+        // member left out of the submitted list loses access too.
+        pairedUserIds:
+          input.allowedUserIds === undefined
+            ? (existing?.pairedUserIds ?? [])
+            : (existing?.pairedUserIds ?? []).filter((id) =>
+                allowedUserIds.includes(id)
+              ),
+        profileId: owner.profileId,
+      };
 
-  const identity = slackConnectionIdentity(next);
-  const rollback = await claimChannelIdentity("slack", owner, identity);
+      const identity = slackConnectionIdentity(next);
+      const rollback = await claimChannelIdentity("slack", owner, identity);
 
-  const appChanged =
-    existing !== null && slackConnectionIdentity(existing) !== identity;
+      const appChanged =
+        existing !== null && slackConnectionIdentity(existing) !== identity;
 
-  try {
-    // Another Slack app means other channels and users: old threads are void.
-    if (appChanged) {
-      await resetChannelConversationState("slack", owner);
+      try {
+        // Another Slack app means other channels and users: old threads are void.
+        if (appChanged) {
+          await resetChannelConversationState("slack", owner);
+        }
+
+        await writeSlackConfigFile(owner, next);
+      } catch (error) {
+        await rollback();
+        throw error;
+      }
+
+      await releaseChannelClaims("slack", owner, identity);
+
+      return toSlackSettingsPublic(next);
     }
-
-    await writeSlackConfigFile(owner, next);
-  } catch (error) {
-    await rollback();
-    throw error;
-  }
-
-  await releaseChannelClaims("slack", owner, identity);
-
-  return toSlackSettingsPublic(next);
+  );
 }
 
 export async function regenerateSlackHandshake(
   owner: ChannelOwner
 ): Promise<SlackSettingsPublic> {
-  const existing = await loadSlackConfigFile(owner);
+  return withPairingConfigLock(
+    getChannelConfigDir("slack", owner),
+    async () => {
+      const existing = await loadSlackConfigFile(owner);
 
-  if (!existing) {
-    throw new Error("Save the Slack tokens before generating a pairing code.");
-  }
+      if (!existing) {
+        throw new Error(
+          "Save the Slack tokens before generating a pairing code."
+        );
+      }
 
-  const { code, expiresAt } = createPairingCodeSecret();
+      const { code, expiresAt } = createPairingCodeSecret();
 
-  const next = {
-    ...existing,
-    handshakeCode: code,
-    handshakeExpiresAt: expiresAt,
-  };
+      const next = {
+        ...existing,
+        handshakeCode: code,
+        handshakeExpiresAt: expiresAt,
+      };
 
-  await writeSlackConfigFile(owner, next);
+      await writeSlackConfigFile(owner, next);
 
-  return toSlackSettingsPublic(next);
+      return toSlackSettingsPublic(next);
+    }
+  );
 }
 
 export function verifyAndPairSlackUser(

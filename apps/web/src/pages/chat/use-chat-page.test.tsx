@@ -26,8 +26,13 @@ import { AppProvider } from "@/context/app-context";
 import { AppContext } from "@/context/app-context-shared";
 import { AuthProvider } from "@/context/auth-context";
 import { AuthContext } from "@/context/auth-context-shared";
-import { clearFailedChatTurn, readFailedChatTurn } from "@/lib/chat-history";
+import {
+  clearFailedChatTurn,
+  lastChatModelStorageKey,
+  readFailedChatTurn,
+} from "@/lib/chat-history";
 import { client } from "@/lib/client";
+import { queueCodeTask, takeCodeTask } from "@/lib/code-mode";
 import { queryKeys } from "@/lib/query-keys";
 import { type ChatPageState, useChatPage } from "./use-chat-page";
 
@@ -1433,6 +1438,125 @@ test("a member changes thinking effort for this chat only", async () => {
   }
 });
 
+test("a chat follows the agent effort, and an admin change stays in the chat", async () => {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  const previousStorage = globalThis.localStorage;
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: { getItem: () => null, removeItem() {}, setItem() {} },
+  });
+
+  const updateSession = spyOn(client, "updateSession").mockResolvedValue();
+  const setThinking = spyOn(client, "setThinkingSettings");
+
+  const spies = [
+    // SAFETY: The mock covers only the fields this page test reads.
+    spyOn(client, "getMe").mockResolvedValue({
+      activeOrgId: "org1",
+      id: "u1",
+      isPlatformAdmin: true,
+      orgId: "org1",
+    } as never),
+    // SAFETY: This test supplies only the organization row used by the page.
+    spyOn(client, "listUserOrgs").mockResolvedValue({
+      orgs: [{ id: "org1", name: "Org" }],
+    } as never),
+    spyOn(client, "getSessionMessages").mockResolvedValue({
+      channel: "web",
+      messageMeta: [],
+      messages: [],
+      model: null,
+      questionnaire: null,
+      thinkingEffort: null,
+      todos: [],
+    }),
+    // SAFETY: The page reads only `active` from this session status fixture.
+    spyOn(client, "getSessionStatus").mockResolvedValue({
+      active: false,
+    } as never),
+    spyOn(client, "getThinkingSettings").mockResolvedValue({
+      effort: "medium",
+      enabled: true,
+    }),
+    // SAFETY: The test reads only profile id and skills from this fixture.
+    spyOn(client, "getProfile").mockResolvedValue({
+      profile: { id: "p1", skills: [] },
+    } as never),
+    // SAFETY: This fixture supplies the profile row used by the page test.
+    spyOn(client, "listProfiles").mockResolvedValue({
+      profiles: [{ id: "p1", name: "P1", thinkingEffort: "high" }],
+    } as never),
+  ];
+
+  let page!: ChatPageState;
+
+  function Probe() {
+    page = useChatPage();
+
+    return null;
+  }
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+
+  const settle = () =>
+    act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+  try {
+    await act(async () =>
+      root.render(
+        <MemoryRouter initialEntries={["/chat/p1/s1"]}>
+          <QueryClientProvider client={queryClient}>
+            <AuthProvider>
+              <AppProvider>
+                <Routes>
+                  <Route
+                    element={<Probe />}
+                    path="/chat/:profileId?/:sessionId?"
+                  />
+                </Routes>
+              </AppProvider>
+            </AuthProvider>
+          </QueryClientProvider>
+        </MemoryRouter>
+      )
+    );
+    await settle();
+
+    expect(page.thinkingEffort).toBe("high");
+
+    await act(async () => page.handleThinkingEffortChange("low"));
+    await settle();
+
+    expect(updateSession).toHaveBeenCalledWith("s1", {
+      thinkingEffort: "low",
+    });
+    expect(setThinking).not.toHaveBeenCalled();
+    expect(page.thinkingEffort).toBe("low");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    updateSession.mockRestore();
+    setThinking.mockRestore();
+
+    for (const spy of spies) {
+      spy.mockRestore();
+    }
+
+    queryClient.clear();
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: previousStorage,
+    });
+  }
+});
+
 test("lowering a saved max that a model shows as high saves high", async () => {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -2800,6 +2924,51 @@ test("a reply resumed after a reload can be stopped", async () => {
   }
 });
 
+test("a code chat's first task waits until the chat is idle, then sends", async () => {
+  const sessions = createRetrySessions();
+
+  const subscribe = spyOn(client, "subscribeSessionStream").mockImplementation(
+    (_id, _handlers, options) =>
+      new Promise((_resolve, reject) => {
+        options?.signal?.addEventListener("abort", () =>
+          reject(new DOMException("Aborted", "AbortError"))
+        );
+      })
+  );
+
+  const stopTurn = spyOn(client, "stopSessionTurn").mockResolvedValue();
+
+  queueCodeTask("source", "Fix the build");
+
+  const chat = await renderChatPage({
+    activeTurn: true,
+    initialEntry: "/chat/default/source",
+    messagesFor: () => ({ channel: "web", messages: [] }),
+  });
+
+  try {
+    await flush();
+
+    // A reply still runs: the task is not taken into a queue a failed load
+    // would clear.
+    expect(chat.page.busy).toBe(true);
+    expect(chat.page.queuedMessages).toEqual([]);
+    expect(sessions.sent).toEqual([]);
+
+    await act(async () => chat.page.stopStreaming());
+    await flush();
+
+    expect(sessions.sent).toEqual(["source"]);
+    expect(takeCodeTask("source")).toBeUndefined();
+  } finally {
+    takeCodeTask("source");
+    await chat.restore();
+    sessions.restore();
+    subscribe.mockRestore();
+    stopTurn.mockRestore();
+  }
+});
+
 test("stopping a branched retry targets the branched session", async () => {
   const sessions = createHeldSessions();
 
@@ -3487,3 +3656,171 @@ test("Retry reports an error thrown after its send starts", async () => {
     sessions.restore();
   }
 });
+
+test.each([
+  { acp: false, expected: undefined, saved: "gone::old-model" },
+  {
+    acp: false,
+    expected: "or1::google/gemini-3.6-flash",
+    saved: "or1::google/gemini-3.6-flash",
+  },
+  // An ACP agent picks its own model, so even a known pick is not sent.
+  { acp: true, expected: undefined, saved: "or1::google/gemini-3.6-flash" },
+])(
+  "a new chat asks only for a saved model the workspace has (ACP: $acp, saved: $saved)",
+  async ({ acp, expected, saved }) => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    const previousStorage = Object.getOwnPropertyDescriptor(
+      globalThis,
+      "localStorage"
+    );
+
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: window.localStorage,
+    });
+    window.localStorage.setItem(lastChatModelStorageKey("profileA"), saved);
+    const previousProfile = useActiveChatProfileStore.getState();
+    useActiveChatProfileStore.setState({
+      orgId: "orgA",
+      profileId: "profileA",
+    });
+
+    const profile = {
+      acpAgent: acp ? { args: [], command: "agent" } : null,
+      id: "profileA",
+      name: "A",
+    };
+
+    const streamMocks: ReturnType<typeof spyOn>[] = [];
+
+    const createSession = spyOn(client, "createSession").mockImplementation(
+      async () => {
+        const chat = client.createChatSession("created", "web");
+        streamMocks.push(
+          spyOn(chat, "sendStream").mockImplementation(async () => "reply")
+        );
+
+        return chat;
+      }
+    );
+
+    const spies = [
+      // SAFETY: These fixture fields cover the session view used by this test.
+      spyOn(client, "getSessionMessages").mockResolvedValue({
+        channel: "web",
+        messageMeta: [],
+        messages: [],
+        model: null,
+        questionnaire: null,
+        todos: [],
+      } as never),
+      // SAFETY: The page reads only `active` from this session status fixture.
+      spyOn(client, "getSessionStatus").mockResolvedValue({
+        active: false,
+      } as never),
+      // SAFETY: The test does not use thinking settings.
+      spyOn(client, "getThinkingSettings").mockResolvedValue({} as never),
+      // SAFETY: The models query waits only for providerConfigured.
+      spyOn(client, "health").mockResolvedValue({
+        ok: true,
+        providerConfigured: true,
+      } as never),
+      // SAFETY: The page reads only the model list and provider id here.
+      spyOn(client, "getModels").mockResolvedValue({
+        currentProviderId: "or1",
+        models: [
+          {
+            id: "google/gemini-3.6-flash",
+            name: "Gemini 3.6 Flash",
+            provider: "openrouter",
+            providerId: "or1",
+          },
+        ],
+      } as never),
+      spyOn(client, "getProfileAcpSettings").mockResolvedValue({
+        settings: [],
+      }),
+      // SAFETY: The test reads only profile id and skills from this fixture.
+      spyOn(client, "getProfile").mockResolvedValue({
+        profile: { id: "profileA", skills: [] },
+      } as never),
+      // SAFETY: The page reads only profile id, name and agent here.
+      spyOn(client, "listProfiles").mockResolvedValue({
+        profiles: [profile],
+      } as never),
+    ];
+
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    let page!: ChatPageState;
+
+    function Probe() {
+      page = useChatPage();
+
+      return null;
+    }
+
+    const settle = () =>
+      act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+
+    try {
+      await act(async () =>
+        root.render(
+          <MemoryRouter initialEntries={["/chat?new=1&profile=profileA"]}>
+            <QueryClientProvider client={queryClient}>
+              <AuthContext.Provider
+                value={
+                  /* SAFETY: The test supplies every auth value read by this page. */
+                  {
+                    activeOrg: { id: "orgA", name: "orgA" },
+                    isAuthenticated: true,
+                    isLoading: false,
+                    user: { activeOrgId: "orgA", id: "user", orgId: "orgA" },
+                  } as never
+                }
+              >
+                <AppProvider>
+                  <Routes>
+                    <Route
+                      element={<Probe />}
+                      path="/chat/:profileId?/:sessionId?"
+                    />
+                  </Routes>
+                </AppProvider>
+              </AuthContext.Provider>
+            </QueryClientProvider>
+          </MemoryRouter>
+        )
+      );
+      await settle();
+
+      await act(async () => page.sendMessage("hello"));
+
+      expect(createSession).toHaveBeenCalledTimes(1);
+      expect(createSession.mock.calls[0]?.[1]?.model).toBe(expected);
+    } finally {
+      await act(async () => root.unmount());
+      createSession.mockRestore();
+
+      for (const spy of [...spies, ...streamMocks]) {
+        spy.mockRestore();
+      }
+
+      queryClient.clear();
+      useActiveChatProfileStore.setState(previousProfile);
+      window.localStorage.clear();
+
+      if (previousStorage) {
+        Object.defineProperty(globalThis, "localStorage", previousStorage);
+      } else {
+        Reflect.deleteProperty(globalThis, "localStorage");
+      }
+    }
+  }
+);

@@ -44,6 +44,7 @@ import {
   streamTurnSubscribe,
 } from "../shared";
 import type { HonoApp } from "../types";
+import { findSavedCodeProject } from "./github-repositories";
 import { pushTurnEnded } from "./web-push";
 
 const MAX_SESSION_PAGE_SIZE = 100;
@@ -58,17 +59,27 @@ export function registerSessionRoutes(
   // existing session repeats the check, or holding the ID would be enough.
   const requireSessionAccess = async (
     c: Parameters<typeof requireActiveOrgIdFromContext>[0],
-    { runsTools = false }: { runsTools?: boolean } = {}
+    {
+      runsTools = false,
+      usesCodeProject = false,
+    }: { runsTools?: boolean; usesCodeProject?: boolean } = {}
   ) => {
     const auth = getRequestAuth(c);
     const orgId = requireActiveOrgIdFromContext(c);
     const sessionId = decodeURIComponent(c.req.param("sessionId") ?? "");
-    await agent.assertSessionProfileAccess(
-      sessionId,
-      orgId,
-      auth,
-      runsTools ? { localClient: auth.mode === "local-token" } : {}
-    );
+    const access: Parameters<typeof agent.assertSessionProfileAccess>[3] = {};
+
+    if (runsTools) {
+      access.localClient = auth.mode === "local-token";
+    }
+
+    // A code chat works only in a project that is still saved and on disk.
+    if (usesCodeProject) {
+      access.codeProjectSaved = async (root) =>
+        (await findSavedCodeProject(root)) !== null;
+    }
+
+    await agent.assertSessionProfileAccess(sessionId, orgId, auth, access);
 
     return { orgId, sessionId };
   };
@@ -728,6 +739,10 @@ export function registerSessionRoutes(
     const body: CreateSessionRequest = parsedBody.data;
     const channel = parseChannel(body.channel);
 
+    if (channel === "code") {
+      return errorResponse("Start Code mode chats from Code mode.", 400);
+    }
+
     if (
       body.codingWorkspaceRoot !== undefined &&
       (channel !== "cli" || auth.mode !== "local-token")
@@ -830,6 +845,8 @@ export function registerSessionRoutes(
     if (!cleared) {
       return errorResponse("Session not found", 404);
     }
+
+    options.codeTerminals?.closeSession(sessionId);
 
     return new Response(null, { status: 204 });
   });
@@ -1099,6 +1116,7 @@ export function registerSessionRoutes(
 
     const { orgId, sessionId } = await requireSessionAccess(c, {
       runsTools: true,
+      usesCodeProject: true,
     });
 
     const body = await readJson(c.req.raw, branchSessionRequestSchema);
@@ -1122,6 +1140,7 @@ export function registerSessionRoutes(
 
     const { orgId, sessionId } = await requireSessionAccess(c, {
       runsTools: true,
+      usesCodeProject: true,
     });
 
     const body = await readJson(c.req.raw, sendMessageRequestSchema);

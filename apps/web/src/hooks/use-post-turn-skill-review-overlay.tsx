@@ -31,6 +31,7 @@ const POST_TURN_POLL_INTERVAL_MS = 3000;
 const POST_TURN_OVERLAY_POLL_CHANNEL = {
   automation: false,
   cli: true,
+  code: false,
   discord: false,
   slack: false,
   subagent: false,

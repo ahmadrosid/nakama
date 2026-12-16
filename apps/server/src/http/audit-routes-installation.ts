@@ -18,7 +18,28 @@ export const INSTALLATION_AUDIT_ROUTES: ReadonlyArray<
     ["provider.nakama_cloud_sign_out", "provider", "nakama-cloud", null],
   ],
   ["POST /v1/nakama-cloud/session", ["auth.desktop_session", "user"]],
+  ["POST /v1/desktop/session", ["auth.desktop_session", "user"]],
   ["POST /v1/system/upgrade", ["system.upgrade", "installation", null, null]],
+  // Desktop Code mode: writes a repository into the user's home folder.
+  [
+    "POST /v1/code/github/clone",
+    ["code_project.clone", "code_project", null, null],
+  ],
+  ["POST /v1/code/projects", ["code_project.add", "code_project", null, null]],
+  [
+    "DELETE /v1/code/projects",
+    ["code_project.remove", "code_project", null, null],
+  ],
+  ["POST /v1/code/sessions", ["session.create", "session"]],
+  // Desktop Code mode: starts or ends a shell on this computer.
+  [
+    "POST /v1/code/sessions/:sessionId/terminals",
+    ["code_terminal.create", "session", ":sessionId"],
+  ],
+  [
+    "DELETE /v1/code/sessions/:sessionId/terminals/:terminalId",
+    ["code_terminal.close", "session", ":sessionId"],
+  ],
   [
     "PUT /v1/system/web-public-url",
     ["system.update", "installation", null, null],

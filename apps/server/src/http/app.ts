@@ -12,6 +12,7 @@ import { requestId } from "hono/request-id";
 import { closeAgentGroupDatabases } from "../services/agent-group-store";
 import { sessionTurnRegistry } from "../services/session-turn-registry";
 import { tryServeStaticWeb } from "../static-web";
+import { isDesktopCodeMode } from "../tools/bash";
 import { createAuditLogMiddleware } from "./audit-log";
 import { createAuthMiddleware } from "./auth-middleware";
 import type { ServerOptions } from "./context";
@@ -29,12 +30,15 @@ import { registerAuditEventRoutes } from "./routes/audit-events";
 import { registerAuthRoutes } from "./routes/auth";
 import { registerAutomationWorkerSettingsRoutes } from "./routes/automation-worker-settings";
 import { registerAutomationRoutes } from "./routes/automations";
+import { registerCodeSessionRoutes } from "./routes/code-sessions";
 import { registerCodingHarnessSettingsRoutes } from "./routes/coding-harnesses";
 import {
   registerComposioOAuthRoutes,
   registerComposioRoutes,
 } from "./routes/composio";
 import { registerDataPortabilityRoutes } from "./routes/data-portability";
+import { registerGithubPullRequestRoutes } from "./routes/github-pull-requests";
+import { registerGithubRepositoryRoutes } from "./routes/github-repositories";
 import { registerGoogleMeetRoutes } from "./routes/google-meet";
 import { registerInternalAutomationRoutes } from "./routes/internal-automations";
 import { registerInternalCuratorRoutes } from "./routes/internal-curator";
@@ -284,6 +288,10 @@ export function createHonoApp(options: ServerOptions) {
 
       const docsFonts = isDocs ? " https://fonts.scalar.com" : "";
 
+      // The Code mode terminal draws with WebAssembly. This allows compiling
+      // WebAssembly only; JavaScript eval stays blocked.
+      const wasmScripts = isDesktopCodeMode() ? " 'wasm-unsafe-eval'" : "";
+
       const docsConnections = isDocs
         ? " https://cdn.jsdelivr.net/sm/ https://api.scalar.com/vector/registry/"
         : "";
@@ -292,7 +300,7 @@ export function createHonoApp(options: ServerOptions) {
         "Content-Security-Policy",
         isArtifactDocument
           ? ARTIFACT_FRAME_CSP
-          : `default-src 'self'; script-src 'self' '${THEME_BOOTSTRAP_SCRIPT_HASH}'${docsScripts}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://logos.composio.dev; media-src 'self' blob:; object-src blob:; worker-src 'self' blob:; frame-src 'self' blob: https://*.kernel.sh:* https://*.onkernel.com:*; font-src 'self' data:${docsFonts}; connect-src 'self'${docsConnections};`
+          : `default-src 'self'; script-src 'self' '${THEME_BOOTSTRAP_SCRIPT_HASH}'${docsScripts}${wasmScripts}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://logos.composio.dev; media-src 'self' blob:; object-src blob:; worker-src 'self' blob:; frame-src 'self' blob: https://*.kernel.sh:* https://*.onkernel.com:*; font-src 'self' data:${docsFonts}; connect-src 'self'${docsConnections};`
       );
 
       // Also true behind a TLS terminator, which is where HSTS matters most.
@@ -496,6 +504,9 @@ export function createHonoApp(options: ServerOptions) {
   registerWebPushRoutes(app);
   registerAutomationWorkerSettingsRoutes(app, options);
   registerCodingHarnessSettingsRoutes(app, options);
+  registerGithubRepositoryRoutes(app);
+  registerCodeSessionRoutes(app, options);
+  registerGithubPullRequestRoutes(app);
   registerComposioRoutes(app, options);
   registerPlatformOrgRoutes(app, options);
   registerDataPortabilityRoutes(app, options);

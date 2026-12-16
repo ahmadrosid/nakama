@@ -42,6 +42,21 @@ export function comparablePath(filePath: string): string {
   return process.platform === "win32" ? filePath.toLowerCase() : filePath;
 }
 
+/** Check the real path so a workspace symlink cannot expose attachment bytes. */
+export function isWorkspaceAttachmentPath(
+  workspaceRoot: string,
+  resolvedPath: string
+): boolean {
+  const relative = path.relative(
+    comparablePath(resolveWithRealpath(workspaceRoot)),
+    comparablePath(resolveWithRealpath(resolvedPath))
+  );
+
+  return (
+    relative === "attachments" || relative.startsWith(`attachments${path.sep}`)
+  );
+}
+
 /**
  * On NTFS a `:` after the drive root names an alternate data stream:
  * `tool.js::$DATA` writes `tool.js` under a name no refusal matches, and

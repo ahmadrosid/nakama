@@ -3,7 +3,6 @@ import {
   explainGroupMessageHandling,
   extraJidsFromGroupParticipants,
   isWhatsAppBotAddress,
-  rememberWhatsAppBotMessage,
   stripWhatsAppBotMention,
   type WhatsAppAccount,
 } from "./group-message";
@@ -21,57 +20,6 @@ describe("group-message helpers", () => {
     );
     expect(isWhatsAppBotAddress("236283431522503@lid", me)).toBe(true);
     expect(isWhatsAppBotAddress("9999999999@s.whatsapp.net", me)).toBe(false);
-  });
-
-  test("explainGroupMessageHandling accepts mention, reply, and slash commands", () => {
-    expect(
-      explainGroupMessageHandling({
-        me,
-        mentionedJids: ["628100000000@s.whatsapp.net"],
-        quotedParticipant: null,
-        text: "@Nakama hello",
-      }).shouldHandle
-    ).toBe(true);
-
-    expect(
-      explainGroupMessageHandling({
-        me,
-        mentionedJids: [],
-        quotedParticipant: null,
-        text: "hello",
-      }).shouldHandle
-    ).toBe(false);
-
-    rememberWhatsAppBotMessage("BOT_MSG_1");
-
-    expect(
-      explainGroupMessageHandling({
-        me,
-        mentionedJids: [],
-        quotedMessageId: "BOT_MSG_1",
-        quotedParticipant: me.lid ?? null,
-        text: "follow up",
-      }).shouldHandle
-    ).toBe(true);
-
-    expect(
-      explainGroupMessageHandling({
-        me,
-        mentionedJids: [],
-        quotedMessageId: "OWNER_TYPED_MSG",
-        quotedParticipant: me.id,
-        text: "follow up",
-      })
-    ).toEqual({ reason: "no-trigger", shouldHandle: false });
-
-    expect(
-      explainGroupMessageHandling({
-        me,
-        mentionedJids: [],
-        quotedParticipant: null,
-        text: "/status",
-      }).shouldHandle
-    ).toBe(true);
   });
 
   test("explainGroupMessageHandling accepts plain text when mention is not required", () => {

@@ -1,4 +1,4 @@
-import { describe, expect, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -12,7 +12,8 @@ import {
   createInMemoryDatabaseAdapter,
   mergeWorkspaceSettings,
 } from "@nakama/db";
-import { asTestFetch } from "../providers/test-helpers";
+import { clearChatgptRefreshes } from "../providers/chatgpt/oauth";
+import { asTestFetch, stubDnsLookup } from "../providers/test-helpers";
 import { setupTestConfigDir } from "../test-config-dir";
 import { AgentService } from "./agent-service";
 import { createDefaultProfile } from "./agent-service-test-fixtures";
@@ -71,6 +72,8 @@ test("rejects a Netra provider when the model endpoint rejects its API key", asy
 });
 
 test("discovers the supported Netra model without a custom base URL", async () => {
+  using _dns = stubDnsLookup();
+
   using fetchMock = spyOn(globalThis, "fetch").mockImplementation(
     asTestFetch(async () =>
       Response.json({ data: [{ id: NETRA_AGENT_MODEL_ID }] })
@@ -95,6 +98,7 @@ describe("discoverModelsForProvider", () => {
   setupTestConfigDir("nakama-discovery-provider-");
 
   test("uses the provider default base URL for discovery providers", async () => {
+    using _dns = stubDnsLookup();
     let seenUrl = "";
 
     using fetchMock = spyOn(globalThis, "fetch").mockImplementation(
@@ -345,6 +349,102 @@ describe("AgentService model list", () => {
     expect(providers).toMatchObject([
       { chatgptPlanType: "free", id: "chatgpt" },
     ]);
+  });
+});
+
+describe("ChatGPT model discovery", () => {
+  setupTestConfigDir("nakama-chatgpt-discovery-");
+  afterEach(clearChatgptRefreshes);
+
+  test("a discovery that starts while another saves new tokens uses them", async () => {
+    const claims = Buffer.from(
+      JSON.stringify({
+        "https://api.openai.com/auth": { chatgpt_account_id: "acct_1" },
+      })
+    ).toString("base64url");
+
+    const spent = new Set<string>();
+    let refreshRequests = 0;
+
+    using _fetch = spyOn(globalThis, "fetch").mockImplementation(
+      asTestFetch((input, init?) => {
+        if (!String(input).includes("/oauth/token")) {
+          return Promise.resolve(
+            Response.json({
+              models: [{ display_name: "GPT-6.1 Sol", slug: "gpt-6.1-sol" }],
+            })
+          );
+        }
+
+        refreshRequests++;
+
+        const token = new URLSearchParams(String(init?.body)).get(
+          "refresh_token"
+        );
+
+        // A refresh token works once.
+        if (!token || spent.has(token)) {
+          return Promise.resolve(new Response(null, { status: 400 }));
+        }
+
+        spent.add(token);
+
+        return Promise.resolve(
+          Response.json({
+            access_token: `h.${claims}.s`,
+            expires_in: 3600,
+            refresh_token: "replacement",
+          })
+        );
+      })
+    );
+
+    const service = new AgentService(
+      {
+        defaultProviderId: "chatgpt",
+        providers: [
+          {
+            apiKey: "",
+            chatgptAccessToken: `h.${claims}.s`,
+            chatgptAccountId: "acct_1",
+            chatgptRefreshToken: "refresh",
+            chatgptTokenExpiresAt: "2000-01-01T00:00:00.000Z",
+            createdAt: "2026-01-01T00:00:00.000Z",
+            id: "chatgpt",
+            label: "ChatGPT",
+            type: "chatgpt",
+          },
+        ],
+      },
+      null,
+      createInMemoryDatabaseAdapter()
+    );
+
+    const save = service.persistChatgptOAuth.bind(service);
+    const saveStarted = Promise.withResolvers<void>();
+    const finishSave = Promise.withResolvers<void>();
+
+    using _save = spyOn(service, "persistChatgptOAuth").mockImplementation(
+      async (providerId, oauth) => {
+        saveStarted.resolve();
+        await finishSave.promise;
+        await save(providerId, oauth);
+      }
+    );
+
+    const first = service.discoverModelsForProvider("chatgpt");
+    await saveStarted.promise;
+    // The saved config still holds the spent refresh token.
+    const second = service.discoverModelsForProvider("chatgpt");
+    finishSave.resolve();
+
+    const results = await Promise.allSettled([first, second]);
+
+    expect(results.map((result) => result.status)).toEqual([
+      "fulfilled",
+      "fulfilled",
+    ]);
+    expect(refreshRequests).toBe(1);
   });
 });
 

@@ -19,6 +19,7 @@ import {
 } from "@nakama/core";
 import { z } from "zod";
 import { readApiKeyForInstance } from "../providers/create";
+import { stubDnsLookup } from "../providers/test-helpers";
 import {
   cassetteFilePath,
   loadCassette,
@@ -50,6 +51,7 @@ async function resolveOpenAiApiKey(): Promise<string | null> {
 }
 
 test("generates a non-empty png via Images API under cassette replay", async () => {
+  using _dns = stubDnsLookup();
   const cassettePath = cassetteFilePath(cassetteName);
   const existing = await loadCassette(cassettePath);
   const apiKey = existing ? "cassette-replay-key" : await resolveOpenAiApiKey();

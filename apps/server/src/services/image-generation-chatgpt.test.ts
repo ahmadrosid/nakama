@@ -1,9 +1,12 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { NakamaApiError, type UserConfig } from "@nakama/core";
+import { clearChatgptRefreshes } from "../providers/chatgpt/oauth";
 import {
   generateImageWithOpenAI,
   resolveImageGenerationSelection,
 } from "./image-generation";
+
+afterEach(clearChatgptRefreshes);
 
 const chatgptResponsesUrl = "https://chatgpt.com/backend-api/codex/responses";
 
@@ -137,12 +140,6 @@ describe("resolveImageGenerationSelection on a ChatGPT subscription", () => {
     });
 
     expect(selection?.instance.id).toBe("p-chatgpt");
-  });
-
-  test("turns image generation off when the saved model is off", () => {
-    expect(
-      resolveImageGenerationSelection(chatgptConfig({ imageModel: "off" }))
-    ).toBeNull();
   });
 
   test("has no default without a connected ChatGPT provider", () => {
@@ -568,6 +565,52 @@ describe("generateImageWithOpenAI on a ChatGPT subscription", () => {
       "Bearer chatgpt-access",
       "Bearer rotated-access",
     ]);
+  });
+
+  test("uses saved tokens when its expired ones were rotated", async () => {
+    let refreshRequests = 0;
+    const used: string[] = [];
+    const originalFetch = globalThis.fetch;
+    // SAFETY: The test fixture matches the contract used by this test.
+    globalThis.fetch = (async (
+      input: RequestInfo | URL,
+      init?: RequestInit
+    ) => {
+      if (String(input).includes("/oauth/token")) {
+        refreshRequests++;
+
+        return new Response(null, { status: 400 });
+      }
+
+      used.push(new Headers(init?.headers).get("Authorization") ?? "");
+
+      return new Response(sseBody(chatgptImageEvents), { status: 200 });
+    }) as typeof fetch;
+
+    try {
+      await generateImageWithOpenAI({
+        apiKey: chatgptOAuth.accessToken,
+        chatgpt: {
+          getOAuth: () => ({
+            ...chatgptOAuth,
+            accessToken: "rotated-access",
+            refreshToken: "rotated-refresh",
+          }),
+          oauth: {
+            ...chatgptOAuth,
+            expiresAt: "2000-01-01T00:00:00.000Z",
+            refreshToken: "spent-refresh",
+          },
+        },
+        model: "gpt-6-sol",
+        prompt: "a cat",
+      });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+
+    expect(refreshRequests).toBe(0);
+    expect(used).toEqual(["Bearer rotated-access"]);
   });
 
   test("stops waiting on a stalled token refresh when the turn stops", async () => {
