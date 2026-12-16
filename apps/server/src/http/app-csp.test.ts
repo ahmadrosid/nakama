@@ -108,6 +108,47 @@ describe("createHonoApp", () => {
     ]);
   });
 
+  test("allows WebAssembly only in desktop Code mode, for the terminal", async () => {
+    const saved = {
+      codeMode: process.env.NAKAMA_DESKTOP_CODE_MODE,
+      desktop: process.env.NAKAMA_DESKTOP,
+    };
+
+    const scripts = async () => {
+      const response = await createHonoApp(createServerOptions()).fetch(
+        new Request("http://localhost:4310/health")
+      );
+
+      return (
+        response.headers
+          .get("Content-Security-Policy")
+          ?.split(";")
+          .find((directive) => directive.trim().startsWith("script-src")) ?? ""
+      );
+    };
+
+    try {
+      process.env.NAKAMA_DESKTOP = "1";
+      process.env.NAKAMA_DESKTOP_CODE_MODE = "1";
+      expect(await scripts()).toContain("'wasm-unsafe-eval'");
+      expect(await scripts()).not.toContain("'unsafe-eval'");
+
+      process.env.NAKAMA_DESKTOP_CODE_MODE = "0";
+      expect(await scripts()).not.toContain("wasm-unsafe-eval");
+    } finally {
+      for (const [key, value] of [
+        ["NAKAMA_DESKTOP", saved.desktop],
+        ["NAKAMA_DESKTOP_CODE_MODE", saved.codeMode],
+      ] as const) {
+        if (value === undefined) {
+          delete process.env[key];
+        } else {
+          process.env[key] = value;
+        }
+      }
+    }
+  });
+
   test("serves the artifact frame with its own CSP so artifact scripts run", async () => {
     // With a web dist the SPA fallback must not swallow the frame path.
     const app = createHonoApp({
