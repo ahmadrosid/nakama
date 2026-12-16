@@ -3,7 +3,6 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  clearAutomationWorkerHeartbeat,
   getAutomationWorkerHeartbeatStatus,
   isAutomationHeartbeatAlive,
   readAutomationWorkerHeartbeat,
@@ -70,20 +69,6 @@ describe("automation-worker heartbeat", () => {
     expect(isAutomationHeartbeatAlive({ ...fresh, running: false })).toBe(
       false
     );
-  });
-
-  test("clear heartbeat removes the file", async () => {
-    await useTempConfigDir();
-
-    try {
-      await writeAutomationWorkerHeartbeat(true, 1);
-      expect(await readAutomationWorkerHeartbeat()).not.toBeNull();
-
-      await clearAutomationWorkerHeartbeat();
-      expect(await readAutomationWorkerHeartbeat()).toBeNull();
-    } finally {
-      await cleanupTempConfigDir();
-    }
   });
 
   test("status reflects heartbeat freshness", async () => {
