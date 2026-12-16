@@ -16,16 +16,19 @@ import {
   validateDisplayName,
 } from "./compatible-provider-config";
 import { readEnvValue } from "./config";
-import type {
-  ChatgptOAuthCredentials,
-  CustomModelEntry,
-  OpenRouterRoutingSettings,
-  ProviderChatOptions,
-  ThinkingEffort,
-  ThinkingSettings,
-  TranscriptionSettings,
-  VisionSettings,
-  XaiOAuthCredentials,
+import {
+  type ChatgptOAuthCredentials,
+  CODING_AGENT_IDS,
+  type CodingAgentId,
+  type CodingAgentModel,
+  type CustomModelEntry,
+  type OpenRouterRoutingSettings,
+  type ProviderChatOptions,
+  type ThinkingEffort,
+  type ThinkingSettings,
+  type TranscriptionSettings,
+  type VisionSettings,
+  type XaiOAuthCredentials,
 } from "./contract";
 import { ensureDir, readTextOrNull, withLockFile, writeTextFile } from "./fs";
 import {
@@ -684,6 +687,229 @@ export async function saveUserWebPublicUrl(
 
     return normalized;
   });
+}
+
+const CODING_AGENT_SECTION_PREFIX = "coding_agent.";
+
+/** A coding agent added as an AI provider, as the config file keeps it. */
+export interface CodingAgentProviderRecord {
+  agent: CodingAgentId;
+  createdAt: string;
+  /** The models the picker shows, in picker order. The rest stay off until an admin turns them on. */
+  enabledModelIds: string[];
+  /** The effort each model starts with, by model id. */
+  modelEfforts: Record<string, string>;
+  models: CodingAgentModel[];
+}
+
+const codingAgentModelsSchema = z.array(
+  z.object({
+    efforts: z
+      .array(z.object({ id: z.string().min(1), name: z.string().min(1) }))
+      .default([]),
+    id: z.string().min(1),
+    name: z.string().min(1),
+  })
+);
+
+const codingAgentEffortsSchema = z.record(z.string(), z.string().min(1));
+
+/** High for each model that offers it; a model without it keeps the agent's own default. */
+export function defaultCodingAgentModelEfforts(
+  models: CodingAgentModel[]
+): Record<string, string> {
+  return Object.fromEntries(
+    models.flatMap((model) =>
+      model.efforts.some((effort) => effort.id === "high")
+        ? [[model.id, "high"]]
+        : []
+    )
+  );
+}
+
+/** Only efforts the model offers; the rest fall back to the defaults. */
+export function sanitizeCodingAgentModelEfforts(
+  models: CodingAgentModel[],
+  efforts: Record<string, string>
+): Record<string, string> {
+  const defaults = defaultCodingAgentModelEfforts(models);
+
+  return Object.fromEntries(
+    models.flatMap((model) => {
+      const effort = efforts[model.id] ?? defaults[model.id];
+
+      return effort && model.efforts.some((entry) => entry.id === effort)
+        ? [[model.id, effort]]
+        : [];
+    })
+  );
+}
+
+const codingAgentEnabledSchema = z.array(z.string().min(1));
+
+/**
+ * The newest model of each family, by the version in its name: "Opus 5" over
+ * "Opus 4.8". A model with no version, such as "Default", stays. The agent's
+ * order is kept.
+ */
+export function latestCodingAgentModelIds(
+  models: Array<{ id: string; name: string }>
+): string[] {
+  const newest = new Map<string, { id: string; version: number[] }>();
+  const latest = new Set<string>();
+
+  for (const model of models) {
+    const version = model.name.match(/\d+(?:\.\d+)*/)?.[0];
+
+    if (!version) {
+      latest.add(model.id);
+
+      continue;
+    }
+
+    const family = model.name.replace(version, "").trim().toLowerCase();
+    const parts = version.split(".").map(Number);
+    const current = newest.get(family);
+
+    if (!current || compareVersionParts(parts, current.version) > 0) {
+      newest.set(family, { id: model.id, version: parts });
+    }
+  }
+
+  for (const entry of newest.values()) {
+    latest.add(entry.id);
+  }
+
+  return models.flatMap((model) => (latest.has(model.id) ? [model.id] : []));
+}
+
+/** More than this many newest models, and only the agent's own model starts on. */
+const MAX_DEFAULT_CODING_AGENT_MODELS = 6;
+
+/**
+ * The models a new coding agent starts with: the newest of each family. An
+ * agent whose names do not group into families, such as OpenCode with one
+ * name per provider and model, starts with only the model it picks itself.
+ */
+export function defaultCodingAgentModelIds(
+  models: Array<{ id: string; name: string }>,
+  currentModelId: string | null
+): string[] {
+  const latest = latestCodingAgentModelIds(models);
+
+  if (latest.length <= MAX_DEFAULT_CODING_AGENT_MODELS) {
+    return latest;
+  }
+
+  const current = models.find((model) => model.id === currentModelId);
+
+  return [current?.id ?? models[0]?.id].filter(
+    (id): id is string => id !== undefined
+  );
+}
+
+function compareVersionParts(left: number[], right: number[]): number {
+  for (let index = 0; index < Math.max(left.length, right.length); index++) {
+    const difference = (left[index] ?? 0) - (right[index] ?? 0);
+
+    if (difference !== 0) {
+      return difference;
+    }
+  }
+
+  return 0;
+}
+
+/** The coding agents added as AI providers. A section that does not parse is skipped. */
+export async function loadCodingAgentProviders(): Promise<
+  CodingAgentProviderRecord[]
+> {
+  const raw = await readTextOrNull(getUserConfigPath());
+
+  if (raw === null) {
+    return [];
+  }
+
+  const records: CodingAgentProviderRecord[] = [];
+
+  for (const [sectionName, values] of Object.entries(
+    parseIniWithSections(raw).sections
+  )) {
+    if (!sectionName.startsWith(CODING_AGENT_SECTION_PREFIX)) {
+      continue;
+    }
+
+    const agent = CODING_AGENT_IDS.find(
+      (id) => id === sectionName.slice(CODING_AGENT_SECTION_PREFIX.length)
+    );
+
+    const models = parseJsonValue(values.models_json, codingAgentModelsSchema);
+
+    if (!(agent && models)) {
+      continue;
+    }
+
+    // Only ids the agent still lists. None left: the newest models again.
+    const enabled = (
+      parseJsonValue(values.enabled_json, codingAgentEnabledSchema) ?? []
+    ).filter((id) => models.some((model) => model.id === id));
+
+    records.push({
+      agent,
+      createdAt: values.created_at ?? "",
+      enabledModelIds:
+        enabled.length > 0 ? enabled : defaultCodingAgentModelIds(models, null),
+      modelEfforts: sanitizeCodingAgentModelEfforts(
+        models,
+        parseJsonValue(values.efforts_json, codingAgentEffortsSchema) ?? {}
+      ),
+      models,
+    });
+  }
+
+  return records;
+}
+
+/** Adds or replaces one coding agent provider; `null` removes it. */
+export function saveCodingAgentProvider(
+  agent: CodingAgentId,
+  record: CodingAgentProviderRecord | null
+): Promise<void> {
+  return withUserConfigSaveLock(async () => {
+    const raw = await readTextOrNull(getUserConfigPath());
+
+    const parsed =
+      raw === null ? { global: {}, sections: {} } : parseIniWithSections(raw);
+
+    const sectionName = `${CODING_AGENT_SECTION_PREFIX}${agent}`;
+
+    if (record) {
+      parsed.sections[sectionName] = {
+        created_at: record.createdAt,
+        efforts_json: JSON.stringify(record.modelEfforts),
+        enabled_json: JSON.stringify(record.enabledModelIds),
+        models_json: JSON.stringify(record.models),
+      };
+    } else {
+      delete parsed.sections[sectionName];
+    }
+
+    await writeParsedConfigIni(parsed.global, parsed.sections);
+  });
+}
+
+/** Null for JSON that does not parse or does not match: the caller skips or replaces it. */
+function parseJsonValue<T>(
+  value: string | undefined,
+  schema: z.ZodType<T>
+): T | null {
+  try {
+    const parsed = schema.safeParse(JSON.parse(value ?? ""));
+
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
 }
 
 // Each save reads the whole file and writes it back. Without this, a save

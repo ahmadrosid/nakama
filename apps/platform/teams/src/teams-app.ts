@@ -1,6 +1,7 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { App, ExpressAdapter } from "@microsoft/teams.apps";
+import { parseChannelCommand } from "@nakama/core/channel-commands";
 import type { TeamsConfigFile } from "@nakama/core/teams-config";
 import { z } from "zod";
 import type { TeamsActivity } from "./chat-handler";
@@ -143,20 +144,25 @@ export async function startTeamsApp(
     const conversationId = activity.conversation.id;
     const waiting = perConversation.get(conversationId) ?? 0;
 
+    // Read before a slot is taken: a throw here must not hold one forever.
+    const teamsActivity = toTeamsActivity(activity);
+
+    // !stop takes no slot: it ends the turns that hold them, without the chat lock.
+    const takesSlot = parseChannelCommand(teamsActivity.text.trim()) !== "stop";
+
     // Thrown, so the SDK answers 500 instead of acknowledging a message that
     // would never run.
     if (
-      running >= MAX_BACKGROUND_TURNS ||
-      waiting >= MAX_TURNS_PER_CONVERSATION
+      takesSlot &&
+      (running >= MAX_BACKGROUND_TURNS || waiting >= MAX_TURNS_PER_CONVERSATION)
     ) {
       throw new Error("The Teams worker is busy; refused an activity.");
     }
 
-    // Read before a slot is taken: a throw here must not hold one forever.
-    const teamsActivity = toTeamsActivity(activity);
-
-    running += 1;
-    perConversation.set(conversationId, waiting + 1);
+    if (takesSlot) {
+      running += 1;
+      perConversation.set(conversationId, waiting + 1);
+    }
 
     deps
       .onActivity(teamsActivity)
@@ -164,6 +170,10 @@ export async function startTeamsApp(
         console.error("[teams] turn failed:", error.message);
       })
       .finally(() => {
+        if (!takesSlot) {
+          return;
+        }
+
         running -= 1;
         const left = (perConversation.get(conversationId) ?? 1) - 1;
 

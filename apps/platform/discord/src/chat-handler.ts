@@ -67,7 +67,7 @@ import {
 import { isChannelDebugEnabled } from "./channel-log";
 import type { DiscordBridgeConfig } from "./config";
 import { DiscordEditableMessage } from "./editable-message";
-import { HELP_TEXT, splitDiscordMessage } from "./format";
+import { HELP_TEXT } from "./format";
 import {
   type DiscordBotInfo,
   explainGuildMessageHandling,
@@ -582,10 +582,10 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
 
     const messenger = createInteractionMessenger(
       async (content) => {
-        await interaction.followUp({ content: content.slice(0, 2000) });
+        await interaction.followUp({ content });
       },
       async (content) => {
-        await interaction.editReply({ content: content.slice(0, 2000) });
+        await interaction.editReply({ content });
       }
     );
 
@@ -770,7 +770,7 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
     const hasHandshake = hasActiveHandshakeCode(fileConfig);
 
     if (command === "/help") {
-      await replyChunks(messenger, `${PAIRING_PROMPT}\n\n${HELP_TEXT}`);
+      await messenger.send(`${PAIRING_PROMPT}\n\n${HELP_TEXT}`);
 
       return;
     }
@@ -804,7 +804,7 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
     const hasHandshake = hasActiveHandshakeCode(authStore.getConfig());
 
     if (command === "help") {
-      await replyChunks(messenger, `${PAIRING_PROMPT}\n\n${HELP_TEXT}`);
+      await messenger.send(`${PAIRING_PROMPT}\n\n${HELP_TEXT}`);
 
       return;
     }
@@ -1434,7 +1434,7 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
       sessionId: sessionStore.get(chatId)?.sessionId,
     });
 
-    await replyChunks(messenger, status);
+    await messenger.send(status);
   }
 
   async function resolveSession(chatId: string): Promise<RemoteChatSession> {
@@ -1741,15 +1741,6 @@ function deriveThreadName(messageText: string): string {
   }
 
   return sliced;
-}
-
-async function replyChunks(
-  messenger: DiscordMessenger,
-  text: string
-): Promise<void> {
-  for (const chunk of splitDiscordMessage(text)) {
-    await messenger.send(chunk);
-  }
 }
 
 /** Parent guild channel id from `g:{parent}:t:{thread}` conversation keys. */

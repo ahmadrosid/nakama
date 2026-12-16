@@ -6,7 +6,6 @@ import { withPairingConfigLock } from "./channel-config-shared";
 import { asTestFetch } from "./channel-test-helpers";
 import {
   addDiscordAllowedUserId,
-  buildDiscordInviteUrl,
   getDiscordConfigDir,
   isDiscordUserAuthorized,
   loadDiscordConfigFile,
@@ -15,7 +14,6 @@ import {
   parseAllowedUserIds,
   regenerateDiscordHandshake,
   resolveDiscordApplicationId,
-  resolveDiscordConfigFromSources,
   saveDiscordConfig,
   verifyAndPairDiscordUser,
 } from "./discord-config";
@@ -24,14 +22,6 @@ import {
   withTempHomedir,
   writeChannelIniConfig,
 } from "./testing/channel-config-fixtures";
-
-describe("buildDiscordInviteUrl", () => {
-  test("builds an oauth invite link with bot scopes and permissions", () => {
-    expect(buildDiscordInviteUrl("1525937133096013954")).toBe(
-      "https://discord.com/oauth2/authorize?client_id=1525937133096013954&permissions=101376&scope=bot+applications.commands"
-    );
-  });
-});
 
 describe("resolveDiscordApplicationId", () => {
   const originalFetch = globalThis.fetch;
@@ -179,22 +169,11 @@ describeSharedChannelConfigTests({
     unauthorized: "1003",
   },
   botToken: "discord-bot-token",
-  env: {
-    allowlistKey: "DISCORD_ALLOWED_USER_IDS",
-    allowlistParsed: ["123456789012345678", "987654321098765432"],
-    allowlistValue: "123456789012345678, 987654321098765432",
-    botTokenKey: "DISCORD_BOT_TOKEN",
-  },
   isUserAuthorized: isDiscordUserAuthorized,
   loadConfigFile: loadDiscordConfigFile,
   mask: maskBotToken,
   name: "discord",
   regenerate: () => regenerateDiscordHandshake(null),
-  resolveConfigFromSources: resolveDiscordConfigFromSources,
-  resolveFile: {
-    allowedUserIds: ["999999999999999999"],
-    pairedUserIds: ["111111111111111111"],
-  },
   sampleId: "900100000000000001",
   saveConfig: saveDiscordConfig,
   verifyAndPair: verifyAndPairDiscordUser,

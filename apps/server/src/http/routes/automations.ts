@@ -466,7 +466,9 @@ export function registerAutomationRoutes(
       return errorResponse("Automation not found", 404);
     }
 
-    return json<AutomationResponse>({ automation });
+    return json<AutomationResponse>({
+      automation: await automationService.hideDepartedRunAs(automation, orgId),
+    });
   });
 
   app.put("/v1/automations/:automationId", async (c) => {
@@ -487,7 +489,12 @@ export function registerAutomationRoutes(
         }
       );
 
-      return json<AutomationResponse>({ automation });
+      return json<AutomationResponse>({
+        automation: await automationService.hideDepartedRunAs(
+          automation,
+          orgId
+        ),
+      });
     } catch (error) {
       if (error instanceof Error) {
         if (error.message === "Automation not found.") {

@@ -19,6 +19,8 @@ bun install
 bun run desktop
 ```
 
+`bun run desktop` opens Electron on the web dev server, so web edits reload in the window, with Code mode on. It runs this checkout's server as the desktop app does, on its own data in `~/.nakama-desktop-dev-source`, so you set up a provider there once and it never touches `~/.nakama`. Set `NAKAMA_DESKTOP_DEBUG_PORT=9339` to open a DevTools port for automation. To run the bundled local server as a packaged app does, use `bun run --cwd apps/desktop dev:runtime`.
+
 Create the macOS app, DMG, and ZIP:
 
 ```sh
@@ -33,13 +35,29 @@ bun run --cwd apps/desktop package:windows
 
 The build includes Bun, the production server and worker dependencies, and the built web UI. Outputs are in `apps/desktop/dist/electron/`. Local builds are unsigned without signing credentials. macOS targets macOS 15 (Sequoia) or later on Apple Silicon; Windows targets Windows 10 build 19041+ and Windows 11 x64. CI tests the unpacked runtime, not an installed GUI.
 
+### Code mode browser preview
+
+To include the browser panel in a desktop package, build `agent-browser` from commit
+`aff6125c023b810ea3f2e5deec5379e9a4270bdc` (v0.38.1). In that checkout, apply
+[the private pipes patch](scripts/agent-browser-private-pipes.patch) with
+`git apply --unidiff-zero`, then run `cargo build --locked --manifest-path cli/Cargo.toml`.
+Set `NAKAMA_DESKTOP_PRIVATE_BROWSER` to the absolute path of the resulting
+`agent-browser` or `agent-browser.exe` binary before running the package command above.
+
+The package enables Code mode and includes the driver. Install Google Chrome on the
+machine that runs the app. In Code mode, enter an HTTP preview URL on `127.0.0.1`
+with a port, then start a session.
+
+To use the browser panel in `bun run desktop`, set the same variable when you start it:
+`NAKAMA_DESKTOP_PRIVATE_BROWSER=/absolute/path/to/agent-browser bun run desktop`.
+
 ## Local data
 
 Complete the normal setup wizard on first launch. Configure your model provider as on the web; cloud models still require internet access and provider credentials.
 
 Desktop stores its browser session in `~/Library/Application Support/Nakama Desktop Electron` on macOS, or Electron's app-data directory under `Nakama Desktop Electron` on Windows. Store installs may virtualize the Windows app-data location. On macOS, server data is stored in `~/.nakama-desktop` so agent tools do not scan through the protected `~/Library` tree; existing server data is migrated there on first launch. Existing web-server data is not imported. Updates preserve these directories. Server diagnostics are in `server.log`.
 
-A run from source (`bun run desktop`) is a separate app named `Nakama Dev`. It uses `Nakama Desktop Electron Dev` and `~/.nakama-desktop-dev`, so it does not share data or a secrets key with an installed app. On macOS its keychain item is `Nakama Dev Safe Storage`; macOS can ask for the keychain password again after an Electron update.
+A run of the bundled server from source (`bun run --cwd apps/desktop dev:runtime`) is a separate app named `Nakama Dev`. It uses `Nakama Desktop Electron Dev` and `~/.nakama-desktop-dev`, so it does not share data or a secrets key with an installed app. On macOS its keychain item is `Nakama Dev Safe Storage`; macOS can ask for the keychain password again after an Electron update.
 
 The server binds only to `127.0.0.1`, on an available port. Desktop waits for it to start before loading the UI. Closing the app stops its server; automations and channel workers run while the app is open.
 

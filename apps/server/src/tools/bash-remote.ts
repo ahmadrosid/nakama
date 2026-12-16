@@ -21,7 +21,6 @@ const remoteOutputSchema = z.object({
 });
 
 export interface RemoteBashRequest {
-  codingAgent: boolean;
   command: string;
   cwd?: string;
   env?: Record<string, string>;
@@ -39,7 +38,7 @@ export function remoteBashDescription(
       ? "Public network is on."
       : "Network is off.";
 
-  return `Outside local CLI sessions, commands run in a remote sandbox, not on this server. ${REMOTE_WORKSPACE} starts empty and does not share files with read_file, write_file, or edit_file. ${network} codingAgent runs are unsupported on this backend.`;
+  return `Outside local CLI sessions, commands run in a remote sandbox, not on this server. ${REMOTE_WORKSPACE} starts empty and does not share files with read_file, write_file, or edit_file. ${network}`;
 }
 
 /**
@@ -51,12 +50,6 @@ export async function runRemoteBash(
   env: NodeJS.ProcessEnv = process.env
 ): Promise<BashOutput> {
   request.signal?.throwIfAborted();
-
-  if (request.codingAgent) {
-    throw new Error(
-      "codingAgent is unsupported when NAKAMA_BASH_BACKEND=remote. Use NAKAMA_BASH_BACKEND=host for coding-agent harness runs."
-    );
-  }
 
   const { token, url } = readRemoteConfig(env);
   const deadline = AbortSignal.timeout(request.timeoutMs + DEADLINE_GRACE_MS);

@@ -447,7 +447,7 @@ function createModelHelpers(models: ProviderModelOption[]) {
       return (
         providerModels.find((model) => model.default)?.id ??
         providerModels[0]?.id ??
-        "gpt-5.4"
+        "gpt-6-luna"
       );
     },
     getModelById: (modelId: string) =>

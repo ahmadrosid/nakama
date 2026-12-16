@@ -61,7 +61,7 @@ When the user wants to connect an MCP server, or a setup guide gives an MCP serv
 
 | Page | Path | What it controls | Who |
 |---|---|---|---|
-| AI Providers | `/settings/providers` | Provider API keys and models. Cards: **Image parsing model**, **Audio transcription model**, **Image generation**, web search, browser runtime | Platform admin only |
+| AI Providers | `/settings/providers` | Provider API keys and models, and coding agents (Claude Code, Codex, OpenCode) from **Add provider**. Cards: **Image parsing model**, **Audio transcription model**, **Image generation**, web search, browser runtime | Platform admin only |
 | Tools | `/settings/tools` | Built-in and custom tools, tool playground, email mailbox setup | Platform admin, org admin |
 | Skills | `/settings/skills` | Organization skill catalog | Platform admin only |
 | MCP | `/settings/mcp` | MCP servers | Platform admin only |
@@ -73,7 +73,6 @@ When the user wants to connect an MCP server, or a setup guide gives an MCP serv
 |---|---|---|---|
 | Notifications | `/settings/connections/notifications` | Notification delivery | Platform admin, org admin |
 | Composio | `/connectors` | Composio toolkits | Platform admin, org admin, member |
-| Coding agents | `/settings/connections/coding-agents` | Codex, Claude Code, OpenCode, pi, Cursor Agent setup | Platform admin, org admin |
 | Error tracking | `/settings/connections/error-tracking` | Error tracking | Platform admin only |
 
 ## Common questions

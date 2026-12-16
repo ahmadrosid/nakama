@@ -16,6 +16,12 @@ import {
   useNavigate,
 } from "react-router-dom";
 import { AppSidebar } from "@/components/AppSidebar";
+import { CodeModeNewSession } from "@/components/CodeModeNewSession";
+import { CodeModeSettings } from "@/components/CodeModeSettings";
+import {
+  CodeModeSidebar,
+  useLeaveChatOnModeChange,
+} from "@/components/CodeModeSidebar";
 import { CommandPalette } from "@/components/CommandPalette";
 import { MobileNavDrawer } from "@/components/MobileNavDrawer";
 import { WebPushPrompt } from "@/components/notifications/web-push-prompt";
@@ -27,6 +33,7 @@ import { useAgentGroupQuery } from "@/hooks/use-agent-groups";
 import { useOrgPlugins } from "@/hooks/use-plugins";
 import { useChatSessionSummary } from "@/hooks/use-resource-mutations";
 import { useOrgFromNotification, usePushPresence } from "@/hooks/use-web-push";
+import { useAppMode, useModeShortcut } from "@/lib/code-mode";
 import {
   enabledPluginNavEntries,
   findNavItem,
@@ -48,9 +55,16 @@ const BtwChatHost = lazy(() =>
 
 export function Layout() {
   const shell = useAppShell();
+  const { mode } = useAppMode();
+  useModeShortcut();
+  useLeaveChatOnModeChange();
   usePushPresence();
   const switchingOrg = useOrgFromNotification();
   const btwOpen = useBtwChatStore((store) => store.chat !== null);
+
+  // In Code mode the Settings item opens the Code mode settings.
+  const codeSettings =
+    mode === "code" && shell.pathname === PAGE_PATHS.customize;
 
   return (
     <TooltipProvider delay={0}>
@@ -67,15 +81,23 @@ export function Layout() {
           {/* The rail and sidebar cost a fixed 296px, so on a phone they live
             in MobileNavDrawer instead of the layout. */}
           <div className="hidden h-full sm:flex">
-            <ProfileRail />
-            <AppSidebar />
+            {mode === "code" ? (
+              <CodeModeSidebar />
+            ) : (
+              <>
+                <ProfileRail />
+                <AppSidebar />
+              </>
+            )}
           </div>
           <div
             className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden pr-[env(safe-area-inset-right)]"
             data-app-shell-content=""
           >
             <AppShellHeader
+              hideBack={codeSettings || shell.page === "pull-requests"}
               hideDesktop={
+                shell.page === "pull-requests" ||
                 shell.pathname.startsWith(`${PAGE_PATHS.profiles}/skills/`) ||
                 // A group chat takes the full desktop column, like agent chat.
                 groupRouteFromPath(shell.pathname) !== null
@@ -90,7 +112,14 @@ export function Layout() {
               tabIndex={-1}
             >
               <RouteBoundary resetKey={shell.pathname}>
-                {switchingOrg ? null : <Outlet />}
+                {switchingOrg ? null : mode === "code" &&
+                  shell.pathname === PAGE_PATHS.chat ? (
+                  <CodeModeNewSession />
+                ) : codeSettings ? (
+                  <CodeModeSettings />
+                ) : (
+                  <Outlet />
+                )}
               </RouteBoundary>
             </main>
           </div>
@@ -206,6 +235,7 @@ function isFlushContentPage(page: PageId, pathname: string): boolean {
     page === "automations" ||
     page === "files" ||
     page === "plugins" ||
+    page === "pull-requests" ||
     pathname.startsWith(`${PAGE_PATHS.groups}/`) ||
     pathname.startsWith(`${PAGE_PATHS.profiles}/skills/`) ||
     pathname.startsWith(`${PAGE_PATHS.soul}/playground/`)
@@ -218,18 +248,22 @@ function appShellMainClassName(page: PageId, pathname: string): string {
 
   return cn(
     "min-h-0 flex-1",
+    // A flush page scrolls inside itself. A scrollbar gutter here would only
+    // leave an empty strip on the right that full-width rules stop short of.
     flush
-      ? "flex flex-col overflow-hidden sm:[scrollbar-gutter:stable]"
+      ? "flex flex-col overflow-hidden"
       : "overflow-y-auto overflow-x-hidden sm:[scrollbar-gutter:stable]",
     flush || skillDetail ? null : "p-4 sm:p-6"
   );
 }
 
 function AppShellHeader({
+  hideBack,
   hideDesktop,
   label,
   page,
 }: {
+  hideBack: boolean;
   hideDesktop: boolean;
   label: string | undefined;
   page: PageId;
@@ -274,7 +308,7 @@ function AppShellHeader({
       )}
     >
       <MobileNavDrawer className="sm:hidden" />
-      {(showCustomizeBack || page === "customize") && (
+      {!hideBack && (showCustomizeBack || page === "customize") && (
         <Button
           aria-label={backLabel}
           className="shrink-0 text-muted-foreground hover:text-foreground"

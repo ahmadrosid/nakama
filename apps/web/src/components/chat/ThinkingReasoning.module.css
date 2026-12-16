@@ -37,9 +37,9 @@
 }
 
 .label {
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 18px;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 20px;
   color: var(--foreground);
   letter-spacing: -0.005em;
 }
@@ -49,13 +49,13 @@
 }
 
 .chevron {
+  flex-shrink: 0;
   color: var(--c-muted);
-  transform: rotate(180deg);
   transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .headerExpanded .chevron {
-  transform: rotate(0deg);
+  transform: rotate(90deg);
 }
 
 .headerClickable:hover .chevron {

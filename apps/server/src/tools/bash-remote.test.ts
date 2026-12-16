@@ -184,13 +184,6 @@ describe("remote bash backend", () => {
     }
   });
 
-  test("rejects coding-agent runs", async () => {
-    await expect(
-      runBash({ codingAgent: true, command: "codex exec hi" }, context)
-    ).rejects.toThrow();
-    expect(calls).toHaveLength(0);
-  });
-
   test("keeps the NAKAMA_TENANT_BASH gate", async () => {
     process.env.NAKAMA_TENANT_BASH = "0";
 

@@ -44,6 +44,8 @@ const UNAUDITED_ROUTES = new Set([
   "POST /v1/profiles/pack/import/preview",
   "POST /v1/providers/:providerId/check",
   "POST /v1/providers/check-key",
+  // Starts the agent to list its models; saves nothing.
+  "POST /v1/coding-agent-providers/:agent/models",
   "POST /v1/sessions/:sessionId/messages",
   "POST /v1/settings/email/test",
   "POST /v1/settings/error-tracking/test",

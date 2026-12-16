@@ -15,6 +15,7 @@ import {
 import { ExternalLinkSafetyModal } from "@/components/ai-elements/external-link-safety-modal";
 import { createLazyMermaidPlugin } from "@/components/ai-elements/lazy-mermaid-plugin";
 import { MarkdownA } from "@/components/ai-elements/markdown-a";
+import { CodeRunBlock, useCodeRunEnabled } from "@/components/CodeModeRunBlock";
 import { useTheme } from "@/context/use-theme";
 import type { UIMessage } from "@/lib/ai-ui-types";
 
@@ -90,6 +91,14 @@ const lazyMermaidPlugin = createLazyMermaidPlugin(
 
 const streamdownPlugins = { cjk, code, math, mermaid: lazyMermaidPlugin };
 
+/** In a Code mode chat, shell code blocks get a Run button. */
+const codeRunPlugins = {
+  ...streamdownPlugins,
+  renderers: [
+    { component: CodeRunBlock, language: ["bash", "sh", "shell", "zsh"] },
+  ],
+};
+
 function renderExternalLinkSafetyModal(props: LinkSafetyModalProps) {
   return <ExternalLinkSafetyModal {...props} />;
 }
@@ -144,7 +153,8 @@ function messageResponseBodyPropsEqual(
     prevProps.isAnimating === nextProps.isAnimating &&
     prevProps.shikiTheme === nextProps.shikiTheme &&
     prevProps.linkSafety === nextProps.linkSafety &&
-    prevProps.components === nextProps.components
+    prevProps.components === nextProps.components &&
+    prevProps.plugins === nextProps.plugins
   );
 }
 
@@ -152,6 +162,7 @@ MessageResponseBody.displayName = "MessageResponseBody";
 
 export function MessageResponse(props: MessageResponseProps) {
   const { resolvedTheme } = useTheme();
+  const codeRun = useCodeRunEnabled();
 
   const shikiTheme =
     props.shikiTheme ??
@@ -159,5 +170,11 @@ export function MessageResponse(props: MessageResponseProps) {
       ? (["github-dark", "github-dark"] as const)
       : (["github-light", "github-light"] as const));
 
-  return <MessageResponseBody {...props} shikiTheme={shikiTheme} />;
+  return (
+    <MessageResponseBody
+      {...props}
+      plugins={props.plugins ?? (codeRun ? codeRunPlugins : streamdownPlugins)}
+      shikiTheme={shikiTheme}
+    />
+  );
 }

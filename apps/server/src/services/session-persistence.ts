@@ -327,35 +327,49 @@ export function wrapPersistedSession(
     getHistoryRevision: () => session.getHistoryRevision(),
     getTurnUsage: () => session.getTurnUsage(),
     async send(message, sendOptions) {
-      options.onBeginTurn?.(sessionId);
       const turnEpoch = currentEpoch();
+      let accepted = false;
 
       try {
         return await session.send(message, {
           ...sendOptions,
           async onUserMessage() {
+            if (turnEpoch === currentEpoch()) {
+              options.onBeginTurn?.(sessionId);
+              accepted = true;
+            }
+
             await persistHistory(turnEpoch);
             await sendOptions?.onUserMessage?.();
           },
         });
       } finally {
-        await persistHistory(turnEpoch);
+        if (accepted) {
+          await persistHistory(turnEpoch);
+        }
       }
     },
     async sendStream(message, handlers, streamOptions) {
-      options.onBeginTurn?.(sessionId);
       const turnEpoch = currentEpoch();
+      let accepted = false;
 
       try {
         return await session.sendStream(message, handlers, {
           ...streamOptions,
           async onUserMessage() {
+            if (turnEpoch === currentEpoch()) {
+              options.onBeginTurn?.(sessionId);
+              accepted = true;
+            }
+
             await persistHistory(turnEpoch);
             await streamOptions?.onUserMessage?.();
           },
         });
       } finally {
-        await persistHistory(turnEpoch);
+        if (accepted) {
+          await persistHistory(turnEpoch);
+        }
       }
     },
   };

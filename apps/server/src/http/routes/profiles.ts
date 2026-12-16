@@ -35,6 +35,7 @@ import {
   canChatWithProfile,
   filterProfilesForChatAccess,
 } from "@nakama/core/profiles";
+import { THINKING_EFFORTS } from "@nakama/core/thinking-effort";
 import type { Context } from "hono";
 import { listAcpAgentPresets } from "../../providers/acp/acp-agent-presets";
 import { ArtifactShareService } from "../../services/artifact-share-service";
@@ -51,7 +52,13 @@ import {
   requireProfileManageFromContext,
   requireRootOrgSharedSetAccess,
 } from "../org-guards";
-import { getRequestAuth, json, readJson, readOptionalJson } from "../shared";
+import {
+  contentDisposition,
+  getRequestAuth,
+  json,
+  readJson,
+  readOptionalJson,
+} from "../shared";
 import type { AppEnv, HonoApp } from "../types";
 
 const ORG_ADMIN_PROFILE_SETTING_KEYS = new Set([
@@ -274,7 +281,10 @@ export function registerProfileRoutes(
     .openapi("CreateProfileRequest");
 
   const updateProfileSchema = z
-    .object({ platformToolsEnabled: z.boolean().optional() })
+    .object({
+      platformToolsEnabled: z.boolean().optional(),
+      thinkingEffort: z.enum(THINKING_EFFORTS).nullable().optional(),
+    })
     .passthrough()
     .openapi("UpdateProfileRequest");
 
@@ -1949,7 +1959,10 @@ export function registerProfileRoutes(
 
     return new Response(new Uint8Array(document.bytes), {
       headers: {
-        "Content-Disposition": `${c.req.query("inline") === "1" ? "inline" : "attachment"}; filename="${document.filename.replace(/["\\]/g, "_")}"`,
+        "Content-Disposition": contentDisposition(
+          c.req.query("inline") === "1" ? "inline" : "attachment",
+          document.filename
+        ),
         "Content-Type": document.contentType,
       },
     });
@@ -1980,7 +1993,10 @@ export function registerProfileRoutes(
 
       return new Response(new Uint8Array(document.bytes), {
         headers: {
-          "Content-Disposition": `${c.req.query("inline") === "1" ? "inline" : "attachment"}; filename="${document.filename.replace(/["\\]/g, "_")}"`,
+          "Content-Disposition": contentDisposition(
+            c.req.query("inline") === "1" ? "inline" : "attachment",
+            document.filename
+          ),
           "Content-Type": document.contentType,
         },
       });

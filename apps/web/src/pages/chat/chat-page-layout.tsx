@@ -30,6 +30,7 @@ import {
   useDeleteSessionMutation,
   useUpdateSessionMutation,
 } from "@/hooks/use-resource-mutations";
+import { useAppMode } from "@/lib/code-mode";
 import { navHrefForPage } from "@/lib/navigation";
 import { welcomeAnimationKey } from "@/pages/chat/chat-page.shared";
 
@@ -386,6 +387,7 @@ export function ChatSessionBar({
   sessionId: string;
 }) {
   const navigate = useNavigate();
+  const { mode } = useAppMode();
   const summary = useChatSessionSummary(profileId, sessionId);
   const updateSession = useUpdateSessionMutation();
   const deleteSession = useDeleteSessionMutation();
@@ -397,7 +399,7 @@ export function ChatSessionBar({
   return (
     <div className="-mx-6 flex h-12 shrink-0 items-center gap-2 border-border/50 border-b px-4 max-sm:hidden">
       <div className="flex h-7 min-w-0 flex-1 items-center gap-2">
-        {profile ? (
+        {profile && mode !== "code" ? (
           <ProfileAvatar
             active
             activity={activity}
@@ -496,6 +498,18 @@ export function ChatSessionBar({
         setDeleteTarget={setDeleteTarget}
         setRenameTarget={setRenameTarget}
       />
+    </div>
+  );
+}
+
+/** The title row of a chat with no messages yet. */
+export function NewChatTopBar({ toggle }: { toggle: ReactNode }) {
+  return (
+    <div className="flex h-12 shrink-0 items-center border-border/50 border-b bg-background px-4 max-sm:hidden">
+      <h1 className="truncate px-2 font-semibold text-[15px] tracking-tight">
+        New chat
+      </h1>
+      {toggle ? <div className="ml-auto">{toggle}</div> : null}
     </div>
   );
 }

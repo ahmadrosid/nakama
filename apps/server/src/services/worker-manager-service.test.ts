@@ -376,7 +376,7 @@ describe("WorkerManagerService", () => {
       );
       const service = new WorkerManagerService(projectRoot, mockPm2);
 
-      expect(service.startWorker("telegram")).rejects.toThrow(
+      await expect(service.startWorker("telegram")).rejects.toThrow(
         "PM2 start failed"
       );
     });

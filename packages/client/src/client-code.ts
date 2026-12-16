@@ -1,0 +1,146 @@
+import type {
+  CodeProjectResponse,
+  CodeProjectsResponse,
+  CodePullRequestsResponse,
+  CodeSessionChangesResponse,
+  CodeSessionDiffResponse,
+  CodeTerminal,
+  CodeTerminalsResponse,
+  CreateCodeSessionResponse,
+  GithubAccountResponse,
+  GithubRepositoriesResponse,
+  ListCodePullRequestsParams,
+  ListSessionsResponse,
+} from "@nakama/core/contract";
+import { NakamaClientCore } from "./client-core";
+
+/** Desktop Code mode: GitHub, projects, chats, their changes and terminals. */
+export class CodeClient extends NakamaClientCore {
+  async listGithubRepositories(): Promise<GithubRepositoriesResponse> {
+    return this.request<GithubRepositoriesResponse>(
+      "/v1/code/github/repositories"
+    );
+  }
+
+  async getGithubAccount(): Promise<GithubAccountResponse> {
+    return this.request<GithubAccountResponse>("/v1/code/github/account");
+  }
+
+  async listCodePullRequests(
+    params: ListCodePullRequestsParams,
+    signal?: AbortSignal
+  ): Promise<CodePullRequestsResponse> {
+    const query = new URLSearchParams();
+
+    for (const [key, value] of Object.entries(params)) {
+      if (value !== undefined) {
+        query.set(key, String(value));
+      }
+    }
+
+    return this.request<CodePullRequestsResponse>(
+      `/v1/code/github/pull-requests?${query}`,
+      { signal }
+    );
+  }
+
+  async listCodeProjects(): Promise<CodeProjectsResponse> {
+    return this.request<CodeProjectsResponse>("/v1/code/projects");
+  }
+
+  async addCodeProject(path: string): Promise<CodeProjectResponse> {
+    return this.request<CodeProjectResponse>("/v1/code/projects", {
+      body: JSON.stringify({ path }),
+      method: "POST",
+    });
+  }
+
+  async removeCodeProject(absolutePath: string): Promise<void> {
+    return this.request<void>(
+      `/v1/code/projects?path=${encodeURIComponent(absolutePath)}`,
+      { method: "DELETE" }
+    );
+  }
+
+  async cloneGithubRepository(
+    url: string,
+    signal?: AbortSignal
+  ): Promise<CodeProjectResponse> {
+    return this.request<CodeProjectResponse>("/v1/code/github/clone", {
+      body: JSON.stringify({ url }),
+      method: "POST",
+      signal,
+    });
+  }
+
+  async createCodeSession(
+    projectPath: string,
+    model?: string
+  ): Promise<CreateCodeSessionResponse> {
+    return this.request<CreateCodeSessionResponse>("/v1/code/sessions", {
+      body: JSON.stringify({ model, projectPath }),
+      method: "POST",
+    });
+  }
+
+  async listCodeSessions(
+    projectPath: string,
+    options: { cursor?: string | null; query?: string } = {}
+  ): Promise<ListSessionsResponse> {
+    const params = new URLSearchParams({ projectPath });
+
+    if (options.cursor) {
+      params.set("cursor", options.cursor);
+    }
+
+    if (options.query) {
+      params.set("q", options.query);
+    }
+
+    return this.request<ListSessionsResponse>(`/v1/code/sessions?${params}`);
+  }
+
+  async getCodeSessionChanges(
+    sessionId: string
+  ): Promise<CodeSessionChangesResponse> {
+    return this.request<CodeSessionChangesResponse>(
+      `/v1/code/sessions/${encodeURIComponent(sessionId)}/changes`
+    );
+  }
+
+  async getCodeSessionDiff(
+    sessionId: string,
+    filePath: string
+  ): Promise<CodeSessionDiffResponse> {
+    return this.request<CodeSessionDiffResponse>(
+      `/v1/code/sessions/${encodeURIComponent(sessionId)}/changes/diff?path=${encodeURIComponent(filePath)}`
+    );
+  }
+
+  async listCodeTerminals(sessionId: string): Promise<CodeTerminalsResponse> {
+    return this.request<CodeTerminalsResponse>(
+      `/v1/code/sessions/${encodeURIComponent(sessionId)}/terminals`
+    );
+  }
+
+  /** A shell, or with `command` a shell that runs that one command. */
+  async createCodeTerminal(
+    sessionId: string,
+    options: { cols: number; command?: string; rows: number }
+  ): Promise<CodeTerminal> {
+    return this.request<CodeTerminal>(
+      `/v1/code/sessions/${encodeURIComponent(sessionId)}/terminals`,
+      { body: JSON.stringify(options), method: "POST" }
+    );
+  }
+
+  async closeCodeTerminal(
+    sessionId: string,
+    terminalId: string
+  ): Promise<void> {
+    return this.request<void>(
+      `/v1/code/sessions/${encodeURIComponent(sessionId)}/terminals/${encodeURIComponent(terminalId)}`,
+      { method: "DELETE" }
+    );
+  }
+}

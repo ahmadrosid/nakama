@@ -2263,25 +2263,44 @@ if __name__ == "__main__":
     expect(prompt).toContain("screenshot artifacts/");
   });
 
+  test("startup sync removes a retired bundled skill and its assignments", async () => {
+    const db = createInMemoryDatabaseAdapter();
+    const service = new SkillsService(db);
+    await db.upsertProfile(createDefaultProfile());
+    const retiredDir = join(configDir, "agent", "skills", "coding-agent");
+    await mkdir(retiredDir, { recursive: true });
+    await writeFile(
+      join(retiredDir, "SKILL.md"),
+      "---\nname: coding-agent\ndescription: Old coding delegation.\n---\n\nOld.\n"
+    );
+    await service.syncDiscoveredSkills();
+    const retired = (await db.getSkillBySourcePath(retiredDir))!;
+    await db.assignSkillToProfile(PROFILE_ID, retired.id);
+    // Startup deletes the files first (ensureBundledSkillFiles).
+    await rm(retiredDir, { force: true, recursive: true });
+
+    await service.syncDiscoveredSkills();
+
+    expect(await db.getSkillBySourcePath(retiredDir)).toBeNull();
+    expect(
+      (await db.listSkillsForProfile(PROFILE_ID)).map((skill) => skill.name)
+    ).not.toContain("coding-agent");
+  });
+
   test("deduplicates skills discovered from global and profile directories", async () => {
     const db = createInMemoryDatabaseAdapter();
     const service = new SkillsService(db);
 
     const skillMarkdown = `---
-name: coding-backend-claude-code
-description: Runtime prompt layer for Claude Code delegated coding runs.
+name: shared-guide
+description: A guide kept in two places.
 disable-model-invocation: true
 ---
 
-Use Claude Code guidance.
+Use the guide.
 `;
 
-    const globalDir = join(
-      configDir,
-      "agent",
-      "skills",
-      "coding-backend-claude-code"
-    );
+    const globalDir = join(configDir, "agent", "skills", "shared-guide");
 
     const profileDir = join(
       configDir,
@@ -2290,7 +2309,7 @@ Use Claude Code guidance.
       "profiles",
       PROFILE_ID,
       "skills",
-      "coding-backend-claude-code"
+      "shared-guide"
     );
 
     await mkdir(globalDir, { recursive: true });
@@ -2303,7 +2322,7 @@ Use Claude Code guidance.
     const listed = await service.listSkills();
 
     const matches = listed.skills.filter(
-      (skill) => skill.name === "coding-backend-claude-code"
+      (skill) => skill.name === "shared-guide"
     );
 
     expect(matches).toHaveLength(1);

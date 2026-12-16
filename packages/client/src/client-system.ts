@@ -10,7 +10,6 @@ import type {
   ChatgptOAuthDeviceCompleteResponse,
   ChatgptOAuthDeviceStartResponse,
   CheckProviderResponse,
-  CodingHarnessSettingsResponse,
   ConfigureProviderRequest,
   ConfigureProviderResponse,
   CreateProviderRequest,
@@ -47,7 +46,7 @@ import type {
   XaiOAuthDeviceCompleteResponse,
   XaiOAuthDeviceStartResponse,
 } from "@nakama/core/contract";
-import { NakamaClientCore } from "./client-core";
+import { CodeClient } from "./client-code";
 import type { JsonValue } from "./client-helpers";
 import {
   createUploadFetch,
@@ -57,7 +56,7 @@ import {
 import type { TransferProgress } from "./types";
 
 /** Server status, data import and export, workers, models, and providers. */
-export class SystemClient extends NakamaClientCore {
+export class SystemClient extends CodeClient {
   async health(): Promise<HealthResponse> {
     return this.request<HealthResponse>("/health");
   }
@@ -83,24 +82,6 @@ export class SystemClient extends NakamaClientCore {
         body: JSON.stringify({
           pollIntervalMinutes,
         } satisfies UpdateAutomationWorkerSettingsRequest),
-        method: "PUT",
-      }
-    );
-  }
-
-  async getCodingHarnessSettings(): Promise<CodingHarnessSettingsResponse> {
-    return this.request<CodingHarnessSettingsResponse>(
-      "/v1/settings/coding-harnesses"
-    );
-  }
-
-  async setCodingHarnessSettings(
-    providerPassthroughEnabled: boolean
-  ): Promise<CodingHarnessSettingsResponse> {
-    return this.request<CodingHarnessSettingsResponse>(
-      "/v1/settings/coding-harnesses",
-      {
-        body: JSON.stringify({ providerPassthroughEnabled }),
         method: "PUT",
       }
     );

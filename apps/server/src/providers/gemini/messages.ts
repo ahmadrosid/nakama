@@ -7,6 +7,7 @@ import {
 import type { ChatMessage } from "@nakama/core";
 import { resolveUserContentForProvider } from "@nakama/core";
 import {
+  LEADING_ASSISTANT_USER_ANCHOR,
   type ProviderJsonRecord,
   readProviderString,
   readRecord,
@@ -32,6 +33,13 @@ export async function toGeminiContents(
       const parts = toGeminiAssistantParts(message);
 
       if (parts.length > 0) {
+        if (contents.length === 0) {
+          contents.push({
+            parts: [createPartFromText(LEADING_ASSISTANT_USER_ANCHOR)],
+            role: "user",
+          });
+        }
+
         contents.push({ parts, role: "model" });
       }
 
