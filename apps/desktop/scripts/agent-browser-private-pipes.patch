@@ -50,7 +50,7 @@ index 5952b19..169cf63 100644
 +                None => CdpClient::connect(&ws_url).await?,
 +            });
 diff --git a/cli/src/native/cdp/chrome.rs b/cli/src/native/cdp/chrome.rs
-index 6e1b9ec..918ad8e 100644
+index 6e1b9ec..41b54a7 100644
 --- a/cli/src/native/cdp/chrome.rs
 +++ b/cli/src/native/cdp/chrome.rs
 @@ -15,0 +16 @@ pub struct ChromeProcess {
@@ -119,9 +119,25 @@ index 6e1b9ec..918ad8e 100644
 +        match wait_for_devtools_active_port(&mut child, &user_data_dir, deadline) {
 @@ -903,0 +951 @@ fn try_launch_chrome(chrome_path: &Path, options: &LaunchOptions) -> Result<Chro
 +        }
-@@ -916,0 +965 @@ fn try_launch_chrome(chrome_path: &Path, options: &LaunchOptions) -> Result<Chro
+@@ -913,0 +962,15 @@ fn try_launch_chrome(chrome_path: &Path, options: &LaunchOptions) -> Result<Chro
++    // The private owner reads this to kill Chrome when this process hangs.
++    #[cfg(unix)]
++    if private_pipes {
++        if let (Some(dir), Some(pgid)) = (std::env::var_os("AGENT_BROWSER_SOCKET_DIR"), pgid) {
++            if let Err(error) =
++                std::fs::write(std::path::Path::new(&dir).join("chrome.pgid"), pgid.to_string())
++            {
++                unsafe {
++                    libc::kill(-pgid, libc::SIGKILL);
++                }
++                return Err(error.to_string());
++            }
++        }
++    }
++
+@@ -916,0 +980 @@ fn try_launch_chrome(chrome_path: &Path, options: &LaunchOptions) -> Result<Chro
 +        devtools_pipes,
-@@ -2335,0 +2385 @@ mod tests {
+@@ -2335,0 +2400 @@ mod tests {
 +                devtools_pipes: None,
 diff --git a/cli/src/native/cdp/client.rs b/cli/src/native/cdp/client.rs
 index 97885a4..a845508 100644
@@ -260,7 +276,7 @@ index 6838149..2e71bf2 100644
 @@ -171,0 +201 @@ impl Child {
 +            devtools_pipes,
 diff --git a/cli/src/native/daemon.rs b/cli/src/native/daemon.rs
-index 28689d2..60195e6 100644
+index 28689d2..71180f1 100644
 --- a/cli/src/native/daemon.rs
 +++ b/cli/src/native/daemon.rs
 @@ -10 +10 @@ use std::time::Duration;

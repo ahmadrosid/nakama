@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -431,6 +431,39 @@ function startPrivateBrowser(executable, url, id) {
     owner = to;
   }
 
+  // Chrome runs in its own process group, which the patched driver writes
+  // here. On Windows the driver's job object ends Chrome with the driver.
+  function killChrome() {
+    if (process.platform === "win32") {
+      return;
+    }
+
+    let pgid;
+
+    try {
+      pgid = Number(readFileSync(join(directory, "chrome.pgid"), "utf8"));
+    } catch (error) {
+      if (error.code !== "ENOENT") {
+        console.error(error);
+      }
+
+      return;
+    }
+
+    if (!Number.isInteger(pgid) || pgid <= 1) {
+      return;
+    }
+
+    try {
+      process.kill(-pgid, "SIGKILL");
+    } catch (error) {
+      // macOS answers EPERM for a group with only exited processes left.
+      if (error.code !== "ESRCH" && error.code !== "EPERM") {
+        console.error(error);
+      }
+    }
+  }
+
   function close() {
     if (closing) {
       return closing;
@@ -440,7 +473,11 @@ function startPrivateBrowser(executable, url, id) {
     owner = "closed";
     clearTimeout(lifetime);
     closing = (async () => {
-      const kill = setTimeout(() => child.kill(), 3500);
+      // A hung driver gets no more time: Chrome first, then the driver.
+      const kill = setTimeout(() => {
+        killChrome();
+        child.kill("SIGKILL");
+      }, 3500);
 
       try {
         await Promise.allSettled([active, capturing]);
@@ -448,6 +485,8 @@ function startPrivateBrowser(executable, url, id) {
         await exited;
       } finally {
         clearTimeout(kill);
+        // After a clean exit the group is gone; after a crash, Chrome is not.
+        killChrome();
         await rm(directory, {
           force: true,
           recursive: true,
