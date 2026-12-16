@@ -2694,6 +2694,64 @@ export interface AcpAgentPresetsResponse {
   presets: AcpAgentPresetSummary[];
 }
 
+/** The ACP agent presets that can be added as AI providers. */
+export const CODING_AGENT_IDS = ["claude", "codex", "opencode"] as const;
+
+export type CodingAgentId = (typeof CODING_AGENT_IDS)[number];
+
+export const CODING_AGENT_LABELS: Record<CodingAgentId, string> = {
+  claude: "Claude Code",
+  codex: "Codex",
+  opencode: "OpenCode",
+};
+
+/** A model a coding agent lists, with the effort levels it offers for it. */
+export interface CodingAgentModel {
+  /** Empty when the model has no effort setting. */
+  efforts: Array<{ id: string; name: string }>;
+  id: string;
+  name: string;
+}
+
+/** A coding agent on the server's computer, added as an AI provider. */
+export interface CodingAgentProviderSummary {
+  /** What a profile saves when it picks one of this agent's models. */
+  acpAgent: AcpAgentConfig;
+  agent: CodingAgentId;
+  createdAt: string;
+  /** The models the agent picker shows, in picker order: the newest ones, unless an admin changed them. */
+  enabledModelIds: string[];
+  label: string;
+  /** The effort each model starts with, by model id. */
+  modelEfforts: Record<string, string>;
+  /** The models the agent listed when it was added. */
+  models: CodingAgentModel[];
+}
+
+export interface UpdateCodingAgentProviderRequest {
+  enabledModelIds: string[];
+  modelEfforts?: Record<string, string>;
+}
+
+export interface ListCodingAgentProvidersResponse {
+  providers: CodingAgentProviderSummary[];
+}
+
+export interface CreateCodingAgentProviderRequest {
+  agent: CodingAgentId;
+  /** In picker order. Unset: the newest model of each family. */
+  enabledModelIds?: string[];
+  /** Unset: High for each model that offers it. */
+  modelEfforts?: Record<string, string>;
+}
+
+/** The models an agent lists now, before it is added. */
+export interface CodingAgentModelsResponse {
+  enabledModelIds: string[];
+  modelEfforts: Record<string, string>;
+  models: CodingAgentModel[];
+}
+
 export interface ProfileSummary {
   /** Set when chat turns run through an ACP agent. The composer shows the agent's settings. */
   acpAgent?: AcpAgentConfig | null;

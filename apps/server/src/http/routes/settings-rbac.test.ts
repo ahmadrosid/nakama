@@ -396,6 +396,19 @@ const INSTALL_WRITES: { body?: unknown; method: string; path: string }[] = [
   { method: "DELETE", path: "/v1/providers/provider_1" },
   { method: "POST", path: "/v1/providers/provider_1/check" },
   { method: "POST", path: "/v1/providers/provider_1/default" },
+  { method: "GET", path: "/v1/coding-agent-providers" },
+  {
+    body: { agent: "claude" },
+    method: "POST",
+    path: "/v1/coding-agent-providers",
+  },
+  {
+    body: { enabledModelIds: ["sonnet"] },
+    method: "PATCH",
+    path: "/v1/coding-agent-providers/claude",
+  },
+  { method: "DELETE", path: "/v1/coding-agent-providers/claude" },
+  { method: "POST", path: "/v1/coding-agent-providers/claude/models" },
   {
     body: { apiKey: "sk-test", type: "openai" },
     method: "POST",
