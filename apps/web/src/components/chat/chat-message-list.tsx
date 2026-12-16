@@ -28,6 +28,7 @@ import {
 import {
   forwardRef,
   type MouseEvent,
+  type ReactNode,
   useCallback,
   useEffect,
   useMemo,
@@ -187,6 +188,8 @@ interface ChatMessageListProps {
   className?: string;
   contentClassName?: string;
   emptyMessage?: string;
+  /** Shown under the last reply, when that reply used a tool. */
+  lastWorkFooter?: ReactNode;
   messages: ChatListItem[];
   modelLabel?: string | null;
   onBranchMessage?: (message: ChatListItem) => void;
@@ -350,6 +353,7 @@ function ChatMessageListSession({
   onSubmitQuestionnaire,
   questionnaire,
   emptyMessage,
+  lastWorkFooter,
   className,
   contentClassName,
 }: ChatMessageListProps) {
@@ -432,6 +436,7 @@ function ChatMessageListSession({
           <AssistantTurn
             actionsDisabled={actionsDisabled}
             branchingMessageId={branchingMessageId}
+            footer={turnIndex === turns.length - 1 ? lastWorkFooter : null}
             messages={turn.messages}
             modelLabel={modelLabel}
             onBranchMessage={onBranchMessage}
@@ -477,6 +482,7 @@ function ChatMessageListSession({
       branchingMessageId,
       canPreviewCitations,
       contentClassName,
+      lastWorkFooter,
       modelLabel,
       onBranchMessage,
       onEditMessage,
@@ -555,6 +561,7 @@ function ChatMessageListSession({
 }
 
 function AssistantTurn({
+  footer,
   signInSessionId,
   readOnly = false,
   sessionId,
@@ -580,6 +587,7 @@ function AssistantTurn({
   questionnaireAnswers,
   usedPluginTools,
 }: {
+  footer?: ReactNode;
   /** Set on the last turn only; an older login page asks for nothing now. */
   signInSessionId?: string | null;
   readOnly?: boolean;
@@ -712,6 +720,7 @@ function AssistantTurn({
         messages={turnMessages}
         usedTools={usedPluginTools}
       />
+      <WorkFooter footer={footer} messages={turnMessages} />
       {showActions ? (
         <AssistantMessageActions
           actionsDisabled={actionsDisabled}
@@ -726,6 +735,17 @@ function AssistantTurn({
       ) : null}
     </div>
   );
+}
+
+/** A reply that only talks did no work, so it gets no footer. */
+function WorkFooter({
+  footer,
+  messages,
+}: {
+  footer: ReactNode;
+  messages: ChatListItem[];
+}) {
+  return messages.some((message) => message.tool) ? footer : null;
 }
 
 function TurnQuestionnaire({

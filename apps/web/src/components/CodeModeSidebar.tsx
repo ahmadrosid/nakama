@@ -14,10 +14,14 @@ import {
   SidebarLeftIcon,
   SourceCodeIcon,
 } from "hugeicons-react";
-import type { ReactElement } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { type ReactElement, useEffect, useRef } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { AddProjectButton } from "@/components/CodeModeAddProject";
 import { CodeModeProjectMenu } from "@/components/CodeModeProjectMenu";
+import {
+  CodeModeSessionSwitcher,
+  codeSessionTitle,
+} from "@/components/CodeModeSessionSwitcher";
 import { SidebarUserMenu } from "@/components/SidebarUserMenu";
 import { useTheme } from "@/context/use-theme";
 import { useSidebarCollapsed } from "@/hooks/use-sidebar-collapsed";
@@ -31,6 +35,8 @@ import {
 } from "@/lib/code-mode";
 import {
   findNavItem,
+  groupRouteFromPath,
+  navHrefForPage,
   PAGE_PATHS,
   type PageId,
   pageIdFromPath,
@@ -115,7 +121,7 @@ function CodeSessionList({ projectPath }: { projectPath: string }) {
               )}
               to={href}
             >
-              {session.title || session.preview || "New session"}
+              {codeSessionTitle(session)}
             </Link>
           </li>
         );
@@ -234,6 +240,59 @@ function IconAction({
   );
 }
 
+/**
+ * An open chat belongs to one mode. When the mode changes, the page goes to a
+ * new chat in that mode. Pages that both modes have stay open.
+ */
+export function useLeaveChatOnModeChange() {
+  const { mode } = useAppMode();
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const shownMode = useRef(mode);
+
+  useEffect(() => {
+    if (shownMode.current === mode) {
+      return;
+    }
+
+    shownMode.current = mode;
+
+    if (
+      pathname.startsWith(`${PAGE_PATHS.chat}/`) ||
+      groupRouteFromPath(pathname)
+    ) {
+      navigate(mode === "code" ? PAGE_PATHS.chat : navHrefForPage("chat"));
+    }
+  }, [mode, navigate, pathname]);
+}
+
+/**
+ * An open chat belongs to one project. When the project changes (picked, added
+ * or removed), the page goes to a new session in the project now shown.
+ */
+function useLeaveChatOnProjectChange(
+  projectPath: string | null,
+  loading: boolean
+) {
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const shownPath = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (loading || shownPath.current === projectPath) {
+      return;
+    }
+
+    const changed = shownPath.current !== null;
+
+    shownPath.current = projectPath;
+
+    if (changed && pathname.startsWith(`${PAGE_PATHS.chat}/`)) {
+      navigate(PAGE_PATHS.chat);
+    }
+  }, [loading, navigate, pathname, projectPath]);
+}
+
 function CollapseButton({ onClick }: { onClick: () => void }) {
   return (
     <Button
@@ -270,12 +329,18 @@ export function CodeModeSidebar({
   });
 
   const collapsed = variant === "shell" && shellCollapsed;
-  const { active, failed, projects } = useCodeProjects();
+  const { active, failed, loading, projects } = useCodeProjects();
+
+  useLeaveChatOnProjectChange(active?.path ?? null, loading);
   const tooltipSide = collapsed ? "right" : "top";
 
   const newSession = (
-    <IconAction label="New session" side={tooltipSide}>
+    <IconAction
+      label={`New session (${isMacPlatform() ? "⌘N" : "Ctrl+N"})`}
+      side={tooltipSide}
+    >
       <Button
+        aria-keyshortcuts={isMacPlatform() ? "Meta+N" : "Control+N"}
         aria-label="New session"
         className="text-muted-foreground hover:text-foreground"
         nativeButton={false}
@@ -301,6 +366,10 @@ export function CodeModeSidebar({
       )}
       data-collapsed={collapsed || undefined}
     >
+      {/* The drawer copy mounts beside the shell one: one set of keys only. */}
+      {variant === "shell" ? (
+        <CodeModeSessionSwitcher projectPath={active?.absolutePath ?? null} />
+      ) : null}
       <div className="app-shell-header">
         {collapsed ? (
           <Button
