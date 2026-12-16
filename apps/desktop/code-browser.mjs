@@ -268,8 +268,11 @@ function startPrivateBrowser(executable, url, id) {
     cwd: directory,
     env: {
       ...env,
+      // No GPU: headless Chrome on macOS can hold the first screenshot ~10 s
+      // while its GPU process starts. Frames are small JPEGs, so software
+      // drawing is enough.
       AGENT_BROWSER_ARGS:
-        "--force-webrtc-ip-handling-policy=disable_non_proxied_udp,--host-resolver-rules=MAP blocked.invalid ~NOTFOUND",
+        "--disable-gpu,--force-webrtc-ip-handling-policy=disable_non_proxied_udp,--host-resolver-rules=MAP blocked.invalid ~NOTFOUND",
       AGENT_BROWSER_NO_WEBMCP: "1",
       AGENT_BROWSER_PROXY: "http://blocked.invalid:80",
       AGENT_BROWSER_PROXY_BYPASS: `<-loopback>;${url.host}`,
