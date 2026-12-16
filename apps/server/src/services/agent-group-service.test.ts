@@ -979,6 +979,43 @@ describe("AgentGroupService", () => {
     expect(contexts[0]).not.toContain("Later");
   });
 
+  test("a long thread keeps its root message and the newest replies", async () => {
+    const { chat, profiles, service } = setup(() => "Root answer");
+    const group = await service.create(ORG_ID, USER_ID, "Team", ["a", "b"]);
+    const sessionId = await chat(group.id, "@alpha hello");
+
+    const { messages, session } = service.session(
+      ORG_ID,
+      USER_ID,
+      group.id,
+      sessionId
+    );
+
+    const root = messages[1]!;
+
+    // More thread text than one context holds.
+    for (let index = 0; index < 30; index++) {
+      appendAgentGroupMessage(
+        ORG_ID,
+        session,
+        null,
+        `Reply ${index} ${"x".repeat(1000)}`,
+        root.id
+      );
+    }
+
+    const context = threadTranscript(
+      ORG_ID,
+      sessionId,
+      root.id,
+      groupRoster(group, profiles)
+    );
+
+    expect(context).toContain("Root answer");
+    expect(context).toContain("Reply 29");
+    expect(context).not.toContain("Reply 0 ");
+  });
+
   test("stop right after a thread message cancels the reply", async () => {
     const { calls, chat, service } = setup(() => "ok");
     const group = await service.create(ORG_ID, USER_ID, "Team", ["a", "b"]);

@@ -524,9 +524,11 @@ export function listGroupSessionUploads(
 export function listAgentGroupMessages(
   orgId: string,
   sessionId: string,
-  limit = 200,
-  includeNotices = true,
-  throughId = Number.MAX_SAFE_INTEGER
+  {
+    includeNotices = true,
+    limit = 200,
+    throughId = Number.MAX_SAFE_INTEGER,
+  }: { includeNotices?: boolean; limit?: number; throughId?: number } = {}
 ): AgentGroupMessage[] {
   return withGroupDb(orgId, (db) =>
     db
@@ -559,19 +561,28 @@ export function getAgentGroupMessage(
   return row ? toMessage(row) : null;
 }
 
-/** The replies in one thread, oldest first. */
+/**
+ * The newest `limit` replies in one thread (all by default), oldest first;
+ * context reads omit notices before limiting.
+ */
 export function listAgentGroupThreadMessages(
   orgId: string,
   sessionId: string,
-  rootId: number
+  rootId: number,
+  {
+    includeNotices = true,
+    limit = -1,
+  }: { includeNotices?: boolean; limit?: number } = {}
 ): AgentGroupMessage[] {
   return withGroupDb(orgId, (db) =>
     db
-      .query<MessageRow, [string, number]>(
-        `SELECT ${MESSAGE_COLUMNS}
-          WHERE m.session_id = ? AND m.thread_root_id = ? ORDER BY m.id`
+      .query<MessageRow, [string, number, number]>(
+        `SELECT * FROM (SELECT ${MESSAGE_COLUMNS}
+          WHERE m.session_id = ? AND m.thread_root_id = ?
+          ${includeNotices ? "" : "AND (m.author_profile_id IS NULL OR m.content <> '')"}
+          ORDER BY m.id DESC LIMIT ?) ORDER BY id`
       )
-      .all(sessionId, rootId)
+      .all(sessionId, rootId, limit)
       .map(toMessage)
   );
 }
