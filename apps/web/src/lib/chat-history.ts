@@ -541,6 +541,7 @@ export function writeLastChatModel(
 const HISTORY_SESSION_CHANNEL = {
   automation: false,
   cli: false,
+  code: false,
   discord: true,
   slack: true,
   subagent: false,
@@ -561,6 +562,7 @@ export const HISTORY_SESSION_CHANNELS: readonly AgentChannel[] =
 const READ_ONLY_SESSION_CHANNEL = {
   automation: false,
   cli: false,
+  code: false,
   discord: true,
   slack: true,
   subagent: false,

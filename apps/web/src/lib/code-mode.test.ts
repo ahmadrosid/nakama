@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { markProviderSetupSeen, needsProviderSetup } from "./code-mode";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  markProviderSetupSeen,
+  needsProviderSetup,
+  useAppMode,
+  useModeShortcut,
+} from "./code-mode";
 
 const store = new Map<string, string>();
 
@@ -55,4 +62,36 @@ test("builds without Code mode never ask", () => {
   delete process.env.VITE_CODE_MODE;
 
   expect(needsProviderSetup("agent", false)).toBe(false);
+});
+
+test("Option+Cmd (Ctrl+Alt here) with an arrow picks the mode; Cmd+J does not", async () => {
+  const seen: string[] = [];
+
+  function Probe() {
+    useModeShortcut();
+    seen.push(useAppMode().mode);
+
+    return null;
+  }
+
+  const root = createRoot(document.createElement("div"));
+
+  await act(() => root.render(createElement(Probe)));
+
+  // The test user agent has no "Mac", so the primary key is Ctrl.
+  const press = (init: KeyboardEventInit) =>
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", init));
+    });
+
+  await press({ altKey: true, ctrlKey: true, key: "ArrowRight" });
+  expect(seen.at(-1)).toBe("code");
+
+  await press({ altKey: true, ctrlKey: true, key: "ArrowLeft" });
+  expect(seen.at(-1)).toBe("agent");
+
+  await press({ ctrlKey: true, key: "j" });
+  expect(seen.at(-1)).toBe("agent");
+
+  await act(() => root.unmount());
 });

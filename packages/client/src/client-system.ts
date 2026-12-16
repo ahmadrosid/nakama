@@ -10,8 +10,6 @@ import type {
   ChatgptOAuthDeviceCompleteResponse,
   ChatgptOAuthDeviceStartResponse,
   CheckProviderResponse,
-  CodeProjectResponse,
-  CodeProjectsResponse,
   CodingHarnessSettingsResponse,
   ConfigureProviderRequest,
   ConfigureProviderResponse,
@@ -19,8 +17,6 @@ import type {
   CreateProviderResponse,
   DataImportPreviewResponse,
   DeleteProviderResponse,
-  GithubAccountResponse,
-  GithubRepositoriesResponse,
   HealthResponse,
   ListAuditEventsParams,
   ListAuditEventsResponse,
@@ -46,7 +42,7 @@ import type {
   XaiOAuthDeviceCompleteResponse,
   XaiOAuthDeviceStartResponse,
 } from "@nakama/core/contract";
-import { NakamaClientCore } from "./client-core";
+import { CodeClient } from "./client-code";
 import type { JsonValue } from "./client-helpers";
 import {
   createUploadFetch,
@@ -56,7 +52,7 @@ import {
 import type { TransferProgress } from "./types";
 
 /** Server status, data import and export, workers, models, and providers. */
-export class SystemClient extends NakamaClientCore {
+export class SystemClient extends CodeClient {
   async health(): Promise<HealthResponse> {
     return this.request<HealthResponse>("/health");
   }
@@ -103,45 +99,6 @@ export class SystemClient extends NakamaClientCore {
         method: "PUT",
       }
     );
-  }
-
-  async listGithubRepositories(): Promise<GithubRepositoriesResponse> {
-    return this.request<GithubRepositoriesResponse>(
-      "/v1/code/github/repositories"
-    );
-  }
-
-  async getGithubAccount(): Promise<GithubAccountResponse> {
-    return this.request<GithubAccountResponse>("/v1/code/github/account");
-  }
-
-  async listCodeProjects(): Promise<CodeProjectsResponse> {
-    return this.request<CodeProjectsResponse>("/v1/code/projects");
-  }
-
-  async addCodeProject(path: string): Promise<CodeProjectResponse> {
-    return this.request<CodeProjectResponse>("/v1/code/projects", {
-      body: JSON.stringify({ path }),
-      method: "POST",
-    });
-  }
-
-  async removeCodeProject(absolutePath: string): Promise<void> {
-    return this.request<void>(
-      `/v1/code/projects?path=${encodeURIComponent(absolutePath)}`,
-      { method: "DELETE" }
-    );
-  }
-
-  async cloneGithubRepository(
-    url: string,
-    signal?: AbortSignal
-  ): Promise<CodeProjectResponse> {
-    return this.request<CodeProjectResponse>("/v1/code/github/clone", {
-      body: JSON.stringify({ url }),
-      method: "POST",
-      signal,
-    });
   }
 
   async getNakamaVersion(): Promise<NakamaVersionResponse> {

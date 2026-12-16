@@ -543,6 +543,46 @@ test("Nakama Desktop makes the first person from the Cloud sign-in", async () =>
   }
 });
 
+test("Nakama Desktop names the org Personal when the Cloud account has no org name", async () => {
+  const options = createServerOptions();
+
+  options.agent.nakamaCloudStatus = () => ({
+    account: "ada@example.com",
+    cloudUrl: "https://withnakama.com",
+    needsSignIn: false,
+    orgName: "  ",
+    otherProviders: 0,
+    signedIn: true,
+  });
+
+  await seedLocalClientUser(options.databaseAdapter);
+
+  const app = createHonoApp(options);
+  const desktop = process.env.NAKAMA_DESKTOP;
+
+  try {
+    process.env.NAKAMA_DESKTOP = "1";
+
+    const response = await app.fetch(
+      new Request("http://localhost:4310/v1/nakama-cloud/session", {
+        headers: { Authorization: `Bearer ${await loadLocalAuthToken()}` },
+        method: "POST",
+      })
+    );
+
+    expect(response.status).toBe(204);
+    expect(
+      await options.databaseAdapter.getOrganizationBySlug("personal")
+    ).toMatchObject({ name: "Personal" });
+  } finally {
+    if (desktop === undefined) {
+      delete process.env.NAKAMA_DESKTOP;
+    } else {
+      process.env.NAKAMA_DESKTOP = desktop;
+    }
+  }
+});
+
 test("Nakama Desktop signs its window in only for one password-only person signed in to Cloud", async () => {
   const options = createServerOptions();
   const cloud = { needsSignIn: false, signedIn: true };

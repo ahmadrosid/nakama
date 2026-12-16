@@ -135,13 +135,17 @@ function isProcessAlive(pid: number): boolean {
 
   // A killed orphan stays a zombie until PID 1 reaps it, and signal 0 still
   // reaches a zombie. Some container inits reap only after a second or two.
+  // While PID 1 reaps it, the state is X (dead) for a moment, not Z.
   try {
     const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
 
     // The state field comes after the command name, which can hold ")".
-    return (
-      stat.slice(stat.lastIndexOf(")") + 2, stat.lastIndexOf(")") + 3) !== "Z"
+    const state = stat.slice(
+      stat.lastIndexOf(")") + 2,
+      stat.lastIndexOf(")") + 3
     );
+
+    return state !== "Z" && state !== "X";
   } catch {
     return false;
   }
@@ -233,8 +237,11 @@ describe("bash tool", () => {
           expect(result).toMatchObject({ timedOut: true });
         }
 
-        // Reaping descendants can lag the shell's close event slightly.
-        for (let i = 0; i < 50 && isProcessAlive(pid); i++) {
+        // Reaping descendants can lag the shell's close event, more on a busy
+        // runner. Wait on a deadline instead of a fixed number of polls.
+        const deadline = Date.now() + 3000;
+
+        while (isProcessAlive(pid) && Date.now() < deadline) {
           await Bun.sleep(10);
         }
 
@@ -981,7 +988,8 @@ describe("bash tool Nakama state guard", () => {
 
     expect(relative.exitCode).toBe(0);
     expect(relative.stdout.trim()).toBe("q3");
-  });
+    // 4 shells in sequence; a busy Windows runner can take over a second each.
+  }, 10_000);
 
   test("NAKAMA_TENANT_BASH=0 refuses every channel but the CLI", async () => {
     await setupConfigDir();

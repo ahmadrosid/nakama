@@ -1,5 +1,5 @@
 import { loadTelegramConfigFile } from "../telegram-config";
-import { splitTelegramChunks } from "./message-format";
+import { splitMessageChunks } from "./message-format";
 import {
   renderTelegramPlainText,
   renderTelegramRichText,
@@ -53,7 +53,7 @@ export function createTelegramOutboundAdapter(
         const chunks =
           input.parseMode === "HTML"
             ? splitTelegramRichChunks(input.text)
-            : splitTelegramChunks(input.text);
+            : splitMessageChunks(input.text);
 
         if (chunks.length === 0) {
           return { error: "Message text is empty.", ok: false };
@@ -67,6 +67,9 @@ export function createTelegramOutboundAdapter(
             headers: { "Content-Type": "application/json" },
             method: "POST",
           });
+
+        // A chat that blocked the bot must not stop the other chats.
+        let firstError: string | null = null;
 
         for (const chatId of chatIds) {
           for (const chunk of chunks) {
@@ -105,15 +108,15 @@ export function createTelegramOutboundAdapter(
             if (!response.ok) {
               const body = await response.text();
 
-              return {
-                error: `Telegram API error (${response.status}): ${body.slice(0, 200)}`,
-                ok: false,
-              };
+              firstError ??= `Telegram API error (${response.status}): ${body.slice(0, 200)}`;
+              break;
             }
           }
         }
 
-        return { ok: true };
+        return firstError === null
+          ? { ok: true }
+          : { error: firstError, ok: false };
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
 

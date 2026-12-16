@@ -30,6 +30,16 @@ export const INSTALLATION_AUDIT_ROUTES: ReadonlyArray<
     "DELETE /v1/code/projects",
     ["code_project.remove", "code_project", null, null],
   ],
+  ["POST /v1/code/sessions", ["session.create", "session"]],
+  // Desktop Code mode: starts or ends a shell on this computer.
+  [
+    "POST /v1/code/sessions/:sessionId/terminals",
+    ["code_terminal.create", "session", ":sessionId"],
+  ],
+  [
+    "DELETE /v1/code/sessions/:sessionId/terminals/:terminalId",
+    ["code_terminal.close", "session", ":sessionId"],
+  ],
   [
     "PUT /v1/system/web-public-url",
     ["system.update", "installation", null, null],
@@ -83,6 +93,18 @@ export const INSTALLATION_AUDIT_ROUTES: ReadonlyArray<
     ["worker.clear_logs", "worker", ":name", null],
   ],
   ["POST /v1/providers", ["provider.create", "provider", null, null]],
+  [
+    "POST /v1/coding-agent-providers",
+    ["provider.create", "provider", null, null],
+  ],
+  [
+    "PATCH /v1/coding-agent-providers/:agent",
+    ["provider.update", "provider", ":agent", null],
+  ],
+  [
+    "DELETE /v1/coding-agent-providers/:agent",
+    ["provider.delete", "provider", ":agent", null],
+  ],
   [
     "PATCH /v1/providers/:providerId",
     ["provider.update", "provider", ":providerId", null],

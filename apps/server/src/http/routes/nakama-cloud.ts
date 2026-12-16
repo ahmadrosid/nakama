@@ -3,6 +3,7 @@ import { userInfo } from "node:os";
 import { z } from "@hono/zod-openapi";
 import { LOCAL_CLIENT_USER_ID } from "@nakama/core/local-auth";
 import type { Context } from "hono";
+import { DEFAULT_ORG_NAME } from "../../seed";
 import type { ServerOptions } from "../context";
 import { requirePlatformAdminFromContext } from "../org-guards";
 import {
@@ -162,7 +163,7 @@ export function registerNakamaCloudSignInRoutes(
       cloud.account
         ? {
             email: cloud.account,
-            orgName: cloud.orgName?.trim() || "My organization",
+            orgName: cloud.orgName?.trim() || DEFAULT_ORG_NAME,
           }
         : null
     );
@@ -180,7 +181,7 @@ export function registerNakamaCloudSignInRoutes(
       email: `${userInfo().username}@this-computer.local`
         .toLowerCase()
         .replace(/[^a-z0-9@._-]+/g, "-"),
-      orgName: "My organization",
+      orgName: DEFAULT_ORG_NAME,
     });
   });
 

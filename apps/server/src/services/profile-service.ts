@@ -617,6 +617,10 @@ export class ProfileService {
           ? profile.skillsWriteApproval
           : request.skillsWriteApproval,
       systemPrompt: nextSystemPrompt,
+      thinkingEffort:
+        request.thinkingEffort === undefined
+          ? profile.thinkingEffort
+          : request.thinkingEffort,
       updatedAt: now,
     });
 
@@ -1962,6 +1966,7 @@ export class ProfileService {
         Boolean(
           view.shared && Object.values(view.shared.publishedSoul).some(Boolean)
         ),
+      thinkingEffort: profile.thinkingEffort ?? null,
       toolCount: tools.length,
       updatedAt: profile.updatedAt,
     };
