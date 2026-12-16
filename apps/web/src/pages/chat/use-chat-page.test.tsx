@@ -24,6 +24,7 @@ import {
   readFailedChatTurn,
 } from "@/lib/chat-history";
 import { client } from "@/lib/client";
+import { queueCodeTask, takeCodeTask } from "@/lib/code-mode";
 import { queryKeys } from "@/lib/query-keys";
 import { type ChatPageState, useChatPage } from "./use-chat-page";
 
@@ -1411,6 +1412,125 @@ test("a member changes thinking effort for this chat only", async () => {
   }
 });
 
+test("a chat follows the agent effort, and an admin change stays in the chat", async () => {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  const previousStorage = globalThis.localStorage;
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: { getItem: () => null, removeItem() {}, setItem() {} },
+  });
+
+  const updateSession = spyOn(client, "updateSession").mockResolvedValue();
+  const setThinking = spyOn(client, "setThinkingSettings");
+
+  const spies = [
+    // SAFETY: The mock covers only the fields this page test reads.
+    spyOn(client, "getMe").mockResolvedValue({
+      activeOrgId: "org1",
+      id: "u1",
+      isPlatformAdmin: true,
+      orgId: "org1",
+    } as never),
+    // SAFETY: This test supplies only the organization row used by the page.
+    spyOn(client, "listUserOrgs").mockResolvedValue({
+      orgs: [{ id: "org1", name: "Org" }],
+    } as never),
+    spyOn(client, "getSessionMessages").mockResolvedValue({
+      channel: "web",
+      messageMeta: [],
+      messages: [],
+      model: null,
+      questionnaire: null,
+      thinkingEffort: null,
+      todos: [],
+    }),
+    // SAFETY: The page reads only `active` from this session status fixture.
+    spyOn(client, "getSessionStatus").mockResolvedValue({
+      active: false,
+    } as never),
+    spyOn(client, "getThinkingSettings").mockResolvedValue({
+      effort: "medium",
+      enabled: true,
+    }),
+    // SAFETY: The test reads only profile id and skills from this fixture.
+    spyOn(client, "getProfile").mockResolvedValue({
+      profile: { id: "p1", skills: [] },
+    } as never),
+    // SAFETY: This fixture supplies the profile row used by the page test.
+    spyOn(client, "listProfiles").mockResolvedValue({
+      profiles: [{ id: "p1", name: "P1", thinkingEffort: "high" }],
+    } as never),
+  ];
+
+  let page!: ChatPageState;
+
+  function Probe() {
+    page = useChatPage();
+
+    return null;
+  }
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+
+  const settle = () =>
+    act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+  try {
+    await act(async () =>
+      root.render(
+        <MemoryRouter initialEntries={["/chat/p1/s1"]}>
+          <QueryClientProvider client={queryClient}>
+            <AuthProvider>
+              <AppProvider>
+                <Routes>
+                  <Route
+                    element={<Probe />}
+                    path="/chat/:profileId?/:sessionId?"
+                  />
+                </Routes>
+              </AppProvider>
+            </AuthProvider>
+          </QueryClientProvider>
+        </MemoryRouter>
+      )
+    );
+    await settle();
+
+    expect(page.thinkingEffort).toBe("high");
+
+    await act(async () => page.handleThinkingEffortChange("low"));
+    await settle();
+
+    expect(updateSession).toHaveBeenCalledWith("s1", {
+      thinkingEffort: "low",
+    });
+    expect(setThinking).not.toHaveBeenCalled();
+    expect(page.thinkingEffort).toBe("low");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    updateSession.mockRestore();
+    setThinking.mockRestore();
+
+    for (const spy of spies) {
+      spy.mockRestore();
+    }
+
+    queryClient.clear();
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: previousStorage,
+    });
+  }
+});
+
 test("lowering a saved max that a model shows as high saves high", async () => {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -2351,6 +2471,51 @@ test("a reply resumed after a reload can be stopped", async () => {
     expect(chat.page.turnStartedAt).toBeNull();
   } finally {
     await chat.restore();
+    subscribe.mockRestore();
+    stopTurn.mockRestore();
+  }
+});
+
+test("a code chat's first task waits until the chat is idle, then sends", async () => {
+  const sessions = createRetrySessions();
+
+  const subscribe = spyOn(client, "subscribeSessionStream").mockImplementation(
+    (_id, _handlers, options) =>
+      new Promise((_resolve, reject) => {
+        options?.signal?.addEventListener("abort", () =>
+          reject(new DOMException("Aborted", "AbortError"))
+        );
+      })
+  );
+
+  const stopTurn = spyOn(client, "stopSessionTurn").mockResolvedValue();
+
+  queueCodeTask("source", "Fix the build");
+
+  const chat = await renderChatPage({
+    activeTurn: true,
+    initialEntry: "/chat/default/source",
+    messagesFor: () => ({ channel: "web", messages: [] }),
+  });
+
+  try {
+    await flush();
+
+    // A reply still runs: the task is not taken into a queue a failed load
+    // would clear.
+    expect(chat.page.busy).toBe(true);
+    expect(chat.page.queuedMessages).toEqual([]);
+    expect(sessions.sent).toEqual([]);
+
+    await act(async () => chat.page.stopStreaming());
+    await flush();
+
+    expect(sessions.sent).toEqual(["source"]);
+    expect(takeCodeTask("source")).toBeUndefined();
+  } finally {
+    takeCodeTask("source");
+    await chat.restore();
+    sessions.restore();
     subscribe.mockRestore();
     stopTurn.mockRestore();
   }

@@ -9,6 +9,8 @@
  *   - "thought" sends a thought chunk before the reply
  *   - "env"   lists which secret-shaped env vars the agent process can see
  *   - anything else echoes the prompt back
+ *
+ * With --hang-model-switch, a model change never answers.
  */
 import { Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
@@ -83,6 +85,13 @@ class FakeAgent {
   async setSessionConfigOption(
     params: acp.SetSessionConfigOptionRequest
   ): Promise<acp.SetSessionConfigOptionResponse> {
+    if (
+      process.argv.includes("--hang-model-switch") &&
+      params.configId === "model"
+    ) {
+      return new Promise(() => undefined);
+    }
+
     this.configOptions = this.configOptions.map((option) =>
       option.id === params.configId && option.type === "select"
         ? { ...option, currentValue: String(params.value) }

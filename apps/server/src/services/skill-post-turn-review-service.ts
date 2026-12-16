@@ -32,6 +32,7 @@ import { createProviderForProfile } from "./provider-instance-helpers";
 const POST_TURN_REVIEW_CHANNELS = {
   automation: false,
   cli: true,
+  code: false,
   discord: true,
   slack: true,
   subagent: false,

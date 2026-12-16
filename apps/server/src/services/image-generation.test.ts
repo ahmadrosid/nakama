@@ -406,10 +406,8 @@ describe("AgentService image generation settings", () => {
     const db = createInMemoryDatabaseAdapter();
     await db.upsertWorkspaceSettings(
       mergeWorkspaceSettings(null, {
-        codingAgentHarnesses: [],
         id: WORKSPACE_SETTINGS_ID,
         imageModel: IMAGE_GENERATION_SELECTION,
-        selectedCodingAgentHarness: null,
         transcriptionModel: null,
         updatedAt: new Date().toISOString(),
         visionModel: null,

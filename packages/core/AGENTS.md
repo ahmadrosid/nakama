@@ -25,7 +25,6 @@ Super Nakama rules: `SUPER_NAKAMA_SYSTEM_PROMPT` in `packages/db/src/constants.t
 | `search_files` / `ripgrep` | File/content search |
 | `bash` | Profile workspace shell — assign per profile; Super Nakama by default |
 | `sub_agent` | Opt-in same-profile delegate (not repo coding) |
-| `coding-agent` | Repo coding via Codex / Claude Code / OpenCode / pi / Cursor Agent (`agent`) through `bash` — use instead of `sub_agent` for coding |
 | `agent-browser` | Opt-in browser CLI; needs host install — `docs/website/content/docs/agent-browser.mdx` |
 | `create-profile` | Super Nakama only, confirm-first — `apps/server/src/tools/super-nakama-tools.ts` |
 | `skill_manage` | Web/cli skill CRUD + auto-assign — `apps/server/src/tools/skill-manage-tool.ts` (approval, curator, post-turn review live there) |

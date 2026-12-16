@@ -3,6 +3,8 @@ import type { DatabaseAdapter } from "@nakama/db";
 import type { AuthService } from "./services/auth-service";
 import type { OrgService } from "./services/org-service";
 
+export const DEFAULT_ORG_NAME = "Personal";
+
 const SEED_ADMIN_EMAIL = "NAKAMA_SEED_ADMIN_EMAIL";
 
 const SEED_ADMIN_NAME = "NAKAMA_SEED_ADMIN_NAME";
@@ -70,7 +72,7 @@ export async function runFirstBootSeed(
   const adminName = env[SEED_ADMIN_NAME]!.trim();
   const adminPassword = env[SEED_ADMIN_PASSWORD]?.trim();
   const suppliedHash = env[SEED_ADMIN_PASSWORD_HASH]?.trim();
-  const orgName = env[SEED_ORG_NAME]?.trim() || "Personal";
+  const orgName = env[SEED_ORG_NAME]?.trim() || DEFAULT_ORG_NAME;
   const orgSlug = slugifyOrgName(orgName);
 
   if (adminPassword && adminPassword.length < MIN_PASSWORD_LENGTH) {

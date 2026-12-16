@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect } from "react";
+import { CodeBrowserPanel } from "@/components/chat/code-browser-panel";
 import { useActiveChatProfileStore } from "@/context/active-chat-profile-store";
 import { useBtwChatStore } from "@/context/btw-chat-store";
 import { ChatPageContent } from "@/pages/chat/chat-page-content";
@@ -45,7 +46,7 @@ export function ChatPage() {
     return () => document.removeEventListener("keydown", focusComposer);
   }, []);
 
-  return (
+  const content = (
     <ChatPageContent
       {...state}
       below={
@@ -63,5 +64,23 @@ export function ChatPage() {
         })
       }
     />
+  );
+
+  const browserId = state.codeBrowserSessionId;
+
+  if (!browserId || browserId !== state.session?.id) {
+    return content;
+  }
+
+  return (
+    <div className="flex min-h-0 min-w-0 flex-1">
+      {content}
+      <CodeBrowserPanel
+        key={browserId}
+        openError={state.codeBrowserError}
+        previewUrl={state.codeBrowserUrl}
+        sessionId={browserId}
+      />
+    </div>
   );
 }

@@ -43,7 +43,7 @@ const PROJECTS_DIR_NAME = "code";
 // Only GitHub, in the HTTPS and SSH forms `gh` and github.com hand out.
 // Groups: owner, repository.
 const GITHUB_CLONE_URL =
-  /^(?:https:\/\/github\.com\/|git@github\.com:)([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+?)(?:\.git)?\/?$/;
+  /^(?:https:\/\/github\.com\/|ssh:\/\/git@github\.com\/|git@github\.com:)([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+?)(?:\.git)?\/?$/;
 
 const cloneRequestSchema = z.object({ url: z.string().max(500) });
 
@@ -75,9 +75,10 @@ const repositoriesSchema = z.array(
 );
 
 /** `failure` is the message a member sees when `gh` fails for another reason. */
-function runGh(args: string[], failure: string) {
+export function runGh(args: string[], failure: string, signal?: AbortSignal) {
   return new Promise<
     | { kind: "ok"; stdout: string }
+    | { error: NakamaApiError; kind: "failed"; stdout: string }
     | { kind: "missing" }
     | { kind: "signed-out" }
   >((resolve, reject) => {
@@ -87,6 +88,7 @@ function runGh(args: string[], failure: string) {
       {
         env: getToolExecutionEnv(),
         maxBuffer: GH_MAX_OUTPUT_BYTES,
+        signal,
         timeout: GH_TIMEOUT_MS,
         windowsHide: true,
       },
@@ -102,6 +104,8 @@ function runGh(args: string[], failure: string) {
 
         if (code === "ENOENT") {
           resolve({ kind: "missing" });
+        } else if (signal?.aborted) {
+          reject(new NakamaApiError("The client closed the request.", 400));
         } else if (
           code === GH_AUTH_EXIT_CODE ||
           // A revoked or expired token: `gh api` exits 1 with HTTP 401.
@@ -115,12 +119,14 @@ function runGh(args: string[], failure: string) {
             killed: error.killed,
             stderr: stderr.slice(0, 500),
           });
-          reject(
-            new NakamaApiError(
+          resolve({
+            error: new NakamaApiError(
               error.killed ? "GitHub CLI took too long to answer." : failure,
               error.killed ? 504 : 502
-            )
-          );
+            ),
+            kind: "failed",
+            stdout,
+          });
         }
       }
     );
@@ -198,7 +204,7 @@ function shownPath(folder: string) {
     : folder;
 }
 
-async function readStoredProjects(): Promise<StoredProject[]> {
+export async function readStoredProjects(): Promise<StoredProject[]> {
   const file = path.join(getUserConfigDir(), CODE_PROJECTS_FILE);
   let raw: string;
 
@@ -229,6 +235,25 @@ async function readStoredProjects(): Promise<StoredProject[]> {
   }
 
   return parsed.data.projects;
+}
+
+// The saved Code mode project at this folder, or null. Compares real paths.
+export async function findSavedCodeProject(
+  folder: string
+): Promise<StoredProject | null> {
+  const real = await realpath(folder).catch(() => null);
+
+  if (!real) {
+    return null;
+  }
+
+  for (const project of await readStoredProjects()) {
+    if ((await realpath(project.path).catch(() => null)) === real) {
+      return project;
+    }
+  }
+
+  return null;
 }
 
 // One server writes the list, so taking turns in this process is enough.
@@ -293,14 +318,68 @@ async function toCodeProject(project: StoredProject): Promise<CodeProject> {
   };
 }
 
-/** The `owner/repository` an existing clone points `origin` at, lowercased. */
-async function readOriginRepository(folder: string) {
-  try {
-    const config = await readFile(path.join(folder, ".git", "config"), "utf8");
-    const url = /\[remote "origin"\][^[]*?\burl\s*=\s*(\S+)/.exec(config)?.[1];
-    const match = url ? GITHUB_CLONE_URL.exec(url) : null;
+async function readGitConfig(folder: string) {
+  const dotGit = path.join(folder, ".git");
 
-    return match ? `${match[1]}/${match[2]}`.toLowerCase() : null;
+  if ((await stat(dotGit)).isDirectory()) {
+    return readFile(path.join(dotGit, "config"), "utf8");
+  }
+
+  const link = /^gitdir:\s*(.+)$/m.exec(await readFile(dotGit, "utf8"))?.[1];
+
+  if (!link) {
+    return "";
+  }
+
+  const gitDir = path.resolve(folder, link.trim());
+  let commonDir = ".";
+
+  try {
+    commonDir = (await readFile(path.join(gitDir, "commondir"), "utf8")).trim();
+  } catch (error) {
+    if (
+      !(error instanceof Error && "code" in error && error.code === "ENOENT")
+    ) {
+      throw error;
+    }
+  }
+
+  return readFile(path.resolve(gitDir, commonDir, "config"), "utf8");
+}
+
+export async function readRemoteRepository(folder: string, remotes: string[]) {
+  try {
+    const config = await readGitConfig(folder);
+
+    for (const remote of remotes) {
+      const url = new RegExp(
+        `\\[remote "${remote}"\\][^[]*?\\burl\\s*=\\s*(\\S+)`
+      ).exec(config)?.[1];
+
+      const match = url ? GITHUB_CLONE_URL.exec(url) : null;
+
+      if (match) {
+        return `${match[1]}/${match[2]}`.toLowerCase();
+      }
+    }
+
+    return null;
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      "code" in error &&
+      (error.code === "ENOENT" || error.code === "ENOTDIR")
+    ) {
+      return null;
+    }
+
+    throw error;
+  }
+}
+
+export function parseGhJson<T>(stdout: string, schema: z.ZodType<T>): T | null {
+  try {
+    return schema.safeParse(JSON.parse(stdout)).data ?? null;
   } catch {
     return null;
   }
@@ -335,6 +414,10 @@ export function registerGithubRepositoryRoutes(app: HonoApp): void {
       "GitHub CLI could not list repositories."
     );
 
+    if (result.kind === "failed") {
+      throw result.error;
+    }
+
     if (result.kind !== "ok") {
       return json<GithubRepositoriesResponse>({
         repositories: [],
@@ -342,22 +425,14 @@ export function registerGithubRepositoryRoutes(app: HonoApp): void {
       });
     }
 
-    let payload: unknown;
+    const repositories = parseGhJson(result.stdout, repositoriesSchema);
 
-    try {
-      payload = JSON.parse(result.stdout);
-    } catch {
-      throw new NakamaApiError("GitHub CLI sent a reply we cannot read.", 502);
-    }
-
-    const parsed = repositoriesSchema.safeParse(payload);
-
-    if (!parsed.success) {
+    if (!repositories) {
       throw new NakamaApiError("GitHub CLI sent a reply we cannot read.", 502);
     }
 
     return json<GithubRepositoriesResponse>({
-      repositories: parsed.data.map((repository) => ({
+      repositories: repositories.map((repository) => ({
         cloneUrl: repository.clone_url,
         description: repository.description,
         fullName: repository.full_name,
@@ -380,6 +455,10 @@ export function registerGithubRepositoryRoutes(app: HonoApp): void {
       ["api", "user", "--jq", ".login"],
       "GitHub CLI could not read the account."
     );
+
+    if (result.kind === "failed") {
+      throw result.error;
+    }
 
     if (result.kind !== "ok") {
       return json<GithubAccountResponse>({ login: null, status: result.kind });
@@ -541,7 +620,7 @@ export function registerGithubRepositoryRoutes(app: HonoApp): void {
       }
 
       if (
-        (await readOriginRepository(target)) !==
+        (await readRemoteRepository(target, ["origin"])) !==
         `${owner}/${name}`.toLowerCase()
       ) {
         throw new NakamaApiError(`${shownPath(target)} already exists.`, 409);

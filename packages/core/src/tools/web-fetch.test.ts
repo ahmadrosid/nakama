@@ -625,6 +625,29 @@ describe("web_fetch happy path", () => {
     expect(out.content).toBe(json);
   });
 
+  test("ends a running fetch when the turn is stopped", async () => {
+    stubFetch(
+      (_req, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () =>
+            reject(init.signal?.reason)
+          );
+        })
+    );
+
+    const turn = new AbortController();
+    const reason = new Error("turn stopped");
+
+    const run = webFetchTool.run(
+      { url: "https://slow.test/" },
+      { signal: turn.signal }
+    );
+
+    setTimeout(() => turn.abort(reason), 20);
+
+    await expect(run).rejects.toBe(reason);
+  });
+
   test("throws on non-2xx response", async () => {
     stubFetch(async () => htmlResponse("<h1>Not Found</h1>", 404));
 

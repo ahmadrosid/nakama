@@ -15,6 +15,7 @@ import {
 import { type ComponentType, useEffect, useMemo, useRef } from "react";
 import { CatalogProviderModelFields } from "@/components/CatalogProviderModelFields";
 import { isCatalogShortlistProvider } from "@/components/catalog-provider-model-fields.shared";
+import { ProviderLogo } from "@/components/coding-agent-logos";
 import { ModelUsageContext } from "@/components/model-list-editor.shared";
 import { OpenRouterProviderModelFields } from "@/components/OpenRouterProviderModelFields";
 import { ShortlistBrowseProviderModelFields } from "@/components/ShortlistBrowseProviderModelFields";
@@ -112,7 +113,7 @@ function compatibleRemoteProvider(
   return "openai_compatible";
 }
 
-function ProviderConnectedBadge({ ok }: { ok: boolean }) {
+export function ProviderConnectedBadge({ ok }: { ok: boolean }) {
   return (
     <span
       className={`inline-flex items-center gap-1.5 ${
@@ -210,22 +211,27 @@ function ProviderInstanceRow({
       tabIndex={-1}
     >
       <TableCell className="max-w-64">
-        <p className="flex min-w-0 items-center gap-2 font-medium text-foreground">
-          <span className="truncate">{instance.label}</span>
-          {isDefault ? (
-            <span className="shrink-0 rounded-md border border-border px-1.5 font-normal text-muted-foreground text-xs">
-              Default
-            </span>
-          ) : null}
-        </p>
-        {endpoint ? (
-          <p
-            className="truncate font-mono text-muted-foreground text-xs"
-            title={endpoint}
-          >
-            {endpoint}
-          </p>
-        ) : null}
+        <div className="flex min-w-0 items-center gap-2.5">
+          <ProviderLogo type={instance.type} />
+          <div className="min-w-0">
+            <p className="flex min-w-0 items-center gap-2 font-medium text-foreground">
+              <span className="truncate">{instance.label}</span>
+              {isDefault ? (
+                <span className="shrink-0 rounded-md border border-border px-1.5 font-normal text-muted-foreground text-xs">
+                  Default
+                </span>
+              ) : null}
+            </p>
+            {endpoint ? (
+              <p
+                className="truncate font-mono text-muted-foreground text-xs"
+                title={endpoint}
+              >
+                {endpoint}
+              </p>
+            ) : null}
+          </div>
+        </div>
       </TableCell>
       <TableCell className="whitespace-nowrap text-muted-foreground">
         {providerAuthLabel(card, instance)}

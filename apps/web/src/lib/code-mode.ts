@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 
 type AppMode = "agent" | "code";
 
@@ -112,6 +112,59 @@ export function selectCodeProject(path: string) {
   notify();
 }
 
+export function isMacPlatform(): boolean {
+  return navigator.userAgent.includes("Mac");
+}
+
+/** Option+Cmd (Ctrl+Alt off a Mac) plus an arrow picks a mode. */
+export const MODE_SHORTCUT_KEYS = {
+  agent: "ArrowLeft",
+  code: "ArrowRight",
+} as const;
+
+/** True for the platform's primary key alone: Cmd on a Mac, Ctrl elsewhere. */
+export function isPrimaryKey(event: KeyboardEvent): boolean {
+  return isMacPlatform()
+    ? event.metaKey && !event.ctrlKey
+    : event.ctrlKey && !event.metaKey;
+}
+
+export function useModeShortcut() {
+  useEffect(() => {
+    if (!isCodeModeAvailable()) {
+      return;
+    }
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      // An editor or field that handles the key itself calls preventDefault.
+      if (
+        event.defaultPrevented ||
+        !isPrimaryKey(event) ||
+        !event.altKey ||
+        event.shiftKey
+      ) {
+        return;
+      }
+
+      const mode =
+        event.key === MODE_SHORTCUT_KEYS.agent
+          ? "agent"
+          : event.key === MODE_SHORTCUT_KEYS.code
+            ? "code"
+            : null;
+
+      if (mode) {
+        event.preventDefault();
+        setAppMode(mode);
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+}
+
 function subscribe(listener: () => void) {
   listeners.add(listener);
 
@@ -129,4 +182,56 @@ export function useAppMode() {
 /** The path of the project picked last. It can name a project that is gone. */
 export function useSelectedCodeProject() {
   return useSyncExternalStore(subscribe, readCodeProject);
+}
+
+// A new code chat's first task, by session id, until the chat page sends it
+// or puts it back in its composer. Session storage keeps it over a reload.
+const CODE_TASK_KEY_PREFIX = "nakama-code-task:";
+
+// Keeps tasks for this visit when storage is unavailable.
+const codeTasks = new Map<string, string>();
+
+// A preview belongs to the first turn in this window. A reload drops it.
+let codeBrowserPreview: { sessionId: string; url: string } | undefined;
+
+export function queueCodeTask(
+  sessionId: string,
+  task: string,
+  previewUrl?: string
+) {
+  codeBrowserPreview = previewUrl ? { sessionId, url: previewUrl } : undefined;
+  codeTasks.set(sessionId, task);
+
+  try {
+    sessionStorage.setItem(`${CODE_TASK_KEY_PREFIX}${sessionId}`, task);
+  } catch {
+    // Private mode or a full quota: `codeTasks` keeps it for this visit.
+  }
+}
+
+export function takeCodeTask(sessionId: string): string | undefined {
+  let stored: string | null = null;
+
+  try {
+    stored = sessionStorage.getItem(`${CODE_TASK_KEY_PREFIX}${sessionId}`);
+    sessionStorage.removeItem(`${CODE_TASK_KEY_PREFIX}${sessionId}`);
+  } catch {
+    // Storage is unavailable: `codeTasks` holds the task.
+  }
+
+  const task = codeTasks.get(sessionId) ?? stored ?? undefined;
+  codeTasks.delete(sessionId);
+
+  return task;
+}
+
+export function takeCodeBrowserPreview(sessionId: string): string | undefined {
+  if (codeBrowserPreview?.sessionId !== sessionId) {
+    return undefined;
+  }
+
+  const { url } = codeBrowserPreview;
+  codeBrowserPreview = undefined;
+
+  return url;
 }

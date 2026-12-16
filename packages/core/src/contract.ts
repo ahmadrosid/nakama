@@ -198,6 +198,7 @@ export interface ListRegressionCasesResponse {
 export const AGENT_CHANNELS = [
   "web",
   "cli",
+  "code",
   "telegram",
   "whatsapp",
   "discord",
@@ -391,22 +392,12 @@ export interface McpStatus {
   serverCount: number;
 }
 
-export interface CodingHarnessLoginCommand {
-  command: string;
-  name: string;
-}
-
 export interface AutomationWorkerSettingsResponse {
   pollIntervalMinutes: number;
 }
 
 export interface UpdateAutomationWorkerSettingsRequest {
   pollIntervalMinutes: number;
-}
-
-export interface CodingHarnessSettingsResponse {
-  loginCommands: CodingHarnessLoginCommand[];
-  providerPassthroughEnabled: boolean;
 }
 
 export interface GithubRepository {
@@ -431,6 +422,45 @@ export interface GithubAccountResponse {
   status: GithubCliStatus;
 }
 
+export interface CodePullRequest {
+  additions: number;
+  author: string;
+  branch: string;
+  checks: "failing" | "passing" | "pending" | "running" | null;
+  deletions: number;
+  isDraft: boolean;
+  number: number;
+  review: "approved" | "awaiting" | "changes-requested";
+  title: string;
+  updatedAt: string;
+  url: string;
+}
+
+export interface ListCodePullRequestsParams {
+  after?: string;
+  before?: string;
+  last?: number;
+  page: number;
+  pageSize: 10 | 25 | 50;
+  path: string;
+  review?: "any" | "approved" | "awaiting" | "changes-requested";
+  search?: string;
+  show?: "everyone" | "mine" | "reviewing";
+  sort: "newest" | "oldest" | "updated";
+  state: "closed" | "merged" | "open";
+}
+
+export interface CodePullRequestsResponse {
+  counts: { closed: number; merged: number; open: number };
+  endCursor: string | null;
+  page: number;
+  pageSize: number;
+  pullRequests: CodePullRequest[];
+  startCursor: string | null;
+  status: GithubCliStatus | "no-access" | "no-remote";
+  total: number;
+}
+
 /** A folder Code mode works in. `path` is as the user sees it: `~/code/<name>`. */
 export interface CodeProject {
   /** The folder on this computer, for the desktop app and the clipboard. */
@@ -439,6 +469,48 @@ export interface CodeProject {
   branch: string | null;
   name: string;
   path: string;
+}
+
+export interface CodeSessionChangedFile {
+  /** Lines added, or null for a binary or untracked file. */
+  added: number | null;
+  path: string;
+  removed: number | null;
+  untracked: boolean;
+}
+
+export interface CodeSessionChangesResponse {
+  added: number;
+  branch: string;
+  files: CodeSessionChangedFile[];
+  removed: number;
+}
+
+export interface CodeSessionDiffResponse {
+  diff: string;
+}
+
+/** A shell in the Code mode Terminal tab, in its chat's project folder. */
+export interface CodeTerminal {
+  cols: number;
+  /** The one command this terminal runs, or null for a plain shell. */
+  command: string | null;
+  /** Null while the shell runs. */
+  exitCode: number | null;
+  id: string;
+  rows: number;
+  /** The shell's name, such as `zsh`. */
+  title: string;
+}
+
+export interface CodeTerminalsResponse {
+  terminals: CodeTerminal[];
+}
+
+export interface CreateCodeSessionResponse {
+  /** The profile the chat runs on: the chat page's route needs it. */
+  profileId: string;
+  sessionId: string;
 }
 
 export interface CodeProjectsResponse {
@@ -2614,6 +2686,66 @@ export interface AcpAgentPresetsResponse {
   presets: AcpAgentPresetSummary[];
 }
 
+/** The ACP agent presets that can be added as AI providers. */
+export const CODING_AGENT_IDS = ["claude", "codex", "opencode"] as const;
+
+export type CodingAgentId = (typeof CODING_AGENT_IDS)[number];
+
+export const CODING_AGENT_LABELS: Record<CodingAgentId, string> = {
+  claude: "Claude Code",
+  codex: "Codex",
+  opencode: "OpenCode",
+};
+
+/** A model a coding agent lists, with the effort levels it offers for it. */
+export interface CodingAgentModel {
+  /** Empty when the model has no effort setting. */
+  efforts: Array<{ id: string; name: string }>;
+  id: string;
+  name: string;
+}
+
+/** A coding agent on the server's computer, added as an AI provider. */
+export interface CodingAgentProviderSummary {
+  /** What a profile saves when it picks one of this agent's models. */
+  acpAgent: AcpAgentConfig;
+  agent: CodingAgentId;
+  createdAt: string;
+  /** The models the agent picker shows, in picker order: the newest ones, unless an admin changed them. */
+  enabledModelIds: string[];
+  label: string;
+  /** The effort each model starts with, by model id. */
+  modelEfforts: Record<string, string>;
+  /** The models the agent listed when it was added. */
+  models: CodingAgentModel[];
+}
+
+export interface UpdateCodingAgentProviderRequest {
+  enabledModelIds: string[];
+  modelEfforts?: Record<string, string>;
+}
+
+export interface ListCodingAgentProvidersResponse {
+  /** The agents this server can start; only these can be added. */
+  installedAgents: CodingAgentId[];
+  providers: CodingAgentProviderSummary[];
+}
+
+export interface CreateCodingAgentProviderRequest {
+  agent: CodingAgentId;
+  /** In picker order. Unset: the newest model of each family. */
+  enabledModelIds?: string[];
+  /** Unset: High for each model that offers it. */
+  modelEfforts?: Record<string, string>;
+}
+
+/** The models an agent lists now, before it is added. */
+export interface CodingAgentModelsResponse {
+  enabledModelIds: string[];
+  modelEfforts: Record<string, string>;
+  models: CodingAgentModel[];
+}
+
 export interface ProfileSummary {
   /** Set when chat turns run through an ACP agent. The composer shows the agent's settings. */
   acpAgent?: AcpAgentConfig | null;
@@ -2648,6 +2780,8 @@ export interface ProfileSummary {
   /** null = inherit org default; true/false = force gate on/off for this profile */
   skillsWriteApproval?: boolean | null;
   soulActive: boolean;
+  /** Effort for this agent's chats. Null follows the install effort. */
+  thinkingEffort?: ThinkingEffort | null;
   toolCount: number;
   updatedAt: string;
 }
@@ -2995,6 +3129,8 @@ export interface UpdateProfileRequest {
     "MEMORY.md"?: string;
   };
   systemPrompt?: string;
+  /** Null goes back to the install thinking effort. */
+  thinkingEffort?: ThinkingEffort | null;
 }
 
 export type ProfileChangeSource =

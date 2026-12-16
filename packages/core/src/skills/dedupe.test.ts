@@ -22,22 +22,22 @@ describe("dedupeSkillsByName", () => {
   });
 
   test("keeps the global copy when the same skill name exists in multiple directories", () => {
-    const globalPath = join(getGlobalSkillsDir(), "coding-backend-claude-code");
+    const globalPath = join(getGlobalSkillsDir(), "shared-guide");
 
     const profilePath = join(
       getProfileSkillsDir(ORG_ID, PROFILE_ID),
-      "coding-backend-claude-code"
+      "shared-guide"
     );
 
     const deduped = dedupeSkillsByName([
       {
         id: "skill_profile_copy",
-        name: "coding-backend-claude-code",
+        name: "shared-guide",
         sourcePath: profilePath,
       },
       {
         id: "skill_global_copy",
-        name: "coding-backend-claude-code",
+        name: "shared-guide",
         sourcePath: globalPath,
       },
     ]);
@@ -62,16 +62,11 @@ describe("isGlobalSkillSourcePath", () => {
 
   test("detects global and profile skill directories", () => {
     expect(
-      isGlobalSkillSourcePath(
-        join(getGlobalSkillsDir(), "coding-backend-claude-code")
-      )
+      isGlobalSkillSourcePath(join(getGlobalSkillsDir(), "shared-guide"))
     ).toBe(true);
     expect(
       isGlobalSkillSourcePath(
-        join(
-          getProfileSkillsDir(ORG_ID, PROFILE_ID),
-          "coding-backend-claude-code"
-        )
+        join(getProfileSkillsDir(ORG_ID, PROFILE_ID), "shared-guide")
       )
     ).toBe(false);
   });

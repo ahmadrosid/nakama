@@ -88,6 +88,7 @@ import {
 } from "@/lib/chat-stream-resume";
 import { client, formatError } from "@/lib/client";
 import { createClientId } from "@/lib/client-id";
+import { takeCodeBrowserPreview, takeCodeTask } from "@/lib/code-mode";
 import {
   decodeModelSelection,
   knownModelSelection,
@@ -115,6 +116,7 @@ import {
 import { useChatComposerControls } from "@/pages/chat/use-chat-composer-controls";
 
 interface SendMessageOptions {
+  codeBrowserPreview?: string;
   initialMessages?: ChatListItem[];
   questionnaireAnswers?: AgentQuestionAnswer[];
   sessionOverride?: RemoteChatSession;
@@ -304,6 +306,9 @@ export function useChatPage() {
     useState<ThinkingEffort | null>(null);
 
   const [sessionChannel, setSessionChannel] = useState<AgentChannel>("web");
+  const [codeBrowserSessionId, setCodeBrowserSessionId] = useState<string>();
+  const [codeBrowserError, setCodeBrowserError] = useState("");
+  const [codeBrowserUrl, setCodeBrowserUrl] = useState("");
   const [messages, setMessages] = useState<ChatListItem[]>([]);
   const [agentTodos, setAgentTodos] = useState<AgentTodo[]>([]);
 
@@ -563,6 +568,7 @@ export function useChatPage() {
     models: models?.models,
     profileId: profileId || null,
     profileModel: activeProfile?.model,
+    profileThinkingEffort: activeProfile?.thinkingEffort,
     readOnlySession,
     saveThinkingPending: saveThinkingSettingsMutation.isPending,
     sessionId: session?.id ?? null,
@@ -818,9 +824,14 @@ export function useChatPage() {
         return;
       }
 
-      // An admin's pick stays the install default. Everyone else, or a chat
-      // that already has its own effort, changes only this chat.
-      if (canManageInstallSettings && sessionThinkingEffort === null) {
+      // An admin's pick stays the install default. Everyone else, a chat that
+      // already has its own effort, or an agent with its own effort changes
+      // only this chat.
+      if (
+        canManageInstallSettings &&
+        sessionThinkingEffort === null &&
+        !activeProfile?.thinkingEffort
+      ) {
         void saveThinkingSettingsMutation
           .mutateAsync(buildThinkingSettingsPayload(effort))
           .catch((err) => {
@@ -856,6 +867,7 @@ export function useChatPage() {
     [
       composer.setAcpEffort,
       acpProfile,
+      activeProfile?.thinkingEffort,
       canManageInstallSettings,
       profileId,
       savedThinkingEffort,
@@ -1143,6 +1155,20 @@ export function useChatPage() {
           return;
         }
 
+        // A new code chat that did not load: put its first task back in the
+        // composer, so the user can send it once the chat is there.
+        takeCodeBrowserPreview(sessionId);
+        const codeTask = takeCodeTask(sessionId);
+
+        if (codeTask) {
+          setComposerEntry((current) => ({
+            initialInput: codeTask,
+            placeholder: current.placeholder,
+            revision: current.revision + 1,
+            scopeKey: composerDraftKey,
+          }));
+        }
+
         setError(formatError(err));
       } finally {
         if (isCurrentLoad()) {
@@ -1160,6 +1186,7 @@ export function useChatPage() {
       }
     },
     [
+      composerDraftKey,
       navigate,
       notifyTurnDone,
       profileId,
@@ -1167,6 +1194,7 @@ export function useChatPage() {
       releaseActiveStream,
       reloadStoppedTurn,
       resetTurn,
+      setComposerEntry,
       setProfileId,
       setTurn,
       syncChatUrl,
@@ -1553,6 +1581,9 @@ export function useChatPage() {
       let shouldDrainQueue = true;
       let detached = false;
       let turnSessionId: string | null = null;
+      let openedBrowserId: string | undefined;
+      let browserPanelId: string | undefined;
+      const browserCommand = window.nakamaDesktop?.codeBrowser;
       // Held from the start, so opening another chat while the session is
       // still being created detaches this send too.
       const abortController = new AbortController();
@@ -1620,6 +1651,34 @@ export function useChatPage() {
         // because the error paths below can move `activeSession` to a new one.
         turnSessionId = activeSession.id;
         useRunningTurnsStore.getState().startTurn(turnSessionId);
+
+        if (
+          options.codeBrowserPreview &&
+          sessionChannel === "code" &&
+          browserCommand
+        ) {
+          browserPanelId = turnSessionId;
+          setCodeBrowserError("");
+
+          // The task still goes out when the preview cannot open.
+          try {
+            await browserCommand(
+              "open",
+              turnSessionId,
+              options.codeBrowserPreview
+            );
+            openedBrowserId = turnSessionId;
+          } catch (error) {
+            setCodeBrowserError(formatError(error));
+          }
+
+          if (detached || abortController.signal.aborted) {
+            return;
+          }
+
+          setCodeBrowserUrl(options.codeBrowserPreview);
+          setCodeBrowserSessionId(turnSessionId);
+        }
 
         if (!detached) {
           setTurn({ kind: "streaming", startedAt });
@@ -1800,6 +1859,16 @@ export function useChatPage() {
           markStreamingTurnFailed(current, message, code)
         );
       } finally {
+        if (openedBrowserId && browserCommand) {
+          void browserCommand("close", openedBrowserId).catch(console.error);
+        }
+
+        if (browserPanelId) {
+          setCodeBrowserSessionId((id) =>
+            id === browserPanelId ? undefined : id
+          );
+        }
+
         // Detached or not, the turn is over once the stream settles.
         if (turnSessionId) {
           useRunningTurnsStore.getState().endTurn(turnSessionId);
@@ -1808,7 +1877,10 @@ export function useChatPage() {
         // The sessions list still wants the new title and preview, but nothing
         // else here belongs to a detached turn: the page has moved on and
         // releaseActiveStream already cleared the flags and the queue.
-        void invalidateQueries(queryClient, queryKeys.sessions(profileId));
+        // Code chats have their own list, in the Code mode sidebar.
+        void invalidateQueries(queryClient, queryKeys.sessions(profileId), [
+          "codeSessions",
+        ]);
         // A turn can remove an artifact owned by any profile.
         void invalidateQueries(queryClient, ["artifacts"]);
         // A turn's first automation turns the profile's automations on.
@@ -1850,6 +1922,7 @@ export function useChatPage() {
     },
     [
       session,
+      sessionChannel,
       profileId,
       user?.id,
       activeOrg?.id,
@@ -1939,6 +2012,38 @@ export function useChatPage() {
     );
     void executeSend(next.text, next.files, next.options, next);
   }, [executeSend, readOnlySession, turn]);
+
+  // Code mode opens a new code chat with its first task queued for it. It is
+  // taken only once the chat is on the page and idle, so the send goes out at
+  // once: a send that queues behind a load is dropped if the load fails.
+  useEffect(() => {
+    if (
+      !routeSession ||
+      session?.id !== routeSession.sessionId ||
+      turn.kind !== "idle" ||
+      readOnlySession ||
+      !profileId
+    ) {
+      return;
+    }
+
+    // Taking it removes it, so a rerun does not send it twice. A failed send
+    // shows its error on the page.
+    const codeTask = takeCodeTask(routeSession.sessionId);
+
+    if (codeTask) {
+      void sendMessage(codeTask, [], {
+        codeBrowserPreview: takeCodeBrowserPreview(routeSession.sessionId),
+      });
+    }
+  }, [
+    profileId,
+    readOnlySession,
+    routeSession,
+    sendMessage,
+    session?.id,
+    turn.kind,
+  ]);
 
   // A new chat opened with send=1 sends its draft once its profile is active.
   useEffect(() => {
@@ -2174,6 +2279,9 @@ export function useChatPage() {
     canStop,
     chatStatus,
     cognito,
+    codeBrowserError,
+    codeBrowserSessionId,
+    codeBrowserUrl,
     composerDisabled,
     composerDraftKey,
     composerEntry,
