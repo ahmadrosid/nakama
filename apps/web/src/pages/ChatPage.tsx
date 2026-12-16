@@ -78,6 +78,7 @@ export function ChatPage() {
       <CodeBrowserPanel
         key={browserId}
         openError={state.codeBrowserError}
+        previewUrl={state.codeBrowserUrl}
         sessionId={browserId}
       />
     </div>

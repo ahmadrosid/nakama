@@ -308,6 +308,7 @@ export function useChatPage() {
   const [sessionChannel, setSessionChannel] = useState<AgentChannel>("web");
   const [codeBrowserSessionId, setCodeBrowserSessionId] = useState<string>();
   const [codeBrowserError, setCodeBrowserError] = useState("");
+  const [codeBrowserUrl, setCodeBrowserUrl] = useState("");
   const [messages, setMessages] = useState<ChatListItem[]>([]);
   const [agentTodos, setAgentTodos] = useState<AgentTodo[]>([]);
 
@@ -1675,6 +1676,7 @@ export function useChatPage() {
             return;
           }
 
+          setCodeBrowserUrl(options.codeBrowserPreview);
           setCodeBrowserSessionId(turnSessionId);
         }
 
@@ -2279,6 +2281,7 @@ export function useChatPage() {
     cognito,
     codeBrowserError,
     codeBrowserSessionId,
+    codeBrowserUrl,
     composerDisabled,
     composerDraftKey,
     composerEntry,
