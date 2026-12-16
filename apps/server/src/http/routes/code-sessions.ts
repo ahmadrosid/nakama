@@ -7,6 +7,8 @@ import {
   type CodeSessionChangedFile,
   type CodeSessionChangesResponse,
   type CodeSessionDiffResponse,
+  type CodeTerminal,
+  type CodeTerminalsResponse,
   type CreateCodeSessionResponse,
   type ListSessionsResponse,
   MAX_SESSION_SEARCH_LENGTH,
@@ -35,6 +37,12 @@ const CODE_SESSION_PAGE_SIZE = 50;
 const createCodeSessionSchema = z.object({
   model: z.string().trim().min(1).optional(),
   projectPath: z.string().min(1),
+});
+
+// The service clamps the size; out-of-range numbers are not an error.
+const createCodeTerminalSchema = z.object({
+  cols: z.number().int().optional(),
+  rows: z.number().int().optional(),
 });
 
 /** Runs git in the project. Exit code 1 is a result only when `allowExitOne`. */
@@ -358,4 +366,73 @@ export function registerCodeSessionRoutes(
 
     return json<CodeSessionDiffResponse>({ diff });
   });
+
+  // A shell can do anything this computer's user can, so only admins get one.
+  const requireTerminals = async (
+    c: Parameters<typeof requireActiveOrgIdFromContext>[0]
+  ) => {
+    requireOrgAdminFromContext(c);
+
+    const root = await requireCodeSessionRoot(c);
+
+    if (!options.codeTerminals) {
+      throw new NakamaApiError("Not found", 404);
+    }
+
+    return {
+      root,
+      sessionId: c.req.param("sessionId") ?? "",
+      terminals: options.codeTerminals,
+    };
+  };
+
+  app.get("/v1/code/sessions/:sessionId/terminals", async (c) => {
+    const { sessionId, terminals } = await requireTerminals(c);
+
+    return json<CodeTerminalsResponse>({
+      terminals: terminals.list(sessionId),
+    });
+  });
+
+  app.post("/v1/code/sessions/:sessionId/terminals", async (c) => {
+    const { root, sessionId, terminals } = await requireTerminals(c);
+    const body = await readJson(c.req.raw, createCodeTerminalSchema);
+    const terminal = terminals.create(sessionId, root, body);
+
+    if (!terminal) {
+      return errorResponse(
+        "Close a terminal first. Up to 8 can run at once.",
+        429
+      );
+    }
+
+    return json<CodeTerminal>(terminal, 201);
+  });
+
+  app.delete(
+    "/v1/code/sessions/:sessionId/terminals/:terminalId",
+    async (c) => {
+      const { sessionId, terminals } = await requireTerminals(c);
+
+      if (!terminals.close(sessionId, c.req.param("terminalId"))) {
+        return errorResponse("Terminal not found", 404);
+      }
+
+      return new Response(null, { status: 204 });
+    }
+  );
+
+  app.get(
+    "/v1/code/sessions/:sessionId/terminals/:terminalId/connect",
+    async (c) => {
+      const { sessionId, terminals } = await requireTerminals(c);
+
+      return terminals.upgrade(
+        c.req.raw,
+        c.env?.server,
+        sessionId,
+        c.req.param("terminalId")
+      );
+    }
+  );
 }
