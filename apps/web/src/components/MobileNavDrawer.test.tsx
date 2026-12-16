@@ -4,6 +4,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
+import { AppSidebar } from "@/components/AppSidebar";
+import { CodeModeSidebar } from "@/components/CodeModeSidebar";
 import { MobileNavDrawer } from "@/components/MobileNavDrawer";
 import { AppContext } from "@/context/app-context-shared";
 import {
@@ -12,6 +14,7 @@ import {
 } from "@/context/auth-context-shared";
 import { ThemeProvider } from "@/context/theme-context";
 import { client } from "@/lib/client";
+import { useAppMode } from "@/lib/code-mode";
 import { SIDEBAR_COLLAPSED_KEY } from "@/lib/sidebar";
 
 const cleanups: Array<() => Promise<void> | void> = [];
@@ -186,4 +189,20 @@ test("the drawer shows the full sidebar when the desktop one is collapsed", asyn
   await waitFor(() => document.querySelector('a[href="/chat/p1/s1"]'));
   expect(button("Expand sidebar")).toBeNull();
   expect(button("Collapse sidebar")).toBeNull();
+});
+
+function DesktopSidebar() {
+  return useAppMode().mode === "code" ? <CodeModeSidebar /> : <AppSidebar />;
+}
+
+test("the collapsed desktop sidebar can still switch the mode", async () => {
+  await renderApp("/chat", <DesktopSidebar />);
+  expect(button("Expand sidebar")).not.toBeNull();
+
+  await click(await waitFor(() => button("Agent mode")));
+  expect(agentSidebar()).not.toBeNull();
+  expect(button("Expand sidebar")).not.toBeNull();
+
+  await click(await waitFor(() => button("Code mode")));
+  expect(codeSidebar()).not.toBeNull();
 });
