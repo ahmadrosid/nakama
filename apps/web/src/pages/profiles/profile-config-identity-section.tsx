@@ -281,9 +281,14 @@ function ProfileAgentPicker({
       }))
     : acpModelGroups;
 
+  // Only a platform admin may take a profile off its agent: the server
+  // refuses an `acpAgent` change from anyone else.
+  const { user } = useAuth();
+  const canLeaveAcpAgent = user?.isPlatformAdmin === true;
+
   const providerModelGroups = [
     ...(hasAcpAgent ? liveModelGroups : []),
-    ...state.providerModelGroups,
+    ...(hasAcpAgent && !canLeaveAcpAgent ? [] : state.providerModelGroups),
     ...codingAgentGroups,
   ];
 
@@ -298,7 +303,9 @@ function ProfileAgentPicker({
         decodeModelSelection(value)?.modelId ?? ""
       );
     } else if (hasAcpAgent) {
-      void state.handleLeaveAcpAgent(value);
+      if (canLeaveAcpAgent) {
+        void state.handleLeaveAcpAgent(value);
+      }
     } else {
       state.handleEditModelChange(value);
     }

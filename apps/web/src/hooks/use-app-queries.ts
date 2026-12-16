@@ -928,7 +928,7 @@ export function useCodingAgentModelsQuery(agent: CodingAgentId | null) {
 
       return client.readCodingAgentModels(agent);
     },
-    queryKey: [...queryKeys.codingAgentProviders, "models", agent],
+    queryKey: queryKeys.codingAgentModels(agent),
     // A failed start (not installed) shows its error; a retry starts it again.
     retry: false,
     staleTime: 5 * 60_000,

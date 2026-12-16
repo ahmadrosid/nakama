@@ -138,6 +138,8 @@ export async function getAcpConfigOptions(
 
 const MODEL_READ_TIMEOUT_MS = 60_000;
 
+const MODEL_SWITCH_TIMEOUT_MS = 20_000;
+
 /**
  * Starts the agent once to read the models it offers, then stops it. A coding
  * agent provider keeps this list, so the model picker does not start an agent.
@@ -160,26 +162,39 @@ export async function readAcpAgentModels(
   cwd: string
 ): Promise<AcpAgentModelList> {
   const options = { agent, cwd, sessionKey: `models:${randomUUID()}` };
-  const stop = () => stopAcpSession(options.sessionKey);
-  const pending = listModelsWithEfforts(options);
-  // The agent may still start after a timeout. It is stopped then, too.
-  void pending.then(stop, stop);
 
+  try {
+    return await listModelsWithEfforts(options);
+  } finally {
+    stopAcpSession(options.sessionKey);
+  }
+}
+
+/**
+ * Each step gets its own deadline: an agent with many models takes many
+ * steps. A step that ends after its deadline stops the agent it started.
+ */
+async function withStepDeadline<T>(
+  step: Promise<T>,
+  ms: number,
+  message: string,
+  sessionKey: string
+): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   try {
     return await Promise.race([
-      pending,
+      step,
       new Promise<never>((_, reject) => {
-        timer = setTimeout(
-          () => reject(new Error("The agent did not start in 60 seconds.")),
-          MODEL_READ_TIMEOUT_MS
-        );
+        timer = setTimeout(() => {
+          const stop = () => stopAcpSession(sessionKey);
+          void step.then(stop, stop);
+          reject(new Error(message));
+        }, ms);
       }),
     ]);
   } finally {
     clearTimeout(timer);
-    stop();
   }
 }
 
@@ -187,7 +202,12 @@ export async function readAcpAgentModels(
 async function listModelsWithEfforts(
   options: AcpProviderOptions
 ): Promise<AcpAgentModelList> {
-  const configOptions = await getAcpConfigOptions(options);
+  const configOptions = await withStepDeadline(
+    getAcpConfigOptions(options),
+    MODEL_READ_TIMEOUT_MS,
+    "The agent did not start in 60 seconds.",
+    options.sessionKey
+  );
 
   const model = toAcpSessionSettings(configOptions).find(
     (setting) => setting.category === "model"
@@ -198,7 +218,12 @@ async function listModelsWithEfforts(
   for (const option of model?.options ?? []) {
     const current =
       model && option.value !== model.currentValue
-        ? await setAcpConfigOption(options, model.id, option.value)
+        ? await withStepDeadline(
+            setAcpConfigOption(options, model.id, option.value),
+            MODEL_SWITCH_TIMEOUT_MS,
+            `The agent did not switch to ${option.name} in 20 seconds.`,
+            options.sessionKey
+          )
         : configOptions;
 
     const effort = toAcpSessionSettings(current).find(

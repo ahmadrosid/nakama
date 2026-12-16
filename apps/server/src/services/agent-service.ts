@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -5133,16 +5134,22 @@ export class AgentService {
     let models: CodingAgentProviderSummary["models"];
     let currentModelId: string | null;
 
+    // A private, empty folder: an agent reads project config (such as hooks)
+    // from its folder, and anyone on the host can write to the shared tmpdir.
+    const cwd = await mkdtemp(join(tmpdir(), "nakama-agent-models-"));
+
     try {
       ({ currentModelId, models } = await readAcpAgentModels(
         preset.agent,
-        tmpdir()
+        cwd
       ));
     } catch (error) {
       throw new NakamaApiError(
         `${label} did not start on this computer: ${error instanceof Error ? error.message : String(error)}`,
         400
       );
+    } finally {
+      await rm(cwd, { force: true, recursive: true });
     }
 
     if (models.length === 0) {
@@ -5169,6 +5176,18 @@ export class AgentService {
       modelEfforts?: Record<string, string>;
     } = {}
   ): Promise<CodingAgentProviderSummary> {
+    const existing = (await loadCodingAgentProviders()).some(
+      (entry) => entry.agent === agent
+    );
+
+    // A second add would drop the admin's saved models and efforts.
+    if (existing) {
+      throw new NakamaApiError(
+        `${CODING_AGENT_LABELS[agent]} is already added.`,
+        409
+      );
+    }
+
     const read = await this.readCodingAgentModels(agent);
 
     // Only ids the agent lists now: the request may come from an older read.
