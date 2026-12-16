@@ -98,7 +98,7 @@ test("Manage adds an older model to the picker", async () => {
   update.mockRestore();
 });
 
-test("more chips than two rows hide behind Show more", async () => {
+test("more chips than two rows hide behind Show more and a search", async () => {
   // No layout in tests: report a third row of chips. The real sizes live on
   // Element.prototype, so deleting these own properties restores them.
   Object.defineProperty(HTMLElement.prototype, "scrollHeight", {
@@ -110,14 +110,23 @@ test("more chips than two rows hide behind Show more", async () => {
     get: () => 72,
   });
 
+  const models = [
+    { efforts: [], id: "anthropic/opus-5", name: "Opus 5" },
+    { efforts: [], id: "anthropic/sonnet-5", name: "Sonnet 5" },
+    { efforts: [], id: "bedrock/sonnet-5", name: "Sonnet 5" },
+    { efforts: [], id: "google/gemini-3-pro", name: "Gemini 3 Pro" },
+  ];
+
+  const added: string[] = [];
+
   await act(async () =>
     root.render(
       <CodingAgentModelPicker
         agentLabel="OpenCode"
         disabled={false}
-        models={provider.models}
-        onChange={() => undefined}
-        value={{ enabledModelIds: ["opus-5"], modelEfforts: {} }}
+        models={models}
+        onChange={(value) => added.push(...value.enabledModelIds.slice(1))}
+        value={{ enabledModelIds: ["anthropic/opus-5"], modelEfforts: {} }}
       />
     )
   );
@@ -131,6 +140,33 @@ test("more chips than two rows hide behind Show more", async () => {
   await act(async () => toggle?.click());
 
   expect(toggle?.getAttribute("aria-expanded")).toBe("true");
+
+  const search = container.querySelector<HTMLInputElement>(
+    'input[aria-label="Search models to add"]'
+  );
+
+  // React reads the value through the native setter.
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      Object.getPrototypeOf(search),
+      "value"
+    )?.set?.call(search, "sonnet bedrock");
+    search?.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+
+  const chips = [
+    ...container.querySelectorAll<HTMLButtonElement>(
+      'button[aria-label^="Add "]'
+    ),
+  ];
+
+  expect(chips.map((chip) => chip.getAttribute("aria-label"))).toEqual([
+    "Add Sonnet 5 from Bedrock",
+  ]);
+
+  await act(async () => chips[0]?.click());
+
+  expect(added).toEqual(["bedrock/sonnet-5"]);
 
   Reflect.deleteProperty(HTMLElement.prototype, "scrollHeight");
   Reflect.deleteProperty(HTMLElement.prototype, "clientHeight");

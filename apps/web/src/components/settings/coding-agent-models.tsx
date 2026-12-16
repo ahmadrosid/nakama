@@ -12,8 +12,10 @@ import {
   Add01Icon,
   ArrowDown01Icon,
   ArrowUp01Icon,
+  Cancel01Icon,
   DragDropVerticalIcon,
   MinusSignCircleIcon,
+  Search01Icon,
   Tick02Icon,
 } from "hugeicons-react";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
@@ -192,6 +194,10 @@ export function CodingAgentModelPicker({
 }
 
 /** Two rows of chips at most; Show more opens the rest. */
+/**
+ * Two rows of chips at most; Show more opens the rest. Once the chips pass two
+ * rows, a search field filters them by name, provider or id.
+ */
 function AddModelChips({
   disabled,
   logo,
@@ -206,6 +212,21 @@ function AddModelChips({
   const chipsRef = useRef<HTMLDivElement>(null);
   const [expanded, setExpanded] = useState(false);
   const [overflows, setOverflows] = useState(false);
+  const [query, setQuery] = useState("");
+  // Stays on once shown, so the field does not go away while a search narrows the chips.
+  const [searchable, setSearchable] = useState(false);
+
+  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+
+  const matches =
+    terms.length === 0
+      ? models
+      : models.filter((model) => {
+          const text =
+            `${model.name} ${model.id} ${modelSource(model) ?? ""}`.toLowerCase();
+
+          return terms.every((term) => text.includes(term));
+        });
 
   // The chips wrap by width, so only the layout knows when a third row starts.
   useLayoutEffect(() => {
@@ -215,8 +236,14 @@ function AddModelChips({
       return;
     }
 
-    const check = () =>
-      setOverflows(chips.scrollHeight > chips.clientHeight + 1);
+    const check = () => {
+      const more = chips.scrollHeight > chips.clientHeight + 1;
+      setOverflows(more);
+
+      if (more) {
+        setSearchable(true);
+      }
+    };
 
     check();
 
@@ -224,45 +251,91 @@ function AddModelChips({
     observer.observe(chips);
 
     return () => observer.disconnect();
-  }, [models.length, expanded]);
+  }, [matches.length, expanded]);
 
   return (
     <div className="flex flex-col gap-2.5 p-3">
-      <p className="text-[13px] text-muted-foreground">Add to your picker</p>
-      <div
-        className={cn(
-          "flex flex-wrap gap-2",
-          // Two 32px rows and the 8px gap between them.
-          !expanded && "max-h-[72px] overflow-hidden"
-        )}
-        ref={chipsRef}
-      >
-        {models.map((model) => {
-          const { name } = displayName(model);
-
-          return (
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-[13px] text-muted-foreground">Add to your picker</p>
+        {terms.length > 0 ? (
+          <p className="text-[13px] text-muted-foreground tabular-nums">
+            {matches.length} of {models.length}
+          </p>
+        ) : null}
+      </div>
+      {searchable ? (
+        <div className="flex h-9 items-center gap-2 rounded-md border border-border bg-background px-2.5 focus-within:border-foreground">
+          <Search01Icon
+            aria-hidden
+            className="size-4 shrink-0 text-muted-foreground"
+          />
+          <input
+            aria-label="Search models to add"
+            className="min-w-0 flex-1 bg-transparent text-foreground text-sm outline-none placeholder:text-muted-foreground"
+            disabled={disabled}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder={`Search ${models.length} models…`}
+            type="search"
+            value={query}
+          />
+          {query ? (
             <button
-              aria-label={`Add ${name}`}
-              className="flex h-8 items-center gap-1.5 rounded-md border border-border bg-background px-2 text-[13px] text-foreground outline-none hover:bg-muted focus-visible:bg-muted disabled:pointer-events-none disabled:opacity-50"
-              disabled={disabled}
-              key={model.id}
-              onClick={() => onAdd(model.id)}
+              aria-label="Clear search"
+              className="flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:text-foreground"
+              onClick={() => setQuery("")}
               type="button"
             >
-              {logo}
-              {name}
-              <Add01Icon
-                aria-hidden
-                className="size-3.5 text-muted-foreground"
-              />
+              <Cancel01Icon aria-hidden className="size-3.5" />
             </button>
-          );
-        })}
-      </div>
+          ) : null}
+        </div>
+      ) : null}
+      {matches.length > 0 ? (
+        <div
+          className={cn(
+            "flex flex-wrap gap-2",
+            // Two 32px rows and the 8px gap between them.
+            !expanded && "max-h-[72px] overflow-hidden"
+          )}
+          ref={chipsRef}
+        >
+          {matches.map((model) => {
+            const { name } = displayName(model);
+            const source = modelSource(model);
+
+            return (
+              <button
+                aria-label={
+                  source ? `Add ${name} from ${source}` : `Add ${name}`
+                }
+                className="flex h-8 items-center gap-1.5 rounded-md border border-border bg-background px-2 text-[13px] text-foreground outline-none hover:bg-muted focus-visible:bg-muted disabled:pointer-events-none disabled:opacity-50"
+                disabled={disabled}
+                key={model.id}
+                onClick={() => onAdd(model.id)}
+                type="button"
+              >
+                {logo}
+                {name}
+                {source ? (
+                  <span className="text-muted-foreground">{source}</span>
+                ) : null}
+                <Add01Icon
+                  aria-hidden
+                  className="size-3.5 text-muted-foreground"
+                />
+              </button>
+            );
+          })}
+        </div>
+      ) : (
+        <p className="text-[13px] text-muted-foreground">
+          No models match “{query.trim()}”.
+        </p>
+      )}
       {expanded || overflows ? (
         <button
           aria-expanded={expanded}
-          className="flex h-7 w-fit items-center gap-1 rounded-md px-2 -ml-2 text-[13px] text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:bg-muted"
+          className="-ml-2 flex h-7 w-fit items-center gap-1 rounded-md px-2 text-[13px] text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:bg-muted"
           onClick={() => setExpanded((open) => !open)}
           type="button"
         >
