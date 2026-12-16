@@ -68,6 +68,9 @@ export function createTelegramOutboundAdapter(
             method: "POST",
           });
 
+        // A chat that blocked the bot must not stop the other chats.
+        let firstError: string | null = null;
+
         for (const chatId of chatIds) {
           for (const chunk of chunks) {
             const html = input.parseMode === "HTML";
@@ -105,15 +108,15 @@ export function createTelegramOutboundAdapter(
             if (!response.ok) {
               const body = await response.text();
 
-              return {
-                error: `Telegram API error (${response.status}): ${body.slice(0, 200)}`,
-                ok: false,
-              };
+              firstError ??= `Telegram API error (${response.status}): ${body.slice(0, 200)}`;
+              break;
             }
           }
         }
 
-        return { ok: true };
+        return firstError === null
+          ? { ok: true }
+          : { error: firstError, ok: false };
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
 
