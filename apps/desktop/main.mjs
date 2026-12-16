@@ -566,7 +566,16 @@ if (!process.argv.includes("--smoke-test")) {
             });
           }
 
-          return createWindow(url);
+          // `bun run desktop` with a driver: its launcher passes the
+          // server's browser commands through this process.
+          const executable = process.env.NAKAMA_DESKTOP_PRIVATE_BROWSER;
+
+          return createWindow(url, {
+            codeBrowser:
+              executable && isAbsolute(executable) && process.send
+                ? { child: process, executable }
+                : undefined,
+          });
         }
 
         const dataDir = join(app.getPath("home"), identity.dataDirName);

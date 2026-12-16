@@ -48,6 +48,9 @@ The package enables Code mode and includes the driver. Install Google Chrome on 
 machine that runs the app. In Code mode, enter an HTTP preview URL on `127.0.0.1`
 with a port, then start a session.
 
+To use the browser panel in `bun run desktop`, set the same variable when you start it:
+`NAKAMA_DESKTOP_PRIVATE_BROWSER=/absolute/path/to/agent-browser bun run desktop`.
+
 ## Local data
 
 Complete the normal setup wizard on first launch. Configure your model provider as on the web; cloud models still require internet access and provider credentials.

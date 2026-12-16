@@ -240,7 +240,7 @@ const EDIT_KEYS = new Set([
   "ArrowUp",
   "Backspace",
   "Delete",
-  "Enter",
+  // Enter is left out: a screenshot after it can hang the driver.
   "Escape",
   "Tab",
 ]);
