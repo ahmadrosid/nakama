@@ -13,7 +13,11 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useChatAttachmentPanel } from "@/context/use-chat-attachment-panel";
 import { useTheme } from "@/context/use-theme";
 import { client, formatError } from "@/lib/client";
-import { isCodeModeAvailable } from "@/lib/code-mode";
+import {
+  isCodeModeAvailable,
+  isMacPlatform,
+  isPrimaryKey,
+} from "@/lib/code-mode";
 import { queryKeys } from "@/lib/query-keys";
 
 const PANEL_ID = "code-terminal";
@@ -537,30 +541,62 @@ export function CodeTerminalButton({
 }) {
   const { activeId, hide, show } = useChatAttachmentPanel();
   const open = activeId === PANEL_ID;
+  const enabled = channel === "code" && isCodeModeAvailable();
 
-  if (channel !== "code" || !isCodeModeAvailable()) {
+  const toggle = () =>
+    open
+      ? hide(PANEL_ID)
+      : show({
+          bodyClassName: "flex min-h-0 flex-col p-0",
+          content: <CodeTerminalPanel sessionId={sessionId} />,
+          hideHeader: true,
+          id: PANEL_ID,
+          title: "Terminal",
+        });
+
+  const onShortcut = useEffectEvent((event: KeyboardEvent) => {
+    if (
+      !isPrimaryKey(event) ||
+      event.altKey ||
+      event.shiftKey ||
+      event.key.toLowerCase() !== "j"
+    ) {
+      return;
+    }
+
+    // Capture phase, so it works while the terminal has the keys.
+    event.preventDefault();
+    event.stopPropagation();
+    toggle();
+  });
+
+  // Cmd+J (Ctrl+J off a Mac) opens and closes the panel.
+  useEffect(() => {
+    if (!enabled) {
+      return;
+    }
+
+    const onKeyDown = (event: KeyboardEvent) => onShortcut(event);
+
+    window.addEventListener("keydown", onKeyDown, true);
+
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [enabled]);
+
+  if (!enabled) {
     return null;
   }
 
   return (
     <Button
+      aria-keyshortcuts={isMacPlatform() ? "Meta+J" : "Control+J"}
       aria-label="Terminal"
       aria-pressed={open}
       className={cn(
         "text-muted-foreground",
         open && "bg-accent text-foreground"
       )}
-      onClick={() =>
-        open
-          ? hide(PANEL_ID)
-          : show({
-              bodyClassName: "flex min-h-0 flex-col p-0",
-              content: <CodeTerminalPanel sessionId={sessionId} />,
-              hideHeader: true,
-              id: PANEL_ID,
-              title: "Terminal",
-            })
-      }
+      onClick={toggle}
       size="icon-sm"
       variant="ghost"
     >
