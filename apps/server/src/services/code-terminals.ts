@@ -71,7 +71,13 @@ function shellCommand(run: string | null): string[] {
   if (process.platform === "win32") {
     const shell = [Bun.which("pwsh.exe") ?? "powershell.exe", "-NoLogo"];
 
-    return run ? [...shell, "-Command", run] : shell;
+    // ConPTY drops the last output of a process that ends right after it
+    // writes. Wait a moment, then exit with the command's own result.
+    const wait =
+      "$nakamaOk = $?; $nakamaCode = $LASTEXITCODE; Start-Sleep -Milliseconds 300; " +
+      "exit $(if ($nakamaCode) { $nakamaCode } elseif ($nakamaOk) { 0 } else { 1 })";
+
+    return run ? [...shell, "-Command", `${run}\n${wait}`] : shell;
   }
 
   // A desktop app opened from the Dock can start with no SHELL.

@@ -165,11 +165,14 @@ describe("code terminals", () => {
       await terminalScenario();
 
     try {
-      const terminal = await createTerminal(
-        "pwd; echo nakama-$((40+2)); exit 3"
-      );
+      // A command that fails, in place of `exit`, which ends PowerShell at once.
+      const command =
+        process.platform === "win32"
+          ? "pwd; echo nakama-$((40+2)); cmd /c exit 3"
+          : "pwd; echo nakama-$((40+2)); sh -c 'exit 3'";
 
-      expect(terminal.command).toBe("pwd; echo nakama-$((40+2)); exit 3");
+      const terminal = await createTerminal(command);
+      expect(terminal.command).toBe(command);
 
       const viewer = connect(terminal.id);
       await viewer.opened;
