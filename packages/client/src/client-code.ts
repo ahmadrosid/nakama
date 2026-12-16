@@ -123,13 +123,14 @@ export class CodeClient extends NakamaClientCore {
     );
   }
 
+  /** A shell, or with `command` a shell that runs that one command. */
   async createCodeTerminal(
     sessionId: string,
-    size: { cols: number; rows: number }
+    options: { cols: number; command?: string; rows: number }
   ): Promise<CodeTerminal> {
     return this.request<CodeTerminal>(
       `/v1/code/sessions/${encodeURIComponent(sessionId)}/terminals`,
-      { body: JSON.stringify(size), method: "POST" }
+      { body: JSON.stringify(options), method: "POST" }
     );
   }
 
