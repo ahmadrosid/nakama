@@ -18,7 +18,10 @@ import {
 import { AppSidebar } from "@/components/AppSidebar";
 import { CodeModeNewSession } from "@/components/CodeModeNewSession";
 import { CodeModeSettings } from "@/components/CodeModeSettings";
-import { CodeModeSidebar } from "@/components/CodeModeSidebar";
+import {
+  CodeModeSidebar,
+  useLeaveChatOnModeChange,
+} from "@/components/CodeModeSidebar";
 import { CommandPalette } from "@/components/CommandPalette";
 import { MobileNavDrawer } from "@/components/MobileNavDrawer";
 import { WebPushPrompt } from "@/components/notifications/web-push-prompt";
@@ -54,6 +57,7 @@ export function Layout() {
   const shell = useAppShell();
   const { mode } = useAppMode();
   useModeShortcut();
+  useLeaveChatOnModeChange();
   usePushPresence();
   const switchingOrg = useOrgFromNotification();
   const btwOpen = useBtwChatStore((store) => store.chat !== null);

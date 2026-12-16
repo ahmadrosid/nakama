@@ -245,7 +245,10 @@ export function transcript(
 ): string {
   return labelled(
     orgId,
-    listAgentGroupMessages(orgId, sessionId, CONTEXT_MESSAGES, false),
+    listAgentGroupMessages(orgId, sessionId, {
+      includeNotices: false,
+      limit: CONTEXT_MESSAGES,
+    }),
     roster
   )
     .join("\n\n")
@@ -269,29 +272,51 @@ function threadTask(
   ].join("\n");
 }
 
-/** The group chat up to the thread's first message, then the thread itself. */
+/**
+ * The group chat up to the thread's first message, then the thread itself.
+ * The root message always stays; a long thread cuts older chat, then older
+ * thread replies.
+ */
 export function threadTranscript(
   orgId: string,
   sessionId: string,
   rootId: number,
   roster: GroupRoster
 ): string {
-  const main = listAgentGroupMessages(
-    orgId,
-    sessionId,
-    CONTEXT_MESSAGES,
-    false
-  ).filter((message) => message.id <= rootId);
+  const main = listAgentGroupMessages(orgId, sessionId, {
+    includeNotices: false,
+    limit: CONTEXT_MESSAGES,
+    throughId: rootId,
+  });
 
-  const thread = listAgentGroupThreadMessages(orgId, sessionId, rootId);
+  const thread = listAgentGroupThreadMessages(orgId, sessionId, rootId, {
+    includeNotices: false,
+    limit: CONTEXT_MESSAGES,
+  });
 
-  return [
-    ...labelled(orgId, main, roster),
+  const text = (messages: AgentGroupMessage[], chars: number) =>
+    chars > 0
+      ? labelled(orgId, messages, roster).join("\n\n").slice(-chars)
+      : "";
+
+  const root = [
+    text(
+      main.filter((message) => message.id === rootId),
+      CONTEXT_CHARS
+    ),
     "--- Thread with the user ---",
-    ...labelled(orgId, thread, roster),
   ]
-    .join("\n\n")
-    .slice(-CONTEXT_CHARS);
+    .filter(Boolean)
+    .join("\n\n");
+
+  const replies = text(thread, CONTEXT_CHARS - root.length);
+
+  const before = text(
+    main.filter((message) => message.id !== rootId),
+    CONTEXT_CHARS - root.length - replies.length
+  );
+
+  return [before, root, replies].filter(Boolean).join("\n\n");
 }
 
 /**
@@ -492,7 +517,7 @@ export async function takeGroupTurn(
   const optional =
     !root &&
     mayPass(
-      listAgentGroupMessages(orgId, session.id, undefined, false),
+      listAgentGroupMessages(orgId, session.id, { includeNotices: false }),
       profileId,
       roster
     );
