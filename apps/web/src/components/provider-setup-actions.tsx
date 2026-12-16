@@ -15,6 +15,7 @@ export function ProviderSetupActions({
   onCancel,
   primary,
   submitLabel,
+  summary,
 }: {
   busy: boolean;
   discardPrompt: DiscardPrompt | null;
@@ -22,6 +23,8 @@ export function ProviderSetupActions({
   /** False while another step (a sign-in) must come first: no submit yet. */
   primary: boolean;
   submitLabel: string;
+  /** Text at the footer's start, such as "5 of 14 models on". */
+  summary?: string | null;
 }) {
   const submit = primary ? (
     <Button disabled={busy} type="submit">
@@ -53,6 +56,11 @@ export function ProviderSetupActions({
 
   return (
     <DialogFooter className="sticky -bottom-4 z-10 bg-muted">
+      {summary ? (
+        <p className="mr-auto self-center text-[13px] text-muted-foreground">
+          {summary}
+        </p>
+      ) : null}
       <Button
         disabled={busy}
         onClick={onCancel}

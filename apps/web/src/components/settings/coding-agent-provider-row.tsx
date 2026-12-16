@@ -7,7 +7,10 @@ import { useState } from "react";
 import { ProviderLogo } from "@/components/coding-agent-logos";
 import { useUpdateCodingAgentProviderMutation } from "@/hooks/use-app-queries";
 import { formatError } from "@/lib/client";
-import { CodingAgentModelChecklist } from "./coding-agent-models";
+import {
+  type CodingAgentModelChoice,
+  CodingAgentModelPicker,
+} from "./coding-agent-models";
 import { ProviderConnectedBadge } from "./provider-instance-card";
 import { ProviderManageModelsDialog } from "./provider-instance-dialogs";
 import { providerModelCountLabel } from "./provider-instance-labels";
@@ -23,13 +26,20 @@ export function CodingAgentProviderRow({
   provider: CodingAgentProviderSummary;
 }) {
   const [manageOpen, setManageOpen] = useState(false);
-  const [draft, setDraft] = useState<ReadonlySet<string>>(new Set());
+
+  const [draft, setDraft] = useState<CodingAgentModelChoice>({
+    enabledModelIds: provider.enabledModelIds,
+    modelEfforts: provider.modelEfforts,
+  });
+
   const [dialogError, setDialogError] = useState<string | null>(null);
   const updateMutation = useUpdateCodingAgentProviderMutation();
 
   const dirty =
-    draft.size !== provider.enabledModelIds.length ||
-    provider.enabledModelIds.some((id) => !draft.has(id));
+    draft.enabledModelIds.join("\u0000") !==
+      provider.enabledModelIds.join("\u0000") ||
+    JSON.stringify(draft.modelEfforts) !==
+      JSON.stringify(provider.modelEfforts);
 
   return (
     <TableRow>
@@ -58,7 +68,10 @@ export function CodingAgentProviderRow({
           aria-label={`Manage ${provider.label}`}
           className="text-muted-foreground hover:text-foreground"
           onClick={() => {
-            setDraft(new Set(provider.enabledModelIds));
+            setDraft({
+              enabledModelIds: provider.enabledModelIds,
+              modelEfforts: provider.modelEfforts,
+            });
             setDialogError(null);
             setManageOpen(true);
           }}
@@ -89,7 +102,7 @@ export function CodingAgentProviderRow({
           onSave={() => {
             setDialogError(null);
             updateMutation.mutate(
-              { agent: provider.agent, enabledModelIds: [...draft] },
+              { agent: provider.agent, ...draft },
               {
                 onError: (error) => setDialogError(formatError(error)),
                 onSuccess: () => {
@@ -100,13 +113,15 @@ export function CodingAgentProviderRow({
             );
           }}
           open={manageOpen}
+          saveSummary={`${draft.enabledModelIds.length} of ${provider.models.length} models on`}
           title={`${provider.label} models`}
         >
-          <CodingAgentModelChecklist
+          <CodingAgentModelPicker
+            agentLabel={provider.label}
             disabled={updateMutation.isPending}
-            enabled={draft}
             models={provider.models}
             onChange={setDraft}
+            value={draft}
           />
         </ProviderManageModelsDialog>
       </TableCell>

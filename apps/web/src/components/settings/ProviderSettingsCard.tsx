@@ -40,7 +40,10 @@ import {
 import { useProviderSetupForm } from "@/hooks/use-provider-setup-form";
 import { client, formatError } from "@/lib/client";
 import type { SelectedProvider } from "@/lib/models";
-import { CodingAgentModelsField } from "./coding-agent-models";
+import {
+  type CodingAgentModelChoice,
+  CodingAgentModelsField,
+} from "./coding-agent-models";
 import { CodingAgentProviderRow } from "./coding-agent-provider-row";
 import { ProviderInstanceCard } from "./provider-instance-card";
 
@@ -367,12 +370,13 @@ export function AddProviderDialog({
   const codingAgentModels = useCodingAgentModelsQuery(codingAgent);
 
   // Null until the admin changes a tick: the agent's newest models until then.
-  const [pickedModels, setPickedModels] = useState<ReadonlySet<string> | null>(
-    null
-  );
+  const [pickedModels, setPickedModels] =
+    useState<CodingAgentModelChoice | null>(null);
 
-  const enabledModels =
-    pickedModels ?? new Set(codingAgentModels.data?.enabledModelIds);
+  const modelChoice: CodingAgentModelChoice = pickedModels ?? {
+    enabledModelIds: codingAgentModels.data?.enabledModelIds ?? [],
+    modelEfforts: codingAgentModels.data?.modelEfforts ?? {},
+  };
 
   const form = useProviderSetupForm({
     initialProvider: provider,
@@ -425,19 +429,22 @@ export function AddProviderDialog({
                   error: codingAgentError,
                   fields: codingAgent ? (
                     <CodingAgentModelsField
+                      agentLabel={CODING_AGENT_LABELS[codingAgent]}
                       disabled={createCodingAgentMutation.isPending}
-                      enabled={enabledModels}
                       error={
                         codingAgentModels.error
                           ? formatError(codingAgentModels.error)
                           : null
                       }
-                      label={CODING_AGENT_LABELS[codingAgent]}
                       loading={codingAgentModels.isLoading}
                       models={codingAgentModels.data?.models ?? []}
                       onChange={setPickedModels}
+                      value={modelChoice}
                     />
                   ) : null,
+                  summary: codingAgentModels.data
+                    ? `${modelChoice.enabledModelIds.length} of ${codingAgentModels.data.models.length} models on`
+                    : null,
                   onSelect: (agent) => {
                     setCodingAgent(agent);
                     setPickedModels(null);
@@ -448,7 +455,7 @@ export function AddProviderDialog({
                       return;
                     }
 
-                    if (enabledModels.size === 0) {
+                    if (modelChoice.enabledModelIds.length === 0) {
                       setCodingAgentError("Turn on at least one model.");
 
                       return;
@@ -460,7 +467,8 @@ export function AddProviderDialog({
                       const created =
                         await createCodingAgentMutation.mutateAsync({
                           agent: codingAgent,
-                          enabledModelIds: [...enabledModels],
+                          enabledModelIds: modelChoice.enabledModelIds,
+                          modelEfforts: modelChoice.modelEfforts,
                         });
 
                       onOpenChange(false);

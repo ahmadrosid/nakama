@@ -472,11 +472,15 @@ export function registerModelRoutes(
     .object({
       agent: z.enum(CODING_AGENT_IDS),
       enabledModelIds: z.array(z.string().min(1)).max(500).optional(),
+      modelEfforts: z.record(z.string(), z.string().min(1)).optional(),
     })
     .openapi("CreateCodingAgentProviderRequest");
 
   const updateCodingAgentProviderRequestSchema = z
-    .object({ enabledModelIds: z.array(z.string().min(1)).max(500) })
+    .object({
+      enabledModelIds: z.array(z.string().min(1)).max(500),
+      modelEfforts: z.record(z.string(), z.string().min(1)).optional(),
+    })
     .openapi("UpdateCodingAgentProviderRequest");
 
   const checkProviderKeyRequestSchema = z
@@ -2130,7 +2134,10 @@ export function registerModelRoutes(
 
     try {
       return json<CodingAgentProviderSummary>(
-        await agent.createCodingAgentProvider(body.agent, body.enabledModelIds)
+        await agent.createCodingAgentProvider(body.agent, {
+          enabledModelIds: body.enabledModelIds,
+          modelEfforts: body.modelEfforts,
+        })
       );
     } catch (error) {
       if (error instanceof NakamaApiError) {
@@ -2151,11 +2158,14 @@ export function registerModelRoutes(
     }
 
     try {
-      const { enabledModelIds, models } = await agent.readCodingAgentModels(
-        parsed.data
-      );
+      const { enabledModelIds, modelEfforts, models } =
+        await agent.readCodingAgentModels(parsed.data);
 
-      return json<CodingAgentModelsResponse>({ enabledModelIds, models });
+      return json<CodingAgentModelsResponse>({
+        enabledModelIds,
+        modelEfforts,
+        models,
+      });
     } catch (error) {
       if (error instanceof NakamaApiError) {
         return errorResponse(error.message, error.status);
@@ -2180,7 +2190,10 @@ export function registerModelRoutes(
 
     try {
       return json<CodingAgentProviderSummary>(
-        await agent.updateCodingAgentProvider(parsed.data, body.enabledModelIds)
+        await agent.updateCodingAgentProvider(parsed.data, {
+          enabledModelIds: body.enabledModelIds,
+          modelEfforts: body.modelEfforts,
+        })
       );
     } catch (error) {
       if (error instanceof NakamaApiError) {

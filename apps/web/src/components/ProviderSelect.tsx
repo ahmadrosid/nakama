@@ -1,4 +1,4 @@
-import type { CodingAgentId } from "@nakama/core/contract";
+import { CODING_AGENT_LABELS, type CodingAgentId } from "@nakama/core/contract";
 import {
   Command,
   CommandEmpty,
@@ -51,11 +51,12 @@ export function ProviderSelect({
 
   const selectedLabel = useMemo(
     () =>
-      codingAgents?.find((agent) => agent.id === selectedCodingAgent)?.label ??
+      // By id, not from the offered list: an agent leaves that list once it is saved.
+      (selectedCodingAgent ? CODING_AGENT_LABELS[selectedCodingAgent] : null) ??
       PROVIDER_OPTIONS.find((option) => providerOptionKey(option) === value)
         ?.label ??
       value,
-    [codingAgents, selectedCodingAgent, value]
+    [selectedCodingAgent, value]
   );
 
   const optionGroups = useMemo(() => {

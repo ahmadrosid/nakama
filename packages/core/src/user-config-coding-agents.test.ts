@@ -3,6 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  defaultCodingAgentModelEfforts,
   getUserConfigPath,
   latestCodingAgentModelIds,
   loadCodingAgentProviders,
@@ -35,8 +36,20 @@ describe("coding agent providers", () => {
     const claude = {
       agent: "claude" as const,
       createdAt: "2026-12-16T00:00:00.000Z",
-      enabledModelIds: ["sonnet"],
-      models: [{ id: "sonnet", name: "Sonnet" }],
+      // The admin's order, not the agent's.
+      enabledModelIds: ["sonnet", "opus"],
+      modelEfforts: { opus: "max", sonnet: "low" },
+      models: [
+        { efforts: [], id: "opus", name: "Opus" },
+        {
+          efforts: [
+            { id: "low", name: "Low" },
+            { id: "high", name: "High" },
+          ],
+          id: "sonnet",
+          name: "Sonnet",
+        },
+      ],
     };
 
     await saveCodingAgentProvider("claude", claude);
@@ -44,7 +57,8 @@ describe("coding agent providers", () => {
       agent: "codex",
       createdAt: "2026-12-16T00:00:00.000Z",
       enabledModelIds: ["gpt-5-codex"],
-      models: [{ id: "gpt-5-codex", name: "GPT-5 Codex" }],
+      modelEfforts: {},
+      models: [{ efforts: [], id: "gpt-5-codex", name: "GPT-5 Codex" }],
     });
     await saveUserConfig({
       defaultProviderId: "openai",
@@ -60,7 +74,10 @@ describe("coding agent providers", () => {
     });
     await saveCodingAgentProvider("codex", null);
 
-    expect(await loadCodingAgentProviders()).toEqual([claude]);
+    // Opus offers no effort, so its saved "max" is dropped.
+    expect(await loadCodingAgentProviders()).toEqual([
+      { ...claude, modelEfforts: { sonnet: "low" } },
+    ]);
     expect(
       (await loadUserConfig())?.providers.map((entry) => entry.id)
     ).toEqual(["openai"]);
@@ -109,5 +126,24 @@ describe("latestCodingAgentModelIds", () => {
         { id: "sonnet-4-6", name: "Sonnet 4.6" },
       ])
     ).toEqual(["default", "fable-5-1", "haiku-4-5", "sonnet-5", "opus-5"]);
+  });
+});
+
+describe("defaultCodingAgentModelEfforts", () => {
+  test("starts each model on High when it offers High", () => {
+    expect(
+      defaultCodingAgentModelEfforts([
+        {
+          efforts: [
+            { id: "low", name: "Low" },
+            { id: "high", name: "High" },
+          ],
+          id: "sonnet",
+          name: "Sonnet",
+        },
+        { efforts: [{ id: "low", name: "Low" }], id: "haiku", name: "Haiku" },
+        { efforts: [], id: "qwen", name: "Qwen3 Coder" },
+      ])
+    ).toEqual({ sonnet: "high" });
   });
 });

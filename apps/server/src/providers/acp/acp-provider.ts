@@ -142,20 +142,27 @@ const MODEL_READ_TIMEOUT_MS = 60_000;
  * Starts the agent once to read the models it offers, then stops it. A coding
  * agent provider keeps this list, so the model picker does not start an agent.
  */
+export interface AcpAgentModel {
+  /** The reasoning effort levels the agent offers with this model; empty when none. */
+  efforts: Array<{ id: string; name: string }>;
+  id: string;
+  name: string;
+}
+
 export async function readAcpAgentModels(
   agent: AcpAgentConfig,
   cwd: string
-): Promise<Array<{ id: string; name: string }>> {
-  const sessionKey = `models:${randomUUID()}`;
-  const stop = () => stopAcpSession(sessionKey);
-  const pending = getAcpConfigOptions({ agent, cwd, sessionKey });
+): Promise<AcpAgentModel[]> {
+  const options = { agent, cwd, sessionKey: `models:${randomUUID()}` };
+  const stop = () => stopAcpSession(options.sessionKey);
+  const pending = listModelsWithEfforts(options);
   // The agent may still start after a timeout. It is stopped then, too.
   void pending.then(stop, stop);
 
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   try {
-    const configOptions = await Promise.race([
+    return await Promise.race([
       pending,
       new Promise<never>((_, reject) => {
         timer = setTimeout(
@@ -164,21 +171,46 @@ export async function readAcpAgentModels(
         );
       }),
     ]);
-
-    const model = toAcpSessionSettings(configOptions).find(
-      (setting) => setting.category === "model"
-    );
-
-    return (
-      model?.options.map((option) => ({
-        id: option.value,
-        name: option.name,
-      })) ?? []
-    );
   } finally {
     clearTimeout(timer);
     stop();
   }
+}
+
+/** Each model's effort levels: the agent may offer other levels per model. */
+async function listModelsWithEfforts(
+  options: AcpProviderOptions
+): Promise<AcpAgentModel[]> {
+  const configOptions = await getAcpConfigOptions(options);
+
+  const model = toAcpSessionSettings(configOptions).find(
+    (setting) => setting.category === "model"
+  );
+
+  const models: AcpAgentModel[] = [];
+
+  for (const option of model?.options ?? []) {
+    const current =
+      model && option.value !== model.currentValue
+        ? await setAcpConfigOption(options, model.id, option.value)
+        : configOptions;
+
+    const effort = toAcpSessionSettings(current).find(
+      (setting) => setting.category === "thought_level"
+    );
+
+    models.push({
+      efforts:
+        effort?.options.map((entry) => ({
+          id: entry.value,
+          name: entry.name,
+        })) ?? [],
+      id: option.value,
+      name: option.name,
+    });
+  }
+
+  return models;
 }
 
 /** Changes one agent setting, such as the model, for the rest of this chat. */

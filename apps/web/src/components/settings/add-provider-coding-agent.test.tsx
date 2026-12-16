@@ -33,14 +33,22 @@ test("a coding agent picked in Add provider is added with its own request", asyn
     createdAt: "2026-12-16T00:00:00.000Z",
     enabledModelIds: ["sonnet"],
     label: "Claude Code",
-    models: [{ id: "sonnet", name: "Sonnet" }],
+    modelEfforts: {},
+    models: [{ efforts: [], id: "sonnet", name: "Sonnet" }],
   });
 
+  const efforts = [
+    { id: "low", name: "Low" },
+    { id: "high", name: "High" },
+  ];
+
   const readModels = spyOn(client, "readCodingAgentModels").mockResolvedValue({
-    enabledModelIds: ["sonnet-5"],
+    enabledModelIds: ["default", "sonnet-5"],
+    modelEfforts: { default: "high", "sonnet-4-6": "high", "sonnet-5": "high" },
     models: [
-      { id: "sonnet-5", name: "Sonnet 5" },
-      { id: "sonnet-4-6", name: "Sonnet 4.6" },
+      { efforts, id: "default", name: "Default (recommended)" },
+      { efforts, id: "sonnet-5", name: "Sonnet 5" },
+      { efforts, id: "sonnet-4-6", name: "Sonnet 4.6" },
     ],
   });
 
@@ -95,17 +103,30 @@ test("a coding agent picked in Add provider is added with its own request", asyn
 
   await act(async () => claude?.click());
 
-  // The agent's models load as a checklist, the newest ones ticked.
-  const modelBox = (name: string) =>
-    [...document.body.querySelectorAll("label")]
-      .find((label) => label.textContent === name)
-      ?.querySelector("input");
+  // The newest models load as rows, with High effort; the others as chips.
+  const button = (label: string) =>
+    document.body.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`);
+
+  // The list shows once the agent's models arrive.
+  for (let tries = 0; tries < 50 && !button("Remove Sonnet 5"); tries++) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+  }
 
   expect(readModels).toHaveBeenCalledWith("claude");
-  expect(modelBox("Sonnet 5")?.checked).toBe(true);
-  expect(modelBox("Sonnet 4.6")?.checked).toBe(false);
+  expect(button("Remove Sonnet 5")).not.toBeNull();
+  expect(button("Sonnet 5 effort: High")).not.toBeNull();
+  expect(button("Remove Sonnet 4.6")).toBeNull();
 
-  await act(async () => modelBox("Sonnet 4.6")?.click());
+  // Add Sonnet 4.6, then move it above Sonnet 5.
+  await act(async () => button("Add Sonnet 4.6")?.click());
+
+  await act(async () =>
+    button("Move Sonnet 4.6")?.dispatchEvent(
+      new KeyboardEvent("keydown", { bubbles: true, key: "ArrowUp" })
+    )
+  );
 
   const submit = [...document.body.querySelectorAll("button")].find(
     (button) => button.textContent === "Add provider"
@@ -115,7 +136,8 @@ test("a coding agent picked in Add provider is added with its own request", asyn
 
   expect(createCodingAgent).toHaveBeenCalledWith({
     agent: "claude",
-    enabledModelIds: ["sonnet-5", "sonnet-4-6"],
+    enabledModelIds: ["default", "sonnet-4-6", "sonnet-5"],
+    modelEfforts: { default: "high", "sonnet-4-6": "high", "sonnet-5": "high" },
   });
   expect(added).toEqual(["claude"]);
 

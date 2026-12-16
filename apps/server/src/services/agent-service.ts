@@ -164,6 +164,7 @@ import {
   createSmtpSender,
   DEFAULT_THINKING_EFFORT,
   DEFAULT_THINKING_ENABLED,
+  defaultCodingAgentModelEfforts,
   defaultOllamaBaseUrl,
   deleteArtifactFile,
   deleteAttachmentBytes,
@@ -230,6 +231,7 @@ import {
   resolveCloudflareAccountInput,
   resolveDiscordApplicationId,
   resolveOllamaHostMode,
+  sanitizeCodingAgentModelEfforts,
   saveCodingAgentProvider,
   saveDiscordConfig,
   saveEmailConfig,
@@ -5105,6 +5107,7 @@ export class AgentService {
                 createdAt: record.createdAt,
                 enabledModelIds: record.enabledModelIds,
                 label: CODING_AGENT_LABELS[record.agent],
+                modelEfforts: record.modelEfforts,
                 models: record.models,
               },
             ]
@@ -5117,6 +5120,7 @@ export class AgentService {
   async readCodingAgentModels(agent: CodingAgentId): Promise<{
     acpAgent: CodingAgentProviderSummary["acpAgent"];
     enabledModelIds: string[];
+    modelEfforts: Record<string, string>;
     models: CodingAgentProviderSummary["models"];
   }> {
     const preset = listAcpAgentPresets().find((entry) => entry.id === agent);
@@ -5144,25 +5148,28 @@ export class AgentService {
     return {
       acpAgent: preset.agent,
       enabledModelIds: latestCodingAgentModelIds(models),
+      modelEfforts: defaultCodingAgentModelEfforts(models),
       models,
     };
   }
 
   /**
    * Reads the agent's models again, then saves it with the models the admin
-   * turned on, or the newest ones. An agent that cannot start is not saved.
+   * turned on, in their order, or the newest ones. An agent that cannot start
+   * is not saved.
    */
   async createCodingAgentProvider(
     agent: CodingAgentId,
-    enabledModelIds?: string[]
+    choice: {
+      enabledModelIds?: string[];
+      modelEfforts?: Record<string, string>;
+    } = {}
   ): Promise<CodingAgentProviderSummary> {
     const read = await this.readCodingAgentModels(agent);
 
     // Only ids the agent lists now: the request may come from an older read.
-    const enabled = enabledModelIds
-      ? read.models
-          .map((model) => model.id)
-          .filter((id) => enabledModelIds.includes(id))
+    const enabled = choice.enabledModelIds
+      ? orderedCodingAgentModelIds(read.models, choice.enabledModelIds)
       : read.enabledModelIds;
 
     if (enabled.length === 0) {
@@ -5173,6 +5180,10 @@ export class AgentService {
       agent,
       createdAt: new Date().toISOString(),
       enabledModelIds: enabled,
+      modelEfforts: sanitizeCodingAgentModelEfforts(
+        read.models,
+        choice.modelEfforts ?? {}
+      ),
       models: read.models,
     };
 
@@ -5185,10 +5196,10 @@ export class AgentService {
     };
   }
 
-  /** Sets which of the agent's models the picker shows. At least one stays on. */
+  /** Sets which models the picker shows, their order and efforts. At least one stays on. */
   async updateCodingAgentProvider(
     agent: CodingAgentId,
-    enabledModelIds: string[]
+    choice: { enabledModelIds: string[]; modelEfforts?: Record<string, string> }
   ): Promise<CodingAgentProviderSummary> {
     const preset = listAcpAgentPresets().find((entry) => entry.id === agent);
 
@@ -5200,15 +5211,24 @@ export class AgentService {
       throw new NakamaApiError("Coding agent not found.", 404);
     }
 
-    const enabled = record.models
-      .map((model) => model.id)
-      .filter((id) => enabledModelIds.includes(id));
+    const enabled = orderedCodingAgentModelIds(
+      record.models,
+      choice.enabledModelIds
+    );
 
     if (enabled.length === 0) {
       throw new NakamaApiError("Turn on at least one model.", 400);
     }
 
-    const updated = { ...record, enabledModelIds: enabled };
+    const updated = {
+      ...record,
+      enabledModelIds: enabled,
+      modelEfforts: sanitizeCodingAgentModelEfforts(
+        record.models,
+        choice.modelEfforts ?? record.modelEfforts
+      ),
+    };
+
     await saveCodingAgentProvider(agent, updated);
 
     return {
@@ -8493,6 +8513,16 @@ const agentJsonValueSchema = z.json();
 const agentJsonRecordSchema = z.record(z.string(), agentJsonValueSchema);
 
 type AgentJsonRecord = z.infer<typeof agentJsonRecordSchema>;
+
+/** The requested ids the agent lists, in request order, each once. */
+function orderedCodingAgentModelIds(
+  models: CodingAgentProviderSummary["models"],
+  requested: string[]
+): string[] {
+  return [...new Set(requested)].filter((id) =>
+    models.some((model) => model.id === id)
+  );
+}
 
 function acpOptionsForProfile(
   profile: StoredProfileRecord,

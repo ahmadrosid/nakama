@@ -25,13 +25,21 @@ const provider: CodingAgentProviderSummary = {
   createdAt: "2026-12-16T00:00:00.000Z",
   enabledModelIds: ["opus-5"],
   label: "Claude Code",
+  modelEfforts: { "opus-5": "high" },
   models: [
-    { id: "opus-5", name: "Opus 5" },
-    { id: "opus-4-8", name: "Opus 4.8" },
+    {
+      efforts: [
+        { id: "high", name: "High" },
+        { id: "max", name: "Max" },
+      ],
+      id: "opus-5",
+      name: "Opus 5",
+    },
+    { efforts: [], id: "opus-4-8", name: "Opus 4.8" },
   ],
 };
 
-test("Manage turns an older model on", async () => {
+test("Manage adds an older model to the picker", async () => {
   const update = spyOn(client, "updateCodingAgentProvider").mockResolvedValue({
     ...provider,
     enabledModelIds: ["opus-5", "opus-4-8"],
@@ -61,11 +69,19 @@ test("Manage turns an older model on", async () => {
       ?.click()
   );
 
-  const older = [...document.body.querySelectorAll("label")].find((label) =>
-    label.textContent?.includes("Opus 4.8")
+  await act(async () =>
+    document.body
+      .querySelector<HTMLButtonElement>('[aria-label="Add Opus 4.8"]')
+      ?.click()
   );
 
-  await act(async () => older?.querySelector("input")?.click());
+  // A model with no effort levels gets no effort menu.
+  expect(
+    document.body.querySelector('[aria-label^="Opus 4.8 effort"]')
+  ).toBeNull();
+  expect(
+    document.body.querySelector('[aria-label="Opus 5 effort: High"]')
+  ).not.toBeNull();
 
   const save = [...document.body.querySelectorAll("button")].find(
     (button) => button.textContent === "Save"
@@ -75,6 +91,7 @@ test("Manage turns an older model on", async () => {
 
   expect(update).toHaveBeenCalledWith("claude", {
     enabledModelIds: ["opus-5", "opus-4-8"],
+    modelEfforts: { "opus-5": "high" },
   });
 
   update.mockRestore();

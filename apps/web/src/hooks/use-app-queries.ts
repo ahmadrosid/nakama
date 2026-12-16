@@ -6,6 +6,7 @@ import type {
   TelegramPairingStartResponse,
   TelegramPairingStatusResponse,
   ThinkingEffort,
+  UpdateCodingAgentProviderRequest,
   UpdateDiscordSettingsRequest,
   UpdateEmailSettingsRequest,
   UpdateErrorTrackingSettingsRequest,
@@ -952,11 +953,9 @@ export function useUpdateCodingAgentProviderMutation() {
   return useMutation({
     mutationFn: ({
       agent,
-      enabledModelIds,
-    }: {
-      agent: CodingAgentId;
-      enabledModelIds: string[];
-    }) => client.updateCodingAgentProvider(agent, { enabledModelIds }),
+      ...request
+    }: UpdateCodingAgentProviderRequest & { agent: CodingAgentId }) =>
+      client.updateCodingAgentProvider(agent, request),
     onSuccess: async () => {
       await invalidateQueries(queryClient, queryKeys.codingAgentProviders);
     },

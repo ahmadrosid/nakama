@@ -20,6 +20,7 @@ import {
   type ChatgptOAuthCredentials,
   CODING_AGENT_IDS,
   type CodingAgentId,
+  type CodingAgentModel,
   type CustomModelEntry,
   type OpenRouterRoutingSettings,
   type ProviderChatOptions,
@@ -694,14 +695,55 @@ const CODING_AGENT_SECTION_PREFIX = "coding_agent.";
 export interface CodingAgentProviderRecord {
   agent: CodingAgentId;
   createdAt: string;
-  /** The models the picker shows. The rest stay off until an admin turns them on. */
+  /** The models the picker shows, in picker order. The rest stay off until an admin turns them on. */
   enabledModelIds: string[];
-  models: Array<{ id: string; name: string }>;
+  /** The effort each model starts with, by model id. */
+  modelEfforts: Record<string, string>;
+  models: CodingAgentModel[];
 }
 
 const codingAgentModelsSchema = z.array(
-  z.object({ id: z.string().min(1), name: z.string().min(1) })
+  z.object({
+    efforts: z
+      .array(z.object({ id: z.string().min(1), name: z.string().min(1) }))
+      .default([]),
+    id: z.string().min(1),
+    name: z.string().min(1),
+  })
 );
+
+const codingAgentEffortsSchema = z.record(z.string(), z.string().min(1));
+
+/** High for each model that offers it; a model without it keeps the agent's own default. */
+export function defaultCodingAgentModelEfforts(
+  models: CodingAgentModel[]
+): Record<string, string> {
+  return Object.fromEntries(
+    models.flatMap((model) =>
+      model.efforts.some((effort) => effort.id === "high")
+        ? [[model.id, "high"]]
+        : []
+    )
+  );
+}
+
+/** Only efforts the model offers; the rest fall back to the defaults. */
+export function sanitizeCodingAgentModelEfforts(
+  models: CodingAgentModel[],
+  efforts: Record<string, string>
+): Record<string, string> {
+  const defaults = defaultCodingAgentModelEfforts(models);
+
+  return Object.fromEntries(
+    models.flatMap((model) => {
+      const effort = efforts[model.id] ?? defaults[model.id];
+
+      return effort && model.efforts.some((entry) => entry.id === effort)
+        ? [[model.id, effort]]
+        : [];
+    })
+  );
+}
 
 const codingAgentEnabledSchema = z.array(z.string().min(1));
 
@@ -711,7 +753,7 @@ const codingAgentEnabledSchema = z.array(z.string().min(1));
  * order is kept.
  */
 export function latestCodingAgentModelIds(
-  models: CodingAgentProviderRecord["models"]
+  models: Array<{ id: string; name: string }>
 ): string[] {
   const newest = new Map<string, { id: string; version: number[] }>();
   const latest = new Set<string>();
@@ -738,9 +780,7 @@ export function latestCodingAgentModelIds(
     latest.add(entry.id);
   }
 
-  return models
-    .filter((model) => latest.has(model.id))
-    .map((model) => model.id);
+  return models.flatMap((model) => (latest.has(model.id) ? [model.id] : []));
 }
 
 function compareVersionParts(left: number[], right: number[]): number {
@@ -794,6 +834,10 @@ export async function loadCodingAgentProviders(): Promise<
       createdAt: values.created_at ?? "",
       enabledModelIds:
         enabled.length > 0 ? enabled : latestCodingAgentModelIds(models),
+      modelEfforts: sanitizeCodingAgentModelEfforts(
+        models,
+        parseJsonValue(values.efforts_json, codingAgentEffortsSchema) ?? {}
+      ),
       models,
     });
   }
@@ -817,6 +861,7 @@ export function saveCodingAgentProvider(
     if (record) {
       parsed.sections[sectionName] = {
         created_at: record.createdAt,
+        efforts_json: JSON.stringify(record.modelEfforts),
         enabled_json: JSON.stringify(record.enabledModelIds),
         models_json: JSON.stringify(record.models),
       };

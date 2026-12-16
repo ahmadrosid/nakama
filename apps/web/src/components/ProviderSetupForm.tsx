@@ -81,6 +81,8 @@ interface CodingAgentChoice {
   onSubmit: () => Promise<void>;
   options: Array<{ id: CodingAgentId; label: string }>;
   selected: CodingAgentId | null;
+  /** A short count beside the footer buttons, such as "5 of 14 models on". */
+  summary: string | null;
 }
 
 /** The form for a caller that owns its state, such as a dialog that asks before it drops typed work. */
@@ -166,6 +168,7 @@ export function ProviderSetupFormBody({
             onCancel={onCancel}
             primary
             submitLabel={submitLabel}
+            summary={codingAgent.summary}
           />
         </>
       ) : (

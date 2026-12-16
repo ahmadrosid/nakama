@@ -84,9 +84,14 @@ describe("readAcpAgentModels", () => {
       process.cwd()
     );
 
+    const efforts = [
+      { id: "low", name: "Low" },
+      { id: "high", name: "High" },
+    ];
+
     expect(models).toEqual([
-      { id: "fake-fast", name: "Fast" },
-      { id: "fake-smart", name: "Smart" },
+      { efforts, id: "fake-fast", name: "Fast" },
+      { efforts, id: "fake-smart", name: "Smart" },
     ]);
   });
 

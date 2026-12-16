@@ -263,8 +263,11 @@ export function useProfilesPage() {
           acpAgentKey: acpAgentSettingsKey(provider.acpAgent),
           // Older models stay off until an admin turns them on in AI providers.
           enabledModelIds: new Set(provider.enabledModelIds),
-          models: provider.models
-            .filter((model) => provider.enabledModelIds.includes(model.id))
+          // In the order the admin sorted them in AI providers.
+          models: provider.enabledModelIds
+            .flatMap(
+              (id) => provider.models.find((model) => model.id === id) ?? []
+            )
             .map((model) => ({
               id: model.id,
               name: model.name,
@@ -687,8 +690,26 @@ export function useProfilesPage() {
         const { settings } = await client.getProfileAcpSettings(selectedId);
         const model = settings.find((setting) => setting.category === "model");
 
-        if (model) {
-          await client.setProfileAcpSetting(selectedId, model.id, modelId);
+        const afterModel = model
+          ? await client.setProfileAcpSetting(selectedId, model.id, modelId)
+          : { settings };
+
+        // Then the effort set for this model in AI providers, if the agent offers it.
+        const effort = provider.modelEfforts[modelId];
+
+        const effortSetting = afterModel.settings.find(
+          (setting) => setting.category === "thought_level"
+        );
+
+        if (
+          effort &&
+          effortSetting?.options.some((option) => option.value === effort)
+        ) {
+          await client.setProfileAcpSetting(
+            selectedId,
+            effortSetting.id,
+            effort
+          );
         }
 
         await queryClient.invalidateQueries({
