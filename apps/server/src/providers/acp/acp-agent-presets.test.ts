@@ -11,6 +11,7 @@ import { dirname, join } from "node:path";
 import {
   CLAUDE_NOT_INSTALLED_MESSAGE,
   CODEX_NOT_INSTALLED_MESSAGE,
+  isAcpAgentInstalled,
   listAcpAgentPresets,
   resolveAcpAgentLaunch,
 } from "./acp-agent-presets";
@@ -350,4 +351,52 @@ describe("ACP agent launch", () => {
       ).toThrow();
     }
   );
+});
+
+describe("ACP agent installed check", () => {
+  test("a cloud server without the Codex binary does not have Codex", () => {
+    const linux = { arch: "x64", env: cleanEnv(), platform: "linux" } as const;
+
+    expect(isAcpAgentInstalled(codexInstall({ binary: false }), linux)).toBe(
+      false
+    );
+    expect(isAcpAgentInstalled(codexInstall({ binary: true }), linux)).toBe(
+      true
+    );
+  });
+
+  test("a cloud server without the Claude binary does not have Claude Code", () => {
+    const linux = { arch: "x64", env: cleanEnv(), platform: "linux" } as const;
+
+    expect(isAcpAgentInstalled(claudeInstall({ binary: false }), linux)).toBe(
+      false
+    );
+    expect(isAcpAgentInstalled(claudeInstall({ binary: true }), linux)).toBe(
+      true
+    );
+  });
+
+  test.skipIf(process.platform === "win32")(
+    "OpenCode counts only when the server finds its binary",
+    () => {
+      expect(
+        isAcpAgentInstalled(OPENCODE, { env: cleanEnv(), platform: "linux" })
+      ).toBe(false);
+      expect(
+        isAcpAgentInstalled(OPENCODE, {
+          env: cleanEnv({ PATH: binFolder("opencode") }),
+          platform: "linux",
+        })
+      ).toBe(true);
+    }
+  );
+
+  test("a bare command that is not on PATH is not installed", () => {
+    expect(
+      isAcpAgentInstalled(
+        { args: [], command: "gemini" },
+        { env: cleanEnv(), platform: "linux" }
+      )
+    ).toBe(false);
+  });
 });

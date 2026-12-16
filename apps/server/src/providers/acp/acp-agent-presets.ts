@@ -415,3 +415,24 @@ export function resolveAcpAgentLaunch(
 
   return { args: agent.args, command: found, shell: false, ...hostBinary };
 }
+
+/**
+ * Whether this server can start the agent: its binary is bundled, set by env,
+ * or found on PATH. A cloud install without the CLI answers false.
+ */
+export function isAcpAgentInstalled(
+  agent: AcpAgentConfig,
+  options: AcpAgentLaunchOptions = {}
+): boolean {
+  let launch: AcpAgentLaunchCommand;
+
+  try {
+    launch = resolveAcpAgentLaunch(agent, options);
+  } catch {
+    // resolveAcpAgentLaunch throws only when the binary is missing.
+    return false;
+  }
+
+  // A bare command that was not found comes back unchanged and fails to spawn.
+  return launch.shell || !isBareCommand(launch.command);
+}
