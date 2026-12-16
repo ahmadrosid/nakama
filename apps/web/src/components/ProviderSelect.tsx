@@ -124,10 +124,7 @@ export function ProviderSelect({
           <CommandList className="max-h-72 p-1">
             <CommandEmpty>No provider found.</CommandEmpty>
             {codingAgents?.length ? (
-              <CommandGroup
-                className="p-1"
-                heading="Coding agent on your computer"
-              >
+              <CommandGroup className="p-1" heading="On your computer">
                 {codingAgents.map((agent) => (
                   <CommandItem
                     data-checked={
