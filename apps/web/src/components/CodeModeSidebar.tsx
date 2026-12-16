@@ -18,6 +18,10 @@ import { type ReactElement, useEffect, useRef } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { AddProjectButton } from "@/components/CodeModeAddProject";
 import { CodeModeProjectMenu } from "@/components/CodeModeProjectMenu";
+import {
+  CodeModeSessionSwitcher,
+  codeSessionTitle,
+} from "@/components/CodeModeSessionSwitcher";
 import { SidebarUserMenu } from "@/components/SidebarUserMenu";
 import { useTheme } from "@/context/use-theme";
 import { useSidebarCollapsed } from "@/hooks/use-sidebar-collapsed";
@@ -117,7 +121,7 @@ function CodeSessionList({ projectPath }: { projectPath: string }) {
               )}
               to={href}
             >
-              {session.title || session.preview || "New session"}
+              {codeSessionTitle(session)}
             </Link>
           </li>
         );
@@ -294,8 +298,12 @@ export function CodeModeSidebar() {
   const tooltipSide = collapsed ? "right" : "top";
 
   const newSession = (
-    <IconAction label="New session" side={tooltipSide}>
+    <IconAction
+      label={`New session (${isMacPlatform() ? "⌘N" : "Ctrl+N"})`}
+      side={tooltipSide}
+    >
       <Button
+        aria-keyshortcuts={isMacPlatform() ? "Meta+N" : "Control+N"}
         aria-label="New session"
         className="text-muted-foreground hover:text-foreground"
         nativeButton={false}
@@ -318,6 +326,7 @@ export function CodeModeSidebar() {
       className="sidebar-shell sidebar-shell--wide flex h-full shrink-0 flex-col overflow-hidden border-border/50 border-r"
       data-collapsed={collapsed || undefined}
     >
+      <CodeModeSessionSwitcher projectPath={active?.absolutePath ?? null} />
       <div className="app-shell-header">
         {collapsed ? (
           <Button

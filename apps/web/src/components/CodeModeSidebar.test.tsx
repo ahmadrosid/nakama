@@ -16,7 +16,7 @@ import {
 } from "@/context/auth-context-shared";
 import { ThemeProvider } from "@/context/theme-context";
 import { client } from "@/lib/client";
-import { selectCodeProject } from "@/lib/code-mode";
+import { isMacPlatform, selectCodeProject } from "@/lib/code-mode";
 
 const cleanups: Array<() => Promise<void>> = [];
 
@@ -252,4 +252,120 @@ test("switching the mode stays on a page both modes have", async () => {
 
   await pick("Agent mode");
   expect(path()).toBe("/automations");
+});
+
+async function press(
+  key: string,
+  modifiers: KeyboardEventInit = {},
+  type: "keydown" | "keyup" = "keydown"
+) {
+  await act(async () => {
+    window.dispatchEvent(
+      new window.KeyboardEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        key,
+        ...modifiers,
+      })
+    );
+  });
+}
+
+const releaseCtrl = () => press("Control", {}, "keyup");
+
+/** The chat the open switcher points at. */
+const picked = () =>
+  document.querySelector('[aria-label="Switch session"] [aria-current]')
+    ?.textContent;
+
+async function renderChat() {
+  const page = await renderAt("/chat/p1/s2");
+
+  await waitFor(() => page.container.querySelector('a[href="/chat/p1/s3"]'));
+
+  return page;
+}
+
+test("Ctrl+Tab moves through the chats, and letting go of Ctrl opens the picked one", async () => {
+  const { path } = await renderChat();
+
+  await press("Tab", { ctrlKey: true });
+  expect(picked()).toBe("s3");
+
+  await press("Tab", { ctrlKey: true });
+  expect(picked()).toBe("s1");
+
+  await press("Tab", { ctrlKey: true, shiftKey: true });
+  expect(picked()).toBe("s3");
+  // No chat loads on the way.
+  expect(path()).toBe("/chat/p1/s2");
+
+  await releaseCtrl();
+  expect(path()).toBe("/chat/p1/s3");
+  expect(picked()).toBeUndefined();
+});
+
+test("with both Ctrl keys down, the first one up keeps the switcher open", async () => {
+  const { path } = await renderChat();
+
+  await press("Tab", { ctrlKey: true });
+  await press("Control", { ctrlKey: true }, "keyup");
+  expect(picked()).toBe("s3");
+  expect(path()).toBe("/chat/p1/s2");
+});
+
+test("a picked chat that left the list does not open", async () => {
+  const { path, queryClient } = await renderChat();
+
+  await press("Tab", { ctrlKey: true });
+  expect(picked()).toBe("s3");
+
+  await act(async () => {
+    queryClient.setQueriesData(
+      { queryKey: ["codeSessions"] },
+      { nextCursor: null, sessions: [{ id: "s2", profileId: "p1" }] }
+    );
+    await Bun.sleep(5);
+  });
+  expect(picked()).toBeUndefined();
+
+  await releaseCtrl();
+  expect(path()).toBe("/chat/p1/s2");
+});
+
+test("Enter opens the picked chat before Ctrl is released", async () => {
+  const { path } = await renderChat();
+
+  await press("Tab", { ctrlKey: true });
+  await press("Enter", { ctrlKey: true });
+  expect(path()).toBe("/chat/p1/s3");
+  expect(picked()).toBeUndefined();
+});
+
+test("Esc and leaving the window close the switcher and keep the chat", async () => {
+  const { path } = await renderChat();
+
+  await press("Tab", { ctrlKey: true });
+  await press("Escape", { ctrlKey: true });
+  expect(picked()).toBeUndefined();
+
+  await press("Tab", { ctrlKey: true });
+  await act(async () => {
+    window.dispatchEvent(new window.Event("blur"));
+  });
+  expect(picked()).toBeUndefined();
+
+  await releaseCtrl();
+  expect(path()).toBe("/chat/p1/s2");
+});
+
+test("the new session shortcut leaves the chat, and Ctrl+Tab starts at the first one", async () => {
+  const { path } = await renderChat();
+
+  await press("n", isMacPlatform() ? { metaKey: true } : { ctrlKey: true });
+  expect(path()).toBe("/chat");
+
+  await press("Tab", { ctrlKey: true });
+  await releaseCtrl();
+  expect(path()).toBe("/chat/p1/s1");
 });
