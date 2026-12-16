@@ -1,4 +1,3 @@
-import type { SessionSummary } from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nakama/ui/tooltip";
 import { cn } from "@nakama/ui/utils";
@@ -6,7 +5,6 @@ import { useQuery } from "@tanstack/react-query";
 import {
   ArrowLeft01Icon,
   ArrowRight01Icon,
-  ArrowTurnBackwardIcon,
   CommandIcon,
   FilterHorizontalIcon,
   Message01Icon,
@@ -16,17 +14,14 @@ import {
   SidebarLeftIcon,
   SourceCodeIcon,
 } from "hugeicons-react";
-import {
-  type ReactElement,
-  useEffect,
-  useEffectEvent,
-  useRef,
-  useState,
-} from "react";
-import { createPortal } from "react-dom";
+import { type ReactElement, useEffect, useRef } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { AddProjectButton } from "@/components/CodeModeAddProject";
 import { CodeModeProjectMenu } from "@/components/CodeModeProjectMenu";
+import {
+  CodeModeSessionSwitcher,
+  codeSessionTitle,
+} from "@/components/CodeModeSessionSwitcher";
 import { SidebarUserMenu } from "@/components/SidebarUserMenu";
 import { useTheme } from "@/context/use-theme";
 import { useSidebarCollapsed } from "@/hooks/use-sidebar-collapsed";
@@ -34,7 +29,6 @@ import { buildChatPath } from "@/lib/chat-history";
 import { client, formatError } from "@/lib/client";
 import {
   isMacPlatform,
-  isPrimaryKey,
   MODE_SHORTCUT_KEYS,
   useAppMode,
   useSelectedCodeProject,
@@ -169,12 +163,20 @@ function ModeShortcutKeys({ mode }: { mode: "agent" | "code" }) {
   );
 }
 
-/** Switches the sidebar between agent and code mode. */
-export function ModeSwitch() {
+/**
+ * Switches the sidebar between agent and code mode. `vertical` is for the
+ * collapsed sidebar, which is too narrow for both buttons in a row.
+ */
+export function ModeSwitch({ vertical = false }: { vertical?: boolean }) {
   const { mode, setMode } = useAppMode();
 
   return (
-    <div className="flex shrink-0 gap-0.5 rounded-lg bg-muted p-0.5">
+    <div
+      className={cn(
+        "flex shrink-0 gap-0.5 rounded-lg bg-muted p-0.5",
+        vertical && "flex-col"
+      )}
+    >
       {MODES.map((option) => {
         const active = option.mode === mode;
 
@@ -188,6 +190,7 @@ export function ModeSwitch() {
                   aria-pressed={active}
                   className={cn(
                     "flex h-6 w-7 items-center justify-center rounded-md transition-colors",
+                    vertical && "h-7",
                     active
                       ? "bg-background text-foreground shadow"
                       : "text-muted-foreground hover:text-foreground"
@@ -203,7 +206,10 @@ export function ModeSwitch() {
                 </button>
               }
             />
-            <TooltipContent side="bottom" sideOffset={6}>
+            <TooltipContent
+              side={vertical ? "right" : "bottom"}
+              sideOffset={vertical ? 8 : 6}
+            >
               {option.label}
               {active ? null : <ModeShortcutKeys mode={option.mode} />}
             </TooltipContent>
@@ -231,175 +237,6 @@ function IconAction({
         {label}
       </TooltipContent>
     </Tooltip>
-  );
-}
-
-function codeSessionTitle(session: SessionSummary) {
-  return session.title || session.preview || "New session";
-}
-
-function isSwitchKey(event: KeyboardEvent) {
-  return (
-    event.key === "Tab" && event.ctrlKey && !event.altKey && !event.metaKey
-  );
-}
-
-function isNewSessionKey(event: KeyboardEvent) {
-  return (
-    isPrimaryKey(event) &&
-    !event.altKey &&
-    !event.shiftKey &&
-    event.key.toLowerCase() === "n"
-  );
-}
-
-/** The path `step` places after `from`, or the first or last one. */
-function stepPath(paths: string[], from: string, step: 1 | -1) {
-  const index = paths.indexOf(from);
-
-  return index === -1
-    ? paths.at(step === 1 ? 0 : -1)
-    : paths[(index + step + paths.length) % paths.length];
-}
-
-function scrollToPicked(row: HTMLLIElement | null) {
-  row?.scrollIntoView({ block: "nearest" });
-}
-
-/**
- * Session shortcuts of Code mode. Cmd+N (Ctrl+N off a Mac) starts a session.
- * Ctrl+Tab shows the project's chats, in the sidebar's order: Tab and
- * Shift+Tab move, letting go of Ctrl or Enter opens the picked chat, Esc cancels.
- */
-function CodeModeSessionSwitcher({
-  projectPath,
-}: {
-  projectPath: string | null;
-}) {
-  const { pathname } = useLocation();
-  const navigate = useNavigate();
-  // The picked chat's path while the switcher is open.
-  const [picked, setPicked] = useState<string | null>(null);
-
-  // The sidebar's list is not on screen while the sidebar is collapsed.
-  const { data } = useQuery({
-    enabled: projectPath !== null,
-    queryFn: () => client.listCodeSessions(projectPath ?? ""),
-    queryKey: queryKeys.codeSessions(projectPath ?? ""),
-  });
-
-  const chats = (data?.sessions ?? []).map((session) => ({
-    path: buildChatPath(session.profileId, session.id),
-    title: codeSessionTitle(session),
-  }));
-
-  // Empty too when a refresh took the picked chat off the list.
-  const pickedChat = chats.find((chat) => chat.path === picked);
-
-  const open = (path: string | undefined) => {
-    setPicked(null);
-
-    if (path && path !== pathname) {
-      navigate(path);
-    }
-  };
-
-  const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
-    const active = pickedChat?.path ?? null;
-
-    // Ctrl went up where the window did not see it, such as in an iframe.
-    if (active && !event.ctrlKey) {
-      setPicked(null);
-
-      return;
-    }
-
-    if (isSwitchKey(event)) {
-      const paths = chats.map((chat) => chat.path);
-      const step = event.shiftKey ? -1 : 1;
-
-      setPicked(stepPath(paths, active ?? pathname, step) ?? null);
-    } else if (isNewSessionKey(event)) {
-      open(PAGE_PATHS.chat);
-    } else if (event.key === "Enter" && active) {
-      open(active);
-    } else if (event.key === "Escape" && active) {
-      setPicked(null);
-    } else {
-      return;
-    }
-
-    // Capture phase, so it works while the terminal has the keys.
-    event.preventDefault();
-    event.stopPropagation();
-  });
-
-  const onKeyUp = useEffectEvent((event: KeyboardEvent) => {
-    // With both Ctrl keys down, the first one up still leaves ctrlKey set.
-    if (event.key === "Control" && !event.ctrlKey && picked) {
-      open(pickedChat?.path);
-    }
-  });
-
-  useEffect(() => {
-    const down = (event: KeyboardEvent) => onKeyDown(event);
-    const up = (event: KeyboardEvent) => onKeyUp(event);
-    // Another app gets the key-up, so leaving the window cancels.
-    const cancel = () => setPicked(null);
-
-    window.addEventListener("keydown", down, true);
-    window.addEventListener("keyup", up, true);
-    window.addEventListener("blur", cancel);
-
-    return () => {
-      window.removeEventListener("keydown", down, true);
-      window.removeEventListener("keyup", up, true);
-      window.removeEventListener("blur", cancel);
-    };
-  }, []);
-
-  // Not a Dialog: that takes the focus, and the composer or the terminal must
-  // still have it after Esc.
-  const popup = pickedChat ? (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 px-4 pt-[22vh]">
-      <ul
-        aria-label="Switch session"
-        className="max-h-[60vh] w-full max-w-160 overflow-y-auto rounded-2xl border border-border bg-popover p-2.5 text-popover-foreground shadow-2xl"
-      >
-        {chats.map((chat) => {
-          const current = chat.path === picked;
-
-          return (
-            <li
-              aria-current={current ? "true" : undefined}
-              className={cn(
-                "flex h-9 items-center gap-2.5 rounded-lg px-3 text-sm",
-                current && "bg-foreground/10"
-              )}
-              key={chat.path}
-              ref={current ? scrollToPicked : undefined}
-            >
-              <SourceCodeIcon aria-hidden className="size-4 shrink-0" />
-              <span className="min-w-0 flex-1 truncate">{chat.title}</span>
-              {current ? (
-                <span className="-mr-1 flex size-6 shrink-0 items-center justify-center rounded-md bg-foreground text-background">
-                  <ArrowTurnBackwardIcon aria-hidden className="size-3.5" />
-                </span>
-              ) : null}
-            </li>
-          );
-        })}
-      </ul>
-    </div>
-  ) : null;
-
-  return (
-    <>
-      {popup ? createPortal(popup, document.body) : null}
-      <span aria-live="polite" className="sr-only">
-        {pickedChat?.title}
-      </span>
-    </>
   );
 }
 
@@ -456,20 +293,45 @@ function useLeaveChatOnProjectChange(
   }, [loading, navigate, pathname, projectPath]);
 }
 
+function CollapseButton({ onClick }: { onClick: () => void }) {
+  return (
+    <Button
+      aria-label="Collapse sidebar"
+      className="-mr-1 shrink-0 bg-muted text-muted-foreground hover:text-foreground"
+      onClick={onClick}
+      size="icon-sm"
+      title="Collapse sidebar"
+      type="button"
+      variant="ghost"
+    >
+      <SidebarLeftIcon aria-hidden className="size-4" strokeWidth={1.75} />
+    </Button>
+  );
+}
+
 /**
  * Code mode sidebar. It has no organization switcher or rail: code work is
  * local, and the header picks the project.
  */
-export function CodeModeSidebar() {
+export function CodeModeSidebar({
+  variant = "shell",
+}: {
+  /** `drawer` is the copy inside MobileNavDrawer, as in AppSidebar. */
+  variant?: "drawer" | "shell";
+}) {
   const location = useLocation();
   const page = pageIdFromPath(location.pathname);
   const { resolvedTheme } = useTheme();
+
   // Same stored state and Ctrl/Cmd+B shortcut as the agent sidebar.
-  const { collapsed, toggle } = useSidebarCollapsed({ shortcut: true });
+  const { collapsed: shellCollapsed, toggle } = useSidebarCollapsed({
+    shortcut: variant === "shell",
+  });
+
+  const collapsed = variant === "shell" && shellCollapsed;
   const { active, failed, loading, projects } = useCodeProjects();
 
   useLeaveChatOnProjectChange(active?.path ?? null, loading);
-
   const tooltipSide = collapsed ? "right" : "top";
 
   const newSession = (
@@ -498,10 +360,16 @@ export function CodeModeSidebar() {
   return (
     <aside
       aria-label="Code navigation"
-      className="sidebar-shell sidebar-shell--wide flex h-full shrink-0 flex-col overflow-hidden border-border/50 border-r"
+      className={cn(
+        "sidebar-shell flex h-full shrink-0 flex-col overflow-hidden border-border/50 border-r",
+        variant === "drawer" ? "w-full border-r-0" : "sidebar-shell--wide"
+      )}
       data-collapsed={collapsed || undefined}
     >
-      <CodeModeSessionSwitcher projectPath={active?.absolutePath ?? null} />
+      {/* The drawer copy mounts beside the shell one: one set of keys only. */}
+      {variant === "shell" ? (
+        <CodeModeSessionSwitcher projectPath={active?.absolutePath ?? null} />
+      ) : null}
       <div className="app-shell-header">
         {collapsed ? (
           <Button
@@ -528,27 +396,16 @@ export function CodeModeSidebar() {
               projects={projects}
             />
             <ModeSwitch />
-            <Button
-              aria-label="Collapse sidebar"
-              className="-mr-1 shrink-0 bg-muted text-muted-foreground hover:text-foreground"
-              onClick={toggle}
-              size="icon-sm"
-              title="Collapse sidebar"
-              type="button"
-              variant="ghost"
-            >
-              <SidebarLeftIcon
-                aria-hidden
-                className="size-4"
-                strokeWidth={1.75}
-              />
-            </Button>
+            {variant === "shell" ? <CollapseButton onClick={toggle} /> : null}
           </>
         )}
       </div>
       <nav className="flex min-h-0 flex-1 flex-col">
         {collapsed ? (
-          newSession
+          <>
+            <ModeSwitch vertical />
+            {newSession}
+          </>
         ) : (
           <>
             {/* Search and filter are not built yet, so they stay off. */}
