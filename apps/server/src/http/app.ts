@@ -31,7 +31,6 @@ import { registerAuthRoutes } from "./routes/auth";
 import { registerAutomationWorkerSettingsRoutes } from "./routes/automation-worker-settings";
 import { registerAutomationRoutes } from "./routes/automations";
 import { registerCodeSessionRoutes } from "./routes/code-sessions";
-import { registerCodingHarnessSettingsRoutes } from "./routes/coding-harnesses";
 import {
   registerComposioOAuthRoutes,
   registerComposioRoutes,
@@ -503,7 +502,6 @@ export function createHonoApp(options: ServerOptions) {
   registerNotificationDestinationRoutes(app, options);
   registerWebPushRoutes(app);
   registerAutomationWorkerSettingsRoutes(app, options);
-  registerCodingHarnessSettingsRoutes(app, options);
   registerGithubRepositoryRoutes(app);
   registerCodeSessionRoutes(app, options);
   registerGithubPullRequestRoutes(app);

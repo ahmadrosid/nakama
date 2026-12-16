@@ -27,7 +27,7 @@ The CLI then:
 
 Use `--profile` to choose a profile by ID, exact name, unique partial name, or number from the sorted picker. If you don't pass one, the CLI reuses the saved profile, then Super Nakama, then prompts you to pick from the sorted list, where an empty answer selects the organization default. Use `--org` to choose an organization by ID or slug.
 
-When the CLI connects to a local server, coding-agent and shell work use the directory where you launched the CLI. Run the command from the project directory when you want an agent to work in that checkout. Remote server sessions stay in the server's profile workspace.
+When the CLI connects to a local server, shell work uses the directory where you launched the CLI. Run the command from the project directory when you want an agent to work in that checkout. Remote server sessions stay in the server's profile workspace.
 
 If the local server has no provider configured yet, chat runs in offline mode until you finish [First-time setup](/first-time-setup).
 
@@ -100,5 +100,5 @@ Workers reload from disk on the next request. Restart platform workers if anythi
 ## Next steps
 
 - [Quickstart](/quickstart) — install and open the dashboard
-- [Coding agent](/coding-agent) — Codex, Claude Code, OpenCode, pi, or Cursor Agent from chat
+- [ACP agents](/acp-agents) — Claude Code, Codex, or OpenCode as the agent's model
 - [Telegram](/telegram) — add a messaging channel

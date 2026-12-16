@@ -10,7 +10,6 @@ import type {
   ChatgptOAuthDeviceCompleteResponse,
   ChatgptOAuthDeviceStartResponse,
   CheckProviderResponse,
-  CodingHarnessSettingsResponse,
   ConfigureProviderRequest,
   ConfigureProviderResponse,
   CreateProviderRequest,
@@ -78,24 +77,6 @@ export class SystemClient extends CodeClient {
         body: JSON.stringify({
           pollIntervalMinutes,
         } satisfies UpdateAutomationWorkerSettingsRequest),
-        method: "PUT",
-      }
-    );
-  }
-
-  async getCodingHarnessSettings(): Promise<CodingHarnessSettingsResponse> {
-    return this.request<CodingHarnessSettingsResponse>(
-      "/v1/settings/coding-harnesses"
-    );
-  }
-
-  async setCodingHarnessSettings(
-    providerPassthroughEnabled: boolean
-  ): Promise<CodingHarnessSettingsResponse> {
-    return this.request<CodingHarnessSettingsResponse>(
-      "/v1/settings/coding-harnesses",
-      {
-        body: JSON.stringify({ providerPassthroughEnabled }),
         method: "PUT",
       }
     );

@@ -760,44 +760,6 @@ describe("profile service assignSkill", () => {
     }
   });
 
-  test("assigns coding-agent without requiring a ready coding harness", async () => {
-    tempConfigDir = await mkdtemp(
-      path.join(os.tmpdir(), "nakama-profile-assign-skill-")
-    );
-    process.env.NAKAMA_CONFIG_DIR = tempConfigDir;
-    process.env.PATH = tempConfigDir;
-    process.env.NAKAMA_DISABLE_FIX_PATH = "1";
-
-    const db = createInMemoryDatabaseAdapter();
-    await ensureBuiltinToolDefinitions(db);
-    const now = new Date().toISOString();
-    await db.upsertSkill({
-      createdAt: now,
-      createdBy: "bundled",
-      description: "Delegate coding work",
-      disableModelInvocation: false,
-      enabled: true,
-      hasTool: false,
-      id: "skill_coding_delegation",
-      name: "coding-agent",
-      sourcePath: "/tmp/coding-agent",
-      updatedAt: now,
-    });
-
-    const service = new ProfileService(db);
-    const created = await service.createProfile(ORG_ID, { name: "Worker Bot" });
-
-    const updated = await service.assignSkill(ORG_ID, created.profile.id, {
-      skillId: "skill_coding_delegation",
-    });
-
-    expect(
-      updated.profile.skills.some(
-        (skill) => skill.id === "skill_coding_delegation"
-      )
-    ).toBe(true);
-  });
-
   test("rejects another organization's skill and allows a shared skill", async () => {
     tempConfigDir = await mkdtemp(
       path.join(os.tmpdir(), "nakama-profile-skill-scope-")

@@ -1,13 +1,6 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import {
-  mkdir,
-  readdir,
-  realpath,
-  stat,
-  unlink,
-  writeFile,
-} from "node:fs/promises";
+import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import {
@@ -15,12 +8,12 @@ import {
   getProfileSoulDir,
   getUserConfigDir,
   guardFilePath,
+  isSecretEnvKey,
   resolveWithRealpath,
   type ToolContext,
   type ToolDefinition,
 } from "@nakama/core";
 import { getToolExecutionEnv } from "../lib/ensure-process-path";
-import { mergeCodingAgentSpawnEnv } from "../services/coding-agent-spawn-env";
 import { killProcessTree } from "../services/custom-tool-subprocess";
 import {
   isTenantBashEnabled,
@@ -28,10 +21,6 @@ import {
   TENANT_BASH_DISABLED,
 } from "./bash-config";
 import { remoteBashDescription, runRemoteBash } from "./bash-remote";
-import {
-  commandLooksLikeCursorAgent,
-  formatCodingAgentBashStdout,
-} from "./cursor-agent-output";
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 
@@ -41,14 +30,7 @@ const MAX_OUTPUT_CHARS = 32_000;
 
 const EXIT_STDIO_GRACE_MS = 100;
 
-/** In-memory capture for coding-agent runs before summarize / keep-tail. */
-const CODING_AGENT_MAX_CAPTURE_CHARS = 5_000_000;
-
-/** Keep the newest N coding-agent logs; prune the rest after each write. */
-const CODING_AGENT_LOG_RETENTION = 10;
-
 export interface BashInput {
-  codingAgent?: boolean;
   command: string;
   cwd?: string;
   env?: Record<string, string>;
@@ -67,9 +49,7 @@ interface BashRunOptions {
 }
 
 interface ShellRunOptions {
-  codingAgentMode: boolean;
   signal?: AbortSignal;
-  workspaceRoot: string;
 }
 
 const BASH_TOOL_DESCRIPTION_BASE =
@@ -89,11 +69,6 @@ export const bashTool: ToolDefinition<BashInput, BashOutput> = {
   parameters: {
     additionalProperties: false,
     properties: {
-      codingAgent: {
-        description:
-          "When true, Nakama merges coding-agent spawn env (provider passthrough) for this command.",
-        type: "boolean",
-      },
       command: { description: "Shell command to run.", type: "string" },
       cwd: {
         description:
@@ -165,13 +140,9 @@ export async function runBash(
     throw new Error("command is required.");
   }
 
-  const codingAgentMode =
-    input.codingAgent === true || commandLooksLikeCursorAgent(command);
-
   // The CLI channel stays on host bash: it is the operator's own terminal.
   if (!runsLocally(context) && resolveBashBackend() === "remote") {
     return runRemoteBash({
-      codingAgent: codingAgentMode,
       command,
       cwd: input.cwd,
       env: input.env,
@@ -182,10 +153,9 @@ export async function runBash(
     });
   }
 
-  const codingWorkspace =
-    runsLocally(context) || codingAgentMode
-      ? context.codingWorkspaceRoot
-      : undefined;
+  const codingWorkspace = runsLocally(context)
+    ? context.codingWorkspaceRoot
+    : undefined;
 
   const workspaceRoot = await resolveWorkspaceRoot(
     options.workspaceRoot ??
@@ -216,9 +186,7 @@ export async function runBash(
   );
 
   return runShellCommand(command, cwd, timeoutMs, env, {
-    codingAgentMode,
     signal: context.signal,
-    workspaceRoot,
   });
 }
 
@@ -293,6 +261,49 @@ interface GateState {
 }
 
 /**
+ * Env keys that run code before the spawned command does, so a caller that can
+ * name one owns the process: `bash -lc` sources BASH_ENV, the loader reads
+ * the LD_ and DYLD_ preload keys, node reads NODE_OPTIONS (--require), python
+ * reads the PYTHON keys (sitecustomize), and BASH_FUNC_ smuggles in shell
+ * functions. The bash tool takes this map straight from the model, so the
+ * filter is always on. Bare `ENV` is left alone: bash only sources it in posix
+ * mode, and it is a common application setting.
+ */
+const HIJACKING_ENV_KEY =
+  /^(BASH_ENV|IFS|PS4|SHELLOPTS|BASHOPTS|NODE_OPTIONS|BASH_FUNC_.*|LD_.*|DYLD_.*|PYTHON.*)$/;
+
+/** The server env without its secrets, plus the model's env without hijacking or secret keys. */
+function mergeBashSpawnEnv(
+  baseEnv: NodeJS.ProcessEnv,
+  spawnEnv: Record<string, string>
+) {
+  const merged: Record<string, string> = {};
+
+  for (const [key, value] of Object.entries(baseEnv)) {
+    if (value !== undefined && !isSecretEnvKey(key)) {
+      merged[key] = value;
+    }
+  }
+
+  for (const [key, value] of Object.entries(spawnEnv)) {
+    if (
+      !(
+        HIJACKING_ENV_KEY.test(key) ||
+        key.startsWith("NAKAMA_PROVIDER_API_KEY_") ||
+        key.startsWith("NAKAMA_TOOL_API_KEY_")
+      ) &&
+      key !== "NAKAMA_SECRETS_KEY" &&
+      key !== "NAKAMA_SECRETS_KEY_NEXT" &&
+      key !== "NAKAMA_EMAIL_PASSWORD"
+    ) {
+      merged[key] = value;
+    }
+  }
+
+  return merged;
+}
+
+/**
  * Defense in depth, not a sandbox: refuse Nakama secret files, config-dir
  * state access, workspace escapes, and dynamic expansion in path positions.
  */
@@ -303,7 +314,7 @@ function refuseNakamaStateAccess(
   env: Record<string, string> = {}
 ): void {
   // Bash gets the merged env, so the gate binds the same keys and values.
-  const spawnEnv = mergeCodingAgentSpawnEnv(getToolExecutionEnv(), env);
+  const spawnEnv = mergeBashSpawnEnv(getToolExecutionEnv(), env);
 
   if (spawnEnv.CDPATH?.trim()) {
     throw new Error(UNRESOLVED_COMMAND_REFUSAL);
@@ -1879,7 +1890,7 @@ function runShellCommand(
 ): Promise<BashOutput> {
   return new Promise((resolve, reject) => {
     options.signal?.throwIfAborted();
-    const env = mergeCodingAgentSpawnEnv(getToolExecutionEnv(), envOverrides);
+    const env = mergeBashSpawnEnv(getToolExecutionEnv(), envOverrides);
 
     // A login shell may rebuild PATH from /etc/profile, as Debian in the Docker
     // image does. Put back the dirs the harness probe finds CLIs in, after the
@@ -1900,8 +1911,6 @@ function runShellCommand(
     let stdout = "";
     let stderr = "";
     let timedOut = false;
-    let stdoutOverflow = false;
-    let stderrOverflow = false;
     let exitTimer: ReturnType<typeof setTimeout> | undefined;
     let exited = false;
     let settled = false;
@@ -1947,27 +1956,11 @@ function runShellCommand(
     child.stdout?.on("data", (chunk: Buffer | string) => {
       armExitTimer();
 
-      if (options.codingAgentMode) {
-        const next = appendCodingAgentCapture(stdout, String(chunk));
-        stdout = next.value;
-        stdoutOverflow = stdoutOverflow || next.overflowed;
-
-        return;
-      }
-
       stdout = appendOutput(stdout, String(chunk));
     });
 
     child.stderr?.on("data", (chunk: Buffer | string) => {
       armExitTimer();
-
-      if (options.codingAgentMode) {
-        const next = appendCodingAgentCapture(stderr, String(chunk));
-        stderr = next.value;
-        stderrOverflow = stderrOverflow || next.overflowed;
-
-        return;
-      }
 
       stderr = appendOutput(stderr, String(chunk));
     });
@@ -1994,18 +1987,7 @@ function runShellCommand(
         return;
       }
 
-      void finalizeCodingAgentOutput({
-        codingAgentMode: options.codingAgentMode,
-        exitCode,
-        stderr,
-        stderrOverflow,
-        stdout,
-        stdoutOverflow,
-        timedOut,
-        workspaceRoot: options.workspaceRoot,
-      })
-        .then(resolve)
-        .catch(reject);
+      resolve({ exitCode, stderr, stdout, timedOut });
     }
 
     child.once("error", (error) => finish(null, error));
@@ -2017,117 +1999,6 @@ function runShellCommand(
   });
 }
 
-async function finalizeCodingAgentOutput(args: {
-  codingAgentMode: boolean;
-  workspaceRoot: string;
-  stdout: string;
-  stderr: string;
-  stdoutOverflow: boolean;
-  stderrOverflow: boolean;
-  exitCode: number | null;
-  timedOut: boolean;
-}): Promise<BashOutput> {
-  if (!args.codingAgentMode) {
-    return {
-      exitCode: args.exitCode,
-      stderr: args.stderr,
-      stdout: args.stdout,
-      timedOut: args.timedOut,
-    };
-  }
-
-  const logPath = await writeCodingAgentLog(
-    args.workspaceRoot,
-    args.stdout,
-    args.stderr
-  );
-
-  let stdout = formatCodingAgentBashStdout(args.stdout, {
-    exitCode: args.exitCode,
-    logPath,
-  });
-
-  if (args.stdoutOverflow) {
-    stdout = `${stdout}\n\n(stdout capture hit ${CODING_AGENT_MAX_CAPTURE_CHARS} char limit; see full log)`;
-  }
-
-  let stderr = keepTail(args.stderr, MAX_OUTPUT_CHARS);
-
-  if (args.stderrOverflow) {
-    stderr = `${stderr}\n\n(stderr capture hit ${CODING_AGENT_MAX_CAPTURE_CHARS} char limit; see full log)`;
-  }
-
-  return {
-    exitCode: args.exitCode,
-    stderr,
-    stdout,
-    timedOut: args.timedOut,
-  };
-}
-
-async function writeCodingAgentLog(
-  workspaceRoot: string,
-  stdout: string,
-  stderr: string
-): Promise<string | null> {
-  if (!path.isAbsolute(workspaceRoot)) {
-    throw new Error(
-      "workspaceRoot must be an absolute path; relative roots resolve against process.cwd() and break profile isolation."
-    );
-  }
-
-  try {
-    const dir = path.join(workspaceRoot, "artifacts", "coding-agent-runs");
-    await mkdir(dir, { recursive: true });
-    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-    const fileName = `${stamp}-${Math.random().toString(36).slice(2, 8)}.log`;
-    const absolutePath = path.join(dir, fileName);
-
-    const body = [
-      "=== stdout ===",
-      stdout,
-      "",
-      "=== stderr ===",
-      stderr,
-      "",
-    ].join("\n");
-
-    await writeFile(absolutePath, body, "utf8");
-    await pruneCodingAgentLogs(dir);
-
-    return path.join("artifacts", "coding-agent-runs", fileName);
-  } catch {
-    return null;
-  }
-}
-
-async function pruneCodingAgentLogs(dir: string): Promise<void> {
-  const names = await readdir(dir);
-  const logs = names.filter((name) => name.endsWith(".log"));
-
-  if (logs.length <= CODING_AGENT_LOG_RETENTION) {
-    return;
-  }
-
-  const ranked = await Promise.all(
-    logs.map(async (name) => {
-      try {
-        const info = await stat(path.join(dir, name));
-
-        return { mtimeMs: info.mtimeMs, name };
-      } catch {
-        return { mtimeMs: 0, name };
-      }
-    })
-  );
-
-  ranked.sort((a, b) => b.mtimeMs - a.mtimeMs || (a.name < b.name ? 1 : -1));
-
-  for (const stale of ranked.slice(CODING_AGENT_LOG_RETENTION)) {
-    await unlink(path.join(dir, stale.name)).catch(() => undefined);
-  }
-}
-
 function appendOutput(current: string, chunk: string): string {
   const combined = current + chunk;
 
@@ -2136,39 +2007,6 @@ function appendOutput(current: string, chunk: string): string {
   }
 
   return combined.slice(0, MAX_OUTPUT_CHARS) + "\n...[truncated]";
-}
-
-interface CodingAgentCapture {
-  overflowed: boolean;
-  value: string;
-}
-
-function appendCodingAgentCapture(
-  current: string,
-  chunk: string
-): CodingAgentCapture {
-  if (current.length >= CODING_AGENT_MAX_CAPTURE_CHARS) {
-    return { overflowed: true, value: current };
-  }
-
-  const remaining = CODING_AGENT_MAX_CAPTURE_CHARS - current.length;
-
-  if (chunk.length <= remaining) {
-    return { overflowed: false, value: current + chunk };
-  }
-
-  return {
-    overflowed: true,
-    value: current + chunk.slice(0, remaining),
-  };
-}
-
-function keepTail(value: string, maxChars: number): string {
-  if (value.length <= maxChars) {
-    return value;
-  }
-
-  return `...[truncated]\n${value.slice(value.length - maxChars)}`;
 }
 
 async function resolveWorkspaceRoot(rawWorkspaceRoot: string): Promise<string> {

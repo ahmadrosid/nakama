@@ -68,20 +68,15 @@ describe("discoverSkills", () => {
     process.env.NAKAMA_CONFIG_DIR = configDir;
 
     const skillMarkdown = `---
-name: coding-backend-claude-code
-description: Runtime prompt layer for Claude Code delegated coding runs.
+name: shared-guide
+description: A guide kept in two places.
 disable-model-invocation: true
 ---
 
-Use Claude Code guidance.
+Use the guide.
 `;
 
-    const globalDir = path.join(
-      configDir,
-      "agent",
-      "skills",
-      "coding-backend-claude-code"
-    );
+    const globalDir = path.join(configDir, "agent", "skills", "shared-guide");
 
     const profileDir = path.join(
       configDir,
@@ -90,7 +85,7 @@ Use Claude Code guidance.
       "profiles",
       "profile_default",
       "skills",
-      "coding-backend-claude-code"
+      "shared-guide"
     );
 
     await mkdir(globalDir, { recursive: true });
@@ -104,7 +99,7 @@ Use Claude Code guidance.
     });
 
     expect(discovered).toHaveLength(1);
-    expect(discovered[0]?.name).toBe("coding-backend-claude-code");
+    expect(discovered[0]?.name).toBe("shared-guide");
     expect(discovered[0]?.directory).toBe(globalDir);
   });
 });

@@ -9,7 +9,6 @@ import {
   type PluginExecutionActor,
   type ToolContext,
   type ToolDefinition,
-  type UserConfig,
 } from "@nakama/core";
 import {
   isEmailConfigComplete,
@@ -20,18 +19,11 @@ import { emailTool } from "@nakama/core/tools/email";
 import { BROWSER_TOOL_IDS } from "@nakama/core/tools/protected";
 import { loadWebSearchConfig } from "@nakama/core/web-search-config";
 import type { DatabaseAdapter, StoredToolRecord } from "@nakama/db";
-import {
-  type BashInput,
-  bashTool,
-  isDesktopCodeMode,
-  runBash,
-} from "../tools/bash";
+import { bashTool, isDesktopCodeMode } from "../tools/bash";
 import { createBrowserTools } from "../tools/browser-tools";
 import { isCloudBrowserRuntime } from "./agent-browser-service";
-import { enrichCodingAgentBashInput } from "./coding-agent-bash-env";
 import { getCustomToolHandler } from "./custom-tool-handlers";
 import type { CustomToolRecord } from "./custom-tool-shared";
-import type { OrgService } from "./org-service";
 import type { PluginService } from "./plugin-service";
 import { actorMayInvoke, PluginHostError } from "./plugin-service";
 
@@ -47,12 +39,10 @@ export type ServerToolOverrides = {
 };
 
 export type ResolveStoredToolsOptions = {
-  orgService?: OrgService;
   actorRole?: PluginActorRole;
   pluginService?: PluginService | null;
   serverTools?: ServerToolOverrides;
   sharedContext?: ToolContext;
-  userConfig?: UserConfig | null;
 };
 
 const BROWSER_TOOL_NAMES = new Set(Object.keys(BROWSER_TOOL_IDS));
@@ -123,12 +113,7 @@ export async function resolveToolsFromStorage(
     ].map((tool) => [tool.name, tool])
   );
 
-  const serverTools = buildServerTools(
-    db,
-    options.userConfig,
-    options.serverTools,
-    options.orgService
-  );
+  const serverTools = buildServerTools(options.serverTools);
 
   const resolved: ToolDefinition[] = [];
   const pluginTools: ToolDefinition[] = [];
@@ -205,16 +190,9 @@ async function resolveStoredTool(
 }
 
 function buildServerTools(
-  db?: DatabaseAdapter,
-  userConfig?: UserConfig | null,
-  overrides: ServerToolOverrides = {},
-  orgService?: OrgService
+  overrides: ServerToolOverrides = {}
 ): Map<string, ToolDefinition> {
-  const bash = db
-    ? createCodingAgentAwareBashTool(db, userConfig, orgService)
-    : bashTool;
-
-  const map = new Map<string, ToolDefinition>([[bash.name, bash]]);
+  const map = new Map<string, ToolDefinition>([[bashTool.name, bashTool]]);
 
   if (overrides.subAgent) {
     map.set(overrides.subAgent.name, overrides.subAgent);
@@ -250,13 +228,7 @@ const CODE_SESSION_BUILTIN_TOOLS = new Set([
 ]);
 
 // Code mode chats always get the same tools, whatever the profile holds.
-export function resolveCodeSessionTools(
-  db: DatabaseAdapter,
-  userConfig?: UserConfig | null,
-  orgService?: OrgService
-): ToolDefinition[] {
-  const bash = buildServerTools(db, userConfig, {}, orgService).get("bash");
-
+export function resolveCodeSessionTools(): ToolDefinition[] {
   return [
     ...builtinTools.filter((tool) => CODE_SESSION_BUILTIN_TOOLS.has(tool.name)),
     ...(isDesktopCodeMode() &&
@@ -264,7 +236,7 @@ export function resolveCodeSessionTools(
     process.env.NAKAMA_DESKTOP_PRIVATE_BROWSER === "1"
       ? [codeBrowserTool]
       : []),
-    ...(bash ? [bash] : []),
+    bashTool,
   ];
 }
 
@@ -383,27 +355,6 @@ const codeBrowserTool: ToolDefinition = {
     });
   },
 };
-
-function createCodingAgentAwareBashTool(
-  db: DatabaseAdapter,
-  userConfig?: UserConfig | null,
-  orgService?: OrgService
-): ToolDefinition<BashInput> {
-  return {
-    ...bashTool,
-    run: async (input, context: ToolContext) => {
-      const enriched = await enrichCodingAgentBashInput(
-        db,
-        input,
-        context,
-        userConfig,
-        orgService
-      );
-
-      return runBash(enriched, context);
-    },
-  };
-}
 
 async function loadPluginTool(
   record: StoredToolRecord,
