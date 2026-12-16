@@ -45,17 +45,21 @@ describe("code terminals", () => {
       websocket: scenario.codeTerminals.socket,
     });
 
-    const createTerminal = async () => {
+    const createTerminal = async (command?: string) => {
       const response = await scenario.call(
         `/v1/code/sessions/${sessionId}/terminals`,
         "POST",
-        { cols: 100, rows: 30 }
+        command ? { cols: 100, command, rows: 30 } : { cols: 100, rows: 30 }
       );
 
       expect(response.status).toBe(201);
 
       // SAFETY: the route returns CodeTerminal.
-      return (await response.json()) as { cols: number; id: string };
+      return (await response.json()) as {
+        cols: number;
+        command: string | null;
+        id: string;
+      };
     };
 
     /** Collects the output and control messages of one viewer. */
@@ -151,6 +155,138 @@ describe("code terminals", () => {
       await waitFor(() => resumed.state.controls.length > 0, "cursor");
       expect(resumed.state.output).not.toContain("nakama-42");
       resumed.socket.close();
+    } finally {
+      server.stop(true);
+    }
+  });
+
+  test("runs one command in the project and reports its exit code", async () => {
+    const { call, connect, createTerminal, folder, server, sessionId } =
+      await terminalScenario();
+
+    try {
+      // A command that fails, so its own exit code comes back.
+      const command =
+        process.platform === "win32"
+          ? "pwd; echo nakama-$((40+2)); cmd /c exit 3"
+          : "pwd; echo nakama-$((40+2)); sh -c 'exit 3'";
+
+      const terminal = await createTerminal(command);
+      expect(terminal.command).toBe(command);
+
+      const viewer = connect(terminal.id);
+      await viewer.opened;
+      viewer.socket.send(JSON.stringify({ resize: [120, 24] }));
+
+      await waitFor(
+        () =>
+          viewer.state.controls.some(
+            (control) =>
+              z.object({ exit: z.literal(3) }).safeParse(control).success
+          ),
+        "exit"
+      );
+      expect(viewer.state.output).toContain("nakama-42");
+      expect(viewer.state.output).toContain(path.basename(folder));
+      viewer.socket.close();
+
+      // The ended command keeps its tab, so its output can still be read.
+      const list = await call(`/v1/code/sessions/${sessionId}/terminals`);
+      expect(await list.json()).toMatchObject({
+        terminals: [{ exitCode: 3, id: terminal.id }],
+      });
+    } finally {
+      server.stop(true);
+    }
+  });
+
+  /** Ids and exit codes of a chat's terminals. */
+  const terminalListSchema = z.object({
+    terminals: z.array(
+      z.object({ exitCode: z.number().nullable(), id: z.string() })
+    ),
+  });
+
+  test("a command runs with no viewer, and once ended makes room at the cap", async () => {
+    const { call, createTerminal, server, sessionId } =
+      await terminalScenario();
+
+    const list = async () =>
+      terminalListSchema.parse(
+        await (await call(`/v1/code/sessions/${sessionId}/terminals`)).json()
+      ).terminals;
+
+    try {
+      // No viewer connects: the command still starts and ends.
+      const ended = await createTerminal("exit 0");
+
+      let exitCode: number | null = null;
+
+      for (let tries = 0; tries < 100 && exitCode === null; tries++) {
+        await Bun.sleep(20);
+        exitCode =
+          (await list()).find((terminal) => terminal.id === ended.id)
+            ?.exitCode ?? null;
+      }
+
+      expect(exitCode).toBe(0);
+
+      for (let index = 0; index < 8; index += 1) {
+        await createTerminal();
+      }
+
+      const terminals = await list();
+      expect(terminals).toHaveLength(8);
+      expect(terminals.map((terminal) => terminal.id)).not.toContain(ended.id);
+    } finally {
+      server.stop(true);
+    }
+  });
+
+  test("the cap does not close an ended terminal of another chat", async () => {
+    const scenarioParts = await terminalScenario();
+    const { call, createTerminal, folder, server, sessionId } = scenarioParts;
+
+    try {
+      const otherId = await scenarioParts.createCodeSession(folder);
+
+      const created = await call(
+        `/v1/code/sessions/${otherId}/terminals`,
+        "POST",
+        { command: "exit 0" }
+      );
+
+      expect(created.status).toBe(201);
+
+      const ended = z.object({ id: z.string() }).parse(await created.json());
+
+      const otherList = async () =>
+        terminalListSchema.parse(
+          await (await call(`/v1/code/sessions/${otherId}/terminals`)).json()
+        ).terminals;
+
+      for (let tries = 0; tries < 100; tries++) {
+        if ((await otherList())[0]?.exitCode !== null) {
+          break;
+        }
+
+        await Bun.sleep(20);
+      }
+
+      for (let index = 0; index < 7; index += 1) {
+        await createTerminal();
+      }
+
+      const full = await call(
+        `/v1/code/sessions/${sessionId}/terminals`,
+        "POST",
+        { cols: 80, rows: 24 }
+      );
+
+      expect(full.status).not.toBe(201);
+      expect((await otherList()).map((terminal) => terminal.id)).toEqual([
+        ended.id,
+      ]);
     } finally {
       server.stop(true);
     }
