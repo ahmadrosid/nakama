@@ -2736,6 +2736,8 @@ export interface UpdateCodingAgentProviderRequest {
 }
 
 export interface ListCodingAgentProvidersResponse {
+  /** The agents this server can start; only these can be added. */
+  installedAgents: CodingAgentId[];
   providers: CodingAgentProviderSummary[];
 }
 

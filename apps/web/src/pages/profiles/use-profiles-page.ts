@@ -250,8 +250,9 @@ export function useProfilesPage() {
     NO_ACP_AGENT_PRESETS;
 
   // Coding agents run on the server's computer, so only platform admins pick one.
-  const { data: codingAgentProviders = NO_CODING_AGENT_PROVIDERS } =
-    useCodingAgentProvidersQuery({ enabled: user?.isPlatformAdmin === true });
+  const codingAgentProviders =
+    useCodingAgentProvidersQuery({ enabled: user?.isPlatformAdmin === true })
+      .data?.providers ?? NO_CODING_AGENT_PROVIDERS;
 
   const codingAgentModelGroups = useMemo(
     () =>
