@@ -328,7 +328,7 @@ describe("OpenAI provider streaming", () => {
       )
     );
 
-    expect(
+    await expect(
       createOpenAIProvider({
         apiKey: "sk-test",
         model: "gpt-6.1-sol",

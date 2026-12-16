@@ -170,7 +170,18 @@ describe("createProviderForInstance routing", () => {
     }
   });
 
-  test("routes standardcompute instances to the configured base URL with auth", async () => {
+  test.each([
+    {
+      label: "Standard Compute",
+      model: "StandardCompute",
+      type: "standardcompute" as const,
+    },
+    {
+      label: "API Route",
+      model: "openai/gpt-4o",
+      type: "api_route" as const,
+    },
+  ])("routes $type chat with auth", async ({ label, model, type }) => {
     let seenPath = "";
     let seenAuth = "";
     let seenModel = "";
@@ -213,15 +224,15 @@ describe("createProviderForInstance routing", () => {
         apiKey: "test-key",
         baseUrl: `http://127.0.0.1:${mock.port}/v1`,
         createdAt: new Date().toISOString(),
-        customModels: [{ default: true, id: "StandardCompute" }],
-        id: "inst_standardcompute",
-        label: "Standard Compute",
-        type: "standardcompute",
+        customModels: [{ default: true, id: model }],
+        id: `inst_${type}`,
+        label,
+        type,
       };
 
-      const client = createProviderForInstance(instance, "StandardCompute");
+      const client = createProviderForInstance(instance, model);
 
-      expect(client?.name).toBe("standardcompute");
+      expect(client?.name).toBe(type);
 
       const result = await client!.generateChat({
         messages: [{ content: "ping", role: "user" }],
@@ -231,7 +242,7 @@ describe("createProviderForInstance routing", () => {
       expect(result.content).toBe("ok");
       expect(seenPath).toBe("/v1/chat/completions");
       expect(seenAuth).toBe("Bearer test-key");
-      expect(seenModel).toBe("StandardCompute");
+      expect(seenModel).toBe(model);
     } finally {
       mock.stop(true);
     }

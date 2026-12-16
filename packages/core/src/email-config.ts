@@ -155,29 +155,20 @@ export function isEmailConfigComplete(
   );
 }
 
-function parseEmailSection(
-  values: Record<string, string>
-): EmailConfigFile | null {
-  const username = values.username?.trim() ?? "";
-  const password = "";
-  const imapHost = values.imap_host?.trim() ?? "";
-  const smtpHost = values.smtp_host?.trim() ?? "";
-
-  if (!(username || password || imapHost || smtpHost)) {
-    return null;
-  }
-
+// A section with no host and no username still holds saved fields, so it is
+// never dropped: a later partial save must merge into it.
+function parseEmailSection(values: Record<string, string>): EmailConfigFile {
   return {
     from: values.from?.trim() ?? "",
     fromName: values.from_name?.trim() ?? "",
-    imapHost,
+    imapHost: values.imap_host?.trim() ?? "",
     imapPort: parseIniPort(values.imap_port, DEFAULT_IMAP_PORT),
     imapSecure: parseIniBoolean(values.imap_secure, true),
-    password,
-    smtpHost,
+    password: "",
+    smtpHost: values.smtp_host?.trim() ?? "",
     smtpPort: parseIniPort(values.smtp_port, DEFAULT_SMTP_PORT),
     smtpSecure: parseIniBoolean(values.smtp_secure, false),
-    username,
+    username: values.username?.trim() ?? "",
   };
 }
 
@@ -209,17 +200,13 @@ export async function loadEmailConfig(): Promise<EmailConfigFile | null> {
     return null;
   }
 
-  const parsedConfig = parseEmailSection(section);
-
-  return parsedConfig
-    ? {
-        ...parsedConfig,
-        password:
-          (await resolveManagedSecret("global", "email", [
-            "NAKAMA_EMAIL_PASSWORD",
-          ])) ?? "",
-      }
-    : null;
+  return {
+    ...parseEmailSection(section),
+    password:
+      (await resolveManagedSecret("global", "email", [
+        "NAKAMA_EMAIL_PASSWORD",
+      ])) ?? "",
+  };
 }
 
 export function toEmailSettingsPublic(
@@ -333,14 +320,16 @@ export async function saveEmailConfig(
     throw new Error("Save the email password through the secret settings API.");
   }
 
-  // The load reads the secret store, so it stays outside the lock.
-  const next = buildSavedEmailConfig(input, await loadEmailConfig());
-
   await withUserConfigSaveLock(async () => {
     const raw = await readTextOrNull(getUserConfigPath());
 
     const parsed =
       raw === null ? { global: {}, sections: {} } : parseIniWithSections(raw);
+
+    const section = parsed.sections[EMAIL_SECTION];
+    const existing = section ? parseEmailSection(section) : null;
+    // INI values hold no secrets, so merging inside the lock avoids secret-store I/O.
+    const next = buildSavedEmailConfig(input, existing);
 
     parsed.sections[EMAIL_SECTION] = buildEmailSectionValues(next);
     await writeParsedConfigIni(parsed.global, parsed.sections);

@@ -17,7 +17,20 @@ if (
   });
 }
 
-// Observe the existing web preference without exposing native APIs to the page.
+// Code mode's folder picker. Main answers only the app's own page.
+if (window.location.protocol !== "file:") {
+  contextBridge.exposeInMainWorld("nakamaDesktop", {
+    ...(process.argv.includes("--nakama-code-browser") && {
+      codeBrowser: (action, id, value) =>
+        ipcRenderer.invoke("nakama:code-browser", action, id, value),
+    }),
+    pickFolder: () => ipcRenderer.invoke("nakama:pick-folder"),
+    showInFolder: (folder) =>
+      ipcRenderer.invoke("nakama:show-in-folder", String(folder)),
+  });
+}
+
+// Observe the existing web preference without exposing other native APIs.
 window.addEventListener("DOMContentLoaded", () => {
   // The web CSS reserves room for native window controls on this platform.
   document.documentElement.dataset.desktop = process.platform;

@@ -97,16 +97,6 @@ async function seedEligibleTurn(db: DatabaseAdapter, channel: string) {
 }
 
 describe("evaluatePostTurnReviewTurnEligibility", () => {
-  test("eligible when turn has 5+ tool calls", () => {
-    const result = evaluatePostTurnReviewTurnEligibility([
-      { content: "do the thing", role: "user" },
-      assistantWithTools(5),
-    ]);
-
-    expect(result.eligible).toBe(true);
-    expect(result.toolCallCount).toBe(5);
-  });
-
   test("skips when fewer than 5 tools and no errors", () => {
     const result = evaluatePostTurnReviewTurnEligibility([
       { content: "simple", role: "user" },

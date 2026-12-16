@@ -10,6 +10,7 @@ import {
   loadUserConfig,
   parseIniWithSections,
   saveUserConfig,
+  withUserConfigSaveLock,
 } from "./user-config";
 import {
   isWebSearchConfigComplete,
@@ -17,7 +18,6 @@ import {
   loadWebSearchConfig,
   loadWebSearchSettingsPublic,
   saveWebSearchConfig,
-  WEB_SEARCH_PROVIDER_LABELS,
   WEB_SEARCH_SECTION,
 } from "./web-search-config";
 
@@ -188,7 +188,6 @@ describe("web search config", () => {
     const saved = await saveWebSearchConfig({ provider: "serply" });
 
     expect(isWebSearchProvider("serply")).toBe(true);
-    expect(WEB_SEARCH_PROVIDER_LABELS.serply).toBe("Serply");
     expect(saved.endpoint).toBe("https://api.serply.io/v1/search");
     expect(saved.apiKeyMasked?.endsWith("9876")).toBe(true);
   });
@@ -200,7 +199,6 @@ describe("web search config", () => {
 
     expect(saved.configured).toBe(true);
     expect(saved.endpoint).toBe("https://api.keenable.ai/v1/search");
-    expect(WEB_SEARCH_PROVIDER_LABELS.keenable).toBe("Keenable");
     expect((await saveWebSearchConfig({ provider: "exa" })).configured).toBe(
       false
     );
@@ -218,5 +216,50 @@ describe("web search config", () => {
 
     expect((await loadWebSearchSettingsPublic()).configured).toBe(true);
     expect(isWebSearchProvider("youcom")).toBe(true);
+  });
+
+  test("does not resurrect a cleared provider on concurrent save", async () => {
+    await useTempConfigDir();
+    await saveWebSearchConfig({ provider: "exa" });
+
+    await Promise.allSettled([
+      saveWebSearchConfig({ provider: null }),
+      saveWebSearchConfig({ endpoint: "https://proxy.example/search" }),
+    ]);
+
+    expect(await loadWebSearchConfig()).toBeNull();
+  });
+
+  test("does not attach an endpoint to a provider the request did not name", async () => {
+    await useTempConfigDir();
+    await saveWebSearchConfig({ provider: "exa" });
+
+    const [, endpointOnly] = await Promise.allSettled([
+      saveWebSearchConfig({ provider: "firecrawl" }),
+      saveWebSearchConfig({ endpoint: "https://exa-proxy.example/search" }),
+    ]);
+
+    expect(endpointOnly.status).toBe("rejected");
+    expect(await loadWebSearchConfig()).toEqual({
+      apiKey: "",
+      endpoint: "https://api.firecrawl.dev/v2/search",
+      provider: "firecrawl",
+    });
+  });
+
+  test("rejects a bad request without a wait for the config lock", async () => {
+    await useTempConfigDir();
+
+    await withUserConfigSaveLock(async () => {
+      await expect(
+        saveWebSearchConfig({ endpoint: "not-a-url", provider: "exa" })
+      ).rejects.toBeInstanceOf(Error);
+      await expect(
+        // SAFETY: request bodies arrive unvalidated, so an unknown provider can get here.
+        saveWebSearchConfig({ provider: "bing" as never })
+      ).rejects.toBeInstanceOf(Error);
+    });
+
+    expect(await loadWebSearchConfig()).toBeNull();
   });
 });

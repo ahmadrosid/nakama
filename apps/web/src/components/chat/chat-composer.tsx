@@ -15,6 +15,8 @@ import {
   CommandInput,
   CommandItem,
   CommandList,
+  CommandSeparator,
+  CommandShortcut,
 } from "@nakama/ui/command";
 import {
   DropdownMenu,
@@ -37,20 +39,26 @@ import {
   Add01Icon,
   Alert02Icon,
   ArrowExpand01Icon,
+  ArrowRight01Icon,
   ArrowShrink02Icon,
   ArrowUp02Icon,
   Cancel01Icon,
   CommandLineIcon,
+  DashboardSpeed01Icon,
   File01Icon,
   Folder01Icon,
   Image01Icon,
   Plug01Icon,
   PuzzleIcon,
   Settings01Icon,
+  SlidersHorizontalIcon,
+  Tick02Icon,
   WifiOff01Icon,
 } from "hugeicons-react";
 import {
   createContext,
+  Fragment,
+  type KeyboardEvent,
   type ReactNode,
   type RefObject,
   useCallback,
@@ -61,7 +69,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   type AttachmentsContext,
   PromptInput,
@@ -84,6 +92,7 @@ import { ChatSkillPicker } from "@/components/chat/chat-skill-picker";
 import { ChatSkillTokenOverlay } from "@/components/chat/chat-skill-token-overlay";
 import { ImageAttachmentPreview } from "@/components/chat/image-attachment-preview";
 import { TextAttachmentPreview } from "@/components/chat/text-attachment-preview";
+import { ModelLogo } from "@/components/coding-agent-logos";
 import { useAuth } from "@/context/use-auth";
 import { useOptionalChatAttachmentPanel } from "@/context/use-chat-attachment-panel";
 import {
@@ -132,8 +141,18 @@ import {
 } from "@/lib/chat-stream";
 import { formatError } from "@/lib/client";
 import { prepareChatUploadFiles } from "@/lib/compress-image";
+import {
+  MCP_SERVER_PROPOSAL_EVENT,
+  type McpServerProposal,
+  parseMcpServerProposal,
+} from "@/lib/mcp-config-import";
 import { encodeModelSelection } from "@/lib/models";
-import { enabledPluginNavEntries, profilePath } from "@/lib/navigation";
+import {
+  canOpenPage,
+  enabledPluginNavEntries,
+  PAGE_PATHS,
+  profilePath,
+} from "@/lib/navigation";
 import {
   isPastedTextDocument,
   LONG_PASTE_WORD_THRESHOLD,
@@ -849,6 +868,8 @@ export function ChatComposer(props: ChatComposerProps) {
     !(props.disabled ?? false) &&
     user?.isPlatformAdmin === true;
 
+  const [mcpPrefill, setMcpPrefill] = useState<McpServerProposal | null>(null);
+
   const composerProps: ChatComposerProps = {
     ...props,
     onSubmit: (typedText, files) => {
@@ -924,6 +945,31 @@ export function ChatComposer(props: ChatComposerProps) {
       ? (composerProps.profileId ?? null)
       : null;
 
+  // A Connect card in a chat message opens the Add MCP server dialog filled.
+  useEffect(() => {
+    if (!addProfileId) {
+      return;
+    }
+
+    function onProposal(event: Event) {
+      const proposal =
+        event instanceof window.CustomEvent
+          ? parseMcpServerProposal(event.detail)
+          : null;
+
+      if (proposal) {
+        event.preventDefault();
+        setMcpPrefill(proposal);
+        setAddDialog("add-mcp");
+      }
+    }
+
+    window.addEventListener(MCP_SERVER_PROPOSAL_EVENT, onProposal);
+
+    return () =>
+      window.removeEventListener(MCP_SERVER_PROPOSAL_EVENT, onProposal);
+  }, [addProfileId]);
+
   const connectorsContext = useMemo(
     () =>
       addProfileId
@@ -962,8 +1008,13 @@ export function ChatComposer(props: ChatComposerProps) {
                 {addProfileId ? (
                   <ChatAddCapabilitiesDialogs
                     mcpOpen={addDialog === "add-mcp"}
+                    mcpPrefill={mcpPrefill}
                     onMcpOpenChange={(open) => {
                       setAddDialog(open ? "add-mcp" : null);
+
+                      if (!open) {
+                        setMcpPrefill(null);
+                      }
                     }}
                     onPluginOpenChange={(open) =>
                       setAddDialog(open ? "add-plugin" : null)
@@ -1368,6 +1419,43 @@ function rememberRecentModel(value: string) {
   }
 }
 
+const modelItemClass =
+  "h-8 gap-2.5 rounded-md px-2 py-0 font-medium text-[13px]";
+
+const modelGroupClass =
+  "p-0 **:[[cmdk-group-heading]]:flex **:[[cmdk-group-heading]]:h-8 **:[[cmdk-group-heading]]:items-center **:[[cmdk-group-heading]]:py-0";
+
+const shortcutKeyClass =
+  "flex h-5 min-w-5 items-center justify-center rounded-[4px] border border-border px-1 font-mono text-[11px] text-muted-foreground leading-none tracking-normal";
+
+/** Right side of a model row: a tick on the one in use, else its number key. */
+function ModelItemEnd({
+  checked,
+  shortcut,
+}: {
+  checked: boolean;
+  shortcut?: number;
+}) {
+  if (!(checked || shortcut)) {
+    return null;
+  }
+
+  // CommandShortcut hides CommandItem's own check, so this one shows instead.
+  return (
+    <CommandShortcut className="flex size-5 items-center justify-center tracking-normal">
+      {checked ? (
+        <Tick02Icon
+          aria-hidden
+          className="size-3.5 text-foreground"
+          strokeWidth={1.75}
+        />
+      ) : (
+        <kbd className={shortcutKeyClass}>{shortcut}</kbd>
+      )}
+    </CommandShortcut>
+  );
+}
+
 function RecentModelsGroup({
   busy,
   currentModelSelection,
@@ -1402,19 +1490,27 @@ function RecentModelsGroup({
   }
 
   return (
-    <CommandGroup heading="Recent">
-      {recent.map(({ group, model, value }) => (
-        <CommandItem
-          data-checked={currentModelSelection === value}
-          disabled={busy}
-          key={`recent:${value}`}
-          onSelect={() => onSelect(value)}
-          value={`recent ${modelItemValue(group.providerLabel, model)}`}
-        >
-          {model.name} · {group.providerLabel}
-        </CommandItem>
-      ))}
-    </CommandGroup>
+    <>
+      <CommandGroup className={modelGroupClass} heading="Recent">
+        {recent.map(({ group, model, value }) => (
+          <CommandItem
+            className={modelItemClass}
+            data-checked={currentModelSelection === value}
+            disabled={busy}
+            key={`recent:${value}`}
+            onSelect={() => onSelect(value)}
+            value={`recent ${modelItemValue(group.providerLabel, model)}`}
+          >
+            <ModelLogo model={model} />
+            <span className="min-w-0 flex-1 truncate">
+              {model.name} · {group.providerLabel}
+            </span>
+            <ModelItemEnd checked={currentModelSelection === value} />
+          </CommandItem>
+        ))}
+      </CommandGroup>
+      <CommandSeparator className="my-1" />
+    </>
   );
 }
 
@@ -1503,11 +1599,13 @@ function resolveModelPickerState(props: ChatComposerFullProps) {
       !props.providerModelGroups.some((group) =>
         group.models.some((model) => model.id === props.profileModelId)
       ),
+    effortLabel,
+    modelLabel,
     triggerLabel: effortLabel ? `${modelLabel} · ${effortLabel}` : modelLabel,
   };
 }
 
-function ChatModelEffortRow({
+function ChatModelEffortMenu({
   disabled,
   effort,
   onEffortChange,
@@ -1518,33 +1616,62 @@ function ChatModelEffortRow({
   onEffortChange?: (effort: string) => void;
   options: Array<{ label: string; value: string }>;
 }) {
+  const label = options.find((option) => option.value === effort)?.label;
+
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-border/60 border-t p-2 pl-3">
-      <span aria-hidden className="font-medium text-muted-foreground text-xs">
-        Thinking effort
-      </span>
-      <fieldset className="flex gap-0.5 rounded-lg bg-muted p-0.5">
-        <legend className="sr-only">Thinking effort</legend>
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        aria-label={`Thinking effort: ${label ?? effort}`}
+        className={modelMenuRowClass}
+        disabled={disabled}
+        openOnHover
+      >
+        <DashboardSpeed01Icon
+          aria-hidden
+          className="size-4 shrink-0"
+          strokeWidth={1.75}
+        />
+        <span className="flex-1 text-left">Effort</span>
+        <span className="font-normal text-muted-foreground">
+          {label ?? effort}
+        </span>
+        <ArrowRight01Icon
+          aria-hidden
+          className="size-3.5 shrink-0 text-muted-foreground"
+        />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="end"
+        className="w-62"
+        side="inline-end"
+        sideOffset={8}
+      >
+        <div
+          aria-hidden
+          className="flex h-8 items-center px-2 font-medium text-muted-foreground text-xs"
+        >
+          Effort
+        </div>
         {options.map((option) => (
-          <button
-            aria-pressed={option.value === effort}
-            className={cn(
-              "h-7 rounded-md px-2.5 font-medium text-muted-foreground text-xs transition-colors hover:text-foreground disabled:pointer-events-none disabled:opacity-50",
-              option.value === effort &&
-                "bg-background text-foreground shadow-xs"
-            )}
-            disabled={disabled}
+          <DropdownMenuCheckboxItem
+            checked={option.value === effort}
+            className="h-8 gap-2.5 px-2 py-0 font-medium text-[13px]"
             key={option.value}
-            onClick={() => onEffortChange?.(option.value)}
-            type="button"
+            onCheckedChange={() => onEffortChange?.(option.value)}
           >
-            {shortEffortLabel(option.value, option.label)}
-          </button>
+            <span className="flex-1">{option.label}</span>
+            {option.value === effort ? (
+              <Tick02Icon aria-hidden className="size-3.5" strokeWidth={1.75} />
+            ) : null}
+          </DropdownMenuCheckboxItem>
         ))}
-      </fieldset>
-    </div>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
+
+const modelMenuRowClass =
+  "flex h-8 w-full items-center gap-2.5 rounded-md px-2 font-medium text-[13px] text-foreground outline-hidden hover:bg-muted focus-visible:bg-muted disabled:pointer-events-none disabled:opacity-50 data-popup-open:bg-muted";
 
 function ChatModelPicker({
   props,
@@ -1559,6 +1686,12 @@ function ChatModelPicker({
   const [modelSearch, setModelSearch] = useState("");
   const [showModelSearch, setShowModelSearch] = useState(false);
   const [modelList, setModelList] = useState<HTMLDivElement | null>(null);
+  const { activeOrg, user } = useAuth();
+
+  const canManageProviders = canOpenPage("providers", {
+    isPlatformAdmin: user?.isPlatformAdmin === true,
+    orgRole: activeOrg?.role,
+  });
 
   const closeModelPicker = () => {
     setModelPickerOpen(false);
@@ -1572,8 +1705,43 @@ function ChatModelPicker({
     closeModelPicker();
   };
 
-  const { effort, effortOptions, hasModels, showProfileModel, triggerLabel } =
-    resolveModelPickerState(props);
+  const {
+    effort,
+    effortLabel,
+    effortOptions,
+    hasModels,
+    modelLabel,
+    showProfileModel,
+    triggerLabel,
+  } = resolveModelPickerState(props);
+
+  // Keys 1-9 pick the first nine models, in the order the list shows them.
+  const numberedModels = props.providerModelGroups
+    .flatMap((group) =>
+      group.models.map((model) =>
+        encodeModelSelection(model.providerId ?? group.providerId, model.id)
+      )
+    )
+    .slice(0, 9);
+
+  const selectByNumberKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    const index = Number(event.key) - 1;
+
+    if (
+      busy ||
+      modelSearch ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      !/^[1-9]$/.test(event.key) ||
+      !numberedModels[index]
+    ) {
+      return;
+    }
+
+    event.preventDefault();
+    selectModel(numberedModels[index]);
+  };
 
   // Open on the model in use. Otherwise cmdk highlights the first item, and
   // screen readers and agents report that item as the selected model.
@@ -1632,24 +1800,32 @@ function ChatModelPicker({
       >
         <PopoverTrigger
           aria-label="Select model and effort"
-          className="flex h-7 max-w-full items-center overflow-hidden rounded-lg bg-muted px-2.5 font-medium text-foreground text-xs transition-[background-color,opacity] hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 aria-expanded:bg-accent"
+          className="flex h-7 max-w-full items-center gap-1.5 overflow-hidden rounded-full px-2 text-[13px] leading-none transition-[background-color,opacity] hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 aria-expanded:bg-muted"
           disabled={disabled || !(hasModels || effort)}
           ref={props.modelPickerTriggerRef}
           title={triggerLabel}
           type="button"
         >
-          <span className="min-w-0 truncate">{triggerLabel}</span>
+          <span className="min-w-0 truncate font-medium text-foreground">
+            {modelLabel}
+          </span>
+          {effortLabel ? (
+            <span className="shrink-0 text-muted-foreground">
+              {effortLabel}
+            </span>
+          ) : null}
         </PopoverTrigger>
         <PopoverContent
           align="start"
-          className="max-w-[min(24rem,92vw)] overflow-hidden p-0"
+          className="w-75 min-w-0 max-w-[92vw] overflow-hidden p-0"
         >
           <Command
             className="rounded-lg bg-transparent p-0"
             defaultValue={currentModelItemValue}
+            onKeyDown={selectByNumberKey}
           >
             {showModelSearch ? (
-              <div className="border-border/60 border-b p-2 [&_[data-slot=command-input-wrapper]]:p-0">
+              <div className="border-border border-b p-1 [&_[data-slot=command-input-wrapper]]:p-0">
                 <CommandInput
                   aria-label="Search models"
                   autoFocus
@@ -1659,10 +1835,11 @@ function ChatModelPicker({
                 />
               </div>
             ) : null}
-            <CommandList className="max-h-72 p-1" ref={setModelList}>
+            <CommandList className="max-h-96 p-1" ref={setModelList}>
               <CommandEmpty>No model found.</CommandEmpty>
               {showProfileModel && props.profileModelId ? (
                 <CommandItem
+                  className={modelItemClass}
                   data-checked={
                     props.currentModelSelection ===
                     encodeModelSelection("__unknown__", props.profileModelId)
@@ -1684,43 +1861,78 @@ function ChatModelPicker({
                 groups={props.providerModelGroups}
                 onSelect={selectModel}
               />
-              {props.providerModelGroups.map((group) => (
-                <CommandGroup
-                  heading={
-                    <ProviderPickerHeading
-                      label={group.providerLabel}
-                      providerId={group.providerId}
-                    />
-                  }
-                  key={group.providerId}
-                >
-                  {group.models.map((model) => {
-                    const providerId = model.providerId ?? group.providerId;
-                    const value = encodeModelSelection(providerId, model.id);
+              {props.providerModelGroups.map((group, groupIndex) => (
+                <Fragment key={group.providerId}>
+                  {groupIndex > 0 ? (
+                    <CommandSeparator className="my-1" />
+                  ) : null}
+                  <CommandGroup
+                    className={modelGroupClass}
+                    heading={
+                      <ProviderPickerHeading
+                        label={group.providerLabel}
+                        providerId={group.providerId}
+                      />
+                    }
+                  >
+                    {group.models.map((model) => {
+                      const providerId = model.providerId ?? group.providerId;
+                      const value = encodeModelSelection(providerId, model.id);
 
-                    return (
-                      <CommandItem
-                        data-checked={props.currentModelSelection === value}
-                        disabled={busy}
-                        key={`${providerId}:${model.id}`}
-                        onSelect={() => selectModel(value)}
-                        value={modelItemValue(group.providerLabel, model)}
-                      >
-                        {model.name}
-                      </CommandItem>
-                    );
-                  })}
-                </CommandGroup>
+                      return (
+                        <CommandItem
+                          className={modelItemClass}
+                          data-checked={props.currentModelSelection === value}
+                          disabled={busy}
+                          key={`${providerId}:${model.id}`}
+                          onSelect={() => selectModel(value)}
+                          value={modelItemValue(group.providerLabel, model)}
+                        >
+                          <ModelLogo model={model} />
+                          <span className="min-w-0 flex-1 truncate">
+                            {model.name}
+                          </span>
+                          <ModelItemEnd
+                            checked={props.currentModelSelection === value}
+                            shortcut={
+                              modelSearch
+                                ? undefined
+                                : numberedModels.indexOf(value) + 1 || undefined
+                            }
+                          />
+                        </CommandItem>
+                      );
+                    })}
+                  </CommandGroup>
+                </Fragment>
               ))}
             </CommandList>
           </Command>
           {effort ? (
-            <ChatModelEffortRow
-              disabled={props.thinkingEffortDisabled}
-              effort={effort}
-              onEffortChange={props.onThinkingEffortChange}
-              options={effortOptions}
-            />
+            <div className="border-border border-t p-1">
+              <ChatModelEffortMenu
+                disabled={props.thinkingEffortDisabled}
+                effort={effort}
+                onEffortChange={props.onThinkingEffortChange}
+                options={effortOptions}
+              />
+            </div>
+          ) : null}
+          {canManageProviders ? (
+            <div className="border-border border-t p-1">
+              <Link
+                className={modelMenuRowClass}
+                onClick={closeModelPicker}
+                to={PAGE_PATHS.providers}
+              >
+                <SlidersHorizontalIcon
+                  aria-hidden
+                  className="size-4 shrink-0"
+                  strokeWidth={1.75}
+                />
+                Manage providers
+              </Link>
+            </div>
           ) : null}
         </PopoverContent>
       </Popover>

@@ -6,10 +6,8 @@
  * testable and lets the service layer own all filesystem access.
  */
 
-import type { MemorySection } from "./memory-archive";
-
 /** Drop trailing newlines with a scan; `/\n+$/` is quadratic on long newline runs. */
-export function trimTrailingNewlines(text: string): string {
+function trimTrailingNewlines(text: string): string {
   let end = text.length;
 
   while (end > 0 && text[end - 1] === "\n") {
@@ -17,6 +15,19 @@ export function trimTrailingNewlines(text: string): string {
   }
 
   return text.slice(0, end);
+}
+
+/**
+ * Text that is safe inside `<!-- -->`: the `>` of `-->` or `--!>` becomes
+ * `&gt;`. Removing `-->` instead can rebuild a new one from the pieces.
+ */
+export function toHtmlCommentText(text: string): string {
+  return text.trim().replace(/--(!?)>/g, "--$1&gt;");
+}
+
+export interface MemorySection {
+  bullets: string[];
+  date: string;
 }
 
 export const ORG_MEMORY_HEADER = "## Org Memory";
@@ -397,46 +408,6 @@ export function appendOrgMemorySection(
  * end and an overflow hint is appended pointing the agent at
  * `org_memory_search`.
  */
-export interface OrgMemoryApprovePreview {
-  destination: "pinned" | "recent-log";
-  destinationLabel: string;
-  memoryLine: string;
-  promptInjection: string;
-}
-
-/** Simulate approveProposal writes for admin UI previews. */
-export function previewOrgMemoryAfterApprove(
-  liveContent: string | null | undefined,
-  bullet: string,
-  options: {
-    pin?: boolean;
-    byteCap?: number;
-    recentLogLimit?: number;
-    dateUtc?: string;
-  } = {}
-): OrgMemoryApprovePreview {
-  const pin = options.pin ?? false;
-  const dateUtc = options.dateUtc ?? new Date().toISOString().slice(0, 10);
-  const text = normalizeOrgMemoryBullet(bullet);
-
-  const rebuilt = applyApprovedOrgMemoryBullet(liveContent, bullet, {
-    dateUtc,
-    pin,
-  });
-
-  const promptInjection = composeOrgMemorySummary(rebuilt, {
-    byteCap: options.byteCap ?? 2048,
-    recentLogLimit: options.recentLogLimit ?? 20,
-  });
-
-  return {
-    destination: pin ? "pinned" : "recent-log",
-    destinationLabel: pin ? "## Pinned" : `## ${dateUtc}`,
-    memoryLine: `- ${text}`,
-    promptInjection,
-  };
-}
-
 export function composeOrgMemorySummary(
   content?: string | null,
   options: OrgMemorySummaryOptions = {}

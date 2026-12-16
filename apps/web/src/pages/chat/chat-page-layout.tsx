@@ -30,6 +30,7 @@ import {
   useDeleteSessionMutation,
   useUpdateSessionMutation,
 } from "@/hooks/use-resource-mutations";
+import { useAppMode } from "@/lib/code-mode";
 import { navHrefForPage } from "@/lib/navigation";
 import { welcomeAnimationKey } from "@/pages/chat/chat-page.shared";
 
@@ -321,25 +322,6 @@ function greeting(): string {
   return `Hi, good ${partOfDay}!`;
 }
 
-/**
- * In cognito the pleasantry is the least useful thing on screen, so the slot
- * says what the mode actually does instead.
- */
-function CognitoWelcome() {
-  return (
-    <>
-      <h2 className="type-section-title text-2xl tracking-tight">
-        Cognito chat
-      </h2>
-      <p className="type-body text-muted-foreground text-sm">
-        Not saved, never in History, never written to memory. Reloading the page
-        ends it. It still uses memory, plugins, skills and this agent's
-        instructions.
-      </p>
-    </>
-  );
-}
-
 export function ChatWelcome({
   profile,
   profileId,
@@ -358,21 +340,15 @@ export function ChatWelcome({
   return (
     <div className="flex flex-col gap-2 px-4 pb-2">
       {/*
-        Keyed so React remounts the block on every switch, which replays the
-        entrance animation.
+        Keyed so React remounts the heading on every switch, which replays the
+        entrance animation. Both headings are one line, so nothing moves.
       */}
-      <div
-        className="fade-in-0 slide-in-from-top-1 flex animate-in flex-col gap-2 duration-300 motion-reduce:animate-none"
+      <h2
+        className="fade-in-0 slide-in-from-top-1 type-section-title animate-in text-2xl tracking-tight duration-300 motion-reduce:animate-none"
         key={welcomeAnimationKey(cognito)}
       >
-        {cognito ? (
-          <CognitoWelcome />
-        ) : (
-          <h2 className="type-section-title text-2xl tracking-tight">
-            {greeting()}
-          </h2>
-        )}
-      </div>
+        {cognito ? "Cognito chat" : greeting()}
+      </h2>
       <div className="flex items-center gap-2 self-start">
         <span className="type-body text-muted-foreground text-sm">
           Select agent
@@ -411,6 +387,7 @@ export function ChatSessionBar({
   sessionId: string;
 }) {
   const navigate = useNavigate();
+  const { mode } = useAppMode();
   const summary = useChatSessionSummary(profileId, sessionId);
   const updateSession = useUpdateSessionMutation();
   const deleteSession = useDeleteSessionMutation();
@@ -420,9 +397,9 @@ export function ChatSessionBar({
   const pinned = Boolean(summary?.pinned);
 
   return (
-    <div className="-mx-6 flex h-12 shrink-0 items-center gap-2 border-border border-b px-4 max-sm:hidden">
+    <div className="-mx-6 flex h-12 shrink-0 items-center gap-2 border-border/50 border-b px-4 max-sm:hidden">
       <div className="flex h-7 min-w-0 flex-1 items-center gap-2">
-        {profile ? (
+        {profile && mode !== "code" ? (
           <ProfileAvatar
             active
             activity={activity}

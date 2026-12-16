@@ -18,6 +18,7 @@ type MessagingChannelPromptConfig = {
 const MESSAGING_CHANNEL_PROMPT = {
   automation: null,
   cli: null,
+  code: null,
   discord: {
     chat: [
       "For work that needs tools, send a brief status line first (what you are about to do), then use tools, then send a short outcome when finished.",

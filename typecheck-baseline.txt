@@ -131,16 +131,6 @@ apps/server/src/services/automation.test.ts: TS2741
 apps/server/src/services/automation.test.ts: TS2741
 apps/server/src/services/automation.test.ts: TS2741
 apps/server/src/services/automation.test.ts: TS2741
-apps/server/src/services/coding-agent-harness-config-files.test.ts: TS18046
-apps/server/src/services/coding-agent-harness-config-files.test.ts: TS2339
-apps/server/src/services/coding-agent-harness-config-files.test.ts: TS2339
-apps/server/src/services/coding-agent-harness-config-files.test.ts: TS2339
-apps/server/src/services/coding-agent-harness-config-files.test.ts: TS2554
-apps/server/src/services/coding-agent-harness-config-files.test.ts: TS2554
-apps/server/src/services/coding-agent-harness-config-files.test.ts: TS2554
-apps/server/src/services/coding-agent-harness-config-files.test.ts: TS2554
-apps/server/src/services/coding-agent-harness-config-files.test.ts: TS2554
-apps/server/src/services/coding-agent-harness-config-files.test.ts: TS2554
 apps/server/src/services/composio-service.test.ts: TS2353
 apps/server/src/services/composio-service.test.ts: TS2353
 apps/server/src/services/composio-service.test.ts: TS7006

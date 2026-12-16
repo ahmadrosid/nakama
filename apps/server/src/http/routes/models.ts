@@ -2,6 +2,9 @@ import { createRoute, z } from "@hono/zod-openapi";
 import {
   type AgentBrowserStatusResponse,
   type CheckProviderResponse,
+  CODING_AGENT_IDS,
+  type CodingAgentModelsResponse,
+  type CodingAgentProviderSummary,
   type ComposioSettingsResponse,
   type ConfigureProviderResponse,
   type CreateProviderResponse,
@@ -12,6 +15,7 @@ import {
   formatServerError,
   type GenerateImageResponse,
   type ImageGenerationSettingsResponse,
+  type ListCodingAgentProvidersResponse,
   type ListProvidersResponse,
   type ListTimezonesResponse,
   type ListWhatsAppConversationsResponse,
@@ -463,6 +467,21 @@ export function registerModelRoutes(
     })
     .passthrough()
     .openapi("CreateProviderRequest");
+
+  const createCodingAgentProviderRequestSchema = z
+    .object({
+      agent: z.enum(CODING_AGENT_IDS),
+      enabledModelIds: z.array(z.string().min(1)).max(500).optional(),
+      modelEfforts: z.record(z.string(), z.string().min(1)).optional(),
+    })
+    .openapi("CreateCodingAgentProviderRequest");
+
+  const updateCodingAgentProviderRequestSchema = z
+    .object({
+      enabledModelIds: z.array(z.string().min(1)).max(500),
+      modelEfforts: z.record(z.string(), z.string().min(1)).optional(),
+    })
+    .openapi("UpdateCodingAgentProviderRequest");
 
   const checkProviderKeyRequestSchema = z
     .object({
@@ -2095,6 +2114,109 @@ export function registerModelRoutes(
     );
   });
 
+  // Coding agents run on the server's computer, so only a platform admin
+  // sees or changes them.
+  app.get("/v1/coding-agent-providers", async (c) => {
+    requirePlatformAdminFromContext(c);
+
+    return json<ListCodingAgentProvidersResponse>(
+      await agent.listCodingAgentProviders()
+    );
+  });
+
+  app.post("/v1/coding-agent-providers", async (c) => {
+    requirePlatformAdminFromContext(c);
+
+    const body = await readJson(
+      c.req.raw,
+      createCodingAgentProviderRequestSchema
+    );
+
+    try {
+      return json<CodingAgentProviderSummary>(
+        await agent.createCodingAgentProvider(body.agent, {
+          enabledModelIds: body.enabledModelIds,
+          modelEfforts: body.modelEfforts,
+        })
+      );
+    } catch (error) {
+      if (error instanceof NakamaApiError) {
+        return errorResponse(error.message, error.status);
+      }
+
+      throw error;
+    }
+  });
+
+  // Starts the agent to list its models for the Add provider form. Saves nothing.
+  app.post("/v1/coding-agent-providers/:agent/models", async (c) => {
+    requirePlatformAdminFromContext(c);
+    const parsed = z.enum(CODING_AGENT_IDS).safeParse(c.req.param("agent"));
+
+    if (!parsed.success) {
+      return errorResponse("Unknown coding agent.", 404);
+    }
+
+    try {
+      const { enabledModelIds, modelEfforts, models } =
+        await agent.readCodingAgentModels(parsed.data);
+
+      return json<CodingAgentModelsResponse>({
+        enabledModelIds,
+        modelEfforts,
+        models,
+      });
+    } catch (error) {
+      if (error instanceof NakamaApiError) {
+        return errorResponse(error.message, error.status);
+      }
+
+      throw error;
+    }
+  });
+
+  app.patch("/v1/coding-agent-providers/:agent", async (c) => {
+    requirePlatformAdminFromContext(c);
+    const parsed = z.enum(CODING_AGENT_IDS).safeParse(c.req.param("agent"));
+
+    if (!parsed.success) {
+      return errorResponse("Unknown coding agent.", 404);
+    }
+
+    const body = await readJson(
+      c.req.raw,
+      updateCodingAgentProviderRequestSchema
+    );
+
+    try {
+      return json<CodingAgentProviderSummary>(
+        await agent.updateCodingAgentProvider(parsed.data, {
+          enabledModelIds: body.enabledModelIds,
+          modelEfforts: body.modelEfforts,
+        })
+      );
+    } catch (error) {
+      if (error instanceof NakamaApiError) {
+        return errorResponse(error.message, error.status);
+      }
+
+      throw error;
+    }
+  });
+
+  app.delete("/v1/coding-agent-providers/:agent", async (c) => {
+    requirePlatformAdminFromContext(c);
+    const parsed = z.enum(CODING_AGENT_IDS).safeParse(c.req.param("agent"));
+
+    if (!parsed.success) {
+      return errorResponse("Unknown coding agent.", 404);
+    }
+
+    await agent.deleteCodingAgentProvider(parsed.data);
+
+    return new Response(null, { status: 204 });
+  });
+
   app.put("/v1/providers/:providerId/secret", async (c) => {
     requirePlatformAdminFromContext(c);
     const body = await readJson<{ apiKey: string }>(c.req.raw);
@@ -2731,6 +2853,10 @@ export function registerModelRoutes(
         await agent.setTelegramSettings(orgId, body)
       );
     } catch (error) {
+      if (error instanceof ChannelConfigBusyError) {
+        return errorResponse("Telegram settings are busy. Try again.", 503);
+      }
+
       if (error instanceof NakamaApiError) {
         return errorResponse(error.message, error.status);
       }
@@ -2749,6 +2875,10 @@ export function registerModelRoutes(
         await agent.regenerateTelegramHandshake(orgId)
       );
     } catch (error) {
+      if (error instanceof ChannelConfigBusyError) {
+        return errorResponse("Telegram settings are busy. Try again.", 503);
+      }
+
       const message = error instanceof Error ? error.message : String(error);
 
       return errorResponse(message, 400);
@@ -2898,6 +3028,10 @@ export function registerModelRoutes(
         await agent.approveTelegramAccessRequest(await channelOwner(c), userId)
       );
     } catch (error) {
+      if (error instanceof ChannelConfigBusyError) {
+        return errorResponse("Telegram settings are busy. Try again.", 503);
+      }
+
       const message = error instanceof Error ? error.message : String(error);
 
       return errorResponse(message, 400);
@@ -2982,6 +3116,10 @@ export function registerModelRoutes(
         )
       );
     } catch (error) {
+      if (error instanceof ChannelConfigBusyError) {
+        return errorResponse("Telegram settings are busy. Try again.", 503);
+      }
+
       const message = error instanceof Error ? error.message : String(error);
 
       return errorResponse(message, 400);
@@ -3004,6 +3142,10 @@ export function registerModelRoutes(
         await agent.setDiscordSettings(body, await channelOwner(c))
       );
     } catch (error) {
+      if (error instanceof ChannelConfigBusyError) {
+        return errorResponse("Discord settings are busy. Try again.", 503);
+      }
+
       if (error instanceof NakamaApiError) {
         return errorResponse(error.message, error.status);
       }
@@ -3020,6 +3162,10 @@ export function registerModelRoutes(
         await agent.regenerateDiscordHandshake(await channelOwner(c))
       );
     } catch (error) {
+      if (error instanceof ChannelConfigBusyError) {
+        return errorResponse("Discord settings are busy. Try again.", 503);
+      }
+
       const message = error instanceof Error ? error.message : String(error);
 
       return errorResponse(message, 400);
@@ -3073,6 +3219,10 @@ export function registerModelRoutes(
         await saveSlackConfig(owner, { ...body, appToken, botToken })
       );
     } catch (error) {
+      if (error instanceof ChannelConfigBusyError) {
+        return errorResponse("Slack settings are busy. Try again.", 503);
+      }
+
       const message = error instanceof Error ? error.message : String(error);
 
       return errorResponse(message, 400);
@@ -3085,6 +3235,10 @@ export function registerModelRoutes(
     try {
       return json<SlackSettingsResponse>(await regenerateSlackHandshake(owner));
     } catch (error) {
+      if (error instanceof ChannelConfigBusyError) {
+        return errorResponse("Slack settings are busy. Try again.", 503);
+      }
+
       const message = error instanceof Error ? error.message : String(error);
 
       return errorResponse(message, 400);

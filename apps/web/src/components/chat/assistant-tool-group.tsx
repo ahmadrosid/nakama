@@ -14,6 +14,7 @@ import {
   AlertCircleIcon,
   ArrowDown01Icon,
   ArrowRight01Icon,
+  ArrowRight02Icon,
   Audit02Icon,
   BookOpen01Icon,
   Brain02Icon,
@@ -42,12 +43,13 @@ import {
 } from "hugeicons-react";
 import type { MouseEvent, ReactNode } from "react";
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   Message,
   MessageContent,
   MessageResponse,
 } from "@/components/ai-elements/message";
+import { CodeRunMessage } from "@/components/CodeModeRunBlock";
 import {
   type AssistantTurnSegment,
   formatLocalCitations,
@@ -55,7 +57,10 @@ import {
   type LocalFileCitation,
   toolGroupElapsedSeconds,
 } from "@/components/chat/assistant-tool-group.shared";
-import { ThinkingReasoning } from "@/components/chat/ThinkingReasoning";
+import {
+  ThinkingReasoning,
+  WorkChevron,
+} from "@/components/chat/ThinkingReasoning";
 import thinkingStyles from "@/components/chat/ThinkingReasoning.module.css";
 import { WebFetchToolRow } from "@/components/chat/WebFetchToolRow";
 import { WebSearchToolRow } from "@/components/chat/WebSearchToolRow";
@@ -106,8 +111,16 @@ import {
 } from "@/lib/chat-stream-web-search";
 import { isRunWorkflowTool } from "@/lib/chat-stream-workflow";
 import { client, formatError } from "@/lib/client";
-import { formatElapsedSeconds, useElapsedSeconds } from "@/lib/elapsed-time";
+import {
+  formatElapsedSeconds,
+  useElapsedSeconds,
+  workedLabel,
+} from "@/lib/elapsed-time";
 import { readString } from "@/lib/json-readers";
+import {
+  MCP_SERVER_PROPOSAL_EVENT,
+  type McpServerProposal,
+} from "@/lib/mcp-config-import";
 import { groupPath, PAGE_PATHS } from "@/lib/navigation";
 import { findPluginTool } from "@/lib/plugin-runtime";
 import { splitStreamingMarkdown } from "@/lib/streaming-markdown-seal";
@@ -152,19 +165,21 @@ export function AssistantTurnSegmentView({
         {showThinking && segment.thinking ? (
           <ThinkingBlock message={segment.thinking} />
         ) : null}
-        <AssistantTextContent
-          message={segment.message}
-          modelLabel={modelLabel}
-          onOpenFileCitation={onOpenFileCitation}
-          onRetry={
-            segment.message.failed && onRetryMessage
-              ? () => onRetryMessage(segment.message)
-              : undefined
-          }
-          onSwitchModel={onSwitchModel}
-          profileId={profileId}
-          retryDisabled={retryDisabled}
-        />
+        <CodeRunMessage id={segment.message.id}>
+          <AssistantTextContent
+            message={segment.message}
+            modelLabel={modelLabel}
+            onOpenFileCitation={onOpenFileCitation}
+            onRetry={
+              segment.message.failed && onRetryMessage
+                ? () => onRetryMessage(segment.message)
+                : undefined
+            }
+            onSwitchModel={onSwitchModel}
+            profileId={profileId}
+            retryDisabled={retryDisabled}
+          />
+        </CodeRunMessage>
       </MessageContent>
     </Message>
   );
@@ -626,7 +641,8 @@ function AssistantWorkGroup({
     (tool) =>
       !isArtifactMetaSidecarTool(tool) &&
       tool.tool !== "create_profile" &&
-      tool.tool !== "create_group"
+      tool.tool !== "create_group" &&
+      tool.tool !== "propose_mcp_server"
   );
 
   if (visibleTools.length === 0 && !thinking && !active) {
@@ -833,6 +849,7 @@ function ToolOnlyWorkGroup({
   const [only] = tools;
   const quietOnly = done && tools.length === 1 && only && isQuietTool(only);
   const runningTool = tools.findLast((tool) => tool.toolStatus === "running");
+  const single = singleToolLabel(tools);
 
   return (
     <div className={cn(thinkingStyles.root, "w-full max-w-full")}>
@@ -849,14 +866,16 @@ function ToolOnlyWorkGroup({
       >
         {done ? (
           <span className={thinkingStyles.label}>
-            {singleToolLabel(tools) ?? (
-              <span className={thinkingStyles.verb}>{toolLabel}</span>
-            )}
-            {elapsedSeconds === null ? null : (
-              <span className={cn(tools.length === 1 && thinkingStyles.verb)}>
-                {` · ${formatElapsedSeconds(elapsedSeconds)}`}
+            {single ?? (
+              <span className={thinkingStyles.verb}>
+                {workedLabel(elapsedSeconds, toolLabel)}
               </span>
             )}
+            {single && elapsedSeconds !== null ? (
+              <span className={thinkingStyles.verb}>
+                {` · ${formatElapsedSeconds(elapsedSeconds)}`}
+              </span>
+            ) : null}
           </span>
         ) : (
           <span className={cn(thinkingStyles.label, thinkingStyles.shimmer)}>
@@ -867,22 +886,7 @@ function ToolOnlyWorkGroup({
               : ` · ${formatElapsedSeconds(elapsedSeconds)}`}
           </span>
         )}
-        <svg
-          aria-hidden="true"
-          className={thinkingStyles.chevron}
-          height="12"
-          viewBox="0 0 24 24"
-          width="12"
-        >
-          <path
-            d="m4.5 15.75 7.5-7.5 7.5 7.5"
-            fill="none"
-            stroke="currentColor"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth="1.8"
-          />
-        </svg>
+        <WorkChevron />
       </button>
 
       <div
@@ -1167,6 +1171,53 @@ export function GroupCreatedCard({
       >
         Open group
         <ArrowRight01Icon aria-hidden className="size-4" />
+      </Button>
+    </div>
+  );
+}
+
+/** Opens the Add MCP server dialog with the proposed name and URL filled. */
+export function McpConnectCard({ proposal }: { proposal: McpServerProposal }) {
+  const { user } = useAuth();
+  const navigate = useNavigate();
+
+  // Only a platform admin can add a server.
+  if (user?.isPlatformAdmin !== true) {
+    return null;
+  }
+
+  return (
+    <div className="flex w-[420px] max-w-full items-center gap-3 rounded-[14px] border border-border p-3">
+      <div className="flex size-10 shrink-0 items-center justify-center rounded-[10px] bg-muted">
+        <McpServerIcon aria-hidden className="size-5 text-foreground" />
+      </div>
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <p className="truncate font-semibold text-foreground text-sm leading-5">
+          {proposal.name}
+        </p>
+        <p className="truncate text-[13px] text-muted-foreground leading-[18px]">
+          {new URL(proposal.url).host}
+        </p>
+      </div>
+      <Button
+        className="h-11 shrink-0 gap-2 rounded-[10px] px-4 font-medium text-sm transition-transform active:scale-[0.96]"
+        onClick={() => {
+          const unhandled = window.dispatchEvent(
+            new window.CustomEvent(MCP_SERVER_PROPOSAL_EVENT, {
+              cancelable: true,
+              detail: { ...proposal, type: "mcp_server_proposed" },
+            })
+          );
+
+          // No composer took the event (view-only chat): open the MCP page.
+          if (unhandled) {
+            navigate(PAGE_PATHS.mcp);
+          }
+        }}
+        type="button"
+      >
+        Connect
+        <ArrowRight02Icon aria-hidden className="size-4" />
       </Button>
     </div>
   );

@@ -3,10 +3,10 @@ import {
   Bug01Icon,
   Building03Icon,
   Clock01Icon,
-  CodeIcon,
   Coins01Icon,
   DashboardSquare01Icon,
   Folder01Icon,
+  GitPullRequestIcon,
   LayoutGridIcon,
   Notification01Icon,
   PackageIcon,
@@ -44,7 +44,8 @@ export type PageId =
   | "notifications"
   | "workers"
   | "plugins"
-  | "plugin-management";
+  | "plugin-management"
+  | "pull-requests";
 
 export interface NavItem {
   description: string;
@@ -208,6 +209,13 @@ export const STANDALONE_PAGES: Partial<Record<PageId, NavItem>> = {
     Notification01Icon
   ),
 };
+
+const PULL_REQUESTS_ITEM = navItem(
+  "pull-requests",
+  "Pull requests",
+  "Pull requests of the selected project",
+  GitPullRequestIcon
+);
 
 export const SETUP_PATH = "/setup";
 
@@ -515,6 +523,7 @@ export const PAGE_PATHS: Record<PageId, string> = {
   plugins: PLUGIN_PAGE_PREFIX,
   profiles: "/profiles",
   providers: "/settings/providers",
+  "pull-requests": "/pull-requests",
   settings: "/settings/preferences",
   skills: "/settings/skills",
   soul: "/system",
@@ -558,6 +567,10 @@ export function navHrefForPage(
 }
 
 export function findNavItem(pageId: PageId): NavItem | undefined {
+  if (pageId === PULL_REQUESTS_ITEM.id) {
+    return PULL_REQUESTS_ITEM;
+  }
+
   return (
     NAV_ITEMS.find((item) => item.id === pageId) ?? STANDALONE_PAGES[pageId]
   );
@@ -630,11 +643,6 @@ const INTEGRATION_SECTIONS = [
     icon: Plug01Icon,
     id: "composio",
     label: "Composio",
-  },
-  {
-    icon: CodeIcon,
-    id: "coding-agents",
-    label: "Coding agents",
   },
   {
     icon: Bug01Icon,

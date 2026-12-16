@@ -140,4 +140,81 @@ describe("AgentService run settings", () => {
     expect(built.length).toBe(buildsBefore + 1);
     await expectSettings(sessionId, "provider-1::a", "high");
   });
+
+  test("uses the agent effort when the chat has none", async () => {
+    const db = createInMemoryDatabaseAdapter();
+    await db.upsertProfile({
+      ...createDefaultProfile(),
+      model: "provider-1::base",
+    });
+
+    const service = new AgentService(
+      {
+        defaultProviderId: "provider-1",
+        providers: [
+          {
+            apiKey: "",
+            baseUrl: "https://api.example.com/v1",
+            createdAt: new Date().toISOString(),
+            customModels: [{ default: true, id: "base" }],
+            id: "provider-1",
+            label: "Test provider",
+            type: "openai_compatible",
+          },
+        ],
+        thinkingEffort: "low",
+      },
+      null,
+      db
+    );
+
+    const access = privateServiceAccess<AgentServiceHarnessAccess>(service);
+    const { createHarnessForProfile } = access;
+    const efforts: (string | undefined)[] = [];
+
+    Object.defineProperty(service, "createHarnessForProfile", {
+      value: (...args: Parameters<CreateHarnessForProfile>) => {
+        efforts.push(args[5]?.effort);
+
+        return createHarnessForProfile.apply(service, args);
+      },
+    });
+
+    const sessionId = await service.createSession(
+      ORG_ID,
+      "web",
+      "profile_default",
+      null
+    );
+
+    await service.sessions.get(sessionId, ORG_ID);
+    expect(efforts.at(-1)).toBe("low");
+
+    const response = await service.updateProfile(ORG_ID, "profile_default", {
+      thinkingEffort: "high",
+    });
+
+    expect(response.profile.thinkingEffort).toBe("high");
+
+    // The open chat is rebuilt on the agent's new effort.
+    await service.sessions.get(sessionId, ORG_ID);
+    expect(efforts.at(-1)).toBe("high");
+
+    // The chat's own effort still wins.
+    await service.updateSessionRunSettings(sessionId, ORG_ID, {
+      thinkingEffort: "medium",
+    });
+    await service.sessions.get(sessionId, ORG_ID);
+    expect(efforts.at(-1)).toBe("medium");
+
+    // Null goes back to the install effort.
+    await service.updateSessionRunSettings(sessionId, ORG_ID, {
+      thinkingEffort: null,
+    });
+    await service.updateProfile(ORG_ID, "profile_default", {
+      thinkingEffort: null,
+    });
+    await service.sessions.get(sessionId, ORG_ID);
+    expect(efforts.at(-1)).toBe("low");
+  });
 });
