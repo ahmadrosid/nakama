@@ -1,6 +1,6 @@
-import { mkdirSync } from "node:fs";
+import { mkdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // Runs this checkout's Nakama server as the desktop app runs it, the web dev
@@ -35,6 +35,22 @@ const remoteUrl = process.env.NAKAMA_DESKTOP_URL;
 // Its own data, so it never shares a database or workers with a server that
 // runs on `~/.nakama`.
 const dataDir = join(homedir(), ".nakama-desktop-dev-source");
+
+// The Code mode browser panel: the absolute path of a patched agent-browser
+// (see the README). The server and Electron reach each other through this
+// process, so it is only for the local server.
+const browserDriver = process.env.NAKAMA_DESKTOP_PRIVATE_BROWSER;
+
+if (
+  browserDriver &&
+  (remoteUrl ||
+    !isAbsolute(browserDriver) ||
+    !statSync(browserDriver, { throwIfNoEntry: false })?.isFile())
+) {
+  throw new Error(
+    "Set NAKAMA_DESKTOP_PRIVATE_BROWSER to the absolute path of agent-browser, without NAKAMA_DESKTOP_URL."
+  );
+}
 
 let server = null;
 
@@ -71,12 +87,15 @@ if (!remoteUrl) {
           NAKAMA_CONFIG_DIR: dataDir,
           NAKAMA_DESKTOP: "1",
           NAKAMA_DESKTOP_CODE_MODE: "1",
+          NAKAMA_DESKTOP_PRIVATE_BROWSER: browserDriver ? "1" : "0",
           NAKAMA_HOST: "127.0.0.1",
           NAKAMA_PORT: "0",
         },
         ipc(message) {
           if (message?.type === "nakama-ready") {
             resolve(message.url);
+          } else if (message?.type === "code-browser-command") {
+            electron?.send(message);
           }
         },
         stderr: "inherit",
@@ -155,15 +174,34 @@ if (!remoteUrl) {
 // set, and bound to 127.0.0.1 by Chromium.
 const debugPort = process.env.NAKAMA_DESKTOP_DEBUG_PORT;
 
+if (!browserDriver) {
+  delete electronEnv.NAKAMA_DESKTOP_PRIVATE_BROWSER;
+}
+
 electron = Bun.spawn(
   [
-    process.platform === "win32" ? "electron.cmd" : "electron",
+    // The npm `electron` script starts the app as its own child, so the
+    // browser channel needs the app binary itself.
+    browserDriver
+      ? (await import("electron")).default
+      : process.platform === "win32"
+        ? "electron.cmd"
+        : "electron",
     ".",
     ...(debugPort ? [`--remote-debugging-port=${debugPort}`] : []),
   ],
   {
     cwd: desktopRoot,
     env: electronEnv,
+    // Browser results go back to the server that asked.
+    ...(browserDriver && {
+      ipc(message) {
+        if (message?.type === "code-browser-result") {
+          server?.send(message);
+        }
+      },
+      serialization: "json",
+    }),
     stderr: "inherit",
     stdin: "inherit",
     stdout: "inherit",

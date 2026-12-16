@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { z } from "@hono/zod-openapi";
 import {
   builtinTools,
   type JsonSchema,
@@ -17,7 +19,7 @@ import { emailTool } from "@nakama/core/tools/email";
 import { BROWSER_TOOL_IDS } from "@nakama/core/tools/protected";
 import { loadWebSearchConfig } from "@nakama/core/web-search-config";
 import type { DatabaseAdapter, StoredToolRecord } from "@nakama/db";
-import { bashTool } from "../tools/bash";
+import { bashTool, isDesktopCodeMode } from "../tools/bash";
 import { createBrowserTools } from "../tools/browser-tools";
 import { isCloudBrowserRuntime } from "./agent-browser-service";
 import { getCustomToolHandler } from "./custom-tool-handlers";
@@ -229,9 +231,130 @@ const CODE_SESSION_BUILTIN_TOOLS = new Set([
 export function resolveCodeSessionTools(): ToolDefinition[] {
   return [
     ...builtinTools.filter((tool) => CODE_SESSION_BUILTIN_TOOLS.has(tool.name)),
+    ...(isDesktopCodeMode() &&
+    process.connected &&
+    process.env.NAKAMA_DESKTOP_PRIVATE_BROWSER === "1"
+      ? [codeBrowserTool]
+      : []),
     bashTool,
   ];
 }
+
+const browserCommand = z.object({
+  action: z.enum(["snapshot", "click", "type"]),
+  ref: z
+    .string()
+    .regex(/^@?e\d{1,6}$/)
+    .optional(),
+  text: z.string().max(1024).optional(),
+  x: z.number().min(0).max(4096).optional(),
+  y: z.number().min(0).max(4096).optional(),
+});
+
+const browserResponse = z.object({
+  error: z.string().optional(),
+  id: z.string(),
+  result: z.string().optional(),
+  type: z.literal("code-browser-result"),
+});
+
+const codeBrowserTool: ToolDefinition = {
+  description:
+    "Use the open Desktop Browser panel for this Code session. Snapshot reads the page. Click uses a ref from the latest snapshot, such as @e3, and type enters text into the focused field. The person can take manual control at any time.",
+  name: "code_browser",
+  parameters: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      action: { type: "string", enum: ["snapshot", "click", "type"] },
+      ref: { type: "string" },
+      text: { type: "string" },
+      x: { type: "number" },
+      y: { type: "number" },
+    },
+    required: ["action"],
+  },
+  run(input, context) {
+    if (
+      context.channel !== "code" ||
+      !context.sessionId ||
+      !process.send ||
+      !process.connected ||
+      context.signal?.aborted
+    ) {
+      return Promise.reject(new Error("The Desktop browser is unavailable."));
+    }
+
+    const id = randomUUID();
+    const sessionId = context.sessionId;
+    const fields = browserCommand.parse(input);
+
+    return new Promise<string>((resolve, reject) => {
+      const cleanup = () => {
+        clearTimeout(timeout);
+        process.off("message", onMessage);
+        process.off("disconnect", onAbort);
+        context.signal?.removeEventListener("abort", onAbort);
+      };
+
+      const onAbort = () => {
+        cleanup();
+        reject(new Error("The browser command was cancelled."));
+      };
+
+      const onMessage = (message: z.input<typeof browserResponse>) => {
+        const parsed = browserResponse.safeParse(message);
+
+        if (!parsed.success || parsed.data.id !== id) {
+          return;
+        }
+
+        cleanup();
+        const { error, result } = parsed.data;
+
+        if (result === undefined) {
+          reject(new Error(error ?? "The browser command failed."));
+        } else {
+          resolve(result);
+        }
+      };
+
+      // Longer than Electron's worst case: a frame capture, then a command.
+      const timeout = setTimeout(() => {
+        cleanup();
+        reject(new Error("The browser did not respond in time."));
+      }, 30_000);
+
+      process.on("message", onMessage);
+      process.once("disconnect", onAbort);
+      context.signal?.addEventListener("abort", onAbort, { once: true });
+
+      try {
+        process.send?.(
+          {
+            action: fields.action,
+            id,
+            ref: fields.ref,
+            sessionId,
+            text: fields.text,
+            type: "code-browser-command",
+            x: fields.x,
+            y: fields.y,
+          },
+          (error) => {
+            if (error) {
+              cleanup();
+              reject(error);
+            }
+          }
+        );
+      } catch (error) {
+        cleanup();
+        reject(error);
+      }
+    });
+  },
+};
 
 async function loadPluginTool(
   record: StoredToolRecord,

@@ -88,7 +88,7 @@ import {
 } from "@/lib/chat-stream-resume";
 import { client, formatError } from "@/lib/client";
 import { createClientId } from "@/lib/client-id";
-import { takeCodeTask } from "@/lib/code-mode";
+import { takeCodeBrowserPreview, takeCodeTask } from "@/lib/code-mode";
 import {
   decodeModelSelection,
   knownModelSelection,
@@ -116,6 +116,7 @@ import {
 import { useChatComposerControls } from "@/pages/chat/use-chat-composer-controls";
 
 interface SendMessageOptions {
+  codeBrowserPreview?: string;
   initialMessages?: ChatListItem[];
   questionnaireAnswers?: AgentQuestionAnswer[];
   sessionOverride?: RemoteChatSession;
@@ -305,6 +306,9 @@ export function useChatPage() {
     useState<ThinkingEffort | null>(null);
 
   const [sessionChannel, setSessionChannel] = useState<AgentChannel>("web");
+  const [codeBrowserSessionId, setCodeBrowserSessionId] = useState<string>();
+  const [codeBrowserError, setCodeBrowserError] = useState("");
+  const [codeBrowserUrl, setCodeBrowserUrl] = useState("");
   const [messages, setMessages] = useState<ChatListItem[]>([]);
   const [agentTodos, setAgentTodos] = useState<AgentTodo[]>([]);
 
@@ -1153,6 +1157,7 @@ export function useChatPage() {
 
         // A new code chat that did not load: put its first task back in the
         // composer, so the user can send it once the chat is there.
+        takeCodeBrowserPreview(sessionId);
         const codeTask = takeCodeTask(sessionId);
 
         if (codeTask) {
@@ -1576,6 +1581,9 @@ export function useChatPage() {
       let shouldDrainQueue = true;
       let detached = false;
       let turnSessionId: string | null = null;
+      let openedBrowserId: string | undefined;
+      let browserPanelId: string | undefined;
+      const browserCommand = window.nakamaDesktop?.codeBrowser;
       // Held from the start, so opening another chat while the session is
       // still being created detaches this send too.
       const abortController = new AbortController();
@@ -1643,6 +1651,34 @@ export function useChatPage() {
         // because the error paths below can move `activeSession` to a new one.
         turnSessionId = activeSession.id;
         useRunningTurnsStore.getState().startTurn(turnSessionId);
+
+        if (
+          options.codeBrowserPreview &&
+          sessionChannel === "code" &&
+          browserCommand
+        ) {
+          browserPanelId = turnSessionId;
+          setCodeBrowserError("");
+
+          // The task still goes out when the preview cannot open.
+          try {
+            await browserCommand(
+              "open",
+              turnSessionId,
+              options.codeBrowserPreview
+            );
+            openedBrowserId = turnSessionId;
+          } catch (error) {
+            setCodeBrowserError(formatError(error));
+          }
+
+          if (detached || abortController.signal.aborted) {
+            return;
+          }
+
+          setCodeBrowserUrl(options.codeBrowserPreview);
+          setCodeBrowserSessionId(turnSessionId);
+        }
 
         if (!detached) {
           setTurn({ kind: "streaming", startedAt });
@@ -1823,6 +1859,16 @@ export function useChatPage() {
           markStreamingTurnFailed(current, message, code)
         );
       } finally {
+        if (openedBrowserId && browserCommand) {
+          void browserCommand("close", openedBrowserId).catch(console.error);
+        }
+
+        if (browserPanelId) {
+          setCodeBrowserSessionId((id) =>
+            id === browserPanelId ? undefined : id
+          );
+        }
+
         // Detached or not, the turn is over once the stream settles.
         if (turnSessionId) {
           useRunningTurnsStore.getState().endTurn(turnSessionId);
@@ -1876,6 +1922,7 @@ export function useChatPage() {
     },
     [
       session,
+      sessionChannel,
       profileId,
       user?.id,
       activeOrg?.id,
@@ -1985,7 +2032,9 @@ export function useChatPage() {
     const codeTask = takeCodeTask(routeSession.sessionId);
 
     if (codeTask) {
-      void sendMessage(codeTask);
+      void sendMessage(codeTask, [], {
+        codeBrowserPreview: takeCodeBrowserPreview(routeSession.sessionId),
+      });
     }
   }, [
     profileId,
@@ -2230,6 +2279,9 @@ export function useChatPage() {
     canStop,
     chatStatus,
     cognito,
+    codeBrowserError,
+    codeBrowserSessionId,
+    codeBrowserUrl,
     composerDisabled,
     composerDraftKey,
     composerEntry,

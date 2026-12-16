@@ -20,6 +20,10 @@ if (
 // Code mode's folder picker. Main answers only the app's own page.
 if (window.location.protocol !== "file:") {
   contextBridge.exposeInMainWorld("nakamaDesktop", {
+    ...(process.argv.includes("--nakama-code-browser") && {
+      codeBrowser: (action, id, value) =>
+        ipcRenderer.invoke("nakama:code-browser", action, id, value),
+    }),
     pickFolder: () => ipcRenderer.invoke("nakama:pick-folder"),
     showInFolder: (folder) =>
       ipcRenderer.invoke("nakama:show-in-folder", String(folder)),

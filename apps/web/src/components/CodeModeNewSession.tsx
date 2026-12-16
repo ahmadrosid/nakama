@@ -322,6 +322,8 @@ function ModelPicker({
 export function CodeModeNewSession() {
   const { active } = useCodeProjects();
   const [task, setTask] = useState("");
+  const canPreview = Boolean(window.nakamaDesktop?.codeBrowser);
+  const [previewUrl, setPreviewUrl] = useState("");
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { options: modelOptions, profileModel } = useModelOptions();
@@ -340,6 +342,7 @@ export function CodeModeNewSession() {
       model: string | null;
       projectPath: string;
       task: string;
+      previewUrl?: string;
     }) => {
       const session = await client.createCodeSession(
         projectPath,
@@ -353,7 +356,7 @@ export function CodeModeNewSession() {
         queryKey: queryKeys.codeSessions(projectPath),
       });
       // The task as it was sent, not what the box holds now.
-      queueCodeTask(session.sessionId, variables.task);
+      queueCodeTask(session.sessionId, variables.task, variables.previewUrl);
       navigate(buildChatPath(session.profileId, session.sessionId));
     },
   });
@@ -365,6 +368,7 @@ export function CodeModeNewSession() {
       start.mutate({
         model,
         projectPath: active.absolutePath,
+        previewUrl: canPreview ? previewUrl.trim() : undefined,
         task: task.trim(),
       });
     }
@@ -431,6 +435,19 @@ export function CodeModeNewSession() {
             </button>
           </div>
         </div>
+        {canPreview && (
+          <label className="mt-4 flex w-full max-w-160 flex-col gap-1 text-sm">
+            Preview URL
+            <input
+              className="rounded-md border bg-background px-3 py-2"
+              disabled={start.isPending}
+              onChange={(event) => setPreviewUrl(event.target.value)}
+              placeholder="http://127.0.0.1:3000"
+              type="url"
+              value={previewUrl}
+            />
+          </label>
+        )}
         {start.isError ? (
           <p className="mt-2 text-destructive text-sm" role="alert">
             {formatError(start.error)}

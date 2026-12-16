@@ -24,14 +24,17 @@ if (
   throw new Error("Build the desktop runtime on macOS ARM64 or Windows x64.");
 }
 
-// `bun run desktop` passes --code-mode; release builds leave Code mode off.
+// The temporary browser package opts into Code mode by staging a pinned driver.
+const privateBrowser = process.env.NAKAMA_DESKTOP_PRIVATE_BROWSER;
+
+const codeMode =
+  process.argv.includes("--code-mode") || Boolean(privateBrowser);
+
 const web = Bun.spawn(
   [process.execPath, "run", "--filter", "@nakama/web", "build"],
   {
     cwd: root,
-    env: process.argv.includes("--code-mode")
-      ? { ...process.env, VITE_CODE_MODE: "1" }
-      : process.env,
+    env: codeMode ? { ...process.env, VITE_CODE_MODE: "1" } : process.env,
     stderr: "inherit",
     stdout: "inherit",
   }
@@ -99,8 +102,19 @@ for (const name of await readdir(join(root, "apps"))) {
 }
 
 // The app reads this to skip the setup wizard; release builds do not have it.
-if (process.argv.includes("--code-mode")) {
+if (codeMode) {
   await writeFile(join(output, "code-mode"), "");
+}
+
+if (privateBrowser) {
+  await cp(
+    resolve(privateBrowser),
+    join(
+      output,
+      "bin",
+      process.platform === "win32" ? "agent-browser.exe" : "agent-browser"
+    )
+  );
 }
 
 await cp(join(root, "apps/web/dist"), join(output, "apps/web/dist"), {
