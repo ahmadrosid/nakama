@@ -444,6 +444,13 @@ export function finalizePendingToolCalls(
     });
 }
 
+/**
+ * Anthropic and Gemini need a user turn first. History can start with an
+ * assistant turn (a compacted summary, a thread root), so the mappers put this
+ * neutral user turn in front without a change to stored history.
+ */
+export const LEADING_ASSISTANT_USER_ANCHOR = "(Earlier conversation follows.)";
+
 export function readRecord<Value>(value: Value): ProviderJsonRecord {
   if (!(value instanceof Object) || Array.isArray(value)) {
     return {};
