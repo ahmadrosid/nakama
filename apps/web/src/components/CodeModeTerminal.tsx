@@ -184,15 +184,23 @@ function connectUrl(sessionId: string, terminalId: string, cursor: number) {
   return url.toString();
 }
 
+/** The parts of a ghostty-web terminal that a socket feeds. */
+export type TerminalSink = Pick<
+  Terminal,
+  "cols" | "onData" | "onResize" | "rows"
+> & {
+  write: (data: Uint8Array) => void;
+};
+
 /**
  * Streams one shell into `term` and sends its keys back. A dropped socket (a
  * server restart, a slow viewer) reconnects from the byte count it has; code
  * 1000 means the shell was closed on purpose. `stop` ends it all.
  */
-function followTerminal(
+export function followTerminal(
   sessionId: string,
   terminalId: string,
-  term: Terminal,
+  term: TerminalSink,
   onExit: (code: number) => void
 ) {
   let socket: WebSocket | null = null;
@@ -413,12 +421,21 @@ function TerminalView({
   );
 }
 
-/** Terminal tabs for one Code mode chat, with a new-terminal button. */
-function CodeTerminalPanel({ sessionId }: { sessionId: string }) {
+/**
+ * Terminal tabs for one Code mode chat, with a new-terminal button.
+ * `initialId` picks the tab that shows first.
+ */
+function CodeTerminalPanel({
+  initialId,
+  sessionId,
+}: {
+  initialId?: string;
+  sessionId: string;
+}) {
   const { hide } = useChatAttachmentPanel();
   const queryClient = useQueryClient();
   const queryKey = queryKeys.codeTerminals(sessionId);
-  const [activeId, setActiveId] = useState<string | null>(null);
+  const [activeId, setActiveId] = useState<string | null>(initialId ?? null);
   const startedRef = useRef(false);
 
   const terminals = useQuery({
@@ -522,7 +539,8 @@ function CodeTerminalPanel({ sessionId }: { sessionId: string }) {
       {active ? (
         <TerminalView
           key={active.id}
-          onExit={() => closeTab(active.id)}
+          // A command's tab stays open after it ends, to show its output.
+          onExit={() => (active.command ? undefined : closeTab(active.id))}
           sessionId={sessionId}
           terminal={active}
         />
@@ -539,20 +557,12 @@ export function CodeTerminalButton({
   channel: AgentChannel;
   sessionId: string;
 }) {
-  const { activeId, hide, show } = useChatAttachmentPanel();
-  const open = activeId === PANEL_ID;
+  const panel = useChatAttachmentPanel();
+  const open = panel.activeId === PANEL_ID;
   const enabled = channel === "code" && isCodeModeAvailable();
 
   const toggle = () =>
-    open
-      ? hide(PANEL_ID)
-      : show({
-          bodyClassName: "flex min-h-0 flex-col p-0",
-          content: <CodeTerminalPanel sessionId={sessionId} />,
-          hideHeader: true,
-          id: PANEL_ID,
-          title: "Terminal",
-        });
+    open ? panel.hide(PANEL_ID) : showTerminalPanel(panel.show, sessionId);
 
   const onShortcut = useEffectEvent((event: KeyboardEvent) => {
     if (
@@ -603,4 +613,26 @@ export function CodeTerminalButton({
       <ComputerTerminal01Icon aria-hidden className="size-4" />
     </Button>
   );
+}
+
+/** Opens the Terminal panel, on the `terminalId` tab when one is given. */
+export function showTerminalPanel(
+  show: ReturnType<typeof useChatAttachmentPanel>["show"],
+  sessionId: string,
+  terminalId?: string
+) {
+  show({
+    bodyClassName: "flex min-h-0 flex-col p-0",
+    content: (
+      <CodeTerminalPanel
+        initialId={terminalId}
+        // A new key, so an open panel moves to this tab.
+        key={terminalId ?? "terminal"}
+        sessionId={sessionId}
+      />
+    ),
+    hideHeader: true,
+    id: PANEL_ID,
+    title: "Terminal",
+  });
 }

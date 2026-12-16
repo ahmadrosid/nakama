@@ -45,17 +45,21 @@ describe("code terminals", () => {
       websocket: scenario.codeTerminals.socket,
     });
 
-    const createTerminal = async () => {
+    const createTerminal = async (command?: string) => {
       const response = await scenario.call(
         `/v1/code/sessions/${sessionId}/terminals`,
         "POST",
-        { cols: 100, rows: 30 }
+        command ? { cols: 100, command, rows: 30 } : { cols: 100, rows: 30 }
       );
 
       expect(response.status).toBe(201);
 
       // SAFETY: the route returns CodeTerminal.
-      return (await response.json()) as { cols: number; id: string };
+      return (await response.json()) as {
+        cols: number;
+        command: string | null;
+        id: string;
+      };
     };
 
     /** Collects the output and control messages of one viewer. */
@@ -151,6 +155,72 @@ describe("code terminals", () => {
       await waitFor(() => resumed.state.controls.length > 0, "cursor");
       expect(resumed.state.output).not.toContain("nakama-42");
       resumed.socket.close();
+    } finally {
+      server.stop(true);
+    }
+  });
+
+  test("runs one command in the project and reports its exit code", async () => {
+    const { call, connect, createTerminal, folder, server, sessionId } =
+      await terminalScenario();
+
+    try {
+      const terminal = await createTerminal(
+        "pwd; echo nakama-$((40+2)); exit 3"
+      );
+
+      expect(terminal.command).toBe("pwd; echo nakama-$((40+2)); exit 3");
+
+      const viewer = connect(terminal.id);
+      await viewer.opened;
+      viewer.socket.send(JSON.stringify({ resize: [120, 24] }));
+
+      await waitFor(
+        () =>
+          viewer.state.controls.some(
+            (control) =>
+              z.object({ exit: z.literal(3) }).safeParse(control).success
+          ),
+        "exit"
+      );
+      expect(viewer.state.output).toContain("nakama-42");
+      expect(viewer.state.output).toContain(path.basename(folder));
+      viewer.socket.close();
+
+      // The ended command keeps its tab, so its output can still be read.
+      const list = await call(`/v1/code/sessions/${sessionId}/terminals`);
+      expect(await list.json()).toMatchObject({
+        terminals: [{ exitCode: 3, id: terminal.id }],
+      });
+    } finally {
+      server.stop(true);
+    }
+  });
+
+  test("a terminal that ended makes room at the cap", async () => {
+    const { call, connect, createTerminal, server, sessionId } =
+      await terminalScenario();
+
+    try {
+      const ended = await createTerminal("exit 0");
+      const viewer = connect(ended.id);
+      await viewer.opened;
+      viewer.socket.send(JSON.stringify({ resize: [80, 24] }));
+      await waitFor(() => viewer.state.controls.length > 1, "exit");
+      viewer.socket.close();
+
+      for (let index = 0; index < 8; index += 1) {
+        await createTerminal();
+      }
+
+      const list = await call(`/v1/code/sessions/${sessionId}/terminals`);
+
+      const { terminals } = z
+        .object({ terminals: z.array(z.object({ id: z.string() })) })
+        .parse(await list.json());
+
+      expect(terminals).toHaveLength(8);
+      expect(terminals.map((terminal) => terminal.id)).not.toContain(ended.id);
     } finally {
       server.stop(true);
     }

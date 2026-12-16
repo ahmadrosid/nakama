@@ -20,6 +20,7 @@ import {
   useState,
 } from "react";
 import { PromptInputProvider } from "@/components/ai-elements/prompt-input";
+import { CodeRunProvider } from "@/components/CodeModeRunBlock";
 import { CodeTerminalButton } from "@/components/CodeModeTerminal";
 import { ArtifactStreamingPanelBridge } from "@/components/chat/artifact-streaming-panel-bridge";
 import { BrowserLiveViewPanelBridge } from "@/components/chat/browser-live-view-panel-bridge";
@@ -518,59 +519,67 @@ function ChatConversation({
           ) : null}
           <div className="mx-auto flex min-h-0 w-full flex-1 flex-col">
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-              <ChatMessageList
-                actionsDisabled={busy || readOnlySession}
-                branchingMessageId={branchingMessageId}
-                contentClassName="mx-auto w-full max-w-3xl px-4"
-                messages={messages}
-                modelLabel={
-                  currentModelSelection
-                    ? renderModelLabel(currentModelSelection)
-                    : null
-                }
-                onBranchMessage={(message) => void handleBranchMessage(message)}
-                onContinueToolSetup={async (setupId) => {
-                  await sendMessage(
-                    `Build the approved tool setup ${setupId}. Use this setupId with create_tool to connect the saved credentials and selected agent.`,
-                    []
-                  );
-                }}
-                onEditMessage={(message, text) =>
-                  void handleEditMessage(message, text)
-                }
-                onRetryMessage={(message) =>
-                  void handleTryAgainMessage(message)
-                }
-                onSaveAsCase={
-                  caseTarget
-                    ? (reply) =>
-                        setCaseDraft({
-                          ...reply,
-                          sessionId: caseTarget.sessionId,
-                        })
-                    : undefined
-                }
-                onSubmitQuestionnaire={(answers) => {
-                  void sendMessage(
-                    formatAgentQuestionnaireAnswersMessage(answers),
-                    [],
-                    { questionnaireAnswers: answers }
-                  );
-                }}
-                onSwitchModel={onSwitchModel}
-                profileId={profileId}
-                questionnaire={
-                  !busy && queuedMessages.length === 0
-                    ? agentQuestionnaire
-                    : null
-                }
-                sessionId={session?.id}
-                showThinking={showThinking}
-                showUsage={showUsage}
-                streamActive={busy}
-                turnStartedAt={turnStartedAt}
-                workStreamActive={turnStartedAt !== null}
-              />
+              <CodeRunProvider
+                channel={sessionChannel}
+                readOnly={readOnlySession}
+                session={session}
+              >
+                <ChatMessageList
+                  actionsDisabled={busy || readOnlySession}
+                  branchingMessageId={branchingMessageId}
+                  contentClassName="mx-auto w-full max-w-3xl px-4"
+                  messages={messages}
+                  modelLabel={
+                    currentModelSelection
+                      ? renderModelLabel(currentModelSelection)
+                      : null
+                  }
+                  onBranchMessage={(message) =>
+                    void handleBranchMessage(message)
+                  }
+                  onContinueToolSetup={async (setupId) => {
+                    await sendMessage(
+                      `Build the approved tool setup ${setupId}. Use this setupId with create_tool to connect the saved credentials and selected agent.`,
+                      []
+                    );
+                  }}
+                  onEditMessage={(message, text) =>
+                    void handleEditMessage(message, text)
+                  }
+                  onRetryMessage={(message) =>
+                    void handleTryAgainMessage(message)
+                  }
+                  onSaveAsCase={
+                    caseTarget
+                      ? (reply) =>
+                          setCaseDraft({
+                            ...reply,
+                            sessionId: caseTarget.sessionId,
+                          })
+                      : undefined
+                  }
+                  onSubmitQuestionnaire={(answers) => {
+                    void sendMessage(
+                      formatAgentQuestionnaireAnswersMessage(answers),
+                      [],
+                      { questionnaireAnswers: answers }
+                    );
+                  }}
+                  onSwitchModel={onSwitchModel}
+                  profileId={profileId}
+                  questionnaire={
+                    !busy && queuedMessages.length === 0
+                      ? agentQuestionnaire
+                      : null
+                  }
+                  sessionId={session?.id}
+                  showThinking={showThinking}
+                  showUsage={showUsage}
+                  streamActive={busy}
+                  turnStartedAt={turnStartedAt}
+                  workStreamActive={turnStartedAt !== null}
+                />
+              </CodeRunProvider>
             </div>
 
             <div className="sticky bottom-0 z-10 mt-auto w-full shrink-0 bg-background/95 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur supports-[backdrop-filter]:bg-background/85 sm:pt-4 sm:pb-4">

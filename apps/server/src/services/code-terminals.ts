@@ -49,6 +49,8 @@ interface LiveTerminal {
   /** Null until the first viewer sends its size. */
   proc: Subprocess | null;
   rows: number;
+  /** The one command this terminal runs, or null for a plain shell. */
+  run: string | null;
   sessionId: string;
   sockets: Set<TerminalSocket>;
   /** Byte offset of `chunks[0]`. */
@@ -64,18 +66,24 @@ function clampSize(
   return value === undefined ? fallback : Math.min(Math.max(value, 2), max);
 }
 
-function shellCommand(): string[] {
+/** The user's shell, or that shell running `run` once and then ending. */
+function shellCommand(run: string | null): string[] {
   if (process.platform === "win32") {
-    return [Bun.which("pwsh.exe") ?? "powershell.exe", "-NoLogo"];
+    const shell = [Bun.which("pwsh.exe") ?? "powershell.exe", "-NoLogo"];
+
+    return run ? [...shell, "-Command", run] : shell;
   }
 
   // A desktop app opened from the Dock can start with no SHELL.
-  return [process.env.SHELL || userInfo().shell || "/bin/sh", "-l"];
+  const shell = [process.env.SHELL || userInfo().shell || "/bin/sh", "-l"];
+
+  return run ? [...shell, "-c", run] : shell;
 }
 
 function toInfo(terminal: LiveTerminal): CodeTerminal {
   return {
     cols: terminal.cols,
+    command: terminal.run,
     exitCode: terminal.exitCode,
     id: terminal.id,
     rows: terminal.rows,
@@ -109,28 +117,41 @@ export class CodeTerminalService {
     );
   }
 
-  /** Null when the computer already runs the most terminals allowed. */
+  /**
+   * A shell, or with `run` a shell that runs that one command. At the cap, the
+   * oldest terminal that already ended makes room. Null when all still run.
+   */
   create(
     sessionId: string,
     cwd: string,
-    size: { cols?: number; rows?: number }
+    options: { cols?: number; rows?: number; run?: string }
   ): CodeTerminal | null {
     if (this.terminals.size >= MAX_TERMINALS) {
-      return null;
+      const ended = [...this.terminals.values()].find(
+        (terminal) => terminal.exitCode !== null
+      );
+
+      if (!ended) {
+        return null;
+      }
+
+      this.close(ended.sessionId, ended.id);
     }
 
-    const command = shellCommand();
+    const run = options.run ?? null;
+    const command = shellCommand(run);
 
     const terminal: LiveTerminal = {
       chunks: [],
-      cols: clampSize(size.cols, MAX_COLS, 80),
+      cols: clampSize(options.cols, MAX_COLS, 80),
       command,
       cwd,
       end: 0,
       exitCode: null,
       id: crypto.randomUUID(),
       proc: null,
-      rows: clampSize(size.rows, MAX_ROWS, 24),
+      rows: clampSize(options.rows, MAX_ROWS, 24),
+      run,
       sessionId,
       sockets: new Set(),
       start: 0,
