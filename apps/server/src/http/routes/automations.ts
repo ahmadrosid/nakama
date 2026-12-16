@@ -8,7 +8,7 @@ import type {
   MarkAutomationRunsReadResponse,
   RunAutomationResponse,
 } from "@nakama/core";
-import { AGENT_CHANNELS, type StoredAutomation } from "@nakama/core";
+import { AGENT_CHANNELS } from "@nakama/core";
 import type { ServerOptions } from "../context";
 import {
   requireActiveOrgIdFromContext,
@@ -28,22 +28,7 @@ export function registerAutomationRoutes(
   app: HonoApp,
   options: ServerOptions
 ): void {
-  const { agent, automationService, databaseAdapter } = options;
-
-  async function maskDepartedRunAs(
-    automation: StoredAutomation,
-    orgId: string
-  ): Promise<StoredAutomation> {
-    if (!automation.runAsUserId) {
-      return automation;
-    }
-
-    const member = databaseAdapter
-      ? await databaseAdapter.getOrgMember(orgId, automation.runAsUserId)
-      : null;
-
-    return member ? automation : { ...automation, runAsUserId: null };
-  }
+  const { agent, automationService } = options;
 
   const errorSchema = z
     .object({ error: z.string() })
@@ -482,7 +467,7 @@ export function registerAutomationRoutes(
     }
 
     return json<AutomationResponse>({
-      automation: await maskDepartedRunAs(automation, orgId),
+      automation: await automationService.hideDepartedRunAs(automation, orgId),
     });
   });
 
@@ -505,7 +490,10 @@ export function registerAutomationRoutes(
       );
 
       return json<AutomationResponse>({
-        automation: await maskDepartedRunAs(automation, orgId),
+        automation: await automationService.hideDepartedRunAs(
+          automation,
+          orgId
+        ),
       });
     } catch (error) {
       if (error instanceof Error) {
