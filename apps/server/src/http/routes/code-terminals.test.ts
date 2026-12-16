@@ -165,7 +165,7 @@ describe("code terminals", () => {
       await terminalScenario();
 
     try {
-      // A command that fails, in place of `exit`, which ends PowerShell at once.
+      // A command that fails, so its own exit code comes back.
       const command =
         process.platform === "win32"
           ? "pwd; echo nakama-$((40+2)); cmd /c exit 3"

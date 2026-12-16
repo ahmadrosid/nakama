@@ -66,18 +66,23 @@ function clampSize(
   return value === undefined ? fallback : Math.min(Math.max(value, 2), max);
 }
 
+/**
+ * Keys that run `run` in an interactive PowerShell and then exit with its
+ * result. PowerShell given `-Command` writes to a stdout that ConPTY does not
+ * show, so on Windows the command is typed in, as a person would.
+ */
+function windowsRunKeys(run: string): string {
+  const exit =
+    "$nakamaOk = $?; exit $(if ($LASTEXITCODE) { $LASTEXITCODE } elseif ($nakamaOk) { 0 } else { 1 })";
+
+  return `${run.replace(/\r?\n/g, "\r")}\r${exit}\r`;
+}
+
 /** The user's shell, or that shell running `run` once and then ending. */
 function shellCommand(run: string | null): string[] {
   if (process.platform === "win32") {
-    const shell = [Bun.which("pwsh.exe") ?? "powershell.exe", "-NoLogo"];
-
-    // ConPTY drops the last output of a process that ends right after it
-    // writes. Wait a moment, then exit with the command's own result.
-    const wait =
-      "$nakamaOk = $?; $nakamaCode = $LASTEXITCODE; Start-Sleep -Milliseconds 300; " +
-      "exit $(if ($nakamaCode) { $nakamaCode } elseif ($nakamaOk) { 0 } else { 1 })";
-
-    return run ? [...shell, "-Command", `${run}\n${wait}`] : shell;
+    // `run` is typed in after the start: see windowsRunKeys.
+    return [Bun.which("pwsh.exe") ?? "powershell.exe", "-NoLogo"];
   }
 
   // A desktop app opened from the Dock can start with no SHELL.
@@ -191,6 +196,10 @@ export class CodeTerminalService {
     });
 
     terminal.proc = proc;
+
+    if (terminal.run && process.platform === "win32") {
+      proc.terminal?.write(windowsRunKeys(terminal.run));
+    }
 
     void proc.exited.then((exitCode) => {
       terminal.exitCode = exitCode;
