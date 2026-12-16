@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { existsSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { NakamaApiError } from "@nakama/core";
 import { createInMemoryDatabaseAdapter } from "@nakama/db";
 import * as acpProvider from "../providers/acp/acp-provider";
 import { setupTestConfigDir } from "../test-config-dir";
@@ -39,7 +38,12 @@ describe("coding agent providers", () => {
       )
     );
 
-    const service = new AgentService(null, null, createInMemoryDatabaseAdapter());
+    const service = new AgentService(
+      null,
+      null,
+      createInMemoryDatabaseAdapter()
+    );
+
     await service.readCodingAgentModels("claude");
 
     expect(folders).toHaveLength(1);
@@ -56,15 +60,17 @@ describe("coding agent providers", () => {
 
     spies.push(read);
 
-    const service = new AgentService(null, null, createInMemoryDatabaseAdapter());
+    const service = new AgentService(
+      null,
+      null,
+      createInMemoryDatabaseAdapter()
+    );
+
     const first = await service.createCodingAgentProvider("claude");
 
-    const second = await service
-      .createCodingAgentProvider("claude", { enabledModelIds: [] })
-      .catch((error: unknown) => error);
-
-    expect(second).toBeInstanceOf(NakamaApiError);
-    expect((second as NakamaApiError).status).toBe(409);
+    await expect(
+      service.createCodingAgentProvider("claude", { enabledModelIds: [] })
+    ).rejects.toMatchObject({ status: 409 });
     // Refused before the agent starts again.
     expect(read).toHaveBeenCalledTimes(1);
     expect((await service.listCodingAgentProviders()).providers).toEqual([

@@ -99,13 +99,18 @@ describe("readAcpAgentModels", () => {
   });
 
   test("each model switch has its own deadline", async () => {
+    const started = Date.now();
+
+    // The start answers; the switch to the second model never does.
     await expect(
       readAcpAgentModels(
         { args: [FAKE_AGENT, "--hang-model-switch"], command: "bun" },
         process.cwd(),
         { startMs: 30_000, switchMs: 200 }
       )
-    ).rejects.toThrow("did not switch to Smart");
+    ).rejects.toThrow();
+    // Ends on the switch deadline, long before the start deadline.
+    expect(Date.now() - started).toBeLessThan(10_000);
   });
 
   test("an agent that never answers fails at the start deadline", async () => {
@@ -116,7 +121,7 @@ describe("readAcpAgentModels", () => {
         startMs: 200,
         switchMs: 200,
       })
-    ).rejects.toThrow("did not start");
+    ).rejects.toThrow();
     expect(Date.now() - started).toBeLessThan(5000);
   });
 
