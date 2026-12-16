@@ -345,3 +345,17 @@ index 28689d2..71180f1 100644
 +    }
 +}
 +
+diff --git a/cli/src/native/interaction.rs b/cli/src/native/interaction.rs
+index 0a3093e..a8fe021 100644
+--- a/cli/src/native/interaction.rs
++++ b/cli/src/native/interaction.rs
+@@ -349,0 +350,3 @@ pub async fn press_key_with_modifiers(
++    // No nativeVirtualKeyCode: on macOS Chrome builds an NSEvent from it, and
++    // an Enter the page leaves unhandled then blocks the browser in the menu bar.
++
+@@ -360 +363 @@ pub async fn press_key_with_modifiers(
+-                native_virtual_key_code: Some(key_code),
++                native_virtual_key_code: None,
+@@ -377 +380 @@ pub async fn press_key_with_modifiers(
+-                native_virtual_key_code: Some(key_code),
++                native_virtual_key_code: None,
