@@ -140,6 +140,8 @@ test("a coding agent picked in Add provider is added with its own request", asyn
     modelEfforts: { default: "high", "sonnet-4-6": "high", "sonnet-5": "high" },
   });
   expect(added).toEqual(["claude"]);
+  // Saving must not read the models again: each read starts the agent.
+  expect(readModels).toHaveBeenCalledTimes(1);
 
   createCodingAgent.mockRestore();
   readModels.mockRestore();

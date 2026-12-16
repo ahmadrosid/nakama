@@ -1,12 +1,6 @@
 import { afterEach, beforeEach, expect } from "bun:test";
 import { execFileSync } from "node:child_process";
-import {
-  mkdirSync,
-  mkdtempSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -17,6 +11,7 @@ import {
 import { createInMemoryDatabaseAdapter } from "@nakama/db";
 import { AgentService } from "../../services/agent-service";
 import { CodeTerminalService } from "../../services/code-terminals";
+import { removeTestDir } from "../../test-config-dir";
 import { createMinimalHonoApp } from "../test-app-helpers";
 import { loginUserSession, seedOrgAdmin } from "../test-session-helpers";
 
@@ -234,7 +229,7 @@ export function useCodeModeTestEnv() {
     process.env.NAKAMA_DESKTOP_CODE_MODE = "1";
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     for (const service of terminalServices.splice(0)) {
       service.closeAll();
     }
@@ -242,8 +237,9 @@ export function useCodeModeTestEnv() {
     restore("NAKAMA_DESKTOP", saved.desktop);
     restore("NAKAMA_DESKTOP_CODE_MODE", saved.codeMode);
 
+    // A just-closed shell can still hold its project folder on Windows.
     for (const folder of folders.splice(0)) {
-      rmSync(folder, { force: true, recursive: true });
+      await removeTestDir(folder);
     }
   });
 }

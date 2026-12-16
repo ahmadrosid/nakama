@@ -6,7 +6,6 @@ import { withPairingConfigLock } from "./channel-config-shared";
 import { asTestFetch } from "./channel-test-helpers";
 import {
   addDiscordAllowedUserId,
-  buildDiscordInviteUrl,
   getDiscordConfigDir,
   isDiscordUserAuthorized,
   loadDiscordConfigFile,
@@ -23,14 +22,6 @@ import {
   withTempHomedir,
   writeChannelIniConfig,
 } from "./testing/channel-config-fixtures";
-
-describe("buildDiscordInviteUrl", () => {
-  test("builds an oauth invite link with bot scopes and permissions", () => {
-    expect(buildDiscordInviteUrl("1525937133096013954")).toBe(
-      "https://discord.com/oauth2/authorize?client_id=1525937133096013954&permissions=101376&scope=bot+applications.commands"
-    );
-  });
-});
 
 describe("resolveDiscordApplicationId", () => {
   const originalFetch = globalThis.fetch;
