@@ -2190,8 +2190,6 @@ function migrateWorkspaceSettingsTable(db: Database): void {
       vision_model TEXT,
       transcription_model TEXT,
       image_model TEXT,
-      coding_agent_harnesses TEXT NOT NULL DEFAULT '[]',
-      selected_coding_agent_harness TEXT,
       updated_at TEXT NOT NULL
     );
   `);
@@ -2222,18 +2220,6 @@ function migrateWorkspaceSettingsTable(db: Database): void {
     `);
   }
 
-  if (!columnNames.has("coding_agent_harnesses")) {
-    db.exec(`
-      ALTER TABLE workspace_settings ADD COLUMN coding_agent_harnesses TEXT NOT NULL DEFAULT '[]';
-    `);
-  }
-
-  if (!columnNames.has("selected_coding_agent_harness")) {
-    db.exec(`
-      ALTER TABLE workspace_settings ADD COLUMN selected_coding_agent_harness TEXT;
-    `);
-  }
-
   // Left by the token optimiser removed in #1888.
   if (columnNames.has("token_optimizer_enabled")) {
     db.exec(
@@ -2241,10 +2227,15 @@ function migrateWorkspaceSettingsTable(db: Database): void {
     );
   }
 
-  if (!columnNames.has("coding_agent_provider_passthrough")) {
-    db.exec(`
-      ALTER TABLE workspace_settings ADD COLUMN coding_agent_provider_passthrough INTEGER NOT NULL DEFAULT 1;
-    `);
+  // Left by the bash coding harnesses, replaced by ACP coding agents.
+  for (const column of [
+    "coding_agent_harnesses",
+    "selected_coding_agent_harness",
+    "coding_agent_provider_passthrough",
+  ]) {
+    if (columnNames.has(column)) {
+      db.exec(`ALTER TABLE workspace_settings DROP COLUMN ${column};`);
+    }
   }
 
   if (!columnNames.has("automation_worker_poll_interval_ms")) {

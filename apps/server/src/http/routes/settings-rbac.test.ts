@@ -464,11 +464,6 @@ const INSTALL_WRITES: { body?: unknown; method: string; path: string }[] = [
     path: "/v1/settings/agent-browser",
   },
   {
-    body: { providerPassthroughEnabled: false },
-    method: "PUT",
-    path: "/v1/settings/coding-harnesses",
-  },
-  {
     body: { dsn: "https://publickey@errors.example.com/42" },
     method: "PUT",
     path: "/v1/settings/error-tracking",

@@ -3,10 +3,7 @@ import type {
   SkillSummary,
   SkillsMarketplaceSkill,
 } from "@nakama/core/contract";
-import {
-  BUNDLED_SKILL_NAMES,
-  RUNTIME_ONLY_BUNDLED_SKILL_NAMES,
-} from "@nakama/core/skills/bundled-names";
+import { BUNDLED_SKILL_NAMES } from "@nakama/core/skills/bundled-names";
 import { Button } from "@nakama/ui/button";
 import {
   Dialog,
@@ -31,8 +28,6 @@ import { client, formatError } from "@/lib/client";
 import { queryKeys } from "@/lib/query-keys";
 
 const bundledNames = new Set<string>(BUNDLED_SKILL_NAMES);
-
-const runtimeOnlyNames = new Set<string>(RUNTIME_ONLY_BUNDLED_SKILL_NAMES);
 
 interface AddSkillDialogProps {
   assignedSkillIds: ReadonlySet<string>;
@@ -150,9 +145,7 @@ function OrganizationSkills({
   const busy = disabled || browserInstall.isPending;
 
   const visibleSkills = skills.filter(
-    (skill) =>
-      !runtimeOnlyNames.has(skill.name) &&
-      (skill.orgId == null || skill.orgId === orgId)
+    (skill) => skill.orgId == null || skill.orgId === orgId
   );
 
   const results = visibleSkills.filter((skill) =>

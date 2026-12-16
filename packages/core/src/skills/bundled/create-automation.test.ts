@@ -469,6 +469,16 @@ describe("ensureBundledSkillFiles", () => {
     ).toBe(await readBundledSkillMarkdown("artifact-design"));
   });
 
+  test("deletes installed copies of retired bundled skills", async () => {
+    const skillsDir = join(configDir, "agent", "skills");
+    await mkdir(join(skillsDir, "coding-agent"), { recursive: true });
+    await Bun.write(join(skillsDir, "coding-agent", "SKILL.md"), "old skill");
+
+    await ensureBundledSkillFiles();
+
+    expect(await readdir(skillsDir)).not.toContain("coding-agent");
+  });
+
   test("installs the slide deck template and patterns beside the skill", async () => {
     await ensureBundledSkillFiles();
 
