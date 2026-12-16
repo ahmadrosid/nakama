@@ -29,9 +29,16 @@ const MAX_DIFF_ROWS = 2000;
 
 const BINARY_DIFF = /^Binary files .* differ$/m;
 
+/** Statuses below 500 that a later read can change. */
+const PASSING_STATUSES = new Set([408, 425, 429]);
+
 /** An answer that a later read does not change, such as a folder without Git. */
 function isLastingError(error: Error | null) {
-  return error instanceof NakamaApiError && error.status < 500;
+  return (
+    error instanceof NakamaApiError &&
+    error.status < 500 &&
+    !PASSING_STATUSES.has(error.status)
+  );
 }
 
 /** A timeout or a lost connection does not stop the refresh. */
@@ -47,6 +54,11 @@ function showsError(query: { data?: object; error: Error | null }) {
 /** Git lists a new folder as one entry, and it has no diff. */
 function isFolder(file: CodeSessionChangedFile) {
   return file.path.endsWith("/");
+}
+
+/** A file removed only from the index is listed twice, once as untracked. */
+function fileKey(file: CodeSessionChangedFile) {
+  return `${file.untracked}:${file.path}`;
 }
 
 function splitPath(path: string) {
@@ -158,7 +170,7 @@ function CodeChangesPanel({ sessionId }: { sessionId: string }) {
 
   // A picked file can go away, such as after a commit.
   const active =
-    shown.find((file) => file.path === picked) ??
+    shown.find((file) => fileKey(file) === picked) ??
     shown.find((file) => !isFolder(file));
 
   return (
@@ -166,11 +178,12 @@ function CodeChangesPanel({ sessionId }: { sessionId: string }) {
       <ul className="max-h-[40%] shrink-0 overflow-y-auto border-border/50 border-b p-2">
         {shown.map((file) => {
           const { folder, name } = splitPath(file.path);
-          const selected = file.path === active?.path;
+
+          const selected =
+            active !== undefined && fileKey(file) === fileKey(active);
 
           return (
-            // A file removed only from the index is listed twice.
-            <li key={`${file.untracked}:${file.path}`}>
+            <li key={fileKey(file)}>
               <button
                 aria-pressed={selected}
                 className={cn(
@@ -178,7 +191,7 @@ function CodeChangesPanel({ sessionId }: { sessionId: string }) {
                   selected && "bg-muted"
                 )}
                 disabled={isFolder(file)}
-                onClick={() => setPicked(file.path)}
+                onClick={() => setPicked(fileKey(file))}
                 title={file.path}
                 type="button"
               >
@@ -211,7 +224,7 @@ function CodeChangesPanel({ sessionId }: { sessionId: string }) {
             {active.path}
           </p>
           <ChangedFileDiff
-            key={active.path}
+            key={fileKey(active)}
             path={active.path}
             sessionId={sessionId}
           />
@@ -335,19 +348,29 @@ export function CodeChangesCard({
   const enabled =
     Boolean(session) && channel === "code" && isCodeModeAvailable() && !busy;
 
-  const { data, isError } = useCodeChanges(sessionId, { enabled });
+  const query = useCodeChanges(sessionId, { enabled });
+  const { data } = query;
 
-  if (!(enabled && data) || isError || data.files.length === 0) {
+  if (!(enabled && data) || showsError(query) || data.files.length === 0) {
     return null;
   }
 
-  const count = data.files.length;
+  const paths = new Set(data.files.map((file) => file.path));
+  const folders = [...paths].filter((path) => path.endsWith("/")).length;
+  const count = paths.size - folders;
+
+  const summary = [
+    count > 0 ? `${count} ${count === 1 ? "file" : "files"} changed` : null,
+    folders > 0
+      ? `${folders} new ${folders === 1 ? "folder" : "folders"}`
+      : null,
+  ]
+    .filter(Boolean)
+    .join(", ");
 
   return (
     <div className="flex w-full items-center gap-2 rounded-lg bg-muted/60 py-1.5 pr-1.5 pl-3 text-sm">
-      <span className="font-medium">
-        {count} {count === 1 ? "file" : "files"} changed
-      </span>
+      <span className="font-medium">{summary}</span>
       {data.added + data.removed > 0 ? (
         <LineCounts added={data.added} removed={data.removed} />
       ) : null}

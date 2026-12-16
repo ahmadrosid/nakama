@@ -464,6 +464,14 @@ function ChatConversation({
   const rememberId = session && !cognito ? session.id : undefined;
   const modelLabel = renderModelLabel(currentModelSelection);
 
+  // A new element each render would render every turn again.
+  const changesCard = useMemo(
+    () => (
+      <CodeChangesCard busy={busy} channel={sessionChannel} session={session} />
+    ),
+    [busy, session, sessionChannel]
+  );
+
   const statusData = useMemo(
     () => ({
       busy,
@@ -538,13 +546,7 @@ function ChatConversation({
                   actionsDisabled={busy || readOnlySession}
                   branchingMessageId={branchingMessageId}
                   contentClassName="mx-auto w-full max-w-3xl px-4"
-                  lastWorkFooter={
-                    <CodeChangesCard
-                      busy={busy}
-                      channel={sessionChannel}
-                      session={session}
-                    />
-                  }
+                  lastWorkFooter={changesCard}
                   messages={messages}
                   modelLabel={
                     currentModelSelection

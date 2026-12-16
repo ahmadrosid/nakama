@@ -342,6 +342,26 @@ test("Enter opens the picked chat before Ctrl is released", async () => {
   expect(picked()).toBeUndefined();
 });
 
+test("a key without Ctrl closes the switcher when the window missed Ctrl going up", async () => {
+  const { path } = await renderChat();
+
+  await press("Tab", { ctrlKey: true });
+  expect(picked()).toBe("s3");
+
+  const enter = new window.KeyboardEvent("keydown", {
+    bubbles: true,
+    cancelable: true,
+    key: "Enter",
+  });
+
+  await act(async () => {
+    window.dispatchEvent(enter);
+  });
+  expect(enter.defaultPrevented).toBe(false);
+  expect(picked()).toBeUndefined();
+  expect(path()).toBe("/chat/p1/s2");
+});
+
 test("Esc and leaving the window close the switcher and keep the chat", async () => {
   const { path } = await renderChat();
 
