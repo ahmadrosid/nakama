@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { client } from "@/lib/client";
+import { CodingAgentModelPicker } from "./coding-agent-models";
 import { CodingAgentProviderRow } from "./coding-agent-provider-row";
 
 let container: HTMLDivElement;
@@ -95,4 +96,42 @@ test("Manage adds an older model to the picker", async () => {
   });
 
   update.mockRestore();
+});
+
+test("more chips than two rows hide behind Show more", async () => {
+  // No layout in tests: report a third row of chips. The real sizes live on
+  // Element.prototype, so deleting these own properties restores them.
+  Object.defineProperty(HTMLElement.prototype, "scrollHeight", {
+    configurable: true,
+    get: () => 112,
+  });
+  Object.defineProperty(HTMLElement.prototype, "clientHeight", {
+    configurable: true,
+    get: () => 72,
+  });
+
+  await act(async () =>
+    root.render(
+      <CodingAgentModelPicker
+        agentLabel="OpenCode"
+        disabled={false}
+        models={provider.models}
+        onChange={() => undefined}
+        value={{ enabledModelIds: ["opus-5"], modelEfforts: {} }}
+      />
+    )
+  );
+
+  const toggle = [...container.querySelectorAll("button")].find(
+    (button) => button.getAttribute("aria-expanded") !== null
+  );
+
+  expect(toggle?.getAttribute("aria-expanded")).toBe("false");
+
+  await act(async () => toggle?.click());
+
+  expect(toggle?.getAttribute("aria-expanded")).toBe("true");
+
+  Reflect.deleteProperty(HTMLElement.prototype, "scrollHeight");
+  Reflect.deleteProperty(HTMLElement.prototype, "clientHeight");
 });

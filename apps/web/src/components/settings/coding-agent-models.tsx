@@ -11,11 +11,12 @@ import { cn } from "@nakama/ui/utils";
 import {
   Add01Icon,
   ArrowDown01Icon,
+  ArrowUp01Icon,
   DragDropVerticalIcon,
   MinusSignCircleIcon,
   Tick02Icon,
 } from "hugeicons-react";
-import { useState } from "react";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { ModelLogo } from "@/components/coding-agent-logos";
 
 /** The models the agent picker shows, in order, and the effort each starts with. */
@@ -179,36 +180,99 @@ export function CodingAgentModelPicker({
         })}
       </ul>
       {off.length > 0 ? (
-        <div className="flex flex-col gap-2.5 p-3">
-          <p className="text-[13px] text-muted-foreground">
-            Add to your picker
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {off.map((model) => {
-              const { name } = displayName(model);
+        <AddModelChips
+          disabled={disabled}
+          logo={logo}
+          models={off}
+          onAdd={(id) => setEnabled([...value.enabledModelIds, id])}
+        />
+      ) : null}
+    </div>
+  );
+}
 
-              return (
-                <button
-                  aria-label={`Add ${name}`}
-                  className="flex h-8 items-center gap-1.5 rounded-md border border-border bg-background px-2 text-[13px] text-foreground outline-none hover:bg-muted focus-visible:bg-muted disabled:pointer-events-none disabled:opacity-50"
-                  disabled={disabled}
-                  key={model.id}
-                  onClick={() =>
-                    setEnabled([...value.enabledModelIds, model.id])
-                  }
-                  type="button"
-                >
-                  {logo}
-                  {name}
-                  <Add01Icon
-                    aria-hidden
-                    className="size-3.5 text-muted-foreground"
-                  />
-                </button>
-              );
-            })}
-          </div>
-        </div>
+/** Two rows of chips at most; Show more opens the rest. */
+function AddModelChips({
+  disabled,
+  logo,
+  models,
+  onAdd,
+}: {
+  disabled: boolean;
+  logo: ReactNode;
+  models: CodingAgentModel[];
+  onAdd: (id: string) => void;
+}) {
+  const chipsRef = useRef<HTMLDivElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [overflows, setOverflows] = useState(false);
+
+  // The chips wrap by width, so only the layout knows when a third row starts.
+  useLayoutEffect(() => {
+    const chips = chipsRef.current;
+
+    if (!chips) {
+      return;
+    }
+
+    const check = () =>
+      setOverflows(chips.scrollHeight > chips.clientHeight + 1);
+
+    check();
+
+    const observer = new ResizeObserver(check);
+    observer.observe(chips);
+
+    return () => observer.disconnect();
+  }, [models.length, expanded]);
+
+  return (
+    <div className="flex flex-col gap-2.5 p-3">
+      <p className="text-[13px] text-muted-foreground">Add to your picker</p>
+      <div
+        className={cn(
+          "flex flex-wrap gap-2",
+          // Two 32px rows and the 8px gap between them.
+          !expanded && "max-h-[72px] overflow-hidden"
+        )}
+        ref={chipsRef}
+      >
+        {models.map((model) => {
+          const { name } = displayName(model);
+
+          return (
+            <button
+              aria-label={`Add ${name}`}
+              className="flex h-8 items-center gap-1.5 rounded-md border border-border bg-background px-2 text-[13px] text-foreground outline-none hover:bg-muted focus-visible:bg-muted disabled:pointer-events-none disabled:opacity-50"
+              disabled={disabled}
+              key={model.id}
+              onClick={() => onAdd(model.id)}
+              type="button"
+            >
+              {logo}
+              {name}
+              <Add01Icon
+                aria-hidden
+                className="size-3.5 text-muted-foreground"
+              />
+            </button>
+          );
+        })}
+      </div>
+      {expanded || overflows ? (
+        <button
+          aria-expanded={expanded}
+          className="flex h-7 w-fit items-center gap-1 rounded-md px-2 -ml-2 text-[13px] text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:bg-muted"
+          onClick={() => setExpanded((open) => !open)}
+          type="button"
+        >
+          {expanded ? "Show less" : "Show more"}
+          {expanded ? (
+            <ArrowUp01Icon aria-hidden className="size-3.5" />
+          ) : (
+            <ArrowDown01Icon aria-hidden className="size-3.5" />
+          )}
+        </button>
       ) : null}
     </div>
   );
