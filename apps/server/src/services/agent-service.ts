@@ -153,6 +153,7 @@ import {
   buildThinkingProviderOptions,
   buildToolExecutionContext,
   buildUserContextStatus,
+  CODING_AGENT_IDS,
   CODING_AGENT_LABELS,
   canReadOrgSharedSet,
   chatgptOAuthNeedsRefresh,
@@ -304,7 +305,10 @@ import {
   readApiKeyForInstance,
   resolveModelLimits,
 } from "../providers";
-import { listAcpAgentPresets } from "../providers/acp/acp-agent-presets";
+import {
+  isAcpAgentInstalled,
+  listAcpAgentPresets,
+} from "../providers/acp/acp-agent-presets";
 import {
   acpMcpServerFor,
   clearAcpToolAccess,
@@ -5097,6 +5101,11 @@ export class AgentService {
     const presets = listAcpAgentPresets();
 
     return {
+      installedAgents: CODING_AGENT_IDS.filter((agent) => {
+        const preset = presets.find((entry) => entry.id === agent);
+
+        return preset ? isAcpAgentInstalled(preset.agent) : false;
+      }),
       providers: (await loadCodingAgentProviders()).flatMap((record) => {
         const preset = presets.find((entry) => entry.id === record.agent);
 
