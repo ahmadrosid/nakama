@@ -90,6 +90,7 @@ export function AppSidebar({
         onToggle={toggle}
       />
       <nav className="flex min-h-0 flex-1 flex-col">
+        {collapsed && isCodeModeAvailable() ? <ModeSwitch vertical /> : null}
         <div className="sidebar-nav-group-items shrink-0">
           {items.map((item) => (
             <SidebarNavButton
