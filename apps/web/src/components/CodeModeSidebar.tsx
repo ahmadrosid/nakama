@@ -14,8 +14,8 @@ import {
   SidebarLeftIcon,
   SourceCodeIcon,
 } from "hugeicons-react";
-import type { ReactElement } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { type ReactElement, useEffect, useRef } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { AddProjectButton } from "@/components/CodeModeAddProject";
 import { CodeModeProjectMenu } from "@/components/CodeModeProjectMenu";
 import { SidebarUserMenu } from "@/components/SidebarUserMenu";
@@ -31,6 +31,8 @@ import {
 } from "@/lib/code-mode";
 import {
   findNavItem,
+  groupRouteFromPath,
+  navHrefForPage,
   PAGE_PATHS,
   type PageId,
   pageIdFromPath,
@@ -223,6 +225,59 @@ function IconAction({
 }
 
 /**
+ * An open chat belongs to one mode. When the mode changes, the page goes to a
+ * new chat in that mode. Pages that both modes have stay open.
+ */
+export function useLeaveChatOnModeChange() {
+  const { mode } = useAppMode();
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const shownMode = useRef(mode);
+
+  useEffect(() => {
+    if (shownMode.current === mode) {
+      return;
+    }
+
+    shownMode.current = mode;
+
+    if (
+      pathname.startsWith(`${PAGE_PATHS.chat}/`) ||
+      groupRouteFromPath(pathname)
+    ) {
+      navigate(mode === "code" ? PAGE_PATHS.chat : navHrefForPage("chat"));
+    }
+  }, [mode, navigate, pathname]);
+}
+
+/**
+ * An open chat belongs to one project. When the project changes (picked, added
+ * or removed), the page goes to a new session in the project now shown.
+ */
+function useLeaveChatOnProjectChange(
+  projectPath: string | null,
+  loading: boolean
+) {
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const shownPath = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (loading || shownPath.current === projectPath) {
+      return;
+    }
+
+    const changed = shownPath.current !== null;
+
+    shownPath.current = projectPath;
+
+    if (changed && pathname.startsWith(`${PAGE_PATHS.chat}/`)) {
+      navigate(PAGE_PATHS.chat);
+    }
+  }, [loading, navigate, pathname, projectPath]);
+}
+
+/**
  * Code mode sidebar. It has no organization switcher or rail: code work is
  * local, and the header picks the project.
  */
@@ -232,7 +287,10 @@ export function CodeModeSidebar() {
   const { resolvedTheme } = useTheme();
   // Same stored state and Ctrl/Cmd+B shortcut as the agent sidebar.
   const { collapsed, toggle } = useSidebarCollapsed({ shortcut: true });
-  const { active, failed, projects } = useCodeProjects();
+  const { active, failed, loading, projects } = useCodeProjects();
+
+  useLeaveChatOnProjectChange(active?.path ?? null, loading);
+
   const tooltipSide = collapsed ? "right" : "top";
 
   const newSession = (
