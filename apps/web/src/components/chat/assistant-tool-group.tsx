@@ -49,6 +49,7 @@ import {
   MessageContent,
   MessageResponse,
 } from "@/components/ai-elements/message";
+import { CodeRunMessage } from "@/components/CodeModeRunBlock";
 import {
   type AssistantTurnSegment,
   formatLocalCitations,
@@ -164,19 +165,21 @@ export function AssistantTurnSegmentView({
         {showThinking && segment.thinking ? (
           <ThinkingBlock message={segment.thinking} />
         ) : null}
-        <AssistantTextContent
-          message={segment.message}
-          modelLabel={modelLabel}
-          onOpenFileCitation={onOpenFileCitation}
-          onRetry={
-            segment.message.failed && onRetryMessage
-              ? () => onRetryMessage(segment.message)
-              : undefined
-          }
-          onSwitchModel={onSwitchModel}
-          profileId={profileId}
-          retryDisabled={retryDisabled}
-        />
+        <CodeRunMessage id={segment.message.id}>
+          <AssistantTextContent
+            message={segment.message}
+            modelLabel={modelLabel}
+            onOpenFileCitation={onOpenFileCitation}
+            onRetry={
+              segment.message.failed && onRetryMessage
+                ? () => onRetryMessage(segment.message)
+                : undefined
+            }
+            onSwitchModel={onSwitchModel}
+            profileId={profileId}
+            retryDisabled={retryDisabled}
+          />
+        </CodeRunMessage>
       </MessageContent>
     </Message>
   );

@@ -223,26 +223,23 @@ Run a one-off shell command starting in the profile workspace and return stdout,
 | `command` | string | Yes | Shell command to run |
 | `cwd` | string | No | Working directory within the profile workspace |
 | `timeoutMs` | number | No | Default 30000, max 1800000 (30 minutes) |
-| `env` | object | No | Extra env vars merged at spawn time (string values) |
-| `codingAgent` | boolean | No | When true, Nakama merges coding-agent spawn env for a command that starts with a known harness binary |
+| `env` | object | No | Extra env vars merged at spawn time (string values). Keys that change how the shell starts (`BASH_ENV`, `LD_*`, `DYLD_*`, `NODE_OPTIONS`, `PYTHON*`, `BASH_FUNC_*`, `IFS`, `PS4`, `SHELLOPTS`, `BASHOPTS`) and Nakama secret keys are dropped |
 
 **Returns:** `{ exitCode, stdout, stderr, timedOut }`
 
 **Turning bash off:** bash is on by default, and Super Nakama gets it. When the people who are org admins are not the operator, set `NAKAMA_TENANT_BASH=0`. On the next start Super Nakama loses `bash`, assigning it to a profile returns 403, and any profile that still holds it gets a refusal instead of a shell. The CLI is not affected.
 
-**Coding-agent spawn env:** When the command starts with a known harness binary (`codex`, `claude`, `opencode`, `pi`, or `agent`), or when `codingAgent: true` is set with such a command, Nakama merges provider passthrough env vars on the server before spawn. `codingAgent: true` without a known binary fails closed. See [Coding agent — Provider passthrough](/coding-agent#provider-passthrough). Optional `env` keys are merged on top (credential keys cannot override passthrough).
-
 **Host access:** Host Bash is unrestricted by Nakama and runs with the server process's OS permissions. The profile workspace is only the starting directory; commands can access files outside it, including other profiles' files when OS permissions allow. Checking `cwd` does not isolate commands. Assign host Bash only to trusted profiles.
 
-**Remote backend:** With `NAKAMA_BASH_BACKEND=remote`, commands run in a sandbox service you operate instead of on the server. The sandbox `/workspace` starts empty and does not share files with `read_file`, `write_file`, or `edit_file`, network is off by default, and `codingAgent` runs are refused. Custom tools and skill code that would run on the server are refused too, except for global skills. Skills that run through `bash` (such as `agent-browser`) need their CLIs in the sandbox, and files they write stay there. Local CLI sessions still use host bash. See [Docker: Remote bash backend](/docker#remote-bash-backend) for setup and the service contract.
+**Remote backend:** With `NAKAMA_BASH_BACKEND=remote`, commands run in a sandbox service you operate instead of on the server. The sandbox `/workspace` starts empty and does not share files with `read_file`, `write_file`, or `edit_file`, and network is off by default. Custom tools and skill code that would run on the server are refused too, except for global skills. Skills that run through `bash` (such as `agent-browser`) need their CLIs in the sandbox, and files they write stay there. Local CLI sessions still use host bash. See [Docker: Remote bash backend](/docker#remote-bash-backend) for setup and the service contract.
 
 Do not use `bash` to create persistent tools or `.sh` wrappers — register JavaScript tools under `~/.nakama/tools/` instead.
 
-**Availability:** When assigned to the profile. Super Nakama receives `bash` by default. Required for the [coding agent](/coding-agent) workflow and the opt-in [agent-browser](/agent-browser) skill. Interactive browser runs inherit host `AGENT_BROWSER_EXECUTABLE_PATH` / `AGENT_BROWSER_ARGS` when you opt into Cloak.
+**Availability:** When assigned to the profile. Super Nakama receives `bash` by default. Required for the opt-in [agent-browser](/agent-browser) skill. Interactive browser runs inherit host `AGENT_BROWSER_EXECUTABLE_PATH` / `AGENT_BROWSER_ARGS` when you opt into Cloak.
 
 ## `sub_agent`
 
-Run a focused **same-profile** sub-agent for delegated work (research, review, planning, debugging). The parent receives a structured result to summarize for the user. This is a Nakama-native in-process agent loop — **not** the external coding-agent path (`bash` + `coding-agent`).
+Run a focused **same-profile** sub-agent for delegated work (research, review, planning, debugging). The parent receives a structured result to summarize for the user. This is a Nakama-native in-process agent loop — **not** an external coding agent. For Claude Code, Codex, or OpenCode, see [ACP agents](/acp-agents).
 
 While a sub-agent runs, the chat UI shows a dedicated row with the task title and a **live status label** (for example "Reading SOUL.md", "Searching web · …", "Writing answer…"). When the run completes, the row shows the summary with an expandable full output.
 

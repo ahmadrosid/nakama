@@ -1,4 +1,5 @@
 import type {
+  CodingAgentProviderSummary,
   CreateMcpServerRequest,
   CreateSkillRequest,
   ImageAttachment,
@@ -9,6 +10,7 @@ import type {
 import { parseDataUrl } from "@nakama/core/message-content";
 import { clampThinkingEffort } from "@nakama/core/thinking-effort";
 import { BASH_TOOL_ID } from "@nakama/core/tools/protected";
+import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useActiveChatProfile } from "@/context/use-active-chat-profile";
@@ -16,6 +18,7 @@ import { useAuth } from "@/context/use-auth";
 import { useAcpChatControls } from "@/hooks/use-acp-settings";
 import {
   useAcpAgentPresetsQuery,
+  useCodingAgentProvidersQuery,
   useMcpServersQuery,
   useModelsQuery,
   useProfileQuery,
@@ -48,7 +51,7 @@ import {
 } from "@/hooks/use-resource-mutations";
 import { acpAgentSettingsKey, NO_ACP_AGENT_PRESETS } from "@/lib/acp-settings";
 import { resolveProfilesPageProfileId } from "@/lib/chat-history";
-import { formatError } from "@/lib/client";
+import { client, formatError } from "@/lib/client";
 import {
   effectiveProfileModelSelection,
   extractModelId,
@@ -245,6 +248,42 @@ export function useProfilesPage() {
   const acpAgentPresets =
     (user?.isPlatformAdmin === true ? acpPresetsData : undefined) ??
     NO_ACP_AGENT_PRESETS;
+
+  // Coding agents run on the server's computer, so only platform admins pick one.
+  const codingAgentProviders =
+    useCodingAgentProvidersQuery({ enabled: user?.isPlatformAdmin === true })
+      .data?.providers ?? NO_CODING_AGENT_PROVIDERS;
+
+  const codingAgentModelGroups = useMemo(
+    () =>
+      codingAgentProviders.map((provider) => {
+        const providerId = `${CODING_AGENT_PROVIDER_PREFIX}${provider.agent}`;
+
+        return {
+          // Only the agent that is not running yet: a running agent lists its live models.
+          acpAgentKey: acpAgentSettingsKey(provider.acpAgent),
+          // Older models stay off until an admin turns them on in AI providers.
+          enabledModelIds: new Set(provider.enabledModelIds),
+          // In the order the admin sorted them in AI providers.
+          models: provider.enabledModelIds
+            .flatMap(
+              (id) => provider.models.find((model) => model.id === id) ?? []
+            )
+            .map((model) => ({
+              id: model.id,
+              name: model.name,
+              provider: "acp" as const,
+              providerId,
+              providerLabel: provider.label,
+            })),
+          providerId,
+          providerLabel: provider.label,
+        };
+      }),
+    [codingAgentProviders]
+  );
+
+  const queryClient = useQueryClient();
 
   const acpModelControls = useAcpChatControls({
     agentKey: acpAgentSettingsKey(detail?.acpAgent),
@@ -622,6 +661,102 @@ export function useProfilesPage() {
 
   // Saved right away, not debounced: the effort is a choice, not text.
   const { mutateAsync: updateProfile } = updateMutation;
+
+  /** Runs the profile's chats on a coding agent, with one of its models. */
+  const handleSelectCodingAgentModel = useCallback(
+    async (providerId: string, modelId: string) => {
+      const provider = codingAgentProviders.find(
+        (entry) =>
+          `${CODING_AGENT_PROVIDER_PREFIX}${entry.agent}` === providerId
+      );
+
+      if (!(provider && selectedId && canManageProfile)) {
+        return;
+      }
+
+      setError(null);
+
+      try {
+        if (
+          acpAgentSettingsKey(detail?.acpAgent) !==
+          acpAgentSettingsKey(provider.acpAgent)
+        ) {
+          await updateProfile({
+            input: { acpAgent: provider.acpAgent },
+            profileId: selectedId,
+          });
+        }
+
+        // The agent names its model setting; it is not always "model".
+        const { settings } = await client.getProfileAcpSettings(selectedId);
+        const model = settings.find((setting) => setting.category === "model");
+
+        const afterModel = model
+          ? await client.setProfileAcpSetting(selectedId, model.id, modelId)
+          : { settings };
+
+        // Then the effort set for this model in AI providers, if the agent offers it.
+        const effort = provider.modelEfforts[modelId];
+
+        const effortSetting = afterModel.settings.find(
+          (setting) => setting.category === "thought_level"
+        );
+
+        if (
+          effort &&
+          effortSetting?.options.some((option) => option.value === effort)
+        ) {
+          await client.setProfileAcpSetting(
+            selectedId,
+            effortSetting.id,
+            effort
+          );
+        }
+
+        await queryClient.invalidateQueries({
+          queryKey: ["acpSettings", "profile", selectedId],
+        });
+      } catch (err) {
+        setError(formatError(err));
+      }
+    },
+    [
+      canManageProfile,
+      codingAgentProviders,
+      detail?.acpAgent,
+      queryClient,
+      selectedId,
+      updateProfile,
+    ]
+  );
+
+  /** Moves the profile off its coding agent, onto an LLM provider's model. */
+  const handleLeaveAcpAgent = useCallback(
+    async (model: string) => {
+      if (!(selectedId && canManageProfile)) {
+        return;
+      }
+
+      setError(null);
+
+      try {
+        await updateProfile({
+          input: { acpAgent: null, model },
+          profileId: selectedId,
+        });
+        setEditModel(model);
+        setSavedModel(model);
+        editStateRef.current = {
+          ...editStateRef.current,
+          editModel: model,
+          savedModel: model,
+        };
+      } catch (err) {
+        setError(formatError(err));
+      }
+    },
+    [canManageProfile, selectedId, updateProfile]
+  );
 
   const handleEditThinkingEffort = useCallback(
     async (effort: ThinkingEffort) => {
@@ -1354,6 +1489,10 @@ export function useProfilesPage() {
 
   return {
     acpAgentPresets,
+    activeAcpAgentKey: acpAgentSettingsKey(detail?.acpAgent),
+    codingAgentModelGroups,
+    handleLeaveAcpAgent,
+    handleSelectCodingAgentModel,
     acpCurrentModelSelection: acpModelControls.currentModelSelection,
     acpEffortOptions: acpModelControls.effortOptions,
     acpEffortValue: acpModelControls.effortValue,
@@ -1461,3 +1600,8 @@ export function useProfilesPage() {
 }
 
 export type ProfilesPageState = ReturnType<typeof useProfilesPage>;
+
+const NO_CODING_AGENT_PROVIDERS: CodingAgentProviderSummary[] = [];
+
+/** Model picker groups for coding agents use this before the agent id. */
+export const CODING_AGENT_PROVIDER_PREFIX = "coding-agent:";

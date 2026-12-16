@@ -136,6 +136,11 @@ export const queryKeys = {
   providerModelDiscovery: (providerId: string) =>
     ["providers", providerId, "modelDiscovery"] as const,
   providers: ["providers"] as const,
+  // Under "providers", so a provider change refreshes it too.
+  codingAgentProviders: ["providers", "codingAgents"] as const,
+  // Not under "providers": a refetch starts the agent on the server.
+  codingAgentModels: (agent: string | null) =>
+    ["codingAgentModels", agent] as const,
   railPins: ["railPins"] as const,
   railUsage: ["railUsage"] as const,
   remoteModelDiscovery: (options: {

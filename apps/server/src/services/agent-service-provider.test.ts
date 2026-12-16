@@ -625,16 +625,14 @@ describe("AgentService transcription settings", () => {
         service.setTranscriptionSettings({ model: "p-openai-1::whisper-1" }),
     },
   ] as const)(
-    "does not reset coding-agent passthrough when $field is saved",
+    "does not reset audit retention when $field is saved",
     async ({ field, model, save }) => {
       const db = createInMemoryDatabaseAdapter();
       await db.upsertWorkspaceSettings(
         mergeWorkspaceSettings(null, {
-          codingAgentHarnesses: [],
-          codingAgentProviderPassthrough: false,
+          auditRetentionDays: 30,
           id: "workspace-settings",
           imageModel: null,
-          selectedCodingAgentHarness: null,
           transcriptionModel: null,
           updatedAt: new Date().toISOString(),
           visionModel: null,
@@ -661,7 +659,7 @@ describe("AgentService transcription settings", () => {
       await save(service);
 
       expect(await db.getWorkspaceSettings()).toMatchObject({
-        codingAgentProviderPassthrough: false,
+        auditRetentionDays: 30,
         [field]: model,
       });
     }

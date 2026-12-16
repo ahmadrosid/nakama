@@ -2,6 +2,9 @@ import { createRoute, z } from "@hono/zod-openapi";
 import {
   type AgentBrowserStatusResponse,
   type CheckProviderResponse,
+  CODING_AGENT_IDS,
+  type CodingAgentModelsResponse,
+  type CodingAgentProviderSummary,
   type ComposioSettingsResponse,
   type ConfigureProviderResponse,
   type CreateProviderResponse,
@@ -12,6 +15,7 @@ import {
   formatServerError,
   type GenerateImageResponse,
   type ImageGenerationSettingsResponse,
+  type ListCodingAgentProvidersResponse,
   type ListProvidersResponse,
   type ListTimezonesResponse,
   type ListWhatsAppConversationsResponse,
@@ -463,6 +467,21 @@ export function registerModelRoutes(
     })
     .passthrough()
     .openapi("CreateProviderRequest");
+
+  const createCodingAgentProviderRequestSchema = z
+    .object({
+      agent: z.enum(CODING_AGENT_IDS),
+      enabledModelIds: z.array(z.string().min(1)).max(500).optional(),
+      modelEfforts: z.record(z.string(), z.string().min(1)).optional(),
+    })
+    .openapi("CreateCodingAgentProviderRequest");
+
+  const updateCodingAgentProviderRequestSchema = z
+    .object({
+      enabledModelIds: z.array(z.string().min(1)).max(500),
+      modelEfforts: z.record(z.string(), z.string().min(1)).optional(),
+    })
+    .openapi("UpdateCodingAgentProviderRequest");
 
   const checkProviderKeyRequestSchema = z
     .object({
@@ -2093,6 +2112,109 @@ export function registerModelRoutes(
     return json<DeleteProviderResponse>(
       await agent.deleteProvider(decodeURIComponent(c.req.param("providerId")))
     );
+  });
+
+  // Coding agents run on the server's computer, so only a platform admin
+  // sees or changes them.
+  app.get("/v1/coding-agent-providers", async (c) => {
+    requirePlatformAdminFromContext(c);
+
+    return json<ListCodingAgentProvidersResponse>(
+      await agent.listCodingAgentProviders()
+    );
+  });
+
+  app.post("/v1/coding-agent-providers", async (c) => {
+    requirePlatformAdminFromContext(c);
+
+    const body = await readJson(
+      c.req.raw,
+      createCodingAgentProviderRequestSchema
+    );
+
+    try {
+      return json<CodingAgentProviderSummary>(
+        await agent.createCodingAgentProvider(body.agent, {
+          enabledModelIds: body.enabledModelIds,
+          modelEfforts: body.modelEfforts,
+        })
+      );
+    } catch (error) {
+      if (error instanceof NakamaApiError) {
+        return errorResponse(error.message, error.status);
+      }
+
+      throw error;
+    }
+  });
+
+  // Starts the agent to list its models for the Add provider form. Saves nothing.
+  app.post("/v1/coding-agent-providers/:agent/models", async (c) => {
+    requirePlatformAdminFromContext(c);
+    const parsed = z.enum(CODING_AGENT_IDS).safeParse(c.req.param("agent"));
+
+    if (!parsed.success) {
+      return errorResponse("Unknown coding agent.", 404);
+    }
+
+    try {
+      const { enabledModelIds, modelEfforts, models } =
+        await agent.readCodingAgentModels(parsed.data);
+
+      return json<CodingAgentModelsResponse>({
+        enabledModelIds,
+        modelEfforts,
+        models,
+      });
+    } catch (error) {
+      if (error instanceof NakamaApiError) {
+        return errorResponse(error.message, error.status);
+      }
+
+      throw error;
+    }
+  });
+
+  app.patch("/v1/coding-agent-providers/:agent", async (c) => {
+    requirePlatformAdminFromContext(c);
+    const parsed = z.enum(CODING_AGENT_IDS).safeParse(c.req.param("agent"));
+
+    if (!parsed.success) {
+      return errorResponse("Unknown coding agent.", 404);
+    }
+
+    const body = await readJson(
+      c.req.raw,
+      updateCodingAgentProviderRequestSchema
+    );
+
+    try {
+      return json<CodingAgentProviderSummary>(
+        await agent.updateCodingAgentProvider(parsed.data, {
+          enabledModelIds: body.enabledModelIds,
+          modelEfforts: body.modelEfforts,
+        })
+      );
+    } catch (error) {
+      if (error instanceof NakamaApiError) {
+        return errorResponse(error.message, error.status);
+      }
+
+      throw error;
+    }
+  });
+
+  app.delete("/v1/coding-agent-providers/:agent", async (c) => {
+    requirePlatformAdminFromContext(c);
+    const parsed = z.enum(CODING_AGENT_IDS).safeParse(c.req.param("agent"));
+
+    if (!parsed.success) {
+      return errorResponse("Unknown coding agent.", 404);
+    }
+
+    await agent.deleteCodingAgentProvider(parsed.data);
+
+    return new Response(null, { status: 204 });
   });
 
   app.put("/v1/providers/:providerId/secret", async (c) => {

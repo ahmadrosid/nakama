@@ -94,6 +94,18 @@ export const INSTALLATION_AUDIT_ROUTES: ReadonlyArray<
   ],
   ["POST /v1/providers", ["provider.create", "provider", null, null]],
   [
+    "POST /v1/coding-agent-providers",
+    ["provider.create", "provider", null, null],
+  ],
+  [
+    "PATCH /v1/coding-agent-providers/:agent",
+    ["provider.update", "provider", ":agent", null],
+  ],
+  [
+    "DELETE /v1/coding-agent-providers/:agent",
+    ["provider.delete", "provider", ":agent", null],
+  ],
+  [
     "PATCH /v1/providers/:providerId",
     ["provider.update", "provider", ":providerId", null],
   ],
@@ -267,10 +279,6 @@ export const INSTALLATION_AUDIT_ROUTES: ReadonlyArray<
   [
     "PUT /v1/settings/automation-worker",
     ["settings.update", "setting", "automation-worker", null],
-  ],
-  [
-    "PUT /v1/settings/coding-harnesses",
-    ["settings.update", "setting", "coding-harnesses", null],
   ],
   ["GET /v1/platform/data/export", ["data.export", "installation", null, null]],
   [

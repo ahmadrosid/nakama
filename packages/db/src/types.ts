@@ -299,44 +299,12 @@ export interface StoredWorkspaceSettingsRecord {
   auditRetentionDays: number;
   /** Workspace-global interval for refreshing automation schedules and curator work. */
   automationWorkerPollIntervalMs: number;
-  codingAgentHarnesses: StoredCodingAgentHarnessRecord[];
-  /**
-   * When true (default), coding CLIs get Nakama provider credentials at spawn.
-   * When false, harness-native vendor login on the host is used instead.
-   */
-  codingAgentProviderPassthrough: boolean;
   id: string;
   imageModel: string | null;
-  selectedCodingAgentHarness: string | null;
   transcriptionModel: string | null;
   updatedAt: string;
   videoModel: string | null;
   visionModel: string | null;
-}
-
-export type StoredCodingAgentHarnessKind =
-  | "codex"
-  | "claude_code"
-  | "opencode"
-  | "pi"
-  | "cursor_agent";
-
-export interface StoredCodingAgentHarnessProbeCache {
-  authenticated: boolean | null;
-  checkedAt: string;
-  nextStep: "install" | "retry" | null;
-  ready: boolean;
-  statusMessage: string | null;
-}
-
-export interface StoredCodingAgentHarnessRecord {
-  args: string[];
-  command: string;
-  enabled: boolean;
-  id: string;
-  kind: StoredCodingAgentHarnessKind;
-  name: string;
-  probeCache?: StoredCodingAgentHarnessProbeCache | null;
 }
 
 export type StoredNotificationDestinationRecord = {
