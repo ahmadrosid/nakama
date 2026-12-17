@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { NakamaApiError } from "@nakama/core";
+import { getNakamaVersion, NakamaApiError } from "@nakama/core";
 import type {
   MarketplaceInstallPreviewResponse,
   MarketplaceInstallResponse,
@@ -59,7 +59,6 @@ const listingSchema = z.object({
 });
 
 export interface MarketplaceInstallActor {
-  isOrgAdmin: boolean;
   isOrgMember: boolean;
   isPlatformAdmin: boolean;
   userId: string;
@@ -272,11 +271,29 @@ async function loadAgentPack(
 
   // Marketplace packs never restore custom tools or Python skill scripts,
   // whoever installs them.
-  const preview = await previewProfilePackImport(db, orgId, data, {
-    allowPythonSkillTools: false,
-    isPlatformAdmin: false,
-    restoreCustomTools: false,
-  });
+  let preview: ProfilePackPreviewResponse;
+
+  try {
+    preview = await previewProfilePackImport(db, orgId, data, {
+      allowPythonSkillTools: false,
+      isPlatformAdmin: false,
+      restoreCustomTools: false,
+    });
+  } catch (error) {
+    if (error instanceof NakamaApiError) {
+      throw error;
+    }
+
+    console.error("[marketplace] pack could not be read", {
+      error: error instanceof Error ? error.message : String(error),
+      slug: listing.slug,
+    });
+
+    throw new NakamaApiError(
+      "The marketplace sent a pack that is not a valid agent pack.",
+      502
+    );
+  }
 
   assertMarketplacePack(preview);
 
@@ -329,6 +346,13 @@ export async function previewMarketplaceInstall(
   return { listing, skippedAssignments: preview.skippedAssignments };
 }
 
+function alreadyInstalled(): NakamaApiError {
+  return new NakamaApiError(
+    "This workspace already has this plugin. Update or manage it from Plugins.",
+    409
+  );
+}
+
 /** What pins a listing to one reviewed version: the pack hash or the package integrity. */
 function marketplaceListingPin(listing: MarketplaceListing): string {
   return listing.agent?.packSha256 ?? listing.plugin?.integrity ?? "";
@@ -358,6 +382,25 @@ export async function installMarketplaceListing(
       throw new NakamaApiError("Plugin service not configured", 500);
     }
 
+    const { minNakamaVersion, pluginId, version } = listing.plugin;
+    const nakamaVersion = getNakamaVersion();
+
+    if (
+      minNakamaVersion &&
+      nakamaVersion !== "dev" &&
+      !Bun.semver.satisfies(nakamaVersion, `>=${minNakamaVersion}`)
+    ) {
+      throw new NakamaApiError(
+        `This plugin needs Nakama ${minNakamaVersion} or later. Update Nakama first.`,
+        422
+      );
+    }
+
+    // Checked before the download, so a repeat install fetches nothing.
+    if (await deps.db.getOrgPlugin(orgId, pluginId)) {
+      throw alreadyInstalled();
+    }
+
     // The integrity pins the install to the tarball the marketplace reviewed.
     const installed = await deps.plugins.installPluginPackage(
       {
@@ -366,6 +409,13 @@ export async function installMarketplaceListing(
       },
       { expectedIntegrity: listing.plugin.integrity }
     );
+
+    if (installed.pluginId !== pluginId || installed.version !== version) {
+      throw new NakamaApiError(
+        "The package is not the plugin the listing names, so it was not installed.",
+        502
+      );
+    }
 
     try {
       await deps.plugins.addOrgPlugin(
@@ -376,10 +426,7 @@ export async function installMarketplaceListing(
     } catch (error) {
       // The workspace already has the plugin, turned on or at another version.
       if (error instanceof PluginHostError && error.code === "invalid_state") {
-        throw new NakamaApiError(
-          "This workspace already has this plugin. Update or manage it from Plugins.",
-          409
-        );
+        throw alreadyInstalled();
       }
 
       throw error;
@@ -404,9 +451,9 @@ export async function installMarketplaceListing(
     confirm: true,
     isPlatformAdmin: false,
     name: listing.name,
-    // Members install for themselves: the agent is private and owned by them.
-    ownerUserId:
-      actor.isPlatformAdmin || actor.isOrgAdmin ? undefined : actor.userId,
+    // Everyone installs for themselves: the agent is private and owned by
+    // them, so the publisher's pack never sets admin-only agent settings.
+    ownerUserId: actor.userId,
     restoreCustomTools: false,
   });
 

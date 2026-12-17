@@ -59,7 +59,6 @@ function requireMarketplaceActor(c: Context<AppEnv>): MarketplaceInstallActor {
   }
 
   return {
-    isOrgAdmin: auth.orgRole === "admin",
     isOrgMember,
     isPlatformAdmin: auth.isPlatformAdmin,
     userId: auth.user.id,
@@ -216,11 +215,21 @@ export function registerMarketplaceRoutes(
     const orgId = requireActiveOrgIdFromContext(c);
 
     // The body is optional: an install without a preview names no version.
-    const parsed = installBody.safeParse(
-      await c.req.json<unknown>().catch(() => ({}))
-    );
+    // A body that is there but unreadable is refused, so a pin is never lost.
+    const text = await c.req.text();
+    let parsed: ReturnType<typeof installBody.safeParse>;
 
-    const body = parsed.success ? parsed.data : {};
+    try {
+      parsed = installBody.safeParse(text.trim() ? JSON.parse(text) : {});
+    } catch {
+      return errorResponse("The request body is not valid JSON.", 400);
+    }
+
+    if (!parsed.success) {
+      return errorResponse("The request body is not valid.", 400);
+    }
+
+    const body = parsed.data;
 
     try {
       return json<MarketplaceInstallResponse>(
@@ -249,7 +258,7 @@ function requireDatabase(options: ServerOptions) {
   return options.databaseAdapter;
 }
 
-/** Pack errors are plain Errors with a message for the person; plugin errors carry a code. */
+/** API errors carry a message for the person; plugin errors carry a code. Anything else stays in the log. */
 function formatInstallError<T>(error: T): Response {
   if (error instanceof NakamaApiError) {
     return errorResponse(error.message, error.status);
@@ -263,8 +272,9 @@ function formatInstallError<T>(error: T): Response {
     }
   }
 
-  return errorResponse(
-    error instanceof Error ? error.message : String(error),
-    400
-  );
+  console.error("[marketplace] install failed", {
+    error: error instanceof Error ? error.message : String(error),
+  });
+
+  return errorResponse("The install failed. Try again in a moment.", 500);
 }
