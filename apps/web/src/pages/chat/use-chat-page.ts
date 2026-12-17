@@ -1,5 +1,8 @@
 import type { RemoteChatSession } from "@nakama/client";
-import { NakamaApiError } from "@nakama/core/api-error";
+import {
+  CHAT_RETRY_PROMPT_UNAVAILABLE_CODE,
+  NakamaApiError,
+} from "@nakama/core/api-error";
 import type {
   AgentChannel,
   AgentQuestionAnswer,
@@ -73,9 +76,11 @@ import {
   filePartsToDisplayDocuments,
   filePartsToDocumentAttachments,
   filePartsToImageAttachments,
+  stripImageDescriptionsFromDisplayText,
 } from "@/lib/chat-images";
 import {
   appendOutgoingMessages,
+  appendStreamingAssistantMessage,
   buildStreamHandlers,
   deriveChatStatus,
   finalizeStreamingMessages,
@@ -88,7 +93,7 @@ import {
 } from "@/lib/chat-stream-resume";
 import { client, formatError } from "@/lib/client";
 import { createClientId } from "@/lib/client-id";
-import { takeCodeTask } from "@/lib/code-mode";
+import { takeCodeBrowserPreview, takeCodeTask } from "@/lib/code-mode";
 import {
   decodeModelSelection,
   knownModelSelection,
@@ -111,13 +116,17 @@ import {
   messagesWithoutFailedTurn,
   nextSuccessfulTurnAt,
   planPromptBranch,
+  promptHasReply,
   releaseChatStream,
 } from "@/pages/chat/chat-page.shared";
 import { useChatComposerControls } from "@/pages/chat/use-chat-composer-controls";
 
 interface SendMessageOptions {
+  codeBrowserPreview?: string;
   initialMessages?: ChatListItem[];
+  promptId?: string;
   questionnaireAnswers?: AgentQuestionAnswer[];
+  reuseSavedPrompt?: boolean;
   sessionOverride?: RemoteChatSession;
 }
 
@@ -305,6 +314,9 @@ export function useChatPage() {
     useState<ThinkingEffort | null>(null);
 
   const [sessionChannel, setSessionChannel] = useState<AgentChannel>("web");
+  const [codeBrowserSessionId, setCodeBrowserSessionId] = useState<string>();
+  const [codeBrowserError, setCodeBrowserError] = useState("");
+  const [codeBrowserUrl, setCodeBrowserUrl] = useState("");
   const [messages, setMessages] = useState<ChatListItem[]>([]);
   const [agentTodos, setAgentTodos] = useState<AgentTodo[]>([]);
 
@@ -352,6 +364,7 @@ export function useChatPage() {
   // Mirrors `turn` for code that must read it before the next render, such
   // as `sendMessage` deciding to queue. Write it only through `setTurn`.
   const turnRef = useRef<ChatTurn>(IDLE_TURN);
+  const sendRevisionRef = useRef(0);
   // Set when `resumeSession` loaded a chat, so messages queued during the
   // load are sent to that chat once the load ends.
   const drainAfterLoadRef = useRef(false);
@@ -387,6 +400,7 @@ export function useChatPage() {
     detachStreamRef.current = null;
     messageQueueRef.current = [];
     drainAfterLoadRef.current = false;
+    setBranchingMessageId(null);
     setQueuedMessages([]);
     setTurn(IDLE_TURN);
   }, [setTurn]);
@@ -1032,6 +1046,7 @@ export function useChatPage() {
               };
 
             const hidesAtStart = pageHidesNow();
+            let failedOnServer = false;
 
             let reconnected: boolean;
 
@@ -1046,6 +1061,9 @@ export function useChatPage() {
                       reply,
                       hidesAtStart
                     ),
+                  onError: () => {
+                    failedOnServer = true;
+                  },
                   onQuestionnaireUpdated: whileAttached(setAgentQuestionnaire),
                   onTodosUpdated: whileAttached(setAgentTodos),
                   onToolEnd: (event) =>
@@ -1072,17 +1090,19 @@ export function useChatPage() {
                 (item) => item.role === "user"
               );
 
-              if (lastUser?.content.trim()) {
+              if (lastUser && (lastUser.content.trim() || lastUser.promptId)) {
                 storeFailedChatTurn(sessionId, {
                   code,
                   error,
+                  failedOnServer,
+                  promptId: lastUser.promptId,
                   text: lastUser.content,
                 });
               }
 
               if (!detached && isCurrentLoad()) {
                 setMessages((current) =>
-                  markStreamingTurnFailed(current, error, code)
+                  markStreamingTurnFailed(current, error, code, failedOnServer)
                 );
               }
 
@@ -1153,6 +1173,7 @@ export function useChatPage() {
 
         // A new code chat that did not load: put its first task back in the
         // composer, so the user can send it once the chat is there.
+        takeCodeBrowserPreview(sessionId);
         const codeTask = takeCodeTask(sessionId);
 
         if (codeTask) {
@@ -1532,6 +1553,7 @@ export function useChatPage() {
       options: SendMessageOptions = {},
       queueItem?: QueuedSend
     ) => {
+      sendRevisionRef.current += 1;
       const startedAt = new Date().toISOString();
       setTurn({ kind: "sending", startedAt });
       setError(null);
@@ -1539,6 +1561,10 @@ export function useChatPage() {
       const images = filePartsToImageAttachments(files);
       const documents = filePartsToDocumentAttachments(files);
       const displayDocuments = filePartsToDisplayDocuments(files);
+
+      const promptId =
+        options.promptId ??
+        (images.length || documents.length ? createClientId() : undefined);
 
       if (options.initialMessages) {
         setMessages(options.initialMessages);
@@ -1560,22 +1586,31 @@ export function useChatPage() {
           useImageAttachments && displayImages.length > 0
             ? displayImages
             : undefined,
+        promptId,
         questionnaireAnswers: options.questionnaireAnswers,
         thinkingEnabled: showThinking,
       };
 
-      appendOutgoingMessages(
-        setMessages,
-        text,
-        useImageAttachments ? [] : displayImages,
-        displayDocuments.length > 0 ? displayDocuments : undefined,
-        outgoingOptions
-      );
+      if (options.reuseSavedPrompt) {
+        appendStreamingAssistantMessage(setMessages, showThinking);
+      } else {
+        appendOutgoingMessages(
+          setMessages,
+          text,
+          useImageAttachments ? [] : displayImages,
+          displayDocuments.length > 0 ? displayDocuments : undefined,
+          outgoingOptions
+        );
+      }
 
       let activeSession = options.sessionOverride ?? session;
       let shouldDrainQueue = true;
       let detached = false;
+      let failedOnServer = false;
       let turnSessionId: string | null = null;
+      let openedBrowserId: string | undefined;
+      let browserPanelId: string | undefined;
+      const browserCommand = window.nakamaDesktop?.codeBrowser;
       // Held from the start, so opening another chat while the session is
       // still being created detaches this send too.
       const abortController = new AbortController();
@@ -1644,6 +1679,34 @@ export function useChatPage() {
         turnSessionId = activeSession.id;
         useRunningTurnsStore.getState().startTurn(turnSessionId);
 
+        if (
+          options.codeBrowserPreview &&
+          sessionChannel === "code" &&
+          browserCommand
+        ) {
+          browserPanelId = turnSessionId;
+          setCodeBrowserError("");
+
+          // The task still goes out when the preview cannot open.
+          try {
+            await browserCommand(
+              "open",
+              turnSessionId,
+              options.codeBrowserPreview
+            );
+            openedBrowserId = turnSessionId;
+          } catch (error) {
+            setCodeBrowserError(formatError(error));
+          }
+
+          if (detached || abortController.signal.aborted) {
+            return;
+          }
+
+          setCodeBrowserUrl(options.codeBrowserPreview);
+          setCodeBrowserSessionId(turnSessionId);
+        }
+
         if (!detached) {
           setTurn({ kind: "streaming", startedAt });
         }
@@ -1661,11 +1724,13 @@ export function useChatPage() {
         const announceTurn = !cognitoRef.current;
         const hidesAtStart = pageHidesNow();
 
-        await activeSession.sendStream(
+        const streamedReply = activeSession.sendStream(
           {
             documents: documents.length > 0 ? documents : undefined,
             images: images.length > 0 ? images : undefined,
             message: text,
+            promptId: options.reuseSavedPrompt ? undefined : promptId,
+            retryPromptId: options.reuseSavedPrompt ? promptId : undefined,
           },
           buildStreamHandlers(whileAttached(setMessages), {
             onContextUsage: whileAttached(setContextUsage),
@@ -1680,6 +1745,9 @@ export function useChatPage() {
                 );
               }
             },
+            onError: () => {
+              failedOnServer = true;
+            },
             onQuestionnaireUpdated: whileAttached(setAgentQuestionnaire),
             onTodosUpdated: whileAttached(setAgentTodos),
             onToolEnd: (event) =>
@@ -1688,7 +1756,28 @@ export function useChatPage() {
           { signal: abortController.signal }
         );
 
-        clearFailedChatTurn(activeSession.id);
+        const reply = await streamedReply.catch((error) => {
+          if (
+            error instanceof NakamaApiError &&
+            error.code === CHAT_RETRY_PROMPT_UNAVAILABLE_CODE
+          ) {
+            return error;
+          }
+
+          throw error;
+        });
+
+        // A refused retry is a failure unless the reload finds a reply.
+        const refusedTurn =
+          reply instanceof NakamaApiError && promptId
+            ? { code: reply.code, error: reply.message, promptId, text }
+            : null;
+
+        if (refusedTurn) {
+          storeFailedChatTurn(activeSession.id, refusedTurn);
+        } else {
+          clearFailedChatTurn(activeSession.id);
+        }
 
         if (detached) {
           return;
@@ -1704,13 +1793,33 @@ export function useChatPage() {
           thinkingEffort: nextThinkingEffort,
         } = await client.getSessionMessages(activeSession.id);
 
-        setMessages(chatMessagesToListItems(storedMessages, messageMeta));
+        if (detached) {
+          return;
+        }
+
+        const storedItems = chatMessagesToListItems(
+          storedMessages,
+          messageMeta
+        );
+
+        const shownItems = refusedTurn
+          ? appendFailedTurnIfNeeded(storedItems, refusedTurn)
+          : storedItems;
+
+        if (refusedTurn && shownItems === storedItems) {
+          clearFailedChatTurn(activeSession.id);
+        }
+
+        setMessages(shownItems);
         setAgentTodos(todos);
         setAgentQuestionnaire(questionnaire);
         setContextUsage(nextContextUsage ?? null);
         setSessionModel(nextSessionModel);
         setSessionThinkingEffort(nextThinkingEffort ?? null);
-        setLastSuccessfulTurnAt((previous) => nextSuccessfulTurnAt(previous));
+
+        if (!(reply instanceof NakamaApiError)) {
+          setLastSuccessfulTurnAt((previous) => nextSuccessfulTurnAt(previous));
+        }
       } catch (err) {
         if (!activeSession) {
           if (detached) {
@@ -1751,10 +1860,12 @@ export function useChatPage() {
         // A detached turn owns no part of the page any more, so the failure is
         // only recorded against its session and surfaces when it is reopened.
         if (detached) {
-          if (text.trim() && !pageLeaving) {
+          if ((text.trim() || promptId) && !pageLeaving) {
             storeFailedChatTurn(activeSession.id, {
               code,
               error: message,
+              failedOnServer,
+              promptId,
               text,
             });
           }
@@ -1811,18 +1922,30 @@ export function useChatPage() {
         // non-turn issues (attachments, session expired, validation, etc.).
         setError(null);
 
-        if (activeSession && text.trim() && !pageLeaving) {
+        if (activeSession && (text.trim() || promptId) && !pageLeaving) {
           storeFailedChatTurn(activeSession.id, {
             code,
             error: message,
+            failedOnServer,
+            promptId,
             text,
           });
         }
 
         setMessages((current) =>
-          markStreamingTurnFailed(current, message, code)
+          markStreamingTurnFailed(current, message, code, failedOnServer)
         );
       } finally {
+        if (openedBrowserId && browserCommand) {
+          void browserCommand("close", openedBrowserId).catch(console.error);
+        }
+
+        if (browserPanelId) {
+          setCodeBrowserSessionId((id) =>
+            id === browserPanelId ? undefined : id
+          );
+        }
+
         // Detached or not, the turn is over once the stream settles.
         if (turnSessionId) {
           useRunningTurnsStore.getState().endTurn(turnSessionId);
@@ -1876,6 +1999,7 @@ export function useChatPage() {
     },
     [
       session,
+      sessionChannel,
       profileId,
       user?.id,
       activeOrg?.id,
@@ -1906,7 +2030,9 @@ export function useChatPage() {
       const documents = filePartsToDocumentAttachments(files);
 
       if (
-        (!text.trim() && images.length === 0 && documents.length === 0) ||
+        (!(options.reuseSavedPrompt || text.trim()) &&
+          images.length === 0 &&
+          documents.length === 0) ||
         !profileId
       ) {
         return;
@@ -1985,7 +2111,9 @@ export function useChatPage() {
     const codeTask = takeCodeTask(routeSession.sessionId);
 
     if (codeTask) {
-      void sendMessage(codeTask);
+      void sendMessage(codeTask, [], {
+        codeBrowserPreview: takeCodeBrowserPreview(routeSession.sessionId),
+      });
     }
   }, [
     profileId,
@@ -2118,7 +2246,14 @@ export function useChatPage() {
       if (message.failed) {
         const prompt = findFailedRetryPrompt(messages, message);
 
-        if (!prompt?.content.trim()) {
+        const promptHasAttachments = Boolean(
+          prompt?.promptId ||
+          prompt?.images?.length ||
+          prompt?.imageAttachments?.length ||
+          prompt?.documents?.length
+        );
+
+        if (!(prompt && (prompt.content.trim() || promptHasAttachments))) {
           setError("Could not find a prompt to retry.");
 
           return;
@@ -2126,23 +2261,67 @@ export function useChatPage() {
 
         setBranchingMessageId(message.id);
         setError(null);
+        const loadId = sessionLoadRef.current;
+        const sendRevision = sendRevisionRef.current;
+        let sendStarted = false;
 
         try {
           let files: FileUIPart[] = [];
+          let promptId = prompt.promptId;
+          let reuseSavedPrompt = false;
 
-          if (prompt.images?.length || prompt.documents?.length) {
-            // The server keeps a failed prompt with its files, and a text
-            // resend answers it. Only a prompt it never saved needs the files.
-            const saved = session
-              ? chatMessagesToListItems(
-                  (await client.getSessionMessages(session.id)).messages
-                ).at(-1)
-              : undefined;
+          if (promptHasAttachments) {
+            const history = session
+              ? (await client.getSessionMessages(session.id)).messages
+              : [];
 
-            if (saved?.role !== "user" || saved.content !== prompt.content) {
+            if (
+              sessionLoadRef.current !== loadId ||
+              sendRevisionRef.current !== sendRevision
+            ) {
+              return;
+            }
+
+            const saved = history.at(-1);
+
+            const savedMatchesPrompt =
+              saved?.role === "user" &&
+              (prompt.promptId
+                ? saved.promptId === prompt.promptId
+                : !saved.promptId &&
+                  prompt.content.trim() &&
+                  stripImageDescriptionsFromDisplayText(saved.content) ===
+                    prompt.content);
+
+            // Text saved before a server error is a cut-off reply.
+            if (
+              session &&
+              prompt.promptId &&
+              !message.failedOnServer &&
+              promptHasReply(chatMessagesToListItems(history), prompt.promptId)
+            ) {
+              clearFailedChatTurn(session.id);
+              await resumeSession(profileId, session.id);
+
+              return;
+            }
+
+            if (savedMatchesPrompt) {
+              reuseSavedPrompt = true;
+            } else {
+              // The server answers a saved prompt ID only while it is waiting.
+              if (
+                history.some(
+                  (item) =>
+                    item.role === "user" && item.promptId === prompt.promptId
+                )
+              ) {
+                promptId = undefined;
+              }
+
               const resend = failedPromptFiles(prompt);
 
-              if (!resend) {
+              if (!resend?.length) {
                 setError("Attach the files again to retry.");
 
                 return;
@@ -2156,14 +2335,29 @@ export function useChatPage() {
             clearFailedChatTurn(session.id);
           }
 
-          await sendMessage(prompt.content, files, {
-            initialMessages: messagesWithoutFailedTurn(messages, message),
+          const sent = sendMessage(prompt.content, files, {
+            initialMessages: messagesWithoutFailedTurn(messages, message, {
+              keepPrompt: reuseSavedPrompt,
+            }),
+            promptId,
+            reuseSavedPrompt,
             sessionOverride: session ?? undefined,
           });
+
+          // Once its send starts, an error is this retry's to show.
+          sendStarted = true;
+          await sent;
         } catch (err) {
-          setError(formatError(err));
+          if (
+            sessionLoadRef.current === loadId &&
+            (sendStarted || sendRevisionRef.current === sendRevision)
+          ) {
+            setError(formatError(err));
+          }
         } finally {
-          setBranchingMessageId(null);
+          if (sessionLoadRef.current === loadId) {
+            setBranchingMessageId(null);
+          }
         }
 
         return;
@@ -2185,7 +2379,15 @@ export function useChatPage() {
 
       await branchAndSendPrompt(prompt, prompt.content, message.id);
     },
-    [branchAndSendPrompt, busy, messages, profileId, sendMessage, session]
+    [
+      branchAndSendPrompt,
+      busy,
+      messages,
+      profileId,
+      resumeSession,
+      sendMessage,
+      session,
+    ]
   );
 
   /** Resend an edited user message; the reply is regenerated from it. */
@@ -2230,6 +2432,9 @@ export function useChatPage() {
     canStop,
     chatStatus,
     cognito,
+    codeBrowserError,
+    codeBrowserSessionId,
+    codeBrowserUrl,
     composerDisabled,
     composerDraftKey,
     composerEntry,

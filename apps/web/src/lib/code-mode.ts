@@ -191,7 +191,15 @@ const CODE_TASK_KEY_PREFIX = "nakama-code-task:";
 // Keeps tasks for this visit when storage is unavailable.
 const codeTasks = new Map<string, string>();
 
-export function queueCodeTask(sessionId: string, task: string) {
+// A preview belongs to the first turn in this window. A reload drops it.
+let codeBrowserPreview: { sessionId: string; url: string } | undefined;
+
+export function queueCodeTask(
+  sessionId: string,
+  task: string,
+  previewUrl?: string
+) {
+  codeBrowserPreview = previewUrl ? { sessionId, url: previewUrl } : undefined;
   codeTasks.set(sessionId, task);
 
   try {
@@ -215,4 +223,15 @@ export function takeCodeTask(sessionId: string): string | undefined {
   codeTasks.delete(sessionId);
 
   return task;
+}
+
+export function takeCodeBrowserPreview(sessionId: string): string | undefined {
+  if (codeBrowserPreview?.sessionId !== sessionId) {
+    return undefined;
+  }
+
+  const { url } = codeBrowserPreview;
+  codeBrowserPreview = undefined;
+
+  return url;
 }

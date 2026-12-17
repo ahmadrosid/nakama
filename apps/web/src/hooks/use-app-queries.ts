@@ -911,7 +911,7 @@ export function useDeleteProviderMutation() {
 export function useCodingAgentProvidersQuery(options?: { enabled?: boolean }) {
   return useQuery({
     enabled: options?.enabled ?? true,
-    queryFn: async () => (await client.listCodingAgentProviders()).providers,
+    queryFn: () => client.listCodingAgentProviders(),
     queryKey: queryKeys.codingAgentProviders,
     staleTime: defaultStaleTime,
   });

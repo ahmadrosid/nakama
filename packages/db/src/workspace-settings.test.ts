@@ -1,60 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { createSqliteDatabase } from "./adapters/sqlite";
-import {
-  isCodingAgentProviderPassthroughEnabled,
-  mergeWorkspaceSettings,
-} from "./workspace-settings";
+import { mergeWorkspaceSettings } from "./workspace-settings";
 
 describe("workspace settings merge", () => {
-  test("passthrough defaults on when unset", () => {
-    expect(isCodingAgentProviderPassthroughEnabled(null)).toBe(true);
-    expect(
-      isCodingAgentProviderPassthroughEnabled({
-        codingAgentProviderPassthrough: true,
-      })
-    ).toBe(true);
-    expect(
-      isCodingAgentProviderPassthroughEnabled({
-        codingAgentProviderPassthrough: false,
-      })
-    ).toBe(false);
-  });
-
-  test("merge keeps passthrough when another field is patched", () => {
-    const merged = mergeWorkspaceSettings(
-      {
-        auditRetentionDays: 365,
-        automationWorkerPollIntervalMs: 5 * 60 * 1000,
-        codingAgentHarnesses: [],
-        codingAgentProviderPassthrough: false,
-        id: "default",
-        imageModel: null,
-        selectedCodingAgentHarness: null,
-        transcriptionModel: null,
-        updatedAt: "2026-01-01T00:00:00.000Z",
-        videoModel: null,
-        visionModel: "vision",
-      },
-      {
-        updatedAt: "2026-01-02T00:00:00.000Z",
-        visionModel: "other",
-      }
-    );
-
-    expect(merged.codingAgentProviderPassthrough).toBe(false);
-    expect(merged.visionModel).toBe("other");
-  });
-
   test("merge can clear nullable fields to null", () => {
     const merged = mergeWorkspaceSettings(
       {
         auditRetentionDays: 365,
         automationWorkerPollIntervalMs: 5 * 60 * 1000,
-        codingAgentHarnesses: [],
-        codingAgentProviderPassthrough: true,
         id: "default",
         imageModel: "openai::gpt-image-2",
-        selectedCodingAgentHarness: "coding-harness-codex",
         transcriptionModel: "whisper",
         updatedAt: "2026-01-01T00:00:00.000Z",
         videoModel: null,
@@ -62,14 +17,12 @@ describe("workspace settings merge", () => {
       },
       {
         imageModel: null,
-        selectedCodingAgentHarness: null,
         transcriptionModel: null,
         visionModel: null,
       }
     );
 
     expect(merged.imageModel).toBeNull();
-    expect(merged.selectedCodingAgentHarness).toBeNull();
     expect(merged.transcriptionModel).toBeNull();
     expect(merged.visionModel).toBeNull();
   });
@@ -117,11 +70,8 @@ describe("workspace settings merge", () => {
     try {
       // SAFETY: This legacy direct write omits the field under test.
       await database.adapter.upsertWorkspaceSettings({
-        codingAgentHarnesses: [],
-        codingAgentProviderPassthrough: true,
         id: "workspace-settings",
         imageModel: null,
-        selectedCodingAgentHarness: null,
         transcriptionModel: null,
         updatedAt: "2026-08-31T00:00:00.000Z",
         visionModel: null,

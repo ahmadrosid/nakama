@@ -14,10 +14,14 @@ import {
   SidebarLeftIcon,
   SourceCodeIcon,
 } from "hugeicons-react";
-import type { ReactElement } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { type ReactElement, useEffect, useRef } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { AddProjectButton } from "@/components/CodeModeAddProject";
 import { CodeModeProjectMenu } from "@/components/CodeModeProjectMenu";
+import {
+  CodeModeSessionSwitcher,
+  codeSessionTitle,
+} from "@/components/CodeModeSessionSwitcher";
 import { SidebarUserMenu } from "@/components/SidebarUserMenu";
 import { useTheme } from "@/context/use-theme";
 import { useSidebarCollapsed } from "@/hooks/use-sidebar-collapsed";
@@ -31,6 +35,8 @@ import {
 } from "@/lib/code-mode";
 import {
   findNavItem,
+  groupRouteFromPath,
+  navHrefForPage,
   PAGE_PATHS,
   type PageId,
   pageIdFromPath,
@@ -115,7 +121,7 @@ function CodeSessionList({ projectPath }: { projectPath: string }) {
               )}
               to={href}
             >
-              {session.title || session.preview || "New session"}
+              {codeSessionTitle(session)}
             </Link>
           </li>
         );
@@ -157,12 +163,20 @@ function ModeShortcutKeys({ mode }: { mode: "agent" | "code" }) {
   );
 }
 
-/** Switches the sidebar between agent and code mode. */
-export function ModeSwitch() {
+/**
+ * Switches the sidebar between agent and code mode. `vertical` is for the
+ * collapsed sidebar, which is too narrow for both buttons in a row.
+ */
+export function ModeSwitch({ vertical = false }: { vertical?: boolean }) {
   const { mode, setMode } = useAppMode();
 
   return (
-    <div className="flex shrink-0 gap-0.5 rounded-lg bg-muted p-0.5">
+    <div
+      className={cn(
+        "flex shrink-0 gap-0.5 rounded-lg bg-muted p-0.5",
+        vertical && "flex-col"
+      )}
+    >
       {MODES.map((option) => {
         const active = option.mode === mode;
 
@@ -176,6 +190,7 @@ export function ModeSwitch() {
                   aria-pressed={active}
                   className={cn(
                     "flex h-6 w-7 items-center justify-center rounded-md transition-colors",
+                    vertical && "h-7",
                     active
                       ? "bg-background text-foreground shadow"
                       : "text-muted-foreground hover:text-foreground"
@@ -191,7 +206,10 @@ export function ModeSwitch() {
                 </button>
               }
             />
-            <TooltipContent side="bottom" sideOffset={6}>
+            <TooltipContent
+              side={vertical ? "right" : "bottom"}
+              sideOffset={vertical ? 8 : 6}
+            >
               {option.label}
               {active ? null : <ModeShortcutKeys mode={option.mode} />}
             </TooltipContent>
@@ -223,21 +241,106 @@ function IconAction({
 }
 
 /**
+ * An open chat belongs to one mode. When the mode changes, the page goes to a
+ * new chat in that mode. Pages that both modes have stay open.
+ */
+export function useLeaveChatOnModeChange() {
+  const { mode } = useAppMode();
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const shownMode = useRef(mode);
+
+  useEffect(() => {
+    if (shownMode.current === mode) {
+      return;
+    }
+
+    shownMode.current = mode;
+
+    if (
+      pathname.startsWith(`${PAGE_PATHS.chat}/`) ||
+      groupRouteFromPath(pathname)
+    ) {
+      navigate(mode === "code" ? PAGE_PATHS.chat : navHrefForPage("chat"));
+    }
+  }, [mode, navigate, pathname]);
+}
+
+/**
+ * An open chat belongs to one project. When the project changes (picked, added
+ * or removed), the page goes to a new session in the project now shown.
+ */
+function useLeaveChatOnProjectChange(
+  projectPath: string | null,
+  loading: boolean
+) {
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const shownPath = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (loading || shownPath.current === projectPath) {
+      return;
+    }
+
+    const changed = shownPath.current !== null;
+
+    shownPath.current = projectPath;
+
+    if (changed && pathname.startsWith(`${PAGE_PATHS.chat}/`)) {
+      navigate(PAGE_PATHS.chat);
+    }
+  }, [loading, navigate, pathname, projectPath]);
+}
+
+function CollapseButton({ onClick }: { onClick: () => void }) {
+  return (
+    <Button
+      aria-label="Collapse sidebar"
+      className="-mr-1 shrink-0 bg-muted text-muted-foreground hover:text-foreground"
+      onClick={onClick}
+      size="icon-sm"
+      title="Collapse sidebar"
+      type="button"
+      variant="ghost"
+    >
+      <SidebarLeftIcon aria-hidden className="size-4" strokeWidth={1.75} />
+    </Button>
+  );
+}
+
+/**
  * Code mode sidebar. It has no organization switcher or rail: code work is
  * local, and the header picks the project.
  */
-export function CodeModeSidebar() {
+export function CodeModeSidebar({
+  variant = "shell",
+}: {
+  /** `drawer` is the copy inside MobileNavDrawer, as in AppSidebar. */
+  variant?: "drawer" | "shell";
+}) {
   const location = useLocation();
   const page = pageIdFromPath(location.pathname);
   const { resolvedTheme } = useTheme();
+
   // Same stored state and Ctrl/Cmd+B shortcut as the agent sidebar.
-  const { collapsed, toggle } = useSidebarCollapsed({ shortcut: true });
-  const { active, failed, projects } = useCodeProjects();
+  const { collapsed: shellCollapsed, toggle } = useSidebarCollapsed({
+    shortcut: variant === "shell",
+  });
+
+  const collapsed = variant === "shell" && shellCollapsed;
+  const { active, failed, loading, projects } = useCodeProjects();
+
+  useLeaveChatOnProjectChange(active?.path ?? null, loading);
   const tooltipSide = collapsed ? "right" : "top";
 
   const newSession = (
-    <IconAction label="New session" side={tooltipSide}>
+    <IconAction
+      label={`New session (${isMacPlatform() ? "⌘N" : "Ctrl+N"})`}
+      side={tooltipSide}
+    >
       <Button
+        aria-keyshortcuts={isMacPlatform() ? "Meta+N" : "Control+N"}
         aria-label="New session"
         className="text-muted-foreground hover:text-foreground"
         nativeButton={false}
@@ -257,9 +360,16 @@ export function CodeModeSidebar() {
   return (
     <aside
       aria-label="Code navigation"
-      className="sidebar-shell sidebar-shell--wide flex h-full shrink-0 flex-col overflow-hidden border-border/50 border-r"
+      className={cn(
+        "sidebar-shell flex h-full shrink-0 flex-col overflow-hidden border-border/50 border-r",
+        variant === "drawer" ? "w-full border-r-0" : "sidebar-shell--wide"
+      )}
       data-collapsed={collapsed || undefined}
     >
+      {/* The drawer copy mounts beside the shell one: one set of keys only. */}
+      {variant === "shell" ? (
+        <CodeModeSessionSwitcher projectPath={active?.absolutePath ?? null} />
+      ) : null}
       <div className="app-shell-header">
         {collapsed ? (
           <Button
@@ -286,27 +396,16 @@ export function CodeModeSidebar() {
               projects={projects}
             />
             <ModeSwitch />
-            <Button
-              aria-label="Collapse sidebar"
-              className="-mr-1 shrink-0 bg-muted text-muted-foreground hover:text-foreground"
-              onClick={toggle}
-              size="icon-sm"
-              title="Collapse sidebar"
-              type="button"
-              variant="ghost"
-            >
-              <SidebarLeftIcon
-                aria-hidden
-                className="size-4"
-                strokeWidth={1.75}
-              />
-            </Button>
+            {variant === "shell" ? <CollapseButton onClick={toggle} /> : null}
           </>
         )}
       </div>
       <nav className="flex min-h-0 flex-1 flex-col">
         {collapsed ? (
-          newSession
+          <>
+            <ModeSwitch vertical />
+            {newSession}
+          </>
         ) : (
           <>
             {/* Search and filter are not built yet, so they stay off. */}

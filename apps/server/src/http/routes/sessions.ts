@@ -251,6 +251,8 @@ export function registerSessionRoutes(
         )
         .optional(),
       message: z.string(),
+      promptId: z.string().min(1).max(128).optional(),
+      retryPromptId: z.string().min(1).max(128).optional(),
       stream: z.boolean().optional(),
       whatsappMessage: z
         .object({
@@ -1164,10 +1166,12 @@ export function registerSessionRoutes(
     );
 
     const input = {
+      clientOrigin,
       documents: body.documents,
       images: body.images,
       message: body.message ?? "",
-      clientOrigin,
+      promptId: body.promptId,
+      retryPromptId: body.retryPromptId,
     };
 
     const wantsStream =
@@ -1227,10 +1231,9 @@ export function registerSessionRoutes(
       });
     }
 
-    return errorResponse(
-      end.message,
-      end.status,
-      end.usage ? { usage: end.usage } : undefined
-    );
+    return errorResponse(end.message, end.status, {
+      code: end.code,
+      usage: end.usage,
+    });
   });
 }

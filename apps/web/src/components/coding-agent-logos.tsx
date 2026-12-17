@@ -170,62 +170,6 @@ export function CodingAgentCommandLogo({
   return <Logo className={className} />;
 }
 
-export function CodingAgentLogo({
-  command,
-  name,
-}: {
-  command: string;
-  name: string;
-}) {
-  if (command.startsWith("codex ")) {
-    return (
-      <LogoFrame>
-        <CodexLogo className="size-5 text-foreground" />
-      </LogoFrame>
-    );
-  }
-
-  if (command.startsWith("claude ")) {
-    return (
-      <LogoFrame>
-        <ClaudeLogo className="size-5" />
-      </LogoFrame>
-    );
-  }
-
-  if (command.startsWith("opencode ")) {
-    return (
-      <LogoFrame>
-        <OpenCodeLogo className="size-5" />
-      </LogoFrame>
-    );
-  }
-
-  if (command.startsWith("pi ")) {
-    return (
-      <LogoFrame>
-        <PiLogo className="size-5" />
-      </LogoFrame>
-    );
-  }
-
-  if (command.startsWith("agent") || name === "Cursor Agent") {
-    return (
-      <LogoFrame>
-        <CursorLogo className="size-5" />
-      </LogoFrame>
-    );
-  }
-
-  return (
-    <LogoFrame>
-      <span className="font-medium text-muted-foreground text-xs">
-        {name.slice(0, 1).toUpperCase()}
-      </span>
-    </LogoFrame>
-  );
-}
-
 /** The model's maker mark in a 16px box: Claude, DeepSeek, OpenAI, Ollama, else a chip. */
 export function ModelLogo({
   model,

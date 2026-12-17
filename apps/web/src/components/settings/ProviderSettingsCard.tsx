@@ -1,8 +1,8 @@
 import {
-  CODING_AGENT_IDS,
   CODING_AGENT_LABELS,
   type CodingAgentId,
   type CodingAgentProviderSummary,
+  type ListCodingAgentProvidersResponse,
   type ProviderInstanceSummary,
 } from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
@@ -47,7 +47,10 @@ import {
 import { CodingAgentProviderRow } from "./coding-agent-provider-row";
 import { ProviderInstanceCard } from "./provider-instance-card";
 
-const NO_CODING_AGENTS: CodingAgentProviderSummary[] = [];
+const NO_CODING_AGENTS: ListCodingAgentProvidersResponse = {
+  installedAgents: [],
+  providers: [],
+};
 
 interface ProviderSettingsCardProps {
   addOpen: boolean;
@@ -86,7 +89,7 @@ export function ProviderSettingsCard({
 
   // Only the full table lists coding agents.
   const {
-    data: codingAgents = NO_CODING_AGENTS,
+    data: { installedAgents, providers: codingAgents } = NO_CODING_AGENTS,
     isLoading: codingAgentsLoading,
   } = useCodingAgentProvidersQuery({ enabled: !compact });
 
@@ -307,7 +310,8 @@ export function ProviderSettingsCard({
           compact
             ? undefined
             : {
-                available: CODING_AGENT_IDS.filter(
+                // A server without the agent's CLI (a cloud install) does not offer it.
+                available: installedAgents.filter(
                   (agent) => !addedAgents.has(agent)
                 ),
                 onAdded: (provider) => {

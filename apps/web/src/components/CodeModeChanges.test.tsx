@@ -1,0 +1,331 @@
+import { afterEach, expect, spyOn, test } from "bun:test";
+import { NakamaApiError } from "@nakama/core/api-error";
+import type { CodeSessionChangesResponse } from "@nakama/core/contract";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
+import { MemoryRouter } from "react-router-dom";
+import { VirtuosoMockContext } from "react-virtuoso";
+import {
+  CodeChangesCard,
+  CodeChangesControl,
+} from "@/components/CodeModeChanges";
+import { ChatMessageList } from "@/components/chat/chat-message-list";
+import {
+  AuthContext,
+  type AuthContextValue,
+} from "@/context/auth-context-shared";
+import { ChatAttachmentPanelProvider } from "@/context/chat-attachment-panel-context";
+import { ThemeProvider } from "@/context/theme-context";
+import type { ChatListItem } from "@/lib/chat-history";
+import { client } from "@/lib/client";
+
+const cleanups: Array<() => Promise<void> | void> = [];
+
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0)) {
+    await cleanup();
+  }
+});
+
+async function waitFor<T>(find: () => T | null | undefined | false) {
+  for (let tries = 0; tries < 100; tries++) {
+    const found = find();
+
+    if (found) {
+      return found;
+    }
+
+    await act(() => Bun.sleep(10));
+  }
+
+  throw new Error("Element not found");
+}
+
+function codeMode() {
+  const savedAgent = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+
+  process.env.VITE_CODE_MODE = "1";
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    value: { ...navigator, userAgent: "Mozilla/5.0 Electron/45.0.0" },
+  });
+
+  cleanups.push(() => {
+    delete process.env.VITE_CODE_MODE;
+
+    if (savedAgent) {
+      Object.defineProperty(globalThis, "navigator", savedAgent);
+    }
+  });
+}
+
+const changes: CodeSessionChangesResponse = {
+  added: 18,
+  branch: "fix/login",
+  files: [
+    { added: null, path: "new-folder/", removed: null, untracked: true },
+    { added: 18, path: "src/login.ts", removed: 4, untracked: false },
+    { added: null, path: "logo.png", removed: null, untracked: false },
+  ],
+  removed: 4,
+};
+
+const DIFFS = new Map([
+  [
+    "logo.png",
+    "diff --git a/logo.png b/logo.png\nBinary files a/logo.png and b/logo.png differ\n",
+  ],
+  [
+    "src/login.ts",
+    "diff --git a/src/login.ts b/src/login.ts\n@@ -1 +1 @@\n-const before = 1;\n+const after = 2;\n",
+  ],
+]);
+
+function mockClient() {
+  const getChanges = spyOn(client, "getCodeSessionChanges").mockResolvedValue(
+    changes
+  );
+
+  const getDiff = spyOn(client, "getCodeSessionDiff").mockImplementation(
+    async (_sessionId, path) => ({ diff: DIFFS.get(path) ?? "" })
+  );
+
+  cleanups.push(() => {
+    getChanges.mockRestore();
+    getDiff.mockRestore();
+  });
+
+  return { getChanges, getDiff };
+}
+
+async function mount() {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  cleanups.push(async () => {
+    await act(async () => root.unmount());
+    queryClient.clear();
+    container.remove();
+  });
+
+  const render = (children: ReactNode) =>
+    act(async () => {
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <ChatAttachmentPanelProvider>{children}</ChatAttachmentPanelProvider>
+        </QueryClientProvider>
+      );
+    });
+
+  return { container, queryClient, render };
+}
+
+function chat(busy: boolean, channel: "code" | "web" = "code") {
+  const props = { busy, channel };
+
+  return (
+    <>
+      <CodeChangesControl {...props} sessionId="session-1" />
+      <CodeChangesCard {...props} session={{ id: "session-1" }} />
+    </>
+  );
+}
+
+function button(container: HTMLElement, text: string) {
+  return [...container.querySelectorAll("button")].find(
+    (item) =>
+      item.getAttribute("aria-label") === text ||
+      item.textContent?.includes(text)
+  );
+}
+
+test("the card opens the panel on the first file, and a click shows another file", async () => {
+  codeMode();
+  const { getDiff } = mockClient();
+  const { container, render } = await mount();
+
+  await render(chat(false));
+
+  const view = await waitFor(() => button(container, "View changes"));
+  expect(container.querySelector('[title="fix/login"]')).not.toBeNull();
+
+  await act(async () => view.click());
+  await waitFor(() => container.textContent?.includes("const after = 2;"));
+
+  // The diff route refuses a folder, so the panel never asks for one.
+  expect(button(container, "new-folder/")?.disabled).toBe(true);
+  expect(getDiff.mock.calls).toEqual([["session-1", "src/login.ts"]]);
+
+  await act(async () => button(container, "logo.png")?.click());
+  await waitFor(() => !container.textContent?.includes("const after = 2;"));
+  expect(getDiff).toHaveBeenLastCalledWith("session-1", "logo.png");
+
+  // The header button closes the panel again.
+  await act(async () => button(container, "Changes")?.click());
+  expect(button(container, "logo.png")).toBeUndefined();
+});
+
+test("the shortcut opens and closes the panel", async () => {
+  codeMode();
+  mockClient();
+  const { container, render } = await mount();
+
+  await render(chat(false));
+
+  // The fake user agent is not a Mac, so Ctrl is the primary key.
+  const press = () =>
+    act(async () => {
+      window.dispatchEvent(
+        new window.KeyboardEvent("keydown", {
+          ctrlKey: true,
+          key: "D",
+          shiftKey: true,
+        })
+      );
+    });
+
+  await press();
+  await waitFor(() => button(container, "login.ts"));
+
+  await press();
+  expect(button(container, "login.ts")).toBeUndefined();
+});
+
+test("the changes are read again when a turn ends", async () => {
+  codeMode();
+  const { getChanges } = mockClient();
+  const { container, render } = await mount();
+
+  // The header alone, so the card's own read does not hide a missing one.
+  const header = (busy: boolean) => (
+    <CodeChangesControl busy={busy} channel="code" sessionId="session-1" />
+  );
+
+  await render(header(false));
+  await waitFor(() => container.querySelector('[title="fix/login"]'));
+
+  getChanges.mockResolvedValue({ ...changes, branch: "fix/logout" });
+  await render(header(true));
+  expect(getChanges).toHaveBeenCalledTimes(1);
+
+  await render(header(false));
+  await waitFor(() => container.querySelector('[title="fix/logout"]'));
+  expect(getChanges).toHaveBeenCalledTimes(2);
+});
+
+test("the card is hidden while the agent works", async () => {
+  codeMode();
+  mockClient();
+  const { container, render } = await mount();
+
+  await render(chat(false));
+  await waitFor(() => button(container, "View changes"));
+
+  await render(chat(true));
+  expect(button(container, "View changes")).toBeUndefined();
+});
+
+test("the open panel keeps its files after a timeout, but not after a refusal", async () => {
+  codeMode();
+  const { getChanges } = mockClient();
+  const { container, queryClient, render } = await mount();
+
+  await render(chat(false));
+  await act(async () => button(container, "Changes")?.click());
+  await waitFor(() => button(container, "login.ts"));
+
+  const refresh = () =>
+    act(() => queryClient.refetchQueries({ queryKey: ["codeSessionChanges"] }));
+
+  getChanges.mockRejectedValue(new NakamaApiError("Timed out", 504));
+  await refresh();
+  await act(() => Bun.sleep(10));
+  expect(button(container, "login.ts")).toBeDefined();
+
+  getChanges.mockRejectedValue(new NakamaApiError("Project is gone", 409));
+  await refresh();
+  await waitFor(() => !button(container, "login.ts"));
+});
+
+test("a failed read shows its error in the panel and can be tried again", async () => {
+  codeMode();
+  const { getChanges } = mockClient();
+  getChanges.mockRejectedValue(
+    new NakamaApiError("This project is not a Git repository.", 409)
+  );
+  const { container, render } = await mount();
+
+  await render(chat(false));
+  await act(async () => button(container, "Changes")?.click());
+
+  const retry = await waitFor(() => button(container, "Try again"));
+  expect(button(container, "login.ts")).toBeUndefined();
+  expect(button(container, "View changes")).toBeUndefined();
+
+  getChanges.mockResolvedValue(changes);
+  await act(async () => retry.click());
+  await waitFor(() => button(container, "login.ts"));
+});
+
+test("an agent chat asks for no changes", async () => {
+  codeMode();
+  const { getChanges } = mockClient();
+  const { container, render } = await mount();
+
+  await render(chat(false, "web"));
+  await act(() => Bun.sleep(20));
+
+  expect(getChanges).not.toHaveBeenCalled();
+  expect(button(container, "Changes")).toBeUndefined();
+});
+
+test("only a last reply that used a tool gets the footer", async () => {
+  const { container, render } = await mount();
+
+  const list = (messages: ChatListItem[]) => (
+    <MemoryRouter>
+      <ThemeProvider>
+        <AuthContext.Provider
+          value={
+            /* SAFETY: the list reads only the active org and user. */
+            {
+              activeOrg: { role: "member" },
+              user: { id: "u", isPlatformAdmin: false },
+            } as AuthContextValue
+          }
+        >
+          <VirtuosoMockContext.Provider
+            value={{ itemHeight: 100, viewportHeight: 2000 }}
+          >
+            <ChatMessageList lastWorkFooter="FOOTER" messages={messages} />
+          </VirtuosoMockContext.Provider>
+        </AuthContext.Provider>
+      </ThemeProvider>
+    </MemoryRouter>
+  );
+
+  const work: ChatListItem[] = [
+    { content: "Fix it", id: "u1", role: "user" },
+    { content: "", id: "t1", role: "tool", tool: "edit_file" },
+    { content: "Fixed.", id: "a1", role: "assistant" },
+  ];
+
+  await render(list(work));
+  await waitFor(() => container.textContent?.includes("FOOTER"));
+
+  await render(
+    list([
+      ...work,
+      { content: "Thanks", id: "u2", role: "user" },
+      { content: "Any time.", id: "a2", role: "assistant" },
+    ])
+  );
+  await waitFor(() => container.textContent?.includes("Any time."));
+  expect(container.textContent).not.toContain("FOOTER");
+});

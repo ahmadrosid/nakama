@@ -89,7 +89,7 @@ const DISCORD_INVITE_SCOPES = "bot applications.commands";
 
 const discordApplicationIdCache = new Map<string, string>();
 
-export function buildDiscordInviteUrl(applicationId: string): string {
+function buildDiscordInviteUrl(applicationId: string): string {
   const params = new URLSearchParams({
     client_id: applicationId,
     permissions: String(DISCORD_INVITE_PERMISSIONS),

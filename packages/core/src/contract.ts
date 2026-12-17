@@ -392,22 +392,12 @@ export interface McpStatus {
   serverCount: number;
 }
 
-export interface CodingHarnessLoginCommand {
-  command: string;
-  name: string;
-}
-
 export interface AutomationWorkerSettingsResponse {
   pollIntervalMinutes: number;
 }
 
 export interface UpdateAutomationWorkerSettingsRequest {
   pollIntervalMinutes: number;
-}
-
-export interface CodingHarnessSettingsResponse {
-  loginCommands: CodingHarnessLoginCommand[];
-  providerPassthroughEnabled: boolean;
 }
 
 export interface GithubRepository {
@@ -503,6 +493,8 @@ export interface CodeSessionDiffResponse {
 /** A shell in the Code mode Terminal tab, in its chat's project folder. */
 export interface CodeTerminal {
   cols: number;
+  /** The one command this terminal runs, or null for a plain shell. */
+  command: string | null;
   /** Null while the shell runs. */
   exitCode: number | null;
   id: string;
@@ -1676,13 +1668,13 @@ export interface SendMessageInput {
   documents?: DocumentAttachment[];
   images?: ImageAttachment[];
   message: string;
+  /** Stable across sends of the same prompt within a session. */
+  promptId?: string;
+  /** Only answer the saved unanswered prompt with this ID. */
+  retryPromptId?: string;
 }
 
-export interface SendMessageRequest {
-  clientOrigin?: string;
-  documents?: DocumentAttachment[];
-  images?: ImageAttachment[];
-  message: string;
+export interface SendMessageRequest extends SendMessageInput {
   stream?: boolean;
   whatsappMessage?: ToolContext["whatsappMessage"];
 }
@@ -2734,6 +2726,8 @@ export interface UpdateCodingAgentProviderRequest {
 }
 
 export interface ListCodingAgentProvidersResponse {
+  /** The agents this server can start; only these can be added. */
+  installedAgents: CodingAgentId[];
   providers: CodingAgentProviderSummary[];
 }
 
@@ -3619,7 +3613,7 @@ export interface ToolCall {
 }
 
 export type ChatMessage =
-  | { role: "user"; content: string | MessageContentPart[] }
+  | { role: "user"; content: string | MessageContentPart[]; promptId?: string }
   | {
       role: "assistant";
       content: string;

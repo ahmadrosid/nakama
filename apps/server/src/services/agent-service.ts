@@ -153,6 +153,7 @@ import {
   buildThinkingProviderOptions,
   buildToolExecutionContext,
   buildUserContextStatus,
+  CODING_AGENT_IDS,
   CODING_AGENT_LABELS,
   canReadOrgSharedSet,
   chatgptOAuthNeedsRefresh,
@@ -215,7 +216,6 @@ import {
   partitionTools,
   persistInlineAttachmentsInContent,
   readArtifactFile,
-  readBundledSkillBody,
   readChatgptOAuthFromInstance,
   readEnvValue,
   readXaiOAuthFromInstance,
@@ -304,7 +304,10 @@ import {
   readApiKeyForInstance,
   resolveModelLimits,
 } from "../providers";
-import { listAcpAgentPresets } from "../providers/acp/acp-agent-presets";
+import {
+  isAcpAgentInstalled,
+  listAcpAgentPresets,
+} from "../providers/acp/acp-agent-presets";
 import {
   acpMcpServerFor,
   clearAcpToolAccess,
@@ -387,16 +390,6 @@ import {
   TRANSCRIPTION_MODEL_REQUIRED_MESSAGE,
 } from "./audio-transcription";
 import type { AutomationRunner } from "./automation-runner";
-import {
-  buildCodingAgentCommandTemplate,
-  formatCodingAgentCommandContext,
-  getBackendSkillName,
-} from "./coding-agent-command";
-import {
-  type CodingAgentHarnessStatus,
-  getCodingHarnessInstallCommand,
-  listInstalledCodingAgentHarnesses,
-} from "./coding-agent-harness-service";
 import type { ComposioService } from "./composio-service";
 import {
   buildComposioConnectTools,
@@ -5097,6 +5090,11 @@ export class AgentService {
     const presets = listAcpAgentPresets();
 
     return {
+      installedAgents: CODING_AGENT_IDS.filter((agent) => {
+        const preset = presets.find((entry) => entry.id === agent);
+
+        return preset ? isAcpAgentInstalled(preset.agent) : false;
+      }),
       providers: (await loadCodingAgentProviders()).flatMap((record) => {
         const preset = presets.find((entry) => entry.id === record.agent);
 
@@ -7478,12 +7476,8 @@ export class AgentService {
         resolved = [
           ...resolved,
           createLoadSkillTool({
-            extraContext: (skill, context) =>
-              this.formatSkillHostContext(
-                profile,
-                skill.name,
-                context.codingWorkspaceRoot
-              ),
+            extraContext: (skill) =>
+              this.formatSkillHostContext(profile, skill.name),
             recordUsage: kind !== "cognito",
             skillsService: this.skillsService,
           }),
@@ -7635,11 +7629,7 @@ export class AgentService {
 
     let tools =
       channel === "code"
-        ? resolveCodeSessionTools(
-            this.db,
-            this.userConfig,
-            this.orgService ?? undefined
-          )
+        ? resolveCodeSessionTools()
         : await this.resolveProfileTools(profile, kind, {
             actorRole:
               pluginOrgRole === "admin" || pluginOrgRole === "member"
@@ -8037,8 +8027,7 @@ export class AgentService {
 
           const hostContext = await this.formatSkillHostContext(
             profile,
-            explicitSkill.name,
-            codingRoot
+            explicitSkill.name
           );
 
           if (hostContext) {
@@ -8099,11 +8088,10 @@ export class AgentService {
     return persistedSession;
   }
 
-  /** Live host facts that the create-profile and coding-agent skills need. */
+  /** Live host facts that the create-profile skill needs. */
   private async formatSkillHostContext(
     profile: StoredProfileRecord,
-    skillName: string,
-    codingWorkspaceRoot: string | undefined
+    skillName: string
   ): Promise<string> {
     const orgId = profile.orgId;
 
@@ -8113,14 +8101,6 @@ export class AgentService {
 
     if (profile.isSuper && skillName === "create-profile") {
       return await this.formatProfileAuthoringToolContext(orgId);
-    }
-
-    if (skillName === "coding-agent") {
-      return await this.formatCodingDelegationContext(
-        orgId,
-        profile.id,
-        codingWorkspaceRoot
-      );
     }
 
     return "";
@@ -8154,99 +8134,6 @@ export class AgentService {
       "Use this current tool inventory to choose a small, relevant starter tool set. Do not assign every tool by default.",
       ...lines,
     ].join("\n");
-  }
-
-  private async formatCodingDelegationContext(
-    orgId: string,
-    profileId: string,
-    codingWorkspaceRoot?: string
-  ): Promise<string> {
-    const profile = await this.requireExecutionProfile(orgId, profileId);
-    const installed = await listInstalledCodingAgentHarnesses(this.db);
-
-    const workspaceRoot =
-      codingWorkspaceRoot ?? getProfileSoulDir(orgId, profileId);
-
-    const probeContext = {
-      profileModel: profile?.model ?? null,
-      userConfig: this.userConfig,
-    };
-
-    const [firstInstalled, secondInstalled] = installed;
-
-    if (!firstInstalled) {
-      const installLines = [
-        "# Coding Agent Harness",
-        "No coding agent CLI is installed on this host.",
-        "Install one with bash (shared host — confirm with the operator before global installs), then retry:",
-        "",
-        `- Codex: \`${getCodingHarnessInstallCommand("codex")}\``,
-        `- Claude Code: \`${getCodingHarnessInstallCommand("claude_code")}\``,
-        `- OpenCode: \`${getCodingHarnessInstallCommand("opencode")}\``,
-        `- pi: \`${getCodingHarnessInstallCommand("pi")}\``,
-        "",
-        "Cursor Agent CLI (`agent`) cannot be auto-installed. Tell the user to install and authenticate it on the host themselves, then verify with `agent --version`.",
-      ];
-
-      return installLines.join("\n");
-    }
-
-    if (secondInstalled) {
-      const names = installed
-        .map((harness) => `- ${harness.name} (\`${harness.command}\`)`)
-        .join("\n");
-
-      return [
-        "# Coding Agent Harness",
-        "Multiple coding agent CLIs are installed. Ask the user which one to use before running a coding task.",
-        "Do not pick one silently.",
-        "",
-        "Installed:",
-        names,
-        "",
-        "After the user chooses, run that CLI via `bash` with `codingAgent: true` (or a command that starts with the harness binary).",
-      ].join("\n");
-    }
-
-    return this.formatSingleCodingHarnessContext(
-      firstInstalled,
-      workspaceRoot,
-      probeContext
-    );
-  }
-
-  private async formatSingleCodingHarnessContext(
-    harness: CodingAgentHarnessStatus,
-    workspaceRoot: string,
-    probeContext: {
-      userConfig: UserConfig | null;
-      profileModel: string | null;
-    }
-  ): Promise<string> {
-    try {
-      const template = await buildCodingAgentCommandTemplate(
-        harness,
-        "<task prompt>",
-        workspaceRoot,
-        probeContext
-      );
-
-      const backendSkillName = getBackendSkillName(harness.kind);
-      const backendSkill = await readBundledSkillBody(backendSkillName);
-
-      return [
-        formatCodingAgentCommandContext(template),
-        "",
-        "# Backend Guidance",
-        backendSkill,
-      ].join("\n");
-    } catch {
-      return [
-        "# Coding Agent Harness",
-        `${harness.name} is installed (\`${harness.command}\`) but is not ready yet.`,
-        "Check Settings → AI Providers (/settings/providers) for passthrough compatibility, or retry after the CLI finishes installing.",
-      ].join("\n");
-    }
   }
 
   private async resolveProfileSystemPrompt(

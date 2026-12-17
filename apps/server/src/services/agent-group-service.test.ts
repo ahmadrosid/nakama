@@ -936,6 +936,86 @@ describe("AgentGroupService", () => {
     ).toMatchObject({ threadReplies: 2 });
   });
 
+  test("a thread on an older message gives the agent that message and the chat before it", async () => {
+    const contexts: string[] = [];
+
+    const { chat, service } = setup(({ context, profileId }) => {
+      contexts.push(context ?? "");
+
+      return `${profileId} spoke`;
+    });
+
+    const group = await service.create(ORG_ID, USER_ID, "Team", ["a", "b"]);
+    const sessionId = await chat(group.id, "@beta hello");
+
+    const { messages, session } = service.session(
+      ORG_ID,
+      USER_ID,
+      group.id,
+      sessionId
+    );
+
+    const root = messages[1]!;
+
+    // More newer messages than one context holds.
+    for (let index = 0; index < 45; index++) {
+      appendAgentGroupMessage(ORG_ID, session, null, `Later ${index}`);
+    }
+
+    contexts.length = 0;
+    await service.postThread(
+      ORG_ID,
+      USER_ID,
+      group.id,
+      sessionId,
+      root.id,
+      "more?"
+    );
+
+    expect(contexts).toHaveLength(1);
+    expect(contexts[0]).toContain("@beta hello");
+    expect(contexts[0]).toContain("b spoke");
+    expect(contexts[0]).toContain("more?");
+    expect(contexts[0]).not.toContain("Later");
+  });
+
+  test("a long thread keeps its root message and the newest replies", async () => {
+    const { chat, profiles, service } = setup(() => "Root answer");
+    const group = await service.create(ORG_ID, USER_ID, "Team", ["a", "b"]);
+    const sessionId = await chat(group.id, "@alpha hello");
+
+    const { messages, session } = service.session(
+      ORG_ID,
+      USER_ID,
+      group.id,
+      sessionId
+    );
+
+    const root = messages[1]!;
+
+    // More thread text than one context holds.
+    for (let index = 0; index < 30; index++) {
+      appendAgentGroupMessage(
+        ORG_ID,
+        session,
+        null,
+        `Reply ${index} ${"x".repeat(1000)}`,
+        root.id
+      );
+    }
+
+    const context = threadTranscript(
+      ORG_ID,
+      sessionId,
+      root.id,
+      groupRoster(group, profiles)
+    );
+
+    expect(context).toContain("Root answer");
+    expect(context).toContain("Reply 29");
+    expect(context).not.toContain("Reply 0 ");
+  });
+
   test("stop right after a thread message cancels the reply", async () => {
     const { calls, chat, service } = setup(() => "ok");
     const group = await service.create(ORG_ID, USER_ID, "Team", ["a", "b"]);
