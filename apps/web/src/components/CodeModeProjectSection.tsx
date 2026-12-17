@@ -83,7 +83,7 @@ function SessionMenu({
         render={
           <Button
             aria-label={`More actions for ${target.title}`}
-            className="absolute top-1/2 right-1 size-6 -translate-y-1/2 rounded-sm bg-background text-muted-foreground opacity-0 hover:bg-background hover:text-foreground focus-visible:opacity-100 group-focus-within/row:opacity-100 group-hover/row:opacity-100 data-popup-open:opacity-100"
+            className="absolute top-1 right-1 size-6 rounded-md text-muted-foreground opacity-0 hover:bg-foreground/10 hover:text-foreground data-popup-open:bg-foreground/10 data-popup-open:text-foreground focus-visible:opacity-100 group-focus-within/row:opacity-100 group-hover/row:opacity-100 data-popup-open:opacity-100"
             size="icon-xs"
             title="More actions"
             variant="ghost"
@@ -126,7 +126,7 @@ function SessionRow({
     return (
       <Link
         aria-current="page"
-        className="flex min-w-0 items-start gap-2.5 rounded-md bg-foreground/10 py-1.5 pr-2 pl-2 text-muted-foreground group-focus-within/row:pr-8 group-hover/row:pr-8"
+        className="flex min-w-0 items-start gap-2.5 rounded-md bg-foreground/10 py-1.5 pr-8 pl-2 text-muted-foreground"
         to={href}
       >
         <span className="flex min-w-0 flex-1 flex-col">
@@ -144,7 +144,7 @@ function SessionRow({
 
   return (
     <Link
-      className="flex h-8 min-w-0 items-center gap-2.5 rounded-md px-2 text-[13px] text-muted-foreground group-focus-within/row:bg-muted/60 group-focus-within/row:pr-8 group-focus-within/row:text-foreground group-hover/row:bg-muted/60 group-hover/row:pr-8 group-hover/row:text-foreground"
+      className="flex h-8 min-w-0 items-center gap-2.5 rounded-md pr-8 pl-2 text-[13px] text-muted-foreground group-focus-within/row:bg-muted/60 group-focus-within/row:text-foreground group-hover/row:bg-muted/60 group-hover/row:text-foreground"
       to={href}
     >
       <span className="min-w-0 flex-1 truncate">
