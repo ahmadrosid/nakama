@@ -288,7 +288,6 @@ export function ChatPageContent({
 
   const content = isEmptyState ? (
     <ChatAttachmentPanelProvider below={below} key={session?.id ?? "new"}>
-      <ChatStatusShortcut />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <NewChatTopBar toggle={cognitoToggle} />
         <ChatPageColumn centered>
