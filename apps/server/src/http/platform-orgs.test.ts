@@ -4,6 +4,7 @@ import { setupTestConfigDir } from "../test-config-dir";
 import { createMinimalHonoApp } from "./test-app-helpers";
 import {
   browserSessionFromResponse,
+  createOrgAdminSession,
   loginPlatformAdminSession,
   loginUserSession,
 } from "./test-session-helpers";
@@ -322,6 +323,43 @@ describe("platform org routes", () => {
     expect(stored?.skillsPostTurnReview).toBe(true);
     expect(stored?.skillsWriteApproval).toBe(true);
     expect(stored?.memberApprovalRequired).toBe(true);
+  });
+
+  test("monthly LLM token limit accepts values above 1M and rejects invalid values", async () => {
+    const { app, authService, databaseAdapter } = createPlatformApp();
+
+    const { adminSession, orgId, platformSession } =
+      await createOrgAdminSession(
+        app,
+        authService,
+        databaseAdapter,
+        "acme-token-limit",
+        "admin@acme.com"
+      );
+
+    const patch = (monthlyLlmTokenLimit: number) =>
+      app.fetch(
+        new Request(`http://localhost:4310/v1/platform/orgs/${orgId}`, {
+          body: JSON.stringify({ monthlyLlmTokenLimit }),
+          headers: platformSession.headers({
+            "X-CSRF-Token": platformSession.csrfToken,
+          }),
+          method: "PATCH",
+        })
+      );
+
+    expect((await patch(50_000_000)).status).toBe(200);
+    expect((await patch(-1)).status).toBe(400);
+    expect((await patch(1.5)).status).toBe(400);
+
+    const quota = await app.fetch(
+      new Request(`http://localhost:4310/v1/orgs/${orgId}/llm-quota`, {
+        headers: adminSession.headers(),
+      })
+    );
+
+    expect(quota.status).toBe(200);
+    expect(await quota.json()).toMatchObject({ tokenLimit: 50_000_000 });
   });
 
   test("org admin cannot archive via platform delete", async () => {
