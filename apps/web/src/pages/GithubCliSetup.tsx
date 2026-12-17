@@ -1,5 +1,6 @@
 import { Button } from "@nakama/ui/button";
 import { toast } from "@nakama/ui/toast";
+import { cn } from "@nakama/ui/utils";
 import { GitPullRequestIcon } from "hugeicons-react";
 import { type ReactNode, useState } from "react";
 import { isMacPlatform } from "@/lib/code-mode";
@@ -46,14 +47,13 @@ export function GithubCliSetup({
       <h2 className="text-center font-semibold text-foreground text-lg tracking-tight">
         {missing
           ? "Install GitHub CLI to see pull requests"
-          : "Sign in to GitHub to see pull requests"}
+          : "Sign in to GitHub CLI"}
       </h2>
-      {missing ? (
-        <p className="mt-1.5 text-center text-muted-foreground text-sm">
-          Nakama reads pull requests through the gh command. Install it and sign
-          in once.
-        </p>
-      ) : null}
+      <p className="mt-1.5 text-center text-muted-foreground text-sm">
+        {missing
+          ? "Nakama reads pull requests through the gh command. Install it and sign in once."
+          : "The gh command is installed. Sign in once to see your pull requests."}
+      </p>
       <ol className="mt-5 w-full divide-y rounded-xl border">
         {missing ? (
           <SetupStep
@@ -88,10 +88,17 @@ export function GithubCliSetup({
               </div>
             ) : null}
           </SetupStep>
-        ) : null}
+        ) : (
+          <SetupStep done number={1} title="Install the GitHub CLI" />
+        )}
         <SetupStep
           command="gh auth login"
-          number={missing ? 2 : 1}
+          hint={
+            missing
+              ? undefined
+              : "Choose GitHub.com, then finish in your browser."
+          }
+          number={2}
           title="Sign in to GitHub"
         />
       </ol>
@@ -120,15 +127,23 @@ export function GithubCliSetup({
 function SetupStep({
   children,
   command,
+  done = false,
+  hint,
   number,
   title,
 }: {
   children?: ReactNode;
-  command: string;
+  command?: string;
+  done?: boolean;
+  hint?: string;
   number: number;
   title: string;
 }) {
   async function copyCommand() {
+    if (!command) {
+      return;
+    }
+
     try {
       await navigator.clipboard.writeText(command);
       toast("Command copied");
@@ -141,28 +156,42 @@ function SetupStep({
     <li className="flex gap-3 px-4 py-3.5">
       <span
         aria-hidden
-        className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted font-medium text-xs"
+        className={cn(
+          "flex size-5 shrink-0 items-center justify-center rounded-full font-medium text-xs",
+          done ? "bg-primary text-primary-foreground" : "bg-muted"
+        )}
       >
         {number}
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-2">
-        <h3 className="font-medium text-foreground text-sm">{title}</h3>
+        <h3
+          className={cn(
+            "font-medium text-sm",
+            done ? "text-muted-foreground" : "text-foreground"
+          )}
+        >
+          {title}
+          {done ? <span className="sr-only"> (done)</span> : null}
+        </h3>
         {children}
-        <div className="flex items-center justify-between gap-2 rounded-md bg-muted py-1 pr-1 pl-3">
-          <code className="min-w-0 overflow-x-auto whitespace-nowrap font-mono text-xs">
-            {command}
-          </code>
-          <Button
-            aria-label={`Copy ${command}`}
-            className="text-muted-foreground"
-            onClick={() => void copyCommand()}
-            size="xs"
-            type="button"
-            variant="ghost"
-          >
-            Copy
-          </Button>
-        </div>
+        {command ? (
+          <div className="flex items-center justify-between gap-2 rounded-md bg-muted py-1 pr-1 pl-3">
+            <code className="min-w-0 overflow-x-auto whitespace-nowrap font-mono text-xs">
+              {command}
+            </code>
+            <Button
+              aria-label={`Copy ${command}`}
+              className="text-muted-foreground"
+              onClick={() => void copyCommand()}
+              size="xs"
+              type="button"
+              variant="ghost"
+            >
+              Copy
+            </Button>
+          </div>
+        ) : null}
+        {hint ? <p className="text-muted-foreground text-xs">{hint}</p> : null}
       </div>
     </li>
   );
