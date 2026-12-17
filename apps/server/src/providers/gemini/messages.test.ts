@@ -32,6 +32,23 @@ describe("toGeminiContents", () => {
     }
   );
 
+  test("anchors a leading model turn with a user turn", async () => {
+    const contents = await toGeminiContents([
+      {
+        content: "## Goal\n- Ship the patch.",
+        role: "assistant",
+        summary: true,
+      },
+      { content: "Continue.", role: "user" },
+    ]);
+
+    expect(contents.map((content) => content.role)).toEqual([
+      "user",
+      "model",
+      "user",
+    ]);
+  });
+
   test("maps user text and assistant tool calls", async () => {
     const messages: ChatMessage[] = [
       { content: "Hello", role: "user" },
