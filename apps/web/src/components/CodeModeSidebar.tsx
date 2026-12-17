@@ -268,18 +268,20 @@ export function useLeaveChatOnModeChange() {
 
 /**
  * An open chat belongs to one project. When the project changes (picked, added
- * or removed), the page goes to a new session in the project now shown.
+ * or removed), the page goes to a new session in the project now shown. The
+ * drawer copy mounts beside the shell one, so only the shell one does this.
  */
 function useLeaveChatOnProjectChange(
   projectPath: string | null,
-  loading: boolean
+  loading: boolean,
+  variant: "drawer" | "shell"
 ) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const shownPath = useRef<string | null>(null);
 
   useEffect(() => {
-    if (loading || shownPath.current === projectPath) {
+    if (variant === "drawer" || loading || shownPath.current === projectPath) {
       return;
     }
 
@@ -290,7 +292,7 @@ function useLeaveChatOnProjectChange(
     if (changed && pathname.startsWith(`${PAGE_PATHS.chat}/`)) {
       navigate(PAGE_PATHS.chat);
     }
-  }, [loading, navigate, pathname, projectPath]);
+  }, [loading, navigate, pathname, projectPath, variant]);
 }
 
 function CollapseButton({ onClick }: { onClick: () => void }) {
@@ -306,6 +308,31 @@ function CollapseButton({ onClick }: { onClick: () => void }) {
     >
       <SidebarLeftIcon aria-hidden className="size-4" strokeWidth={1.75} />
     </Button>
+  );
+}
+
+function NewSessionButton({ collapsed }: { collapsed: boolean }) {
+  return (
+    <IconAction
+      label={`New session (${isMacPlatform() ? "⌘N" : "Ctrl+N"})`}
+      side={collapsed ? "right" : "top"}
+    >
+      <Button
+        aria-keyshortcuts={isMacPlatform() ? "Meta+N" : "Control+N"}
+        aria-label="New session"
+        className="text-muted-foreground hover:text-foreground"
+        nativeButton={false}
+        render={<Link to={PAGE_PATHS.chat} />}
+        size={collapsed ? "icon-sm" : "icon-xs"}
+        variant="ghost"
+      >
+        <PencilEdit02Icon
+          aria-hidden
+          className={collapsed ? "size-4" : "size-3.5"}
+          strokeWidth={1.75}
+        />
+      </Button>
+    </IconAction>
   );
 }
 
@@ -331,31 +358,8 @@ export function CodeModeSidebar({
   const collapsed = variant === "shell" && shellCollapsed;
   const { active, failed, loading, projects } = useCodeProjects();
 
-  useLeaveChatOnProjectChange(active?.path ?? null, loading);
+  useLeaveChatOnProjectChange(active?.path ?? null, loading, variant);
   const tooltipSide = collapsed ? "right" : "top";
-
-  const newSession = (
-    <IconAction
-      label={`New session (${isMacPlatform() ? "⌘N" : "Ctrl+N"})`}
-      side={tooltipSide}
-    >
-      <Button
-        aria-keyshortcuts={isMacPlatform() ? "Meta+N" : "Control+N"}
-        aria-label="New session"
-        className="text-muted-foreground hover:text-foreground"
-        nativeButton={false}
-        render={<Link to={PAGE_PATHS.chat} />}
-        size={collapsed ? "icon-sm" : "icon-xs"}
-        variant="ghost"
-      >
-        <PencilEdit02Icon
-          aria-hidden
-          className={collapsed ? "size-4" : "size-3.5"}
-          strokeWidth={1.75}
-        />
-      </Button>
-    </IconAction>
-  );
 
   return (
     <aside
@@ -404,7 +408,7 @@ export function CodeModeSidebar({
         {collapsed ? (
           <>
             <ModeSwitch vertical />
-            {newSession}
+            <NewSessionButton collapsed={collapsed} />
           </>
         ) : (
           <>
@@ -441,7 +445,7 @@ export function CodeModeSidebar({
                   />
                 </Button>
                 <AddProjectButton />
-                {newSession}
+                <NewSessionButton collapsed={collapsed} />
               </div>
             </div>
             {active ? (

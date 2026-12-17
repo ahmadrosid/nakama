@@ -3,7 +3,7 @@ import { TooltipProvider } from "@nakama/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { AppSidebar } from "@/components/AppSidebar";
 import { CodeModeSidebar } from "@/components/CodeModeSidebar";
 import { MobileNavDrawer } from "@/components/MobileNavDrawer";
@@ -14,7 +14,7 @@ import {
 } from "@/context/auth-context-shared";
 import { ThemeProvider } from "@/context/theme-context";
 import { client } from "@/lib/client";
-import { useAppMode } from "@/lib/code-mode";
+import { selectCodeProject, useAppMode } from "@/lib/code-mode";
 import { SIDEBAR_COLLAPSED_KEY } from "@/lib/sidebar";
 
 const cleanups: Array<() => Promise<void> | void> = [];
@@ -88,14 +88,12 @@ async function renderApp(path: string, ui: ReactElement) {
     // The agent sidebar's own lists stay loading.
     spyOn(globalThis, "fetch").mockReturnValue(new Promise(() => {})),
     spyOn(client, "listCodeProjects").mockResolvedValue({
-      projects: [
-        {
-          absolutePath: "/repo/one",
-          branch: "main",
-          name: "one",
-          path: "~/repo/one",
-        },
-      ],
+      projects: ["one", "two"].map((name) => ({
+        absolutePath: `/repo/${name}`,
+        branch: "main",
+        name,
+        path: `~/repo/${name}`,
+      })),
     }),
     spyOn(client, "listCodeSessions").mockResolvedValue({
       nextCursor: null,
@@ -205,4 +203,38 @@ test("the collapsed desktop sidebar can still switch the mode", async () => {
 
   await click(await waitFor(() => button("Code mode")));
   expect(codeSidebar()).not.toBeNull();
+});
+
+function BackButton() {
+  const navigate = useNavigate();
+
+  return (
+    <button aria-label="Back" onClick={() => navigate(-1)} type="button">
+      {useLocation().pathname}
+    </button>
+  );
+}
+
+test("one Back returns to the chat after a project switch in the drawer", async () => {
+  selectCodeProject("~/repo/one");
+
+  // Below 640px the desktop sidebar is hidden but still mounted.
+  await renderApp(
+    "/chat/p1/s1",
+    <>
+      <CodeModeSidebar />
+      <MobileNavDrawer />
+      <BackButton />
+    </>
+  );
+  await act(async () => button("Open navigation")?.click());
+  await waitFor(
+    () => document.querySelectorAll('[aria-label="Code navigation"]').length > 1
+  );
+
+  await act(async () => selectCodeProject("~/repo/two"));
+  await waitFor(() => button("Back")?.textContent === "/chat");
+
+  await click(await waitFor(() => button("Back")));
+  expect(button("Back")?.textContent).toBe("/chat/p1/s1");
 });
