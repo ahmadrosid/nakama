@@ -6,32 +6,44 @@ import {
   SecurityCheckIcon,
 } from "hugeicons-react";
 import { type ReactNode, useState } from "react";
+import { Link } from "react-router-dom";
 import { ProviderSettingsCard } from "@/components/settings/ProviderSettingsCard";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { client } from "@/lib/client";
+import { PAGE_PATHS } from "@/lib/navigation";
 import { queryKeys } from "@/lib/query-keys";
 
 // Borderless, like the pickers in the Code mode composer.
 const PICKER_CLASS =
   "flex h-7 items-center gap-1.5 rounded-md px-2 text-[13px] text-foreground disabled:opacity-50";
 
-function SettingsGroup({
+export function SettingsGroup({
+  aside,
   children,
+  icon,
   title,
 }: {
+  /** Shown at the end of the heading row. */
+  aside?: ReactNode;
   children: ReactNode;
+  /** With an icon, the title names a thing, so it is not muted. */
+  icon?: ReactNode;
   title: string;
 }) {
-  const headingId = `code-settings-${title.toLowerCase()}`;
+  const headingId = `code-settings-${title.toLowerCase().replace(/\s+/g, "-")}`;
 
   return (
     <section aria-labelledby={headingId} className="space-y-2">
-      <h2
-        className="font-medium text-[13px] text-muted-foreground"
-        id={headingId}
-      >
-        {title}
-      </h2>
+      <div className="flex items-center justify-between gap-4">
+        <h2
+          className={`flex items-center gap-2 font-medium text-[13px] ${icon ? "text-foreground" : "text-muted-foreground"}`}
+          id={headingId}
+        >
+          {icon}
+          {title}
+        </h2>
+        {aside}
+      </div>
       <div className="divide-y divide-border rounded-lg border border-border dark:divide-border/40 dark:border-border/40 dark:bg-sidebar">
         {children}
       </div>
@@ -39,7 +51,7 @@ function SettingsGroup({
   );
 }
 
-function SettingRow({
+export function SettingRow({
   children,
   label,
 }: {
@@ -161,6 +173,15 @@ export function CodeModeSettings() {
       </SettingsGroup>
 
       <SettingsGroup title="General">
+        <SettingRow label="Coding agent usage">
+          <Link
+            className="flex items-center gap-1 px-2 text-[13px] text-muted-foreground hover:text-foreground"
+            to={PAGE_PATHS.usage}
+          >
+            View
+            <ArrowRight01Icon aria-hidden className="size-3.5" />
+          </Link>
+        </SettingRow>
         <SettingRow label="GitHub CLI">
           <GithubCliStatus />
         </SettingRow>
