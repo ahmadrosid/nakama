@@ -16,9 +16,12 @@ const MODES: {
 export function ArtifactPreviewModeToggle({
   mode,
   onChange,
+  sourceLabel = "Code",
 }: {
   mode: ArtifactPreviewMode;
   onChange: (mode: ArtifactPreviewMode) => void;
+  /** An editable source reads "Edit". */
+  sourceLabel?: string;
 }) {
   return (
     <div
@@ -27,26 +30,30 @@ export function ArtifactPreviewModeToggle({
       role="group"
     >
       {/* Text labels need room; narrow panels (no @lg container) get icons. */}
-      {MODES.map(({ Icon, label, value }) => (
-        <Button
-          aria-label={label}
-          aria-pressed={mode === value}
-          className={cn(
-            "rounded-md @lg:px-3 px-1.5 font-medium",
-            mode === value
-              ? "bg-background text-foreground shadow-sm hover:bg-background"
-              : "text-muted-foreground"
-          )}
-          key={value}
-          onClick={() => onChange(value)}
-          size="xs"
-          type="button"
-          variant="ghost"
-        >
-          <Icon aria-hidden className="@lg:hidden size-3.5" />
-          <span className="@lg:inline hidden">{label}</span>
-        </Button>
-      ))}
+      {MODES.map(({ Icon, label: modeLabel, value }) => {
+        const label = value === "source" ? sourceLabel : modeLabel;
+
+        return (
+          <Button
+            aria-label={label}
+            aria-pressed={mode === value}
+            className={cn(
+              "rounded-md @lg:px-3 px-1.5 font-medium",
+              mode === value
+                ? "bg-background text-foreground shadow-sm hover:bg-background"
+                : "text-muted-foreground"
+            )}
+            key={value}
+            onClick={() => onChange(value)}
+            size="xs"
+            type="button"
+            variant="ghost"
+          >
+            <Icon aria-hidden className="@lg:hidden size-3.5" />
+            <span className="@lg:inline hidden">{label}</span>
+          </Button>
+        );
+      })}
     </div>
   );
 }

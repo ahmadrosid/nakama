@@ -323,6 +323,16 @@ export function useChatPage() {
   const [agentQuestionnaire, setAgentQuestionnaire] =
     useState<AgentQuestionnaire | null>(null);
 
+  const [agentPlan, setAgentPlan] = useState<string | null>(null);
+  const [planMode, setPlanModeState] = useState(false);
+  // A queued message sends later, with the mode set then.
+  const planModeRef = useRef(false);
+
+  const setPlanMode = useCallback((on: boolean) => {
+    planModeRef.current = on;
+    setPlanModeState(on);
+  }, []);
+
   const [contextUsage, setContextUsage] = useState<ChatContextUsage | null>(
     null
   );
@@ -454,6 +464,7 @@ export function useChatPage() {
       setMessages(chatMessagesToListItems(stored.messages, stored.messageMeta));
       setAgentTodos(stored.todos);
       setAgentQuestionnaire(stored.questionnaire);
+      setAgentPlan(stored.plan ?? null);
       setContextUsage(stored.contextUsage ?? null);
     } catch (err) {
       if (stillShown()) {
@@ -743,6 +754,8 @@ export function useChatPage() {
       setError(null);
       setAgentTodos([]);
       setAgentQuestionnaire(null);
+      setAgentPlan(null);
+      setPlanMode(false);
       setContextUsage(null);
       // oxlint-enable react-doctor/no-adjust-state-on-prop-change
 
@@ -789,6 +802,8 @@ export function useChatPage() {
     setMessages([]);
     setAgentTodos([]);
     setAgentQuestionnaire(null);
+    setAgentPlan(null);
+    setPlanMode(false);
     setContextUsage(null);
     setSessionModel(null);
     setSessionThinkingEffort(null);
@@ -982,6 +997,7 @@ export function useChatPage() {
           thinkingEffort: storedThinkingEffort,
           todos,
           questionnaire,
+          plan,
           contextUsage: nextContextUsage,
         } = await client.getSessionMessages(sessionId);
 
@@ -1008,6 +1024,7 @@ export function useChatPage() {
         setMessages(listItems);
         setAgentTodos(todos);
         setAgentQuestionnaire(questionnaire);
+        setAgentPlan(plan ?? null);
         setContextUsage(nextContextUsage ?? null);
         setError(null);
         syncChatUrl(nextProfileId, sessionId);
@@ -1064,6 +1081,7 @@ export function useChatPage() {
                   onError: () => {
                     failedOnServer = true;
                   },
+                  onPlanUpdated: whileAttached(setAgentPlan),
                   onQuestionnaireUpdated: whileAttached(setAgentQuestionnaire),
                   onTodosUpdated: whileAttached(setAgentTodos),
                   onToolEnd: (event) =>
@@ -1141,6 +1159,7 @@ export function useChatPage() {
             setMessages(refreshedItems);
             setAgentTodos(refreshed.todos);
             setAgentQuestionnaire(refreshed.questionnaire);
+            setAgentPlan(refreshed.plan ?? null);
             setContextUsage(refreshed.contextUsage ?? null);
             setSessionModel(refreshed.model);
             setSessionThinkingEffort(refreshed.thinkingEffort ?? null);
@@ -1570,6 +1589,8 @@ export function useChatPage() {
         setMessages(options.initialMessages);
         setAgentTodos([]);
         setAgentQuestionnaire(null);
+        setAgentPlan(null);
+        setPlanMode(false);
       }
 
       setAgentQuestionnaire(null);
@@ -1729,6 +1750,7 @@ export function useChatPage() {
             documents: documents.length > 0 ? documents : undefined,
             images: images.length > 0 ? images : undefined,
             message: text,
+            planMode: planModeRef.current || undefined,
             promptId: options.reuseSavedPrompt ? undefined : promptId,
             retryPromptId: options.reuseSavedPrompt ? promptId : undefined,
           },
@@ -1748,6 +1770,7 @@ export function useChatPage() {
             onError: () => {
               failedOnServer = true;
             },
+            onPlanUpdated: whileAttached(setAgentPlan),
             onQuestionnaireUpdated: whileAttached(setAgentQuestionnaire),
             onTodosUpdated: whileAttached(setAgentTodos),
             onToolEnd: (event) =>
@@ -1788,6 +1811,7 @@ export function useChatPage() {
           messageMeta,
           todos,
           questionnaire,
+          plan,
           contextUsage: nextContextUsage,
           model: nextSessionModel,
           thinkingEffort: nextThinkingEffort,
@@ -1813,6 +1837,7 @@ export function useChatPage() {
         setMessages(shownItems);
         setAgentTodos(todos);
         setAgentQuestionnaire(questionnaire);
+        setAgentPlan(plan ?? null);
         setContextUsage(nextContextUsage ?? null);
         setSessionModel(nextSessionModel);
         setSessionThinkingEffort(nextThinkingEffort ?? null);
@@ -2421,9 +2446,22 @@ export function useChatPage() {
   const composerDisabled =
     !profileId || readOnlySession || updateSessionMutation.isPending;
 
+  const saveAgentPlan = useCallback(
+    async (plan: string) => {
+      if (!session) {
+        return;
+      }
+
+      await client.updateSessionPlan(session.id, plan);
+      setAgentPlan(plan.trim());
+    },
+    [session]
+  );
+
   return {
     activeModelSupportsVision,
     activeProfile,
+    agentPlan,
     agentQuestionnaire,
     agentTodos,
     availableSkills,
@@ -2459,12 +2497,15 @@ export function useChatPage() {
     providerModelGroups,
     queuedMessages,
     readOnlySession,
+    planMode,
     removeQueuedMessage,
     renderModelLabel,
+    saveAgentPlan,
     sendMessage,
     sendQueuedMessageNow,
     session,
     sessionChannel,
+    setPlanMode,
     showOfflineHint,
     showThinking,
     stopStreaming,

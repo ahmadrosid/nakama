@@ -1701,6 +1701,15 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
     "UPDATE sessions SET agent_questionnaire = ? WHERE id = ? AND app_user_id IS NULL"
   );
 
+  const getSessionPlanStmt = db.prepare<
+    { agent_plan: string | null },
+    SQLQueryBindings[]
+  >("SELECT agent_plan FROM sessions WHERE id = ? AND app_user_id IS NULL");
+
+  const updateSessionPlanStmt = db.prepare(
+    "UPDATE sessions SET agent_plan = ? WHERE id = ? AND app_user_id IS NULL"
+  );
+
   const listMessagesForSessionStmt = db.prepare<
     SessionMessageRow,
     SQLQueryBindings[]
@@ -6201,6 +6210,10 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
       return row ? toSessionRecord(row) : null;
     },
 
+    async getSessionPlan(sessionId) {
+      return getSessionPlanStmt.get(sessionId)?.agent_plan ?? null;
+    },
+
     async getSessionQuestionnaire(sessionId) {
       const row = getSessionQuestionnaireStmt.get(sessionId);
 
@@ -7554,6 +7567,10 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
       const result = updateSessionPinnedStmt.run(pinned ? 1 : 0, sessionId);
 
       return result.changes > 0;
+    },
+
+    async updateSessionPlan(sessionId, plan) {
+      updateSessionPlanStmt.run(plan, sessionId);
     },
 
     async updateSessionQuestionnaire(sessionId, questionnaire) {

@@ -1324,6 +1324,7 @@ export interface DatabaseAdapter {
     runId: string
   ): Promise<StoredRegressionCaseRunRecord | null>;
   getSession(id: string): Promise<StoredSessionRecord | null>;
+  getSessionPlan(sessionId: string): Promise<string | null>;
   getSessionQuestionnaire(
     sessionId: string
   ): Promise<AgentQuestionnaire | null>;
@@ -1847,6 +1848,7 @@ export interface DatabaseAdapter {
     parentSessionId: string | null
   ): Promise<boolean>;
   updateSessionPinned(sessionId: string, pinned: boolean): Promise<boolean>;
+  updateSessionPlan(sessionId: string, plan: string | null): Promise<void>;
   updateSessionQuestionnaire(
     sessionId: string,
     questionnaire: AgentQuestionnaire | null
