@@ -1151,7 +1151,7 @@ export class OrgService {
         ? (org.monthlyLlmWarningPercent ?? 80)
         : request.monthlyLlmWarningPercent;
 
-    assertMonthlyLlmTurnLimit(monthlyLlmTokenLimit);
+    assertMonthlyLlmTokenLimit(monthlyLlmTokenLimit);
     assertMonthlyLlmTurnLimit(monthlyLlmTurnLimit);
 
     if (
@@ -2762,6 +2762,15 @@ function assertSkillCuratorFreshnessClocks(
   ) {
     throw new NakamaApiError(
       "Skill curator days must be positive integers with stale before archive and archive at most 3650 days.",
+      400
+    );
+  }
+}
+
+function assertMonthlyLlmTokenLimit(limit: number): void {
+  if (!(Number.isInteger(limit) && limit >= 0 && limit <= 1_000_000_000_000)) {
+    throw new NakamaApiError(
+      "Monthly LLM token limit must be an integer from 0 to 1000000000000.",
       400
     );
   }
