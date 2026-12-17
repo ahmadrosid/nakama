@@ -182,3 +182,53 @@ test("extraction proxy translates legacy parameters and restricts access", async
     await upstream.stop(true);
   }
 });
+
+test("crash count grows on quick crashes and starts over after a healthy run", async () => {
+  const { recordCrash } = await import("./worker");
+  const directory = await mkdtemp(join(tmpdir(), "supermemory-crashes-"));
+
+  try {
+    expect(await recordCrash(directory, 1000)).toBe(1);
+    expect(await recordCrash(directory, 1000)).toBe(2);
+    expect(await recordCrash(directory, 1000)).toBe(3);
+    expect(await recordCrash(directory, 11 * 60_000)).toBe(1);
+  } finally {
+    await rm(directory, { force: true, recursive: true });
+  }
+});
+
+test("server log keeps the previous run and stays under its size cap", async () => {
+  const { writeServerLog } = await import("./worker");
+  const directory = await mkdtemp(join(tmpdir(), "supermemory-log-"));
+  const path = join(directory, "server.log");
+
+  const stream = (chunks: string[]) =>
+    new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const chunk of chunks) {
+          controller.enqueue(new TextEncoder().encode(chunk));
+        }
+
+        controller.close();
+      },
+    });
+
+  try {
+    await writeServerLog(path, [stream(["first run\n"])]);
+    await writeServerLog(path, [stream(["second "]), stream(["run\n"])]);
+
+    expect(await Bun.file(path + ".1").text()).toBe("first run\n");
+    expect((await Bun.file(path).text()).length).toBe("second run\n".length);
+    expect((await Bun.file(path).stat()).mode.toString(8).slice(-3)).toBe(
+      "600"
+    );
+
+    const big = "x".repeat(64 * 1024);
+    await writeServerLog(path, [stream(Array.from({ length: 40 }, () => big))]);
+
+    expect(Bun.file(path).size).toBeLessThanOrEqual(1024 * 1024);
+    expect(Bun.file(path + ".1").size).toBeLessThanOrEqual(1024 * 1024);
+  } finally {
+    await rm(directory, { force: true, recursive: true });
+  }
+});
