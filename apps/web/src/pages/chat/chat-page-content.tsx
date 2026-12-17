@@ -14,7 +14,6 @@ import {
   lazy,
   type ReactNode,
   Suspense,
-  useEffect,
   useMemo,
   useRef,
   useState,
@@ -24,6 +23,7 @@ import {
   CodeChangesCard,
   CodeChangesControl,
 } from "@/components/CodeModeChanges";
+import { CodePlanBridge, CodePlanCard } from "@/components/CodeModePlan";
 import { CodeRunProvider } from "@/components/CodeModeRunBlock";
 import { CodeTerminalButton } from "@/components/CodeModeTerminal";
 import { ArtifactStreamingPanelBridge } from "@/components/chat/artifact-streaming-panel-bridge";
@@ -34,18 +34,15 @@ import {
   ChatMessageList,
   type SaveCaseReply,
 } from "@/components/chat/chat-message-list";
-import type { AgentActivity } from "@/components/moodstone";
 import { SaveRegressionCaseDialog } from "@/components/regression-cases";
 import { UserContextEditorDialog } from "@/components/UserContextCard";
 import { ChatAttachmentPanelProvider } from "@/context/chat-attachment-panel-context";
 import { useAuth } from "@/context/use-auth";
 import { useChatUsageVisible } from "@/hooks/use-chat-usage-visible";
 import { usePostTurnSkillReviewOverlay } from "@/hooks/use-post-turn-skill-review-overlay";
-import {
-  type ChatListItem,
-  formatSessionChannelLabel,
-} from "@/lib/chat-history";
+import { formatSessionChannelLabel } from "@/lib/chat-history";
 import { sumChatUsage } from "@/lib/chat-usage";
+import { planComposerProps } from "@/lib/code-mode";
 import { extractModelId } from "@/lib/models";
 import { canAccessIntegrationsPage } from "@/lib/navigation";
 import {
@@ -54,10 +51,7 @@ import {
   ChatSetupFinding,
   ChatSetupPill,
 } from "@/pages/chat/chat-onboarding";
-import {
-  deriveAgentActivity,
-  shouldShowCognitoControl,
-} from "@/pages/chat/chat-page.shared";
+import { shouldShowCognitoControl } from "@/pages/chat/chat-page.shared";
 import {
   ChatPageColumn,
   ChatSessionBar,
@@ -70,6 +64,7 @@ import {
   ChatStatusProvider,
   ChatStatusShortcut,
 } from "@/pages/chat/chat-status-panel";
+import { useAgentActivity } from "@/pages/chat/use-agent-activity";
 import {
   type Onboarding,
   useOnboarding,
@@ -79,48 +74,6 @@ import type { ChatPageState } from "@/pages/chat/use-chat-page";
 const ProviderSetupForm = lazy(async () => ({
   default: (await import("@/components/ProviderSetupForm")).ProviderSetupForm,
 }));
-
-/** Long enough to see the celebration, short enough not to look stuck. */
-const DONE_ACTIVITY_MS = 2400;
-
-function useAgentActivity(
-  busy: boolean,
-  messages: ChatListItem[],
-  lastSuccessfulTurnAt: number | null,
-  sessionId: string
-): AgentActivity {
-  const [celebrating, setCelebrating] = useState(false);
-  const seen = useRef({ sessionId, turnAt: lastSuccessfulTurnAt });
-
-  useEffect(() => {
-    // The timestamp survives a session change: opening another chat must not
-    // replay the flash of the one that just finished.
-    if (seen.current.sessionId !== sessionId) {
-      seen.current = { sessionId, turnAt: lastSuccessfulTurnAt };
-      setCelebrating(false);
-
-      return;
-    }
-
-    if (
-      lastSuccessfulTurnAt === null ||
-      seen.current.turnAt === lastSuccessfulTurnAt
-    ) {
-      return;
-    }
-
-    seen.current.turnAt = lastSuccessfulTurnAt;
-    setCelebrating(true);
-    const timer = setTimeout(() => setCelebrating(false), DONE_ACTIVITY_MS);
-
-    return () => clearTimeout(timer);
-  }, [lastSuccessfulTurnAt, sessionId]);
-
-  return useMemo(
-    () => deriveAgentActivity(busy, messages, celebrating),
-    [busy, messages, celebrating]
-  );
-}
 
 export function ChatPageContent({
   below,
@@ -174,6 +127,9 @@ export function ChatPageContent({
     sendMessage,
     stopStreaming,
     agentTodos,
+    agentPlan,
+    planMode,
+    setPlanMode,
     agentQuestionnaire,
     promptHistoryRef,
   } = state;
@@ -263,7 +219,14 @@ export function ChatPageContent({
           void sendMessage(text, files);
         }}
         onThinkingEffortChange={handleThinkingEffortChange}
-        placeholder={isEmptyState ? composerEntry.placeholder : undefined}
+        {...planComposerProps({
+          channel: sessionChannel,
+          readOnly: readOnlySession || !session,
+          placeholder: isEmptyState ? composerEntry.placeholder : undefined,
+          plan: agentPlan,
+          planMode,
+          setPlanMode,
+        })}
         primarySupportsVision={activeModelSupportsVision}
         profileId={profileId}
         profileModelId={extractModelId(currentModelSelection)}
@@ -426,6 +389,8 @@ function ChatConversation({
 }) {
   const {
     activeProfile,
+    agentPlan,
+    agentPlanWrites,
     agentQuestionnaire,
     branchingMessageId,
     busy,
@@ -441,6 +406,7 @@ function ChatConversation({
     queuedMessages,
     readOnlySession,
     renderModelLabel,
+    saveAgentPlan,
     sendMessage,
     session,
     sessionChannel,
@@ -468,9 +434,20 @@ function ChatConversation({
   // A new element each render would render every turn again.
   const changesCard = useMemo(
     () => (
-      <CodeChangesCard busy={busy} channel={sessionChannel} session={session} />
+      <>
+        <CodePlanCard
+          channel={sessionChannel}
+          onSave={saveAgentPlan}
+          plan={agentPlan}
+        />
+        <CodeChangesCard
+          busy={busy}
+          channel={sessionChannel}
+          session={session}
+        />
+      </>
     ),
-    [busy, session, sessionChannel]
+    [agentPlan, busy, saveAgentPlan, session, sessionChannel]
   );
 
   const statusData = useMemo(
@@ -506,6 +483,12 @@ function ChatConversation({
           profileId={profileId}
         />
         <ChatStatusArtifactOpener />
+        <CodePlanBridge
+          channel={sessionChannel}
+          onSave={saveAgentPlan}
+          plan={agentPlan}
+          writes={agentPlanWrites}
+        />
         <ChatStatusShortcut />
         <BrowserLiveViewPanelBridge
           messages={messages}

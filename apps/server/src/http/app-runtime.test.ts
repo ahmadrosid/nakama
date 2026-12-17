@@ -46,6 +46,7 @@ function createServerOptions() {
         questionnaire: null,
         todos: [],
       }),
+      getSessionPlan: async () => null,
       getSessionQuestionnaire: async () => null,
       getSessionTodos: async () => [],
       getWhatsAppSettings: async () => ({ enabled: false }),

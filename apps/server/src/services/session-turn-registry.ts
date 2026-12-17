@@ -53,6 +53,8 @@ function snapshotKey(event: StreamEvent): string | null {
       return "todos_updated";
     case "questionnaire_updated":
       return "questionnaire_updated";
+    case "plan_updated":
+      return "plan_updated";
     default:
       return null;
   }
@@ -86,7 +88,8 @@ function shouldReplaceOnPublish(event: StreamEvent): boolean {
   return (
     event.type === "tool_input_delta" ||
     event.type === "todos_updated" ||
-    event.type === "questionnaire_updated"
+    event.type === "questionnaire_updated" ||
+    event.type === "plan_updated"
   );
 }
 
