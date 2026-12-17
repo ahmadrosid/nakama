@@ -2,6 +2,7 @@ import { createHash, createHmac, randomUUID } from "node:crypto";
 import {
   chmod,
   mkdir,
+  open,
   readFile,
   rename,
   rm,
@@ -214,19 +215,143 @@ export function startExtractionProxy(
   return { baseUrl: `http://127.0.0.1:${server.port}/v1`, server, token };
 }
 
-async function runWorker(directory: string, pluginDataDir: string) {
-  await mkdir(directory, { mode: 0o700, recursive: true });
-  const statusPath = join(directory, "status.json");
+// Upstream lets ingestion grow 1 GB above its boot baseline. Small hosts kill
+// it first, so ingestion waits in the upstream queue past this limit instead.
+const SERVER_MEMORY_ENV = {
+  SUPERMEMORY_EMBEDDING_RAM_LIMIT: "256mb",
+  SUPERMEMORY_INGEST_CONCURRENCY: "1",
+  SUPERMEMORY_LOCAL_EMBEDDING_BATCH_SIZE: "2",
+  SUPERMEMORY_LOCAL_EMBEDDING_IDLE_TIMEOUT_MS: "30000",
+};
 
-  const status = async (state: string, message?: string) => {
-    await writeFile(statusPath + ".tmp", JSON.stringify({ message, state }), {
-      mode: 0o600,
+const MAX_CRASHES = 5;
+
+const HEALTHY_UPTIME_MS = 10 * 60_000;
+
+const CRASHES_FILE = "crashes.json";
+
+const SERVER_LOG_LIMIT = 1024 * 1024;
+
+async function writeStatus(directory: string, state: string, message?: string) {
+  const path = join(directory, "status.json");
+  await writeFile(path + ".tmp", JSON.stringify({ message, state }), {
+    mode: 0o600,
+  });
+  await rename(path + ".tmp", path);
+}
+
+/**
+ * Counts crashes in a row. A run that stayed up long enough, or a long gap
+ * since the last crash (a reboot or a stopped host), starts over.
+ */
+export async function recordCrash(
+  directory: string,
+  uptimeMs: number,
+  now = Date.now()
+) {
+  const path = join(directory, CRASHES_FILE);
+
+  const previous = await Bun.file(path)
+    .json()
+    .then((value: { at?: number; count?: number }) =>
+      now - uptimeMs - (value.at ?? 0) < HEALTHY_UPTIME_MS
+        ? (value.count ?? 0)
+        : 0
+    )
+    .catch(() => 0);
+
+  const count = uptimeMs >= HEALTHY_UPTIME_MS ? 1 : previous + 1;
+  await writeFile(path, JSON.stringify({ at: now, count }), { mode: 0o600 });
+
+  return count;
+}
+
+/**
+ * Keeps upstream output in a private file. Upstream prints its bearer token at
+ * boot, so it stays out of the worker logs that Nakama shows. The previous run
+ * moves to server.log.1, and each file stays under SERVER_LOG_LIMIT.
+ */
+export async function writeServerLog(
+  path: string,
+  streams: ReadableStream<Uint8Array>[]
+) {
+  let failed = false;
+  let size = 0;
+  let queue = Promise.resolve();
+  let file: Awaited<ReturnType<typeof open>> | undefined;
+
+  const rotate = async () => {
+    await file?.close();
+    file = undefined;
+    await rename(path, path + ".1").catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT") {
+        throw error;
+      }
     });
-    await rename(statusPath + ".tmp", statusPath);
+    file = await open(path, "w", 0o600);
+    size = 0;
   };
 
+  const append = (chunk: Uint8Array) => {
+    queue = queue
+      .then(async () => {
+        if (failed) {
+          return;
+        }
+
+        if (!file || size + chunk.byteLength > SERVER_LOG_LIMIT) {
+          await rotate();
+        }
+
+        await file!.write(chunk);
+        size += chunk.byteLength;
+      })
+      .catch((error) => {
+        // Keep draining the pipes so a full pipe never blocks the server.
+        failed = true;
+        console.error(
+          "Could not write the Supermemory server log:",
+          error instanceof Error ? error.message : error
+        );
+      });
+
+    return queue;
+  };
+
+  try {
+    await rotate();
+  } catch (error) {
+    failed = true;
+    console.error(
+      "Could not write the Supermemory server log:",
+      error instanceof Error ? error.message : error
+    );
+  }
+
+  try {
+    await Promise.all(
+      streams.map(async (stream) => {
+        for await (const chunk of stream) {
+          await append(chunk);
+        }
+      })
+    );
+  } finally {
+    await queue;
+    await file?.close();
+  }
+}
+
+async function runWorker(directory: string, pluginDataDir: string) {
+  await mkdir(directory, { mode: 0o700, recursive: true });
+
+  const status = (state: string, message?: string) =>
+    writeStatus(directory, state, message);
+
   await status("starting");
-  let child: ReturnType<typeof Bun.spawn> | undefined;
+  let child: Bun.Subprocess<"ignore", "pipe", "pipe"> | undefined;
+  let spawnedAt = 0;
+  let serverLog: Promise<void> | undefined;
   let proxy: ReturnType<typeof startExtractionProxy> | undefined;
   let stopping = false;
   const abort = new AbortController();
@@ -303,9 +428,11 @@ async function runWorker(directory: string, pluginDataDir: string) {
     const port = reservation.port!;
     await reservation.stop(true);
     const url = `http://127.0.0.1:${port}`;
+    spawnedAt = Date.now();
     child = Bun.spawn([binary], {
       cwd: directory,
       env: {
+        ...SERVER_MEMORY_ENV,
         HOME: home,
         OPENAI_API_KEY: proxy.token,
         OPENAI_BASE_URL: proxy.baseUrl,
@@ -318,10 +445,18 @@ async function runWorker(directory: string, pluginDataDir: string) {
         SUPERMEMORY_PORT: String(port),
         SUPERMEMORY_SKIP_EMBEDDING_PREWARM: "1",
       },
-      stderr: "ignore",
+      stderr: "pipe",
       stdin: "ignore",
-      // Upstream prints its bearer token at boot; keep it out of worker logs.
-      stdout: "ignore",
+      stdout: "pipe",
+    });
+    serverLog = writeServerLog(join(directory, "server.log"), [
+      child.stdout,
+      child.stderr,
+    ]).catch((error) => {
+      console.error(
+        "Could not read the Supermemory server output:",
+        error instanceof Error ? error.message : error
+      );
     });
     const deadline = Date.now() + 180_000;
     let ready = false;
@@ -392,6 +527,36 @@ async function runWorker(directory: string, pluginDataDir: string) {
     const message =
       error instanceof Error ? error.message : "Supermemory could not start";
 
+    // A server that keeps dying (often out of memory) redoes its startup work
+    // on every restart, so stop restarting it after a few crashes in a row.
+    const crashes = child
+      ? await recordCrash(directory, Date.now() - spawnedAt).catch(
+          (crashError) => {
+            console.error(
+              "Could not record the Supermemory crash:",
+              crashError instanceof Error ? crashError.message : crashError
+            );
+
+            return 0;
+          }
+        )
+      : 0;
+
+    if (child && crashes >= MAX_CRASHES) {
+      const halted = `Supermemory stopped after ${MAX_CRASHES} crashes in a row, last ended by ${child.signalCode ?? (child.exitCode === null ? "a startup timeout" : "exit code " + child.exitCode)}. It may be out of memory; see server.log, then restart the worker.`;
+      await status("error", halted);
+      console.error(halted);
+
+      // Listen before the finally block removes the stop handlers, so a signal
+      // in between still ends the halt cleanly.
+      return {
+        halted: new Promise((resolve) => {
+          process.once("SIGTERM", resolve);
+          process.once("SIGINT", resolve);
+        }),
+      };
+    }
+
     await status("error", message);
     console.error(message);
     throw error;
@@ -410,8 +575,12 @@ async function runWorker(directory: string, pluginDataDir: string) {
     }
 
     await proxy?.server.stop(true);
+    // The pipes close with the server; the deadline covers a stray holder.
+    await Promise.race([serverLog, Bun.sleep(5000)]);
 
     if (stopping) {
+      // A deliberate stop or restart gives the server a fresh set of tries.
+      await rm(join(directory, CRASHES_FILE), { force: true });
       await status("stopped");
     }
   }
@@ -425,5 +594,12 @@ if (import.meta.main) {
     throw new Error("Run this worker through Nakama");
   }
 
-  await runWorker(directory, pluginDataDir);
+  const result = await runWorker(directory, pluginDataDir);
+
+  if (result) {
+    // Stay up so PM2 does not restart it; a stop or restart tries again.
+    await result.halted;
+    await rm(join(directory, CRASHES_FILE), { force: true });
+    await writeStatus(directory, "stopped");
+  }
 }
