@@ -21,34 +21,6 @@ const PANEL_ID = "code-plan";
 
 type SavePlan = (plan: string) => Promise<void>;
 
-/** The composer's Plan toggle and placeholder; only a Code chat has them. */
-export function planComposerProps({
-  channel,
-  plan,
-  planMode,
-  placeholder,
-  readOnly,
-  setPlanMode,
-}: {
-  channel: AgentChannel;
-  plan: string | null;
-  planMode: boolean;
-  placeholder?: string;
-  readOnly: boolean;
-  setPlanMode: (on: boolean) => void;
-}) {
-  const canPlan = channel === "code" && !readOnly;
-
-  return {
-    onPlanModeChange: canPlan ? setPlanMode : undefined,
-    placeholder:
-      canPlan && planMode && plan
-        ? "Give feedback on the plan..."
-        : placeholder,
-    planMode: canPlan && planMode,
-  };
-}
-
 /** Numbered top-level lines, such as "1. Track refused versions". */
 function countPlanSteps(plan: string) {
   return plan.split("\n").filter((line) => /^\d+\.\s/.test(line)).length;

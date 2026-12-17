@@ -23,11 +23,7 @@ import {
   CodeChangesCard,
   CodeChangesControl,
 } from "@/components/CodeModeChanges";
-import {
-  CodePlanBridge,
-  CodePlanCard,
-  planComposerProps,
-} from "@/components/CodeModePlan";
+import { CodePlanBridge, CodePlanCard } from "@/components/CodeModePlan";
 import { CodeRunProvider } from "@/components/CodeModeRunBlock";
 import { CodeTerminalButton } from "@/components/CodeModeTerminal";
 import { ArtifactStreamingPanelBridge } from "@/components/chat/artifact-streaming-panel-bridge";
@@ -46,6 +42,7 @@ import { useChatUsageVisible } from "@/hooks/use-chat-usage-visible";
 import { usePostTurnSkillReviewOverlay } from "@/hooks/use-post-turn-skill-review-overlay";
 import { formatSessionChannelLabel } from "@/lib/chat-history";
 import { sumChatUsage } from "@/lib/chat-usage";
+import { planComposerProps } from "@/lib/code-mode";
 import { extractModelId } from "@/lib/models";
 import { canAccessIntegrationsPage } from "@/lib/navigation";
 import {
