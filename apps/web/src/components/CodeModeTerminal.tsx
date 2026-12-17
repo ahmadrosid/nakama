@@ -468,6 +468,7 @@ export function CodeTerminalButton({
       )}
       onClick={toggle}
       size="icon-sm"
+      title={`Terminal (${isMacPlatform() ? "⌘J" : "Ctrl+J"})`}
       variant="ghost"
     >
       <ComputerTerminal01Icon aria-hidden className="size-4" />

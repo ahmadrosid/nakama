@@ -68,6 +68,7 @@ import {
   ChatStatusArtifactOpener,
   ChatStatusButton,
   ChatStatusProvider,
+  ChatStatusShortcut,
 } from "@/pages/chat/chat-status-panel";
 import {
   type Onboarding,
@@ -287,6 +288,7 @@ export function ChatPageContent({
 
   const content = isEmptyState ? (
     <ChatAttachmentPanelProvider below={below} key={session?.id ?? "new"}>
+      <ChatStatusShortcut />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <NewChatTopBar toggle={cognitoToggle} />
         <ChatPageColumn centered>
@@ -505,6 +507,7 @@ function ChatConversation({
           profileId={profileId}
         />
         <ChatStatusArtifactOpener />
+        <ChatStatusShortcut />
         <BrowserLiveViewPanelBridge
           messages={messages}
           sessionId={session?.id}
