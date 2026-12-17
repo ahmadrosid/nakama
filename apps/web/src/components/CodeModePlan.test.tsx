@@ -38,15 +38,15 @@ async function mount() {
 
   const onSave = mock(async (_plan: string) => undefined);
 
-  const render = (plan: string | null, busy = false) =>
+  const render = (plan: string | null, writes = 0) =>
     act(async () => {
       root.render(
         <ChatAttachmentPanelProvider>
           <CodePlanBridge
-            busy={busy}
             channel="code"
             onSave={onSave}
             plan={plan}
+            writes={writes}
           />
           <CodePlanCard channel="code" onSave={onSave} plan={plan} />
         </ChatAttachmentPanelProvider>
@@ -104,17 +104,46 @@ test("the Plan row opens the editor, and Save plan sends the edit", async () => 
   expect(editor(container)?.value).toBe("# Goal\n\n1. One");
 });
 
-test("a plan written during a turn opens the panel and keeps unsaved edits", async () => {
+test("a written plan opens the panel; a loaded plan does not", async () => {
   const { container, render } = await mount();
 
-  await render(null, true);
-  await render("1. First", true);
+  await render(null);
+  await render("1. Loaded");
+  expect(editor(container)).toBeNull();
+
+  await render("1. First", 1);
 
   const textarea = await waitFor(() => editor(container));
   expect(textarea.value).toBe("1. First");
+});
+
+test("a new agent plan keeps the edit and warns that Save replaces it", async () => {
+  const { container, onSave, render } = await mount();
+
+  await render(null);
+  await render("1. First", 1);
+  const textarea = await waitFor(() => editor(container));
 
   await type(textarea, "1. Mine");
-  await render("1. Second", true);
-  expect(editor(container)?.value).toBe("1. Mine");
   expect(container.textContent).toContain("Unsaved changes");
+
+  await render("1. Second", 2);
+  expect(editor(container)?.value).toBe("1. Mine");
+  expect(container.querySelector('[role="alert"]')).not.toBeNull();
+  expect(onSave).not.toHaveBeenCalled();
+});
+
+test("a failed save keeps the edit and shows the error", async () => {
+  const { container, onSave, render } = await mount();
+  onSave.mockRejectedValueOnce(new Error("no chat"));
+
+  await render(null);
+  await render("1. First", 1);
+  const textarea = await waitFor(() => editor(container));
+
+  await type(textarea, "1. Mine");
+  await act(async () => button(container, "Save plan")?.click());
+
+  expect(editor(container)?.value).toBe("1. Mine");
+  expect(container.querySelector('[role="alert"]')).not.toBeNull();
 });

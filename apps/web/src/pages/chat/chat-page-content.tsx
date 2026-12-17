@@ -389,6 +389,7 @@ function ChatConversation({
   const {
     activeProfile,
     agentPlan,
+    agentPlanWrites,
     agentQuestionnaire,
     branchingMessageId,
     busy,
@@ -482,10 +483,10 @@ function ChatConversation({
         />
         <ChatStatusArtifactOpener />
         <CodePlanBridge
-          busy={busy}
           channel={sessionChannel}
           onSave={saveAgentPlan}
           plan={agentPlan}
+          writes={agentPlanWrites}
         />
         <BrowserLiveViewPanelBridge
           messages={messages}

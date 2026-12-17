@@ -6,19 +6,31 @@ export const WRITE_PLAN_TOOL_NAME = "write_plan";
 
 const WritePlanInputSchema = z.object({ plan: z.string() });
 
-/** A Code chat's plan.md. A cognito chat has no row, so only the cache holds it. */
+/** Plans kept in memory; at up to 32,000 characters each, about 6 MB at most. */
+const MAX_CACHED_PLANS = 200;
+
+/** A Code chat's plan.md. Code chats are never cognito, so an evicted plan reads back from its row. */
 export class AgentPlanState {
+  // Insertion order is use order, so the first key is the oldest.
   private readonly cache = new Map<string, string | null>();
 
-  constructor(private readonly db: DatabaseAdapter) {}
+  constructor(
+    private readonly db: Pick<
+      DatabaseAdapter,
+      "getSessionPlan" | "updateSessionPlan"
+    >
+  ) {}
 
   async get(sessionId: string): Promise<string | null> {
     if (this.cache.has(sessionId)) {
-      return this.cache.get(sessionId) ?? null;
+      const plan = this.cache.get(sessionId) ?? null;
+      this.remember(sessionId, plan);
+
+      return plan;
     }
 
     const plan = await this.db.getSessionPlan(sessionId);
-    this.cache.set(sessionId, plan);
+    this.remember(sessionId, plan);
 
     return plan;
   }
@@ -36,7 +48,7 @@ export class AgentPlanState {
       );
     }
 
-    this.cache.set(sessionId, trimmed);
+    this.remember(sessionId, trimmed);
     await this.db.updateSessionPlan(sessionId, trimmed);
 
     return trimmed;
@@ -44,6 +56,19 @@ export class AgentPlanState {
 
   clearSession(sessionId: string): void {
     this.cache.delete(sessionId);
+  }
+
+  private remember(sessionId: string, plan: string | null): void {
+    this.cache.delete(sessionId);
+    this.cache.set(sessionId, plan);
+
+    for (const oldest of this.cache.keys()) {
+      if (this.cache.size <= MAX_CACHED_PLANS) {
+        break;
+      }
+
+      this.cache.delete(oldest);
+    }
   }
 }
 

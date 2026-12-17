@@ -37,15 +37,60 @@ function planPanelConfig(
   };
 }
 
+function CodePlanFooter({
+  canSave,
+  error,
+  onCancel,
+  onSave,
+  replaced,
+  saving,
+}: {
+  canSave: boolean;
+  error: string | null;
+  onCancel: () => void;
+  onSave: () => void;
+  /** The agent wrote a new plan after the edit started. */
+  replaced: boolean;
+  saving: boolean;
+}) {
+  const alert = Boolean(error) || replaced;
+
+  return (
+    <div className="flex shrink-0 items-center gap-2 border-border border-t bg-muted/40 px-5 py-3">
+      <Button disabled={!canSave || saving} onClick={onSave} size="sm">
+        Save plan
+      </Button>
+      <Button disabled={saving} onClick={onCancel} size="sm" variant="outline">
+        Cancel
+      </Button>
+      <span
+        className={cn(
+          "ml-auto text-xs",
+          alert ? "text-destructive" : "text-muted-foreground"
+        )}
+        role={alert ? "alert" : undefined}
+      >
+        {error ??
+          (replaced
+            ? "The agent changed the plan. Save replaces it."
+            : "Unsaved changes")}
+      </span>
+    </div>
+  );
+}
+
 /** The plan.md editor in the side panel of a Code chat. */
 function CodePlanPanel({ onSave, plan }: { onSave: SavePlan; plan: string }) {
   // Null while the user has not edited, so a new plan from the agent shows.
-  const [edit, setEdit] = useState<string | null>(null);
+  // `base` is the plan the edit started from.
+  const [edit, setEdit] = useState<{ base: string; text: string } | null>(null);
   const [mode, setMode] = useState<ArtifactPreviewMode>("source");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const draft = edit ?? plan;
+  const draft = edit?.text ?? plan;
   const dirty = draft !== plan;
+  // The agent wrote a new plan after the edit started.
+  const replaced = edit !== null && edit.base !== plan;
 
   const save = async () => {
     if (!dirty || saving || !draft.trim()) {
@@ -82,7 +127,9 @@ function CodePlanPanel({ onSave, plan }: { onSave: SavePlan; plan: string }) {
         <EditorTextarea
           aria-label="Plan"
           disabled={saving}
-          onChange={(event) => setEdit(event.target.value)}
+          onChange={(event) =>
+            setEdit({ base: edit?.base ?? plan, text: event.target.value })
+          }
           onSave={() => void save()}
           value={draft}
         />
@@ -95,35 +142,17 @@ function CodePlanPanel({ onSave, plan }: { onSave: SavePlan; plan: string }) {
       )}
 
       {dirty || error ? (
-        <div className="flex shrink-0 items-center gap-2 border-border border-t bg-muted/40 px-5 py-3">
-          <Button
-            disabled={!(dirty && draft.trim()) || saving}
-            onClick={() => void save()}
-            size="sm"
-          >
-            Save plan
-          </Button>
-          <Button
-            disabled={!dirty || saving}
-            onClick={() => {
-              setEdit(null);
-              setError(null);
-            }}
-            size="sm"
-            variant="outline"
-          >
-            Cancel
-          </Button>
-          <span
-            className={cn(
-              "ml-auto text-xs",
-              error ? "text-destructive" : "text-muted-foreground"
-            )}
-            role={error ? "alert" : undefined}
-          >
-            {error ?? "Unsaved changes"}
-          </span>
-        </div>
+        <CodePlanFooter
+          canSave={dirty && Boolean(draft.trim())}
+          error={error}
+          onCancel={() => {
+            setEdit(null);
+            setError(null);
+          }}
+          onSave={() => void save()}
+          replaced={replaced}
+          saving={saving}
+        />
       ) : null}
     </>
   );
@@ -131,27 +160,28 @@ function CodePlanPanel({ onSave, plan }: { onSave: SavePlan; plan: string }) {
 
 /**
  * Keeps the open Plan panel on the latest plan, and opens it when the agent
- * writes a plan during a turn.
+ * writes a plan. A plan loaded with the chat does not open it.
  */
 export function CodePlanBridge({
-  busy,
   channel,
   onSave,
   plan: chatPlan,
+  writes,
 }: {
-  busy: boolean;
   channel: AgentChannel;
   onSave: SavePlan;
   plan: string | null;
+  /** Counts the plans the agent wrote while this page streamed the turn. */
+  writes: number;
 }) {
   const plan = channel === "code" ? chatPlan : null;
   const { activeId, show, update } = useChatAttachmentPanel();
   const open = activeId === PANEL_ID;
-  const shownRef = useRef(plan);
+  const seenWritesRef = useRef(writes);
 
   useEffect(() => {
-    const previous = shownRef.current;
-    shownRef.current = plan;
+    const written = writes !== seenWritesRef.current;
+    seenWritesRef.current = writes;
 
     if (!plan) {
       return;
@@ -159,10 +189,10 @@ export function CodePlanBridge({
 
     if (open) {
       update(PANEL_ID, planPanelConfig(plan, onSave));
-    } else if (busy && plan !== previous) {
+    } else if (written) {
       show({ id: PANEL_ID, ...planPanelConfig(plan, onSave) });
     }
-  }, [busy, onSave, open, plan, show, update]);
+  }, [onSave, open, plan, show, update, writes]);
 
   return null;
 }

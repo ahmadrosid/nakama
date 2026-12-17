@@ -324,6 +324,14 @@ export function useChatPage() {
     useState<AgentQuestionnaire | null>(null);
 
   const [agentPlan, setAgentPlan] = useState<string | null>(null);
+  // Bumped by each plan_updated event, so only a written plan opens the panel.
+  const [agentPlanWrites, setAgentPlanWrites] = useState(0);
+
+  const onAgentPlanWritten = useCallback((plan: string) => {
+    setAgentPlan(plan);
+    setAgentPlanWrites((count) => count + 1);
+  }, []);
+
   const [planMode, setPlanModeState] = useState(false);
   // A queued message sends later, with the mode set then.
   const planModeRef = useRef(false);
@@ -1081,7 +1089,7 @@ export function useChatPage() {
                   onError: () => {
                     failedOnServer = true;
                   },
-                  onPlanUpdated: whileAttached(setAgentPlan),
+                  onPlanUpdated: whileAttached(onAgentPlanWritten),
                   onQuestionnaireUpdated: whileAttached(setAgentQuestionnaire),
                   onTodosUpdated: whileAttached(setAgentTodos),
                   onToolEnd: (event) =>
@@ -1770,7 +1778,7 @@ export function useChatPage() {
             onError: () => {
               failedOnServer = true;
             },
-            onPlanUpdated: whileAttached(setAgentPlan),
+            onPlanUpdated: whileAttached(onAgentPlanWritten),
             onQuestionnaireUpdated: whileAttached(setAgentQuestionnaire),
             onTodosUpdated: whileAttached(setAgentTodos),
             onToolEnd: (event) =>
@@ -2448,8 +2456,9 @@ export function useChatPage() {
 
   const saveAgentPlan = useCallback(
     async (plan: string) => {
+      // The panel keeps the edit and shows this.
       if (!session) {
-        return;
+        throw new Error("The plan was not saved: no chat is open.");
       }
 
       await client.updateSessionPlan(session.id, plan);
@@ -2462,6 +2471,7 @@ export function useChatPage() {
     activeModelSupportsVision,
     activeProfile,
     agentPlan,
+    agentPlanWrites,
     agentQuestionnaire,
     agentTodos,
     availableSkills,
