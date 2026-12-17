@@ -10,6 +10,7 @@ import {
   hasActiveHandshakeCode,
   isBotChannelUserAuthorized,
   maskBotToken,
+  pairingConfigLines,
   releaseChannelClaims,
   resetChannelConversationState,
   resolveHandshakeOnSave,
@@ -186,20 +187,7 @@ async function writeSlackConfigFile(
     `app_token=${config.appToken}`,
     `profile_id=${config.profileId}`,
     ...(config.allowWorkspace ? ["allow_workspace=true"] : []),
-    ...(config.handshakeCode
-      ? [
-          `handshake_code=${config.handshakeCode}`,
-          ...(config.handshakeExpiresAt
-            ? [`handshake_expires_at=${config.handshakeExpiresAt}`]
-            : []),
-        ]
-      : []),
-    ...(config.pairedUserIds.length > 0
-      ? [`paired_user_ids=${config.pairedUserIds.join(",")}`]
-      : []),
-    ...(config.allowedUserIds.length > 0
-      ? [`allowed_user_ids=${config.allowedUserIds.join(",")}`]
-      : []),
+    ...pairingConfigLines(config),
     "",
   ];
 

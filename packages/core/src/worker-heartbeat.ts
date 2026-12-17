@@ -232,3 +232,26 @@ export function createWorkerHeartbeatStore<
     write,
   };
 }
+
+/** Heartbeat of a socket worker that reports whether it is connected. */
+export function createConnectedWorkerHeartbeat(getDir: () => string) {
+  const store = createWorkerHeartbeatStore<
+    WorkerHeartbeatBase & { connected?: boolean }
+  >({
+    getDir,
+    parse: (value, base) => ({ ...base, connected: value.connected === true }),
+  });
+
+  return {
+    acquire: store.acquire,
+    clear: store.clear,
+    isRunning: store.isRunning,
+    read: store.read,
+    write: (connected: boolean) =>
+      store.write({
+        connected,
+        pid: process.pid,
+        updatedAt: new Date().toISOString(),
+      }),
+  };
+}
