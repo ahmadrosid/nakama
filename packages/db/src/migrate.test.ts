@@ -1120,6 +1120,33 @@ describe("skill org id backfill", () => {
       }
     }
   });
+
+  test("reopens a database that holds one source_path per org", () => {
+    const db = new Database(":memory:");
+
+    try {
+      migrateDatabase(db);
+
+      const insertSkill = db.prepare(
+        `INSERT INTO skills (
+          id, name, description, source_path, has_tool,
+          disable_model_invocation, enabled, org_id, created_at, updated_at
+        ) VALUES (?, 'weather', '', '/srv/nakama/agent/skills/weather', 0, 0, 1, ?, '2026-12-17T00:00:00.000Z', '2026-12-17T00:00:00.000Z')`
+      );
+
+      // The org-scoped indexes allow the same path once globally and once per
+      // org, so a running install can collect these rows.
+      insertSkill.run("skill_global", null);
+      insertSkill.run("skill_org_a", "org_a");
+
+      expect(() => migrateDatabase(db)).not.toThrow();
+      expect(db.query("SELECT count(*) c FROM skills").get()).toEqual({
+        c: 2,
+      });
+    } finally {
+      db.close();
+    }
+  });
 });
 
 describe("session org id backfill", () => {
