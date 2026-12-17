@@ -240,17 +240,28 @@ async function writeStatus(directory: string, state: string, message?: string) {
   await rename(path + ".tmp", path);
 }
 
-/** Counts crashes in a row; a run that stayed up long enough starts over. */
-export async function recordCrash(directory: string, uptimeMs: number) {
+/**
+ * Counts crashes in a row. A run that stayed up long enough, or a long gap
+ * since the last crash (a reboot or a stopped host), starts over.
+ */
+export async function recordCrash(
+  directory: string,
+  uptimeMs: number,
+  now = Date.now()
+) {
   const path = join(directory, CRASHES_FILE);
 
   const previous = await Bun.file(path)
     .json()
-    .then((value: { count?: number }) => value.count ?? 0)
+    .then((value: { at?: number; count?: number }) =>
+      now - uptimeMs - (value.at ?? 0) < HEALTHY_UPTIME_MS
+        ? (value.count ?? 0)
+        : 0
+    )
     .catch(() => 0);
 
   const count = uptimeMs >= HEALTHY_UPTIME_MS ? 1 : previous + 1;
-  await writeFile(path, JSON.stringify({ count }), { mode: 0o600 });
+  await writeFile(path, JSON.stringify({ at: now, count }), { mode: 0o600 });
 
   return count;
 }
@@ -317,15 +328,18 @@ export async function writeServerLog(
     );
   }
 
-  await Promise.all(
-    streams.map(async (stream) => {
-      for await (const chunk of stream) {
-        await append(chunk);
-      }
-    })
-  );
-  await queue;
-  await file?.close();
+  try {
+    await Promise.all(
+      streams.map(async (stream) => {
+        for await (const chunk of stream) {
+          await append(chunk);
+        }
+      })
+    );
+  } finally {
+    await queue;
+    await file?.close();
+  }
 }
 
 async function runWorker(directory: string, pluginDataDir: string) {
@@ -438,7 +452,12 @@ async function runWorker(directory: string, pluginDataDir: string) {
     serverLog = writeServerLog(join(directory, "server.log"), [
       child.stdout,
       child.stderr,
-    ]);
+    ]).catch((error) => {
+      console.error(
+        "Could not read the Supermemory server output:",
+        error instanceof Error ? error.message : error
+      );
+    });
     const deadline = Date.now() + 180_000;
     let ready = false;
 
@@ -510,15 +529,32 @@ async function runWorker(directory: string, pluginDataDir: string) {
 
     // A server that keeps dying (often out of memory) redoes its startup work
     // on every restart, so stop restarting it after a few crashes in a row.
-    if (
-      child &&
-      (await recordCrash(directory, Date.now() - spawnedAt)) >= MAX_CRASHES
-    ) {
+    const crashes = child
+      ? await recordCrash(directory, Date.now() - spawnedAt).catch(
+          (crashError) => {
+            console.error(
+              "Could not record the Supermemory crash:",
+              crashError instanceof Error ? crashError.message : crashError
+            );
+
+            return 0;
+          }
+        )
+      : 0;
+
+    if (child && crashes >= MAX_CRASHES) {
       const halted = `Supermemory stopped after ${MAX_CRASHES} crashes in a row, last ended by ${child.signalCode ?? (child.exitCode === null ? "a startup timeout" : "exit code " + child.exitCode)}. It may be out of memory; see server.log, then restart the worker.`;
       await status("error", halted);
       console.error(halted);
 
-      return "halted";
+      // Listen before the finally block removes the stop handlers, so a signal
+      // in between still ends the halt cleanly.
+      return {
+        halted: new Promise((resolve) => {
+          process.once("SIGTERM", resolve);
+          process.once("SIGINT", resolve);
+        }),
+      };
     }
 
     await status("error", message);
@@ -558,12 +594,11 @@ if (import.meta.main) {
     throw new Error("Run this worker through Nakama");
   }
 
-  if ((await runWorker(directory, pluginDataDir)) === "halted") {
+  const result = await runWorker(directory, pluginDataDir);
+
+  if (result) {
     // Stay up so PM2 does not restart it; a stop or restart tries again.
-    await new Promise((resolve) => {
-      process.once("SIGTERM", resolve);
-      process.once("SIGINT", resolve);
-    });
+    await result.halted;
     await rm(join(directory, CRASHES_FILE), { force: true });
     await writeStatus(directory, "stopped");
   }

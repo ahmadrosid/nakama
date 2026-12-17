@@ -192,6 +192,11 @@ test("crash count grows on quick crashes and starts over after a healthy run", a
     expect(await recordCrash(directory, 1000)).toBe(2);
     expect(await recordCrash(directory, 1000)).toBe(3);
     expect(await recordCrash(directory, 11 * 60_000)).toBe(1);
+    expect(await recordCrash(directory, 1000)).toBe(2);
+    // A crash long after the last one (such as after a reboot) starts over.
+    expect(await recordCrash(directory, 1000, Date.now() + 60 * 60_000)).toBe(
+      1
+    );
   } finally {
     await rm(directory, { force: true, recursive: true });
   }
