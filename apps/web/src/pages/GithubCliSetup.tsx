@@ -48,6 +48,12 @@ export function GithubCliSetup({
           ? "Install GitHub CLI to see pull requests"
           : "Sign in to GitHub to see pull requests"}
       </h2>
+      {missing ? (
+        <p className="mt-1.5 text-center text-muted-foreground text-sm">
+          Nakama reads pull requests through the gh command. Install it and sign
+          in once.
+        </p>
+      ) : null}
       <ol className="mt-5 w-full divide-y rounded-xl border">
         {missing ? (
           <SetupStep
@@ -58,7 +64,7 @@ export function GithubCliSetup({
             {pickerOpen ? (
               <div
                 aria-label="Platform"
-                className="flex w-fit gap-0.5 rounded-lg bg-muted p-0.5"
+                className="flex w-fit rounded-md bg-muted p-0.5"
                 role="tablist"
               >
                 {PLATFORMS.map((option) => (
@@ -132,7 +138,7 @@ function SetupStep({
   }
 
   return (
-    <li className="flex gap-3 p-4">
+    <li className="flex gap-3 px-4 py-3.5">
       <span
         aria-hidden
         className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted font-medium text-xs"
