@@ -96,6 +96,36 @@ async function assignComposeioGmailSender(
   await db.assignMcpServerToProfile(profileId, serverId);
 }
 
+/** A delivery service whose Telegram sends are recorded in `payloads`. */
+function recordTelegramDelivery() {
+  const payloads: Array<{ parse_mode?: string; text: string }> = [];
+
+  const deliveryService = new AutomationDeliveryService(
+    // SAFETY: This test double supplies only the method `deliver` calls.
+    {
+      updateRunDelivery: async () => undefined,
+    } as never,
+    {
+      telegram: createTelegramOutboundAdapter({
+        fetchImpl: asTestFetch(async (_input, init) => {
+          payloads.push(
+            z
+              .object({
+                parse_mode: z.string().optional(),
+                text: z.string(),
+              })
+              .parse(JSON.parse(String(init?.body)))
+          );
+
+          return new Response("ok", { status: 200 });
+        }),
+      }),
+    }
+  );
+
+  return { deliveryService, payloads };
+}
+
 describe("AutomationService", () => {
   test("stores a tool limit and who saved it", async () => {
     const db = await createTestDb();
@@ -1729,30 +1759,7 @@ describe("AutomationRunner", () => {
   test("renders markdown in telegram delivery", async () => {
     const owner = { orgId: ORG_ID, profileId: PROFILE_ID };
     await withTelegramConfig(owner, async () => {
-      const payloads: Array<{ parse_mode?: string; text: string }> = [];
-
-      const deliveryService = new AutomationDeliveryService(
-        // SAFETY: This test double supplies only the method `deliver` calls.
-        {
-          updateRunDelivery: async () => undefined,
-        } as never,
-        {
-          telegram: createTelegramOutboundAdapter({
-            fetchImpl: asTestFetch(async (_input, init) => {
-              payloads.push(
-                z
-                  .object({
-                    parse_mode: z.string().optional(),
-                    text: z.string(),
-                  })
-                  .parse(JSON.parse(String(init?.body)))
-              );
-
-              return new Response("ok", { status: 200 });
-            }),
-          }),
-        }
-      );
+      const { deliveryService, payloads } = recordTelegramDelivery();
 
       await deliveryService.deliver(
         // SAFETY: This test double supplies only the fields `deliver` reads.
@@ -1849,30 +1856,7 @@ describe("AutomationRunner", () => {
     const owner = { orgId: ORG_ID, profileId: PROFILE_ID };
 
     await withTelegramConfig(owner, async () => {
-      const payloads: Array<{ parse_mode?: string; text: string }> = [];
-
-      const deliveryService = new AutomationDeliveryService(
-        // SAFETY: This test double supplies only the method `deliver` calls.
-        {
-          updateRunDelivery: async () => undefined,
-        } as never,
-        {
-          telegram: createTelegramOutboundAdapter({
-            fetchImpl: asTestFetch(async (_input, init) => {
-              payloads.push(
-                z
-                  .object({
-                    parse_mode: z.string().optional(),
-                    text: z.string(),
-                  })
-                  .parse(JSON.parse(String(init?.body)))
-              );
-
-              return new Response("ok", { status: 200 });
-            }),
-          }),
-        }
-      );
+      const { deliveryService, payloads } = recordTelegramDelivery();
 
       await deliveryService.deliver(
         // SAFETY: This test double supplies only the fields `deliver` reads.
@@ -1907,30 +1891,7 @@ describe("AutomationRunner", () => {
     const owner = { orgId: ORG_ID, profileId: PROFILE_ID };
 
     await withTelegramConfig(owner, async () => {
-      const payloads: Array<{ parse_mode?: string; text: string }> = [];
-
-      const deliveryService = new AutomationDeliveryService(
-        // SAFETY: This test double supplies only the method `deliver` calls.
-        {
-          updateRunDelivery: async () => undefined,
-        } as never,
-        {
-          telegram: createTelegramOutboundAdapter({
-            fetchImpl: asTestFetch(async (_input, init) => {
-              payloads.push(
-                z
-                  .object({
-                    parse_mode: z.string().optional(),
-                    text: z.string(),
-                  })
-                  .parse(JSON.parse(String(init?.body)))
-              );
-
-              return new Response("ok", { status: 200 });
-            }),
-          }),
-        }
-      );
+      const { deliveryService, payloads } = recordTelegramDelivery();
 
       await deliveryService.deliver(
         // SAFETY: This test double supplies only the fields `deliver` reads.

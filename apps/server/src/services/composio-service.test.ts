@@ -152,6 +152,50 @@ async function createConfiguredService() {
   };
 }
 
+/**
+ * Seeds the org admin, enables Gmail with the admin connected, and assigns it
+ * to profile_1.
+ */
+async function seedGmailAssignedToProfile(
+  db: Awaited<ReturnType<typeof createConfiguredService>>["db"],
+  service: Awaited<ReturnType<typeof createConfiguredService>>["service"]
+) {
+  const now = "2026-01-01T00:00:00.000Z";
+  await seedOrgWithAdmin(db);
+
+  const toolkit = await service.enableToolkit(ORG_ID, {
+    toolkitSlug: "gmail",
+  });
+
+  await db.upsertComposioUserConnection({
+    connectedAccountId: "ca_admin",
+    createdAt: now,
+    id: "cuc_admin",
+    lastError: null,
+    oauthStateHash: null,
+    orgId: ORG_ID,
+    sessionIdEnc: null,
+    status: "connected",
+    toolkitId: toolkit.id,
+    updatedAt: now,
+    userId: USER_ID,
+  });
+  await db.upsertProfile({
+    createdAt: now,
+    id: "profile_1",
+    isDefault: true,
+    isSuper: false,
+    model: null,
+    name: "Bot",
+    orgId: ORG_ID,
+    systemPrompt: "",
+    updatedAt: now,
+  });
+  await db.replaceProfileComposioToolkits("profile_1", [
+    { allowedActions: null, profileId: "profile_1", toolkitId: toolkit.id },
+  ]);
+}
+
 describe("ComposioService", () => {
   test("lists only Gmail-linked Drive recordings from the member's connections", async () => {
     const { db, service, restore } = await createConfiguredService();
@@ -1158,42 +1202,9 @@ describe("ComposioService", () => {
 
   test("getAssignedToolkitRecords uses admin connections for local client sessions", async () => {
     const { db, service, restore } = await createConfiguredService();
-    const now = "2026-01-01T00:00:00.000Z";
 
     try {
-      await seedOrgWithAdmin(db);
-
-      const toolkit = await service.enableToolkit(ORG_ID, {
-        toolkitSlug: "gmail",
-      });
-
-      await db.upsertComposioUserConnection({
-        connectedAccountId: "ca_admin",
-        createdAt: now,
-        id: "cuc_admin",
-        lastError: null,
-        oauthStateHash: null,
-        orgId: ORG_ID,
-        sessionIdEnc: null,
-        status: "connected",
-        toolkitId: toolkit.id,
-        updatedAt: now,
-        userId: USER_ID,
-      });
-      await db.upsertProfile({
-        createdAt: now,
-        id: "profile_1",
-        isDefault: true,
-        isSuper: false,
-        model: null,
-        name: "Bot",
-        orgId: ORG_ID,
-        systemPrompt: "",
-        updatedAt: now,
-      });
-      await db.replaceProfileComposioToolkits("profile_1", [
-        { allowedActions: null, profileId: "profile_1", toolkitId: toolkit.id },
-      ]);
+      await seedGmailAssignedToProfile(db, service);
 
       const assigned = await service.getAssignedToolkitRecords(
         ORG_ID,
@@ -1211,42 +1222,9 @@ describe("ComposioService", () => {
 
   test("formatProfileConnectionsContext guides search+invoke workflow and tool selection", async () => {
     const { db, service, restore } = await createConfiguredService();
-    const now = "2026-01-01T00:00:00.000Z";
 
     try {
-      await seedOrgWithAdmin(db);
-
-      const toolkit = await service.enableToolkit(ORG_ID, {
-        toolkitSlug: "gmail",
-      });
-
-      await db.upsertComposioUserConnection({
-        connectedAccountId: "ca_admin",
-        createdAt: now,
-        id: "cuc_admin",
-        lastError: null,
-        oauthStateHash: null,
-        orgId: ORG_ID,
-        sessionIdEnc: null,
-        status: "connected",
-        toolkitId: toolkit.id,
-        updatedAt: now,
-        userId: USER_ID,
-      });
-      await db.upsertProfile({
-        createdAt: now,
-        id: "profile_1",
-        isDefault: true,
-        isSuper: false,
-        model: null,
-        name: "Bot",
-        orgId: ORG_ID,
-        systemPrompt: "",
-        updatedAt: now,
-      });
-      await db.replaceProfileComposioToolkits("profile_1", [
-        { allowedActions: null, profileId: "profile_1", toolkitId: toolkit.id },
-      ]);
+      await seedGmailAssignedToProfile(db, service);
 
       const context = await service.formatProfileConnectionsContext(
         ORG_ID,
