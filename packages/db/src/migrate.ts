@@ -539,6 +539,8 @@ function migrateProfilesTable(db: Database): void {
 }
 
 function migrateMcpTables(db: Database): void {
+  // No unique index on name alone: migrateTenantOrgScope replaces it, and an
+  // install that already holds duplicate names would fail to recreate it here.
   db.exec(`
     CREATE TABLE IF NOT EXISTS mcp_servers (
       id TEXT PRIMARY KEY NOT NULL,
@@ -552,7 +554,6 @@ function migrateMcpTables(db: Database): void {
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
-    CREATE UNIQUE INDEX IF NOT EXISTS mcp_servers_name_unique ON mcp_servers (name);
     CREATE TABLE IF NOT EXISTS profile_mcp_servers (
       profile_id TEXT NOT NULL,
       server_id TEXT NOT NULL,
@@ -564,6 +565,9 @@ function migrateMcpTables(db: Database): void {
 }
 
 function migrateSkillsTables(db: Database): void {
+  // No unique index on source_path alone: migrateTenantOrgScope replaces it
+  // with org-scoped ones, so an upgraded database may hold the same path once
+  // per org, and recreating it here would fail every boot after the first.
   db.exec(`
     CREATE TABLE IF NOT EXISTS skills (
       id TEXT PRIMARY KEY NOT NULL,
@@ -577,7 +581,6 @@ function migrateSkillsTables(db: Database): void {
       updated_at TEXT NOT NULL
     );
     DROP INDEX IF EXISTS skills_name_unique;
-    CREATE UNIQUE INDEX IF NOT EXISTS skills_source_path_unique ON skills (source_path);
     CREATE TABLE IF NOT EXISTS profile_skills (
       profile_id TEXT NOT NULL,
       skill_id TEXT NOT NULL,
