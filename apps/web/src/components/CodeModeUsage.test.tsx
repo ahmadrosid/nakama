@@ -85,7 +85,11 @@ test("shows the plan limits and the month quota the server sends", async () => {
           credits: null,
           extraUsage: false,
           limits: [
-            { label: "5-hour limit", resetsAt: null, usedPercent: 8 },
+            {
+              label: "5-hour limit",
+              resetsAt: new Date(Date.now() + 5 * 3_600_000).toISOString(),
+              usedPercent: 8,
+            },
             { label: "Weekly limit", resetsAt: null, usedPercent: 130 },
           ],
           planName: "Pro",
@@ -107,6 +111,11 @@ test("shows the plan limits and the month quota the server sends", async () => {
   expect(
     container.querySelector('a[href="https://claude.ai/settings/usage"]')
   ).not.toBeNull();
+
+  // Whole hours and whole dollars drop the zero part.
+  expect(container.textContent).toContain("Resets in 5h (");
+  expect(container.textContent).toContain("of $150");
+  expect(container.textContent).not.toContain("$150.00");
 });
 
 test("a part the server cannot read yet draws no meter or chart", async () => {

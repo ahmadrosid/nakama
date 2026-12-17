@@ -38,9 +38,11 @@ const compactNumber = new Intl.NumberFormat("en-US", {
   notation: "compact",
 });
 
+// Whole dollars drop ".00", as in "$150".
 const usd = new Intl.NumberFormat("en-US", {
   currency: "USD",
   style: "currency",
+  trailingZeroDisplay: "stripIfInteger",
 });
 
 const credits = new Intl.NumberFormat("en-US", {
@@ -210,12 +212,11 @@ function AccountGroup({ account }: { account: Account }) {
           <p className="truncate font-medium text-[13px] text-foreground">
             {plan?.accountEmail ?? "Plan"}
           </p>
+          {plan?.planName ? (
+            <p className="text-muted-foreground text-xs">{plan.planName}</p>
+          ) : null}
           <p className="text-muted-foreground text-xs">
-            {plan
-              ? [plan.planName, `Updated ${updatedLabel(plan.updatedAt)}`]
-                  .filter(Boolean)
-                  .join(" · ")
-              : "Not available"}
+            {plan ? `Updated ${updatedLabel(plan.updatedAt)}` : "Not available"}
           </p>
         </div>
         {manage ? (
@@ -526,7 +527,7 @@ function resetsInLabel(resetsAt: string, now: Date): string {
     days > 0
       ? `${days}d${hours > 0 ? ` ${hours}h` : ""}`
       : hours > 0
-        ? `${hours}h ${minutes % 60}m`
+        ? `${hours}h${minutes % 60 > 0 ? ` ${minutes % 60}m` : ""}`
         : `${minutes}m`;
 
   const clock = at.toLocaleTimeString("en-US", {
