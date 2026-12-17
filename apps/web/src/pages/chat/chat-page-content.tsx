@@ -68,6 +68,7 @@ import {
   ChatStatusArtifactOpener,
   ChatStatusButton,
   ChatStatusProvider,
+  ChatStatusShortcut,
 } from "@/pages/chat/chat-status-panel";
 import {
   type Onboarding,
@@ -505,6 +506,7 @@ function ChatConversation({
           profileId={profileId}
         />
         <ChatStatusArtifactOpener />
+        <ChatStatusShortcut />
         <BrowserLiveViewPanelBridge
           messages={messages}
           sessionId={session?.id}
