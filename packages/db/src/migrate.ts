@@ -538,6 +538,8 @@ function migrateProfilesTable(db: Database): void {
 }
 
 function migrateMcpTables(db: Database): void {
+  // No unique index on name alone: migrateTenantOrgScope replaces it, and an
+  // install that already holds duplicate names would fail to recreate it here.
   db.exec(`
     CREATE TABLE IF NOT EXISTS mcp_servers (
       id TEXT PRIMARY KEY NOT NULL,
@@ -551,7 +553,6 @@ function migrateMcpTables(db: Database): void {
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
-    CREATE UNIQUE INDEX IF NOT EXISTS mcp_servers_name_unique ON mcp_servers (name);
     CREATE TABLE IF NOT EXISTS profile_mcp_servers (
       profile_id TEXT NOT NULL,
       server_id TEXT NOT NULL,
