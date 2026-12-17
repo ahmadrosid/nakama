@@ -1848,7 +1848,8 @@ export interface DatabaseAdapter {
     parentSessionId: string | null
   ): Promise<boolean>;
   updateSessionPinned(sessionId: string, pinned: boolean): Promise<boolean>;
-  updateSessionPlan(sessionId: string, plan: string | null): Promise<void>;
+  /** False when no session row was updated. */
+  updateSessionPlan(sessionId: string, plan: string | null): Promise<boolean>;
   updateSessionQuestionnaire(
     sessionId: string,
     questionnaire: AgentQuestionnaire | null

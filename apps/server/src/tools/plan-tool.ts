@@ -35,7 +35,8 @@ export class AgentPlanState {
     return plan;
   }
 
-  async write(sessionId: string, plan: string): Promise<string> {
+  /** Null when the chat has no row, so nothing was saved. */
+  async write(sessionId: string, plan: string): Promise<string | null> {
     const trimmed = plan.trim();
 
     if (!trimmed) {
@@ -48,8 +49,12 @@ export class AgentPlanState {
       );
     }
 
+    // Cache only what the row holds, so a failed write never reads as saved.
+    if (!(await this.db.updateSessionPlan(sessionId, trimmed))) {
+      return null;
+    }
+
     this.remember(sessionId, trimmed);
-    await this.db.updateSessionPlan(sessionId, trimmed);
 
     return trimmed;
   }
@@ -96,9 +101,13 @@ export function createWritePlanTool(planState: AgentPlanState): ToolDefinition {
         throw new Error("plan is required.");
       }
 
-      return {
-        plan: await planState.write(context.sessionId, parsed.data.plan),
-      };
+      const plan = await planState.write(context.sessionId, parsed.data.plan);
+
+      if (plan === null) {
+        throw new Error("The plan was not saved: this chat no longer exists.");
+      }
+
+      return { plan };
     },
   };
 }

@@ -7570,7 +7570,7 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
     },
 
     async updateSessionPlan(sessionId, plan) {
-      updateSessionPlanStmt.run(plan, sessionId);
+      return updateSessionPlanStmt.run(plan, sessionId).changes > 0;
     },
 
     async updateSessionQuestionnaire(sessionId, questionnaire) {

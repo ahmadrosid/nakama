@@ -12,6 +12,8 @@ test("the plan cache drops the oldest plan and reads it back from the row", asyn
     getSessionPlan,
     updateSessionPlan: async (sessionId: string, plan: string | null) => {
       rows.set(sessionId, plan ?? "");
+
+      return true;
     },
   });
 
@@ -26,4 +28,14 @@ test("the plan cache drops the oldest plan and reads it back from the row", asyn
   // The oldest one left the cache, so it is read from its row.
   expect(await state.get("session_0")).toBe("plan 0");
   expect(getSessionPlan).toHaveBeenCalledWith("session_0");
+});
+
+test("a write that updates no row is not cached as saved", async () => {
+  const state = new AgentPlanState({
+    getSessionPlan: async () => "old plan",
+    updateSessionPlan: async () => false,
+  });
+
+  expect(await state.write("session_gone", "new plan")).toBeNull();
+  expect(await state.get("session_gone")).toBe("old plan");
 });

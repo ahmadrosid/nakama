@@ -3510,9 +3510,7 @@ export class AgentService {
       return false;
     }
 
-    await this.agentPlanState.write(sessionId, plan);
-
-    return true;
+    return (await this.agentPlanState.write(sessionId, plan)) !== null;
   }
 
   async getSessionMessages(

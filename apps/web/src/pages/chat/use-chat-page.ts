@@ -1597,8 +1597,8 @@ export function useChatPage() {
         setMessages(options.initialMessages);
         setAgentTodos([]);
         setAgentQuestionnaire(null);
+        // A retry keeps plan mode, so a plan reply is retried as a plan.
         setAgentPlan(null);
-        setPlanMode(false);
       }
 
       setAgentQuestionnaire(null);
