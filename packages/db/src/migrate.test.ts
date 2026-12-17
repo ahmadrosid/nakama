@@ -1178,6 +1178,73 @@ describe("skill org id backfill", () => {
       db.close();
     }
   });
+
+  function skillIndexNames(db: Database): string[] {
+    return db
+      .query<{ name: string }, SQLQueryBindings[]>(
+        "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'skills' AND name NOT LIKE 'sqlite_autoindex_%' ORDER BY name"
+      )
+      .all()
+      .map((row) => row.name);
+  }
+
+  function expectOrgScopedSkillIndexes(db: Database): void {
+    const names = skillIndexNames(db);
+    expect(names).toContain("skills_org_source_path_unique");
+    expect(names).toContain("skills_global_source_path_unique");
+    expect(names).not.toContain("skills_source_path_unique");
+  }
+
+  function insertPluginSkillInTwoOrgs(db: Database): void {
+    const insertSkill = db.prepare(
+      `INSERT INTO skills (
+        id, name, description, source_path, has_tool,
+        disable_model_invocation, enabled, org_id, created_at, updated_at
+      ) VALUES (?, 'supermemory', '', 'plugins/supermemory/supermemory', 0, 0, 1, ?, 'now', 'now')`
+    );
+
+    insertSkill.run("skill_org_a", "org_a");
+    insertSkill.run("skill_org_b", "org_b");
+  }
+
+  test("boots again after two orgs install the same plugin skill", () => {
+    const db = new Database(":memory:");
+
+    try {
+      migrateDatabase(db);
+      expectOrgScopedSkillIndexes(db);
+
+      insertPluginSkillInTwoOrgs(db);
+
+      expect(() => migrateDatabase(db)).not.toThrow();
+      expectOrgScopedSkillIndexes(db);
+      expect(db.query("SELECT count(*) c FROM skills").get()).toEqual({
+        c: 2,
+      });
+    } finally {
+      db.close();
+    }
+  });
+
+  test("drops a stray non-unique skills_source_path_unique index", () => {
+    const db = new Database(":memory:");
+
+    try {
+      migrateDatabase(db);
+      insertPluginSkillInTwoOrgs(db);
+      // The production stopgap: a plain index under the old name, so an older
+      // image skips its CREATE UNIQUE INDEX IF NOT EXISTS.
+      db.exec("CREATE INDEX skills_source_path_unique ON skills (source_path)");
+
+      expect(() => migrateDatabase(db)).not.toThrow();
+      expectOrgScopedSkillIndexes(db);
+      expect(db.query("SELECT count(*) c FROM skills").get()).toEqual({
+        c: 2,
+      });
+    } finally {
+      db.close();
+    }
+  });
 });
 
 describe("session org id backfill", () => {
