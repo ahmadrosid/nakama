@@ -2746,6 +2746,61 @@ export interface ListCodingAgentProvidersResponse {
   providers: CodingAgentProviderSummary[];
 }
 
+interface CodingAgentPlanLimit {
+  /** Such as "5-hour limit" or "Weekly limit". */
+  label: string;
+  /** ISO time. Null when the agent does not say. */
+  resetsAt: string | null;
+  usedPercent: number;
+}
+
+/** What the agent's own account reports. A null field: the agent does not report it. */
+interface CodingAgentPlan {
+  accountEmail: string | null;
+  credits: number | null;
+  extraUsage: boolean | null;
+  limits: CodingAgentPlanLimit[];
+  planName: string | null;
+  updatedAt: string;
+}
+
+interface CodingAgentActivity {
+  /** The last 30 UTC days, oldest first. `day` is `YYYY-MM-DD`. */
+  daily: { day: string; totalTokens: number }[];
+  estimatedCostUsd: number;
+  sessions7d: number;
+  sessionsPrevious7d: number;
+  totalTokens: number;
+}
+
+/**
+ * Coding agent usage for Code mode. A null part has no source on this server
+ * yet; the page shows it as not available.
+ */
+export interface CodingAgentUsageResponse {
+  /** One entry for each coding agent added as a provider. */
+  accounts: {
+    agent: CodingAgentId;
+    label: string;
+    plan: CodingAgentPlan | null;
+  }[];
+  /** Coding agent turns of the last 30 days. */
+  activity: CodingAgentActivity | null;
+  /** The last 30 days by agent. */
+  byAgent:
+    | {
+        agent: CodingAgentId;
+        estimatedCostUsd: number;
+        label: string;
+        sessions: number;
+        totalTokens: number;
+      }[]
+    | null;
+  month: OrgLlmQuotaStatusResponse;
+  /** Spend this month against the org's spend limit. */
+  monthSpend: { limitUsd: number; usedUsd: number } | null;
+}
+
 export interface CreateCodingAgentProviderRequest {
   agent: CodingAgentId;
   /** In picker order. Unset: the newest model of each family. */

@@ -62,6 +62,7 @@ import {
   ChatStatusArtifactOpener,
   ChatStatusButton,
   ChatStatusProvider,
+  ChatStatusShortcut,
 } from "@/pages/chat/chat-status-panel";
 import { useAgentActivity } from "@/pages/chat/use-agent-activity";
 import {
@@ -488,6 +489,7 @@ function ChatConversation({
           plan={agentPlan}
           writes={agentPlanWrites}
         />
+        <ChatStatusShortcut />
         <BrowserLiveViewPanelBridge
           messages={messages}
           sessionId={session?.id}
