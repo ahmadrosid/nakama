@@ -26,10 +26,12 @@ function userPlatform() {
 
 export function GithubCliSetup({
   busy,
+  ghPath,
   onCheckAgain,
   status,
 }: {
   busy: boolean;
+  ghPath?: string;
   onCheckAgain: () => void;
   status: "missing" | "signed-out";
 }) {
@@ -89,7 +91,13 @@ export function GithubCliSetup({
             ) : null}
           </SetupStep>
         ) : (
-          <SetupStep done number={1} title="Install the GitHub CLI" />
+          <SetupStep done number={1} title="Install the GitHub CLI">
+            {ghPath ? (
+              <p className="truncate font-mono text-muted-foreground text-xs">
+                Found at {ghPath}
+              </p>
+            ) : null}
+          </SetupStep>
         )}
         <SetupStep
           command="gh auth login"
