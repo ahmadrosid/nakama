@@ -1054,11 +1054,17 @@ describe("install-wide name uniqueness", () => {
     try {
       migrateDatabase(db);
       db.exec("DROP INDEX IF EXISTS tools_global_name_unique");
+      db.exec("DROP INDEX IF EXISTS mcp_servers_global_name_unique");
       insertTool(db, "tool_1", "bash");
       insertTool(db, "tool_2", "bash");
+      insertServer(db, "mcp_1", "github");
+      insertServer(db, "mcp_2", "github");
 
       expect(() => migrateDatabase(db)).not.toThrow();
       expect(db.query("SELECT count(*) c FROM tools").get()).toEqual({ c: 2 });
+      expect(db.query("SELECT count(*) c FROM mcp_servers").get()).toEqual({
+        c: 2,
+      });
     } finally {
       db.close();
     }
