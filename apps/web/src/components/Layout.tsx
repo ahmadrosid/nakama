@@ -7,7 +7,7 @@ import {
   ArrowRight01Icon,
   Search01Icon,
 } from "hugeicons-react";
-import { lazy, Suspense, useMemo } from "react";
+import { lazy, type ReactNode, Suspense, useMemo } from "react";
 import {
   Link,
   Outlet,
@@ -22,6 +22,10 @@ import {
   CodeModeSidebar,
   useLeaveChatOnModeChange,
 } from "@/components/CodeModeSidebar";
+import {
+  CodeModeUsage,
+  CodeModeUsageRefresh,
+} from "@/components/CodeModeUsage";
 import { CommandPalette } from "@/components/CommandPalette";
 import { MobileNavDrawer } from "@/components/MobileNavDrawer";
 import { WebPushPrompt } from "@/components/notifications/web-push-prompt";
@@ -62,9 +66,9 @@ export function Layout() {
   const switchingOrg = useOrgFromNotification();
   const btwOpen = useBtwChatStore((store) => store.chat !== null);
 
-  // In Code mode the Settings item opens the Code mode settings.
-  const codeSettings =
-    mode === "code" && shell.pathname === PAGE_PATHS.customize;
+  const codePage = codeModePage(mode, shell.pathname);
+  const CodePage = codePage ? CODE_MODE_PAGES[codePage] : null;
+  const codeUsage = codePage === "usage";
 
   return (
     <TooltipProvider delay={0}>
@@ -95,15 +99,25 @@ export function Layout() {
             data-app-shell-content=""
           >
             <AppShellHeader
-              hideBack={codeSettings || shell.page === "pull-requests"}
+              actions={codeUsage ? <CodeModeUsageRefresh /> : null}
+              hideBack={
+                codePage === "settings" ||
+                codeUsage ||
+                shell.page === "pull-requests"
+              }
               hideDesktop={
                 shell.page === "pull-requests" ||
                 shell.pathname.startsWith(`${PAGE_PATHS.profiles}/skills/`) ||
                 // A group chat takes the full desktop column, like agent chat.
                 groupRouteFromPath(shell.pathname) !== null
               }
-              label={shell.headerLabel}
+              label={codeUsage ? "Coding agent usage" : shell.headerLabel}
               page={shell.page}
+              parent={
+                codeUsage
+                  ? { label: "Settings", to: PAGE_PATHS.customize }
+                  : undefined
+              }
             />
             <AppShellError error={shell.error} />
             <main
@@ -112,14 +126,7 @@ export function Layout() {
               tabIndex={-1}
             >
               <RouteBoundary resetKey={shell.pathname}>
-                {switchingOrg ? null : mode === "code" &&
-                  shell.pathname === PAGE_PATHS.chat ? (
-                  <CodeModeNewSession />
-                ) : codeSettings ? (
-                  <CodeModeSettings />
-                ) : (
-                  <Outlet />
-                )}
+                {switchingOrg ? null : CodePage ? <CodePage /> : <Outlet />}
               </RouteBoundary>
             </main>
           </div>
@@ -134,6 +141,34 @@ export function Layout() {
       ) : null}
     </TooltipProvider>
   );
+}
+
+const CODE_MODE_PAGES = {
+  "new-session": CodeModeNewSession,
+  settings: CodeModeSettings,
+  usage: CodeModeUsage,
+} as const;
+
+/** The Code mode page that takes the place of the route's own, if any. */
+function codeModePage(
+  mode: string,
+  pathname: string
+): keyof typeof CODE_MODE_PAGES | null {
+  if (mode !== "code") {
+    return null;
+  }
+
+  if (pathname === PAGE_PATHS.chat) {
+    return "new-session";
+  }
+
+  // The Settings item opens the Code mode settings, and their Usage row
+  // opens coding agent usage.
+  if (pathname === PAGE_PATHS.customize) {
+    return "settings";
+  }
+
+  return pathname === PAGE_PATHS.usage ? "usage" : null;
 }
 
 /**
@@ -258,15 +293,20 @@ function appShellMainClassName(page: PageId, pathname: string): string {
 }
 
 function AppShellHeader({
+  actions,
   hideBack,
   hideDesktop,
   label,
   page,
+  parent,
 }: {
+  actions?: ReactNode;
   hideBack: boolean;
   hideDesktop: boolean;
   label: string | undefined;
   page: PageId;
+  /** Shown before the title as a breadcrumb link. */
+  parent?: { label: string; to: string };
 }) {
   const hideTitle = page === "soul";
 
@@ -326,9 +366,26 @@ function AppShellHeader({
         </Button>
       )}
       {hideTitle ? null : (
-        <h1 className="min-w-0 truncate font-semibold text-[15px] text-foreground tracking-tight">
-          {label}
-        </h1>
+        <div className="flex min-w-0 items-center gap-1.5">
+          {parent ? (
+            <>
+              <Link
+                className="shrink-0 font-medium text-[15px] text-muted-foreground tracking-tight hover:text-foreground"
+                to={parent.to}
+              >
+                {parent.label}
+              </Link>
+              <ArrowRight01Icon
+                aria-hidden
+                className="size-3.5 shrink-0 text-muted-foreground"
+                strokeWidth={1.75}
+              />
+            </>
+          ) : null}
+          <h1 className="min-w-0 truncate font-semibold text-[15px] text-foreground tracking-tight">
+            {label}
+          </h1>
+        </div>
       )}
       <div
         className={cn(
@@ -338,7 +395,9 @@ function AppShellHeader({
           !hideTitle && "ml-auto"
         )}
         data-page-header-actions
-      />
+      >
+        {actions}
+      </div>
     </header>
   );
 }
