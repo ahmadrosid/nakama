@@ -324,6 +324,94 @@ describe("platform org routes", () => {
     expect(stored?.memberApprovalRequired).toBe(true);
   });
 
+  test("monthly LLM token limit accepts values above 1M and rejects invalid values", async () => {
+    const { app, authService, databaseAdapter } = createPlatformApp();
+
+    const platformSession = await loginPlatformAdminSession(
+      app,
+      authService,
+      databaseAdapter
+    );
+
+    const platformHeaders = platformSession.headers({
+      "X-CSRF-Token": platformSession.csrfToken,
+    });
+
+    const createResponse = await app.fetch(
+      new Request("http://localhost:4310/v1/platform/orgs", {
+        body: JSON.stringify({
+          admin: {
+            email: "admin@acme.com",
+            name: "Acme Admin",
+            phone: "+628123456789",
+          },
+          name: "Acme Corp",
+          slug: "acme-token-limit",
+        }),
+        headers: platformHeaders,
+        method: "POST",
+      })
+    );
+
+    expect(createResponse.status).toBe(201);
+
+    // SAFETY: The test checks this response against the endpoint contract asserted below.
+    const created = (await createResponse.json()) as {
+      organization: { id: string };
+      adminMember: { temporaryPassword: string };
+    };
+
+    const orgId = created.organization.id;
+
+    const patch = (body: Record<string, number>) =>
+      app.fetch(
+        new Request(`http://localhost:4310/v1/platform/orgs/${orgId}`, {
+          body: JSON.stringify(body),
+          headers: platformHeaders,
+          method: "PATCH",
+        })
+      );
+
+    expect(
+      (
+        await patch({
+          monthlyLlmTokenLimit: 50_000_000,
+          monthlyLlmTurnLimit: 500,
+        })
+      ).status
+    ).toBe(200);
+
+    const orgAdminSession = await loginUserSession(
+      app,
+      "admin@acme.com",
+      created.adminMember.temporaryPassword,
+      orgId
+    );
+
+    const quotaResponse = await app.fetch(
+      new Request(`http://localhost:4310/v1/orgs/${orgId}/llm-quota`, {
+        headers: orgAdminSession.headers(),
+      })
+    );
+
+    expect(quotaResponse.status).toBe(200);
+    await expect(quotaResponse.json()).resolves.toMatchObject({
+      tokenLimit: 50_000_000,
+      turnLimit: 500,
+    });
+
+    for (const monthlyLlmTokenLimit of [-1, 1.5]) {
+      expect((await patch({ monthlyLlmTokenLimit })).status).toBe(400);
+    }
+
+    expect((await patch({ monthlyLlmTurnLimit: 1_000_001 })).status).toBe(400);
+
+    const stored = await databaseAdapter.getOrganizationById(orgId);
+
+    expect(stored?.monthlyLlmTokenLimit).toBe(50_000_000);
+    expect(stored?.monthlyLlmTurnLimit).toBe(500);
+  });
+
   test("org admin cannot archive via platform delete", async () => {
     const { app, authService, databaseAdapter } = createPlatformApp();
 
