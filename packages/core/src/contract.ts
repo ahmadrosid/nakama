@@ -1735,6 +1735,8 @@ export type StreamEvent =
       type: "sub_agent_activity";
       parentToolCallId: string;
       label: string;
+      /** The child chat the run goes to, when it has one. */
+      sessionId?: string;
     }
   | { type: "usage"; usage: ChatUsage }
   | {
@@ -3862,7 +3864,7 @@ export interface ToolContext {
     >
   >;
   /** Emits concise live status lines while a sub-agent child loop runs (parent web UI). */
-  emitSubAgentActivity?: (label: string) => void;
+  emitSubAgentActivity?: (label: string, sessionId?: string) => void;
   /**
    * When true (save_artifact is in the session tool list), write_file and delete_file
    * refuse paths under artifacts/ so every saved artifact goes through save_artifact

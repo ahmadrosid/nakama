@@ -139,6 +139,7 @@ export async function readStreamEvents(
         handlers.onSubAgentActivity?.({
           label: payload.label,
           parentToolCallId: payload.parentToolCallId,
+          sessionId: payload.sessionId,
         });
       }
 

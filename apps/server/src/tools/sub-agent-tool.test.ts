@@ -250,16 +250,28 @@ describe("sub_agent background", () => {
     const agent = new AgentService(null, null, db);
     const parentId = await agent.createSession(ORG_ID, "web", PROFILE_ID);
 
+    const activity: { label: string; sessionId?: string }[] = [];
+
     // No provider here, so the turn fails; the chat it ran in is what counts.
     const result = await runSubAgentTool(
       { task: "Summarize the plan", timeoutMs: 60_000 },
-      { ...TOOL_CONTEXT, sessionId: parentId },
+      {
+        ...TOOL_CONTEXT,
+        emitSubAgentActivity: (label, sessionId) =>
+          activity.push({ label, sessionId }),
+        sessionId: parentId,
+      },
       agent
     );
 
     expect((await db.getSession(result.sessionId ?? ""))?.parentSessionId).toBe(
       parentId
     );
+    // The parent's row learns the child chat while the run is still going.
+    expect(activity[0]).toEqual({
+      label: "Starting…",
+      sessionId: result.sessionId,
+    });
   });
 
   test("a child of a Telegram chat is a web chat that the org shares", async () => {

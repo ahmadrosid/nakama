@@ -942,6 +942,7 @@ const PLUGIN_ERROR_STATUS = new Map(
     duplicate_entry: 400,
     expansion_limit: 413,
     forbidden: 403,
+    insufficient_memory: 422,
     interrupted: 503,
     invalid_archive: 400,
     invalid_package: 400,
@@ -962,7 +963,10 @@ const PLUGIN_ERROR_STATUS = new Map(
 function throwPluginHttpError<T>(error: T): never {
   if (error instanceof PluginHostError) {
     throw new NakamaApiError(
-      error.code === "action_failed" ? error.message : error.code,
+      // These carry a message written for the person who acted.
+      error.code === "action_failed" || error.code === "insufficient_memory"
+        ? error.message
+        : error.code,
       PLUGIN_ERROR_STATUS.get(error.code) ?? 409
     );
   }
