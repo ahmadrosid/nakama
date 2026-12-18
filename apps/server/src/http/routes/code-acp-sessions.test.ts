@@ -19,6 +19,7 @@ import {
   sessionsIn,
   startsIn,
   useCodingAgentTestEnv,
+  waitUntil,
 } from "./code-session-test-helpers";
 
 setupTestConfigDir("nakama-code-acp-sessions-test-");
@@ -43,18 +44,6 @@ const FAKE_MODELS = [
     name: "Smart",
   },
 ];
-
-async function waitUntil(check: () => boolean, ms = 10_000): Promise<void> {
-  const deadline = Date.now() + ms;
-
-  while (!check()) {
-    if (Date.now() > deadline) {
-      throw new Error("Timed out waiting.");
-    }
-
-    await Bun.sleep(20);
-  }
-}
 
 async function saveProvider(agent: CodingAgentId, models = FAKE_MODELS) {
   await saveCodingAgentProvider(agent, {

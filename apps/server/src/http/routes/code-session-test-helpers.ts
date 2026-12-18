@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
+  renameSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -62,6 +63,15 @@ export function tempFolder(): string {
   folders.push(folder);
 
   return folder;
+}
+
+/** Renames two folders into each other's paths. */
+export function swapFolders(a: string, b: string): void {
+  const held = `${a}-held`;
+
+  renameSync(a, held);
+  renameSync(b, a);
+  renameSync(held, b);
 }
 
 export function tempRepo(): string {
@@ -335,6 +345,21 @@ export function isRunning(pid: number): boolean {
     return true;
   } catch {
     return false;
+  }
+}
+
+export async function waitUntil(
+  check: () => boolean,
+  ms = 10_000
+): Promise<void> {
+  const deadline = Date.now() + ms;
+
+  while (!check()) {
+    if (Date.now() > deadline) {
+      throw new Error("Timed out waiting.");
+    }
+
+    await Bun.sleep(20);
   }
 }
 

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  linkSync,
   mkdirSync,
   mkdtempSync,
   realpathSync,
@@ -118,6 +119,16 @@ describe("ACP edit policy", () => {
     expect(
       isEditInsideFolder(folder, edit([path.join(folder, "new-dir", "x.md")]))
     ).toBe(true);
+  });
+
+  test("denies a file with a second name, which an edit would change too", () => {
+    const shared = path.join(outside, "shared.md");
+    writeFileSync(shared, "x");
+    linkSync(shared, path.join(folder, "shared.md"));
+
+    expect(
+      isEditInsideFolder(folder, edit([path.join(folder, "shared.md")]))
+    ).toBe(false);
   });
 
   test("denies a relative path", () => {

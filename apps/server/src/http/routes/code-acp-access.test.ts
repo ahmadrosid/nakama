@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   existsSync,
+  linkSync,
   mkdirSync,
   readFileSync,
   rmSync,
@@ -10,18 +11,25 @@ import {
 import path from "node:path";
 import { getUserConfigDir } from "@nakama/core";
 import { z } from "zod";
+import { waitForExit } from "../../services/coding-agent-test-fixtures";
 import { setupTestConfigDir } from "../../test-config-dir";
 import { loginUserSession, seedOrgAdmin } from "../test-session-helpers";
 import {
   BASE,
   codingAgentScenario,
+  createdSession,
   isModelRead,
+  isRunning,
   logEntries,
   ORG_ID,
   PASSWORD,
+  pidOf,
   sessionsIn,
+  startsIn,
+  swapFolders,
   tempFolder,
   useCodingAgentTestEnv,
+  waitUntil,
 } from "./code-session-test-helpers";
 
 setupTestConfigDir("nakama-code-acp-access-test-");
@@ -29,6 +37,64 @@ setupTestConfigDir("nakama-code-acp-access-test-");
 useCodingAgentTestEnv();
 
 describe("Coding agent project access", () => {
+  test("removing a project stops its agents, even one still starting", async () => {
+    const { addOpencode, call, project, send, startOpencode } =
+      await codingAgentScenario();
+
+    await addOpencode();
+    const projectA = await project();
+    const projectB = await project();
+    const idle = await startOpencode(projectB);
+    expect((await send(idle, "hello")).status).toBe(200);
+    const idleAgent = pidOf(startsIn(projectB)[0]);
+
+    process.env.FAKE_ACP_START_DELAY_MS = "1500";
+    const sessionId = await startOpencode(projectA);
+    const pending = send(sessionId, "edit notes.txt");
+    await waitUntil(() => startsIn(projectA).length === 1);
+
+    const remove = (folder: string) =>
+      call(`/v1/code/projects?path=${encodeURIComponent(folder)}`, "DELETE");
+
+    expect((await remove(projectA)).status).toBe(204);
+    expect((await pending).status).toBe(409);
+    expect(await waitForExit(pidOf(startsIn(projectA)[0]), 10_000)).toBe(true);
+    expect(sessionsIn(projectA)).toEqual([]);
+    expect(existsSync(path.join(projectA, "notes.txt"))).toBe(false);
+    expect((await send(sessionId, "edit notes.txt")).status).toBe(409);
+
+    // Only the removed project's agent stops.
+    expect(isRunning(idleAgent)).toBe(true);
+    expect((await remove(projectB)).status).toBe(204);
+    expect(await waitForExit(idleAgent, 10_000)).toBe(true);
+  }, 30_000);
+
+  // Windows does not rename a folder that a running agent works in.
+  test.skipIf(process.platform === "win32")(
+    "a folder swapped in while the agent starts gets no edit",
+    async () => {
+      const { addOpencode, project, send, startOpencode } =
+        await codingAgentScenario();
+
+      await addOpencode();
+      process.env.FAKE_ACP_START_DELAY_MS = "1500";
+      const projectA = await project();
+      const projectB = await project();
+      writeFileSync(path.join(projectB, "item.txt"), "unchanged");
+      const sessionId = await startOpencode(projectA);
+      const pending = send(sessionId, "edit item.txt");
+
+      await waitUntil(() => startsIn(projectA).length === 1);
+      swapFolders(projectA, projectB);
+
+      expect((await pending).body.reply).toBe("edit refused");
+      expect(readFileSync(path.join(projectA, "item.txt"), "utf8")).toBe(
+        "unchanged"
+      );
+    },
+    20_000
+  );
+
   test("a legacy project under a linked home still works for native chats", async () => {
     const { call, start } = await codingAgentScenario({ nativeProvider: true });
     const home = tempFolder();
@@ -77,6 +143,92 @@ describe("Coding agent project access", () => {
 
     expect([400, 409]).toContain(res.status);
     expect(logEntries().filter((entry) => !isModelRead(entry))).toEqual([]);
+  });
+
+  // Windows does not rename a folder that a running agent works in.
+  test.skipIf(process.platform === "win32")(
+    "folders that swap places stop their chats until one is added again",
+    async () => {
+      const { addOpencode, addProject, project, send, startOpencode } =
+        await codingAgentScenario();
+
+      await addOpencode();
+      const projectA = await project();
+      const projectB = await project();
+      const sessionId = await startOpencode(projectA);
+
+      expect((await send(sessionId, "cwd")).status).toBe(200);
+      const firstAgent = pidOf(startsIn(projectA)[0]);
+      writeFileSync(path.join(projectB, "item.txt"), "unchanged");
+
+      swapFolders(projectA, projectB);
+
+      // A retried turn is refused too.
+      expect((await send(sessionId, "edit item.txt")).status).toBe(409);
+      expect((await send(sessionId, "edit item.txt")).status).toBe(409);
+      expect(readFileSync(path.join(projectA, "item.txt"), "utf8")).toBe(
+        "unchanged"
+      );
+
+      // Adding the path again trusts the folder now there, never the agent
+      // that still works in the old one.
+      await addProject(projectA);
+      expect((await send(sessionId, "cwd")).status).toBe(409);
+      expect(await waitForExit(firstAgent, 10_000)).toBe(true);
+      expect((await send(sessionId, "edit item.txt")).body.reply).toBe(
+        "edit allowed"
+      );
+      expect(startsIn(projectA)).toHaveLength(2);
+    },
+    30_000
+  );
+
+  test("refuses an edit through a file that also has a name outside the project", async () => {
+    const { addOpencode, project, send, startOpencode } =
+      await codingAgentScenario();
+
+    await addOpencode();
+    const projectA = await project();
+    const projectB = tempFolder();
+    const shared = path.join(projectB, "item.txt");
+    writeFileSync(shared, "unchanged");
+    linkSync(shared, path.join(projectA, "item.txt"));
+    const sessionId = await startOpencode(projectA);
+
+    expect((await send(sessionId, "edit item.txt")).body.reply).toBe(
+      "edit refused"
+    );
+    expect(readFileSync(shared, "utf8")).toBe("unchanged");
+    expect((await send(sessionId, "edit f.txt")).body.reply).toBe(
+      "edit allowed"
+    );
+  });
+
+  test("a project saved before folder identities stops its chat when another folder takes its path", async () => {
+    const { call, send } = await codingAgentScenario({ nativeProvider: true });
+    const projectA = tempFolder();
+    const projectB = tempFolder();
+    writeFileSync(
+      path.join(getUserConfigDir(), "code-projects.json"),
+      JSON.stringify({
+        projects: [
+          { name: "Project A", path: projectA },
+          { name: "Project B", path: projectB },
+        ],
+      })
+    );
+
+    const created = await call("/v1/code/sessions", "POST", {
+      projectPath: projectA,
+    });
+
+    expect(created.status).toBe(201);
+    const { sessionId } = createdSession.parse(await created.json());
+    expect((await send(sessionId, "hello")).status).toBe(200);
+
+    swapFolders(projectA, projectB);
+
+    expect((await send(sessionId, "hello")).status).toBe(409);
   });
 
   test("only the chat's owner, an admin in desktop Code mode, runs it", async () => {
