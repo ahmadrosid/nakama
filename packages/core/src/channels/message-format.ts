@@ -25,7 +25,7 @@ export function truncateForChannel(
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
 /** `index`, moved so the cut keeps an emoji or an accented letter whole. */
-function cutIndex(text: string, index: number): number {
+export function cutIndex(text: string, index: number): number {
   const start = graphemes.segment(text).containing(index)?.index ?? index;
 
   if (start > 0) {
