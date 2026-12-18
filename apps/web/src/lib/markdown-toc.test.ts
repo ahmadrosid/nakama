@@ -21,6 +21,22 @@ describe("extractMarkdownHeadings", () => {
       "Usage",
     ]);
   });
+
+  test("keeps headings after a line of triple-backtick inline code", () => {
+    const markdown = [
+      "# Setup",
+      "```npm i``` installs deps",
+      "## Usage",
+      "```bun i``` is faster",
+      "## Deploy",
+    ].join("\n");
+
+    expect(extractMarkdownHeadings(markdown).map((h) => h.text)).toEqual([
+      "Setup",
+      "Usage",
+      "Deploy",
+    ]);
+  });
 });
 
 describe("findActiveHeadingIndex", () => {
