@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { type SpawnOptionsWithStdioTuple, spawn } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -48,12 +48,23 @@ async function askAgentCli(
   // An agent reads project config (such as hooks) from its folder.
   const cwd = await mkdtemp(path.join(tmpdir(), "nakama-agent-plan-"));
 
-  const child = spawn(cli.command, cli.args, {
+  const options: SpawnOptionsWithStdioTuple<"pipe", "pipe", "ignore"> = {
     cwd,
     env: { ...agentEnv(), ...cli.env },
     stdio: ["pipe", "pipe", "ignore"],
     windowsHide: true,
-  });
+  };
+
+  // A Windows `.cmd` / `.bat` shim (an npm-installed CLI) only runs through
+  // a shell: one quoted command line, as in resolveAcpAgentLaunch. The args
+  // are fixed here, never user input.
+  const child =
+    process.platform === "win32" && /\.(?:cmd|bat)$/i.test(cli.command)
+      ? spawn([`"${cli.command}"`, ...cli.args].join(" "), [], {
+          ...options,
+          shell: true,
+        })
+      : spawn(cli.command, cli.args, options);
 
   const answers = new Map<string, unknown>();
 
@@ -125,8 +136,21 @@ async function askAgentCli(
       );
     });
   } finally {
+    // End of input stops the CLI behind a Windows shell, which kill does not reach.
+    child.stdin.end();
     child.kill("SIGKILL");
-    await rm(cwd, { force: true, recursive: true });
+
+    // Windows can hold the folder for a moment after the process stops.
+    await rm(cwd, {
+      force: true,
+      maxRetries: 5,
+      recursive: true,
+      retryDelay: 100,
+    }).catch((error: Error) =>
+      console.warn("[code-usage] could not remove the plan folder", {
+        error: error.message,
+      })
+    );
   }
 }
 

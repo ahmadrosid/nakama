@@ -98,7 +98,7 @@ describe("coding agent plans", () => {
   const fakeCli = (answerSource: string) => {
     const folder = tempFolder();
     const starts = path.join(folder, "starts");
-    const script = path.join(folder, "cli");
+    const script = path.join(folder, "cli.js");
 
     writeFileSync(
       script,
@@ -115,8 +115,13 @@ for await (const line of console) {
     );
     chmodSync(script, 0o755);
 
+    // Windows runs no shebang: a `.cmd` shim, like an npm-installed CLI.
+    const shim = path.join(folder, "cli.cmd");
+
+    writeFileSync(shim, `@"${process.execPath}" "${script}" %*\r\n`);
+
     return {
-      path: script,
+      path: process.platform === "win32" ? shim : script,
       starts: () =>
         existsSync(starts)
           ? readFileSync(starts, "utf8").trim().split("\n").length
