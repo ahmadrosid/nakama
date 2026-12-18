@@ -383,18 +383,16 @@ export function ProposalReviewFooter({
   );
 }
 
-/** The loading, error or empty note of a proposals list, or null. */
-export function proposalsPanelStatus({
+/** The loading, error or empty note of a proposals list. */
+export function ProposalsPanelStatus({
   emptyText,
   error,
-  isEmpty,
   isLoading,
 }: {
   emptyText: string;
   error: unknown;
-  isEmpty: boolean;
   isLoading: boolean;
-}): ReactNode {
+}) {
   if (isLoading) {
     return (
       <p className="px-4 py-2 text-muted-foreground text-xs">
@@ -411,13 +409,7 @@ export function proposalsPanelStatus({
     );
   }
 
-  if (isEmpty) {
-    return (
-      <p className="px-4 py-2 text-muted-foreground text-xs">{emptyText}</p>
-    );
-  }
-
-  return null;
+  return <p className="px-4 py-2 text-muted-foreground text-xs">{emptyText}</p>;
 }
 
 function ProposalRow({
@@ -483,15 +475,14 @@ export function OrgMemoryProposalsPanel({ orgId }: { orgId: string }) {
   const proposals = data?.proposals ?? [];
   const members = membersData?.members ?? [];
 
-  const status = proposalsPanelStatus({
-    emptyText: "No pending proposals.",
-    error,
-    isEmpty: proposals.length === 0,
-    isLoading,
-  });
-
-  if (status) {
-    return status;
+  if (isLoading || error || proposals.length === 0) {
+    return (
+      <ProposalsPanelStatus
+        emptyText="No pending proposals."
+        error={error}
+        isLoading={isLoading}
+      />
+    );
   }
 
   return (
