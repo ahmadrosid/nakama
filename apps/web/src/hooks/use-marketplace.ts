@@ -34,7 +34,7 @@ export function useInstallMarketplaceListing(orgId: string) {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (request: { expectedPin?: string; slug: string }) =>
+    mutationFn: (request: { expectedPin: string; slug: string }) =>
       client.installMarketplaceListing(request.slug, {
         expectedPin: request.expectedPin,
       }),

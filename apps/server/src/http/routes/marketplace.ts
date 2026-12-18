@@ -39,7 +39,7 @@ const listingSchema = z.object({}).passthrough().openapi("MarketplaceListing");
 const slugParams = z.object({ slug: z.string() });
 
 const installBody = z.object({
-  expectedPin: z.string().max(200).optional(),
+  expectedPin: z.string().min(1).max(200),
 });
 
 const jsonOk = (schema: z.ZodType, description: string) => ({
@@ -153,7 +153,7 @@ export function registerMarketplaceRoutes(
       request: {
         body: {
           content: { "application/json": { schema: installBody } },
-          required: false,
+          required: true,
         },
         params: slugParams,
       },
@@ -214,8 +214,8 @@ export function registerMarketplaceRoutes(
     const actor = requireMarketplaceActor(c);
     const orgId = requireActiveOrgIdFromContext(c);
 
-    // The body is optional: an install without a preview names no version.
-    // A body that is there but unreadable is refused, so a pin is never lost.
+    // The pin names the version the person previewed. Without it there is
+    // nothing to hold the catalog to, so the install is refused.
     const text = await c.req.text();
     let parsed: ReturnType<typeof installBody.safeParse>;
 
@@ -226,7 +226,10 @@ export function registerMarketplaceRoutes(
     }
 
     if (!parsed.success) {
-      return errorResponse("The request body is not valid.", 400);
+      return errorResponse(
+        "Preview the listing first, then install the version you saw.",
+        400
+      );
     }
 
     const body = parsed.data;

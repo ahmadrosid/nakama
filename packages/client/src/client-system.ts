@@ -339,7 +339,7 @@ export class SystemClient extends CodeClient {
   /** `expectedPin` is the previewed version; the install is refused if the listing has moved on. */
   async installMarketplaceListing(
     slug: string,
-    options: { expectedPin?: string } = {}
+    options: { expectedPin: string }
   ): Promise<MarketplaceInstallResponse> {
     return this.request<MarketplaceInstallResponse>(
       `/v1/marketplace/listings/${encodeURIComponent(slug)}/install`,

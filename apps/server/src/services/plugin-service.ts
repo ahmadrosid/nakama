@@ -135,6 +135,8 @@ export interface PluginPackageInstallResult {
 export interface InstallPluginPackageOptions {
   expectedDigest?: string;
   expectedIntegrity?: string;
+  /** The plugin id and version the package must declare; checked before it is published. */
+  expectedManifest?: { id: string; version: string };
 }
 
 interface PluginContributionSummary {
@@ -981,6 +983,14 @@ export class PluginService {
       }
 
       const { id, version } = inspected.manifest;
+
+      if (
+        options.expectedManifest &&
+        (options.expectedManifest.id !== id ||
+          options.expectedManifest.version !== version)
+      ) {
+        throw new PluginHostError("manifest_mismatch");
+      }
 
       return withKeyedLock(installLocks, `${id}@${version}`, async () =>
         withKeyedLock(stagingLocks, "staging", async () => {

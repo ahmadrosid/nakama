@@ -130,13 +130,19 @@ export function MarketplaceInstallDialog({
   const error = install.error ?? preview.error;
 
   async function handleInstall() {
-    try {
-      const previewed = preview.data?.listing;
+    const previewed = preview.data?.listing;
 
+    // The install is refused if the listing moved on since the preview.
+    const expectedPin =
+      previewed?.agent?.packSha256 ?? previewed?.plugin?.integrity;
+
+    if (!expectedPin) {
+      return;
+    }
+
+    try {
       const installed = await install.mutateAsync({
-        // The install is refused if the listing moved on since the preview.
-        expectedPin:
-          previewed?.agent?.packSha256 ?? previewed?.plugin?.integrity,
+        expectedPin,
         slug: listing.slug,
       });
 

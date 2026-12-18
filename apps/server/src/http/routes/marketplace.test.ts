@@ -109,6 +109,24 @@ describe("marketplace routes", () => {
     expect(current.status).toBe(200);
   });
 
+  test("a catalog answer over the size limit is an outage, not read whole", async () => {
+    const context = await setup();
+    const padding = "x".repeat(2 * 1024 * 1024);
+
+    // SAFETY: This test controls the fixture shape at this boundary.
+    globalThis.fetch = asTestFetch(
+      mock(async () => Response.json({ listings: [], padding }))
+    );
+
+    const response = await context.app.fetch(
+      new Request(`${BASE}/v1/marketplace/listings`, {
+        headers: context.member.headers({}, context.orgId),
+      })
+    );
+
+    expect(response.status).toBe(502);
+  });
+
   test("a catalog answer in another shape is an outage, not an empty marketplace", async () => {
     const context = await setup();
 
@@ -147,7 +165,8 @@ describe("marketplace routes", () => {
 
     const response = await context.post(
       context.member,
-      "/v1/marketplace/listings/research-buddy/install"
+      "/v1/marketplace/listings/research-buddy/install",
+      { expectedPin: sha256(pack) }
     );
 
     expect(response.status).toBe(200);
@@ -189,7 +208,8 @@ describe("marketplace routes", () => {
 
     const response = await context.post(
       context.member,
-      "/v1/marketplace/listings/research-buddy/install"
+      "/v1/marketplace/listings/research-buddy/install",
+      { expectedPin: sha256(reviewed) }
     );
 
     expect(response.status).toBe(502);
@@ -215,7 +235,8 @@ describe("marketplace routes", () => {
     for (const action of ["install/preview", "install"]) {
       const response = await context.post(
         context.adminSession,
-        `/v1/marketplace/listings/research-buddy/${action}`
+        `/v1/marketplace/listings/research-buddy/${action}`,
+        { expectedPin: sha256(pack) }
       );
 
       expect(response.status).toBe(422);
@@ -233,7 +254,8 @@ describe("marketplace routes", () => {
 
     const response = await context.post(
       context.adminSession,
-      "/v1/marketplace/listings/research-buddy/install"
+      "/v1/marketplace/listings/research-buddy/install",
+      { expectedPin: sha256(pack) }
     );
 
     expect(response.status).toBe(200);
@@ -250,7 +272,7 @@ describe("marketplace routes", () => {
     expect(profile?.skillsWriteApproval ?? null).toBeNull();
   });
 
-  test("an install body that cannot be read is refused, not treated as no pin", async () => {
+  test("an install with no pin, or a body that cannot be read, is refused", async () => {
     const context = await setup();
     const pack = await exportedPack(context);
     serveCatalog([agentListing(pack)], { "research-buddy": pack });
@@ -266,6 +288,13 @@ describe("marketplace routes", () => {
     );
 
     expect(tooLong.status).toBe(400);
+
+    const noPin = await context.post(
+      context.member,
+      "/v1/marketplace/listings/research-buddy/install"
+    );
+
+    expect(noPin.status).toBe(400);
 
     const malformed = await context.app.fetch(
       new Request(`${BASE}/v1/marketplace/listings/research-buddy/install`, {
@@ -294,7 +323,8 @@ describe("marketplace routes", () => {
 
     const response = await context.post(
       context.member,
-      "/v1/marketplace/listings/research-buddy/install"
+      "/v1/marketplace/listings/research-buddy/install",
+      { expectedPin: sha256(junk) }
     );
 
     expect(response.status).toBe(502);
@@ -310,7 +340,8 @@ describe("marketplace routes", () => {
 
     const response = await context.post(
       context.platformSession,
-      "/v1/marketplace/listings/research-buddy/install"
+      "/v1/marketplace/listings/research-buddy/install",
+      { expectedPin: sha256(pack) }
     );
 
     expect(response.status).toBe(403);
@@ -322,7 +353,8 @@ describe("marketplace routes", () => {
 
     const gone = await context.post(
       context.member,
-      "/v1/marketplace/listings/research-buddy/install"
+      "/v1/marketplace/listings/research-buddy/install",
+      { expectedPin: "0".repeat(64) }
     );
 
     expect(gone.status).toBe(404);

@@ -22,6 +22,9 @@ const DEFAULT_MARKETPLACE_URL = "https://withnakama.com";
 /** The catalog refuses larger packs, so a larger download is not one of its packs. */
 const MAX_PACK_BYTES = 1024 * 1024;
 
+/** A listings page or one listing is small; a larger answer is not the catalog's. */
+const MAX_CATALOG_JSON_BYTES = 1024 * 1024;
+
 const SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
 const names = z.array(z.string()).catch([]);
@@ -108,8 +111,19 @@ async function fetchCatalog(path: string, init?: RequestInit) {
 /** The catalog's answer in the shape asked for. Any other answer is an outage. */
 async function readCatalog<T>(path: string, schema: z.ZodType<T>): Promise<T> {
   const response = await fetchCatalog(path);
-  const body: unknown = await response.json().catch(() => null);
-  const parsed = schema.safeParse(body);
+  const text = await readAtMost(response, MAX_CATALOG_JSON_BYTES);
+
+  if (!text) {
+    throw unavailable();
+  }
+
+  let parsed: ReturnType<typeof schema.safeParse>;
+
+  try {
+    parsed = schema.safeParse(JSON.parse(text.toString("utf8")));
+  } catch {
+    throw unavailable();
+  }
 
   if (!parsed.success) {
     throw unavailable();
@@ -363,12 +377,12 @@ export async function installMarketplaceListing(
   orgId: string,
   slug: string,
   actor: MarketplaceInstallActor,
-  /** The pin of the version the person previewed, when they previewed one. */
-  expectedPin?: string
+  /** The pin of the version the person previewed. */
+  expectedPin: string
 ): Promise<MarketplaceInstallResponse> {
   const listing = await getMarketplaceListing(slug);
 
-  if (expectedPin && expectedPin !== marketplaceListingPin(listing)) {
+  if (expectedPin !== marketplaceListingPin(listing)) {
     throw new NakamaApiError(
       "This listing was updated after you opened it. Open it again to see the new version.",
       409
@@ -401,20 +415,30 @@ export async function installMarketplaceListing(
       throw alreadyInstalled();
     }
 
-    // The integrity pins the install to the tarball the marketplace reviewed.
-    const installed = await deps.plugins.installPluginPackage(
-      {
-        packageName: listing.plugin.packageName,
-        version: listing.plugin.version,
-      },
-      { expectedIntegrity: listing.plugin.integrity }
-    );
+    // The integrity pins the install to the tarball the marketplace reviewed,
+    // and the manifest check refuses it before publish when it is another plugin.
+    let installed: Awaited<ReturnType<PluginService["installPluginPackage"]>>;
 
-    if (installed.pluginId !== pluginId || installed.version !== version) {
-      throw new NakamaApiError(
-        "The package is not the plugin the listing names, so it was not installed.",
-        502
+    try {
+      installed = await deps.plugins.installPluginPackage(
+        { packageName: listing.plugin.packageName, version },
+        {
+          expectedIntegrity: listing.plugin.integrity,
+          expectedManifest: { id: pluginId, version },
+        }
       );
+    } catch (error) {
+      if (
+        error instanceof PluginHostError &&
+        error.code === "manifest_mismatch"
+      ) {
+        throw new NakamaApiError(
+          "The package is not the plugin the listing names, so it was not installed.",
+          502
+        );
+      }
+
+      throw error;
     }
 
     try {

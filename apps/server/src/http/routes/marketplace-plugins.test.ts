@@ -11,6 +11,9 @@ import {
 
 setupTestConfigDir("nakama-marketplace-plugins-");
 
+/** The pin a person gets from the preview: the reviewed package integrity. */
+const pin = { expectedPin: pluginListing.plugin?.integrity ?? "" };
+
 describe("marketplace plugin installs", () => {
   restoreFetchAfterEach();
 
@@ -24,7 +27,8 @@ describe("marketplace plugin installs", () => {
 
     const response = await context.post(
       context.platformSession,
-      "/v1/marketplace/listings/notes/install"
+      "/v1/marketplace/listings/notes/install",
+      pin
     );
 
     expect(response.status).toBe(409);
@@ -40,7 +44,8 @@ describe("marketplace plugin installs", () => {
     for (const session of [context.member, context.adminSession]) {
       const refused = await context.post(
         session,
-        "/v1/marketplace/listings/notes/install"
+        "/v1/marketplace/listings/notes/install",
+        pin
       );
 
       expect(refused.status).toBe(403);
@@ -50,7 +55,8 @@ describe("marketplace plugin installs", () => {
 
     const response = await context.post(
       context.platformSession,
-      "/v1/marketplace/listings/notes/install"
+      "/v1/marketplace/listings/notes/install",
+      pin
     );
 
     expect(response.status).toBe(200);
@@ -60,7 +66,10 @@ describe("marketplace plugin installs", () => {
     });
     expect(context.installPluginPackage).toHaveBeenCalledWith(
       { packageName: "@acme/nakama-notes", version: "1.2.0" },
-      { expectedIntegrity: pluginListing.plugin?.integrity }
+      {
+        expectedIntegrity: pluginListing.plugin?.integrity,
+        expectedManifest: { id: "notes", version: "1.2.0" },
+      }
     );
     expect(context.addOrgPlugin).toHaveBeenCalledWith(
       context.orgId,
@@ -79,7 +88,8 @@ describe("marketplace plugin installs", () => {
 
     const response = await context.post(
       context.platformSession,
-      "/v1/marketplace/listings/notes/install"
+      "/v1/marketplace/listings/notes/install",
+      pin
     );
 
     expect(response.status).toBe(409);
@@ -90,14 +100,15 @@ describe("marketplace plugin installs", () => {
     const context = await setup();
     serveCatalog([pluginListing]);
 
-    context.installPluginPackage.mockImplementation(async () => ({
-      pluginId: "other",
-      version: "1.2.0",
-    }));
+    // The plugin service refuses another plugin before it publishes it.
+    context.installPluginPackage.mockImplementation(async () => {
+      throw new PluginHostError("manifest_mismatch");
+    });
 
     const response = await context.post(
       context.platformSession,
-      "/v1/marketplace/listings/notes/install"
+      "/v1/marketplace/listings/notes/install",
+      pin
     );
 
     expect(response.status).toBe(502);
@@ -122,7 +133,8 @@ describe("marketplace plugin installs", () => {
 
       const response = await context.post(
         context.platformSession,
-        "/v1/marketplace/listings/notes/install"
+        "/v1/marketplace/listings/notes/install",
+        pin
       );
 
       expect(response.status).toBe(422);
