@@ -6,8 +6,10 @@ import type {
   AcpAgentConfig,
   AgentQuestionnaire,
   ChatMessage,
+  CodeAgentSelection,
 } from "@nakama/core";
 import {
+  CODING_AGENT_IDS,
   decryptCredential,
   derivePluginToolName,
   encryptCredential,
@@ -232,6 +234,7 @@ interface SessionRow {
   branch_message_index: number | null;
   channel: string;
   closed_at?: string | null;
+  coding_agent?: string | null;
   coding_workspace_root?: string | null;
   created_at: string;
   id: string;
@@ -1624,8 +1627,8 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
 
   // org_id follows the profile's org. The profile move path keeps it in sync.
   const upsertSessionStmt = db.prepare(`
-    INSERT INTO sessions (id, profile_id, channel, created_at, updated_at, app_user_id, user_id, model, org_id, pinned, parent_session_id, branch_message_index, thinking_effort, coding_workspace_root, title)
-    VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO sessions (id, profile_id, channel, created_at, updated_at, app_user_id, user_id, model, org_id, pinned, parent_session_id, branch_message_index, thinking_effort, coding_workspace_root, coding_agent, title)
+    VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       profile_id = excluded.profile_id,
       channel = excluded.channel,
@@ -1860,6 +1863,7 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
         AND s.channel IN (SELECT value FROM json_each(?2))
         AND (?8 IS NULL OR s.id = ?8)
         AND (?13 IS NULL OR s.coding_workspace_root = ?13)
+        AND (?14 = 0 OR s.coding_agent IS NULL)
         AND (
           ?10 IS NULL
           OR s.user_id = ?10
@@ -7023,7 +7027,8 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
           userId ?? null,
           JSON.stringify(sharedChannels ?? []),
           userId ?? null,
-          codingWorkspaceRoot ?? null
+          codingWorkspaceRoot ?? null,
+          Number(options.excludeCodingAgents === true)
         )
         .map((row) => toSessionSummaryRecord(row));
     },
@@ -7750,6 +7755,7 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
         record.branchMessageIndex ?? null,
         record.thinkingEffort ?? null,
         record.codingWorkspaceRoot ?? null,
+        record.codingAgent ? JSON.stringify(record.codingAgent) : null,
         record.title ?? null
       );
     },
@@ -8182,6 +8188,48 @@ function isAgentQuestion(
   );
 }
 
+function parseCodingAgent(
+  raw: string | null | undefined
+): StoredSessionRecord["codingAgent"] {
+  if (raw === null || raw === undefined) {
+    return null;
+  }
+
+  let parsed: unknown;
+
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return "invalid";
+  }
+
+  if (!isJsonRecord(parsed)) {
+    return "invalid";
+  }
+
+  const { agent, effort, modelId, ...rest } = parsed;
+  const known = CODING_AGENT_IDS.find((id) => id === agent);
+
+  const valid =
+    known &&
+    isJsonString(modelId) &&
+    modelId !== "" &&
+    (effort === undefined || (isJsonString(effort) && effort !== "")) &&
+    Object.keys(rest).length === 0;
+
+  if (!valid) {
+    return "invalid";
+  }
+
+  const selection: CodeAgentSelection = { agent: known, modelId };
+
+  if (effort !== undefined) {
+    selection.effort = effort;
+  }
+
+  return selection;
+}
+
 function parseAgentTodos(
   raw: string | null | undefined
 ): StoredSessionRecord["agentTodos"] {
@@ -8257,6 +8305,7 @@ function toSessionRecord(row: SessionRow): StoredSessionRecord {
     branchMessageIndex: row.branch_message_index,
     channel: row.channel,
     closedAt: row.closed_at ?? null,
+    codingAgent: parseCodingAgent(row.coding_agent),
     codingWorkspaceRoot: row.coding_workspace_root ?? null,
     createdAt: row.created_at,
     id: row.id,
