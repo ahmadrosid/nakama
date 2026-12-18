@@ -308,13 +308,6 @@ async function openSession(
     throw new Error(STOPPED_BEFORE_START);
   }
 
-  // The project or model can be removed while the chat loads its history.
-  // Recheck on every attempt, with the start registered for cancellation.
-  if (options.checkCodeAccess) {
-    await options.checkCodeAccess();
-    token.signal.throwIfAborted();
-  }
-
   const live = await getOrStartProcess(options, token);
   let deadline: ReturnType<typeof setTimeout> | undefined;
 
@@ -472,34 +465,45 @@ async function getOrStartProcess(
   token: AbortController
 ): Promise<LiveSession> {
   const existing = liveSessions.get(options.sessionKey);
+  const reuse = existing && sameAgent(existing, options);
 
-  if (existing && sameAgent(existing, options)) {
-    if (existing.cwdId === null || existing.cwdId === folderId(options.cwd)) {
-      return existing;
-    }
-
-    // Another folder took the project's path: the agent works in the old one.
-    stopLive(existing);
-    throw new NakamaApiError(PROJECT_GONE, 409);
-  }
-
-  if (existing) {
+  if (existing && !reuse) {
     // Not stopAcpSession: that would cancel this start too.
     stopLive(existing);
   }
 
-  if (options.codeChoice) {
+  if (options.codeChoice && !reuse) {
     await makeRoomForCodeAgent(options.sessionKey);
     token.signal.throwIfAborted();
   }
 
-  const editRoot = options.codeChoice ? options.cwd : realpathSync(options.cwd);
+  // History loading and idle eviction can both outlive project or model access.
+  // Check after both waits and keep the same directory through the check.
   const cwdId = options.codeChoice ? folderId(options.cwd) : null;
 
-  if (options.codeChoice && !cwdId) {
+  if (options.checkCodeAccess) {
+    await options.checkCodeAccess();
+    token.signal.throwIfAborted();
+  }
+
+  if (
+    options.codeChoice &&
+    (!cwdId ||
+      cwdId !== folderId(options.cwd) ||
+      (reuse && existing.cwdId !== cwdId))
+  ) {
+    if (reuse) {
+      stopLive(existing);
+    }
+
     throw new NakamaApiError(PROJECT_GONE, 409);
   }
 
+  if (reuse) {
+    return existing;
+  }
+
+  const editRoot = options.codeChoice ? options.cwd : realpathSync(options.cwd);
   const route: LiveSession["route"] = { key: options.sessionKey, mapper: null };
 
   const process = await startAcpAgentProcess(

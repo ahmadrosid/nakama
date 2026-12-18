@@ -20,6 +20,7 @@ import {
 } from "@nakama/core";
 import { createInMemoryDatabaseAdapter } from "@nakama/db";
 import { z } from "zod";
+import { stopAllAcpSessions } from "../../providers/acp/acp-provider";
 import { AgentService } from "../../services/agent-service";
 import { CodeTerminalService } from "../../services/code-terminals";
 import { removeTestDir } from "../../test-config-dir";
@@ -388,7 +389,9 @@ export function useCodingAgentTestEnv() {
     process.env.FAKE_ACP_LOG = agentLog;
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    await stopAllAcpSessions();
+
     for (const entry of logEntries()) {
       const pid = pidOf(entry);
 
