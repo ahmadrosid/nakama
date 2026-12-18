@@ -17,11 +17,7 @@ import { AttachmentDetailPanel } from "@/components/chat/attachment-detail-panel
 import { ThinkingState } from "@/components/chat/ThinkingState";
 import { GroupFileViewer } from "@/components/chat/workspace-file-preview";
 import { ProfileAvatar } from "@/components/ProfileAvatar";
-import {
-  type ArtifactTypeFilter,
-  artifactMatchesTypeFilter,
-  availableArtifactTypeFilters,
-} from "@/components/soul-tools/artifacts-tab-filters";
+import type { ArtifactTypeFilter } from "@/components/soul-tools/artifacts-tab-filters";
 import { useGroupConversation } from "@/hooks/use-agent-groups";
 import { shortenSharedPaths } from "@/lib/agent-group-panels";
 import { inferArtifactMimeType } from "@/lib/chat-artifacts";
@@ -29,7 +25,6 @@ import { client, formatError } from "@/lib/client";
 import {
   type FilesViewMode,
   getStoredFilesViewMode,
-  setStoredFilesViewMode,
 } from "@/lib/files-page.shared";
 import { queryKeys } from "@/lib/query-keys";
 import { ArtifactFolderBreadcrumb } from "@/pages/files/files-artifact-folder-breadcrumb";
@@ -39,8 +34,10 @@ import {
   FileEntriesLayout,
   FileEntry,
 } from "@/pages/files/files-artifact-list-view";
-import { FilesSearchRow } from "@/pages/files/files-search-row";
-import { FilesToolbar } from "@/pages/files/files-toolbar";
+import {
+  filterWorkspaceEntries,
+  WorkspaceFilesToolbar,
+} from "@/pages/files/files-search-row";
 
 /** A thread is with one agent, so nobody is @mentioned in it. */
 const NO_ROSTER = groupRoster({ handles: {}, memberIds: [] }, []);
@@ -356,17 +353,10 @@ function GroupFilesList({
     refetchInterval: 4000,
   });
 
-  const typeOptions = availableArtifactTypeFilters(
-    (data?.entries ?? []).filter((entry) => entry.kind !== "directory")
-  );
-
-  const entries = (data?.entries ?? []).filter(
-    (entry) =>
-      artifactBasename(entry.filename)
-        .toLowerCase()
-        .includes(search.trim().toLowerCase()) &&
-      (entry.kind === "directory" ||
-        artifactMatchesTypeFilter(entry, typeFilter))
+  const { entries, typeOptions } = filterWorkspaceEntries(
+    data?.entries ?? [],
+    search,
+    typeFilter
   );
 
   function openFolder(next: string) {
@@ -376,25 +366,17 @@ function GroupFilesList({
 
   return (
     <div className="no-scrollbar flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-4">
-      <FilesToolbar
+      <WorkspaceFilesToolbar
         isFetching={isFetching}
         onRefresh={() => void refetch()}
-        onViewModeChange={(mode) => {
-          setViewMode(mode);
-          setStoredFilesViewMode(mode);
-        }}
-        showViewModeToggle
+        onSearchChange={setSearch}
+        onTypeFilterChange={setTypeFilter}
+        onViewModeChange={setViewMode}
+        search={search}
+        typeFilter={typeFilter}
+        typeOptions={typeOptions}
         viewMode={viewMode}
-      >
-        <FilesSearchRow
-          onSearchQueryChange={setSearch}
-          onTypeFilterChange={setTypeFilter}
-          searchLabel="Search current folder"
-          searchQuery={search}
-          typeFilter={typeFilter}
-          typeOptions={typeOptions}
-        />
-      </FilesToolbar>
+      />
       <ArtifactFolderBreadcrumb onNavigate={openFolder} prefix={folder} />
       {error ? (
         <p className="text-destructive text-sm">{formatError(error)}</p>
