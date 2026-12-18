@@ -189,6 +189,7 @@ try {
     client = new NakamaClient({
       authToken: (await loadLocalAuthToken("cli@nakama.internal")) ?? undefined,
       baseUrl: serverUrl,
+      reloadAuthToken: loadLocalAuthToken,
     });
   }
 
