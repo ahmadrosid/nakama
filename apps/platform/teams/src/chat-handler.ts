@@ -162,26 +162,13 @@ export function createTeamsChatHandler(deps: TeamsChatHandlerDeps) {
         ...existing,
         updatedAt: new Date().toISOString(),
       });
-
-      const hot = sessionStore.getHotSession<RemoteChatSession>(sessionKey);
-
-      if (hot) {
-        return hot;
-      }
-
-      const session = scoped.createChatSession(existing.sessionId, "teams");
-
-      try {
-        await session.getMessages();
-        sessionStore.setHotSession(sessionKey, session);
-
-        return session;
-      } catch {
-        // The server no longer has it; fall through and start a new one.
-      }
     }
 
-    return createAndBindSession(scoped, sessionKey);
+    const reopened = await sessionStore.reopen(sessionKey, (sessionId) =>
+      scoped.createChatSession(sessionId, "teams")
+    );
+
+    return reopened ?? createAndBindSession(scoped, sessionKey);
   }
 
   async function createAndBindSession(

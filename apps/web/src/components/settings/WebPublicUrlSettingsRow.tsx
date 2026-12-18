@@ -2,6 +2,7 @@ import { Button } from "@nakama/ui/button";
 import { Input } from "@nakama/ui/input";
 import { Spinner } from "@nakama/ui/spinner";
 import { useEffect, useState } from "react";
+import { useSavedHint } from "@/components/settings/settings-model-tile";
 import {
   useSaveWebPublicUrl,
   useWebPublicUrlSettings,
@@ -60,7 +61,7 @@ export function WebPublicUrlSettingsRow() {
   const { data, isLoading } = useWebPublicUrlSettings();
   const saveMutation = useSaveWebPublicUrl();
   const [value, setValue] = useState("");
-  const [savedHint, setSavedHint] = useState<string | null>(null);
+  const [savedHint, setSavedHint] = useSavedHint();
   const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -68,16 +69,6 @@ export function WebPublicUrlSettingsRow() {
       setValue(data.webPublicUrl);
     }
   }, [data?.webPublicUrl]);
-
-  useEffect(() => {
-    if (!savedHint) {
-      return;
-    }
-
-    const timeout = window.setTimeout(() => setSavedHint(null), 2500);
-
-    return () => window.clearTimeout(timeout);
-  }, [savedHint]);
 
   const handleSave = () => {
     setFormError(null);

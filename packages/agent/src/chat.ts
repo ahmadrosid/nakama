@@ -1225,78 +1225,7 @@ async function executeToolCalls(
     };
   };
 
-  if (canRunToolCallsInParallel(tools, toolCalls)) {
-    const results = await Promise.allSettled(
-      toolCalls.map(async (call) => {
-        const toolStartedAt = Date.now();
-        handlers?.onToolStart?.({
-          input: call.arguments,
-          tool: call.name,
-          toolCallId: call.id,
-          toolGroupId,
-        });
-
-        const { result, attachments, images } = await prepareVisualToolResult(
-          await executeToolCall(tools, call, contextForCall(call)),
-          preprocessUserContent
-        );
-
-        const toolCompletedAt = Date.now();
-
-        handlers?.onToolEnd?.({
-          images,
-          result,
-          tool: call.name,
-          toolCallId: call.id,
-          toolGroupId,
-        });
-
-        return { attachments, call, result, toolCompletedAt, toolStartedAt };
-      })
-    );
-
-    for (const result of results) {
-      if (result.status === "rejected") {
-        continue;
-      }
-
-      const entry = result.value;
-
-      const message: ChatMessage = {
-        content: JSON.stringify(entry.result),
-        name: entry.call.name,
-        role: "tool",
-        toolCallId: entry.call.id,
-        toolCompletedAt: entry.toolCompletedAt,
-        toolGroupId,
-        toolStartedAt: entry.toolStartedAt,
-      };
-
-      if (entry.attachments) {
-        message.attachments = entry.attachments;
-      }
-
-      history.push(message);
-    }
-
-    const failed = results.find((result) => result.status === "rejected");
-
-    if (failed?.status === "rejected") {
-      throw failed.reason;
-    }
-
-    return results.some(
-      (entry) =>
-        entry.status === "fulfilled" &&
-        entry.value.call.name === "ask_user_question" &&
-        QuestionnaireToolResultSchema.safeParse(entry.value.result).success
-    );
-  }
-
-  let waitingForAnswers = false;
-
-  for (const call of toolCalls) {
-    toolContext.signal?.throwIfAborted();
+  const runCall = async (call: ToolCall) => {
     const toolStartedAt = Date.now();
     handlers?.onToolStart?.({
       input: call.arguments,
@@ -1334,12 +1263,41 @@ async function executeToolCalls(
       message.attachments = attachments;
     }
 
+    const waitsForAnswers =
+      call.name === "ask_user_question" &&
+      QuestionnaireToolResultSchema.safeParse(result).success;
+
+    return { message, waitsForAnswers };
+  };
+
+  if (canRunToolCallsInParallel(tools, toolCalls)) {
+    const results = await Promise.allSettled(toolCalls.map(runCall));
+
+    for (const result of results) {
+      if (result.status === "fulfilled") {
+        history.push(result.value.message);
+      }
+    }
+
+    const failed = results.find((result) => result.status === "rejected");
+
+    if (failed?.status === "rejected") {
+      throw failed.reason;
+    }
+
+    return results.some(
+      (entry) => entry.status === "fulfilled" && entry.value.waitsForAnswers
+    );
+  }
+
+  let waitingForAnswers = false;
+
+  for (const call of toolCalls) {
+    toolContext.signal?.throwIfAborted();
+    const { message, waitsForAnswers } = await runCall(call);
     history.push(message);
 
-    if (
-      call.name === "ask_user_question" &&
-      QuestionnaireToolResultSchema.safeParse(result).success
-    ) {
+    if (waitsForAnswers) {
       waitingForAnswers = true;
     }
   }

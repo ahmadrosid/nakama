@@ -453,6 +453,8 @@ export interface ListCodePullRequestsParams {
 export interface CodePullRequestsResponse {
   counts: { closed: number; merged: number; open: number };
   endCursor: string | null;
+  /** Where `gh` is on this computer. Set only when `status` is "signed-out". */
+  ghPath?: string;
   page: number;
   pageSize: number;
   pullRequests: CodePullRequest[];

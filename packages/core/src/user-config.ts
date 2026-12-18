@@ -38,6 +38,7 @@ import {
   parseOllamaHostMode,
   resolveOllamaHostMode,
 } from "./ollama-provider-config";
+import { BUILTIN_PROVIDER_LABELS } from "./provider-label";
 import {
   apiKeyEnvVarForProvider,
   parseProviderName,
@@ -117,42 +118,8 @@ export const DEFAULT_THINKING_EFFORT: ThinkingEffort = "medium";
 const PROVIDER_SECTION_PREFIX = "provider.";
 
 const PROVIDER_TYPE_LABELS: Record<UserProviderName, string> = {
-  anthropic: "Anthropic",
-  api_route: "API Route",
-  cerebras: "Cerebras",
-  chatgpt: "ChatGPT (Plus/Pro)",
-  cheaper_inference: "Cheaper Inference",
-  cloudflare: "Cloudflare Worker AI",
-  command_code: "Command Code",
-  deepseek: "DeepSeek",
-  doubao: "Doubao (Volcengine)",
-  fireworks: "Fireworks",
-  gemini: "Gemini",
-  groq: "Groq",
-  meta: "Meta Model API",
-  minimax: "MiniMax",
-  minimax_cn: "MiniMax (CN)",
-  mistral: "Mistral",
-  moonshot: "Moonshot Kimi",
-  moonshot_cn: "Moonshot Kimi (CN)",
-  nakama_cloud: "Nakama Cloud",
-  netra: "Netra Runtime",
-  ollama: "Ollama",
-  openai: "OpenAI",
+  ...BUILTIN_PROVIDER_LABELS,
   openai_compatible: "Custom",
-  opencode_go: "OpenCode Go",
-  openrouter: "OpenRouter",
-  perplexity: "Perplexity Sonar",
-  qwen: "Qwen (DashScope)",
-  qwen_cn: "Qwen (DashScope CN)",
-  standardcompute: "Standard Compute",
-  together: "Together AI",
-  vercel_ai_gateway: "Vercel AI Gateway",
-  xai: "xAI Grok",
-  xai_oauth: "Grok (SuperGrok / Premium+)",
-  xiaomi: "Xiaomi MiMo",
-  zhipu: "GLM (Z.ai)",
-  zhipu_cn: "GLM (CN)",
 };
 
 export function createProviderInstanceId(): string {

@@ -344,6 +344,55 @@ function refuseAttachmentPath(
   }
 }
 
+/** The checks every file tool that writes or deletes runs on its target. */
+function refuseProtectedFileWrite(
+  context: ToolContext,
+  resolvedPath: string,
+  options: FileToolRunOptions
+): void {
+  refuseAttachmentPath(context, resolvedPath, options);
+  refuseProfileSkillMarkdownWrite(context, resolvedPath);
+  refuseMemoryFileWrite(
+    context,
+    resolvedPath,
+    fileToolWorkspaceRoot(context, options)
+  );
+  refuseSkillLocalToolFileWrite(resolvedPath);
+}
+
+/** Refuses a blocked file name, a missing or non-regular file, and a file over `maxBytes`. */
+async function assertReadableFile(
+  filePath: string,
+  maxBytes: number,
+  verb: "Editing" | "Reading"
+): Promise<void> {
+  if (BLOCKED_READ_BASENAMES.includes(path.basename(filePath).toLowerCase())) {
+    throw new PathGuardError(
+      `${verb} ${path.basename(filePath)} is not allowed`,
+      "SPECIAL_FILE"
+    );
+  }
+
+  let fileStat;
+
+  try {
+    fileStat = await stat(filePath);
+  } catch {
+    throw new Error(`File not found: ${filePath}`);
+  }
+
+  if (!fileStat.isFile()) {
+    throw new Error(`Path is not a file: ${filePath}`);
+  }
+
+  if (fileStat.size > maxBytes) {
+    throw new PathGuardError(
+      `File content exceeds max ${maxBytes} bytes (got ${fileStat.size})`,
+      "TOO_LARGE"
+    );
+  }
+}
+
 function buildFileGuardOptions(
   context: ToolContext,
   options: FileToolRunOptions = {}
@@ -423,15 +472,7 @@ export async function runWriteFile(
     cwd: artifactRoot,
   });
 
-  refuseAttachmentPath(context, guarded.resolved, options);
-
-  refuseProfileSkillMarkdownWrite(context, guarded.resolved);
-  refuseMemoryFileWrite(
-    context,
-    guarded.resolved,
-    fileToolWorkspaceRoot(context, options)
-  );
-  refuseSkillLocalToolFileWrite(guarded.resolved);
+  refuseProtectedFileWrite(context, guarded.resolved, options);
   const workspaceRoot = artifactRoot;
   let filePath = guarded.resolved;
   const normalizedPath = normalizeArtifactPath(parsed.path);
@@ -511,15 +552,7 @@ export async function runWriteDocx(
     cwd: fileToolWorkspaceRoot(context, options),
   });
 
-  refuseAttachmentPath(context, guarded.resolved, options);
-
-  refuseProfileSkillMarkdownWrite(context, guarded.resolved);
-  refuseMemoryFileWrite(
-    context,
-    guarded.resolved,
-    fileToolWorkspaceRoot(context, options)
-  );
-  refuseSkillLocalToolFileWrite(guarded.resolved);
+  refuseProtectedFileWrite(context, guarded.resolved, options);
 
   // Same rule as write_file: never silently overwrite an existing artifact.
   const filePath = isArtifactPath(parsed.path)
@@ -558,15 +591,7 @@ export async function runDeleteFile(
     guardOptions
   );
 
-  refuseAttachmentPath(context, guarded.resolved, options);
-
-  refuseProfileSkillMarkdownWrite(context, guarded.resolved);
-  refuseMemoryFileWrite(
-    context,
-    guarded.resolved,
-    fileToolWorkspaceRoot(context, options)
-  );
-  refuseSkillLocalToolFileWrite(guarded.resolved);
+  refuseProtectedFileWrite(context, guarded.resolved, options);
 
   // Same rule as write_file: without it a model blocked from overwriting an
   // artifact deletes it and saves a new one under the old name, losing the original.
@@ -618,15 +643,7 @@ export async function runEditFile(
     guardOptions
   );
 
-  refuseAttachmentPath(context, guarded.resolved, options);
-
-  refuseProfileSkillMarkdownWrite(context, guarded.resolved);
-  refuseMemoryFileWrite(
-    context,
-    guarded.resolved,
-    fileToolWorkspaceRoot(context, options)
-  );
-  refuseSkillLocalToolFileWrite(guarded.resolved);
+  refuseProtectedFileWrite(context, guarded.resolved, options);
   const filePath = guarded.resolved;
 
   const maxBytes = Math.min(
@@ -634,31 +651,7 @@ export async function runEditFile(
     fileSizeLimit(filePath, guardOptions)
   );
 
-  if (BLOCKED_READ_BASENAMES.includes(path.basename(filePath).toLowerCase())) {
-    throw new PathGuardError(
-      `Editing ${path.basename(filePath)} is not allowed`,
-      "SPECIAL_FILE"
-    );
-  }
-
-  let fileStat;
-
-  try {
-    fileStat = await stat(filePath);
-  } catch {
-    throw new Error(`File not found: ${filePath}`);
-  }
-
-  if (!fileStat.isFile()) {
-    throw new Error(`Path is not a file: ${filePath}`);
-  }
-
-  if (fileStat.size > maxBytes) {
-    throw new PathGuardError(
-      `File content exceeds max ${maxBytes} bytes (got ${fileStat.size})`,
-      "TOO_LARGE"
-    );
-  }
+  await assertReadableFile(filePath, maxBytes, "Editing");
 
   let rawBuffer = await readFile(filePath);
 
@@ -1118,33 +1111,7 @@ export async function runReadFile(
     refuseAttachmentPath(context, filePath, options);
     maxBytes = Math.min(maxBytes, fileSizeLimit(filePath, guardOptions));
 
-    if (
-      BLOCKED_READ_BASENAMES.includes(path.basename(filePath).toLowerCase())
-    ) {
-      throw new PathGuardError(
-        `Reading ${path.basename(filePath)} is not allowed`,
-        "SPECIAL_FILE"
-      );
-    }
-
-    let fileStat;
-
-    try {
-      fileStat = await stat(filePath);
-    } catch {
-      throw new Error(`File not found: ${filePath}`);
-    }
-
-    if (!fileStat.isFile()) {
-      throw new Error(`Path is not a file: ${filePath}`);
-    }
-
-    if (fileStat.size > maxBytes) {
-      throw new PathGuardError(
-        `File content exceeds max ${maxBytes} bytes (got ${fileStat.size})`,
-        "TOO_LARGE"
-      );
-    }
+    await assertReadableFile(filePath, maxBytes, "Reading");
 
     bytes = await readFile(filePath);
     contentPath = filePath;

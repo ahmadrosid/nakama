@@ -13,7 +13,7 @@ import {
   NakamaApiError,
   writeTextFile,
 } from "@nakama/core";
-import { getToolExecutionEnv } from "../../lib/ensure-process-path";
+import { getPathKey, getToolExecutionEnv } from "../../lib/ensure-process-path";
 import {
   requireActiveOrgIdFromContext,
   requireOrgAdminFromContext,
@@ -73,6 +73,11 @@ const repositoriesSchema = z.array(
     pushed_at: z.string().nullable(),
   })
 );
+
+/** Where `gh` is on the PATH that `runGh` uses, or null when it is not found. */
+export function findGh() {
+  return Bun.which("gh", { PATH: getToolExecutionEnv()[getPathKey()] ?? "" });
+}
 
 /** `failure` is the message a member sees when `gh` fails for another reason. */
 export function runGh(args: string[], failure: string, signal?: AbortSignal) {

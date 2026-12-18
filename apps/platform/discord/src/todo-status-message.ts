@@ -1,6 +1,7 @@
+import type { AgentTodoRunState } from "@nakama/core/agent-todo";
 import type { AgentTodo } from "@nakama/core/contract";
 import { DiscordEditableMessage } from "./editable-message";
-import { type DiscordTodoRunState, renderDiscordTodoStatus } from "./format";
+import { renderDiscordTodoStatus } from "./format";
 import type { DiscordMessenger } from "./messenger";
 
 export class DiscordTodoStatusMessage {
@@ -34,7 +35,7 @@ export class DiscordTodoStatusMessage {
     await this.renderTerminal("failed");
   }
 
-  private async renderTerminal(state: DiscordTodoRunState): Promise<void> {
+  private async renderTerminal(state: AgentTodoRunState): Promise<void> {
     if (this.lastTodos.length === 0) {
       return;
     }
