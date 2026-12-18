@@ -30,6 +30,7 @@ import { canAccessOrganizationPage } from "@/lib/navigation";
 import { ArtifactFolderBreadcrumb } from "@/pages/files/files-artifact-folder-breadcrumb";
 import {
   artifactBasename,
+  filterWorkspaceEntries,
   listArtifactsInFolder,
   normalizeArtifactFolderPrefix,
 } from "@/pages/files/files-artifact-folders";
@@ -44,7 +45,6 @@ import {
 } from "@/pages/files/files-delete-dialog";
 import {
   FilesSearchRow,
-  filterWorkspaceEntries,
   WorkspaceFilesToolbar,
 } from "@/pages/files/files-search-row";
 import { FilePinsContext } from "@/pages/files/files-shared";

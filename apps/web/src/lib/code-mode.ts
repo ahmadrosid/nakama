@@ -1,4 +1,5 @@
 import type { AgentChannel } from "@nakama/core";
+import type { SessionSummary } from "@nakama/core/contract";
 import { useEffect, useEffectEvent, useSyncExternalStore } from "react";
 
 type AppMode = "agent" | "code";
@@ -306,4 +307,8 @@ export function planComposerProps({
         : placeholder,
     planMode: canPlan && planMode,
   };
+}
+
+export function codeSessionTitle(session: SessionSummary) {
+  return session.title || session.preview || "New session";
 }
