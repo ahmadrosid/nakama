@@ -8,7 +8,6 @@ import {
 } from "@nakama/core/browser-session-cookies";
 import type { AuthUserResponse } from "@nakama/core/contract";
 import { withDisabledFetchIdle } from "@nakama/core/fetch-idle";
-import { loadLocalAuthToken } from "@nakama/core/local-auth";
 import { resolveServerUrl } from "@nakama/core/runtime";
 import { readCookie } from "./browser";
 import { createApiError, isMutatingMethod } from "./client-helpers";
@@ -79,8 +78,8 @@ export class NakamaClientCore {
         this.authToken &&
         (retried || path !== "/v1/auth/local-token/rotate")
       ) {
-        if (!retried) {
-          const freshToken = await loadLocalAuthToken();
+        if (!retried && this.reloadAuthToken) {
+          const freshToken = await this.reloadAuthToken();
 
           if (freshToken && freshToken !== this.authToken) {
             this.authToken = freshToken;
@@ -108,20 +107,14 @@ export class NakamaClientCore {
   }
 
   protected fetchStream(path: string, init: RequestInit): Promise<Response> {
-    return this.fetchRaw(
-      path,
-      withDisabledFetchIdle(init),
-      this.reloadAuthToken ?? null
-    );
+    return this.fetchRaw(path, withDisabledFetchIdle(init));
   }
 
   protected async fetchRaw(
     path: string,
-    init?: RequestInit,
-    reloadAuthToken: NonNullable<
-      NakamaClientOptions["reloadAuthToken"]
-    > | null = loadLocalAuthToken
+    init?: RequestInit
   ): Promise<Response> {
+    const { reloadAuthToken } = this;
     const sentToken = this.authToken;
     const method = (init?.method ?? "GET").toUpperCase();
 

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getUserConfigDir, NakamaApiError, saveUserConfig } from "@nakama/core";
 import {
+  loadLocalAuthToken,
   resolveLocalAuthToken,
   rotateLocalAuthToken,
 } from "@nakama/core/local-auth";
@@ -1163,6 +1164,7 @@ test("non-browser clients reload the local auth token once after a 401", async (
 
         return Response.json({ ok: true });
       },
+      reloadAuthToken: loadLocalAuthToken,
     });
 
     await expect(client.health()).resolves.toMatchObject({ ok: true });
@@ -1202,6 +1204,7 @@ test("non-browser clients throw NakamaAuthExpiredError when 401 token is unchang
           headers: { "Content-Type": "application/json" },
           status: 401,
         }),
+      reloadAuthToken: loadLocalAuthToken,
     });
 
     await expect(client.health()).rejects.toBeInstanceOf(
@@ -1209,6 +1212,55 @@ test("non-browser clients throw NakamaAuthExpiredError when 401 token is unchang
     );
   } finally {
     delete process.env.NAKAMA_CONFIG_DIR;
+    await rm(configDir, { force: true, recursive: true });
+  }
+});
+
+test("clients without reloadAuthToken never send the local token after a 401", async () => {
+  const configDir = await mkdtemp(join(tmpdir(), "nakama-client-no-reload-"));
+  const previousConfigDir = process.env.NAKAMA_CONFIG_DIR;
+  const previousEnvToken = process.env.NAKAMA_LOCAL_AUTH_TOKEN;
+  process.env.NAKAMA_CONFIG_DIR = configDir;
+  delete process.env.NAKAMA_LOCAL_AUTH_TOKEN;
+
+  try {
+    const localToken = await resolveLocalAuthToken();
+    const authorizations: Array<string | null> = [];
+
+    const client = new NakamaClient({
+      authToken: "remote-session-token",
+      baseUrl: "https://nakama.example.com",
+      fetch: async (_input, init) => {
+        authorizations.push(new Headers(init?.headers).get("Authorization"));
+
+        return Response.json(
+          { error: "Authentication required" },
+          { status: 401 }
+        );
+      },
+    });
+
+    await expect(client.health()).rejects.toMatchObject({ status: 401 });
+    await expect(client.exportDataResponse()).rejects.toMatchObject({
+      status: 401,
+    });
+
+    expect(localToken).toBeTruthy();
+    expect(authorizations).toEqual([
+      "Bearer remote-session-token",
+      "Bearer remote-session-token",
+    ]);
+  } finally {
+    if (previousConfigDir === undefined) {
+      delete process.env.NAKAMA_CONFIG_DIR;
+    } else {
+      process.env.NAKAMA_CONFIG_DIR = previousConfigDir;
+    }
+
+    if (previousEnvToken !== undefined) {
+      process.env.NAKAMA_LOCAL_AUTH_TOKEN = previousEnvToken;
+    }
+
     await rm(configDir, { force: true, recursive: true });
   }
 });
