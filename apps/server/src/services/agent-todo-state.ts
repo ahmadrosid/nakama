@@ -105,7 +105,14 @@ export class AgentTodoState {
       .map((todo) => todo.id);
 
     if (inProgressIds.length > 1) {
-      const keep = inProgressIds[inProgressIds.length - 1]!;
+      // A merge keeps list order, so the todo this call started is not always last.
+      // A later update in the same call can move that todo off in_progress again.
+      const keep =
+        updates.findLast(
+          (update) =>
+            update.status === "in_progress" && inProgressIds.includes(update.id)
+        )?.id ?? inProgressIds[inProgressIds.length - 1]!;
+
       next = next.map((todo) =>
         todo.status === "in_progress" && todo.id !== keep
           ? { ...todo, status: "pending" as const }
