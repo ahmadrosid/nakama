@@ -1,4 +1,3 @@
-import type { SessionSummary } from "@nakama/core/contract";
 import { cn } from "@nakama/ui/utils";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowTurnBackwardIcon, SourceCodeIcon } from "hugeicons-react";
@@ -7,13 +6,9 @@ import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import { buildChatPath } from "@/lib/chat-history";
 import { client } from "@/lib/client";
-import { isPrimaryKey } from "@/lib/code-mode";
+import { codeSessionTitle, isPrimaryKey } from "@/lib/code-mode";
 import { PAGE_PATHS } from "@/lib/navigation";
 import { queryKeys } from "@/lib/query-keys";
-
-export function codeSessionTitle(session: SessionSummary) {
-  return session.title || session.preview || "New session";
-}
 
 function isSwitchKey(event: KeyboardEvent) {
   return (

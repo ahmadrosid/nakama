@@ -20,7 +20,6 @@ import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useCodeChanges } from "@/components/CodeModeChanges";
 import { CodeModeProjectMenu } from "@/components/CodeModeProjectMenu";
-import { codeSessionTitle } from "@/components/CodeModeSessionSwitcher";
 import {
   RecentChatsDialogs,
   type SessionTarget,
@@ -32,7 +31,7 @@ import {
 import { useLocalStorageFlag } from "@/hooks/use-sidebar-collapsed";
 import { buildChatPath } from "@/lib/chat-history";
 import { client, formatError } from "@/lib/client";
-import { selectCodeProject } from "@/lib/code-mode";
+import { codeSessionTitle, selectCodeProject } from "@/lib/code-mode";
 import { PAGE_PATHS } from "@/lib/navigation";
 import { queryKeys } from "@/lib/query-keys";
 
