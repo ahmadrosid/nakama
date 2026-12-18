@@ -769,6 +769,31 @@ describe("createChatHandler", () => {
     });
   });
 
+  test("splits a long reply without spaces and keeps each emoji whole", async () => {
+    await withTempHome(async (homeDir) => {
+      await writeWhatsAppConfigIni(homeDir, {
+        pairedJid: PAIRED_JID,
+        phoneNumber: "1234567890",
+      });
+
+      // No spaces (like Japanese or Thai), so the 400-char bubble cut is a hard cut.
+      const reply = `a${"😀".repeat(250)}`;
+
+      const { handler: handleMessage, sent } = await createTestHandler(
+        homeDir,
+        undefined,
+        { profiles: defaultProfiles(), reply }
+      );
+
+      await handleMessage({ jid: PAIRED_JID, text: "hello agent" });
+
+      const texts = sent.map((message) => message.text);
+      expect(texts.length).toBeGreaterThan(1);
+      expect(texts.join("")).toBe(reply);
+      expect(texts.some((text) => /[\uD800-\uDFFF]/u.test(text))).toBe(false);
+    });
+  });
+
   test("keeps the sender's number and past sessions for a chat under a hidden id", async () => {
     await withTempHome(async (homeDir) => {
       await writeWhatsAppConfigIni(homeDir, {

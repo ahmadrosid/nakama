@@ -1,4 +1,3 @@
-import type { WorkspaceEntry } from "@nakama/core/contract";
 import { Input } from "@nakama/ui/input";
 import {
   Select,
@@ -11,14 +10,11 @@ import { Search01Icon } from "hugeicons-react";
 import {
   ARTIFACT_TYPE_FILTER_LABELS,
   type ArtifactTypeFilter,
-  artifactMatchesTypeFilter,
-  availableArtifactTypeFilters,
 } from "@/components/soul-tools/artifacts-tab-filters";
 import {
   type FilesViewMode,
   setStoredFilesViewMode,
 } from "@/lib/files-page.shared";
-import { artifactBasename } from "@/pages/files/files-artifact-folders";
 import { FilesToolbar } from "@/pages/files/files-toolbar";
 
 export function FilesSearchRow({
@@ -81,28 +77,6 @@ export function FilesSearchRow({
       </Select>
     </div>
   );
-}
-
-/** A workspace folder's entries that match the search and the type filter. */
-export function filterWorkspaceEntries(
-  all: WorkspaceEntry[],
-  search: string,
-  typeFilter: ArtifactTypeFilter
-) {
-  const typeOptions = availableArtifactTypeFilters(
-    all.filter((entry) => entry.kind !== "directory")
-  );
-
-  const entries = all.filter(
-    (entry) =>
-      artifactBasename(entry.filename)
-        .toLowerCase()
-        .includes(search.trim().toLowerCase()) &&
-      (entry.kind === "directory" ||
-        artifactMatchesTypeFilter(entry, typeFilter))
-  );
-
-  return { entries, typeOptions };
 }
 
 /** Search, type filter, view mode and refresh for one workspace folder. */

@@ -28,16 +28,16 @@ import {
 } from "@/lib/files-page.shared";
 import { queryKeys } from "@/lib/query-keys";
 import { ArtifactFolderBreadcrumb } from "@/pages/files/files-artifact-folder-breadcrumb";
-import { artifactBasename } from "@/pages/files/files-artifact-folders";
+import {
+  artifactBasename,
+  filterWorkspaceEntries,
+} from "@/pages/files/files-artifact-folders";
 import {
   CompactFileEntry,
   FileEntriesLayout,
   FileEntry,
 } from "@/pages/files/files-artifact-list-view";
-import {
-  filterWorkspaceEntries,
-  WorkspaceFilesToolbar,
-} from "@/pages/files/files-search-row";
+import { WorkspaceFilesToolbar } from "@/pages/files/files-search-row";
 
 /** A thread is with one agent, so nobody is @mentioned in it. */
 const NO_ROSTER = groupRoster({ handles: {}, memberIds: [] }, []);
