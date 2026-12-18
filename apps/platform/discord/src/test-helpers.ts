@@ -9,6 +9,7 @@ import {
 import type { ChannelOrgStore } from "@nakama/core/channel-org";
 import {
   createDefaultTestOrgs,
+  createMockClientShareCalls,
   createTestOrgStore as createSharedTestOrgStore,
   withTempHome as withSharedTempHome,
 } from "@nakama/core/channel-test-helpers";
@@ -147,13 +148,7 @@ export function createMockClient(
       return session;
     },
     forOrg: () => client,
-    getModels: async () => ({
-      currentProviderId: null,
-      displayName: null,
-      models: [],
-      provider: null,
-      providers: [],
-    }),
+    ...createMockClientShareCalls(calls),
     getSessionMessages: async () => {
       calls.getSessionMessages += 1;
 
@@ -194,18 +189,6 @@ export function createMockClient(
       }),
     listSessions: async () => ({ sessions: options.sessions ?? [] }),
     listUserOrgs: async () => parseListUserOrgsResponse({ orgs }),
-    publishProfileArtifactShare: async () => {
-      calls.publishProfileArtifactShare += 1;
-
-      return {
-        id: "share_test",
-        refreshed: false,
-        sharePath: "/s/tok_test",
-        shareUrl: "https://app.example/s/tok_test",
-        token: "tok_test",
-        webPublicUrlConfigured: true,
-      };
-    },
     readProfileArtifactContent: async () => {
       calls.readProfileArtifactContent += 1;
 

@@ -6,6 +6,7 @@ import type {
   ProfileChangeSource,
   StoredProfileChangeEvent,
 } from "@nakama/db";
+import { isString } from "./type-guards";
 
 export type ProfileChangeMeta = {
   actorUserId?: string | null;
@@ -213,8 +214,4 @@ export function soulFieldFromFileName(
   }
 
   return soulFieldFromKey(fileName.slice(0, -3).toLowerCase());
-}
-
-function isString<T>(value: T): value is T & string {
-  return Object.prototype.toString.call(value) === "[object String]";
 }

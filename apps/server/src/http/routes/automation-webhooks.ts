@@ -2,6 +2,7 @@ import { createRoute, z } from "@hono/zod-openapi";
 import type { CreateAutomationWebhookSecretResponse } from "@nakama/core";
 import { DatabaseAutomationStore } from "@nakama/db";
 import type { ServerOptions } from "../context";
+import { errorResponses } from "../openapi";
 import {
   requireActiveOrgIdFromContext,
   requireOrgMemberFromContext,
@@ -19,7 +20,6 @@ export function registerAutomationWebhookRoutes(
   options: ServerOptions,
   schemas: {
     automationIdParam: z.ZodObject<{ automationId: z.ZodString }>;
-    errorSchema: z.ZodTypeAny;
   }
 ): void {
   const { agent, automationService, databaseAdapter } = options;
@@ -28,7 +28,7 @@ export function registerAutomationWebhookRoutes(
     ? new DatabaseAutomationStore(databaseAdapter)
     : undefined;
 
-  const { automationIdParam, errorSchema } = schemas;
+  const { automationIdParam } = schemas;
 
   app.openAPIRegistry.registerPath(
     createRoute({
@@ -47,14 +47,7 @@ export function registerAutomationWebhookRoutes(
           },
           description: "New webhook secret, shown only once",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400, 404),
       },
       summary: "Create or rotate an automation webhook secret",
       tags: ["Automations"],
@@ -78,26 +71,7 @@ export function registerAutomationWebhookRoutes(
           },
           description: "Run started",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        401: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        409: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        413: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        415: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400, 401, 409, 413, 415),
       },
       summary:
         "Start an automation from a signed webhook (X-Hub-Signature-256)",

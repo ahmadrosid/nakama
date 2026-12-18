@@ -20,6 +20,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
@@ -48,6 +49,7 @@ import {
   formatSessionChannelLabel,
 } from "@/lib/chat-history";
 import { groupMessagesIntoTurns } from "@/lib/chat-message-turns";
+import { isMacPlatform, isPrimaryKey } from "@/lib/code-mode";
 import { canManageAgent } from "@/lib/profiles";
 
 /** One card of the status panel. The title toggles the body. */
@@ -310,34 +312,87 @@ function ChatStatusArtifactRow({ artifact }: { artifact: ChatArtifactRef }) {
 
 const CHAT_STATUS_PANEL_ID = "chat-status";
 
+function useChatStatusPanel() {
+  const { activeId, hide, show } = useChatAttachmentPanel();
+  const open = activeId === CHAT_STATUS_PANEL_ID;
+
+  const toggle = () => {
+    if (open) {
+      hide(CHAT_STATUS_PANEL_ID);
+
+      return;
+    }
+
+    show({
+      bodyClassName: "flex flex-col gap-2 p-3",
+      content: <ChatStatusBody />,
+      fixedWidth: 340,
+      id: CHAT_STATUS_PANEL_ID,
+      title: "Status",
+    });
+  };
+
+  return { open, toggle };
+}
+
+/** Cmd+Shift+S (Ctrl+Shift+S off a Mac) opens and closes the status panel. */
+export function ChatStatusShortcut() {
+  const { toggle } = useChatStatusPanel();
+
+  const onShortcut = useEffectEvent((event: KeyboardEvent) => {
+    if (
+      event.defaultPrevented ||
+      !isPrimaryKey(event) ||
+      event.altKey ||
+      !event.shiftKey ||
+      // The physical key, so other keyboard layouts work too.
+      event.code !== "KeyS" ||
+      (event.target instanceof Element &&
+        event.target.closest('[role="dialog"], [role="alertdialog"]'))
+    ) {
+      return;
+    }
+
+    // Capture phase, so it works while the terminal has the keys.
+    event.preventDefault();
+    event.stopPropagation();
+
+    // A held key repeats keydown; toggle once per press.
+    if (!event.repeat) {
+      toggle();
+    }
+  });
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => onShortcut(event);
+
+    window.addEventListener("keydown", onKeyDown, true);
+
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, []);
+
+  return null;
+}
+
 /**
  * Opens the chat status in the right side panel: agent, model and channel,
  * context use, MCP servers and files the agent made.
  */
 export function ChatStatusButton() {
-  const { activeId, hide, show } = useChatAttachmentPanel();
-  const open = activeId === CHAT_STATUS_PANEL_ID;
+  const { open, toggle } = useChatStatusPanel();
 
   return (
     <Button
+      aria-keyshortcuts={isMacPlatform() ? "Shift+Meta+S" : "Control+Shift+S"}
       aria-label="Chat status"
       aria-pressed={open}
       className={cn(
         "text-muted-foreground",
         open && "bg-accent text-foreground"
       )}
-      onClick={() =>
-        open
-          ? hide(CHAT_STATUS_PANEL_ID)
-          : show({
-              bodyClassName: "flex flex-col gap-2 p-3",
-              content: <ChatStatusBody />,
-              fixedWidth: 340,
-              id: CHAT_STATUS_PANEL_ID,
-              title: "Status",
-            })
-      }
+      onClick={() => toggle()}
       size="icon-sm"
+      title={`Status (${isMacPlatform() ? "⇧⌘S" : "Ctrl+Shift+S"})`}
       variant="ghost"
     >
       <TaskDaily01Icon aria-hidden className="size-4" />

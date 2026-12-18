@@ -12,6 +12,7 @@ import {
   buildProviderHttpError,
   buildProviderResponseError,
   buildTokenUsage,
+  generateTextSystemPrompt,
 } from "../shared";
 import {
   buildAnthropicThinkingRequest,
@@ -126,11 +127,7 @@ export function createAnthropicProvider(
       );
     },
     generateText(input: GenerateTextInput) {
-      const useJson = (input.format ?? "json") === "json";
-
-      const system = useJson
-        ? `${input.system}\n\nRespond with valid JSON only.`
-        : `${input.system}\n\nReturn only the requested text. No JSON, labels, or markdown fences.`;
+      const system = generateTextSystemPrompt(input);
 
       return withAnthropicError(async () => {
         const message = await client.messages.create(

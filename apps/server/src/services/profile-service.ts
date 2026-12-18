@@ -124,6 +124,7 @@ import {
 import { sessionTurnRegistry } from "./session-turn-registry";
 import { SkillsService, toSkillSummaries } from "./skills-service";
 import { readToolSource } from "./tool-source";
+import { isString } from "./type-guards";
 
 const PROFILE_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/;
 
@@ -2215,8 +2216,4 @@ function validateGeneratedSoulFiles(
       throw new Error(`Soul file content must be a string: ${key}`);
     }
   }
-}
-
-function isString<T>(value: T): value is T & string {
-  return Object.prototype.toString.call(value) === "[object String]";
 }

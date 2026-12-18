@@ -41,6 +41,7 @@ import {
   serverAdvertisesOAuth,
 } from "./mcp-oauth";
 import { withClaimedOAuthState } from "./oauth-callback-claim";
+import { isString } from "./type-guards";
 
 const oauthFlowLock = createChatLock();
 
@@ -1204,8 +1205,4 @@ export function toMcpServerSummaries(
   servers: StoredMcpServerRecord[]
 ): McpServerSummary[] {
   return servers.map((server) => toMcpServerSummary(server));
-}
-
-function isString<T>(value: T): value is T & string {
-  return Object.prototype.toString.call(value) === "[object String]";
 }

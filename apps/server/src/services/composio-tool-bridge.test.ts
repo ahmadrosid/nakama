@@ -57,52 +57,134 @@ describe("composio-tool-bridge", () => {
     }
   });
 
+  type ComposioServiceStub = Parameters<typeof buildComposioToolDefinitions>[3];
+
+  type ToolkitRecord = Awaited<
+    ReturnType<ComposioServiceStub["getAssignedToolkitRecords"]>
+  >[number];
+
+  const SEND_EMAIL_TOOL = {
+    description: "Send an email",
+    inputSchema: { properties: {}, type: "object" },
+    name: "Send Email",
+    slug: "GMAIL_SEND_EMAIL",
+  };
+
+  /** The org's Gmail toolkit assigned to the profile, connected by usr_1. */
+  function gmailRecord({
+    allowedActions = null,
+    cachedTools = [SEND_EMAIL_TOOL],
+    connected = true,
+  }: {
+    allowedActions?: string[] | null;
+    cachedTools?: ToolkitRecord["orgToolkit"]["cachedTools"];
+    connected?: boolean;
+  } = {}): ToolkitRecord {
+    return {
+      allowedActions,
+      orgToolkit: {
+        cachedTools,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        displayName: "Gmail",
+        id: "ctk_1",
+        lastError: null,
+        orgId: "org_1",
+        status: "enabled",
+        toolkitSlug: "gmail",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+      userConnection: connected
+        ? {
+            connectedAccountId: "ca_1",
+            createdAt: "2026-01-01T00:00:00.000Z",
+            id: "cuc_1",
+            lastError: null,
+            oauthStateHash: null,
+            orgId: "org_1",
+            sessionIdEnc: null,
+            status: "connected",
+            toolkitId: "ctk_1",
+            updatedAt: "2026-01-01T00:00:00.000Z",
+            userId: "usr_1",
+          }
+        : null,
+    };
+  }
+
+  const mcpEndpoint: ComposioServiceStub["getProfileSessionEndpoint"] =
+    async () => ({
+      headers: {},
+      sessionId: "sess_1",
+      url: "https://mcp.example.com",
+    });
+
+  function gmailService(
+    getProfileSessionEndpoint: ComposioServiceStub["getProfileSessionEndpoint"] = mcpEndpoint,
+    record: Parameters<typeof gmailRecord>[0] = {}
+  ): ComposioServiceStub {
+    return {
+      async getAssignedToolkitRecords() {
+        return [gmailRecord(record)];
+      },
+      getProfileSessionEndpoint,
+      isAvailable: async () => true,
+    };
+  }
+
+  /**
+   * Builds usr_1's Composio tools for `record` on a manager whose endpoint is
+   * always connected and answers each action call with `callTool`.
+   */
+  function buildConnectedGmailTools(
+    record: Parameters<typeof gmailRecord>[0],
+    callTool: McpClientManager["callHttpEndpointTool"] = async () => ({
+      ok: true,
+    })
+  ) {
+    const manager = new McpClientManager();
+    manager.connectHttpEndpoint = async () => [];
+    manager.isHttpEndpointConnected = () => true;
+    manager.callHttpEndpointTool = callTool;
+
+    return buildComposioToolDefinitions(
+      "org_1",
+      "usr_1",
+      "profile_1",
+      gmailService(mcpEndpoint, record),
+      manager
+    );
+  }
+
+  /** A connect-tools service that assigns Gmail, not yet connected. */
+  function gmailConnectService(
+    connectToolkit: Parameters<
+      typeof buildComposioConnectTools
+    >[3]["connectToolkit"],
+    record: Parameters<typeof gmailRecord>[0] = {
+      cachedTools: [
+        {
+          description: "Send",
+          inputSchema: { properties: {}, type: "object" },
+          name: "Send Email",
+          slug: "GMAIL_SEND_EMAIL",
+        },
+      ],
+      connected: false,
+    }
+  ): Parameters<typeof buildComposioConnectTools>[3] {
+    return {
+      connectToolkit,
+      async getAssignedToolkitRecords() {
+        return [gmailRecord(record)];
+      },
+      isAvailable: async () => true,
+    };
+  }
+
   test("runs the turn without Composio tools when the session cannot open", async () => {
-    const composioService: Parameters<typeof buildComposioToolDefinitions>[3] =
-      {
-        async getAssignedToolkitRecords() {
-          return [
-            {
-              allowedActions: null,
-              orgToolkit: {
-                cachedTools: [
-                  {
-                    description: "Send an email",
-                    inputSchema: { properties: {}, type: "object" },
-                    name: "Send Email",
-                    slug: "GMAIL_SEND_EMAIL",
-                  },
-                ],
-                createdAt: "2026-01-01T00:00:00.000Z",
-                displayName: "Gmail",
-                id: "ctk_1",
-                lastError: null,
-                orgId: "org_1",
-                status: "enabled",
-                toolkitSlug: "gmail",
-                updatedAt: "2026-01-01T00:00:00.000Z",
-              },
-              userConnection: {
-                connectedAccountId: "ca_1",
-                createdAt: "2026-01-01T00:00:00.000Z",
-                id: "cuc_1",
-                lastError: null,
-                oauthStateHash: null,
-                orgId: "org_1",
-                sessionIdEnc: null,
-                status: "connected",
-                toolkitId: "ctk_1",
-                updatedAt: "2026-01-01T00:00:00.000Z",
-                userId: "usr_1",
-              },
-            },
-          ];
-        },
-        async getProfileSessionEndpoint() {
-          throw new Error("Composio is down");
-        },
-        isAvailable: async () => true,
-      };
+    const composioService = gmailService(async () => {
+      throw new Error("Composio is down");
+    });
 
     expect(
       await buildComposioToolDefinitions(
@@ -114,55 +196,6 @@ describe("composio-tool-bridge", () => {
       )
     ).toEqual([]);
   });
-
-  type ComposioServiceStub = Parameters<typeof buildComposioToolDefinitions>[3];
-
-  function gmailService(
-    getProfileSessionEndpoint: ComposioServiceStub["getProfileSessionEndpoint"]
-  ): ComposioServiceStub {
-    return {
-      async getAssignedToolkitRecords() {
-        return [
-          {
-            allowedActions: null,
-            orgToolkit: {
-              cachedTools: [
-                {
-                  description: "Send an email",
-                  inputSchema: { properties: {}, type: "object" },
-                  name: "Send Email",
-                  slug: "GMAIL_SEND_EMAIL",
-                },
-              ],
-              createdAt: "2026-01-01T00:00:00.000Z",
-              displayName: "Gmail",
-              id: "ctk_1",
-              lastError: null,
-              orgId: "org_1",
-              status: "enabled",
-              toolkitSlug: "gmail",
-              updatedAt: "2026-01-01T00:00:00.000Z",
-            },
-            userConnection: {
-              connectedAccountId: "ca_1",
-              createdAt: "2026-01-01T00:00:00.000Z",
-              id: "cuc_1",
-              lastError: null,
-              oauthStateHash: null,
-              orgId: "org_1",
-              sessionIdEnc: null,
-              status: "connected",
-              toolkitId: "ctk_1",
-              updatedAt: "2026-01-01T00:00:00.000Z",
-              userId: "usr_1",
-            },
-          },
-        ];
-      },
-      getProfileSessionEndpoint,
-      isAvailable: async () => true,
-    };
-  }
 
   const sendEmail = { action_slug: "GMAIL_SEND_EMAIL", toolkit_slug: "gmail" };
 
@@ -385,74 +418,17 @@ describe("composio-tool-bridge", () => {
   });
 
   test("exposes search + invoke meta-tools for connected assignments", async () => {
-    const composioService: Parameters<typeof buildComposioToolDefinitions>[3] =
-      {
-        async getAssignedToolkitRecords() {
-          return [
-            {
-              allowedActions: null,
-              orgToolkit: {
-                cachedTools: [
-                  {
-                    description: "Send an email",
-                    inputSchema: { properties: {}, type: "object" },
-                    name: "Send Email",
-                    slug: "GMAIL_SEND_EMAIL",
-                  },
-                  {
-                    description: "Manage",
-                    inputSchema: { properties: {}, type: "object" },
-                    name: "Manage",
-                    slug: "COMPOSIO_MANAGE_CONNECTIONS",
-                  },
-                ],
-                createdAt: "2026-01-01T00:00:00.000Z",
-                displayName: "Gmail",
-                id: "ctk_1",
-                lastError: null,
-                orgId: "org_1",
-                status: "enabled",
-                toolkitSlug: "gmail",
-                updatedAt: "2026-01-01T00:00:00.000Z",
-              },
-              userConnection: {
-                connectedAccountId: "ca_1",
-                createdAt: "2026-01-01T00:00:00.000Z",
-                id: "cuc_1",
-                lastError: null,
-                oauthStateHash: null,
-                orgId: "org_1",
-                sessionIdEnc: null,
-                status: "connected",
-                toolkitId: "ctk_1",
-                updatedAt: "2026-01-01T00:00:00.000Z",
-                userId: "usr_1",
-              },
-            },
-          ];
+    const tools = await buildConnectedGmailTools({
+      cachedTools: [
+        SEND_EMAIL_TOOL,
+        {
+          description: "Manage",
+          inputSchema: { properties: {}, type: "object" },
+          name: "Manage",
+          slug: "COMPOSIO_MANAGE_CONNECTIONS",
         },
-        async getProfileSessionEndpoint() {
-          return {
-            headers: {},
-            sessionId: "sess_1",
-            url: "https://mcp.example.com",
-          };
-        },
-        isAvailable: async () => true,
-      };
-
-    const manager = new McpClientManager();
-    manager.connectHttpEndpoint = async () => [];
-    manager.isHttpEndpointConnected = () => true;
-    manager.callHttpEndpointTool = async () => ({ ok: true });
-
-    const tools = await buildComposioToolDefinitions(
-      "org_1",
-      "usr_1",
-      "profile_1",
-      composioService,
-      manager
-    );
+      ],
+    });
 
     expect(tools.map((tool) => tool.name)).toEqual([
       "composio__search_actions",
@@ -471,74 +447,22 @@ describe("composio-tool-bridge", () => {
   });
 
   test("search returns all actions for empty query and filters by toolkit_slug", async () => {
-    const composioService: Parameters<typeof buildComposioToolDefinitions>[3] =
-      {
-        async getAssignedToolkitRecords() {
-          return [
-            {
-              allowedActions: null,
-              orgToolkit: {
-                cachedTools: [
-                  {
-                    description: "send",
-                    inputSchema: {},
-                    name: "Send",
-                    slug: "GMAIL_SEND_EMAIL",
-                  },
-                  {
-                    description: "fetch",
-                    inputSchema: {},
-                    name: "Fetch",
-                    slug: "GMAIL_FETCH_EMAILS",
-                  },
-                ],
-                createdAt: "2026-01-01T00:00:00.000Z",
-                displayName: "Gmail",
-                id: "ctk_1",
-                lastError: null,
-                orgId: "org_1",
-                status: "enabled",
-                toolkitSlug: "gmail",
-                updatedAt: "2026-01-01T00:00:00.000Z",
-              },
-              userConnection: {
-                connectedAccountId: "ca_1",
-                createdAt: "2026-01-01T00:00:00.000Z",
-                id: "cuc_1",
-                lastError: null,
-                oauthStateHash: null,
-                orgId: "org_1",
-                sessionIdEnc: null,
-                status: "connected",
-                toolkitId: "ctk_1",
-                updatedAt: "2026-01-01T00:00:00.000Z",
-                userId: "usr_1",
-              },
-            },
-          ];
+    const tools = await buildConnectedGmailTools({
+      cachedTools: [
+        {
+          description: "send",
+          inputSchema: {},
+          name: "Send",
+          slug: "GMAIL_SEND_EMAIL",
         },
-        async getProfileSessionEndpoint() {
-          return {
-            headers: {},
-            sessionId: "sess_1",
-            url: "https://mcp.example.com",
-          };
+        {
+          description: "fetch",
+          inputSchema: {},
+          name: "Fetch",
+          slug: "GMAIL_FETCH_EMAILS",
         },
-        isAvailable: async () => true,
-      };
-
-    const manager = new McpClientManager();
-    manager.connectHttpEndpoint = async () => [];
-    manager.isHttpEndpointConnected = () => true;
-    manager.callHttpEndpointTool = async () => ({ ok: true });
-
-    const tools = await buildComposioToolDefinitions(
-      "org_1",
-      "usr_1",
-      "profile_1",
-      composioService,
-      manager
-    );
+      ],
+    });
 
     const allResult = await tools[0]?.run({ query: "" }, {});
     // SAFETY: The test fixture matches the contract used by this test.
@@ -562,74 +486,23 @@ describe("composio-tool-bridge", () => {
   });
 
   test("invoke rejects actions not in allowedActions", async () => {
-    const composioService: Parameters<typeof buildComposioToolDefinitions>[3] =
-      {
-        async getAssignedToolkitRecords() {
-          return [
-            {
-              allowedActions: ["GMAIL_SEND_EMAIL"],
-              orgToolkit: {
-                cachedTools: [
-                  {
-                    description: "send",
-                    inputSchema: {},
-                    name: "Send",
-                    slug: "GMAIL_SEND_EMAIL",
-                  },
-                  {
-                    description: "delete",
-                    inputSchema: {},
-                    name: "Delete",
-                    slug: "GMAIL_DELETE_EMAIL",
-                  },
-                ],
-                createdAt: "2026-01-01T00:00:00.000Z",
-                displayName: "Gmail",
-                id: "ctk_1",
-                lastError: null,
-                orgId: "org_1",
-                status: "enabled",
-                toolkitSlug: "gmail",
-                updatedAt: "2026-01-01T00:00:00.000Z",
-              },
-              userConnection: {
-                connectedAccountId: "ca_1",
-                createdAt: "2026-01-01T00:00:00.000Z",
-                id: "cuc_1",
-                lastError: null,
-                oauthStateHash: null,
-                orgId: "org_1",
-                sessionIdEnc: null,
-                status: "connected",
-                toolkitId: "ctk_1",
-                updatedAt: "2026-01-01T00:00:00.000Z",
-                userId: "usr_1",
-              },
-            },
-          ];
+    const tools = await buildConnectedGmailTools({
+      allowedActions: ["GMAIL_SEND_EMAIL"],
+      cachedTools: [
+        {
+          description: "send",
+          inputSchema: {},
+          name: "Send",
+          slug: "GMAIL_SEND_EMAIL",
         },
-        async getProfileSessionEndpoint() {
-          return {
-            headers: {},
-            sessionId: "sess_1",
-            url: "https://mcp.example.com",
-          };
+        {
+          description: "delete",
+          inputSchema: {},
+          name: "Delete",
+          slug: "GMAIL_DELETE_EMAIL",
         },
-        isAvailable: async () => true,
-      };
-
-    const manager = new McpClientManager();
-    manager.connectHttpEndpoint = async () => [];
-    manager.isHttpEndpointConnected = () => true;
-    manager.callHttpEndpointTool = async () => ({ ok: true });
-
-    const tools = await buildComposioToolDefinitions(
-      "org_1",
-      "usr_1",
-      "profile_1",
-      composioService,
-      manager
-    );
+      ],
+    });
 
     const allowed = await tools[1]?.run(
       { action_slug: "GMAIL_SEND_EMAIL", arguments: {}, toolkit_slug: "gmail" },
@@ -653,57 +526,14 @@ describe("composio-tool-bridge", () => {
     });
   });
 
-  test("invoke truncates large tool results", async () => {
-    const composioService: Parameters<typeof buildComposioToolDefinitions>[3] =
-      {
-        async getAssignedToolkitRecords() {
-          return [
-            {
-              allowedActions: null,
-              orgToolkit: {
-                cachedTools: [
-                  {
-                    description: "fetch",
-                    inputSchema: {},
-                    name: "Fetch",
-                    slug: "GMAIL_FETCH_EMAILS",
-                  },
-                ],
-                createdAt: "2026-01-01T00:00:00.000Z",
-                displayName: "Gmail",
-                id: "ctk_1",
-                lastError: null,
-                orgId: "org_1",
-                status: "enabled",
-                toolkitSlug: "gmail",
-                updatedAt: "2026-01-01T00:00:00.000Z",
-              },
-              userConnection: {
-                connectedAccountId: "ca_1",
-                createdAt: "2026-01-01T00:00:00.000Z",
-                id: "cuc_1",
-                lastError: null,
-                oauthStateHash: null,
-                orgId: "org_1",
-                sessionIdEnc: null,
-                status: "connected",
-                toolkitId: "ctk_1",
-                updatedAt: "2026-01-01T00:00:00.000Z",
-                userId: "usr_1",
-              },
-            },
-          ];
-        },
-        async getProfileSessionEndpoint() {
-          return {
-            headers: {},
-            sessionId: "sess_1",
-            url: "https://mcp.example.com",
-          };
-        },
-        isAvailable: async () => true,
-      };
+  const SEND_TOOL = {
+    description: "send",
+    inputSchema: {},
+    name: "Send",
+    slug: "GMAIL_SEND_EMAIL",
+  };
 
+  test("invoke truncates large tool results", async () => {
     const bigPayload = {
       messages: Array.from({ length: 5000 }, (_, i) => ({
         body: "x".repeat(50),
@@ -711,17 +541,18 @@ describe("composio-tool-bridge", () => {
       })),
     };
 
-    const manager = new McpClientManager();
-    manager.connectHttpEndpoint = async () => [];
-    manager.isHttpEndpointConnected = () => true;
-    manager.callHttpEndpointTool = async () => bigPayload;
-
-    const tools = await buildComposioToolDefinitions(
-      "org_1",
-      "usr_1",
-      "profile_1",
-      composioService,
-      manager
+    const tools = await buildConnectedGmailTools(
+      {
+        cachedTools: [
+          {
+            description: "fetch",
+            inputSchema: {},
+            name: "Fetch",
+            slug: "GMAIL_FETCH_EMAILS",
+          },
+        ],
+      },
+      async () => bigPayload
     );
 
     // SAFETY: The test fixture matches the contract used by this test.
@@ -739,67 +570,9 @@ describe("composio-tool-bridge", () => {
   });
 
   test("invoke matches action slug case-insensitively", async () => {
-    const composioService: Parameters<typeof buildComposioToolDefinitions>[3] =
-      {
-        async getAssignedToolkitRecords() {
-          return [
-            {
-              allowedActions: null,
-              orgToolkit: {
-                cachedTools: [
-                  {
-                    description: "send",
-                    inputSchema: {},
-                    name: "Send",
-                    slug: "GMAIL_SEND_EMAIL",
-                  },
-                ],
-                createdAt: "2026-01-01T00:00:00.000Z",
-                displayName: "Gmail",
-                id: "ctk_1",
-                lastError: null,
-                orgId: "org_1",
-                status: "enabled",
-                toolkitSlug: "gmail",
-                updatedAt: "2026-01-01T00:00:00.000Z",
-              },
-              userConnection: {
-                connectedAccountId: "ca_1",
-                createdAt: "2026-01-01T00:00:00.000Z",
-                id: "cuc_1",
-                lastError: null,
-                oauthStateHash: null,
-                orgId: "org_1",
-                sessionIdEnc: null,
-                status: "connected",
-                toolkitId: "ctk_1",
-                updatedAt: "2026-01-01T00:00:00.000Z",
-                userId: "usr_1",
-              },
-            },
-          ];
-        },
-        async getProfileSessionEndpoint() {
-          return {
-            headers: {},
-            sessionId: "sess_1",
-            url: "https://mcp.example.com",
-          };
-        },
-        isAvailable: async () => true,
-      };
-
-    const manager = new McpClientManager();
-    manager.connectHttpEndpoint = async () => [];
-    manager.isHttpEndpointConnected = () => true;
-    manager.callHttpEndpointTool = async (key, slug) => ({ invoked: slug });
-
-    const tools = await buildComposioToolDefinitions(
-      "org_1",
-      "usr_1",
-      "profile_1",
-      composioService,
-      manager
+    const tools = await buildConnectedGmailTools(
+      { cachedTools: [SEND_TOOL] },
+      async (_key, slug) => ({ invoked: slug })
     );
 
     // SAFETY: The test fixture matches the contract used by this test.
@@ -812,69 +585,9 @@ describe("composio-tool-bridge", () => {
   });
 
   test("invoke defaults missing arguments to empty object", async () => {
-    const composioService: Parameters<typeof buildComposioToolDefinitions>[3] =
-      {
-        async getAssignedToolkitRecords() {
-          return [
-            {
-              allowedActions: null,
-              orgToolkit: {
-                cachedTools: [
-                  {
-                    description: "send",
-                    inputSchema: {},
-                    name: "Send",
-                    slug: "GMAIL_SEND_EMAIL",
-                  },
-                ],
-                createdAt: "2026-01-01T00:00:00.000Z",
-                displayName: "Gmail",
-                id: "ctk_1",
-                lastError: null,
-                orgId: "org_1",
-                status: "enabled",
-                toolkitSlug: "gmail",
-                updatedAt: "2026-01-01T00:00:00.000Z",
-              },
-              userConnection: {
-                connectedAccountId: "ca_1",
-                createdAt: "2026-01-01T00:00:00.000Z",
-                id: "cuc_1",
-                lastError: null,
-                oauthStateHash: null,
-                orgId: "org_1",
-                sessionIdEnc: null,
-                status: "connected",
-                toolkitId: "ctk_1",
-                updatedAt: "2026-01-01T00:00:00.000Z",
-                userId: "usr_1",
-              },
-            },
-          ];
-        },
-        async getProfileSessionEndpoint() {
-          return {
-            headers: {},
-            sessionId: "sess_1",
-            url: "https://mcp.example.com",
-          };
-        },
-        isAvailable: async () => true,
-      };
-
-    const manager = new McpClientManager();
-    manager.connectHttpEndpoint = async () => [];
-    manager.isHttpEndpointConnected = () => true;
-    manager.callHttpEndpointTool = async (_key, _slug, args) => ({
-      receivedArgs: args,
-    });
-
-    const tools = await buildComposioToolDefinitions(
-      "org_1",
-      "usr_1",
-      "profile_1",
-      composioService,
-      manager
+    const tools = await buildConnectedGmailTools(
+      { cachedTools: [SEND_TOOL] },
+      async (_key, _slug, args) => ({ receivedArgs: args })
     );
 
     const args = {
@@ -891,56 +604,10 @@ describe("composio-tool-bridge", () => {
   });
 
   test("returns no tools when an assigned toolkit is not connected", async () => {
-    const composioService: Parameters<typeof buildComposioToolDefinitions>[3] =
-      {
-        async getAssignedToolkitRecords() {
-          return [
-            {
-              allowedActions: null,
-              orgToolkit: {
-                cachedTools: [
-                  {
-                    description: "send",
-                    inputSchema: {},
-                    name: "Send",
-                    slug: "GMAIL_SEND_EMAIL",
-                  },
-                ],
-                createdAt: "2026-01-01T00:00:00.000Z",
-                displayName: "Gmail",
-                id: "ctk_1",
-                lastError: null,
-                orgId: "org_1",
-                status: "enabled",
-                toolkitSlug: "gmail",
-                updatedAt: "2026-01-01T00:00:00.000Z",
-              },
-              userConnection: null,
-            },
-          ];
-        },
-        async getProfileSessionEndpoint() {
-          return {
-            headers: {},
-            sessionId: "sess_1",
-            url: "https://mcp.example.com",
-          };
-        },
-        isAvailable: async () => true,
-      };
-
-    const manager = new McpClientManager();
-    manager.connectHttpEndpoint = async () => [];
-    manager.isHttpEndpointConnected = () => true;
-    manager.callHttpEndpointTool = async () => ({ ok: true });
-
-    const tools = await buildComposioToolDefinitions(
-      "org_1",
-      "usr_1",
-      "profile_1",
-      composioService,
-      manager
-    );
+    const tools = await buildConnectedGmailTools({
+      cachedTools: [SEND_TOOL],
+      connected: false,
+    });
 
     // The toolkit is assigned but not connected, so buildComposioToolDefinitions returns []
     // (connectedAssignments filter excludes it). Verify no tools are exposed.
@@ -982,38 +649,9 @@ describe("composio-tool-bridge", () => {
   });
 
   test("exposes connect tool when assigned toolkit is not connected", async () => {
-    const composioService: Parameters<typeof buildComposioConnectTools>[3] = {
-      async connectToolkit() {
-        return { redirectUrl: "https://oauth.example.com/authorize" };
-      },
-      async getAssignedToolkitRecords() {
-        return [
-          {
-            allowedActions: null,
-            orgToolkit: {
-              cachedTools: [
-                {
-                  description: "Send",
-                  inputSchema: { properties: {}, type: "object" },
-                  name: "Send Email",
-                  slug: "GMAIL_SEND_EMAIL",
-                },
-              ],
-              createdAt: "2026-01-01T00:00:00.000Z",
-              displayName: "Gmail",
-              id: "ctk_1",
-              lastError: null,
-              orgId: "org_1",
-              status: "enabled",
-              toolkitSlug: "gmail",
-              updatedAt: "2026-01-01T00:00:00.000Z",
-            },
-            userConnection: null,
-          },
-        ];
-      },
-      isAvailable: async () => true,
-    };
+    const composioService = gmailConnectService(async () => ({
+      redirectUrl: "https://oauth.example.com/authorize",
+    }));
 
     const tools = await buildComposioConnectTools(
       "org_1",
@@ -1039,38 +677,9 @@ describe("composio-tool-bridge", () => {
 
   /** Runs the channel connect tool for Gmail while connect throws `error`. */
   async function runConnectToolWhenConnectFails(error: Error) {
-    const composioService: Parameters<typeof buildComposioConnectTools>[3] = {
-      async connectToolkit() {
-        throw error;
-      },
-      async getAssignedToolkitRecords() {
-        return [
-          {
-            allowedActions: null,
-            orgToolkit: {
-              cachedTools: [
-                {
-                  description: "Send",
-                  inputSchema: { properties: {}, type: "object" },
-                  name: "Send Email",
-                  slug: "GMAIL_SEND_EMAIL",
-                },
-              ],
-              createdAt: "2026-01-01T00:00:00.000Z",
-              displayName: "Gmail",
-              id: "ctk_1",
-              lastError: null,
-              orgId: "org_1",
-              status: "enabled",
-              toolkitSlug: "gmail",
-              updatedAt: "2026-01-01T00:00:00.000Z",
-            },
-            userConnection: null,
-          },
-        ];
-      },
-      isAvailable: async () => true,
-    };
+    const composioService = gmailConnectService(async () => {
+      throw error;
+    });
 
     const tools = await buildComposioConnectTools(
       "org_1",
@@ -1152,43 +761,12 @@ describe("composio-tool-bridge", () => {
   });
 
   test("web chat reports an app that is already connected", async () => {
-    const composioService: Parameters<typeof buildComposioConnectTools>[3] = {
-      async connectToolkit() {
+    const composioService = gmailConnectService(
+      async () => {
         throw new Error("should not be called");
       },
-      async getAssignedToolkitRecords() {
-        return [
-          {
-            allowedActions: null,
-            orgToolkit: {
-              cachedTools: [],
-              createdAt: "2026-01-01T00:00:00.000Z",
-              displayName: "Gmail",
-              id: "ctk_1",
-              lastError: null,
-              orgId: "org_1",
-              status: "enabled",
-              toolkitSlug: "gmail",
-              updatedAt: "2026-01-01T00:00:00.000Z",
-            },
-            userConnection: {
-              connectedAccountId: "ca_1",
-              createdAt: "2026-01-01T00:00:00.000Z",
-              id: "cuc_1",
-              lastError: null,
-              oauthStateHash: null,
-              orgId: "org_1",
-              sessionIdEnc: null,
-              status: "connected",
-              toolkitId: "ctk_1",
-              updatedAt: "2026-01-01T00:00:00.000Z",
-              userId: "usr_1",
-            },
-          },
-        ];
-      },
-      isAvailable: async () => true,
-    };
+      { cachedTools: [] }
+    );
 
     const tools = await buildComposioConnectTools(
       "org_1",
@@ -1205,31 +783,12 @@ describe("composio-tool-bridge", () => {
   });
 
   test("connect tool rejects loopback callback URLs", async () => {
-    const composioService: Parameters<typeof buildComposioConnectTools>[3] = {
-      async connectToolkit() {
+    const composioService = gmailConnectService(
+      async () => {
         throw new Error("should not be called");
       },
-      async getAssignedToolkitRecords() {
-        return [
-          {
-            allowedActions: null,
-            orgToolkit: {
-              cachedTools: [],
-              createdAt: "2026-01-01T00:00:00.000Z",
-              displayName: "Gmail",
-              id: "ctk_1",
-              lastError: null,
-              orgId: "org_1",
-              status: "enabled",
-              toolkitSlug: "gmail",
-              updatedAt: "2026-01-01T00:00:00.000Z",
-            },
-            userConnection: null,
-          },
-        ];
-      },
-      isAvailable: async () => true,
-    };
+      { cachedTools: [], connected: false }
+    );
 
     const tools = await buildComposioConnectTools(
       "org_1",

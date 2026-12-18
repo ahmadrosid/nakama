@@ -349,6 +349,7 @@ import {
   createOrgMemoryTools,
   PROPOSE_ORG_MEMORY_TOOL_NAME,
 } from "../tools/org-memory-tools";
+import { AgentPlanState, createWritePlanTool } from "../tools/plan-tool";
 import { SAVE_ARTIFACT_TOOL_NAME } from "../tools/save-artifact-tool";
 import {
   createSendDiscordArtifactTools,
@@ -503,6 +504,9 @@ type SessionRunSettings = Pick<StoredSessionRecord, "model" | "thinkingEffort">;
 const QUESTIONNAIRE_ANSWERS_CONTEXT =
   "The user's message answers the questions you asked with ask_user_question. Continue the task with these answers and write a reply.";
 
+const PLAN_MODE_CONTEXT =
+  "Plan mode is on. Do not change files or run commands: only read_file, search_files and write_plan run. Read what the task needs, then write the whole plan with write_plan. Then tell the user in one or two lines that the plan is ready for review, and stop.";
+
 /** sub_agent chats one parent may start; the cap proposed on #2036. */
 const MAX_CHILD_SESSIONS = 5;
 
@@ -611,6 +615,8 @@ export class AgentService {
   private readonly superNakamaSessionState = new SuperNakamaSessionState();
   private readonly agentTodoState: AgentTodoState;
   private readonly agentQuestionnaireState: AgentQuestionnaireState;
+  private readonly agentPlanState: AgentPlanState;
+  private readonly writePlanTool: ToolDefinition;
   private readonly superNakamaTools: ToolDefinition[];
   private readonly orgMemoryTools: ToolDefinition[];
   private automationTools: ToolDefinition[] = [];
@@ -705,6 +711,8 @@ export class AgentService {
       this.agentQuestionnaireState
     );
     this.todoTools = createTodoTools(this.agentTodoState);
+    this.agentPlanState = new AgentPlanState(db);
+    this.writePlanTool = createWritePlanTool(this.agentPlanState);
     this.superNakamaTools = createSuperNakamaTools(
       this.profileService,
       this.superNakamaSessionState,
@@ -3413,6 +3421,7 @@ export class AgentService {
     this.superNakamaSessionState.clearSession(entry.record.id);
     this.agentTodoState.clearSession(entry.record.id);
     this.agentQuestionnaireState.clearSession(entry.record.id);
+    this.agentPlanState.clearSession(entry.record.id);
 
     for (const attachmentId of entry.attachmentIds) {
       const attachment = await this.db.getAttachment(attachmentId);
@@ -3473,6 +3482,35 @@ export class AgentService {
     }
 
     return this.agentQuestionnaireState.get(sessionId);
+  }
+
+  /** Null when the session is missing or not a Code chat. */
+  async getSessionPlan(
+    sessionId: string,
+    orgId: string
+  ): Promise<string | null> {
+    const record = await this.getSessionRecordForOrg(sessionId, orgId);
+
+    if (record?.channel !== "code") {
+      return null;
+    }
+
+    return this.agentPlanState.get(sessionId);
+  }
+
+  /** False when the session is missing or not a Code chat. */
+  async saveSessionPlan(
+    sessionId: string,
+    orgId: string,
+    plan: string
+  ): Promise<boolean> {
+    const record = await this.getSessionRecordForOrg(sessionId, orgId);
+
+    if (record?.channel !== "code") {
+      return false;
+    }
+
+    return (await this.agentPlanState.write(sessionId, plan)) !== null;
   }
 
   async getSessionMessages(
@@ -3774,6 +3812,7 @@ export class AgentService {
     this.superNakamaSessionState.clearSession(sessionId);
     this.agentTodoState.clearSession(sessionId);
     this.agentQuestionnaireState.clearSession(sessionId);
+    this.agentPlanState.clearSession(sessionId);
     await deleteSessionHistoryArchive(orgId, sessionId);
     // A branch copies its source's messages, attachment ids included. Those
     // files change owner here; what is still listed below is this session's
@@ -7645,6 +7684,20 @@ export class AgentService {
     const platformOff = platformToolsOff(profile, policy.tools);
     const withPlatformGroups = tools.length > 0 && !platformOff;
 
+    // A Code chat can plan first: plan mode runs only these tools. The code
+    // tools are platform builtins, so their names are trusted.
+    let planModeTools: Set<ToolDefinition> | undefined;
+
+    if (channel === "code") {
+      tools = [...tools, this.writePlanTool];
+      planModeTools = new Set(
+        tools.filter(
+          (tool) =>
+            tool === this.writePlanTool || READ_ONLY_TOOL_NAMES.has(tool.name)
+        )
+      );
+    }
+
     if (channel === "discord" && withPlatformGroups) {
       tools = [...tools, ...createSendDiscordArtifactTools()];
     }
@@ -7870,6 +7923,7 @@ export class AgentService {
       compaction,
       enableToolLoop: true,
       initialHistory,
+      planModeTools,
       preprocessUserContent: async (content) => {
         content = await persistInlineAttachmentsInContent(
           content,
@@ -7982,6 +8036,20 @@ export class AgentService {
 
         if (todoContext.trim()) {
           parts.push(todoContext.trim());
+        }
+
+        if (planModeTools) {
+          const plan = await this.agentPlanState.get(sessionId);
+
+          if (plan) {
+            parts.push(
+              `The plan for this chat (plan.md). The user can edit it, so this copy is the current one:\n\n${plan}`
+            );
+          }
+
+          if (context?.planMode) {
+            parts.push(PLAN_MODE_CONTEXT);
+          }
         }
 
         // Channels send questionnaire answers as text; tell the model this

@@ -1,6 +1,9 @@
 import type {
   ChatCompletionResult,
   ChatMessage,
+  GenerateChatInput,
+  GenerateTextInput,
+  GenerateTextResult,
   LlmToolDefinition,
   StreamChatHandlers,
   ThinkingEffort,
@@ -738,4 +741,37 @@ export function buildProviderHttpError(
     clientStatus,
     status
   );
+}
+
+/** The `generateText` system prompt, asking for JSON or for plain text only. */
+export function generateTextSystemPrompt(input: GenerateTextInput): string {
+  return (input.format ?? "json") === "json"
+    ? `${input.system}\n\nRespond with valid JSON only.`
+    : `${input.system}\n\nReturn only the requested text. No JSON, labels, or markdown fences.`;
+}
+
+/** `generateText` for a provider that has only a chat call. */
+export async function generateTextWithChat(
+  runChat: (input: GenerateChatInput) => Promise<ChatCompletionResult>,
+  input: GenerateTextInput,
+  label: string
+): Promise<GenerateTextResult> {
+  const result = await runChat({
+    messages: [{ content: input.prompt, role: "user" }],
+    system: generateTextSystemPrompt(input),
+  });
+
+  const content = result.content.trim();
+
+  if (!content) {
+    throw new Error(`${label} returned an empty response.`);
+  }
+
+  const textResult: GenerateTextResult = { content };
+
+  if (result.usage) {
+    textResult.usage = result.usage;
+  }
+
+  return textResult;
 }

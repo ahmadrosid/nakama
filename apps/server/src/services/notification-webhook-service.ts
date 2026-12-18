@@ -12,6 +12,7 @@ import {
 } from "@nakama/core";
 import type { DatabaseAdapter } from "@nakama/db";
 import type { AuthService } from "./auth-service";
+import { isString } from "./type-guards";
 
 /** Max length for the required Idempotency-Key header value. */
 const NOTIFICATION_WEBHOOK_IDEMPOTENCY_KEY_MAX_LENGTH = 128;
@@ -197,8 +198,4 @@ export class NotificationWebhookService {
       );
     }
   }
-}
-
-function isString<T>(value: T): value is T & string {
-  return Object.prototype.toString.call(value) === "[object String]";
 }
