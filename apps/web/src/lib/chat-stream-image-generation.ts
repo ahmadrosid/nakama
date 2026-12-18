@@ -1,5 +1,5 @@
+import { toArtifactsRelativePath } from "@nakama/core/channel-artifacts";
 import type { ImageGenerationAspect } from "@/components/chat/ImageGeneration";
-import { toArtifactsRelativePath } from "@/lib/chat-artifacts";
 import type { ChatListItem } from "@/lib/chat-history";
 import { readRecord, readString } from "@/lib/json-readers";
 

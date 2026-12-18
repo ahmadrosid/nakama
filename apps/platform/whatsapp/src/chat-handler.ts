@@ -37,7 +37,7 @@ import {
   validateDocumentAttachments,
   validateImageAttachments,
 } from "@nakama/core/message-content";
-import { pickProfileForOrg } from "@nakama/core/profiles";
+import { findOwnerProfile, pickProfileForOrg } from "@nakama/core/profiles";
 import {
   DEFAULT_WHATSAPP_REQUIRE_GROUP_MENTION,
   hasActivePairingCode,
@@ -916,17 +916,7 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
   /** The chat's agent. An owner's connection looks it up in the owner's org. */
   async function resolveProfile() {
     if (config.owner) {
-      const { profiles } = await client.listProfiles(config.owner.orgId);
-
-      const ownerProfile = profiles.find(
-        (profile) => profile.id === config.owner!.profileId
-      );
-
-      if (!ownerProfile) {
-        throw new Error("The connection owner is unavailable.");
-      }
-
-      return ownerProfile;
+      return findOwnerProfile(client, config.owner);
     }
 
     const fileConfig = authStore.getConfig();
@@ -959,21 +949,12 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
         }
       }
 
-      const hot = sessionStore.getHotSession<RemoteChatSession>(jid);
+      const reopened = await sessionStore.reopen(jid, (sessionId) =>
+        client.createChatSession(sessionId, "whatsapp")
+      );
 
-      if (hot) {
-        return hot;
-      }
-
-      const session = client.createChatSession(existing.sessionId, "whatsapp");
-
-      try {
-        await session.getMessages();
-        sessionStore.setHotSession(jid, session);
-
-        return session;
-      } catch {
-        // Session missing on server; create a new one below
+      if (reopened) {
+        return reopened;
       }
     }
 

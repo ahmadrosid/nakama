@@ -6,7 +6,8 @@ import type {
   SkillCuratorRunResponse,
 } from "@nakama/core/contract";
 import type { ServerOptions } from "../context";
-import { requireOrgAdminFromContext } from "../org-guards";
+import { errorResponses } from "../openapi";
+import { requireOrgAdminFromContext, resolvePathOrgId } from "../org-guards";
 import { json, readOptionalJson } from "../shared";
 import type { HonoApp } from "../types";
 
@@ -15,10 +16,6 @@ export function registerOrgCuratorRoutes(
   options: ServerOptions
 ): void {
   const { orgService, skillCuratorService } = options;
-
-  const errorSchema = z
-    .object({ error: z.string() })
-    .openapi("ApiErrorResponse");
 
   const orgIdParam = z.object({
     orgId: z.string().openapi({ param: { in: "path", name: "orgId" } }),
@@ -37,19 +34,6 @@ export function registerOrgCuratorRoutes(
     .object({})
     .passthrough()
     .openapi("SkillCuratorLatestResponse");
-
-  function resolveOrgId(
-    c: { req: { param: (n: string) => string } },
-    authOrgId: string
-  ): string {
-    const orgId = decodeURIComponent(c.req.param("orgId"));
-
-    if (authOrgId !== orgId) {
-      throw new NakamaApiError("Not found", 404);
-    }
-
-    return orgId;
-  }
 
   function requireCurator() {
     if (!skillCuratorService) {
@@ -84,18 +68,7 @@ export function registerOrgCuratorRoutes(
           content: { "application/json": { schema: runResponseSchema } },
           description: "Curator run result",
         },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(403, 404, 500),
       },
       summary: "Run the skill curator now",
       tags: ["Organizations"],
@@ -104,7 +77,7 @@ export function registerOrgCuratorRoutes(
 
   app.post("/v1/orgs/:orgId/curator/run", async (c) => {
     const auth = requireOrgAdminFromContext(c);
-    const orgId = resolveOrgId(c, auth.activeOrgId ?? "");
+    const orgId = resolvePathOrgId(c, auth.activeOrgId ?? "");
 
     const body = await readOptionalJson<RunSkillCuratorRequest>(c.req.raw, {
       dryRun: false,
@@ -133,18 +106,7 @@ export function registerOrgCuratorRoutes(
           content: { "application/json": { schema: latestResponseSchema } },
           description: "Latest curator report",
         },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(403, 404, 500),
       },
       summary: "Get the latest skill curator report",
       tags: ["Organizations"],
@@ -153,7 +115,7 @@ export function registerOrgCuratorRoutes(
 
   app.get("/v1/orgs/:orgId/curator/latest", async (c) => {
     const auth = requireOrgAdminFromContext(c);
-    const orgId = resolveOrgId(c, auth.activeOrgId ?? "");
+    const orgId = resolvePathOrgId(c, auth.activeOrgId ?? "");
     const org = await requireOrgs().getOrganization(orgId);
     const result = await requireCurator().readLatest(orgId);
 

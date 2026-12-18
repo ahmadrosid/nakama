@@ -1,54 +1,15 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { describe, expect, type mock, test } from "bun:test";
 import { readWorkerDesiredState, setWorkerDesiredRunning } from "@nakama/core";
 import { saveWhatsAppConfig } from "@nakama/core/whatsapp-config";
 import { readWhatsAppHostChannels } from "@nakama/core/whatsapp-worker";
 import { WorkerManagerService } from "./worker-manager-service";
+import {
+  createMockPm2,
+  projectRoot,
+  setupWorkerManagerConfigDir,
+} from "./worker-manager-test-helpers";
 
-type Pm2Client = NonNullable<
-  ConstructorParameters<typeof WorkerManagerService>[1]
->;
-
-function createMockPm2() {
-  return {
-    connect: mock((cb: (err: Error | null) => void) => cb(null)),
-    delete: mock((_name: string, cb: (err: Error | null) => void) => cb(null)),
-    describe: mock((_name: string, cb: Parameters<Pm2Client["list"]>[0]) =>
-      cb(null, [])
-    ),
-    disconnect: mock(() => {}),
-    flush: mock((_name: string, cb: (err: Error | null) => void) => cb(null)),
-    list: mock((cb: Parameters<Pm2Client["list"]>[0]) => cb(null, [])),
-    restart: mock((_name: string, cb: (err: Error | null) => void) => cb(null)),
-    start: mock(
-      (
-        _opts: Parameters<Pm2Client["start"]>[0],
-        cb: (err: Error | null) => void
-      ) => cb(null)
-    ),
-    stop: mock((_name: string, cb: (err: Error | null) => void) => cb(null)),
-  };
-}
-
-const projectRoot = "/tmp/test-project";
-
-let configDir: string | null = null;
-
-beforeEach(async () => {
-  configDir = await mkdtemp(join(tmpdir(), "nakama-whatsapp-host-"));
-  process.env.NAKAMA_CONFIG_DIR = configDir;
-});
-
-afterEach(async () => {
-  if (configDir) {
-    await rm(configDir, { force: true, recursive: true });
-    configDir = null;
-  }
-
-  delete process.env.NAKAMA_CONFIG_DIR;
-});
+const getConfigDir = setupWorkerManagerConfigDir("nakama-whatsapp-host-");
 
 describe("WhatsApp host worker", () => {
   test("runs every agent WhatsApp number in one host process", async () => {

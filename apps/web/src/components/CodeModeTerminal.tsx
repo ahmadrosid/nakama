@@ -16,7 +16,7 @@ import { client, formatError } from "@/lib/client";
 import {
   isCodeModeAvailable,
   isMacPlatform,
-  isPrimaryKey,
+  usePanelShortcut,
 } from "@/lib/code-mode";
 import { followTerminal } from "@/lib/code-terminal-socket";
 import { queryKeys } from "@/lib/query-keys";
@@ -424,34 +424,8 @@ export function CodeTerminalButton({
 
   const toggle = () => (open ? panel.hide(PANEL_ID) : showPanel());
 
-  const onShortcut = useEffectEvent((event: KeyboardEvent) => {
-    if (
-      !isPrimaryKey(event) ||
-      event.altKey ||
-      event.shiftKey ||
-      event.key.toLowerCase() !== "j"
-    ) {
-      return;
-    }
-
-    // Capture phase, so it works while the terminal has the keys.
-    event.preventDefault();
-    event.stopPropagation();
-    toggle();
-  });
-
   // Cmd+J (Ctrl+J off a Mac) opens and closes the panel.
-  useEffect(() => {
-    if (!enabled) {
-      return;
-    }
-
-    const onKeyDown = (event: KeyboardEvent) => onShortcut(event);
-
-    window.addEventListener("keydown", onKeyDown, true);
-
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [enabled]);
+  usePanelShortcut({ enabled, key: "j", shift: false, toggle });
 
   if (!enabled) {
     return null;
@@ -468,6 +442,7 @@ export function CodeTerminalButton({
       )}
       onClick={toggle}
       size="icon-sm"
+      title={`Terminal (${isMacPlatform() ? "⌘J" : "Ctrl+J"})`}
       variant="ghost"
     >
       <ComputerTerminal01Icon aria-hidden className="size-4" />

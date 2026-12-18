@@ -8,6 +8,7 @@ import { requireActiveOrgIdFromContext } from "../org-guards";
 import { json } from "../shared";
 import type { HonoApp } from "../types";
 import {
+  findGh,
   parseGhJson,
   readRemoteRepository,
   readStoredProjects,
@@ -252,11 +253,13 @@ export function registerGithubPullRequestRoutes(app: HonoApp): void {
     const pageSize = Number(query.pageSize);
 
     const withoutRows = (
-      status: Exclude<CodePullRequestsResponse["status"], "ready">
+      status: Exclude<CodePullRequestsResponse["status"], "ready">,
+      ghPath?: string | null
     ) =>
       json<CodePullRequestsResponse>({
         counts: { closed: 0, merged: 0, open: 0 },
         endCursor: null,
+        ghPath: ghPath ?? undefined,
         page: query.page,
         pageSize,
         pullRequests: [],
@@ -355,6 +358,10 @@ export function registerGithubPullRequestRoutes(app: HonoApp): void {
       }
 
       throw result.error;
+    }
+
+    if (result.kind === "signed-out") {
+      return withoutRows(result.kind, findGh());
     }
 
     if (result.kind !== "ok") {

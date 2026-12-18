@@ -481,6 +481,13 @@ export function modelsFromShortlistRows(
   provider: ShortlistCapabilityProvider,
   rows: ShortlistModelRow[]
 ): ProviderModelOption[] {
+  return modelsFromRows(provider, rows);
+}
+
+function modelsFromRows(
+  provider: ProviderModelOption["provider"],
+  rows: ShortlistModelRow[]
+): ProviderModelOption[] {
   const models: ProviderModelOption[] = [];
 
   for (const row of rows) {
@@ -531,37 +538,7 @@ export function modelsFromOpenRouterRows(
     outputPerMillionUsd?: number;
   }>
 ): ProviderModelOption[] {
-  const models: ProviderModelOption[] = [];
-
-  for (const row of rows) {
-    const id = row.id.trim();
-
-    if (!id) {
-      continue;
-    }
-
-    const model: ProviderModelOption = {
-      id,
-      name: row.name?.trim() || id,
-      provider: "openrouter",
-    };
-
-    if (row.default) {
-      model.default = true;
-    }
-
-    if (row.inputPerMillionUsd !== undefined) {
-      model.inputPerMillionUsd = row.inputPerMillionUsd;
-    }
-
-    if (row.outputPerMillionUsd !== undefined) {
-      model.outputPerMillionUsd = row.outputPerMillionUsd;
-    }
-
-    models.push(model);
-  }
-
-  return models;
+  return modelsFromRows("openrouter", rows);
 }
 
 export function resolveOpenRouterSetupModel(
@@ -935,32 +912,7 @@ export function resolveModelVisionSupport(
     return;
   }
 
-  const decoded = decodeModelSelection(selection);
-  const resolvedModelId = decoded?.modelId ?? selection;
-
-  const findModel = () => {
-    if (decoded && decoded.providerId !== "__unknown__") {
-      const group = groups.find(
-        (entry) => entry.providerId === decoded.providerId
-      );
-
-      const match = group?.models.find((model) => model.id === resolvedModelId);
-
-      if (match) {
-        return match;
-      }
-    }
-
-    for (const group of groups) {
-      const match = group.models.find((model) => model.id === resolvedModelId);
-
-      if (match) {
-        return match;
-      }
-    }
-  };
-
-  const model = findModel();
+  const model = findSelectedModel(selection, groups);
 
   if (!model) {
     return;

@@ -79,6 +79,7 @@ import { getTimezoneCatalog } from "../../services/timezone-catalog-service";
 import { resolveChannelOwner } from "../channel-owner";
 import { streamAgentBrowserInstall } from "../coding-harness-install-stream";
 import type { ServerOptions } from "../context";
+import { errorResponses, errorSchema } from "../openapi";
 import {
   requireActiveOrgIdFromContext,
   requireOrgAdminFromContext,
@@ -114,10 +115,6 @@ export function registerModelRoutes(
   options: ServerOptions
 ): void {
   const { agent, workerManager } = options;
-
-  const errorSchema = z
-    .object({ error: z.string() })
-    .openapi("ApiErrorResponse");
 
   const xaiOAuthSchema = z.object({
     accessToken: z.string(),
@@ -566,10 +563,7 @@ export function registerModelRoutes(
           },
           description: "Upstream model catalog payload",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400),
         410: {
           content: { "application/json": { schema: errorSchema } },
           description: "Removed catalog",
@@ -657,10 +651,7 @@ export function registerModelRoutes(
           },
           description: "Provider created",
         },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(500),
       },
       summary: "Add a provider instance",
       tags: ["Models"],
@@ -687,10 +678,7 @@ export function registerModelRoutes(
           },
           description: "Provider updated",
         },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(500),
       },
       summary: "Update a provider instance",
       tags: ["Models"],
@@ -784,10 +772,7 @@ export function registerModelRoutes(
           },
           description: "Provider removed",
         },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(500),
       },
       summary: "Remove a provider instance",
       tags: ["Models"],
@@ -863,10 +848,7 @@ export function registerModelRoutes(
           },
           description: "Provider configured",
         },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(500),
       },
       summary: "Configure the LLM provider and API key",
       tags: ["Models"],
@@ -882,10 +864,7 @@ export function registerModelRoutes(
           content: { "application/json": { schema: timezonesResponseSchema } },
           description: "Timezone catalog",
         },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(500),
       },
       summary: "List available timezones",
       tags: ["Models"],
@@ -901,10 +880,7 @@ export function registerModelRoutes(
           content: { "application/json": { schema: timezoneSettingsSchema } },
           description: "Timezone settings",
         },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(500),
       },
       summary: "Get the user timezone",
       tags: ["Models"],
@@ -928,10 +904,7 @@ export function registerModelRoutes(
           content: { "application/json": { schema: timezoneSettingsSchema } },
           description: "Timezone settings",
         },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(500),
       },
       summary: "Update the user timezone",
       tags: ["Models"],
@@ -1008,10 +981,7 @@ export function registerModelRoutes(
           content: { "application/json": { schema: visionSettingsSchema } },
           description: "Vision settings",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400),
       },
       summary: "Update vision settings",
       tags: ["Models"],
@@ -1059,10 +1029,7 @@ export function registerModelRoutes(
           },
           description: "Transcription settings",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400),
       },
       summary: "Update transcription settings",
       tags: ["Models"],
@@ -1088,10 +1055,7 @@ export function registerModelRoutes(
           },
           description: "Transcription result",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400),
         502: {
           content: { "application/json": { schema: errorSchema } },
           description: "Upstream error",
@@ -1143,10 +1107,7 @@ export function registerModelRoutes(
           },
           description: "Video generation settings",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400),
       },
       summary: "Update video generation settings",
       tags: ["Models"],
@@ -1194,10 +1155,7 @@ export function registerModelRoutes(
           },
           description: "Image generation settings",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400),
       },
       summary: "Update image generation settings",
       tags: ["Models"],
@@ -1223,10 +1181,7 @@ export function registerModelRoutes(
           },
           description: "Generated image",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400),
         502: {
           content: { "application/json": { schema: errorSchema } },
           description: "Upstream error",
@@ -1271,10 +1226,7 @@ export function registerModelRoutes(
           content: { "application/json": { schema: telegramSettingsSchema } },
           description: "Telegram settings",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400),
       },
       summary: "Update Telegram settings",
       tags: ["Models"],
@@ -1291,10 +1243,7 @@ export function registerModelRoutes(
           content: { "application/json": { schema: telegramSettingsSchema } },
           description: "Telegram settings",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400),
       },
       summary: "Regenerate Telegram handshake",
       tags: ["Models"],
@@ -1390,10 +1339,7 @@ export function registerModelRoutes(
           },
           description: "Telegram pairing status",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400),
       },
       summary: "Apply Telegram QR pairing",
       tags: ["Models"],
@@ -1434,10 +1380,7 @@ export function registerModelRoutes(
           content: { "application/json": { schema: discordSettingsSchema } },
           description: "Discord settings",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400),
       },
       summary: "Update Discord settings",
       tags: ["Models"],
@@ -1454,10 +1397,7 @@ export function registerModelRoutes(
           content: { "application/json": { schema: discordSettingsSchema } },
           description: "Discord settings",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400),
       },
       summary: "Regenerate Discord handshake",
       tags: ["Models"],
@@ -1611,10 +1551,7 @@ export function registerModelRoutes(
           content: { "application/json": { schema: composioSettingsSchema } },
           description: "Composio settings",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400),
       },
       summary: "Update Composio settings",
       tags: ["Models"],
@@ -1687,10 +1624,7 @@ export function registerModelRoutes(
           content: { "application/json": { schema: emailSettingsSchema } },
           description: "Email settings",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400),
         403: {
           content: { "application/json": { schema: errorSchema } },
           description: "Forbidden",
@@ -1720,10 +1654,7 @@ export function registerModelRoutes(
           },
           description: "Test email sent",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400),
         403: {
           content: { "application/json": { schema: errorSchema } },
           description: "Forbidden",
@@ -1770,10 +1701,7 @@ export function registerModelRoutes(
           content: { "application/json": { schema: webSearchSettingsSchema } },
           description: "Web search settings",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400),
         403: {
           content: { "application/json": { schema: errorSchema } },
           description: "Forbidden",
@@ -1820,10 +1748,7 @@ export function registerModelRoutes(
           content: { "application/json": { schema: agentBrowserStatusSchema } },
           description: "Agent-browser status",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400),
         403: {
           content: { "application/json": { schema: errorSchema } },
           description: "Forbidden",
@@ -1845,10 +1770,7 @@ export function registerModelRoutes(
           },
           description: "Agent-browser install stream",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400),
         403: {
           content: { "application/json": { schema: errorSchema } },
           description: "Forbidden",
@@ -1893,10 +1815,7 @@ export function registerModelRoutes(
           content: { "application/json": { schema: whatsappSettingsSchema } },
           description: "WhatsApp settings",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400),
       },
       summary: "Update WhatsApp settings",
       tags: ["Models"],
@@ -1913,10 +1832,7 @@ export function registerModelRoutes(
           content: { "application/json": { schema: whatsappSettingsSchema } },
           description: "WhatsApp settings",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400),
       },
       summary: "Regenerate WhatsApp pairing code",
       tags: ["Models"],
@@ -1933,10 +1849,7 @@ export function registerModelRoutes(
           content: { "application/json": { schema: whatsappSettingsSchema } },
           description: "WhatsApp settings",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400),
       },
       summary: "Reconnect WhatsApp session",
       tags: ["Models"],
@@ -2472,17 +2385,7 @@ export function registerModelRoutes(
     try {
       return json<TranscribeAudioResponse>(await agent.transcribeAudio(body));
     } catch (error) {
-      if (error instanceof NakamaApiError) {
-        if (error.status >= 500) {
-          void reportError(error, { kind: "http", source: "server" });
-        }
-
-        return errorResponse(error.message, error.status);
-      }
-
-      const message = error instanceof Error ? error.message : String(error);
-
-      return errorResponse(message, 400);
+      return mediaErrorResponse(error instanceof Error ? error : String(error));
     }
   });
 
@@ -2549,17 +2452,7 @@ export function registerModelRoutes(
         await agent.generateImage(body, auth.activeOrgId ?? null, auth.user.id)
       );
     } catch (error) {
-      if (error instanceof NakamaApiError) {
-        if (error.status >= 500) {
-          void reportError(error, { kind: "http", source: "server" });
-        }
-
-        return errorResponse(error.message, error.status);
-      }
-
-      const message = error instanceof Error ? error.message : String(error);
-
-      return errorResponse(message, 400);
+      return mediaErrorResponse(error instanceof Error ? error : String(error));
     }
   });
 
@@ -3434,4 +3327,17 @@ export function registerModelRoutes(
       return errorResponse(message, 400);
     }
   });
+}
+
+/** API errors keep their status (5xx reported); any other failure is a 400. */
+function mediaErrorResponse(error: Error | string): Response {
+  if (error instanceof NakamaApiError) {
+    if (error.status >= 500) {
+      void reportError(error, { kind: "http", source: "server" });
+    }
+
+    return errorResponse(error.message, error.status);
+  }
+
+  return errorResponse(error instanceof Error ? error.message : error, 400);
 }

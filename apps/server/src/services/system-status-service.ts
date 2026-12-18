@@ -32,6 +32,7 @@ import type { AgentService } from "./agent-service";
 import type { AutomationRunner } from "./automation-runner";
 import type { ComposioService } from "./composio-service";
 import type { McpService } from "./mcp-service";
+import { isString } from "./type-guards";
 import type { WorkerManagerService } from "./worker-manager-service";
 
 export class SystemStatusService {
@@ -326,10 +327,6 @@ export function isUpdateCheckEnabled(): boolean {
   const value = process.env.NAKAMA_DISABLE_UPDATE_CHECK?.trim().toLowerCase();
 
   return !(value === "1" || value === "true");
-}
-
-function isString<T>(value: T): value is T & string {
-  return Object.prototype.toString.call(value) === "[object String]";
 }
 
 // Written by the docs build from the root package.json. GitHub Pages has no

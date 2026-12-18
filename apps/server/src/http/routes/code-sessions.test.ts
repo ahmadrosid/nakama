@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setupTestConfigDir } from "../../test-config-dir";
@@ -216,6 +222,82 @@ describe("code sessions", () => {
     expect(response.status).toBe(200);
     expect(readFileSync(path.join(folder, "hello.txt"), "utf8")).toBe("hi\n");
   });
+  test("plan mode writes the plan and changes no file", async () => {
+    const { addProject, call, callToolNext, createCodeSession } =
+      await createScenario();
+
+    const folder = tempRepo();
+    await addProject(folder);
+    const sessionId = await createCodeSession(folder);
+
+    callToolNext({
+      arguments: { content: "hi\n", path: "hello.txt" },
+      id: "call-1",
+      name: "write_file",
+    });
+
+    const refused = await call(`/v1/sessions/${sessionId}/messages`, "POST", {
+      message: "write hello.txt",
+      planMode: true,
+    });
+
+    expect(refused.status).toBe(200);
+    expect(existsSync(path.join(folder, "hello.txt"))).toBe(false);
+
+    callToolNext({
+      arguments: { plan: "# Goal\n\n1. Add hello.txt" },
+      id: "call-2",
+      name: "write_plan",
+    });
+
+    await call(`/v1/sessions/${sessionId}/messages`, "POST", {
+      message: "plan it",
+      planMode: true,
+    });
+
+    const read = async () =>
+      // SAFETY: the route returns SessionMessagesResponse.
+      (
+        (await (await call(`/v1/sessions/${sessionId}/messages`)).json()) as {
+          plan: string | null;
+        }
+      ).plan;
+
+    expect(await read()).toBe("# Goal\n\n1. Add hello.txt");
+
+    const saved = await call(`/v1/sessions/${sessionId}/plan`, "PUT", {
+      plan: "1. Add hello.txt\n2. Test it",
+    });
+
+    expect(saved.status).toBe(204);
+    expect(await read()).toBe("1. Add hello.txt\n2. Test it");
+  });
+
+  test("a web chat has no plan mode and no plan", async () => {
+    const { call } = await createScenario();
+
+    const created = await call("/v1/sessions", "POST", {
+      channel: "web",
+      profileId: "profile_owner",
+    });
+
+    // SAFETY: the route returns CreateSessionResponse.
+    const { sessionId } = (await created.json()) as { sessionId: string };
+
+    const sent = await call(`/v1/sessions/${sessionId}/messages`, "POST", {
+      message: "plan it",
+      planMode: true,
+    });
+
+    expect(sent.status).toBe(400);
+
+    const saved = await call(`/v1/sessions/${sessionId}/plan`, "PUT", {
+      plan: "1. Step",
+    });
+
+    expect(saved.status).toBe(404);
+  });
+
   test("only an org admin starts a code chat", async () => {
     const { addProject, app, databaseAdapter } = await createScenario();
 

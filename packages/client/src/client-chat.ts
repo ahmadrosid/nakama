@@ -18,6 +18,7 @@ import type {
   SessionSummary,
   SetupChecklistRequest,
   SetupChecklistResponse,
+  UpdateSessionPlanRequest,
   UpdateSessionRequest,
   UpdateUserContextRequest,
   UserContextStatusResponse,
@@ -126,6 +127,16 @@ export class ChatClient extends ProfileFilesClient {
     await this.request<void>(
       `/v1/sessions/${encodeURIComponent(sessionId)}/stop`,
       { method: "POST" }
+    );
+  }
+
+  async updateSessionPlan(sessionId: string, plan: string): Promise<void> {
+    await this.request<void>(
+      `/v1/sessions/${encodeURIComponent(sessionId)}/plan`,
+      {
+        body: JSON.stringify({ plan } satisfies UpdateSessionPlanRequest),
+        method: "PUT",
+      }
     );
   }
 

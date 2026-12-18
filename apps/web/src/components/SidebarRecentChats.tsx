@@ -1,18 +1,15 @@
-import { MAX_SESSION_SEARCH_LENGTH } from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
-import { Input } from "@nakama/ui/input";
 import { cn } from "@nakama/ui/utils";
-import {
-  ArrowDown01Icon,
-  Cancel01Icon,
-  PencilEdit02Icon,
-  Search01Icon,
-} from "hugeicons-react";
+import { ArrowDown01Icon, PencilEdit02Icon } from "hugeicons-react";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import type { SessionTarget } from "@/components/SidebarRecentChatRow";
 import { useRecentChatTree } from "@/components/SidebarRecentChatTree";
-import { RecentChatsDialogs } from "@/components/sidebar-recents";
+import {
+  RecentChatSearch,
+  RecentChatsDialogs,
+  SessionRowSkeletons,
+} from "@/components/sidebar-recents";
 import { useActiveChatProfile } from "@/context/use-active-chat-profile";
 import { useAuth } from "@/context/use-auth";
 import { useProfilesQuery } from "@/hooks/use-app-queries";
@@ -35,67 +32,6 @@ import {
   SIDEBAR_PINNED_COLLAPSED_KEY,
   SIDEBAR_RECENTS_COLLAPSED_KEY,
 } from "@/lib/sidebar";
-
-const SKELETON_ROW_WIDTHS = ["w-3/4", "w-1/2", "w-2/3"] as const;
-
-function SessionRowSkeletons() {
-  return (
-    <div role="status">
-      <span className="sr-only">Loading chats…</span>
-      {SKELETON_ROW_WIDTHS.map((width) => (
-        <div aria-hidden="true" className="px-2 py-2" key={width}>
-          <div className={cn("skeleton-shimmer h-4 rounded", width)} />
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function RecentChatSearch({
-  search,
-  searchQuery,
-  onChange,
-}: {
-  search: string;
-  searchQuery: string;
-  onChange: (value: string) => void;
-}) {
-  return (
-    <div
-      className={cn("relative shrink-0 px-2", searchQuery ? "mb-0" : "mb-3")}
-    >
-      {search ? (
-        <button
-          aria-label="Clear search"
-          className="absolute top-1/2 right-4 -translate-y-1/2 text-muted-foreground"
-          onClick={() => onChange("")}
-          type="button"
-        >
-          <Cancel01Icon aria-hidden className="size-4" />
-        </button>
-      ) : (
-        <Search01Icon
-          aria-hidden
-          className="pointer-events-none absolute top-1/2 right-4.5 size-3.5 -translate-y-1/2 text-muted-foreground"
-        />
-      )}
-      <Input
-        aria-label="Search chats"
-        className="border-border/60 bg-white pr-8 pl-2 shadow-none focus-visible:border-border/60 focus-visible:ring-0"
-        maxLength={MAX_SESSION_SEARCH_LENGTH}
-        onChange={(event) => onChange(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === "Escape") {
-            onChange("");
-          }
-        }}
-        placeholder="Search chats"
-        type="text"
-        value={search}
-      />
-    </div>
-  );
-}
 
 function PinnedChats({
   sessions,
