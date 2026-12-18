@@ -48,6 +48,7 @@ export interface StreamHandlers {
   onSubAgentActivity?: (event: {
     parentToolCallId: string;
     label: string;
+    sessionId?: string;
   }) => void;
   onThinking?: StreamHandler;
   onTodosUpdated?: (todos: AgentTodo[]) => void;

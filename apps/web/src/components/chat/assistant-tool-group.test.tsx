@@ -8,6 +8,8 @@ import {
   AuthContext,
   type AuthContextValue,
 } from "@/context/auth-context-shared";
+import { ChatAttachmentPanelProvider } from "@/context/chat-attachment-panel-context";
+import type { ChatListItem } from "@/lib/chat-history";
 import { client } from "@/lib/client";
 import { AssistantTurnSegmentView } from "./assistant-tool-group";
 
@@ -19,48 +21,116 @@ afterEach(() => {
   }
 });
 
-test("a background sub_agent row links its chat and shows when it finished", async () => {
+async function waitForText(container: HTMLElement, text: string) {
+  for (let i = 0; i < 20 && !container.textContent?.includes(text); i++) {
+    await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
+  }
+}
+
+function clickButton(container: HTMLElement, text: string) {
+  const button = [...container.querySelectorAll("button")].findLast((item) =>
+    item.textContent?.includes(text)
+  );
+
+  if (!button) {
+    throw new Error(`no button with ${text}`);
+  }
+
+  act(() => button.click());
+}
+
+const subAgent = (
+  id: string,
+  task: string,
+  extra: Partial<ChatListItem> = {}
+): ChatListItem => ({
+  content: "",
+  id,
+  role: "tool",
+  tool: "sub_agent",
+  toolInput: { task },
+  toolResult: {
+    output: `${task} done.`,
+    status: "success",
+    summary: `${task} done.`,
+  },
+  toolStatus: "done",
+  ...extra,
+});
+
+function renderSubAgents(tools: ChatListItem[]) {
+  const container = document.createElement("div");
+  const root = createRoot(container);
+
+  act(() =>
+    root.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <ChatAttachmentPanelProvider>
+            <AssistantTurnSegmentView
+              profileId="p1"
+              segment={{ active: false, kind: "work", tools }}
+            />
+          </ChatAttachmentPanelProvider>
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+  );
+
+  return { container, root };
+}
+
+test("sub_agent calls in a row read as one line that opens each agent in the Agents panel", async () => {
   const statusSpy = spyOn(client, "getSessionStatus").mockResolvedValue({
     active: false,
   });
 
-  spies.push(statusSpy);
+  const messagesSpy = spyOn(client, "getSessionMessages").mockResolvedValue({
+    channel: "web",
+    messageMeta: [],
+    messages: [
+      {
+        content: "",
+        role: "assistant",
+        toolCalls: [
+          {
+            arguments: { path: "apps/platform/whatsapp/connect.ts" },
+            id: "c1",
+            name: "read_file",
+          },
+        ],
+      },
+    ],
+    model: null,
+    questionnaire: null,
+    todos: [],
+  });
 
-  const container = document.createElement("div");
-  const root = createRoot(container);
+  spies.push(statusSpy, messagesSpy);
+
+  const { container, root } = renderSubAgents([
+    subAgent("a1", "Find the retry loop"),
+    subAgent("a2", "Research pricing", {
+      toolInput: { background: true, task: "Research pricing" },
+      toolResult: {
+        output: "Started in a new chat.",
+        sessionId: "child-1",
+        status: "success",
+        summary: "Started in a new chat.",
+      },
+    }),
+    subAgent("a3", "Write tests"),
+  ]);
 
   try {
-    await act(async () =>
-      root.render(
-        <QueryClientProvider client={new QueryClient()}>
-          <MemoryRouter>
-            <AssistantTurnSegmentView
-              profileId="p1"
-              segment={{
-                active: false,
-                kind: "work",
-                tools: [
-                  {
-                    content: "",
-                    id: "tool",
-                    role: "tool",
-                    tool: "sub_agent",
-                    toolInput: { background: true, task: "Research pricing" },
-                    toolResult: {
-                      output: "Started in a new chat.",
-                      sessionId: "child-1",
-                      status: "success",
-                      summary: "Started in a new chat.",
-                    },
-                    toolStatus: "done",
-                  },
-                ],
-              }}
-            />
-          </MemoryRouter>
-        </QueryClientProvider>
-      )
-    );
+    // Open the panel from the line.
+    expect(container.textContent).toContain("3 subagents");
+    expect(container.textContent).not.toContain("Open chat");
+    clickButton(container, "3 subagents");
+
+    // Open one agent from the list.
+    clickButton(container, "Research pricing");
+    await waitForText(container, "connect.ts");
 
     const link = container.querySelector<HTMLAnchorElement>(
       'a[href="/chat/p1/child-1"]'
@@ -68,17 +138,47 @@ test("a background sub_agent row links its chat and shows when it finished", asy
 
     expect(link?.textContent).toContain("Open chat");
     expect(statusSpy).toHaveBeenCalledWith("child-1");
-
-    // The status query resolves after the first render.
-    for (
-      let i = 0;
-      i < 20 && !container.textContent?.includes("Finished");
-      i++
-    ) {
-      await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
-    }
-
+    expect(messagesSpy.mock.calls[0]?.[0]).toBe("child-1");
     expect(container.textContent).toContain("Finished");
+
+    // Go back to the list.
+    clickButton(container, "All agents");
+    expect(container.textContent).toContain("Write tests");
+    expect(container.querySelector('a[href="/chat/p1/child-1"]')).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+test("a running sub_agent with a chat can be stopped from the Agents panel", async () => {
+  const stopSpy = spyOn(client, "stopSessionTurn").mockResolvedValue();
+
+  const messagesSpy = spyOn(client, "getSessionMessages").mockResolvedValue({
+    channel: "web",
+    messageMeta: [],
+    messages: [],
+    model: null,
+    questionnaire: null,
+    todos: [],
+  });
+
+  spies.push(stopSpy, messagesSpy);
+
+  const { container, root } = renderSubAgents([
+    subAgent("a1", "Write tests", {
+      subAgentActivity: "Running bun test",
+      subAgentSessionId: "child-2",
+      toolResult: undefined,
+      toolStatus: "running",
+    }),
+  ]);
+
+  try {
+    clickButton(container, "Write tests");
+    clickButton(container, "Stop");
+    await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
+
+    expect(stopSpy).toHaveBeenCalledWith("child-2");
   } finally {
     await act(async () => root.unmount());
   }
