@@ -941,6 +941,28 @@ test.each(navigationScenarios)(
   }
 );
 
+/** getMe and listUserOrgs for user u1, a member of org1. */
+function mockOrg1User({ isPlatformAdmin = false } = {}) {
+  return [
+    // SAFETY: The mock covers only the fields this page test reads.
+    spyOn(client, "getMe").mockResolvedValue({
+      activeOrgId: "org1",
+      id: "u1",
+      isPlatformAdmin,
+      orgId: "org1",
+    } as never),
+    // SAFETY: This test supplies only the organization row used by the page.
+    spyOn(client, "listUserOrgs").mockResolvedValue({
+      orgs: [{ id: "org1", name: "Org" }],
+    } as never),
+  ];
+}
+
+const settleChat = () =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+
 test("switching chats does not refetch the profile list", async () => {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -962,17 +984,7 @@ test("switching chats does not refetch the profile list", async () => {
   });
 
   const spies = [
-    // SAFETY: The mock covers only the fields this page test reads.
-    spyOn(client, "getMe").mockResolvedValue({
-      activeOrgId: "org1",
-      id: "u1",
-      isPlatformAdmin: false,
-      orgId: "org1",
-    } as never),
-    // SAFETY: This test supplies only the organization row used by the page.
-    spyOn(client, "listUserOrgs").mockResolvedValue({
-      orgs: [{ id: "org1", name: "Org" }],
-    } as never),
+    ...mockOrg1User(),
     // SAFETY: These fixture fields are the complete session view under test.
     spyOn(client, "getSessionMessages").mockResolvedValue({
       channel: "web",
@@ -1013,11 +1025,6 @@ test("switching chats does not refetch the profile list", async () => {
   document.body.append(container);
   const root = createRoot(container);
 
-  const settle = () =>
-    act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    });
-
   try {
     await act(async () =>
       root.render(
@@ -1032,14 +1039,14 @@ test("switching chats does not refetch the profile list", async () => {
         </MemoryRouter>
       )
     );
-    await settle();
+    await settleChat();
     expect(page.profiles.map((profile) => profile.id)).toEqual(["p1"]);
     const afterMount = listProfiles.mock.calls.length;
     expect(afterMount).toBe(1);
 
     for (const path of ["/chat/p1/s2", "/chat/p1/s1", "/chat/p1/s2"]) {
       await act(async () => navigate(path));
-      await settle();
+      await settleChat();
     }
 
     expect(listProfiles).toHaveBeenCalledTimes(afterMount);
@@ -1200,17 +1207,13 @@ test("switching orgs clears the old chat while new profiles load", async () => {
   }
 });
 
-test("waits for the active org profile query before selecting a profile", async () => {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-
+/**
+ * An admin of org-b whose localStorage is `stored`, with the client calls a
+ * new chat needs. listProfiles and createSession are left to each test.
+ */
+function mockOrgBChat(stored: Map<string, string>) {
   useActiveChatProfileStore.setState({ orgId: null, profileId: null });
   const previousStorage = globalThis.localStorage;
-
-  const stored = new Map<string, string>([
-    ["nakama:active-chat-profile", "org-a-profile"],
-  ]);
 
   Object.defineProperty(globalThis, "localStorage", {
     configurable: true,
@@ -1225,65 +1228,85 @@ test("waits for the active org profile query before selecting a profile", async 
     },
   });
 
+  // SAFETY: The page test reads only profile id, name, and skills.
+  const getProfile = spyOn(client, "getProfile").mockResolvedValue({
+    profile: { id: "default", name: "Default", skills: [] },
+  } as never);
+
+  const chatSession = client.createChatSession("new-session", "web");
+
+  const spies: ReturnType<typeof spyOn>[] = [
+    // SAFETY: The page test reads only these user fields from the response.
+    spyOn(client, "getMe").mockResolvedValue({
+      activeOrgId: "org-b",
+      id: "u1",
+      isPlatformAdmin: false,
+      orgId: "org-b",
+    } as never),
+    // SAFETY: This test reads only the active organization from the response.
+    spyOn(client, "listUserOrgs").mockResolvedValue({
+      orgs: [{ id: "org-b", name: "Org B", role: "admin" }],
+    } as never),
+    getProfile,
+    // SAFETY: The fixture provides the settings used by the page test.
+    spyOn(client, "getThinkingSettings").mockResolvedValue({
+      effort: "medium",
+      enabled: false,
+    } as never),
+    // SAFETY: These fixture fields cover the session view used by this test.
+    spyOn(client, "getSessionMessages").mockResolvedValue({
+      channel: "web",
+      messageMeta: [],
+      messages: [],
+      model: null,
+      questionnaire: null,
+      todos: [],
+    } as never),
+    // SAFETY: This test reads only `active` from the session status fixture.
+    spyOn(client, "getSessionStatus").mockResolvedValue({
+      active: false,
+    } as never),
+    spyOn(chatSession, "sendStream").mockResolvedValue("reply"),
+  ];
+
+  return {
+    chatSession,
+    getProfile,
+    restore: () => {
+      for (const spy of spies) {
+        spy.mockRestore();
+      }
+
+      Object.defineProperty(globalThis, "localStorage", {
+        configurable: true,
+        value: previousStorage,
+      });
+    },
+  };
+}
+
+test("waits for the active org profile query before selecting a profile", async () => {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  const stored = new Map<string, string>([
+    ["nakama:active-chat-profile", "org-a-profile"],
+  ]);
+
+  const org = mockOrgBChat(stored);
+
   const profiles = Promise.withResolvers<{
     profiles: Array<{ id: string; name: string }>;
   }>();
-
-  // SAFETY: The page test reads only these user fields from the response.
-  const getMe = spyOn(client, "getMe").mockResolvedValue({
-    activeOrgId: "org-b",
-    id: "u1",
-    isPlatformAdmin: false,
-    orgId: "org-b",
-  } as never);
-
-  // SAFETY: This test reads only the active organization from the response.
-  const listUserOrgs = spyOn(client, "listUserOrgs").mockResolvedValue({
-    orgs: [{ id: "org-b", name: "Org B", role: "admin" }],
-  } as never);
 
   // SAFETY: The deferred result supplies the profile rows asserted by this test.
   const listProfiles = spyOn(client, "listProfiles").mockImplementation(
     () => profiles.promise as ReturnType<typeof client.listProfiles>
   );
 
-  // SAFETY: The page test reads only profile id, name, and skills.
-  const getProfile = spyOn(client, "getProfile").mockResolvedValue({
-    profile: { id: "default", name: "Default", skills: [] },
-  } as never);
-
-  // SAFETY: The fixture provides the settings used by the page test.
-  const getThinkingSettings = spyOn(
-    client,
-    "getThinkingSettings"
-  ).mockResolvedValue({ effort: "medium", enabled: false } as never);
-
-  // SAFETY: These fixture fields cover the session view used by this test.
-  const getSessionMessages = spyOn(
-    client,
-    "getSessionMessages"
-  ).mockResolvedValue({
-    channel: "web",
-    messageMeta: [],
-    messages: [],
-    model: null,
-    questionnaire: null,
-    todos: [],
-  } as never);
-
-  // SAFETY: This test reads only `active` from the session status fixture.
-  const getSessionStatus = spyOn(client, "getSessionStatus").mockResolvedValue({
-    active: false,
-  } as never);
-
-  const chatSession = client.createChatSession("new-session", "web");
-
-  const sendStream = spyOn(chatSession, "sendStream").mockResolvedValue(
-    "reply"
-  );
-
   const createSession = spyOn(client, "createSession").mockResolvedValue(
-    chatSession
+    org.chatSession
   );
 
   let page!: ChatPageState;
@@ -1316,7 +1339,7 @@ test("waits for the active org profile query before selecting a profile", async 
       await Bun.sleep(20);
     });
 
-    expect(getProfile.mock.calls[0]?.[0]).toBe("default");
+    expect(org.getProfile.mock.calls[0]?.[0]).toBe("default");
     expect(stored.get("nakama:active-chat-profile:org-b")).toBe("default");
     expect(stored.get("nakama:active-chat-profile")).toBeUndefined();
 
@@ -1327,29 +1350,28 @@ test("waits for the active org profile query before selecting a profile", async 
   } finally {
     await act(async () => root.unmount());
     queryClient.clear();
-
-    for (const mock of [
-      getMe,
-      listUserOrgs,
-      listProfiles,
-      getProfile,
-      getThinkingSettings,
-      getSessionMessages,
-      getSessionStatus,
-      sendStream,
-      createSession,
-    ]) {
-      mock.mockRestore();
-    }
-
-    Object.defineProperty(globalThis, "localStorage", {
-      configurable: true,
-      value: previousStorage,
-    });
+    listProfiles.mockRestore();
+    createSession.mockRestore();
+    org.restore();
   }
 });
 
-test("a member changes thinking effort for this chat only", async () => {
+/**
+ * Renders useChatPage at /chat/p1/s1 with thinking enabled at medium for the
+ * agent. `session` overrides the saved session fields; `extraSpies` are
+ * restored with the rest.
+ */
+async function renderThinkingChat({
+  extraSpies = [],
+  isPlatformAdmin = false,
+  profile = { id: "p1", name: "P1" },
+  session,
+}: {
+  extraSpies?: ReturnType<typeof spyOn>[];
+  isPlatformAdmin?: boolean;
+  profile?: { id: string; name: string; thinkingEffort?: string };
+  session: Partial<Awaited<ReturnType<typeof client.getSessionMessages>>>;
+}) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -1364,30 +1386,21 @@ test("a member changes thinking effort for this chat only", async () => {
   const setThinking = spyOn(client, "setThinkingSettings");
 
   const spies = [
-    // SAFETY: The mock covers only the fields this page test reads.
-    spyOn(client, "getMe").mockResolvedValue({
-      activeOrgId: "org1",
-      id: "u1",
-      isPlatformAdmin: false,
-      orgId: "org1",
-    } as never),
-    // SAFETY: This test supplies only the organization row used by the page.
-    spyOn(client, "listUserOrgs").mockResolvedValue({
-      orgs: [{ id: "org1", name: "Org" }],
-    } as never),
+    ...mockOrg1User({ isPlatformAdmin }),
     spyOn(client, "getSessionMessages").mockResolvedValue({
       channel: "web",
       messageMeta: [],
       messages: [],
       model: null,
       questionnaire: null,
-      thinkingEffort: "low",
       todos: [],
+      ...session,
     }),
     // SAFETY: The page reads only `active` from this session status fixture.
     spyOn(client, "getSessionStatus").mockResolvedValue({
       active: false,
     } as never),
+    ...extraSpies,
     spyOn(client, "getThinkingSettings").mockResolvedValue({
       effort: "medium",
       enabled: true,
@@ -1398,7 +1411,7 @@ test("a member changes thinking effort for this chat only", async () => {
     } as never),
     // SAFETY: This fixture supplies the profile row used by the page test.
     spyOn(client, "listProfiles").mockResolvedValue({
-      profiles: [{ id: "p1", name: "P1" }],
+      profiles: [profile],
     } as never),
   ];
 
@@ -1414,314 +1427,132 @@ test("a member changes thinking effort for this chat only", async () => {
   document.body.append(container);
   const root = createRoot(container);
 
-  const settle = () =>
-    act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    });
+  await act(async () =>
+    root.render(
+      <MemoryRouter initialEntries={["/chat/p1/s1"]}>
+        <QueryClientProvider client={queryClient}>
+          <AuthProvider>
+            <AppProvider>
+              <Routes>
+                <Route
+                  element={<Probe />}
+                  path="/chat/:profileId?/:sessionId?"
+                />
+              </Routes>
+            </AppProvider>
+          </AuthProvider>
+        </QueryClientProvider>
+      </MemoryRouter>
+    )
+  );
+  await settleChat();
+
+  return {
+    get page() {
+      return page;
+    },
+    restore: async () => {
+      await act(async () => root.unmount());
+      container.remove();
+      updateSession.mockRestore();
+      setThinking.mockRestore();
+
+      for (const spy of spies) {
+        spy.mockRestore();
+      }
+
+      queryClient.clear();
+      Object.defineProperty(globalThis, "localStorage", {
+        configurable: true,
+        value: previousStorage,
+      });
+    },
+    setThinking,
+    updateSession,
+  };
+}
+
+test("a member changes thinking effort for this chat only", async () => {
+  const chat = await renderThinkingChat({ session: { thinkingEffort: "low" } });
 
   try {
-    await act(async () =>
-      root.render(
-        <MemoryRouter initialEntries={["/chat/p1/s1"]}>
-          <QueryClientProvider client={queryClient}>
-            <AuthProvider>
-              <AppProvider>
-                <Routes>
-                  <Route
-                    element={<Probe />}
-                    path="/chat/:profileId?/:sessionId?"
-                  />
-                </Routes>
-              </AppProvider>
-            </AuthProvider>
-          </QueryClientProvider>
-        </MemoryRouter>
-      )
-    );
-    await settle();
+    expect(chat.page.thinkingEffort).toBe("low");
+    expect(chat.page.thinkingEffortDisabled).toBe(false);
 
-    expect(page.thinkingEffort).toBe("low");
-    expect(page.thinkingEffortDisabled).toBe(false);
+    await act(async () => chat.page.handleThinkingEffortChange("high"));
+    await settleChat();
 
-    await act(async () => page.handleThinkingEffortChange("high"));
-    await settle();
-
-    expect(updateSession).toHaveBeenCalledWith("s1", {
+    expect(chat.updateSession).toHaveBeenCalledWith("s1", {
       thinkingEffort: "high",
     });
-    expect(setThinking).not.toHaveBeenCalled();
-    expect(page.thinkingEffort).toBe("high");
+    expect(chat.setThinking).not.toHaveBeenCalled();
+    expect(chat.page.thinkingEffort).toBe("high");
   } finally {
-    await act(async () => root.unmount());
-    container.remove();
-    updateSession.mockRestore();
-    setThinking.mockRestore();
-
-    for (const spy of spies) {
-      spy.mockRestore();
-    }
-
-    queryClient.clear();
-    Object.defineProperty(globalThis, "localStorage", {
-      configurable: true,
-      value: previousStorage,
-    });
+    await chat.restore();
   }
 });
 
 test("a chat follows the agent effort, and an admin change stays in the chat", async () => {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
+  const chat = await renderThinkingChat({
+    isPlatformAdmin: true,
+    profile: { id: "p1", name: "P1", thinkingEffort: "high" },
+    session: { thinkingEffort: null },
   });
-
-  const previousStorage = globalThis.localStorage;
-  Object.defineProperty(globalThis, "localStorage", {
-    configurable: true,
-    value: { getItem: () => null, removeItem() {}, setItem() {} },
-  });
-
-  const updateSession = spyOn(client, "updateSession").mockResolvedValue();
-  const setThinking = spyOn(client, "setThinkingSettings");
-
-  const spies = [
-    // SAFETY: The mock covers only the fields this page test reads.
-    spyOn(client, "getMe").mockResolvedValue({
-      activeOrgId: "org1",
-      id: "u1",
-      isPlatformAdmin: true,
-      orgId: "org1",
-    } as never),
-    // SAFETY: This test supplies only the organization row used by the page.
-    spyOn(client, "listUserOrgs").mockResolvedValue({
-      orgs: [{ id: "org1", name: "Org" }],
-    } as never),
-    spyOn(client, "getSessionMessages").mockResolvedValue({
-      channel: "web",
-      messageMeta: [],
-      messages: [],
-      model: null,
-      questionnaire: null,
-      thinkingEffort: null,
-      todos: [],
-    }),
-    // SAFETY: The page reads only `active` from this session status fixture.
-    spyOn(client, "getSessionStatus").mockResolvedValue({
-      active: false,
-    } as never),
-    spyOn(client, "getThinkingSettings").mockResolvedValue({
-      effort: "medium",
-      enabled: true,
-    }),
-    // SAFETY: The test reads only profile id and skills from this fixture.
-    spyOn(client, "getProfile").mockResolvedValue({
-      profile: { id: "p1", skills: [] },
-    } as never),
-    // SAFETY: This fixture supplies the profile row used by the page test.
-    spyOn(client, "listProfiles").mockResolvedValue({
-      profiles: [{ id: "p1", name: "P1", thinkingEffort: "high" }],
-    } as never),
-  ];
-
-  let page!: ChatPageState;
-
-  function Probe() {
-    page = useChatPage();
-
-    return null;
-  }
-
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-
-  const settle = () =>
-    act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    });
 
   try {
-    await act(async () =>
-      root.render(
-        <MemoryRouter initialEntries={["/chat/p1/s1"]}>
-          <QueryClientProvider client={queryClient}>
-            <AuthProvider>
-              <AppProvider>
-                <Routes>
-                  <Route
-                    element={<Probe />}
-                    path="/chat/:profileId?/:sessionId?"
-                  />
-                </Routes>
-              </AppProvider>
-            </AuthProvider>
-          </QueryClientProvider>
-        </MemoryRouter>
-      )
-    );
-    await settle();
+    expect(chat.page.thinkingEffort).toBe("high");
 
-    expect(page.thinkingEffort).toBe("high");
+    await act(async () => chat.page.handleThinkingEffortChange("low"));
+    await settleChat();
 
-    await act(async () => page.handleThinkingEffortChange("low"));
-    await settle();
-
-    expect(updateSession).toHaveBeenCalledWith("s1", {
+    expect(chat.updateSession).toHaveBeenCalledWith("s1", {
       thinkingEffort: "low",
     });
-    expect(setThinking).not.toHaveBeenCalled();
-    expect(page.thinkingEffort).toBe("low");
+    expect(chat.setThinking).not.toHaveBeenCalled();
+    expect(chat.page.thinkingEffort).toBe("low");
   } finally {
-    await act(async () => root.unmount());
-    container.remove();
-    updateSession.mockRestore();
-    setThinking.mockRestore();
-
-    for (const spy of spies) {
-      spy.mockRestore();
-    }
-
-    queryClient.clear();
-    Object.defineProperty(globalThis, "localStorage", {
-      configurable: true,
-      value: previousStorage,
-    });
+    await chat.restore();
   }
 });
 
 test("lowering a saved max that a model shows as high saves high", async () => {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
+  const chat = await renderThinkingChat({
+    extraSpies: [
+      // SAFETY: The models query waits only for providerConfigured.
+      spyOn(client, "health").mockResolvedValue({
+        ok: true,
+        providerConfigured: true,
+      } as never),
+      // SAFETY: The page reads only the model list and provider id here.
+      spyOn(client, "getModels").mockResolvedValue({
+        currentProviderId: "or1",
+        models: [
+          {
+            id: "google/gemini-3.6-flash",
+            name: "Gemini 3.6 Flash",
+            provider: "openrouter",
+            providerId: "or1",
+            supportsThinking: true,
+          },
+        ],
+      } as never),
+    ],
+    session: { model: "or1::google/gemini-3.6-flash", thinkingEffort: "max" },
   });
-
-  const previousStorage = globalThis.localStorage;
-  Object.defineProperty(globalThis, "localStorage", {
-    configurable: true,
-    value: { getItem: () => null, removeItem() {}, setItem() {} },
-  });
-
-  const updateSession = spyOn(client, "updateSession").mockResolvedValue();
-  const setThinking = spyOn(client, "setThinkingSettings");
-
-  const spies = [
-    // SAFETY: The mock covers only the fields this page test reads.
-    spyOn(client, "getMe").mockResolvedValue({
-      activeOrgId: "org1",
-      id: "u1",
-      isPlatformAdmin: false,
-      orgId: "org1",
-    } as never),
-    // SAFETY: This test supplies only the organization row used by the page.
-    spyOn(client, "listUserOrgs").mockResolvedValue({
-      orgs: [{ id: "org1", name: "Org" }],
-    } as never),
-    spyOn(client, "getSessionMessages").mockResolvedValue({
-      channel: "web",
-      messageMeta: [],
-      messages: [],
-      model: "or1::google/gemini-3.6-flash",
-      questionnaire: null,
-      thinkingEffort: "max",
-      todos: [],
-    }),
-    // SAFETY: The page reads only `active` from this session status fixture.
-    spyOn(client, "getSessionStatus").mockResolvedValue({
-      active: false,
-    } as never),
-    // SAFETY: The models query waits only for providerConfigured.
-    spyOn(client, "health").mockResolvedValue({
-      ok: true,
-      providerConfigured: true,
-    } as never),
-    // SAFETY: The page reads only the model list and provider id here.
-    spyOn(client, "getModels").mockResolvedValue({
-      currentProviderId: "or1",
-      models: [
-        {
-          id: "google/gemini-3.6-flash",
-          name: "Gemini 3.6 Flash",
-          provider: "openrouter",
-          providerId: "or1",
-          supportsThinking: true,
-        },
-      ],
-    } as never),
-    spyOn(client, "getThinkingSettings").mockResolvedValue({
-      effort: "medium",
-      enabled: true,
-    }),
-    // SAFETY: The test reads only profile id and skills from this fixture.
-    spyOn(client, "getProfile").mockResolvedValue({
-      profile: { id: "p1", skills: [] },
-    } as never),
-    // SAFETY: This fixture supplies the profile row used by the page test.
-    spyOn(client, "listProfiles").mockResolvedValue({
-      profiles: [{ id: "p1", name: "P1" }],
-    } as never),
-  ];
-
-  let page!: ChatPageState;
-
-  function Probe() {
-    page = useChatPage();
-
-    return null;
-  }
-
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-
-  const settle = () =>
-    act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    });
 
   try {
-    await act(async () =>
-      root.render(
-        <MemoryRouter initialEntries={["/chat/p1/s1"]}>
-          <QueryClientProvider client={queryClient}>
-            <AuthProvider>
-              <AppProvider>
-                <Routes>
-                  <Route
-                    element={<Probe />}
-                    path="/chat/:profileId?/:sessionId?"
-                  />
-                </Routes>
-              </AppProvider>
-            </AuthProvider>
-          </QueryClientProvider>
-        </MemoryRouter>
-      )
-    );
-    await settle();
-
     // Gemini takes no level above high, so the saved max shows as high.
-    expect(page.thinkingEffort).toBe("high");
+    expect(chat.page.thinkingEffort).toBe("high");
 
-    await act(async () => page.handleThinkingEffortChange("high"));
-    await settle();
+    await act(async () => chat.page.handleThinkingEffortChange("high"));
+    await settleChat();
 
-    expect(updateSession).toHaveBeenCalledWith("s1", {
+    expect(chat.updateSession).toHaveBeenCalledWith("s1", {
       thinkingEffort: "high",
     });
-    expect(setThinking).not.toHaveBeenCalled();
+    expect(chat.setThinking).not.toHaveBeenCalled();
   } finally {
-    await act(async () => root.unmount());
-    container.remove();
-    updateSession.mockRestore();
-    setThinking.mockRestore();
-
-    for (const spy of spies) {
-      spy.mockRestore();
-    }
-
-    queryClient.clear();
-    Object.defineProperty(globalThis, "localStorage", {
-      configurable: true,
-      value: previousStorage,
-    });
+    await chat.restore();
   }
 });
 
@@ -1878,77 +1709,15 @@ test("text typed while the first send makes the chat stays in the composer", asy
     defaultOptions: { queries: { retry: false } },
   });
 
-  useActiveChatProfileStore.setState({ orgId: null, profileId: null });
-  const previousStorage = globalThis.localStorage;
   const stored = new Map<string, string>();
-
-  Object.defineProperty(globalThis, "localStorage", {
-    configurable: true,
-    value: {
-      getItem: (key: string) => stored.get(key) ?? null,
-      removeItem: (key: string) => {
-        stored.delete(key);
-      },
-      setItem: (key: string, value: string) => {
-        stored.set(key, value);
-      },
-    },
-  });
-
-  // SAFETY: The page test reads only these user fields from the response.
-  const getMe = spyOn(client, "getMe").mockResolvedValue({
-    activeOrgId: "org-b",
-    id: "u1",
-    isPlatformAdmin: false,
-    orgId: "org-b",
-  } as never);
-
-  // SAFETY: This test reads only the active organization from the response.
-  const listUserOrgs = spyOn(client, "listUserOrgs").mockResolvedValue({
-    orgs: [{ id: "org-b", name: "Org B", role: "admin" }],
-  } as never);
+  const org = mockOrgBChat(stored);
 
   // SAFETY: The page test reads only profile id and name.
   const listProfiles = spyOn(client, "listProfiles").mockResolvedValue({
     profiles: [{ id: "default", name: "Default" }],
   } as never);
 
-  // SAFETY: The page test reads only profile id, name, and skills.
-  const getProfile = spyOn(client, "getProfile").mockResolvedValue({
-    profile: { id: "default", name: "Default", skills: [] },
-  } as never);
-
-  // SAFETY: The fixture provides the settings used by the page test.
-  const getThinkingSettings = spyOn(
-    client,
-    "getThinkingSettings"
-  ).mockResolvedValue({ effort: "medium", enabled: false } as never);
-
-  // SAFETY: These fixture fields cover the session view used by this test.
-  const getSessionMessages = spyOn(
-    client,
-    "getSessionMessages"
-  ).mockResolvedValue({
-    channel: "web",
-    messageMeta: [],
-    messages: [],
-    model: null,
-    questionnaire: null,
-    todos: [],
-  } as never);
-
-  // SAFETY: This test reads only `active` from the session status fixture.
-  const getSessionStatus = spyOn(client, "getSessionStatus").mockResolvedValue({
-    active: false,
-  } as never);
-
-  const chatSession = client.createChatSession("new-session", "web");
-
-  const sendStream = spyOn(chatSession, "sendStream").mockResolvedValue(
-    "reply"
-  );
-
-  const created = Promise.withResolvers<typeof chatSession>();
+  const created = Promise.withResolvers<typeof org.chatSession>();
 
   const createSession = spyOn(client, "createSession").mockImplementation(
     () => created.promise
@@ -2001,7 +1770,7 @@ test("text typed while the first send makes the chat stays in the composer", asy
     stored.set(newChatKey!, "second");
 
     await act(async () => {
-      created.resolve(chatSession);
+      created.resolve(org.chatSession);
       await sending;
     });
 
@@ -2011,25 +1780,9 @@ test("text typed while the first send makes the chat stays in the composer", asy
   } finally {
     await act(async () => root.unmount());
     queryClient.clear();
-
-    for (const mock of [
-      getMe,
-      listUserOrgs,
-      listProfiles,
-      getProfile,
-      getThinkingSettings,
-      getSessionMessages,
-      getSessionStatus,
-      sendStream,
-      createSession,
-    ]) {
-      mock.mockRestore();
-    }
-
-    Object.defineProperty(globalThis, "localStorage", {
-      configurable: true,
-      value: previousStorage,
-    });
+    listProfiles.mockRestore();
+    createSession.mockRestore();
+    org.restore();
   }
 });
 
@@ -2087,6 +1840,40 @@ function createHeldSessions() {
     },
     sends,
   };
+}
+
+/**
+ * Held sessions and a chat at /chat/default/source. The page loads whatever
+ * `source.history` holds as that chat's saved history.
+ */
+async function renderSourceChat(
+  options: Pick<
+    Parameters<typeof renderChatPage>[0],
+    "activeTurn" | "textOnlyModel"
+  > = {}
+) {
+  const sessions = createHeldSessions();
+  const history: ChatMessage[] = [];
+
+  const source = {
+    history,
+    restore: async () => {
+      clearFailedChatTurn("source");
+      await chat.restore();
+      sessions.restore();
+    },
+  };
+
+  const chat = await renderChatPage({
+    ...options,
+    initialEntry: "/chat/default/source",
+    messagesFor: (id) => ({
+      channel: "web",
+      messages: id === "source" ? source.history : [],
+    }),
+  });
+
+  return { chat, sessions, source };
 }
 
 const flush = () =>
@@ -2295,75 +2082,98 @@ const NOTES_FILE = {
   url: `data:text/plain;base64,${btoa("notes")}`,
 };
 
+/**
+ * Sends `message` with NOTES_FILE, fails the reply, then taps Retry and checks
+ * how many documents each send carried. `check` runs extra checks after Retry.
+ */
+async function expectRetryResendsNotes({
+  check,
+  message,
+  resentDocuments,
+  savedByServer,
+}: {
+  check?: (page: ChatPageState) => void;
+  message: string;
+  resentDocuments: number;
+  savedByServer: boolean;
+}) {
+  const sessions = createHeldSessions();
+  let history: ChatMessage[] = [];
+
+  const chat = await renderChatPage({
+    initialEntry: "/chat/default/source",
+    messagesFor: () => ({ channel: "web", messages: history }),
+  });
+
+  try {
+    let send!: Promise<void>;
+    await act(async () => {
+      send = chat.page.sendMessage(message, [NOTES_FILE]);
+    });
+    await flush();
+
+    if (savedByServer) {
+      history = [
+        {
+          content: [
+            ...(message ? [{ text: message, type: "text" as const }] : []),
+            {
+              attachmentId: "att_1",
+              filename: "notes.txt",
+              mediaType: "text/plain",
+              size: 5,
+              type: "document_ref",
+            },
+          ],
+          promptId: sessions.sends[0]?.promptId,
+          role: "user",
+        },
+      ];
+    }
+
+    await act(async () => {
+      sessions.sends[0]!.reply.reject(new Error("Provider failed"));
+      await send;
+    });
+
+    const failed = chat.page.messages.find((entry) => entry.failed)!;
+
+    await act(async () => {
+      void chat.page.handleTryAgainMessage(failed);
+    });
+    await flush();
+
+    expect(chat.page.error).toBeNull();
+    expect(
+      sessions.sends.map((entry) => [entry.message, entry.documents.length])
+    ).toEqual([
+      [message, 1],
+      [message, resentDocuments],
+    ]);
+    check?.(chat.page);
+
+    await act(async () => {
+      sessions.sends[1]!.reply.resolve("reply");
+    });
+    await flush();
+  } finally {
+    clearFailedChatTurn("source");
+    await chat.restore();
+    sessions.restore();
+  }
+}
+
 test.each([
   { resentDocuments: 0, savedByServer: true },
   { resentDocuments: 1, savedByServer: false },
 ])(
   "retry of a failed prompt with a file sends it again (saved by server: $savedByServer)",
-  async ({ resentDocuments, savedByServer }) => {
-    const sessions = createHeldSessions();
-    let history: ChatMessage[] = [];
-
-    const chat = await renderChatPage({
-      initialEntry: "/chat/default/source",
-      messagesFor: () => ({ channel: "web", messages: history }),
-    });
-
-    try {
-      let send!: Promise<void>;
-      await act(async () => {
-        send = chat.page.sendMessage("read this", [NOTES_FILE]);
-      });
-      await flush();
-
-      if (savedByServer) {
-        history = [
-          {
-            content: [
-              { text: "read this", type: "text" },
-              {
-                attachmentId: "att_1",
-                filename: "notes.txt",
-                mediaType: "text/plain",
-                size: 5,
-                type: "document_ref",
-              },
-            ],
-            promptId: sessions.sends[0]?.promptId,
-            role: "user",
-          },
-        ];
-      }
-
-      await act(async () => {
-        sessions.sends[0]!.reply.reject(new Error("Provider failed"));
-        await send;
-      });
-
-      const failed = chat.page.messages.find((message) => message.failed)!;
-
-      await act(async () => {
-        void chat.page.handleTryAgainMessage(failed);
-      });
-      await flush();
-
-      expect(chat.page.error).toBeNull();
-      expect(
-        sessions.sends.map((entry) => [entry.message, entry.documents.length])
-      ).toEqual([
-        ["read this", 1],
-        ["read this", resentDocuments],
-      ]);
-
-      await act(async () => {
-        sessions.sends[1]!.reply.resolve("reply");
-      });
-      await flush();
-    } finally {
-      await chat.restore();
-      sessions.restore();
-    }
-  }
+  ({ resentDocuments, savedByServer }) =>
+    expectRetryResendsNotes({
+      message: "read this",
+      resentDocuments,
+      savedByServer,
+    })
 );
 
 test.each([
@@ -2371,74 +2181,17 @@ test.each([
   { resentDocuments: 1, savedByServer: false },
 ])(
   "retry of a failed attachment-only prompt sends it again (saved by server: $savedByServer)",
-  async ({ resentDocuments, savedByServer }) => {
-    const sessions = createHeldSessions();
-    let history: ChatMessage[] = [];
-
-    const chat = await renderChatPage({
-      initialEntry: "/chat/default/source",
-      messagesFor: () => ({ channel: "web", messages: history }),
-    });
-
-    try {
-      let send!: Promise<void>;
-      await act(async () => {
-        send = chat.page.sendMessage("", [NOTES_FILE]);
-      });
-      await flush();
-
-      if (savedByServer) {
-        history = [
-          {
-            content: [
-              {
-                attachmentId: "att_1",
-                filename: "notes.txt",
-                mediaType: "text/plain",
-                size: 5,
-                type: "document_ref",
-              },
-            ],
-            promptId: sessions.sends[0]?.promptId,
-            role: "user",
-          },
-        ];
-      }
-
-      await act(async () => {
-        sessions.sends[0]!.reply.reject(new Error("Provider failed"));
-        await send;
-      });
-
-      const failed = chat.page.messages.find((message) => message.failed)!;
-
-      await act(async () => {
-        void chat.page.handleTryAgainMessage(failed);
-      });
-      await flush();
-
-      expect(chat.page.error).toBeNull();
-      expect(
-        sessions.sends.map((entry) => [entry.message, entry.documents.length])
-      ).toEqual([
-        ["", 1],
-        ["", resentDocuments],
-      ]);
-
-      if (savedByServer) {
-        expect(chat.page.messages[0]?.documents).toHaveLength(1);
-      }
-
-      await act(async () => {
-        sessions.sends[1]!.reply.resolve("reply");
-      });
-      await flush();
-    } finally {
-      clearFailedChatTurn("source");
-      await chat.restore();
-      sessions.restore();
-    }
-  }
+  ({ resentDocuments, savedByServer }) =>
+    expectRetryResendsNotes({
+      check: (page) => {
+        if (savedByServer) {
+          expect(page.messages[0]?.documents).toHaveLength(1);
+        }
+      },
+      message: "",
+      resentDocuments,
+      savedByServer,
+    })
 );
 
 const IMAGE_DATA =
@@ -2454,15 +2207,7 @@ const IMAGE_FILE = {
 test.each([false, true])(
   "retries an image-only prompt on a text model (reopened saved chat: %s)",
   async (savedAndReopened) => {
-    const sessions = createHeldSessions();
-    let history: ChatMessage[] = [];
-
-    const chat = await renderChatPage({
-      initialEntry: "/chat/default/source",
-      messagesFor: (id) => ({
-        channel: "web",
-        messages: id === "source" ? history : [],
-      }),
+    const { chat, sessions, source } = await renderSourceChat({
       textOnlyModel: true,
     });
 
@@ -2475,7 +2220,7 @@ test.each([false, true])(
       expect(chat.page.messages[0]?.imageAttachments).toHaveLength(1);
 
       if (savedAndReopened) {
-        history = [
+        source.history = [
           {
             content: [
               {
@@ -2530,9 +2275,7 @@ test.each([false, true])(
       });
       await flush();
     } finally {
-      clearFailedChatTurn("source");
-      await chat.restore();
-      sessions.restore();
+      await source.restore();
     }
   }
 );
@@ -2611,16 +2354,7 @@ test("Retry uploads the failed document when history only has an earlier unanswe
 test.each(["answered", "conflicted", "switched"] as const)(
   "Retry does not restore stale attachment state (%s)",
   async (outcome) => {
-    const sessions = createHeldSessions();
-    let history: ChatMessage[] = [];
-
-    const chat = await renderChatPage({
-      initialEntry: "/chat/default/source",
-      messagesFor: (id) => ({
-        channel: "web",
-        messages: id === "source" ? history : [],
-      }),
-    });
+    const { chat, sessions, source } = await renderSourceChat();
 
     try {
       let send!: Promise<void>;
@@ -2634,7 +2368,7 @@ test.each(["answered", "conflicted", "switched"] as const)(
         await send;
       });
 
-      history = [
+      source.history = [
         {
           content: [
             {
@@ -2654,7 +2388,7 @@ test.each(["answered", "conflicted", "switched"] as const)(
       const response = await client.getSessionMessages("source");
 
       if (outcome === "conflicted") {
-        response.messages = history.slice(0, 1);
+        response.messages = source.history.slice(0, 1);
       }
 
       const pending = Promise.withResolvers<typeof response>();
@@ -2706,9 +2440,7 @@ test.each(["answered", "conflicted", "switched"] as const)(
         expect(chat.page.messages.at(-1)?.content).toBe("Saved reply");
       }
     } finally {
-      clearFailedChatTurn("source");
-      await chat.restore();
-      sessions.restore();
+      await source.restore();
     }
   }
 );
@@ -3166,16 +2898,7 @@ const timedOutToolTurn = (promptId: string | undefined): ChatMessage[] => [
 ];
 
 test("Retry after a turn cut off in its tool calls sends the file again", async () => {
-  const sessions = createHeldSessions();
-  let history: ChatMessage[] = [];
-
-  const chat = await renderChatPage({
-    initialEntry: "/chat/default/source",
-    messagesFor: (id) => ({
-      channel: "web",
-      messages: id === "source" ? history : [],
-    }),
-  });
+  const { chat, sessions, source } = await renderSourceChat();
 
   try {
     let send!: Promise<void>;
@@ -3191,7 +2914,7 @@ test("Retry after a turn cut off in its tool calls sends the file again", async 
       await send;
     });
 
-    history = timedOutToolTurn(sessions.sends[0]?.promptId);
+    source.history = timedOutToolTurn(sessions.sends[0]?.promptId);
 
     await act(async () => {
       void chat.page.handleTryAgainMessage(chat.page.messages.at(-1)!);
@@ -3205,23 +2928,12 @@ test("Retry after a turn cut off in its tool calls sends the file again", async 
     expect(sessions.sends[1]?.retryPromptId).toBeUndefined();
     expect(sessions.sends[1]?.promptId).not.toBe(sessions.sends[0]?.promptId);
   } finally {
-    clearFailedChatTurn("source");
-    await chat.restore();
-    sessions.restore();
+    await source.restore();
   }
 });
 
 test("Retry of a saved prompt drops the failed turn's tool rows and keeps the prompt", async () => {
-  const sessions = createHeldSessions();
-  let history: ChatMessage[] = [];
-
-  const chat = await renderChatPage({
-    initialEntry: "/chat/default/source",
-    messagesFor: (id) => ({
-      channel: "web",
-      messages: id === "source" ? history : [],
-    }),
-  });
+  const { chat, sessions, source } = await renderSourceChat();
 
   try {
     let send!: Promise<void>;
@@ -3240,7 +2952,7 @@ test("Retry of a saved prompt drops the failed turn's tool rows and keeps the pr
     expect(chat.page.messages.some((item) => item.role === "tool")).toBe(true);
 
     // The server rolls the tool calls back and leaves the prompt waiting.
-    history = timedOutToolTurn(sessions.sends[0]?.promptId).slice(0, 1);
+    source.history = timedOutToolTurn(sessions.sends[0]?.promptId).slice(0, 1);
 
     await act(async () => {
       void chat.page.handleTryAgainMessage(chat.page.messages.at(-1)!);
@@ -3255,23 +2967,12 @@ test("Retry of a saved prompt drops the failed turn's tool rows and keeps the pr
       { promptId: undefined, role: "assistant" },
     ]);
   } finally {
-    clearFailedChatTurn("source");
-    await chat.restore();
-    sessions.restore();
+    await source.restore();
   }
 });
 
 test("a refused Retry keeps the failure when the prompt has no reply", async () => {
-  const sessions = createHeldSessions();
-  let history: ChatMessage[] = [];
-
-  const chat = await renderChatPage({
-    initialEntry: "/chat/default/source",
-    messagesFor: (id) => ({
-      channel: "web",
-      messages: id === "source" ? history : [],
-    }),
-  });
+  const { chat, sessions, source } = await renderSourceChat();
 
   try {
     let send!: Promise<void>;
@@ -3288,7 +2989,7 @@ test("a refused Retry keeps the failure when the prompt has no reply", async () 
     });
 
     // Retry sees the prompt waiting; the server has moved on by the time it lands.
-    history = timedOutToolTurn(sessions.sends[0]?.promptId).slice(0, 1);
+    source.history = timedOutToolTurn(sessions.sends[0]?.promptId).slice(0, 1);
 
     let retry!: Promise<void>;
     await act(async () => {
@@ -3297,7 +2998,7 @@ test("a refused Retry keeps the failure when the prompt has no reply", async () 
     await flush();
     expect(sessions.sends[1]?.retryPromptId).toBe(sessions.sends[0]?.promptId);
 
-    history = timedOutToolTurn(sessions.sends[0]?.promptId);
+    source.history = timedOutToolTurn(sessions.sends[0]?.promptId);
     await act(async () => {
       sessions.sends[1]!.reply.reject(
         new NakamaApiError(
@@ -3320,9 +3021,7 @@ test("a refused Retry keeps the failure when the prompt has no reply", async () 
       sessions.sends[0]?.promptId
     );
   } finally {
-    clearFailedChatTurn("source");
-    await chat.restore();
-    sessions.restore();
+    await source.restore();
   }
 });
 
@@ -3393,16 +3092,7 @@ test.each([
 ])(
   "Retry after a reply cut off partway (server error: $serverError)",
   async ({ sends, serverError }) => {
-    const sessions = createHeldSessions();
-    let history: ChatMessage[] = [];
-
-    const chat = await renderChatPage({
-      initialEntry: "/chat/default/source",
-      messagesFor: (id) => ({
-        channel: "web",
-        messages: id === "source" ? history : [],
-      }),
-    });
+    const { chat, sessions, source } = await renderSourceChat();
 
     try {
       let send!: Promise<void>;
@@ -3427,7 +3117,7 @@ test.each([
       );
 
       // The server saved the text that streamed before the turn ended.
-      history = cutOffReplyTurn(sessions.sends[0]?.promptId);
+      source.history = cutOffReplyTurn(sessions.sends[0]?.promptId);
 
       await act(async () => {
         void chat.page.handleTryAgainMessage(chat.page.messages.at(-1)!);
@@ -3447,9 +3137,7 @@ test.each([
         );
       }
     } finally {
-      clearFailedChatTurn("source");
-      await chat.restore();
-      sessions.restore();
+      await source.restore();
     }
   }
 );
@@ -3520,16 +3208,7 @@ test.each([true, false])(
 );
 
 test("a reply cut off after the user opens another chat keeps its failure", async () => {
-  const sessions = createHeldSessions();
-  let history: ChatMessage[] = [];
-
-  const chat = await renderChatPage({
-    initialEntry: "/chat/default/source",
-    messagesFor: (id) => ({
-      channel: "web",
-      messages: id === "source" ? history : [],
-    }),
-  });
+  const { chat, sessions, source } = await renderSourceChat();
 
   try {
     let send!: Promise<void>;
@@ -3547,7 +3226,7 @@ test("a reply cut off after the user opens another chat keeps its failure", asyn
       await send;
     });
 
-    history = cutOffReplyTurn(sessions.sends[0]?.promptId);
+    source.history = cutOffReplyTurn(sessions.sends[0]?.promptId);
     await chat.navigate("/chat/default/source");
     await flush();
 
@@ -3557,9 +3236,7 @@ test("a reply cut off after the user opens another chat keeps its failure", asyn
       failed: true,
     });
   } finally {
-    clearFailedChatTurn("source");
-    await chat.restore();
-    sessions.restore();
+    await source.restore();
   }
 });
 
@@ -3614,16 +3291,7 @@ test("a resumed reply cut off with a coded error keeps its failure on Retry", as
 });
 
 test("Retry reports an error thrown after its send starts", async () => {
-  const sessions = createHeldSessions();
-  let history: ChatMessage[] = [];
-
-  const chat = await renderChatPage({
-    initialEntry: "/chat/default/source",
-    messagesFor: (id) => ({
-      channel: "web",
-      messages: id === "source" ? history : [],
-    }),
-  });
+  const { chat, sessions, source } = await renderSourceChat();
 
   const storage = window.localStorage;
 
@@ -3641,7 +3309,7 @@ test("Retry reports an error thrown after its send starts", async () => {
       await send;
     });
 
-    history = timedOutToolTurn(sessions.sends[0]?.promptId).slice(0, 1);
+    source.history = timedOutToolTurn(sessions.sends[0]?.promptId).slice(0, 1);
 
     let retry!: Promise<void>;
     await act(async () => {
@@ -3682,9 +3350,7 @@ test("Retry reports an error thrown after its send starts", async () => {
       configurable: true,
       value: storage,
     });
-    clearFailedChatTurn("source");
-    await chat.restore();
-    sessions.restore();
+    await source.restore();
   }
 });
 
