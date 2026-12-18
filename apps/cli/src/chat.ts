@@ -290,6 +290,49 @@ export async function runChat(options: RunChatOptions): Promise<void> {
   });
 }
 
+interface ChatCache {
+  models: ModelsResponse | null;
+  profiles: ProfileSummary[];
+  refreshModels(): Promise<void>;
+  refreshProfiles(): Promise<void>;
+}
+
+/**
+ * Models and profiles the chat reads between turns. A failed load leaves them
+ * empty. `client` is read on each refresh, since /org swaps it.
+ */
+async function loadChatCache(
+  client: () => NakamaClient,
+  offline?: boolean
+): Promise<ChatCache> {
+  const cache: ChatCache = {
+    models: null,
+    profiles: [],
+    async refreshModels(): Promise<void> {
+      try {
+        cache.models = await client().getModels();
+      } catch {
+        cache.models = null;
+      }
+    },
+    async refreshProfiles(): Promise<void> {
+      try {
+        cache.profiles = (await client().listProfiles()).profiles;
+      } catch {
+        cache.profiles = [];
+      }
+    },
+  };
+
+  await cache.refreshProfiles();
+
+  if (!offline) {
+    await cache.refreshModels();
+  }
+
+  return cache;
+}
+
 interface ChatContext {
   currentProfileId: string;
   onSessionChange: (session: RemoteChatSession) => void;
@@ -324,8 +367,6 @@ async function runStickyChat(
 
   let abortController: AbortController | null = null;
   let lastUserMessage: string | null = null;
-  let modelsCache: ModelsResponse | null = null;
-  let profilesCache: ProfileSummary[] = [];
   const queue: PendingMessage[] = [];
   const sendQueue = createSerializedQueue();
   const thinkingIndicator = new ThinkingIndicator();
@@ -333,28 +374,7 @@ async function runStickyChat(
   const chatExit = createChatExitController(options.signal);
   thinkingIndicator.setRenderer(renderer);
 
-  async function refreshModelsCache() {
-    try {
-      modelsCache = await options.client.getModels();
-    } catch {
-      modelsCache = null;
-    }
-  }
-
-  async function refreshProfilesCache() {
-    try {
-      const response = await options.client.listProfiles();
-      profilesCache = response.profiles;
-    } catch {
-      profilesCache = [];
-    }
-  }
-
-  await refreshProfilesCache();
-
-  if (!options.offline) {
-    await refreshModelsCache();
-  }
+  const cache = await loadChatCache(() => options.client, options.offline);
 
   function writeOutput(text: string): void {
     renderer.appendOutputLine(text);
@@ -712,7 +732,7 @@ async function runStickyChat(
           options.client,
           writeOutput,
           currentProfile,
-          modelsCache
+          cache.models
         );
       } catch (error) {
         writeError(error);
@@ -796,11 +816,11 @@ async function runStickyChat(
           context.onProfileChange(currentProfileId, currentProfile);
           context.onSessionChange(session);
           lastUserMessage = null;
-          modelsCache = null;
-          profilesCache = [];
+          cache.models = null;
+          cache.profiles = [];
           renderer.clear();
-          await refreshProfilesCache();
-          await refreshModelsCache();
+          await cache.refreshProfiles();
+          await cache.refreshModels();
           writeOutput(
             `Organization switched. Chatting with ${currentProfile.name}.`
           );
@@ -837,7 +857,7 @@ async function runStickyChat(
 
   // `/thinking max` on a model that stops at high says so instead of "max".
   function describeEffort(effort: ThinkingEffort): string {
-    const sent = effortForActiveModel(effort, currentProfile, modelsCache);
+    const sent = effortForActiveModel(effort, currentProfile, cache.models);
 
     return sent === effort
       ? `${effort} effort`
@@ -940,9 +960,9 @@ async function runStickyChat(
     }
 
     if (!modelArg) {
-      await refreshModelsCache();
+      await cache.refreshModels();
 
-      if (!modelsCache?.models.length) {
+      if (!cache.models?.models.length) {
         writeOutput("No models available.");
 
         return "handled";
@@ -954,7 +974,7 @@ async function runStickyChat(
     }
 
     try {
-      const cached = modelsCache ?? (await options.client.getModels());
+      const cached = cache.models ?? (await options.client.getModels());
       const target = resolveModelSwitchTarget(cached, modelArg);
 
       if (target === "unknown") {
@@ -995,7 +1015,7 @@ async function runStickyChat(
 
     if (!profileArg) {
       for (const profileLine of formatProfilesLines(
-        profilesCache,
+        cache.profiles,
         currentProfileId
       )) {
         writeOutput(profileLine);
@@ -1011,8 +1031,8 @@ async function runStickyChat(
     }
 
     try {
-      await refreshProfilesCache();
-      const nextProfile = resolveProfileInput(profilesCache, profileArg);
+      await cache.refreshProfiles();
+      const nextProfile = resolveProfileInput(cache.profiles, profileArg);
 
       if (!nextProfile) {
         writeOutput(`Unknown profile: ${profileArg}`);
@@ -1139,7 +1159,7 @@ async function runStickyChat(
 
   prompt = new PersistentPrompt({
     getSuggestions: (input) => {
-      const active = effectiveModelState(currentProfile, modelsCache);
+      const active = effectiveModelState(currentProfile, cache.models);
 
       return resolveSuggestions({
         currentModel: active.modelId,
@@ -1147,9 +1167,9 @@ async function runStickyChat(
         currentProfileId,
         currentProviderId: active.providerId,
         input,
-        models: modelsCache?.models,
+        models: cache.models?.models,
         orgs: orgsCache,
-        profiles: profilesCache,
+        profiles: cache.profiles,
       });
     },
     onAbortStream: () => {
@@ -1259,31 +1279,8 @@ async function runBlockingChat(context: ChatContext): Promise<void> {
   let currentProfileId = context.currentProfileId;
   let processing = false;
   let busyDrops = 0;
-  let modelsCache: ModelsResponse | null = null;
-  let profilesCache: ProfileSummary[] = [];
 
-  async function refreshModelsCache() {
-    try {
-      modelsCache = await options.client.getModels();
-    } catch {
-      modelsCache = null;
-    }
-  }
-
-  async function refreshProfilesCache() {
-    try {
-      const response = await options.client.listProfiles();
-      profilesCache = response.profiles;
-    } catch {
-      profilesCache = [];
-    }
-  }
-
-  await refreshProfilesCache();
-
-  if (!options.offline) {
-    await refreshModelsCache();
-  }
+  const cache = await loadChatCache(() => options.client, options.offline);
 
   const thinkingIndicator = new ThinkingIndicator();
   let lastChunk: string | null = null;
@@ -1413,14 +1410,14 @@ async function runBlockingChat(context: ChatContext): Promise<void> {
 
       if (line === "/status") {
         const currentProfile =
-          profilesCache.find((entry) => entry.id === currentProfileId) ?? null;
+          cache.profiles.find((entry) => entry.id === currentProfileId) ?? null;
 
         try {
           await printStatus(
             options.client,
             printLine,
             currentProfile,
-            modelsCache
+            cache.models
           );
         } catch (error) {
           printError(error);
@@ -1445,8 +1442,8 @@ async function runBlockingChat(context: ChatContext): Promise<void> {
             currentProfileId = next.profile.id;
             session = next.session;
             context.onSessionChange(session);
-            await refreshProfilesCache();
-            await refreshModelsCache();
+            await cache.refreshProfiles();
+            await cache.refreshModels();
             printLine(
               `Organization switched. Chatting with ${next.profile.name}.`
             );

@@ -199,17 +199,7 @@ export class VirtualMessageList {
     const startFrom = Math.max(0, this.offsets.length - 1);
 
     for (let i = startFrom; i < this.messages.length; i++) {
-      let lines = this.wrappedCache.get(i);
-
-      if (!lines) {
-        lines = this.formatMessageLines(
-          this.messages[i].text,
-          width,
-          this.shouldInsertLeadingGap(i, this.messages[i].kind),
-          this.messages[i].kind
-        );
-        this.wrappedCache.set(i, lines);
-      }
+      const lines = this.wrappedLines(i, width);
 
       this.offsets.push(this.offsets[this.offsets.length - 1] + lines.length);
     }
@@ -275,6 +265,24 @@ export class VirtualMessageList {
       ...lines,
       plainLine(this.surfaceLine("", contentWidth)),
     ];
+  }
+
+  /** Message `index` wrapped to `width`, from the cache when it is there. */
+  private wrappedLines(index: number, width: number): StyledLine[] {
+    let lines = this.wrappedCache.get(index);
+
+    if (!lines) {
+      const { kind, text } = this.messages[index];
+      lines = this.formatMessageLines(
+        text,
+        width,
+        this.shouldInsertLeadingGap(index, kind),
+        kind
+      );
+      this.wrappedCache.set(index, lines);
+    }
+
+    return lines;
   }
 
   private formatMessageLines(
@@ -358,17 +366,7 @@ export class VirtualMessageList {
         break;
       }
 
-      let lines = this.wrappedCache.get(i);
-
-      if (!lines) {
-        lines = this.formatMessageLines(
-          this.messages[i].text,
-          width,
-          this.shouldInsertLeadingGap(i, this.messages[i].kind),
-          this.messages[i].kind
-        );
-        this.wrappedCache.set(i, lines);
-      }
+      const lines = this.wrappedLines(i, width);
 
       const localStart = Math.max(0, start - msgStart);
       const localEnd = Math.min(lines.length, end - msgStart);

@@ -33,6 +33,7 @@ import {
 } from "@nakama/core/fs";
 import type { DatabaseAdapter, StoredOrgMemoryProposal } from "@nakama/db";
 import { MemoryBackendService } from "./memory-backend-service";
+import { isString } from "./type-guards";
 
 const SUMMARY_BYTE_CAP = 2048;
 
@@ -951,8 +952,4 @@ function truncateLabel(value: string, maxLength = 80): string {
   }
 
   return `${trimmed.slice(0, maxLength - 1).trimEnd()}…`;
-}
-
-function isString<T>(value: T): value is T & string {
-  return Object.prototype.toString.call(value) === "[object String]";
 }

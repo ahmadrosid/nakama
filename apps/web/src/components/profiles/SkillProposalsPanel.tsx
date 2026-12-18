@@ -7,13 +7,15 @@ import { Button } from "@nakama/ui/button";
 import {
   Dialog,
   DialogContent,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@nakama/ui/dialog";
-import { Spinner } from "@nakama/ui/spinner";
 import { toast } from "@nakama/ui/toast";
 import { useState } from "react";
+import {
+  ProposalReviewFooter,
+  proposalsPanelStatus,
+} from "@/components/settings/OrgMemoryProposalsPanel";
 import { useProfilesQuery } from "@/hooks/use-app-queries";
 import { useOrgMembers } from "@/hooks/use-org-members";
 import {
@@ -188,27 +190,13 @@ function ProposalReviewDialog({
           ) : null}
         </div>
 
-        <DialogFooter className="mx-0 mb-0 gap-2 border-t-0 bg-transparent p-0 pt-2 sm:justify-end">
-          <Button
-            disabled={busy}
-            onClick={() => void handleReject()}
-            size="sm"
-            type="button"
-            variant="outline"
-          >
-            {rejectMutation.isPending ? <Spinner className="mr-2" /> : null}
-            Reject
-          </Button>
-          <Button
-            disabled={busy}
-            onClick={() => void handleApprove()}
-            size="sm"
-            type="button"
-          >
-            {approveMutation.isPending ? <Spinner className="mr-2" /> : null}
-            Approve
-          </Button>
-        </DialogFooter>
+        <ProposalReviewFooter
+          approving={approveMutation.isPending}
+          busy={busy}
+          onApprove={() => void handleApprove()}
+          onReject={() => void handleReject()}
+          rejecting={rejectMutation.isPending}
+        />
       </DialogContent>
     </Dialog>
   );
@@ -305,28 +293,15 @@ export function SkillProposalsPanel({
   const proposals = data?.proposals ?? [];
   const members = membersData?.members ?? [];
 
-  if (isLoading) {
-    return (
-      <p className="px-4 py-2 text-muted-foreground text-xs">
-        Loading proposals…
-      </p>
-    );
-  }
+  const status = proposalsPanelStatus({
+    emptyText: "No pending skill proposals.",
+    error,
+    isEmpty: proposals.length === 0,
+    isLoading,
+  });
 
-  if (error) {
-    return (
-      <p className="px-4 py-2 text-destructive text-sm" role="alert">
-        {formatError(error)}
-      </p>
-    );
-  }
-
-  if (proposals.length === 0) {
-    return (
-      <p className="px-4 py-2 text-muted-foreground text-xs">
-        No pending skill proposals.
-      </p>
-    );
+  if (status) {
+    return status;
   }
 
   return (

@@ -2,11 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type {
-  CreateToolRequest,
-  ProfileResponse,
-  ToolDetail,
-} from "@nakama/core";
+import type { CreateToolRequest, ToolDetail } from "@nakama/core";
 import { runWriteFile } from "@nakama/core";
 import { createInMemoryDatabaseAdapter } from "@nakama/db";
 import { z } from "zod";
@@ -18,21 +14,14 @@ import {
   setToolSecrets,
 } from "../services/custom-tool-shared";
 import { ManagedSecrets } from "../services/managed-secrets";
-import type { ProfileService } from "../services/profile-service";
 import { SuperNakamaSessionState } from "../services/super-nakama-session-state";
+import {
+  asProfileService,
+  ORG_ID,
+  profileResponse,
+  SESSION_ID,
+} from "./super-nakama-test-helpers";
 import { createSuperNakamaTools } from "./super-nakama-tools";
-
-type TestProfileService = Partial<
-  Pick<
-    ProfileService,
-    | "assignTool"
-    | "createProfile"
-    | "createTool"
-    | "getProfile"
-    | "getTool"
-    | "updateProfile"
-  >
->;
 
 interface TestHandlerConfig {
   modulePath: string;
@@ -40,10 +29,6 @@ interface TestHandlerConfig {
 }
 
 const originalConfigDir = process.env.NAKAMA_CONFIG_DIR;
-
-const ORG_ID = "org_test";
-
-const SESSION_ID = "session_test";
 
 describe("super nakama create_tool setup", () => {
   // A fresh store per test: a key one case saves must not reach the next.
@@ -414,32 +399,3 @@ describe("super nakama create_tool setup", () => {
     }
   );
 });
-
-function profileResponse(
-  overrides: Partial<ProfileResponse["profile"]> = {}
-): ProfileResponse {
-  return {
-    profile: {
-      createdAt: "2026-01-01T00:00:00.000Z",
-      hasAvatar: false,
-      id: "support-bot",
-      isSuper: false,
-      mcpServerCount: 0,
-      mcpServers: [],
-      model: null,
-      name: "Support Bot",
-      skills: [],
-      soulActive: true,
-      systemPrompt: "",
-      toolCount: 0,
-      tools: [],
-      updatedAt: "2026-01-01T00:00:00.000Z",
-      ...overrides,
-    },
-  };
-}
-
-function asProfileService(mock: TestProfileService): ProfileService {
-  // SAFETY: Each test provides every ProfileService method that its tool path invokes.
-  return mock as ProfileService;
-}

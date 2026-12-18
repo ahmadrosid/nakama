@@ -2,7 +2,7 @@ import { z } from "zod";
 import { inferArtifactMimeType } from "./artifact-mime";
 import type { ChatMessage } from "./contract";
 
-const ARTIFACT_META_SUFFIX = ".nakama-meta.json";
+export const ARTIFACT_META_SUFFIX = ".nakama-meta.json";
 
 const ARTIFACTS_SEGMENT = "/artifacts/";
 
@@ -116,14 +116,14 @@ function isUnderArtifactsDir(resolvedPath: string): boolean {
   );
 }
 
-function isArtifactMetaRelativePath(relativePath: string): boolean {
+export function isArtifactMetaRelativePath(relativePath: string): boolean {
   return (
     relativePath.endsWith(ARTIFACT_META_SUFFIX) ||
     relativePath.includes(".nakama-meta")
   );
 }
 
-function isArtifactMetaResolvedPath(resolvedPath: string): boolean {
+export function isArtifactMetaResolvedPath(resolvedPath: string): boolean {
   return (
     isUnderArtifactsDir(resolvedPath) &&
     (resolvedPath.endsWith(ARTIFACT_META_SUFFIX) ||
@@ -153,7 +153,7 @@ export function toArtifactsRelativePath(resolvedPath: string): string | null {
   return null;
 }
 
-function siblingContentPath(metaResolvedPath: string): string | null {
+export function siblingContentPath(metaResolvedPath: string): string | null {
   if (!isArtifactMetaResolvedPath(metaResolvedPath)) {
     return null;
   }

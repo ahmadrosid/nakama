@@ -632,6 +632,31 @@ export async function loadBotChannelIniConfig<
   };
 }
 
+/** The handshake and user-list lines of a channel config file. */
+export function pairingConfigLines(config: {
+  allowedUserIds: readonly (string | number)[];
+  handshakeCode?: string | null;
+  handshakeExpiresAt?: string | null;
+  pairedUserIds: readonly (string | number)[];
+}): string[] {
+  return [
+    ...(config.handshakeCode
+      ? [
+          `handshake_code=${config.handshakeCode}`,
+          ...(config.handshakeExpiresAt
+            ? [`handshake_expires_at=${config.handshakeExpiresAt}`]
+            : []),
+        ]
+      : []),
+    ...(config.pairedUserIds.length > 0
+      ? [`paired_user_ids=${config.pairedUserIds.join(",")}`]
+      : []),
+    ...(config.allowedUserIds.length > 0
+      ? [`allowed_user_ids=${config.allowedUserIds.join(",")}`]
+      : []),
+  ];
+}
+
 export async function writeBotChannelIniConfig<
   TId extends string | number,
 >(options: {
@@ -650,20 +675,7 @@ export async function writeBotChannelIniConfig<
     `# Nakama ${options.label} bridge`,
     managed ? MANAGED_BOT_TOKEN_LINE : `bot_token=${config.botToken}`,
     `profile_id=${config.profileId}`,
-    ...(config.handshakeCode
-      ? [
-          `handshake_code=${config.handshakeCode}`,
-          ...(config.handshakeExpiresAt
-            ? [`handshake_expires_at=${config.handshakeExpiresAt}`]
-            : []),
-        ]
-      : []),
-    ...(config.pairedUserIds.length > 0
-      ? [`paired_user_ids=${config.pairedUserIds.join(",")}`]
-      : []),
-    ...(config.allowedUserIds.length > 0
-      ? [`allowed_user_ids=${config.allowedUserIds.join(",")}`]
-      : []),
+    ...pairingConfigLines(config),
     "",
   ];
 
