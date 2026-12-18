@@ -55,25 +55,32 @@ const sampleServer: McpRegistryServer = {
   transport: "streamable-http",
 };
 
-test("searches official registry and displays results with name, description, and transport", async () => {
+/** Renders `dialog` open under an org admin, a platform admin when `isPlatformAdmin`. */
+async function renderDialog(
+  isPlatformAdmin: boolean,
+  dialog = (
+    <McpServerDialog
+      availableServers={[]}
+      busy={false}
+      onOpenChange={() => {}}
+      onSubmit={async () => {}}
+      open
+    />
+  )
+) {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
 
-  const searchSpy = spyOn(client, "searchMcpRegistry").mockResolvedValue({
-    servers: [sampleServer],
-  });
-
   cleanups.push(() => {
     act(() => root.unmount());
     container.remove();
-    searchSpy.mockRestore();
   });
 
   // SAFETY: McpServerDialog reads only activeOrg and user from this fixture.
   const auth = {
     activeOrg: { id: "org-test", role: "admin" },
-    user: { id: "user-test", isPlatformAdmin: true },
+    user: { id: "user-test", isPlatformAdmin },
   } as AuthContextValue;
 
   await act(async () => {
@@ -83,18 +90,39 @@ test("searches official registry and displays results with name, description, an
           new QueryClient({ defaultOptions: { queries: { retry: false } } })
         }
       >
-        <AuthContext.Provider value={auth}>
-          <McpServerDialog
-            availableServers={[]}
-            busy={false}
-            onOpenChange={() => {}}
-            onSubmit={async () => {}}
-            open
-          />
-        </AuthContext.Provider>
+        <AuthContext.Provider value={auth}>{dialog}</AuthContext.Provider>
       </QueryClientProvider>
     );
   });
+}
+
+const settle = () =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+
+/** Types `query` in the search box and waits past its debounce. */
+async function searchRegistry(searchInput: HTMLInputElement, query: string) {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      window.HTMLInputElement.prototype,
+      "value"
+    )!.set!.call(searchInput, query);
+    searchInput.dispatchEvent(new window.Event("input", { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 350));
+  });
+
+  await settle();
+}
+
+test("searches official registry and displays results with name, description, and transport", async () => {
+  const searchSpy = spyOn(client, "searchMcpRegistry").mockResolvedValue({
+    servers: [sampleServer],
+  });
+
+  cleanups.push(() => searchSpy.mockRestore());
+
+  await renderDialog(true);
 
   const searchInput = document.querySelector<HTMLInputElement>(
     'input[aria-label="Search apps"]'
@@ -102,21 +130,7 @@ test("searches official registry and displays results with name, description, an
 
   expect(searchInput).not.toBeNull();
 
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(
-      window.HTMLInputElement.prototype,
-      "value"
-    )!.set!.call(searchInput, "github");
-    searchInput.dispatchEvent(new window.Event("input", { bubbles: true }));
-    await new Promise((resolve) => setTimeout(resolve, 350));
-  });
-
-  const settle = () =>
-    act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    });
-
-  await settle();
+  await searchRegistry(searchInput, "github");
 
   expect(searchSpy).toHaveBeenCalledWith("github");
 
@@ -176,133 +190,41 @@ test("searches official registry and displays results with name, description, an
 });
 
 test("when user is not a platform admin, registry search is not executed and alert is hidden", async () => {
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-
   const searchSpy = spyOn(client, "searchMcpRegistry").mockResolvedValue({
     servers: [sampleServer],
   });
 
-  cleanups.push(() => {
-    act(() => root.unmount());
-    container.remove();
-    searchSpy.mockRestore();
-  });
+  cleanups.push(() => searchSpy.mockRestore());
 
   // Org admin without platform admin privileges
-  // SAFETY: McpServerDialog reads only activeOrg and user from this fixture.
-  const auth = {
-    activeOrg: { id: "org-test", role: "admin" },
-    user: { id: "user-test", isPlatformAdmin: false },
-  } as AuthContextValue;
-
-  await act(async () => {
-    root.render(
-      <QueryClientProvider
-        client={
-          new QueryClient({ defaultOptions: { queries: { retry: false } } })
-        }
-      >
-        <AuthContext.Provider value={auth}>
-          <McpServerDialog
-            availableServers={[]}
-            busy={false}
-            onOpenChange={() => {}}
-            onSubmit={async () => {}}
-            open
-          />
-        </AuthContext.Provider>
-      </QueryClientProvider>
-    );
-  });
+  await renderDialog(false);
 
   const searchInput = document.querySelector<HTMLInputElement>(
     'input[aria-label="Search apps"]'
   )!;
 
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(
-      window.HTMLInputElement.prototype,
-      "value"
-    )!.set!.call(searchInput, "github");
-    searchInput.dispatchEvent(new window.Event("input", { bubbles: true }));
-    await new Promise((resolve) => setTimeout(resolve, 350));
-  });
-
-  const settle = () =>
-    act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    });
-
-  await settle();
+  await searchRegistry(searchInput, "github");
 
   expect(searchSpy).not.toHaveBeenCalled();
   expect(document.querySelectorAll('[role="alert"]')).toHaveLength(0);
 });
 
 test("when registry is down, error is displayed and manual form still works", async () => {
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-
   const searchSpy = spyOn(client, "searchMcpRegistry").mockRejectedValue(
     new Error(
       "MCP registry is unavailable. Enter configuration manually instead."
     )
   );
 
-  cleanups.push(() => {
-    act(() => root.unmount());
-    container.remove();
-    searchSpy.mockRestore();
-  });
+  cleanups.push(() => searchSpy.mockRestore());
 
-  // SAFETY: McpServerDialog reads only activeOrg and user from this fixture.
-  const auth = {
-    activeOrg: { id: "org-test", role: "admin" },
-    user: { id: "user-test", isPlatformAdmin: true },
-  } as AuthContextValue;
-
-  await act(async () => {
-    root.render(
-      <QueryClientProvider
-        client={
-          new QueryClient({ defaultOptions: { queries: { retry: false } } })
-        }
-      >
-        <AuthContext.Provider value={auth}>
-          <McpServerDialog
-            availableServers={[]}
-            busy={false}
-            onOpenChange={() => {}}
-            onSubmit={async () => {}}
-            open
-          />
-        </AuthContext.Provider>
-      </QueryClientProvider>
-    );
-  });
+  await renderDialog(true);
 
   const searchInput = document.querySelector<HTMLInputElement>(
     'input[aria-label="Search apps"]'
   )!;
 
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(
-      window.HTMLInputElement.prototype,
-      "value"
-    )!.set!.call(searchInput, "broken-upstream");
-    searchInput.dispatchEvent(new window.Event("input", { bubbles: true }));
-    await new Promise((resolve) => setTimeout(resolve, 350));
-  });
-
-  const settle = () =>
-    act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    });
-
-  await settle();
+  await searchRegistry(searchInput, "broken-upstream");
 
   // Error alert should be visible
   expect(document.querySelectorAll('[role="alert"]')).toHaveLength(1);
@@ -327,50 +249,27 @@ test("when registry is down, error is displayed and manual form still works", as
 });
 
 test("a chat Connect card's values fill the form and reach the create request", async () => {
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
   const openSpy = spyOn(window, "open").mockReturnValue(null);
   const requests: unknown[] = [];
+  cleanups.push(() => openSpy.mockRestore());
 
-  cleanups.push(() => {
-    act(() => root.unmount());
-    container.remove();
-    openSpy.mockRestore();
-  });
-
-  // SAFETY: McpServerDialog reads only activeOrg and user from this fixture.
-  const auth = {
-    activeOrg: { id: "org-test", role: "admin" },
-    user: { id: "user-test", isPlatformAdmin: true },
-  } as AuthContextValue;
-
-  await act(async () => {
-    root.render(
-      <QueryClientProvider
-        client={
-          new QueryClient({ defaultOptions: { queries: { retry: false } } })
-        }
-      >
-        <AuthContext.Provider value={auth}>
-          <McpServerDialog
-            availableServers={[]}
-            busy={false}
-            onOpenChange={() => {}}
-            onSubmit={async (request) => {
-              requests.push(request);
-            }}
-            open
-            prefill={{
-              name: "monid",
-              signIn: true,
-              url: "https://mcp.monid.ai/v1",
-            }}
-          />
-        </AuthContext.Provider>
-      </QueryClientProvider>
-    );
-  });
+  await renderDialog(
+    true,
+    <McpServerDialog
+      availableServers={[]}
+      busy={false}
+      onOpenChange={() => {}}
+      onSubmit={async (request) => {
+        requests.push(request);
+      }}
+      open
+      prefill={{
+        name: "monid",
+        signIn: true,
+        url: "https://mcp.monid.ai/v1",
+      }}
+    />
+  );
 
   const values = [...document.querySelectorAll("input")].map(
     (input) => input.value

@@ -353,6 +353,7 @@ function ProjectPullRequests({
         {error}
         <StatusBody
           busy={query.isFetching}
+          ghPath={data?.ghPath}
           onCheckAgain={() => void checkAgain()}
           status={status}
         />
@@ -425,10 +426,12 @@ function ProjectPullRequests({
 
 function StatusBody({
   busy,
+  ghPath,
   onCheckAgain,
   status,
 }: {
   busy: boolean;
+  ghPath?: string;
   onCheckAgain: () => void;
   status: Exclude<Status, "ready">;
 }) {
@@ -447,7 +450,12 @@ function StatusBody({
   }
 
   return (
-    <GithubCliSetup busy={busy} onCheckAgain={onCheckAgain} status={status} />
+    <GithubCliSetup
+      busy={busy}
+      ghPath={ghPath}
+      onCheckAgain={onCheckAgain}
+      status={status}
+    />
   );
 }
 

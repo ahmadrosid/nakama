@@ -935,18 +935,6 @@ export class PluginService {
 
     assertReferencedFilesExist(validated.manifest, files);
 
-    const digestFiles = () => {
-      const hash = createHash("sha256");
-
-      for (const [name, data] of [...files].sort(([a], [b]) =>
-        a.localeCompare(b)
-      )) {
-        hash.update(JSON.stringify([name, data.byteLength])).update(data);
-      }
-
-      return hash.digest("hex");
-    };
-
     const existing = await this.db.getPluginRelease(
       pluginId,
       validated.manifest.version
@@ -954,10 +942,10 @@ export class PluginService {
 
     if (
       developmentSnapshot ||
-      (existing?.digest && existing.digest !== digestFiles())
+      (existing?.digest && existing.digest !== digestLocalFiles(files))
     ) {
       // New bytes get their own release; other organizations keep their selected copy.
-      const version = `${validated.manifest.version.split("+")[0]}+dev.${digestFiles().slice(0, 12)}`;
+      const version = `${validated.manifest.version.split("+")[0]}+dev.${digestLocalFiles(files).slice(0, 12)}`;
       validated.manifest.version = version;
 
       for (const file of ["package.json", PLUGIN_MANIFEST_FILENAME]) {
@@ -967,7 +955,7 @@ export class PluginService {
     }
 
     return {
-      digest: digestFiles(),
+      digest: digestLocalFiles(files),
       files,
       integrity: "bundled",
       manifest: validated.manifest,
@@ -1301,15 +1289,11 @@ export class PluginService {
     expectedRevision: number
   ): Promise<StoredOrgPluginRecord> {
     return this.withOrgPluginMutation(orgId, pluginId, async () => {
-      const install = await this.requireOrgPlugin(orgId, pluginId);
-
-      if (install.revision !== expectedRevision) {
-        throw new PluginHostError("stale_revision");
-      }
-
-      if (install.lifecycleState !== "disabled" || !install.selectedVersion) {
-        throw new PluginHostError("invalid_state");
-      }
+      const install = await this.requireDisabledOrgPlugin(
+        orgId,
+        pluginId,
+        expectedRevision
+      );
 
       const release = await this.db.getPluginRelease(
         pluginId,
@@ -1402,33 +1386,16 @@ export class PluginService {
             orgId,
             pluginId
           );
-          await this.discardUnpublishedGeneration(
-            orgId,
-            pluginId,
-            install.databaseGeneration,
-            targetGeneration
+          await this.restoreUnpublishedInstall(
+            install,
+            enabling.revision,
+            targetGeneration,
+            error instanceof Error ? error : String(error)
           );
-          await this.writeOrgPluginState({
-            databaseGeneration: install.databaseGeneration,
-            expectedRevision: enabling.revision,
-            lastLifecycleError: lifecycleErrorMessage(
-              error instanceof Error ? error : String(error)
-            ),
-            lifecycleState: "disabled",
-            orgId,
-            pendingOperation: null,
-            pluginId,
-            selectedVersion: install.selectedVersion,
-          }).catch(() => undefined);
         }
 
-        if (error instanceof PluginHostError) {
-          throw error;
-        }
-
-        throw new PluginHostError(
-          "migration_failed",
-          lifecycleErrorMessage(error instanceof Error ? error : String(error))
+        throw asMigrationFailure(
+          error instanceof Error ? error : String(error)
         );
       }
     });
@@ -1496,15 +1463,11 @@ export class PluginService {
     expectedRevision: number
   ): Promise<StoredOrgPluginRecord> {
     return this.withOrgPluginMutation(orgId, pluginId, async () => {
-      const install = await this.requireOrgPlugin(orgId, pluginId);
-
-      if (install.revision !== expectedRevision) {
-        throw new PluginHostError("stale_revision");
-      }
-
-      if (install.lifecycleState !== "disabled" || !install.selectedVersion) {
-        throw new PluginHostError("invalid_state");
-      }
+      const install = await this.requireDisabledOrgPlugin(
+        orgId,
+        pluginId,
+        expectedRevision
+      );
 
       const target = await this.db.getPluginRelease(pluginId, targetVersion);
 
@@ -1582,33 +1545,16 @@ export class PluginService {
         }
 
         if (!published) {
-          await this.discardUnpublishedGeneration(
-            orgId,
-            pluginId,
-            install.databaseGeneration,
-            targetGeneration
+          await this.restoreUnpublishedInstall(
+            install,
+            updating.revision,
+            targetGeneration,
+            error instanceof Error ? error : String(error)
           );
-          await this.writeOrgPluginState({
-            databaseGeneration: install.databaseGeneration,
-            expectedRevision: updating.revision,
-            lastLifecycleError: lifecycleErrorMessage(
-              error instanceof Error ? error : String(error)
-            ),
-            lifecycleState: "disabled",
-            orgId,
-            pendingOperation: null,
-            pluginId,
-            selectedVersion: install.selectedVersion,
-          }).catch(() => undefined);
         }
 
-        if (error instanceof PluginHostError) {
-          throw error;
-        }
-
-        throw new PluginHostError(
-          "migration_failed",
-          lifecycleErrorMessage(error instanceof Error ? error : String(error))
+        throw asMigrationFailure(
+          error instanceof Error ? error : String(error)
         );
       }
     });
@@ -2320,6 +2266,50 @@ export class PluginService {
     }
 
     return install;
+  }
+
+  /** Drops a generation that never went live and puts the install back to disabled. */
+  private async restoreUnpublishedInstall(
+    install: StoredOrgPluginRecord,
+    expectedRevision: number,
+    targetGeneration: string | null,
+    error: Error | string
+  ): Promise<void> {
+    await this.discardUnpublishedGeneration(
+      install.orgId,
+      install.pluginId,
+      install.databaseGeneration,
+      targetGeneration
+    );
+    await this.writeOrgPluginState({
+      databaseGeneration: install.databaseGeneration,
+      expectedRevision,
+      lastLifecycleError: lifecycleErrorMessage(error),
+      lifecycleState: "disabled",
+      orgId: install.orgId,
+      pendingOperation: null,
+      pluginId: install.pluginId,
+      selectedVersion: install.selectedVersion,
+    }).catch(() => undefined);
+  }
+
+  /** A disabled install with a selected version, at the caller's revision. */
+  private async requireDisabledOrgPlugin(
+    orgId: string,
+    pluginId: string,
+    expectedRevision: number
+  ): Promise<StoredOrgPluginRecord & { selectedVersion: string }> {
+    const install = await this.requireOrgPlugin(orgId, pluginId);
+
+    if (install.revision !== expectedRevision) {
+      throw new PluginHostError("stale_revision");
+    }
+
+    if (install.lifecycleState !== "disabled" || !install.selectedVersion) {
+      throw new PluginHostError("invalid_state");
+    }
+
+    return { ...install, selectedVersion: install.selectedVersion };
   }
 
   private async resolveApprovedRelease(pluginId: string, version?: string) {
@@ -3699,6 +3689,14 @@ function lifecycleErrorMessage(error: Error | string): string {
   return error instanceof Error ? error.message || String(error) : error;
 }
 
+function asMigrationFailure(error: Error | string): PluginHostError {
+  if (error instanceof PluginHostError) {
+    return error;
+  }
+
+  return new PluginHostError("migration_failed", lifecycleErrorMessage(error));
+}
+
 function materializeContributions(
   orgId: string,
   pluginId: string,
@@ -3809,14 +3807,7 @@ function applyPluginMigrations(
       ).run(migration.id, migration.checksum, new Date().toISOString());
     }
   } catch (error) {
-    if (error instanceof PluginHostError) {
-      throw error;
-    }
-
-    throw new PluginHostError(
-      "migration_failed",
-      lifecycleErrorMessage(error instanceof Error ? error : String(error))
-    );
+    throw asMigrationFailure(error instanceof Error ? error : String(error));
   } finally {
     db.close(true);
   }

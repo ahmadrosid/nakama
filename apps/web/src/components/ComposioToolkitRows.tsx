@@ -61,10 +61,8 @@ const STATUS_DOT = {
   warning: "bg-amber-500",
 } as const;
 
-interface ComposioToolkitRowProps {
-  assignedProfileIds: string[];
-  busy: boolean;
-  isOrgAdmin: boolean;
+/** What a toolkit row can do: connect, enable, sync and assign. */
+interface ToolkitActionHandlers {
   onConnect: (slug: string) => void;
   onDisable: (slug: string) => void;
   onDisconnect: (slug: string) => void;
@@ -75,6 +73,12 @@ interface ComposioToolkitRowProps {
     toolkitId: string,
     assigned: boolean
   ) => void;
+}
+
+interface ComposioToolkitRowProps extends ToolkitActionHandlers {
+  assignedProfileIds: string[];
+  busy: boolean;
+  isOrgAdmin: boolean;
   profiles: ProfileSummary[];
   row: ToolkitRowModel;
 }
@@ -127,22 +131,12 @@ function ComposioToolkitRowActions({
   orgToolkitId,
   profiles,
   userStatus,
-}: {
+}: ToolkitActionHandlers & {
   assignedProfileIds: string[];
   busy: boolean;
   catalogName: string;
   catalogSlug: string;
   isOrgAdmin: boolean;
-  onConnect: (slug: string) => void;
-  onDisable: (slug: string) => void;
-  onDisconnect: (slug: string) => void;
-  onEnable: (slug: string) => void;
-  onSync: (slug: string) => void;
-  onToggleProfile: (
-    profileId: string,
-    toolkitId: string,
-    assigned: boolean
-  ) => void;
   orgEnabled: boolean;
   orgToolkitId: string | undefined;
   profiles: ProfileSummary[];
@@ -292,21 +286,11 @@ function ComposioToolkitRow({
   );
 }
 
-export interface ComposioToolkitListProps {
+export interface ComposioToolkitListProps extends ToolkitActionHandlers {
   assignedProfileIdsByToolkit: Map<string, string[]>;
   busy: boolean;
   data: ListComposioToolkitsResponse;
   isOrgAdmin: boolean;
-  onConnect: (slug: string) => void;
-  onDisable: (slug: string) => void;
-  onDisconnect: (slug: string) => void;
-  onEnable: (slug: string) => void;
-  onSync: (slug: string) => void;
-  onToggleProfile: (
-    profileId: string,
-    toolkitId: string,
-    assigned: boolean
-  ) => void;
   profiles: ProfileSummary[];
 }
 

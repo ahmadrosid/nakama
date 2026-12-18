@@ -103,6 +103,28 @@ function fuzzyFilter<T>(
   return (matches ?? []).map((index) => items[index]);
 }
 
+function NavCommandItem({
+  item,
+  onNavigate,
+}: {
+  item: NavItem;
+  onNavigate: (href: string) => void;
+}) {
+  return (
+    <CommandItem
+      className="[&>svg:last-child]:hidden"
+      onSelect={() => onNavigate(navHrefForPage(item.id))}
+      value={`${item.label} ${item.description}`}
+    >
+      <item.icon className="size-4" />
+      <span>{item.label}</span>
+      <span className="ml-auto min-w-0 flex-1 truncate text-right text-muted-foreground text-xs">
+        {item.description}
+      </span>
+    </CommandItem>
+  );
+}
+
 function NavigationResults({
   groups,
   plugins,
@@ -119,18 +141,7 @@ function NavigationResults({
       {groups.map((group) => (
         <CommandGroup heading={group.label} key={group.id}>
           {group.items.map((item) => (
-            <CommandItem
-              className="[&>svg:last-child]:hidden"
-              key={item.id}
-              onSelect={() => onNavigate(navHrefForPage(item.id))}
-              value={`${item.label} ${item.description}`}
-            >
-              <item.icon className="size-4" />
-              <span>{item.label}</span>
-              <span className="ml-auto min-w-0 flex-1 truncate text-right text-muted-foreground text-xs">
-                {item.description}
-              </span>
-            </CommandItem>
+            <NavCommandItem item={item} key={item.id} onNavigate={onNavigate} />
           ))}
         </CommandGroup>
       ))}
@@ -154,18 +165,7 @@ function NavigationResults({
       {standalone.length > 0 ? (
         <CommandGroup heading="More">
           {standalone.map((item) => (
-            <CommandItem
-              className="[&>svg:last-child]:hidden"
-              key={item.id}
-              onSelect={() => onNavigate(navHrefForPage(item.id))}
-              value={`${item.label} ${item.description}`}
-            >
-              <item.icon className="size-4" />
-              <span>{item.label}</span>
-              <span className="ml-auto min-w-0 flex-1 truncate text-right text-muted-foreground text-xs">
-                {item.description}
-              </span>
-            </CommandItem>
+            <NavCommandItem item={item} key={item.id} onNavigate={onNavigate} />
           ))}
         </CommandGroup>
       ) : null}

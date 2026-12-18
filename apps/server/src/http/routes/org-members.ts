@@ -18,6 +18,7 @@ import type {
 } from "@nakama/core/contract";
 import { OrgUsageQuotaService } from "../../services/org-usage-quota-service";
 import type { ServerOptions } from "../context";
+import { errorResponses, errorSchema } from "../openapi";
 import {
   profileResponseFor,
   requireOrgAdminFromContext,
@@ -33,10 +34,6 @@ export function registerOrgMemberRoutes(
   options: ServerOptions
 ): void {
   const { orgService } = options;
-
-  const errorSchema = z
-    .object({ error: z.string() })
-    .openapi("ApiErrorResponse");
 
   const orgIdParam = z.object({
     orgId: z.string().openapi({ param: { in: "path", name: "orgId" } }),
@@ -567,26 +564,7 @@ export function registerOrgMemberRoutes(
           },
           description: "Member added",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        409: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400, 403, 404, 409, 500),
       },
       summary: "Add a member with a generated temporary password",
       tags: ["Organizations"],
@@ -636,26 +614,7 @@ export function registerOrgMemberRoutes(
           content: { "application/json": { schema: orgInviteCreatedSchema } },
           description: "Invite created",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        409: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400, 403, 404, 409, 500),
       },
       summary: "Invite a user to an organization",
       tags: ["Organizations"],
@@ -704,14 +663,7 @@ export function registerOrgMemberRoutes(
           },
           description: "Pending invites listed",
         },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(403, 404),
       },
       summary: "List pending organization invites",
       tags: ["Organizations"],
@@ -741,14 +693,7 @@ export function registerOrgMemberRoutes(
       request: { params: orgInviteParams },
       responses: {
         204: { description: "Invite revoked" },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(403, 404),
       },
       summary: "Revoke a pending organization invite",
       tags: ["Organizations"],
@@ -774,17 +719,6 @@ export function registerOrgMemberRoutes(
 
     return new Response(null, { status: 204 });
   });
-
-  const errorResponses = {
-    403: {
-      content: { "application/json": { schema: errorSchema } },
-      description: "Error",
-    },
-    404: {
-      content: { "application/json": { schema: errorSchema } },
-      description: "Error",
-    },
-  };
 
   app.openAPIRegistry.registerPath(
     createRoute({
@@ -812,7 +746,7 @@ export function registerOrgMemberRoutes(
           },
           description: "Accepted invites waiting for approval",
         },
-        ...errorResponses,
+        ...errorResponses(403, 404),
       },
       summary: "List accepted invites waiting for an org admin",
       tags: ["Organizations"],
@@ -844,7 +778,7 @@ export function registerOrgMemberRoutes(
       request: { params: orgMemberParams },
       responses: {
         204: { description: "The user joined the organization" },
-        ...errorResponses,
+        ...errorResponses(403, 404),
       },
       summary: "Approve an accepted invite",
       tags: ["Organizations"],
@@ -877,7 +811,7 @@ export function registerOrgMemberRoutes(
       request: { params: orgMemberParams },
       responses: {
         204: { description: "The request was rejected" },
-        ...errorResponses,
+        ...errorResponses(403, 404),
       },
       summary: "Reject an accepted invite",
       tags: ["Organizations"],
@@ -915,18 +849,7 @@ export function registerOrgMemberRoutes(
           },
           description: "Members listed",
         },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(403, 404, 500),
       },
       summary: "List organization members",
       tags: ["Organizations"],
@@ -961,18 +884,7 @@ export function registerOrgMemberRoutes(
           },
           description: "Parent members not yet in the team",
         },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(403, 404, 500),
       },
       summary: "List parent organization members available to add to a team",
       tags: ["Organizations"],
@@ -1013,26 +925,7 @@ export function registerOrgMemberRoutes(
           content: { "application/json": { schema: orgMemberResponseSchema } },
           description: "Member updated",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        409: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400, 403, 404, 409, 500),
       },
       summary: "Update a member profile or role",
       tags: ["Organizations"],
@@ -1066,26 +959,7 @@ export function registerOrgMemberRoutes(
       request: { params: orgMemberParams },
       responses: {
         204: { description: "Member removed" },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        409: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400, 403, 404, 409, 500),
       },
       summary: "Remove a member from an organization",
       tags: ["Organizations"],
@@ -1234,22 +1108,7 @@ export function registerOrgMemberRoutes(
           },
           description: "Organization updated",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400, 403, 404, 500),
       },
       summary: "Update an organization",
       tags: ["Organizations"],

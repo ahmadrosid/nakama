@@ -5,7 +5,8 @@
 
 import { cn } from "@nakama/ui/utils";
 import { ArrowDown01Icon, GlobeIcon } from "hugeicons-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
+import { useWebSourceSiteStates } from "@/components/chat/use-web-source-site-states";
 import styles from "./WebSearch.module.css";
 import type {
   WebSearchSiteState,
@@ -146,7 +147,7 @@ function CheckIcon() {
   );
 }
 
-export interface WebSourceCardProps {
+interface WebSourceCardProps {
   formatDisplayUrl?: (source: WebSearchSource) => string;
   headerText: string;
   isComplete: boolean;
@@ -367,7 +368,7 @@ function WebSourceCardResults({
   );
 }
 
-export function WebSourceCard({
+function WebSourceCard({
   mode,
   headerText,
   sources,
@@ -398,6 +399,50 @@ export function WebSourceCard({
       </WebSourceCardToggle>
       <WebSourceCardResults
         formatDisplayUrl={formatDisplayUrl}
+        open={open}
+        siteStates={siteStates}
+        sources={sources}
+      />
+    </div>
+  );
+}
+
+/** A web tool call in the chat: open while it runs, closed once it is done. */
+export function WebSourceToolRow({
+  headerText,
+  mode,
+  sources,
+  status,
+  visible,
+}: {
+  headerText: string;
+  mode: WebSourceCardMode;
+  sources: WebSearchSource[];
+  status: "running" | "done";
+  visible: boolean;
+}) {
+  const isRunning = status === "running";
+  const [open, setOpen] = useState(isRunning);
+  const [prevIsRunning, setPrevIsRunning] = useState(isRunning);
+
+  if (isRunning !== prevIsRunning) {
+    setPrevIsRunning(isRunning);
+    setOpen(isRunning);
+  }
+
+  const siteStates = useWebSourceSiteStates(sources.length, status);
+
+  if (!visible) {
+    return null;
+  }
+
+  return (
+    <div className="w-full max-w-full">
+      <WebSourceCard
+        headerText={headerText}
+        isComplete={!isRunning}
+        mode={mode}
+        onOpenChange={setOpen}
         open={open}
         siteStates={siteStates}
         sources={sources}

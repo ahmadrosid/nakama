@@ -15,6 +15,7 @@ import {
   SETUP_IMPORT_LIMITS,
 } from "../../services/data-portability";
 import type { ServerOptions } from "../context";
+import { errorResponses } from "../openapi";
 import {
   assertJsonRequest,
   errorResponse,
@@ -39,10 +40,6 @@ export function registerSetupImportRoutes(
   options: ServerOptions
 ): void {
   const { databaseAdapter } = options;
-
-  const errorSchema = z
-    .object({ error: z.string() })
-    .openapi("ApiErrorResponse");
 
   const importRequestSchema = z
     .object({
@@ -86,22 +83,7 @@ export function registerSetupImportRoutes(
           content: { "application/json": { schema: previewResponseSchema } },
           description: "Import preview",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        409: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        413: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400, 409, 413, 500),
       },
       summary: "Preview Nakama data import during first-time setup",
       tags: ["Auth"],
@@ -128,22 +110,7 @@ export function registerSetupImportRoutes(
           content: { "application/json": { schema: restoreResponseSchema } },
           description: "Import restored",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        409: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        413: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400, 409, 413, 500),
       },
       summary: "Restore Nakama data import during first-time setup",
       tags: ["Auth"],

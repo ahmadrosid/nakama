@@ -1,8 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import type { CodingAgentUsageResponse } from "@nakama/core";
 import { setupTestConfigDir } from "../../test-config-dir";
 import { loginUserSession, seedOrgAdmin } from "../test-session-helpers";
 import {
@@ -216,6 +223,82 @@ describe("code sessions", () => {
     expect(response.status).toBe(200);
     expect(readFileSync(path.join(folder, "hello.txt"), "utf8")).toBe("hi\n");
   });
+  test("plan mode writes the plan and changes no file", async () => {
+    const { addProject, call, callToolNext, createCodeSession } =
+      await createScenario();
+
+    const folder = tempRepo();
+    await addProject(folder);
+    const sessionId = await createCodeSession(folder);
+
+    callToolNext({
+      arguments: { content: "hi\n", path: "hello.txt" },
+      id: "call-1",
+      name: "write_file",
+    });
+
+    const refused = await call(`/v1/sessions/${sessionId}/messages`, "POST", {
+      message: "write hello.txt",
+      planMode: true,
+    });
+
+    expect(refused.status).toBe(200);
+    expect(existsSync(path.join(folder, "hello.txt"))).toBe(false);
+
+    callToolNext({
+      arguments: { plan: "# Goal\n\n1. Add hello.txt" },
+      id: "call-2",
+      name: "write_plan",
+    });
+
+    await call(`/v1/sessions/${sessionId}/messages`, "POST", {
+      message: "plan it",
+      planMode: true,
+    });
+
+    const read = async () =>
+      // SAFETY: the route returns SessionMessagesResponse.
+      (
+        (await (await call(`/v1/sessions/${sessionId}/messages`)).json()) as {
+          plan: string | null;
+        }
+      ).plan;
+
+    expect(await read()).toBe("# Goal\n\n1. Add hello.txt");
+
+    const saved = await call(`/v1/sessions/${sessionId}/plan`, "PUT", {
+      plan: "1. Add hello.txt\n2. Test it",
+    });
+
+    expect(saved.status).toBe(204);
+    expect(await read()).toBe("1. Add hello.txt\n2. Test it");
+  });
+
+  test("a web chat has no plan mode and no plan", async () => {
+    const { call } = await createScenario();
+
+    const created = await call("/v1/sessions", "POST", {
+      channel: "web",
+      profileId: "profile_owner",
+    });
+
+    // SAFETY: the route returns CreateSessionResponse.
+    const { sessionId } = (await created.json()) as { sessionId: string };
+
+    const sent = await call(`/v1/sessions/${sessionId}/messages`, "POST", {
+      message: "plan it",
+      planMode: true,
+    });
+
+    expect(sent.status).toBe(400);
+
+    const saved = await call(`/v1/sessions/${sessionId}/plan`, "PUT", {
+      plan: "1. Step",
+    });
+
+    expect(saved.status).toBe(404);
+  });
+
   test("only an org admin starts a code chat", async () => {
     const { addProject, app, databaseAdapter } = await createScenario();
 
@@ -464,5 +547,56 @@ describe("code sessions", () => {
     expect(
       readFileSync(path.join(folder, "attachments", "upload.ts"), "utf8")
     ).toBe("upload\n");
+  });
+});
+
+describe("coding agent usage", () => {
+  test("sends the month quota and null for parts with no source yet", async () => {
+    const { call } = await createScenario();
+
+    const response = await call("/v1/code/usage");
+
+    expect(response.status).toBe(200);
+
+    // SAFETY: the route returns CodingAgentUsageResponse.
+    const body = (await response.json()) as CodingAgentUsageResponse;
+
+    expect(body.month.month).toBe(new Date().toISOString().slice(0, 7));
+    expect(body.month.tokens).toBe(0);
+    expect(body.activity).toBeNull();
+    expect(body.byAgent).toBeNull();
+    expect(body.monthSpend).toBeNull();
+  });
+
+  test("is not served outside desktop Code mode", async () => {
+    const { call } = await createScenario();
+    process.env.NAKAMA_DESKTOP_CODE_MODE = "0";
+
+    expect((await call("/v1/code/usage")).status).toBe(404);
+  });
+
+  test("an org member gets no usage", async () => {
+    const { app, databaseAdapter } = await createScenario();
+
+    await seedOrgAdmin(databaseAdapter, {
+      email: "member@example.com",
+      orgId: ORG_ID,
+      password: PASSWORD,
+      role: "member",
+      userId: "user_member",
+    });
+
+    const member = await loginUserSession(
+      app,
+      "member@example.com",
+      PASSWORD,
+      ORG_ID
+    );
+
+    const response = await app.fetch(
+      new Request(`${BASE}/v1/code/usage`, { headers: member.headers() })
+    );
+
+    expect(response.status).toBe(403);
   });
 });
