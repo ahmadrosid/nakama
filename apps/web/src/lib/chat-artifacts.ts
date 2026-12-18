@@ -1,4 +1,11 @@
 import { inferArtifactMimeType } from "@nakama/core/artifact-mime";
+import {
+  ARTIFACT_META_SUFFIX,
+  isArtifactMetaRelativePath,
+  isArtifactMetaResolvedPath,
+  siblingContentPath,
+  toArtifactsRelativePath,
+} from "@nakama/core/channel-artifacts";
 import type { ChatListItem } from "@/lib/chat-history";
 import {
   type JsonRecord,
@@ -25,12 +32,6 @@ export {
   looksLikeUtf8Text,
   resolveArtifactMimeType,
 } from "@nakama/core/artifact-mime";
-
-const ARTIFACT_META_SUFFIX = ".nakama-meta.json";
-
-const ARTIFACTS_SEGMENT = "/artifacts/";
-
-const ARTIFACTS_PREFIX = "artifacts/";
 
 /** A `bash` output line that reports a saved file ("Screenshot saved to …"). */
 const BASH_SAVED_FILE_LINE = /\b(?:saved|written|wrote)\b/i;
@@ -115,29 +116,6 @@ function bytesWrittenFromMessage(message: ChatListItem): number {
   return Math.max(0, bytesWritten);
 }
 
-function isUnderArtifactsDir(resolvedPath: string): boolean {
-  return (
-    resolvedPath.includes(ARTIFACTS_SEGMENT) ||
-    resolvedPath.startsWith(ARTIFACTS_PREFIX) ||
-    resolvedPath.includes("\\artifacts\\")
-  );
-}
-
-function isArtifactMetaRelativePath(relativePath: string): boolean {
-  return (
-    relativePath.endsWith(ARTIFACT_META_SUFFIX) ||
-    relativePath.includes(".nakama-meta")
-  );
-}
-
-function isArtifactMetaResolvedPath(resolvedPath: string): boolean {
-  return (
-    isUnderArtifactsDir(resolvedPath) &&
-    (resolvedPath.endsWith(ARTIFACT_META_SUFFIX) ||
-      resolvedPath.includes(".nakama-meta"))
-  );
-}
-
 /** True when a tool message is writing/reading an artifact metadata sidecar (internal). */
 export function isArtifactMetaSidecarTool(message: ChatListItem): boolean {
   if (message.tool !== "write_file" && message.tool !== "write_docx") {
@@ -164,36 +142,6 @@ export function isArtifactMetaSidecarTool(message: ChatListItem): boolean {
   }
 
   return false;
-}
-
-export function toArtifactsRelativePath(resolvedPath: string): string | null {
-  const markerIndex = resolvedPath.indexOf(ARTIFACTS_SEGMENT);
-
-  if (markerIndex !== -1) {
-    return resolvedPath.slice(markerIndex + ARTIFACTS_SEGMENT.length);
-  }
-
-  const windowsMarker = resolvedPath.toLowerCase().indexOf("\\artifacts\\");
-
-  if (windowsMarker !== -1) {
-    return resolvedPath
-      .slice(windowsMarker + "\\artifacts\\".length)
-      .replace(/\\/g, "/");
-  }
-
-  if (resolvedPath.startsWith(ARTIFACTS_PREFIX)) {
-    return resolvedPath.slice(ARTIFACTS_PREFIX.length);
-  }
-
-  return null;
-}
-
-function siblingContentPath(metaResolvedPath: string): string | null {
-  if (!isArtifactMetaResolvedPath(metaResolvedPath)) {
-    return null;
-  }
-
-  return metaResolvedPath.slice(0, -ARTIFACT_META_SUFFIX.length);
 }
 
 function parseArtifactMeta(

@@ -51,6 +51,7 @@ import {
   MAX_IMPORT_UNCOMPRESSED_BYTES,
 } from "./data-portability";
 import { recordProfileChangeEvent } from "./profile-change-history";
+import { isString } from "./type-guards";
 
 interface McpServerResolutionOptions {
   /**
@@ -1823,8 +1824,4 @@ function toBuffer(value: Buffer | Uint8Array | ArrayBuffer): Buffer {
   }
 
   return Buffer.from(value.buffer, value.byteOffset, value.byteLength);
-}
-
-function isString<T>(value: T): value is T & string {
-  return Object.prototype.toString.call(value) === "[object String]";
 }

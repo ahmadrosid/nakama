@@ -29,6 +29,36 @@ import {
   writeStoredActiveChatProfileId,
 } from "./chat-history";
 
+/** Runs `run` with `name` swapped for an in-memory store, then restores it. */
+function withMemoryStorage(
+  name: "localStorage" | "sessionStorage",
+  run: (store: Map<string, string>) => void
+) {
+  const store = new Map<string, string>();
+  const previousStorage = globalThis[name];
+  Object.defineProperty(globalThis, name, {
+    configurable: true,
+    value: {
+      getItem: (key: string) => store.get(key) ?? null,
+      removeItem: (key: string) => {
+        store.delete(key);
+      },
+      setItem: (key: string, value: string) => {
+        store.set(key, value);
+      },
+    },
+  });
+
+  try {
+    run(store);
+  } finally {
+    Object.defineProperty(globalThis, name, {
+      configurable: true,
+      value: previousStorage,
+    });
+  }
+}
+
 describe("chat history route helpers", () => {
   test("composer drafts restore without consuming, isolate identities and clear", () => {
     const store = new Map<string, string>();
@@ -102,22 +132,7 @@ describe("chat history route helpers", () => {
   });
 
   test("storeChatDraft uses unique keys for rapid calls", () => {
-    const store = new Map<string, string>();
-    const previousSessionStorage = globalThis.sessionStorage;
-    Object.defineProperty(globalThis, "sessionStorage", {
-      configurable: true,
-      value: {
-        getItem: (key: string) => store.get(key) ?? null,
-        removeItem: (key: string) => {
-          store.delete(key);
-        },
-        setItem: (key: string, value: string) => {
-          store.set(key, value);
-        },
-      },
-    });
-
-    try {
+    withMemoryStorage("sessionStorage", (store) => {
       const keys = Array.from({ length: 20 }, (_, index) =>
         storeChatDraft(`draft-${index}`)
       );
@@ -126,12 +141,7 @@ describe("chat history route helpers", () => {
       expect(consumeStoredChatDraft(keys[0]!)).toBe("draft-0");
       expect(consumeStoredChatDraft(keys[1]!)).toBe("draft-1");
       expect(store.has(`${CHAT_DRAFT_STORAGE_PREFIX}${keys[0]}`)).toBe(false);
-    } finally {
-      Object.defineProperty(globalThis, "sessionStorage", {
-        configurable: true,
-        value: previousSessionStorage,
-      });
-    }
+    });
   });
 
   test("reads the requested profile only for new chat links", () => {
@@ -228,22 +238,7 @@ describe("chat history route helpers", () => {
 
   test("resolveRecentChatsProfileId restores stored selection when URL has no profile", () => {
     const profiles = [{ id: "default" }, { id: "super" }];
-    const store = new Map<string, string>();
-    const previousLocalStorage = globalThis.localStorage;
-    Object.defineProperty(globalThis, "localStorage", {
-      configurable: true,
-      value: {
-        getItem: (key: string) => store.get(key) ?? null,
-        removeItem: (key: string) => {
-          store.delete(key);
-        },
-        setItem: (key: string, value: string) => {
-          store.set(key, value);
-        },
-      },
-    });
-
-    try {
+    withMemoryStorage("localStorage", () => {
       writeStoredActiveChatProfileId("super", "org-a");
 
       expect(
@@ -276,12 +271,7 @@ describe("chat history route helpers", () => {
           search: "?profile=D2jz2yFd3vuHS04T6wmTu",
         })
       ).toBe("org-b");
-    } finally {
-      Object.defineProperty(globalThis, "localStorage", {
-        configurable: true,
-        value: previousLocalStorage,
-      });
-    }
+    });
   });
 
   test("resolveDefaultProfileId picks default or first profile", () => {
@@ -291,22 +281,7 @@ describe("chat history route helpers", () => {
   });
 
   test("readInitialDraftChatProfileId restores the active org selection", () => {
-    const store = new Map<string, string>();
-    const previousLocalStorage = globalThis.localStorage;
-    Object.defineProperty(globalThis, "localStorage", {
-      configurable: true,
-      value: {
-        getItem: (key: string) => store.get(key) ?? null,
-        removeItem: (key: string) => {
-          store.delete(key);
-        },
-        setItem: (key: string, value: string) => {
-          store.set(key, value);
-        },
-      },
-    });
-
-    try {
+    withMemoryStorage("localStorage", (store) => {
       writeStoredActiveChatProfileId("super", "org-a");
       store.set("nakama:active-chat-profile", "global-profile");
 
@@ -349,31 +324,11 @@ describe("chat history route helpers", () => {
           search: "",
         })
       ).toBe("");
-    } finally {
-      Object.defineProperty(globalThis, "localStorage", {
-        configurable: true,
-        value: previousLocalStorage,
-      });
-    }
+    });
   });
 
   test("org-scoped active profile storage does not leak across orgs", () => {
-    const store = new Map<string, string>();
-    const previousLocalStorage = globalThis.localStorage;
-    Object.defineProperty(globalThis, "localStorage", {
-      configurable: true,
-      value: {
-        getItem: (key: string) => store.get(key) ?? null,
-        removeItem: (key: string) => {
-          store.delete(key);
-        },
-        setItem: (key: string, value: string) => {
-          store.set(key, value);
-        },
-      },
-    });
-
-    try {
+    withMemoryStorage("localStorage", (store) => {
       writeStoredActiveChatProfileId("super", "org-a");
       writeStoredActiveChatProfileId("default", "org-b");
 
@@ -381,12 +336,7 @@ describe("chat history route helpers", () => {
       expect(readStoredActiveChatProfileId("org-b")).toBe("default");
       expect(readStoredActiveChatProfileId("org-c")).toBeNull();
       expect(store.get(activeChatProfileStorageKey("org-a"))).toBe("super");
-    } finally {
-      Object.defineProperty(globalThis, "localStorage", {
-        configurable: true,
-        value: previousLocalStorage,
-      });
-    }
+    });
   });
 
   test("pickKnownProfileId validates against the profiles list", () => {
@@ -396,22 +346,7 @@ describe("chat history route helpers", () => {
   });
 
   test("remembers the last hand-picked model per profile", () => {
-    const store = new Map<string, string>();
-    const previousLocalStorage = globalThis.localStorage;
-    Object.defineProperty(globalThis, "localStorage", {
-      configurable: true,
-      value: {
-        getItem: (key: string) => store.get(key) ?? null,
-        removeItem: (key: string) => {
-          store.delete(key);
-        },
-        setItem: (key: string, value: string) => {
-          store.set(key, value);
-        },
-      },
-    });
-
-    try {
+    withMemoryStorage("localStorage", (store) => {
       expect(readLastChatModel("default")).toBeNull();
 
       writeLastChatModel("default", "openai-1::gpt-5.6");
@@ -428,11 +363,6 @@ describe("chat history route helpers", () => {
       writeLastChatModel("default", null);
       expect(readLastChatModel("default")).toBeNull();
       expect(readLastChatModel("super")).toBe("anthropic-1::claude-opus-5");
-    } finally {
-      Object.defineProperty(globalThis, "localStorage", {
-        configurable: true,
-        value: previousLocalStorage,
-      });
-    }
+    });
   });
 });

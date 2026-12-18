@@ -18,6 +18,7 @@ import { getProfileSoulDir } from "@nakama/core";
 import type { CachedMcpTool, StoredMcpServerRecord } from "@nakama/db";
 import { z } from "zod";
 import { fetchNotLinkLocal } from "./mcp-fetch";
+import { isString } from "./type-guards";
 
 /** A server that does not answer `initialize` must not hold a connect open. */
 const CONNECT_TIMEOUT_MS = 30_000;
@@ -786,8 +787,4 @@ export function toCachedMcpToolSummaries(
     inputSchema: tool.inputSchema,
     name: tool.name,
   }));
-}
-
-function isString<T>(value: T): value is T & string {
-  return Object.prototype.toString.call(value) === "[object String]";
 }

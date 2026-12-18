@@ -1,7 +1,11 @@
 import { toast } from "@nakama/ui/toast";
 import { useEffect, useMemo, useState } from "react";
 import { SettingsModelSelect } from "@/components/settings/settings-model-select";
-import { SettingsModelTile } from "@/components/settings/settings-model-tile";
+import {
+  SettingsModelTile,
+  SettingsSaveStatus,
+  useSavedHint,
+} from "@/components/settings/settings-model-tile";
 import {
   useModelsQuery,
   useSaveTranscriptionSettings,
@@ -27,7 +31,7 @@ export function TranscriptionSettingsCard({
 }) {
   const [formError, setFormError] = useState<string | null>(null);
   const [selection, setSelection] = useState<string>("");
-  const [savedHint, setSavedHint] = useState<string | null>(null);
+  const [savedHint, setSavedHint] = useSavedHint();
   const { data: modelsResponse } = useModelsQuery();
   const { data: transcriptionSettings } = useTranscriptionSettings();
   const saveTranscriptionMutation = useSaveTranscriptionSettings();
@@ -73,36 +77,10 @@ export function TranscriptionSettingsCard({
     setSelection(transcriptionSettings?.model ?? "");
   }, [transcriptionSettings?.model]);
 
-  useEffect(() => {
-    if (!savedHint) {
-      return;
-    }
-
-    const timeout = window.setTimeout(() => setSavedHint(null), 2500);
-
-    return () => window.clearTimeout(timeout);
-  }, [savedHint]);
-
   return (
     <SettingsModelTile
       footer={
-        savedHint || formError ? (
-          <>
-            {savedHint ? (
-              <p
-                className="text-emerald-700 text-xs dark:text-emerald-300"
-                role="status"
-              >
-                {savedHint}
-              </p>
-            ) : null}
-            {formError ? (
-              <p className="text-destructive text-xs" role="alert">
-                {formError}
-              </p>
-            ) : null}
-          </>
-        ) : undefined
+        <SettingsSaveStatus formError={formError} savedHint={savedHint} />
       }
       title="Audio transcription model"
     >
