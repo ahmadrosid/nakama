@@ -30,7 +30,7 @@ const INITIALIZE_TIMEOUT_MS = 60_000;
 
 // The agent logs in with its own keys (ANTHROPIC_API_KEY, OPENAI_API_KEY), so only
 // Nakama's own secrets are cut, not every key-shaped variable.
-function agentEnv(): NodeJS.ProcessEnv {
+export function agentEnv(): NodeJS.ProcessEnv {
   return Object.fromEntries(
     Object.entries(process.env).filter(
       ([key]) => !(key.startsWith("NAKAMA_") && isSecretEnvKey(key))
