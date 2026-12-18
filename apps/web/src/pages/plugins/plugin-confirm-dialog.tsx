@@ -230,19 +230,22 @@ function MemoryRequirement({
   name,
   requiredMib,
 }: {
-  availableMib: number;
+  availableMib?: number;
   enough: boolean;
   name: string;
   requiredMib: number;
 }) {
   const required = formatMemoryGb(requiredMib);
-  const available = formatMemoryGb(availableMib);
+
+  // Only platform admins get the machine's size.
+  const available =
+    availableMib === undefined ? null : formatMemoryGb(availableMib);
 
   if (enough) {
     return (
       <p className="text-muted-foreground text-sm">
-        {name} runs its own server and needs at least {required} of memory. This
-        server has {available}.
+        {name} runs its own server and needs at least {required} of memory.
+        {available ? ` This server has ${available}.` : null}
       </p>
     );
   }
@@ -256,8 +259,9 @@ function MemoryRequirement({
         {name} needs at least {required} of memory
       </p>
       <p>
-        This server has {available}, so {name} would be stopped each time it
-        starts. Move Nakama to a machine with at least {required}, then add it.
+        This server has {available ?? "less"}, so {name} would be stopped each
+        time it starts. Move Nakama to a machine with at least {required}, then
+        add it.
       </p>
     </div>
   );
