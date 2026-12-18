@@ -2,7 +2,10 @@ import { CodeBlock } from "@nakama/ui/code-block";
 import { Spinner } from "@nakama/ui/spinner";
 import { cn } from "@nakama/ui/utils";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { ArtifactMarkdownToc } from "@/components/chat/artifact-markdown-toc";
+import {
+  ArtifactMarkdownToc,
+  ArtifactMarkdownTocRail,
+} from "@/components/chat/artifact-markdown-toc";
 import type { ArtifactPreviewMode } from "@/components/chat/artifact-preview-mode-toggle";
 import { SpreadsheetGrid } from "@/components/chat/artifact-spreadsheet-editor";
 import { useAuth } from "@/context/use-auth";
@@ -440,10 +443,13 @@ function ArtifactTextRendered({
   }
 
   return (
-    <>
-      <ArtifactMarkdownToc contentRef={renderedRef} headings={headings} />
-      <div ref={renderedRef}>{rendered}</div>
-    </>
+    <div className="@3xl:flex @3xl:items-start @3xl:gap-10">
+      <div className="min-w-0 flex-1 space-y-4">
+        <ArtifactMarkdownToc contentRef={renderedRef} headings={headings} />
+        <div ref={renderedRef}>{rendered}</div>
+      </div>
+      <ArtifactMarkdownTocRail contentRef={renderedRef} headings={headings} />
+    </div>
   );
 }
 
