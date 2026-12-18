@@ -1,4 +1,4 @@
-import type { ProviderModelOption } from "@nakama/core/contract";
+import type { CodingAgentId, ProviderModelOption } from "@nakama/core/contract";
 import { cn } from "@nakama/ui/utils";
 import { AiChipIcon } from "hugeicons-react";
 import { type ReactNode, useId } from "react";
@@ -139,6 +139,19 @@ const CODING_AGENT_LOGOS = {
   opencode: OpenCodeLogo,
   pi: PiLogo,
 } as const;
+
+/** A coding agent's mark, sized by `className`. */
+export function CodingAgentLogo({
+  agent,
+  className,
+}: {
+  agent: CodingAgentId;
+  className?: string;
+}) {
+  const Logo = CODING_AGENT_LOGOS[agent];
+
+  return <Logo className={className} />;
+}
 
 const CODING_AGENT_COMMAND_PATTERN =
   /(?:^|[;&|(]\s*)(codex|claude|opencode|pi|agent|cursor-agent)(?=\s|$)/m;

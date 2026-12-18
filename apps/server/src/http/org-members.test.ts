@@ -33,6 +33,7 @@ import { ProfileService } from "../services/profile-service";
 import { setupTestConfigDir } from "../test-config-dir";
 import { createMinimalHonoApp } from "./test-app-helpers";
 import {
+  createPlatformOrg,
   loginPlatformAdminSession,
   loginUserSession,
   setupFreshInstallSession,
@@ -1724,31 +1725,21 @@ describe("org member management (AE2)", () => {
       databaseAdapter
     );
 
-    const createResponse = await app.fetch(
-      new Request("http://localhost:4310/v1/platform/orgs", {
-        body: JSON.stringify({
-          admin: {
-            email: "admin@acme.com",
-            name: "Acme Admin",
-            phone: "+628123456789",
-          },
-          name: "Acme",
-          slug: "acme",
-        }),
-        headers: platformSession.headers({
-          "X-CSRF-Token": platformSession.csrfToken,
-        }),
-        method: "POST",
-      })
+    const { created, response: createResponse } = await createPlatformOrg(
+      app,
+      platformSession,
+      {
+        admin: {
+          email: "admin@acme.com",
+          name: "Acme Admin",
+          phone: "+628123456789",
+        },
+        name: "Acme",
+        slug: "acme",
+      }
     );
 
     expect(createResponse.status).toBe(201);
-
-    // SAFETY: The test checks this response against the endpoint contract asserted below.
-    const created = (await createResponse.json()) as {
-      organization: { id: string };
-      adminMember: { temporaryPassword: string };
-    };
 
     const orgId = created.organization.id;
 
@@ -1836,29 +1827,15 @@ describe("org member management (AE2)", () => {
       databaseAdapter
     );
 
-    const createResponse = await app.fetch(
-      new Request("http://localhost:4310/v1/platform/orgs", {
-        body: JSON.stringify({
-          admin: {
-            email: "admin-mgmt@acme.com",
-            name: "Acme Admin",
-            phone: "+628123456789",
-          },
-          name: "Acme",
-          slug: "acme-mgmt",
-        }),
-        headers: platformSession.headers({
-          "X-CSRF-Token": platformSession.csrfToken,
-        }),
-        method: "POST",
-      })
-    );
-
-    // SAFETY: The test checks this response against the endpoint contract asserted below.
-    const created = (await createResponse.json()) as {
-      organization: { id: string };
-      adminMember: { temporaryPassword: string };
-    };
+    const { created } = await createPlatformOrg(app, platformSession, {
+      admin: {
+        email: "admin-mgmt@acme.com",
+        name: "Acme Admin",
+        phone: "+628123456789",
+      },
+      name: "Acme",
+      slug: "acme-mgmt",
+    });
 
     const orgId = created.organization.id;
 
@@ -1984,31 +1961,21 @@ describe("org member management (AE2)", () => {
       databaseAdapter
     );
 
-    const createResponse = await app.fetch(
-      new Request("http://localhost:4310/v1/platform/orgs", {
-        body: JSON.stringify({
-          admin: {
-            email: "admin-shape@acme.com",
-            name: "Acme Admin",
-            phone: "+628123456789",
-          },
-          name: "Acme Shape",
-          slug: "acme-shape-http",
-        }),
-        headers: platformSession.headers({
-          "X-CSRF-Token": platformSession.csrfToken,
-        }),
-        method: "POST",
-      })
+    const { created, response: createResponse } = await createPlatformOrg(
+      app,
+      platformSession,
+      {
+        admin: {
+          email: "admin-shape@acme.com",
+          name: "Acme Admin",
+          phone: "+628123456789",
+        },
+        name: "Acme Shape",
+        slug: "acme-shape-http",
+      }
     );
 
     expect(createResponse.status).toBe(201);
-
-    // SAFETY: The test checks this response against the endpoint contract asserted below.
-    const created = (await createResponse.json()) as {
-      organization: { id: string };
-      adminMember: { temporaryPassword: string };
-    };
 
     const orgId = created.organization.id;
 

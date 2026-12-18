@@ -9,12 +9,14 @@ import {
   type CodeSessionDiffResponse,
   type CodeTerminal,
   type CodeTerminalsResponse,
+  type CodingAgentUsageResponse,
   type CreateCodeSessionResponse,
   type ListSessionsResponse,
   MAX_SESSION_SEARCH_LENGTH,
   NakamaApiError,
 } from "@nakama/core";
 import { getToolExecutionEnv } from "../../lib/ensure-process-path";
+import { OrgUsageQuotaService } from "../../services/org-usage-quota-service";
 import { isDesktopCodeMode } from "../../tools/bash";
 import type { ServerOptions } from "../context";
 import {
@@ -230,6 +232,41 @@ export function registerCodeSessionRoutes(
         { codingWorkspaceRoot: project.path }
       )
     );
+  });
+
+  // Only the parts with a source on this server are filled; the rest stay null.
+  app.get("/v1/code/usage", async (c) => {
+    const auth = requireOrgAdminFromContext(c);
+    const orgId = requireActiveOrgIdFromContext(c);
+
+    if (!isDesktopCodeMode()) {
+      throw new NakamaApiError("Not found", 404);
+    }
+
+    if (!options.databaseAdapter) {
+      return errorResponse("Database not configured", 500);
+    }
+
+    // Coding agents run on the server's computer, so only a platform admin
+    // sees them, as on GET /v1/coding-agent-providers.
+    const [providers, month] = await Promise.all([
+      auth.isPlatformAdmin
+        ? agent.listCodingAgentProviders().then((list) => list.providers)
+        : [],
+      new OrgUsageQuotaService(options.databaseAdapter).getStatus(orgId),
+    ]);
+
+    return json<CodingAgentUsageResponse>({
+      accounts: providers.map((provider) => ({
+        agent: provider.agent,
+        label: provider.label,
+        plan: null,
+      })),
+      activity: null,
+      byAgent: null,
+      month,
+      monthSpend: null,
+    });
   });
 
   app.get("/v1/code/sessions/:sessionId/changes", async (c) => {

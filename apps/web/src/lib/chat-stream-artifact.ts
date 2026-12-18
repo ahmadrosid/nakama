@@ -1,4 +1,4 @@
-import { toArtifactsRelativePath } from "@/lib/chat-artifacts";
+import { toArtifactsRelativePath } from "@nakama/core/channel-artifacts";
 import type { ChatListItem } from "@/lib/chat-history";
 import { readRawString, readRecord } from "@/lib/json-readers";
 import {

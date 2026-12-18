@@ -22,7 +22,7 @@
     "@streamdown/code": "^1.1.1",
     "@streamdown/math": "^1.0.2",
     "@streamdown/mermaid": "^1.0.3",
-    "@tanstack/react-query": "^5.104.1",
+    "@tanstack/react-query": "^5.108.7",
     "croner": "^11.0.1",
     "fflate": "^0.8.4",
     "ghostty-web": "github:anomalyco/ghostty-web#6e24d040458ddd7aae81572fe2901deec32f9fe7",

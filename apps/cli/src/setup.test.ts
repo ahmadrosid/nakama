@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { EventEmitter } from "node:events";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { renderFakeCursor } from "@earendil-works/pi-tui";
 import {
   getLocalAuthTokenPath,
   loadLocalAuthToken,
@@ -16,6 +17,9 @@ import {
   parseConnectionArgs,
   readPassword,
 } from "./setup";
+
+// A focused field draws its cursor between fake-cursor markers; the TUI resolves them to reverse video.
+const [FAKE_CURSOR] = renderFakeCursor("|").split("|");
 
 test("login form edits the server, switches fields, and never renders the password", async () => {
   const done = Promise.withResolvers<void>();
@@ -38,24 +42,24 @@ test("login form edits the server, switches fields, and never renders the passwo
   form.handleInput("http://cloud.example.com");
   form.handleInput("\t");
   form.handleInput("person@example.com");
-  expect(form.render(80)[3]).toContain("\x1b[7m");
+  expect(form.render(80)[3]).toContain(FAKE_CURSOR);
   form.handleInput("\t");
-  expect(form.render(80)[3]).not.toContain("\x1b[7m");
-  expect(form.render(80)[4]).toContain("\x1b[7m");
+  expect(form.render(80)[3]).not.toContain(FAKE_CURSOR);
+  expect(form.render(80)[4]).toContain(FAKE_CURSOR);
   form.handleInput("\x1b[Z");
-  expect(form.render(80)[3]).toContain("\x1b[7m");
-  expect(form.render(80)[4]).not.toContain("\x1b[7m");
+  expect(form.render(80)[3]).toContain(FAKE_CURSOR);
+  expect(form.render(80)[4]).not.toContain(FAKE_CURSOR);
   form.handleInput("\t");
   form.handleInput("\x1b[200~秘密🔑\x1b[201~");
   expect(form.render(80).join("\n")).not.toContain("秘密");
   expect(form.render(8).every((line) => !line.includes("秘密"))).toBe(true);
   form.handleInput("\r");
   expect(attempts).toBe(0);
-  expect(form.render(80)[1]).toContain("\x1b[7m");
+  expect(form.render(80)[1]).toContain(FAKE_CURSOR);
   form.handleInput("\x15");
   form.handleInput("https://cloud.example.com/");
   form.handleInput("\x1b[Z");
-  expect(form.render(80)[4]).toContain("\x1b[7m");
+  expect(form.render(80)[4]).toContain(FAKE_CURSOR);
   form.handleInput("\r");
   await done.promise;
   expect(attempts).toBe(1);

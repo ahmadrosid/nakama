@@ -55,6 +55,7 @@ import {
 } from "@nakama/core/whatsapp-worker";
 import { createWorkerHeartbeatStore } from "@nakama/core/worker-heartbeat";
 import type { DatabaseAdapter } from "@nakama/db";
+import { isString } from "./type-guards";
 
 const WORKER_SCRIPTS = new Map(
   Object.entries({
@@ -1892,8 +1893,4 @@ function getNodeErrorCode(cause: unknown): string | undefined {
   }
 
   return isString(cause.code) ? cause.code : undefined;
-}
-
-function isString<T>(value: T): value is T & string {
-  return Object.prototype.toString.call(value) === "[object String]";
 }

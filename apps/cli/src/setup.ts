@@ -6,6 +6,7 @@ import {
   Input,
   matchesKey,
   ProcessTerminal,
+  renderFakeCursor,
   TuiAltScreen,
   truncateToWidth,
 } from "@earendil-works/pi-tui";
@@ -60,7 +61,7 @@ export class LoginForm implements Component, Focusable {
 
     const passwordMarker =
       this.focused && this.field === 2
-        ? `${CURSOR_MARKER}\x1b[7m \x1b[27m`
+        ? `${CURSOR_MARKER}${renderFakeCursor(" ")}`
         : "";
 
     return [

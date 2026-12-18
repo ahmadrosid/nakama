@@ -2329,7 +2329,8 @@ Use the guide.
     expect(matches[0]?.sourcePath).toContain(join("agent", "skills"));
   });
 
-  test("patchSkill updates skill body on disk", async () => {
+  /** Writes the profile's "notes" skill, syncs it, and returns its row. */
+  async function syncNotesSkill() {
     const db = createInMemoryDatabaseAdapter();
     const service = new SkillsService(db);
 
@@ -2360,6 +2361,12 @@ Original body.
     const notes = (await service.listSkills()).skills.find(
       (skill) => skill.name === "notes"
     );
+
+    return { db, notes, service };
+  }
+
+  test("patchSkill updates skill body on disk", async () => {
+    const { notes, service } = await syncNotesSkill();
 
     expect(notes).toBeDefined();
 
@@ -2374,35 +2381,7 @@ Original body.
   });
 
   test("patchSkill records SKILL.md versions", async () => {
-    const db = createInMemoryDatabaseAdapter();
-    const service = new SkillsService(db);
-
-    const profileDir = join(
-      configDir,
-      "orgs",
-      ORG_ID,
-      "profiles",
-      PROFILE_ID,
-      "skills",
-      "notes"
-    );
-
-    await mkdir(profileDir, { recursive: true });
-    await writeFile(
-      join(profileDir, "SKILL.md"),
-      `---
-name: notes
-description: Capture notes for the user.
----
-
-Original body.
-`
-    );
-    await service.syncProfileSkills(ORG_ID, PROFILE_ID);
-
-    const notes = (await service.listSkills()).skills.find(
-      (skill) => skill.name === "notes"
-    );
+    const { notes, service } = await syncNotesSkill();
 
     const meta = { actorUserId: "user_1", source: "dashboard" as const };
 
@@ -2426,35 +2405,7 @@ Original body.
   });
 
   test("skill versions keep notes, restore, and show pending proposals", async () => {
-    const db = createInMemoryDatabaseAdapter();
-    const service = new SkillsService(db);
-
-    const profileDir = join(
-      configDir,
-      "orgs",
-      ORG_ID,
-      "profiles",
-      PROFILE_ID,
-      "skills",
-      "notes"
-    );
-
-    await mkdir(profileDir, { recursive: true });
-    await writeFile(
-      join(profileDir, "SKILL.md"),
-      `---
-name: notes
-description: Capture notes for the user.
----
-
-Original body.
-`
-    );
-    await service.syncProfileSkills(ORG_ID, PROFILE_ID);
-
-    const notes = (await service.listSkills()).skills.find(
-      (skill) => skill.name === "notes"
-    );
+    const { db, notes, service } = await syncNotesSkill();
 
     await service.patchSkill(ORG_ID, notes!.id, {
       body: "First.",

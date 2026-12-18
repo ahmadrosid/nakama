@@ -1054,11 +1054,17 @@ describe("install-wide name uniqueness", () => {
     try {
       migrateDatabase(db);
       db.exec("DROP INDEX IF EXISTS tools_global_name_unique");
+      db.exec("DROP INDEX IF EXISTS mcp_servers_global_name_unique");
       insertTool(db, "tool_1", "bash");
       insertTool(db, "tool_2", "bash");
+      insertServer(db, "mcp_1", "github");
+      insertServer(db, "mcp_2", "github");
 
       expect(() => migrateDatabase(db)).not.toThrow();
       expect(db.query("SELECT count(*) c FROM tools").get()).toEqual({ c: 2 });
+      expect(db.query("SELECT count(*) c FROM mcp_servers").get()).toEqual({
+        c: 2,
+      });
     } finally {
       db.close();
     }
@@ -1143,6 +1149,100 @@ describe("skill org id backfill", () => {
       } else {
         process.env.NAKAMA_CONFIG_DIR = originalConfigDir;
       }
+    }
+  });
+
+  test("reopens a database that holds one source_path per org", () => {
+    const db = new Database(":memory:");
+
+    try {
+      migrateDatabase(db);
+
+      const insertSkill = db.prepare(
+        `INSERT INTO skills (
+          id, name, description, source_path, has_tool,
+          disable_model_invocation, enabled, org_id, created_at, updated_at
+        ) VALUES (?, 'weather', '', '/srv/nakama/agent/skills/weather', 0, 0, 1, ?, '2026-12-17T00:00:00.000Z', '2026-12-17T00:00:00.000Z')`
+      );
+
+      // The org-scoped indexes allow the same path once globally and once per
+      // org, so a running install can collect these rows.
+      insertSkill.run("skill_global", null);
+      insertSkill.run("skill_org_a", "org_a");
+
+      expect(() => migrateDatabase(db)).not.toThrow();
+      expect(db.query("SELECT count(*) c FROM skills").get()).toEqual({
+        c: 2,
+      });
+    } finally {
+      db.close();
+    }
+  });
+
+  function skillIndexNames(db: Database): string[] {
+    return db
+      .query<{ name: string }, SQLQueryBindings[]>(
+        "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'skills' AND name NOT LIKE 'sqlite_autoindex_%' ORDER BY name"
+      )
+      .all()
+      .map((row) => row.name);
+  }
+
+  function expectOrgScopedSkillIndexes(db: Database): void {
+    const names = skillIndexNames(db);
+    expect(names).toContain("skills_org_source_path_unique");
+    expect(names).toContain("skills_global_source_path_unique");
+    expect(names).not.toContain("skills_source_path_unique");
+  }
+
+  function insertPluginSkillInTwoOrgs(db: Database): void {
+    const insertSkill = db.prepare(
+      `INSERT INTO skills (
+        id, name, description, source_path, has_tool,
+        disable_model_invocation, enabled, org_id, created_at, updated_at
+      ) VALUES (?, 'supermemory', '', 'plugins/supermemory/supermemory', 0, 0, 1, ?, 'now', 'now')`
+    );
+
+    insertSkill.run("skill_org_a", "org_a");
+    insertSkill.run("skill_org_b", "org_b");
+  }
+
+  test("boots again after two orgs install the same plugin skill", () => {
+    const db = new Database(":memory:");
+
+    try {
+      migrateDatabase(db);
+      expectOrgScopedSkillIndexes(db);
+
+      insertPluginSkillInTwoOrgs(db);
+
+      expect(() => migrateDatabase(db)).not.toThrow();
+      expectOrgScopedSkillIndexes(db);
+      expect(db.query("SELECT count(*) c FROM skills").get()).toEqual({
+        c: 2,
+      });
+    } finally {
+      db.close();
+    }
+  });
+
+  test("drops a stray non-unique skills_source_path_unique index", () => {
+    const db = new Database(":memory:");
+
+    try {
+      migrateDatabase(db);
+      insertPluginSkillInTwoOrgs(db);
+      // The production stopgap: a plain index under the old name, so an older
+      // image skips its CREATE UNIQUE INDEX IF NOT EXISTS.
+      db.exec("CREATE INDEX skills_source_path_unique ON skills (source_path)");
+
+      expect(() => migrateDatabase(db)).not.toThrow();
+      expectOrgScopedSkillIndexes(db);
+      expect(db.query("SELECT count(*) c FROM skills").get()).toEqual({
+        c: 2,
+      });
+    } finally {
+      db.close();
     }
   });
 });

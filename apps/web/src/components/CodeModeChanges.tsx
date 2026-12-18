@@ -5,7 +5,7 @@ import { Button } from "@nakama/ui/button";
 import { cn } from "@nakama/ui/utils";
 import { type Query, useQuery } from "@tanstack/react-query";
 import { GitBranchIcon, GitCompareIcon } from "hugeicons-react";
-import { useEffect, useEffectEvent, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { FileDiff } from "@/components/file-diff";
 import { parseGitDiffRows } from "@/components/file-diff.shared";
 import { useChatAttachmentPanel } from "@/context/use-chat-attachment-panel";
@@ -13,7 +13,7 @@ import { client, formatError } from "@/lib/client";
 import {
   isCodeModeAvailable,
   isMacPlatform,
-  isPrimaryKey,
+  usePanelShortcut,
 } from "@/lib/code-mode";
 import { queryKeys } from "@/lib/query-keys";
 
@@ -269,34 +269,8 @@ export function CodeChangesControl({
   const open = panel.activeId === PANEL_ID;
   const toggle = () => (open ? panel.hide(PANEL_ID) : showPanel());
 
-  const onShortcut = useEffectEvent((event: KeyboardEvent) => {
-    if (
-      !isPrimaryKey(event) ||
-      event.altKey ||
-      !event.shiftKey ||
-      event.key.toLowerCase() !== "d"
-    ) {
-      return;
-    }
-
-    // Capture phase, so it works while the terminal has the keys.
-    event.preventDefault();
-    event.stopPropagation();
-    toggle();
-  });
-
   // Shift+Cmd+D (Ctrl+Shift+D off a Mac) opens and closes the panel.
-  useEffect(() => {
-    if (!enabled) {
-      return;
-    }
-
-    const onKeyDown = (event: KeyboardEvent) => onShortcut(event);
-
-    window.addEventListener("keydown", onKeyDown, true);
-
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [enabled]);
+  usePanelShortcut({ enabled, key: "d", shift: true, toggle });
 
   if (!enabled) {
     return null;

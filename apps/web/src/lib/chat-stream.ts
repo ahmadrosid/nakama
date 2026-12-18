@@ -743,6 +743,7 @@ export function buildStreamHandlers(
   setMessages: Dispatch<SetStateAction<ChatListItem[]>>,
   options: {
     onTodosUpdated?: (todos: AgentTodo[]) => void;
+    onPlanUpdated?: (plan: string) => void;
     onQuestionnaireUpdated?: (questionnaire: AgentQuestionnaire | null) => void;
     onContextUsage?: (usage: ChatContextUsage) => void;
     /** Gets the reply the server sends with its done event. */
@@ -783,6 +784,7 @@ export function buildStreamHandlers(
     onContextUsage: options.onContextUsage,
     onDone: options.onDone,
     onError: options.onError,
+    onPlanUpdated: options.onPlanUpdated,
     onQuestionnaireUpdated: options.onQuestionnaireUpdated,
     onSubAgentActivity: (event) => {
       setMessages((current) =>

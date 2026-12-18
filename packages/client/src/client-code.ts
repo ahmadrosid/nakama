@@ -6,6 +6,7 @@ import type {
   CodeSessionDiffResponse,
   CodeTerminal,
   CodeTerminalsResponse,
+  CodingAgentUsageResponse,
   CreateCodeSessionResponse,
   GithubAccountResponse,
   GithubRepositoriesResponse,
@@ -24,6 +25,10 @@ export class CodeClient extends NakamaClientCore {
 
   async getGithubAccount(): Promise<GithubAccountResponse> {
     return this.request<GithubAccountResponse>("/v1/code/github/account");
+  }
+
+  async getCodingAgentUsage(): Promise<CodingAgentUsageResponse> {
+    return this.request<CodingAgentUsageResponse>("/v1/code/usage");
   }
 
   async listCodePullRequests(

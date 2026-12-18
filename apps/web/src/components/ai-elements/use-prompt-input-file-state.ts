@@ -36,6 +36,114 @@ export type UsePromptInputFileStateResult = {
   attachmentsCtx: AttachmentsContext;
 };
 
+/**
+ * Runs the selected files through `prepareFiles`, the accept filter, the size
+ * limit and the file cap. Returns null when nothing may be added.
+ */
+async function admitFiles({
+  fileList,
+  prepareFiles,
+  matchesAccept,
+  maxFileSize,
+  maxFiles,
+  currentCount,
+  onError,
+}: Pick<
+  UsePromptInputFileStateOptions,
+  "prepareFiles" | "maxFileSize" | "maxFiles" | "onError"
+> & {
+  fileList: File[] | FileList;
+  matchesAccept: (f: File) => boolean;
+  currentCount: () => number;
+}): Promise<File[] | null> {
+  let incoming = [...fileList];
+
+  if (prepareFiles) {
+    try {
+      incoming = await prepareFiles(incoming);
+    } catch (error) {
+      onError?.({
+        code: "max_file_size",
+        message:
+          error instanceof Error
+            ? error.message
+            : "Could not process the selected files.",
+      });
+
+      return null;
+    }
+  }
+
+  const accepted = incoming.filter((f) => matchesAccept(f));
+
+  if (incoming.length && accepted.length === 0) {
+    onError?.({
+      code: "accept",
+      message: "No files match the accepted types.",
+    });
+
+    return null;
+  }
+
+  const withinSize = (f: File) => (maxFileSize ? f.size <= maxFileSize : true);
+
+  const sized = accepted.filter(withinSize);
+
+  if (accepted.length > 0 && sized.length === 0) {
+    onError?.({
+      code: "max_file_size",
+      message: "All files exceed the maximum size.",
+    });
+
+    return null;
+  }
+
+  const remainingCapacity =
+    maxFiles === undefined ? undefined : Math.max(0, maxFiles - currentCount());
+
+  const capped =
+    remainingCapacity === undefined ? sized : sized.slice(0, remainingCapacity);
+
+  if (remainingCapacity !== undefined && sized.length > remainingCapacity) {
+    onError?.({
+      code: "max_files",
+      message: "Too many files. Some were not added.",
+    });
+  }
+
+  return capped;
+}
+
+/** Lets files be dropped on `target`; returns the cleanup. */
+function listenForFileDrops(
+  target: GlobalEventHandlers,
+  add: (fileList: FileList) => void
+) {
+  const onDragOver = (e: DragEvent) => {
+    if (e.dataTransfer?.types?.includes("Files")) {
+      e.preventDefault();
+    }
+  };
+
+  const onDrop = (e: DragEvent) => {
+    if (e.dataTransfer?.types?.includes("Files")) {
+      e.preventDefault();
+    }
+
+    if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
+      add(e.dataTransfer.files);
+    }
+  };
+
+  target.addEventListener("dragover", onDragOver);
+  target.addEventListener("drop", onDrop);
+
+  return () => {
+    target.removeEventListener("dragover", onDragOver);
+    target.removeEventListener("drop", onDrop);
+  };
+}
+
 export function usePromptInputFileState({
   accept,
   globalDrop,
@@ -72,67 +180,18 @@ export function usePromptInputFileState({
   const addLocal = useCallback(
     (fileList: File[] | FileList) => {
       void (async () => {
-        let incoming = [...fileList];
+        const capped = await admitFiles({
+          currentCount: () => filesRef.current.length,
+          fileList,
+          matchesAccept,
+          maxFileSize,
+          maxFiles,
+          onError,
+          prepareFiles,
+        });
 
-        if (prepareFiles) {
-          try {
-            incoming = await prepareFiles(incoming);
-          } catch (error) {
-            onError?.({
-              code: "max_file_size",
-              message:
-                error instanceof Error
-                  ? error.message
-                  : "Could not process the selected files.",
-            });
-
-            return;
-          }
-        }
-
-        const accepted = incoming.filter((f) => matchesAccept(f));
-
-        if (incoming.length && accepted.length === 0) {
-          onError?.({
-            code: "accept",
-            message: "No files match the accepted types.",
-          });
-
+        if (!capped) {
           return;
-        }
-
-        const withinSize = (f: File) =>
-          maxFileSize ? f.size <= maxFileSize : true;
-
-        const sized = accepted.filter(withinSize);
-
-        if (accepted.length > 0 && sized.length === 0) {
-          onError?.({
-            code: "max_file_size",
-            message: "All files exceed the maximum size.",
-          });
-
-          return;
-        }
-
-        const remainingCapacity =
-          maxFiles === undefined
-            ? undefined
-            : Math.max(0, maxFiles - filesRef.current.length);
-
-        const capped =
-          remainingCapacity === undefined
-            ? sized
-            : sized.slice(0, remainingCapacity);
-
-        if (
-          remainingCapacity !== undefined &&
-          sized.length > remainingCapacity
-        ) {
-          onError?.({
-            code: "max_files",
-            message: "Too many files. Some were not added.",
-          });
         }
 
         setItems((prev) => {
@@ -172,67 +231,17 @@ export function usePromptInputFileState({
   const addWithProviderValidation = useCallback(
     (fileList: File[] | FileList) => {
       void (async () => {
-        let incoming = [...fileList];
+        const capped = await admitFiles({
+          currentCount: () => files.length,
+          fileList,
+          matchesAccept,
+          maxFileSize,
+          maxFiles,
+          onError,
+          prepareFiles,
+        });
 
-        if (prepareFiles) {
-          try {
-            incoming = await prepareFiles(incoming);
-          } catch (error) {
-            onError?.({
-              code: "max_file_size",
-              message:
-                error instanceof Error
-                  ? error.message
-                  : "Could not process the selected files.",
-            });
-
-            return;
-          }
-        }
-
-        const accepted = incoming.filter((f) => matchesAccept(f));
-
-        if (incoming.length && accepted.length === 0) {
-          onError?.({
-            code: "accept",
-            message: "No files match the accepted types.",
-          });
-
-          return;
-        }
-
-        const withinSize = (f: File) =>
-          maxFileSize ? f.size <= maxFileSize : true;
-
-        const sized = accepted.filter(withinSize);
-
-        if (accepted.length > 0 && sized.length === 0) {
-          onError?.({
-            code: "max_file_size",
-            message: "All files exceed the maximum size.",
-          });
-
-          return;
-        }
-
-        const currentCount = files.length;
-
-        const capacity =
-          maxFiles === undefined
-            ? undefined
-            : Math.max(0, maxFiles - currentCount);
-
-        const capped =
-          capacity === undefined ? sized : sized.slice(0, capacity);
-
-        if (capacity !== undefined && sized.length > capacity) {
-          onError?.({
-            code: "max_files",
-            message: "Too many files. Some were not added.",
-          });
-        }
-
-        if (capped.length > 0) {
+        if (capped && capped.length > 0) {
           controller?.attachments.add(capped);
         }
       })();
@@ -300,29 +309,7 @@ export function usePromptInputFileState({
       return;
     }
 
-    const onDragOver = (e: DragEvent) => {
-      if (e.dataTransfer?.types?.includes("Files")) {
-        e.preventDefault();
-      }
-    };
-
-    const onDrop = (e: DragEvent) => {
-      if (e.dataTransfer?.types?.includes("Files")) {
-        e.preventDefault();
-      }
-
-      if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
-        add(e.dataTransfer.files);
-      }
-    };
-
-    form.addEventListener("dragover", onDragOver);
-    form.addEventListener("drop", onDrop);
-
-    return () => {
-      form.removeEventListener("dragover", onDragOver);
-      form.removeEventListener("drop", onDrop);
-    };
+    return listenForFileDrops(form, add);
   }, [add, globalDrop]);
 
   useEffect(() => {
@@ -330,29 +317,7 @@ export function usePromptInputFileState({
       return;
     }
 
-    const onDragOver = (e: DragEvent) => {
-      if (e.dataTransfer?.types?.includes("Files")) {
-        e.preventDefault();
-      }
-    };
-
-    const onDrop = (e: DragEvent) => {
-      if (e.dataTransfer?.types?.includes("Files")) {
-        e.preventDefault();
-      }
-
-      if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
-        add(e.dataTransfer.files);
-      }
-    };
-
-    document.addEventListener("dragover", onDragOver);
-    document.addEventListener("drop", onDrop);
-
-    return () => {
-      document.removeEventListener("dragover", onDragOver);
-      document.removeEventListener("drop", onDrop);
-    };
+    return listenForFileDrops(document, add);
   }, [add, globalDrop]);
 
   useEffect(

@@ -42,7 +42,11 @@ import {
   FilesDeleteDialog,
   FilesRename,
 } from "@/pages/files/files-delete-dialog";
-import { FilesSearchRow } from "@/pages/files/files-search-row";
+import {
+  FilesSearchRow,
+  filterWorkspaceEntries,
+  WorkspaceFilesToolbar,
+} from "@/pages/files/files-search-row";
 import { FilePinsContext } from "@/pages/files/files-shared";
 import { FilesToolbar } from "@/pages/files/files-toolbar";
 
@@ -437,17 +441,10 @@ function WorkspaceFilesPage({
     queryKey: ["workspace-files", activeOrg?.id, profileId, folder],
   });
 
-  const typeOptions = availableArtifactTypeFilters(
-    (data?.entries ?? []).filter((entry) => entry.kind !== "directory")
-  );
-
-  const entries = (data?.entries ?? []).filter(
-    (entry) =>
-      artifactBasename(entry.filename)
-        .toLowerCase()
-        .includes(search.trim().toLowerCase()) &&
-      (entry.kind === "directory" ||
-        artifactMatchesTypeFilter(entry, typeFilter))
+  const { entries, typeOptions } = filterWorkspaceEntries(
+    data?.entries ?? [],
+    search,
+    typeFilter
   );
 
   function openFolder(next: string) {
@@ -464,25 +461,17 @@ function WorkspaceFilesPage({
 
   return (
     <div className="space-y-4">
-      <FilesToolbar
+      <WorkspaceFilesToolbar
         isFetching={isFetching}
         onRefresh={() => void refetch()}
-        onViewModeChange={(mode) => {
-          setViewMode(mode);
-          setStoredFilesViewMode(mode);
-        }}
-        showViewModeToggle
+        onSearchChange={setSearch}
+        onTypeFilterChange={setTypeFilter}
+        onViewModeChange={setViewMode}
+        search={search}
+        typeFilter={typeFilter}
+        typeOptions={typeOptions}
         viewMode={viewMode}
-      >
-        <FilesSearchRow
-          onSearchQueryChange={setSearch}
-          onTypeFilterChange={setTypeFilter}
-          searchLabel="Search current folder"
-          searchQuery={search}
-          typeFilter={typeFilter}
-          typeOptions={typeOptions}
-        />
-      </FilesToolbar>
+      />
       <ArtifactFolderBreadcrumb onNavigate={openFolder} prefix={folder} />
       {isLoading ? (
         <p className="text-muted-foreground text-sm">Loading files…</p>

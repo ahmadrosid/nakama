@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { setupTestConfigDir } from "../test-config-dir";
 import { createMinimalHonoApp } from "./test-app-helpers";
 import {
+  createPlatformOrg,
   loginPlatformAdminSession,
   loginUserSession,
 } from "./test-session-helpers";
@@ -18,29 +19,15 @@ describe("removing an org member", () => {
       databaseAdapter
     );
 
-    const createResponse = await app.fetch(
-      new Request("http://localhost:4310/v1/platform/orgs", {
-        body: JSON.stringify({
-          admin: {
-            email: "admin-offboard@acme.com",
-            name: "Acme Admin",
-            phone: "+628123456789",
-          },
-          name: "Acme",
-          slug: "acme-offboard",
-        }),
-        headers: platformSession.headers({
-          "X-CSRF-Token": platformSession.csrfToken,
-        }),
-        method: "POST",
-      })
-    );
-
-    // SAFETY: The test checks this response against the endpoint contract asserted below.
-    const created = (await createResponse.json()) as {
-      organization: { id: string };
-      adminMember: { temporaryPassword: string };
-    };
+    const { created } = await createPlatformOrg(app, platformSession, {
+      admin: {
+        email: "admin-offboard@acme.com",
+        name: "Acme Admin",
+        phone: "+628123456789",
+      },
+      name: "Acme",
+      slug: "acme-offboard",
+    });
 
     const orgId = created.organization.id;
 

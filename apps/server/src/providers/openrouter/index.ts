@@ -11,7 +11,6 @@ import type {
   ProviderChatOptions,
   ProviderClient,
   StreamChatHandlers,
-  ToolCall,
 } from "@nakama/core";
 import type { Fetcher } from "@openrouter/sdk";
 import { HTTPClient, OpenRouter } from "@openrouter/sdk";
@@ -23,13 +22,12 @@ import type {
   ChatRequestReasoning,
   ChatResult,
   ChatStreamChunk,
-  ChatToolCall,
 } from "@openrouter/sdk/models";
 import {
   OpenRouterError,
   SDKValidationError,
 } from "@openrouter/sdk/models/errors";
-import { toOpenAIMessages } from "../openai";
+import { parseOpenAIToolCalls, toOpenAIMessages } from "../openai";
 import {
   buildChatCompletionResult,
   buildProviderHttpError,
@@ -41,7 +39,6 @@ import {
   notifyToolInputDelta,
   type PendingToolCall,
   type ProviderJsonRecord,
-  parseJsonRecord,
   readProviderString,
   readRecord,
 } from "../shared";
@@ -233,29 +230,6 @@ async function toSdkMessages(
   return openAIMessages.map(openAIMessageToSdkMessage);
 }
 
-function parseSdkToolCalls(toolCalls: ChatToolCall[] | undefined): ToolCall[] {
-  if (!toolCalls?.length) {
-    return [];
-  }
-
-  return toolCalls.flatMap((call) => {
-    const name = call.function?.name?.trim();
-    const id = call.id?.trim();
-
-    if (!(name && id)) {
-      return [];
-    }
-
-    return [
-      {
-        arguments: parseJsonRecord(call.function.arguments ?? "{}"),
-        id,
-        name,
-      },
-    ];
-  });
-}
-
 function buildOpenRouterReasoningRequest(
   model: string,
   providerOptions: ProviderChatOptions | undefined,
@@ -300,7 +274,7 @@ function readChatText(
 
 function parseChatResult(result: ChatResult): ChatCompletionResult {
   const message = result.choices?.[0]?.message;
-  const toolCalls = parseSdkToolCalls(message?.toolCalls);
+  const toolCalls = parseOpenAIToolCalls(message?.toolCalls);
   const content = readChatText(message?.content);
   const thinking = parseMessageReasoning(message?.reasoning);
 
