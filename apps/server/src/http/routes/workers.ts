@@ -6,6 +6,7 @@ import {
 } from "@nakama/core";
 import type { Context } from "hono";
 import type { ServerOptions } from "../context";
+import { errorResponses } from "../openapi";
 import {
   requireActiveOrgIdFromContext,
   requireOrgAdminOrPlatformAdminFromContext,
@@ -67,10 +68,6 @@ export function registerWorkerRoutes(
     return { orgId, profileId };
   }
 
-  const errorSchema = z
-    .object({ error: z.string() })
-    .openapi("ApiErrorResponse");
-
   const workerLogsSchema = z
     .object({
       lines: z.array(z.string()),
@@ -113,14 +110,7 @@ export function registerWorkerRoutes(
           content: { "application/json": { schema: okSchema } },
           description: "Worker action succeeded",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400, 500),
       },
       summary: "Control a worker",
       tags: ["Workers"],
@@ -137,14 +127,7 @@ export function registerWorkerRoutes(
           content: { "application/json": { schema: workerLogsSchema } },
           description: "Worker logs",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400, 500),
       },
       summary: "Get worker logs",
       tags: ["Workers"],
@@ -161,14 +144,7 @@ export function registerWorkerRoutes(
           content: { "application/json": { schema: okSchema } },
           description: "Worker logs cleared",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400, 500),
       },
       summary: "Clear worker logs",
       tags: ["Workers"],
