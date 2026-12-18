@@ -38,6 +38,11 @@ export function extractMarkdownHeadings(markdown: string): MarkdownHeading[] {
       const [, marker, rest] = fence;
 
       if (openFence === null) {
+        // CommonMark: a backtick info string cannot hold a backtick, so "```npm i``` here" is inline code.
+        if (marker[0] === "`" && rest.includes("`")) {
+          continue;
+        }
+
         openFence = marker;
       } else if (
         // A fence closes only on the same char, at least as long, with no info string.
@@ -92,4 +97,39 @@ export function findHeadingElement(
   ).filter((element) => element.textContent?.trim() === heading.text);
 
   return matches[heading.occurrence] ?? null;
+}
+
+/**
+ * The heading being read is the last one scrolled to or past `offsetTop` (a
+ * viewport y); before the first heading reaches it, the first entry stays current.
+ */
+export function findActiveHeadingIndex(
+  root: HTMLElement | null,
+  headings: MarkdownHeading[],
+  offsetTop: number
+): number {
+  if (!root) {
+    return 0;
+  }
+
+  const elementsByText = new Map<string, HTMLElement[]>();
+
+  for (const element of root.querySelectorAll<HTMLElement>("h1, h2, h3")) {
+    const text = element.textContent?.trim() ?? "";
+    const elements = elementsByText.get(text) ?? [];
+    elements.push(element);
+    elementsByText.set(text, elements);
+  }
+
+  let activeIndex = 0;
+
+  headings.forEach((heading, index) => {
+    const element = elementsByText.get(heading.text)?.[heading.occurrence];
+
+    if (element && element.getBoundingClientRect().top <= offsetTop) {
+      activeIndex = index;
+    }
+  });
+
+  return activeIndex;
 }

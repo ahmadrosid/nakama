@@ -148,4 +148,45 @@ describe("createRateLimitMiddleware", () => {
     expect((await call(app, "/v1/anything", null)).status).toBe(200);
     expect((await call(app, "/v1/anything", null)).status).toBe(200);
   });
+
+  test("a flood of new addresses does not lock a new client out of login", async () => {
+    const app = buildApp({ authMax: 1, max: 50, maxKeys: 2 });
+
+    await call(app, "/v1/anything", "10.0.0.1");
+    await call(app, "/v1/anything", "10.0.0.2");
+
+    expect((await call(app, "/v1/auth/login", "10.0.0.3")).status).toBe(200);
+    expect((await call(app, "/v1/auth/login", "10.0.0.4")).status).toBe(200);
+    expect((await call(app, "/v1/auth/login", "10.0.0.4")).status).toBe(429);
+  });
+
+  test("drops the oldest budget once every slot is live", async () => {
+    // A client that rotates addresses must not grow the map without end.
+    const app = buildApp({ max: 1, maxKeys: 2 });
+
+    expect((await call(app, "/v1/anything", "10.0.0.1")).status).toBe(200);
+    expect((await call(app, "/v1/anything", "10.0.0.1")).status).toBe(429);
+    await call(app, "/v1/anything", "10.0.0.2");
+    await call(app, "/v1/anything", "10.0.0.3");
+
+    expect((await call(app, "/v1/anything", "10.0.0.1")).status).toBe(200);
+    expect((await call(app, "/v1/anything", "10.0.0.3")).status).toBe(429);
+  });
+
+  test("a wall-clock step back does not stretch the window", async () => {
+    const app = buildApp({ max: 1, windowMs: 50 });
+    const realNow = Date.now;
+
+    expect((await call(app)).status).toBe(200);
+    expect((await call(app)).status).toBe(429);
+
+    try {
+      Date.now = () => realNow() - 3_600_000;
+      await Bun.sleep(60);
+
+      expect((await call(app)).status).toBe(200);
+    } finally {
+      Date.now = realNow;
+    }
+  });
 });

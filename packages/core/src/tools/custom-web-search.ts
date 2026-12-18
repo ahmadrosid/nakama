@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { cutIndex } from "../channels/message-format";
 import type {
   ToolContext,
   ToolDefinition,
@@ -68,7 +69,9 @@ function readString(value: JsonValue | undefined): string | undefined {
 }
 
 function truncate(value: string, maxChars: number): string {
-  return value.length > maxChars ? `${value.slice(0, maxChars)}…` : value;
+  return value.length > maxChars
+    ? `${value.slice(0, cutIndex(value, maxChars))}…`
+    : value;
 }
 
 interface SearchRequestHeaders {

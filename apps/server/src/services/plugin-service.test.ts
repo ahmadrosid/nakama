@@ -935,22 +935,26 @@ describe("PluginService", () => {
 
     const actor = { id: "admin", role: "admin" as const };
 
-    const listed = await service.listOfficialPlugins();
+    const listed = await service.listOfficialPlugins({
+      showMachineMemory: true,
+    });
 
     expect(
       listed.find((plugin) => plugin.id === "supermemory")?.memory
     ).toEqual({ availableMib: 980, enough: false, requiredMib: 2048 });
+    // Org members are tenants: they get no machine size.
+    expect(
+      (await service.listOfficialPlugins()).find(
+        (plugin) => plugin.id === "supermemory"
+      )?.memory
+    ).toEqual({ enough: false, requiredMib: 2048 });
     expect(
       listed.find((plugin) => plugin.id === "workflows")?.memory
     ).toBeUndefined();
 
     await expect(
       service.installOfficialPlugin("org-a", "supermemory", actor)
-    ).rejects.toMatchObject({
-      code: "insufficient_memory",
-      message:
-        "Supermemory needs at least 2 GB of memory, and this server has 1 GB. Move Nakama to a machine with at least 2 GB, then add it.",
-    });
+    ).rejects.toMatchObject({ code: "insufficient_memory" });
     expect(await db.getOrgPlugin("org-a", "supermemory")).toBeNull();
 
     // A 2 GB machine reports a little under 2048 MiB.
@@ -984,6 +988,12 @@ describe("PluginService", () => {
 
     await expect(
       service.installOfficialPlugin("org-a", "supermemory", actor)
+    ).rejects.toMatchObject({ code: "insufficient_memory" });
+    expect(await db.getOrgPlugin("org-a", "supermemory")).toEqual(disabled);
+
+    // The enable route starts it too.
+    await expect(
+      service.enableOrgPlugin("org-a", "supermemory", disabled.revision)
     ).rejects.toMatchObject({ code: "insufficient_memory" });
     expect(await db.getOrgPlugin("org-a", "supermemory")).toEqual(disabled);
   });
