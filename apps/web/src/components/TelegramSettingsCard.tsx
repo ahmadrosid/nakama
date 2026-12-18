@@ -10,11 +10,11 @@ import { useEffect, useRef, useState } from "react";
 import {
   botTokenInputHandlers,
   buildChannelSaveRequest,
-  ChannelSettingsLoading,
   channelSaveHint,
   hydrateAllowedUsers,
   settingsStatusLine,
-} from "@/components/integration-settings.shared";
+} from "@/components/channel-settings.shared";
+import { ChannelSettingsLoading } from "@/components/integration-settings.shared";
 import { TelegramAllowedUsers } from "@/components/TelegramAllowedUsers";
 import { TelegramSettingsCardContent } from "@/components/telegram-settings-card-content";
 import { useAuth } from "@/context/use-auth";
