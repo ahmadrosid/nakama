@@ -1,15 +1,60 @@
 import { readFileSync } from "node:fs";
 import { totalmem } from "node:os";
+import { join } from "node:path";
 
 const MIB = 1024 * 1024;
 
-// A container's limit can sit below the machine's RAM: cgroup v2, then v1.
-const CGROUP_LIMIT_FILES = [
-  "/sys/fs/cgroup/memory.max",
-  "/sys/fs/cgroup/memory/memory.limit_in_bytes",
-];
+// A container's or service's limit can sit below the machine's RAM.
+const CGROUP_ROOT = "/sys/fs/cgroup";
 
-/** Memory this process can use, in MiB: the machine's RAM or its container limit. */
+/**
+ * The limit files to read: those of this process's own cgroup and of each
+ * parent, under cgroup v2, then v1. systemd's MemoryMax= sets the limit on
+ * the service's cgroup, not on the root.
+ */
+function cgroupLimitFiles() {
+  let lines: string[] = [];
+
+  try {
+    lines = readFileSync("/proc/self/cgroup", "utf8").split("\n");
+  } catch {
+    /* Not on Linux. */
+  }
+
+  const files = new Set<string>();
+
+  const addWithParents = (mount: string, path: string, file: string) => {
+    const parts = path.split("/").filter(Boolean);
+
+    for (let depth = parts.length; depth >= 0; depth--) {
+      files.add(join(mount, ...parts.slice(0, depth), file));
+    }
+  };
+
+  for (const line of lines) {
+    // "hierarchy-id:controllers:path"; the path itself can hold ":".
+    const [, controllers, ...rest] = line.split(":");
+    const path = rest.join(":");
+
+    if (controllers === "" && path) {
+      addWithParents(CGROUP_ROOT, path, "memory.max");
+    } else if (controllers?.split(",").includes("memory") && path) {
+      addWithParents(
+        join(CGROUP_ROOT, "memory"),
+        path,
+        "memory.limit_in_bytes"
+      );
+    }
+  }
+
+  // In a container with its own cgroup namespace the root holds the limit.
+  files.add(join(CGROUP_ROOT, "memory.max"));
+  files.add(join(CGROUP_ROOT, "memory", "memory.limit_in_bytes"));
+
+  return files;
+}
+
+/** Memory this process can use, in MiB: the machine's RAM or its cgroup limit. */
 export function readMachineMemoryMib(): number {
   // For a machine whose size the checks below misread.
   const configured = Number(process.env.NAKAMA_MACHINE_MEMORY_MIB);
@@ -20,7 +65,7 @@ export function readMachineMemoryMib(): number {
 
   let bytes = totalmem();
 
-  for (const path of CGROUP_LIMIT_FILES) {
+  for (const path of cgroupLimitFiles()) {
     try {
       const limit = Number(readFileSync(path, "utf8").trim());
 
@@ -29,7 +74,7 @@ export function readMachineMemoryMib(): number {
         bytes = limit;
       }
     } catch {
-      /* Not in a container, or this cgroup version is not mounted. */
+      /* This cgroup is not mounted here, or this version is not in use. */
     }
   }
 
