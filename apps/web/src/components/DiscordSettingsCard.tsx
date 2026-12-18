@@ -1,17 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  botTokenInputHandlers,
+  buildChannelSaveRequest,
+  channelSaveHint,
+  hydrateAllowedUsers,
+  settingsStatusLine,
+} from "@/components/channel-settings.shared";
+import {
   type AllowedDiscordUser,
   DiscordAllowedUsersDialog,
 } from "@/components/DiscordAllowedUsersDialog";
 import { DiscordSettingsCardContent } from "@/components/discord-settings-card-content";
-import {
-  botTokenInputHandlers,
-  buildChannelSaveRequest,
-  ChannelSettingsLoading,
-  channelSaveHint,
-  hydrateAllowedUsers,
-  settingsStatusLine,
-} from "@/components/integration-settings.shared";
+import { ChannelSettingsLoading } from "@/components/integration-settings.shared";
 import {
   useChannelProfileId,
   useDiscordSettings,
