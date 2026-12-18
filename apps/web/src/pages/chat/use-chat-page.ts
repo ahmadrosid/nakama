@@ -598,15 +598,18 @@ export function useChatPage() {
   const readOnlySession = isReadOnlySessionChannel(sessionChannel);
 
   // Wait for the route's channel before starting a profile agent.
-  const acpAgentKey = useMemo(() => {
-    if (
-      sessionChannel === "code" ||
-      (routeSession && routeSession.sessionId !== session?.id)
-    ) {
-      return "";
-    }
+  const { acpAgentKey, awaitingRouteSession } = useMemo(() => {
+    const pending = Boolean(
+      routeSession && routeSession.sessionId !== session?.id
+    );
 
-    return acpAgentSettingsKey(activeProfile?.acpAgent);
+    return {
+      acpAgentKey:
+        pending || sessionChannel === "code"
+          ? ""
+          : acpAgentSettingsKey(activeProfile?.acpAgent),
+      awaitingRouteSession: pending,
+    };
   }, [activeProfile?.acpAgent, routeSession, session?.id, sessionChannel]);
 
   const composer = useChatComposerControls({
@@ -1266,6 +1269,7 @@ export function useChatPage() {
 
           // A load that never reached the chat has no chat to send them to.
           if (!drainAfterLoadRef.current) {
+            loadedRouteRef.current = null;
             messageQueueRef.current = [];
             setQueuedMessages([]);
           }
@@ -1979,6 +1983,7 @@ export function useChatPage() {
                 sessionStorageKey(profileId),
                 nextSession.id
               );
+              syncChatUrl(profileId, nextSession.id);
             }
 
             activeSessionIdRef.current = nextSession.id;
@@ -2109,7 +2114,7 @@ export function useChatPage() {
       files: FileUIPart[] = [],
       options: SendMessageOptions = {}
     ) => {
-      if (readOnlySession) {
+      if (readOnlySession || awaitingRouteSession) {
         return;
       }
 
@@ -2149,7 +2154,7 @@ export function useChatPage() {
 
       await executeSend(text, files, options);
     },
-    [executeSend, profileId, readOnlySession]
+    [awaitingRouteSession, executeSend, profileId, readOnlySession]
   );
 
   // Send what was queued while a chat loaded, now that it is on the page.
@@ -2536,6 +2541,7 @@ export function useChatPage() {
     agentQuestionnaire,
     agentTodos,
     availableSkills,
+    awaitingRouteSession,
     branchingMessageId,
     busy,
     canStop,
