@@ -157,6 +157,15 @@ test("a member installs an agent after seeing what this workspace lacks, and lan
 
   await mount(false, "member");
 
+  // The page is a tab of Connections, next to Connectors.
+  expect(
+    document.querySelector(
+      'nav[aria-label="Connections"] a[href="/connectors"]'
+    )
+  ).not.toBeNull();
+  expect(
+    document.querySelector('a[aria-current="page"][href="/marketplace"]')
+  ).not.toBeNull();
   expect(document.body.textContent).toContain("12 installs");
   expect(
     document.querySelector(

@@ -6,6 +6,7 @@ import { Input } from "@nakama/ui/input";
 import { cn } from "@nakama/ui/utils";
 import { Search01Icon } from "hugeicons-react";
 import { useEffect, useState } from "react";
+import { IntegrationsTabs } from "@/components/IntegrationsTabs";
 import { useAuth } from "@/context/use-auth";
 import { useMarketplaceListings } from "@/hooks/use-marketplace";
 import { formatError } from "@/lib/client";
@@ -88,8 +89,8 @@ export function MarketplacePage() {
 
   return (
     <div className="mx-auto min-w-0 max-w-4xl space-y-6">
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="relative min-w-0 flex-1 basis-64">
+      <IntegrationsTabs>
+        <div className="relative">
           <Search01Icon
             aria-hidden="true"
             className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
@@ -103,6 +104,9 @@ export function MarketplacePage() {
             value={search}
           />
         </div>
+      </IntegrationsTabs>
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div
           aria-label="Kind"
           className="flex rounded-lg bg-muted p-0.5"
