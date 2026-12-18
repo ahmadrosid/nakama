@@ -169,6 +169,30 @@ describe("sqlite tool", () => {
     }
   );
 
+  test("checks SQL with many unclosed brackets quickly", async () => {
+    const started = performance.now();
+
+    await expect(
+      runSqliteTool(
+        { sql: `SELECT 1 ${"[".repeat(200_000)}` },
+        {},
+        { databasePath: ":memory:" }
+      )
+    ).rejects.toThrow();
+
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
+  test("rejects a second statement before an unclosed quote", async () => {
+    await expect(
+      runSqliteTool(
+        { sql: "SELECT 1; ATTACH DATABASE ':memory:' AS other [" },
+        {},
+        { databasePath: ":memory:" }
+      )
+    ).rejects.toThrow("ATTACH");
+  });
+
   test("rejects ATTACH and multiple statements", async () => {
     await expect(
       runSqliteTool(
