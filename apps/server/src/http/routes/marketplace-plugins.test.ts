@@ -96,6 +96,29 @@ describe("marketplace plugin installs", () => {
     expect(context.installPluginPackage).not.toHaveBeenCalled();
   });
 
+  test("a plugin the workspace removed can be installed again", async () => {
+    const context = await setup();
+    serveCatalog([pluginListing]);
+
+    // SAFETY: Only the lifecycle state matters to the install.
+    context.databaseAdapter.getOrgPlugin = mock(
+      async () => ({ lifecycleState: "retained" }) as never
+    );
+
+    const response = await context.post(
+      context.platformSession,
+      "/v1/marketplace/listings/notes/install",
+      pin
+    );
+
+    expect(response.status).toBe(200);
+    expect(context.addOrgPlugin).toHaveBeenCalledWith(
+      context.orgId,
+      "notes",
+      "1.2.0"
+    );
+  });
+
   test("a package that is not the listed plugin is not added", async () => {
     const context = await setup();
     serveCatalog([pluginListing]);

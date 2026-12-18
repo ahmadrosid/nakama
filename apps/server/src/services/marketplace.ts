@@ -410,8 +410,11 @@ export async function installMarketplaceListing(
       );
     }
 
-    // Checked before the download, so a repeat install fetches nothing.
-    if (await deps.db.getOrgPlugin(orgId, pluginId)) {
+    // Checked before the download, so a repeat install fetches nothing. A
+    // removed plugin keeps a retained row, which addOrgPlugin reinstalls.
+    const existing = await deps.db.getOrgPlugin(orgId, pluginId);
+
+    if (existing && existing.lifecycleState !== "retained") {
       throw alreadyInstalled();
     }
 
