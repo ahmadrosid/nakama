@@ -11,7 +11,7 @@ export type MarkdownHeading = {
 /** A single heading is the document title, not an outline worth its own chrome. */
 export const MARKDOWN_TOC_MIN_HEADINGS = 2;
 
-const FENCE_PATTERN = /^ {0,3}(`{3,}|~{3,})/;
+const FENCE_PATTERN = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 
 /** 4+ leading spaces is an indented code block, so the hash is not a heading. */
 const HEADING_PATTERN = /^ {0,3}(#{1,3}) +(.*)$/;
@@ -35,11 +35,16 @@ export function extractMarkdownHeadings(markdown: string): MarkdownHeading[] {
     const fence = FENCE_PATTERN.exec(line);
 
     if (fence) {
-      const marker = fence[1][0];
+      const [, marker, rest] = fence;
 
       if (openFence === null) {
         openFence = marker;
-      } else if (openFence === marker) {
+      } else if (
+        // A fence closes only on the same char, at least as long, with no info string.
+        marker[0] === openFence[0] &&
+        marker.length >= openFence.length &&
+        !rest.trim()
+      ) {
         openFence = null;
       }
 
