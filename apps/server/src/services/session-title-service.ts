@@ -48,7 +48,7 @@ export class SessionTitleService {
     try {
       const session = await this.db.getSession(sessionId);
 
-      if (!session || session.title !== null) {
+      if (!session || session.codingAgent || session.title !== null) {
         return;
       }
 

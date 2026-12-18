@@ -18,6 +18,7 @@ import {
   createAcpProvider,
   getAcpConfigOptions,
   stopAcpSession,
+  stopAllAcpSessions,
 } from "./acp-provider";
 
 const FAKE_AGENT = fileURLToPath(
@@ -90,6 +91,123 @@ afterEach(() => {
 });
 
 describe("ACP provider", () => {
+  test("a Code startup failure does not pass CLI stderr to the server", async () => {
+    const provider = createAcpProvider({
+      agent: {
+        args: ["-e", 'console.error("private-marker"); process.exit(1)'],
+        command: process.execPath,
+      },
+      codeChoice: { agent: "codex", modelId: "x" },
+      cwd,
+      sessionKey: nextSessionKey(),
+    });
+
+    await expect(
+      provider.generateChat(chatInput("hello"))
+    ).rejects.toMatchObject({
+      message: expect.not.stringContaining("private-marker"),
+      status: 502,
+    });
+  });
+
+  test.skipIf(process.platform === "win32")(
+    "cancelled starts still count until shutdown reaps them",
+    async () => {
+      const dir = mkdtempSync(join(tmpdir(), "acp-start-"));
+
+      const script = [
+        'process.on("SIGTERM", () => {});',
+        "setTimeout(() => process.exit(0), 8000);",
+        "await Bun.write(process.argv[1], String(process.pid));",
+      ].join("\n");
+
+      const pids: number[] = [];
+      const starts: Promise<boolean>[] = [];
+      const codeChoice = { agent: "codex", modelId: "fake-fast" } as const;
+
+      try {
+        for (const name of ["first", "second"]) {
+          const file = join(dir, name);
+          const abort = new AbortController();
+
+          const provider = createAcpProvider({
+            agent: { command: process.execPath, args: ["-e", script, file] },
+            codeChoice,
+            cwd,
+            sessionKey: nextSessionKey(),
+          });
+
+          const start = provider.generateChat({
+            ...chatInput("hello"),
+            signal: abort.signal,
+          });
+
+          starts.push(
+            start.then(
+              () => true,
+              () => false
+            )
+          );
+          pids.push(await waitForPidFile(file, 3000));
+          abort.abort();
+        }
+
+        const third = createAcpProvider({
+          agent: { args: [FAKE_AGENT], command: process.execPath },
+          codeChoice,
+          cwd,
+          sessionKey: nextSessionKey(),
+        });
+
+        await expect(
+          third.generateChat(chatInput("hello"))
+        ).rejects.toMatchObject({ status: 429 });
+        await stopAllAcpSessions();
+
+        expect(await Promise.all(starts)).toEqual([false, false]);
+
+        for (const pid of pids) {
+          expect(await waitForExit(pid, 300)).toBe(true);
+        }
+      } finally {
+        await stopAllAcpSessions();
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+    12_000
+  );
+
+  test("stopping a CLI also stops its subprocess", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "acp-child-"));
+    const pidFile = join(folder, "child.pid");
+    const sessionKey = nextSessionKey();
+
+    const agent = [
+      'const child = Bun.spawn([process.execPath, "-e", "setTimeout(() => {}, 30000)"]);',
+      "await Bun.write(process.argv[1], String(child.pid));",
+      "await import(process.argv[2]);",
+    ].join("\n");
+
+    const provider = createAcpProvider({
+      agent: {
+        args: ["-e", agent, pidFile, FAKE_AGENT],
+        command: process.execPath,
+      },
+      cwd,
+      sessionKey,
+    });
+
+    try {
+      await provider.generateChat(chatInput("hello"));
+      const pid = await waitForPidFile(pidFile, 3000);
+      stopAcpSession(sessionKey);
+      expect(await waitForExit(pid, 5000)).toBe(true);
+    } finally {
+      stopAcpSession(sessionKey);
+      rmSync(folder, { force: true, recursive: true });
+    }
+  }, 10_000);
+
   test("returns the agent reply and streams its text chunks", async () => {
     const provider = createProvider(nextSessionKey());
     const { chunks, handlers } = collectHandlers();
@@ -322,6 +440,8 @@ await import(${JSON.stringify(FAKE_AGENT)});
 
     silent.catch(() => {});
 
+    const silentPid = await waitForPidFile(pidFile, 5000);
+
     try {
       const configOptions = await getAcpConfigOptions({
         agent: { args: [FAKE_AGENT], command: "bun" },
@@ -330,11 +450,52 @@ await import(${JSON.stringify(FAKE_AGENT)});
       });
 
       expect(configOptions.length).toBeGreaterThan(0);
+      expect((await Promise.allSettled([silent]))[0]?.status).toBe("rejected");
+      expect(await waitForExit(silentPid, 5000)).toBe(true);
     } finally {
       try {
-        process.kill(await waitForPidFile(pidFile, 5000));
+        process.kill(silentPid, "SIGKILL");
       } catch {
-        // No pid or already gone: keep the test's own error.
+        // Already gone: keep the test's own error.
+      }
+
+      rmSync(directory, { force: true, recursive: true });
+    }
+  });
+
+  test("a stop ends an agent that never answers initialize", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "nakama-acp-mute-"));
+    const pidFile = join(directory, "pid");
+    const sessionKey = nextSessionKey();
+
+    const starting = getAcpConfigOptions({
+      agent: {
+        args: [
+          "-e",
+          `require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => {}, 1000);`,
+        ],
+        command: "bun",
+      },
+      cwd,
+      sessionKey,
+    });
+
+    starting.catch(() => {});
+
+    const pid = await waitForPidFile(pidFile, 5000);
+
+    try {
+      stopAcpSession(sessionKey);
+
+      expect((await Promise.allSettled([starting]))[0]?.status).toBe(
+        "rejected"
+      );
+      expect(await waitForExit(pid, 5000)).toBe(true);
+    } finally {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        // Already gone: keep the test's own error.
       }
 
       rmSync(directory, { force: true, recursive: true });
@@ -363,14 +524,16 @@ await import(${JSON.stringify(FAKE_AGENT)});
     try {
       const starting = getAcpConfigOptions(options);
 
+      starting.catch(() => {});
+
+      const pid = await waitForPidFile(pidFile, 5000);
+
       stopAcpSession(options.sessionKey);
 
       expect((await Promise.allSettled([starting]))[0]?.status).toBe(
         "rejected"
       );
-      expect(await waitForExit(await waitForPidFile(pidFile, 5000), 5000)).toBe(
-        true
-      );
+      expect(await waitForExit(pid, 5000)).toBe(true);
     } finally {
       rmSync(directory, { force: true, recursive: true });
     }

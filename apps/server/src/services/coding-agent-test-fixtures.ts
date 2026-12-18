@@ -36,7 +36,7 @@ export async function waitForPidFile(
     try {
       const pid = Number.parseInt(await readFile(pidFile, "utf8"), 10);
 
-      if (Number.isInteger(pid)) {
+      if (isProcessId(pid)) {
         return pid;
       }
     } catch {
@@ -49,10 +49,19 @@ export async function waitForPidFile(
   throw new Error(`pid file was not written: ${pidFile}`);
 }
 
+/** 0 and negative ids signal a whole process group, never one process. */
+function isProcessId(pid: number): boolean {
+  return Number.isInteger(pid) && pid > 0;
+}
+
 export async function waitForExit(
   pid: number,
   timeoutMs: number
 ): Promise<boolean> {
+  if (!isProcessId(pid)) {
+    throw new Error(`Not a process id: ${pid}`);
+  }
+
   const deadline = Date.now() + timeoutMs;
 
   while (Date.now() < deadline) {

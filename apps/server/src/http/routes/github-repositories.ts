@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdir, readFile, realpath, rm, stat } from "node:fs/promises";
+import { lstat, mkdir, readFile, realpath, rm, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { z } from "@hono/zod-openapi";
@@ -242,23 +242,14 @@ export async function readStoredProjects(): Promise<StoredProject[]> {
   return parsed.data.projects;
 }
 
-// The saved Code mode project at this folder, or null. Compares real paths.
-export async function findSavedCodeProject(
-  folder: string
-): Promise<StoredProject | null> {
-  const real = await realpath(folder).catch(() => null);
-
-  if (!real) {
-    return null;
+// Older clones can have a linked home directory. The project itself must
+// still be a directory, never a link substituted for a saved project.
+export async function isSavedCodeRoot(root: string): Promise<boolean> {
+  if (!(root && (await lstat(root).catch(() => null))?.isDirectory())) {
+    return false;
   }
 
-  for (const project of await readStoredProjects()) {
-    if ((await realpath(project.path).catch(() => null)) === real) {
-      return project;
-    }
-  }
-
-  return null;
+  return (await readStoredProjects()).some((project) => project.path === root);
 }
 
 // One server writes the list, so taking turns in this process is enough.
@@ -608,11 +599,11 @@ export function registerGithubRepositoryRoutes(app: HonoApp): void {
       throw new NakamaApiError("Paste a GitHub repository URL.", 400);
     }
 
-    const projectsDir = path.join(homeDir(), PROJECTS_DIR_NAME);
+    await mkdir(path.join(homeDir(), PROJECTS_DIR_NAME), { recursive: true });
+
+    const projectsDir = await realpath(path.join(homeDir(), PROJECTS_DIR_NAME));
     const target = path.join(projectsDir, name);
     const project = { name, path: target };
-
-    await mkdir(projectsDir, { recursive: true });
 
     // Making the folder first claims it, so a failed clone only removes our own.
     try {
