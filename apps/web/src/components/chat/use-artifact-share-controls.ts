@@ -15,6 +15,9 @@ import { formatError } from "@/lib/client";
 
 export type PublishIntent = "publish" | "refresh" | "view" | "recover";
 
+/** The link a publish returned, and why it only works in this browser. */
+type PublishedShareLink = { url: string | null; warning: string | null };
+
 export function useArtifactShareControls({
   profileId,
   artifactPath,
@@ -153,6 +156,33 @@ export function useArtifactShareControls({
     refreshStoredShare();
   }
 
+  /** Saves the link a publish returned; null when it returned none. */
+  function persistPublishedUrl(result: {
+    id: string;
+    sharePath?: string | null;
+    shareUrl?: string | null;
+    webPublicUrlConfigured?: boolean;
+  }): PublishedShareLink {
+    if (result.shareUrl) {
+      persistShareUrl(result.id, result.shareUrl);
+
+      return { url: result.shareUrl, warning: null };
+    }
+
+    if (!result.webPublicUrlConfigured && result.sharePath) {
+      const url = `${window.location.origin}${result.sharePath}`;
+
+      persistShareUrl(result.id, url);
+
+      return {
+        url,
+        warning: "Set Web Public URL in Settings for external sharing.",
+      };
+    }
+
+    return { url: null, warning: null };
+  }
+
   async function confirmPublish() {
     if (!orgId) {
       return;
@@ -164,17 +194,11 @@ export function useArtifactShareControls({
         profileId,
       });
 
-      let nextUrl: string | null = null;
-      let warning: string | null = null;
+      const published = persistPublishedUrl(result);
+      const warning = published.warning;
+      let nextUrl = published.url;
 
-      if (result.shareUrl) {
-        nextUrl = result.shareUrl;
-        persistShareUrl(result.id, result.shareUrl);
-      } else if (!result.webPublicUrlConfigured && result.sharePath) {
-        nextUrl = `${window.location.origin}${result.sharePath}`;
-        persistShareUrl(result.id, nextUrl);
-        warning = "Set Web Public URL in Settings for external sharing.";
-      } else if (result.refreshed && shareUrl) {
+      if (!nextUrl && result.refreshed && shareUrl) {
         nextUrl = shareUrl;
       }
 
@@ -239,17 +263,7 @@ export function useArtifactShareControls({
         profileId,
       });
 
-      let nextUrl: string | null = null;
-      let warning: string | null = null;
-
-      if (result.shareUrl) {
-        nextUrl = result.shareUrl;
-        persistShareUrl(result.id, result.shareUrl);
-      } else if (!result.webPublicUrlConfigured && result.sharePath) {
-        nextUrl = `${window.location.origin}${result.sharePath}`;
-        persistShareUrl(result.id, nextUrl);
-        warning = "Set Web Public URL in Settings for external sharing.";
-      }
+      const { url: nextUrl, warning } = persistPublishedUrl(result);
 
       if (nextUrl) {
         setPublishIntent("view");

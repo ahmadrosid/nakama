@@ -1,5 +1,5 @@
 import type { AgentChannel } from "@nakama/core";
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useEffectEvent, useSyncExternalStore } from "react";
 
 type AppMode = "agent" | "code";
 
@@ -128,6 +128,49 @@ export function isPrimaryKey(event: KeyboardEvent): boolean {
   return isMacPlatform()
     ? event.metaKey && !event.ctrlKey
     : event.ctrlKey && !event.metaKey;
+}
+
+/**
+ * The primary key plus `key` (and Shift when `shift`) toggles a panel. It
+ * listens in the capture phase, so it works while the terminal has the keys.
+ */
+export function usePanelShortcut({
+  enabled,
+  key,
+  shift,
+  toggle,
+}: {
+  enabled: boolean;
+  key: string;
+  shift: boolean;
+  toggle: () => void;
+}) {
+  const onShortcut = useEffectEvent((event: KeyboardEvent) => {
+    if (
+      !isPrimaryKey(event) ||
+      event.altKey ||
+      event.shiftKey !== shift ||
+      event.key.toLowerCase() !== key
+    ) {
+      return;
+    }
+
+    event.preventDefault();
+    event.stopPropagation();
+    toggle();
+  });
+
+  useEffect(() => {
+    if (!enabled) {
+      return;
+    }
+
+    const onKeyDown = (event: KeyboardEvent) => onShortcut(event);
+
+    window.addEventListener("keydown", onKeyDown, true);
+
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [enabled]);
 }
 
 export function useModeShortcut() {

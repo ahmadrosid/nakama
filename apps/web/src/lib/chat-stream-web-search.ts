@@ -1,6 +1,7 @@
 import {
   dedupeSources,
   normalizeSourceUrl,
+  parseMcpTextContent,
   type WebSearchSource,
   type WebSearchToolState,
 } from "@/components/chat/web-search.shared";
@@ -112,26 +113,6 @@ function parseSourcesFromContentArray(content: unknown): WebSearchSource[] {
   }
 
   return dedupeSources(sources);
-}
-
-// oxlint-disable-next-line anti-slop/no-unknown-parameters -- This parser accepts untrusted provider or tool output and decodes it at this boundary.
-function parseMcpTextContent(content: unknown): string | null {
-  if (!Array.isArray(content)) {
-    return null;
-  }
-
-  const parts: string[] = [];
-
-  for (const entry of content) {
-    const record = readRecord(entry);
-    const text = readString(record?.text);
-
-    if (record?.type === "text" && text) {
-      parts.push(text);
-    }
-  }
-
-  return parts.length > 0 ? parts.join("\n\n") : null;
 }
 
 /** Parse Exa MCP `web_search_exa` formatted text blocks (Title/URL fields separated by ---). */

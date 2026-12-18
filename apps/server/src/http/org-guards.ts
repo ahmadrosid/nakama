@@ -186,6 +186,20 @@ export function requirePlatformAdminFromContext(
   return auth;
 }
 
+/** The route's `:orgId`; another org than the caller's reads as not found. */
+export function resolvePathOrgId(
+  c: { req: { param: (n: string) => string } },
+  authOrgId: string
+): string {
+  const orgId = decodeURIComponent(c.req.param("orgId"));
+
+  if (authOrgId !== orgId) {
+    throw new NakamaApiError("Not found", 404);
+  }
+
+  return orgId;
+}
+
 export function requireActiveOrgIdFromContext(c: Context<AppEnv>): string {
   const orgId = getRequestAuth(c).activeOrgId?.trim();
 

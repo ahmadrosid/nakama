@@ -1,13 +1,8 @@
 import { splitMessageChunks } from "@nakama/core";
+import type { AgentTodoRunState } from "@nakama/core/agent-todo";
 import type { AgentTodo } from "@nakama/core/contract";
 
 const DISCORD_MAX_MESSAGE_LENGTH = 2000;
-
-export type DiscordTodoRunState =
-  | "working"
-  | "completed"
-  | "stopped"
-  | "failed";
 
 export function splitDiscordMessage(text: string): string[] {
   return splitMessageChunks(text, DISCORD_MAX_MESSAGE_LENGTH);
@@ -20,7 +15,7 @@ export function cutDiscordMessage(text: string): string {
 
 export function renderDiscordTodoStatus(
   todos: AgentTodo[],
-  state: DiscordTodoRunState
+  state: AgentTodoRunState
 ): string {
   const header =
     state === "completed"

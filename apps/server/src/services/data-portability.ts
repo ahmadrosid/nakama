@@ -56,6 +56,7 @@ import {
   createSqliteDatabase,
   type DatabaseAdapter,
   resolveDatabasePath,
+  type StoredAttachmentRecord,
 } from "@nakama/db";
 import { Zip, ZipDeflate, ZipPassThrough, zipSync } from "fflate";
 import * as yauzl from "yauzl";
@@ -583,6 +584,42 @@ export async function createNakamaDataExport(
   }
 }
 
+/** Lists a session's attachments for an archive and adds the bytes that `readBytes` returns. */
+async function exportSessionAttachments(
+  databaseAdapter: DatabaseAdapter,
+  sessionId: string,
+  entries: Record<string, Uint8Array>,
+  readBytes: (attachment: StoredAttachmentRecord) => Promise<Uint8Array | null>
+) {
+  const attachments = [];
+
+  for (const attachment of await databaseAdapter.listAttachmentsForSession(
+    sessionId
+  )) {
+    const attachmentPath = `attachments/${attachment.id}`;
+    validateArchivePath(attachmentPath);
+
+    const bytes = await readBytes(attachment);
+
+    if (bytes) {
+      entries[attachmentPath] = bytes;
+    }
+
+    attachments.push({
+      channel: attachment.channel,
+      createdAt: attachment.createdAt,
+      filename: attachment.filename,
+      id: attachment.id,
+      kind: attachment.kind,
+      mediaType: attachment.mediaType,
+      path: bytes ? attachmentPath : null,
+      sizeBytes: attachment.sizeBytes,
+    });
+  }
+
+  return attachments;
+}
+
 async function writeExportArchive(options: {
   archivePath: string;
   createdAt: string;
@@ -925,37 +962,19 @@ export async function createNakamaUserDataExport(
   const userSessions = await databaseAdapter.listSessionsForUser(userId);
 
   for (const session of userSessions) {
-    const attachments = [];
-
-    for (const attachment of await databaseAdapter.listAttachmentsForSession(
-      session.id
-    )) {
-      const attachmentPath = `attachments/${attachment.id}`;
-      validateArchivePath(attachmentPath);
-
-      const bytes = attachment.orgId
-        ? await readAttachmentBytes(
-            attachment.orgId,
-            attachment.profileId,
-            attachment.id
-          )
-        : null;
-
-      if (bytes) {
-        entries[attachmentPath] = bytes;
-      }
-
-      attachments.push({
-        channel: attachment.channel,
-        createdAt: attachment.createdAt,
-        filename: attachment.filename,
-        id: attachment.id,
-        kind: attachment.kind,
-        mediaType: attachment.mediaType,
-        path: bytes ? attachmentPath : null,
-        sizeBytes: attachment.sizeBytes,
-      });
-    }
+    const attachments = await exportSessionAttachments(
+      databaseAdapter,
+      session.id,
+      entries,
+      (attachment) =>
+        attachment.orgId
+          ? readAttachmentBytes(
+              attachment.orgId,
+              attachment.profileId,
+              attachment.id
+            )
+          : Promise.resolve(null)
+    );
 
     sessions.push({
       agentQuestionnaire: session.agentQuestionnaire,
@@ -1124,44 +1143,23 @@ export async function createNakamaOrgDataExport(
   );
 
   for (const { codingWorkspaceRoot: _hostPath, ...session } of orgSessions) {
-    const attachments = [];
+    const attachments = await exportSessionAttachments(
+      databaseAdapter,
+      session.id,
+      entries,
+      async (attachment) => {
+        const sourcePath = getAttachmentFilePath(
+          orgId,
+          attachment.profileId,
+          attachment.id
+        );
 
-    for (const attachment of await databaseAdapter.listAttachmentsForSession(
-      session.id
-    )) {
-      const attachmentPath = `attachments/${attachment.id}`;
-      validateArchivePath(attachmentPath);
-
-      const sourcePath = getAttachmentFilePath(
-        orgId,
-        attachment.profileId,
-        attachment.id
-      );
-
-      const bytes =
-        (await pathExists(sourcePath)) && (await isDirectExportPath(sourcePath))
-          ? await readAttachmentBytes(
-              orgId,
-              attachment.profileId,
-              attachment.id
-            )
+        return (await pathExists(sourcePath)) &&
+          (await isDirectExportPath(sourcePath))
+          ? readAttachmentBytes(orgId, attachment.profileId, attachment.id)
           : null;
-
-      if (bytes) {
-        entries[attachmentPath] = bytes;
       }
-
-      attachments.push({
-        channel: attachment.channel,
-        createdAt: attachment.createdAt,
-        filename: attachment.filename,
-        id: attachment.id,
-        kind: attachment.kind,
-        mediaType: attachment.mediaType,
-        path: bytes ? attachmentPath : null,
-        sizeBytes: attachment.sizeBytes,
-      });
-    }
+    );
 
     sessions.push({
       ...session,

@@ -15,7 +15,8 @@ import {
 } from "@nakama/ui/select";
 import { Spinner } from "@nakama/ui/spinner";
 import { ViewIcon, ViewOffIcon } from "hugeicons-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useSavedHint } from "@/components/settings/settings-model-tile";
 import {
   useSaveWebSearchSettings,
   useWebSearchSettings,
@@ -34,22 +35,6 @@ const PROVIDER_PRESETS: Array<{
   { label: "Keenable", value: "keenable" },
   { label: "You.com", value: "youcom" },
 ];
-
-function useSavedHint() {
-  const [savedHint, setSavedHint] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!savedHint) {
-      return;
-    }
-
-    const timeout = window.setTimeout(() => setSavedHint(null), 2500);
-
-    return () => window.clearTimeout(timeout);
-  }, [savedHint]);
-
-  return [savedHint, setSavedHint] as const;
-}
 
 function useWebSearchSettingsForm() {
   const { data: settings, refetch } = useWebSearchSettings();
