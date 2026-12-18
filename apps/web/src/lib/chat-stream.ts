@@ -794,6 +794,7 @@ export function buildStreamHandlers(
             ? {
                 ...message,
                 subAgentActivity: event.label,
+                subAgentSessionId: event.sessionId ?? message.subAgentSessionId,
               }
             : message
         )
