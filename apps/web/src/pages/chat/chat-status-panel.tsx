@@ -49,7 +49,7 @@ import {
   formatSessionChannelLabel,
 } from "@/lib/chat-history";
 import { groupMessagesIntoTurns } from "@/lib/chat-message-turns";
-import { isMacPlatform } from "@/lib/code-mode";
+import { isMacPlatform, isPrimaryKey } from "@/lib/code-mode";
 import { canManageAgent } from "@/lib/profiles";
 
 /** One card of the status panel. The title toggles the body. */
@@ -340,13 +340,15 @@ export function ChatStatusShortcut() {
   const { toggle } = useChatStatusPanel();
 
   const onShortcut = useEffectEvent((event: KeyboardEvent) => {
-    const mod = isMacPlatform() ? event.metaKey : event.ctrlKey;
-
     if (
-      !mod ||
+      event.defaultPrevented ||
+      !isPrimaryKey(event) ||
       event.altKey ||
       !event.shiftKey ||
-      event.key.toLowerCase() !== "s"
+      // The physical key, so other keyboard layouts work too.
+      event.code !== "KeyS" ||
+      (event.target instanceof Element &&
+        event.target.closest('[role="dialog"], [role="alertdialog"]'))
     ) {
       return;
     }
@@ -354,7 +356,11 @@ export function ChatStatusShortcut() {
     // Capture phase, so it works while the terminal has the keys.
     event.preventDefault();
     event.stopPropagation();
-    toggle();
+
+    // A held key repeats keydown; toggle once per press.
+    if (!event.repeat) {
+      toggle();
+    }
   });
 
   useEffect(() => {
