@@ -151,6 +151,7 @@ interface StreamHandlers {
   onSubAgentActivity?: (event: {
     parentToolCallId: string;
     label: string;
+    sessionId?: string;
   }) => void;
   onThinking?: (delta: string) => void;
   onToolEnd?: (event: {
@@ -1217,10 +1218,12 @@ async function executeToolCalls(
 
     return {
       ...toolContext,
-      emitSubAgentActivity: (label) =>
+      emitSubAgentActivity: (label, sessionId) =>
         handlers.onSubAgentActivity?.({
           label,
           parentToolCallId: call.id,
+          // oxlint-disable-next-line anti-slop/no-conditional-empty-object-spread -- An in-memory run has no chat, so the field stays absent.
+          ...(sessionId ? { sessionId } : {}),
         }),
     };
   };

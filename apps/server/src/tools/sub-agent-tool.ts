@@ -185,7 +185,7 @@ async function runInChildSession(
 
   // Before the turn starts, so it never replaces a label the turn sends.
   if (!run.background) {
-    context.emitSubAgentActivity?.("Starting…");
+    context.emitSubAgentActivity?.("Starting…", sessionId);
   }
 
   // The turn publishes to the turn registry, which is what a browser tab
@@ -198,7 +198,7 @@ async function runInChildSession(
     run.background
       ? { timeoutMs: run.timeoutMs }
       : {
-          onEvent: activityLabels(context),
+          onEvent: activityLabels(context, sessionId),
           signal: context.signal,
           timeoutMs: run.timeoutMs,
         }
@@ -235,21 +235,22 @@ async function runInChildSession(
 }
 
 /** Feeds the parent's sub-agent row the same live labels the in-memory run gave it. */
-function activityLabels(context: ToolContext) {
+function activityLabels(context: ToolContext, sessionId: string) {
   let writing = false;
   let planning = false;
 
   return (event: StreamEvent) => {
     if (event.type === "tool_start") {
       context.emitSubAgentActivity?.(
-        formatToolActivityLabel(event.tool, event.input)
+        formatToolActivityLabel(event.tool, event.input),
+        sessionId
       );
     } else if (event.type === "thinking" && !planning) {
       planning = true;
-      context.emitSubAgentActivity?.("Planning…");
+      context.emitSubAgentActivity?.("Planning…", sessionId);
     } else if (event.type === "chunk" && !writing) {
       writing = true;
-      context.emitSubAgentActivity?.("Writing answer…");
+      context.emitSubAgentActivity?.("Writing answer…", sessionId);
     }
   };
 }

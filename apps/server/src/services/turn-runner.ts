@@ -123,6 +123,7 @@ function agentHandlers(
       send({
         label: event.label,
         parentToolCallId: event.parentToolCallId,
+        sessionId: event.sessionId,
         type: "sub_agent_activity",
       }),
     onThinking: (delta) => send({ delta, type: "thinking" }),

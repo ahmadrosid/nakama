@@ -415,6 +415,8 @@ export interface ChatListItem {
   streaming?: boolean;
   /** Live status from a running sub-agent child loop (e.g. "Reading SOUL.md"). */
   subAgentActivity?: string;
+  /** The child chat a running sub_agent call goes to, before its result names it. */
+  subAgentSessionId?: string;
   thinking?: string;
   thinkingDurationMs?: number;
   thinkingStreaming?: boolean;
