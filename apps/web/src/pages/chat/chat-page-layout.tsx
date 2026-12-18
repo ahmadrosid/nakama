@@ -9,8 +9,8 @@ import {
 } from "@nakama/ui/dropdown-menu";
 import { cn } from "@nakama/ui/utils";
 import {
-  ArrowDown01Icon,
   Delete02Icon,
+  MoreHorizontalIcon,
   PencilEdit02Icon,
   PinIcon,
   PinOffIcon,
@@ -424,9 +424,9 @@ export function ChatSessionBar({
               <h1 className="truncate font-semibold text-[15px] tracking-tight">
                 {title}
               </h1>
-              <ArrowDown01Icon
+              <MoreHorizontalIcon
                 aria-hidden="true"
-                className="size-3.5 text-muted-foreground"
+                className="size-4 text-muted-foreground"
               />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start">

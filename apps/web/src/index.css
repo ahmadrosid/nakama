@@ -307,35 +307,6 @@
     }
   }
 
-  .todo-panel-expand {
-    display: grid;
-    transition: grid-template-rows 0.2s ease-out;
-  }
-
-  .todo-panel-expand[data-expanded="true"] {
-    grid-template-rows: 1fr;
-  }
-
-  .todo-panel-expand[data-expanded="false"] {
-    grid-template-rows: 0fr;
-  }
-
-  .todo-panel-expand-inner {
-    transition:
-      opacity 0.2s ease-out,
-      transform 0.2s ease-out;
-  }
-
-  .todo-panel-expand[data-expanded="true"] .todo-panel-expand-inner {
-    opacity: 1;
-    transform: translateY(0);
-  }
-
-  .todo-panel-expand[data-expanded="false"] .todo-panel-expand-inner {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-
   @media (prefers-reduced-motion: reduce) {
     .ai-rainbow-text,
     .todo-shimmer-text,
@@ -350,15 +321,6 @@
 
     .todo-item-enter {
       animation: none;
-    }
-
-    .todo-panel-expand,
-    .todo-panel-expand-inner {
-      transition: none;
-    }
-
-    .todo-panel-expand[data-expanded="false"] .todo-panel-expand-inner {
-      transform: none;
     }
   }
 

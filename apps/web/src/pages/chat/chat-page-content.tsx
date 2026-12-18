@@ -2,6 +2,7 @@ import {
   formatAgentQuestionnaireAnswersMessage,
   hasActiveAgentQuestionnaire,
 } from "@nakama/core/agent-questionnaire";
+import type { AgentTodo } from "@nakama/core/contract";
 import {
   Dialog,
   DialogContent,
@@ -26,6 +27,7 @@ import {
 import { CodePlanBridge, CodePlanCard } from "@/components/CodeModePlan";
 import { CodeRunProvider } from "@/components/CodeModeRunBlock";
 import { CodeTerminalButton } from "@/components/CodeModeTerminal";
+import { AgentTodoPanel } from "@/components/chat/AgentTodoPanel";
 import { ArtifactStreamingPanelBridge } from "@/components/chat/artifact-streaming-panel-bridge";
 import { BrowserLiveViewPanelBridge } from "@/components/chat/browser-live-view-panel-bridge";
 import { ChatCognitoControl } from "@/components/chat/chat-cognito-control";
@@ -70,6 +72,8 @@ import {
   useOnboarding,
 } from "@/pages/chat/use-chat-onboarding";
 import type { ChatPageState } from "@/pages/chat/use-chat-page";
+
+const NO_TODOS: AgentTodo[] = [];
 
 const ProviderSetupForm = lazy(async () => ({
   default: (await import("@/components/ProviderSetupForm")).ProviderSetupForm,
@@ -126,11 +130,9 @@ export function ChatPageContent({
     handleCognitoChange,
     sendMessage,
     stopStreaming,
-    agentTodos,
     agentPlan,
     planMode,
     setPlanMode,
-    agentQuestionnaire,
     promptHistoryRef,
   } = state;
 
@@ -242,9 +244,6 @@ export function ChatPageContent({
         thinkingEffortDisabled={thinkingEffortDisabled}
         thinkingEffortOptions={thinkingEffortOptions}
         thinkingEffortVisible={thinkingEffortVisible}
-        todos={
-          hasActiveAgentQuestionnaire(agentQuestionnaire) ? [] : agentTodos
-        }
       />
     </>
   );
@@ -392,6 +391,7 @@ function ChatConversation({
     agentPlan,
     agentPlanWrites,
     agentQuestionnaire,
+    agentTodos,
     branchingMessageId,
     busy,
     cognito,
@@ -435,6 +435,13 @@ function ChatConversation({
   const changesCard = useMemo(
     () => (
       <>
+        <AgentTodoPanel
+          todos={
+            hasActiveAgentQuestionnaire(agentQuestionnaire)
+              ? NO_TODOS
+              : agentTodos
+          }
+        />
         <CodePlanCard
           channel={sessionChannel}
           onSave={saveAgentPlan}
@@ -447,7 +454,15 @@ function ChatConversation({
         />
       </>
     ),
-    [agentPlan, busy, saveAgentPlan, session, sessionChannel]
+    [
+      agentPlan,
+      agentQuestionnaire,
+      agentTodos,
+      busy,
+      saveAgentPlan,
+      session,
+      sessionChannel,
+    ]
   );
 
   const statusData = useMemo(
