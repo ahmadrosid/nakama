@@ -30,6 +30,7 @@ export {
   adoptAcpDraftSession,
   stopAcpSession,
   stopAllAcpSessions,
+  stopCodeAgentsIn,
   stopDisabledCodeAgents,
 } from "./acp-session-pool";
 
@@ -89,8 +90,10 @@ export function createAcpProvider(options: AcpProviderOptions): ProviderClient {
     input.signal?.addEventListener("abort", onAbort, { once: true });
 
     const stopped = new Promise<never>((_, reject) => {
-      live.onStop = () =>
-        reject(new Error("The coding agent stopped before it answered."));
+      live.onStop = (reason) =>
+        reject(
+          reason ?? new Error("The coding agent stopped before it answered.")
+        );
     });
 
     try {

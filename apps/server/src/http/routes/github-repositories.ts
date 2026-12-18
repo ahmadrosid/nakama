@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { lstat, mkdir, readFile, realpath, rm, stat } from "node:fs/promises";
+import { mkdir, readFile, realpath, rm, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { z } from "@hono/zod-openapi";
@@ -14,6 +14,8 @@ import {
   writeTextFile,
 } from "@nakama/core";
 import { getPathKey, getToolExecutionEnv } from "../../lib/ensure-process-path";
+import { folderId } from "../../providers/acp/acp-edit-policy";
+import { stopCodeAgentsIn } from "../../providers/acp/acp-provider";
 import {
   requireActiveOrgIdFromContext,
   requireOrgAdminFromContext,
@@ -50,6 +52,8 @@ const cloneRequestSchema = z.object({ url: z.string().max(500) });
 const addProjectRequestSchema = z.object({ path: z.string().min(1).max(4096) });
 
 // The projects Code mode shows, in the config folder: `{ projects: [...] }`.
+// `id` is the saved folder's identity (see `folderId`); a list saved before
+// it has none.
 const CODE_PROJECTS_FILE = "code-projects.json";
 
 const MAX_CODE_PROJECTS = 200;
@@ -58,7 +62,13 @@ const CODE_PROJECTS_MAX_BYTES = 256 * 1024;
 
 const storedProjectsSchema = z.object({
   projects: z
-    .array(z.object({ name: z.string(), path: z.string() }))
+    .array(
+      z.object({
+        id: z.string().optional(),
+        name: z.string(),
+        path: z.string(),
+      })
+    )
     .max(MAX_CODE_PROJECTS),
 });
 
@@ -243,13 +253,33 @@ export async function readStoredProjects(): Promise<StoredProject[]> {
 }
 
 // Older clones can have a linked home directory. The project itself must
-// still be a directory, never a link substituted for a saved project.
+// still be a directory, never a link substituted for a saved project, and
+// still the saved folder, never another one renamed into its path.
 export async function isSavedCodeRoot(root: string): Promise<boolean> {
-  if (!(root && (await lstat(root).catch(() => null))?.isDirectory())) {
+  const id = root ? folderId(root) : null;
+
+  if (!id) {
     return false;
   }
 
-  return (await readStoredProjects()).some((project) => project.path === root);
+  const saved = (await readStoredProjects()).find(
+    (project) => project.path === root
+  );
+
+  // A project saved before folder ids keeps the folder found there first.
+  if (saved && !saved.id) {
+    await updateStoredProjects((projects) =>
+      projects.some((project) => project.path === root && !project.id)
+        ? projects.map((project) =>
+            project.path === root && !project.id ? { ...project, id } : project
+          )
+        : null
+    );
+
+    return true;
+  }
+
+  return saved?.id === id;
 }
 
 // One server writes the list, so taking turns in this process is enough.
@@ -278,8 +308,21 @@ function updateStoredProjects(
 
 function addStoredProject(project: StoredProject) {
   return updateStoredProjects((projects) => {
-    if (projects.some((stored) => stored.path === project.path)) {
-      return null;
+    const id = folderId(project.path);
+
+    if (!id) {
+      throw new NakamaApiError("That folder does not exist.", 404);
+    }
+
+    const saved = projects.find((stored) => stored.path === project.path);
+
+    // Adding a saved path again trusts the folder now there.
+    if (saved) {
+      return saved.id === id
+        ? null
+        : projects.map((stored) =>
+            stored === saved ? { ...saved, id } : stored
+          );
     }
 
     if (projects.length >= MAX_CODE_PROJECTS) {
@@ -289,7 +332,7 @@ function addStoredProject(project: StoredProject) {
       );
     }
 
-    return [...projects, project];
+    return [...projects, { ...project, id }];
   });
 }
 
@@ -524,6 +567,9 @@ export function registerGithubRepositoryRoutes(app: HonoApp): void {
 
       return next;
     });
+
+    // An agent still at work in the folder, or still starting there, stops now.
+    stopCodeAgentsIn(folder);
 
     return new Response(null, { status: 204 });
   });

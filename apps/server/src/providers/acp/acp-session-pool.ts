@@ -11,7 +11,7 @@ import {
   type AcpAgentProcess,
   startAcpAgentProcess,
 } from "./acp-agent-process";
-import { isEditInsideFolder } from "./acp-edit-policy";
+import { folderId, isEditInsideFolder } from "./acp-edit-policy";
 import { isNakamaToolPermission, moveAcpToolAccess } from "./acp-mcp-tools";
 import type { createAcpUpdateMapper } from "./acp-session-events";
 
@@ -50,10 +50,13 @@ export interface LiveSession {
   codeChoice?: CodeAgentSelection;
   configOptions: acp.SessionConfigOption[];
   cwd: string;
+  /** A Code agent's folder when it started. It works only while that folder is at `cwd`. */
+  cwdId: string | null;
   idleTimer: ReturnType<typeof setTimeout> | null;
   key: string;
   lastUsedAt: number;
-  onStop?: () => void;
+  /** A stop with a reason, such as a removed project, ends the turn with it. */
+  onStop?: (reason?: NakamaApiError) => void;
   process: AcpAgentProcess;
   restarted: boolean;
   /** Read by the agent's callbacks, which keep working after a key move. */
@@ -85,6 +88,8 @@ interface StartInFlight {
 const startsInFlight = new Map<string, StartInFlight>();
 
 export const STOPPED_BEFORE_START = "The agent was stopped before it started.";
+
+const PROJECT_GONE = "This project is gone or no longer in Code mode.";
 
 export function reserveCodeTurn(key: string) {
   if (activeCodeTurns.has(key)) {
@@ -138,6 +143,20 @@ export function stopDisabledCodeAgents(
   }
 }
 
+/** Stops the Code agents that work in a folder, and those still starting there. */
+export function stopCodeAgentsIn(folder: string): void {
+  const gone = new NakamaApiError(PROJECT_GONE, 409);
+
+  for (const [key, { codeChoice, cwd }] of [
+    ...startsInFlight,
+    ...liveSessions,
+  ]) {
+    if (codeChoice && cwd === folder) {
+      stopAcpSession(key, gone);
+    }
+  }
+}
+
 /**
  * Start cleanup synchronously for process exit. Normal shutdown also waits for
  * agents that need the forced stop after SIGTERM, including pending starts.
@@ -173,7 +192,10 @@ export async function stopAllAcpSessions(): Promise<void> {
 }
 
 /** Stops the agent for one chat session. Call when the chat is closed. */
-export function stopAcpSession(sessionKey: string): void {
+export function stopAcpSession(
+  sessionKey: string,
+  reason?: NakamaApiError
+): void {
   // A start still in flight kills its agent when it ends, and the calls
   // waiting behind it do not start another.
   const starting = startsInFlight.get(sessionKey);
@@ -181,7 +203,7 @@ export function stopAcpSession(sessionKey: string): void {
   const live = liveSessions.get(sessionKey);
 
   if (starting) {
-    starting.token.abort();
+    starting.token.abort(reason);
 
     // During initialize there is no LiveSession to count or await at shutdown.
     // Keep its slot until the start finishes terminating the child.
@@ -191,16 +213,19 @@ export function stopAcpSession(sessionKey: string): void {
   }
 
   if (live) {
-    stopLive(live);
+    stopLive(live, reason);
   }
 }
 
-export function stopLive(live: LiveSession): Promise<boolean> {
+export function stopLive(
+  live: LiveSession,
+  reason?: NakamaApiError
+): Promise<boolean> {
   if (live.idleTimer) {
     clearTimeout(live.idleTimer);
   }
 
-  live.onStop?.();
+  live.onStop?.(reason);
 
   if (liveSessions.get(live.key) === live) {
     liveSessions.delete(live.key);
@@ -232,7 +257,17 @@ export function ensureSession(
   }
 
   const token = shared?.token ?? new AbortController();
-  const start = () => openSession(options, token);
+
+  // A stop with a reason, such as a removed project, ends the start with it.
+  const start = async () => {
+    try {
+      return await openSession(options, token);
+    } catch (error) {
+      throw token.signal.reason instanceof NakamaApiError
+        ? token.signal.reason
+        : error;
+    }
+  };
 
   // A failed start already gave its caller the error, so this call tries again.
   const started = shared ? shared.started.then(start, start) : start();
@@ -425,7 +460,13 @@ async function getOrStartProcess(
   const existing = liveSessions.get(options.sessionKey);
 
   if (existing && sameAgent(existing, options)) {
-    return existing;
+    if (existing.cwdId === null || existing.cwdId === folderId(options.cwd)) {
+      return existing;
+    }
+
+    // Another folder took the project's path: the agent works in the old one.
+    stopLive(existing);
+    throw new NakamaApiError(PROJECT_GONE, 409);
   }
 
   if (existing) {
@@ -439,6 +480,12 @@ async function getOrStartProcess(
   }
 
   const editRoot = options.codeChoice ? options.cwd : realpathSync(options.cwd);
+  const cwdId = options.codeChoice ? folderId(options.cwd) : null;
+
+  if (options.codeChoice && !cwdId) {
+    throw new NakamaApiError(PROJECT_GONE, 409);
+  }
+
   const route: LiveSession["route"] = { key: options.sessionKey, mapper: null };
 
   const process = await startAcpAgentProcess(
@@ -450,11 +497,13 @@ async function getOrStartProcess(
       .client()
       .onRequest(acp.methods.client.session.requestPermission, ({ params }) => {
         // Approved: the chat's own Nakama tools, and edits to files inside the
-        // profile folder. Commands and edits outside the folder are denied.
+        // profile folder. Commands and edits outside the folder are denied,
+        // and so are a Code agent's edits once another folder takes its path.
         const approve =
           (!options.codeChoice &&
             isNakamaToolPermission(route.key, params.toolCall)) ||
-          isEditInsideFolder(editRoot, params.toolCall);
+          (isEditInsideFolder(editRoot, params.toolCall) &&
+            (!options.codeChoice || folderId(editRoot) === cwdId));
 
         const choice = params.options.find((option) =>
           approve
@@ -493,6 +542,7 @@ async function getOrStartProcess(
     codeChoice: options.codeChoice,
     configOptions: [],
     cwd: options.cwd,
+    cwdId,
     idleTimer: null,
     key: options.sessionKey,
     lastUsedAt: Date.now(),

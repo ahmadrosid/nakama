@@ -11,6 +11,20 @@ export function isCanonicalFolder(folder: string): boolean {
 }
 
 /**
+ * The device and inode of the folder at this path, so a folder renamed into
+ * its place is told apart from it. Null when no folder is there.
+ */
+export function folderId(folder: string): string | null {
+  try {
+    const entry = lstatSync(folder, { bigint: true });
+
+    return entry.isDirectory() ? `${entry.dev}:${entry.ino}` : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Approves an agent's file edit only when every file it touches is inside the
  * profile folder. Commands are never approved here: a shell command's paths
  * cannot be checked, so they stay denied.
@@ -38,8 +52,31 @@ export function isEditInsideFolder(
 
     const target = realpath(path);
 
-    return target !== null && target.startsWith(folder + sep);
+    return (
+      target !== null &&
+      target.startsWith(folder + sep) &&
+      !hasOtherNames(target)
+    );
   });
+}
+
+/**
+ * A file with more than one hard link: an edit through this name changes the
+ * file under its other names too, which can be outside the folder.
+ */
+function hasOtherNames(path: string): boolean {
+  try {
+    const entry = lstatSync(path);
+
+    return entry.isFile() && entry.nlink > 1;
+  } catch (error) {
+    // A new file has no other name. Any other error fails closed.
+    return !(
+      error instanceof Error &&
+      "code" in error &&
+      error.code === "ENOENT"
+    );
+  }
 }
 
 function isDotSegment(segment: string): boolean {
