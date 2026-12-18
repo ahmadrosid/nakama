@@ -397,6 +397,7 @@ import {
   TRANSCRIPTION_MODEL_REQUIRED_MESSAGE,
 } from "./audio-transcription";
 import type { AutomationRunner } from "./automation-runner";
+import { isSavedCodeRoot } from "./code-projects";
 import type { ComposioService } from "./composio-service";
 import {
   buildComposioConnectTools,
@@ -3360,8 +3361,7 @@ export class AgentService {
     access: ChatProfileAccess,
     options: {
       localClient?: boolean;
-      /** For a code chat: is its project still saved in Code mode? */
-      codeProjectSaved?: (root: string) => Promise<boolean>;
+      usesCodeProject?: boolean;
     } = {}
   ): Promise<void> {
     const record = await this.getSessionRecordForOrg(sessionId, orgId);
@@ -3395,12 +3395,12 @@ export class AgentService {
 
       if (
         isCode &&
-        options.codeProjectSaved &&
+        options.usesCodeProject &&
         !(
           record.codingWorkspaceRoot &&
           (!record.codingAgent ||
             isCanonicalFolder(record.codingWorkspaceRoot)) &&
-          (await options.codeProjectSaved(record.codingWorkspaceRoot))
+          (await isSavedCodeRoot(record.codingWorkspaceRoot))
         )
       ) {
         throw new NakamaApiError(
@@ -3763,7 +3763,7 @@ export class AgentService {
     }
 
     if (record.codingAgent) {
-      assertValidCodeChoice(record.codingAgent);
+      await this.assertCodingAgentTurn(record, orgId);
     }
 
     if (!Number.isInteger(messageIndex) || messageIndex < 0) {
@@ -4259,6 +4259,13 @@ export class AgentService {
       ...(await this.resolveSessionAccess(orgId, record.userId)),
       user: record.userId ? { id: record.userId } : undefined,
     });
+
+    if (!(await isSavedCodeRoot(record.codingWorkspaceRoot))) {
+      throw new NakamaApiError(
+        "This project is gone or no longer in Code mode.",
+        409
+      );
+    }
 
     await this.resolveCodeAgentChoice(record.codingAgent, "turn");
   }
@@ -7993,6 +8000,7 @@ export class AgentService {
             profileId,
             provider: createAcpProvider({
               agent: codingAgent.agent,
+              checkCodeAccess: () => this.assertCodingAgentTurn(record, orgId),
               codeChoice: codingAgent.selection,
               cwd: codingRoot,
               mcpServers: [],
@@ -8186,7 +8194,7 @@ export class AgentService {
           saveAttachment
         );
 
-        if (!messageContentHasImages(content)) {
+        if (codingAgent || !messageContentHasImages(content)) {
           return content;
         }
 
@@ -8789,7 +8797,9 @@ function oneShotAcpKey(profile: StoredProfileRecord): string | undefined {
   return profile.acpAgent ? `${profile.id}:${randomUUID()}` : undefined;
 }
 
-function assertCodingAgentFolder(folder: string | null | undefined): void {
+function assertCodingAgentFolder(
+  folder: string | null | undefined
+): asserts folder is string {
   if (!(folder && isCanonicalFolder(folder))) {
     throw new NakamaApiError(
       "Add the original project folder to Code mode again.",

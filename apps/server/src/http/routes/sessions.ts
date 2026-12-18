@@ -47,7 +47,6 @@ import {
   streamTurnSubscribe,
 } from "../shared";
 import type { HonoApp } from "../types";
-import { isSavedCodeRoot } from "./github-repositories";
 import { pushTurnEnded } from "./web-push";
 
 const MAX_SESSION_PAGE_SIZE = 100;
@@ -78,7 +77,7 @@ export function registerSessionRoutes(
 
     // A code chat works only in a project that is still saved and on disk.
     if (usesCodeProject) {
-      access.codeProjectSaved = isSavedCodeRoot;
+      access.usesCodeProject = true;
     }
 
     await agent.assertSessionProfileAccess(sessionId, orgId, auth, access);

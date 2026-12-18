@@ -17,6 +17,7 @@ import {
   NakamaApiError,
 } from "@nakama/core";
 import { getToolExecutionEnv } from "../../lib/ensure-process-path";
+import { isSavedCodeRoot } from "../../services/code-projects";
 import { OrgUsageQuotaService } from "../../services/org-usage-quota-service";
 import { isDesktopCodeMode } from "../../tools/bash";
 import type { ServerOptions } from "../context";
@@ -28,7 +29,6 @@ import {
 import { errorResponse, json, readJson } from "../shared";
 import type { HonoApp } from "../types";
 import { readCodingAgentPlan } from "./coding-agent-plans";
-import { isSavedCodeRoot } from "./github-repositories";
 
 const execFileAsync = promisify(execFile);
 

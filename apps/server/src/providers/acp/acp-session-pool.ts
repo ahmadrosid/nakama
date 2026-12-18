@@ -27,6 +27,7 @@ const CODE_AGENT_LIMIT = 2;
 
 export interface AcpProviderOptions {
   agent: AcpAgentConfig;
+  checkCodeAccess?: () => Promise<void>;
   /**
    * A Code chat's model and effort. They are set by category when the agent
    * session starts and must hold: an agent that does not take them is
@@ -138,7 +139,13 @@ export function stopDisabledCodeAgents(
 ): void {
   for (const [key, { codeChoice }] of [...startsInFlight, ...liveSessions]) {
     if (codeChoice?.agent === agent && !enabled.includes(codeChoice.modelId)) {
-      stopAcpSession(key);
+      stopAcpSession(
+        key,
+        new NakamaApiError(
+          "The agent or model for this chat is no longer enabled.",
+          409
+        )
+      );
     }
   }
 }
@@ -299,6 +306,13 @@ async function openSession(
 ): Promise<LiveSession> {
   if (token.signal.aborted) {
     throw new Error(STOPPED_BEFORE_START);
+  }
+
+  // The project or model can be removed while the chat loads its history.
+  // Recheck on every attempt, with the start registered for cancellation.
+  if (options.checkCodeAccess) {
+    await options.checkCodeAccess();
+    token.signal.throwIfAborted();
   }
 
   const live = await getOrStartProcess(options, token);
