@@ -91,6 +91,21 @@ function ArtifactGridView({
   );
 }
 
+type FilesArtifactViewsProps = {
+  viewMode: FilesViewMode;
+  isLoading: boolean;
+  error: unknown;
+  artifacts: ArtifactFile[];
+  folders: ArtifactFolderEntry[];
+  listingFiles: ArtifactFile[];
+  emptyFilterMessage: string;
+  showFullPath: boolean;
+  profileId: string;
+  deletePending: boolean;
+  onDelete: (artifact: ArtifactFile) => void;
+  onOpenFolder: (prefix: string) => void;
+};
+
 function FilesArtifactViewsBody({
   viewMode,
   isLoading,
@@ -104,20 +119,7 @@ function FilesArtifactViewsBody({
   deletePending,
   onDelete,
   onOpenFolder,
-}: {
-  viewMode: FilesViewMode;
-  isLoading: boolean;
-  error: unknown;
-  artifacts: ArtifactFile[];
-  folders: ArtifactFolderEntry[];
-  listingFiles: ArtifactFile[];
-  emptyFilterMessage: string;
-  showFullPath: boolean;
-  profileId: string;
-  deletePending: boolean;
-  onDelete: (artifact: ArtifactFile) => void;
-  onOpenFolder: (prefix: string) => void;
-}) {
+}: FilesArtifactViewsProps) {
   if (isLoading) {
     if (viewMode === "grid") {
       return <ArtifactGridSkeleton />;
@@ -188,20 +190,7 @@ export function FilesArtifactViews({
   deletePending,
   onDelete,
   onOpenFolder,
-}: {
-  viewMode: FilesViewMode;
-  isLoading: boolean;
-  error: unknown;
-  artifacts: ArtifactFile[];
-  folders: ArtifactFolderEntry[];
-  listingFiles: ArtifactFile[];
-  emptyFilterMessage: string;
-  showFullPath: boolean;
-  profileId: string;
-  deletePending: boolean;
-  onDelete: (artifact: ArtifactFile) => void;
-  onOpenFolder: (prefix: string) => void;
-}) {
+}: FilesArtifactViewsProps) {
   const [visibleCount, setVisibleCount] = useState(30);
 
   const remainingCount = Math.max(

@@ -9,9 +9,11 @@ import {
   toSkillProposal,
 } from "../../services/skill-proposal-service";
 import type { ServerOptions } from "../context";
+import { errorResponses } from "../openapi";
 import {
   requireOrgAdminFromContext,
   requireOrgMemberFromContext,
+  resolvePathOrgId,
 } from "../org-guards";
 import { json, parseOptionalQueryEnum } from "../shared";
 import type { HonoApp } from "../types";
@@ -21,10 +23,6 @@ export function registerSkillProposalRoutes(
   options: ServerOptions
 ): void {
   const skillProposalService = options.skillProposalService;
-
-  const errorSchema = z
-    .object({ error: z.string() })
-    .openapi("ApiErrorResponse");
 
   const orgIdParam = z.object({
     orgId: z.string().openapi({ param: { in: "path", name: "orgId" } }),
@@ -39,19 +37,6 @@ export function registerSkillProposalRoutes(
     .object({})
     .passthrough()
     .openapi("SkillProposalResponse");
-
-  function resolveOrgId(
-    c: { req: { param: (n: string) => string } },
-    authOrgId: string
-  ): string {
-    const orgId = decodeURIComponent(c.req.param("orgId"));
-
-    if (authOrgId !== orgId) {
-      throw new NakamaApiError("Not found", 404);
-    }
-
-    return orgId;
-  }
 
   function requireService(): SkillProposalService {
     if (!skillProposalService) {
@@ -81,18 +66,7 @@ export function registerSkillProposalRoutes(
           },
           description: "Skill proposals",
         },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(403, 404, 500),
       },
       summary: "List skill proposals",
       tags: ["Organizations"],
@@ -101,7 +75,7 @@ export function registerSkillProposalRoutes(
 
   app.get("/v1/orgs/:orgId/skill-proposals", async (c) => {
     const auth = requireOrgMemberFromContext(c);
-    const orgId = resolveOrgId(c, auth.activeOrgId ?? "");
+    const orgId = resolvePathOrgId(c, auth.activeOrgId ?? "");
     const service = requireService();
 
     const status = parseOptionalQueryEnum(c.req.query("status"), [
@@ -149,22 +123,7 @@ export function registerSkillProposalRoutes(
           },
           description: "Approved",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400, 403, 404, 500),
       },
       summary: "Approve a skill proposal",
       tags: ["Organizations"],
@@ -173,7 +132,7 @@ export function registerSkillProposalRoutes(
 
   app.post("/v1/orgs/:orgId/skill-proposals/:proposalId/approve", async (c) => {
     const auth = requireOrgAdminFromContext(c);
-    const orgId = resolveOrgId(c, auth.activeOrgId ?? "");
+    const orgId = resolvePathOrgId(c, auth.activeOrgId ?? "");
     const proposalId = decodeURIComponent(c.req.param("proposalId"));
     const service = requireService();
 
@@ -205,22 +164,7 @@ export function registerSkillProposalRoutes(
           },
           description: "Rejected",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400, 403, 404, 500),
       },
       summary: "Reject a skill proposal",
       tags: ["Organizations"],
@@ -229,7 +173,7 @@ export function registerSkillProposalRoutes(
 
   app.post("/v1/orgs/:orgId/skill-proposals/:proposalId/reject", async (c) => {
     const auth = requireOrgAdminFromContext(c);
-    const orgId = resolveOrgId(c, auth.activeOrgId ?? "");
+    const orgId = resolvePathOrgId(c, auth.activeOrgId ?? "");
     const proposalId = decodeURIComponent(c.req.param("proposalId"));
     const service = requireService();
 

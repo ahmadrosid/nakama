@@ -7,6 +7,7 @@ import type {
 } from "@nakama/db";
 import type { Context } from "hono";
 import type { ServerOptions } from "../context";
+import { errorResponses } from "../openapi";
 import {
   requireActiveOrgIdFromContext,
   requireOrgMemberFromContext,
@@ -23,8 +24,6 @@ import {
   regressionCaseRunSchema,
   toRegressionCaseRun,
 } from "./regression-cases";
-
-const errorSchema = z.object({ error: z.string() }).openapi("ApiErrorResponse");
 
 const caseIdParam = z.object({
   caseId: z.string().openapi({ param: { in: "path", name: "caseId" } }),
@@ -43,16 +42,6 @@ const markRegressionCaseRunSchema = z
 const regressionCaseRunResponseSchema = z
   .object({ run: regressionCaseRunSchema })
   .openapi("RegressionCaseRunResponse");
-
-const errorResponses = Object.fromEntries(
-  [400, 403, 404, 409].map((status) => [
-    status,
-    {
-      content: { "application/json": { schema: errorSchema } },
-      description: "Error",
-    },
-  ])
-);
 
 export function registerRegressionCaseRunRoutes(
   app: HonoApp,
@@ -105,7 +94,7 @@ export function registerRegressionCaseRunRoutes(
           },
           description: "The rerun's stored result",
         },
-        ...errorResponses,
+        ...errorResponses(400, 403, 404, 409),
       },
       summary: "Rerun a regression case against its profile",
       tags: ["Regression cases"],
@@ -132,7 +121,7 @@ export function registerRegressionCaseRunRoutes(
           },
           description: "The marked run",
         },
-        ...errorResponses,
+        ...errorResponses(400, 403, 404, 409),
       },
       summary: "Mark a regression case run pass or fail",
       tags: ["Regression cases"],

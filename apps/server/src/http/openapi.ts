@@ -1,3 +1,4 @@
+import { z } from "@hono/zod-openapi";
 import { DEFAULT_SERVER_URL, NAKAMA_API_VERSION } from "@nakama/core";
 import type { HonoApp } from "./types";
 
@@ -21,6 +22,27 @@ A Slack connection belongs to one agent, like the other channels, and one Slack 
 - Commands start with \`!\` because Slack keeps \`/\` for its own: \`!new\`, \`!clear\`, \`!stop\`, \`!status\`, \`!help\`.
 
 The endpoints below back the connection card. They take the agent as \`?profileId=\` and need an org admin or platform admin.`;
+
+export const errorSchema = z
+  .object({ error: z.string() })
+  .openapi("ApiErrorResponse");
+
+function errorResponseConfig() {
+  return {
+    content: { "application/json": { schema: errorSchema } },
+    description: "Error",
+  };
+}
+
+/** Route `responses` entries for statuses that return `{ error }`. */
+export function errorResponses<const S extends number>(
+  ...statuses: S[]
+): Record<S, ReturnType<typeof errorResponseConfig>> {
+  // SAFETY: fromEntries gets one entry for each status in `statuses`.
+  return Object.fromEntries(
+    statuses.map((status) => [status, errorResponseConfig()])
+  ) as Record<S, ReturnType<typeof errorResponseConfig>>;
+}
 
 function buildHttpOpenApiSpec(app: HonoApp, serverUrl?: string) {
   return app.getOpenAPI31Document({

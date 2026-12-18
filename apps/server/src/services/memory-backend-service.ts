@@ -18,6 +18,7 @@ import {
 } from "@nakama/core/supermemory-client";
 import type { DatabaseAdapter } from "@nakama/db";
 import { withPluginDataLock } from "./plugin-service";
+import { getNodeErrorCode, isString } from "./type-guards";
 
 interface Entry {
   content: string;
@@ -844,18 +845,4 @@ function readJsonValue<T>(value: T): JsonValue | undefined {
   const record = readSupermemoryDocument(value);
 
   return record;
-}
-
-function getNodeErrorCode<T>(error: T): string | undefined {
-  if (!(error instanceof Error && "code" in error)) {
-    return;
-  }
-
-  const code = error.code;
-
-  return isString(code) ? code : undefined;
-}
-
-function isString<T>(value: T): value is T & string {
-  return Object.prototype.toString.call(value) === "[object String]";
 }

@@ -1,4 +1,3 @@
-import type { UpdateTelegramSettingsRequest } from "@nakama/core/contract";
 import {
   Select,
   SelectContent,
@@ -8,7 +7,14 @@ import {
 } from "@nakama/ui/select";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { SETTINGS_CARD_LOADING_SKELETON } from "@/components/integration-settings.shared";
+import {
+  botTokenInputHandlers,
+  buildChannelSaveRequest,
+  ChannelSettingsLoading,
+  channelSaveHint,
+  hydrateAllowedUsers,
+  settingsStatusLine,
+} from "@/components/integration-settings.shared";
 import { TelegramAllowedUsers } from "@/components/TelegramAllowedUsers";
 import { TelegramSettingsCardContent } from "@/components/telegram-settings-card-content";
 import { useAuth } from "@/context/use-auth";
@@ -102,83 +108,6 @@ function TelegramAgentGroupSelect({ profileId }: { profileId: string }) {
   );
 }
 
-function hydrateAllowedUsers(
-  current: AllowedTelegramUser[],
-  allowedUserIds: Array<string | number>
-): AllowedTelegramUser[] {
-  const existing = new Map(current.map((user) => [user.id, user]));
-
-  return allowedUserIds.map((id) => {
-    const stringId = String(id);
-
-    return existing.get(stringId) ?? { id: stringId };
-  });
-}
-
-function settingsStatusLine(
-  hint: string | null,
-  formError: string | null,
-  loadError: Error | null
-): string | null {
-  if (hint) {
-    return hint;
-  }
-
-  if (formError) {
-    return formError;
-  }
-
-  if (loadError) {
-    return formatError(loadError);
-  }
-
-  return null;
-}
-
-function channelSaveHint(saved: {
-  allowedUserIds: unknown[];
-  handshakeCode?: string | null;
-  pairedUserIds: unknown[];
-}): string {
-  const savedHasLinkedUsers =
-    saved.pairedUserIds.length > 0 || saved.allowedUserIds.length > 0;
-
-  if (saved.handshakeCode && !savedHasLinkedUsers) {
-    return "Saved. Send the pairing code to your bot.";
-  }
-
-  if (savedHasLinkedUsers) {
-    return "Saved.";
-  }
-
-  return "Saved. Get a pairing code if you still need to link.";
-}
-
-function buildTelegramSaveRequest(
-  allowedUsers: AllowedTelegramUser[],
-  profileId: string,
-  botToken: string
-): UpdateTelegramSettingsRequest {
-  const request: UpdateTelegramSettingsRequest = {
-    allowedUserIds: allowedUsers.map((user) => user.id).join(","),
-    profileId: profileId.trim() || "default",
-  };
-
-  if (botToken.trim()) {
-    request.botToken = botToken.trim();
-  }
-
-  return request;
-}
-
-function TelegramSettingsLoading({ embedded }: { embedded: boolean }) {
-  if (embedded) {
-    return SETTINGS_CARD_LOADING_SKELETON;
-  }
-
-  return <div className="py-3">{SETTINGS_CARD_LOADING_SKELETON}</div>;
-}
-
 function useTelegramSettingsCard(onSaveSuccess?: () => void) {
   const ownerProfileId = useChannelProfileId();
 
@@ -251,7 +180,7 @@ function useTelegramSettingsCard(onSaveSuccess?: () => void) {
 
     try {
       const saved = await saveMutation.mutateAsync(
-        buildTelegramSaveRequest(allowedUsers, profileId, token)
+        buildChannelSaveRequest(allowedUsers, profileId, token)
       );
 
       setBotToken("");
@@ -339,18 +268,7 @@ function TelegramSettingsCardLoaded({
       botToken={card.botToken}
       formError={card.formError}
       loadError={card.loadError}
-      onBotTokenChange={(value) => {
-        card.setBotToken(value);
-        card.setHint(null);
-
-        if (card.formError) {
-          card.setFormError(null);
-        }
-      }}
-      onBotTokenPaste={(value) => {
-        card.setBotToken(value);
-        void card.handleSave(value);
-      }}
+      {...botTokenInputHandlers(card)}
       onCopyHandshakeCode={() => void card.copyHandshakeCode()}
       onRegenerateHandshake={card.handleRegenerateHandshake}
       onSave={() => void card.handleSave()}
@@ -393,7 +311,7 @@ export function TelegramSettingsCard({
   const card = useTelegramSettingsCard(onSaveSuccess);
 
   if (card.isLoading) {
-    return <TelegramSettingsLoading embedded={embedded} />;
+    return <ChannelSettingsLoading embedded={embedded} />;
   }
 
   return (

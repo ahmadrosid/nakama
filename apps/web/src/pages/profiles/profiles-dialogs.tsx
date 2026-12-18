@@ -114,6 +114,39 @@ function CloneProfileDialog({
   );
 }
 
+function CancelDeleteButtons({
+  busy,
+  isPending,
+  onCancel,
+  onConfirm,
+}: {
+  busy: boolean;
+  isPending: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <>
+      <Button
+        disabled={busy}
+        onClick={onCancel}
+        type="button"
+        variant="outline"
+      >
+        Cancel
+      </Button>
+      <Button
+        disabled={busy}
+        onClick={onConfirm}
+        type="button"
+        variant="destructive"
+      >
+        {isPending ? <Spinner className="size-4" /> : "Delete"}
+      </Button>
+    </>
+  );
+}
+
 function DeleteProfileDialog({
   busy,
   open,
@@ -144,22 +177,12 @@ function DeleteProfileDialog({
         </DialogHeader>
 
         <DialogFooter className="gap-3 border-t-0 bg-transparent p-0 pt-2 pb-2 sm:justify-end">
-          <Button
-            disabled={busy}
-            onClick={onCancel}
-            type="button"
-            variant="outline"
-          >
-            Cancel
-          </Button>
-          <Button
-            disabled={busy}
-            onClick={onConfirm}
-            type="button"
-            variant="destructive"
-          >
-            {isPending ? <Spinner className="size-4" /> : "Delete"}
-          </Button>
+          <CancelDeleteButtons
+            busy={busy}
+            isPending={isPending}
+            onCancel={onCancel}
+            onConfirm={onConfirm}
+          />
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -202,22 +225,12 @@ function RemoveAssignmentDialog({
         </DialogHeader>
 
         <DialogFooter className="mx-0 -mb-2 gap-3 border-t-0 bg-transparent p-0 pt-2 pb-2 sm:justify-end">
-          <Button
-            disabled={busy}
-            onClick={onCancel}
-            type="button"
-            variant="outline"
-          >
-            Cancel
-          </Button>
-          <Button
-            disabled={busy}
-            onClick={onConfirm}
-            type="button"
-            variant="destructive"
-          >
-            {isPending ? <Spinner className="size-4" /> : "Delete"}
-          </Button>
+          <CancelDeleteButtons
+            busy={busy}
+            isPending={isPending}
+            onCancel={onCancel}
+            onConfirm={onConfirm}
+          />
         </DialogFooter>
       </DialogContent>
     </Dialog>

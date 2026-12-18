@@ -13,6 +13,7 @@ import {
 } from "../../services/composio-callback-url";
 import { searchMcpRegistry } from "../../services/mcp-registry";
 import type { ServerOptions } from "../context";
+import { errorResponses, errorSchema } from "../openapi";
 import {
   requireActiveOrgIdFromContext,
   requirePlatformAdminFromContext,
@@ -91,10 +92,6 @@ function mcpOAuthPage(title: string, detail: string, status = 200): Response {
 
 export function registerMcpRoutes(app: HonoApp, options: ServerOptions): void {
   const { agent, mcpService } = options;
-
-  const errorSchema = z
-    .object({ error: z.string() })
-    .openapi("ApiErrorResponse");
 
   const serverIdParam = z.object({
     serverId: z.string().openapi({ param: { in: "path", name: "serverId" } }),
@@ -211,10 +208,7 @@ export function registerMcpRoutes(app: HonoApp, options: ServerOptions): void {
           content: { "application/json": { schema: serverSchema } },
           description: "MCP server created",
         },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(500),
       },
       summary: "Create an MCP server",
       tags: ["MCP"],
@@ -236,10 +230,7 @@ export function registerMcpRoutes(app: HonoApp, options: ServerOptions): void {
           content: { "application/json": { schema: testServerSchema } },
           description: "MCP test result",
         },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(500),
       },
       summary: "Test an MCP server connection",
       tags: ["MCP"],
@@ -256,14 +247,7 @@ export function registerMcpRoutes(app: HonoApp, options: ServerOptions): void {
           content: { "application/json": { schema: serverSchema } },
           description: "MCP server detail",
         },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(404, 500),
       },
       summary: "Get an MCP server",
       tags: ["MCP"],
@@ -286,10 +270,7 @@ export function registerMcpRoutes(app: HonoApp, options: ServerOptions): void {
           content: { "application/json": { schema: serverSchema } },
           description: "MCP server updated",
         },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(500),
       },
       summary: "Update an MCP server",
       tags: ["MCP"],
@@ -310,10 +291,7 @@ export function registerMcpRoutes(app: HonoApp, options: ServerOptions): void {
           content: { "application/json": { schema: errorSchema } },
           description: "MCP server in use by profiles",
         },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(500),
       },
       summary: "Delete an MCP server",
       tags: ["MCP"],
@@ -330,10 +308,7 @@ export function registerMcpRoutes(app: HonoApp, options: ServerOptions): void {
           content: { "application/json": { schema: serverSchema } },
           description: "MCP server connected",
         },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(500),
       },
       summary: "Connect an MCP server",
       tags: ["MCP"],
@@ -350,10 +325,7 @@ export function registerMcpRoutes(app: HonoApp, options: ServerOptions): void {
           content: { "application/json": { schema: serverSchema } },
           description: "MCP server synced",
         },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(500),
       },
       summary: "Sync tools from an MCP server",
       tags: ["MCP"],
@@ -376,10 +348,7 @@ export function registerMcpRoutes(app: HonoApp, options: ServerOptions): void {
           content: { "application/json": { schema: profileSchema } },
           description: "MCP server assigned",
         },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(500),
       },
       summary: "Assign an MCP server to a profile",
       tags: ["Profiles", "MCP"],
@@ -396,10 +365,7 @@ export function registerMcpRoutes(app: HonoApp, options: ServerOptions): void {
           content: { "application/json": { schema: profileSchema } },
           description: "MCP server unassigned",
         },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(500),
       },
       summary: "Unassign an MCP server from a profile",
       tags: ["Profiles", "MCP"],

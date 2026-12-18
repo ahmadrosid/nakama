@@ -1,3 +1,4 @@
+import type { AgentTodoRunState } from "@nakama/core/agent-todo";
 import type { AgentTodo } from "@nakama/core/contract";
 import { renderTelegramPlainText } from "@nakama/core/telegram-rich-text";
 
@@ -9,15 +10,9 @@ export function prepareTelegramFallbackReply(text: string): string {
   return renderTelegramPlainText(text);
 }
 
-export type TelegramTodoRunState =
-  | "working"
-  | "completed"
-  | "stopped"
-  | "failed";
-
 export function renderTelegramTodoStatus(
   todos: AgentTodo[],
-  state: TelegramTodoRunState
+  state: AgentTodoRunState
 ): string {
   const header =
     state === "completed"

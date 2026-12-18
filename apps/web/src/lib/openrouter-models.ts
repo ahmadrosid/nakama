@@ -51,12 +51,10 @@ export interface OpenRouterModelRow {
   vision: boolean;
 }
 
-/** OpenRouter API prices are USD per token; convert to USD per 1M tokens. */
-function openRouterPricingPerMillion(
-  pricing: OpenRouterApiPricing | undefined
-):
-  | Pick<OpenRouterModelRow, "inputPerMillionUsd" | "outputPerMillionUsd">
-  | undefined {
+/** Catalog API prices are USD per token; convert to USD per 1M tokens. */
+export function apiPricingPerMillion(
+  pricing: { completion?: string; prompt?: string } | undefined
+): { inputPerMillionUsd: number; outputPerMillionUsd: number } | undefined {
   if (!(pricing?.prompt && pricing?.completion)) {
     return;
   }
@@ -126,7 +124,7 @@ function normalizeOpenRouterModel(
 ): OpenRouterModelRow {
   const inputModalities = entry.architecture?.input_modalities ?? [];
   const supported = entry.supported_parameters ?? [];
-  const perMillion = openRouterPricingPerMillion(entry.pricing);
+  const perMillion = apiPricingPerMillion(entry.pricing);
   // A catalog entry without the field predates non-text models.
   const outputModalities = entry.architecture?.output_modalities ?? ["text"];
 

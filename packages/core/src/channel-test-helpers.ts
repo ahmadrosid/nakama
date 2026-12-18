@@ -7,6 +7,8 @@ import {
 } from "./channel-org";
 import type { UserOrgSummary } from "./contract";
 
+export { writeChannelIniConfig } from "./testing/channel-config-fixtures";
+
 export function createDefaultTestOrgs(): UserOrgSummary[] {
   const now = new Date().toISOString();
 
@@ -101,4 +103,34 @@ export function asTestFetch<Fetch extends TestFetchHandler>(
   fetchMock: Fetch
 ): NoInfer<Fetch> & Pick<typeof fetch, "preconnect"> {
   return Object.assign(fetchMock, { preconnect: () => {} });
+}
+
+/**
+ * Model and artifact share calls that every channel's mock client answers the
+ * same way. Counts each share in `calls`.
+ */
+export function createMockClientShareCalls(calls: {
+  publishProfileArtifactShare: number;
+}) {
+  return {
+    getModels: async () => ({
+      currentProviderId: null,
+      displayName: null,
+      models: [],
+      provider: null,
+      providers: [],
+    }),
+    publishProfileArtifactShare: async () => {
+      calls.publishProfileArtifactShare += 1;
+
+      return {
+        id: "share_test",
+        refreshed: false,
+        sharePath: "/s/tok_test",
+        shareUrl: "https://app.example/s/tok_test",
+        token: "tok_test",
+        webPublicUrlConfigured: true,
+      };
+    },
+  };
 }

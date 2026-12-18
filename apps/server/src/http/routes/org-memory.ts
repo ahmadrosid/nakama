@@ -6,9 +6,11 @@ import type {
   OrgMemorySearchResponse,
 } from "@nakama/core/contract";
 import type { ServerOptions } from "../context";
+import { errorResponses } from "../openapi";
 import {
   requireOrgAdminFromContext,
   requireOrgMemberFromContext,
+  resolvePathOrgId,
 } from "../org-guards";
 import {
   json,
@@ -23,10 +25,6 @@ export function registerOrgMemoryRoutes(
   options: ServerOptions
 ): void {
   const orgMemoryService = options.orgMemoryService;
-
-  const errorSchema = z
-    .object({ error: z.string() })
-    .openapi("ApiErrorResponse");
 
   const orgIdParam = z.object({
     orgId: z.string().openapi({ param: { in: "path", name: "orgId" } }),
@@ -71,19 +69,6 @@ export function registerOrgMemoryRoutes(
     .object({ bullet: z.string() })
     .openapi("UnpinOrgMemoryRequest");
 
-  function resolveOrgId(
-    c: { req: { param: (n: string) => string } },
-    authOrgId: string
-  ): string {
-    const orgId = decodeURIComponent(c.req.param("orgId"));
-
-    if (authOrgId !== orgId) {
-      throw new NakamaApiError("Not found", 404);
-    }
-
-    return orgId;
-  }
-
   function requireService() {
     if (!orgMemoryService) {
       throw new NakamaApiError("Org memory service not configured", 500);
@@ -104,18 +89,7 @@ export function registerOrgMemoryRoutes(
           content: { "application/json": { schema: orgMemoryResponseSchema } },
           description: "Live org memory",
         },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(403, 404, 500),
       },
       summary: "Get live org memory",
       tags: ["Organizations"],
@@ -124,7 +98,7 @@ export function registerOrgMemoryRoutes(
 
   app.get("/v1/orgs/:orgId/memory", async (c) => {
     const auth = requireOrgMemberFromContext(c);
-    const orgId = resolveOrgId(c, auth.activeOrgId ?? "");
+    const orgId = resolvePathOrgId(c, auth.activeOrgId ?? "");
     const service = requireService();
     const content = await service.getMemory(orgId);
 
@@ -149,22 +123,7 @@ export function registerOrgMemoryRoutes(
           content: { "application/json": { schema: orgMemoryResponseSchema } },
           description: "Memory updated",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400, 403, 404, 500),
       },
       summary: "Replace live org memory content",
       tags: ["Organizations"],
@@ -173,7 +132,7 @@ export function registerOrgMemoryRoutes(
 
   app.put("/v1/orgs/:orgId/memory", async (c) => {
     const auth = requireOrgAdminFromContext(c);
-    const orgId = resolveOrgId(c, auth.activeOrgId ?? "");
+    const orgId = resolvePathOrgId(c, auth.activeOrgId ?? "");
     const service = requireService();
     const body = await readJson(c.req.raw, updateOrgMemorySchema);
     await service.setMemory(orgId, body.content, {
@@ -204,22 +163,7 @@ export function registerOrgMemoryRoutes(
           content: { "application/json": { schema: orgMemoryResponseSchema } },
           description: "Fact added",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400, 403, 404, 500),
       },
       summary: "Add an org memory fact (admin direct, bypass queue)",
       tags: ["Organizations"],
@@ -228,7 +172,7 @@ export function registerOrgMemoryRoutes(
 
   app.post("/v1/orgs/:orgId/memory/facts", async (c) => {
     const auth = requireOrgAdminFromContext(c);
-    const orgId = resolveOrgId(c, auth.activeOrgId ?? "");
+    const orgId = resolvePathOrgId(c, auth.activeOrgId ?? "");
     const service = requireService();
     const body = await readJson(c.req.raw, addOrgMemoryFactSchema);
     await service.addFact(orgId, body.bullet, {
@@ -264,18 +208,7 @@ export function registerOrgMemoryRoutes(
           },
           description: "Search results",
         },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(403, 404, 500),
       },
       summary: "Search org memory (live + archive)",
       tags: ["Organizations"],
@@ -284,7 +217,7 @@ export function registerOrgMemoryRoutes(
 
   app.post("/v1/orgs/:orgId/memory/search", async (c) => {
     const auth = requireOrgMemberFromContext(c);
-    const orgId = resolveOrgId(c, auth.activeOrgId ?? "");
+    const orgId = resolvePathOrgId(c, auth.activeOrgId ?? "");
     const service = requireService();
     const body = await readJson(c.req.raw, orgMemorySearchSchema);
     const result = await service.search(orgId, body.query);
@@ -310,22 +243,7 @@ export function registerOrgMemoryRoutes(
           content: { "application/json": { schema: orgMemoryResponseSchema } },
           description: "Pinned",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400, 403, 404, 500),
       },
       summary: "Pin an org memory bullet",
       tags: ["Organizations"],
@@ -334,7 +252,7 @@ export function registerOrgMemoryRoutes(
 
   app.post("/v1/orgs/:orgId/memory/pin", async (c) => {
     const auth = requireOrgAdminFromContext(c);
-    const orgId = resolveOrgId(c, auth.activeOrgId ?? "");
+    const orgId = resolvePathOrgId(c, auth.activeOrgId ?? "");
     const service = requireService();
     const body = await readJson(c.req.raw, pinOrgMemorySchema);
     await service.pinFact(orgId, body.bullet, {
@@ -365,22 +283,7 @@ export function registerOrgMemoryRoutes(
           content: { "application/json": { schema: orgMemoryResponseSchema } },
           description: "Unpinned",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400, 403, 404, 500),
       },
       summary: "Unpin an org memory bullet",
       tags: ["Organizations"],
@@ -389,7 +292,7 @@ export function registerOrgMemoryRoutes(
 
   app.post("/v1/orgs/:orgId/memory/unpin", async (c) => {
     const auth = requireOrgAdminFromContext(c);
-    const orgId = resolveOrgId(c, auth.activeOrgId ?? "");
+    const orgId = resolvePathOrgId(c, auth.activeOrgId ?? "");
     const service = requireService();
     const body = await readJson(c.req.raw, unpinOrgMemorySchema);
     await service.unpinFact(orgId, body.bullet, {
@@ -422,22 +325,7 @@ export function registerOrgMemoryRoutes(
           },
           description: "Archived",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400, 403, 404, 500),
       },
       summary: "Archive org memory bullets",
       tags: ["Organizations"],
@@ -446,7 +334,7 @@ export function registerOrgMemoryRoutes(
 
   app.post("/v1/orgs/:orgId/memory/archive", async (c) => {
     const auth = requireOrgAdminFromContext(c);
-    const orgId = resolveOrgId(c, auth.activeOrgId ?? "");
+    const orgId = resolvePathOrgId(c, auth.activeOrgId ?? "");
     const service = requireService();
     const body = await readJson(c.req.raw, archiveOrgMemorySchema);
 
@@ -491,18 +379,7 @@ export function registerOrgMemoryRoutes(
           },
           description: "Change history",
         },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(403, 404, 500),
       },
       summary: "List org memory change history",
       tags: ["Organizations"],
@@ -511,7 +388,7 @@ export function registerOrgMemoryRoutes(
 
   app.get("/v1/orgs/:orgId/memory/history", async (c) => {
     const auth = requireOrgAdminFromContext(c);
-    const orgId = resolveOrgId(c, auth.activeOrgId ?? "");
+    const orgId = resolvePathOrgId(c, auth.activeOrgId ?? "");
     const service = requireService();
 
     return json(await service.listHistory(orgId));
@@ -539,18 +416,7 @@ export function registerOrgMemoryRoutes(
           },
           description: "History revision",
         },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(403, 404, 500),
       },
       summary: "Get an org memory history revision",
       tags: ["Organizations"],
@@ -559,7 +425,7 @@ export function registerOrgMemoryRoutes(
 
   app.get("/v1/orgs/:orgId/memory/history/:revisionId", async (c) => {
     const auth = requireOrgAdminFromContext(c);
-    const orgId = resolveOrgId(c, auth.activeOrgId ?? "");
+    const orgId = resolvePathOrgId(c, auth.activeOrgId ?? "");
     const revisionId = decodeURIComponent(c.req.param("revisionId"));
     const service = requireService();
     const revision = await service.getHistoryRevision(orgId, revisionId);
@@ -583,18 +449,7 @@ export function registerOrgMemoryRoutes(
           },
           description: "Restored previous revision",
         },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(403, 404, 500),
       },
       summary: "Undo the latest org memory change",
       tags: ["Organizations"],
@@ -603,7 +458,7 @@ export function registerOrgMemoryRoutes(
 
   app.post("/v1/orgs/:orgId/memory/history/undo", async (c) => {
     const auth = requireOrgAdminFromContext(c);
-    const orgId = resolveOrgId(c, auth.activeOrgId ?? "");
+    const orgId = resolvePathOrgId(c, auth.activeOrgId ?? "");
     const service = requireService();
     const content = await service.undoLastChange(orgId, auth.user.id);
 
@@ -632,18 +487,7 @@ export function registerOrgMemoryRoutes(
           },
           description: "Restored revision",
         },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(403, 404, 500),
       },
       summary: "Restore org memory to a previous revision",
       tags: ["Organizations"],
@@ -652,7 +496,7 @@ export function registerOrgMemoryRoutes(
 
   app.post("/v1/orgs/:orgId/memory/history/:revisionId/restore", async (c) => {
     const auth = requireOrgAdminFromContext(c);
-    const orgId = resolveOrgId(c, auth.activeOrgId ?? "");
+    const orgId = resolvePathOrgId(c, auth.activeOrgId ?? "");
     const revisionId = decodeURIComponent(c.req.param("revisionId"));
     const service = requireService();
 
@@ -700,18 +544,7 @@ export function registerOrgMemoryRoutes(
           },
           description: "Proposals",
         },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(403, 404, 500),
       },
       summary: "List org memory proposals",
       tags: ["Organizations"],
@@ -720,7 +553,7 @@ export function registerOrgMemoryRoutes(
 
   app.get("/v1/orgs/:orgId/memory/proposals", async (c) => {
     const auth = requireOrgAdminFromContext(c);
-    const orgId = resolveOrgId(c, auth.activeOrgId ?? "");
+    const orgId = resolvePathOrgId(c, auth.activeOrgId ?? "");
     const service = requireService();
 
     const status = parseOptionalQueryEnum(c.req.query("status"), [
@@ -761,22 +594,7 @@ export function registerOrgMemoryRoutes(
           },
           description: "Approved",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400, 403, 404, 500),
       },
       summary: "Approve an org memory proposal",
       tags: ["Organizations"],
@@ -787,7 +605,7 @@ export function registerOrgMemoryRoutes(
     "/v1/orgs/:orgId/memory/proposals/:proposalId/approve",
     async (c) => {
       const auth = requireOrgAdminFromContext(c);
-      const orgId = resolveOrgId(c, auth.activeOrgId ?? "");
+      const orgId = resolvePathOrgId(c, auth.activeOrgId ?? "");
       const proposalId = decodeURIComponent(c.req.param("proposalId"));
       const service = requireService();
       const body = await readOptionalJson<{ pin?: boolean }>(c.req.raw, {});
@@ -827,22 +645,7 @@ export function registerOrgMemoryRoutes(
           },
           description: "Rejected",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400, 403, 404, 500),
       },
       summary: "Reject an org memory proposal",
       tags: ["Organizations"],
@@ -851,7 +654,7 @@ export function registerOrgMemoryRoutes(
 
   app.post("/v1/orgs/:orgId/memory/proposals/:proposalId/reject", async (c) => {
     const auth = requireOrgAdminFromContext(c);
-    const orgId = resolveOrgId(c, auth.activeOrgId ?? "");
+    const orgId = resolvePathOrgId(c, auth.activeOrgId ?? "");
     const proposalId = decodeURIComponent(c.req.param("proposalId"));
     const service = requireService();
 

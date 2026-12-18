@@ -4906,6 +4906,53 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
     }
   );
 
+  /** Writes the plugin row when its revision matches; false when it is stale. Runs inside the caller's transaction. */
+  function writeOrgPluginState(
+    input: CompareAndSetOrgPluginStateInput
+  ): boolean {
+    const existing = getOrgPluginStmt.get(input.orgId, input.pluginId);
+
+    if (existing) {
+      if (existing.revision !== input.expectedRevision) {
+        return false;
+      }
+
+      const updated = updateOrgPluginCasStmt.run(
+        input.selectedVersion,
+        input.databaseGeneration,
+        input.lifecycleState,
+        input.pendingOperation ?? null,
+        input.lastLifecycleError ?? null,
+        input.now,
+        input.orgId,
+        input.pluginId,
+        input.expectedRevision
+      );
+
+      if (updated.changes === 0) {
+        return false;
+      }
+    } else {
+      if (input.expectedRevision !== 0) {
+        return false;
+      }
+
+      insertOrgPluginStmt.run(
+        input.orgId,
+        input.pluginId,
+        input.selectedVersion,
+        input.databaseGeneration,
+        input.lifecycleState,
+        input.pendingOperation ?? null,
+        input.lastLifecycleError ?? null,
+        input.now,
+        input.now
+      );
+    }
+
+    return true;
+  }
+
   const publishOrgPluginReleaseTx = db.transaction(
     (input: PublishOrgPluginReleaseInput): PluginPublishResult => {
       const seenToolNames = new Set<string>();
@@ -4936,44 +4983,8 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
         }
       }
 
-      const existing = getOrgPluginStmt.get(input.orgId, input.pluginId);
-
-      if (existing) {
-        if (existing.revision !== input.expectedRevision) {
-          return { ok: false, reason: "stale_revision" };
-        }
-
-        const updated = updateOrgPluginCasStmt.run(
-          input.selectedVersion,
-          input.databaseGeneration,
-          input.lifecycleState,
-          input.pendingOperation ?? null,
-          input.lastLifecycleError ?? null,
-          input.now,
-          input.orgId,
-          input.pluginId,
-          input.expectedRevision
-        );
-
-        if (updated.changes === 0) {
-          return { ok: false, reason: "stale_revision" };
-        }
-      } else {
-        if (input.expectedRevision !== 0) {
-          return { ok: false, reason: "stale_revision" };
-        }
-
-        insertOrgPluginStmt.run(
-          input.orgId,
-          input.pluginId,
-          input.selectedVersion,
-          input.databaseGeneration,
-          input.lifecycleState,
-          input.pendingOperation ?? null,
-          input.lastLifecycleError ?? null,
-          input.now,
-          input.now
-        );
+      if (!writeOrgPluginState(input)) {
+        return { ok: false, reason: "stale_revision" };
       }
 
       const ownedSkills = listOwnedSkillIdsStmt.all(
@@ -5092,44 +5103,8 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
 
   const compareAndSetOrgPluginStateTx = db.transaction(
     (input: CompareAndSetOrgPluginStateInput): PluginPublishResult => {
-      const existing = getOrgPluginStmt.get(input.orgId, input.pluginId);
-
-      if (existing) {
-        if (existing.revision !== input.expectedRevision) {
-          return { ok: false, reason: "stale_revision" };
-        }
-
-        const updated = updateOrgPluginCasStmt.run(
-          input.selectedVersion,
-          input.databaseGeneration,
-          input.lifecycleState,
-          input.pendingOperation ?? null,
-          input.lastLifecycleError ?? null,
-          input.now,
-          input.orgId,
-          input.pluginId,
-          input.expectedRevision
-        );
-
-        if (updated.changes === 0) {
-          return { ok: false, reason: "stale_revision" };
-        }
-      } else {
-        if (input.expectedRevision !== 0) {
-          return { ok: false, reason: "stale_revision" };
-        }
-
-        insertOrgPluginStmt.run(
-          input.orgId,
-          input.pluginId,
-          input.selectedVersion,
-          input.databaseGeneration,
-          input.lifecycleState,
-          input.pendingOperation ?? null,
-          input.lastLifecycleError ?? null,
-          input.now,
-          input.now
-        );
+      if (!writeOrgPluginState(input)) {
+        return { ok: false, reason: "stale_revision" };
       }
 
       const saved = getOrgPluginStmt.get(input.orgId, input.pluginId);

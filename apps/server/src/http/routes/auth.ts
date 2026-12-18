@@ -49,6 +49,7 @@ import {
   hashBackupCode,
 } from "../../services/mfa-crypto";
 import type { ServerOptions } from "../context";
+import { errorResponses } from "../openapi";
 import {
   requirePlatformAdmin,
   requirePlatformAdminFromContext,
@@ -215,10 +216,6 @@ export function registerAuthRoutes(app: HonoApp, options: ServerOptions): void {
     ok: z.boolean(),
   });
 
-  const errorSchema = z
-    .object({ error: z.string() })
-    .openapi("ApiErrorResponse");
-
   const setupAuthSchema = z
     .object({
       admin: z.object({
@@ -266,18 +263,7 @@ export function registerAuthRoutes(app: HonoApp, options: ServerOptions): void {
         content: { "application/json": { schema: authUserSchema } },
         description: "Created admin user",
       },
-      400: {
-        content: { "application/json": { schema: errorSchema } },
-        description: "Error",
-      },
-      409: {
-        content: { "application/json": { schema: errorSchema } },
-        description: "Error",
-      },
-      500: {
-        content: { "application/json": { schema: errorSchema } },
-        description: "Error",
-      },
+      ...errorResponses(400, 409, 500),
     },
     summary:
       "Create the first organization, admin account, and browser session",
@@ -299,14 +285,7 @@ export function registerAuthRoutes(app: HonoApp, options: ServerOptions): void {
         content: { "application/json": { schema: authUserSchema } },
         description: "Logged in user",
       },
-      401: {
-        content: { "application/json": { schema: errorSchema } },
-        description: "Error",
-      },
-      500: {
-        content: { "application/json": { schema: errorSchema } },
-        description: "Error",
-      },
+      ...errorResponses(401, 500),
     },
     summary: "Log in with email and password",
     tags: ["Auth"],
@@ -321,14 +300,7 @@ export function registerAuthRoutes(app: HonoApp, options: ServerOptions): void {
         content: { "application/json": { schema: authUserSchema } },
         description: "Authenticated user",
       },
-      401: {
-        content: { "application/json": { schema: errorSchema } },
-        description: "Error",
-      },
-      500: {
-        content: { "application/json": { schema: errorSchema } },
-        description: "Error",
-      },
+      ...errorResponses(401, 500),
     },
     summary: "Get the current authenticated user",
     tags: ["Auth"],
@@ -349,26 +321,7 @@ export function registerAuthRoutes(app: HonoApp, options: ServerOptions): void {
         content: { "application/json": { schema: authUserSchema } },
         description: "Updated user",
       },
-      400: {
-        content: { "application/json": { schema: errorSchema } },
-        description: "Error",
-      },
-      401: {
-        content: { "application/json": { schema: errorSchema } },
-        description: "Error",
-      },
-      403: {
-        content: { "application/json": { schema: errorSchema } },
-        description: "Error",
-      },
-      409: {
-        content: { "application/json": { schema: errorSchema } },
-        description: "Error",
-      },
-      500: {
-        content: { "application/json": { schema: errorSchema } },
-        description: "Error",
-      },
+      ...errorResponses(400, 401, 403, 409, 500),
     },
     summary: "Update the current user's profile",
     tags: ["Auth"],
@@ -383,18 +336,7 @@ export function registerAuthRoutes(app: HonoApp, options: ServerOptions): void {
         content: { "application/json": { schema: loggedOutSchema } },
         description: "Logged out",
       },
-      401: {
-        content: { "application/json": { schema: errorSchema } },
-        description: "Error",
-      },
-      403: {
-        content: { "application/json": { schema: errorSchema } },
-        description: "Error",
-      },
-      500: {
-        content: { "application/json": { schema: errorSchema } },
-        description: "Error",
-      },
+      ...errorResponses(401, 403, 500),
     },
     summary: "Log out and revoke the browser session",
     tags: ["Auth"],
@@ -458,22 +400,7 @@ export function registerAuthRoutes(app: HonoApp, options: ServerOptions): void {
         },
         description: "Password changed",
       },
-      400: {
-        content: { "application/json": { schema: errorSchema } },
-        description: "Error",
-      },
-      401: {
-        content: { "application/json": { schema: errorSchema } },
-        description: "Error",
-      },
-      403: {
-        content: { "application/json": { schema: errorSchema } },
-        description: "Error",
-      },
-      500: {
-        content: { "application/json": { schema: errorSchema } },
-        description: "Error",
-      },
+      ...errorResponses(400, 401, 403, 500),
     },
     summary: "Change the current user's password",
     tags: ["Auth"],
@@ -498,14 +425,7 @@ export function registerAuthRoutes(app: HonoApp, options: ServerOptions): void {
         },
         description: "Password reset requested",
       },
-      400: {
-        content: { "application/json": { schema: errorSchema } },
-        description: "Error",
-      },
-      500: {
-        content: { "application/json": { schema: errorSchema } },
-        description: "Error",
-      },
+      ...errorResponses(400, 500),
     },
     summary: "Request a password reset token",
     tags: ["Auth"],
@@ -528,14 +448,7 @@ export function registerAuthRoutes(app: HonoApp, options: ServerOptions): void {
         },
         description: "Password reset",
       },
-      400: {
-        content: { "application/json": { schema: errorSchema } },
-        description: "Error",
-      },
-      500: {
-        content: { "application/json": { schema: errorSchema } },
-        description: "Error",
-      },
+      ...errorResponses(400, 500),
     },
     summary: "Reset a password with a single-use token",
     tags: ["Auth"],
@@ -560,26 +473,7 @@ export function registerAuthRoutes(app: HonoApp, options: ServerOptions): void {
         content: { "application/json": { schema: acceptInviteResponseSchema } },
         description: "Invite accepted, waiting for an org admin to approve",
       },
-      400: {
-        content: { "application/json": { schema: errorSchema } },
-        description: "Error",
-      },
-      401: {
-        content: { "application/json": { schema: errorSchema } },
-        description: "Error",
-      },
-      404: {
-        content: { "application/json": { schema: errorSchema } },
-        description: "Error",
-      },
-      409: {
-        content: { "application/json": { schema: errorSchema } },
-        description: "Error",
-      },
-      500: {
-        content: { "application/json": { schema: errorSchema } },
-        description: "Error",
-      },
+      ...errorResponses(400, 401, 404, 409, 500),
     },
     summary: "Accept an organization invite and create a browser session",
     tags: ["Auth"],
@@ -598,22 +492,7 @@ export function registerAuthRoutes(app: HonoApp, options: ServerOptions): void {
         content: { "application/json": { schema: rotateLocalAuthTokenSchema } },
         description: "Rotated local auth token",
       },
-      400: {
-        content: { "application/json": { schema: errorSchema } },
-        description: "Error",
-      },
-      401: {
-        content: { "application/json": { schema: errorSchema } },
-        description: "Error",
-      },
-      403: {
-        content: { "application/json": { schema: errorSchema } },
-        description: "Error",
-      },
-      500: {
-        content: { "application/json": { schema: errorSchema } },
-        description: "Error",
-      },
+      ...errorResponses(400, 401, 403, 500),
     },
     summary: "Rotate the local API token used by CLI and channel workers",
     tags: ["Auth"],

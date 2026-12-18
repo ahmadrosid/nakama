@@ -5,33 +5,10 @@ import {
 } from "./channel-config-shared";
 import type { TeamsWorkerStatus } from "./contract";
 import { getTeamsConfigDir, loadTeamsConfigFile } from "./teams-config";
-import {
-  createWorkerHeartbeatStore,
-  type WorkerHeartbeatBase,
-} from "./worker-heartbeat";
-
-interface TeamsWorkerHeartbeat extends WorkerHeartbeatBase {
-  connected?: boolean;
-}
+import { createConnectedWorkerHeartbeat } from "./worker-heartbeat";
 
 export function createTeamsWorkerHeartbeat(owner: ChannelOwner) {
-  const store = createWorkerHeartbeatStore<TeamsWorkerHeartbeat>({
-    getDir: () => getTeamsConfigDir(owner),
-    parse: (value, base) => ({ ...base, connected: value.connected === true }),
-  });
-
-  return {
-    acquire: store.acquire,
-    clear: store.clear,
-    isRunning: store.isRunning,
-    read: store.read,
-    write: (connected: boolean) =>
-      store.write({
-        connected,
-        pid: process.pid,
-        updatedAt: new Date().toISOString(),
-      }),
-  };
+  return createConnectedWorkerHeartbeat(() => getTeamsConfigDir(owner));
 }
 
 export async function getTeamsWorkerStatus(

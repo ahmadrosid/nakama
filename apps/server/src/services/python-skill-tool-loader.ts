@@ -12,6 +12,7 @@ import {
 } from "@nakama/core";
 import { spawnJsonTool } from "./custom-tool-subprocess";
 import { resolvePythonBin } from "./python-tool-loader";
+import { isString } from "./type-guards";
 
 export interface PythonSkillToolOptions {
   /**
@@ -271,8 +272,4 @@ function runInstallStep(bin: string, args: string[]): Promise<string> {
       }
     );
   });
-}
-
-function isString<T>(value: T): value is T & string {
-  return Object.prototype.toString.call(value) === "[object String]";
 }
