@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -10,6 +10,12 @@ import {
 } from "@nakama/core/channel-config-shared";
 import { saveWhatsAppConfig } from "@nakama/core/whatsapp-config";
 import { WorkerManagerService } from "./worker-manager-service";
+import {
+  createMockPm2,
+  type Pm2Client,
+  projectRoot,
+  setupWorkerManagerConfigDir,
+} from "./worker-manager-test-helpers";
 
 interface Pm2Common {
   prepareAppConf(
@@ -23,50 +29,7 @@ const { prepareAppConf } = createRequire(import.meta.url)(
   "pm2/lib/Common.js"
 ) as Pm2Common;
 
-type Pm2Client = NonNullable<
-  ConstructorParameters<typeof WorkerManagerService>[1]
->;
-
-function createMockPm2() {
-  const mockPm2 = {
-    connect: mock((cb: (err: Error | null) => void) => cb(null)),
-    delete: mock((_name: string, cb: (err: Error | null) => void) => cb(null)),
-    describe: mock((_name: string, cb: Parameters<Pm2Client["list"]>[0]) =>
-      cb(null, [])
-    ),
-    disconnect: mock(() => {}),
-    flush: mock((_name: string, cb: (err: Error | null) => void) => cb(null)),
-    list: mock((cb: Parameters<Pm2Client["list"]>[0]) => cb(null, [])),
-    restart: mock((_name: string, cb: (err: Error | null) => void) => cb(null)),
-    start: mock(
-      (
-        _opts: Parameters<Pm2Client["start"]>[0],
-        cb: (err: Error | null) => void
-      ) => cb(null)
-    ),
-    stop: mock((_name: string, cb: (err: Error | null) => void) => cb(null)),
-  };
-
-  return mockPm2;
-}
-
-const projectRoot = "/tmp/test-project";
-
-let configDir: string | null = null;
-
-beforeEach(async () => {
-  configDir = await mkdtemp(join(tmpdir(), "nakama-worker-manager-"));
-  process.env.NAKAMA_CONFIG_DIR = configDir;
-});
-
-afterEach(async () => {
-  if (configDir) {
-    await rm(configDir, { force: true, recursive: true });
-    configDir = null;
-  }
-
-  delete process.env.NAKAMA_CONFIG_DIR;
-});
+const getConfigDir = setupWorkerManagerConfigDir();
 
 describe("WorkerManagerService", () => {
   test("a save runs at once when the stopped worker left its pairing lock", async () => {
@@ -247,7 +210,7 @@ describe("WorkerManagerService", () => {
 
         expect(secrets.filter((key) => key in app.env)).toEqual([]);
         expect(app.env.NAKAMA_WORKER_TEST_PLAIN).toBe("kept");
-        expect(app.env.NAKAMA_CONFIG_DIR).toBe(configDir ?? undefined);
+        expect(app.env.NAKAMA_CONFIG_DIR).toBe(getConfigDir() ?? undefined);
       } finally {
         for (const key of [...secrets, "NAKAMA_WORKER_TEST_PLAIN"]) {
           delete process.env[key];
