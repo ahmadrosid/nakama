@@ -9,6 +9,7 @@ import {
   type AuthContextValue,
 } from "@/context/auth-context-shared";
 import { ChatAttachmentPanelProvider } from "@/context/chat-attachment-panel-context";
+import { useChatAttachmentPanel } from "@/context/use-chat-attachment-panel";
 import type { ChatListItem } from "@/lib/chat-history";
 import { client } from "@/lib/client";
 import { AssistantTurnSegmentView } from "./assistant-tool-group";
@@ -58,6 +59,22 @@ const subAgent = (
   ...extra,
 });
 
+/** Like the chat page: it re-renders on each panel change and builds new message objects. */
+function PanelAwareTurn({ tools }: { tools: ChatListItem[] }) {
+  useChatAttachmentPanel();
+
+  return (
+    <AssistantTurnSegmentView
+      profileId="p1"
+      segment={{
+        active: false,
+        kind: "work",
+        tools: tools.map((tool) => ({ ...tool })),
+      }}
+    />
+  );
+}
+
 function renderSubAgents(tools: ChatListItem[]) {
   const container = document.createElement("div");
   const root = createRoot(container);
@@ -67,10 +84,7 @@ function renderSubAgents(tools: ChatListItem[]) {
       <QueryClientProvider client={new QueryClient()}>
         <MemoryRouter>
           <ChatAttachmentPanelProvider>
-            <AssistantTurnSegmentView
-              profileId="p1"
-              segment={{ active: false, kind: "work", tools }}
-            />
+            <PanelAwareTurn tools={tools} />
           </ChatAttachmentPanelProvider>
         </MemoryRouter>
       </QueryClientProvider>

@@ -114,6 +114,18 @@ function lineActivity(tools: ChatListItem[]): string {
   return failed > 0 ? `${failed} of ${tools.length} failed` : "All finished";
 }
 
+/** What the panel shows of one call; the panel updates only when it changes. */
+function toolState(tool: ChatListItem): string {
+  return JSON.stringify([
+    tool.id,
+    tool.toolStatus,
+    tool.subAgentActivity,
+    tool.subAgentSessionId,
+    tool.toolCompletedAt,
+    tool.toolResult,
+  ]);
+}
+
 /** One line in the chat for the sub_agent calls of a step. It opens the Agents panel. */
 export function SubAgentQuietLine({
   modelLabel,
@@ -145,13 +157,16 @@ export function SubAgentQuietLine({
 
   const panelOpen = panel?.activeId === panelId;
 
-  // The panel holds a copy of the content, so send it each new state.
+  // The panel holds a copy of the content, so send it when an agent changes.
+  // Not on each render: the update re-renders the chat, which builds new tool objects.
+  const state = tools.map(toolState).join("\n");
+
   useEffect(() => {
     if (panelOpen) {
       panel?.update(panelId, { content });
     }
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- `content` is rebuilt from `tools` each render.
-  }, [panelOpen, panelId, tools, modelLabel, profileId]);
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- `state` stands for `content`, which is new each render.
+  }, [panelOpen, panelId, state, modelLabel, profileId]);
 
   const open = () => {
     if (!panel) {
