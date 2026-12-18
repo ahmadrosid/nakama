@@ -209,8 +209,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          created=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
-          key=$(gh api "repos/$GITHUB_REPOSITORY/actions/caches?key=test-timings-&ref=refs/heads/main&sort=created_at&direction=desc&per_page=100" \
+          # Retry: one GitHub 5xx failed a shard. No fallback to "no timings":
+          # every shard must split by the same times.
+          gh_api() {
+            for wait in 2 5 10 20; do
+              gh api "$@" && return
+              echo "::warning::gh api failed, retry in ${wait}s" >&2
+              sleep "$wait"
+            done
+            gh api "$@"
+          }
+          created=$(gh_api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
+          key=$(gh_api "repos/$GITHUB_REPOSITORY/actions/caches?key=test-timings-&ref=refs/heads/main&sort=created_at&direction=desc&per_page=100" \
             --jq "[.actions_caches[] | select(.created_at < \"$created\")][0].key // \"\"")
           echo "Run created $created; timings: ${key:-none}"
           echo "TIMINGS_KEY=${key:-test-timings-none}" >> "$GITHUB_ENV"
@@ -499,8 +509,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          created=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
-          key=$(gh api "repos/$GITHUB_REPOSITORY/actions/caches?key=test-timings-&ref=refs/heads/main&sort=created_at&direction=desc&per_page=100" \
+          # Retry: one GitHub 5xx failed a shard. No fallback to "no timings":
+          # every shard must split by the same times.
+          gh_api() {
+            for wait in 2 5 10 20; do
+              gh api "$@" && return
+              echo "::warning::gh api failed, retry in ${wait}s" >&2
+              sleep "$wait"
+            done
+            gh api "$@"
+          }
+          created=$(gh_api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
+          key=$(gh_api "repos/$GITHUB_REPOSITORY/actions/caches?key=test-timings-&ref=refs/heads/main&sort=created_at&direction=desc&per_page=100" \
             --jq "[.actions_caches[] | select(.created_at < \"$created\")][0].key // \"\"")
           echo "Run created $created; timings: ${key:-none}"
           echo "TIMINGS_KEY=${key:-test-timings-none}" >> "$GITHUB_ENV"
