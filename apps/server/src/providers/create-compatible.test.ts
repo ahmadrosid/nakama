@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { ProviderInstance } from "@nakama/core";
 import { createProviderForInstance } from "./create";
-import { asTestFetch, streamFromChunks } from "./test-helpers";
+import {
+  asTestFetch,
+  serveChatCompletions,
+  streamFromChunks,
+} from "./test-helpers";
 
 const originalFetch = globalThis.fetch;
 
@@ -85,47 +89,7 @@ describe("compatible provider routing", () => {
   );
 
   test("routes xiaomi instances to the configured base URL with auth", async () => {
-    let seenPath = "";
-    let seenAuth = "";
-    let seenModel = "";
-    let seenThinking: unknown;
-
-    const mock = Bun.serve({
-      fetch: async (request) => {
-        const url = new URL(request.url);
-        seenPath = url.pathname;
-        seenAuth = request.headers.get("authorization") ?? "";
-
-        // SAFETY: The provider serializes this request body and the test checks its known fixture shape.
-        const body = (await request.json()) as {
-          model?: string;
-          thinking?: unknown;
-        };
-
-        seenModel = body.model ?? "";
-        seenThinking = body.thinking;
-
-        return Response.json({
-          choices: [
-            {
-              finish_reason: "stop",
-              index: 0,
-              message: { content: "ok", role: "assistant" },
-            },
-          ],
-          created: 1,
-          id: "mock",
-          model: seenModel,
-          object: "chat.completion",
-          usage: {
-            completion_tokens: 1,
-            prompt_tokens: 1,
-            total_tokens: 2,
-          },
-        });
-      },
-      port: 0,
-    });
+    const { mock, seen } = serveChatCompletions();
 
     try {
       const instance: ProviderInstance = {
@@ -149,16 +113,16 @@ describe("compatible provider routing", () => {
       });
 
       expect(result.content).toBe("ok");
-      expect(seenPath).toBe("/v1/chat/completions");
-      expect(seenAuth).toBe("Bearer test-key");
-      expect(seenModel).toBe("mimo-v2.5-pro");
-      expect(seenThinking).toEqual({ type: "enabled" });
+      expect(seen.path).toBe("/v1/chat/completions");
+      expect(seen.auth).toBe("Bearer test-key");
+      expect(seen.body.model).toBe("mimo-v2.5-pro");
+      expect(seen.body.thinking).toEqual({ type: "enabled" });
 
       await client!.generateChat({
         messages: [{ content: "ping", role: "user" }],
         system: "",
       });
-      expect(seenThinking).toEqual({ type: "disabled" });
+      expect(seen.body.thinking).toEqual({ type: "disabled" });
     } finally {
       mock.stop(true);
     }

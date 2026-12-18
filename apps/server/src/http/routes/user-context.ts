@@ -5,6 +5,7 @@ import type {
   UserContextStatusResponse,
 } from "@nakama/core";
 import type { ServerOptions } from "../context";
+import { errorResponses, errorSchema } from "../openapi";
 import {
   requireActiveOrgIdFromContext,
   requireOrgMemberFromContext,
@@ -17,10 +18,6 @@ export function registerUserContextRoutes(
   options: ServerOptions
 ): void {
   const { agent } = options;
-
-  const errorSchema = z
-    .object({ error: z.string() })
-    .openapi("ApiErrorResponse");
 
   const userContextStatusSchema = z
     .object({})
@@ -52,10 +49,7 @@ export function registerUserContextRoutes(
           content: { "application/json": { schema: userContextStatusSchema } },
           description: "User context status",
         },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(500),
       },
       summary: "Get USER.md status",
       tags: ["User"],
@@ -74,10 +68,7 @@ export function registerUserContextRoutes(
       },
       responses: {
         204: { description: "User context saved" },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(500),
       },
       summary: "Write USER.md",
       tags: ["User"],
@@ -93,10 +84,7 @@ export function registerUserContextRoutes(
           content: { "application/json": { schema: initUserContextSchema } },
           description: "User context initialized",
         },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(500),
       },
       summary: "Initialize USER.md template",
       tags: ["User"],

@@ -165,6 +165,40 @@ export class ChannelSessionStore {
     this.hotSessions.set(chatId, session);
   }
 
+  /**
+   * The chat's saved session: the one in memory, or `open(sessionId)` when the
+   * server still has it. Undefined when there is no record or the server lost
+   * the session, so the caller starts a new one.
+   */
+  async reopen<T extends { getMessages(): Promise<object> }>(
+    chatId: string,
+    open: (sessionId: string) => T
+  ): Promise<T | undefined> {
+    const existing = this.get(chatId);
+
+    if (!existing) {
+      return undefined;
+    }
+
+    const hot = this.getHotSession<T>(chatId);
+
+    if (hot) {
+      return hot;
+    }
+
+    const session = open(existing.sessionId);
+
+    try {
+      await session.getMessages();
+      this.setHotSession(chatId, session);
+
+      return session;
+    } catch {
+      // Session missing on server; the caller creates a new one.
+      return undefined;
+    }
+  }
+
   getArtifactShareUrls(chatId: string) {
     return { ...(this.get(chatId)?.artifactShareUrls ?? {}) };
   }

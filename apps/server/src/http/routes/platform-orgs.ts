@@ -6,6 +6,7 @@ import type {
   OrgInviteCreatedResponse,
 } from "@nakama/core/contract";
 import type { ServerOptions } from "../context";
+import { errorResponses } from "../openapi";
 import { requirePlatformAdminFromContext } from "../org-guards";
 import { errorResponse, json, readJson } from "../shared";
 import type { HonoApp } from "../types";
@@ -15,10 +16,6 @@ export function registerPlatformOrgRoutes(
   options: ServerOptions
 ): void {
   const { orgService } = options;
-
-  const errorSchema = z
-    .object({ error: z.string() })
-    .openapi("ApiErrorResponse");
 
   const createOrganizationSchema = z
     .object({
@@ -78,14 +75,7 @@ export function registerPlatformOrgRoutes(
           content: { "application/json": { schema: listOrganizationsSchema } },
           description: "Organization list",
         },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(403, 500),
       },
       summary: "List organizations",
       tags: ["Platform"],
@@ -107,22 +97,7 @@ export function registerPlatformOrgRoutes(
           content: { "application/json": { schema: organizationSchema } },
           description: "Organization created",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        409: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400, 403, 409, 500),
       },
       summary: "Create an organization",
       tags: ["Platform"],
@@ -184,22 +159,7 @@ export function registerPlatformOrgRoutes(
           },
           description: "Organization updated",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400, 403, 404, 500),
       },
       summary: "Update an organization",
       tags: ["Platform"],
@@ -242,22 +202,7 @@ export function registerPlatformOrgRoutes(
           },
           description: "Organization archived",
         },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        409: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(403, 404, 409, 500),
       },
       summary: "Archive an organization",
       tags: ["Platform"],
@@ -293,22 +238,7 @@ export function registerPlatformOrgRoutes(
       },
       responses: {
         204: { description: "Organization permanently deleted" },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        409: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(403, 404, 409, 500),
       },
       summary: "Permanently delete an archived organization",
       tags: ["Platform"],
@@ -358,18 +288,7 @@ export function registerPlatformOrgRoutes(
           },
           description: "Invite created",
         },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        409: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(403, 404, 409),
       },
       summary: "Invite a user to an organization",
       tags: ["Platform"],
@@ -409,26 +328,7 @@ export function registerPlatformOrgRoutes(
       request: { params: platformOrgMemberParams },
       responses: {
         204: { description: "Member disabled" },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        409: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400, 403, 404, 409, 500),
       },
       summary: "Disable a user's account",
       tags: ["Platform"],
@@ -457,22 +357,7 @@ export function registerPlatformOrgRoutes(
       request: { params: platformOrgMemberParams },
       responses: {
         204: { description: "Member enabled" },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400, 403, 404, 500),
       },
       summary: "Re-enable a disabled user's account",
       tags: ["Platform"],
@@ -505,22 +390,7 @@ export function registerPlatformOrgRoutes(
       },
       responses: {
         204: { description: "User erased" },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        409: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400, 403, 404, 409),
       },
       summary: "Permanently erase a user account",
       tags: ["Platform"],

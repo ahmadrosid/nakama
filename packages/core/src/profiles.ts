@@ -313,3 +313,42 @@ export function pickProfileForOrg(
 
   return firstProfile;
 }
+
+/** The connection owner's agent, or an error when it was deleted after the connection was saved. */
+export async function findOwnerProfile(
+  client: {
+    listProfiles(orgId?: string): Promise<{ profiles: ProfileSummary[] }>;
+  },
+  owner: { orgId: string; profileId: string }
+): Promise<ProfileSummary> {
+  const { profiles } = await client.listProfiles(owner.orgId);
+  const profile = profiles.find((entry) => entry.id === owner.profileId);
+
+  if (!profile) {
+    throw new Error("The connection owner is unavailable.");
+  }
+
+  return profile;
+}
+
+/**
+ * One scope per org that has profiles, in org order. The org travels with each
+ * request: borrowing client.setOrgId per iteration let a concurrent chat read
+ * another org's profiles between the awaits.
+ */
+export async function listProfileScopes(
+  orgs: Array<{ id: string; name: string }>,
+  listProfiles: (orgId: string) => Promise<ProfileSummary[]>
+): Promise<ProfileScope[]> {
+  const scopes: ProfileScope[] = [];
+
+  for (const org of orgs) {
+    const profiles = await listProfiles(org.id);
+
+    if (profiles.length > 0) {
+      scopes.push({ orgId: org.id, orgName: org.name, profiles });
+    }
+  }
+
+  return scopes;
+}

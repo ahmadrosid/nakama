@@ -13,6 +13,10 @@ import type {
   RegressionCaseRun,
   RegressionCaseSourceType,
   RegressionCaseVerdict,
+  SkillProposal,
+  SkillProposalStatus,
+  SkillSuggestion,
+  SkillSuggestionStatus,
   ThinkingEffort,
 } from "@nakama/core";
 
@@ -537,19 +541,11 @@ export interface CompareAndSetOrgPluginStateInput {
   selectedVersion: string | null;
 }
 
-export interface PublishOrgPluginReleaseInput {
+export interface PublishOrgPluginReleaseInput extends CompareAndSetOrgPluginStateInput {
   contributions: {
     skills: StoredSkillRecord[];
     tools: StoredToolRecord[];
   };
-  databaseGeneration: string | null;
-  expectedRevision: number;
-  lastLifecycleError?: string | null;
-  lifecycleState: OrgPluginLifecycleState;
-  now: string;
-  orgId: string;
-  pendingOperation?: string | null;
-  pluginId: string;
   selectedVersion: string;
 }
 
@@ -721,58 +717,13 @@ export interface StoredOrgMemoryProposal {
   status: OrgMemoryProposalStatus;
 }
 
-export type SkillProposalStatus = "pending" | "approved" | "rejected";
+export type { SkillProposalAction } from "@nakama/core";
 
-export type SkillProposalAction =
-  | "create"
-  | "patch"
-  | "delete"
-  | "edit"
-  | "write_file"
-  | "remove_file"
-  | "approve_code";
+export type StoredSkillProposal = Omit<SkillProposal, "warnings">;
 
-export interface StoredSkillProposal {
-  action: SkillProposalAction;
-  consolidateLoserSkillNames?: string[] | null;
-  content: string | null;
-  createdAt: string;
-  id: string;
-  orgId: string;
-  patchNewString: string | null;
-  patchOldString: string | null;
-  profileId: string;
-  proposedByUserId: string | null;
-  relativePath: string | null;
-  reviewedAt: string | null;
-  reviewerUserId: string | null;
-  sessionId: string | null;
-  skillName: string;
-  status: SkillProposalStatus;
-  supportingFiles?: { path: string; contentBase64: string }[] | null;
-}
-
-export type SkillSuggestionStatus = "pending" | "applied";
-
-export type SkillSuggestionAction = "create" | "patch";
-
-export interface StoredSkillSuggestion {
-  action: SkillSuggestionAction;
-  appliedAt: string | null;
-  content: string | null;
-  createdAt: string;
-  id: string;
-  orgId: string;
-  patchNewString: string | null;
-  patchOldString: string | null;
-  profileId: string;
-  proposedByUserId: string | null;
-  sessionId: string | null;
-  skillName: string;
-  source: "post_turn_review";
-  status: SkillSuggestionStatus;
+export type StoredSkillSuggestion = Omit<SkillSuggestion, "warnings"> & {
   warnings: string[] | null;
-}
+};
 
 /** Owner of a file under a profile's artifacts/ folder. */
 export interface StoredArtifactRecord {
