@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import {
   existsSync,
   linkSync,
@@ -37,6 +37,129 @@ setupTestConfigDir("nakama-code-acp-access-test-");
 useCodingAgentTestEnv();
 
 describe("Coding agent project access", () => {
+  test.each(["project", "provider"])(
+    "losing the %s while loading history prevents the first launch",
+    async (resource) => {
+      const {
+        addOpencode,
+        call,
+        databaseAdapter,
+        project,
+        send,
+        startOpencode,
+      } = await codingAgentScenario();
+
+      await addOpencode();
+      const folder = await project();
+      const id = await startOpencode(folder);
+      const read = databaseAdapter.listMessagesForSession.bind(databaseAdapter);
+
+      const route =
+        resource === "project"
+          ? `/v1/code/projects?path=${encodeURIComponent(folder)}`
+          : "/v1/coding-agent-providers/opencode";
+
+      using history = spyOn(databaseAdapter, "listMessagesForSession");
+      history.mockImplementationOnce(async (...args) => {
+        expect((await call(route, "DELETE")).status).toBe(204);
+
+        return read(...args);
+      });
+
+      expect((await send(id, "edit item.txt")).status).toBe(409);
+      expect(startsIn(folder)).toHaveLength(0);
+      expect(existsSync(path.join(folder, "item.txt"))).toBe(false);
+    }
+  );
+
+  test.each(["PATCH", "DELETE"])(
+    "revoking the model during startup prevents a retry (%s)",
+    async (method) => {
+      const { addOpencode, call, project, send, startOpencode } =
+        await codingAgentScenario();
+
+      await addOpencode();
+      const folder = await project();
+      const id = await startOpencode(folder);
+      process.env.FAKE_ACP_START_DELAY_MS = "1500";
+      const pending = send(id, "edit item.txt");
+      await waitUntil(() => startsIn(folder).length === 1);
+      delete process.env.FAKE_ACP_START_DELAY_MS;
+
+      const response = await call(
+        "/v1/coding-agent-providers/opencode",
+        method,
+        method === "PATCH" ? { enabledModelIds: ["fake-fast"] } : undefined
+      );
+
+      expect(response.status).toBe(method === "PATCH" ? 200 : 204);
+      expect((await pending).status).toBe(409);
+      expect(startsIn(folder)).toHaveLength(1);
+      expect(existsSync(path.join(folder, "item.txt"))).toBe(false);
+    },
+    20_000
+  );
+
+  test("a disabled model cannot create a branch", async () => {
+    const { addOpencode, call, project, send, sessionCount, startOpencode } =
+      await codingAgentScenario();
+
+    await addOpencode();
+    const id = await startOpencode(await project());
+    expect((await send(id, "hello")).status).toBe(200);
+    expect(
+      (
+        await call("/v1/coding-agent-providers/opencode", "PATCH", {
+          enabledModelIds: ["fake-fast"],
+        })
+      ).status
+    ).toBe(200);
+
+    const result = await call(`/v1/sessions/${id}/branch`, "POST", {
+      messageIndex: 0,
+    });
+
+    expect(result.status).toBe(409);
+    expect(await sessionCount()).toBe(1);
+  });
+
+  test("a text-only profile never routes a Code agent's attachment through native vision", async () => {
+    const {
+      addOpencode,
+      call,
+      databaseAdapter,
+      project,
+      startOpencode,
+      seenTools,
+    } = await codingAgentScenario({ nativeProvider: true });
+
+    const profile = await databaseAdapter.getProfile("profile_owner");
+
+    if (!profile) {
+      throw new Error("Missing test profile.");
+    }
+
+    await databaseAdapter.upsertProfile({
+      ...profile,
+      model: "provider-test::text-only",
+    });
+    await addOpencode();
+    const folder = await project();
+    const id = await startOpencode(folder);
+
+    const data =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+
+    const result = await call(`/v1/sessions/${id}/messages`, "POST", {
+      images: [{ data, mediaType: "image/png" }],
+      message: "check screenshot",
+    });
+
+    expect(result.status).toBe(200);
+    expect(sessionsIn(folder)).toHaveLength(1);
+    expect(seenTools).toHaveLength(0);
+  });
+
   test("removing a project stops its agents, even one still starting", async () => {
     const { addOpencode, call, project, send, startOpencode } =
       await codingAgentScenario();

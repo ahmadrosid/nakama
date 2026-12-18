@@ -103,6 +103,7 @@ export async function createScenario({
             {
               apiKey: "test-key",
               createdAt: new Date().toISOString(),
+              customModels: [{ id: "text-only", supportsVision: false }],
               id: "provider-test",
               label: "Test provider",
               type: "openai",
