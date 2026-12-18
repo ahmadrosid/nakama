@@ -38,6 +38,11 @@ export function extractMarkdownHeadings(markdown: string): MarkdownHeading[] {
       const [, marker, rest] = fence;
 
       if (openFence === null) {
+        // CommonMark: a backtick info string cannot hold a backtick, so "```npm i``` here" is inline code.
+        if (marker[0] === "`" && rest.includes("`")) {
+          continue;
+        }
+
         openFence = marker;
       } else if (
         // A fence closes only on the same char, at least as long, with no info string.
