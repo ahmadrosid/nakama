@@ -374,6 +374,29 @@ test("a queue left by an earlier version is still delivered", async () => {
   expect(existsSync(getLegacyPendingErrorReportsPath())).toBe(false);
 });
 
+test("a queue left by an earlier version is kept when it cannot be moved", async () => {
+  const report = buildErrorReport(new Error("boom"), { source: "server" });
+  await writeFile(
+    getLegacyPendingErrorReportsPath(),
+    JSON.stringify([report]),
+    "utf8"
+  );
+  // A file where the directory should be makes every write fail.
+  await writeFile(getPendingErrorReportsDir(), "", "utf8");
+
+  readPendingErrorReports();
+
+  expect(existsSync(getLegacyPendingErrorReportsPath())).toBe(true);
+  expect(consoleErrorCalls).toHaveLength(1);
+
+  await rm(getPendingErrorReportsDir());
+
+  expect(readPendingErrorReports().map((queued) => queued.id)).toEqual([
+    report.id,
+  ]);
+  expect(existsSync(getLegacyPendingErrorReportsPath())).toBe(false);
+});
+
 test("a report id that is not safe for a file name is not queued", () => {
   const report = buildErrorReport(new Error("boom"), { source: "server" });
 

@@ -22,8 +22,10 @@ const DEFAULT_AUTH_MAX = 10;
 
 /**
  * The most budgets kept at once (about 2 MB). A client that rotates addresses would
- * otherwise grow the map without end. When every slot holds a live budget, new
- * addresses share one overflow budget per scope until slots expire.
+ * otherwise grow the map without end. When every slot holds a live budget, the
+ * oldest one is dropped. A shared overflow budget would let a flood of addresses
+ * lock every new client out of login, and a client that rotates addresses gets
+ * past a per-address budget either way.
  */
 const DEFAULT_MAX_KEYS = 10_000;
 
@@ -96,7 +98,9 @@ export function createRateLimitMiddleware(
   const max = options.max ?? DEFAULT_MAX;
   const authMax = options.authMax ?? DEFAULT_AUTH_MAX;
   const trustProxy = options.trustProxy ?? false;
-  const now = options.now ?? (() => Date.now());
+  // Monotonic, so a wall-clock step back cannot stretch a window or break the
+  // resetAt order that sweepExpired relies on.
+  const now = options.now ?? (() => performance.now());
   const maxKeys = options.maxKeys ?? DEFAULT_MAX_KEYS;
   // Insertion order is resetAt order: a budget is only ever added at the end, with
   // resetAt = now + windowMs. So expired budgets are at the front.
@@ -141,17 +145,19 @@ export function createRateLimitMiddleware(
     const limit = isAuthPath ? authMax : max;
     const scope = isAuthPath ? "auth" : "general";
     const at = now();
-    let key = `${scope}:${address}`;
-    let live = liveBudget(key, at);
+    const key = `${scope}:${address}`;
+    const live = liveBudget(key, at);
 
     if (!live && budgets.size >= maxKeys) {
       sweepExpired(at);
 
-      if (budgets.size >= maxKeys) {
-        // Full of live budgets: fail closed onto one shared budget, so the flood is
-        // still limited and the map grows by at most one entry per scope.
-        key = `${scope}:*`;
-        live = liveBudget(key, at);
+      // Full of live budgets: drop the oldest, which is the first in the map.
+      for (const oldest of budgets.keys()) {
+        if (budgets.size < maxKeys) {
+          break;
+        }
+
+        budgets.delete(oldest);
       }
     }
 

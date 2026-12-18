@@ -116,31 +116,37 @@ function migrateLegacyQueue(): void {
     return;
   }
 
+  let reports: ErrorReport[] = [];
+
   try {
-    const parsed = ErrorReportsSchema.safeParse(
-      JSON.parse(readFileSync(legacyPath, "utf8"))
-    );
+    const raw = readFileSync(legacyPath, "utf8");
+
+    try {
+      const parsed = ErrorReportsSchema.safeParse(JSON.parse(raw));
+      reports = parsed.success ? parsed.data : [];
+    } catch {
+      // Corrupt: nothing to move, so the file can go.
+    }
 
     const known = new Set(listReportFiles().map(reportIdOf));
 
-    for (const report of parsed.success ? parsed.data : []) {
+    for (const report of reports) {
       if (SAFE_ID.test(report.id) && !known.has(report.id)) {
         writeReport(report);
       }
     }
-  } catch {
-    // Unreadable or corrupt: nothing to move. The file goes either way.
+  } catch (error) {
+    // Kept for the next read: reports already moved are skipped by id then.
+    console.error("[nakama:error-tracking] cannot move queued reports", error);
+
+    return;
   }
 
   unlinkQuietly(legacyPath);
 }
 
 export function readPendingErrorReports(): ErrorReport[] {
-  try {
-    migrateLegacyQueue();
-  } catch {
-    // A read-only config dir still lets the directory be read below.
-  }
+  migrateLegacyQueue();
 
   const reports: ErrorReport[] = [];
 
