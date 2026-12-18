@@ -35,7 +35,8 @@ export class PluginsClient extends ChatClient {
       description: string;
       version: string;
       /** Set when the plugin needs more memory than some machines have. */
-      memory?: { availableMib: number; enough: boolean; requiredMib: number };
+      /** `availableMib` is sent only to platform admins. */
+      memory?: { availableMib?: number; enough: boolean; requiredMib: number };
     }>;
   }> {
     return this.request("/v1/plugins/official");
