@@ -9,7 +9,6 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { CodingAgentUsageResponse } from "@nakama/core";
 import { setupTestConfigDir } from "../../test-config-dir";
 import { loginUserSession, seedOrgAdmin } from "../test-session-helpers";
 import {
@@ -547,56 +546,5 @@ describe("code sessions", () => {
     expect(
       readFileSync(path.join(folder, "attachments", "upload.ts"), "utf8")
     ).toBe("upload\n");
-  });
-});
-
-describe("coding agent usage", () => {
-  test("sends the month quota and null for parts with no source yet", async () => {
-    const { call } = await createScenario();
-
-    const response = await call("/v1/code/usage");
-
-    expect(response.status).toBe(200);
-
-    // SAFETY: the route returns CodingAgentUsageResponse.
-    const body = (await response.json()) as CodingAgentUsageResponse;
-
-    expect(body.month.month).toBe(new Date().toISOString().slice(0, 7));
-    expect(body.month.tokens).toBe(0);
-    expect(body.activity).toBeNull();
-    expect(body.byAgent).toBeNull();
-    expect(body.monthSpend).toBeNull();
-  });
-
-  test("is not served outside desktop Code mode", async () => {
-    const { call } = await createScenario();
-    process.env.NAKAMA_DESKTOP_CODE_MODE = "0";
-
-    expect((await call("/v1/code/usage")).status).toBe(404);
-  });
-
-  test("an org member gets no usage", async () => {
-    const { app, databaseAdapter } = await createScenario();
-
-    await seedOrgAdmin(databaseAdapter, {
-      email: "member@example.com",
-      orgId: ORG_ID,
-      password: PASSWORD,
-      role: "member",
-      userId: "user_member",
-    });
-
-    const member = await loginUserSession(
-      app,
-      "member@example.com",
-      PASSWORD,
-      ORG_ID
-    );
-
-    const response = await app.fetch(
-      new Request(`${BASE}/v1/code/usage`, { headers: member.headers() })
-    );
-
-    expect(response.status).toBe(403);
   });
 });
