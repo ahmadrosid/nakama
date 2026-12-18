@@ -1,4 +1,8 @@
-import type { ProviderModelOption } from "@nakama/core/contract";
+import type {
+  CodeAgentSelection,
+  CodingAgentProviderSummary,
+  ProviderModelOption,
+} from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
 import {
   DropdownMenu,
@@ -24,11 +28,16 @@ import { useCodeProjects } from "@/components/CodeModeSidebar";
 import { ModelLogo } from "@/components/coding-agent-logos";
 import { useAppContext } from "@/context/use-app-context";
 import { useAuth } from "@/context/use-auth";
-import { useProfilesQuery } from "@/hooks/use-app-queries";
+import {
+  useCodingAgentProvidersQuery,
+  useProfilesQuery,
+} from "@/hooks/use-app-queries";
 import { buildChatPath } from "@/lib/chat-history";
 import { client, formatError } from "@/lib/client";
 import { queueCodeTask } from "@/lib/code-mode";
 import {
+  CODING_AGENT_PROVIDER_PREFIX,
+  codingAgentModelGroup,
   effectiveProfileModelSelection,
   encodeModelSelection,
   groupModelsByProvider,
@@ -151,6 +160,7 @@ function PermissionPicker() {
 }
 
 type ModelOption = {
+  codingAgent?: CodeAgentSelection;
   label: string;
   model: Pick<
     ProviderModelOption,
@@ -160,22 +170,43 @@ type ModelOption = {
   value: string;
 };
 
+const NO_CODING_AGENTS: CodingAgentProviderSummary[] = [];
+
 /**
  * The configured models, and the one a session runs on with no pick: the
  * default profile's model. The provider is named only when there are several.
  */
 function useModelOptions(): {
   options: ModelOption[];
+  requiresAgentChoice: boolean;
   profileModel: string | null;
 } {
   const { models } = useAppContext();
+  const { user } = useAuth();
   const { data: profiles = [] } = useProfilesQuery();
   const profileModel = findDefaultProfile(profiles)?.model ?? null;
 
-  return useMemo(() => {
-    const groups = groupModelsByProvider(models?.models ?? []);
+  const isPlatformAdmin = user?.isPlatformAdmin === true;
 
-    const options = groups.flatMap((group) =>
+  const { data: catalog } = useCodingAgentProvidersQuery({
+    enabled: isPlatformAdmin,
+  });
+
+  const codingAgents = isPlatformAdmin
+    ? (catalog?.providers ?? NO_CODING_AGENTS)
+    : NO_CODING_AGENTS;
+
+  return useMemo(() => {
+    // With no native provider the API returns the setup catalog.
+    const groups = groupModelsByProvider(
+      models?.providers.length ||
+        models?.currentProviderId ||
+        !codingAgents.length
+        ? (models?.models ?? [])
+        : []
+    );
+
+    const nakamaOptions: ModelOption[] = groups.flatMap((group) =>
       group.models.map((model) => ({
         label:
           groups.length > 1
@@ -190,15 +221,32 @@ function useModelOptions(): {
       }))
     );
 
+    const agentOptions: ModelOption[] = codingAgents.flatMap((provider) => {
+      const {
+        providerId,
+        providerLabel,
+        models: enabled,
+      } = codingAgentModelGroup(provider);
+
+      return enabled.map((model) => ({
+        codingAgent: { agent: provider.agent, modelId: model.id },
+        label: `${model.name} · ${providerLabel}`,
+        model,
+        providerLabel,
+        value: encodeModelSelection(providerId, model.id),
+      }));
+    });
+
     return {
-      options,
+      options: [...nakamaOptions, ...agentOptions],
+      requiresAgentChoice: !nakamaOptions.length && agentOptions.length > 0,
       profileModel: effectiveProfileModelSelection(
         profileModel,
         groups,
         models?.currentProviderId
       ),
     };
-  }, [models, profileModel]);
+  }, [codingAgents, models, profileModel]);
 }
 
 /** Picks the new session's model. */
@@ -326,28 +374,34 @@ export function CodeModeNewSession() {
   const [previewUrl, setPreviewUrl] = useState("");
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { options: modelOptions, profileModel } = useModelOptions();
+
+  const {
+    options: modelOptions,
+    profileModel,
+    requiresAgentChoice,
+  } = useModelOptions();
+
   const [pickedModel, setPickedModel] = useState<string | null>(null);
 
   // The pick, while it is still configured. With none, the session runs on
   // the profile's model, as an agent chat does, so none is sent.
-  const model =
-    modelOptions.find((option) => option.value === pickedModel)?.value ?? null;
+  const picked = modelOptions.find((option) => option.value === pickedModel);
+  const model = picked?.value ?? null;
+
+  const lostAgentPick =
+    !picked && Boolean(pickedModel?.startsWith(CODING_AGENT_PROVIDER_PREFIX));
 
   const start = useMutation({
     mutationFn: async ({
-      model: sessionModel,
+      selection,
       projectPath,
     }: {
-      model: string | null;
+      selection?: CodeAgentSelection | string;
       projectPath: string;
       task: string;
       previewUrl?: string;
     }) => {
-      const session = await client.createCodeSession(
-        projectPath,
-        sessionModel ?? undefined
-      );
+      const session = await client.createCodeSession(projectPath, selection);
 
       return { projectPath, session };
     },
@@ -361,12 +415,16 @@ export function CodeModeNewSession() {
     },
   });
 
-  const canStart = Boolean(active && task.trim()) && !start.isPending;
+  const canStart =
+    Boolean(active && task.trim()) &&
+    !start.isPending &&
+    !lostAgentPick &&
+    (!requiresAgentChoice || Boolean(picked));
 
   const submit = () => {
     if (active && canStart) {
       start.mutate({
-        model,
+        selection: picked?.codingAgent ?? picked?.value,
         projectPath: active.absolutePath,
         previewUrl: canPreview ? previewUrl.trim() : undefined,
         task: task.trim(),
@@ -420,9 +478,9 @@ export function CodeModeNewSession() {
             <ModelPicker
               onChange={setPickedModel}
               options={modelOptions}
-              value={model ?? profileModel}
+              value={lostAgentPick ? null : (model ?? profileModel)}
             />
-            <PermissionPicker />
+            {picked?.codingAgent ? null : <PermissionPicker />}
             <button
               aria-label="Start session"
               className="ml-auto flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground disabled:opacity-50"
@@ -448,6 +506,11 @@ export function CodeModeNewSession() {
             />
           </label>
         )}
+        {lostAgentPick ? (
+          <p className="mt-2 text-destructive text-sm" role="alert">
+            This agent or model is no longer available. Pick a model again.
+          </p>
+        ) : null}
         {start.isError ? (
           <p className="mt-2 text-destructive text-sm" role="alert">
             {formatError(start.error)}

@@ -1,5 +1,6 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import type {
+  CodingAgentProviderSummary,
   GithubAccountResponse,
   ProviderInstanceSummary,
 } from "@nakama/core/contract";
@@ -15,6 +16,7 @@ import {
 } from "@/context/auth-context-shared";
 import { ThemeProvider } from "@/context/theme-context";
 import { client } from "@/lib/client";
+import { queryKeys } from "@/lib/query-keys";
 
 const cleanups: Array<() => Promise<void>> = [];
 
@@ -47,9 +49,23 @@ const DEEPSEEK: ProviderInstanceSummary = {
   type: "deepseek",
 };
 
+const CODEX: CodingAgentProviderSummary = {
+  acpAgent: { args: [], command: "codex" },
+  agent: "codex",
+  createdAt: "2026-12-01T00:00:00Z",
+  enabledModelIds: ["gpt-x"],
+  label: "Codex",
+  modelEfforts: {},
+  models: [{ efforts: [], id: "gpt-x", name: "GPT X" }],
+};
+
 async function renderSettings(
   account: GithubAccountResponse,
-  providers: ProviderInstanceSummary[] = [DEEPSEEK]
+  providers: ProviderInstanceSummary[] = [DEEPSEEK],
+  {
+    isPlatformAdmin = false,
+    cached = false,
+  }: { isPlatformAdmin?: boolean; cached?: boolean } = {}
 ) {
   const accountSpy = spyOn(client, "getGithubAccount").mockResolvedValue(
     account
@@ -68,6 +84,24 @@ async function renderSettings(
     providers: [],
   });
 
+  const catalog: Awaited<ReturnType<typeof client.listCodingAgentProviders>> = {
+    installedAgents: ["claude", "codex"],
+    providers: [CODEX],
+  };
+
+  const codingAgentsSpy = spyOn(
+    client,
+    "listCodingAgentProviders"
+  ).mockResolvedValue(catalog);
+
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  if (cached) {
+    queryClient.setQueryData(queryKeys.codingAgentProviders, catalog);
+  }
+
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -76,6 +110,7 @@ async function renderSettings(
     accountSpy.mockRestore();
     providersSpy.mockRestore();
     modelsSpy.mockRestore();
+    codingAgentsSpy.mockRestore();
 
     await act(async () => root.unmount());
     container.remove();
@@ -83,15 +118,15 @@ async function renderSettings(
 
   await act(async () => {
     root.render(
-      <QueryClientProvider
-        client={
-          new QueryClient({ defaultOptions: { queries: { retry: false } } })
-        }
-      >
+      <QueryClientProvider client={queryClient}>
         <AuthContext.Provider
           value={
             /* SAFETY: The Add provider form reads only isAuthenticated before a submit. */
-            { isAuthenticated: false } as AuthContextValue
+            {
+              activeOrg: { role: "admin" },
+              isAuthenticated: false,
+              user: { isPlatformAdmin },
+            } as AuthContextValue
           }
         >
           <AppContext.Provider
@@ -113,7 +148,7 @@ async function renderSettings(
     );
   });
 
-  return { accountSpy, container };
+  return { accountSpy, codingAgentsSpy, container };
 }
 
 function githubRow(container: HTMLElement) {
@@ -186,4 +221,76 @@ test("a provider row's menu opens the remove dialog", async () => {
   await act(async () => remove.click());
 
   await waitFor(() => document.querySelector('[role="dialog"]'));
+});
+
+test("a platform admin manages coding agents in one line each and can add one", async () => {
+  const { container } = await renderSettings(
+    { login: "acme-dev", status: "ready" },
+    [DEEPSEEK],
+    { isPlatformAdmin: true }
+  );
+
+  const menuButton = await waitFor(() =>
+    container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Codex actions"]'
+    )
+  );
+
+  expect(container.querySelector("tr")).toBeNull();
+
+  await act(async () => menuButton.click());
+
+  await waitFor(() =>
+    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+      (item) => item.textContent?.trim() === "Remove"
+    )
+  );
+
+  await act(async () => {
+    document.dispatchEvent(
+      new KeyboardEvent("keydown", { bubbles: true, key: "Escape" })
+    );
+  });
+
+  const addButton = await waitFor(() =>
+    container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Add provider"]'
+    )
+  );
+
+  await act(async () => addButton.click());
+
+  const trigger = await waitFor(() =>
+    document.body.querySelector<HTMLButtonElement>(
+      '[aria-label="Select provider"]'
+    )
+  );
+
+  await act(async () => trigger.click());
+
+  const offered = await waitFor(() => {
+    const items = [
+      ...document.body.querySelectorAll<HTMLElement>("[cmdk-item]"),
+    ].map((item) => item.textContent);
+
+    return items.length > 0 ? items : null;
+  });
+
+  expect(offered).toContain("Claude Code");
+  expect(offered).not.toContain("Codex");
+});
+
+test("coding agents stay hidden from an admin who is not a platform admin", async () => {
+  const { codingAgentsSpy, container } = await renderSettings(
+    { login: "acme-dev", status: "ready" },
+    [DEEPSEEK],
+    { cached: true }
+  );
+
+  await waitFor(() =>
+    container.querySelector('button[aria-label="DeepSeek actions"]')
+  );
+
+  expect(codingAgentsSpy).not.toHaveBeenCalled();
+  expect(container.textContent).not.toContain("Codex");
 });

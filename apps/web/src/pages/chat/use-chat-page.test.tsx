@@ -309,6 +309,12 @@ async function renderChatPage({
   textOnlyModel?: boolean;
   messagesFor: (id: string) => {
     channel: AgentChannel;
+    codingAgent?: {
+      agent: "claude" | "codex" | "opencode";
+      effort?: string;
+      modelId: string;
+    } | null;
+    codingAgentContextReset?: boolean;
     messages: ChatMessage[];
   };
 }) {
@@ -3521,3 +3527,169 @@ test.each([
     }
   }
 );
+
+test("switching to a coding agent drops the native chat's Plan setting", async () => {
+  const sessions = createRetrySessions();
+
+  const chat = await renderChatPage({
+    initialEntry: "/chat/default/native",
+    messagesFor: (id) => ({
+      channel: "code",
+      codingAgent: id === "native" ? null : { agent: "codex", modelId: "x" },
+      messages: [],
+    }),
+  });
+
+  try {
+    await act(async () => chat.page.setPlanMode(true));
+    await chat.navigate("/chat/default/coding");
+    expect(chat.page.planMode).toBe(false);
+    await act(async () => {
+      await chat.page.sendMessage("fix bug");
+    });
+    expect(sessions.sent).toEqual(["coding"]);
+    expect(sessions.planModes).toEqual([undefined]);
+  } finally {
+    await chat.restore();
+    sessions.restore();
+  }
+});
+
+test("a failed turn leaves a coding agent's reset notice visible", async () => {
+  const sessions = createRetrySessions();
+
+  const chat = await renderChatPage({
+    initialEntry: "/chat/default/source",
+    messagesFor: () => ({
+      channel: "code",
+      codingAgent: { agent: "codex", modelId: "x" },
+      codingAgentContextReset: true,
+      messages: [],
+    }),
+  });
+
+  try {
+    const session = chat.page.session;
+
+    if (!session) {
+      throw new Error("Missing session");
+    }
+
+    const send = spyOn(session, "sendStream").mockRejectedValueOnce(
+      new Error("Sign in")
+    );
+
+    await act(async () => {
+      await chat.page.sendMessage("follow up");
+    });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(chat.page.codingAgentContextReset).toBe(true);
+  } finally {
+    await chat.restore();
+    sessions.restore();
+  }
+});
+
+test("reloading after a reconnected turn keeps the agent's context notice", async () => {
+  const subscribe = spyOn(client, "subscribeSessionStream").mockResolvedValue({
+    reconnected: true,
+    reply: "done",
+  });
+
+  let reads = 0;
+
+  const chat = await renderChatPage({
+    activeTurn: true,
+    initialEntry: "/chat/default/source",
+    messagesFor: () => ({
+      channel: "code",
+      codingAgent: { agent: "codex", modelId: "x" },
+      codingAgentContextReset: ++reads > 1,
+      messages: [],
+    }),
+  });
+
+  try {
+    await flush();
+    expect(subscribe).toHaveBeenCalledTimes(1);
+    expect(chat.page.codingAgentContextReset).toBe(true);
+  } finally {
+    await chat.restore();
+    subscribe.mockRestore();
+  }
+});
+
+test("a Code chat on a coding agent keeps its agent and model, with no model change and no profile agent", async () => {
+  const acpSettings = spyOn(client, "getSessionAcpSettings");
+
+  const subscribe = spyOn(client, "subscribeSessionStream").mockImplementation(
+    (_id, _handlers, options) =>
+      new Promise((_resolve, reject) => {
+        options?.signal?.addEventListener("abort", () =>
+          reject(new DOMException("Aborted", "AbortError"))
+        );
+      })
+  );
+
+  const stopTurn = spyOn(client, "stopSessionTurn").mockResolvedValue();
+
+  const chat = await renderChatPage({
+    activeTurn: true,
+    initialEntry: "/chat/default/source",
+    messagesFor: () => ({
+      channel: "code",
+      codingAgent: { agent: "codex", effort: "high", modelId: "gpt-x" },
+      codingAgentContextReset: true,
+      messages: [],
+    }),
+  });
+
+  try {
+    await flush();
+
+    expect(chat.page.sessionCodingAgent).toEqual({
+      agent: "codex",
+      effort: "high",
+      modelId: "gpt-x",
+    });
+    expect(chat.page.codingAgentContextReset).toBe(true);
+    expect(
+      chat.page.providerModelGroups.map((group) => [
+        group.providerLabel,
+        group.models.map((model) => model.id),
+      ])
+    ).toEqual([["Codex", ["gpt-x"]]]);
+    expect(acpSettings).not.toHaveBeenCalled();
+
+    expect(subscribe).toHaveBeenCalledTimes(1);
+    expect(chat.page.canStop).toBe(true);
+  } finally {
+    await act(async () => chat.page.stopStreaming());
+    await chat.restore();
+    acpSettings.mockRestore();
+    subscribe.mockRestore();
+    stopTurn.mockRestore();
+  }
+});
+
+test("Retry of a Code chat's first reply never opens a web chat", async () => {
+  const sessions = createRetrySessions();
+
+  const chat = await renderChatPage({
+    initialEntry: "/chat/default/source",
+    messagesFor: () => ({ channel: "code", messages: RETRY_MESSAGES }),
+  });
+
+  try {
+    await act(async () =>
+      chat.page.handleTryAgainMessage(replyAt(chat.page, 1))
+    );
+
+    expect(sessions.createSession).not.toHaveBeenCalled();
+    expect(sessions.sent).toEqual([]);
+    expect(chat.page.error).not.toBeNull();
+  } finally {
+    await chat.restore();
+    sessions.restore();
+  }
+});

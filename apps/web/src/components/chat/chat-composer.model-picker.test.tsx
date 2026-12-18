@@ -47,10 +47,12 @@ function findByText(selector: string, text: string) {
 }
 
 async function openPicker({
+  codingAgent,
   isPlatformAdmin,
   onModelChange = () => undefined,
   onThinkingEffortChange,
 }: {
+  codingAgent?: import("@nakama/core/contract").CodeAgentSelection;
   isPlatformAdmin: boolean;
   onModelChange?: (selection: string) => void;
   onThinkingEffortChange: (effort: string) => void;
@@ -74,6 +76,7 @@ async function openPicker({
                 busy={false}
                 canStop={false}
                 chatStatus="ready"
+                codingAgent={codingAgent}
                 currentModelSelection={null}
                 error={null}
                 onModelChange={onModelChange}
@@ -112,6 +115,10 @@ async function openPicker({
     );
   });
 
+  if (codingAgent) {
+    return;
+  }
+
   await act(async () =>
     container
       .querySelector<HTMLElement>(
@@ -121,6 +128,26 @@ async function openPicker({
   );
   await waitFor(() => Boolean(findByText('[role="option"]', "Sonnet 5.5")));
 }
+
+test("a coding agent shows its locked selection without the model picker", async () => {
+  await openPicker({
+    codingAgent: { agent: "codex", modelId: "gpt-x", effort: "high" },
+    isPlatformAdmin: true,
+    onThinkingEffortChange: () => undefined,
+  });
+
+  const bar = document.querySelector(
+    '[role="toolbar"][aria-label="Composer options"]'
+  );
+
+  for (const part of ["Codex", "gpt-x", "high"]) {
+    expect(bar?.textContent).toContain(part);
+  }
+
+  expect(
+    bar?.querySelector('button[aria-label="Select model and effort"]')
+  ).toBeNull();
+});
 
 test("the Effort submenu sets the thinking effort", async () => {
   const onThinkingEffortChange = mock((_effort: string) => undefined);

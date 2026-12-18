@@ -6,6 +6,10 @@ import type {
   ProviderModelOption,
   SkillSummary,
 } from "@nakama/core/contract";
+import {
+  CODING_AGENT_LABELS,
+  type CodeAgentSelection,
+} from "@nakama/core/contract";
 import { MAX_IMAGE_BYTES } from "@nakama/core/message-content";
 import { Button } from "@nakama/ui/button";
 import {
@@ -197,6 +201,7 @@ interface ChatComposerMinimalProps extends ChatComposerBaseProps {
 
 interface ChatComposerFullProps extends ChatComposerBaseProps {
   availableSkills?: SkillSummary[];
+  codingAgent?: CodeAgentSelection | null;
   contextUsage?: ChatContextUsage | null;
   currentModelSelection: string | null;
   headerNotice?: ReactNode;
@@ -2000,7 +2005,20 @@ function ChatComposerFullFooter({
       >
         <ChatAttachmentButton disabled={disabled} />
 
-        {props.providerConfigured ? (
+        {props.codingAgent ? (
+          <span
+            className="min-w-0 truncate px-2 font-medium text-[13px]"
+            title="Start a new session to change the agent, model or effort."
+          >
+            {[
+              CODING_AGENT_LABELS[props.codingAgent.agent],
+              props.codingAgent.modelId,
+              props.codingAgent.effort,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </span>
+        ) : props.providerConfigured ? (
           <ChatModelPicker busy={busy} disabled={disabled} props={props} />
         ) : (
           <span className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-amber-500/10 px-3 font-medium text-amber-800 text-sm dark:text-amber-200">

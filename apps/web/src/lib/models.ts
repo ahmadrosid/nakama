@@ -1,4 +1,5 @@
 import type {
+  CodingAgentProviderSummary,
   ConfigureProviderRequest,
   CreateProviderRequest,
   OllamaHostMode,
@@ -692,6 +693,32 @@ export function extractModelId(
   }
 
   return decodeModelSelection(value)?.modelId ?? value;
+}
+
+export const CODING_AGENT_PROVIDER_PREFIX = "coding-agent:";
+
+/** The model list follows the order saved in AI providers. */
+export function codingAgentModelGroup(provider: CodingAgentProviderSummary) {
+  const providerId = CODING_AGENT_PROVIDER_PREFIX + provider.agent;
+  const byId = new Map(provider.models.map((model) => [model.id, model]));
+
+  const models = provider.enabledModelIds.flatMap((id) => {
+    const model = byId.get(id);
+
+    return model
+      ? [
+          {
+            id,
+            name: model.name,
+            provider: "acp" as const,
+            providerId,
+            providerLabel: provider.label,
+          },
+        ]
+      : [];
+  });
+
+  return { models, providerId, providerLabel: provider.label };
 }
 
 export function groupModelsByProvider(models: ProviderModelOption[]): Array<{
