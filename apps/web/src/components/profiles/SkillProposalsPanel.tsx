@@ -14,7 +14,7 @@ import { toast } from "@nakama/ui/toast";
 import { useState } from "react";
 import {
   ProposalReviewFooter,
-  proposalsPanelStatus,
+  ProposalsPanelStatus,
 } from "@/components/settings/OrgMemoryProposalsPanel";
 import { useProfilesQuery } from "@/hooks/use-app-queries";
 import { useOrgMembers } from "@/hooks/use-org-members";
@@ -293,15 +293,14 @@ export function SkillProposalsPanel({
   const proposals = data?.proposals ?? [];
   const members = membersData?.members ?? [];
 
-  const status = proposalsPanelStatus({
-    emptyText: "No pending skill proposals.",
-    error,
-    isEmpty: proposals.length === 0,
-    isLoading,
-  });
-
-  if (status) {
-    return status;
+  if (isLoading || error || proposals.length === 0) {
+    return (
+      <ProposalsPanelStatus
+        emptyText="No pending skill proposals."
+        error={error}
+        isLoading={isLoading}
+      />
+    );
   }
 
   return (
