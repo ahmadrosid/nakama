@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { z } from "@hono/zod-openapi";
 import {
   builtinTools,
   type JsonSchema,
@@ -7,7 +9,6 @@ import {
   type PluginExecutionActor,
   type ToolContext,
   type ToolDefinition,
-  type UserConfig,
 } from "@nakama/core";
 import {
   isEmailConfigComplete,
@@ -18,13 +19,11 @@ import { emailTool } from "@nakama/core/tools/email";
 import { BROWSER_TOOL_IDS } from "@nakama/core/tools/protected";
 import { loadWebSearchConfig } from "@nakama/core/web-search-config";
 import type { DatabaseAdapter, StoredToolRecord } from "@nakama/db";
-import { type BashInput, bashTool, runBash } from "../tools/bash";
+import { bashTool, isDesktopCodeMode } from "../tools/bash";
 import { createBrowserTools } from "../tools/browser-tools";
 import { isCloudBrowserRuntime } from "./agent-browser-service";
-import { enrichCodingAgentBashInput } from "./coding-agent-bash-env";
 import { getCustomToolHandler } from "./custom-tool-handlers";
 import type { CustomToolRecord } from "./custom-tool-shared";
-import type { OrgService } from "./org-service";
 import type { PluginService } from "./plugin-service";
 import { actorMayInvoke, PluginHostError } from "./plugin-service";
 
@@ -40,12 +39,10 @@ export type ServerToolOverrides = {
 };
 
 export type ResolveStoredToolsOptions = {
-  orgService?: OrgService;
   actorRole?: PluginActorRole;
   pluginService?: PluginService | null;
   serverTools?: ServerToolOverrides;
   sharedContext?: ToolContext;
-  userConfig?: UserConfig | null;
 };
 
 const BROWSER_TOOL_NAMES = new Set(Object.keys(BROWSER_TOOL_IDS));
@@ -116,12 +113,7 @@ export async function resolveToolsFromStorage(
     ].map((tool) => [tool.name, tool])
   );
 
-  const serverTools = buildServerTools(
-    db,
-    options.userConfig,
-    options.serverTools,
-    options.orgService
-  );
+  const serverTools = buildServerTools(options.serverTools);
 
   const resolved: ToolDefinition[] = [];
   const pluginTools: ToolDefinition[] = [];
@@ -198,16 +190,9 @@ async function resolveStoredTool(
 }
 
 function buildServerTools(
-  db?: DatabaseAdapter,
-  userConfig?: UserConfig | null,
-  overrides: ServerToolOverrides = {},
-  orgService?: OrgService
+  overrides: ServerToolOverrides = {}
 ): Map<string, ToolDefinition> {
-  const bash = db
-    ? createCodingAgentAwareBashTool(db, userConfig, orgService)
-    : bashTool;
-
-  const map = new Map<string, ToolDefinition>([[bash.name, bash]]);
+  const map = new Map<string, ToolDefinition>([[bashTool.name, bashTool]]);
 
   if (overrides.subAgent) {
     map.set(overrides.subAgent.name, overrides.subAgent);
@@ -234,26 +219,142 @@ function buildServerTools(
   return map;
 }
 
-function createCodingAgentAwareBashTool(
-  db: DatabaseAdapter,
-  userConfig?: UserConfig | null,
-  orgService?: OrgService
-): ToolDefinition<BashInput> {
-  return {
-    ...bashTool,
-    run: async (input, context: ToolContext) => {
-      const enriched = await enrichCodingAgentBashInput(
-        db,
-        input,
-        context,
-        userConfig,
-        orgService
-      );
+const CODE_SESSION_BUILTIN_TOOLS = new Set([
+  "read_file",
+  "write_file",
+  "edit_file",
+  "delete_file",
+  "search_files",
+]);
 
-      return runBash(enriched, context);
-    },
-  };
+// Code mode chats always get the same tools, whatever the profile holds.
+export function resolveCodeSessionTools(): ToolDefinition[] {
+  return [
+    ...builtinTools.filter((tool) => CODE_SESSION_BUILTIN_TOOLS.has(tool.name)),
+    ...(isDesktopCodeMode() &&
+    process.connected &&
+    process.env.NAKAMA_DESKTOP_PRIVATE_BROWSER === "1"
+      ? [codeBrowserTool]
+      : []),
+    bashTool,
+  ];
 }
+
+const browserCommand = z.object({
+  action: z.enum(["snapshot", "click", "type"]),
+  ref: z
+    .string()
+    .regex(/^@?e\d{1,6}$/)
+    .optional(),
+  text: z.string().max(1024).optional(),
+  x: z.number().min(0).max(4096).optional(),
+  y: z.number().min(0).max(4096).optional(),
+});
+
+const browserResponse = z.object({
+  error: z.string().optional(),
+  id: z.string(),
+  result: z.string().optional(),
+  type: z.literal("code-browser-result"),
+});
+
+const codeBrowserTool: ToolDefinition = {
+  description:
+    "Use the open Desktop Browser panel for this Code session. Snapshot reads the page. Click uses a ref from the latest snapshot, such as @e3, and type enters text into the focused field. The person can take manual control at any time.",
+  name: "code_browser",
+  parameters: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      action: { type: "string", enum: ["snapshot", "click", "type"] },
+      ref: { type: "string" },
+      text: { type: "string" },
+      x: { type: "number" },
+      y: { type: "number" },
+    },
+    required: ["action"],
+  },
+  run(input, context) {
+    if (
+      context.channel !== "code" ||
+      !context.sessionId ||
+      !process.send ||
+      !process.connected ||
+      context.signal?.aborted
+    ) {
+      return Promise.reject(new Error("The Desktop browser is unavailable."));
+    }
+
+    const id = randomUUID();
+    const sessionId = context.sessionId;
+    const fields = browserCommand.parse(input);
+
+    return new Promise<string>((resolve, reject) => {
+      const cleanup = () => {
+        clearTimeout(timeout);
+        process.off("message", onMessage);
+        process.off("disconnect", onAbort);
+        context.signal?.removeEventListener("abort", onAbort);
+      };
+
+      const onAbort = () => {
+        cleanup();
+        reject(new Error("The browser command was cancelled."));
+      };
+
+      const onMessage = (message: z.input<typeof browserResponse>) => {
+        const parsed = browserResponse.safeParse(message);
+
+        if (!parsed.success || parsed.data.id !== id) {
+          return;
+        }
+
+        cleanup();
+        const { error, result } = parsed.data;
+
+        if (result === undefined) {
+          reject(new Error(error ?? "The browser command failed."));
+        } else {
+          resolve(result);
+        }
+      };
+
+      // Longer than Electron's worst case: a frame capture, then a command.
+      const timeout = setTimeout(() => {
+        cleanup();
+        reject(new Error("The browser did not respond in time."));
+      }, 30_000);
+
+      process.on("message", onMessage);
+      process.once("disconnect", onAbort);
+      context.signal?.addEventListener("abort", onAbort, { once: true });
+
+      try {
+        process.send?.(
+          {
+            action: fields.action,
+            id,
+            ref: fields.ref,
+            sessionId,
+            text: fields.text,
+            type: "code-browser-command",
+            x: fields.x,
+            y: fields.y,
+          },
+          (error) => {
+            if (error) {
+              cleanup();
+              reject(error);
+            }
+          }
+        );
+      } catch (error) {
+        cleanup();
+        reject(error);
+      }
+    });
+  },
+};
 
 async function loadPluginTool(
   record: StoredToolRecord,

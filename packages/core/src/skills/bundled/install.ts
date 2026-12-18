@@ -1,6 +1,7 @@
 import { access, copyFile, mkdir, readdir, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import { writePrivateTextFileIfMissing, writeTextFile } from "../../fs";
+import { RETIRED_BUNDLED_SKILL_NAMES } from "../bundled-names";
 import { getGlobalSkillsDir, SKILL_FILE_NAME } from "../paths";
 import {
   BUNDLED_SKILL_NAMES,
@@ -11,11 +12,8 @@ import {
 /** Bundled skills whose installed SKILL.md must be overwritten on startup (content drift). */
 const FORCE_REFRESH_BUNDLED_SKILL_NAMES = new Set<string>([
   "manage-skills",
-  "coding-agent",
   "composio-integrations",
   "create-plugin",
-  "coding-backend-codex",
-  "coding-backend-cursor",
   "agent-browser",
   "artifact-design",
   "slide-deck-design",
@@ -25,7 +23,6 @@ const FORCE_REFRESH_BUNDLED_SKILL_NAMES = new Set<string>([
 ]);
 
 const RENAMED_BUNDLED_SKILL_DIRS = [
-  ["coding-delegation", "coding-agent"],
   ["save-artifact", "artifact-design"],
 ] as const;
 
@@ -96,6 +93,10 @@ export async function ensureBundledSkillFiles(): Promise<string[]> {
   const refreshed = await migrateRenamedBundledSkillDirectories();
   const skillsRoot = getGlobalSkillsDir();
   await mkdir(skillsRoot, { recursive: true });
+
+  for (const name of RETIRED_BUNDLED_SKILL_NAMES) {
+    await rm(path.join(skillsRoot, name), { force: true, recursive: true });
+  }
 
   for (const name of BUNDLED_SKILL_NAMES) {
     const directory = `${skillsRoot}/${name}`;

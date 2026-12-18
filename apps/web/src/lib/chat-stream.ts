@@ -743,10 +743,12 @@ export function buildStreamHandlers(
   setMessages: Dispatch<SetStateAction<ChatListItem[]>>,
   options: {
     onTodosUpdated?: (todos: AgentTodo[]) => void;
+    onPlanUpdated?: (plan: string) => void;
     onQuestionnaireUpdated?: (questionnaire: AgentQuestionnaire | null) => void;
     onContextUsage?: (usage: ChatContextUsage) => void;
     /** Gets the reply the server sends with its done event. */
     onDone?: (reply: string) => void;
+    onError?: StreamHandlers["onError"];
     /** Runs for every ended tool, also when the turn is detached. */
     onToolEnd?: StreamHandlers["onToolEnd"];
   } = {}
@@ -781,6 +783,8 @@ export function buildStreamHandlers(
     },
     onContextUsage: options.onContextUsage,
     onDone: options.onDone,
+    onError: options.onError,
+    onPlanUpdated: options.onPlanUpdated,
     onQuestionnaireUpdated: options.onQuestionnaireUpdated,
     onSubAgentActivity: (event) => {
       setMessages((current) =>
@@ -935,6 +939,7 @@ type OutgoingMessageOptions = {
     mediaType: string;
     description?: string | null;
   }>;
+  promptId?: string;
   questionnaireAnswers?: AgentQuestionAnswer[];
 };
 
@@ -953,6 +958,7 @@ function buildOutgoingUserMessage(
         ? options.imageAttachments
         : undefined,
     images: images.length > 0 ? images : undefined,
+    promptId: options.promptId,
     questionnaireAnswers:
       options.questionnaireAnswers && options.questionnaireAnswers.length > 0
         ? options.questionnaireAnswers
@@ -983,6 +989,16 @@ export function appendOutgoingMessages(
     ...current,
     buildOutgoingUserMessage(text, images, documents, options),
     buildStreamingAssistantMessage(options.thinkingEnabled),
+  ]);
+}
+
+export function appendStreamingAssistantMessage(
+  setMessages: Dispatch<SetStateAction<ChatListItem[]>>,
+  thinkingEnabled = false
+): void {
+  setMessages((current) => [
+    ...current,
+    buildStreamingAssistantMessage(thinkingEnabled),
   ]);
 }
 

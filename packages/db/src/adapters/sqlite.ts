@@ -332,11 +332,8 @@ interface LlmUsageDailyStatsRow {
 interface WorkspaceSettingsRow {
   audit_retention_days: number;
   automation_worker_poll_interval_ms: number;
-  coding_agent_harnesses: string;
-  coding_agent_provider_passthrough: number | null;
   id: string;
   image_model: string | null;
-  selected_coding_agent_harness: string | null;
   transcription_model: string | null;
   updated_at: string;
   video_model: string | null;
@@ -1445,6 +1442,7 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
         "attachments",
         "profile_change_events",
         "profile_skill_usage",
+        "regression_cases",
         "skill_proposals",
         "skill_suggestions",
       ]) {
@@ -1453,6 +1451,21 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
           profileId
         );
       }
+
+      // Rows an older move left in another org are stale: drop them so they cannot come back.
+      for (const table of ["artifacts", "file_pins"]) {
+        db.query(
+          `DELETE FROM ${table} WHERE profile_id = ? AND org_id <> ?`
+        ).run(profileId, sourceOrgId);
+        db.query(`UPDATE ${table} SET org_id = ? WHERE profile_id = ?`).run(
+          targetOrgId,
+          profileId
+        );
+      }
+
+      db.query(
+        "UPDATE regression_case_runs SET org_id = ? WHERE case_id IN (SELECT id FROM regression_cases WHERE profile_id = ?)"
+      ).run(targetOrgId, profileId);
 
       db.query(
         "UPDATE attachments SET storage_path = ? || substr(storage_path, length(?) + 1) WHERE profile_id = ? AND substr(storage_path, 1, length(?)) = ?"
@@ -1688,6 +1701,15 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
     "UPDATE sessions SET agent_questionnaire = ? WHERE id = ? AND app_user_id IS NULL"
   );
 
+  const getSessionPlanStmt = db.prepare<
+    { agent_plan: string | null },
+    SQLQueryBindings[]
+  >("SELECT agent_plan FROM sessions WHERE id = ? AND app_user_id IS NULL");
+
+  const updateSessionPlanStmt = db.prepare(
+    "UPDATE sessions SET agent_plan = ? WHERE id = ? AND app_user_id IS NULL"
+  );
+
   const listMessagesForSessionStmt = db.prepare<
     SessionMessageRow,
     SQLQueryBindings[]
@@ -1834,9 +1856,10 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
       FROM sessions s
       LEFT JOIN session_user_order o ON o.session_id = s.id AND o.user_id = ?12
       LEFT JOIN session_messages m ON m.session_id = s.id
-      WHERE s.profile_id = ?1
+      WHERE s.profile_id IN (SELECT value FROM json_each(?1))
         AND s.channel IN (SELECT value FROM json_each(?2))
         AND (?8 IS NULL OR s.id = ?8)
+        AND (?13 IS NULL OR s.coding_workspace_root = ?13)
         AND (
           ?10 IS NULL
           OR s.user_id = ?10
@@ -2424,22 +2447,16 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
       transcription_model,
       image_model,
       video_model,
-      coding_agent_harnesses,
-      selected_coding_agent_harness,
-      coding_agent_provider_passthrough,
       automation_worker_poll_interval_ms,
       audit_retention_days,
       updated_at
     )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       vision_model = excluded.vision_model,
       transcription_model = excluded.transcription_model,
       image_model = excluded.image_model,
       video_model = excluded.video_model,
-      coding_agent_harnesses = excluded.coding_agent_harnesses,
-      selected_coding_agent_harness = excluded.selected_coding_agent_harness,
-      coding_agent_provider_passthrough = excluded.coding_agent_provider_passthrough,
       automation_worker_poll_interval_ms = excluded.automation_worker_poll_interval_ms,
       audit_retention_days = excluded.audit_retention_days,
       updated_at = excluded.updated_at
@@ -4889,6 +4906,53 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
     }
   );
 
+  /** Writes the plugin row when its revision matches; false when it is stale. Runs inside the caller's transaction. */
+  function writeOrgPluginState(
+    input: CompareAndSetOrgPluginStateInput
+  ): boolean {
+    const existing = getOrgPluginStmt.get(input.orgId, input.pluginId);
+
+    if (existing) {
+      if (existing.revision !== input.expectedRevision) {
+        return false;
+      }
+
+      const updated = updateOrgPluginCasStmt.run(
+        input.selectedVersion,
+        input.databaseGeneration,
+        input.lifecycleState,
+        input.pendingOperation ?? null,
+        input.lastLifecycleError ?? null,
+        input.now,
+        input.orgId,
+        input.pluginId,
+        input.expectedRevision
+      );
+
+      if (updated.changes === 0) {
+        return false;
+      }
+    } else {
+      if (input.expectedRevision !== 0) {
+        return false;
+      }
+
+      insertOrgPluginStmt.run(
+        input.orgId,
+        input.pluginId,
+        input.selectedVersion,
+        input.databaseGeneration,
+        input.lifecycleState,
+        input.pendingOperation ?? null,
+        input.lastLifecycleError ?? null,
+        input.now,
+        input.now
+      );
+    }
+
+    return true;
+  }
+
   const publishOrgPluginReleaseTx = db.transaction(
     (input: PublishOrgPluginReleaseInput): PluginPublishResult => {
       const seenToolNames = new Set<string>();
@@ -4919,44 +4983,8 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
         }
       }
 
-      const existing = getOrgPluginStmt.get(input.orgId, input.pluginId);
-
-      if (existing) {
-        if (existing.revision !== input.expectedRevision) {
-          return { ok: false, reason: "stale_revision" };
-        }
-
-        const updated = updateOrgPluginCasStmt.run(
-          input.selectedVersion,
-          input.databaseGeneration,
-          input.lifecycleState,
-          input.pendingOperation ?? null,
-          input.lastLifecycleError ?? null,
-          input.now,
-          input.orgId,
-          input.pluginId,
-          input.expectedRevision
-        );
-
-        if (updated.changes === 0) {
-          return { ok: false, reason: "stale_revision" };
-        }
-      } else {
-        if (input.expectedRevision !== 0) {
-          return { ok: false, reason: "stale_revision" };
-        }
-
-        insertOrgPluginStmt.run(
-          input.orgId,
-          input.pluginId,
-          input.selectedVersion,
-          input.databaseGeneration,
-          input.lifecycleState,
-          input.pendingOperation ?? null,
-          input.lastLifecycleError ?? null,
-          input.now,
-          input.now
-        );
+      if (!writeOrgPluginState(input)) {
+        return { ok: false, reason: "stale_revision" };
       }
 
       const ownedSkills = listOwnedSkillIdsStmt.all(
@@ -5075,44 +5103,8 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
 
   const compareAndSetOrgPluginStateTx = db.transaction(
     (input: CompareAndSetOrgPluginStateInput): PluginPublishResult => {
-      const existing = getOrgPluginStmt.get(input.orgId, input.pluginId);
-
-      if (existing) {
-        if (existing.revision !== input.expectedRevision) {
-          return { ok: false, reason: "stale_revision" };
-        }
-
-        const updated = updateOrgPluginCasStmt.run(
-          input.selectedVersion,
-          input.databaseGeneration,
-          input.lifecycleState,
-          input.pendingOperation ?? null,
-          input.lastLifecycleError ?? null,
-          input.now,
-          input.orgId,
-          input.pluginId,
-          input.expectedRevision
-        );
-
-        if (updated.changes === 0) {
-          return { ok: false, reason: "stale_revision" };
-        }
-      } else {
-        if (input.expectedRevision !== 0) {
-          return { ok: false, reason: "stale_revision" };
-        }
-
-        insertOrgPluginStmt.run(
-          input.orgId,
-          input.pluginId,
-          input.selectedVersion,
-          input.databaseGeneration,
-          input.lifecycleState,
-          input.pendingOperation ?? null,
-          input.lastLifecycleError ?? null,
-          input.now,
-          input.now
-        );
+      if (!writeOrgPluginState(input)) {
+        return { ok: false, reason: "stale_revision" };
       }
 
       const saved = getOrgPluginStmt.get(input.orgId, input.pluginId);
@@ -6193,6 +6185,10 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
       return row ? toSessionRecord(row) : null;
     },
 
+    async getSessionPlan(sessionId) {
+      return getSessionPlanStmt.get(sessionId)?.agent_plan ?? null;
+    },
+
     async getSessionQuestionnaire(sessionId) {
       const row = getSessionQuestionnaireStmt.get(sessionId);
 
@@ -7001,13 +6997,20 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
       return listSessionStepsStmt.all(orgId, sessionId, afterId);
     },
 
-    async listSessionSummaries(profileId, channels, options = {}) {
-      const { after, limit, query, sessionId, sharedChannels, userId } =
-        options;
+    async listSessionSummaries(profileIds, channels, options = {}) {
+      const {
+        after,
+        codingWorkspaceRoot,
+        limit,
+        query,
+        sessionId,
+        sharedChannels,
+        userId,
+      } = options;
 
       return listSessionSummariesStmt
         .all(
-          profileId,
+          JSON.stringify(profileIds),
           JSON.stringify(channels),
           after ? Number(after.pinned) : null,
           after?.updatedAt ?? null,
@@ -7019,7 +7022,8 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
           query ? likeContains(query) : null,
           userId ?? null,
           JSON.stringify(sharedChannels ?? []),
-          userId ?? null
+          userId ?? null,
+          codingWorkspaceRoot ?? null
         )
         .map((row) => toSessionSummaryRecord(row));
     },
@@ -7540,6 +7544,10 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
       return result.changes > 0;
     },
 
+    async updateSessionPlan(sessionId, plan) {
+      return updateSessionPlanStmt.run(plan, sessionId).changes > 0;
+    },
+
     async updateSessionQuestionnaire(sessionId, questionnaire) {
       updateSessionQuestionnaireStmt.run(
         questionnaire ? JSON.stringify(questionnaire) : null,
@@ -7801,9 +7809,6 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
         record.transcriptionModel,
         record.imageModel,
         record.videoModel ?? null,
-        JSON.stringify(record.codingAgentHarnesses),
-        record.selectedCodingAgentHarness,
-        record.codingAgentProviderPassthrough === false ? 0 : 1,
         record.automationWorkerPollIntervalMs ?? 5 * 60 * 1000,
         record.auditRetentionDays ?? AUDIT_EVENT_RETENTION_DAYS,
         record.updatedAt
@@ -8410,121 +8415,13 @@ function toWorkspaceSettingsRecord(
   return {
     auditRetentionDays: row.audit_retention_days,
     automationWorkerPollIntervalMs: row.automation_worker_poll_interval_ms,
-    codingAgentHarnesses: parseCodingAgentHarnesses(row.coding_agent_harnesses),
-    codingAgentProviderPassthrough: row.coding_agent_provider_passthrough !== 0,
     id: row.id,
     imageModel: row.image_model?.trim() || null,
-    selectedCodingAgentHarness:
-      row.selected_coding_agent_harness?.trim() || null,
     transcriptionModel: row.transcription_model?.trim() || null,
     updatedAt: row.updated_at,
     videoModel: row.video_model?.trim() || null,
     visionModel: row.vision_model?.trim() || null,
   };
-}
-
-function parseCodingAgentHarnessProbeCache(
-  raw: JsonValue | undefined
-): StoredWorkspaceSettingsRecord["codingAgentHarnesses"][number]["probeCache"] {
-  if (!isJsonRecord(raw)) {
-    return null;
-  }
-
-  const checkedAt = isJsonString(raw.checkedAt) ? raw.checkedAt.trim() : "";
-
-  const nextStep = raw.nextStep;
-
-  if (!checkedAt) {
-    return null;
-  }
-
-  if (
-    nextStep !== null &&
-    nextStep !== "install" &&
-    nextStep !== "login" &&
-    nextStep !== "retry"
-  ) {
-    return null;
-  }
-
-  const normalizedNextStep = nextStep === "login" ? "retry" : nextStep;
-
-  return {
-    authenticated:
-      raw.authenticated === true || raw.authenticated === false
-        ? raw.authenticated
-        : null,
-    checkedAt,
-    nextStep: normalizedNextStep,
-    ready: raw.ready === true,
-    statusMessage: isJsonString(raw.statusMessage) ? raw.statusMessage : null,
-  };
-}
-
-function parseCodingAgentHarnesses(
-  raw: string | null | undefined
-): StoredWorkspaceSettingsRecord["codingAgentHarnesses"] {
-  if (!raw?.trim()) {
-    return [];
-  }
-
-  try {
-    const parsed: JsonValue = JSON.parse(raw);
-
-    if (!Array.isArray(parsed)) {
-      return [];
-    }
-
-    return parsed.flatMap((item) => {
-      if (!isJsonRecord(item)) {
-        return [];
-      }
-
-      const id = isJsonString(item.id) ? item.id.trim() : "";
-      const kind = isJsonString(item.kind) ? item.kind.trim() : "";
-      const name = isJsonString(item.name) ? item.name.trim() : "";
-
-      const command = isJsonString(item.command) ? item.command.trim() : "";
-
-      const args = Array.isArray(item.args)
-        ? item.args.filter(isJsonString)
-        : [];
-
-      if (!(id && name && command)) {
-        return [];
-      }
-
-      if (
-        kind !== "codex" &&
-        kind !== "claude_code" &&
-        kind !== "opencode" &&
-        kind !== "pi" &&
-        kind !== "cursor_agent"
-      ) {
-        return [];
-      }
-
-      const probeCache = parseCodingAgentHarnessProbeCache(item.probeCache);
-
-      const harness: StoredWorkspaceSettingsRecord["codingAgentHarnesses"][number] =
-        {
-          args,
-          command,
-          enabled: item.enabled !== false,
-          id,
-          kind,
-          name,
-        };
-
-      if (probeCache) {
-        harness.probeCache = probeCache;
-      }
-
-      return [harness];
-    });
-  } catch {
-    return [];
-  }
 }
 
 function toPasskeyRecord(row: PasskeyRow): StoredPasskeyRecord {

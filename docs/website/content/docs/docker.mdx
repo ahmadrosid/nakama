@@ -309,7 +309,6 @@ NAKAMA_BASH_SANDBOX_NETWORK=public
 What changes for profiles:
 
 - `/workspace` in the sandbox starts empty. It does not share files with `read_file`, `write_file`, or `edit_file`, which still use the profile workspace on the Nakama server.
-- `codingAgent` runs are refused. Use `NAKAMA_BASH_BACKEND=host` for the [coding agent](/coding-agent).
 - Custom tools (JavaScript and Python) are refused. So are tool modules and `scripts:` in profile skills, shared skills, and skills an org admin installed, even after an admin reviews the code. Only global skills, which ship with Nakama or which you install on the server, still run on the server.
 - The `<skill>_run_python` tool is not offered, because it runs code the model writes on the server.
 - `NAKAMA_TENANT_BASH=0` still turns bash off for both backends.

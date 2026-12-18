@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { NakamaClient } from "./index";
-import { isActiveTurnConflict, retryWhileTurnIsStopping } from "./stream";
+import { retryWhileTurnIsStopping } from "./stream";
 
 const conflict = new Error(
   "A response is already in progress for this session."
@@ -88,12 +88,6 @@ describe("retryWhileTurnIsStopping", () => {
 
     await expect(pending).rejects.toThrow("Session not found");
     expect(attempts).toBe(1);
-  });
-
-  test("recognises only the turn conflict message", () => {
-    expect(isActiveTurnConflict(conflict)).toBe(true);
-    expect(isActiveTurnConflict(new Error("Session not found"))).toBe(false);
-    expect(isActiveTurnConflict("already in progress")).toBe(false);
   });
 });
 

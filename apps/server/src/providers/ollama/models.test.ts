@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { asTestFetch } from "../test-helpers";
+import { asTestFetch, stubDnsLookup } from "../test-helpers";
 import { fetchOllamaModels } from "./models";
 
 describe("fetchOllamaModels", () => {
@@ -59,6 +59,7 @@ describe("fetchOllamaModels", () => {
   });
 
   test("sends Authorization header to /api/tags when apiKey is set", async () => {
+    using _dns = stubDnsLookup();
     const seen: string[] = [];
 
     using _fetchMock = spyOn(globalThis, "fetch").mockImplementation(

@@ -1,7 +1,15 @@
 import { expect, type Mock, spyOn, test } from "bun:test";
 import { NakamaClient, type StreamHandlers } from "@nakama/client";
-import { NakamaApiError } from "@nakama/core/api-error";
-import type { AgentChannel, ChatMessage } from "@nakama/core/contract";
+import {
+  CHAT_RETRY_PROMPT_UNAVAILABLE_CODE,
+  CHATGPT_SIGN_IN_EXPIRED_CODE,
+  NakamaApiError,
+} from "@nakama/core/api-error";
+import type {
+  AgentChannel,
+  ChatMessage,
+  DocumentAttachment,
+} from "@nakama/core/contract";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
@@ -18,8 +26,13 @@ import { AppProvider } from "@/context/app-context";
 import { AppContext } from "@/context/app-context-shared";
 import { AuthProvider } from "@/context/auth-context";
 import { AuthContext } from "@/context/auth-context-shared";
-import { clearFailedChatTurn, readFailedChatTurn } from "@/lib/chat-history";
+import {
+  clearFailedChatTurn,
+  lastChatModelStorageKey,
+  readFailedChatTurn,
+} from "@/lib/chat-history";
 import { client } from "@/lib/client";
+import { queueCodeTask, takeCodeTask } from "@/lib/code-mode";
 import { queryKeys } from "@/lib/query-keys";
 import { type ChatPageState, useChatPage } from "./use-chat-page";
 
@@ -288,10 +301,12 @@ async function renderChatPage({
   activeTurn = false,
   initialEntry,
   messagesFor,
+  textOnlyModel = false,
 }: {
   /** The server says a turn is still running in every chat. */
   activeTurn?: boolean;
   initialEntry: string;
+  textOnlyModel?: boolean;
   messagesFor: (id: string) => {
     channel: AgentChannel;
     messages: ChatMessage[];
@@ -327,7 +342,7 @@ async function renderChatPage({
     spyOn(client, "getSessionMessages").mockImplementation(async (id) => ({
       ...messagesFor(id),
       messageMeta: [],
-      model: null,
+      model: textOnlyModel ? "or1::text-model" : null,
       questionnaire: null,
       todos: [],
     })),
@@ -363,7 +378,23 @@ async function renderChatPage({
                 error: null,
                 health: null,
                 loading: false,
-                models: null,
+                models: textOnlyModel
+                  ? {
+                      currentProviderId: "or1",
+                      displayName: "OpenRouter",
+                      models: [
+                        {
+                          id: "text-model",
+                          name: "Text model",
+                          provider: "openrouter",
+                          providerId: "or1",
+                          supportsVision: false,
+                        },
+                      ],
+                      provider: "openrouter",
+                      providers: [],
+                    }
+                  : null,
               }}
             >
               <Routes>
@@ -414,6 +445,7 @@ async function renderChatPage({
  */
 function createRetrySessions() {
   const sent: string[] = [];
+  const planModes: Array<boolean | undefined> = [];
   const automationBodies: Array<{ channel: AgentChannel; prompt: string }> = [];
   const spies: ReturnType<typeof spyOn>[] = [];
 
@@ -433,8 +465,9 @@ function createRetrySessions() {
   const makeSession = (id: string, channel: AgentChannel) => {
     const chat = transport.createChatSession(id, channel);
     spies.push(
-      spyOn(chat, "sendStream").mockImplementation(async () => {
+      spyOn(chat, "sendStream").mockImplementation(async (input) => {
         sent.push(id);
+        planModes.push(input instanceof Object ? input.planMode : undefined);
 
         return "retried answer";
       })
@@ -455,6 +488,7 @@ function createRetrySessions() {
   return {
     automationBodies,
     createSession,
+    planModes,
     restore: () => {
       for (const spy of spies) {
         spy.mockRestore();
@@ -567,6 +601,34 @@ test.each([1, 3])(
     }
   }
 );
+
+test("a retry in plan mode sends the retry in plan mode", async () => {
+  const sessions = createRetrySessions();
+
+  const branchSession = spyOn(client, "branchSession").mockResolvedValue({
+    channel: "code",
+    sessionId: "branched",
+  });
+
+  const chat = await renderChatPage({
+    initialEntry: "/chat/default/source",
+    messagesFor: () => ({ channel: "code", messages: RETRY_MESSAGES }),
+  });
+
+  try {
+    await act(async () => chat.page.setPlanMode(true));
+    await act(async () =>
+      chat.page.handleTryAgainMessage(replyAt(chat.page, 3))
+    );
+
+    expect(sessions.sent).toEqual(["branched"]);
+    expect(sessions.planModes).toEqual([true]);
+  } finally {
+    await chat.restore();
+    sessions.restore();
+    branchSession.mockRestore();
+  }
+});
 
 // The server's answer wins over what the page last loaded.
 test("a retry branch takes its channel from the server", async () => {
@@ -879,6 +941,28 @@ test.each(navigationScenarios)(
   }
 );
 
+/** getMe and listUserOrgs for user u1, a member of org1. */
+function mockOrg1User({ isPlatformAdmin = false } = {}) {
+  return [
+    // SAFETY: The mock covers only the fields this page test reads.
+    spyOn(client, "getMe").mockResolvedValue({
+      activeOrgId: "org1",
+      id: "u1",
+      isPlatformAdmin,
+      orgId: "org1",
+    } as never),
+    // SAFETY: This test supplies only the organization row used by the page.
+    spyOn(client, "listUserOrgs").mockResolvedValue({
+      orgs: [{ id: "org1", name: "Org" }],
+    } as never),
+  ];
+}
+
+const settleChat = () =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+
 test("switching chats does not refetch the profile list", async () => {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -900,17 +984,7 @@ test("switching chats does not refetch the profile list", async () => {
   });
 
   const spies = [
-    // SAFETY: The mock covers only the fields this page test reads.
-    spyOn(client, "getMe").mockResolvedValue({
-      activeOrgId: "org1",
-      id: "u1",
-      isPlatformAdmin: false,
-      orgId: "org1",
-    } as never),
-    // SAFETY: This test supplies only the organization row used by the page.
-    spyOn(client, "listUserOrgs").mockResolvedValue({
-      orgs: [{ id: "org1", name: "Org" }],
-    } as never),
+    ...mockOrg1User(),
     // SAFETY: These fixture fields are the complete session view under test.
     spyOn(client, "getSessionMessages").mockResolvedValue({
       channel: "web",
@@ -951,11 +1025,6 @@ test("switching chats does not refetch the profile list", async () => {
   document.body.append(container);
   const root = createRoot(container);
 
-  const settle = () =>
-    act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    });
-
   try {
     await act(async () =>
       root.render(
@@ -970,14 +1039,14 @@ test("switching chats does not refetch the profile list", async () => {
         </MemoryRouter>
       )
     );
-    await settle();
+    await settleChat();
     expect(page.profiles.map((profile) => profile.id)).toEqual(["p1"]);
     const afterMount = listProfiles.mock.calls.length;
     expect(afterMount).toBe(1);
 
     for (const path of ["/chat/p1/s2", "/chat/p1/s1", "/chat/p1/s2"]) {
       await act(async () => navigate(path));
-      await settle();
+      await settleChat();
     }
 
     expect(listProfiles).toHaveBeenCalledTimes(afterMount);
@@ -1138,17 +1207,13 @@ test("switching orgs clears the old chat while new profiles load", async () => {
   }
 });
 
-test("waits for the active org profile query before selecting a profile", async () => {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-
+/**
+ * An admin of org-b whose localStorage is `stored`, with the client calls a
+ * new chat needs. listProfiles and createSession are left to each test.
+ */
+function mockOrgBChat(stored: Map<string, string>) {
   useActiveChatProfileStore.setState({ orgId: null, profileId: null });
   const previousStorage = globalThis.localStorage;
-
-  const stored = new Map<string, string>([
-    ["nakama:active-chat-profile", "org-a-profile"],
-  ]);
 
   Object.defineProperty(globalThis, "localStorage", {
     configurable: true,
@@ -1163,65 +1228,85 @@ test("waits for the active org profile query before selecting a profile", async 
     },
   });
 
+  // SAFETY: The page test reads only profile id, name, and skills.
+  const getProfile = spyOn(client, "getProfile").mockResolvedValue({
+    profile: { id: "default", name: "Default", skills: [] },
+  } as never);
+
+  const chatSession = client.createChatSession("new-session", "web");
+
+  const spies: ReturnType<typeof spyOn>[] = [
+    // SAFETY: The page test reads only these user fields from the response.
+    spyOn(client, "getMe").mockResolvedValue({
+      activeOrgId: "org-b",
+      id: "u1",
+      isPlatformAdmin: false,
+      orgId: "org-b",
+    } as never),
+    // SAFETY: This test reads only the active organization from the response.
+    spyOn(client, "listUserOrgs").mockResolvedValue({
+      orgs: [{ id: "org-b", name: "Org B", role: "admin" }],
+    } as never),
+    getProfile,
+    // SAFETY: The fixture provides the settings used by the page test.
+    spyOn(client, "getThinkingSettings").mockResolvedValue({
+      effort: "medium",
+      enabled: false,
+    } as never),
+    // SAFETY: These fixture fields cover the session view used by this test.
+    spyOn(client, "getSessionMessages").mockResolvedValue({
+      channel: "web",
+      messageMeta: [],
+      messages: [],
+      model: null,
+      questionnaire: null,
+      todos: [],
+    } as never),
+    // SAFETY: This test reads only `active` from the session status fixture.
+    spyOn(client, "getSessionStatus").mockResolvedValue({
+      active: false,
+    } as never),
+    spyOn(chatSession, "sendStream").mockResolvedValue("reply"),
+  ];
+
+  return {
+    chatSession,
+    getProfile,
+    restore: () => {
+      for (const spy of spies) {
+        spy.mockRestore();
+      }
+
+      Object.defineProperty(globalThis, "localStorage", {
+        configurable: true,
+        value: previousStorage,
+      });
+    },
+  };
+}
+
+test("waits for the active org profile query before selecting a profile", async () => {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  const stored = new Map<string, string>([
+    ["nakama:active-chat-profile", "org-a-profile"],
+  ]);
+
+  const org = mockOrgBChat(stored);
+
   const profiles = Promise.withResolvers<{
     profiles: Array<{ id: string; name: string }>;
   }>();
-
-  // SAFETY: The page test reads only these user fields from the response.
-  const getMe = spyOn(client, "getMe").mockResolvedValue({
-    activeOrgId: "org-b",
-    id: "u1",
-    isPlatformAdmin: false,
-    orgId: "org-b",
-  } as never);
-
-  // SAFETY: This test reads only the active organization from the response.
-  const listUserOrgs = spyOn(client, "listUserOrgs").mockResolvedValue({
-    orgs: [{ id: "org-b", name: "Org B", role: "admin" }],
-  } as never);
 
   // SAFETY: The deferred result supplies the profile rows asserted by this test.
   const listProfiles = spyOn(client, "listProfiles").mockImplementation(
     () => profiles.promise as ReturnType<typeof client.listProfiles>
   );
 
-  // SAFETY: The page test reads only profile id, name, and skills.
-  const getProfile = spyOn(client, "getProfile").mockResolvedValue({
-    profile: { id: "default", name: "Default", skills: [] },
-  } as never);
-
-  // SAFETY: The fixture provides the settings used by the page test.
-  const getThinkingSettings = spyOn(
-    client,
-    "getThinkingSettings"
-  ).mockResolvedValue({ effort: "medium", enabled: false } as never);
-
-  // SAFETY: These fixture fields cover the session view used by this test.
-  const getSessionMessages = spyOn(
-    client,
-    "getSessionMessages"
-  ).mockResolvedValue({
-    channel: "web",
-    messageMeta: [],
-    messages: [],
-    model: null,
-    questionnaire: null,
-    todos: [],
-  } as never);
-
-  // SAFETY: This test reads only `active` from the session status fixture.
-  const getSessionStatus = spyOn(client, "getSessionStatus").mockResolvedValue({
-    active: false,
-  } as never);
-
-  const chatSession = client.createChatSession("new-session", "web");
-
-  const sendStream = spyOn(chatSession, "sendStream").mockResolvedValue(
-    "reply"
-  );
-
   const createSession = spyOn(client, "createSession").mockResolvedValue(
-    chatSession
+    org.chatSession
   );
 
   let page!: ChatPageState;
@@ -1254,7 +1339,7 @@ test("waits for the active org profile query before selecting a profile", async 
       await Bun.sleep(20);
     });
 
-    expect(getProfile.mock.calls[0]?.[0]).toBe("default");
+    expect(org.getProfile.mock.calls[0]?.[0]).toBe("default");
     expect(stored.get("nakama:active-chat-profile:org-b")).toBe("default");
     expect(stored.get("nakama:active-chat-profile")).toBeUndefined();
 
@@ -1265,29 +1350,28 @@ test("waits for the active org profile query before selecting a profile", async 
   } finally {
     await act(async () => root.unmount());
     queryClient.clear();
-
-    for (const mock of [
-      getMe,
-      listUserOrgs,
-      listProfiles,
-      getProfile,
-      getThinkingSettings,
-      getSessionMessages,
-      getSessionStatus,
-      sendStream,
-      createSession,
-    ]) {
-      mock.mockRestore();
-    }
-
-    Object.defineProperty(globalThis, "localStorage", {
-      configurable: true,
-      value: previousStorage,
-    });
+    listProfiles.mockRestore();
+    createSession.mockRestore();
+    org.restore();
   }
 });
 
-test("a member changes thinking effort for this chat only", async () => {
+/**
+ * Renders useChatPage at /chat/p1/s1 with thinking enabled at medium for the
+ * agent. `session` overrides the saved session fields; `extraSpies` are
+ * restored with the rest.
+ */
+async function renderThinkingChat({
+  extraSpies = [],
+  isPlatformAdmin = false,
+  profile = { id: "p1", name: "P1" },
+  session,
+}: {
+  extraSpies?: ReturnType<typeof spyOn>[];
+  isPlatformAdmin?: boolean;
+  profile?: { id: string; name: string; thinkingEffort?: string };
+  session: Partial<Awaited<ReturnType<typeof client.getSessionMessages>>>;
+}) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -1302,30 +1386,21 @@ test("a member changes thinking effort for this chat only", async () => {
   const setThinking = spyOn(client, "setThinkingSettings");
 
   const spies = [
-    // SAFETY: The mock covers only the fields this page test reads.
-    spyOn(client, "getMe").mockResolvedValue({
-      activeOrgId: "org1",
-      id: "u1",
-      isPlatformAdmin: false,
-      orgId: "org1",
-    } as never),
-    // SAFETY: This test supplies only the organization row used by the page.
-    spyOn(client, "listUserOrgs").mockResolvedValue({
-      orgs: [{ id: "org1", name: "Org" }],
-    } as never),
+    ...mockOrg1User({ isPlatformAdmin }),
     spyOn(client, "getSessionMessages").mockResolvedValue({
       channel: "web",
       messageMeta: [],
       messages: [],
       model: null,
       questionnaire: null,
-      thinkingEffort: "low",
       todos: [],
+      ...session,
     }),
     // SAFETY: The page reads only `active` from this session status fixture.
     spyOn(client, "getSessionStatus").mockResolvedValue({
       active: false,
     } as never),
+    ...extraSpies,
     spyOn(client, "getThinkingSettings").mockResolvedValue({
       effort: "medium",
       enabled: true,
@@ -1336,7 +1411,7 @@ test("a member changes thinking effort for this chat only", async () => {
     } as never),
     // SAFETY: This fixture supplies the profile row used by the page test.
     spyOn(client, "listProfiles").mockResolvedValue({
-      profiles: [{ id: "p1", name: "P1" }],
+      profiles: [profile],
     } as never),
   ];
 
@@ -1352,195 +1427,132 @@ test("a member changes thinking effort for this chat only", async () => {
   document.body.append(container);
   const root = createRoot(container);
 
-  const settle = () =>
-    act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    });
+  await act(async () =>
+    root.render(
+      <MemoryRouter initialEntries={["/chat/p1/s1"]}>
+        <QueryClientProvider client={queryClient}>
+          <AuthProvider>
+            <AppProvider>
+              <Routes>
+                <Route
+                  element={<Probe />}
+                  path="/chat/:profileId?/:sessionId?"
+                />
+              </Routes>
+            </AppProvider>
+          </AuthProvider>
+        </QueryClientProvider>
+      </MemoryRouter>
+    )
+  );
+  await settleChat();
+
+  return {
+    get page() {
+      return page;
+    },
+    restore: async () => {
+      await act(async () => root.unmount());
+      container.remove();
+      updateSession.mockRestore();
+      setThinking.mockRestore();
+
+      for (const spy of spies) {
+        spy.mockRestore();
+      }
+
+      queryClient.clear();
+      Object.defineProperty(globalThis, "localStorage", {
+        configurable: true,
+        value: previousStorage,
+      });
+    },
+    setThinking,
+    updateSession,
+  };
+}
+
+test("a member changes thinking effort for this chat only", async () => {
+  const chat = await renderThinkingChat({ session: { thinkingEffort: "low" } });
 
   try {
-    await act(async () =>
-      root.render(
-        <MemoryRouter initialEntries={["/chat/p1/s1"]}>
-          <QueryClientProvider client={queryClient}>
-            <AuthProvider>
-              <AppProvider>
-                <Routes>
-                  <Route
-                    element={<Probe />}
-                    path="/chat/:profileId?/:sessionId?"
-                  />
-                </Routes>
-              </AppProvider>
-            </AuthProvider>
-          </QueryClientProvider>
-        </MemoryRouter>
-      )
-    );
-    await settle();
+    expect(chat.page.thinkingEffort).toBe("low");
+    expect(chat.page.thinkingEffortDisabled).toBe(false);
 
-    expect(page.thinkingEffort).toBe("low");
-    expect(page.thinkingEffortDisabled).toBe(false);
+    await act(async () => chat.page.handleThinkingEffortChange("high"));
+    await settleChat();
 
-    await act(async () => page.handleThinkingEffortChange("high"));
-    await settle();
-
-    expect(updateSession).toHaveBeenCalledWith("s1", {
+    expect(chat.updateSession).toHaveBeenCalledWith("s1", {
       thinkingEffort: "high",
     });
-    expect(setThinking).not.toHaveBeenCalled();
-    expect(page.thinkingEffort).toBe("high");
+    expect(chat.setThinking).not.toHaveBeenCalled();
+    expect(chat.page.thinkingEffort).toBe("high");
   } finally {
-    await act(async () => root.unmount());
-    container.remove();
-    updateSession.mockRestore();
-    setThinking.mockRestore();
+    await chat.restore();
+  }
+});
 
-    for (const spy of spies) {
-      spy.mockRestore();
-    }
+test("a chat follows the agent effort, and an admin change stays in the chat", async () => {
+  const chat = await renderThinkingChat({
+    isPlatformAdmin: true,
+    profile: { id: "p1", name: "P1", thinkingEffort: "high" },
+    session: { thinkingEffort: null },
+  });
 
-    queryClient.clear();
-    Object.defineProperty(globalThis, "localStorage", {
-      configurable: true,
-      value: previousStorage,
+  try {
+    expect(chat.page.thinkingEffort).toBe("high");
+
+    await act(async () => chat.page.handleThinkingEffortChange("low"));
+    await settleChat();
+
+    expect(chat.updateSession).toHaveBeenCalledWith("s1", {
+      thinkingEffort: "low",
     });
+    expect(chat.setThinking).not.toHaveBeenCalled();
+    expect(chat.page.thinkingEffort).toBe("low");
+  } finally {
+    await chat.restore();
   }
 });
 
 test("lowering a saved max that a model shows as high saves high", async () => {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
+  const chat = await renderThinkingChat({
+    extraSpies: [
+      // SAFETY: The models query waits only for providerConfigured.
+      spyOn(client, "health").mockResolvedValue({
+        ok: true,
+        providerConfigured: true,
+      } as never),
+      // SAFETY: The page reads only the model list and provider id here.
+      spyOn(client, "getModels").mockResolvedValue({
+        currentProviderId: "or1",
+        models: [
+          {
+            id: "google/gemini-3.6-flash",
+            name: "Gemini 3.6 Flash",
+            provider: "openrouter",
+            providerId: "or1",
+            supportsThinking: true,
+          },
+        ],
+      } as never),
+    ],
+    session: { model: "or1::google/gemini-3.6-flash", thinkingEffort: "max" },
   });
-
-  const previousStorage = globalThis.localStorage;
-  Object.defineProperty(globalThis, "localStorage", {
-    configurable: true,
-    value: { getItem: () => null, removeItem() {}, setItem() {} },
-  });
-
-  const updateSession = spyOn(client, "updateSession").mockResolvedValue();
-  const setThinking = spyOn(client, "setThinkingSettings");
-
-  const spies = [
-    // SAFETY: The mock covers only the fields this page test reads.
-    spyOn(client, "getMe").mockResolvedValue({
-      activeOrgId: "org1",
-      id: "u1",
-      isPlatformAdmin: false,
-      orgId: "org1",
-    } as never),
-    // SAFETY: This test supplies only the organization row used by the page.
-    spyOn(client, "listUserOrgs").mockResolvedValue({
-      orgs: [{ id: "org1", name: "Org" }],
-    } as never),
-    spyOn(client, "getSessionMessages").mockResolvedValue({
-      channel: "web",
-      messageMeta: [],
-      messages: [],
-      model: "or1::google/gemini-3.6-flash",
-      questionnaire: null,
-      thinkingEffort: "max",
-      todos: [],
-    }),
-    // SAFETY: The page reads only `active` from this session status fixture.
-    spyOn(client, "getSessionStatus").mockResolvedValue({
-      active: false,
-    } as never),
-    // SAFETY: The models query waits only for providerConfigured.
-    spyOn(client, "health").mockResolvedValue({
-      ok: true,
-      providerConfigured: true,
-    } as never),
-    // SAFETY: The page reads only the model list and provider id here.
-    spyOn(client, "getModels").mockResolvedValue({
-      currentProviderId: "or1",
-      models: [
-        {
-          id: "google/gemini-3.6-flash",
-          name: "Gemini 3.6 Flash",
-          provider: "openrouter",
-          providerId: "or1",
-          supportsThinking: true,
-        },
-      ],
-    } as never),
-    spyOn(client, "getThinkingSettings").mockResolvedValue({
-      effort: "medium",
-      enabled: true,
-    }),
-    // SAFETY: The test reads only profile id and skills from this fixture.
-    spyOn(client, "getProfile").mockResolvedValue({
-      profile: { id: "p1", skills: [] },
-    } as never),
-    // SAFETY: This fixture supplies the profile row used by the page test.
-    spyOn(client, "listProfiles").mockResolvedValue({
-      profiles: [{ id: "p1", name: "P1" }],
-    } as never),
-  ];
-
-  let page!: ChatPageState;
-
-  function Probe() {
-    page = useChatPage();
-
-    return null;
-  }
-
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-
-  const settle = () =>
-    act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    });
 
   try {
-    await act(async () =>
-      root.render(
-        <MemoryRouter initialEntries={["/chat/p1/s1"]}>
-          <QueryClientProvider client={queryClient}>
-            <AuthProvider>
-              <AppProvider>
-                <Routes>
-                  <Route
-                    element={<Probe />}
-                    path="/chat/:profileId?/:sessionId?"
-                  />
-                </Routes>
-              </AppProvider>
-            </AuthProvider>
-          </QueryClientProvider>
-        </MemoryRouter>
-      )
-    );
-    await settle();
-
     // Gemini takes no level above high, so the saved max shows as high.
-    expect(page.thinkingEffort).toBe("high");
+    expect(chat.page.thinkingEffort).toBe("high");
 
-    await act(async () => page.handleThinkingEffortChange("high"));
-    await settle();
+    await act(async () => chat.page.handleThinkingEffortChange("high"));
+    await settleChat();
 
-    expect(updateSession).toHaveBeenCalledWith("s1", {
+    expect(chat.updateSession).toHaveBeenCalledWith("s1", {
       thinkingEffort: "high",
     });
-    expect(setThinking).not.toHaveBeenCalled();
+    expect(chat.setThinking).not.toHaveBeenCalled();
   } finally {
-    await act(async () => root.unmount());
-    container.remove();
-    updateSession.mockRestore();
-    setThinking.mockRestore();
-
-    for (const spy of spies) {
-      spy.mockRestore();
-    }
-
-    queryClient.clear();
-    Object.defineProperty(globalThis, "localStorage", {
-      configurable: true,
-      value: previousStorage,
-    });
+    await chat.restore();
   }
 });
 
@@ -1697,77 +1709,15 @@ test("text typed while the first send makes the chat stays in the composer", asy
     defaultOptions: { queries: { retry: false } },
   });
 
-  useActiveChatProfileStore.setState({ orgId: null, profileId: null });
-  const previousStorage = globalThis.localStorage;
   const stored = new Map<string, string>();
-
-  Object.defineProperty(globalThis, "localStorage", {
-    configurable: true,
-    value: {
-      getItem: (key: string) => stored.get(key) ?? null,
-      removeItem: (key: string) => {
-        stored.delete(key);
-      },
-      setItem: (key: string, value: string) => {
-        stored.set(key, value);
-      },
-    },
-  });
-
-  // SAFETY: The page test reads only these user fields from the response.
-  const getMe = spyOn(client, "getMe").mockResolvedValue({
-    activeOrgId: "org-b",
-    id: "u1",
-    isPlatformAdmin: false,
-    orgId: "org-b",
-  } as never);
-
-  // SAFETY: This test reads only the active organization from the response.
-  const listUserOrgs = spyOn(client, "listUserOrgs").mockResolvedValue({
-    orgs: [{ id: "org-b", name: "Org B", role: "admin" }],
-  } as never);
+  const org = mockOrgBChat(stored);
 
   // SAFETY: The page test reads only profile id and name.
   const listProfiles = spyOn(client, "listProfiles").mockResolvedValue({
     profiles: [{ id: "default", name: "Default" }],
   } as never);
 
-  // SAFETY: The page test reads only profile id, name, and skills.
-  const getProfile = spyOn(client, "getProfile").mockResolvedValue({
-    profile: { id: "default", name: "Default", skills: [] },
-  } as never);
-
-  // SAFETY: The fixture provides the settings used by the page test.
-  const getThinkingSettings = spyOn(
-    client,
-    "getThinkingSettings"
-  ).mockResolvedValue({ effort: "medium", enabled: false } as never);
-
-  // SAFETY: These fixture fields cover the session view used by this test.
-  const getSessionMessages = spyOn(
-    client,
-    "getSessionMessages"
-  ).mockResolvedValue({
-    channel: "web",
-    messageMeta: [],
-    messages: [],
-    model: null,
-    questionnaire: null,
-    todos: [],
-  } as never);
-
-  // SAFETY: This test reads only `active` from the session status fixture.
-  const getSessionStatus = spyOn(client, "getSessionStatus").mockResolvedValue({
-    active: false,
-  } as never);
-
-  const chatSession = client.createChatSession("new-session", "web");
-
-  const sendStream = spyOn(chatSession, "sendStream").mockResolvedValue(
-    "reply"
-  );
-
-  const created = Promise.withResolvers<typeof chatSession>();
+  const created = Promise.withResolvers<typeof org.chatSession>();
 
   const createSession = spyOn(client, "createSession").mockImplementation(
     () => created.promise
@@ -1820,7 +1770,7 @@ test("text typed while the first send makes the chat stays in the composer", asy
     stored.set(newChatKey!, "second");
 
     await act(async () => {
-      created.resolve(chatSession);
+      created.resolve(org.chatSession);
       await sending;
     });
 
@@ -1830,25 +1780,9 @@ test("text typed while the first send makes the chat stays in the composer", asy
   } finally {
     await act(async () => root.unmount());
     queryClient.clear();
-
-    for (const mock of [
-      getMe,
-      listUserOrgs,
-      listProfiles,
-      getProfile,
-      getThinkingSettings,
-      getSessionMessages,
-      getSessionStatus,
-      sendStream,
-      createSession,
-    ]) {
-      mock.mockRestore();
-    }
-
-    Object.defineProperty(globalThis, "localStorage", {
-      configurable: true,
-      value: previousStorage,
-    });
+    listProfiles.mockRestore();
+    createSession.mockRestore();
+    org.restore();
   }
 });
 
@@ -1858,7 +1792,10 @@ test("text typed while the first send makes the chat stays in the composer", asy
  */
 function createHeldSessions() {
   const sends: {
-    documentCount: number;
+    documents: DocumentAttachment[];
+    imageCount: number;
+    promptId?: string;
+    retryPromptId?: string;
     handlers?: StreamHandlers;
     message: string;
     reply: PromiseWithResolvers<string>;
@@ -1875,11 +1812,15 @@ function createHeldSessions() {
         spyOn(chat, "sendStream").mockImplementation((input, handlers) => {
           const reply = Promise.withResolvers<string>();
           sends.push({
-            documentCount:
-              input instanceof Object ? (input.documents?.length ?? 0) : 0,
+            documents: input instanceof Object ? (input.documents ?? []) : [],
             handlers: handlers instanceof Function ? undefined : handlers,
             message: input instanceof Object ? input.message : input,
+            imageCount:
+              input instanceof Object ? (input.images?.length ?? 0) : 0,
+            promptId: input instanceof Object ? input.promptId : undefined,
             reply,
+            retryPromptId:
+              input instanceof Object ? input.retryPromptId : undefined,
             sessionId: id,
           });
 
@@ -1899,6 +1840,40 @@ function createHeldSessions() {
     },
     sends,
   };
+}
+
+/**
+ * Held sessions and a chat at /chat/default/source. The page loads whatever
+ * `source.history` holds as that chat's saved history.
+ */
+async function renderSourceChat(
+  options: Pick<
+    Parameters<typeof renderChatPage>[0],
+    "activeTurn" | "textOnlyModel"
+  > = {}
+) {
+  const sessions = createHeldSessions();
+  const history: ChatMessage[] = [];
+
+  const source = {
+    history,
+    restore: async () => {
+      clearFailedChatTurn("source");
+      await chat.restore();
+      sessions.restore();
+    },
+  };
+
+  const chat = await renderChatPage({
+    ...options,
+    initialEntry: "/chat/default/source",
+    messagesFor: (id) => ({
+      channel: "web",
+      messages: id === "source" ? source.history : [],
+    }),
+  });
+
+  return { chat, sessions, source };
 }
 
 const flush = () =>
@@ -2107,75 +2082,435 @@ const NOTES_FILE = {
   url: `data:text/plain;base64,${btoa("notes")}`,
 };
 
+/**
+ * Sends `message` with NOTES_FILE, fails the reply, then taps Retry and checks
+ * how many documents each send carried. `check` runs extra checks after Retry.
+ */
+async function expectRetryResendsNotes({
+  check,
+  message,
+  resentDocuments,
+  savedByServer,
+}: {
+  check?: (page: ChatPageState) => void;
+  message: string;
+  resentDocuments: number;
+  savedByServer: boolean;
+}) {
+  const sessions = createHeldSessions();
+  let history: ChatMessage[] = [];
+
+  const chat = await renderChatPage({
+    initialEntry: "/chat/default/source",
+    messagesFor: () => ({ channel: "web", messages: history }),
+  });
+
+  try {
+    let send!: Promise<void>;
+    await act(async () => {
+      send = chat.page.sendMessage(message, [NOTES_FILE]);
+    });
+    await flush();
+
+    if (savedByServer) {
+      history = [
+        {
+          content: [
+            ...(message ? [{ text: message, type: "text" as const }] : []),
+            {
+              attachmentId: "att_1",
+              filename: "notes.txt",
+              mediaType: "text/plain",
+              size: 5,
+              type: "document_ref",
+            },
+          ],
+          promptId: sessions.sends[0]?.promptId,
+          role: "user",
+        },
+      ];
+    }
+
+    await act(async () => {
+      sessions.sends[0]!.reply.reject(new Error("Provider failed"));
+      await send;
+    });
+
+    const failed = chat.page.messages.find((entry) => entry.failed)!;
+
+    await act(async () => {
+      void chat.page.handleTryAgainMessage(failed);
+    });
+    await flush();
+
+    expect(chat.page.error).toBeNull();
+    expect(
+      sessions.sends.map((entry) => [entry.message, entry.documents.length])
+    ).toEqual([
+      [message, 1],
+      [message, resentDocuments],
+    ]);
+    check?.(chat.page);
+
+    await act(async () => {
+      sessions.sends[1]!.reply.resolve("reply");
+    });
+    await flush();
+  } finally {
+    clearFailedChatTurn("source");
+    await chat.restore();
+    sessions.restore();
+  }
+}
+
 test.each([
   { resentDocuments: 0, savedByServer: true },
   { resentDocuments: 1, savedByServer: false },
 ])(
   "retry of a failed prompt with a file sends it again (saved by server: $savedByServer)",
-  async ({ resentDocuments, savedByServer }) => {
-    const sessions = createHeldSessions();
-    let history: ChatMessage[] = [];
+  ({ resentDocuments, savedByServer }) =>
+    expectRetryResendsNotes({
+      message: "read this",
+      resentDocuments,
+      savedByServer,
+    })
+);
 
-    const chat = await renderChatPage({
-      initialEntry: "/chat/default/source",
-      messagesFor: () => ({ channel: "web", messages: history }),
+test.each([
+  { resentDocuments: 0, savedByServer: true },
+  { resentDocuments: 1, savedByServer: false },
+])(
+  "retry of a failed attachment-only prompt sends it again (saved by server: $savedByServer)",
+  ({ resentDocuments, savedByServer }) =>
+    expectRetryResendsNotes({
+      check: (page) => {
+        if (savedByServer) {
+          expect(page.messages[0]?.documents).toHaveLength(1);
+        }
+      },
+      message: "",
+      resentDocuments,
+      savedByServer,
+    })
+);
+
+const IMAGE_DATA =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMBAO+aHrkAAAAASUVORK5CYII=";
+
+const IMAGE_FILE = {
+  filename: "image.png",
+  mediaType: "image/png",
+  type: "file" as const,
+  url: `data:image/png;base64,${IMAGE_DATA}`,
+};
+
+test.each([false, true])(
+  "retries an image-only prompt on a text model (reopened saved chat: %s)",
+  async (savedAndReopened) => {
+    const { chat, sessions, source } = await renderSourceChat({
+      textOnlyModel: true,
     });
 
     try {
       let send!: Promise<void>;
       await act(async () => {
-        send = chat.page.sendMessage("read this", [NOTES_FILE]);
+        send = chat.page.sendMessage("", [IMAGE_FILE]);
       });
       await flush();
+      expect(chat.page.messages[0]?.imageAttachments).toHaveLength(1);
 
-      if (savedByServer) {
-        history = [
+      if (savedAndReopened) {
+        source.history = [
           {
             content: [
-              { text: "read this", type: "text" },
               {
-                attachmentId: "att_1",
-                filename: "notes.txt",
-                mediaType: "text/plain",
-                size: 5,
-                type: "document_ref",
+                data: IMAGE_DATA,
+                description: "A dot",
+                mediaType: "image/png",
+                type: "image",
               },
             ],
+            promptId: sessions.sends[0]?.promptId,
             role: "user",
           },
         ];
       }
 
       await act(async () => {
-        sessions.sends[0]!.reply.reject(new Error("Provider failed"));
+        sessions.sends[0]!.reply.reject(
+          new NakamaApiError("Sign-in expired", 401, undefined, undefined, {
+            code: CHATGPT_SIGN_IN_EXPIRED_CODE,
+          })
+        );
         await send;
       });
 
-      const failed = chat.page.messages.find((message) => message.failed)!;
+      if (savedAndReopened) {
+        await chat.navigate("/chat/default/other");
+        await flush();
+        await chat.navigate("/chat/default/source");
+        await flush();
+      }
 
+      const failed = chat.page.messages.at(-1)!;
+      expect(failed.failedCode).toBe(CHATGPT_SIGN_IN_EXPIRED_CODE);
       await act(async () => {
         void chat.page.handleTryAgainMessage(failed);
       });
       await flush();
 
-      expect(chat.page.error).toBeNull();
-      expect(
-        sessions.sends.map((entry) => [entry.message, entry.documentCount])
-      ).toEqual([
-        ["read this", 1],
-        ["read this", resentDocuments],
+      expect(sessions.sends.map((entry) => entry.imageCount)).toEqual([
+        1,
+        savedAndReopened ? 0 : 1,
       ]);
+
+      if (savedAndReopened) {
+        expect(sessions.sends[1]?.retryPromptId).toBe(
+          sessions.sends[0]?.promptId
+        );
+      }
 
       await act(async () => {
         sessions.sends[1]!.reply.resolve("reply");
       });
       await flush();
     } finally {
-      await chat.restore();
-      sessions.restore();
+      await source.restore();
     }
   }
 );
+
+test("Retry uploads the failed document when history only has an earlier unanswered document", async () => {
+  const sessions = createHeldSessions();
+
+  const history: ChatMessage[] = [
+    {
+      content: [
+        {
+          attachmentId: "att_first",
+          filename: "first.txt",
+          mediaType: "text/plain",
+          size: 5,
+          type: "document_ref",
+        },
+      ],
+      promptId: "first-prompt",
+      role: "user",
+    },
+  ];
+
+  const chat = await renderChatPage({
+    initialEntry: "/chat/default/source",
+    messagesFor: (id) => ({
+      channel: "web",
+      messages: id === "source" ? history : [],
+    }),
+  });
+
+  try {
+    let send!: Promise<void>;
+    await act(async () => {
+      send = chat.page.sendMessage("", [NOTES_FILE]);
+    });
+    await flush();
+
+    await act(async () => {
+      sessions.sends[0]!.reply.reject(new Error("Failed before save"));
+      await send;
+    });
+
+    await act(async () => {
+      void chat.page.handleTryAgainMessage(chat.page.messages.at(-1)!);
+    });
+    await flush();
+
+    expect(
+      sessions.sends.map((entry) =>
+        entry.documents.map((file) => file.filename)
+      )
+    ).toEqual([["notes.txt"], ["notes.txt"]]);
+    expect(sessions.sends[0]?.promptId).toBeTruthy();
+    expect(sessions.sends[1]?.promptId).toBe(sessions.sends[0]?.promptId);
+    expect(sessions.sends[1]?.retryPromptId).toBeUndefined();
+
+    await act(async () => {
+      sessions.sends[1]!.reply.reject(new Error("Failed before save again"));
+    });
+    await flush();
+    await chat.navigate("/chat/default/other");
+    await flush();
+    await chat.navigate("/chat/default/source");
+    await flush();
+
+    expect(chat.page.messages).toHaveLength(1);
+    expect(chat.page.messages[0]?.documents?.[0]?.filename).toBe("first.txt");
+  } finally {
+    clearFailedChatTurn("source");
+    await chat.restore();
+    sessions.restore();
+  }
+});
+
+test.each(["answered", "conflicted", "switched"] as const)(
+  "Retry does not restore stale attachment state (%s)",
+  async (outcome) => {
+    const { chat, sessions, source } = await renderSourceChat();
+
+    try {
+      let send!: Promise<void>;
+      await act(async () => {
+        send = chat.page.sendMessage("", [NOTES_FILE]);
+      });
+      await flush();
+
+      await act(async () => {
+        sessions.sends[0]!.reply.reject(new Error("Connection closed"));
+        await send;
+      });
+
+      source.history = [
+        {
+          content: [
+            {
+              attachmentId: "att_1",
+              filename: "notes.txt",
+              mediaType: "text/plain",
+              size: 5,
+              type: "document_ref",
+            },
+          ],
+          promptId: sessions.sends[0]?.promptId,
+          role: "user",
+        },
+        { content: "Saved reply", role: "assistant" },
+      ];
+
+      const response = await client.getSessionMessages("source");
+
+      if (outcome === "conflicted") {
+        response.messages = source.history.slice(0, 1);
+      }
+
+      const pending = Promise.withResolvers<typeof response>();
+      spyOn(client, "getSessionMessages").mockImplementationOnce(
+        () => pending.promise
+      );
+
+      let retry!: Promise<void>;
+      await act(async () => {
+        retry = chat.page.handleTryAgainMessage(chat.page.messages.at(-1)!);
+      });
+      await flush();
+
+      if (outcome === "switched") {
+        await chat.navigate("/chat/default/other");
+        await flush();
+      }
+
+      await act(async () => pending.resolve(response));
+      await flush();
+
+      if (outcome === "conflicted") {
+        expect(sessions.sends[1]?.retryPromptId).toBe(
+          sessions.sends[0]?.promptId
+        );
+
+        await act(async () => {
+          sessions.sends[1]!.reply.reject(
+            new NakamaApiError(
+              "This message is no longer waiting for a reply.",
+              409,
+              undefined,
+              undefined,
+              {
+                code: CHAT_RETRY_PROMPT_UNAVAILABLE_CODE,
+              }
+            )
+          );
+        });
+        await flush();
+      }
+
+      expect(sessions.sends).toHaveLength(outcome === "conflicted" ? 2 : 1);
+      await retry;
+      expect(chat.page.branchingMessageId).toBeNull();
+      expect(chat.page.messages.some((message) => message.failed)).toBe(false);
+
+      if (outcome !== "switched") {
+        expect(chat.page.messages.at(-1)?.content).toBe("Saved reply");
+      }
+    } finally {
+      await source.restore();
+    }
+  }
+);
+
+test("a failed attachment-only turn keeps its failure and code after reload when saved by server", async () => {
+  const sessions = createHeldSessions();
+
+  const prompt: ChatMessage = {
+    content: [
+      {
+        attachmentId: "att_1",
+        filename: "notes.txt",
+        mediaType: "text/plain",
+        size: 5,
+        type: "document_ref",
+      },
+    ],
+    role: "user",
+  };
+
+  const first = await renderChatPage({
+    initialEntry: "/chat/default/source",
+    messagesFor: () => ({ channel: "web", messages: [] }),
+  });
+
+  let storedTurn: string | null = null;
+
+  try {
+    let send!: Promise<void>;
+    await act(async () => {
+      send = first.page.sendMessage("", [NOTES_FILE]);
+    });
+    await flush();
+
+    await act(async () => {
+      sessions.sends[0]!.reply.reject(
+        new NakamaApiError("Sign-in expired", 401, undefined, undefined, {
+          code: CHATGPT_SIGN_IN_EXPIRED_CODE,
+        })
+      );
+      await send;
+    });
+
+    prompt.promptId = sessions.sends[0]?.promptId;
+    storedTurn = window.localStorage.getItem("nakama:failed-chat-turn:source");
+    expect(storedTurn).not.toBeNull();
+  } finally {
+    await first.restore();
+  }
+
+  window.localStorage.setItem("nakama:failed-chat-turn:source", storedTurn!);
+
+  const reloaded = await renderChatPage({
+    initialEntry: "/chat/default/source",
+    messagesFor: () => ({ channel: "web", messages: [prompt] }),
+  });
+
+  try {
+    await flush();
+
+    expect(reloaded.page.messages.at(-1)).toMatchObject({
+      failed: true,
+      failedCode: CHATGPT_SIGN_IN_EXPIRED_CODE,
+    });
+  } finally {
+    clearFailedChatTurn("source");
+    await reloaded.restore();
+    sessions.restore();
+  }
+});
 
 test.each([false, true])(
   "a reply cut off by leaving the page is not saved as failed (leaving: %s)",
@@ -2352,6 +2687,51 @@ test("a reply resumed after a reload can be stopped", async () => {
   }
 });
 
+test("a code chat's first task waits until the chat is idle, then sends", async () => {
+  const sessions = createRetrySessions();
+
+  const subscribe = spyOn(client, "subscribeSessionStream").mockImplementation(
+    (_id, _handlers, options) =>
+      new Promise((_resolve, reject) => {
+        options?.signal?.addEventListener("abort", () =>
+          reject(new DOMException("Aborted", "AbortError"))
+        );
+      })
+  );
+
+  const stopTurn = spyOn(client, "stopSessionTurn").mockResolvedValue();
+
+  queueCodeTask("source", "Fix the build");
+
+  const chat = await renderChatPage({
+    activeTurn: true,
+    initialEntry: "/chat/default/source",
+    messagesFor: () => ({ channel: "web", messages: [] }),
+  });
+
+  try {
+    await flush();
+
+    // A reply still runs: the task is not taken into a queue a failed load
+    // would clear.
+    expect(chat.page.busy).toBe(true);
+    expect(chat.page.queuedMessages).toEqual([]);
+    expect(sessions.sent).toEqual([]);
+
+    await act(async () => chat.page.stopStreaming());
+    await flush();
+
+    expect(sessions.sent).toEqual(["source"]);
+    expect(takeCodeTask("source")).toBeUndefined();
+  } finally {
+    takeCodeTask("source");
+    await chat.restore();
+    sessions.restore();
+    subscribe.mockRestore();
+    stopTurn.mockRestore();
+  }
+});
+
 test("stopping a branched retry targets the branched session", async () => {
   const sessions = createHeldSessions();
 
@@ -2487,3 +2867,657 @@ test("a resumed reply that fails with a code is marked failed with that code", a
     subscribe.mockRestore();
   }
 });
+
+const timedOutToolTurn = (promptId: string | undefined): ChatMessage[] => [
+  {
+    content: [
+      {
+        attachmentId: "att_1",
+        filename: "notes.txt",
+        mediaType: "text/plain",
+        size: 5,
+        type: "document_ref",
+      },
+    ],
+    promptId,
+    role: "user",
+  },
+  {
+    content: "",
+    role: "assistant",
+    toolCalls: [{ arguments: {}, id: "call_1", name: "read_file" }],
+  },
+  {
+    content: JSON.stringify({
+      error: "Turn cancelled before a result was received.",
+    }),
+    name: "read_file",
+    role: "tool",
+    toolCallId: "call_1",
+  },
+];
+
+test("Retry after a turn cut off in its tool calls sends the file again", async () => {
+  const { chat, sessions, source } = await renderSourceChat();
+
+  try {
+    let send!: Promise<void>;
+    await act(async () => {
+      send = chat.page.sendMessage("", [NOTES_FILE]);
+    });
+    await flush();
+
+    await act(async () => {
+      sessions.sends[0]!.reply.reject(
+        new NakamaApiError("Chat timed out", 504)
+      );
+      await send;
+    });
+
+    source.history = timedOutToolTurn(sessions.sends[0]?.promptId);
+
+    await act(async () => {
+      void chat.page.handleTryAgainMessage(chat.page.messages.at(-1)!);
+    });
+    await flush();
+
+    expect(sessions.sends).toHaveLength(2);
+    expect(sessions.sends[1]?.documents.map((file) => file.filename)).toEqual([
+      "notes.txt",
+    ]);
+    expect(sessions.sends[1]?.retryPromptId).toBeUndefined();
+    expect(sessions.sends[1]?.promptId).not.toBe(sessions.sends[0]?.promptId);
+  } finally {
+    await source.restore();
+  }
+});
+
+test("Retry of a saved prompt drops the failed turn's tool rows and keeps the prompt", async () => {
+  const { chat, sessions, source } = await renderSourceChat();
+
+  try {
+    let send!: Promise<void>;
+    await act(async () => {
+      send = chat.page.sendMessage("", [NOTES_FILE]);
+    });
+    await flush();
+
+    const call = { tool: "read_file", toolCallId: "call_1" };
+    await act(async () => {
+      sessions.sends[0]!.handlers?.onToolStart?.({ ...call, input: {} });
+      sessions.sends[0]!.handlers?.onToolEnd?.({ ...call, result: "notes" });
+      sessions.sends[0]!.reply.reject(new NakamaApiError("Rate limited", 429));
+      await send;
+    });
+    expect(chat.page.messages.some((item) => item.role === "tool")).toBe(true);
+
+    // The server rolls the tool calls back and leaves the prompt waiting.
+    source.history = timedOutToolTurn(sessions.sends[0]?.promptId).slice(0, 1);
+
+    await act(async () => {
+      void chat.page.handleTryAgainMessage(chat.page.messages.at(-1)!);
+    });
+    await flush();
+
+    expect(sessions.sends[1]?.retryPromptId).toBe(sessions.sends[0]?.promptId);
+    expect(
+      chat.page.messages.map(({ promptId, role }) => ({ promptId, role }))
+    ).toEqual([
+      { promptId: sessions.sends[0]?.promptId, role: "user" },
+      { promptId: undefined, role: "assistant" },
+    ]);
+  } finally {
+    await source.restore();
+  }
+});
+
+test("a refused Retry keeps the failure when the prompt has no reply", async () => {
+  const { chat, sessions, source } = await renderSourceChat();
+
+  try {
+    let send!: Promise<void>;
+    await act(async () => {
+      send = chat.page.sendMessage("", [NOTES_FILE]);
+    });
+    await flush();
+
+    await act(async () => {
+      sessions.sends[0]!.reply.reject(
+        new NakamaApiError("Chat timed out", 504)
+      );
+      await send;
+    });
+
+    // Retry sees the prompt waiting; the server has moved on by the time it lands.
+    source.history = timedOutToolTurn(sessions.sends[0]?.promptId).slice(0, 1);
+
+    let retry!: Promise<void>;
+    await act(async () => {
+      retry = chat.page.handleTryAgainMessage(chat.page.messages.at(-1)!);
+    });
+    await flush();
+    expect(sessions.sends[1]?.retryPromptId).toBe(sessions.sends[0]?.promptId);
+
+    source.history = timedOutToolTurn(sessions.sends[0]?.promptId);
+    await act(async () => {
+      sessions.sends[1]!.reply.reject(
+        new NakamaApiError(
+          "This message is no longer waiting for a reply.",
+          409,
+          undefined,
+          undefined,
+          { code: CHAT_RETRY_PROMPT_UNAVAILABLE_CODE }
+        )
+      );
+    });
+    await flush();
+    await retry;
+
+    expect(chat.page.messages.at(-1)).toMatchObject({
+      failed: true,
+      failedCode: CHAT_RETRY_PROMPT_UNAVAILABLE_CODE,
+    });
+    expect(readFailedChatTurn("source")?.promptId).toBe(
+      sessions.sends[0]?.promptId
+    );
+  } finally {
+    await source.restore();
+  }
+});
+
+test("a reload after a turn cut off in its tool calls keeps the failure", async () => {
+  const sessions = createHeldSessions();
+
+  window.localStorage.setItem(
+    "nakama:failed-chat-turn:source",
+    JSON.stringify({
+      error: "Chat timed out",
+      promptId: "notes-prompt",
+      text: "",
+    })
+  );
+
+  const chat = await renderChatPage({
+    initialEntry: "/chat/default/source",
+    messagesFor: (id) => ({
+      channel: "web",
+      messages: id === "source" ? timedOutToolTurn("notes-prompt") : [],
+    }),
+  });
+
+  try {
+    await flush();
+
+    expect(chat.page.messages.at(-1)).toMatchObject({
+      content: "Chat timed out",
+      failed: true,
+    });
+
+    await act(async () => {
+      await chat.page.handleTryAgainMessage(chat.page.messages.at(-1)!);
+    });
+    await flush();
+
+    expect(sessions.sends).toHaveLength(0);
+    expect(chat.page.error).not.toBeNull();
+    expect(chat.page.messages.at(-1)?.failed).toBe(true);
+  } finally {
+    clearFailedChatTurn("source");
+    await chat.restore();
+    sessions.restore();
+  }
+});
+
+const cutOffReplyTurn = (promptId: string | undefined): ChatMessage[] => [
+  {
+    content: [
+      { text: "Summarize the notes", type: "text" },
+      {
+        attachmentId: "att_1",
+        filename: "notes.txt",
+        mediaType: "text/plain",
+        size: 5,
+        type: "document_ref",
+      },
+    ],
+    promptId,
+    role: "user",
+  },
+  { content: "The notes say", role: "assistant" },
+];
+
+test.each([
+  { sends: 2, serverError: true },
+  { sends: 1, serverError: false },
+])(
+  "Retry after a reply cut off partway (server error: $serverError)",
+  async ({ sends, serverError }) => {
+    const { chat, sessions, source } = await renderSourceChat();
+
+    try {
+      let send!: Promise<void>;
+      await act(async () => {
+        send = chat.page.sendMessage("Summarize the notes", [NOTES_FILE]);
+      });
+      await flush();
+
+      await act(async () => {
+        sessions.sends[0]!.handlers?.onChunk("The notes say");
+
+        if (serverError) {
+          sessions.sends[0]!.handlers?.onError?.("Chat timed out");
+        }
+
+        sessions.sends[0]!.reply.reject(new Error("Chat timed out"));
+        await send;
+      });
+
+      expect(readFailedChatTurn("source")?.failedOnServer).toBe(
+        serverError || undefined
+      );
+
+      // The server saved the text that streamed before the turn ended.
+      source.history = cutOffReplyTurn(sessions.sends[0]?.promptId);
+
+      await act(async () => {
+        void chat.page.handleTryAgainMessage(chat.page.messages.at(-1)!);
+      });
+      await flush();
+
+      expect(sessions.sends).toHaveLength(sends);
+
+      if (serverError) {
+        expect(sessions.sends[1]?.message).toBe("Summarize the notes");
+        expect(
+          sessions.sends[1]?.documents.map((file) => file.filename)
+        ).toEqual(["notes.txt"]);
+        expect(sessions.sends[1]?.retryPromptId).toBeUndefined();
+        expect(sessions.sends[1]?.promptId).not.toBe(
+          sessions.sends[0]?.promptId
+        );
+      }
+    } finally {
+      await source.restore();
+    }
+  }
+);
+
+test.each([true, false])(
+  "a reload after a reply cut off partway (server error: %p)",
+  async (failedOnServer) => {
+    const sessions = createHeldSessions();
+
+    window.localStorage.setItem(
+      "nakama:failed-chat-turn:source",
+      JSON.stringify({
+        error: "Chat timed out",
+        failedOnServer,
+        promptId: "notes-prompt",
+        text: "Summarize the notes",
+      })
+    );
+
+    const chat = await renderChatPage({
+      initialEntry: "/chat/default/source",
+      messagesFor: (id) => ({
+        channel: "web",
+        messages: id === "source" ? cutOffReplyTurn("notes-prompt") : [],
+      }),
+    });
+
+    try {
+      await flush();
+
+      expect(
+        chat.page.messages.map(({ content, failed, role }) => ({
+          content,
+          failed,
+          role,
+        }))
+      ).toEqual([
+        { content: "Summarize the notes", failed: undefined, role: "user" },
+        { content: "The notes say", failed: undefined, role: "assistant" },
+        ...(failedOnServer
+          ? [
+              {
+                content: "Chat timed out",
+                failed: true,
+                role: "assistant" as const,
+              },
+            ]
+          : []),
+      ]);
+
+      if (failedOnServer) {
+        // History has no file bytes, and the saved prompt already has a reply.
+        await act(async () => {
+          await chat.page.handleTryAgainMessage(chat.page.messages.at(-1)!);
+        });
+        await flush();
+
+        expect(sessions.sends).toHaveLength(0);
+        expect(chat.page.error).not.toBeNull();
+        expect(chat.page.messages.at(-1)?.failed).toBe(true);
+      }
+    } finally {
+      clearFailedChatTurn("source");
+      await chat.restore();
+      sessions.restore();
+    }
+  }
+);
+
+test("a reply cut off after the user opens another chat keeps its failure", async () => {
+  const { chat, sessions, source } = await renderSourceChat();
+
+  try {
+    let send!: Promise<void>;
+    await act(async () => {
+      send = chat.page.sendMessage("Summarize the notes", [NOTES_FILE]);
+    });
+    await flush();
+    await chat.navigate("/chat/default/other");
+    await flush();
+
+    await act(async () => {
+      sessions.sends[0]!.handlers?.onChunk("The notes say");
+      sessions.sends[0]!.handlers?.onError?.("Chat timed out");
+      sessions.sends[0]!.reply.reject(new Error("Chat timed out"));
+      await send;
+    });
+
+    source.history = cutOffReplyTurn(sessions.sends[0]?.promptId);
+    await chat.navigate("/chat/default/source");
+    await flush();
+
+    expect(chat.page.messages.at(-2)?.content).toBe("The notes say");
+    expect(chat.page.messages.at(-1)).toMatchObject({
+      content: "Chat timed out",
+      failed: true,
+    });
+  } finally {
+    await source.restore();
+  }
+});
+
+test("a resumed reply cut off with a coded error keeps its failure on Retry", async () => {
+  const sessions = createHeldSessions();
+  let history = cutOffReplyTurn("notes-prompt").slice(0, 1);
+
+  const subscribe = spyOn(client, "subscribeSessionStream").mockImplementation(
+    async (_id, handler) => {
+      if (!(handler instanceof Function)) {
+        handler.onChunk("The notes say");
+        handler.onError?.("Sign-in expired");
+      }
+
+      history = cutOffReplyTurn("notes-prompt");
+
+      throw new NakamaApiError("Sign-in expired", 400, undefined, undefined, {
+        code: "chatgpt_sign_in_expired",
+      });
+    }
+  );
+
+  const chat = await renderChatPage({
+    activeTurn: true,
+    initialEntry: "/chat/default/source",
+    messagesFor: (id) => ({
+      channel: "web",
+      messages: id === "source" ? history : [],
+    }),
+  });
+
+  try {
+    await flush();
+
+    expect(readFailedChatTurn("source")?.failedOnServer).toBe(true);
+
+    // History has no file bytes, and the saved prompt already has a reply.
+    await act(async () => {
+      await chat.page.handleTryAgainMessage(chat.page.messages.at(-1)!);
+    });
+    await flush();
+
+    expect(sessions.sends).toHaveLength(0);
+    expect(chat.page.error).not.toBeNull();
+    expect(chat.page.messages.at(-1)?.failed).toBe(true);
+  } finally {
+    clearFailedChatTurn("source");
+    await chat.restore();
+    subscribe.mockRestore();
+    sessions.restore();
+  }
+});
+
+test("Retry reports an error thrown after its send starts", async () => {
+  const { chat, sessions, source } = await renderSourceChat();
+
+  const storage = window.localStorage;
+
+  try {
+    let send!: Promise<void>;
+    await act(async () => {
+      send = chat.page.sendMessage("", [NOTES_FILE]);
+    });
+    await flush();
+
+    await act(async () => {
+      sessions.sends[0]!.reply.reject(
+        new NakamaApiError("Chat timed out", 504)
+      );
+      await send;
+    });
+
+    source.history = timedOutToolTurn(sessions.sends[0]?.promptId).slice(0, 1);
+
+    let retry!: Promise<void>;
+    await act(async () => {
+      retry = chat.page.handleTryAgainMessage(chat.page.messages.at(-1)!);
+    });
+    await flush();
+
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: {
+        clear: () => storage.clear(),
+        getItem: (key: string) => storage.getItem(key),
+        key: (index: number) => storage.key(index),
+        get length() {
+          return storage.length;
+        },
+        removeItem: (key: string) => storage.removeItem(key),
+        setItem: (key: string, value: string) => {
+          if (key.startsWith("nakama:failed-chat-turn:")) {
+            throw new Error("Storage is full");
+          }
+
+          storage.setItem(key, value);
+        },
+      },
+    });
+
+    await act(async () => {
+      sessions.sends[1]!.reply.reject(
+        new NakamaApiError("Chat timed out", 504)
+      );
+      await retry;
+    });
+
+    expect(chat.page.error).not.toBeNull();
+  } finally {
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: storage,
+    });
+    await source.restore();
+  }
+});
+
+test.each([
+  { acp: false, expected: undefined, saved: "gone::old-model" },
+  {
+    acp: false,
+    expected: "or1::google/gemini-3.6-flash",
+    saved: "or1::google/gemini-3.6-flash",
+  },
+  // An ACP agent picks its own model, so even a known pick is not sent.
+  { acp: true, expected: undefined, saved: "or1::google/gemini-3.6-flash" },
+])(
+  "a new chat asks only for a saved model the workspace has (ACP: $acp, saved: $saved)",
+  async ({ acp, expected, saved }) => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    const previousStorage = Object.getOwnPropertyDescriptor(
+      globalThis,
+      "localStorage"
+    );
+
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: window.localStorage,
+    });
+    window.localStorage.setItem(lastChatModelStorageKey("profileA"), saved);
+    const previousProfile = useActiveChatProfileStore.getState();
+    useActiveChatProfileStore.setState({
+      orgId: "orgA",
+      profileId: "profileA",
+    });
+
+    const profile = {
+      acpAgent: acp ? { args: [], command: "agent" } : null,
+      id: "profileA",
+      name: "A",
+    };
+
+    const streamMocks: ReturnType<typeof spyOn>[] = [];
+
+    const createSession = spyOn(client, "createSession").mockImplementation(
+      async () => {
+        const chat = client.createChatSession("created", "web");
+        streamMocks.push(
+          spyOn(chat, "sendStream").mockImplementation(async () => "reply")
+        );
+
+        return chat;
+      }
+    );
+
+    const spies = [
+      // SAFETY: These fixture fields cover the session view used by this test.
+      spyOn(client, "getSessionMessages").mockResolvedValue({
+        channel: "web",
+        messageMeta: [],
+        messages: [],
+        model: null,
+        questionnaire: null,
+        todos: [],
+      } as never),
+      // SAFETY: The page reads only `active` from this session status fixture.
+      spyOn(client, "getSessionStatus").mockResolvedValue({
+        active: false,
+      } as never),
+      // SAFETY: The test does not use thinking settings.
+      spyOn(client, "getThinkingSettings").mockResolvedValue({} as never),
+      // SAFETY: The models query waits only for providerConfigured.
+      spyOn(client, "health").mockResolvedValue({
+        ok: true,
+        providerConfigured: true,
+      } as never),
+      // SAFETY: The page reads only the model list and provider id here.
+      spyOn(client, "getModels").mockResolvedValue({
+        currentProviderId: "or1",
+        models: [
+          {
+            id: "google/gemini-3.6-flash",
+            name: "Gemini 3.6 Flash",
+            provider: "openrouter",
+            providerId: "or1",
+          },
+        ],
+      } as never),
+      spyOn(client, "getProfileAcpSettings").mockResolvedValue({
+        settings: [],
+      }),
+      // SAFETY: The test reads only profile id and skills from this fixture.
+      spyOn(client, "getProfile").mockResolvedValue({
+        profile: { id: "profileA", skills: [] },
+      } as never),
+      // SAFETY: The page reads only profile id, name and agent here.
+      spyOn(client, "listProfiles").mockResolvedValue({
+        profiles: [profile],
+      } as never),
+    ];
+
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    let page!: ChatPageState;
+
+    function Probe() {
+      page = useChatPage();
+
+      return null;
+    }
+
+    const settle = () =>
+      act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+
+    try {
+      await act(async () =>
+        root.render(
+          <MemoryRouter initialEntries={["/chat?new=1&profile=profileA"]}>
+            <QueryClientProvider client={queryClient}>
+              <AuthContext.Provider
+                value={
+                  /* SAFETY: The test supplies every auth value read by this page. */
+                  {
+                    activeOrg: { id: "orgA", name: "orgA" },
+                    isAuthenticated: true,
+                    isLoading: false,
+                    user: { activeOrgId: "orgA", id: "user", orgId: "orgA" },
+                  } as never
+                }
+              >
+                <AppProvider>
+                  <Routes>
+                    <Route
+                      element={<Probe />}
+                      path="/chat/:profileId?/:sessionId?"
+                    />
+                  </Routes>
+                </AppProvider>
+              </AuthContext.Provider>
+            </QueryClientProvider>
+          </MemoryRouter>
+        )
+      );
+      await settle();
+
+      await act(async () => page.sendMessage("hello"));
+
+      expect(createSession).toHaveBeenCalledTimes(1);
+      expect(createSession.mock.calls[0]?.[1]?.model).toBe(expected);
+    } finally {
+      await act(async () => root.unmount());
+      createSession.mockRestore();
+
+      for (const spy of [...spies, ...streamMocks]) {
+        spy.mockRestore();
+      }
+
+      queryClient.clear();
+      useActiveChatProfileStore.setState(previousProfile);
+      window.localStorage.clear();
+
+      if (previousStorage) {
+        Object.defineProperty(globalThis, "localStorage", previousStorage);
+      } else {
+        Reflect.deleteProperty(globalThis, "localStorage");
+      }
+    }
+  }
+);

@@ -105,6 +105,7 @@ export function migrateDatabase(db: Database): void {
   atomic(migrateOrgJoinRequests);
   atomic(migrateManagedSecretsTable);
   atomic(migrateArtifactsTable);
+  atomic(migrateMovedProfileRows);
   atomic((database) =>
     addNullableTextColumnIfMissing(database, "profiles", "acp_agent")
   );
@@ -538,6 +539,8 @@ function migrateProfilesTable(db: Database): void {
 }
 
 function migrateMcpTables(db: Database): void {
+  // No unique index on name alone: migrateTenantOrgScope replaces it, and an
+  // install that already holds duplicate names would fail to recreate it here.
   db.exec(`
     CREATE TABLE IF NOT EXISTS mcp_servers (
       id TEXT PRIMARY KEY NOT NULL,
@@ -551,7 +554,6 @@ function migrateMcpTables(db: Database): void {
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
-    CREATE UNIQUE INDEX IF NOT EXISTS mcp_servers_name_unique ON mcp_servers (name);
     CREATE TABLE IF NOT EXISTS profile_mcp_servers (
       profile_id TEXT NOT NULL,
       server_id TEXT NOT NULL,
@@ -563,6 +565,9 @@ function migrateMcpTables(db: Database): void {
 }
 
 function migrateSkillsTables(db: Database): void {
+  // No unique index on source_path alone: migrateTenantOrgScope replaces it
+  // with org-scoped ones, so an upgraded database may hold the same path once
+  // per org, and recreating it here would fail every boot after the first.
   db.exec(`
     CREATE TABLE IF NOT EXISTS skills (
       id TEXT PRIMARY KEY NOT NULL,
@@ -576,7 +581,6 @@ function migrateSkillsTables(db: Database): void {
       updated_at TEXT NOT NULL
     );
     DROP INDEX IF EXISTS skills_name_unique;
-    CREATE UNIQUE INDEX IF NOT EXISTS skills_source_path_unique ON skills (source_path);
     CREATE TABLE IF NOT EXISTS profile_skills (
       profile_id TEXT NOT NULL,
       skill_id TEXT NOT NULL,
@@ -2121,6 +2125,12 @@ function migrateSessionsTable(db: Database): void {
     `);
   }
 
+  if (!columnNames.has("agent_plan")) {
+    db.exec(`
+      ALTER TABLE sessions ADD COLUMN agent_plan TEXT;
+    `);
+  }
+
   if (!columnNames.has("user_id")) {
     db.exec(`
       ALTER TABLE sessions ADD COLUMN user_id TEXT REFERENCES users (id) ON DELETE SET NULL;
@@ -2189,8 +2199,6 @@ function migrateWorkspaceSettingsTable(db: Database): void {
       vision_model TEXT,
       transcription_model TEXT,
       image_model TEXT,
-      coding_agent_harnesses TEXT NOT NULL DEFAULT '[]',
-      selected_coding_agent_harness TEXT,
       updated_at TEXT NOT NULL
     );
   `);
@@ -2221,18 +2229,6 @@ function migrateWorkspaceSettingsTable(db: Database): void {
     `);
   }
 
-  if (!columnNames.has("coding_agent_harnesses")) {
-    db.exec(`
-      ALTER TABLE workspace_settings ADD COLUMN coding_agent_harnesses TEXT NOT NULL DEFAULT '[]';
-    `);
-  }
-
-  if (!columnNames.has("selected_coding_agent_harness")) {
-    db.exec(`
-      ALTER TABLE workspace_settings ADD COLUMN selected_coding_agent_harness TEXT;
-    `);
-  }
-
   // Left by the token optimiser removed in #1888.
   if (columnNames.has("token_optimizer_enabled")) {
     db.exec(
@@ -2240,10 +2236,15 @@ function migrateWorkspaceSettingsTable(db: Database): void {
     );
   }
 
-  if (!columnNames.has("coding_agent_provider_passthrough")) {
-    db.exec(`
-      ALTER TABLE workspace_settings ADD COLUMN coding_agent_provider_passthrough INTEGER NOT NULL DEFAULT 1;
-    `);
+  // Left by the bash coding harnesses, replaced by ACP coding agents.
+  for (const column of [
+    "coding_agent_harnesses",
+    "selected_coding_agent_harness",
+    "coding_agent_provider_passthrough",
+  ]) {
+    if (columnNames.has(column)) {
+      db.exec(`ALTER TABLE workspace_settings DROP COLUMN ${column};`);
+    }
   }
 
   if (!columnNames.has("automation_worker_poll_interval_ms")) {
@@ -2739,6 +2740,62 @@ CREATE TABLE IF NOT EXISTS file_pins (
   PRIMARY KEY (org_id, user_id, profile_id, path)
 );
   `);
+}
+
+/**
+ * Profile moves once left these rows in the old org. They follow the profile
+ * to its org now; where that org already has a row with the same key, it wins
+ * and the old row is dropped. A profile whose org is gone keeps its rows where
+ * they are. Runs once, recorded in applied_data_migrations.
+ */
+function migrateMovedProfileRows(db: Database): void {
+  const migrationId = "moved_profile_rows";
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS applied_data_migrations (
+      id TEXT PRIMARY KEY NOT NULL,
+      applied_at TEXT NOT NULL
+    )
+  `);
+
+  if (
+    db
+      .prepare<{ id: string }, SQLQueryBindings[]>(
+        "SELECT id FROM applied_data_migrations WHERE id = ?"
+      )
+      .get(migrationId)
+  ) {
+    return;
+  }
+
+  for (const table of ["artifacts", "file_pins", "regression_cases"]) {
+    const misplaced = `EXISTS (
+        SELECT 1 FROM profiles
+        WHERE id = ${table}.profile_id AND org_id <> ${table}.org_id
+          AND org_id IN (SELECT id FROM organizations)
+      )`;
+
+    db.exec(`
+      UPDATE OR IGNORE ${table}
+      SET org_id = (SELECT org_id FROM profiles WHERE id = ${table}.profile_id)
+      WHERE ${misplaced}
+    `);
+    // Left only where the profile's org already had the same key.
+    db.exec(`DELETE FROM ${table} WHERE ${misplaced}`);
+  }
+
+  db.exec(`
+    UPDATE regression_case_runs
+    SET org_id = (SELECT org_id FROM regression_cases WHERE id = regression_case_runs.case_id)
+    WHERE EXISTS (
+      SELECT 1 FROM regression_cases
+      WHERE id = regression_case_runs.case_id AND org_id <> regression_case_runs.org_id
+    )
+  `);
+
+  db.prepare(
+    "INSERT INTO applied_data_migrations (id, applied_at) VALUES (?, ?)"
+  ).run(migrationId, new Date().toISOString());
 }
 
 function migrateArtifactsTable(db: Database): void {

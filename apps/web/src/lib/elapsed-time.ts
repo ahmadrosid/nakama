@@ -22,6 +22,16 @@ export function formatElapsedSeconds(totalSeconds: number): string {
   return remainderMinutes > 0 ? `${hours}h ${remainderMinutes}m` : `${hours}h`;
 }
 
+/** Finished work reads as "Worked for 38s"; without a duration, `fallback`. */
+export function workedLabel(
+  elapsedSeconds: number | null,
+  fallback: string
+): string {
+  return elapsedSeconds === null
+    ? fallback
+    : `Worked for ${formatElapsedSeconds(elapsedSeconds)}`;
+}
+
 export function useElapsedSeconds(active: boolean, startedAt?: string): number {
   const anchorRef = useRef<number | null>(null);
   const [elapsed, setElapsed] = useState(0);

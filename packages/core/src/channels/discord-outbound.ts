@@ -4,7 +4,7 @@ import {
   DISCORD_USER_AGENT,
   loadDiscordConfigFile,
 } from "../discord-config";
-import { splitTelegramChunks } from "./message-format";
+import { splitMessageChunks } from "./message-format";
 import type { ChannelSendResult, DiscordOutboundAdapter } from "./types";
 
 const DISCORD_MESSAGE_MAX_LENGTH = 2000;
@@ -52,7 +52,7 @@ export function createDiscordOutboundAdapter(
           return { error: "Discord bot token is not configured.", ok: false };
         }
 
-        const chunks = splitTelegramChunks(
+        const chunks = splitMessageChunks(
           input.text,
           DISCORD_MESSAGE_MAX_LENGTH
         );
@@ -73,11 +73,15 @@ export function createDiscordOutboundAdapter(
           return { error: "No Discord user is paired.", ok: false };
         }
 
+        // A user who does not accept DMs must not stop the other users.
+        let firstError: string | null = null;
+
         for (const userId of userIds) {
           const dm = await openDmChannel(fetchImpl, token, userId);
 
           if (!dm.ok) {
-            return dm;
+            firstError ??= dm.error;
+            continue;
           }
 
           const sent = await sendChunksToChannel(
@@ -88,11 +92,13 @@ export function createDiscordOutboundAdapter(
           );
 
           if (!sent.ok) {
-            return sent;
+            firstError ??= sent.error ?? "Discord DM failed.";
           }
         }
 
-        return { ok: true };
+        return firstError === null
+          ? { ok: true }
+          : { error: firstError, ok: false };
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
 

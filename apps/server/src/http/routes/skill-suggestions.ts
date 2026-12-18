@@ -9,7 +9,8 @@ import {
   toSkillSuggestion,
 } from "../../services/skill-suggestion-service";
 import type { ServerOptions } from "../context";
-import { requireOrgMemberFromContext } from "../org-guards";
+import { errorResponses } from "../openapi";
+import { requireOrgMemberFromContext, resolvePathOrgId } from "../org-guards";
 import { json, parseOptionalQueryEnum } from "../shared";
 import type { HonoApp } from "../types";
 
@@ -18,10 +19,6 @@ export function registerSkillSuggestionRoutes(
   options: ServerOptions
 ): void {
   const skillSuggestionService = options.skillSuggestionService;
-
-  const errorSchema = z
-    .object({ error: z.string() })
-    .openapi("ApiErrorResponse");
 
   const orgIdParam = z.object({
     orgId: z.string().openapi({ param: { in: "path", name: "orgId" } }),
@@ -36,19 +33,6 @@ export function registerSkillSuggestionRoutes(
     .object({})
     .passthrough()
     .openapi("ApplySkillSuggestionResponse");
-
-  function resolveOrgId(
-    c: { req: { param: (n: string) => string } },
-    authOrgId: string
-  ): string {
-    const orgId = decodeURIComponent(c.req.param("orgId"));
-
-    if (authOrgId !== orgId) {
-      throw new NakamaApiError("Not found", 404);
-    }
-
-    return orgId;
-  }
 
   function requireService(): SkillSuggestionService {
     if (!skillSuggestionService) {
@@ -78,18 +62,7 @@ export function registerSkillSuggestionRoutes(
           },
           description: "Skill suggestions",
         },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(403, 404, 500),
       },
       summary: "List post-turn skill suggestions",
       tags: ["Organizations"],
@@ -98,7 +71,7 @@ export function registerSkillSuggestionRoutes(
 
   app.get("/v1/orgs/:orgId/skill-suggestions", async (c) => {
     const auth = requireOrgMemberFromContext(c);
-    const orgId = resolveOrgId(c, auth.activeOrgId ?? "");
+    const orgId = resolvePathOrgId(c, auth.activeOrgId ?? "");
     const service = requireService();
     const sessionId = c.req.query("sessionId");
 
@@ -180,22 +153,7 @@ export function registerSkillSuggestionRoutes(
           },
           description: "Applied",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400, 403, 404, 500),
       },
       summary: "Apply a pending skill suggestion",
       tags: ["Organizations"],
@@ -206,7 +164,7 @@ export function registerSkillSuggestionRoutes(
     "/v1/orgs/:orgId/skill-suggestions/:suggestionId/apply",
     async (c) => {
       const auth = requireOrgMemberFromContext(c);
-      const orgId = resolveOrgId(c, auth.activeOrgId ?? "");
+      const orgId = resolvePathOrgId(c, auth.activeOrgId ?? "");
       const suggestionId = decodeURIComponent(c.req.param("suggestionId"));
       const service = requireService();
 

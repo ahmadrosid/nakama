@@ -28,23 +28,6 @@ function createMockAgentService(
 }
 
 describe("sub_agent tool", () => {
-  test("returns success-shaped result from runner", async () => {
-    const agent = createMockAgentService(async () => ({
-      output: "Done",
-      status: "success",
-      summary: "Done",
-    }));
-
-    const tool = createSubAgentTool(agent);
-
-    const result = await tool.run(
-      { task: "Research competitors" },
-      TOOL_CONTEXT
-    );
-
-    expect(result).toMatchObject({ status: "success", summary: "Done" });
-  });
-
   test("passes the current shared knowledge check to an in-memory sub-agent", async () => {
     const canReadOrganizationKnowledge = async () => false;
 

@@ -1,5 +1,3 @@
-import { mkdir, writeFile } from "node:fs/promises";
-import path from "node:path";
 import type {
   NakamaClient,
   SendMessageArg,
@@ -13,9 +11,11 @@ import {
 import type { ChannelOrgStore } from "@nakama/core/channel-org";
 import {
   createDefaultTestOrgs,
+  createMockClientShareCalls,
   createMultiTestOrgs,
   createTestOrgStore as createSharedTestOrgStore,
   withTempHome as withSharedTempHome,
+  writeChannelIniConfig,
 } from "@nakama/core/channel-test-helpers";
 import type {
   AgentQuestionnaire,
@@ -408,13 +408,7 @@ export function createMockClient(
       return session;
     },
     forOrg: () => typedClient,
-    getModels: async () => ({
-      currentProviderId: null,
-      displayName: null,
-      models: [],
-      provider: null,
-      providers: [],
-    }),
+    ...createMockClientShareCalls(calls),
     health: async () => ({
       ok: true,
       providerConfigured: options.providerConfigured ?? false,
@@ -442,18 +436,6 @@ export function createMockClient(
       calls.listUserOrgs += 1;
 
       return parseListUserOrgsResponse({ orgs });
-    },
-    publishProfileArtifactShare: async () => {
-      calls.publishProfileArtifactShare += 1;
-
-      return {
-        id: "share_test",
-        refreshed: false,
-        sharePath: "/s/tok_test",
-        shareUrl: "https://app.example/s/tok_test",
-        token: "tok_test",
-        webPublicUrlConfigured: true,
-      };
     },
     readProfileArtifactContent: async () => {
       calls.readProfileArtifactContent += 1;
@@ -492,45 +474,11 @@ export function createMockClient(
   };
 }
 
-export async function writeTelegramConfigIni(
+export function writeTelegramConfigIni(
   homeDir: string,
-  config: {
-    botToken: string;
-    profileId?: string;
-    handshakeCode?: string | null;
-    /** Defaults to a live window so a fixture code can actually be used. */
-    handshakeExpiresAt?: string | null;
-    pairedUserIds?: number[];
-    allowedUserIds?: number[];
-  }
+  config: Parameters<typeof writeChannelIniConfig>[2]
 ): Promise<void> {
-  const dir = path.join(homeDir, ".nakama", "telegram");
-  await mkdir(dir, { recursive: true });
-
-  const lines = [
-    "# Nakama Telegram bridge",
-    `bot_token=${config.botToken}`,
-    `profile_id=${config.profileId ?? "default"}`,
-  ];
-
-  if (config.handshakeCode) {
-    lines.push(`handshake_code=${config.handshakeCode}`);
-  }
-
-  if (config.handshakeExpiresAt) {
-    lines.push(`handshake_expires_at=${config.handshakeExpiresAt}`);
-  }
-
-  if (config.pairedUserIds?.length) {
-    lines.push(`paired_user_ids=${config.pairedUserIds.join(",")}`);
-  }
-
-  if (config.allowedUserIds?.length) {
-    lines.push(`allowed_user_ids=${config.allowedUserIds.join(",")}`);
-  }
-
-  lines.push("");
-  await writeFile(path.join(dir, "config.ini"), lines.join("\n"), "utf8");
+  return writeChannelIniConfig(homeDir, "telegram", config);
 }
 
 export { createMultiTestOrgs };

@@ -846,7 +846,6 @@
         "packages/core/src/skills/write.test.ts",
         "packages/core/src/slack-config.test.ts",
         "packages/core/src/soul/compose.test.ts",
-        "packages/core/src/soul/memory-archive.test.ts",
         "packages/core/src/soul/org-memory.test.ts",
         "packages/core/src/telegram-config.test.ts",
         "packages/core/src/tools/builtin.test.ts",

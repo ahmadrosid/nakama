@@ -49,7 +49,7 @@ test("switching from Gemini rebuilds native assistant text and tool calls", asyn
     },
   ];
 
-  expect(await toAnthropicMessages(messages)).toEqual([
+  expect((await toAnthropicMessages(messages)).slice(1)).toEqual([
     { content: [{ text: "Hello", type: "text" }], role: "assistant" },
     {
       content: [
@@ -247,5 +247,53 @@ describe("provider user content mapping", () => {
         type: "function_call_output",
       },
     ]);
+  });
+
+  test("toAnthropicMessages anchors a leading compacted summary with a user turn", async () => {
+    const result = await toAnthropicMessages([
+      {
+        content: "## Goal\n- Ship the patch.",
+        role: "assistant",
+        summary: true,
+      },
+      {
+        content: "Continue.",
+        role: "user",
+      },
+    ]);
+
+    expect(result[0]?.role).toBe("user");
+    expect(result.slice(1)).toEqual([
+      {
+        content: [{ text: "## Goal\n- Ship the patch.", type: "text" }],
+        role: "assistant",
+      },
+      {
+        content: "Continue.",
+        role: "user",
+      },
+    ]);
+  });
+
+  test("toAnthropicMessages anchors any leading assistant turn with a user turn", async () => {
+    const result = await toAnthropicMessages([
+      { content: "Earlier reply", role: "assistant" },
+      { content: "Follow up", role: "user" },
+    ]);
+
+    expect(result.map((message) => message.role)).toEqual([
+      "user",
+      "assistant",
+      "user",
+    ]);
+  });
+
+  test("toAnthropicMessages drops an empty compacted summary", async () => {
+    const result = await toAnthropicMessages([
+      { content: "  ", role: "assistant", summary: true },
+      { content: "Continue.", role: "user" },
+    ]);
+
+    expect(result).toEqual([{ content: "Continue.", role: "user" }]);
   });
 });

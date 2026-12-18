@@ -10,11 +10,13 @@ import {
   getTelegramConfigDir,
   getTelegramConfigPath,
   type ListAutomationRunsResponse,
+  type ListAutomationsResponse,
   type RunAutomationResponse,
   type UpdateAutomationRequest,
 } from "@nakama/core";
 import { DatabaseAutomationStore } from "@nakama/db";
 import { setupTestConfigDir } from "../../test-config-dir";
+import { type AppFetch, loginUserSession } from "../test-session-helpers";
 import {
   createFixture,
   loginMember,
@@ -1016,5 +1018,96 @@ describe("automation run history over HTTP", () => {
       progress,
       status: "completed",
     });
+  });
+
+  test("masks a departed member's runAsUserId across list, detail, and update", async () => {
+    const fixture = createFixture();
+    const { orgId, session: memberSession } = await loginMember(fixture);
+
+    const createdResponse = await fixture.app.fetch(
+      new Request("http://localhost:4310/v1/automations", {
+        body: JSON.stringify({
+          description: "Daily report",
+          name: "Daily report",
+          profileId: PROFILE_ID,
+          prompt: "Summarize yesterday",
+          trigger: { type: "manual" },
+        }),
+        headers: {
+          ...memberSession.headers(),
+          "Content-Type": "application/json",
+          "X-CSRF-Token": memberSession.csrfToken,
+        },
+        method: "POST",
+      })
+    );
+
+    expect(createdResponse.status).toBe(201);
+
+    // SAFETY: The 201 above means the route returned its automation response.
+    const { automation: created } =
+      (await createdResponse.json()) as AutomationResponse;
+
+    expect(created.runAsUserId).toBe("user_route_member");
+
+    // SAFETY: Hono's fetch matches AppFetch at runtime.
+    const ownerSession = await loginUserSession(
+      fixture.app as AppFetch,
+      "owner@example.com",
+      "password123",
+      orgId
+    );
+
+    const beforeRemoval = await fixture.app.fetch(
+      new Request(`http://localhost:4310/v1/automations/${created.id}`, {
+        headers: ownerSession.headers(),
+      })
+    );
+
+    expect(beforeRemoval.status).toBe(200);
+    // SAFETY: The 200 above means the route returned its automation response.
+    const beforeBody = (await beforeRemoval.json()) as AutomationResponse;
+    expect(beforeBody.automation.runAsUserId).toBe("user_route_member");
+
+    await fixture.databaseAdapter.deleteOrgMember(orgId, "user_route_member");
+
+    const listResponse = await fixture.app.fetch(
+      new Request("http://localhost:4310/v1/automations", {
+        headers: ownerSession.headers(),
+      })
+    );
+
+    expect(listResponse.status).toBe(200);
+    // SAFETY: The 200 above means the route returned the list response.
+    const listBody = (await listResponse.json()) as ListAutomationsResponse;
+    expect(listBody.automations[0]?.runAsUserId).toBeNull();
+
+    const detailResponse = await fixture.app.fetch(
+      new Request(`http://localhost:4310/v1/automations/${created.id}`, {
+        headers: ownerSession.headers(),
+      })
+    );
+
+    expect(detailResponse.status).toBe(200);
+    // SAFETY: The 200 above means the route returned its automation response.
+    const detailBody = (await detailResponse.json()) as AutomationResponse;
+    expect(detailBody.automation.runAsUserId).toBeNull();
+
+    const renameResponse = await fixture.app.fetch(
+      new Request(`http://localhost:4310/v1/automations/${created.id}`, {
+        body: JSON.stringify({ name: "Renamed" }),
+        headers: {
+          ...ownerSession.headers(),
+          "Content-Type": "application/json",
+          "X-CSRF-Token": ownerSession.csrfToken,
+        },
+        method: "PUT",
+      })
+    );
+
+    expect(renameResponse.status).toBe(200);
+    // SAFETY: The 200 above means the route returned its automation response.
+    const renameBody = (await renameResponse.json()) as AutomationResponse;
+    expect(renameBody.automation.runAsUserId).toBeNull();
   });
 });

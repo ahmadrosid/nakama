@@ -22,6 +22,7 @@ export type CreateMinimalHonoAppOverrides = {
   agent?: ServerOptions["agent"] | object;
   authService?: AuthService;
   automationService?: ServerOptions["automationService"] | object;
+  codeTerminals?: ServerOptions["codeTerminals"];
   composioService?: ServerOptions["composioService"];
   computerAuth?: ServerOptions["computerAuth"];
   databaseAdapter?: DatabaseAdapter;
@@ -75,6 +76,7 @@ export function createMinimalHonoApp(
     authService,
     automationService: (overrides.automationService ??
       {}) as ServerOptions["automationService"],
+    codeTerminals: overrides.codeTerminals,
     composioService: overrides.composioService,
     computerAuth: overrides.computerAuth,
     databaseAdapter,
@@ -105,5 +107,71 @@ export function createMinimalHonoApp(
     orgService,
     skillProposalService: overrides.skillProposalService,
     skillSuggestionService: overrides.skillSuggestionService,
+  };
+}
+
+// Server options for app tests that build the app with createHonoApp and
+// replace agent methods per test.
+export function createServerOptions() {
+  const databaseAdapter = createInMemoryDatabaseAdapter();
+  const authService = new AuthService();
+
+  // SAFETY: The test checks this response against the endpoint contract asserted below.
+  return {
+    agent: {
+      assertSessionProfileAccess: async () => {},
+      createSession: async () => "session_1",
+      getProfile: async () => ({ profile: { id: "default" } }),
+      getSessionMessages: async () => ({
+        channel: "web",
+        contextUsage: null,
+        messageMeta: [],
+        messages: [],
+        model: null,
+        questionnaire: null,
+        todos: [],
+      }),
+      getSessionPlan: async () => null,
+      getSessionQuestionnaire: async () => null,
+      getSessionTodos: async () => [],
+      getWhatsAppSettings: async () => ({ enabled: false }),
+      listProfiles: async () => ({ profiles: [{ id: "default" }] }),
+      listSessions: async (
+        _orgId: string,
+        profileId: string,
+        channel: string
+      ) => ({
+        sessions: [{ id: `${profileId}-${channel}` }],
+      }),
+      listSkills: async () => ({ skills: [] }),
+      providerConfigured: true,
+      turns: {
+        start: async (
+          _sessionId: string,
+          _orgId: string,
+          input: { message: string }
+        ) => ({
+          done: Promise.resolve({
+            kind: "done",
+            reply: `reply:${input.message}`,
+          }),
+          status: "started",
+        }),
+      },
+    } as any,
+    authService,
+    automationService: {} as any,
+    databaseAdapter,
+    mcpService: {} as any,
+    orgService: new OrgService(databaseAdapter, authService),
+    systemStatus: {
+      getStatus: async () => ({ ok: true }),
+    } as any,
+    webDistDir: null,
+    workerManager: {
+      isValidWorker: () => true,
+      startWorker: async () => {},
+      stopWorker: async () => {},
+    } as any,
   };
 }

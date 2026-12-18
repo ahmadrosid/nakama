@@ -83,6 +83,7 @@ function requireProfileId(context: ToolContext): string {
 export const SKILL_MANAGE_CHANNELS = {
   automation: false,
   cli: true,
+  code: false,
   discord: false,
   slack: false,
   subagent: false,
@@ -138,6 +139,78 @@ function readString(
   const value = input[key];
 
   return value?.trim() || null;
+}
+
+function requireName(
+  input: SkillManageInput,
+  action: SkillManageAction
+): string {
+  const name = readString(input, "name");
+
+  if (!name) {
+    throw new Error(`name is required for ${action}.`);
+  }
+
+  return name;
+}
+
+function readCreateContent(input: SkillManageInput): string {
+  const content = readRawString(input, "content");
+
+  if (!content?.trim()) {
+    throw new Error("content is required for create (full SKILL.md markdown).");
+  }
+
+  return content;
+}
+
+function readPatchInput(input: SkillManageInput) {
+  const name = readString(input, "name");
+  const oldString = readRawString(input, "old_string");
+  const newString = readRawString(input, "new_string");
+
+  if (!name) {
+    throw new Error("name is required for patch.");
+  }
+
+  if (oldString === null || oldString === "") {
+    throw new Error("old_string is required for patch.");
+  }
+
+  if (newString === null) {
+    throw new Error("new_string is required for patch.");
+  }
+
+  return { name, newString, oldString };
+}
+
+function readEditInput(input: SkillManageInput) {
+  const name = readString(input, "name");
+  const content = readRawString(input, "content");
+
+  if (!name) {
+    throw new Error("name is required for edit.");
+  }
+
+  if (!content?.trim()) {
+    throw new Error("content is required for edit (full SKILL.md markdown).");
+  }
+
+  return { content, name };
+}
+
+function readFileInput(
+  input: SkillManageInput,
+  action: "remove_file" | "write_file"
+) {
+  const name = requireName(input, action);
+  const relativePath = readString(input, "path");
+
+  if (!relativePath) {
+    throw new Error(`path is required for ${action}.`);
+  }
+
+  return { name, relativePath };
 }
 
 function readAction(input: SkillManageInput): SkillManageAction {
@@ -391,13 +464,7 @@ export function createSkillManageTools(
           (await skillProposalService.isWriteApprovalRequired(orgId, profileId))
         ) {
           if (action === "create") {
-            const content = readRawString(input, "content");
-
-            if (!content?.trim()) {
-              throw new Error(
-                "content is required for create (full SKILL.md markdown)."
-              );
-            }
+            const content = readCreateContent(input);
 
             const staged = await skillProposalService.stageProposal({
               action: "create",
@@ -428,21 +495,7 @@ export function createSkillManageTools(
           }
 
           if (action === "patch") {
-            const name = readString(input, "name");
-            const oldString = readRawString(input, "old_string");
-            const newString = readRawString(input, "new_string");
-
-            if (!name) {
-              throw new Error("name is required for patch.");
-            }
-
-            if (oldString === null || oldString === "") {
-              throw new Error("old_string is required for patch.");
-            }
-
-            if (newString === null) {
-              throw new Error("new_string is required for patch.");
-            }
+            const { name, newString, oldString } = readPatchInput(input);
 
             const staged = await skillProposalService.stageProposal({
               action: "patch",
@@ -465,18 +518,7 @@ export function createSkillManageTools(
           }
 
           if (action === "edit") {
-            const name = readString(input, "name");
-            const content = readRawString(input, "content");
-
-            if (!name) {
-              throw new Error("name is required for edit.");
-            }
-
-            if (!content?.trim()) {
-              throw new Error(
-                "content is required for edit (full SKILL.md markdown)."
-              );
-            }
+            const { content, name } = readEditInput(input);
 
             const staged = await skillProposalService.stageProposal({
               action: "edit",
@@ -498,17 +540,8 @@ export function createSkillManageTools(
           }
 
           if (action === "write_file") {
-            const name = readString(input, "name");
-            const relativePath = readString(input, "path");
+            const { name, relativePath } = readFileInput(input, "write_file");
             const content = readRawString(input, "content");
-
-            if (!name) {
-              throw new Error("name is required for write_file.");
-            }
-
-            if (!relativePath) {
-              throw new Error("path is required for write_file.");
-            }
 
             if (content === null) {
               throw new Error("content is required for write_file.");
@@ -541,16 +574,7 @@ export function createSkillManageTools(
           }
 
           if (action === "remove_file") {
-            const name = readString(input, "name");
-            const relativePath = readString(input, "path");
-
-            if (!name) {
-              throw new Error("name is required for remove_file.");
-            }
-
-            if (!relativePath) {
-              throw new Error("path is required for remove_file.");
-            }
+            const { name, relativePath } = readFileInput(input, "remove_file");
 
             const staged = await skillProposalService.stageProposal({
               action: "remove_file",
@@ -605,11 +629,7 @@ export function createSkillManageTools(
             });
           }
 
-          const name = readString(input, "name");
-
-          if (!name) {
-            throw new Error("name is required for delete.");
-          }
+          const name = requireName(input, "delete");
 
           const staged = await skillProposalService.stageProposal({
             action: "delete",
@@ -636,13 +656,7 @@ export function createSkillManageTools(
         }
 
         if (action === "create") {
-          const content = readRawString(input, "content");
-
-          if (!content?.trim()) {
-            throw new Error(
-              "content is required for create (full SKILL.md markdown)."
-            );
-          }
+          const content = readCreateContent(input);
 
           const response = await service.createAndAssignRawSkillToProfile(
             orgId,
@@ -668,21 +682,7 @@ export function createSkillManageTools(
         }
 
         if (action === "patch") {
-          const name = readString(input, "name");
-          const oldString = readRawString(input, "old_string");
-          const newString = readRawString(input, "new_string");
-
-          if (!name) {
-            throw new Error("name is required for patch.");
-          }
-
-          if (oldString === null || oldString === "") {
-            throw new Error("old_string is required for patch.");
-          }
-
-          if (newString === null) {
-            throw new Error("new_string is required for patch.");
-          }
+          const { name, newString, oldString } = readPatchInput(input);
 
           const response = await service.patchAssignedProfileSkill(
             orgId,
@@ -706,18 +706,7 @@ export function createSkillManageTools(
         }
 
         if (action === "edit") {
-          const name = readString(input, "name");
-          const content = readRawString(input, "content");
-
-          if (!name) {
-            throw new Error("name is required for edit.");
-          }
-
-          if (!content?.trim()) {
-            throw new Error(
-              "content is required for edit (full SKILL.md markdown)."
-            );
-          }
+          const { content, name } = readEditInput(input);
 
           const response = await service.editAssignedProfileSkill(
             orgId,
@@ -740,17 +729,8 @@ export function createSkillManageTools(
         }
 
         if (action === "write_file") {
-          const name = readString(input, "name");
-          const relativePath = readString(input, "path");
+          const { name, relativePath } = readFileInput(input, "write_file");
           const content = readRawString(input, "content");
-
-          if (!name) {
-            throw new Error("name is required for write_file.");
-          }
-
-          if (!relativePath) {
-            throw new Error("path is required for write_file.");
-          }
 
           if (content === null) {
             throw new Error("content is required for write_file.");
@@ -774,16 +754,7 @@ export function createSkillManageTools(
         }
 
         if (action === "remove_file") {
-          const name = readString(input, "name");
-          const relativePath = readString(input, "path");
-
-          if (!name) {
-            throw new Error("name is required for remove_file.");
-          }
-
-          if (!relativePath) {
-            throw new Error("path is required for remove_file.");
-          }
+          const { name, relativePath } = readFileInput(input, "remove_file");
 
           const removed =
             await service.removeAssignedProfileSkillSupportingFile(
@@ -802,11 +773,7 @@ export function createSkillManageTools(
           });
         }
 
-        const name = readString(input, "name");
-
-        if (!name) {
-          throw new Error("name is required for delete.");
-        }
+        const name = requireName(input, "delete");
 
         await service.deleteAssignedProfileSkill(orgId, profileId, name, {
           actorUserId: context.userId ?? null,

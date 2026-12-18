@@ -14,6 +14,7 @@ import {
 } from "@nakama/core";
 import type { StoredSessionRecord } from "@nakama/db";
 import { z } from "zod";
+import { WRITE_PLAN_TOOL_NAME } from "../tools/plan-tool";
 import { sessionKind } from "./session-runtime";
 import {
   type SessionTurnRegistry,
@@ -88,6 +89,8 @@ const agentTodoResultSchema = z.object({
   ),
 });
 
+const planResultSchema = z.object({ plan: z.string() });
+
 const questionnaireResultSchema = z.object({
   questionnaire: z.object({
     id: z.string(),
@@ -138,6 +141,14 @@ function agentHandlers(
 
         if (parsed.success) {
           send({ todos: parsed.data.todos, type: "todos_updated" });
+        }
+      }
+
+      if (event.tool === WRITE_PLAN_TOOL_NAME) {
+        const parsed = planResultSchema.safeParse(event.result);
+
+        if (parsed.success) {
+          send({ plan: parsed.data.plan, type: "plan_updated" });
         }
       }
 

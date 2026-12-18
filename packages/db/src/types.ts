@@ -13,6 +13,10 @@ import type {
   RegressionCaseRun,
   RegressionCaseSourceType,
   RegressionCaseVerdict,
+  SkillProposal,
+  SkillProposalStatus,
+  SkillSuggestion,
+  SkillSuggestionStatus,
   ThinkingEffort,
 } from "@nakama/core";
 
@@ -299,44 +303,12 @@ export interface StoredWorkspaceSettingsRecord {
   auditRetentionDays: number;
   /** Workspace-global interval for refreshing automation schedules and curator work. */
   automationWorkerPollIntervalMs: number;
-  codingAgentHarnesses: StoredCodingAgentHarnessRecord[];
-  /**
-   * When true (default), coding CLIs get Nakama provider credentials at spawn.
-   * When false, harness-native vendor login on the host is used instead.
-   */
-  codingAgentProviderPassthrough: boolean;
   id: string;
   imageModel: string | null;
-  selectedCodingAgentHarness: string | null;
   transcriptionModel: string | null;
   updatedAt: string;
   videoModel: string | null;
   visionModel: string | null;
-}
-
-export type StoredCodingAgentHarnessKind =
-  | "codex"
-  | "claude_code"
-  | "opencode"
-  | "pi"
-  | "cursor_agent";
-
-export interface StoredCodingAgentHarnessProbeCache {
-  authenticated: boolean | null;
-  checkedAt: string;
-  nextStep: "install" | "retry" | null;
-  ready: boolean;
-  statusMessage: string | null;
-}
-
-export interface StoredCodingAgentHarnessRecord {
-  args: string[];
-  command: string;
-  enabled: boolean;
-  id: string;
-  kind: StoredCodingAgentHarnessKind;
-  name: string;
-  probeCache?: StoredCodingAgentHarnessProbeCache | null;
 }
 
 export type StoredNotificationDestinationRecord = {
@@ -569,19 +541,11 @@ export interface CompareAndSetOrgPluginStateInput {
   selectedVersion: string | null;
 }
 
-export interface PublishOrgPluginReleaseInput {
+export interface PublishOrgPluginReleaseInput extends CompareAndSetOrgPluginStateInput {
   contributions: {
     skills: StoredSkillRecord[];
     tools: StoredToolRecord[];
   };
-  databaseGeneration: string | null;
-  expectedRevision: number;
-  lastLifecycleError?: string | null;
-  lifecycleState: OrgPluginLifecycleState;
-  now: string;
-  orgId: string;
-  pendingOperation?: string | null;
-  pluginId: string;
   selectedVersion: string;
 }
 
@@ -753,58 +717,13 @@ export interface StoredOrgMemoryProposal {
   status: OrgMemoryProposalStatus;
 }
 
-export type SkillProposalStatus = "pending" | "approved" | "rejected";
+export type { SkillProposalAction } from "@nakama/core";
 
-export type SkillProposalAction =
-  | "create"
-  | "patch"
-  | "delete"
-  | "edit"
-  | "write_file"
-  | "remove_file"
-  | "approve_code";
+export type StoredSkillProposal = Omit<SkillProposal, "warnings">;
 
-export interface StoredSkillProposal {
-  action: SkillProposalAction;
-  consolidateLoserSkillNames?: string[] | null;
-  content: string | null;
-  createdAt: string;
-  id: string;
-  orgId: string;
-  patchNewString: string | null;
-  patchOldString: string | null;
-  profileId: string;
-  proposedByUserId: string | null;
-  relativePath: string | null;
-  reviewedAt: string | null;
-  reviewerUserId: string | null;
-  sessionId: string | null;
-  skillName: string;
-  status: SkillProposalStatus;
-  supportingFiles?: { path: string; contentBase64: string }[] | null;
-}
-
-export type SkillSuggestionStatus = "pending" | "applied";
-
-export type SkillSuggestionAction = "create" | "patch";
-
-export interface StoredSkillSuggestion {
-  action: SkillSuggestionAction;
-  appliedAt: string | null;
-  content: string | null;
-  createdAt: string;
-  id: string;
-  orgId: string;
-  patchNewString: string | null;
-  patchOldString: string | null;
-  profileId: string;
-  proposedByUserId: string | null;
-  sessionId: string | null;
-  skillName: string;
-  source: "post_turn_review";
-  status: SkillSuggestionStatus;
+export type StoredSkillSuggestion = Omit<SkillSuggestion, "warnings"> & {
   warnings: string[] | null;
-}
+};
 
 /** Owner of a file under a profile's artifacts/ folder. */
 export interface StoredArtifactRecord {
@@ -1356,6 +1275,7 @@ export interface DatabaseAdapter {
     runId: string
   ): Promise<StoredRegressionCaseRunRecord | null>;
   getSession(id: string): Promise<StoredSessionRecord | null>;
+  getSessionPlan(sessionId: string): Promise<string | null>;
   getSessionQuestionnaire(
     sessionId: string
   ): Promise<AgentQuestionnaire | null>;
@@ -1605,10 +1525,10 @@ export interface DatabaseAdapter {
    * Newest first, pinned ahead. `after` is the last row of the previous page;
    * `sessionId` narrows the list to that one session. `userId` keeps the
    * sessions that user owns, plus every session on a `sharedChannels` channel
-   * or whose parent is on one.
+   * or whose parent is on one. Lists the sessions of all `profileIds`.
    */
   listSessionSummaries(
-    profileId: string,
+    profileIds: readonly string[],
     channels: readonly string[],
     options?: {
       after?: Pick<
@@ -1620,6 +1540,7 @@ export interface DatabaseAdapter {
       query?: string;
       sessionId?: string;
       sharedChannels?: readonly string[];
+      codingWorkspaceRoot?: string;
       userId?: string;
     }
   ): Promise<StoredSessionSummaryRecord[]>;
@@ -1878,6 +1799,8 @@ export interface DatabaseAdapter {
     parentSessionId: string | null
   ): Promise<boolean>;
   updateSessionPinned(sessionId: string, pinned: boolean): Promise<boolean>;
+  /** False when no session row was updated. */
+  updateSessionPlan(sessionId: string, plan: string | null): Promise<boolean>;
   updateSessionQuestionnaire(
     sessionId: string,
     questionnaire: AgentQuestionnaire | null

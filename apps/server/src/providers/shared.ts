@@ -1,6 +1,9 @@
 import type {
   ChatCompletionResult,
   ChatMessage,
+  GenerateChatInput,
+  GenerateTextInput,
+  GenerateTextResult,
   LlmToolDefinition,
   StreamChatHandlers,
   ThinkingEffort,
@@ -444,6 +447,13 @@ export function finalizePendingToolCalls(
     });
 }
 
+/**
+ * Anthropic and Gemini need a user turn first. History can start with an
+ * assistant turn (a compacted summary, a thread root), so the mappers put this
+ * neutral user turn in front without a change to stored history.
+ */
+export const LEADING_ASSISTANT_USER_ANCHOR = "(Earlier conversation follows.)";
+
 export function readRecord<Value>(value: Value): ProviderJsonRecord {
   if (!(value instanceof Object) || Array.isArray(value)) {
     return {};
@@ -731,4 +741,37 @@ export function buildProviderHttpError(
     clientStatus,
     status
   );
+}
+
+/** The `generateText` system prompt, asking for JSON or for plain text only. */
+export function generateTextSystemPrompt(input: GenerateTextInput): string {
+  return (input.format ?? "json") === "json"
+    ? `${input.system}\n\nRespond with valid JSON only.`
+    : `${input.system}\n\nReturn only the requested text. No JSON, labels, or markdown fences.`;
+}
+
+/** `generateText` for a provider that has only a chat call. */
+export async function generateTextWithChat(
+  runChat: (input: GenerateChatInput) => Promise<ChatCompletionResult>,
+  input: GenerateTextInput,
+  label: string
+): Promise<GenerateTextResult> {
+  const result = await runChat({
+    messages: [{ content: input.prompt, role: "user" }],
+    system: generateTextSystemPrompt(input),
+  });
+
+  const content = result.content.trim();
+
+  if (!content) {
+    throw new Error(`${label} returned an empty response.`);
+  }
+
+  const textResult: GenerateTextResult = { content };
+
+  if (result.usage) {
+    textResult.usage = result.usage;
+  }
+
+  return textResult;
 }

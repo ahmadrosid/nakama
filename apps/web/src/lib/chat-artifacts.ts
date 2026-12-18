@@ -1,4 +1,11 @@
 import { inferArtifactMimeType } from "@nakama/core/artifact-mime";
+import {
+  ARTIFACT_META_SUFFIX,
+  isArtifactMetaRelativePath,
+  isArtifactMetaResolvedPath,
+  siblingContentPath,
+  toArtifactsRelativePath,
+} from "@nakama/core/channel-artifacts";
 import type { ChatListItem } from "@/lib/chat-history";
 import {
   type JsonRecord,
@@ -26,11 +33,8 @@ export {
   resolveArtifactMimeType,
 } from "@nakama/core/artifact-mime";
 
-const ARTIFACT_META_SUFFIX = ".nakama-meta.json";
-
-const ARTIFACTS_SEGMENT = "/artifacts/";
-
-const ARTIFACTS_PREFIX = "artifacts/";
+/** A `bash` output line that reports a saved file ("Screenshot saved to …"). */
+const BASH_SAVED_FILE_LINE = /\b(?:saved|written|wrote)\b/i;
 
 const ARTIFACT_PATH_IN_TEXT =
   /(?:\bprofiles\/([\w-]+)\/)?\bartifacts\/((?:[\w.-]+\/)*[\w.-]+\.[A-Za-z0-9][A-Za-z0-9._-]*)\b/g;
@@ -112,29 +116,6 @@ function bytesWrittenFromMessage(message: ChatListItem): number {
   return Math.max(0, bytesWritten);
 }
 
-function isUnderArtifactsDir(resolvedPath: string): boolean {
-  return (
-    resolvedPath.includes(ARTIFACTS_SEGMENT) ||
-    resolvedPath.startsWith(ARTIFACTS_PREFIX) ||
-    resolvedPath.includes("\\artifacts\\")
-  );
-}
-
-function isArtifactMetaRelativePath(relativePath: string): boolean {
-  return (
-    relativePath.endsWith(ARTIFACT_META_SUFFIX) ||
-    relativePath.includes(".nakama-meta")
-  );
-}
-
-function isArtifactMetaResolvedPath(resolvedPath: string): boolean {
-  return (
-    isUnderArtifactsDir(resolvedPath) &&
-    (resolvedPath.endsWith(ARTIFACT_META_SUFFIX) ||
-      resolvedPath.includes(".nakama-meta"))
-  );
-}
-
 /** True when a tool message is writing/reading an artifact metadata sidecar (internal). */
 export function isArtifactMetaSidecarTool(message: ChatListItem): boolean {
   if (message.tool !== "write_file" && message.tool !== "write_docx") {
@@ -161,36 +142,6 @@ export function isArtifactMetaSidecarTool(message: ChatListItem): boolean {
   }
 
   return false;
-}
-
-export function toArtifactsRelativePath(resolvedPath: string): string | null {
-  const markerIndex = resolvedPath.indexOf(ARTIFACTS_SEGMENT);
-
-  if (markerIndex !== -1) {
-    return resolvedPath.slice(markerIndex + ARTIFACTS_SEGMENT.length);
-  }
-
-  const windowsMarker = resolvedPath.toLowerCase().indexOf("\\artifacts\\");
-
-  if (windowsMarker !== -1) {
-    return resolvedPath
-      .slice(windowsMarker + "\\artifacts\\".length)
-      .replace(/\\/g, "/");
-  }
-
-  if (resolvedPath.startsWith(ARTIFACTS_PREFIX)) {
-    return resolvedPath.slice(ARTIFACTS_PREFIX.length);
-  }
-
-  return null;
-}
-
-function siblingContentPath(metaResolvedPath: string): string | null {
-  if (!isArtifactMetaResolvedPath(metaResolvedPath)) {
-    return null;
-  }
-
-  return metaResolvedPath.slice(0, -ARTIFACT_META_SUFFIX.length);
 }
 
 function parseArtifactMeta(
@@ -378,7 +329,8 @@ export function extractArtifactPathsFromText(
 /**
  * Extract artifact chips from an assistant turn's tool messages and text.
  * Prefers content + `.nakama-meta.json` sidecar pairs; falls back to content-only
- * writes under artifacts/ and `artifacts/...` mentions in assistant text.
+ * writes under artifacts/ and `artifacts/...` mentions in assistant text or
+ * in `bash` output lines that report a saved file.
  */
 export function extractTurnArtifacts(
   messages: ChatListItem[]
@@ -473,13 +425,23 @@ export function extractTurnArtifacts(
   }
 
   for (const message of messages) {
-    if (message.role !== "assistant" || !message.content.trim()) {
+    // `bash` saves files too (an agent-browser screenshot). Only lines that say
+    // so count: `ls artifacts/*` output must not turn into a card per file.
+    const text =
+      message.role === "assistant"
+        ? message.content
+        : message.role === "tool" && message.tool === "bash"
+          ? (readRawString(readRecord(message.toolResult)?.stdout) ?? "")
+              .split("\n")
+              .filter((line) => BASH_SAVED_FILE_LINE.test(line))
+              .join("\n")
+          : "";
+
+    if (!text.trim()) {
       continue;
     }
 
-    for (const { path, ownerProfileId } of extractArtifactPathsFromText(
-      message.content
-    )) {
+    for (const { path, ownerProfileId } of extractArtifactPathsFromText(text)) {
       // Same relative path in two profiles is two files.
       const key = ownerProfileId ? `profiles/${ownerProfileId}/${path}` : path;
 

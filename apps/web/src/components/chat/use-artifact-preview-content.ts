@@ -28,7 +28,8 @@ export function useAuthenticatedImagePreview(
       return;
     }
 
-    let cancelled = false;
+    // Abort, not only ignore: a card scrolled out of view stops its download.
+    const controller = new AbortController();
     setBlob(null);
     setError(null);
 
@@ -36,9 +37,10 @@ export function useAuthenticatedImagePreview(
       .readProfileArtifactContent(profileId, artifactPath, {
         inline: true,
         maxBytes: FILE_PREVIEW_MAX_BYTES,
+        signal: controller.signal,
       })
       .then((result) => {
-        if (cancelled) {
+        if (controller.signal.aborted) {
           return;
         }
 
@@ -61,14 +63,14 @@ export function useAuthenticatedImagePreview(
         setBlob(new Blob([result.data], { type: contentType }));
       })
       .catch((fetchError) => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setBlob(null);
           setError(formatError(fetchError));
         }
       });
 
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [artifactPath, profileId]);
 

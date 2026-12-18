@@ -12,6 +12,7 @@ import {
   acpMcpRequestSchema,
   handleAcpMcpRequest,
 } from "../providers/acp/acp-mcp-tools";
+import { stopAcpSession } from "../providers/acp/acp-provider";
 import { setupTestConfigDir } from "../test-config-dir";
 import { AgentService } from "./agent-service";
 import { createDefaultProfile } from "./agent-service-test-fixtures";
@@ -212,6 +213,94 @@ describe("ACP profile in an automation run", () => {
 
       expect(await listToolsFor(sessionKey)).toEqual({ kind: "unknown" });
     } finally {
+      acpMcpTools.clearAcpToolAccess(sessionKey);
+    }
+  });
+});
+
+describe("ACP chat settings", () => {
+  setupTestConfigDir("nakama-acp-chat-settings-");
+
+  async function chatOnAcpProfile() {
+    await mkdir(getProfileSoulDir("org_test", "profile_default"), {
+      recursive: true,
+    });
+
+    const db = createInMemoryDatabaseAdapter();
+    await db.upsertProfile({
+      ...createDefaultProfile(),
+      acpAgent: { args: [FAKE_AGENT], command: "bun" },
+    });
+
+    const service = new AgentService(null, null, db);
+    Object.assign(service, {
+      resolveProfileTools: () => Promise.resolve([tool("plugin_x__status")]),
+    });
+
+    const sessionId = await service.createSession(
+      "org_test",
+      "web",
+      "profile_default"
+    );
+
+    return { service, sessionId, sessionKey: `org_test:${sessionId}` };
+  }
+
+  // The agent lists its MCP tools once, when it starts. Opening a chat after a
+  // restart reads its settings first, and that read starts the agent.
+  test("a settings read that starts the chat's agent registers the profile's tools first", async () => {
+    const { service, sessionId, sessionKey } = await chatOnAcpProfile();
+
+    try {
+      await service.getAcpSessionSettings(sessionId, "org_test");
+
+      expect(await listToolsFor(sessionKey)).toEqual({
+        body: {
+          id: 1,
+          jsonrpc: "2.0",
+          result: {
+            tools: [
+              {
+                description: "plugin_x__status",
+                inputSchema: { properties: {}, type: "object" },
+                name: "plugin_x__status",
+              },
+            ],
+          },
+        },
+        kind: "reply",
+      });
+    } finally {
+      stopAcpSession(sessionKey);
+      acpMcpTools.clearAcpToolAccess(sessionKey);
+    }
+  });
+
+  test("a settings read keeps the tools a running chat already set", async () => {
+    const { service, sessionId, sessionKey } = await chatOnAcpProfile();
+    acpMcpTools.setAcpToolAccess(sessionKey, [tool("chat_tool")], {});
+
+    try {
+      await service.getAcpSessionSettings(sessionId, "org_test");
+
+      expect(await listToolsFor(sessionKey)).toEqual({
+        body: {
+          id: 1,
+          jsonrpc: "2.0",
+          result: {
+            tools: [
+              {
+                description: "chat_tool",
+                inputSchema: { properties: {}, type: "object" },
+                name: "chat_tool",
+              },
+            ],
+          },
+        },
+        kind: "reply",
+      });
+    } finally {
+      stopAcpSession(sessionKey);
       acpMcpTools.clearAcpToolAccess(sessionKey);
     }
   });

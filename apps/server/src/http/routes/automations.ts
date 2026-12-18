@@ -10,6 +10,7 @@ import type {
 } from "@nakama/core";
 import { AGENT_CHANNELS } from "@nakama/core";
 import type { ServerOptions } from "../context";
+import { errorResponses } from "../openapi";
 import {
   requireActiveOrgIdFromContext,
   requireOrgMemberFromContext,
@@ -29,10 +30,6 @@ export function registerAutomationRoutes(
   options: ServerOptions
 ): void {
   const { agent, automationService } = options;
-
-  const errorSchema = z
-    .object({ error: z.string() })
-    .openapi("ApiErrorResponse");
 
   const automationIdParam = z.object({
     automationId: z
@@ -179,10 +176,7 @@ export function registerAutomationRoutes(
           },
           description: "Automation draft",
         },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(500),
       },
       summary: "Draft an automation from a prompt",
       tags: ["Automations"],
@@ -198,10 +192,7 @@ export function registerAutomationRoutes(
           content: { "application/json": { schema: listAutomationsSchema } },
           description: "Saved automations",
         },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(500),
       },
       summary: "List saved automations",
       tags: ["Automations"],
@@ -223,10 +214,7 @@ export function registerAutomationRoutes(
           content: { "application/json": { schema: automationSchema } },
           description: "Automation created",
         },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(500),
       },
       summary: "Create a saved automation",
       tags: ["Automations"],
@@ -243,14 +231,7 @@ export function registerAutomationRoutes(
           content: { "application/json": { schema: automationSchema } },
           description: "Automation",
         },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(404, 500),
       },
       summary: "Get a saved automation",
       tags: ["Automations"],
@@ -273,14 +254,7 @@ export function registerAutomationRoutes(
           content: { "application/json": { schema: automationSchema } },
           description: "Automation updated",
         },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(404, 500),
       },
       summary: "Update a saved automation",
       tags: ["Automations"],
@@ -294,14 +268,7 @@ export function registerAutomationRoutes(
       request: { params: automationIdParam },
       responses: {
         204: { description: "Automation deleted" },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(404, 500),
       },
       summary: "Delete a saved automation",
       tags: ["Automations"],
@@ -318,18 +285,7 @@ export function registerAutomationRoutes(
           content: { "application/json": { schema: runAutomationSchema } },
           description: "Automation run",
         },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        409: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(404, 409, 500),
       },
       summary: "Run an automation now",
       tags: ["Automations"],
@@ -346,14 +302,7 @@ export function registerAutomationRoutes(
           content: { "application/json": { schema: listAutomationRunsSchema } },
           description: "Automation runs",
         },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(404, 500),
       },
       summary: "List automation run history",
       tags: ["Automations"],
@@ -374,14 +323,7 @@ export function registerAutomationRoutes(
           content: { "application/json": { schema: getAutomationRunSchema } },
           description: "Automation run with its transcript",
         },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(404, 500),
       },
       summary: "Get one automation run",
       tags: ["Automations"],
@@ -400,14 +342,7 @@ export function registerAutomationRoutes(
           },
           description: "Automation runs marked read",
         },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(404, 500),
       },
       summary: "Mark automation runs as read for the current user",
       tags: ["Automations"],
@@ -466,7 +401,9 @@ export function registerAutomationRoutes(
       return errorResponse("Automation not found", 404);
     }
 
-    return json<AutomationResponse>({ automation });
+    return json<AutomationResponse>({
+      automation: await automationService.hideDepartedRunAs(automation, orgId),
+    });
   });
 
   app.put("/v1/automations/:automationId", async (c) => {
@@ -487,7 +424,12 @@ export function registerAutomationRoutes(
         }
       );
 
-      return json<AutomationResponse>({ automation });
+      return json<AutomationResponse>({
+        automation: await automationService.hideDepartedRunAs(
+          automation,
+          orgId
+        ),
+      });
     } catch (error) {
       if (error instanceof Error) {
         if (error.message === "Automation not found.") {
@@ -654,6 +596,5 @@ export function registerAutomationRoutes(
 
   registerAutomationWebhookRoutes(app, options, {
     automationIdParam,
-    errorSchema,
   });
 }

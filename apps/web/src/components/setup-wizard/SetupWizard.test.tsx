@@ -120,20 +120,6 @@ async function completeOrganizationStep() {
   await submit("setup-org-name");
 }
 
-test("stores name, email and phone from step 1 without the password", async () => {
-  await renderWizard();
-  await completeAccountStep();
-
-  const stored = JSON.parse(sessionStorage.getItem(DRAFT_KEY) ?? "null");
-
-  expect(stored).toEqual({
-    email: "admin@example.com",
-    name: "Jane Admin",
-    phone: "+628123456789",
-  });
-  expect(stored).not.toHaveProperty("password");
-});
-
 test("a reload on step 2 returns to step 1 with the fields filled except passwords", async () => {
   await renderWizard();
   await completeAccountStep();

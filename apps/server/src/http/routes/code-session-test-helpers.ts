@@ -1,0 +1,245 @@
+import { afterEach, beforeEach, expect } from "bun:test";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import {
+  type GenerateChatInput,
+  getProfileSoulDir,
+  type ToolCall,
+} from "@nakama/core";
+import { createInMemoryDatabaseAdapter } from "@nakama/db";
+import { AgentService } from "../../services/agent-service";
+import { CodeTerminalService } from "../../services/code-terminals";
+import { removeTestDir } from "../../test-config-dir";
+import { createMinimalHonoApp } from "../test-app-helpers";
+import { loginUserSession, seedOrgAdmin } from "../test-session-helpers";
+
+export const BASE = "http://localhost:4310";
+
+export const ORG_ID = "org_code";
+
+export const PASSWORD = "password123";
+
+export const CODE_TOOLS = [
+  "bash",
+  "delete_file",
+  "edit_file",
+  "read_file",
+  "search_files",
+  "write_file",
+];
+
+const saved = {
+  codeMode: process.env.NAKAMA_DESKTOP_CODE_MODE,
+  desktop: process.env.NAKAMA_DESKTOP,
+};
+
+const folders: string[] = [];
+
+const terminalServices: CodeTerminalService[] = [];
+
+export function restore(key: string, value: string | undefined) {
+  if (value === undefined) {
+    delete process.env[key];
+  } else {
+    process.env[key] = value;
+  }
+}
+
+export function tempFolder(): string {
+  const folder = realpathSync(mkdtempSync(path.join(tmpdir(), "code-dir-")));
+  folders.push(folder);
+
+  return folder;
+}
+
+export function tempRepo(): string {
+  const folder = realpathSync(mkdtempSync(path.join(tmpdir(), "code-repo-")));
+  folders.push(folder);
+
+  const run = (...args: string[]) =>
+    execFileSync("git", args, { cwd: folder, stdio: "ignore" });
+
+  run("init", "-q");
+  writeFileSync(path.join(folder, "f.txt"), "a\nb\n");
+  run("add", ".");
+  run("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init");
+
+  return folder;
+}
+
+export async function createScenario() {
+  const databaseAdapter = createInMemoryDatabaseAdapter();
+
+  const agent = new AgentService(
+    {
+      defaultProviderId: "provider-test",
+      providers: [
+        {
+          apiKey: "test-key",
+          createdAt: new Date().toISOString(),
+          id: "provider-test",
+          label: "Test provider",
+          type: "openai",
+        },
+      ],
+    },
+    null,
+    databaseAdapter
+  );
+
+  const seenTools: string[][] = [];
+
+  const answer = {
+    assistantMessage: { content: "ok", role: "assistant", toolCalls: [] },
+    content: "ok",
+    toolCalls: [],
+  };
+
+  let pendingToolCall: ToolCall | null = null;
+
+  const reply = (input: GenerateChatInput) => {
+    seenTools.push((input.tools ?? []).map((tool) => tool.name).sort());
+
+    const toolCall = pendingToolCall;
+
+    pendingToolCall = null;
+
+    if (!toolCall) {
+      return Promise.resolve(answer);
+    }
+
+    return Promise.resolve({
+      assistantMessage: {
+        content: "",
+        role: "assistant",
+        toolCalls: [toolCall],
+      },
+      content: "",
+      toolCalls: [toolCall],
+    });
+  };
+
+  Object.assign(agent, {
+    _providerConfigured: true,
+    createHarnessForProfile: () => ({
+      provider: { generateChat: reply, name: "openai", streamChat: reply },
+    }),
+  });
+
+  const codeTerminals = new CodeTerminalService();
+  terminalServices.push(codeTerminals);
+
+  const { app } = createMinimalHonoApp({
+    agent,
+    codeTerminals,
+    databaseAdapter,
+  });
+
+  await seedOrgAdmin(databaseAdapter, {
+    email: "owner@example.com",
+    orgId: ORG_ID,
+    password: PASSWORD,
+    profileId: "profile_owner",
+    userId: "user_owner",
+  });
+
+  // Code mode chats use the default profile.
+  const profile = await databaseAdapter.getProfile("profile_owner");
+
+  if (!profile) {
+    throw new Error("seedOrgAdmin did not create the profile.");
+  }
+
+  await databaseAdapter.upsertProfile({ ...profile, isDefault: true });
+
+  // The file tools' guards read the profile folder.
+  mkdirSync(getProfileSoulDir(ORG_ID, "profile_owner"), { recursive: true });
+
+  const session = await loginUserSession(
+    app,
+    "owner@example.com",
+    PASSWORD,
+    ORG_ID
+  );
+
+  const call = (
+    route: string,
+    method = "GET",
+    body?: Record<string, string | number | boolean>
+  ) =>
+    app.fetch(
+      new Request(`${BASE}${route}`, {
+        body: body === undefined ? undefined : JSON.stringify(body),
+        headers: session.headers({
+          "Content-Type": "application/json",
+          "X-CSRF-Token": session.csrfToken,
+        }),
+        method,
+      })
+    );
+
+  const addProject = async (folder: string) => {
+    expect(
+      (await call("/v1/code/projects", "POST", { path: folder })).status
+    ).toBe(200);
+  };
+
+  const createCodeSession = async (folder: string) => {
+    const response = await call("/v1/code/sessions", "POST", {
+      projectPath: folder,
+    });
+
+    expect(response.status).toBe(201);
+
+    // SAFETY: the route returns CreateCodeSessionResponse.
+    const body = (await response.json()) as {
+      profileId: string;
+      sessionId: string;
+    };
+
+    // The chat page needs the profile.
+    expect(body.profileId).toBe("profile_owner");
+
+    return body.sessionId;
+  };
+
+  const callToolNext = (toolCall: ToolCall) => {
+    pendingToolCall = toolCall;
+  };
+
+  return {
+    addProject,
+    app,
+    call,
+    callToolNext,
+    codeTerminals,
+    createCodeSession,
+    databaseAdapter,
+    seenTools,
+    session,
+  };
+}
+
+/** Desktop Code mode on for each test; temp folders and shells cleaned after. */
+export function useCodeModeTestEnv() {
+  beforeEach(() => {
+    process.env.NAKAMA_DESKTOP = "1";
+    process.env.NAKAMA_DESKTOP_CODE_MODE = "1";
+  });
+
+  afterEach(async () => {
+    for (const service of terminalServices.splice(0)) {
+      service.closeAll();
+    }
+
+    restore("NAKAMA_DESKTOP", saved.desktop);
+    restore("NAKAMA_DESKTOP_CODE_MODE", saved.codeMode);
+
+    // A just-closed shell can still hold its project folder on Windows.
+    for (const folder of folders.splice(0)) {
+      await removeTestDir(folder);
+    }
+  });
+}

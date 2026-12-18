@@ -1,13 +1,7 @@
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupButton,
-  InputGroupInput,
-} from "@nakama/ui/input-group";
-import { ViewIcon, ViewOffIcon } from "hugeicons-react";
 import { DiscordSettingsPairingSection } from "@/components/discord-settings-pairing-section";
 import {
   ChannelAccessSettings,
+  ChannelBotTokenInput,
   ChannelConnectionStep,
   ChannelSettings,
   ChannelSetupChecklist,
@@ -84,48 +78,19 @@ function DiscordBotTokenFields({
           </a>
         </div>
       </details>
-      <InputGroup className="w-full">
-        <InputGroupInput
-          aria-label="Bot token"
-          autoComplete="off"
-          disabled={savePending}
-          id="discord-bot-token"
-          onChange={(event) => onBotTokenChange(event.target.value)}
-          onPaste={(event) => {
-            if (configured) {
-              return;
-            }
-
-            const token = event.clipboardData.getData("text").trim();
-
-            if (token) {
-              event.preventDefault();
-              onBotTokenPaste(token);
-            }
-          }}
-          placeholder={
-            configured && settings?.botTokenMasked
-              ? `Saved (${settings.botTokenMasked})`
-              : "Paste token"
-          }
-          type={showBotToken ? "text" : "password"}
-          value={botToken}
-        />
-        <InputGroupAddon align="inline-end">
-          <InputGroupButton
-            aria-label={showBotToken ? "Hide token" : "Show token"}
-            onClick={onToggleShowBotToken}
-            size="icon-xs"
-            type="button"
-          >
-            {showBotToken ? (
-              <ViewOffIcon className="size-4" />
-            ) : (
-              <ViewIcon className="size-4" />
-            )}
-          </InputGroupButton>
-        </InputGroupAddon>
-      </InputGroup>
+      <ChannelBotTokenInput
+        ariaLabel="Bot token"
+        botToken={botToken}
+        configured={configured}
+        emptyPlaceholder="Paste token"
+        id="discord-bot-token"
+        onBotTokenChange={onBotTokenChange}
+        onBotTokenPaste={onBotTokenPaste}
+        onToggleShowBotToken={onToggleShowBotToken}
+        savePending={savePending}
+        settings={settings}
+        showBotToken={showBotToken}
+      />
     </SettingsRow>
   );
 }

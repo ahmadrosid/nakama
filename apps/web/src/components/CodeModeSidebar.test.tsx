@@ -1,0 +1,542 @@
+import { afterEach, expect, spyOn, test } from "bun:test";
+import { TooltipProvider } from "@nakama/ui/tooltip";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { Link, MemoryRouter, useLocation } from "react-router-dom";
+import {
+  CodeModeSidebar,
+  ModeSwitch,
+  useLeaveChatOnModeChange,
+} from "@/components/CodeModeSidebar";
+import { AppContext } from "@/context/app-context-shared";
+import {
+  AuthContext,
+  type AuthContextValue,
+} from "@/context/auth-context-shared";
+import { ThemeProvider } from "@/context/theme-context";
+import { client } from "@/lib/client";
+import {
+  isMacPlatform,
+  selectCodeProject,
+  useSelectedCodeProject,
+} from "@/lib/code-mode";
+import { queryKeys } from "@/lib/query-keys";
+
+const cleanups: Array<() => Promise<void>> = [];
+
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0)) {
+    await cleanup();
+  }
+});
+
+async function waitFor<T>(find: () => T | null | undefined | false) {
+  for (let tries = 0; tries < 50; tries++) {
+    const found = find();
+
+    if (found) {
+      return found;
+    }
+
+    await act(() => Bun.sleep(10));
+  }
+
+  throw new Error("Element not found");
+}
+
+function project(name: string) {
+  return {
+    absolutePath: `/repo/${name}`,
+    branch: "main",
+    name,
+    path: `~/repo/${name}`,
+  };
+}
+
+// SAFETY: the sidebar reads only activeOrg and user from the auth context.
+const auth = {
+  activeOrg: { role: "member" },
+  user: { email: "a@example.test", isPlatformAdmin: false, name: "Ada" },
+} as AuthContextValue;
+
+function CurrentPath() {
+  return <output>{useLocation().pathname}</output>;
+}
+
+function session(id: string, profileId = "p1", active = false) {
+  // SAFETY: the sidebar reads only these fields of a session.
+  return {
+    active,
+    id,
+    profileId,
+    title: id,
+    updatedAt: new Date(Date.now() - 2 * 3_600_000).toISOString(),
+  } as never;
+}
+
+async function renderAt(
+  path: string,
+  sessionsByProject: Record<string, string[]> = {
+    "/repo/one": ["s1", "s2", "s3"],
+    "/repo/two": ["t1"],
+  }
+) {
+  selectCodeProject("~/repo/one");
+
+  const spies = [
+    spyOn(client, "listCodeProjects").mockResolvedValue({
+      projects: [project("one"), project("two")],
+    }),
+    spyOn(client, "listCodeSessions").mockImplementation((projectPath) =>
+      Promise.resolve({
+        nextCursor: null,
+        sessions: (sessionsByProject[projectPath] ?? []).map((id) =>
+          session(id, id.startsWith("t") ? "p2" : "p1", id === "s1")
+        ),
+      })
+    ),
+  ];
+
+  const queryClient = new QueryClient();
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+
+  cleanups.push(async () => {
+    for (const spy of spies) {
+      spy.mockRestore();
+    }
+
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  await act(async () => {
+    root.render(
+      <QueryClientProvider client={queryClient}>
+        <ThemeProvider>
+          <AppContext.Provider
+            value={
+              /* SAFETY: the sidebar reads only health from the app context. */
+              { health: null } as never
+            }
+          >
+            <AuthContext.Provider value={auth}>
+              <TooltipProvider>
+                <MemoryRouter initialEntries={[path]}>
+                  <CodeModeSidebar />
+                  <CurrentPath />
+                  <SelectedProject />
+                </MemoryRouter>
+              </TooltipProvider>
+            </AuthContext.Provider>
+          </AppContext.Provider>
+        </ThemeProvider>
+      </QueryClientProvider>
+    );
+  });
+
+  // Each project's chats load apart: wait for all of them.
+  await waitFor(() =>
+    Object.entries(sessionsByProject).every(
+      ([projectPath, ids]) =>
+        ids.length === 0 ||
+        container.querySelector(
+          `section[aria-label="${projectPath.split("/").pop()}"] li a`
+        )
+    )
+  );
+
+  const sectionLinks = (name: string) =>
+    [
+      ...container.querySelectorAll<HTMLAnchorElement>(
+        `section[aria-label="${name}"] li a`
+      ),
+    ].map((link) => link.getAttribute("href"));
+
+  return {
+    container,
+    path: () => container.querySelector("output")?.textContent,
+    queryClient,
+    sectionLinks,
+  };
+}
+
+/** The project in use, as the new session page reads it. */
+function SelectedProject() {
+  return <data>{useSelectedCodeProject()}</data>;
+}
+
+const readSelectedProject = () => document.querySelector("data")?.textContent;
+
+const click = (element: HTMLElement | null | undefined) =>
+  act(async () => element?.click());
+
+test("each project has a section of its chats", async () => {
+  const { sectionLinks } = await renderAt("/chat");
+
+  expect(sectionLinks("one")).toEqual([
+    "/chat/p1/s1",
+    "/chat/p1/s2",
+    "/chat/p1/s3",
+  ]);
+  expect(sectionLinks("two")).toEqual(["/chat/p2/t1"]);
+});
+
+test("Delete in a chat's menu removes the chat and leaves it when it is open", async () => {
+  const remove = spyOn(client, "deleteSession").mockResolvedValue();
+  cleanups.push(async () => remove.mockRestore());
+
+  const { container, path } = await renderAt("/chat/p1/s2");
+
+  await click(
+    container.querySelector<HTMLElement>(
+      'button[aria-label="More actions for s2"]'
+    )
+  );
+  await click(
+    await waitFor(() =>
+      [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+        (item) => item.textContent === "Delete"
+      )
+    )
+  );
+  await click(
+    await waitFor(() =>
+      [...document.querySelectorAll<HTMLElement>("button")].find(
+        (button) =>
+          button.textContent === "Delete" &&
+          button.closest('[role="alertdialog"], [role="dialog"]')
+      )
+    )
+  );
+
+  await waitFor(() => path() === "/chat");
+  expect(remove).toHaveBeenCalled();
+  expect(remove.mock.calls[0]).toContain("s2");
+});
+
+test("clicking a project's name hides and shows its chats", async () => {
+  const { container, sectionLinks } = await renderAt("/chat");
+
+  const name = () =>
+    container.querySelector<HTMLElement>('button[title="~/repo/two"]');
+
+  await click(name());
+  expect(sectionLinks("two")).toEqual([]);
+  // Other projects keep their chats.
+  expect(sectionLinks("one")).toHaveLength(3);
+
+  await click(name());
+  expect(sectionLinks("two")).toEqual(["/chat/p2/t1"]);
+});
+
+test("the open chat shows the branch the chat header loaded", async () => {
+  const { container, queryClient } = await renderAt("/chat/p1/s2");
+
+  const open = () => container.querySelector('a[aria-current="page"]');
+
+  await waitFor(() => open());
+  expect(open()?.textContent).toBe("s2");
+
+  await act(async () => {
+    queryClient.setQueryData(queryKeys.codeSessionChanges("s2"), {
+      added: 0,
+      branch: "feat/sections",
+      files: [],
+      removed: 0,
+    });
+  });
+  await waitFor(() => open()?.textContent === "s2feat/sections");
+});
+
+test("opening a chat in another project makes that project the one in use", async () => {
+  const { container, path } = await renderAt("/chat/p1/s1");
+
+  await click(container.querySelector<HTMLElement>('a[href="/chat/p2/t1"]'));
+  expect(path()).toBe("/chat/p2/t1");
+  await waitFor(() => readSelectedProject() === "~/repo/two");
+  // The chat stays open.
+  expect(path()).toBe("/chat/p2/t1");
+});
+
+test("New session in a section starts a chat in that project", async () => {
+  const { container, path } = await renderAt("/chat/p1/s1");
+
+  await click(
+    container.querySelector<HTMLElement>('a[aria-label="New session in two"]')
+  );
+  expect(path()).toBe("/chat");
+  expect(readSelectedProject()).toBe("~/repo/two");
+});
+
+test("removing the open chat's project leaves the chat", async () => {
+  const remove = spyOn(client, "removeCodeProject").mockResolvedValue();
+  cleanups.push(async () => remove.mockRestore());
+
+  const { container, path } = await renderAt("/chat/p1/s1");
+
+  const removeProject = async (name: string) => {
+    await act(async () => {
+      container
+        .querySelector<HTMLElement>(`button[title="~/repo/${name}"]`)
+        ?.dispatchEvent(
+          new window.MouseEvent("contextmenu", {
+            bubbles: true,
+            button: 2,
+            cancelable: true,
+          })
+        );
+    });
+    await click(
+      await waitFor(() =>
+        [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+          (item) => item.textContent === `Remove ${name}`
+        )
+      )
+    );
+  };
+
+  // Another project's chat stays open.
+  await removeProject("two");
+  expect(remove).toHaveBeenCalledWith("/repo/two");
+  expect(path()).toBe("/chat/p1/s1");
+
+  await removeProject("one");
+  await waitFor(() => path() === "/chat");
+});
+
+function ModeShell() {
+  const { pathname, search } = useLocation();
+
+  useLeaveChatOnModeChange();
+
+  return (
+    <>
+      <ModeSwitch />
+      <Link to="/chat/p1/s1">Chat</Link>
+      <Link to="/groups/g1">Group</Link>
+      <output>{pathname + search}</output>
+    </>
+  );
+}
+
+/** Starts in code mode, the default. */
+async function renderModes(path: string) {
+  const savedAgent = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+
+  process.env.VITE_CODE_MODE = "1";
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    value: { ...navigator, userAgent: "Mozilla/5.0 Electron/45.0.0" },
+  });
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+
+  const pick = (label: string) =>
+    act(async () =>
+      container
+        .querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)
+        ?.click()
+    );
+
+  cleanups.push(async () => {
+    await pick("Code mode");
+    await act(async () => root.unmount());
+    container.remove();
+    delete process.env.VITE_CODE_MODE;
+
+    if (savedAgent) {
+      Object.defineProperty(globalThis, "navigator", savedAgent);
+    }
+  });
+
+  await act(async () => {
+    root.render(
+      <TooltipProvider>
+        <MemoryRouter initialEntries={[path]}>
+          <ModeShell />
+        </MemoryRouter>
+      </TooltipProvider>
+    );
+  });
+
+  return {
+    follow: (href: string) =>
+      act(async () =>
+        container.querySelector<HTMLElement>(`a[href="${href}"]`)?.click()
+      ),
+    path: () => container.querySelector("output")?.textContent,
+    pick,
+  };
+}
+
+test("switching the mode leaves the open chat for a new one in that mode", async () => {
+  const { path, pick } = await renderModes("/chat/p1/s1");
+
+  // The mode already shown keeps its chat open.
+  await pick("Code mode");
+  expect(path()).toBe("/chat/p1/s1");
+
+  await pick("Agent mode");
+  expect(path()).toBe("/chat?new=1");
+});
+
+test("switching to code mode leaves an agent chat and a group chat", async () => {
+  const { follow, path, pick } = await renderModes("/automations");
+
+  for (const page of ["/chat/p1/s1", "/groups/g1"]) {
+    await pick("Agent mode");
+    await follow(page);
+    expect(path()).toBe(page);
+
+    await pick("Code mode");
+    expect(path()).toBe("/chat");
+  }
+});
+
+test("switching the mode stays on a page both modes have", async () => {
+  const { path, pick } = await renderModes("/automations");
+
+  await pick("Agent mode");
+  expect(path()).toBe("/automations");
+});
+
+async function press(
+  key: string,
+  modifiers: KeyboardEventInit = {},
+  type: "keydown" | "keyup" = "keydown"
+) {
+  await act(async () => {
+    window.dispatchEvent(
+      new window.KeyboardEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        key,
+        ...modifiers,
+      })
+    );
+  });
+}
+
+const releaseCtrl = () => press("Control", {}, "keyup");
+
+/** The chat the open switcher points at. */
+const picked = () =>
+  document.querySelector('[aria-label="Switch session"] [aria-current]')
+    ?.textContent;
+
+async function renderChat() {
+  const page = await renderAt("/chat/p1/s2");
+
+  await waitFor(() => page.container.querySelector('a[href="/chat/p1/s3"]'));
+
+  return page;
+}
+
+test("Ctrl+Tab moves through the chats, and letting go of Ctrl opens the picked one", async () => {
+  const { path } = await renderChat();
+
+  await press("Tab", { ctrlKey: true });
+  expect(picked()).toBe("s3");
+
+  await press("Tab", { ctrlKey: true });
+  expect(picked()).toBe("s1");
+
+  await press("Tab", { ctrlKey: true, shiftKey: true });
+  expect(picked()).toBe("s3");
+  // No chat loads on the way.
+  expect(path()).toBe("/chat/p1/s2");
+
+  await releaseCtrl();
+  expect(path()).toBe("/chat/p1/s3");
+  expect(picked()).toBeUndefined();
+});
+
+test("with both Ctrl keys down, the first one up keeps the switcher open", async () => {
+  const { path } = await renderChat();
+
+  await press("Tab", { ctrlKey: true });
+  await press("Control", { ctrlKey: true }, "keyup");
+  expect(picked()).toBe("s3");
+  expect(path()).toBe("/chat/p1/s2");
+});
+
+test("a picked chat that left the list does not open", async () => {
+  const { path, queryClient } = await renderChat();
+
+  await press("Tab", { ctrlKey: true });
+  expect(picked()).toBe("s3");
+
+  await act(async () => {
+    queryClient.setQueriesData(
+      { queryKey: ["codeSessions"] },
+      { nextCursor: null, sessions: [{ id: "s2", profileId: "p1" }] }
+    );
+    await Bun.sleep(5);
+  });
+  expect(picked()).toBeUndefined();
+
+  await releaseCtrl();
+  expect(path()).toBe("/chat/p1/s2");
+});
+
+test("Enter opens the picked chat before Ctrl is released", async () => {
+  const { path } = await renderChat();
+
+  await press("Tab", { ctrlKey: true });
+  await press("Enter", { ctrlKey: true });
+  expect(path()).toBe("/chat/p1/s3");
+  expect(picked()).toBeUndefined();
+});
+
+test("a key without Ctrl closes the switcher when the window missed Ctrl going up", async () => {
+  const { path } = await renderChat();
+
+  await press("Tab", { ctrlKey: true });
+  expect(picked()).toBe("s3");
+
+  const enter = new window.KeyboardEvent("keydown", {
+    bubbles: true,
+    cancelable: true,
+    key: "Enter",
+  });
+
+  await act(async () => {
+    window.dispatchEvent(enter);
+  });
+  expect(enter.defaultPrevented).toBe(false);
+  expect(picked()).toBeUndefined();
+  expect(path()).toBe("/chat/p1/s2");
+});
+
+test("Esc and leaving the window close the switcher and keep the chat", async () => {
+  const { path } = await renderChat();
+
+  await press("Tab", { ctrlKey: true });
+  await press("Escape", { ctrlKey: true });
+  expect(picked()).toBeUndefined();
+
+  await press("Tab", { ctrlKey: true });
+  await act(async () => {
+    window.dispatchEvent(new window.Event("blur"));
+  });
+  expect(picked()).toBeUndefined();
+
+  await releaseCtrl();
+  expect(path()).toBe("/chat/p1/s2");
+});
+
+test("the new session shortcut leaves the chat, and Ctrl+Tab starts at the first one", async () => {
+  const { path } = await renderChat();
+
+  await press("n", isMacPlatform() ? { metaKey: true } : { ctrlKey: true });
+  expect(path()).toBe("/chat");
+
+  await press("Tab", { ctrlKey: true });
+  await releaseCtrl();
+  expect(path()).toBe("/chat/p1/s1");
+});

@@ -4,6 +4,7 @@ import { setupTestConfigDir } from "../test-config-dir";
 import { createMinimalHonoApp } from "./test-app-helpers";
 import {
   browserSessionFromResponse,
+  createOrgAdminSession,
   loginPlatformAdminSession,
   loginUserSession,
 } from "./test-session-helpers";
@@ -14,15 +15,78 @@ function createPlatformApp() {
   return createMinimalHonoApp();
 }
 
+/** The app with a platform admin signed in. */
+async function createAdminApp() {
+  const created = createPlatformApp();
+
+  const session = await loginPlatformAdminSession(
+    created.app,
+    created.authService,
+    created.databaseAdapter
+  );
+
+  return { ...created, session };
+}
+
+/**
+ * Creates the Acme Corp org at `slug` as the platform admin, then signs in its
+ * first admin.
+ */
+async function createAcmeOrgAsAdmin(
+  app: ReturnType<typeof createPlatformApp>["app"],
+  platformSession: Awaited<ReturnType<typeof loginPlatformAdminSession>>,
+  slug: string
+) {
+  const createResponse = await app.fetch(
+    new Request("http://localhost:4310/v1/platform/orgs", {
+      body: JSON.stringify({
+        admin: {
+          email: "admin@acme.com",
+          name: "Acme Admin",
+          phone: "+628123456789",
+        },
+        name: "Acme Corp",
+        slug,
+      }),
+      headers: platformSession.headers({
+        "X-CSRF-Token": platformSession.csrfToken,
+      }),
+      method: "POST",
+    })
+  );
+
+  expect(createResponse.status).toBe(201);
+
+  // SAFETY: The test checks this response against the endpoint contract asserted below.
+  const created = (await createResponse.json()) as {
+    organization: { id: string };
+    adminMember: { temporaryPassword: string };
+  };
+
+  const orgAdminLogin = await app.fetch(
+    new Request("http://localhost:4310/v1/auth/login", {
+      body: JSON.stringify({
+        email: "admin@acme.com",
+        password: created.adminMember.temporaryPassword,
+      }),
+      headers: { "Content-Type": "application/json" },
+      method: "POST",
+    })
+  );
+
+  expect(orgAdminLogin.status).toBe(200);
+
+  const orgAdminSession = browserSessionFromResponse(
+    orgAdminLogin,
+    created.organization.id
+  );
+
+  return { created, orgAdminSession };
+}
+
 describe("platform org routes", () => {
   test("platform admin can create and list organizations", async () => {
-    const { app, authService, databaseAdapter } = createPlatformApp();
-
-    const session = await loginPlatformAdminSession(
-      app,
-      authService,
-      databaseAdapter
-    );
+    const { app, session } = await createAdminApp();
 
     const createResponse = await app.fetch(
       new Request("http://localhost:4310/v1/platform/orgs", {
@@ -96,48 +160,10 @@ describe("platform org routes", () => {
       databaseAdapter
     );
 
-    const createResponse = await app.fetch(
-      new Request("http://localhost:4310/v1/platform/orgs", {
-        body: JSON.stringify({
-          admin: {
-            email: "admin@acme.com",
-            name: "Acme Admin",
-            phone: "+628123456789",
-          },
-          name: "Acme Corp",
-          slug: "acme-corp",
-        }),
-        headers: platformSession.headers({
-          "X-CSRF-Token": platformSession.csrfToken,
-        }),
-        method: "POST",
-      })
-    );
-
-    expect(createResponse.status).toBe(201);
-
-    // SAFETY: The test checks this response against the endpoint contract asserted below.
-    const created = (await createResponse.json()) as {
-      organization: { id: string };
-      adminMember: { temporaryPassword: string };
-    };
-
-    const orgAdminLogin = await app.fetch(
-      new Request("http://localhost:4310/v1/auth/login", {
-        body: JSON.stringify({
-          email: "admin@acme.com",
-          password: created.adminMember.temporaryPassword,
-        }),
-        headers: { "Content-Type": "application/json" },
-        method: "POST",
-      })
-    );
-
-    expect(orgAdminLogin.status).toBe(200);
-
-    const orgAdminSession = browserSessionFromResponse(
-      orgAdminLogin,
-      created.organization.id
+    const { orgAdminSession } = await createAcmeOrgAsAdmin(
+      app,
+      platformSession,
+      "acme-corp"
     );
 
     const response = await app.fetch(
@@ -155,13 +181,7 @@ describe("platform org routes", () => {
   });
 
   test("returns 409 for duplicate organization slugs", async () => {
-    const { app, authService, databaseAdapter } = createPlatformApp();
-
-    const session = await loginPlatformAdminSession(
-      app,
-      authService,
-      databaseAdapter
-    );
+    const { app, session } = await createAdminApp();
 
     const headers = session.headers({
       "X-CSRF-Token": session.csrfToken,
@@ -192,13 +212,7 @@ describe("platform org routes", () => {
   });
 
   test("platform admin can archive and permanently delete an organization", async () => {
-    const { app, authService, databaseAdapter } = createPlatformApp();
-
-    const session = await loginPlatformAdminSession(
-      app,
-      authService,
-      databaseAdapter
-    );
+    const { app, databaseAdapter, session } = await createAdminApp();
 
     const headers = session.headers({
       "X-CSRF-Token": session.csrfToken,
@@ -276,13 +290,7 @@ describe("platform org routes", () => {
   });
 
   test("platform admin can update org skill settings", async () => {
-    const { app, authService, databaseAdapter } = createPlatformApp();
-
-    const session = await loginPlatformAdminSession(
-      app,
-      authService,
-      databaseAdapter
-    );
+    const { app, databaseAdapter, session } = await createAdminApp();
 
     const headers = session.headers({
       "X-CSRF-Token": session.csrfToken,
@@ -324,6 +332,43 @@ describe("platform org routes", () => {
     expect(stored?.memberApprovalRequired).toBe(true);
   });
 
+  test("monthly LLM token limit accepts values above 1M and rejects invalid values", async () => {
+    const { app, authService, databaseAdapter } = createPlatformApp();
+
+    const { adminSession, orgId, platformSession } =
+      await createOrgAdminSession(
+        app,
+        authService,
+        databaseAdapter,
+        "acme-token-limit",
+        "admin@acme.com"
+      );
+
+    const patch = (monthlyLlmTokenLimit: number) =>
+      app.fetch(
+        new Request(`http://localhost:4310/v1/platform/orgs/${orgId}`, {
+          body: JSON.stringify({ monthlyLlmTokenLimit }),
+          headers: platformSession.headers({
+            "X-CSRF-Token": platformSession.csrfToken,
+          }),
+          method: "PATCH",
+        })
+      );
+
+    expect((await patch(50_000_000)).status).toBe(200);
+    expect((await patch(-1)).status).toBe(400);
+    expect((await patch(1.5)).status).toBe(400);
+
+    const quota = await app.fetch(
+      new Request(`http://localhost:4310/v1/orgs/${orgId}/llm-quota`, {
+        headers: adminSession.headers(),
+      })
+    );
+
+    expect(quota.status).toBe(200);
+    expect(await quota.json()).toMatchObject({ tokenLimit: 50_000_000 });
+  });
+
   test("org admin cannot archive via platform delete", async () => {
     const { app, authService, databaseAdapter } = createPlatformApp();
 
@@ -333,48 +378,10 @@ describe("platform org routes", () => {
       databaseAdapter
     );
 
-    const createResponse = await app.fetch(
-      new Request("http://localhost:4310/v1/platform/orgs", {
-        body: JSON.stringify({
-          admin: {
-            email: "admin@acme.com",
-            name: "Acme Admin",
-            phone: "+628123456789",
-          },
-          name: "Acme Corp",
-          slug: "acme-forbid-del",
-        }),
-        headers: platformSession.headers({
-          "X-CSRF-Token": platformSession.csrfToken,
-        }),
-        method: "POST",
-      })
-    );
-
-    expect(createResponse.status).toBe(201);
-
-    // SAFETY: The test checks this response against the endpoint contract asserted below.
-    const created = (await createResponse.json()) as {
-      organization: { id: string };
-      adminMember: { temporaryPassword: string };
-    };
-
-    const orgAdminLogin = await app.fetch(
-      new Request("http://localhost:4310/v1/auth/login", {
-        body: JSON.stringify({
-          email: "admin@acme.com",
-          password: created.adminMember.temporaryPassword,
-        }),
-        headers: { "Content-Type": "application/json" },
-        method: "POST",
-      })
-    );
-
-    expect(orgAdminLogin.status).toBe(200);
-
-    const orgAdminSession = browserSessionFromResponse(
-      orgAdminLogin,
-      created.organization.id
+    const { created, orgAdminSession } = await createAcmeOrgAsAdmin(
+      app,
+      platformSession,
+      "acme-forbid-del"
     );
 
     const response = await app.fetch(
@@ -407,13 +414,7 @@ describe("platform org routes", () => {
   });
 
   test("refuses to archive the last active organization", async () => {
-    const { app, authService, databaseAdapter } = createPlatformApp();
-
-    const session = await loginPlatformAdminSession(
-      app,
-      authService,
-      databaseAdapter
-    );
+    const { app, session } = await createAdminApp();
 
     const headers = session.headers({
       "X-CSRF-Token": session.csrfToken,
@@ -445,13 +446,7 @@ describe("platform org routes", () => {
   });
 
   test("archived org context is not found", async () => {
-    const { app, authService, databaseAdapter } = createPlatformApp();
-
-    const session = await loginPlatformAdminSession(
-      app,
-      authService,
-      databaseAdapter
-    );
+    const { app, session } = await createAdminApp();
 
     const headers = session.headers({
       "X-CSRF-Token": session.csrfToken,

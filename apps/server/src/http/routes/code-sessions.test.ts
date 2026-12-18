@@ -1,0 +1,550 @@
+import { describe, expect, test } from "bun:test";
+import { execFileSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { setupTestConfigDir } from "../../test-config-dir";
+import { loginUserSession, seedOrgAdmin } from "../test-session-helpers";
+import {
+  BASE,
+  CODE_TOOLS,
+  createScenario,
+  ORG_ID,
+  PASSWORD,
+  tempFolder,
+  tempRepo,
+  useCodeModeTestEnv,
+} from "./code-session-test-helpers";
+
+setupTestConfigDir("nakama-code-sessions-test-");
+
+useCodeModeTestEnv();
+
+describe("code sessions", () => {
+  test("is not served outside desktop Code mode", async () => {
+    const { call } = await createScenario();
+    process.env.NAKAMA_DESKTOP_CODE_MODE = "0";
+
+    const response = await call("/v1/code/sessions", "POST", {
+      projectPath: tmpdir(),
+    });
+
+    expect(response.status).toBe(404);
+  });
+
+  test("starts a chat only in a saved project", async () => {
+    const { addProject, call, createCodeSession } = await createScenario();
+    const folder = tempRepo();
+
+    const unsaved = await call("/v1/code/sessions", "POST", {
+      projectPath: folder,
+    });
+
+    expect(unsaved.status).toBe(400);
+
+    await addProject(folder);
+    expect(await createCodeSession(folder)).toBeString();
+  });
+
+  test("the sessions route refuses the code channel", async () => {
+    const { call } = await createScenario();
+
+    const response = await call("/v1/sessions", "POST", {
+      channel: "code",
+      profileId: "profile_owner",
+    });
+
+    expect(response.status).toBe(400);
+  });
+
+  test("a code chat sends from the browser and gets the coding tools", async () => {
+    const { addProject, call, createCodeSession, seenTools } =
+      await createScenario();
+
+    const folder = tempRepo();
+    await addProject(folder);
+    const sessionId = await createCodeSession(folder);
+
+    const response = await call(`/v1/sessions/${sessionId}/messages`, "POST", {
+      message: "hello",
+    });
+
+    expect(response.status).toBe(200);
+    expect(
+      seenTools.at(-1)?.filter((name) => CODE_TOOLS.includes(name))
+    ).toEqual(CODE_TOOLS);
+  });
+
+  test("a web chat keeps its profile tools", async () => {
+    const { call, seenTools } = await createScenario();
+
+    const created = await call("/v1/sessions", "POST", {
+      channel: "web",
+      profileId: "profile_owner",
+    });
+
+    // SAFETY: the route returns CreateSessionResponse.
+    const { sessionId } = (await created.json()) as { sessionId: string };
+
+    await call(`/v1/sessions/${sessionId}/messages`, "POST", {
+      message: "hello",
+    });
+
+    expect(seenTools.at(-1)).not.toContain("bash");
+  });
+
+  test("lists only the code chats of one project", async () => {
+    const { addProject, call, createCodeSession } = await createScenario();
+    const first = tempRepo();
+    const second = tempRepo();
+    await addProject(first);
+    await addProject(second);
+    const mine = await createCodeSession(first);
+    const other = await createCodeSession(second);
+
+    // The list leaves out chats with no messages.
+    for (const id of [mine, other]) {
+      await call(`/v1/sessions/${id}/messages`, "POST", { message: "hi" });
+    }
+
+    const response = await call(
+      `/v1/code/sessions?projectPath=${encodeURIComponent(first)}`
+    );
+
+    // SAFETY: the route returns ListSessionsResponse.
+    const body = (await response.json()) as { sessions: { id: string }[] };
+
+    expect(response.status).toBe(200);
+    expect(body.sessions.map((session) => session.id)).toEqual([mine]);
+  });
+
+  test("keeps a project's code chats listed after the default profile changes", async () => {
+    const { addProject, call, createCodeSession, databaseAdapter } =
+      await createScenario();
+
+    const folder = tempRepo();
+    await addProject(folder);
+    const sessionId = await createCodeSession(folder);
+    await call(`/v1/sessions/${sessionId}/messages`, "POST", { message: "hi" });
+
+    const owner = await databaseAdapter.getProfile("profile_owner");
+
+    if (!owner) {
+      throw new Error("The owner profile is missing.");
+    }
+
+    await databaseAdapter.upsertProfile({ ...owner, isDefault: false });
+    await databaseAdapter.upsertProfile({
+      ...owner,
+      id: "profile_other",
+      isDefault: true,
+      name: "Other",
+    });
+
+    const response = await call(
+      `/v1/code/sessions?projectPath=${encodeURIComponent(folder)}`
+    );
+
+    // SAFETY: the route returns ListSessionsResponse.
+    const body = (await response.json()) as { sessions: { id: string }[] };
+
+    expect(response.status).toBe(200);
+    expect(body.sessions.map((session) => session.id)).toEqual([sessionId]);
+  });
+
+  test("reports changed and new files, and a file's diff", async () => {
+    const { addProject, call, createCodeSession } = await createScenario();
+    const folder = tempRepo();
+    await addProject(folder);
+    const sessionId = await createCodeSession(folder);
+    writeFileSync(path.join(folder, "f.txt"), "a\nc\nd\n");
+    writeFileSync(path.join(folder, "new.txt"), "hi\n");
+
+    const changes = await call(`/v1/code/sessions/${sessionId}/changes`);
+
+    expect(changes.status).toBe(200);
+    expect(await changes.json()).toMatchObject({
+      added: 2,
+      files: [
+        { added: 2, path: "f.txt", removed: 1, untracked: false },
+        { added: null, path: "new.txt", removed: null, untracked: true },
+      ],
+      removed: 1,
+    });
+
+    const diff = await call(
+      `/v1/code/sessions/${sessionId}/changes/diff?path=f.txt`
+    );
+
+    expect(diff.status).toBe(200);
+    // SAFETY: the route returns CodeSessionDiffResponse.
+    expect(((await diff.json()) as { diff: string }).diff).toContain("+c");
+  });
+
+  test("refuses a diff path outside the project", async () => {
+    const { addProject, call, createCodeSession } = await createScenario();
+    const folder = tempRepo();
+    await addProject(folder);
+    const sessionId = await createCodeSession(folder);
+
+    const response = await call(
+      `/v1/code/sessions/${sessionId}/changes/diff?path=${encodeURIComponent("../secret")}`
+    );
+
+    expect(response.status).toBe(400);
+  });
+  test("a code chat's file tools write in the project folder", async () => {
+    const { addProject, call, callToolNext, createCodeSession } =
+      await createScenario();
+
+    const folder = tempRepo();
+
+    await addProject(folder);
+
+    const sessionId = await createCodeSession(folder);
+
+    callToolNext({
+      arguments: { content: "hi\n", path: "hello.txt" },
+      id: "call-1",
+      name: "write_file",
+    });
+
+    const response = await call(`/v1/sessions/${sessionId}/messages`, "POST", {
+      message: "write hello.txt",
+    });
+
+    expect(response.status).toBe(200);
+    expect(readFileSync(path.join(folder, "hello.txt"), "utf8")).toBe("hi\n");
+  });
+  test("plan mode writes the plan and changes no file", async () => {
+    const { addProject, call, callToolNext, createCodeSession } =
+      await createScenario();
+
+    const folder = tempRepo();
+    await addProject(folder);
+    const sessionId = await createCodeSession(folder);
+
+    callToolNext({
+      arguments: { content: "hi\n", path: "hello.txt" },
+      id: "call-1",
+      name: "write_file",
+    });
+
+    const refused = await call(`/v1/sessions/${sessionId}/messages`, "POST", {
+      message: "write hello.txt",
+      planMode: true,
+    });
+
+    expect(refused.status).toBe(200);
+    expect(existsSync(path.join(folder, "hello.txt"))).toBe(false);
+
+    callToolNext({
+      arguments: { plan: "# Goal\n\n1. Add hello.txt" },
+      id: "call-2",
+      name: "write_plan",
+    });
+
+    await call(`/v1/sessions/${sessionId}/messages`, "POST", {
+      message: "plan it",
+      planMode: true,
+    });
+
+    const read = async () =>
+      // SAFETY: the route returns SessionMessagesResponse.
+      (
+        (await (await call(`/v1/sessions/${sessionId}/messages`)).json()) as {
+          plan: string | null;
+        }
+      ).plan;
+
+    expect(await read()).toBe("# Goal\n\n1. Add hello.txt");
+
+    const saved = await call(`/v1/sessions/${sessionId}/plan`, "PUT", {
+      plan: "1. Add hello.txt\n2. Test it",
+    });
+
+    expect(saved.status).toBe(204);
+    expect(await read()).toBe("1. Add hello.txt\n2. Test it");
+  });
+
+  test("a web chat has no plan mode and no plan", async () => {
+    const { call } = await createScenario();
+
+    const created = await call("/v1/sessions", "POST", {
+      channel: "web",
+      profileId: "profile_owner",
+    });
+
+    // SAFETY: the route returns CreateSessionResponse.
+    const { sessionId } = (await created.json()) as { sessionId: string };
+
+    const sent = await call(`/v1/sessions/${sessionId}/messages`, "POST", {
+      message: "plan it",
+      planMode: true,
+    });
+
+    expect(sent.status).toBe(400);
+
+    const saved = await call(`/v1/sessions/${sessionId}/plan`, "PUT", {
+      plan: "1. Step",
+    });
+
+    expect(saved.status).toBe(404);
+  });
+
+  test("only an org admin starts a code chat", async () => {
+    const { addProject, app, databaseAdapter } = await createScenario();
+
+    const folder = tempRepo();
+
+    await addProject(folder);
+
+    await seedOrgAdmin(databaseAdapter, {
+      email: "member@example.com",
+      orgId: ORG_ID,
+      password: PASSWORD,
+      role: "member",
+      userId: "user_member",
+    });
+
+    const member = await loginUserSession(
+      app,
+      "member@example.com",
+      PASSWORD,
+      ORG_ID
+    );
+
+    const response = await app.fetch(
+      new Request(`${BASE}/v1/code/sessions`, {
+        body: JSON.stringify({ projectPath: folder }),
+        headers: member.headers({
+          "Content-Type": "application/json",
+          "X-CSRF-Token": member.csrfToken,
+        }),
+        method: "POST",
+      })
+    );
+
+    expect(response.status).toBe(403);
+  });
+  test("a removed or deleted project stops its chats", async () => {
+    const { addProject, call, createCodeSession } = await createScenario();
+
+    const removed = tempRepo();
+    const deleted = tempRepo();
+    await addProject(removed);
+    await addProject(deleted);
+    const removedChat = await createCodeSession(removed);
+    const deletedChat = await createCodeSession(deleted);
+
+    await call(
+      `/v1/code/projects?path=${encodeURIComponent(removed)}`,
+      "DELETE"
+    );
+    rmSync(deleted, { force: true, recursive: true });
+
+    for (const sessionId of [removedChat, deletedChat]) {
+      const response = await call(
+        `/v1/sessions/${sessionId}/messages`,
+        "POST",
+        {
+          message: "hello",
+        }
+      );
+
+      expect(response.status).toBe(409);
+    }
+  });
+  test("changes stay inside a subfolder project and keep odd file names", async () => {
+    const { addProject, call, createCodeSession } = await createScenario();
+
+    const repo = tempRepo();
+
+    const project = path.join(repo, "app");
+
+    mkdirSync(project);
+    writeFileSync(path.join(project, "x.txt"), "x\n");
+    execFileSync("git", ["add", "."], { cwd: repo });
+    execFileSync(
+      "git",
+      ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "app"],
+      { cwd: repo }
+    );
+
+    // A change outside the project must not show up.
+    writeFileSync(path.join(repo, "f.txt"), "outside\n");
+    writeFileSync(path.join(project, "x.txt"), "y\n");
+    writeFileSync(path.join(project, "café.txt"), "c\n");
+
+    await addProject(project);
+
+    const sessionId = await createCodeSession(project);
+
+    const changes = await call(`/v1/code/sessions/${sessionId}/changes`);
+
+    // SAFETY: the route returns CodeSessionChangesResponse.
+    const body = (await changes.json()) as {
+      files: { path: string; untracked: boolean }[];
+    };
+
+    expect(body.files).toEqual([
+      expect.objectContaining({ path: "x.txt", untracked: false }),
+      expect.objectContaining({ path: "café.txt", untracked: true }),
+    ]);
+
+    for (const file of ["x.txt", "café.txt"]) {
+      const diff = await call(
+        `/v1/code/sessions/${sessionId}/changes/diff?path=${encodeURIComponent(file)}`
+      );
+
+      // SAFETY: the route returns CodeSessionDiffResponse.
+      expect(((await diff.json()) as { diff: string }).diff).not.toBe("");
+    }
+  });
+
+  test("a new folder is one entry in the changes, however many files it holds", async () => {
+    const { addProject, call, createCodeSession } = await createScenario();
+    const folder = tempRepo();
+    mkdirSync(path.join(folder, "node_modules", "pkg"), { recursive: true });
+
+    for (const name of ["a.js", "b.js", "c.js"]) {
+      writeFileSync(path.join(folder, "node_modules", "pkg", name), "x\n");
+    }
+
+    await addProject(folder);
+    const sessionId = await createCodeSession(folder);
+
+    const changes = await call(`/v1/code/sessions/${sessionId}/changes`);
+
+    // SAFETY: the route returns CodeSessionChangesResponse.
+    const body = (await changes.json()) as { files: { path: string }[] };
+
+    expect(changes.status).toBe(200);
+    expect(body.files.map((file) => file.path)).toEqual(["node_modules/"]);
+  });
+
+  test("a repo with no commits lists its files and hides ignored ones", async () => {
+    const { addProject, call, createCodeSession } = await createScenario();
+    const folder = tempFolder();
+    execFileSync("git", ["init", "-q"], { cwd: folder });
+    writeFileSync(path.join(folder, ".gitignore"), ".env\n");
+    writeFileSync(path.join(folder, ".env"), "SECRET=1\n");
+    writeFileSync(path.join(folder, "a.txt"), "hi\n");
+    await addProject(folder);
+    const sessionId = await createCodeSession(folder);
+
+    const changes = await call(`/v1/code/sessions/${sessionId}/changes`);
+
+    // SAFETY: the route returns CodeSessionChangesResponse.
+    const body = (await changes.json()) as { files: { path: string }[] };
+
+    expect(changes.status).toBe(200);
+    expect(body.files.map((file) => file.path).sort()).toEqual([
+      ".gitignore",
+      "a.txt",
+    ]);
+
+    const diff = await call(
+      `/v1/code/sessions/${sessionId}/changes/diff?path=a.txt`
+    );
+
+    expect(diff.status).toBe(200);
+    // SAFETY: the route returns CodeSessionDiffResponse.
+    expect(((await diff.json()) as { diff: string }).diff).toContain("+hi");
+
+    for (const file of [".env", ".git/config"]) {
+      const hidden = await call(
+        `/v1/code/sessions/${sessionId}/changes/diff?path=${encodeURIComponent(file)}`
+      );
+
+      expect(hidden.status).toBe(400);
+    }
+  });
+
+  test("a folder that is not a repo gets no raw git error", async () => {
+    const { addProject, call, createCodeSession } = await createScenario();
+    const folder = tempFolder();
+    await addProject(folder);
+    const sessionId = await createCodeSession(folder);
+
+    const response = await call(`/v1/code/sessions/${sessionId}/changes`);
+
+    expect(response.status).toBe(409);
+    expect(await response.text()).not.toContain("fatal:");
+  });
+
+  test("refuses the diff of a folder", async () => {
+    const { addProject, call, createCodeSession } = await createScenario();
+    const folder = tempRepo();
+    mkdirSync(path.join(folder, "newdir"));
+    writeFileSync(path.join(folder, "newdir", "x.txt"), "x\n");
+    // A tracked folder.
+    mkdirSync(path.join(folder, "sub"));
+    writeFileSync(path.join(folder, "sub", "y.txt"), "y\n");
+    execFileSync("git", ["add", "sub"], { cwd: folder });
+    execFileSync(
+      "git",
+      ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "sub"],
+      { cwd: folder }
+    );
+    writeFileSync(path.join(folder, "sub", "y.txt"), "z\n");
+    await addProject(folder);
+    const sessionId = await createCodeSession(folder);
+
+    for (const folderPath of ["newdir", "sub"]) {
+      const response = await call(
+        `/v1/code/sessions/${sessionId}/changes/diff?path=${folderPath}`
+      );
+
+      expect(response.status).toBe(400);
+    }
+  });
+
+  test("a removed project also stops branching its chats", async () => {
+    const { addProject, call, createCodeSession } = await createScenario();
+    const folder = tempRepo();
+    await addProject(folder);
+    const sessionId = await createCodeSession(folder);
+    await call(`/v1/sessions/${sessionId}/messages`, "POST", { message: "hi" });
+
+    await call(
+      `/v1/code/projects?path=${encodeURIComponent(folder)}`,
+      "DELETE"
+    );
+
+    const response = await call(`/v1/sessions/${sessionId}/branch`, "POST", {
+      messageIndex: 0,
+    });
+
+    expect(response.status).toBe(409);
+  });
+
+  test("a code chat's file tools use the project's own attachments folder", async () => {
+    const { addProject, call, callToolNext, createCodeSession } =
+      await createScenario();
+
+    const folder = tempRepo();
+    await addProject(folder);
+    const sessionId = await createCodeSession(folder);
+
+    callToolNext({
+      arguments: { content: "upload\n", path: "attachments/upload.ts" },
+      id: "call-1",
+      name: "write_file",
+    });
+
+    await call(`/v1/sessions/${sessionId}/messages`, "POST", {
+      message: "write attachments/upload.ts",
+    });
+
+    expect(
+      readFileSync(path.join(folder, "attachments", "upload.ts"), "utf8")
+    ).toBe("upload\n");
+  });
+});

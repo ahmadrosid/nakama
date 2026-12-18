@@ -9,6 +9,7 @@ import {
   type SyncSkillsResponse,
 } from "@nakama/core";
 import type { ServerOptions } from "../context";
+import { errorResponses, errorSchema } from "../openapi";
 import {
   profileResponseFor,
   requireActiveOrgIdFromContext,
@@ -25,10 +26,6 @@ export function registerSkillRoutes(
   options: ServerOptions
 ): void {
   const { agent } = options;
-
-  const errorSchema = z
-    .object({ error: z.string() })
-    .openapi("ApiErrorResponse");
 
   const skillIdParam = z.object({
     skillId: z.string().openapi({ param: { in: "path", name: "skillId" } }),
@@ -82,10 +79,7 @@ export function registerSkillRoutes(
           },
           description: "Published skill detail",
         },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(404),
       },
       summary: "Read a published skill through the active organization",
       tags: ["Skills"],
@@ -302,18 +296,7 @@ export function registerSkillRoutes(
           content: { "application/json": { schema: skillSchema } },
           description: "Installed skill",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400, 403, 404),
       },
       summary: "Install a skill from a public GitHub SKILL.md URL",
       tags: ["Skills"],
@@ -345,14 +328,7 @@ export function registerSkillRoutes(
           content: { "application/json": { schema: skillSchema } },
           description: "Skill detail",
         },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(404, 500),
       },
       summary: "Get a skill",
       tags: ["Skills"],
@@ -375,14 +351,7 @@ export function registerSkillRoutes(
           content: { "application/json": { schema: skillSchema } },
           description: "Skill detail",
         },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(404, 500),
       },
       summary: "Update a skill",
       tags: ["Skills"],
@@ -416,10 +385,7 @@ export function registerSkillRoutes(
           content: { "application/json": { schema: profileSchema } },
           description: "Skill assigned",
         },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(500),
       },
       summary: "Assign a skill to a profile",
       tags: ["Profiles", "Skills"],
@@ -436,10 +402,7 @@ export function registerSkillRoutes(
           content: { "application/json": { schema: profileSchema } },
           description: "Skill unassigned",
         },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(500),
       },
       summary: "Unassign a skill from a profile",
       tags: ["Profiles", "Skills"],
@@ -549,10 +512,7 @@ export function registerSkillRoutes(
           content: { "application/json": { schema: skillSchema } },
           description: "Skill detail",
         },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(404),
       },
       summary: "Restore a SKILL.md version",
       tags: ["Skills"],

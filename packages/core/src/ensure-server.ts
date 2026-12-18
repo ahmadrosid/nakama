@@ -125,3 +125,25 @@ async function waitForServer(timeoutMs: number): Promise<string | null> {
 
   return null;
 }
+
+/**
+ * Calls `stop` when the worker is told to stop: a signal, or on Windows the
+ * "shutdown" message pm2 sends instead of a signal.
+ */
+export function onWorkerStop(
+  stop: (
+    reason: "SIGINT" | "SIGTERM" | "SIGHUP" | "shutdown"
+  ) => void | Promise<void>
+): void {
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
+    process.on(signal, () => stop(signal));
+  }
+
+  if (process.platform === "win32") {
+    process.on("message", (message) => {
+      if (message === "shutdown") {
+        stop("shutdown");
+      }
+    });
+  }
+}

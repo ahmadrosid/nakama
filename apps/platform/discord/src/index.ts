@@ -16,6 +16,7 @@ import { getDiscordConfigDir } from "@nakama/core/discord-config";
 import { createDiscordWorkerHeartbeat } from "@nakama/core/discord-worker";
 import {
   ensureServerRunning,
+  onWorkerStop,
   stopSpawnedServer,
 } from "@nakama/core/ensure-server";
 import { loadLocalAuthToken } from "@nakama/core/local-auth";
@@ -47,21 +48,25 @@ let clientStop: (() => void | Promise<void>) | null = null;
 
 let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 
-registerCleanupHandlers(async () => {
-  await clientStop?.();
+onWorkerStop(async () => {
+  try {
+    await clientStop?.();
 
-  if (heartbeatTimer) {
-    clearInterval(heartbeatTimer);
-  }
+    if (heartbeatTimer) {
+      clearInterval(heartbeatTimer);
+    }
 
-  void clearDiscordWorkerHeartbeat();
+    void clearDiscordWorkerHeartbeat();
 
-  if (hasActiveStreams()) {
-    console.warn(
-      "Leaving the spawned Nakama server running so in-flight agent turns can finish; the next worker start will reuse it."
-    );
-  } else {
-    stopSpawnedServer(spawnedChild);
+    if (hasActiveStreams()) {
+      console.warn(
+        "Leaving the spawned Nakama server running so in-flight agent turns can finish; the next worker start will reuse it."
+      );
+    } else {
+      stopSpawnedServer(spawnedChild);
+    }
+  } finally {
+    process.exit(0);
   }
 });
 
@@ -188,29 +193,4 @@ try {
   await clearDiscordWorkerHeartbeat();
   stopSpawnedServer(spawnedChild);
   process.exit(1);
-}
-
-function registerCleanupHandlers(cleanup: () => void | Promise<void>): void {
-  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
-    process.on(signal, async () => {
-      try {
-        await cleanup();
-      } finally {
-        process.exit(0);
-      }
-    });
-  }
-
-  // pm2 stops Windows workers with a "shutdown" message instead of a signal.
-  if (process.platform === "win32") {
-    process.on("message", async (message) => {
-      if (message === "shutdown") {
-        try {
-          await cleanup();
-        } finally {
-          process.exit(0);
-        }
-      }
-    });
-  }
 }

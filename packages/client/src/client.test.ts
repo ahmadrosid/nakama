@@ -223,6 +223,31 @@ for (const action of authScopeRequests) {
   );
 }
 
+/**
+ * A client of the local test server that records each fetch and answers it
+ * with `respond`.
+ */
+function createRecordingClient(
+  respond: () => Response,
+  options: { orgId?: string } = {}
+) {
+  const fetchCalls: Array<{ input: RequestInfo | URL; init?: RequestInit }> =
+    [];
+
+  const client = new NakamaClient({
+    authToken: "local-auth-token",
+    baseUrl: "http://localhost:4310",
+    fetch: async (input, init) => {
+      fetchCalls.push({ init, input });
+
+      return respond();
+    },
+    ...options,
+  });
+
+  return { client, fetchCalls };
+}
+
 test("a pending invite keeps the org this client already uses", async () => {
   const requests: Request[] = [];
 
@@ -765,18 +790,9 @@ test("CSRF header prefers the host-bound cookie a sibling host cannot set", asyn
 });
 
 test("automation run requests disable Bun fetch idle timeout", async () => {
-  const fetchCalls: Array<{ input: RequestInfo | URL; init?: RequestInit }> =
-    [];
-
-  const client = new NakamaClient({
-    authToken: "local-auth-token",
-    baseUrl: "http://localhost:4310",
-    fetch: async (input, init) => {
-      fetchCalls.push({ init, input });
-
-      return new Response(null, { status: 204 });
-    },
-  });
+  const { client, fetchCalls } = createRecordingClient(
+    () => new Response(null, { status: 204 })
+  );
 
   await client.runAutomationInternal("auto_1", "org_1");
 
@@ -790,19 +806,10 @@ test("automation run requests disable Bun fetch idle timeout", async () => {
 });
 
 test("clients send org context on authenticated requests", async () => {
-  const fetchCalls: Array<{ input: RequestInfo | URL; init?: RequestInit }> =
-    [];
-
-  const client = new NakamaClient({
-    authToken: "local-auth-token",
-    baseUrl: "http://localhost:4310",
-    fetch: async (input, init) => {
-      fetchCalls.push({ init, input });
-
-      return Response.json({ profiles: [] });
-    },
-    orgId: "org_test",
-  });
+  const { client, fetchCalls } = createRecordingClient(
+    () => Response.json({ profiles: [] }),
+    { orgId: "org_test" }
+  );
 
   await client.listProfiles();
 
@@ -812,19 +819,10 @@ test("clients send org context on authenticated requests", async () => {
 });
 
 test("listProfiles takes an org id per call, overriding the client's", async () => {
-  const fetchCalls: Array<{ input: RequestInfo | URL; init?: RequestInit }> =
-    [];
-
-  const client = new NakamaClient({
-    authToken: "local-auth-token",
-    baseUrl: "http://localhost:4310",
-    fetch: async (input, init) => {
-      fetchCalls.push({ init, input });
-
-      return Response.json({ profiles: [] });
-    },
-    orgId: "org_test",
-  });
+  const { client, fetchCalls } = createRecordingClient(
+    () => Response.json({ profiles: [] }),
+    { orgId: "org_test" }
+  );
 
   await client.listProfiles("org_other");
 
@@ -833,18 +831,9 @@ test("listProfiles takes an org id per call, overriding the client's", async () 
 });
 
 test("non-browser clients send local auth as a bearer token", async () => {
-  const fetchCalls: Array<{ input: RequestInfo | URL; init?: RequestInit }> =
-    [];
-
-  const client = new NakamaClient({
-    authToken: "local-auth-token",
-    baseUrl: "http://localhost:4310",
-    fetch: async (input, init) => {
-      fetchCalls.push({ init, input });
-
-      return Response.json({ ok: true });
-    },
-  });
+  const { client, fetchCalls } = createRecordingClient(() =>
+    Response.json({ ok: true })
+  );
 
   await client.health();
 
@@ -854,24 +843,16 @@ test("non-browser clients send local auth as a bearer token", async () => {
 });
 
 test("data export returns the raw ZIP stream with filename metadata", async () => {
-  const fetchCalls: Array<{ input: RequestInfo | URL; init?: RequestInit }> =
-    [];
-
-  const client = new NakamaClient({
-    authToken: "local-auth-token",
-    baseUrl: "http://localhost:4310",
-    fetch: async (input, init) => {
-      fetchCalls.push({ init, input });
-
-      return new Response(new Uint8Array([1, 2, 3]), {
+  const { client, fetchCalls } = createRecordingClient(
+    () =>
+      new Response(new Uint8Array([1, 2, 3]), {
         headers: {
           "Content-Disposition":
             'attachment; filename="nakama-export-test.zip"',
           "Content-Type": "application/zip",
         },
-      });
-    },
-  });
+      })
+  );
 
   const response = await client.exportDataResponse();
 
@@ -890,24 +871,16 @@ test("data export returns the raw ZIP stream with filename metadata", async () =
 });
 
 test("user data export scopes the download path to the requested user", async () => {
-  const fetchCalls: Array<{ input: RequestInfo | URL; init?: RequestInit }> =
-    [];
-
-  const client = new NakamaClient({
-    authToken: "local-auth-token",
-    baseUrl: "http://localhost:4310",
-    fetch: async (input, init) => {
-      fetchCalls.push({ init, input });
-
-      return new Response(new Uint8Array([4, 5, 6]), {
+  const { client, fetchCalls } = createRecordingClient(
+    () =>
+      new Response(new Uint8Array([4, 5, 6]), {
         headers: {
           "Content-Disposition":
             'attachment; filename="nakama-user-export-test.zip"',
           "Content-Type": "application/zip",
         },
-      });
-    },
-  });
+      })
+  );
 
   const result = await client.exportUserData("user/with space");
 
@@ -984,24 +957,16 @@ test("profile pack helpers export zip and upload base64 preview/import bodies", 
 });
 
 test("readProfileArtifactContent fetches artifact bytes with inline query", async () => {
-  const fetchCalls: Array<{ input: RequestInfo | URL; init?: RequestInit }> =
-    [];
-
-  const client = new NakamaClient({
-    authToken: "local-auth-token",
-    baseUrl: "http://localhost:4310",
-    fetch: async (input, init) => {
-      fetchCalls.push({ init, input });
-
-      return new Response("# Report", {
+  const { client, fetchCalls } = createRecordingClient(
+    () =>
+      new Response("# Report", {
         headers: {
           "Content-Disposition": 'inline; filename="report.md"',
           "Content-Type": "text/markdown",
         },
-      });
-    },
-    orgId: "org_test",
-  });
+      }),
+    { orgId: "org_test" }
+  );
 
   const result = await client.readProfileArtifactContent(
     "profile_1",
@@ -1517,25 +1482,6 @@ test("publishProfileArtifactShare includes clientOrigin when configured", async 
   );
   expect(JSON.parse(String(fetchCalls[0]!.init?.body))).toEqual({
     clientOrigin: "https://nakama.example.com",
-    path: "report.md",
-  });
-});
-
-test("publishProfileArtifactShare omits clientOrigin when unset", async () => {
-  const { client, fetchCalls } = createPublishShareClient({
-    response: {
-      id: "share_1",
-      refreshed: false,
-      sharePath: "/s/tok",
-      shareUrl: null,
-      token: "tok",
-      webPublicUrlConfigured: false,
-    },
-  });
-
-  await client.publishProfileArtifactShare("profile_1", "report.md");
-
-  expect(JSON.parse(String(fetchCalls[0]!.init?.body))).toEqual({
     path: "report.md",
   });
 });

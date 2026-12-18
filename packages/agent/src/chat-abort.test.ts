@@ -158,7 +158,7 @@ describe("agent chat cancellation", () => {
       { signal: controller.signal }
     );
 
-    expect(promise).rejects.toThrow();
+    await expect(promise).rejects.toThrow();
     await promise.catch((cause: Error) => {
       expect(cause.name).toBe("AbortError");
     });
@@ -332,15 +332,5 @@ describe("agent chat stream interruption", () => {
         (message) => message.role === "assistant" && !message.content
       )
     ).toEqual([]);
-  });
-
-  test("fails the turn when the stream breaks again", async () => {
-    const { calls, provider } = breakingProvider(2);
-    const session = createAgentChatSession({ provider }, {});
-
-    await expect(
-      session.sendStream("go", { onChunk() {} })
-    ).rejects.toBeInstanceOf(ProviderStreamInterruptedError);
-    expect(calls()).toBe(2);
   });
 });

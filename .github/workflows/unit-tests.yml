@@ -20,6 +20,17 @@ concurrency:
   group: unit-tests-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# BtbN re-uploads its `latest` release each day, and a job that downloads
+# while it does gets no file. BtbN keeps the last build of each month, so pin
+# one of those. To bump: pick a newer month-end autobuild tag, copy the 8.1
+# gpl asset names and their sha256 digests from the release page.
+env:
+  FFMPEG_TAG: autobuild-2026-11-30-12-45
+  FFMPEG_LINUX: ffmpeg-n8.1.3-1018-g945159fc5b-linux64-gpl-8.1
+  FFMPEG_LINUX_SHA256: 3bd3f0fbc19de29dc1ab395ca8539cd4f202d6a95be6a7ff7a8e2ddb966f92da
+  FFMPEG_WINDOWS: ffmpeg-n8.1.3-1018-g945159fc5b-win64-gpl-8.1
+  FFMPEG_WINDOWS_SHA256: 69f58130894c67902d03a475cc3faec8ed621118f803b32a954d430035762264
+
 jobs:
   # bun test does not type-check or bundle. Docker Publish does both, but only
   # after the merge. Keep this list the same as the one in Dockerfile.
@@ -214,14 +225,19 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile --ignore-scripts
 
-      # Downloads from GitHub releases and caches, so a slow Ubuntu mirror
-      # cannot stall the job. Pin the version: a new FFmpeg release can be
-      # listed before its file is ready. Bump it when BtbN drops this version.
+      # From GitHub releases, so a slow Ubuntu mirror cannot stall the job.
       - name: Install FFmpeg
         if: env.WEB_ONLY != 'true'
-        uses: AnimMouse/setup-ffmpeg@178e0b4a408f06ce40d896c3cd79f50fa6f8b0c3 # v1.2.5
-        with:
-          version: "8.1"
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 5 --retry-all-errors -o ffmpeg.tar.xz \
+            "https://github.com/BtbN/FFmpeg-Builds/releases/download/$FFMPEG_TAG/$FFMPEG_LINUX.tar.xz"
+          echo "$FFMPEG_LINUX_SHA256  ffmpeg.tar.xz" | sha256sum -c -
+          tar -xJf ffmpeg.tar.xz "$FFMPEG_LINUX/bin"
+          rm ffmpeg.tar.xz
+          echo "$RUNNER_TEMP/$FFMPEG_LINUX/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/$FFMPEG_LINUX/bin/ffmpeg" -version | head -1
 
       # apps/web has its own bunfig preload, so it runs from its own folder.
       # bun reads main's times from the second --timings file and writes only
@@ -501,6 +517,7 @@ jobs:
       # Main fills this cache, so a PR with the same lockfile does not download
       # its 759 packages again.
       - name: Restore Bun download cache
+        id: bun-cache
         if: env.WEB_ONLY != 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -511,13 +528,21 @@ jobs:
         if: env.WEB_ONLY != 'true'
         run: bun install --frozen-lockfile --ignore-scripts --filter nakama --filter '@nakama/server...' --filter './packages/*' --filter './packages/plugins/*'
 
-      # Downloads from GitHub releases and caches, so a Chocolatey outage
-      # cannot fail the Meet import tests. Keep the version the same as above.
+      # From GitHub releases, so a Chocolatey outage cannot fail the Meet
+      # import tests.
       - name: Install FFmpeg
         if: env.WEB_ONLY != 'true'
-        uses: AnimMouse/setup-ffmpeg@178e0b4a408f06ce40d896c3cd79f50fa6f8b0c3 # v1.2.5
-        with:
-          version: "8.1"
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 5 --retry-all-errors -o ffmpeg.zip \
+            "https://github.com/BtbN/FFmpeg-Builds/releases/download/$FFMPEG_TAG/$FFMPEG_WINDOWS.zip"
+          echo "$FFMPEG_WINDOWS_SHA256  ffmpeg.zip" | sha256sum -c -
+          7z x -y -bd ffmpeg.zip "$FFMPEG_WINDOWS/bin/*" > /dev/null
+          rm ffmpeg.zip
+          bin=$(cygpath -w "$RUNNER_TEMP/$FFMPEG_WINDOWS/bin")
+          echo "$bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/$FFMPEG_WINDOWS/bin/ffmpeg.exe" -version | head -1
 
       # The first Python start on a fresh runner reads python.exe and its
       # libraries from a cold C: drive: 730 ms in a test where the next start
@@ -550,8 +575,11 @@ jobs:
           path: shard/windows.json
           retention-days: 7
 
+      # Only when this lockfile has no cache yet. A cache key cannot be saved
+      # twice, so saving on a hit packed about 40 s of files on every main run
+      # only to be refused, and that counted against shard 1's budget.
       - name: Save Bun download cache
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.shard == 1
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.shard == 1 && steps.bun-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.BUN_INSTALL_CACHE_DIR }}

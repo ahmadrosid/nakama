@@ -41,6 +41,9 @@ export interface StreamHandlers {
   onContextUsage?: (usage: ChatContextUsage) => void;
   /** Only called when the server sends its terminal done event. */
   onDone?: (reply: string) => void;
+  /** Only called when the server sends its terminal error event. */
+  onError?: (error: string) => void;
+  onPlanUpdated?: (plan: string) => void;
   onQuestionnaireUpdated?: (questionnaire: AgentQuestionnaire | null) => void;
   onSubAgentActivity?: (event: {
     parentToolCallId: string;

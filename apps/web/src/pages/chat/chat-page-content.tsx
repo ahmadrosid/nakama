@@ -14,12 +14,18 @@ import {
   lazy,
   type ReactNode,
   Suspense,
-  useEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
 import { PromptInputProvider } from "@/components/ai-elements/prompt-input";
+import {
+  CodeChangesCard,
+  CodeChangesControl,
+} from "@/components/CodeModeChanges";
+import { CodePlanBridge, CodePlanCard } from "@/components/CodeModePlan";
+import { CodeRunProvider } from "@/components/CodeModeRunBlock";
+import { CodeTerminalButton } from "@/components/CodeModeTerminal";
 import { ArtifactStreamingPanelBridge } from "@/components/chat/artifact-streaming-panel-bridge";
 import { BrowserLiveViewPanelBridge } from "@/components/chat/browser-live-view-panel-bridge";
 import { ChatCognitoControl } from "@/components/chat/chat-cognito-control";
@@ -28,18 +34,15 @@ import {
   ChatMessageList,
   type SaveCaseReply,
 } from "@/components/chat/chat-message-list";
-import type { AgentActivity } from "@/components/moodstone";
 import { SaveRegressionCaseDialog } from "@/components/regression-cases";
 import { UserContextEditorDialog } from "@/components/UserContextCard";
 import { ChatAttachmentPanelProvider } from "@/context/chat-attachment-panel-context";
 import { useAuth } from "@/context/use-auth";
 import { useChatUsageVisible } from "@/hooks/use-chat-usage-visible";
 import { usePostTurnSkillReviewOverlay } from "@/hooks/use-post-turn-skill-review-overlay";
-import {
-  type ChatListItem,
-  formatSessionChannelLabel,
-} from "@/lib/chat-history";
+import { formatSessionChannelLabel } from "@/lib/chat-history";
 import { sumChatUsage } from "@/lib/chat-usage";
+import { planComposerProps } from "@/lib/code-mode";
 import { extractModelId } from "@/lib/models";
 import { canAccessIntegrationsPage } from "@/lib/navigation";
 import {
@@ -48,20 +51,20 @@ import {
   ChatSetupFinding,
   ChatSetupPill,
 } from "@/pages/chat/chat-onboarding";
-import {
-  deriveAgentActivity,
-  shouldShowCognitoControl,
-} from "@/pages/chat/chat-page.shared";
+import { shouldShowCognitoControl } from "@/pages/chat/chat-page.shared";
 import {
   ChatPageColumn,
   ChatSessionBar,
   ChatWelcome,
+  NewChatTopBar,
 } from "@/pages/chat/chat-page-layout";
 import {
   ChatStatusArtifactOpener,
   ChatStatusButton,
   ChatStatusProvider,
+  ChatStatusShortcut,
 } from "@/pages/chat/chat-status-panel";
+import { useAgentActivity } from "@/pages/chat/use-agent-activity";
 import {
   type Onboarding,
   useOnboarding,
@@ -71,48 +74,6 @@ import type { ChatPageState } from "@/pages/chat/use-chat-page";
 const ProviderSetupForm = lazy(async () => ({
   default: (await import("@/components/ProviderSetupForm")).ProviderSetupForm,
 }));
-
-/** Long enough to see the celebration, short enough not to look stuck. */
-const DONE_ACTIVITY_MS = 2400;
-
-function useAgentActivity(
-  busy: boolean,
-  messages: ChatListItem[],
-  lastSuccessfulTurnAt: number | null,
-  sessionId: string
-): AgentActivity {
-  const [celebrating, setCelebrating] = useState(false);
-  const seen = useRef({ sessionId, turnAt: lastSuccessfulTurnAt });
-
-  useEffect(() => {
-    // The timestamp survives a session change: opening another chat must not
-    // replay the flash of the one that just finished.
-    if (seen.current.sessionId !== sessionId) {
-      seen.current = { sessionId, turnAt: lastSuccessfulTurnAt };
-      setCelebrating(false);
-
-      return;
-    }
-
-    if (
-      lastSuccessfulTurnAt === null ||
-      seen.current.turnAt === lastSuccessfulTurnAt
-    ) {
-      return;
-    }
-
-    seen.current.turnAt = lastSuccessfulTurnAt;
-    setCelebrating(true);
-    const timer = setTimeout(() => setCelebrating(false), DONE_ACTIVITY_MS);
-
-    return () => clearTimeout(timer);
-  }, [lastSuccessfulTurnAt, sessionId]);
-
-  return useMemo(
-    () => deriveAgentActivity(busy, messages, celebrating),
-    [busy, messages, celebrating]
-  );
-}
 
 export function ChatPageContent({
   below,
@@ -166,6 +127,9 @@ export function ChatPageContent({
     sendMessage,
     stopStreaming,
     agentTodos,
+    agentPlan,
+    planMode,
+    setPlanMode,
     agentQuestionnaire,
     promptHistoryRef,
   } = state;
@@ -179,9 +143,6 @@ export function ChatPageContent({
     profileId,
     readOnlySession,
   });
-
-  // A locked cognito chat looks like a normal one: it has no other mode.
-  const cognitoSurface = cognito && !cognitoLocked;
 
   const cognitoToggle =
     !cognitoLocked && shouldShowCognitoControl(cognito, isEmptyState) ? (
@@ -258,7 +219,14 @@ export function ChatPageContent({
           void sendMessage(text, files);
         }}
         onThinkingEffortChange={handleThinkingEffortChange}
-        placeholder={isEmptyState ? composerEntry.placeholder : undefined}
+        {...planComposerProps({
+          channel: sessionChannel,
+          readOnly: readOnlySession || !session,
+          placeholder: isEmptyState ? composerEntry.placeholder : undefined,
+          plan: agentPlan,
+          planMode,
+          setPlanMode,
+        })}
         primarySupportsVision={activeModelSupportsVision}
         profileId={profileId}
         profileModelId={extractModelId(currentModelSelection)}
@@ -284,9 +252,9 @@ export function ChatPageContent({
   const content = isEmptyState ? (
     <ChatAttachmentPanelProvider below={below} key={session?.id ?? "new"}>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {cognitoSurface ? null : <NewChatTopBar toggle={cognitoToggle} />}
+        <NewChatTopBar toggle={cognitoToggle} />
         <ChatPageColumn centered>
-          {cognitoControl(emptyStateControlClass(cognitoSurface))}
+          {cognitoControl("sm:hidden")}
           <div className="mx-auto mb-12 flex w-full max-w-3xl flex-col gap-1">
             <EmptyChatBody onboarding={onboarding}>
               <ChatWelcome
@@ -421,6 +389,8 @@ function ChatConversation({
 }) {
   const {
     activeProfile,
+    agentPlan,
+    agentPlanWrites,
     agentQuestionnaire,
     branchingMessageId,
     busy,
@@ -436,6 +406,7 @@ function ChatConversation({
     queuedMessages,
     readOnlySession,
     renderModelLabel,
+    saveAgentPlan,
     sendMessage,
     session,
     sessionChannel,
@@ -459,6 +430,25 @@ function ChatConversation({
   // Cognito chats are not kept, so neither is their open panel.
   const rememberId = session && !cognito ? session.id : undefined;
   const modelLabel = renderModelLabel(currentModelSelection);
+
+  // A new element each render would render every turn again.
+  const changesCard = useMemo(
+    () => (
+      <>
+        <CodePlanCard
+          channel={sessionChannel}
+          onSave={saveAgentPlan}
+          plan={agentPlan}
+        />
+        <CodeChangesCard
+          busy={busy}
+          channel={sessionChannel}
+          session={session}
+        />
+      </>
+    ),
+    [agentPlan, busy, saveAgentPlan, session, sessionChannel]
+  );
 
   const statusData = useMemo(
     () => ({
@@ -493,6 +483,13 @@ function ChatConversation({
           profileId={profileId}
         />
         <ChatStatusArtifactOpener />
+        <CodePlanBridge
+          channel={sessionChannel}
+          onSave={saveAgentPlan}
+          plan={agentPlan}
+          writes={agentPlanWrites}
+        />
+        <ChatStatusShortcut />
         <BrowserLiveViewPanelBridge
           messages={messages}
           sessionId={session?.id}
@@ -504,6 +501,15 @@ function ChatConversation({
               actions={
                 <>
                   {cognitoToggle}
+                  <CodeChangesControl
+                    busy={busy}
+                    channel={sessionChannel}
+                    sessionId={session.id}
+                  />
+                  <CodeTerminalButton
+                    channel={sessionChannel}
+                    sessionId={session.id}
+                  />
                   <ChatStatusButton />
                 </>
               }
@@ -516,59 +522,68 @@ function ChatConversation({
           ) : null}
           <div className="mx-auto flex min-h-0 w-full flex-1 flex-col">
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-              <ChatMessageList
-                actionsDisabled={busy || readOnlySession}
-                branchingMessageId={branchingMessageId}
-                contentClassName="mx-auto w-full max-w-3xl px-4"
-                messages={messages}
-                modelLabel={
-                  currentModelSelection
-                    ? renderModelLabel(currentModelSelection)
-                    : null
-                }
-                onBranchMessage={(message) => void handleBranchMessage(message)}
-                onContinueToolSetup={async (setupId) => {
-                  await sendMessage(
-                    `Build the approved tool setup ${setupId}. Use this setupId with create_tool to connect the saved credentials and selected agent.`,
-                    []
-                  );
-                }}
-                onEditMessage={(message, text) =>
-                  void handleEditMessage(message, text)
-                }
-                onRetryMessage={(message) =>
-                  void handleTryAgainMessage(message)
-                }
-                onSaveAsCase={
-                  caseTarget
-                    ? (reply) =>
-                        setCaseDraft({
-                          ...reply,
-                          sessionId: caseTarget.sessionId,
-                        })
-                    : undefined
-                }
-                onSubmitQuestionnaire={(answers) => {
-                  void sendMessage(
-                    formatAgentQuestionnaireAnswersMessage(answers),
-                    [],
-                    { questionnaireAnswers: answers }
-                  );
-                }}
-                onSwitchModel={onSwitchModel}
-                profileId={profileId}
-                questionnaire={
-                  !busy && queuedMessages.length === 0
-                    ? agentQuestionnaire
-                    : null
-                }
-                sessionId={session?.id}
-                showThinking={showThinking}
-                showUsage={showUsage}
-                streamActive={busy}
-                turnStartedAt={turnStartedAt}
-                workStreamActive={turnStartedAt !== null}
-              />
+              <CodeRunProvider
+                channel={sessionChannel}
+                readOnly={readOnlySession}
+                session={session}
+              >
+                <ChatMessageList
+                  actionsDisabled={busy || readOnlySession}
+                  branchingMessageId={branchingMessageId}
+                  contentClassName="mx-auto w-full max-w-3xl px-4"
+                  lastWorkFooter={changesCard}
+                  messages={messages}
+                  modelLabel={
+                    currentModelSelection
+                      ? renderModelLabel(currentModelSelection)
+                      : null
+                  }
+                  onBranchMessage={(message) =>
+                    void handleBranchMessage(message)
+                  }
+                  onContinueToolSetup={async (setupId) => {
+                    await sendMessage(
+                      `Build the approved tool setup ${setupId}. Use this setupId with create_tool to connect the saved credentials and selected agent.`,
+                      []
+                    );
+                  }}
+                  onEditMessage={(message, text) =>
+                    void handleEditMessage(message, text)
+                  }
+                  onRetryMessage={(message) =>
+                    void handleTryAgainMessage(message)
+                  }
+                  onSaveAsCase={
+                    caseTarget
+                      ? (reply) =>
+                          setCaseDraft({
+                            ...reply,
+                            sessionId: caseTarget.sessionId,
+                          })
+                      : undefined
+                  }
+                  onSubmitQuestionnaire={(answers) => {
+                    void sendMessage(
+                      formatAgentQuestionnaireAnswersMessage(answers),
+                      [],
+                      { questionnaireAnswers: answers }
+                    );
+                  }}
+                  onSwitchModel={onSwitchModel}
+                  profileId={profileId}
+                  questionnaire={
+                    !busy && queuedMessages.length === 0
+                      ? agentQuestionnaire
+                      : null
+                  }
+                  sessionId={session?.id}
+                  showThinking={showThinking}
+                  showUsage={showUsage}
+                  streamActive={busy}
+                  turnStartedAt={turnStartedAt}
+                  workStreamActive={turnStartedAt !== null}
+                />
+              </CodeRunProvider>
             </div>
 
             <div className="sticky bottom-0 z-10 mt-auto w-full shrink-0 bg-background/95 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur supports-[backdrop-filter]:bg-background/85 sm:pt-4 sm:pb-4">
@@ -626,20 +641,4 @@ function useChatCaseDraft(
       : null;
 
   return { caseTarget, openCase, setCaseDraft };
-}
-
-/** Off the cognito surface, the desktop top bar holds the toggle. */
-function emptyStateControlClass(cognitoSurface: boolean) {
-  return cognitoSurface ? undefined : "sm:hidden";
-}
-
-function NewChatTopBar({ toggle }: { toggle: ReactNode }) {
-  return (
-    <div className="flex h-12 shrink-0 items-center border-border border-b bg-background px-4 max-sm:hidden">
-      <h1 className="truncate px-2 font-semibold text-[15px] tracking-tight">
-        New chat
-      </h1>
-      {toggle ? <div className="ml-auto">{toggle}</div> : null}
-    </div>
-  );
 }

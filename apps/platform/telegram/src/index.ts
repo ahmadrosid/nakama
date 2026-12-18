@@ -11,6 +11,7 @@ import { ChannelOrgStore } from "@nakama/core/channel-org";
 import { ChannelSessionStore } from "@nakama/core/channel-session-store";
 import {
   ensureServerRunning,
+  onWorkerStop,
   stopSpawnedServer,
 } from "@nakama/core/ensure-server";
 import { loadLocalAuthToken } from "@nakama/core/local-auth";
@@ -37,7 +38,7 @@ let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 
 const started: StartedIdentity[] = [];
 
-registerCleanupHandlers(async () => {
+onWorkerStop(async () => {
   await stopAll();
 
   if (hasActiveStreams()) {
@@ -47,6 +48,8 @@ registerCleanupHandlers(async () => {
   } else {
     stopSpawnedServer(spawnedChild);
   }
+
+  process.exit(0);
 });
 
 try {
@@ -238,23 +241,4 @@ async function stopAll(): Promise<void> {
       }
     })
   );
-}
-
-function registerCleanupHandlers(cleanup: () => void | Promise<void>): void {
-  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
-    process.on(signal, async () => {
-      await cleanup();
-      process.exit(0);
-    });
-  }
-
-  // pm2 stops Windows workers with a "shutdown" message instead of a signal.
-  if (process.platform === "win32") {
-    process.on("message", async (message) => {
-      if (message === "shutdown") {
-        await cleanup();
-        process.exit(0);
-      }
-    });
-  }
 }

@@ -18,7 +18,6 @@ import {
   loadWebSearchConfig,
   loadWebSearchSettingsPublic,
   saveWebSearchConfig,
-  WEB_SEARCH_PROVIDER_LABELS,
   WEB_SEARCH_SECTION,
 } from "./web-search-config";
 
@@ -189,7 +188,6 @@ describe("web search config", () => {
     const saved = await saveWebSearchConfig({ provider: "serply" });
 
     expect(isWebSearchProvider("serply")).toBe(true);
-    expect(WEB_SEARCH_PROVIDER_LABELS.serply).toBe("Serply");
     expect(saved.endpoint).toBe("https://api.serply.io/v1/search");
     expect(saved.apiKeyMasked?.endsWith("9876")).toBe(true);
   });
@@ -201,7 +199,6 @@ describe("web search config", () => {
 
     expect(saved.configured).toBe(true);
     expect(saved.endpoint).toBe("https://api.keenable.ai/v1/search");
-    expect(WEB_SEARCH_PROVIDER_LABELS.keenable).toBe("Keenable");
     expect((await saveWebSearchConfig({ provider: "exa" })).configured).toBe(
       false
     );

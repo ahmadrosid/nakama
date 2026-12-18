@@ -25,6 +25,11 @@ const AutomationsPage = lazyPage(
 
 const ChatPage = lazyPage(() => import("@/pages/ChatPage"), "ChatPage");
 
+const CodePullRequestsPage = lazyPage(
+  () => import("@/pages/CodePullRequestsPage"),
+  "CodePullRequestsPage"
+);
+
 const CustomizePage = lazyPage(
   () => import("@/pages/CustomizePage"),
   "CustomizePage"
@@ -252,6 +257,10 @@ function AppShell() {
                   <Route
                     element={<ChatPage />}
                     path="/chat/:profileId/:sessionId"
+                  />
+                  <Route
+                    element={<CodePullRequestsPage />}
+                    path={PAGE_PATHS["pull-requests"]}
                   />
                   <Route
                     element={<CustomizePage />}

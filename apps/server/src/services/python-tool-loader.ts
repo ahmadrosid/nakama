@@ -3,21 +3,18 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { ToolContext, ToolDefinition } from "@nakama/core";
 import { pathExists } from "@nakama/core";
-import { z } from "zod";
 import {
   type CustomToolRecord,
   loadCustomSubprocessTool,
-  readOptionalString,
   resolveCustomToolModulePath,
 } from "./custom-tool-shared";
-import { spawnJsonTool } from "./custom-tool-subprocess";
+import {
+  type CustomToolJsonValue,
+  runCustomToolModule,
+} from "./custom-tool-subprocess";
 
 /** Bare interpreter names allowed when NAKAMA_PYTHON_BIN has no path. */
 const ALLOWED_PYTHON_BASENAME = /^python(\d+(\.\d+)*)?$/;
-
-const customToolJsonValueSchema = z.json();
-
-type CustomToolJsonValue = z.infer<typeof customToolJsonValueSchema>;
 
 const ALLOWED_WINDOWS_PYTHON_BASENAME = /^python(\d+(\.\d+)*)?(\.exe)?$/i;
 
@@ -203,34 +200,21 @@ export async function validatePythonToolModule(
   }
 }
 
-async function runPythonTool<T>(
+function runPythonTool<T>(
   modulePath: string,
   input: T,
   context: ToolContext,
   env?: Record<string, string>,
   shared = false
 ): Promise<CustomToolJsonValue> {
-  // No try/catch here on purpose: a failed spawn must reject so the retry
-  // policy in withToolRetries can retry explicitly opt-in transient failures
-  // (RetryableToolError / exit 75). executeToolCall converts the throw into
-  // `{ error: message }`.
-  const cwd = shared ? context.workspaceRoot : path.dirname(modulePath);
-
-  if (!cwd) {
-    throw new Error("Shared tool workspace is unavailable.");
-  }
-
-  const result = await spawnJsonTool({
+  return runCustomToolModule({
     args: [modulePath],
     bin: resolvePythonBin(),
     context,
-    cwd,
     env,
-    input: customToolJsonValueSchema.parse(input),
+    input,
     label: "Python tool",
-    transport: shared ? { includeConfigDir: false } : undefined,
-    workspaceRoot: readOptionalString(context?.workspaceRoot),
+    modulePath,
+    shared,
   });
-
-  return customToolJsonValueSchema.parse(result);
 }

@@ -5,25 +5,15 @@ import path from "node:path";
 import type { CreateToolRequest, ToolDetail } from "@nakama/core";
 import type { ProfileService } from "../services/profile-service";
 import { SuperNakamaSessionState } from "../services/super-nakama-session-state";
+import {
+  asProfileService,
+  captureError,
+  ORG_ID,
+  SESSION_ID,
+} from "./super-nakama-test-helpers";
 import { createSuperNakamaTools } from "./super-nakama-tools";
 
-type TestProfileService = Partial<
-  Pick<
-    ProfileService,
-    | "assignTool"
-    | "createProfile"
-    | "createTool"
-    | "getProfile"
-    | "getTool"
-    | "updateProfile"
-  >
->;
-
 const originalConfigDir = process.env.NAKAMA_CONFIG_DIR;
-
-const ORG_ID = "org_test";
-
-const SESSION_ID = "session_test";
 
 describe("super nakama create_tool", () => {
   let tempConfigDir = "";
@@ -233,11 +223,6 @@ if __name__ == "__main__":
   });
 });
 
-function asProfileService(mock: TestProfileService): ProfileService {
-  // SAFETY: Each test provides every ProfileService method that its tool path invokes.
-  return mock as ProfileService;
-}
-
 function createTestTools(
   profileService: Partial<
     Pick<
@@ -268,14 +253,4 @@ function getCreateToolTool(
   }
 
   return tool;
-}
-
-async function captureError(promise: Promise<unknown>): Promise<Error | null> {
-  try {
-    await promise;
-
-    return null;
-  } catch (error) {
-    return error instanceof Error ? error : new Error(String(error));
-  }
 }

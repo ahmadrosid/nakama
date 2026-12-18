@@ -68,13 +68,6 @@ export function resolveBotInfo(
   }
 }
 
-export function shouldHandleGroupMessage(
-  ctx: Context,
-  storedBotInfo?: TelegramBotInfo | undefined
-): boolean {
-  return explainGroupMessageHandling(ctx, storedBotInfo).shouldHandle;
-}
-
 export function explainGroupMessageHandling(
   ctx: Context,
   storedBotInfo?: TelegramBotInfo | undefined

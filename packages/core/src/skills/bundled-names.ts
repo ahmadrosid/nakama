@@ -15,10 +15,12 @@ export const SUPER_NAKAMA_BUNDLED_SKILL_NAMES = [
   "create-plugin",
   "create-profile",
   "create-skill",
-  "coding-agent",
 ] as const;
 
-export const RUNTIME_ONLY_BUNDLED_SKILL_NAMES = [
+/** Bundled skills taken out of Nakama; startup deletes their installed copies. */
+export const RETIRED_BUNDLED_SKILL_NAMES = [
+  "coding-delegation",
+  "coding-agent",
   "coding-backend-codex",
   "coding-backend-claude-code",
   "coding-backend-opencode",
@@ -36,7 +38,6 @@ export const OPT_IN_BUNDLED_SKILL_NAMES = [
 export const BUNDLED_SKILL_NAMES = [
   ...DEFAULT_BUNDLED_SKILL_NAMES,
   ...SUPER_NAKAMA_BUNDLED_SKILL_NAMES,
-  ...RUNTIME_ONLY_BUNDLED_SKILL_NAMES,
   ...OPT_IN_BUNDLED_SKILL_NAMES,
 ] as const;
 

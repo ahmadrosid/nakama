@@ -5,7 +5,12 @@ import type {
   ModelsResponse,
   OrgRole,
 } from "@nakama/core";
+import {
+  getChannelConfigDir,
+  withPairingConfigLock,
+} from "@nakama/core/channel-config-shared";
 import { ChannelSessionStore } from "@nakama/core/channel-session-store";
+import { saveTelegramConfig } from "@nakama/core/telegram-config";
 import {
   getWhatsAppConfigDir,
   loadWhatsAppConfigFile,
@@ -27,6 +32,60 @@ import {
 } from "../test-session-helpers";
 
 setupTestConfigDir("nakama-settings-rbac-test-");
+
+test("a channel config request while the config is locked returns 503", async () => {
+  const db = createInMemoryDatabaseAdapter();
+
+  const { app, authService } = createMinimalHonoApp({
+    agent: new AgentService(null, null, db),
+    databaseAdapter: db,
+  });
+
+  await seedOrgAdmin(db, {
+    authService,
+    email: "busy@lock.test",
+    orgId: "lock_org",
+    password: "password123",
+    profileId: "profile_lock",
+    userId: "lock_user",
+  });
+
+  const session = await loginUserSession(
+    app,
+    "busy@lock.test",
+    "password123",
+    "lock_org"
+  );
+
+  const owner = { orgId: "lock_org", profileId: "profile_lock" };
+  await saveTelegramConfig(owner, { botToken: "123456:lock-test-token" });
+
+  const actions = {
+    discord: ["handshake"],
+    slack: ["handshake"],
+    telegram: ["handshake", "requests/42/approve"],
+  };
+
+  const statuses = await Promise.all(
+    (["telegram", "discord", "slack"] as const).map((channel) =>
+      withPairingConfigLock(getChannelConfigDir(channel, owner), () =>
+        Promise.all(
+          actions[channel].map(
+            async (action) =>
+              (
+                await callRoute(app, session, {
+                  method: "POST",
+                  path: `/v1/settings/${channel}/${action}?profileId=profile_lock`,
+                })
+              ).status
+          )
+        )
+      )
+    )
+  );
+
+  expect(statuses).toEqual([[503, 503], [503], [503]]);
+}, 15_000);
 
 type SystemStatusStub = Pick<ServerOptions["systemStatus"], "getStatus">;
 
@@ -337,6 +396,19 @@ const INSTALL_WRITES: { body?: unknown; method: string; path: string }[] = [
   { method: "DELETE", path: "/v1/providers/provider_1" },
   { method: "POST", path: "/v1/providers/provider_1/check" },
   { method: "POST", path: "/v1/providers/provider_1/default" },
+  { method: "GET", path: "/v1/coding-agent-providers" },
+  {
+    body: { agent: "claude" },
+    method: "POST",
+    path: "/v1/coding-agent-providers",
+  },
+  {
+    body: { enabledModelIds: ["sonnet"] },
+    method: "PATCH",
+    path: "/v1/coding-agent-providers/claude",
+  },
+  { method: "DELETE", path: "/v1/coding-agent-providers/claude" },
+  { method: "POST", path: "/v1/coding-agent-providers/claude/models" },
   {
     body: { apiKey: "sk-test", type: "openai" },
     method: "POST",
@@ -390,11 +462,6 @@ const INSTALL_WRITES: { body?: unknown; method: string; path: string }[] = [
     body: { apiKey: "kernel-key", provider: "kernel" },
     method: "PUT",
     path: "/v1/settings/agent-browser",
-  },
-  {
-    body: { providerPassthroughEnabled: false },
-    method: "PUT",
-    path: "/v1/settings/coding-harnesses",
   },
   {
     body: { dsn: "https://publickey@errors.example.com/42" },
