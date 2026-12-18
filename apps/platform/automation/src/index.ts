@@ -55,6 +55,7 @@ try {
   const client = new NakamaClient({
     authToken: await loadLocalAuthToken(),
     baseUrl: serverUrl,
+    reloadAuthToken: loadLocalAuthToken,
   });
 
   const health = await client.health();

@@ -517,6 +517,7 @@ jobs:
       # Main fills this cache, so a PR with the same lockfile does not download
       # its 759 packages again.
       - name: Restore Bun download cache
+        id: bun-cache
         if: env.WEB_ONLY != 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -574,8 +575,11 @@ jobs:
           path: shard/windows.json
           retention-days: 7
 
+      # Only when this lockfile has no cache yet. A cache key cannot be saved
+      # twice, so saving on a hit packed about 40 s of files on every main run
+      # only to be refused, and that counted against shard 1's budget.
       - name: Save Bun download cache
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.shard == 1
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.shard == 1 && steps.bun-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.BUN_INSTALL_CACHE_DIR }}

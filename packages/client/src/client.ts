@@ -13,6 +13,7 @@ export class NakamaClient extends AgentGroupsClient {
       credentials: this.credentials,
       fetch: this.fetchImpl,
       orgId,
+      reloadAuthToken: this.reloadAuthToken,
     });
   }
 }

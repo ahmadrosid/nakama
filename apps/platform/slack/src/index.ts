@@ -136,6 +136,7 @@ try {
     authToken: (await loadLocalAuthToken("slack@nakama.internal")) ?? undefined,
     baseUrl: serverUrl,
     clientOrigin: resolveWebPublicUrl(),
+    reloadAuthToken: loadLocalAuthToken,
   });
 
   await client.listUserOrgs();

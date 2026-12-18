@@ -26,6 +26,7 @@ import {
 } from "../org-guards";
 import { errorResponse, json, readJson } from "../shared";
 import type { HonoApp } from "../types";
+import { readCodingAgentPlan } from "./coding-agent-plans";
 import { findSavedCodeProject } from "./github-repositories";
 
 const execFileAsync = promisify(execFile);
@@ -256,12 +257,20 @@ export function registerCodeSessionRoutes(
       new OrgUsageQuotaService(options.databaseAdapter).getStatus(orgId),
     ]);
 
-    return json<CodingAgentUsageResponse>({
-      accounts: providers.map((provider) => ({
+    // One CLI at a time: each read starts a short-lived process (Claude Code
+    // peaks near 210 MB RSS, Codex near 110 MB), so the peak stays one of them.
+    const accounts: CodingAgentUsageResponse["accounts"] = [];
+
+    for (const provider of providers) {
+      accounts.push({
         agent: provider.agent,
         label: provider.label,
-        plan: null,
-      })),
+        plan: await readCodingAgentPlan(provider.agent, provider.acpAgent),
+      });
+    }
+
+    return json<CodingAgentUsageResponse>({
+      accounts,
       activity: null,
       byAgent: null,
       month,

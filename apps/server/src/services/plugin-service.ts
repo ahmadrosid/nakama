@@ -754,11 +754,99 @@ export class PluginService {
     );
   }
 
+  /**
+   * Moves every organization onto the official plugin bytes this build ships.
+   * An install keeps the release it was given, so without this an upgraded
+   * Nakama would go on running the old copy until an admin reinstalled it.
+   * Organization data stays; a disabled plugin is updated but stays disabled.
+   */
+  async syncOfficialPlugins(): Promise<void> {
+    if (!this.options.officialPackagesDir) {
+      return;
+    }
+
+    // The versions this build's bytes publish as: the plain version, or the
+    // digest-tagged one a reinstall or a changed rebuild gives them.
+    const shipped = new Map<string, Promise<Set<string>>>();
+
+    const shippedVersions = (pluginId: string) => {
+      let versions = shipped.get(pluginId);
+
+      if (!versions) {
+        versions = Promise.all([
+          this.inspectOfficialPlugin(pluginId),
+          this.inspectOfficialPlugin(pluginId, true),
+        ]).then(
+          (inspected) =>
+            new Set(inspected.map((package_) => package_.manifest.version))
+        );
+        shipped.set(pluginId, versions);
+      }
+
+      return versions;
+    };
+
+    for (const install of await this.db.listOrgPlugins()) {
+      if (
+        !(OFFICIAL_PLUGINS.has(install.pluginId) && install.selectedVersion) ||
+        install.pendingOperation ||
+        !["enabled", "disabled"].includes(install.lifecycleState)
+      ) {
+        continue;
+      }
+
+      try {
+        if (
+          (await shippedVersions(install.pluginId)).has(install.selectedVersion)
+        ) {
+          continue;
+        }
+
+        const release = await this.db.getPluginRelease(
+          install.pluginId,
+          install.selectedVersion
+        );
+
+        // Releases from before provenance was recorded read as legacy; a
+        // package installed from elsewhere under an official id stays put.
+        if (
+          release &&
+          !["official", "legacy", undefined].includes(release.source)
+        ) {
+          continue;
+        }
+
+        const updated = await this.installOfficialPlugin(
+          install.orgId,
+          install.pluginId,
+          { id: "system", role: "admin" },
+          { expectedRevision: install.revision },
+          { runSetup: false }
+        );
+
+        console.log(
+          `Updated the ${install.pluginId} plugin for org ${install.orgId} from ${install.selectedVersion} to ${updated.selectedVersion}.`
+        );
+      } catch (error) {
+        console.warn(
+          "Could not update official plugin",
+          install.pluginId,
+          "for org",
+          install.orgId,
+          lifecycleErrorMessage(error instanceof Error ? error : String(error))
+        );
+      }
+    }
+  }
+
   async installOfficialPlugin(
     orgId: string,
     pluginId: string,
     actor: PluginExecutionActor,
-    reinstall?: PluginRevisionRequest
+    reinstall?: PluginRevisionRequest,
+    // The boot-time sync skips setup: it ran at install, and a failure here
+    // would disable a plugin that was working.
+    { runSetup = true }: { runSetup?: boolean } = {}
   ) {
     if (actor.role !== "admin") {
       throw new PluginHostError("forbidden");
@@ -862,7 +950,7 @@ export class PluginService {
           throw new PluginHostError("invalid_state");
         }
 
-        if (official.setupAction) {
+        if (official.setupAction && runSetup) {
           try {
             await this.invokePluginAction({
               access: "ui",

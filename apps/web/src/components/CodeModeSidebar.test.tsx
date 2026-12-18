@@ -16,7 +16,12 @@ import {
 } from "@/context/auth-context-shared";
 import { ThemeProvider } from "@/context/theme-context";
 import { client } from "@/lib/client";
-import { isMacPlatform, selectCodeProject } from "@/lib/code-mode";
+import {
+  isMacPlatform,
+  selectCodeProject,
+  useSelectedCodeProject,
+} from "@/lib/code-mode";
+import { queryKeys } from "@/lib/query-keys";
 
 const cleanups: Array<() => Promise<void>> = [];
 
@@ -59,20 +64,38 @@ function CurrentPath() {
   return <output>{useLocation().pathname}</output>;
 }
 
-async function renderAt(path: string) {
+function session(id: string, profileId = "p1", active = false) {
+  // SAFETY: the sidebar reads only these fields of a session.
+  return {
+    active,
+    id,
+    profileId,
+    title: id,
+    updatedAt: new Date(Date.now() - 2 * 3_600_000).toISOString(),
+  } as never;
+}
+
+async function renderAt(
+  path: string,
+  sessionsByProject: Record<string, string[]> = {
+    "/repo/one": ["s1", "s2", "s3"],
+    "/repo/two": ["t1"],
+  }
+) {
   selectCodeProject("~/repo/one");
 
   const spies = [
     spyOn(client, "listCodeProjects").mockResolvedValue({
       projects: [project("one"), project("two")],
     }),
-    spyOn(client, "listCodeSessions").mockResolvedValue({
-      nextCursor: null,
-      // SAFETY: the sidebar reads only these fields of a session.
-      sessions: ["s1", "s2", "s3"].map(
-        (id) => ({ id, profileId: "p1", title: id }) as never
-      ),
-    }),
+    spyOn(client, "listCodeSessions").mockImplementation((projectPath) =>
+      Promise.resolve({
+        nextCursor: null,
+        sessions: (sessionsByProject[projectPath] ?? []).map((id) =>
+          session(id, id.startsWith("t") ? "p2" : "p1", id === "s1")
+        ),
+      })
+    ),
   ];
 
   const queryClient = new QueryClient();
@@ -104,6 +127,7 @@ async function renderAt(path: string) {
                 <MemoryRouter initialEntries={[path]}>
                   <CodeModeSidebar />
                   <CurrentPath />
+                  <SelectedProject />
                 </MemoryRouter>
               </TooltipProvider>
             </AuthContext.Provider>
@@ -113,47 +137,174 @@ async function renderAt(path: string) {
     );
   });
 
-  const menu = await waitFor(() =>
-    container.querySelector<HTMLButtonElement>('button[title="~/repo/one"]')
+  // Each project's chats load apart: wait for all of them.
+  await waitFor(() =>
+    Object.entries(sessionsByProject).every(
+      ([projectPath, ids]) =>
+        ids.length === 0 ||
+        container.querySelector(
+          `section[aria-label="${projectPath.split("/").pop()}"] li a`
+        )
+    )
   );
 
-  const pick = async (name: string) => {
-    await act(async () => menu.click());
-
-    const item = await waitFor(() =>
-      [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
-        (element) => element.textContent === name
-      )
-    );
-
-    await act(async () => item.click());
-  };
+  const sectionLinks = (name: string) =>
+    [
+      ...container.querySelectorAll<HTMLAnchorElement>(
+        `section[aria-label="${name}"] li a`
+      ),
+    ].map((link) => link.getAttribute("href"));
 
   return {
     container,
     path: () => container.querySelector("output")?.textContent,
-    pick,
     queryClient,
+    sectionLinks,
   };
 }
 
-test("picking another project leaves the open chat, which is in the old project", async () => {
-  const { path, pick } = await renderAt("/chat/p1/s1");
+/** The project in use, as the new session page reads it. */
+function SelectedProject() {
+  return <data>{useSelectedCodeProject()}</data>;
+}
 
-  // The project already shown keeps its chat open.
-  await pick("one");
-  expect(path()).toBe("/chat/p1/s1");
+const readSelectedProject = () => document.querySelector("data")?.textContent;
 
-  await pick("two");
-  await waitFor(() => path() === "/chat");
+const click = (element: HTMLElement | null | undefined) =>
+  act(async () => element?.click());
+
+test("each project has a section of its chats", async () => {
+  const { sectionLinks } = await renderAt("/chat");
+
+  expect(sectionLinks("one")).toEqual([
+    "/chat/p1/s1",
+    "/chat/p1/s2",
+    "/chat/p1/s3",
+  ]);
+  expect(sectionLinks("two")).toEqual(["/chat/p2/t1"]);
 });
 
-test("picking another project stays on a page that follows the project", async () => {
-  const { container, path, pick } = await renderAt("/pull-requests");
+test("Delete in a chat's menu removes the chat and leaves it when it is open", async () => {
+  const remove = spyOn(client, "deleteSession").mockResolvedValue();
+  cleanups.push(async () => remove.mockRestore());
 
-  await pick("two");
-  await waitFor(() => container.querySelector('button[title="~/repo/two"]'));
-  expect(path()).toBe("/pull-requests");
+  const { container, path } = await renderAt("/chat/p1/s2");
+
+  await click(
+    container.querySelector<HTMLElement>(
+      'button[aria-label="More actions for s2"]'
+    )
+  );
+  await click(
+    await waitFor(() =>
+      [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+        (item) => item.textContent === "Delete"
+      )
+    )
+  );
+  await click(
+    await waitFor(() =>
+      [...document.querySelectorAll<HTMLElement>("button")].find(
+        (button) =>
+          button.textContent === "Delete" &&
+          button.closest('[role="alertdialog"], [role="dialog"]')
+      )
+    )
+  );
+
+  await waitFor(() => path() === "/chat");
+  expect(remove).toHaveBeenCalled();
+  expect(remove.mock.calls[0]).toContain("s2");
+});
+
+test("clicking a project's name hides and shows its chats", async () => {
+  const { container, sectionLinks } = await renderAt("/chat");
+
+  const name = () =>
+    container.querySelector<HTMLElement>('button[title="~/repo/two"]');
+
+  await click(name());
+  expect(sectionLinks("two")).toEqual([]);
+  // Other projects keep their chats.
+  expect(sectionLinks("one")).toHaveLength(3);
+
+  await click(name());
+  expect(sectionLinks("two")).toEqual(["/chat/p2/t1"]);
+});
+
+test("the open chat shows the branch the chat header loaded", async () => {
+  const { container, queryClient } = await renderAt("/chat/p1/s2");
+
+  const open = () => container.querySelector('a[aria-current="page"]');
+
+  await waitFor(() => open());
+  expect(open()?.textContent).toBe("s2");
+
+  await act(async () => {
+    queryClient.setQueryData(queryKeys.codeSessionChanges("s2"), {
+      added: 0,
+      branch: "feat/sections",
+      files: [],
+      removed: 0,
+    });
+  });
+  await waitFor(() => open()?.textContent === "s2feat/sections");
+});
+
+test("opening a chat in another project makes that project the one in use", async () => {
+  const { container, path } = await renderAt("/chat/p1/s1");
+
+  await click(container.querySelector<HTMLElement>('a[href="/chat/p2/t1"]'));
+  expect(path()).toBe("/chat/p2/t1");
+  await waitFor(() => readSelectedProject() === "~/repo/two");
+  // The chat stays open.
+  expect(path()).toBe("/chat/p2/t1");
+});
+
+test("New session in a section starts a chat in that project", async () => {
+  const { container, path } = await renderAt("/chat/p1/s1");
+
+  await click(
+    container.querySelector<HTMLElement>('a[aria-label="New session in two"]')
+  );
+  expect(path()).toBe("/chat");
+  expect(readSelectedProject()).toBe("~/repo/two");
+});
+
+test("removing the open chat's project leaves the chat", async () => {
+  const remove = spyOn(client, "removeCodeProject").mockResolvedValue();
+  cleanups.push(async () => remove.mockRestore());
+
+  const { container, path } = await renderAt("/chat/p1/s1");
+
+  const removeProject = async (name: string) => {
+    await act(async () => {
+      container
+        .querySelector<HTMLElement>(`button[title="~/repo/${name}"]`)
+        ?.dispatchEvent(
+          new window.MouseEvent("contextmenu", {
+            bubbles: true,
+            button: 2,
+            cancelable: true,
+          })
+        );
+    });
+    await click(
+      await waitFor(() =>
+        [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+          (item) => item.textContent === `Remove ${name}`
+        )
+      )
+    );
+  };
+
+  // Another project's chat stays open.
+  await removeProject("two");
+  expect(remove).toHaveBeenCalledWith("/repo/two");
+  expect(path()).toBe("/chat/p1/s1");
+
+  await removeProject("one");
+  await waitFor(() => path() === "/chat");
 });
 
 function ModeShell() {

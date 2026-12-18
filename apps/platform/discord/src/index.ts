@@ -75,7 +75,11 @@ try {
     (await loadLocalAuthToken("discord@nakama.internal")) ?? undefined;
 
   // The token is encrypted on disk; the server reads it for us.
-  const tokenClient = new NakamaClient({ authToken });
+  const tokenClient = new NakamaClient({
+    authToken,
+    reloadAuthToken: loadLocalAuthToken,
+  });
+
   readBotTokensFromServer((secret) =>
     tokenClient.getChannelBotToken(secret.scope, secret.name)
   );
@@ -94,6 +98,7 @@ try {
     baseUrl: serverUrl,
     clientOrigin: resolveWebPublicUrl(),
     orgId: owner.orgId,
+    reloadAuthToken: loadLocalAuthToken,
   });
 
   const health = await client.health();

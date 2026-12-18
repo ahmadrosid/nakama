@@ -17,16 +17,12 @@ import {
 import { type ReactElement, useEffect, useRef } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { AddProjectButton } from "@/components/CodeModeAddProject";
-import { CodeModeProjectMenu } from "@/components/CodeModeProjectMenu";
-import {
-  CodeModeSessionSwitcher,
-  codeSessionTitle,
-} from "@/components/CodeModeSessionSwitcher";
+import { ProjectSections } from "@/components/CodeModeProjectSection";
+import { CodeModeSessionSwitcher } from "@/components/CodeModeSessionSwitcher";
 import { SidebarUserMenu } from "@/components/SidebarUserMenu";
 import { useTheme } from "@/context/use-theme";
 import { useSidebarCollapsed } from "@/hooks/use-sidebar-collapsed";
-import { buildChatPath } from "@/lib/chat-history";
-import { client, formatError } from "@/lib/client";
+import { client } from "@/lib/client";
 import {
   isMacPlatform,
   MODE_SHORTCUT_KEYS,
@@ -73,61 +69,6 @@ export function useCodeProjects() {
     projects,
     retry: query.refetch,
   };
-}
-
-// Titles come after a chat's first turn, so the list checks back now and then.
-const CODE_SESSIONS_REFRESH_MS = 15_000;
-
-/** The project's code chats, newest first. */
-function CodeSessionList({ projectPath }: { projectPath: string }) {
-  const { pathname } = useLocation();
-
-  const query = useQuery({
-    queryFn: () => client.listCodeSessions(projectPath),
-    queryKey: queryKeys.codeSessions(projectPath),
-    refetchInterval: CODE_SESSIONS_REFRESH_MS,
-  });
-
-  if (query.isError) {
-    return (
-      <p className="px-2 py-1.5 text-destructive text-xs">
-        {formatError(query.error)}
-      </p>
-    );
-  }
-
-  const sessions = query.data?.sessions ?? [];
-
-  if (sessions.length === 0) {
-    return (
-      <p className="px-2 py-1.5 text-muted-foreground text-xs">
-        {query.isPending ? "Loading…" : "No sessions yet"}
-      </p>
-    );
-  }
-
-  return (
-    <ul className="flex min-h-0 flex-1 flex-col gap-px overflow-y-auto px-2">
-      {sessions.map((session) => {
-        const href = buildChatPath(session.profileId, session.id);
-
-        return (
-          <li key={session.id}>
-            <Link
-              aria-current={pathname === href ? "page" : undefined}
-              className={cn(
-                "block truncate rounded-md px-2 py-1.5 text-[13px] text-foreground hover:bg-muted/60",
-                pathname === href && "bg-muted"
-              )}
-              to={href}
-            >
-              {codeSessionTitle(session)}
-            </Link>
-          </li>
-        );
-      })}
-    </ul>
-  );
 }
 
 const SHORTCUT_KEY_CLASS =
@@ -266,33 +207,6 @@ export function useLeaveChatOnModeChange() {
   }, [mode, navigate, pathname]);
 }
 
-/**
- * An open chat belongs to one project. When the project changes (picked, added
- * or removed), the page goes to a new session in the project now shown.
- */
-function useLeaveChatOnProjectChange(
-  projectPath: string | null,
-  loading: boolean
-) {
-  const { pathname } = useLocation();
-  const navigate = useNavigate();
-  const shownPath = useRef<string | null>(null);
-
-  useEffect(() => {
-    if (loading || shownPath.current === projectPath) {
-      return;
-    }
-
-    const changed = shownPath.current !== null;
-
-    shownPath.current = projectPath;
-
-    if (changed && pathname.startsWith(`${PAGE_PATHS.chat}/`)) {
-      navigate(PAGE_PATHS.chat);
-    }
-  }, [loading, navigate, pathname, projectPath]);
-}
-
 function CollapseButton({ onClick }: { onClick: () => void }) {
   return (
     <Button
@@ -309,35 +223,12 @@ function CollapseButton({ onClick }: { onClick: () => void }) {
   );
 }
 
-/**
- * Code mode sidebar. It has no organization switcher or rail: code work is
- * local, and the header picks the project.
- */
-export function CodeModeSidebar({
-  variant = "shell",
-}: {
-  /** `drawer` is the copy inside MobileNavDrawer, as in AppSidebar. */
-  variant?: "drawer" | "shell";
-}) {
-  const location = useLocation();
-  const page = pageIdFromPath(location.pathname);
-  const { resolvedTheme } = useTheme();
-
-  // Same stored state and Ctrl/Cmd+B shortcut as the agent sidebar.
-  const { collapsed: shellCollapsed, toggle } = useSidebarCollapsed({
-    shortcut: variant === "shell",
-  });
-
-  const collapsed = variant === "shell" && shellCollapsed;
-  const { active, failed, loading, projects } = useCodeProjects();
-
-  useLeaveChatOnProjectChange(active?.path ?? null, loading);
-  const tooltipSide = collapsed ? "right" : "top";
-
-  const newSession = (
+/** Cmd+N (Ctrl+N off a Mac) does the same; see CodeModeSessionSwitcher. */
+function NewSessionButton({ collapsed }: { collapsed: boolean }) {
+  return (
     <IconAction
       label={`New session (${isMacPlatform() ? "⌘N" : "Ctrl+N"})`}
-      side={tooltipSide}
+      side={collapsed ? "right" : "top"}
     >
       <Button
         aria-keyshortcuts={isMacPlatform() ? "Meta+N" : "Control+N"}
@@ -356,6 +247,62 @@ export function CodeModeSidebar({
       </Button>
     </IconAction>
   );
+}
+
+/** Pull requests, Automations and Customize, in the footer. */
+function CodeNavButtons({ side }: { side: "right" | "top" }) {
+  const page = pageIdFromPath(useLocation().pathname);
+
+  return CODE_NAV_PAGES.map((pageId) => {
+    const item = findNavItem(pageId);
+
+    if (!item) {
+      return null;
+    }
+
+    return (
+      <IconAction key={pageId} label={item.label} side={side}>
+        <Button
+          aria-current={page === pageId ? "page" : undefined}
+          aria-label={item.label}
+          className={cn(
+            "text-muted-foreground hover:text-foreground",
+            page === pageId && "bg-muted text-foreground"
+          )}
+          nativeButton={false}
+          render={<Link to={PAGE_PATHS[pageId]} />}
+          size="icon-sm"
+          variant="ghost"
+        >
+          <item.icon aria-hidden className="size-4" strokeWidth={1.75} />
+        </Button>
+      </IconAction>
+    );
+  });
+}
+
+/**
+ * Code mode sidebar. It has no organization switcher or rail: code work is
+ * local, and each project has a section of its chats.
+ */
+export function CodeModeSidebar({
+  variant = "shell",
+}: {
+  /** `drawer` is the copy inside MobileNavDrawer, as in AppSidebar. */
+  variant?: "drawer" | "shell";
+}) {
+  const { resolvedTheme } = useTheme();
+
+  // Same stored state and Ctrl/Cmd+B shortcut as the agent sidebar.
+  const { collapsed: shellCollapsed, toggle } = useSidebarCollapsed({
+    shortcut: variant === "shell",
+  });
+
+  const collapsed = variant === "shell" && shellCollapsed;
+  const { active, failed, loading, projects } = useCodeProjects();
+  const tooltipSide = collapsed ? "right" : "top";
+
+  const newSession = <NewSessionButton collapsed={collapsed} />;
 
   return (
     <aside
@@ -390,11 +337,9 @@ export function CodeModeSidebar({
               className="ml-1 size-5 shrink-0 object-contain"
               src={markLogoSrc(resolvedTheme)}
             />
-            <CodeModeProjectMenu
-              active={active}
-              failed={failed}
-              projects={projects}
-            />
+            <span className="-ml-1 min-w-0 flex-1 truncate px-1.5 font-medium text-foreground text-sm">
+              nakama
+            </span>
             <ModeSwitch />
             {variant === "shell" ? <CollapseButton onClick={toggle} /> : null}
           </>
@@ -444,13 +389,12 @@ export function CodeModeSidebar({
                 {newSession}
               </div>
             </div>
-            {active ? (
-              <CodeSessionList projectPath={active.absolutePath} />
-            ) : (
-              <p className="px-2 py-1.5 text-muted-foreground text-xs">
-                No sessions yet
-              </p>
-            )}
+            <ProjectSections
+              active={active}
+              failed={failed}
+              loading={loading}
+              projects={projects}
+            />
           </>
         )}
       </nav>
@@ -467,36 +411,7 @@ export function CodeModeSidebar({
             collapsed ? "flex-col" : "ml-auto"
           )}
         >
-          {CODE_NAV_PAGES.map((pageId) => {
-            const item = findNavItem(pageId);
-
-            if (!item) {
-              return null;
-            }
-
-            return (
-              <IconAction key={pageId} label={item.label} side={tooltipSide}>
-                <Button
-                  aria-current={page === pageId ? "page" : undefined}
-                  aria-label={item.label}
-                  className={cn(
-                    "text-muted-foreground hover:text-foreground",
-                    page === pageId && "bg-muted text-foreground"
-                  )}
-                  nativeButton={false}
-                  render={<Link to={PAGE_PATHS[pageId]} />}
-                  size="icon-sm"
-                  variant="ghost"
-                >
-                  <item.icon
-                    aria-hidden
-                    className="size-4"
-                    strokeWidth={1.75}
-                  />
-                </Button>
-              </IconAction>
-            );
-          })}
+          <CodeNavButtons side={tooltipSide} />
         </div>
       </div>
     </aside>
