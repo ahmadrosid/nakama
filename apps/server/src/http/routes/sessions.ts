@@ -30,6 +30,7 @@ import { resolveRequestClientOrigin } from "../../services/composio-callback-url
 import { sessionTurnRegistry } from "../../services/session-turn-registry";
 import { terminalEvent } from "../../services/turn-runner";
 import type { ServerOptions } from "../context";
+import { errorResponses, errorSchema } from "../openapi";
 import {
   requireActiveOrgIdFromContext,
   requireOrgMemberFromContext,
@@ -84,10 +85,6 @@ export function registerSessionRoutes(
 
     return { orgId, sessionId };
   };
-
-  const errorSchema = z
-    .object({ error: z.string() })
-    .openapi("ApiErrorResponse");
 
   const agentChannelSchema = z.enum(AGENT_CHANNELS).openapi("AgentChannel");
   const thinkingEffortSchema = z.enum(THINKING_EFFORTS);
@@ -476,10 +473,7 @@ export function registerSessionRoutes(
           },
           description: "Sessions",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400),
       },
       summary: "List chat sessions",
       tags: ["Chat"],
@@ -496,10 +490,7 @@ export function registerSessionRoutes(
           content: { "application/json": { schema: sessionSummarySchema } },
           description: "Session",
         },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(404),
       },
       summary: "Get one chat session",
       tags: ["Chat"],
@@ -525,10 +516,7 @@ export function registerSessionRoutes(
           content: { "application/json": { schema: errorSchema } },
           description: "Invalid model",
         },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(404),
         409: {
           content: { "application/json": { schema: errorSchema } },
           description: "Response in progress",
@@ -546,10 +534,7 @@ export function registerSessionRoutes(
       request: { params: sessionIdParamSchema },
       responses: {
         204: { description: "Deleted" },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(404),
       },
       summary: "Delete or purge a session",
       tags: ["Chat"],
@@ -574,10 +559,7 @@ export function registerSessionRoutes(
           content: { "application/json": { schema: compactionResponseSchema } },
           description: "Compaction result",
         },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(404),
       },
       summary: "Compact a session",
       tags: ["Chat"],
@@ -596,10 +578,7 @@ export function registerSessionRoutes(
           },
           description: "Messages",
         },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(404),
       },
       summary: "Get session messages",
       tags: ["Chat"],
@@ -621,10 +600,7 @@ export function registerSessionRoutes(
       },
       responses: {
         204: { description: "Plan saved" },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(404),
       },
       summary: "Save a Code chat's plan",
       tags: ["Chat"],
@@ -651,14 +627,7 @@ export function registerSessionRoutes(
           },
           description: "Branched session",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400, 404),
       },
       summary: "Branch a session from a message index",
       tags: ["Chat"],
@@ -689,10 +658,7 @@ export function registerSessionRoutes(
           },
           description: "Assistant reply",
         },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(404),
       },
       summary: "Send a message to a session",
       tags: ["Chat"],
