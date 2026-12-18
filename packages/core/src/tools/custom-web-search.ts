@@ -68,7 +68,15 @@ function readString(value: JsonValue | undefined): string | undefined {
 }
 
 function truncate(value: string, maxChars: number): string {
-  return value.length > maxChars ? `${value.slice(0, maxChars)}…` : value;
+  if (value.length <= maxChars) {
+    return value;
+  }
+
+  const last = value.charCodeAt(maxChars - 1);
+  // A lone high surrogate makes the tool result invalid UTF-16 for the provider.
+  const keep = last >= 0xd8_00 && last <= 0xdb_ff ? maxChars - 1 : maxChars;
+
+  return `${value.slice(0, keep)}…`;
 }
 
 interface SearchRequestHeaders {
