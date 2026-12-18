@@ -3,20 +3,15 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { loadLocalAuthToken, verifyLocalAuthToken } from "@nakama/core";
-import {
-  createInMemoryDatabaseAdapter,
-  createSqliteDatabase,
-} from "@nakama/db";
-import { AuthService } from "../services/auth-service";
+import { createSqliteDatabase } from "@nakama/db";
 import { GoogleMeetService } from "../services/google-meet/service";
-import { OrgService } from "../services/org-service";
 import { setupTestConfigDir } from "../test-config-dir";
 import {
   createHonoApp,
   DEFAULT_HTTP_REQUEST_BODY_LIMIT_BYTES,
   MAX_HTTP_REQUEST_BODY_LIMIT_BYTES,
 } from "./app";
-import { createMinimalHonoApp } from "./test-app-helpers";
+import { createMinimalHonoApp, createServerOptions } from "./test-app-helpers";
 import {
   LOCAL_CLIENT_EMAIL,
   seedLocalClientUser,
@@ -26,70 +21,6 @@ import {
 import { setupFreshInstallSession } from "./test-session-helpers";
 
 setupTestConfigDir("nakama-http-app-test-");
-
-function createServerOptions() {
-  const databaseAdapter = createInMemoryDatabaseAdapter();
-  const authService = new AuthService();
-
-  // SAFETY: The test checks this response against the endpoint contract asserted below.
-  return {
-    agent: {
-      assertSessionProfileAccess: async () => {},
-      createSession: async () => "session_1",
-      getProfile: async () => ({ profile: { id: "default" } }),
-      getSessionMessages: async () => ({
-        channel: "web",
-        contextUsage: null,
-        messageMeta: [],
-        messages: [],
-        model: null,
-        questionnaire: null,
-        todos: [],
-      }),
-      getSessionPlan: async () => null,
-      getSessionQuestionnaire: async () => null,
-      getSessionTodos: async () => [],
-      getWhatsAppSettings: async () => ({ enabled: false }),
-      listProfiles: async () => ({ profiles: [{ id: "default" }] }),
-      listSessions: async (
-        _orgId: string,
-        profileId: string,
-        channel: string
-      ) => ({
-        sessions: [{ id: `${profileId}-${channel}` }],
-      }),
-      listSkills: async () => ({ skills: [] }),
-      providerConfigured: true,
-      turns: {
-        start: async (
-          _sessionId: string,
-          _orgId: string,
-          input: { message: string }
-        ) => ({
-          done: Promise.resolve({
-            kind: "done",
-            reply: `reply:${input.message}`,
-          }),
-          status: "started",
-        }),
-      },
-    } as any,
-    authService,
-    automationService: {} as any,
-    databaseAdapter,
-    mcpService: {} as any,
-    orgService: new OrgService(databaseAdapter, authService),
-    systemStatus: {
-      getStatus: async () => ({ ok: true }),
-    } as any,
-    webDistDir: null,
-    workerManager: {
-      isValidWorker: () => true,
-      startWorker: async () => {},
-      stopWorker: async () => {},
-    } as any,
-  };
-}
 
 describe("createHonoApp", () => {
   test("built-in Meet routes use current org roles and reject spoofed actor fields", async () => {

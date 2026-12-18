@@ -10,6 +10,34 @@ import {
   useStandInProvider,
 } from "./llm-test-helpers";
 
+/**
+ * The stand-in provider holds every chat until `finish` runs. `big` is a chat
+ * body of `megabytes` MB.
+ */
+function holdChats(
+  agent: Awaited<ReturnType<typeof setup>>["agent"],
+  megabytes: number
+) {
+  let finish: () => void = () => undefined;
+
+  const firstDone = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+
+  useStandInProvider(agent, async () => {
+    await firstDone;
+
+    return okResult;
+  });
+
+  const big = JSON.stringify({
+    ...chatBody,
+    messages: [{ content: "A".repeat(megabytes * 1024 * 1024), role: "user" }],
+  });
+
+  return { big, finish };
+}
+
 test("a desktop can lower or turn off thinking, never raise it above the workspace setting", async () => {
   const { agent, app, pass } = await setup();
   const seen: unknown[] = [];
@@ -215,22 +243,7 @@ test("a provider error reaches the desktop without keys, internal addresses or h
 
 test("a member may hold one big chat at a time; the next waits until the first ends", async () => {
   const { agent, app, pass } = await setup();
-  let finish: () => void = () => undefined;
-
-  const firstDone = new Promise<void>((resolve) => {
-    finish = resolve;
-  });
-
-  useStandInProvider(agent, async () => {
-    await firstDone;
-
-    return okResult;
-  });
-
-  const big = JSON.stringify({
-    ...chatBody,
-    messages: [{ content: "A".repeat(20 * 1024 * 1024), role: "user" }],
-  });
+  const { big, finish } = holdChats(agent, 20);
 
   const first = await post(app, "/v1/llm/chat", pass, big);
 
@@ -271,22 +284,7 @@ test("one member gets one share of chat memory, whatever org their computer is i
   });
   const secondPass = await passIn("org_second", "install_2");
 
-  let finish: () => void = () => undefined;
-
-  const firstDone = new Promise<void>((resolve) => {
-    finish = resolve;
-  });
-
-  useStandInProvider(agent, async () => {
-    await firstDone;
-
-    return okResult;
-  });
-
-  const big = JSON.stringify({
-    ...chatBody,
-    messages: [{ content: "A".repeat(20 * 1024 * 1024), role: "user" }],
-  });
+  const { big, finish } = holdChats(agent, 20);
 
   const first = await post(app, "/v1/llm/chat", pass, big);
 
@@ -503,22 +501,7 @@ test("a desktop text call that the model never answers ends at the deadline", as
 
 test("a desktop text call shares the member's memory with their chats", async () => {
   const { agent, app, pass } = await setup();
-  let finish: () => void = () => undefined;
-
-  const firstDone = new Promise<void>((resolve) => {
-    finish = resolve;
-  });
-
-  useStandInProvider(agent, async () => {
-    await firstDone;
-
-    return okResult;
-  });
-
-  const big = JSON.stringify({
-    ...chatBody,
-    messages: [{ content: "A".repeat(25 * 1024 * 1024), role: "user" }],
-  });
+  const { big, finish } = holdChats(agent, 25);
 
   const chat = await post(app, "/v1/llm/chat", pass, big);
 

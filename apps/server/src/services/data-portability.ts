@@ -71,6 +71,7 @@ import {
   decryptBackupFile,
   isEncryptedBackup,
 } from "./scheduled-backup";
+import { getNodeErrorCode, isString } from "./type-guards";
 
 export const NAKAMA_EXPORT_MANIFEST = "nakama-export.json";
 
@@ -2714,20 +2715,6 @@ async function readDirentsIfPresent(
 
     throw error;
   }
-}
-
-function getNodeErrorCode<T>(error: T): string | undefined {
-  if (!(error instanceof Error && "code" in error)) {
-    return;
-  }
-
-  const code = error.code;
-
-  return isString(code) ? code : undefined;
-}
-
-function isString<T>(value: T): value is T & string {
-  return Object.prototype.toString.call(value) === "[object String]";
 }
 
 function toBuffer(value: Buffer | Uint8Array | ArrayBuffer): Buffer {
