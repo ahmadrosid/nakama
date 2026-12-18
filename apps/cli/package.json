@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "@crosscopy/clipboard": "^0.3.6",
-    "@earendil-works/pi-tui": "0.85.1",
+    "@earendil-works/pi-tui": "1.10.0",
     "@leeoniya/ufuzzy": "^1.0.19",
     "@nakama/client": "workspace:*",
     "@nakama/core": "workspace:*"
