@@ -84,11 +84,9 @@ function TodoStatusDot({ status }: { status: AgentTodo["status"] }) {
     return (
       <span
         aria-label="In progress"
-        className="mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border-2 border-primary bg-background"
+        className="mt-0.5 size-4 shrink-0 rounded-full border-2 border-primary/20 border-t-primary bg-background motion-safe:animate-spin"
         role="img"
-      >
-        <span className="size-[5px] rounded-full bg-primary" />
-      </span>
+      />
     );
   }
 
