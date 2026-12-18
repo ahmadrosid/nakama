@@ -11,23 +11,14 @@ import {
   SuperNakamaSessionState,
   TOOL_ASSIGNMENT_CONFIRMATION_MESSAGE,
 } from "../services/super-nakama-session-state";
+import {
+  asProfileService,
+  captureError,
+  ORG_ID,
+  profileResponse,
+  SESSION_ID,
+} from "./super-nakama-test-helpers";
 import { createSuperNakamaTools } from "./super-nakama-tools";
-
-type TestProfileService = Partial<
-  Pick<
-    ProfileService,
-    | "assignTool"
-    | "createProfile"
-    | "createTool"
-    | "getProfile"
-    | "getTool"
-    | "updateProfile"
-  >
->;
-
-const ORG_ID = "org_test";
-
-const SESSION_ID = "session_test";
 
 describe("super nakama assign_tool_to_profile", () => {
   const sessionState = new SuperNakamaSessionState();
@@ -332,35 +323,6 @@ describe("super nakama assign_skill_to_profile", () => {
   });
 });
 
-function profileResponse(
-  overrides: Partial<ProfileResponse["profile"]> = {}
-): ProfileResponse {
-  return {
-    profile: {
-      createdAt: "2026-01-01T00:00:00.000Z",
-      hasAvatar: false,
-      id: "support-bot",
-      isSuper: false,
-      mcpServerCount: 0,
-      mcpServers: [],
-      model: null,
-      name: "Support Bot",
-      skills: [],
-      soulActive: true,
-      systemPrompt: "",
-      toolCount: 0,
-      tools: [],
-      updatedAt: "2026-01-01T00:00:00.000Z",
-      ...overrides,
-    },
-  };
-}
-
-function asProfileService(mock: TestProfileService): ProfileService {
-  // SAFETY: Each test provides every ProfileService method that its tool path invokes.
-  return mock as ProfileService;
-}
-
 function getAssignToolTool(
   profileService: Pick<ProfileService, "assignTool">,
   sessionState: SuperNakamaSessionState
@@ -375,16 +337,6 @@ function getAssignToolTool(
   }
 
   return tool;
-}
-
-async function captureError(promise: Promise<unknown>): Promise<Error | null> {
-  try {
-    await promise;
-
-    return null;
-  } catch (error) {
-    return error instanceof Error ? error : new Error(String(error));
-  }
 }
 
 function findTool(

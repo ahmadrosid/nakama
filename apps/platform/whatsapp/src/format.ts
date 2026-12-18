@@ -1,3 +1,4 @@
+import type { AgentTodoRunState } from "@nakama/core/agent-todo";
 import type { AgentTodo } from "@nakama/core/contract";
 
 const WHATSAPP_MAX_MESSAGE_LENGTH = 65_536;
@@ -121,11 +122,9 @@ function splitWhatsAppLongMessage(text: string): string[] {
   return chunks;
 }
 
-type WhatsAppTodoRunState = "working" | "completed" | "stopped" | "failed";
-
 export function renderWhatsAppTodoStatus(
   todos: AgentTodo[],
-  state: WhatsAppTodoRunState
+  state: AgentTodoRunState
 ): string {
   const header =
     state === "completed"

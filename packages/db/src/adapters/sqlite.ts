@@ -1701,6 +1701,15 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
     "UPDATE sessions SET agent_questionnaire = ? WHERE id = ? AND app_user_id IS NULL"
   );
 
+  const getSessionPlanStmt = db.prepare<
+    { agent_plan: string | null },
+    SQLQueryBindings[]
+  >("SELECT agent_plan FROM sessions WHERE id = ? AND app_user_id IS NULL");
+
+  const updateSessionPlanStmt = db.prepare(
+    "UPDATE sessions SET agent_plan = ? WHERE id = ? AND app_user_id IS NULL"
+  );
+
   const listMessagesForSessionStmt = db.prepare<
     SessionMessageRow,
     SQLQueryBindings[]
@@ -4897,6 +4906,53 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
     }
   );
 
+  /** Writes the plugin row when its revision matches; false when it is stale. Runs inside the caller's transaction. */
+  function writeOrgPluginState(
+    input: CompareAndSetOrgPluginStateInput
+  ): boolean {
+    const existing = getOrgPluginStmt.get(input.orgId, input.pluginId);
+
+    if (existing) {
+      if (existing.revision !== input.expectedRevision) {
+        return false;
+      }
+
+      const updated = updateOrgPluginCasStmt.run(
+        input.selectedVersion,
+        input.databaseGeneration,
+        input.lifecycleState,
+        input.pendingOperation ?? null,
+        input.lastLifecycleError ?? null,
+        input.now,
+        input.orgId,
+        input.pluginId,
+        input.expectedRevision
+      );
+
+      if (updated.changes === 0) {
+        return false;
+      }
+    } else {
+      if (input.expectedRevision !== 0) {
+        return false;
+      }
+
+      insertOrgPluginStmt.run(
+        input.orgId,
+        input.pluginId,
+        input.selectedVersion,
+        input.databaseGeneration,
+        input.lifecycleState,
+        input.pendingOperation ?? null,
+        input.lastLifecycleError ?? null,
+        input.now,
+        input.now
+      );
+    }
+
+    return true;
+  }
+
   const publishOrgPluginReleaseTx = db.transaction(
     (input: PublishOrgPluginReleaseInput): PluginPublishResult => {
       const seenToolNames = new Set<string>();
@@ -4927,44 +4983,8 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
         }
       }
 
-      const existing = getOrgPluginStmt.get(input.orgId, input.pluginId);
-
-      if (existing) {
-        if (existing.revision !== input.expectedRevision) {
-          return { ok: false, reason: "stale_revision" };
-        }
-
-        const updated = updateOrgPluginCasStmt.run(
-          input.selectedVersion,
-          input.databaseGeneration,
-          input.lifecycleState,
-          input.pendingOperation ?? null,
-          input.lastLifecycleError ?? null,
-          input.now,
-          input.orgId,
-          input.pluginId,
-          input.expectedRevision
-        );
-
-        if (updated.changes === 0) {
-          return { ok: false, reason: "stale_revision" };
-        }
-      } else {
-        if (input.expectedRevision !== 0) {
-          return { ok: false, reason: "stale_revision" };
-        }
-
-        insertOrgPluginStmt.run(
-          input.orgId,
-          input.pluginId,
-          input.selectedVersion,
-          input.databaseGeneration,
-          input.lifecycleState,
-          input.pendingOperation ?? null,
-          input.lastLifecycleError ?? null,
-          input.now,
-          input.now
-        );
+      if (!writeOrgPluginState(input)) {
+        return { ok: false, reason: "stale_revision" };
       }
 
       const ownedSkills = listOwnedSkillIdsStmt.all(
@@ -5083,44 +5103,8 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
 
   const compareAndSetOrgPluginStateTx = db.transaction(
     (input: CompareAndSetOrgPluginStateInput): PluginPublishResult => {
-      const existing = getOrgPluginStmt.get(input.orgId, input.pluginId);
-
-      if (existing) {
-        if (existing.revision !== input.expectedRevision) {
-          return { ok: false, reason: "stale_revision" };
-        }
-
-        const updated = updateOrgPluginCasStmt.run(
-          input.selectedVersion,
-          input.databaseGeneration,
-          input.lifecycleState,
-          input.pendingOperation ?? null,
-          input.lastLifecycleError ?? null,
-          input.now,
-          input.orgId,
-          input.pluginId,
-          input.expectedRevision
-        );
-
-        if (updated.changes === 0) {
-          return { ok: false, reason: "stale_revision" };
-        }
-      } else {
-        if (input.expectedRevision !== 0) {
-          return { ok: false, reason: "stale_revision" };
-        }
-
-        insertOrgPluginStmt.run(
-          input.orgId,
-          input.pluginId,
-          input.selectedVersion,
-          input.databaseGeneration,
-          input.lifecycleState,
-          input.pendingOperation ?? null,
-          input.lastLifecycleError ?? null,
-          input.now,
-          input.now
-        );
+      if (!writeOrgPluginState(input)) {
+        return { ok: false, reason: "stale_revision" };
       }
 
       const saved = getOrgPluginStmt.get(input.orgId, input.pluginId);
@@ -6199,6 +6183,10 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
       const row = getSessionStmt.get(id);
 
       return row ? toSessionRecord(row) : null;
+    },
+
+    async getSessionPlan(sessionId) {
+      return getSessionPlanStmt.get(sessionId)?.agent_plan ?? null;
     },
 
     async getSessionQuestionnaire(sessionId) {
@@ -7554,6 +7542,10 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
       const result = updateSessionPinnedStmt.run(pinned ? 1 : 0, sessionId);
 
       return result.changes > 0;
+    },
+
+    async updateSessionPlan(sessionId, plan) {
+      return updateSessionPlanStmt.run(plan, sessionId).changes > 0;
     },
 
     async updateSessionQuestionnaire(sessionId, questionnaire) {

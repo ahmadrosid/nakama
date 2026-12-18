@@ -13,29 +13,19 @@
  */
 import { expect, test } from "bun:test";
 import {
-  type ChatMessage,
-  loadUserConfig,
-  type ProviderInstance,
-  readBundledSkillBody,
-  type ToolCall,
-  toLlmToolDefinition,
-} from "@nakama/core";
-import {
   createInMemoryDatabaseAdapter,
   SUPER_NAKAMA_PROFILE_ID,
   SUPER_NAKAMA_SYSTEM_PROMPT,
-  SUPER_NAKAMA_TOOL_AUTHORING_RULES,
 } from "@nakama/db";
 import { z } from "zod";
-import { createProviderForInstance } from "../providers/create";
 import { AutomationRunner } from "../services/automation-runner";
 import { AutomationService } from "../services/automation-service";
-import {
-  cassetteFilePath,
-  loadCassette,
-  withMswCassette,
-} from "../testing/llm-msw-cassette";
+import { withMswCassette } from "../testing/llm-msw-cassette";
 import { createAutomationTools } from "./automation-tools";
+import {
+  chatUntilToolCall,
+  resolveDeepseekRecording,
+} from "./super-nakama-llm-test-helpers";
 
 const cassetteName = "super-nakama-create-automation";
 
@@ -87,46 +77,6 @@ const USER_ASK =
 
 const MAX_TURNS = 5;
 
-async function resolveDeepseekInstance(): Promise<ProviderInstance | null> {
-  const config = await loadUserConfig();
-
-  const configured =
-    config?.providers.find(
-      (provider) => provider.type === "deepseek" && provider.apiKey.trim()
-    ) ?? null;
-
-  if (configured) {
-    return configured;
-  }
-
-  const apiKey = process.env.DEEPSEEK_API_KEY?.trim();
-
-  if (!apiKey) {
-    return null;
-  }
-
-  return {
-    apiKey,
-    createdAt: new Date().toISOString(),
-    id: "env-deepseek",
-    label: "DeepSeek",
-    type: "deepseek",
-  };
-}
-
-async function buildSuperNakamaSystemPrompt(): Promise<string> {
-  const skillBody = await readBundledSkillBody("create-automation");
-
-  return [
-    SUPER_NAKAMA_SYSTEM_PROMPT.trim(),
-    "",
-    SUPER_NAKAMA_TOOL_AUTHORING_RULES.trim(),
-    "",
-    "# Active Skill: create-automation",
-    skillBody.trim(),
-  ].join("\n");
-}
-
 async function seedOrgAndSuperNakama(
   db: ReturnType<typeof createInMemoryDatabaseAdapter>
 ): Promise<void> {
@@ -156,16 +106,7 @@ async function seedOrgAndSuperNakama(
 test(
   "Super Nakama prompt + create-automation skill creates a Monday schedule",
   async () => {
-    const cassettePath = cassetteFilePath(cassetteName);
-    const existing = await loadCassette(cassettePath);
-    const mode = process.env.LLM_VCR_MODE?.trim().toLowerCase();
-    const instance = await resolveDeepseekInstance();
-
-    if (!existing && mode !== "record" && !instance) {
-      throw new Error(
-        "Missing DeepSeek credentials to record super-nakama-create-automation cassette. Set DEEPSEEK_API_KEY or configure a DeepSeek provider, then run with LLM_VCR_MODE=record."
-      );
-    }
+    const instance = await resolveDeepseekRecording(cassetteName);
 
     const db = createInMemoryDatabaseAdapter();
     await seedOrgAndSuperNakama(db);
@@ -180,7 +121,6 @@ test(
     } as never);
 
     const tools = createAutomationTools(automationService, automationRunner);
-    const toolDefs = tools.map(toLlmToolDefinition);
 
     const toolContext = {
       orgId: ORG_ID,
@@ -200,72 +140,16 @@ test(
     await withMswCassette(
       cassetteName,
       async () => {
-        const liveProvider = createProviderForInstance(
-          instance ?? {
-            apiKey: "sk-replay-placeholder",
-            createdAt: new Date().toISOString(),
-            id: "replay-deepseek",
-            label: "DeepSeek",
-            type: "deepseek",
-          },
-          modelId
-        );
-
-        if (!liveProvider) {
-          throw new Error("Failed to construct DeepSeek provider.");
-        }
-
-        const system = await buildSuperNakamaSystemPrompt();
-        const messages: ChatMessage[] = [{ content: USER_ASK, role: "user" }];
-        let createCall: ToolCall | null = null;
-        let confirmed = false;
-
-        for (let turn = 0; turn < MAX_TURNS; turn += 1) {
-          const result = await liveProvider.generateChat({
-            messages,
-            system,
-            tools: toolDefs,
-          });
-
-          messages.push(result.assistantMessage);
-
-          const found = result.toolCalls?.find(
-            (call) => call.name === "create_automation"
-          );
-
-          if (found) {
-            createCall = found;
-            break;
-          }
-
-          if (result.toolCalls?.length) {
-            for (const call of result.toolCalls) {
-              const tool = tools.find((entry) => entry.name === call.name);
-
-              const output = tool
-                ? await tool.run(call.arguments, toolContext)
-                : { error: `Unknown tool: ${call.name}` };
-
-              messages.push({
-                content: JSON.stringify(output),
-                name: call.name,
-                role: "tool",
-                toolCallId: call.id,
-              });
-            }
-
-            continue;
-          }
-
-          // Skill confirms schedule in chat before create_automation.
-          if (!confirmed) {
-            confirmed = true;
-            messages.push({ content: "yes", role: "user" });
-            continue;
-          }
-
-          break;
-        }
+        const createCall = await chatUntilToolCall({
+          instance,
+          maxTurns: MAX_TURNS,
+          modelId,
+          skillName: "create-automation",
+          toolContext,
+          toolName: "create_automation",
+          tools,
+          userAsk: USER_ASK,
+        });
 
         expect(createCall?.name).toBe("create_automation");
 

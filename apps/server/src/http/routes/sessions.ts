@@ -17,6 +17,7 @@ import type {
 import {
   AGENT_CHANNELS,
   fetchRemoteImage,
+  MAX_SESSION_PLAN_LENGTH,
   MAX_SESSION_SEARCH_LENGTH,
   NakamaApiError,
 } from "@nakama/core";
@@ -29,6 +30,7 @@ import { resolveRequestClientOrigin } from "../../services/composio-callback-url
 import { sessionTurnRegistry } from "../../services/session-turn-registry";
 import { terminalEvent } from "../../services/turn-runner";
 import type { ServerOptions } from "../context";
+import { errorResponses, errorSchema } from "../openapi";
 import {
   requireActiveOrgIdFromContext,
   requireOrgMemberFromContext,
@@ -83,10 +85,6 @@ export function registerSessionRoutes(
 
     return { orgId, sessionId };
   };
-
-  const errorSchema = z
-    .object({ error: z.string() })
-    .openapi("ApiErrorResponse");
 
   const agentChannelSchema = z.enum(AGENT_CHANNELS).openapi("AgentChannel");
   const thinkingEffortSchema = z.enum(THINKING_EFFORTS);
@@ -194,11 +192,16 @@ export function registerSessionRoutes(
       messageMeta: z.array(sessionMessageMetaSchema),
       messages: z.array(z.object({}).passthrough()),
       model: z.string().nullable(),
+      plan: z.string().nullable().optional(),
       questionnaire: agentQuestionnaireSchema.nullable(),
       thinkingEffort: thinkingEffortSchema.nullable(),
       todos: z.array(agentTodoSchema),
     })
     .openapi("SessionMessagesResponse");
+
+  const updateSessionPlanRequestSchema = z
+    .object({ plan: z.string().trim().min(1).max(MAX_SESSION_PLAN_LENGTH) })
+    .openapi("UpdateSessionPlanRequest");
 
   const branchSessionRequestSchema = z
     .object({ messageIndex: z.number() })
@@ -251,6 +254,7 @@ export function registerSessionRoutes(
         )
         .optional(),
       message: z.string(),
+      planMode: z.boolean().optional(),
       promptId: z.string().min(1).max(128).optional(),
       retryPromptId: z.string().min(1).max(128).optional(),
       stream: z.boolean().optional(),
@@ -469,10 +473,7 @@ export function registerSessionRoutes(
           },
           description: "Sessions",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400),
       },
       summary: "List chat sessions",
       tags: ["Chat"],
@@ -489,10 +490,7 @@ export function registerSessionRoutes(
           content: { "application/json": { schema: sessionSummarySchema } },
           description: "Session",
         },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(404),
       },
       summary: "Get one chat session",
       tags: ["Chat"],
@@ -518,10 +516,7 @@ export function registerSessionRoutes(
           content: { "application/json": { schema: errorSchema } },
           description: "Invalid model",
         },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(404),
         409: {
           content: { "application/json": { schema: errorSchema } },
           description: "Response in progress",
@@ -539,10 +534,7 @@ export function registerSessionRoutes(
       request: { params: sessionIdParamSchema },
       responses: {
         204: { description: "Deleted" },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(404),
       },
       summary: "Delete or purge a session",
       tags: ["Chat"],
@@ -567,10 +559,7 @@ export function registerSessionRoutes(
           content: { "application/json": { schema: compactionResponseSchema } },
           description: "Compaction result",
         },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(404),
       },
       summary: "Compact a session",
       tags: ["Chat"],
@@ -589,12 +578,31 @@ export function registerSessionRoutes(
           },
           description: "Messages",
         },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(404),
       },
       summary: "Get session messages",
+      tags: ["Chat"],
+    })
+  );
+  app.openAPIRegistry.registerPath(
+    createRoute({
+      method: "put",
+      operationId: "updateSessionPlan",
+      path: "/v1/sessions/{sessionId}/plan",
+      request: {
+        body: {
+          content: {
+            "application/json": { schema: updateSessionPlanRequestSchema },
+          },
+          required: true,
+        },
+        params: sessionIdParamSchema,
+      },
+      responses: {
+        204: { description: "Plan saved" },
+        ...errorResponses(404),
+      },
+      summary: "Save a Code chat's plan",
       tags: ["Chat"],
     })
   );
@@ -619,14 +627,7 @@ export function registerSessionRoutes(
           },
           description: "Branched session",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400, 404),
       },
       summary: "Branch a session from a message index",
       tags: ["Chat"],
@@ -657,10 +658,7 @@ export function registerSessionRoutes(
           },
           description: "Assistant reply",
         },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(404),
       },
       summary: "Send a message to a session",
       tags: ["Chat"],
@@ -1048,16 +1046,36 @@ export function registerSessionRoutes(
     const questionnaire =
       (await agent.getSessionQuestionnaire(sessionId, orgId)) ?? null;
 
+    const plan = await agent.getSessionPlan(sessionId, orgId);
+
     return json<SessionMessagesResponse>({
       channel: result.channel,
       contextUsage: result.contextUsage,
       messageMeta: result.messageMeta,
       messages: result.messages,
       model: result.model,
+      plan,
       questionnaire,
       thinkingEffort: result.thinkingEffort,
       todos,
     });
+  });
+
+  app.put("/v1/sessions/:sessionId/plan", async (c) => {
+    requireOrgMemberFromContext(c);
+
+    const { orgId, sessionId } = await requireSessionAccess(c, {
+      runsTools: true,
+      usesCodeProject: true,
+    });
+
+    const body = await readJson(c.req.raw, updateSessionPlanRequestSchema);
+
+    if (!(await agent.saveSessionPlan(sessionId, orgId, body.plan))) {
+      return errorResponse("Session not found", 404);
+    }
+
+    return new Response(null, { status: 204 });
   });
 
   app.get("/v1/sessions/:sessionId/status", async (c) => {
@@ -1170,6 +1188,7 @@ export function registerSessionRoutes(
       documents: body.documents,
       images: body.images,
       message: body.message ?? "",
+      planMode: body.planMode,
       promptId: body.promptId,
       retryPromptId: body.retryPromptId,
     };

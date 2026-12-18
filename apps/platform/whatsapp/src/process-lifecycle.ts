@@ -1,3 +1,5 @@
+import { onWorkerStop } from "@nakama/core/ensure-server";
+
 export function registerProcessLifecycleHandlers(
   cleanup: () => void | Promise<void>
 ): void {
@@ -19,22 +21,10 @@ export function registerProcessLifecycleHandlers(
     })();
   };
 
-  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
-    process.on(signal, () => {
-      console.log(`WhatsApp worker received ${signal}. Shutting down.`);
-      shutdown(0);
-    });
-  }
-
-  // pm2 stops Windows workers with a "shutdown" message instead of a signal.
-  if (process.platform === "win32") {
-    process.on("message", (message) => {
-      if (message === "shutdown") {
-        console.log("WhatsApp worker received shutdown. Shutting down.");
-        shutdown(0);
-      }
-    });
-  }
+  onWorkerStop((reason) => {
+    console.log(`WhatsApp worker received ${reason}. Shutting down.`);
+    shutdown(0);
+  });
 
   process.on("uncaughtException", (error) => {
     console.error("WhatsApp worker uncaught exception.", error);
