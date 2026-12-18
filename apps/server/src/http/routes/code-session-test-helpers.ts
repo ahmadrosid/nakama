@@ -295,7 +295,7 @@ let agentLog = "";
 
 const logEntrySchema = z.object({
   cwd: z.string(),
-  event: z.enum(["session", "start"]),
+  event: z.enum(["session", "start", "terminate"]),
   pid: z.number(),
 });
 

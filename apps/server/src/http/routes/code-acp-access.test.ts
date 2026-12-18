@@ -37,6 +37,42 @@ setupTestConfigDir("nakama-code-acp-access-test-");
 useCodingAgentTestEnv();
 
 describe("Coding agent project access", () => {
+  test.skipIf(process.platform === "win32")(
+    "a folder replaced while waiting for an idle agent to exit gets no launch",
+    async () => {
+      const { addOpencode, project, send, startOpencode } =
+        await codingAgentScenario();
+
+      await addOpencode();
+      const first = await project();
+      process.env.FAKE_ACP_IGNORE_CANCEL = "1";
+      expect((await send(await startOpencode(first), "hello")).status).toBe(
+        200
+      );
+      delete process.env.FAKE_ACP_IGNORE_CANCEL;
+      const second = await startOpencode(await project());
+      expect((await send(second, "hello")).status).toBe(200);
+      const folder = await project();
+      const other = await project();
+      writeFileSync(path.join(other, "item.txt"), "unchanged");
+      const pending = send(await startOpencode(folder), "edit item.txt");
+      await waitUntil(() =>
+        logEntries().some(
+          (entry) => entry.cwd === first && entry.event === "terminate"
+        )
+      );
+      swapFolders(folder, other);
+
+      const result = await pending;
+      expect(readFileSync(path.join(folder, "item.txt"), "utf8")).toBe(
+        "unchanged"
+      );
+      expect(result.status).toBe(409);
+      expect(startsIn(folder)).toHaveLength(0);
+    },
+    20_000
+  );
+
   test.each(["project", "provider"])(
     "losing the %s while loading history prevents the first launch",
     async (resource) => {

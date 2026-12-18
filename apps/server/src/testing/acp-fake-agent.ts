@@ -28,7 +28,10 @@ import { isAbsolute, sep } from "node:path";
 import { Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
 
-function log(entry: { cwd: string; event: "session" | "start" }): void {
+function log(entry: {
+  cwd: string;
+  event: "session" | "start" | "terminate";
+}): void {
   const file = process.env.FAKE_ACP_LOG;
 
   if (file) {
@@ -39,7 +42,7 @@ function log(entry: { cwd: string; event: "session" | "start" }): void {
 log({ cwd: process.cwd(), event: "start" });
 
 if (process.env.FAKE_ACP_IGNORE_CANCEL === "1") {
-  process.on("SIGTERM", () => undefined);
+  process.on("SIGTERM", () => log({ cwd: process.cwd(), event: "terminate" }));
 }
 
 /** Settings every session starts with. "fake-smart" tags replies so tests can see the choice. */

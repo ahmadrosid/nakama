@@ -222,6 +222,7 @@ describe("Code chats on a coding agent", () => {
       send(secondChat, "cwd"),
     ]);
 
+    expect([a.status, b.status]).toEqual([200, 200]);
     expect(a.body.reply).toBe(`cwd: ${first} session: ${first}`);
     expect(b.body.reply).toBe(`cwd: ${second} session: ${second}`);
     expect((await send(firstChat, "settings")).body.reply).toStartWith(
