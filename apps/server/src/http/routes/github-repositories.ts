@@ -80,14 +80,19 @@ export function findGh() {
 }
 
 /** `failure` is the message a member sees when `gh` fails for another reason. */
-export function runGh(args: string[], failure: string, signal?: AbortSignal) {
+export function runGh(
+  args: string[],
+  failure: string,
+  signal?: AbortSignal,
+  input?: string
+) {
   return new Promise<
     | { kind: "ok"; stdout: string }
     | { error: NakamaApiError; kind: "failed"; stdout: string }
     | { kind: "missing" }
     | { kind: "signed-out" }
   >((resolve, reject) => {
-    execFile(
+    const child = execFile(
       "gh",
       args,
       {
@@ -135,6 +140,13 @@ export function runGh(args: string[], failure: string, signal?: AbortSignal) {
         }
       }
     );
+
+    if (input !== undefined) {
+      child.stdin?.on("error", (error) =>
+        console.error("[github-repositories] gh closed its input", error)
+      );
+      child.stdin?.end(input);
+    }
   });
 }
 

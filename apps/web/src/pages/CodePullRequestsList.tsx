@@ -19,8 +19,10 @@ import {
   GitPullRequestIcon,
   LinkSquare02Icon,
 } from "hugeicons-react";
+import { Link } from "react-router-dom";
 import { formatSessionRelativeTime } from "@/lib/chat-history";
-
+import { PAGE_PATHS } from "@/lib/navigation";
+import { StartSessionButton } from "@/pages/CodePullRequestActions";
 import type { View } from "@/pages/CodePullRequestsControls";
 
 const TABS = [
@@ -65,7 +67,7 @@ function ColumnHeaders() {
         <TableHead className="w-40 font-medium">Review</TableHead>
         <TableHead className="w-32 font-medium">Changes</TableHead>
         <TableHead className="w-32 font-medium">Updated</TableHead>
-        <TableHead className="w-14 pr-4 pl-0">
+        <TableHead className="w-48 pr-4 pl-0">
           <span className="sr-only">Actions</span>
         </TableHead>
       </TableRow>
@@ -77,7 +79,7 @@ export function Loading() {
   return (
     <div className="shrink-0" role="status">
       <span className="sr-only">Loading pull requests…</span>
-      <Table aria-hidden className="min-w-220 table-fixed">
+      <Table aria-hidden className="min-w-250 table-fixed">
         <ColumnHeaders />
         <TableBody>
           {SKELETON_ROWS.map((row) => (
@@ -104,7 +106,7 @@ export function Loading() {
                 <div className="skeleton-shimmer h-4 w-16 rounded" />
               </TableCell>
               <TableCell className="pr-4 pl-0 align-top">
-                <div className="skeleton-shimmer ml-auto size-7 rounded-lg" />
+                <div className="skeleton-shimmer ml-auto h-7 w-40 rounded-lg" />
               </TableCell>
             </TableRow>
           ))}
@@ -181,7 +183,7 @@ export function PullRequestList({
       aria-busy={loading}
       className={cn("shrink-0 transition-opacity", loading && "opacity-50")}
     >
-      <Table className="min-w-220 table-fixed">
+      <Table className="min-w-250 table-fixed">
         <ColumnHeaders />
         <TableBody>
           {pullRequests.map((pullRequest) => (
@@ -236,7 +238,7 @@ function ChecksBadge({ checks }: { checks: CodePullRequest["checks"] }) {
   );
 }
 
-function Changes({
+export function Changes({
   additions,
   deletions,
 }: {
@@ -306,7 +308,7 @@ function PullRequestRow({
   const draft = pullRequest.isDraft && state === "open";
 
   return (
-    <TableRow>
+    <TableRow className="relative">
       <TableCell className="align-top">
         <div className="flex gap-3">
           <Icon
@@ -320,12 +322,13 @@ function PullRequestRow({
             strokeWidth={1.75}
           />
           <div className="min-w-0">
-            <p
-              className="truncate font-medium text-foreground"
+            <Link
+              className="block truncate font-medium text-foreground outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
               title={pullRequest.title}
+              to={`${PAGE_PATHS["pull-requests"]}/${pullRequest.number}`}
             >
               {pullRequest.title}
-            </p>
+            </Link>
             <p className="truncate text-muted-foreground text-xs">
               #{pullRequest.number} · {pullRequest.branch} ·{" "}
               {pullRequest.author}
@@ -351,17 +354,20 @@ function PullRequestRow({
       >
         {formatSessionRelativeTime(pullRequest.updatedAt)}
       </TableCell>
-      <TableCell className="pr-4 pl-0 text-right align-top">
-        <a
-          aria-label="Open on GitHub"
-          className={buttonVariants({ size: "icon-sm", variant: "ghost" })}
-          href={pullRequest.url}
-          rel="noopener noreferrer"
-          target="_blank"
-          title="Open on GitHub"
-        >
-          <LinkSquare02Icon aria-hidden className="size-4" />
-        </a>
+      <TableCell className="pr-4 pl-0 align-top">
+        <div className="relative z-10 ml-auto flex w-fit items-center gap-1">
+          <StartSessionButton />
+          <a
+            aria-label="Open on GitHub"
+            className={buttonVariants({ size: "icon-sm", variant: "ghost" })}
+            href={pullRequest.url}
+            rel="noopener noreferrer"
+            target="_blank"
+            title="Open on GitHub"
+          >
+            <LinkSquare02Icon aria-hidden className="size-4" />
+          </a>
+        </div>
       </TableCell>
     </TableRow>
   );

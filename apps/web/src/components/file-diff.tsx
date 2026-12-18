@@ -6,19 +6,21 @@ import { cn } from "@nakama/ui/utils";
 import styles from "./file-diff.module.css";
 import type { FileDiffRow } from "./file-diff.shared";
 
-export { buildFileDiffRows } from "./file-diff.shared";
+export { buildFileDiffRows, buildPatchHunks } from "./file-diff.shared";
 
 export function FileDiff({
   className,
   rows,
+  onComment,
+  newFile = rows.length > 0 && rows.every((row) => row.old == null),
   wrap = false,
 }: {
   className?: string;
+  newFile?: boolean;
+  onComment?: (row: FileDiffRow) => void;
   rows: FileDiffRow[];
   wrap?: boolean;
 }) {
-  const newFile = rows.length > 0 && rows.every((row) => row.old == null);
-
   return (
     <div
       className={cn(
@@ -47,6 +49,16 @@ export function FileDiff({
                 {row.type === "add" ? "+" : row.type === "del" ? "-" : ""}
               </span>
               <code>{row.text}</code>
+              {onComment ? (
+                <button
+                  aria-label={`Comment on line ${row.cur ?? row.old}`}
+                  className={styles.comment}
+                  onClick={() => onComment(row)}
+                  type="button"
+                >
+                  <span aria-hidden>+</span>
+                </button>
+              ) : null}
             </div>
           ))}
         </div>

@@ -172,7 +172,7 @@ const pullRequestsSchema = z.object({
   }),
 });
 
-const noAccessSchema = z.object({
+export const noAccessSchema = z.object({
   errors: z
     .array(z.object({ path: z.array(z.unknown()), type: z.string() }))
     .refine((errors) =>
@@ -230,24 +230,31 @@ function toPullRequest(
   };
 }
 
+export function requireCodeRoutes() {
+  if (process.env.NAKAMA_DESKTOP !== "1") {
+    throw new NakamaApiError("Not found", 404);
+  }
+}
+
+export async function readProjectRepository(folder: string) {
+  const projects = await readStoredProjects();
+
+  if (!projects.some((project) => project.path === folder)) {
+    throw new NakamaApiError("That project is not in the list.", 404);
+  }
+
+  return readRemoteRepository(folder, ["upstream", "origin"]);
+}
+
 export function registerGithubPullRequestRoutes(app: HonoApp): void {
   app.get("/v1/code/github/pull-requests", async (c) => {
     requireActiveOrgIdFromContext(c);
-
-    if (process.env.NAKAMA_DESKTOP !== "1") {
-      throw new NakamaApiError("Not found", 404);
-    }
+    requireCodeRoutes();
 
     const query = pullRequestsQuerySchema.safeParse(c.req.query()).data;
 
     if (!query) {
       throw new NakamaApiError("The pull request filter is not valid.", 400);
-    }
-
-    const projects = await readStoredProjects();
-
-    if (!projects.some((project) => project.path === query.path)) {
-      throw new NakamaApiError("That project is not in the list.", 404);
     }
 
     const pageSize = Number(query.pageSize);
@@ -268,10 +275,7 @@ export function registerGithubPullRequestRoutes(app: HonoApp): void {
         total: 0,
       });
 
-    const repository = await readRemoteRepository(query.path, [
-      "upstream",
-      "origin",
-    ]);
+    const repository = await readProjectRepository(query.path);
 
     if (!repository) {
       return withoutRows("no-remote");
