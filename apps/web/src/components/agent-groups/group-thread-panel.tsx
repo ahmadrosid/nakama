@@ -1,9 +1,18 @@
 import type { ProfileSummary } from "@nakama/core";
-import { type AgentGroup, groupRoster } from "@nakama/core/agent-groups";
+import {
+  type AgentGroup,
+  type AgentGroupMessage,
+  type GroupRoster,
+  groupRoster,
+} from "@nakama/core/agent-groups";
 import type { WorkspaceEntry } from "@nakama/core/contract";
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { GroupComposer } from "@/components/agent-groups/group-composer";
+import {
+  markMentions,
+  mentionMarkdownComponents,
+} from "@/components/agent-groups/group-mentions";
 import {
   GroupMessageArtifacts,
   GroupMessageMemoryChanges,
@@ -41,6 +50,30 @@ import { WorkspaceFilesToolbar } from "@/pages/files/files-search-row";
 
 /** A thread is with one agent, so nobody is @mentioned in it. */
 const NO_ROSTER = groupRoster({ handles: {}, memberIds: [] }, []);
+
+/** "10:52 PM"; empty when the date does not parse. */
+function replyTime(iso: string): string {
+  const date = new Date(iso);
+
+  return Number.isNaN(date.getTime())
+    ? ""
+    : date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
+/** The prompt without the @mentions it opens with, which only pick the agent. */
+function withoutLeadingMentions(text: string, roster: GroupRoster): string {
+  let start = 0;
+
+  for (const range of roster.ranges(text)) {
+    if (text.slice(start, range.start).trim()) {
+      break;
+    }
+
+    start = range.end;
+  }
+
+  return text.slice(start).trim();
+}
 
 const THREAD_PANEL_WIDTH = 448;
 
@@ -88,6 +121,7 @@ export function GroupThreadPanel({
   );
 
   const agent = profiles.find((p) => p.id === data?.profileId);
+  const parent = data?.messages[0];
   // The agent's own message is already in the group chat; show only the replies.
   const replies = data?.messages.slice(1) ?? [];
 
@@ -100,50 +134,30 @@ export function GroupThreadPanel({
       bodyClassName="flex flex-col overflow-hidden p-0"
       className="max-sm:absolute max-sm:inset-0 max-sm:z-30"
       headerClassName="px-3"
+      inlineSubtitle
       onClose={onClose}
       onWidthChange={setWidth}
-      title={`Thread with ${agent?.name ?? "agent"}`}
+      subtitle={group.name}
+      title="Thread"
       width={width}
     >
       <div className="no-scrollbar flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 py-4">
         {error && !data ? (
           <p className="text-muted-foreground text-sm">{formatError(error)}</p>
         ) : null}
-        {replies.map((message) =>
-          message.authorProfileId === null ? (
-            <Message
-              className="mr-0 ml-auto min-w-0 max-w-full items-end justify-end overflow-visible"
-              from="user"
-              key={`user-${message.id}`}
-            >
-              <MessageContent className="ml-auto min-w-0 max-w-full overflow-visible group-[.is-user]:ml-auto">
-                <p className="whitespace-pre-wrap">{message.content}</p>
-              </MessageContent>
-            </Message>
-          ) : (
-            <div className="flex items-start gap-3" key={message.id}>
-              {agent ? (
-                <ProfileAvatar
-                  className="outline-none"
-                  profile={agent}
-                  size="sm"
-                />
-              ) : null}
-              <div className="flex min-w-0 flex-1 flex-col gap-1">
-                <span className="font-medium text-13">{agent?.name}</span>
-                <MessageResponse>
-                  {shortenSharedPaths(message.content)}
-                </MessageResponse>
-                <GroupMessageMemoryChanges changes={message.memoryChanges} />
-                <GroupMessageArtifacts
-                  content={message.content}
-                  messageId={message.id}
-                  profileId={message.authorProfileId}
-                />
-              </div>
-            </div>
-          )
-        )}
+        {parent ? (
+          <ThreadParent
+            agent={agent}
+            group={group}
+            parent={parent}
+            profiles={profiles}
+            replyCount={replies.length}
+            sessionId={sessionId}
+          />
+        ) : null}
+        {replies.map((message) => (
+          <ThreadReply agent={agent} key={message.id} message={message} />
+        ))}
         {data?.run ? (
           <div className="flex items-start gap-3">
             {agent ? (
@@ -180,6 +194,125 @@ export function GroupThreadPanel({
         />
       </div>
     </AttachmentDetailPanel>
+  );
+}
+
+/** One reply in a thread: the user's bubble, or the agent's answer. */
+function ThreadReply({
+  agent,
+  message,
+}: {
+  agent: ProfileSummary | undefined;
+  message: AgentGroupMessage;
+}) {
+  return message.authorProfileId === null ? (
+    <div className="flex justify-end">
+      <p className="max-w-[85%] whitespace-pre-wrap rounded-[1.25rem] rounded-br-md bg-[#0b84fe] px-3.5 py-2 text-sm text-white">
+        {message.content}
+      </p>
+    </div>
+  ) : (
+    <div className="flex items-start gap-3">
+      {agent ? (
+        <ProfileAvatar className="outline-none" profile={agent} size="sm" />
+      ) : null}
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <div className="flex items-center gap-2">
+          <span className="font-medium text-13">{agent?.name}</span>
+          <span className="text-muted-foreground text-xs">
+            {replyTime(message.createdAt)}
+          </span>
+        </div>
+        <MessageResponse>{shortenSharedPaths(message.content)}</MessageResponse>
+        <GroupMessageMemoryChanges changes={message.memoryChanges} />
+        <GroupMessageArtifacts
+          content={message.content}
+          messageId={message.id}
+          profileId={message.authorProfileId}
+        />
+      </div>
+    </div>
+  );
+}
+
+/** What the user asked and the agent's message the thread hangs from. */
+function ThreadParent({
+  agent,
+  group,
+  parent,
+  profiles,
+  replyCount,
+  sessionId,
+}: {
+  agent: ProfileSummary | undefined;
+  group: AgentGroup;
+  parent: AgentGroupMessage;
+  profiles: ProfileSummary[];
+  replyCount: number;
+  sessionId: string;
+}) {
+  // The group chat is open beside the thread, so its messages are in the cache.
+  const { data: session } = useQuery({
+    queryFn: () => client.getAgentGroupSession(group.id, sessionId),
+    queryKey: queryKeys.agentGroups.session(group.id, sessionId),
+  });
+
+  const roster = useMemo(() => groupRoster(group, profiles), [group, profiles]);
+
+  const markdownComponents = useMemo(
+    () => mentionMarkdownComponents(roster, profiles),
+    [roster, profiles]
+  );
+
+  const asked = session?.messages.findLast(
+    (message) => message.authorProfileId === null && message.id < parent.id
+  );
+
+  return (
+    <>
+      <div className="flex flex-col gap-3 border-border border-b pb-4">
+        {asked?.content ? (
+          <p className="truncate text-13 text-muted-foreground">
+            You asked: {withoutLeadingMentions(asked.content, roster)}
+          </p>
+        ) : null}
+        <div className="flex items-end gap-2">
+          {agent ? (
+            <ProfileAvatar
+              className="outline-none"
+              profile={agent}
+              size="sm"
+              squareMoodstone
+            />
+          ) : null}
+          <div className="flex min-w-0 max-w-[85%] flex-col items-start gap-1">
+            <span className="px-3.5 text-muted-foreground text-xs">
+              {agent?.name ?? "Unavailable agent"}
+            </span>
+            <div className="max-w-full rounded-[1.25rem] rounded-bl-md bg-muted px-3.5 py-2">
+              <Message
+                className="mr-0 ml-0 max-w-full items-start justify-start"
+                from="assistant"
+              >
+                <MessageContent className="ml-0 w-full max-w-full gap-1 group-[.is-user]:ml-0">
+                  <MessageResponse components={markdownComponents}>
+                    {markMentions(shortenSharedPaths(parent.content), roster)}
+                  </MessageResponse>
+                </MessageContent>
+              </Message>
+            </div>
+          </div>
+        </div>
+      </div>
+      {replyCount > 0 ? (
+        <div className="-mt-2 flex items-center gap-3">
+          <span className="font-medium text-muted-foreground text-xs">
+            {replyCount} {replyCount === 1 ? "reply" : "replies"}
+          </span>
+          <div className="h-px flex-1 bg-border" />
+        </div>
+      ) : null}
+    </>
   );
 }
 
