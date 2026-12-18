@@ -158,6 +158,7 @@ export function PluginsPage() {
           if (type === "install" && catalog) {
             setDialog({
               description: catalog.description,
+              memory: catalog.memory,
               name: catalog.name,
               pluginId,
               type: "official-install",
