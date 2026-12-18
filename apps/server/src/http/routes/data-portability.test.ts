@@ -41,6 +41,19 @@ function createApp() {
   });
 }
 
+/** The app with a platform admin signed in. */
+async function createAdminApp() {
+  const created = createApp();
+
+  const session = await loginPlatformAdminSession(
+    created.app,
+    created.authService,
+    created.databaseAdapter
+  );
+
+  return { ...created, session };
+}
+
 async function createArchiveOverEntryLimit(): Promise<Buffer> {
   const archive = (
     await createNakamaDataExport({ rootDir: getUserConfigDir() })
@@ -57,13 +70,7 @@ async function createArchiveOverEntryLimit(): Promise<Buffer> {
 
 describe("data portability routes", () => {
   test("platform export returns 413 instead of downloading an unrestorable ZIP", async () => {
-    const { app, authService, databaseAdapter } = createApp();
-
-    const session = await loginPlatformAdminSession(
-      app,
-      authService,
-      databaseAdapter
-    );
+    const { app, session } = await createAdminApp();
 
     const previousCap = process.env.NAKAMA_DATA_IMPORT_MAX_ARCHIVE_BYTES;
     process.env.NAKAMA_DATA_IMPORT_MAX_ARCHIVE_BYTES = "100";
@@ -88,13 +95,7 @@ describe("data portability routes", () => {
   });
 
   test("platform export returns 409 naming a file the server cannot read", async () => {
-    const { app, authService, databaseAdapter } = createApp();
-
-    const session = await loginPlatformAdminSession(
-      app,
-      authService,
-      databaseAdapter
-    );
+    const { app, session } = await createAdminApp();
 
     const blocked = join(getUserConfigDir(), "SOUL.md.bak-0101");
     await writeFile(blocked, "soul");
@@ -126,13 +127,7 @@ describe("data portability routes", () => {
   });
 
   test("platform admin can download a Nakama export ZIP", async () => {
-    const { app, authService, databaseAdapter } = createApp();
-
-    const session = await loginPlatformAdminSession(
-      app,
-      authService,
-      databaseAdapter
-    );
+    const { app, session } = await createAdminApp();
 
     await writeFile(join(getUserConfigDir(), "config.ini"), "provider=openai");
 
@@ -155,13 +150,7 @@ describe("data portability routes", () => {
   });
 
   test("platform admin reads the last failed scheduled backup", async () => {
-    const { app, authService, databaseAdapter } = createApp();
-
-    const session = await loginPlatformAdminSession(
-      app,
-      authService,
-      databaseAdapter
-    );
+    const { app, session } = await createAdminApp();
 
     const status = () =>
       app.fetch(
@@ -232,13 +221,8 @@ describe("data portability routes", () => {
   });
 
   test("platform admin exports one user's data without secrets or other users", async () => {
-    const { app, authService, databaseAdapter, orgService } = createApp();
-
-    const session = await loginPlatformAdminSession(
-      app,
-      authService,
-      databaseAdapter
-    );
+    const { app, authService, databaseAdapter, orgService, session } =
+      await createAdminApp();
 
     const targetOrg = await orgService.createOrganization({
       name: "Target Org",
@@ -422,13 +406,8 @@ describe("data portability routes", () => {
   });
 
   test("platform admin exports one organization's data without secrets or other tenants", async () => {
-    const { app, authService, databaseAdapter, orgService } = createApp();
-
-    const session = await loginPlatformAdminSession(
-      app,
-      authService,
-      databaseAdapter
-    );
+    const { app, authService, databaseAdapter, orgService, session } =
+      await createAdminApp();
 
     const targetOrg = await orgService.createOrganization({
       name: "Target Export Org",
@@ -663,13 +642,7 @@ describe("data portability routes", () => {
   });
 
   test("platform admin can preview import without mutating local data", async () => {
-    const { app, authService, databaseAdapter } = createApp();
-
-    const session = await loginPlatformAdminSession(
-      app,
-      authService,
-      databaseAdapter
-    );
+    const { app, session } = await createAdminApp();
 
     await writeFile(join(getUserConfigDir(), "config.ini"), "original");
 
@@ -704,13 +677,7 @@ describe("data portability routes", () => {
   });
 
   test("platform admin can restore import only with confirmation", async () => {
-    const { app, authService, databaseAdapter } = createApp();
-
-    const session = await loginPlatformAdminSession(
-      app,
-      authService,
-      databaseAdapter
-    );
+    const { app, session } = await createAdminApp();
 
     await writeFile(join(getUserConfigDir(), "config.ini"), "original");
 
@@ -763,13 +730,7 @@ describe("data portability routes", () => {
   });
 
   test("platform admin can preview and restore a raw ZIP body", async () => {
-    const { app, authService, databaseAdapter } = createApp();
-
-    const session = await loginPlatformAdminSession(
-      app,
-      authService,
-      databaseAdapter
-    );
+    const { app, session } = await createAdminApp();
 
     await writeFile(join(getUserConfigDir(), "config.ini"), "original");
 
@@ -836,13 +797,7 @@ describe("data portability routes", () => {
     process.env.NAKAMA_SECRETS_KEY = key.toString("base64");
 
     try {
-      const { app, authService, databaseAdapter } = createApp();
-
-      const session = await loginPlatformAdminSession(
-        app,
-        authService,
-        databaseAdapter
-      );
+      const { app, session } = await createAdminApp();
 
       await writeFile(join(getUserConfigDir(), "config.ini"), "original");
 
@@ -880,13 +835,7 @@ describe("data portability routes", () => {
   });
 
   test("a restore upload cut off mid-body does not lock later restores", async () => {
-    const { app, authService, databaseAdapter } = createApp();
-
-    const session = await loginPlatformAdminSession(
-      app,
-      authService,
-      databaseAdapter
-    );
+    const { app, session } = await createAdminApp();
 
     const headers = session.headers({
       "Content-Type": "application/json",
@@ -930,13 +879,7 @@ describe("data portability routes", () => {
   });
 
   test("a raw ZIP restore cut off mid-body does not lock later restores", async () => {
-    const { app, authService, databaseAdapter } = createApp();
-
-    const session = await loginPlatformAdminSession(
-      app,
-      authService,
-      databaseAdapter
-    );
+    const { app, session } = await createAdminApp();
 
     const headers = session.headers({
       "Content-Type": "application/zip",
@@ -1074,13 +1017,7 @@ describe("data portability routes", () => {
   });
 
   test("invalid import archive is rejected and preserves current files", async () => {
-    const { app, authService, databaseAdapter } = createApp();
-
-    const session = await loginPlatformAdminSession(
-      app,
-      authService,
-      databaseAdapter
-    );
+    const { app, session } = await createAdminApp();
 
     await mkdir(getUserConfigDir(), { recursive: true });
     await writeFile(join(getUserConfigDir(), "config.ini"), "keep");
@@ -1212,13 +1149,7 @@ describe("data portability routes", () => {
   });
 
   test("platform preview and restore reject archives over the entry limit", async () => {
-    const { app, authService, databaseAdapter } = createApp();
-
-    const session = await loginPlatformAdminSession(
-      app,
-      authService,
-      databaseAdapter
-    );
+    const { app, session } = await createAdminApp();
 
     const configPath = join(getUserConfigDir(), "config.ini");
     await writeFile(configPath, "keep");

@@ -52,7 +52,7 @@ export function ensureBunGlobalInstallDirs(home = homedir()): void {
  * Windows env names are case-insensitive, and Bun reports this one as `PATH`.
  * Writing `Path` beside it would hand the child two spellings of one variable.
  */
-function getPathKey(): string {
+export function getPathKey(): string {
   if (process.platform !== "win32") {
     return "PATH";
   }

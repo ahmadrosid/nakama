@@ -12,6 +12,7 @@ import type {
 } from "@nakama/db";
 import type { JsonValue, McpToolArguments } from "./mcp-client-manager";
 import type { McpService } from "./mcp-service";
+import { isString } from "./type-guards";
 
 interface McpEmailTarget {
   server: StoredMcpServerRecord;
@@ -330,8 +331,4 @@ function parseJsonValue<T>(value: T): JsonValue | undefined {
 
 function normalizeKey(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]/g, "");
-}
-
-function isString<T>(value: T): value is T & string {
-  return Object.prototype.toString.call(value) === "[object String]";
 }

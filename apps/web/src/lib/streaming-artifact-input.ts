@@ -1,4 +1,4 @@
-import { toArtifactsRelativePath } from "@/lib/chat-artifacts";
+import { toArtifactsRelativePath } from "@nakama/core/channel-artifacts";
 
 const ARTIFACT_META_SUFFIX = ".nakama-meta.json";
 

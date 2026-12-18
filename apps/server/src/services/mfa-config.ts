@@ -9,6 +9,7 @@ import {
 } from "@nakama/core";
 import type { OrgRole } from "@nakama/core/contract";
 import { ORG_ROLES } from "@nakama/db";
+import { getNodeErrorCode } from "./type-guards";
 
 const MFA_SECTION = "security";
 
@@ -199,18 +200,4 @@ export function getMfaEncryptionKey(): string {
 
 function isOrgRole(role: string): role is OrgRole {
   return ORG_ROLES.some((knownRole) => knownRole === role);
-}
-
-function getNodeErrorCode<T>(error: T): string | undefined {
-  if (!(error instanceof Error && "code" in error)) {
-    return;
-  }
-
-  const code = error.code;
-
-  return isString(code) ? code : undefined;
-}
-
-function isString<T>(value: T): value is T & string {
-  return Object.prototype.toString.call(value) === "[object String]";
 }

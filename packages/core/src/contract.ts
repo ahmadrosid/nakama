@@ -453,6 +453,8 @@ export interface ListCodePullRequestsParams {
 export interface CodePullRequestsResponse {
   counts: { closed: number; merged: number; open: number };
   endCursor: string | null;
+  /** Where `gh` is on this computer. Set only when `status` is "signed-out". */
+  ghPath?: string;
   page: number;
   pageSize: number;
   pullRequests: CodePullRequest[];
@@ -1485,6 +1487,13 @@ export interface CreateSessionRequest {
   thinkingEffort?: ThinkingEffort;
 }
 
+/** Longest plan.md a chat keeps, in characters. */
+export const MAX_SESSION_PLAN_LENGTH = 32_000;
+
+export interface UpdateSessionPlanRequest {
+  plan: string;
+}
+
 export interface CreateSessionResponse {
   sessionId: string;
 }
@@ -1581,6 +1590,8 @@ export interface SessionMessagesResponse {
   messageMeta: SessionMessageMeta[];
   messages: ChatMessage[];
   model: string | null;
+  /** The chat's plan.md, written by write_plan or saved by the user. */
+  plan?: string | null;
   questionnaire: AgentQuestionnaire | null;
   /** Null or absent follows the install thinking effort. */
   thinkingEffort?: ThinkingEffort | null;
@@ -1668,6 +1679,11 @@ export interface SendMessageInput {
   documents?: DocumentAttachment[];
   images?: ImageAttachment[];
   message: string;
+  /**
+   * Plan mode, Code chats only: only read-only tools and write_plan run, so
+   * the agent writes a plan instead of changing files.
+   */
+  planMode?: boolean;
   /** Stable across sends of the same prompt within a session. */
   promptId?: string;
   /** Only answer the saved unanswered prompt with this ID. */
@@ -1714,6 +1730,7 @@ export type StreamEvent =
     }
   | { type: "todos_updated"; todos: AgentTodo[] }
   | { type: "questionnaire_updated"; questionnaire: AgentQuestionnaire | null }
+  | { type: "plan_updated"; plan: string }
   | {
       type: "sub_agent_activity";
       parentToolCallId: string;
@@ -2729,6 +2746,61 @@ export interface ListCodingAgentProvidersResponse {
   /** The agents this server can start; only these can be added. */
   installedAgents: CodingAgentId[];
   providers: CodingAgentProviderSummary[];
+}
+
+interface CodingAgentPlanLimit {
+  /** Such as "5-hour limit" or "Weekly limit". */
+  label: string;
+  /** ISO time. Null when the agent does not say. */
+  resetsAt: string | null;
+  usedPercent: number;
+}
+
+/** What the agent's own account reports. A null field: the agent does not report it. */
+interface CodingAgentPlan {
+  accountEmail: string | null;
+  credits: number | null;
+  extraUsage: boolean | null;
+  limits: CodingAgentPlanLimit[];
+  planName: string | null;
+  updatedAt: string;
+}
+
+interface CodingAgentActivity {
+  /** The last 30 UTC days, oldest first. `day` is `YYYY-MM-DD`. */
+  daily: { day: string; totalTokens: number }[];
+  estimatedCostUsd: number;
+  sessions7d: number;
+  sessionsPrevious7d: number;
+  totalTokens: number;
+}
+
+/**
+ * Coding agent usage for Code mode. A null part has no source on this server
+ * yet; the page shows it as not available.
+ */
+export interface CodingAgentUsageResponse {
+  /** One entry for each coding agent added as a provider. */
+  accounts: {
+    agent: CodingAgentId;
+    label: string;
+    plan: CodingAgentPlan | null;
+  }[];
+  /** Coding agent turns of the last 30 days. */
+  activity: CodingAgentActivity | null;
+  /** The last 30 days by agent. */
+  byAgent:
+    | {
+        agent: CodingAgentId;
+        estimatedCostUsd: number;
+        label: string;
+        sessions: number;
+        totalTokens: number;
+      }[]
+    | null;
+  month: OrgLlmQuotaStatusResponse;
+  /** Spend this month against the org's spend limit. */
+  monthSpend: { limitUsd: number; usedUsd: number } | null;
 }
 
 export interface CreateCodingAgentProviderRequest {

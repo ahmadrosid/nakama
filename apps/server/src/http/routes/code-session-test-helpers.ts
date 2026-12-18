@@ -167,7 +167,7 @@ export async function createScenario() {
   const call = (
     route: string,
     method = "GET",
-    body?: Record<string, string | number>
+    body?: Record<string, string | number | boolean>
   ) =>
     app.fetch(
       new Request(`${BASE}${route}`, {

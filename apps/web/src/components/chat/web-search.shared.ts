@@ -1,3 +1,5 @@
+import { readRecord, readString } from "@/lib/json-readers";
+
 export type WebSearchSiteState = "pending" | "loading" | "done";
 
 export type WebSourceCardMode = "search" | "fetch";
@@ -43,4 +45,25 @@ export function dedupeSources(sources: WebSearchSource[]): WebSearchSource[] {
   }
 
   return next;
+}
+
+/** The text blocks of an MCP tool result, joined. */
+// oxlint-disable-next-line anti-slop/no-unknown-parameters -- This parser accepts untrusted provider or tool output and decodes it at this boundary.
+export function parseMcpTextContent(content: unknown): string | null {
+  if (!Array.isArray(content)) {
+    return null;
+  }
+
+  const parts: string[] = [];
+
+  for (const entry of content) {
+    const record = readRecord(entry);
+    const text = readString(record?.text);
+
+    if (record?.type === "text" && text) {
+      parts.push(text);
+    }
+  }
+
+  return parts.length > 0 ? parts.join("\n\n") : null;
 }

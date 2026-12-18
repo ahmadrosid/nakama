@@ -1,63 +1,14 @@
 import { describe, expect, mock, test } from "bun:test";
 import { NakamaApiError } from "@nakama/core";
 import type { ProviderJsonRecord } from "../shared";
-import { asTestFetch, streamFromChunks } from "../test-helpers";
+import {
+  asTestFetch,
+  chatCompletionResponse,
+  streamChunk,
+  streamError,
+  streamFromChunks,
+} from "../test-helpers";
 import { createOpenRouterProvider } from "./index";
-
-function chatCompletionResponse(
-  content: string | ProviderJsonRecord[],
-  options: { toolCalls?: unknown[]; reasoning?: string } = {}
-) {
-  const message = { content, role: "assistant" };
-
-  if (options.reasoning) {
-    Object.assign(message, { reasoning: options.reasoning });
-  }
-
-  if (options.toolCalls) {
-    Object.assign(message, { tool_calls: options.toolCalls });
-  }
-
-  return JSON.stringify({
-    choices: [
-      {
-        finish_reason: "stop",
-        index: 0,
-        message,
-      },
-    ],
-    created: 1_700_000_000,
-    id: "gen-test",
-    model: "anthropic/claude-sonnet-4-6",
-    object: "chat.completion",
-    system_fingerprint: null,
-  });
-}
-
-function streamChunk<ErrorValue>(
-  delta: ProviderJsonRecord,
-  error?: ErrorValue
-): string {
-  return `data:${JSON.stringify({
-    choices: [{ delta, finish_reason: null, index: 0 }],
-    created: 1_700_000_000,
-    error,
-    id: "chunk-1",
-    model: "anthropic/claude-sonnet-4-6",
-    object: "chat.completion.chunk",
-  })}\r\n\r\n`;
-}
-
-function streamError<ErrorValue>(error: ErrorValue): string {
-  return `data:${JSON.stringify({
-    choices: [],
-    created: 1_700_000_000,
-    error,
-    id: "chunk-error",
-    model: "anthropic/claude-sonnet-4-6",
-    object: "chat.completion.chunk",
-  })}\r\n\r\n`;
-}
 
 describe("createOpenRouterProvider", () => {
   test("sends reasoning config when thinking is enabled", async () => {

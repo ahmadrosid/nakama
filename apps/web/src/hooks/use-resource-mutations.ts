@@ -284,6 +284,22 @@ export function useDeleteProfileAvatarMutation() {
   });
 }
 
+/** Runs `run` for every tool ID, then throws the first failure. */
+async function forEachToolId<T>(
+  toolId: string | string[],
+  run: (id: string) => Promise<T>
+) {
+  const results = await Promise.allSettled(
+    (Array.isArray(toolId) ? toolId : [toolId]).map(run)
+  );
+
+  const failure = results.find((result) => result.status === "rejected");
+
+  if (failure?.status === "rejected") {
+    throw failure.reason;
+  }
+}
+
 export function useAssignToolMutation() {
   const queryClient = useQueryClient();
 
@@ -295,17 +311,9 @@ export function useAssignToolMutation() {
       profileId: string;
       toolId: string | string[];
     }) => {
-      const results = await Promise.allSettled(
-        (Array.isArray(toolId) ? toolId : [toolId]).map((id) =>
-          client.assignTool(profileId, { toolId: id })
-        )
+      await forEachToolId(toolId, (id) =>
+        client.assignTool(profileId, { toolId: id })
       );
-
-      const failure = results.find((result) => result.status === "rejected");
-
-      if (failure?.status === "rejected") {
-        throw failure.reason;
-      }
     },
     onSettled: (_data, _error, variables) =>
       invalidateProfileQueries(queryClient, variables.profileId),
@@ -323,17 +331,7 @@ export function useUnassignToolMutation() {
       profileId: string;
       toolId: string | string[];
     }) => {
-      const results = await Promise.allSettled(
-        (Array.isArray(toolId) ? toolId : [toolId]).map((id) =>
-          client.unassignTool(profileId, id)
-        )
-      );
-
-      const failure = results.find((result) => result.status === "rejected");
-
-      if (failure?.status === "rejected") {
-        throw failure.reason;
-      }
+      await forEachToolId(toolId, (id) => client.unassignTool(profileId, id));
     },
     onSettled: (_data, _error, variables) =>
       invalidateProfileQueries(queryClient, variables.profileId),

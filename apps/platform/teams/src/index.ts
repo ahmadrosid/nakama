@@ -12,6 +12,7 @@ import {
 import { ChannelSessionStore } from "@nakama/core/channel-session-store";
 import {
   ensureServerRunning,
+  onWorkerStop,
   stopSpawnedServer,
 } from "@nakama/core/ensure-server";
 import { loadLocalAuthToken } from "@nakama/core/local-auth";
@@ -66,18 +67,7 @@ async function shutdown(code: number): Promise<never> {
   process.exit(code);
 }
 
-for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
-  process.on(signal, () => void shutdown(0));
-}
-
-// pm2 stops Windows workers with a "shutdown" message instead of a signal.
-if (process.platform === "win32") {
-  process.on("message", (message) => {
-    if (message === "shutdown") {
-      void shutdown(0);
-    }
-  });
-}
+onWorkerStop(() => void shutdown(0));
 
 try {
   await heartbeat.acquire();
