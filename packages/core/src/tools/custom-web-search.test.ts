@@ -256,6 +256,68 @@ describe("createCustomWebSearchTool", () => {
     });
   });
 
+  test("does not cut an emoji in half when it caps a snippet", async () => {
+    // "x" puts a high surrogate exactly at the last kept index.
+    stubFetch(
+      {
+        body: {
+          results: [
+            {
+              description: `x${"😀".repeat(1000)}`,
+              link: "https://bun.sh",
+              title: "Bun",
+            },
+          ],
+        },
+      },
+      []
+    );
+
+    const tool = createCustomWebSearchTool(
+      config({
+        apiKey: "serply-key",
+        endpoint: "https://api.serply.io/v1/search",
+        provider: "serply",
+      })
+    );
+
+    const output = await tool?.run({ query: "bun" }, {});
+    const snippet = output?.results[0]?.snippet ?? "";
+
+    expect(snippet.endsWith("…")).toBe(true);
+    expect(snippet.isWellFormed()).toBe(true);
+  });
+
+  test("does not cut a flag emoji in half when it caps a snippet", async () => {
+    // "xx" puts the cut between the two code points of one flag.
+    stubFetch(
+      {
+        body: {
+          results: [
+            {
+              description: `xx${"🇯🇵".repeat(400)}`,
+              link: "https://bun.sh",
+              title: "Bun",
+            },
+          ],
+        },
+      },
+      []
+    );
+
+    const tool = createCustomWebSearchTool(
+      config({
+        apiKey: "serply-key",
+        endpoint: "https://api.serply.io/v1/search",
+        provider: "serply",
+      })
+    );
+
+    const output = await tool?.run({ query: "bun" }, {});
+
+    expect(output?.results[0]?.snippet).toBe(`xx${"🇯🇵".repeat(199)}…`);
+  });
+
   test("sends a keyless Keenable search to the public endpoint", async () => {
     const captured: CapturedRequest[] = [];
     stubFetch(
