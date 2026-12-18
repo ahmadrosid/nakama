@@ -4,7 +4,7 @@ import { devNull, tmpdir } from "node:os";
 import { join } from "node:path";
 import { unzipSync } from "fflate";
 import { NakamaApiError } from "../api-error";
-import { withDisabledFetchIdle } from "../fetch-idle";
+import { readStreamCapped, withDisabledFetchIdle } from "../fetch-idle";
 import { resolveGitHubSkillRawUrl } from "./github-skill-url";
 
 const RAW_HOST = "raw.githubusercontent.com";
@@ -528,41 +528,13 @@ async function readResponseBodyCapped(
     return new Uint8Array(buffer);
   }
 
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-
-  while (true) {
-    const { done, value } = await reader.read();
-
-    if (done) {
-      break;
-    }
-
-    if (!value || value.byteLength === 0) {
-      continue;
-    }
-
-    total += value.byteLength;
-
-    if (total > maxBytes) {
-      await reader.cancel().catch(() => undefined);
-      throw new NakamaApiError(
+  return readStreamCapped(
+    response.body.getReader(),
+    maxBytes,
+    () =>
+      new NakamaApiError(
         `Skill file is too large (max ${maxBytes} bytes).`,
         400
-      );
-    }
-
-    chunks.push(value);
-  }
-
-  const merged = new Uint8Array(total);
-  let offset = 0;
-
-  for (const chunk of chunks) {
-    merged.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-
-  return merged;
+      )
+  );
 }

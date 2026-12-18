@@ -2,6 +2,7 @@ import * as readline from "node:readline/promises";
 import type { NakamaClient } from "@nakama/client";
 import type { ProfileSummary } from "@nakama/core";
 import { pickProfileForOrg } from "@nakama/core";
+import { sortProfilesForPicker } from "@nakama/core/profiles";
 import { loadSavedCliProfileId, saveCliProfileId } from "./cli-config";
 import { printLine } from "./terminal-safe";
 
@@ -29,22 +30,6 @@ export function parseCliProfileArgs(
   }
 
   return { profileId: profileId || undefined };
-}
-
-export function sortProfilesForPicker(
-  profiles: ProfileSummary[]
-): ProfileSummary[] {
-  return [...profiles].sort((left, right) => {
-    if (left.isDefault && !right.isDefault) {
-      return -1;
-    }
-
-    if (right.isDefault && !left.isDefault) {
-      return 1;
-    }
-
-    return left.name.localeCompare(right.name);
-  });
 }
 
 export function resolveProfileInput(

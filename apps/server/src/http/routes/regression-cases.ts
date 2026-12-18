@@ -16,6 +16,7 @@ import type {
 import { DatabaseAutomationStore } from "@nakama/db";
 import { sessionTurnRegistry } from "../../services/session-turn-registry";
 import type { ServerOptions } from "../context";
+import { errorResponses } from "../openapi";
 import {
   requireActiveOrgIdFromContext,
   requireOrgMemberFromContext,
@@ -31,8 +32,6 @@ import type { HonoApp } from "../types";
 const MAX_CASE_PAGE_SIZE = 100;
 
 const DEFAULT_CASE_PAGE_SIZE = 50;
-
-const errorSchema = z.object({ error: z.string() }).openapi("ApiErrorResponse");
 
 const profileIdParam = z.object({
   profileId: z.string().openapi({ param: { in: "path", name: "profileId" } }),
@@ -284,22 +283,7 @@ export function registerRegressionCaseRoutes(
           },
           description: "Regression case created",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        409: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400, 403, 404, 409),
       },
       summary: "Save a finished run as a regression case",
       tags: ["Regression cases"],
@@ -321,18 +305,7 @@ export function registerRegressionCaseRoutes(
           },
           description: "Regression cases for the profile",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400, 403, 404),
       },
       summary: "List a profile's regression cases",
       tags: ["Regression cases"],
@@ -351,14 +324,7 @@ export function registerRegressionCaseRoutes(
           },
           description: "Regression case",
         },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(403, 404),
       },
       summary: "Get a regression case",
       tags: ["Regression cases"],

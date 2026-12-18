@@ -1,5 +1,4 @@
 import { readFile } from "node:fs/promises";
-import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type {
   DiscoveredSkill,
@@ -12,16 +11,16 @@ import { z } from "zod";
 import {
   type CustomToolRecord,
   loadCustomSubprocessTool,
-  readOptionalString,
   resolveCustomToolModulePath,
 } from "./custom-tool-shared";
-import { spawnJsonTool } from "./custom-tool-subprocess";
+import {
+  type CustomToolJsonValue,
+  customToolJsonValueSchema,
+  runCustomToolModule,
+  spawnJsonTool,
+} from "./custom-tool-subprocess";
 
 const BUN_BIN = process.env.NAKAMA_BUN_BIN ?? "bun";
-
-const customToolJsonValueSchema = z.json();
-
-type CustomToolJsonValue = z.infer<typeof customToolJsonValueSchema>;
 
 const javascriptSyntaxChecker = new Bun.Transpiler({ loader: "js" });
 
@@ -151,34 +150,21 @@ export async function validateJavascriptToolModule(
   }
 }
 
-async function runJavascriptTool<T>(
+function runJavascriptTool<T>(
   modulePath: string,
   input: T,
   context: ToolContext,
   env?: Record<string, string>,
   shared = false
 ): Promise<CustomToolJsonValue> {
-  // No try/catch here on purpose: a failed spawn must reject so the retry
-  // policy in withToolRetries can retry explicitly opt-in transient failures
-  // (RetryableToolError / exit 75). executeToolCall converts the throw into
-  // `{ error: message }`.
-  const cwd = shared ? context.workspaceRoot : path.dirname(modulePath);
-
-  if (!cwd) {
-    throw new Error("Shared tool workspace is unavailable.");
-  }
-
-  const result = await spawnJsonTool({
+  return runCustomToolModule({
     args: [RUNNER_PATH, modulePath],
     bin: BUN_BIN,
     context,
-    cwd,
     env,
-    input: customToolJsonValueSchema.parse(input),
+    input,
     label: "JavaScript tool",
-    transport: shared ? { includeConfigDir: false } : undefined,
-    workspaceRoot: readOptionalString(context?.workspaceRoot),
+    modulePath,
+    shared,
   });
-
-  return customToolJsonValueSchema.parse(result);
 }

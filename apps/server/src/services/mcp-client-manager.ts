@@ -171,6 +171,14 @@ export class McpClientManager {
 
     const transport = createTransport(server.transport, server.config, options);
 
+    return this.connectAndStore(key, transport);
+  }
+
+  /** Lists a new client's tools and keeps the connection; closes the transport on failure. */
+  private async connectAndStore(
+    key: string,
+    transport: Transport
+  ): Promise<CachedMcpTool[]> {
     const client = new Client({
       name: "nakama",
       version: "1.0.0",
@@ -256,30 +264,7 @@ export class McpClientManager {
   ): Promise<JsonValue> {
     const client = this.requireClient(serverId, transport, profileId, orgId);
 
-    const result = await client.callTool(
-      {
-        arguments: input,
-        name: toolName,
-      },
-      undefined,
-      CALL_TOOL_OPTIONS
-    );
-
-    if ("toolResult" in result) {
-      return boundToolResult(parseJsonValue(result.toolResult));
-    }
-
-    if (result.isError) {
-      return boundToolResult({
-        error: formatToolContent(result.content),
-      });
-    }
-
-    if (result.structuredContent !== undefined) {
-      return boundToolResult(parseJsonValue(result.structuredContent));
-    }
-
-    return boundToolResult(await formatToolContentResult(result.content));
+    return callClientTool(client, toolName, input);
   }
 
   async testConnection(
@@ -324,34 +309,7 @@ export class McpClientManager {
       },
     });
 
-    const client = new Client({
-      name: "nakama",
-      version: "1.0.0",
-    });
-
-    let connectionStored = false;
-
-    try {
-      await client.connect(transport, { timeout: CONNECT_TIMEOUT_MS });
-
-      const result = await client.listTools(undefined, {
-        timeout: CONNECT_TIMEOUT_MS,
-      });
-
-      const tools = normalizeListedTools(result.tools);
-      this.store(connectionKey, client, transport);
-      connectionStored = true;
-
-      return tools;
-    } finally {
-      if (!connectionStored) {
-        try {
-          await transport.close();
-        } catch {
-          // Ignore transport shutdown errors.
-        }
-      }
-    }
+    return this.connectAndStore(connectionKey, transport);
   }
 
   isHttpEndpointConnected(connectionKey: string): boolean {
@@ -363,32 +321,11 @@ export class McpClientManager {
     toolName: string,
     input: McpToolArguments
   ): Promise<JsonValue> {
-    const client = this.requireClientByKey(connectionKey);
-
-    const result = await client.callTool(
-      {
-        arguments: input,
-        name: toolName,
-      },
-      undefined,
-      CALL_TOOL_OPTIONS
+    return callClientTool(
+      this.requireClientByKey(connectionKey),
+      toolName,
+      input
     );
-
-    if ("toolResult" in result) {
-      return boundToolResult(parseJsonValue(result.toolResult));
-    }
-
-    if (result.isError) {
-      return boundToolResult({
-        error: formatToolContent(result.content),
-      });
-    }
-
-    if (result.structuredContent !== undefined) {
-      return boundToolResult(parseJsonValue(result.structuredContent));
-    }
-
-    return boundToolResult(await formatToolContentResult(result.content));
   }
 
   async disconnectHttpEndpoint(connectionKey: string): Promise<void> {
@@ -588,6 +525,37 @@ function parseJsonValue<T>(value: T): JsonValue {
   }
 
   return value;
+}
+
+async function callClientTool(
+  client: Client,
+  toolName: string,
+  input: McpToolArguments
+): Promise<JsonValue> {
+  const result = await client.callTool(
+    {
+      arguments: input,
+      name: toolName,
+    },
+    undefined,
+    CALL_TOOL_OPTIONS
+  );
+
+  if ("toolResult" in result) {
+    return boundToolResult(parseJsonValue(result.toolResult));
+  }
+
+  if (result.isError) {
+    return boundToolResult({
+      error: formatToolContent(result.content),
+    });
+  }
+
+  if (result.structuredContent !== undefined) {
+    return boundToolResult(parseJsonValue(result.structuredContent));
+  }
+
+  return boundToolResult(await formatToolContentResult(result.content));
 }
 
 function boundToolResult(value: JsonValue): JsonValue {
