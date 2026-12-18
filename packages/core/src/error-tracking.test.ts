@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -18,7 +18,9 @@ import {
 } from "./error-tracking";
 import { saveErrorTrackingDsn } from "./error-tracking-config";
 import {
-  getPendingErrorReportsPath,
+  appendPendingErrorReport,
+  getLegacyPendingErrorReportsPath,
+  getPendingErrorReportsDir,
   MAX_PENDING_ERROR_REPORTS,
   readPendingErrorReports,
 } from "./error-tracking-queue";
@@ -324,7 +326,7 @@ test("with no DSN configured the queue file is never created", async () => {
 
   await reportError(new Error("boom"), { source: "server" });
 
-  expect(existsSync(getPendingErrorReportsPath())).toBe(false);
+  expect(existsSync(getPendingErrorReportsDir())).toBe(false);
 });
 
 test("a sink that did not deliver leaves the report queued", async () => {
@@ -340,10 +342,79 @@ test("a sink that did not deliver leaves the report queued", async () => {
 });
 
 test("a corrupt queue file reads as empty rather than throwing", async () => {
-  await writeFile(getPendingErrorReportsPath(), "{not json", "utf8");
+  await mkdir(getPendingErrorReportsDir(), { recursive: true });
+  await writeFile(
+    join(getPendingErrorReportsDir(), "000000000000000-000000-bad.json"),
+    "{not json",
+    "utf8"
+  );
+  await writeFile(getLegacyPendingErrorReportsPath(), "{not json", "utf8");
 
   expect(readPendingErrorReports()).toHaveLength(0);
 });
+
+test("a queue left by an earlier version is still delivered", async () => {
+  const report = buildErrorReport(new Error("boom"), { source: "server" });
+  await writeFile(
+    getLegacyPendingErrorReportsPath(),
+    JSON.stringify([report]),
+    "utf8"
+  );
+
+  const delivered: ErrorReport[] = [];
+  setErrorSink((queued) => {
+    delivered.push(queued);
+
+    return true;
+  });
+
+  expect(await flushPendingErrorReports()).toBe(1);
+  expect(delivered.map((queued) => queued.id)).toEqual([report.id]);
+  expect(readPendingErrorReports()).toHaveLength(0);
+  expect(existsSync(getLegacyPendingErrorReportsPath())).toBe(false);
+});
+
+test("a report id that is not safe for a file name is not queued", () => {
+  const report = buildErrorReport(new Error("boom"), { source: "server" });
+
+  appendPendingErrorReport({ ...report, id: "../escape" });
+
+  expect(readPendingErrorReports()).toHaveLength(0);
+  expect(existsSync(join(configDir, "escape"))).toBe(false);
+});
+
+test("two processes that share the queue do not drop each other's reports", async () => {
+  // The server and each channel worker are separate processes on one queue. A queue
+  // that reads and then rewrites one shared file loses reports when they interleave.
+  const queueModule = join(import.meta.dir, "error-tracking-queue.ts");
+
+  const script = `
+    const { appendPendingErrorReport, removePendingErrorReport } = await import(${JSON.stringify(queueModule)});
+    const report = (id) => ({
+      at: new Date().toISOString(), fingerprint: "f", id, kind: "crash", message: "m", name: "Error",
+      runtime: { apiVersion: 1, arch: "x64", bun: "1", platform: "linux" }, source: "test",
+    });
+    const tag = process.argv[1];
+    appendPendingErrorReport(report("kept-" + tag));
+    for (let i = 0; i < 300; i += 1) {
+      appendPendingErrorReport(report("sent-" + tag + "-" + i));
+      removePendingErrorReport("sent-" + tag + "-" + i);
+    }
+  `;
+
+  const run = (tag: string) =>
+    Bun.spawn([process.execPath, "-e", script, tag], {
+      env: { ...process.env, NAKAMA_CONFIG_DIR: configDir },
+      stderr: "inherit",
+    }).exited;
+
+  expect(await Promise.all([run("a"), run("b")])).toEqual([0, 0]);
+  expect(
+    readPendingErrorReports()
+      .map((report) => report.id)
+      .sort()
+  ).toEqual(["kept-a", "kept-b"]);
+}, 30_000);
 
 test("the local log always runs, configured or not", async () => {
   await reportError(new Error("boom"), { source: "cli" });

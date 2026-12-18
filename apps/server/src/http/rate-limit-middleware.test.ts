@@ -148,4 +148,32 @@ describe("createRateLimitMiddleware", () => {
     expect((await call(app, "/v1/anything", null)).status).toBe(200);
     expect((await call(app, "/v1/anything", null)).status).toBe(200);
   });
+
+  test("new addresses share one budget once every slot is live", async () => {
+    // A client that rotates addresses must not grow the map without end.
+    const app = buildApp({ max: 1, maxKeys: 2 });
+
+    expect((await call(app, "/v1/anything", "10.0.0.1")).status).toBe(200);
+    expect((await call(app, "/v1/anything", "10.0.0.2")).status).toBe(200);
+    expect((await call(app, "/v1/anything", "10.0.0.3")).status).toBe(200);
+    expect((await call(app, "/v1/anything", "10.0.0.4")).status).toBe(429);
+    // An address that already holds a slot keeps its own budget.
+    expect((await call(app, "/v1/anything", "10.0.0.1")).status).toBe(429);
+  });
+
+  test("an expired slot frees room for a new address", async () => {
+    let clock = 1000;
+    const app = buildApp({ max: 1, maxKeys: 2, now: () => clock });
+
+    await call(app, "/v1/anything", "10.0.0.1");
+    await call(app, "/v1/anything", "10.0.0.2");
+    await call(app, "/v1/anything", "10.0.0.3");
+
+    clock += WINDOW_MS + 1;
+
+    expect((await call(app, "/v1/anything", "10.0.0.4")).status).toBe(200);
+    expect((await call(app, "/v1/anything", "10.0.0.5")).status).toBe(200);
+    expect((await call(app, "/v1/anything", "10.0.0.6")).status).toBe(200);
+    expect((await call(app, "/v1/anything", "10.0.0.7")).status).toBe(429);
+  });
 });

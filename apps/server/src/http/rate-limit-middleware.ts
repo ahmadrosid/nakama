@@ -20,8 +20,12 @@ const DEFAULT_MAX = 600;
  */
 const DEFAULT_AUTH_MAX = 10;
 
-/** Beyond this many live keys, expired ones are swept before inserting more. */
-const SWEEP_AFTER_KEYS = 10_000;
+/**
+ * The most budgets kept at once (about 2 MB). A client that rotates addresses would
+ * otherwise grow the map without end. When every slot holds a live budget, new
+ * addresses share one overflow budget per scope until slots expire.
+ */
+const DEFAULT_MAX_KEYS = 10_000;
 
 /**
  * Credential routes, where a wrong guess is cheap for the caller and expensive
@@ -46,6 +50,8 @@ export interface RateLimitOptions {
   authMax?: number;
   /** Requests per window for everything outside the auth paths. */
   max?: number;
+  /** Most budgets kept at once. Injected by tests so the cap is reachable. */
+  maxKeys?: number;
   /** Injected by tests so a window can elapse without waiting for one. */
   now?: () => number;
   /**
@@ -91,14 +97,32 @@ export function createRateLimitMiddleware(
   const authMax = options.authMax ?? DEFAULT_AUTH_MAX;
   const trustProxy = options.trustProxy ?? false;
   const now = options.now ?? (() => Date.now());
+  const maxKeys = options.maxKeys ?? DEFAULT_MAX_KEYS;
+  // Insertion order is resetAt order: a budget is only ever added at the end, with
+  // resetAt = now + windowMs. So expired budgets are at the front.
   const budgets = new Map<string, Budget>();
 
-  const sweep = (at: number) => {
+  const sweepExpired = (at: number) => {
     for (const [key, budget] of budgets) {
-      if (budget.resetAt <= at) {
-        budgets.delete(key);
+      if (budget.resetAt > at) {
+        return;
       }
+
+      budgets.delete(key);
     }
+  };
+
+  const liveBudget = (key: string, at: number) => {
+    const budget = budgets.get(key);
+
+    if (budget && budget.resetAt <= at) {
+      // Deleted, not reset in place, so a fresh budget goes to the end of the order.
+      budgets.delete(key);
+
+      return null;
+    }
+
+    return budget ?? null;
   };
 
   return async (c, next) => {
@@ -115,15 +139,21 @@ export function createRateLimitMiddleware(
 
     const isAuthPath = AUTH_PATHS.has(c.req.path);
     const limit = isAuthPath ? authMax : max;
-    const key = `${isAuthPath ? "auth" : "general"}:${address}`;
+    const scope = isAuthPath ? "auth" : "general";
     const at = now();
+    let key = `${scope}:${address}`;
+    let live = liveBudget(key, at);
 
-    if (budgets.size > SWEEP_AFTER_KEYS) {
-      sweep(at);
+    if (!live && budgets.size >= maxKeys) {
+      sweepExpired(at);
+
+      if (budgets.size >= maxKeys) {
+        // Full of live budgets: fail closed onto one shared budget, so the flood is
+        // still limited and the map grows by at most one entry per scope.
+        key = `${scope}:*`;
+        live = liveBudget(key, at);
+      }
     }
-
-    const budget = budgets.get(key);
-    const live = budget && budget.resetAt > at ? budget : null;
 
     if (!live) {
       budgets.set(key, { count: 1, resetAt: at + windowMs });
