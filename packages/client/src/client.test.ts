@@ -1424,6 +1424,85 @@ test("a stream aborts while waiting for a replacement token", async () => {
   expect(attempts).toBe(1);
 });
 
+test.each(["request", "stream"] as const)(
+  "a 401 retries with a newer token that another caller set during the reload (%s)",
+  async (kind) => {
+    const authorizations: Array<string | null> = [];
+
+    const client = new NakamaClient({
+      authToken: "first",
+      baseUrl: "http://localhost:4310",
+      fetch: async (_input, init) => {
+        const authorization = new Headers(init?.headers).get("Authorization");
+        authorizations.push(authorization);
+
+        if (authorization !== "Bearer third") {
+          return Response.json(
+            { error: "Authentication required" },
+            { status: 401 }
+          );
+        }
+
+        return kind === "request"
+          ? Response.json({ ok: true })
+          : new Response(
+              `data: ${JSON.stringify({ reply: "ok", type: "done" })}\n\n`,
+              { headers: { "Content-Type": "text/event-stream" } }
+            );
+      },
+      reloadAuthToken: async () => {
+        client.setAuthToken("third");
+
+        return "second";
+      },
+    });
+
+    if (kind === "request") {
+      await expect(client.health()).resolves.toMatchObject({ ok: true });
+    } else {
+      await expect(
+        client.subscribeSessionStream("session-1", () => {})
+      ).resolves.toEqual({ reconnected: true, reply: "ok" });
+    }
+
+    expect(authorizations).toEqual(["Bearer first", "Bearer third"]);
+  }
+);
+
+test.each(["request", "stream"] as const)(
+  "a failed token reload ends in NakamaAuthExpiredError with the reload error as its cause (%s)",
+  async (kind) => {
+    const reloadError = new Error("token file not readable");
+    let attempts = 0;
+
+    const client = new NakamaClient({
+      authToken: "first",
+      baseUrl: "http://localhost:4310",
+      fetch: async () => {
+        attempts += 1;
+
+        return Response.json(
+          { error: "Authentication required" },
+          { status: 401 }
+        );
+      },
+      reloadAuthToken: () => Promise.reject(reloadError),
+    });
+
+    const pending =
+      kind === "request"
+        ? client.health()
+        : client.subscribeSessionStream("session-1", () => {});
+
+    await expect(pending).rejects.toBeInstanceOf(NakamaAuthExpiredError);
+    await expect(pending).rejects.toMatchObject({
+      cause: reloadError,
+      status: 401,
+    });
+    expect(attempts).toBe(1);
+  }
+);
+
 test("notification destination client methods hit the expected routes", async () => {
   const fetchCalls: Array<{ input: RequestInfo | URL; init?: RequestInit }> =
     [];

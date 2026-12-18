@@ -907,6 +907,87 @@ describe("PluginService", () => {
     });
   }
 
+  test("refuses to start Supermemory on a machine under 2 GB", async () => {
+    const db = createInMemoryDatabaseAdapter();
+    const officialPackagesDir = join(configDir, "official");
+
+    for (const id of ["supermemory", "workflows", "data-view"]) {
+      await cp(
+        resolve(import.meta.dir, "../../../../packages/plugins", id),
+        join(officialPackagesDir, id),
+        { recursive: true }
+      );
+    }
+
+    let machineMib = 980;
+
+    const service = new PluginService(db, configDir, {
+      machineMemoryMib: () => machineMib,
+      officialPackagesDir,
+      async onHostRequest() {
+        return {};
+      },
+      workerManager: {
+        async registerPluginWorkers() {},
+        async unregisterPluginWorkers() {},
+      },
+    });
+
+    const actor = { id: "admin", role: "admin" as const };
+
+    const listed = await service.listOfficialPlugins();
+
+    expect(
+      listed.find((plugin) => plugin.id === "supermemory")?.memory
+    ).toEqual({ availableMib: 980, enough: false, requiredMib: 2048 });
+    expect(
+      listed.find((plugin) => plugin.id === "workflows")?.memory
+    ).toBeUndefined();
+
+    await expect(
+      service.installOfficialPlugin("org-a", "supermemory", actor)
+    ).rejects.toMatchObject({
+      code: "insufficient_memory",
+      message:
+        "Supermemory needs at least 2 GB of memory, and this server has 1 GB. Move Nakama to a machine with at least 2 GB, then add it.",
+    });
+    expect(await db.getOrgPlugin("org-a", "supermemory")).toBeNull();
+
+    // A 2 GB machine reports a little under 2048 MiB.
+    machineMib = 1950;
+
+    const installed = await service.installOfficialPlugin(
+      "org-a",
+      "supermemory",
+      actor
+    );
+
+    expect(installed.lifecycleState).toBe("enabled");
+
+    // An install that already runs keeps working when the machine shrinks.
+    machineMib = 980;
+
+    const reinstalled = await service.installOfficialPlugin(
+      "org-a",
+      "supermemory",
+      actor,
+      { expectedRevision: installed.revision }
+    );
+
+    expect(reinstalled.lifecycleState).toBe("enabled");
+
+    const disabled = await service.disableOrgPlugin(
+      "org-a",
+      "supermemory",
+      reinstalled.revision
+    );
+
+    await expect(
+      service.installOfficialPlugin("org-a", "supermemory", actor)
+    ).rejects.toMatchObject({ code: "insufficient_memory" });
+    expect(await db.getOrgPlugin("org-a", "supermemory")).toEqual(disabled);
+  });
+
   test("installs rebuilt Supermemory bytes without replacing another org's release", async () => {
     const db = createInMemoryDatabaseAdapter();
     const officialPackagesDir = join(configDir, "official");

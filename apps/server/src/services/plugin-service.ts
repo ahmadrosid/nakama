@@ -62,6 +62,11 @@ import * as pacote from "pacote";
 import { Parser } from "tar";
 import { z } from "zod";
 import { spawnJsonTool } from "./custom-tool-subprocess";
+import {
+  formatMemoryGb,
+  meetsMemoryRequirement,
+  readMachineMemoryMib,
+} from "./machine-memory";
 import type { WorkerManagerService } from "./worker-manager-service";
 
 const MAX_COMPRESSED_BYTES = 20 * 1024 * 1024;
@@ -167,10 +172,12 @@ const localInstallLocks = new Map<string, Promise<unknown>>();
 // Shipped composition, rather than package author/id claims, grants official status.
 const OFFICIAL_PLUGINS = new Map<
   string,
-  { requiresHost: boolean; setupAction?: string }
+  { minMemoryMib?: number; requiresHost: boolean; setupAction?: string }
 >([
   ["workflows", { requiresHost: true, setupAction: "import_legacy" }],
-  ["supermemory", { requiresHost: true }],
+  // Its bundled server takes 1–1.5 GB while it starts, on top of Nakama, so a
+  // 1 GB machine kills it on every start.
+  ["supermemory", { minMemoryMib: 2048, requiresHost: true }],
   ["data-view", { requiresHost: true }],
 ]);
 
@@ -206,6 +213,8 @@ const SPOOFABLE_INPUT_KEYS = new Set([
 
 export interface PluginServiceOptions {
   drainTimeoutMs?: number;
+  /** Memory this server can use, in MiB; defaults to the machine's. */
+  machineMemoryMib?: () => number;
   officialPackagesDir?: string;
   onHostRequest?: (
     request: PluginJsonValue,
@@ -748,10 +757,48 @@ export class PluginService {
       [...OFFICIAL_PLUGINS.keys()].map(async (pluginId) => {
         const inspected = await this.inspectOfficialPlugin(pluginId);
         const { id, name, description, version, icon } = inspected.manifest;
+        const memory = this.officialMemoryRequirement(pluginId);
 
-        return { description, id, name, version, ...(icon && { icon }) };
+        return {
+          description,
+          id,
+          name,
+          version,
+          ...(icon && { icon }),
+          ...(memory && { memory }),
+        };
       })
     );
+  }
+
+  /** What an official plugin needs in memory and what this machine has. */
+  private officialMemoryRequirement(pluginId: string) {
+    const requiredMib = OFFICIAL_PLUGINS.get(pluginId)?.minMemoryMib;
+
+    if (!requiredMib) {
+      return null;
+    }
+
+    const availableMib = (
+      this.options.machineMemoryMib ?? readMachineMemoryMib
+    )();
+
+    return {
+      availableMib,
+      enough: meetsMemoryRequirement(availableMib, requiredMib),
+      requiredMib,
+    };
+  }
+
+  private assertEnoughMemory(pluginId: string, name: string) {
+    const memory = this.officialMemoryRequirement(pluginId);
+
+    if (memory && !memory.enough) {
+      throw new PluginHostError(
+        "insufficient_memory",
+        `${name} needs at least ${formatMemoryGb(memory.requiredMib)} of memory, and this server has ${formatMemoryGb(memory.availableMib)}. Move Nakama to a machine with at least ${formatMemoryGb(memory.requiredMib)}, then add it.`
+      );
+    }
   }
 
   /**
@@ -891,6 +938,12 @@ export class PluginService {
           if (install.revision !== reinstall.expectedRevision) {
             throw new PluginHostError("stale_revision");
           }
+        }
+
+        // Only a new start is refused: an install that already runs, a
+        // reinstall and the boot-time sync keep working as they are.
+        if (!reinstall && install?.lifecycleState !== "enabled") {
+          this.assertEnoughMemory(pluginId, inspected.manifest.name);
         }
 
         const shouldEnable =

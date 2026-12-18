@@ -86,17 +86,29 @@ export function toolGroupElapsedSeconds(
 
 export type ToolStep =
   | { kind: "tool"; tool: ChatListItem }
-  | { kind: "files"; tools: ChatListItem[] };
+  | { kind: "files"; tools: ChatListItem[] }
+  | { kind: "agents"; tools: ChatListItem[] };
 
 const GROUPED_FILE_TOOLS = new Set(["edit_file", "read_file", "write_file"]);
 
-/** Two or more reads, writes or edits in a row collapse into one step. */
+/** Two or more reads, writes or edits in a row collapse into one step, and so do sub_agent calls. */
 export function groupFileSteps(tools: ChatListItem[]): ToolStep[] {
   const steps: ToolStep[] = [];
 
   for (const tool of tools) {
     const previous = steps.at(-1);
     const groupable = GROUPED_FILE_TOOLS.has(tool.tool ?? "");
+
+    // sub_agent calls in a row read as one line that opens the Agents panel.
+    if (tool.tool === "sub_agent") {
+      if (previous?.kind === "agents") {
+        previous.tools.push(tool);
+      } else {
+        steps.push({ kind: "agents", tools: [tool] });
+      }
+
+      continue;
+    }
 
     if (groupable && previous?.kind === "files") {
       if (previous.tools[0]?.tool === tool.tool) {
