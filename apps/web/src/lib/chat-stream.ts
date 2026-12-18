@@ -1022,18 +1022,6 @@ const composerInputGroupBase =
 export const composerInputGroupClass =
   "chat-composer-input @container/composer overflow-visible has-[[data-slot=input-group-control]:focus-visible]:border-border has-[[data-slot=input-group-control]:focus-visible]:ring-0";
 
-/** First shelf panel rounds its top; later panels stay flush. */
-export type ComposerStackEdge = "start" | "continue";
-
-export function composerShelfPanelClass(
-  edge: ComposerStackEdge = "start"
-): string {
-  return cn(
-    "relative z-0 w-full shrink-0 overflow-hidden border border-border border-b-0 bg-card shadow-xs",
-    edge === "start" ? "rounded-t-2xl rounded-b-none" : "rounded-none"
-  );
-}
-
 export const composerShellClass = cn(
   composerInputGroupBase,
   "[&_[data-slot=input-group]]:rounded-xl [&_[data-slot=input-group]]:border [&_[data-slot=input-group]]:border-border [&_[data-slot=input-group]]:shadow-xs [&_[data-slot=input-group]]:transition-[box-shadow,border-color]"
