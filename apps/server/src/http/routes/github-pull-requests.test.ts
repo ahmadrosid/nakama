@@ -330,6 +330,7 @@ describe.skipIf(process.platform === "win32")("pull requests route", () => {
 
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({
+      ghPath: path.join(binDir, "gh"),
       pullRequests: [],
       status: "signed-out",
     });
