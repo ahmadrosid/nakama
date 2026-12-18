@@ -3,12 +3,9 @@ import type {
   AgentTodo,
   ChatUsage,
   CheckProviderResponse,
+  CodeAgentSelection,
   ProviderModelOption,
   SkillSummary,
-} from "@nakama/core/contract";
-import {
-  CODING_AGENT_LABELS,
-  type CodeAgentSelection,
 } from "@nakama/core/contract";
 import { MAX_IMAGE_BYTES } from "@nakama/core/message-content";
 import { Button } from "@nakama/ui/button";
@@ -97,6 +94,7 @@ import { ChatSkillPicker } from "@/components/chat/chat-skill-picker";
 import { ChatSkillTokenOverlay } from "@/components/chat/chat-skill-token-overlay";
 import { ImageAttachmentPreview } from "@/components/chat/image-attachment-preview";
 import { TextAttachmentPreview } from "@/components/chat/text-attachment-preview";
+import { CodeAgentModelLabel } from "@/components/code-model-picker";
 import { ModelLogo } from "@/components/coding-agent-logos";
 import { useAuth } from "@/context/use-auth";
 import { useOptionalChatAttachmentPanel } from "@/context/use-chat-attachment-panel";
@@ -2007,16 +2005,10 @@ function ChatComposerFullFooter({
 
         {props.codingAgent ? (
           <span
-            className="min-w-0 truncate px-2 font-medium text-[13px]"
+            className="flex h-7 min-w-0 items-center gap-1.5 px-2 font-medium text-[13px] text-foreground"
             title="Start a new session to change the agent, model or effort."
           >
-            {[
-              CODING_AGENT_LABELS[props.codingAgent.agent],
-              props.codingAgent.modelId,
-              props.codingAgent.effort,
-            ]
-              .filter(Boolean)
-              .join(" · ")}
+            <CodeAgentModelLabel selection={props.codingAgent} />
           </span>
         ) : props.providerConfigured ? (
           <ChatModelPicker busy={busy} disabled={disabled} props={props} />

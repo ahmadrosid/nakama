@@ -57,7 +57,8 @@ An organization admin who is also a platform admin can run a Code mode session o
 
 1. Install the CLI on this computer and sign in. If Desktop cannot find it, set `CLAUDE_CODE_EXECUTABLE`, `CODEX_PATH` or `OPENCODE_PATH` to the executable path before starting Desktop. The packaged runtime omits the vendor binaries.
 2. In Code mode settings, add the agent under Providers. Enable a model and choose an effort if offered. Model discovery does not verify your account.
-3. Select a saved project. In New session, pick the model under the agent's name.
+3. In a saved project, open New session. Search for a model or select an agent icon. The ACP label marks models that run through a local agent. Star a model to keep it at the top of the menu. Favorites survive a reload. A new local server port starts a separate list.
+4. Pick a model. To change its effort for this session, open the menu again and select the effort next to the model. Only models that support effort show this control.
 
 The session keeps that agent, model and effort. To change them, start a new session. Nakama starts the CLI in the project folder without Nakama tools. For permission requests, Nakama approves only file edits inside that folder and refuses shell commands. A CLI can run tools without asking Nakama. It runs with your account's permissions. Use only trusted projects and agents.
 
