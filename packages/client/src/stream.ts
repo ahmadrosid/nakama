@@ -146,6 +146,10 @@ export async function readStreamEvents(
         handlers.onTodosUpdated?.(payload.todos);
       }
 
+      if (payload.type === "plan_updated") {
+        handlers.onPlanUpdated?.(payload.plan);
+      }
+
       if (payload.type === "questionnaire_updated") {
         handlers.onQuestionnaireUpdated?.(payload.questionnaire);
       }

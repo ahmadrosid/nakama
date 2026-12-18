@@ -205,6 +205,7 @@ interface SendStreamOptions {
 }
 
 interface ResolvePromptContextInput {
+  planMode?: boolean;
   userMessage?: string;
 }
 
@@ -215,6 +216,11 @@ export interface AgentChatSessionOptions {
   deliveryChannel?: AutomationDeliveryChannel;
   enableToolLoop?: boolean;
   initialHistory?: ChatMessage[];
+  /**
+   * Tools that still run in a plan mode turn. The others stay listed but
+   * refuse. Without it, the chat refuses a plan mode turn.
+   */
+  planModeTools?: ReadonlySet<ToolDefinition>;
   preprocessUserContent?: (
     content: string | MessageContentPart[]
   ) => Promise<string | MessageContentPart[]>;
@@ -515,6 +521,7 @@ export function createAgentChatSession(
           onContextUsage: rememberContextUsage,
           onTurnUsage: (usage) => turnUsageCalls.push(usage),
           onUserMessage: sendOptions?.onUserMessage,
+          planModeTools: options.planModeTools,
           preprocessUserContent: options.preprocessUserContent,
           rehydrateMessagesForProvider: options.rehydrateMessagesForProvider,
           resolvePromptContext: options.resolvePromptContext,
@@ -542,6 +549,7 @@ export function createAgentChatSession(
           onContextUsage: rememberContextUsage,
           onTurnUsage: (usage) => turnUsageCalls.push(usage),
           onUserMessage: streamOptions?.onUserMessage,
+          planModeTools: options.planModeTools,
           preprocessUserContent: options.preprocessUserContent,
           rehydrateMessagesForProvider: options.rehydrateMessagesForProvider,
           resolvePromptContext: options.resolvePromptContext,
@@ -561,7 +569,7 @@ function resolveSendInput(input: SendMessageArg): SendMessageInput {
 
 async function sendMessage(
   dependencies: AgentDependencies,
-  tools: ToolDefinition[],
+  assignedTools: ToolDefinition[],
   systemPrompt: string,
   history: ChatMessage[],
   input: SendMessageInput,
@@ -570,6 +578,7 @@ async function sendMessage(
     enableToolLoop: boolean;
     handlers?: StreamHandlers;
     onUserMessage?: () => Promise<void>;
+    planModeTools?: ReadonlySet<ToolDefinition>;
     toolContext?: ToolContext;
     runCompaction?: (force: boolean) => Promise<CompactionResponse>;
     onContextUsage?: (
@@ -592,6 +601,31 @@ async function sendMessage(
   }
 ): Promise<string> {
   options.signal?.throwIfAborted();
+
+  const planModeTools = options.planModeTools;
+
+  if (input.planMode && !planModeTools) {
+    throw new NakamaApiError("Plan mode is only available in Code chats.", 400);
+  }
+
+  // The model still sees every tool, so the history and cache stay the same.
+  const tools =
+    planModeTools && input.planMode
+      ? assignedTools.map((tool) =>
+          planModeTools.has(tool)
+            ? tool
+            : {
+                ...tool,
+                // A hosted tool runs at the provider, past `run`.
+                hosted: false,
+                async run() {
+                  return {
+                    error: `Refused: plan mode is on, so ${tool.name} does not run. Read what you need, then write the plan.`,
+                  };
+                },
+              }
+        )
+      : assignedTools;
 
   const last = history.at(-1);
   const unanswered = last?.role === "user" ? last : undefined;
@@ -710,7 +744,10 @@ async function sendMessage(
   }
 
   const promptContext = options.resolvePromptContext
-    ? await options.resolvePromptContext({ userMessage })
+    ? await options.resolvePromptContext({
+        planMode: input.planMode,
+        userMessage,
+      })
     : "";
 
   let effectiveSystemPrompt = promptContext.trim()

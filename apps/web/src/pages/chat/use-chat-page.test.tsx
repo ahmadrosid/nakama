@@ -445,6 +445,7 @@ async function renderChatPage({
  */
 function createRetrySessions() {
   const sent: string[] = [];
+  const planModes: Array<boolean | undefined> = [];
   const automationBodies: Array<{ channel: AgentChannel; prompt: string }> = [];
   const spies: ReturnType<typeof spyOn>[] = [];
 
@@ -464,8 +465,9 @@ function createRetrySessions() {
   const makeSession = (id: string, channel: AgentChannel) => {
     const chat = transport.createChatSession(id, channel);
     spies.push(
-      spyOn(chat, "sendStream").mockImplementation(async () => {
+      spyOn(chat, "sendStream").mockImplementation(async (input) => {
         sent.push(id);
+        planModes.push(input instanceof Object ? input.planMode : undefined);
 
         return "retried answer";
       })
@@ -486,6 +488,7 @@ function createRetrySessions() {
   return {
     automationBodies,
     createSession,
+    planModes,
     restore: () => {
       for (const spy of spies) {
         spy.mockRestore();
@@ -598,6 +601,34 @@ test.each([1, 3])(
     }
   }
 );
+
+test("a retry in plan mode sends the retry in plan mode", async () => {
+  const sessions = createRetrySessions();
+
+  const branchSession = spyOn(client, "branchSession").mockResolvedValue({
+    channel: "code",
+    sessionId: "branched",
+  });
+
+  const chat = await renderChatPage({
+    initialEntry: "/chat/default/source",
+    messagesFor: () => ({ channel: "code", messages: RETRY_MESSAGES }),
+  });
+
+  try {
+    await act(async () => chat.page.setPlanMode(true));
+    await act(async () =>
+      chat.page.handleTryAgainMessage(replyAt(chat.page, 3))
+    );
+
+    expect(sessions.sent).toEqual(["branched"]);
+    expect(sessions.planModes).toEqual([true]);
+  } finally {
+    await chat.restore();
+    sessions.restore();
+    branchSession.mockRestore();
+  }
+});
 
 // The server's answer wins over what the page last loaded.
 test("a retry branch takes its channel from the server", async () => {
