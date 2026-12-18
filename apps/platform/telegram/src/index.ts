@@ -57,7 +57,11 @@ try {
     (await loadLocalAuthToken("telegram@nakama.internal")) ?? undefined;
 
   // The token is encrypted on disk; the server reads it for us.
-  const tokenClient = new NakamaClient({ authToken });
+  const tokenClient = new NakamaClient({
+    authToken,
+    reloadAuthToken: loadLocalAuthToken,
+  });
+
   readBotTokensFromServer((secret) =>
     tokenClient.getChannelBotToken(secret.scope, secret.name)
   );
@@ -74,6 +78,7 @@ try {
     authToken,
     baseUrl: serverUrl,
     clientOrigin: resolveWebPublicUrl(),
+    reloadAuthToken: loadLocalAuthToken,
   });
 
   const health = await probe.health();

@@ -22,7 +22,7 @@ export interface NakamaClientOptions {
   credentials?: RequestCredentials;
   fetch?: (...args: Parameters<typeof fetch>) => ReturnType<typeof fetch>;
   orgId?: string | null;
-  /** Reload this server's bearer token after a streaming request returns 401. */
+  /** Reload this server's bearer token after a request returns 401. Leave unset for any server but the local one. */
   reloadAuthToken?: () => Promise<string | null>;
 }
 
