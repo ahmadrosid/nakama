@@ -43,6 +43,7 @@ import {
   ArrowShrink02Icon,
   ArrowUp02Icon,
   Cancel01Icon,
+  CheckListIcon,
   CommandLineIcon,
   DashboardSpeed01Icon,
   File01Icon,
@@ -203,7 +204,10 @@ interface ChatComposerFullProps extends ChatComposerBaseProps {
   onBtw?: (question: string) => void;
   onConnectProvider?: () => void;
   onModelChange: (selection: string) => void;
+  /** Shows the Plan toggle. Code chats only. */
+  onPlanModeChange?: (on: boolean) => void;
   onThinkingEffortChange?: (effort: string) => void;
+  planMode?: boolean;
   primarySupportsVision?: boolean;
   profileId?: string | null;
   profileModelId?: string | null;
@@ -1940,6 +1944,34 @@ function ChatModelPicker({
   );
 }
 
+function ChatPlanModeToggle({
+  disabled,
+  on,
+  onChange,
+}: {
+  disabled: boolean;
+  on: boolean;
+  onChange: (on: boolean) => void;
+}) {
+  return (
+    <button
+      aria-pressed={on}
+      className={cn(
+        "flex h-7 shrink-0 items-center gap-1.5 rounded-lg px-2 font-medium text-xs transition-colors focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50",
+        on
+          ? "bg-sidebar-accent text-sidebar-accent-foreground"
+          : "text-muted-foreground hover:bg-muted hover:text-foreground"
+      )}
+      disabled={disabled}
+      onClick={() => onChange(!on)}
+      type="button"
+    >
+      <CheckListIcon aria-hidden className="size-3.5 shrink-0" />
+      Plan
+    </button>
+  );
+}
+
 function ChatComposerFullFooter({
   props,
   chatStatus,
@@ -1976,6 +2008,14 @@ function ChatComposerFullFooter({
             Offline
           </span>
         )}
+
+        {props.onPlanModeChange ? (
+          <ChatPlanModeToggle
+            disabled={disabled}
+            on={Boolean(props.planMode)}
+            onChange={props.onPlanModeChange}
+          />
+        ) : null}
       </div>
 
       <div

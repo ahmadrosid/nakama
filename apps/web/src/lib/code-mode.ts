@@ -1,3 +1,4 @@
+import type { AgentChannel } from "@nakama/core";
 import { useEffect, useSyncExternalStore } from "react";
 
 type AppMode = "agent" | "code";
@@ -234,4 +235,32 @@ export function takeCodeBrowserPreview(sessionId: string): string | undefined {
   codeBrowserPreview = undefined;
 
   return url;
+}
+
+/** The composer's Plan toggle and placeholder; only a Code chat has them. */
+export function planComposerProps({
+  channel,
+  plan,
+  planMode,
+  placeholder,
+  readOnly,
+  setPlanMode,
+}: {
+  channel: AgentChannel;
+  plan: string | null;
+  planMode: boolean;
+  placeholder?: string;
+  readOnly: boolean;
+  setPlanMode: (on: boolean) => void;
+}) {
+  const canPlan = channel === "code" && !readOnly;
+
+  return {
+    onPlanModeChange: canPlan ? setPlanMode : undefined,
+    placeholder:
+      canPlan && planMode && plan
+        ? "Give feedback on the plan..."
+        : placeholder,
+    planMode: canPlan && planMode,
+  };
 }

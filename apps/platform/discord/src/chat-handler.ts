@@ -37,9 +37,10 @@ import {
 } from "@nakama/core/discord-config";
 import {
   filterProfilesForChatAccess,
+  findOwnerProfile,
   formatProfileSwitchConfirmation,
   isProfileSelectionIndexInput,
-  type ProfileScope,
+  listProfileScopes,
   pickProfileForOrg,
   resolveProfileInput,
   resolveProfileInScopes,
@@ -1357,7 +1358,10 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
           }
         : isThread
           ? null
-          : resolveProfileInScopes(await listProfileScopes(orgs), arg);
+          : resolveProfileInScopes(
+              await listProfileScopes(orgs, listSelectableProfiles),
+              arg
+            );
 
     if (!resolved) {
       await messenger.send("Unknown profile. Send /profile to see the list.");
@@ -1394,24 +1398,6 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
     await messenger.send(
       `${formatProfileSwitchConfirmation(picked.name)}${orgNote}`
     );
-  }
-
-  // The org travels with the request. Borrowing client.setOrgId per iteration
-  // let a concurrent chat read another org's profiles between the awaits.
-  async function listProfileScopes(
-    orgs: Array<{ id: string; name: string }>
-  ): Promise<ProfileScope[]> {
-    const scopes: ProfileScope[] = [];
-
-    for (const org of orgs) {
-      const profiles = await listSelectableProfiles(org.id);
-
-      if (profiles.length > 0) {
-        scopes.push({ orgId: org.id, orgName: org.name, profiles });
-      }
-    }
-
-    return scopes;
   }
 
   async function listSelectableProfiles(orgId?: string) {
@@ -1462,28 +1448,11 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
       }
     }
 
-    const existing = sessionStore.get(chatId);
+    const reopened = await sessionStore.reopen(chatId, (sessionId) =>
+      client.createChatSession(sessionId, "discord")
+    );
 
-    if (existing) {
-      const hot = sessionStore.getHotSession<RemoteChatSession>(chatId);
-
-      if (hot) {
-        return hot;
-      }
-
-      const session = client.createChatSession(existing.sessionId, "discord");
-
-      try {
-        await session.getMessages();
-        sessionStore.setHotSession(chatId, session);
-
-        return session;
-      } catch {
-        // Session missing on server; create a new one below
-      }
-    }
-
-    return createAndBindSession(chatId);
+    return reopened ?? createAndBindSession(chatId);
   }
 
   async function createAndBindSession(
@@ -1631,17 +1600,7 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
   /** The chat's agent. An owner's connection looks it up in the owner's org. */
   async function resolveSessionProfile(chatId: string) {
     if (config.owner) {
-      const { profiles } = await client.listProfiles(config.owner.orgId);
-
-      const ownerProfile = profiles.find(
-        (profile) => profile.id === config.owner!.profileId
-      );
-
-      if (!ownerProfile) {
-        throw new Error("The connection owner is unavailable.");
-      }
-
-      return ownerProfile;
+      return findOwnerProfile(client, config.owner);
     }
 
     const profiles = await listSelectableProfiles();

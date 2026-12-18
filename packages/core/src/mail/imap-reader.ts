@@ -83,6 +83,21 @@ export function createImapReader(config: MailboxConfig): MailReader {
     }
   }
 
+  /** Refuses a message over the size cap before its source is downloaded. */
+  async function assertMessageSize(uid: number): Promise<void> {
+    const overview = await client.fetchOne(uid, { size: true }, { uid: true });
+
+    if (
+      overview &&
+      overview.size != null &&
+      overview.size > MAX_EMAIL_MESSAGE_BYTES
+    ) {
+      throw new Error(
+        `Email message exceeds ${MAX_EMAIL_MESSAGE_BYTES} bytes.`
+      );
+    }
+  }
+
   async function summariesFromUids(
     folder: string,
     uids: number[],
@@ -141,21 +156,7 @@ export function createImapReader(config: MailboxConfig): MailReader {
       const lock = await client.getMailboxLock(folder);
 
       try {
-        const overview = await client.fetchOne(
-          uid,
-          { size: true },
-          { uid: true }
-        );
-
-        if (
-          overview &&
-          overview.size != null &&
-          overview.size > MAX_EMAIL_MESSAGE_BYTES
-        ) {
-          throw new Error(
-            `Email message exceeds ${MAX_EMAIL_MESSAGE_BYTES} bytes.`
-          );
-        }
+        await assertMessageSize(uid);
 
         for await (const message of client.fetch(
           uid,
@@ -209,21 +210,7 @@ export function createImapReader(config: MailboxConfig): MailReader {
       const lock = await client.getMailboxLock(folder);
 
       try {
-        const overview = await client.fetchOne(
-          uid,
-          { size: true },
-          { uid: true }
-        );
-
-        if (
-          overview &&
-          overview.size != null &&
-          overview.size > MAX_EMAIL_MESSAGE_BYTES
-        ) {
-          throw new Error(
-            `Email message exceeds ${MAX_EMAIL_MESSAGE_BYTES} bytes.`
-          );
-        }
+        await assertMessageSize(uid);
 
         for await (const message of client.fetch(
           uid,

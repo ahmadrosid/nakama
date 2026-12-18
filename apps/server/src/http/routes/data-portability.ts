@@ -24,6 +24,7 @@ import {
 import { runWithPluginExportBarrier } from "../../services/plugin-service";
 import { readBackupError } from "../../services/scheduled-backup";
 import type { ServerOptions } from "../context";
+import { errorResponses } from "../openapi";
 import { requirePlatformAdminFromContext } from "../org-guards";
 import {
   errorResponse,
@@ -134,10 +135,6 @@ export function registerDataPortabilityRoutes(
     return;
   }
 
-  const errorSchema = z
-    .object({ error: z.string() })
-    .openapi("ApiErrorResponse");
-
   const importRequestSchema = z
     .object({
       data: z.string(),
@@ -180,18 +177,7 @@ export function registerDataPortabilityRoutes(
           },
           description: "Organization data export ZIP",
         },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(403, 404, 500),
       },
       summary: "Export one organization's portable data",
       tags: ["Platform"],
@@ -217,18 +203,7 @@ export function registerDataPortabilityRoutes(
           },
           description: "User data export ZIP",
         },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(403, 404, 500),
       },
       summary: "Export one user's portable data",
       tags: ["Platform"],
@@ -249,14 +224,7 @@ export function registerDataPortabilityRoutes(
           },
           description: "Nakama data export ZIP",
         },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(403, 500),
       },
       summary: "Export Nakama data",
       tags: ["Platform"],
@@ -283,14 +251,7 @@ export function registerDataPortabilityRoutes(
           },
           description: "The last failed scheduled backup, or null",
         },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(403, 500),
       },
       summary: "Get the scheduled backup status",
       tags: ["Platform"],
@@ -316,22 +277,7 @@ export function registerDataPortabilityRoutes(
           content: { "application/json": { schema: previewResponseSchema } },
           description: "Import preview",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        413: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400, 403, 413, 500),
       },
       summary: "Preview Nakama data import",
       tags: ["Platform"],
@@ -358,22 +304,7 @@ export function registerDataPortabilityRoutes(
           content: { "application/json": { schema: restoreResponseSchema } },
           description: "Import restored",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        413: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400, 403, 413, 500),
       },
       summary: "Restore Nakama data import",
       tags: ["Platform"],

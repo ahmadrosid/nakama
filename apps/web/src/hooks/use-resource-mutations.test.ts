@@ -81,6 +81,40 @@ const queryKey = queryKeys.artifacts.shareStatus(
   variables.path
 );
 
+/**
+ * Observes each key with data 1 and a read that answers 2, so a test can see
+ * which keys a mutation refetched.
+ */
+function observeKeys(keys: readonly (readonly unknown[])[]) {
+  const reads = keys.map(() => mock(async () => 2));
+
+  const stops = keys.map((key, index) =>
+    new QueryObserver(queryClient, {
+      initialData: 1,
+      queryFn: reads[index],
+      queryKey: key,
+      staleTime: Number.POSITIVE_INFINITY,
+    }).subscribe(() => {})
+  );
+
+  return { reads, stops };
+}
+
+/** Every observed key was read once and holds 2, or none was when it fails. */
+function expectRefetched(
+  keys: readonly (readonly unknown[])[],
+  reads: ReturnType<typeof observeKeys>["reads"],
+  fails: boolean
+) {
+  expect(keys.map((key) => queryClient.getQueryData(key))).toEqual(
+    keys.map(() => (fails ? 1 : 2))
+  );
+
+  for (const read of reads) {
+    expect(read).toHaveBeenCalledTimes(fails ? 0 : 1);
+  }
+}
+
 test("cache updates invalidate matching keys and leave other organizations alone", async () => {
   const first = queryKeys.orgMemory("first");
   const second = queryKeys.orgMemory("second");
@@ -240,16 +274,7 @@ for (const kind of [
           : queryKeys.mcp.all,
       ];
 
-      const reads = keys.map(() => mock(async () => 2));
-
-      const stops = keys.map((key, index) =>
-        new QueryObserver(queryClient, {
-          initialData: 1,
-          queryFn: reads[index],
-          queryKey: key,
-          staleTime: Number.POSITIVE_INFINITY,
-        }).subscribe(() => {})
-      );
+      const { reads, stops } = observeKeys(keys);
 
       const memory = queryKeys.orgMemory("team");
 
@@ -310,13 +335,7 @@ for (const kind of [
           await operation;
         }
 
-        expect(keys.map((key) => queryClient.getQueryData(key))).toEqual(
-          keys.map(() => (fails ? 1 : 2))
-        );
-
-        for (const read of reads) {
-          expect(read).toHaveBeenCalledTimes(fails ? 0 : 1);
-        }
+        expectRefetched(keys, reads, fails);
 
         expect(queryClient.getQueryState(memory)?.isInvalidated).toBe(false);
         expect(queryClient.getQueryData<{ content: string }>(memory)).toEqual({
@@ -446,16 +465,7 @@ for (const kind of ["enable", "disable"] as const) {
         queryKeys.profiles.all,
       ];
 
-      const reads = keys.map(() => mock(async () => 2));
-
-      const stops = keys.map((key, index) =>
-        new QueryObserver(queryClient, {
-          initialData: 1,
-          queryFn: reads[index],
-          queryKey: key,
-          staleTime: Number.POSITIVE_INFINITY,
-        }).subscribe(() => {})
-      );
+      const { reads, stops } = observeKeys(keys);
 
       const memory = queryKeys.orgMemory("team");
       const otherPlugins = queryKeys.plugins.all("other");
@@ -488,13 +498,7 @@ for (const kind of ["enable", "disable"] as const) {
           await operation;
         }
 
-        expect(keys.map((key) => queryClient.getQueryData(key))).toEqual(
-          keys.map(() => (fails ? 1 : 2))
-        );
-
-        for (const read of reads) {
-          expect(read).toHaveBeenCalledTimes(fails ? 0 : 1);
-        }
+        expectRefetched(keys, reads, fails);
 
         expect(queryClient.getQueryState(inactive)?.isInvalidated).toBe(!fails);
         expect(queryClient.getQueryState(otherPlugins)?.isInvalidated).toBe(
@@ -612,16 +616,7 @@ for (const kind of [
           : [queryKeys.models, queryKeys.providers, queryKeys.health]),
       ];
 
-      const reads = keys.map(() => mock(async () => 2));
-
-      const stops = keys.map((key, index) =>
-        new QueryObserver(queryClient, {
-          initialData: 1,
-          queryFn: reads[index],
-          queryKey: key,
-          staleTime: Number.POSITIVE_INFINITY,
-        }).subscribe(() => {})
-      );
+      const { reads, stops } = observeKeys(keys);
 
       const inactive = queryKeys.organizationOverview("parent", "other-team");
       const memory = queryKeys.orgMemory("team");
@@ -668,13 +663,7 @@ for (const kind of [
           await operation;
         }
 
-        expect(keys.map((key) => queryClient.getQueryData(key))).toEqual(
-          keys.map(() => (fails ? 1 : 2))
-        );
-
-        for (const read of reads) {
-          expect(read).toHaveBeenCalledTimes(fails ? 0 : 1);
-        }
+        expectRefetched(keys, reads, fails);
 
         expect(queryClient.getQueryState(inactive)?.isInvalidated).toBe(!fails);
         expect(queryClient.getQueryState(memory)?.isInvalidated).toBe(false);
@@ -777,16 +766,7 @@ for (const kind of ["create", "install", "patch", "delete"] as const) {
         queryKeys.skills.all,
       ];
 
-      const reads = keys.map(() => mock(async () => 2));
-
-      const stops = keys.map((key, index) =>
-        new QueryObserver(queryClient, {
-          initialData: 1,
-          queryFn: reads[index],
-          queryKey: key,
-          staleTime: Number.POSITIVE_INFINITY,
-        }).subscribe(() => {})
-      );
+      const { reads, stops } = observeKeys(keys);
 
       const inactive = queryKeys.organizationOverview("parent", "other-team");
       const memory = queryKeys.orgMemory("team");
@@ -947,16 +927,7 @@ for (const kind of ["create", "clone", "update", "delete"] as const) {
         queryKeys.profiles.all,
       ];
 
-      const reads = keys.map(() => mock(async () => 2));
-
-      const stops = keys.map((key, index) =>
-        new QueryObserver(queryClient, {
-          initialData: 1,
-          queryFn: reads[index],
-          queryKey: key,
-          staleTime: Number.POSITIVE_INFINITY,
-        }).subscribe(() => {})
-      );
+      const { reads, stops } = observeKeys(keys);
 
       const inactive = queryKeys.organizationOverview("parent", "other-team");
       const memory = queryKeys.orgMemory("team");

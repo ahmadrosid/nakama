@@ -19,6 +19,7 @@ import {
 import type { ChannelOwner } from "@nakama/core/channel-config-shared";
 import type { ChannelSessionStore } from "@nakama/core/channel-session-store";
 import { readTextOrNull, writeTextFile } from "@nakama/core/fs";
+import { findOwnerProfile } from "@nakama/core/profiles";
 import {
   hasActiveHandshakeCode,
   isSlackUserAuthorized,
@@ -541,25 +542,13 @@ export function createChatHandler(deps: ChatHandlerDeps) {
   ): Promise<string> {
     return describeChannelStatus(client, {
       findAgent: async () => {
-        const agent = await resolveOwnerProfile(client);
+        const agent = await findOwnerProfile(client, owner);
 
         return { agent, id: agent.id };
       },
       label: "Agent",
       sessionId: sessionStore.get(sessionKey)?.sessionId,
     });
-  }
-
-  /** The owning agent, or an error when it was deleted after the connection was saved. */
-  async function resolveOwnerProfile(client: NakamaClient) {
-    const { profiles } = await client.listProfiles(owner.orgId);
-    const profile = profiles.find((entry) => entry.id === owner.profileId);
-
-    if (!profile) {
-      throw new Error("The connection owner is unavailable.");
-    }
-
-    return profile;
   }
 
   async function resolveSession(
@@ -571,35 +560,18 @@ export function createChatHandler(deps: ChatHandlerDeps) {
       sessionStore.delete(sessionKey);
     }
 
-    const existing = sessionStore.get(sessionKey);
+    const reopened = await sessionStore.reopen(sessionKey, (sessionId) =>
+      client.createChatSession(sessionId, "slack")
+    );
 
-    if (existing) {
-      const hot = sessionStore.getHotSession<RemoteChatSession>(sessionKey);
-
-      if (hot) {
-        return hot;
-      }
-
-      const session = client.createChatSession(existing.sessionId, "slack");
-
-      try {
-        await session.getMessages();
-        sessionStore.setHotSession(sessionKey, session);
-
-        return session;
-      } catch {
-        // Session is gone on the server; start a new one below.
-      }
-    }
-
-    return createAndBindSession(client, sessionKey);
+    return reopened ?? createAndBindSession(client, sessionKey);
   }
 
   async function createAndBindSession(
     client: NakamaClient,
     sessionKey: string
   ): Promise<RemoteChatSession> {
-    const { id: profileId } = await resolveOwnerProfile(client);
+    const { id: profileId } = await findOwnerProfile(client, owner);
     const session = await client.createSession("slack", { profileId });
 
     sessionStore.set(sessionKey, {

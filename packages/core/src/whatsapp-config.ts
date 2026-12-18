@@ -15,6 +15,7 @@ import {
   withPairingConfigLock,
 } from "./channel-config-shared";
 import type { WhatsAppAllowedPhoneDetail } from "./contract";
+import { parseIniBoolean } from "./email-config";
 import {
   parseIni,
   pathExists,
@@ -827,37 +828,6 @@ export async function syncWhatsAppOwnerPairing(
 
     return unchanged ? null : next;
   });
-}
-
-function parseIniBoolean(
-  value: string | undefined,
-  fallback: boolean
-): boolean {
-  const trimmed = value?.trim().toLowerCase();
-
-  if (!trimmed) {
-    return fallback;
-  }
-
-  if (
-    trimmed === "true" ||
-    trimmed === "1" ||
-    trimmed === "yes" ||
-    trimmed === "on"
-  ) {
-    return true;
-  }
-
-  if (
-    trimmed === "false" ||
-    trimmed === "0" ||
-    trimmed === "no" ||
-    trimmed === "off"
-  ) {
-    return false;
-  }
-
-  return fallback;
 }
 
 /** Configured orgs are enumerated for worker recovery; credentials never fall back across orgs. */

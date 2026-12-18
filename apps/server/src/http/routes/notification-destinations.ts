@@ -42,22 +42,26 @@ export function registerNotificationDestinationRoutes(
 
   const whatsappConfigSchema = z.object({ profileId: z.string() });
 
+  const discordRequestSchema = z.object({
+    channel: z.literal("discord"),
+    discord: discordConfigSchema,
+    name: z.string(),
+  });
+
+  const whatsappRequestSchema = z.object({
+    channel: z.literal("whatsapp"),
+    name: z.string(),
+    whatsapp: whatsappConfigSchema,
+  });
+
   const createRequestSchema = z.discriminatedUnion("channel", [
     z.object({
       channel: z.literal("telegram"),
       name: z.string(),
       telegram: telegramConfigSchema,
     }),
-    z.object({
-      channel: z.literal("discord"),
-      discord: discordConfigSchema,
-      name: z.string(),
-    }),
-    z.object({
-      channel: z.literal("whatsapp"),
-      name: z.string(),
-      whatsapp: whatsappConfigSchema,
-    }),
+    discordRequestSchema,
+    whatsappRequestSchema,
   ]);
 
   const updateRequestSchema = z.union([
@@ -66,16 +70,8 @@ export function registerNotificationDestinationRoutes(
       name: z.string(),
       telegram: telegramConfigSchema,
     }),
-    z.object({
-      channel: z.literal("discord"),
-      discord: discordConfigSchema,
-      name: z.string(),
-    }),
-    z.object({
-      channel: z.literal("whatsapp"),
-      name: z.string(),
-      whatsapp: whatsappConfigSchema,
-    }),
+    discordRequestSchema,
+    whatsappRequestSchema,
   ]);
 
   app.get("/v1/notification-destinations", async (c) => {

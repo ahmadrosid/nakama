@@ -18,6 +18,7 @@ import {
   type PluginService,
 } from "../../services/plugin-service";
 import type { ServerOptions } from "../context";
+import { errorSchema } from "../openapi";
 import {
   requireActiveOrgIdFromContext,
   requireOrgAdminOrPlatformAdminFromContext,
@@ -70,10 +71,6 @@ export function registerPluginRoutes(
       throwPluginHttpError(error);
     }
   });
-
-  const errorSchema = z
-    .object({ error: z.string() })
-    .openapi("ApiErrorResponse");
 
   const pluginIdParam = z.object({
     pluginId: z.string().openapi({ param: { in: "path", name: "pluginId" } }),
