@@ -3,6 +3,7 @@ import { createInMemoryDatabaseAdapter } from "@nakama/db";
 import { setupTestConfigDir } from "../test-config-dir";
 import { AgentService } from "./agent-service";
 import { createDefaultProfile } from "./agent-service-test-fixtures";
+import { sessionTurnRegistry } from "./session-turn-registry";
 
 const ORG_ID = "org_test";
 
@@ -66,5 +67,67 @@ describe("the sub_agent chat cap", () => {
     const [child] = await db.listChildSessions(parentId);
 
     expect(child?.closedAt).toBeString();
+  });
+
+  test("in Code mode only running sub_agent chats count toward the cap", async () => {
+    const { db, service } = await createService();
+    const started: string[] = [];
+
+    const parentId = await service.createSession(
+      ORG_ID,
+      "code",
+      "profile_default",
+      USER.id,
+      { codingWorkspaceRoot: process.cwd() }
+    );
+
+    const start = (id: string) => {
+      sessionTurnRegistry.beginTurn(id);
+      started.push(id);
+
+      return Promise.resolve();
+    };
+
+    try {
+      // Six finished ones block nothing.
+      for (let index = 0; index < 6; index += 1) {
+        await service.createChildSession(
+          parentId,
+          ORG_ID,
+          `Done ${index}`,
+          access
+        );
+      }
+
+      // Six started together: five run, the sixth is refused.
+      const results = await Promise.allSettled(
+        Array.from({ length: 6 }, (_, index) =>
+          service.createChildSession(
+            parentId,
+            ORG_ID,
+            `Run ${index}`,
+            access,
+            start
+          )
+        )
+      );
+
+      expect(
+        results.filter((result) => result.status === "fulfilled")
+      ).toHaveLength(5);
+      expect(
+        results.find((result) => result.status === "rejected")
+      ).toMatchObject({ reason: { status: 400 } });
+
+      // One ends, so the next one fits.
+      sessionTurnRegistry.cancelTurn(started[0] ?? "");
+      await service.createChildSession(parentId, ORG_ID, "Next", access, start);
+
+      expect(await db.listChildSessions(parentId)).toHaveLength(12);
+    } finally {
+      for (const id of started) {
+        sessionTurnRegistry.cancelTurn(id);
+      }
+    }
   });
 });

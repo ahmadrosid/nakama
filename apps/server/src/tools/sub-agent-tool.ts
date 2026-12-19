@@ -35,7 +35,7 @@ export function createSubAgentTool(agentService: AgentService): ToolDefinition {
       properties: {
         background: {
           description:
-            "Return at once instead of waiting for the answer. Up to 5 sub-agent chats per chat.",
+            "Return at once instead of waiting for the answer. Up to 5 sub-agent chats per chat; in Code mode, up to 5 running at a time.",
           type: "boolean",
         },
         context: {

@@ -223,15 +223,23 @@ const CODE_SESSION_BUILTIN_TOOLS = new Set([
 ]);
 
 // Code mode chats always get the same tools, whatever the profile holds.
-export function resolveCodeSessionTools(): ToolDefinition[] {
+// A sub-agent chat gets neither sub_agent (one level deep) nor the browser,
+// whose panel belongs to the chat that started it.
+export function resolveCodeSessionTools(
+  options: { child?: boolean; subAgent?: ToolDefinition | null } = {}
+): ToolDefinition[] {
+  const subAgent = options.child ? null : options.subAgent;
+
   return [
     ...builtinTools.filter((tool) => CODE_SESSION_BUILTIN_TOOLS.has(tool.name)),
-    ...(isDesktopCodeMode() &&
+    ...(!options.child &&
+    isDesktopCodeMode() &&
     process.connected &&
     process.env.NAKAMA_DESKTOP_PRIVATE_BROWSER === "1"
       ? [codeBrowserTool]
       : []),
     bashTool,
+    ...(subAgent ? [subAgent] : []),
   ];
 }
 

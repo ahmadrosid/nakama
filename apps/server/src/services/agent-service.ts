@@ -511,7 +511,7 @@ const QUESTIONNAIRE_ANSWERS_CONTEXT =
 const PLAN_MODE_CONTEXT =
   "Plan mode is on. Do not change files or run commands: only read_file, search_files and write_plan run. Read what the task needs, then write the whole plan with write_plan. Then tell the user in one or two lines that the plan is ready for review, and stop.";
 
-/** sub_agent chats one parent may start; the cap proposed on #2036. */
+/** sub_agent chats one parent may have open (Code mode: running); the cap proposed on #2036. */
 const MAX_CHILD_SESSIONS = 5;
 
 /** How often the desktop reloads the team's model list from Nakama Cloud. */
@@ -3173,11 +3173,12 @@ export class AgentService {
     const inherited = inheritFrom(parent, "child");
 
     // Web even under a Telegram or Discord chat: no bot chat is bound to the
-    // child, so the user opens it from Recents.
+    // child, so the user opens it from Recents. A code chat's child stays a
+    // code chat: same tools and access rules, in the same project folder.
     return await this.withChildSessionRoom(parentSessionId, async () => {
       const sessionId = await this.createSession(
         orgId,
-        "web",
+        parent.channel === "code" ? "code" : "web",
         inherited.profileId,
         inherited.userId,
         {
@@ -3241,23 +3242,35 @@ export class AgentService {
   }
 
   /**
-   * Branches and closed chats do not count: the cap is on open sub_agent
-   * chats, so a closed one must also fit before it opens again.
+   * Branches never count. In Code mode the cap is on running sub-agents: a
+   * finished one uses no model calls and no process, and a code chat has no
+   * close_session. Other chats count open ones, so a closed one must also
+   * fit before it opens again.
    */
   private async assertChildSessionRoom(
     parentSessionId: string,
     ownId?: string
   ): Promise<void> {
-    const openChildren = (
-      await this.db.listChildSessions(parentSessionId)
-    ).filter(
+    const parent = await this.db.getSession(parentSessionId);
+
+    if (!parent) {
+      throw new NakamaApiError("Session not found.", 404);
+    }
+
+    const code = parent.channel === "code";
+
+    const counted = (await this.db.listChildSessions(parentSessionId)).filter(
       (child) =>
-        sessionKind(child) === "child" && child.id !== ownId && !child.closedAt
+        sessionKind(child) === "child" &&
+        child.id !== ownId &&
+        (code ? sessionTurnRegistry.isActive(child.id) : !child.closedAt)
     );
 
-    if (openChildren.length >= MAX_CHILD_SESSIONS) {
+    if (counted.length >= MAX_CHILD_SESSIONS) {
       throw new NakamaApiError(
-        `This chat already has ${MAX_CHILD_SESSIONS} open chats.`,
+        code
+          ? `This chat already has ${MAX_CHILD_SESSIONS} sub-agents running. Wait for one to finish.`
+          : `This chat already has ${MAX_CHILD_SESSIONS} open chats.`,
         400
       );
     }
@@ -7786,7 +7799,12 @@ export class AgentService {
       profile.acpAgent && code
         ? []
         : channel === "code"
-          ? resolveCodeSessionTools()
+          ? resolveCodeSessionTools({
+              child: kind === "child",
+              subAgent: policy.tools?.subAgent
+                ? this.serverTools.subAgent
+                : null,
+            })
           : await this.resolveProfileTools(profile, kind, {
               actorRole:
                 pluginOrgRole === "admin" || pluginOrgRole === "member"

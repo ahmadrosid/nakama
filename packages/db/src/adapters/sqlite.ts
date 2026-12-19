@@ -1863,6 +1863,12 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
         AND s.channel IN (SELECT value FROM json_each(?2))
         AND (?8 IS NULL OR s.id = ?8)
         AND (?13 IS NULL OR s.coding_workspace_root = ?13)
+        -- A Code mode sub-agent chat shows in its parent's Agents panel.
+        AND (
+          ?13 IS NULL
+          OR s.parent_session_id IS NULL
+          OR s.branch_message_index IS NOT NULL
+        )
         AND (
           ?10 IS NULL
           OR s.user_id = ?10
