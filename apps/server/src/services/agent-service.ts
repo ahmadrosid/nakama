@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -202,6 +202,7 @@ import {
   loadUserVisionSettings,
   loadWebSearchSettingsPublic,
   loadWhatsAppSettingsPublic,
+  log,
   MODEL_CONNECTION_CLOSED_MESSAGE,
   messageContentHasImages,
   NakamaApiError,
@@ -225,6 +226,7 @@ import {
   regenerateWhatsAppPairingCode,
   rehydrateMessagesForProvider as rehydrateAttachmentMessages,
   rehydrateAttachmentRefsInContent,
+  removeDir,
   removeTelegramAccessRequest,
   replaceImagePartsWithDescriptions,
   requireToolOrgMember,
@@ -5227,7 +5229,13 @@ export class AgentService {
         400
       );
     } finally {
-      await rm(cwd, { force: true, recursive: true });
+      // A folder left behind must not fail a read that worked.
+      await removeDir(cwd).catch((error: Error) =>
+        log("warn", "coding_agent.model_folder_not_removed", {
+          agent,
+          error: error.message,
+        })
+      );
     }
 
     if (models.length === 0) {

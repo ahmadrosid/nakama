@@ -12,6 +12,7 @@ import type {
 import { resolveAcpAgentLaunch } from "./acp-agent-presets";
 import {
   type AcpAgentProcess,
+  settlesWithin,
   startAcpAgentProcess,
 } from "./acp-agent-process";
 import { isEditInsideFolder } from "./acp-edit-policy";
@@ -157,6 +158,9 @@ const MODEL_READ_TIMEOUT_MS = 60_000;
 
 const MODEL_SWITCH_TIMEOUT_MS = 20_000;
 
+/** How long a stopped agent gets to exit. It normally takes milliseconds. */
+const MODEL_STOP_TIMEOUT_MS = 3000;
+
 /**
  * Starts the agent once to read the models it offers, then stops it. A coding
  * agent provider keeps this list, so the model picker does not start an agent.
@@ -185,10 +189,21 @@ export async function readAcpAgentModels(
 ): Promise<AcpAgentModelList> {
   const options = { agent, cwd, sessionKey: `models:${randomUUID()}` };
 
+  const start = ensureSession(options);
+
   try {
-    return await listModelsWithEfforts(options, deadlines);
+    return await listModelsWithEfforts(options, start, deadlines);
   } finally {
     stopAcpSession(options.sessionKey);
+
+    // The caller removes `cwd` next, and Windows keeps a running agent's folder.
+    await settlesWithin(
+      start.then(
+        (live) => live.process.exited,
+        () => undefined
+      ),
+      MODEL_STOP_TIMEOUT_MS
+    );
   }
 }
 
@@ -223,10 +238,11 @@ async function withStepDeadline<T>(
 /** Each model's effort levels: the agent may offer other levels per model. */
 async function listModelsWithEfforts(
   options: AcpProviderOptions,
+  start: Promise<LiveSession>,
   deadlines: { startMs: number; switchMs: number }
 ): Promise<AcpAgentModelList> {
-  const configOptions = await withStepDeadline(
-    getAcpConfigOptions(options),
+  const { configOptions } = await withStepDeadline(
+    start,
     deadlines.startMs,
     `The agent did not start in ${deadlines.startMs / 1000} seconds.`,
     options.sessionKey

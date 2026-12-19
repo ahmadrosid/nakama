@@ -37,12 +37,13 @@ import {
 } from "hugeicons-react";
 import { type ReactNode, useState } from "react";
 import { formatError } from "@/lib/client";
+import { KeyTip } from "@/pages/CodePullRequestThread";
 import {
-  KeyTip,
   onFormKeys,
+  saveMergeMethod,
   sendKeys,
   sendShortcut,
-} from "@/pages/CodePullRequestThread";
+} from "@/pages/code-pull-request.shared";
 
 export type Act = (...actions: CodePullRequestAction[]) => Promise<void>;
 
@@ -52,38 +53,6 @@ type ReviewEvent = Extract<
 >["event"];
 
 const BODY_MAX_LENGTH = 65_536;
-
-export const MERGE_LABELS: Record<CodePullRequestMergeMethod, string> = {
-  merge: "Create a merge commit",
-  rebase: "Rebase and merge",
-  squash: "Squash and merge",
-};
-
-function mergeMethodKey(repository: string) {
-  return `nakama-merge-method:${repository}`;
-}
-
-export function readMergeMethod({
-  mergeMethods,
-  repository,
-}: CodePullRequestDetail) {
-  try {
-    const saved = localStorage.getItem(mergeMethodKey(repository));
-
-    return mergeMethods.find((method) => method === saved) ?? mergeMethods[0];
-  } catch {
-    return mergeMethods[0];
-  }
-}
-
-function saveMergeMethod(
-  repository: string,
-  method: CodePullRequestMergeMethod
-) {
-  try {
-    localStorage.setItem(mergeMethodKey(repository), method);
-  } catch {}
-}
 
 const REVIEW_EVENTS: { event: ReviewEvent; label: string }[] = [
   { event: "comment", label: "Comment" },

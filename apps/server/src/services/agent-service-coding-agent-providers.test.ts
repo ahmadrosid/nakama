@@ -1,7 +1,16 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import * as fsPromises from "node:fs/promises";
 import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { createInMemoryDatabaseAdapter } from "@nakama/db";
+import {
+  createScenario,
+  restore,
+  tempFolder,
+  useCodeModeTestEnv,
+} from "../http/routes/code-session-test-helpers";
 import * as acpProvider from "../providers/acp/acp-provider";
 import { setupTestConfigDir } from "../test-config-dir";
 import { AgentService } from "./agent-service";
@@ -119,4 +128,150 @@ describe("coding agent providers", () => {
       }),
     ]);
   });
+});
+
+describe("coding agent folder cleanup", () => {
+  setupTestConfigDir("nakama-coding-agent-cleanup-");
+  useCodeModeTestEnv();
+
+  const savedPath = process.env.OPENCODE_PATH;
+  const removeFolder = fsPromises.rm;
+  let pidFile = "";
+  const spies: Array<{ mockRestore(): void }> = [];
+
+  afterEach(() => {
+    restore("OPENCODE_PATH", savedPath);
+
+    for (const spy of spies.splice(0)) {
+      spy.mockRestore();
+    }
+  });
+
+  /** An OpenCode launcher that writes its agent's pid, then runs `body`. */
+  function installOpencode(body: string): void {
+    const folder = tempFolder();
+    const script = path.join(folder, "agent.ts");
+    const windows = process.platform === "win32";
+    const launcher = path.join(folder, windows ? "opencode.cmd" : "opencode");
+
+    pidFile = path.join(folder, "agent.pid");
+    writeFileSync(
+      script,
+      `await Bun.write(${JSON.stringify(pidFile)}, String(process.pid));\n${body}\n`
+    );
+    writeFileSync(
+      launcher,
+      windows
+        ? `@"${process.execPath}" "${script}" %*\r\n`
+        : `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`,
+      { mode: 0o755 }
+    );
+    process.env.OPENCODE_PATH = launcher;
+  }
+
+  const fakeAgent = `await import(${JSON.stringify(
+    fileURLToPath(new URL("../testing/acp-fake-agent.ts", import.meta.url))
+  )});`;
+
+  function agentIsRunning(): boolean {
+    try {
+      process.kill(Number(readFileSync(pidFile, "utf8")), 0);
+
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Windows behavior on every system: rm fails while `isBusy` says so. */
+  function holdAgentFolder(isBusy: () => boolean): string[] {
+    const folders: string[] = [];
+
+    spies.push(
+      spyOn(fsPromises, "rm").mockImplementation(async (target, options) => {
+        const folder = String(target);
+
+        if (path.basename(folder).startsWith("nakama-agent-models-")) {
+          folders.push(folder);
+
+          if (isBusy()) {
+            throw Object.assign(new Error(`EBUSY: rm '${folder}'`), {
+              code: "EBUSY",
+            });
+          }
+        }
+
+        return removeFolder(target, options);
+      })
+    );
+
+    return folders;
+  }
+
+  async function addOpencode(): Promise<Response> {
+    const { call } = await createScenario({ platformAdmin: true });
+
+    return call("/v1/coding-agent-providers", "POST", { agent: "opencode" });
+  }
+
+  test("the agent exits before its folder is removed", async () => {
+    installOpencode(fakeAgent);
+    const running: boolean[] = [];
+
+    const folders = holdAgentFolder(() => {
+      running.push(agentIsRunning());
+
+      return running.at(-1) === true;
+    });
+
+    expect((await addOpencode()).status).toBe(200);
+    expect(running).toEqual([false]);
+    expect(existsSync(folders[0] ?? "")).toBe(false);
+  });
+
+  // removeDir tries again only on Windows.
+  test.skipIf(process.platform !== "win32")(
+    "a folder that stays busy for a moment is removed on a later try",
+    async () => {
+      installOpencode(fakeAgent);
+      let tries = 0;
+      const folders = holdAgentFolder(() => ++tries < 3);
+
+      expect((await addOpencode()).status).toBe(200);
+      expect(folders).toHaveLength(3);
+      expect(existsSync(folders[0] ?? "")).toBe(false);
+    }
+  );
+
+  test.each([
+    { body: fakeAgent, name: "the models", status: 200 },
+    {
+      body: 'console.error("no login"); process.exit(1);',
+      name: "the agent's error",
+      status: 400,
+    },
+  ])(
+    "a folder that cannot be removed is logged and keeps $name",
+    async ({ body, status }) => {
+      installOpencode(body);
+      const folders = holdAgentFolder(() => true);
+      const output = spyOn(console, "log").mockImplementation(() => undefined);
+      spies.push(output);
+
+      const response = await addOpencode();
+
+      expect(response.status).toBe(status);
+      expect(await response.text()).toContain(
+        status === 200 ? "fake-fast" : "no login"
+      );
+      expect(
+        output.mock.calls.some(([line]) =>
+          String(line).includes("coding_agent.model_folder_not_removed")
+        )
+      ).toBe(true);
+
+      await removeFolder(folders[0] ?? "", { force: true, recursive: true });
+    },
+    15_000
+  );
 });
