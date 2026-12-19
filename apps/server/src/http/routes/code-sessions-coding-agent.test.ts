@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { saveCodingAgentProvider } from "@nakama/core";
@@ -26,6 +34,8 @@ afterEach(() => {
   for (const key of sessionKeys.splice(0)) {
     stopAcpSession(key);
   }
+
+  mock.restore();
 });
 
 useCodeModeTestEnv();

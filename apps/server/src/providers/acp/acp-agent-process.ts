@@ -143,7 +143,7 @@ export async function startAcpAgentProcess(
   };
 }
 
-async function settlesWithin(
+export async function settlesWithin(
   promise: Promise<void>,
   ms: number
 ): Promise<boolean> {
