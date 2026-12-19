@@ -14,50 +14,12 @@ import { useMutation } from "@tanstack/react-query";
 import {
   ArrowDown01Icon,
   ArrowRight01Icon,
-  CancelCircleIcon,
-  CheckmarkCircle02Icon,
-  Loading03Icon,
-  MinusSignCircleIcon,
   RefreshIcon,
 } from "hugeicons-react";
 import { formatError } from "@/lib/client";
 import type { Act } from "@/pages/CodePullRequestActions";
 import { Message } from "@/pages/CodePullRequestsList";
-
-const RUNNING = "text-amber-600 motion-safe:animate-spin dark:text-amber-400";
-
-export const CHECK_STATES = {
-  cancelled: {
-    className: "text-muted-foreground",
-    icon: MinusSignCircleIcon,
-    label: "Cancelled",
-  },
-  failure: {
-    className: "text-destructive",
-    icon: CancelCircleIcon,
-    label: "Failed",
-  },
-  pending: {
-    className: RUNNING,
-    icon: Loading03Icon,
-    label: "Pending",
-  },
-  running: {
-    className: RUNNING,
-    icon: Loading03Icon,
-    label: "Running",
-  },
-  skipped: {
-    className: "text-muted-foreground",
-    icon: MinusSignCircleIcon,
-    label: "Skipped",
-  },
-  success: {
-    className: "text-emerald-600 dark:text-emerald-400",
-    icon: CheckmarkCircle02Icon,
-    label: "Passed",
-  },
-} as const;
+import { CHECK_STATES, finishedRuns } from "@/pages/code-pull-request.shared";
 
 const SUMMARY_ORDER = [
   "failure",
@@ -67,30 +29,6 @@ const SUMMARY_ORDER = [
   "success",
   "skipped",
 ] as const;
-
-function runsOf(checks: CodePullRequestCheck[]) {
-  return [
-    ...new Set(checks.flatMap(({ runId }) => (runId === null ? [] : [runId]))),
-  ];
-}
-
-export function finishedRuns(checks: CodePullRequestCheck[]) {
-  const active = new Set(
-    runsOf(
-      checks.filter(({ state }) => state === "running" || state === "pending")
-    )
-  );
-
-  const all = runsOf(checks).filter((runId) => !active.has(runId));
-
-  const finished = new Set(all);
-
-  const failed = runsOf(
-    checks.filter(({ state }) => state === "failure" || state === "cancelled")
-  ).filter((runId) => finished.has(runId));
-
-  return { all, failed };
-}
 
 export function PullRequestChecks({
   act,

@@ -13,13 +13,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import {
-  ArrowLeft01Icon,
-  GitMergeIcon,
-  GitPullRequestClosedIcon,
-  GitPullRequestDraftIcon,
-  GitPullRequestIcon,
-} from "hugeicons-react";
+import { ArrowLeft01Icon } from "hugeicons-react";
 import { type ReactNode, useRef, useState } from "react";
 import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
 import { useCodeProjects } from "@/components/CodeModeSidebar";
@@ -87,13 +81,6 @@ export const TITLE_MAX_LENGTH = 256;
 const TABS = ["conversation", "checks", "files"] as const;
 
 type Tab = (typeof TABS)[number];
-
-export const STATES = {
-  closed: { icon: GitPullRequestClosedIcon, label: "Closed" },
-  draft: { icon: GitPullRequestDraftIcon, label: "Draft" },
-  merged: { icon: GitMergeIcon, label: "Merged" },
-  open: { icon: GitPullRequestIcon, label: "Open" },
-} as const;
 
 export function CodePullRequestDetailPage() {
   const state = useCodeModePage();
