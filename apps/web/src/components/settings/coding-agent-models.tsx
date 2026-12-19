@@ -364,7 +364,7 @@ function AddModelChips({
   );
 }
 
-export function ModelEffortMenu({
+function ModelEffortMenu({
   disabled,
   effort,
   model,

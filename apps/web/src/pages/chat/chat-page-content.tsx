@@ -121,8 +121,6 @@ export function ChatPageContent({
     isEmptyState,
     composerDisabled,
     sessionChannel,
-    sessionCodingAgent,
-    codingAgentContextReset,
     contextUsage,
     handleProfileSwitch,
     handleModelChange,
@@ -192,19 +190,9 @@ export function ChatPageContent({
     </p>
   ) : null;
 
-  const contextResetNotice = codingAgentContextReset ? (
-    <p
-      className="mb-3 rounded-md border border-border bg-muted/40 px-3 py-2 text-muted-foreground text-sm"
-      role="status"
-    >
-      The agent has no context from before the restart.
-    </p>
-  ) : null;
-
   const composer = (
     <>
       {readOnlyBanner}
-      {contextResetNotice}
       <ChatComposer
         availableSkills={availableSkills}
         busy={busy}
@@ -235,13 +223,12 @@ export function ChatPageContent({
         onThinkingEffortChange={handleThinkingEffortChange}
         {...planComposerProps({
           channel: sessionChannel,
-          readOnly: !session || Boolean(sessionCodingAgent),
+          readOnly: readOnlySession || !session,
           placeholder: isEmptyState ? composerEntry.placeholder : undefined,
           plan: agentPlan,
           planMode,
           setPlanMode,
         })}
-        codingAgent={sessionCodingAgent}
         primarySupportsVision={activeModelSupportsVision}
         profileId={profileId}
         profileModelId={extractModelId(currentModelSelection)}
@@ -290,11 +277,7 @@ export function ChatPageContent({
       cognitoControl={cognitoControl("sm:hidden", <ChatStatusButton />)}
       cognitoToggle={cognitoToggle}
       composer={composer}
-      onSwitchModel={
-        sessionCodingAgent
-          ? undefined
-          : () => modelPickerTriggerRef.current?.click()
-      }
+      onSwitchModel={() => modelPickerTriggerRef.current?.click()}
       showSessionBar={!cognitoLocked}
       showUsage={showUsage}
       state={state}
@@ -398,7 +381,7 @@ function ChatConversation({
   cognitoControl: ReactNode;
   cognitoToggle: ReactNode;
   composer: ReactNode;
-  onSwitchModel?: () => void;
+  onSwitchModel: () => void;
   showSessionBar: boolean;
   showUsage: boolean;
   state: ChatPageState;

@@ -5,7 +5,7 @@ import type {
   AuditChainVerificationResult,
   AuditEvent,
   ChatMessage,
-  CodeAgentSelection,
+  CodingAgentId,
   JsonSchema,
   OrgPluginLifecycleState,
   OrgPluginSummary,
@@ -188,11 +188,13 @@ export interface StoredSessionRecord {
   /** Set while the chat is hidden from Recents; the next message clears it. */
   closedAt?: string | null;
   /**
-   * A Code chat's coding agent, set when the chat starts and never changed.
-   * Null runs a native model. `"invalid"` is a stored value that no longer
-   * parses: the chat must refuse to run, not fall back to a native model.
+   * A Code chat that runs on a coding agent, with the settings it starts
+   * with: config ids or categories, such as `model`, mapped to values.
    */
-  codingAgent?: CodeAgentSelection | "invalid" | null;
+  codingAgent?: {
+    agent: CodingAgentId;
+    settings: Record<string, string>;
+  } | null;
   /** Local CLI launch folder for bash and coding agents. Never sent to clients. */
   codingWorkspaceRoot?: string | null;
   createdAt: string;
@@ -1548,7 +1550,6 @@ export interface DatabaseAdapter {
       sessionId?: string;
       sharedChannels?: readonly string[];
       codingWorkspaceRoot?: string;
-      excludeCodingAgents?: boolean;
       userId?: string;
     }
   ): Promise<StoredSessionSummaryRecord[]>;

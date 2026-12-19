@@ -47,6 +47,7 @@ import {
   streamTurnSubscribe,
 } from "../shared";
 import type { HonoApp } from "../types";
+import { findSavedCodeProject } from "./github-repositories";
 import { pushTurnEnded } from "./web-push";
 
 const MAX_SESSION_PAGE_SIZE = 100;
@@ -77,7 +78,8 @@ export function registerSessionRoutes(
 
     // A code chat works only in a project that is still saved and on disk.
     if (usesCodeProject) {
-      access.usesCodeProject = true;
+      access.codeProjectSaved = async (root) =>
+        (await findSavedCodeProject(root)) !== null;
     }
 
     await agent.assertSessionProfileAccess(sessionId, orgId, auth, access);
@@ -185,19 +187,10 @@ export function registerSessionRoutes(
     })
     .openapi("AgentQuestionnaire");
 
-  const codeAgentSelectionSchema = z
-    .object({
-      agent: z.enum(CODING_AGENT_IDS),
-      effort: z.string().optional(),
-      modelId: z.string(),
-    })
-    .openapi("CodeAgentSelection");
-
   const sessionMessagesResponseSchema = z
     .object({
       channel: agentChannelSchema,
-      codingAgent: codeAgentSelectionSchema.nullable().optional(),
-      codingAgentContextReset: z.boolean().optional(),
+      codingAgent: z.enum(CODING_AGENT_IDS).nullable().optional(),
       messageMeta: z.array(sessionMessageMetaSchema),
       messages: z.array(z.object({}).passthrough()),
       model: z.string().nullable(),
@@ -935,9 +928,8 @@ export function registerSessionRoutes(
   });
 
   app.get("/v1/sessions/:sessionId/acp-settings", async (c) => {
-    requireOrgMemberFromContext(c);
-
     const { orgId, sessionId } = await requireSessionAccess(c, {
+      runsTools: true,
       usesCodeProject: true,
     });
 
@@ -954,6 +946,7 @@ export function registerSessionRoutes(
     requireOrgMemberFromContext(c);
 
     const { orgId, sessionId } = await requireSessionAccess(c, {
+      runsTools: true,
       usesCodeProject: true,
     });
 
@@ -1069,7 +1062,6 @@ export function registerSessionRoutes(
     return json<SessionMessagesResponse>({
       channel: result.channel,
       codingAgent: result.codingAgent,
-      codingAgentContextReset: result.codingAgentContextReset,
       contextUsage: result.contextUsage,
       messageMeta: result.messageMeta,
       messages: result.messages,

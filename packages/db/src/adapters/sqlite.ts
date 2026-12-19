@@ -6,7 +6,6 @@ import type {
   AcpAgentConfig,
   AgentQuestionnaire,
   ChatMessage,
-  CodeAgentSelection,
 } from "@nakama/core";
 import {
   CODING_AGENT_IDS,
@@ -1634,6 +1633,7 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
       channel = excluded.channel,
       user_id = COALESCE(excluded.user_id, sessions.user_id),
       model = excluded.model,
+      coding_agent = COALESCE(excluded.coding_agent, sessions.coding_agent),
       org_id = excluded.org_id
     WHERE sessions.app_user_id IS NULL
   `);
@@ -1863,7 +1863,6 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
         AND s.channel IN (SELECT value FROM json_each(?2))
         AND (?8 IS NULL OR s.id = ?8)
         AND (?13 IS NULL OR s.coding_workspace_root = ?13)
-        AND (?14 = 0 OR s.coding_agent IS NULL)
         AND (
           ?10 IS NULL
           OR s.user_id = ?10
@@ -7027,8 +7026,7 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
           userId ?? null,
           JSON.stringify(sharedChannels ?? []),
           userId ?? null,
-          codingWorkspaceRoot ?? null,
-          Number(options.excludeCodingAgents === true)
+          codingWorkspaceRoot ?? null
         )
         .map((row) => toSessionSummaryRecord(row));
     },
@@ -8188,48 +8186,6 @@ function isAgentQuestion(
   );
 }
 
-function parseCodingAgent(
-  raw: string | null | undefined
-): StoredSessionRecord["codingAgent"] {
-  if (raw === null || raw === undefined) {
-    return null;
-  }
-
-  let parsed: unknown;
-
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return "invalid";
-  }
-
-  if (!isJsonRecord(parsed)) {
-    return "invalid";
-  }
-
-  const { agent, effort, modelId, ...rest } = parsed;
-  const known = CODING_AGENT_IDS.find((id) => id === agent);
-
-  const valid =
-    known &&
-    isJsonString(modelId) &&
-    modelId !== "" &&
-    (effort === undefined || (isJsonString(effort) && effort !== "")) &&
-    Object.keys(rest).length === 0;
-
-  if (!valid) {
-    return "invalid";
-  }
-
-  const selection: CodeAgentSelection = { agent: known, modelId };
-
-  if (effort !== undefined) {
-    selection.effort = effort;
-  }
-
-  return selection;
-}
-
 function parseAgentTodos(
   raw: string | null | undefined
 ): StoredSessionRecord["agentTodos"] {
@@ -8296,6 +8252,38 @@ function parseAgentQuestionnaire(
 
 function parseThinkingEffort(value: string | null | undefined) {
   return isThinkingEffort(value) ? value : null;
+}
+
+/** Null for a value that does not parse: the chat then cannot run, never runs another agent. */
+function parseCodingAgent(
+  raw: string | null | undefined
+): StoredSessionRecord["codingAgent"] {
+  if (!raw) {
+    return null;
+  }
+
+  try {
+    const parsed: unknown = JSON.parse(raw);
+
+    if (!(isJsonRecord(parsed) && isJsonRecord(parsed.settings))) {
+      return null;
+    }
+
+    const agent = CODING_AGENT_IDS.find((id) => id === parsed.agent);
+    const settings: Record<string, string> = {};
+
+    for (const [key, value] of Object.entries(parsed.settings)) {
+      if (!isJsonString(value)) {
+        return null;
+      }
+
+      settings[key] = value;
+    }
+
+    return agent ? { agent, settings } : null;
+  } catch {
+    return null;
+  }
 }
 
 function toSessionRecord(row: SessionRow): StoredSessionRecord {

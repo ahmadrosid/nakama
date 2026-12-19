@@ -9,16 +9,11 @@ import {
   type CodeProjectsResponse,
   type GithubAccountResponse,
   type GithubRepositoriesResponse,
+  getUserConfigDir,
   NakamaApiError,
+  writeTextFile,
 } from "@nakama/core";
 import { getPathKey, getToolExecutionEnv } from "../../lib/ensure-process-path";
-import { stopCodeAgentsIn } from "../../providers/acp/acp-provider";
-import {
-  addStoredProject,
-  readStoredProjects,
-  removeStoredProject,
-  type StoredProject,
-} from "../../services/code-projects";
 import {
   requireActiveOrgIdFromContext,
   requireOrgAdminFromContext,
@@ -53,6 +48,21 @@ const GITHUB_CLONE_URL =
 const cloneRequestSchema = z.object({ url: z.string().max(500) });
 
 const addProjectRequestSchema = z.object({ path: z.string().min(1).max(4096) });
+
+// The projects Code mode shows, in the config folder: `{ projects: [...] }`.
+const CODE_PROJECTS_FILE = "code-projects.json";
+
+const MAX_CODE_PROJECTS = 200;
+
+const CODE_PROJECTS_MAX_BYTES = 256 * 1024;
+
+const storedProjectsSchema = z.object({
+  projects: z
+    .array(z.object({ name: z.string(), path: z.string() }))
+    .max(MAX_CODE_PROJECTS),
+});
+
+type StoredProject = z.infer<typeof storedProjectsSchema>["projects"][number];
 
 const repositoriesSchema = z.array(
   z.object({
@@ -209,6 +219,99 @@ function shownPath(folder: string) {
   return relative && !relative.startsWith("..") && !path.isAbsolute(relative)
     ? `~/${relative.split(path.sep).join("/")}`
     : folder;
+}
+
+export async function readStoredProjects(): Promise<StoredProject[]> {
+  const file = path.join(getUserConfigDir(), CODE_PROJECTS_FILE);
+  let raw: string;
+
+  try {
+    if ((await stat(file)).size > CODE_PROJECTS_MAX_BYTES) {
+      throw new NakamaApiError("The Code mode project list is too large.", 500);
+    }
+
+    raw = await readFile(file, "utf8");
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+      return [];
+    }
+
+    throw error;
+  }
+
+  let parsed: ReturnType<typeof storedProjectsSchema.safeParse>;
+
+  try {
+    parsed = storedProjectsSchema.safeParse(JSON.parse(raw));
+  } catch {
+    throw new NakamaApiError("The Code mode project list cannot be read.", 500);
+  }
+
+  if (!parsed.success) {
+    throw new NakamaApiError("The Code mode project list cannot be read.", 500);
+  }
+
+  return parsed.data.projects;
+}
+
+// The saved Code mode project at this folder, or null. Compares real paths.
+export async function findSavedCodeProject(
+  folder: string
+): Promise<StoredProject | null> {
+  const real = await realpath(folder).catch(() => null);
+
+  if (!real) {
+    return null;
+  }
+
+  for (const project of await readStoredProjects()) {
+    if ((await realpath(project.path).catch(() => null)) === real) {
+      return project;
+    }
+  }
+
+  return null;
+}
+
+// One server writes the list, so taking turns in this process is enough.
+let projectsUpdate: Promise<unknown> = Promise.resolve();
+
+/** Reads, changes and writes the list in turn. `change` returns null to keep it. */
+function updateStoredProjects(
+  change: (projects: StoredProject[]) => StoredProject[] | null
+) {
+  const run = projectsUpdate.then(async () => {
+    const next = change(await readStoredProjects());
+
+    if (next) {
+      await writeTextFile(
+        path.join(getUserConfigDir(), CODE_PROJECTS_FILE),
+        `${JSON.stringify({ projects: next }, null, 2)}\n`
+      );
+    }
+  });
+
+  // The caller gets this run's error from `run`; the next run must still start.
+  projectsUpdate = run.catch(() => undefined);
+
+  return run;
+}
+
+function addStoredProject(project: StoredProject) {
+  return updateStoredProjects((projects) => {
+    if (projects.some((stored) => stored.path === project.path)) {
+      return null;
+    }
+
+    if (projects.length >= MAX_CODE_PROJECTS) {
+      throw new NakamaApiError(
+        `Code mode holds at most ${MAX_CODE_PROJECTS} projects.`,
+        409
+      );
+    }
+
+    return [...projects, project];
+  });
 }
 
 /** The checked-out branch from `.git/HEAD`, or null when it is detached. */
@@ -433,8 +536,15 @@ export function registerGithubRepositoryRoutes(app: HonoApp): void {
       throw new NakamaApiError("Name the project folder to remove.", 400);
     }
 
-    await removeStoredProject(folder);
-    stopCodeAgentsIn(folder);
+    await updateStoredProjects((projects) => {
+      const next = projects.filter((stored) => stored.path !== folder);
+
+      if (next.length === projects.length) {
+        throw new NakamaApiError("That project is not in the list.", 404);
+      }
+
+      return next;
+    });
 
     return new Response(null, { status: 204 });
   });
@@ -510,11 +620,11 @@ export function registerGithubRepositoryRoutes(app: HonoApp): void {
       throw new NakamaApiError("Paste a GitHub repository URL.", 400);
     }
 
-    await mkdir(path.join(homeDir(), PROJECTS_DIR_NAME), { recursive: true });
-
-    const projectsDir = await realpath(path.join(homeDir(), PROJECTS_DIR_NAME));
+    const projectsDir = path.join(homeDir(), PROJECTS_DIR_NAME);
     const target = path.join(projectsDir, name);
     const project = { name, path: target };
+
+    await mkdir(projectsDir, { recursive: true });
 
     // Making the folder first claims it, so a failed clone only removes our own.
     try {

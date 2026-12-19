@@ -4,7 +4,6 @@ import {
   type CodePullRequestsResponse,
   NakamaApiError,
 } from "@nakama/core";
-import { readStoredProjects } from "../../services/code-projects";
 import { requireActiveOrgIdFromContext } from "../org-guards";
 import { json } from "../shared";
 import type { HonoApp } from "../types";
@@ -12,6 +11,7 @@ import {
   findGh,
   parseGhJson,
   readRemoteRepository,
+  readStoredProjects,
   runGh,
 } from "./github-repositories";
 

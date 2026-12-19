@@ -701,24 +701,6 @@ export interface CodeTerminalsResponse {
   terminals: CodeTerminal[];
 }
 
-/**
- * The coding agent a Code chat runs on, fixed when the chat starts. The server
- * resolves how to launch it; a request never names a command or a path.
- */
-export interface CodeAgentSelection {
-  agent: CodingAgentId;
-  /** An effort the model offers. Unset when the model has none to pick. */
-  effort?: string;
-  /** One of the models enabled for the agent in AI providers. */
-  modelId: string;
-}
-
-/** A native model or a coding agent, never both. */
-export type CreateCodeSessionRequest = { projectPath: string } & (
-  | { codingAgent: CodeAgentSelection; model?: never }
-  | { codingAgent?: never; model?: string }
-);
-
 export interface CreateCodeSessionResponse {
   /** The profile the chat runs on: the chat page's route needs it. */
   profileId: string;
@@ -1796,13 +1778,8 @@ export interface ChatContextUsage {
 
 export interface SessionMessagesResponse {
   channel: AgentChannel;
-  /** A Code chat's coding agent. Null or absent: the chat runs a native model. */
-  codingAgent?: CodeAgentSelection | null;
-  /**
-   * The chat has history that the agent has lost. Covers both an absent agent
-   * and the first turn after a restart.
-   */
-  codingAgentContextReset?: boolean;
+  /** Set when a Code chat runs on a coding agent: its model list comes from the agent. */
+  codingAgent?: CodingAgentId | null;
   contextUsage?: ChatContextUsage | null;
   messageMeta: SessionMessageMeta[];
   messages: ChatMessage[];

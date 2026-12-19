@@ -1,7 +1,7 @@
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
-import { isSecretEnvKey, isToolHiddenEnvKey } from "@nakama/core";
+import { isSecretEnvKey } from "@nakama/core";
 
 export interface AcpAgentLaunch {
   args: string[];
@@ -17,8 +17,7 @@ export interface AcpAgentProcess {
   connection: acp.ClientContext;
   /** Resolves when the agent process exits, for any reason. */
   exited: Promise<void>;
-  /** Asks the agent to stop, then forces it after STOP_TIMEOUT_MS. */
-  kill(): Promise<boolean>;
+  kill(): void;
 }
 
 const STDERR_TAIL_CHARS = 2000;
@@ -29,17 +28,12 @@ const STOP_TIMEOUT_MS = 2000;
 /** How long a new agent gets to answer `initialize`. */
 const INITIALIZE_TIMEOUT_MS = 60_000;
 
-// Nakama's own credentials are cut, as for bash. The agent logs in with its
-// vendor's key (ANTHROPIC_API_KEY, OPENAI_API_KEY), so those stay: outside
-// NAKAMA_, isSecretEnvKey holds only key-shaped names.
+// The agent logs in with its own keys (ANTHROPIC_API_KEY, OPENAI_API_KEY), so only
+// Nakama's own secrets are cut, not every key-shaped variable.
 export function agentEnv(): NodeJS.ProcessEnv {
   return Object.fromEntries(
     Object.entries(process.env).filter(
-      ([key]) =>
-        !(
-          isToolHiddenEnvKey(key) &&
-          (key.startsWith("NAKAMA_") || !isSecretEnvKey(key))
-        )
+      ([key]) => !(key.startsWith("NAKAMA_") && isSecretEnvKey(key))
     )
   );
 }
@@ -47,20 +41,17 @@ export function agentEnv(): NodeJS.ProcessEnv {
 /**
  * Starts an ACP agent as a child process that speaks JSON-RPC over stdio, then
  * runs `initialize`. Nakama never gives the agent file or terminal access:
- * the agent works in its own cwd, and Nakama tools arrive over MCP. An abort
- * before `initialize` answers stops the agent and rejects.
+ * the agent works in its own cwd, and Nakama tools arrive over MCP.
  */
 export async function startAcpAgentProcess(
   launch: AcpAgentLaunch,
-  app: acp.ClientApp,
-  signal?: AbortSignal
+  app: acp.ClientApp
 ): Promise<AcpAgentProcess> {
   const child: ChildProcessWithoutNullStreams = spawn(
     launch.command,
     launch.args,
     {
       cwd: launch.cwd,
-      detached: process.platform !== "win32",
       env: { ...agentEnv(), ...launch.env },
       shell: launch.shell ?? false,
       stdio: ["pipe", "pipe", "pipe"],
@@ -69,14 +60,7 @@ export async function startAcpAgentProcess(
   );
 
   const exited = new Promise<void>((resolve) => {
-    child.once("exit", () => {
-      // The CLI may exit before a command it started.
-      if (process.platform !== "win32") {
-        killAgent(child, "SIGKILL");
-      }
-
-      resolve();
-    });
+    child.once("exit", () => resolve());
     child.once("error", () => resolve());
   });
 
@@ -106,7 +90,6 @@ export async function startAcpAgentProcess(
   const connection = app.connect(stream).agent;
 
   let initializeTimer: ReturnType<typeof setTimeout> | undefined;
-  let onAbort: (() => void) | undefined;
 
   try {
     // An agent that never answers, such as one waiting on a login prompt,
@@ -130,21 +113,12 @@ export async function startAcpAgentProcess(
           INITIALIZE_TIMEOUT_MS
         );
       }),
-      new Promise<never>((_, reject) => {
-        onAbort = () => reject(new Error("The agent was stopped."));
-
-        if (signal?.aborted) {
-          onAbort();
-        }
-
-        signal?.addEventListener("abort", onAbort, { once: true });
-      }),
     ]);
   } catch (error) {
     killAgent(child);
 
     if (!(await settlesWithin(closed, STOP_TIMEOUT_MS))) {
-      killAgent(child, "SIGKILL");
+      child.kill("SIGKILL");
       await settlesWithin(closed, STOP_TIMEOUT_MS);
     }
 
@@ -154,34 +128,18 @@ export async function startAcpAgentProcess(
     );
   } finally {
     clearTimeout(initializeTimer);
-
-    if (onAbort) {
-      signal?.removeEventListener("abort", onAbort);
-    }
   }
 
   // The tail is only for start errors. Keep draining stderr, stop keeping it.
   child.stderr.off("data", keepStderrTail);
   child.stderr.resume();
 
-  let stopping: Promise<boolean> | undefined;
-
-  const stop = async () => {
-    killAgent(child);
-
-    if (await settlesWithin(exited, STOP_TIMEOUT_MS)) {
-      return true;
-    }
-
-    killAgent(child, "SIGKILL");
-
-    return settlesWithin(exited, STOP_TIMEOUT_MS);
-  };
-
   return {
     connection,
     exited,
-    kill: () => (stopping ??= stop()),
+    kill: () => {
+      killAgent(child);
+    },
   };
 }
 
@@ -206,15 +164,8 @@ export async function settlesWithin(
  * On Windows the child can be `cmd.exe` (a `.cmd` shim) or a launcher, and
  * `kill()` stops only that process. taskkill /T stops the whole tree.
  */
-function killAgent(
-  child: ChildProcessWithoutNullStreams,
-  signal: "SIGTERM" | "SIGKILL" = "SIGTERM"
-): void {
-  if (!child.pid || child.pid <= 1) {
-    return;
-  }
-
-  if (process.platform === "win32") {
+function killAgent(child: ChildProcessWithoutNullStreams): void {
+  if (process.platform === "win32" && child.pid !== undefined) {
     spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
       stdio: "ignore",
       windowsHide: true,
@@ -223,13 +174,5 @@ function killAgent(
     return;
   }
 
-  // A detached POSIX child leads its own process group.
-  try {
-    process.kill(-child.pid, signal);
-  } catch {
-    // The group may have exited already.
-    if (child.exitCode === null && child.signalCode === null) {
-      child.kill(signal);
-    }
-  }
+  child.kill();
 }

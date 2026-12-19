@@ -154,33 +154,6 @@ describe("AgentService OpenCode Go session routing", () => {
       expect(
         seenSessions.every((session) => session === `ses_${sessionId}`)
       ).toBe(true);
-
-      const source = await db.getSession(sessionId);
-
-      if (!source) {
-        throw new Error("Missing session");
-      }
-
-      await db.upsertSession({
-        ...source,
-        id: "coding",
-        channel: "code",
-        codingAgent: { agent: "codex", modelId: "x" },
-        title: null,
-      });
-      await db.replaceMessagesForSession(
-        "coding",
-        (await db.listMessagesForSession(sessionId)).map((row) => ({
-          ...row,
-          id: "coding-" + row.id,
-          sessionId: "coding",
-        }))
-      );
-
-      seenSessions.length = 0;
-      await titleService.generateSessionTitle("coding");
-      expect(seenSessions).toEqual([]);
-      expect((await db.getSession("coding"))?.title).toBeNull();
     } finally {
       globalThis.fetch = originalFetch;
     }

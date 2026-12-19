@@ -51,6 +51,7 @@ export function inheritFrom(
 ): InheritedFields {
   return {
     channel: parent.channel,
+    // A branch goes on with the same coding agent; a child chat runs on Nakama.
     codingAgent: kind === "branch" ? (parent.codingAgent ?? null) : null,
     codingWorkspaceRoot: parent.codingWorkspaceRoot ?? null,
     model: kind === "branch" ? parent.model : null,

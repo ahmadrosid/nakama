@@ -1,5 +1,4 @@
 import type {
-  CodeAgentSelection,
   CodeProjectResponse,
   CodeProjectsResponse,
   CodePullRequestAction,
@@ -13,8 +12,8 @@ import type {
   CodeSessionDiffResponse,
   CodeTerminal,
   CodeTerminalsResponse,
+  CodingAgentId,
   CodingAgentUsageResponse,
-  CreateCodeSessionRequest,
   CreateCodeSessionResponse,
   GithubAccountResponse,
   GithubRepositoriesResponse,
@@ -169,22 +168,14 @@ export class CodeClient extends NakamaClientCore {
     });
   }
 
-  /**
-   * Runs the chat on a Nakama model or on a coding agent, never both. With
-   * neither, it runs on the profile's model.
-   */
   async createCodeSession(
     projectPath: string,
-    selection?: string | CodeAgentSelection
+    model?: string,
+    /** Runs the chat on a coding agent with this model. Not with `model`. */
+    codingAgent?: { agent: CodingAgentId; modelId: string }
   ): Promise<CreateCodeSessionResponse> {
-    const body: CreateCodeSessionRequest =
-      // oxlint-disable-next-line anti-slop/no-runtime-typeof -- The typed client accepts a native model ID or a coding agent selection.
-      typeof selection === "object"
-        ? { projectPath, codingAgent: selection }
-        : { projectPath, model: selection };
-
     return this.request<CreateCodeSessionResponse>("/v1/code/sessions", {
-      body: JSON.stringify(body),
+      body: JSON.stringify({ codingAgent, model, projectPath }),
       method: "POST",
     });
   }

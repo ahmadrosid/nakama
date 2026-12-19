@@ -1,7 +1,6 @@
 import type {
   ChatUsage,
   CheckProviderResponse,
-  CodeAgentSelection,
   ProviderModelOption,
   SkillSummary,
 } from "@nakama/core/contract";
@@ -91,7 +90,6 @@ import { ChatSkillPicker } from "@/components/chat/chat-skill-picker";
 import { ChatSkillTokenOverlay } from "@/components/chat/chat-skill-token-overlay";
 import { ImageAttachmentPreview } from "@/components/chat/image-attachment-preview";
 import { TextAttachmentPreview } from "@/components/chat/text-attachment-preview";
-import { CodeAgentModelLabel } from "@/components/code-model-picker";
 import { ModelLogo } from "@/components/coding-agent-logos";
 import { useAuth } from "@/context/use-auth";
 import { useOptionalChatAttachmentPanel } from "@/context/use-chat-attachment-panel";
@@ -195,7 +193,6 @@ interface ChatComposerMinimalProps extends ChatComposerBaseProps {
 
 interface ChatComposerFullProps extends ChatComposerBaseProps {
   availableSkills?: SkillSummary[];
-  codingAgent?: CodeAgentSelection | null;
   contextUsage?: ChatContextUsage | null;
   currentModelSelection: string | null;
   headerNotice?: ReactNode;
@@ -1869,14 +1866,7 @@ function ChatComposerFullFooter({
       >
         <ChatAttachmentButton disabled={disabled} />
 
-        {props.codingAgent ? (
-          <span
-            className="flex h-7 min-w-0 items-center gap-1.5 px-2 font-medium text-[13px] text-foreground"
-            title="Start a new session to change the agent, model or effort."
-          >
-            <CodeAgentModelLabel selection={props.codingAgent} />
-          </span>
-        ) : props.providerConfigured ? (
+        {props.providerConfigured ? (
           <ChatModelPicker busy={busy} disabled={disabled} props={props} />
         ) : (
           <span className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-amber-500/10 px-3 font-medium text-amber-800 text-sm dark:text-amber-200">
