@@ -135,11 +135,6 @@ const AgentGroupChatPage = lazyPage(
   "AgentGroupChatPage"
 );
 
-const GoogleMeetPage = lazyPage(
-  () => import("@/pages/GoogleMeetPage"),
-  "GoogleMeetPage"
-);
-
 const PluginPage = lazyPage(() => import("@/pages/PluginPage"), "PluginPage");
 
 const PluginsPage = lazyPage(
@@ -311,10 +306,6 @@ function AppShell() {
                     />
                   </Route>
                   <Route
-                    element={<GoogleMeetPage />}
-                    path={PAGE_PATHS["google-meet"]}
-                  />
-                  <Route
                     element={<AgentGroupsPage />}
                     path={PAGE_PATHS.groups}
                   />
@@ -325,12 +316,6 @@ function AppShell() {
                   <Route
                     element={<AgentGroupChatPage />}
                     path={`${PAGE_PATHS.groups}/:groupId/:sessionId`}
-                  />
-                  <Route
-                    element={
-                      <Navigate replace to={PAGE_PATHS["google-meet"]} />
-                    }
-                    path="/plugins/google-meet"
                   />
                   <Route element={<PluginPage />} path="/plugins/:pluginId" />
                   <Route element={<ProfilesPage />} path="/profiles" />

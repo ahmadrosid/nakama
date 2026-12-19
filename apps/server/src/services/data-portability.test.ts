@@ -36,7 +36,6 @@ import {
   retireAppUserData,
   SETUP_IMPORT_LIMITS,
 } from "./data-portability";
-import { MeetingStore } from "./google-meet/store";
 import { ManagedSecrets } from "./managed-secrets";
 import { writeBackup } from "./scheduled-backup";
 
@@ -816,36 +815,6 @@ describe("Nakama data portability", () => {
     }
   });
 
-  test("built-in Meet snapshots round-trip saved transcripts while excluding temporary audio", async () => {
-    const directory = join(rootDir, "orgs", "a", "meet");
-    const store = new MeetingStore(directory, "a");
-    const meeting = store.importFile("notes.md", "Saved meeting", "alice");
-    store.close();
-    await mkdir(join(directory, "audio"), { recursive: true });
-    await writeFile(join(directory, "audio", "temporary.wav"), "audio");
-
-    const exported = await createNakamaDataExport({
-      databasePath: null,
-      rootDir,
-    });
-
-    const files = Object.keys(fflate.unzipSync(exported.data));
-    expect(files).toContain("orgs/a/meet/meetings.sqlite");
-    expect(files.some((path) => path.includes("audio/"))).toBe(false);
-    await restoreNakamaDataImport(exported.data, { confirm: true, rootDir });
-    const restored = new MeetingStore(directory, "a");
-
-    try {
-      expect(
-        restored
-          .transcript(meeting.id, 0)
-          .map((segment) => segment.text)
-          .join("")
-      ).toBe("Saved meeting");
-    } finally {
-      restored.close();
-    }
-  });
   test("round-trips a backup at the restore entry-byte limit", async () => {
     const filePath = join(rootDir, "at-budget.bin");
     await writeFile(filePath, Buffer.alloc(MAX_IMPORT_ENTRY_BYTES));
@@ -1120,12 +1089,10 @@ describe("Nakama data portability", () => {
     () => {
       test.each([
         "orgs/o1/plugins/p/db/data.sqlite",
-        "orgs/o1/meet/meetings.sqlite",
         "data/sqlite/nakama.sqlite",
       ])("names %s when the server cannot open it", async (blocked) => {
         for (const path of [
           "orgs/o1/plugins/p/db/data.sqlite",
-          "orgs/o1/meet/meetings.sqlite",
           "data/sqlite/nakama.sqlite",
         ]) {
           await mkdir(dirname(join(rootDir, path)), { recursive: true });

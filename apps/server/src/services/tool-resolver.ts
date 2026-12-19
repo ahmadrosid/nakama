@@ -30,7 +30,6 @@ import { actorMayInvoke, PluginHostError } from "./plugin-service";
 const BROWSER_TOOLS = createBrowserTools();
 
 export type ServerToolOverrides = {
-  googleMeet?: ToolDefinition[];
   generateImage?: ToolDefinition | null;
   generateVideo?: ToolDefinition | null;
   saveArtifact?: ToolDefinition | null;
@@ -106,11 +105,7 @@ export async function resolveToolsFromStorage(
   options: ResolveStoredToolsOptions = {}
 ): Promise<ToolDefinition[]> {
   const builtinMap = new Map(
-    [
-      ...builtinTools,
-      ...builtinOverrides,
-      ...(options.serverTools?.googleMeet ?? []),
-    ].map((tool) => [tool.name, tool])
+    [...builtinTools, ...builtinOverrides].map((tool) => [tool.name, tool])
   );
 
   const serverTools = buildServerTools(options.serverTools);

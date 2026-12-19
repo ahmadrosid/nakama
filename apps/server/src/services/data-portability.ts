@@ -2411,7 +2411,6 @@ function skipRelativePathReason(
 
   if (
     first === NAKAMA_EXPORT_MANIFEST ||
-    (parts[0] === "orgs" && parts[2] === "meet" && parts[3] === "audio") ||
     first.startsWith(RESTORE_PREFIX) ||
     first.startsWith(BACKUP_PREFIX) ||
     first.startsWith(EXPORT_PREFIX) ||
@@ -2473,16 +2472,6 @@ async function snapshotOrgPluginDatabases(
   for (const org of await readDirentsIfPresent(rootDir, orgsDir)) {
     if (!org.isDirectory()) {
       continue;
-    }
-
-    const meetDirectory = join(orgsDir, org.name, "meet");
-    const meetDatabase = join(meetDirectory, "meetings.sqlite");
-
-    if (await pathExists(meetDatabase)) {
-      const relativePath = toZipPath(relative(rootDir, meetDatabase));
-      const target = join(snapshotParent, relativePath);
-      await snapshotDatabaseInto(rootDir, meetDatabase, target);
-      snapshots.set(relativePath, target);
     }
 
     const pluginsDir = join(orgsDir, org.name, "plugins");
