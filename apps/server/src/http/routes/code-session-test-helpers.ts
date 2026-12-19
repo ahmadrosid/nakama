@@ -6,6 +6,7 @@ import path from "node:path";
 import {
   type GenerateChatInput,
   getProfileSoulDir,
+  type SendMessageRequest,
   type ToolCall,
 } from "@nakama/core";
 import { createInMemoryDatabaseAdapter } from "@nakama/db";
@@ -168,7 +169,12 @@ export async function createScenario({ platformAdmin = false } = {}) {
   const call = (
     route: string,
     method = "GET",
-    body?: Record<string, string | number | boolean | Record<string, string>>
+    body?:
+      | Record<string, string | number | boolean | Record<string, string>>
+      | Pick<
+          SendMessageRequest,
+          "message" | "planQuestionnaireReply" | "approvePlanRevision"
+        >
   ) =>
     app.fetch(
       new Request(`${BASE}${route}`, {

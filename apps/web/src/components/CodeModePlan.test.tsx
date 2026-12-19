@@ -117,7 +117,7 @@ test("a written plan opens the panel; a loaded plan does not", async () => {
   expect(textarea.value).toBe("1. First");
 });
 
-test("a new agent plan keeps the edit and warns that Save replaces it", async () => {
+test("a new agent plan keeps the edit and disables a stale save", async () => {
   const { container, onSave, render } = await mount();
 
   await render(null);
@@ -130,6 +130,7 @@ test("a new agent plan keeps the edit and warns that Save replaces it", async ()
   await render("1. Second", 2);
   expect(editor(container)?.value).toBe("1. Mine");
   expect(container.querySelector('[role="alert"]')).not.toBeNull();
+  expect(button(container, "Save plan")?.disabled).toBe(true);
   expect(onSave).not.toHaveBeenCalled();
 });
 

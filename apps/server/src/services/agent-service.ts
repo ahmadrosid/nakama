@@ -177,6 +177,7 @@ import {
   findProviderInstance,
   getActiveProviderInstance,
   getProfileSoulDir,
+  getSessionPlanSteps,
   getSoulStatus,
   initSoulDirectory,
   isEmailConfigComplete,
@@ -232,6 +233,7 @@ import {
   resolveCloudflareAccountInput,
   resolveDiscordApplicationId,
   resolveOllamaHostMode,
+  type SessionPlanAction,
   sanitizeCodingAgentModelEfforts,
   saveCodingAgentProvider,
   saveDiscordConfig,
@@ -254,7 +256,10 @@ import {
   writeArtifactFile,
   writeSoulFile,
 } from "@nakama/core";
-import { findAgentQuestionnaireAnswers } from "@nakama/core/agent-questionnaire";
+import {
+  findAgentQuestionnaireAnswers,
+  formatAgentQuestionnaireAnswersMessage,
+} from "@nakama/core/agent-questionnaire";
 import { isDocxFile, isLegacyDocFile } from "@nakama/core/artifact-mime";
 import {
   type ChannelConfigScope,
@@ -504,10 +509,10 @@ export interface CreateSessionOptions {
 type SessionRunSettings = Pick<StoredSessionRecord, "model" | "thinkingEffort">;
 
 const QUESTIONNAIRE_ANSWERS_CONTEXT =
-  "The user's message answers the questions you asked with ask_user_question. Continue the task with these answers and write a reply.";
+  "The user answered questions from ask_user_question. Continue using those answers. A skipped blocking question still needs an answer.";
 
 const PLAN_MODE_CONTEXT =
-  "Plan mode is on. Do not change files or run commands: only read_file, search_files and write_plan run. Read what the task needs, then write the whole plan with write_plan. Then tell the user in one or two lines that the plan is ready for review, and stop.";
+  "Plan mode is on. Read the project instructions and relevant code with read_file and search_files. Use ask_user_question for decisions that change the work. Set blocking to false only for optional questions, and state assumptions for skipped optional questions. When ready, use write_plan for the full plan with a goal, numbered steps, affected files, and checks. Stop after presenting it.";
 
 /** sub_agent chats one parent may start; the cap proposed on #2036. */
 const MAX_CHILD_SESSIONS = 5;
@@ -624,6 +629,7 @@ export class AgentService {
   private automationTools: ToolDefinition[] = [];
   private automationRunHistoryTools: ToolDefinition[] = [];
   private questionTools: ToolDefinition[] = [];
+  private readonly planQuestionTools: ToolDefinition[];
   private todoTools: ToolDefinition[] = [];
   channelWorkers?: WorkerManagerService;
 
@@ -659,6 +665,237 @@ export class AgentService {
       ]),
   });
   readonly turns = new TurnRunner({
+    claimApprovedBuild: async (sessionId, promptId) => {
+      const state = await this.db.getSessionPlanReview(sessionId);
+
+      if (
+        !state ||
+        state.mode !== "build" ||
+        state.buildDispatched ||
+        state.approvedPromptId !== promptId ||
+        !(await this.db.updateSessionPlanReview(sessionId, state, {
+          ...state,
+          buildDispatched: true,
+        }))
+      ) {
+        throw new NakamaApiError(
+          "The approved Build already started or changed.",
+          409
+        );
+      }
+    },
+    completePlanTurn: async (sessionId) => {
+      const state = await this.db.getSessionPlanReview(sessionId);
+
+      const plan = await this.db.getSessionPlan(sessionId);
+
+      if (
+        state?.mode === "plan" &&
+        !(await this.agentQuestionnaireState.get(sessionId)) &&
+        plan &&
+        getSessionPlanSteps(plan).length > 0
+      ) {
+        await this.db.updateSessionPlanReview(sessionId, state, {
+          ...state,
+          ready: true,
+        });
+      }
+    },
+    preparePlanTurn: async (record, input, approval) => {
+      const state =
+        record.channel === "code"
+          ? await this.db.getSessionPlanReview(record.id)
+          : null;
+
+      if (
+        record.channel !== "code" ||
+        record.codingAgent ||
+        !record.codingWorkspaceRoot
+      ) {
+        if (state?.mode === "plan" || input.planMode || approval) {
+          throw new NakamaApiError(
+            "Plan mode requires a native Code chat.",
+            400
+          );
+        }
+
+        return input;
+      }
+
+      if (!state) {
+        throw new NakamaApiError("Session not found.", 404);
+      }
+
+      if (approval) {
+        if (
+          state.mode === "build" &&
+          !state.buildDispatched &&
+          state.approvedPromptId &&
+          state.approvedBy === approval.userId &&
+          state.revision === approval.revision
+        ) {
+          return {
+            message: "Implement the approved plan, then verify the result.",
+            promptId: state.approvedPromptId,
+          };
+        }
+
+        if (
+          state.mode !== "plan" ||
+          !state.ready ||
+          state.revision !== approval.revision ||
+          (await this.agentQuestionnaireState.get(record.id))
+        ) {
+          throw new NakamaApiError(
+            "The plan is no longer ready for approval.",
+            409
+          );
+        }
+
+        const plan = await this.db.getSessionPlan(record.id);
+        const promptId = nanoid();
+
+        if (
+          !(
+            plan &&
+            (await this.db.updateSessionPlanReview(record.id, state, {
+              ...state,
+              approvedBy: approval.userId,
+              approvedPromptId: promptId,
+              buildDispatched: false,
+              mode: "build",
+              ready: false,
+            }))
+          )
+        ) {
+          throw new NakamaApiError("The plan changed. Review it again.", 409);
+        }
+
+        return {
+          message: "Implement the approved plan, then verify the result.",
+          promptId,
+        };
+      }
+
+      if (state.approvedPromptId && !state.buildDispatched) {
+        throw new NakamaApiError(
+          "Resume the reserved Build before sending another message.",
+          409
+        );
+      }
+
+      if (input.planMode || state.mode === "plan") {
+        if (
+          !(await this.db.updateSessionPlanReview(record.id, state, {
+            ...state,
+            approvedPromptId: null,
+            approvedBy: null,
+            buildDispatched: false,
+            mode: "plan",
+            ready: false,
+          }))
+        ) {
+          throw new NakamaApiError("The plan changed. Try again.", 409);
+        }
+
+        const question = await this.agentQuestionnaireState.get(record.id);
+        const reply = input.planQuestionnaireReply;
+
+        if (reply && (!question || reply.id !== question.id)) {
+          throw new NakamaApiError(
+            "These questions changed. Reload them before answering.",
+            409
+          );
+        }
+
+        if (!(question && reply)) {
+          return { ...input, planMode: true };
+        }
+
+        const submitted = reply.answers;
+
+        if (!submitted) {
+          if (
+            question.questions.length === 1 &&
+            input.message.trim() &&
+            (question.questions[0]?.allowCustomAnswer ||
+              question.questions[0]?.choices.some(
+                (choice) => choice.label === input.message.trim()
+              ))
+          ) {
+            await this.agentQuestionnaireState.clear(record.id);
+          }
+
+          return { ...input, planMode: true };
+        }
+
+        const byId = new Map(
+          submitted.map((answer) => [answer.questionId, answer])
+        );
+
+        if (
+          byId.size !== submitted.length ||
+          submitted.some(
+            (answer) =>
+              !question.questions.some((item) => item.id === answer.questionId)
+          )
+        ) {
+          throw new NakamaApiError(
+            "These answers do not match the saved questions.",
+            400
+          );
+        }
+
+        const unanswered = [];
+        const answers = [];
+
+        for (const item of question.questions) {
+          const answer = byId.get(item.id);
+
+          const choice = item.choices.find((entry) =>
+            answer?.choiceId
+              ? entry.id === answer.choiceId
+              : entry.label === answer?.answer
+          );
+
+          if (
+            (answer?.choiceId && !choice) ||
+            (answer?.answer && !choice && !item.allowCustomAnswer)
+          ) {
+            throw new NakamaApiError("Choose an available answer.", 400);
+          }
+
+          const text = choice?.label ?? answer?.answer;
+
+          if (!text && item.blocking !== false) {
+            unanswered.push(item);
+          }
+
+          answers.push({
+            answer: text?.replace(/\s*[\r\n]+\s*/g, " ") || "Skipped",
+            prompt: item.prompt.replace(/\s*[\r\n]+\s*/g, " "),
+            questionId: item.id,
+          });
+        }
+
+        if (unanswered.length > 0) {
+          await this.agentQuestionnaireState.write(record.id, {
+            ...question,
+            questions: unanswered,
+          });
+        } else {
+          await this.agentQuestionnaireState.clear(record.id);
+        }
+
+        return {
+          ...input,
+          message: formatAgentQuestionnaireAnswersMessage(answers),
+          planMode: true,
+        };
+      }
+
+      return input;
+    },
     loadRecord: (sessionId, orgId) =>
       this.getSessionRecordForOrg(sessionId, orgId),
     prepare: (record, orgId) => this.prepareTurn(record, orgId),
@@ -715,6 +952,10 @@ export class AgentService {
     this.todoTools = createTodoTools(this.agentTodoState);
     this.agentPlanState = new AgentPlanState(db);
     this.writePlanTool = createWritePlanTool(this.agentPlanState);
+    this.planQuestionTools = createAskUserQuestionTools(
+      this.agentQuestionnaireState,
+      true
+    );
     this.superNakamaTools = createSuperNakamaTools(
       this.profileService,
       this.superNakamaSessionState,
@@ -3496,6 +3737,96 @@ export class AgentService {
     return this.agentQuestionnaireState.get(sessionId);
   }
 
+  async enterSessionPlanMode(
+    sessionId: string,
+    orgId: string,
+    action: SessionPlanAction = { action: "enter" }
+  ) {
+    if (!sessionTurnRegistry.beginTurn(sessionId).started) {
+      throw new NakamaApiError("A response is already in progress.", 409);
+    }
+
+    try {
+      const state = await this.getSessionPlanReview(sessionId, orgId);
+
+      if (!state) {
+        throw new NakamaApiError("Plan mode requires a native Code chat.", 400);
+      }
+
+      if (action.action === "enter" && state.mode === "plan") {
+        return state;
+      }
+
+      if (
+        action.action !== "enter" &&
+        (state.mode !== "plan" || state.revision !== action.revision)
+      ) {
+        throw new NakamaApiError("The plan changed. Review it again.", 409);
+      }
+
+      if (action.action === "review") {
+        const plan = await this.db.getSessionPlan(sessionId);
+
+        if (
+          !plan ||
+          getSessionPlanSteps(plan).length === 0 ||
+          (await this.agentQuestionnaireState.get(sessionId))
+        ) {
+          throw new NakamaApiError(
+            "Finish the plan and answer the pending questions before review.",
+            409
+          );
+        }
+      }
+
+      const cancel = action.action === "cancel";
+
+      const next = {
+        ...state,
+        approvedPromptId: null,
+        approvedBy: null,
+        buildDispatched: false,
+        mode: "plan" as const,
+        ready: action.action === "review",
+        revision: cancel ? state.revision + 1 : state.revision,
+      };
+
+      if (
+        !(await this.db.updateSessionPlanReview(
+          sessionId,
+          state,
+          next,
+          cancel ? null : undefined
+        ))
+      ) {
+        throw new NakamaApiError("The plan changed. Try again.", 409);
+      }
+
+      if (cancel) {
+        this.agentPlanState.clearSession(sessionId);
+        await this.agentQuestionnaireState.clear(sessionId);
+      }
+
+      return next;
+    } finally {
+      sessionTurnRegistry.cancelTurn(sessionId);
+    }
+  }
+
+  async getSessionPlanReview(sessionId: string, orgId: string) {
+    const record = await this.getSessionRecordForOrg(sessionId, orgId);
+
+    if (
+      record?.channel !== "code" ||
+      record.codingAgent ||
+      !record.codingWorkspaceRoot
+    ) {
+      return;
+    }
+
+    return (await this.db.getSessionPlanReview(sessionId)) ?? undefined;
+  }
+
   /** Null when the session is missing or not a Code chat. */
   async getSessionPlan(
     sessionId: string,
@@ -3514,15 +3845,51 @@ export class AgentService {
   async saveSessionPlan(
     sessionId: string,
     orgId: string,
-    plan: string
+    plan: string,
+    revision: number | undefined
   ): Promise<boolean> {
     const record = await this.getSessionRecordForOrg(sessionId, orgId);
 
-    if (record?.channel !== "code") {
+    if (record?.channel !== "code" || record.codingAgent) {
       return false;
     }
 
-    return (await this.agentPlanState.write(sessionId, plan)) !== null;
+    if (!sessionTurnRegistry.beginTurn(sessionId).started) {
+      throw new NakamaApiError("A response is already in progress.", 409);
+    }
+
+    try {
+      const state = await this.db.getSessionPlanReview(sessionId);
+
+      if (!state || state.mode !== "plan" || revision !== state.revision) {
+        throw new NakamaApiError("The plan changed. Review it again.", 409);
+      }
+
+      const ready =
+        getSessionPlanSteps(plan).length > 0 &&
+        !(await this.agentQuestionnaireState.get(sessionId));
+
+      if (
+        !(await this.db.updateSessionPlanReview(
+          sessionId,
+          state,
+          {
+            ...state,
+            ready,
+            revision: state.revision + 1,
+          },
+          plan
+        ))
+      ) {
+        throw new NakamaApiError("The plan changed. Review it again.", 409);
+      }
+
+      this.agentPlanState.clearSession(sessionId);
+
+      return true;
+    } finally {
+      sessionTurnRegistry.cancelTurn(sessionId);
+    }
   }
 
   async getSessionMessages(
@@ -3661,6 +4028,10 @@ export class AgentService {
     };
 
     await this.db.upsertSession(branchRecord);
+
+    if ((await this.getSessionPlanReview(sessionId, orgId))?.mode === "plan") {
+      await this.enterSessionPlanMode(nextSessionId, orgId);
+    }
 
     await copySessionHistoryArchive(this.db, orgId, sessionId, nextSessionId);
     await this.db.replaceMessagesForSession(
@@ -4111,6 +4482,24 @@ export class AgentService {
     await deleteSessionHistoryArchive(orgId, sessionId);
     await this.db.deleteMessagesForSession(sessionId);
     await this.agentQuestionnaireState.clear(sessionId);
+    const plan = await this.getSessionPlanReview(sessionId, orgId);
+
+    if (plan) {
+      await this.db.updateSessionPlanReview(
+        sessionId,
+        plan,
+        {
+          ...plan,
+          approvedPromptId: null,
+          approvedBy: null,
+          buildDispatched: false,
+          ready: false,
+          revision: plan.revision + 1,
+        },
+        null
+      );
+      this.agentPlanState.clearSession(sessionId);
+    }
 
     return true;
   }
@@ -7739,11 +8128,13 @@ export class AgentService {
     let planModeTools: Set<ToolDefinition> | undefined;
 
     if (channel === "code" && !profile.acpAgent) {
-      tools = [...tools, this.writePlanTool];
+      tools = [...tools, ...this.planQuestionTools, this.writePlanTool];
       planModeTools = new Set(
         tools.filter(
           (tool) =>
-            tool === this.writePlanTool || READ_ONLY_TOOL_NAMES.has(tool.name)
+            tool === this.writePlanTool ||
+            this.planQuestionTools.includes(tool) ||
+            READ_ONLY_TOOL_NAMES.has(tool.name)
         )
       );
     }
@@ -8200,7 +8591,10 @@ export class AgentService {
     const persistedSession = wrapPersistedSession(sessionId, session, this.db, {
       onBeginTurn: (id) => {
         this.superNakamaSessionState.beginTurn(id);
-        void this.agentQuestionnaireState.clear(id);
+
+        if (channel !== "code" || profile.acpAgent) {
+          void this.agentQuestionnaireState.clear(id);
+        }
       },
     });
 

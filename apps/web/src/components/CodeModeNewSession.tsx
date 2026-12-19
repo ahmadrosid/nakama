@@ -362,6 +362,7 @@ export function CodeModeNewSession() {
   const queryClient = useQueryClient();
   const { options: modelOptions, profileModel } = useModelOptions();
   const [pickedModel, setPickedModel] = useState<string | null>(null);
+  const [planMode, setPlanMode] = useState(false);
 
   // The pick, while it is still configured. With none, the session runs on
   // the profile's model, as an agent chat does, so none is sent.
@@ -383,7 +384,8 @@ export function CodeModeNewSession() {
       const session = await client.createCodeSession(
         projectPath,
         codingAgent ? undefined : (sessionModel ?? undefined),
-        codingAgent ?? undefined
+        codingAgent ?? undefined,
+        ...(planMode && !codingAgent ? ([true] as const) : [])
       );
 
       return { projectPath, session };
@@ -459,6 +461,17 @@ export function CodeModeNewSession() {
               options={modelOptions}
               value={model ?? profileModel}
             />
+            {codingAgentChoice(model) ? null : (
+              <button
+                aria-pressed={planMode}
+                className={COMPOSER_PICKER_CLASS}
+                disabled={start.isPending}
+                onClick={() => setPlanMode(!planMode)}
+                type="button"
+              >
+                {planMode ? "Plan" : "Build"}
+              </button>
+            )}
             <PermissionPicker />
             <button
               aria-label="Start session"

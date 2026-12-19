@@ -1285,6 +1285,9 @@ export interface DatabaseAdapter {
   ): Promise<StoredRegressionCaseRunRecord | null>;
   getSession(id: string): Promise<StoredSessionRecord | null>;
   getSessionPlan(sessionId: string): Promise<string | null>;
+  getSessionPlanReview(
+    sessionId: string
+  ): Promise<import("@nakama/core").SessionPlanReview | null>;
   getSessionQuestionnaire(
     sessionId: string
   ): Promise<AgentQuestionnaire | null>;
@@ -1810,6 +1813,12 @@ export interface DatabaseAdapter {
   updateSessionPinned(sessionId: string, pinned: boolean): Promise<boolean>;
   /** False when no session row was updated. */
   updateSessionPlan(sessionId: string, plan: string | null): Promise<boolean>;
+  updateSessionPlanReview(
+    sessionId: string,
+    expected: import("@nakama/core").SessionPlanReview,
+    next: import("@nakama/core").SessionPlanReview,
+    plan?: string | null
+  ): Promise<boolean>;
   updateSessionQuestionnaire(
     sessionId: string,
     questionnaire: AgentQuestionnaire | null
