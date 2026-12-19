@@ -17,6 +17,8 @@ interface AttachmentDetailPanelProps {
   fullscreen?: boolean;
   headerActions?: ReactNode;
   headerClassName?: string;
+  /** Shows the subtitle beside the title instead of under it. */
+  inlineSubtitle?: boolean;
   leading?: ReactNode;
   onClose: () => void;
   /** Called once when a drag ends, with the width the user chose. */
@@ -35,6 +37,7 @@ export function AttachmentDetailPanel({
   title,
   typeLabel,
   subtitle,
+  inlineSubtitle = false,
   leading,
   children,
   headerActions,
@@ -160,14 +163,11 @@ export function AttachmentDetailPanel({
             )}
           >
             <div className="flex min-w-0 flex-1 items-center gap-2">
-              <div className="min-w-0">
-                <h2 className="truncate font-medium text-sm">{title}</h2>
-                {leading ? null : subtitle ? (
-                  <p className="mt-0.5 truncate text-muted-foreground text-xs">
-                    {subtitle}
-                  </p>
-                ) : null}
-              </div>
+              <PanelTitle
+                inlineSubtitle={inlineSubtitle}
+                subtitle={leading ? null : subtitle}
+                title={title}
+              />
               {typeLabel ? (
                 <span className="@lg:inline hidden shrink-0 rounded border border-border px-1.5 font-medium text-[11px] text-muted-foreground uppercase tracking-wide">
                   {typeLabel}
@@ -196,5 +196,33 @@ export function AttachmentDetailPanel({
         </div>
       </div>
     </aside>
+  );
+}
+
+function PanelTitle({
+  inlineSubtitle,
+  subtitle,
+  title,
+}: {
+  inlineSubtitle: boolean;
+  subtitle?: string | null;
+  title: string;
+}) {
+  return (
+    <div
+      className={cn("min-w-0", inlineSubtitle && "flex items-baseline gap-2")}
+    >
+      <h2 className="truncate font-medium text-sm">{title}</h2>
+      {subtitle ? (
+        <p
+          className={cn(
+            "truncate text-muted-foreground",
+            inlineSubtitle ? "text-13" : "mt-0.5 text-xs"
+          )}
+        >
+          {subtitle}
+        </p>
+      ) : null}
+    </div>
   );
 }
