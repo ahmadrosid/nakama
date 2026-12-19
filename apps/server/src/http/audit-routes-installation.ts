@@ -30,6 +30,12 @@ export const INSTALLATION_AUDIT_ROUTES: ReadonlyArray<
     "DELETE /v1/code/projects",
     ["code_project.remove", "code_project", null, null],
   ],
+  // Desktop Code mode: merges, closes, reviews, edits or comments on GitHub.
+  // The route names the repository and number itself once it has checked them.
+  [
+    "POST /v1/code/github/pull-requests/:number/actions",
+    ["code_pull_request.update", "code_pull_request", null, null],
+  ],
   ["POST /v1/code/sessions", ["session.create", "session"]],
   // Desktop Code mode: starts or ends a shell on this computer.
   [

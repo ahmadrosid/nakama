@@ -11,7 +11,10 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { getUserConfigDir } from "@nakama/core";
-import { createInMemoryDatabaseAdapter } from "@nakama/db";
+import {
+  createInMemoryDatabaseAdapter,
+  type DatabaseAdapter,
+} from "@nakama/db";
 import { setupTestConfigDir } from "../../test-config-dir";
 import { createMinimalHonoApp } from "../test-app-helpers";
 import {
@@ -247,10 +250,14 @@ export async function codeRequest(
   pathname: string,
   {
     body,
+    databaseAdapter = createInMemoryDatabaseAdapter(),
     member = false,
-  }: { body?: Record<string, boolean | number | string>; member?: boolean } = {}
+  }: {
+    body?: Record<string, boolean | number | string>;
+    databaseAdapter?: DatabaseAdapter;
+    member?: boolean;
+  } = {}
 ) {
-  const databaseAdapter = createInMemoryDatabaseAdapter();
   const { app } = createMinimalHonoApp({ databaseAdapter });
 
   const admin = await setupFreshInstallSession(
@@ -440,10 +447,12 @@ export function conversationReply({
 
 export function act(
   action: Record<string, boolean | number | string>,
-  member = false
+  member = false,
+  databaseAdapter?: DatabaseAdapter
 ) {
   return codeRequest("pull-requests/7/actions", {
     body: { path: folder, repository: REPOSITORY, ...action },
+    databaseAdapter,
     member,
   });
 }
