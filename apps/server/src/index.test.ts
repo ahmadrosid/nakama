@@ -2,8 +2,8 @@ import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { removeDir } from "@nakama/core";
 import { z } from "zod";
-import { removeTestDir } from "./test-config-dir";
 
 const startupCases = [
   {
@@ -185,7 +185,7 @@ test.each(startupCases)(
       const stderr = await errors;
 
       await stopPm2(pm2Home);
-      await removeTestDir(configDir);
+      await removeDir(configDir);
 
       if (!output.includes("Nakama database ready at")) {
         console.error(`Server stdout:\n${output}\nServer stderr:\n${stderr}`);
