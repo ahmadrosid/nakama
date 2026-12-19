@@ -97,9 +97,18 @@ test("the thread pins the prompt and the agent's message above its replies", asy
       </QueryClientProvider>
     )
   );
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  });
+
+  // The prompt loads only after the thread renders, so wait for it, not a fixed time.
+  const deadline = Date.now() + 2000;
+
+  while (
+    !container.textContent?.includes("Pick a fruit code word") &&
+    Date.now() < deadline
+  ) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+  }
 
   const text = container.textContent ?? "";
 

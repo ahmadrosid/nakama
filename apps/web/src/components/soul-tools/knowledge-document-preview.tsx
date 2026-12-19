@@ -1,7 +1,7 @@
 import type { KnowledgeBaseDocument } from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nakama/ui/tooltip";
-import { ViewIcon } from "hugeicons-react";
+import { File01Icon, ViewIcon } from "hugeicons-react";
 import { useEffect, useState } from "react";
 import { ArtifactAttachmentPanelActions } from "@/components/chat/artifact-attachment-panel-actions";
 import { ArtifactAttachmentPanelBody } from "@/components/chat/artifact-attachment-panel-body";
@@ -60,14 +60,20 @@ export function KnowledgeDocumentPreview({
   profileId,
   document,
   className,
+  variant = "icon",
 }: {
   profileId: string;
   document: KnowledgeBaseDocument;
   className?: string;
+  /** "name" opens the preview from the file name in a table row. */
+  variant?: "icon" | "name";
 }) {
-  const { show, update, activeId } = useChatAttachmentPanel();
+  const { show, update, hide, activeId } = useChatAttachmentPanel();
   const id = `kb-doc-${document.id}`;
   const open = activeId === id;
+
+  // Search and scope filters unmount the row that feeds the open panel.
+  useEffect(() => () => hide(id), [hide, id]);
   const [fullscreen, setFullscreen] = useState(false);
   const [copied, setCopied] = useState(false);
 
@@ -260,6 +266,27 @@ export function KnowledgeDocumentPreview({
       },
       resizable: true,
     });
+  }
+
+  if (variant === "name") {
+    return (
+      <button
+        aria-current={open ? "true" : undefined}
+        className={className}
+        disabled={!canPreview}
+        onClick={openPanel}
+        title={document.filename}
+        type="button"
+      >
+        <File01Icon
+          aria-hidden
+          className="size-4 shrink-0 text-muted-foreground"
+        />
+        <span className="min-w-0 truncate font-medium text-foreground">
+          {document.filename}
+        </span>
+      </button>
+    );
   }
 
   return (

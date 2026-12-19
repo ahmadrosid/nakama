@@ -1,9 +1,11 @@
 import type { ArtifactFile } from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
-import { Folder01Icon, PinIcon, PinOffIcon } from "hugeicons-react";
+import { cn } from "@nakama/ui/utils";
+import { ArrowDown02Icon, Folder01Icon, PinIcon } from "hugeicons-react";
 import { type ReactNode, useContext } from "react";
 import { useArtifactAttachmentPreviewPanel } from "@/components/chat/use-artifact-attachment-preview-panel";
-import type { FilesViewMode } from "@/lib/files-page.shared";
+import { classifyArtifactType } from "@/components/soul-tools/artifacts-tab-filters";
+import { type FilesViewMode, formatFileDay } from "@/lib/files-page.shared";
 import { formatBytes } from "@/lib/knowledge-base-files";
 import {
   type ArtifactFolderEntry,
@@ -12,82 +14,131 @@ import {
 import { ArtifactIcon } from "@/pages/files/files-artifact-icon";
 import {
   ArtifactRowMenu,
-  FileRenameMenu,
+  FileRowMenu,
 } from "@/pages/files/files-artifact-row-menu";
-import { FilePinsContext, toChatArtifactRef } from "@/pages/files/files-shared";
+import {
+  FilePinsContext,
+  iconActionHitArea,
+  toChatArtifactRef,
+} from "@/pages/files/files-shared";
 
 export function FileEntriesLayout({
   viewMode,
   children,
   compact = false,
   showCreatedBy = false,
+  sortedBy,
 }: {
   viewMode: FilesViewMode;
   children: ReactNode;
   /** A narrow side panel: name and modified date only. */
   compact?: boolean;
+  /** Artifacts show who made them in place of the kind column. */
   showCreatedBy?: boolean;
+  /** The column the server already sorts by. */
+  sortedBy?: "name" | "modified";
 }) {
   if (viewMode === "grid") {
     return (
-      <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,14rem),1fr))] items-start gap-3">
+      <ul
+        className={cn(
+          "grid grid-cols-[repeat(auto-fill,minmax(min(100%,14rem),1fr))] items-start gap-3",
+          compact ? null : "p-5"
+        )}
+      >
         {children}
       </ul>
     );
   }
 
-  return (
-    <div className="overflow-x-auto rounded-xl border border-border bg-card">
-      <table className="w-full table-fixed text-left text-sm">
-        <thead className="border-border border-b bg-muted/30 text-muted-foreground text-xs">
-          <tr>
-            <th className="px-4 py-2 font-medium" scope="col">
-              Name
-            </th>
-            {compact ? null : (
-              <>
-                <th
-                  className="hidden w-28 px-4 py-2 font-medium md:table-cell"
-                  scope="col"
-                >
-                  Type
-                </th>
-                <th
-                  className="hidden w-24 px-4 py-2 font-medium sm:table-cell"
-                  scope="col"
-                >
-                  Size
-                </th>
-              </>
-            )}
-            {showCreatedBy ? (
-              <th
-                className="hidden w-40 px-4 py-2 font-medium lg:table-cell"
-                scope="col"
-              >
-                Created by
+  if (compact) {
+    return (
+      <div className="overflow-x-auto rounded-xl border border-border bg-card">
+        <table className="w-full table-fixed text-left text-sm">
+          <thead className="border-border border-b bg-muted/30 text-muted-foreground text-xs">
+            <tr>
+              <th className="px-4 py-2 font-medium" scope="col">
+                Name
               </th>
-            ) : null}
+              <th className="w-28 px-4 py-2 font-medium" scope="col">
+                Modified
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border/60">{children}</tbody>
+        </table>
+      </div>
+    );
+  }
+
+  return (
+    <table className="w-full table-fixed text-left text-[13px]">
+      <thead className="border-border border-b bg-muted/60 text-muted-foreground text-xs">
+        <tr className="h-9">
+          <SortableHeader
+            className="pr-3 pl-5 text-foreground"
+            sorted={sortedBy === "name" ? "ascending" : undefined}
+          >
+            Name
+          </SortableHeader>
+          {showCreatedBy ? (
             <th
-              className={
-                compact
-                  ? "w-28 px-4 py-2 font-medium"
-                  : "hidden w-36 px-4 py-2 font-medium lg:table-cell"
-              }
+              className="hidden w-40 px-3 font-medium lg:table-cell"
               scope="col"
             >
-              Modified
+              Created by
             </th>
-            {compact ? null : (
-              <th className="w-24" scope="col">
-                <span className="sr-only">Actions</span>
-              </th>
+          ) : (
+            <th
+              className="hidden w-28 px-3 font-medium md:table-cell"
+              scope="col"
+            >
+              Kind
+            </th>
+          )}
+          <th
+            className="hidden w-24 px-3 text-right font-medium sm:table-cell"
+            scope="col"
+          >
+            Size
+          </th>
+          <SortableHeader
+            className={cn(
+              "hidden w-32 px-3 text-right lg:table-cell",
+              sortedBy === "modified" && "text-foreground"
             )}
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-border/60">{children}</tbody>
-      </table>
-    </div>
+            sorted={sortedBy === "modified" ? "descending" : undefined}
+          >
+            Modified
+          </SortableHeader>
+          <th className="w-24 pr-5" scope="col">
+            <span className="sr-only">Actions</span>
+          </th>
+        </tr>
+      </thead>
+      <tbody>{children}</tbody>
+    </table>
+  );
+}
+
+function SortableHeader({
+  children,
+  className,
+  sorted,
+}: {
+  children: ReactNode;
+  className: string;
+  sorted?: "ascending" | "descending";
+}) {
+  return (
+    <th aria-sort={sorted} className={cn("font-medium", className)} scope="col">
+      <span className="inline-flex items-center gap-1">
+        {children}
+        {sorted ? (
+          <ArrowDown02Icon aria-hidden className="size-3" strokeWidth={2} />
+        ) : null}
+      </span>
+    </th>
   );
 }
 
@@ -102,6 +153,10 @@ export function FileEntry({
   actions,
   pinPath,
   creatorLabel,
+  downloadUrl,
+  framedIcon = false,
+  itemCount,
+  selected = false,
 }: {
   creatorLabel?: string | null;
   filename: string;
@@ -113,50 +168,64 @@ export function FileEntry({
   onOpen: () => void;
   actions?: ReactNode;
   pinPath?: string;
+  downloadUrl?: string;
+  /** Files under a folder, when the listing knows it. */
+  itemCount?: number;
+  /** Artifacts frame their icon in a small tile. */
+  framedIcon?: boolean;
+  /** The file open in the preview panel. */
+  selected?: boolean;
 }) {
   const controls =
     actions || pinPath ? (
       <FileEntryActions
         actions={actions}
+        downloadUrl={downloadUrl}
         filename={filename}
+        onOpen={onOpen}
         pinPath={pinPath}
         viewMode={viewMode}
       />
     ) : null;
 
-  const modified = modifiedLabel(updatedAt);
-
-  const type = directory
-    ? "Folder"
-    : artifactBasename(filename).split(".").slice(1).pop()?.toUpperCase() ||
-      "File";
-
+  const modified = formatFileDay(updatedAt);
   const icon = entryIcon({ directory, filename, mimeType, viewMode });
 
   if (viewMode === "list") {
     return (
-      <tr className="group/file hover:bg-muted/30">
+      <tr
+        className={cn(
+          "group/file border-border/70 border-b hover:bg-muted/40",
+          framedIcon ? "h-11" : "h-10",
+          selected && "bg-primary/5 hover:bg-primary/5"
+        )}
+      >
         <FileNameCell
           directory={directory}
           filename={filename}
-          icon={icon}
+          icon={
+            framedIcon && !directory ? (
+              <FramedIcon filename={filename} mimeType={mimeType} />
+            ) : (
+              icon
+            )
+          }
           onOpen={onOpen}
+          selected={selected}
         />
-        <td className="hidden truncate px-4 py-3 text-muted-foreground md:table-cell">
-          {type}
+        <FileKindCell
+          creatorLabel={creatorLabel}
+          directory={directory}
+          filename={filename}
+          mimeType={mimeType}
+        />
+        <td className="hidden px-3 text-right font-mono text-muted-foreground text-xs tabular-nums sm:table-cell">
+          {entrySizeLabel(directory, itemCount, sizeBytes)}
         </td>
-        <td className="hidden px-4 py-3 text-muted-foreground tabular-nums sm:table-cell">
-          {directory ? "—" : formatBytes(sizeBytes)}
-        </td>
-        {creatorLabel === undefined ? null : (
-          <td className="hidden truncate px-4 py-3 text-muted-foreground lg:table-cell">
-            {creatorLabel ?? "—"}
-          </td>
-        )}
-        <td className="hidden px-4 py-3 text-muted-foreground tabular-nums lg:table-cell">
+        <td className="hidden px-3 text-right font-mono text-muted-foreground text-xs tabular-nums lg:table-cell">
           {modified}
         </td>
-        <td className="px-4">{controls}</td>
+        <td className="pr-5">{controls}</td>
       </tr>
     );
   }
@@ -174,16 +243,109 @@ export function FileEntry({
   );
 }
 
-function modifiedLabel(updatedAt: string): string {
-  const date = new Date(updatedAt);
+function FramedIcon({
+  filename,
+  mimeType,
+}: {
+  filename: string;
+  mimeType: string;
+}) {
+  return (
+    <span className="flex size-7 items-center justify-center rounded-md border border-border bg-background">
+      <ArtifactIcon
+        className="size-3.5"
+        filename={filename}
+        mimeType={mimeType}
+      />
+    </span>
+  );
+}
 
-  return Number.isNaN(date.getTime())
-    ? "—"
-    : date.toLocaleDateString(undefined, {
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-      });
+/** Kind for workspace files; who made it for artifacts. */
+function FileKindCell({
+  creatorLabel,
+  directory,
+  filename,
+  mimeType,
+}: {
+  creatorLabel?: string | null;
+  directory: boolean;
+  filename: string;
+  mimeType: string;
+}) {
+  if (creatorLabel !== undefined) {
+    return (
+      <td className="hidden px-3 text-muted-foreground lg:table-cell">
+        <CreatorCell label={creatorLabel} />
+      </td>
+    );
+  }
+
+  return (
+    <td className="hidden truncate px-3 text-muted-foreground md:table-cell">
+      {directory ? "Folder" : fileKindLabel(filename, mimeType)}
+    </td>
+  );
+}
+
+function entrySizeLabel(
+  directory: boolean,
+  itemCount: number | undefined,
+  sizeBytes: number
+): string {
+  if (!directory) {
+    return formatBytes(sizeBytes);
+  }
+
+  if (itemCount === undefined) {
+    return "—";
+  }
+
+  return `${itemCount} ${itemCount === 1 ? "item" : "items"}`;
+}
+
+const FILE_KIND_LABELS: Record<
+  Exclude<ReturnType<typeof classifyArtifactType>, "other">,
+  string
+> = {
+  document: "Document",
+  html: "HTML",
+  image: "Image",
+  markdown: "Markdown",
+  text: "Text",
+  video: "Video",
+};
+
+function fileKindLabel(filename: string, mimeType: string): string {
+  const kind = classifyArtifactType({
+    filename,
+    mimeType,
+    path: filename,
+    sizeBytes: 0,
+    updatedAt: "",
+  });
+
+  return kind === "other"
+    ? filename.split(".").slice(1).pop()?.toUpperCase() || "File"
+    : FILE_KIND_LABELS[kind];
+}
+
+function CreatorCell({ label }: { label: string | null }) {
+  if (!label) {
+    return "—";
+  }
+
+  return (
+    <span className="flex min-w-0 items-center gap-1.5">
+      <span
+        aria-hidden
+        className="flex size-4 shrink-0 items-center justify-center rounded-full bg-muted font-semibold text-[9px] text-foreground"
+      >
+        {label[0]?.toUpperCase()}
+      </span>
+      <span className="truncate">{label}</span>
+    </span>
+  );
 }
 
 function entryIcon({
@@ -203,11 +365,15 @@ function entryIcon({
       className={
         viewMode === "grid"
           ? "size-10 fill-muted-foreground/10 text-muted-foreground"
-          : "size-5 text-muted-foreground"
+          : "size-4 text-primary"
       }
     />
   ) : (
-    <ArtifactIcon className="size-5" filename={filename} mimeType={mimeType} />
+    <ArtifactIcon
+      className={viewMode === "grid" ? "size-5" : "size-4"}
+      filename={filename}
+      mimeType={mimeType}
+    />
   );
 }
 
@@ -234,7 +400,7 @@ export function CompactFileEntry({
         onOpen={onOpen}
       />
       <td className="px-4 py-3 text-muted-foreground tabular-nums">
-        {modifiedLabel(updatedAt)}
+        {formatFileDay(updatedAt)}
       </td>
     </tr>
   );
@@ -245,23 +411,34 @@ function FileNameCell({
   filename,
   icon,
   onOpen,
+  selected = false,
 }: {
   directory: boolean;
   filename: string;
   icon: ReactNode;
   onOpen: () => void;
+  selected?: boolean;
 }) {
   return (
-    <td className="p-0">
+    <td
+      className={cn(
+        "p-0",
+        selected && "shadow-[inset_2px_0_0_var(--color-primary)]"
+      )}
+    >
       <button
-        className="flex min-h-12 w-full items-center gap-3 px-4 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        aria-current={selected ? "true" : undefined}
+        className="flex min-h-10 w-full min-w-0 items-center gap-2.5 pr-3 pl-5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
         onClick={onOpen}
         title={filename}
         type="button"
       >
-        <span className="shrink-0">{icon}</span>
+        <span className="flex shrink-0">{icon}</span>
         <span
-          className="min-w-0 truncate font-medium data-[directory=true]:line-clamp-3 data-[directory=true]:whitespace-normal data-[directory=true]:break-all"
+          className={cn(
+            "min-w-0 truncate text-foreground",
+            selected ? "font-semibold" : "font-medium"
+          )}
           data-directory={directory}
         >
           {filename}
@@ -355,6 +532,7 @@ function ArtifactListFile({
       filename={
         showFullPath ? artifact.filename : artifactBasename(artifact.filename)
       }
+      framedIcon
       onOpen={openPanel}
       pinPath={`artifacts/${artifact.filename}`}
       viewMode="list"
@@ -380,12 +558,13 @@ export function ArtifactListView({
   onOpenFolder: (prefix: string) => void;
 }) {
   return (
-    <FileEntriesLayout showCreatedBy viewMode="list">
+    <FileEntriesLayout showCreatedBy sortedBy="modified" viewMode="list">
       {folders.map((folder) => (
         <FileEntry
           creatorLabel={null}
           directory
           filename={folder.name}
+          itemCount={folder.fileCount}
           key={folder.prefix}
           onOpen={() => onOpenFolder(folder.prefix)}
           pinPath={`artifacts/${folder.prefix}`}
@@ -440,48 +619,61 @@ function FilePinButton({
     <Button
       aria-label={`${pinned ? "Unpin" : "Pin"} ${filename}`}
       aria-pressed={pinned}
-      className="size-9 opacity-0 group-focus-within/file:opacity-100 group-hover/file:opacity-100 [@media(hover:none)]:opacity-100"
+      className={cn(
+        iconActionHitArea,
+        pinned
+          ? "text-primary hover:text-primary"
+          : "text-muted-foreground opacity-0 group-focus-within/file:opacity-100 group-hover/file:opacity-100 [@media(hover:none)]:opacity-100"
+      )}
       disabled={pins.pending}
       onClick={() => pins.toggle(path, !pinned)}
       size="icon-sm"
       title={pinned ? "Unpin" : "Pin"}
       type="button"
-      variant={pinned ? "secondary" : "ghost"}
+      variant="ghost"
     >
-      {pinned ? (
-        <PinOffIcon aria-hidden className="size-4" />
-      ) : (
-        <PinIcon aria-hidden className="size-4" />
-      )}
+      <PinIcon aria-hidden className="size-3.5" />
     </Button>
   );
 }
 
 function FileEntryActions({
   actions,
+  downloadUrl,
   filename,
+  onOpen,
   pinPath,
   viewMode,
 }: {
   actions: ReactNode;
+  downloadUrl?: string;
   filename: string;
+  onOpen: () => void;
   pinPath?: string;
   viewMode: FilesViewMode;
 }) {
   const pins = useContext(FilePinsContext);
 
+  // A workspace entry keeps pin in its menu; an artifact shows it on the row.
   const entryActions =
     actions ??
-    (pinPath && <FileRenameMenu filename={filename} path={pinPath} />);
+    (pinPath && (
+      <FileRowMenu
+        downloadUrl={downloadUrl}
+        filename={filename}
+        onOpen={onOpen}
+        path={pinPath}
+      />
+    ));
 
   const pinAction =
-    pinPath && pins ? (
+    actions && pinPath && pins ? (
       <FilePinButton filename={filename} path={pinPath} pins={pins} />
     ) : null;
 
   return entryActions || pinAction ? (
     <div
-      className={`flex gap-2 ${viewMode === "grid" ? "flex-col" : "items-center justify-end"}`}
+      className={`flex gap-1 ${viewMode === "grid" ? "flex-col" : "items-center justify-end"}`}
     >
       {pinAction}
       {entryActions}
