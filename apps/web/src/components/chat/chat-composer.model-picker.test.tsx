@@ -50,10 +50,14 @@ async function openPicker({
   isPlatformAdmin,
   onModelChange = () => undefined,
   onThinkingEffortChange,
+  optionsBelow,
+  thinkingEffort = "high",
 }: {
   isPlatformAdmin: boolean;
   onModelChange?: (selection: string) => void;
   onThinkingEffortChange: (effort: string) => void;
+  optionsBelow?: boolean;
+  thinkingEffort?: string;
 }) {
   const container = document.createElement("div");
   document.body.append(container);
@@ -77,8 +81,10 @@ async function openPicker({
                 currentModelSelection={null}
                 error={null}
                 onModelChange={onModelChange}
+                onPlanModeChange={() => undefined}
                 onSubmit={() => undefined}
                 onThinkingEffortChange={onThinkingEffortChange}
+                optionsBelow={optionsBelow}
                 profileId="agent-a"
                 providerConfigured
                 providerModelGroups={[
@@ -102,7 +108,7 @@ async function openPicker({
                   },
                 ]}
                 renderModelLabel={() => "Sonnet 5.5"}
-                thinkingEffort="high"
+                thinkingEffort={thinkingEffort}
                 thinkingEffortVisible
               />
             </PromptInputProvider>
@@ -120,6 +126,8 @@ async function openPicker({
       ?.click()
   );
   await waitFor(() => Boolean(findByText('[role="option"]', "Sonnet 5.5")));
+
+  return container;
 }
 
 test("the Effort submenu sets the thinking effort", async () => {
@@ -183,4 +191,28 @@ test("number keys pick models in list order", async () => {
   expect(onModelChange).toHaveBeenCalledWith(
     encodeModelSelection("openai", "gpt-5.2")
   );
+});
+
+test("a code chat puts Plan and the model under the box, with the full effort name", async () => {
+  const container = await openPicker({
+    isPlatformAdmin: false,
+    onThinkingEffortChange: () => undefined,
+    optionsBelow: true,
+    thinkingEffort: "medium",
+  });
+
+  const box = container.querySelector('[data-slot="input-group"]');
+  const options = container.querySelector('[aria-label="Composer options"]');
+
+  const model = container.querySelector(
+    '[aria-label="Select model and effort"]'
+  );
+
+  expect(box?.contains(options)).toBe(false);
+  expect(options?.contains(model)).toBe(true);
+  expect(options?.textContent).toContain("Plan");
+  // "Medium", not the "Med" the box uses.
+  expect(model?.textContent).toBe("ModelMedium");
+  // The + and send stay in the box.
+  expect(box?.querySelector('[aria-label="Attachments"]')).not.toBeNull();
 });
