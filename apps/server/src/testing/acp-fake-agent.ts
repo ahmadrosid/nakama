@@ -8,6 +8,7 @@
  *   - "mcp"   reports how many MCP servers the session was created with, and its _meta
  *   - "thought" sends a thought chunk before the reply
  *   - "env"   lists which secret-shaped env vars the agent process can see
+ *   - "cwd"   reports the folder the session was created in
  *   - anything else echoes the prompt back
  *
  * With --hang-model-switch, a model change never answers.
@@ -50,6 +51,7 @@ const ENV_PROBE = [
 ];
 
 class FakeAgent {
+  private cwd = "";
   private mcpServerCount = 0;
   private sessionMeta = "";
   private mcpUrl = "";
@@ -69,6 +71,7 @@ class FakeAgent {
   async newSession(
     params: acp.NewSessionRequest
   ): Promise<acp.NewSessionResponse> {
+    this.cwd = params.cwd;
     this.mcpServerCount = params.mcpServers.length;
     this.sessionMeta = JSON.stringify(params._meta ?? null);
     this.mcpUrl =
@@ -157,13 +160,15 @@ class FakeAgent {
 
     const modelTag = this.currentModel() === "fake-smart" ? "[smart] " : "";
 
-    const reply = text.includes("env")
-      ? `env: ${ENV_PROBE.filter((key) => process.env[key]).join(",")}`
-      : text.includes("mcp-tools")
-        ? await this.listMcpTools()
-        : text.includes("mcp")
-          ? `mcp servers: ${this.mcpServerCount} meta: ${this.sessionMeta}`
-          : `${modelTag}fake: ${text}`;
+    const reply = text.includes("cwd")
+      ? `${modelTag}cwd: ${this.cwd}`
+      : text.includes("env")
+        ? `env: ${ENV_PROBE.filter((key) => process.env[key]).join(",")}`
+        : text.includes("mcp-tools")
+          ? await this.listMcpTools()
+          : text.includes("mcp")
+            ? `mcp servers: ${this.mcpServerCount} meta: ${this.sessionMeta}`
+            : `${modelTag}fake: ${text}`;
 
     await this.send(params.sessionId, {
       content: { text: reply, type: "text" },

@@ -8,6 +8,7 @@ import {
 import type {
   AgentChannel,
   ChatMessage,
+  CodingAgentId,
   DocumentAttachment,
 } from "@nakama/core/contract";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -309,6 +310,7 @@ async function renderChatPage({
   textOnlyModel?: boolean;
   messagesFor: (id: string) => {
     channel: AgentChannel;
+    codingAgent?: CodingAgentId;
     messages: ChatMessage[];
   };
 }) {
@@ -2729,6 +2731,63 @@ test("a code chat's first task waits until the chat is idle, then sends", async 
     sessions.restore();
     subscribe.mockRestore();
     stopTurn.mockRestore();
+  }
+});
+
+test("a code chat on a coding agent takes its models from the agent", async () => {
+  const spies = [
+    spyOn(client, "listCodingAgentProviders").mockResolvedValue({
+      installedAgents: ["codex"],
+      providers: [
+        {
+          acpAgent: { args: [], command: "codex-acp" },
+          agent: "codex",
+          createdAt: "",
+          enabledModelIds: ["gpt-5"],
+          label: "Codex",
+          modelEfforts: {},
+          models: [{ efforts: [], id: "gpt-5", name: "GPT-5" }],
+        },
+      ],
+    }),
+    spyOn(client, "getSessionAcpSettings").mockResolvedValue({
+      settings: [
+        {
+          category: "model",
+          currentValue: "gpt-5",
+          id: "model",
+          name: "Model",
+          options: [{ name: "GPT-5", value: "gpt-5" }],
+        },
+      ],
+    }),
+  ];
+
+  const chat = await renderChatPage({
+    initialEntry: "/chat/default/source",
+    messagesFor: () => ({
+      channel: "code",
+      codingAgent: "codex",
+      messages: [],
+    }),
+  });
+
+  try {
+    await flush();
+
+    expect(spies[1]).toHaveBeenCalledWith("source");
+    expect(
+      chat.page.providerModelGroups.map((group) => [
+        group.providerLabel,
+        group.models.map((model) => model.id),
+      ])
+    ).toEqual([["Codex", ["gpt-5"]]]);
+  } finally {
+    await chat.restore();
+
+    for (const spy of spies) {
+      spy.mockRestore();
+    }
   }
 });
 

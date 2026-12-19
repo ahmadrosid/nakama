@@ -5,6 +5,7 @@ import type {
   AuditChainVerificationResult,
   AuditEvent,
   ChatMessage,
+  CodingAgentId,
   JsonSchema,
   OrgPluginLifecycleState,
   OrgPluginSummary,
@@ -186,6 +187,14 @@ export interface StoredSessionRecord {
   channel: string;
   /** Set while the chat is hidden from Recents; the next message clears it. */
   closedAt?: string | null;
+  /**
+   * A Code chat that runs on a coding agent, with the settings it starts
+   * with: config ids or categories, such as `model`, mapped to values.
+   */
+  codingAgent?: {
+    agent: CodingAgentId;
+    settings: Record<string, string>;
+  } | null;
   /** Local CLI launch folder for bash and coding agents. Never sent to clients. */
   codingWorkspaceRoot?: string | null;
   createdAt: string;

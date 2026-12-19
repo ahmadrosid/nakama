@@ -36,9 +36,9 @@ import {
   registerComposioRoutes,
 } from "./routes/composio";
 import { registerDataPortabilityRoutes } from "./routes/data-portability";
+import { registerGithubPullRequestDetailRoutes } from "./routes/github-pull-request-detail";
 import { registerGithubPullRequestRoutes } from "./routes/github-pull-requests";
 import { registerGithubRepositoryRoutes } from "./routes/github-repositories";
-import { registerGoogleMeetRoutes } from "./routes/google-meet";
 import { registerInternalAutomationRoutes } from "./routes/internal-automations";
 import { registerInternalCuratorRoutes } from "./routes/internal-curator";
 import { registerComputerRoutes, registerLlmRoutes } from "./routes/llm";
@@ -292,6 +292,10 @@ export function createHonoApp(options: ServerOptions) {
       // WebAssembly only; JavaScript eval stays blocked.
       const wasmScripts = isDesktopCodeMode() ? " 'wasm-unsafe-eval'" : "";
 
+      const avatarImages = isDesktopCodeMode()
+        ? " https://avatars.githubusercontent.com"
+        : "";
+
       const docsConnections = isDocs
         ? " https://cdn.jsdelivr.net/sm/ https://api.scalar.com/vector/registry/"
         : "";
@@ -300,7 +304,7 @@ export function createHonoApp(options: ServerOptions) {
         "Content-Security-Policy",
         isArtifactDocument
           ? ARTIFACT_FRAME_CSP
-          : `default-src 'self'; script-src 'self' '${THEME_BOOTSTRAP_SCRIPT_HASH}'${docsScripts}${wasmScripts}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://logos.composio.dev; media-src 'self' blob:; object-src blob:; worker-src 'self' blob:; frame-src 'self' blob: https://*.kernel.sh:* https://*.onkernel.com:*; font-src 'self' data:${docsFonts}; connect-src 'self'${docsConnections};`
+          : `default-src 'self'; script-src 'self' '${THEME_BOOTSTRAP_SCRIPT_HASH}'${docsScripts}${wasmScripts}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://logos.composio.dev${avatarImages}; media-src 'self' blob:; object-src blob:; worker-src 'self' blob:; frame-src 'self' blob: https://*.kernel.sh:* https://*.onkernel.com:*; font-src 'self' data:${docsFonts}; connect-src 'self'${docsConnections};`
       );
 
       // Also true behind a TLS terminator, which is where HSTS matters most.
@@ -498,7 +502,6 @@ export function createHonoApp(options: ServerOptions) {
   registerToolRoutes(app, options);
   registerPluginRoutes(app, options);
   registerMarketplaceRoutes(app, options);
-  registerGoogleMeetRoutes(app, options);
   registerAgentGroupRoutes(app, options);
   registerAutomationRoutes(app, options);
   registerNotificationDestinationRoutes(app, options);
@@ -507,6 +510,7 @@ export function createHonoApp(options: ServerOptions) {
   registerGithubRepositoryRoutes(app);
   registerCodeSessionRoutes(app, options);
   registerGithubPullRequestRoutes(app);
+  registerGithubPullRequestDetailRoutes(app);
   registerComposioRoutes(app, options);
   registerPlatformOrgRoutes(app, options);
   registerDataPortabilityRoutes(app, options);

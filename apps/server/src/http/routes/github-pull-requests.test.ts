@@ -1,46 +1,23 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { describe, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
 import path from "node:path";
-import { getUserConfigDir } from "@nakama/core";
 import { createInMemoryDatabaseAdapter } from "@nakama/db";
-import { setupTestConfigDir } from "../../test-config-dir";
 import { createMinimalHonoApp } from "../test-app-helpers";
 import { setupFreshInstallSession } from "../test-session-helpers";
 
-setupTestConfigDir("nakama-github-pull-requests-test-");
+import {
+  argsFile,
+  BASE,
+  fakeGh,
+  ghArgument,
+  ghFile,
+  homeFolder,
+  projectFolder,
+  saveProject,
+  setupFakeGh,
+} from "./github-pull-requests-test-helpers";
 
-const BASE = "http://localhost:4310";
-
-const saved = {
-  desktop: process.env.NAKAMA_DESKTOP,
-  fixPath: process.env.NAKAMA_DISABLE_FIX_PATH,
-  home: process.env.HOME,
-  path: process.env.PATH,
-};
-
-let binDir: string;
-
-let homeDir: string;
-
-let folder: string;
-
-function restore(key: string, value: string | undefined) {
-  if (value === undefined) {
-    delete process.env[key];
-  } else {
-    process.env[key] = value;
-  }
-}
+setupFakeGh("nakama-github-pull-requests-test-");
 
 function row(
   number: number,
@@ -103,47 +80,10 @@ const SEARCH_REPLY = {
   },
 };
 
-function argsFile() {
-  return path.join(binDir, "args.txt");
-}
-
-function fakeGh(script: string) {
-  const file = path.join(binDir, "gh");
-
-  writeFileSync(
-    file,
-    `#!/bin/sh\nprintf '%s\\n' "$@" > '${argsFile()}'\n${script}\n`
-  );
-  chmodSync(file, 0o755);
-}
-
 type GhReply = typeof PLAIN_REPLY | typeof SEARCH_REPLY;
 
 function fakeGhReply(reply: GhReply) {
   fakeGh(`printf '%s' '${JSON.stringify(reply)}'`);
-}
-
-function ghArgs() {
-  return readFileSync(argsFile(), "utf8").split("\n");
-}
-
-function ghArgument(name: string) {
-  return ghArgs()
-    .find((line) => line.startsWith(`${name}=`))
-    ?.slice(name.length + 1);
-}
-
-function saveProject(remote: string | null) {
-  mkdirSync(path.join(folder, ".git"), { recursive: true });
-  writeFileSync(path.join(folder, ".git", "HEAD"), "ref: refs/heads/main\n");
-  writeFileSync(
-    path.join(folder, ".git", "config"),
-    remote ? `[remote "origin"]\n\turl = ${remote}\n` : ""
-  );
-  writeFileSync(
-    path.join(getUserConfigDir(), "code-projects.json"),
-    JSON.stringify({ projects: [{ name: "billing-api", path: folder }] })
-  );
 }
 
 async function listPullRequests(params: Record<string, string> = {}) {
@@ -156,7 +96,7 @@ async function listPullRequests(params: Record<string, string> = {}) {
     "admin@org.com"
   );
 
-  const query = new URLSearchParams({ path: folder, ...params });
+  const query = new URLSearchParams({ path: projectFolder(), ...params });
 
   return app.fetch(
     new Request(`${BASE}/v1/code/github/pull-requests?${query}`, {
@@ -164,27 +104,6 @@ async function listPullRequests(params: Record<string, string> = {}) {
     })
   );
 }
-
-beforeEach(() => {
-  rmSync(path.join(getUserConfigDir(), "code-projects.json"), { force: true });
-  binDir = mkdtempSync(path.join(tmpdir(), "nakama-fake-gh-"));
-  homeDir = realpathSync(mkdtempSync(path.join(tmpdir(), "nakama-fake-home-")));
-  folder = path.join(homeDir, "billing-api");
-  process.env.HOME = homeDir;
-  process.env.NAKAMA_DESKTOP = "1";
-  process.env.NAKAMA_DISABLE_FIX_PATH = "1";
-  process.env.PATH = binDir;
-  saveProject("https://github.com/acme/billing-api.git");
-});
-
-afterEach(() => {
-  restore("NAKAMA_DESKTOP", saved.desktop);
-  restore("NAKAMA_DISABLE_FIX_PATH", saved.fixPath);
-  restore("HOME", saved.home);
-  restore("PATH", saved.path);
-  rmSync(binDir, { force: true, recursive: true });
-  rmSync(homeDir, { force: true, recursive: true });
-});
 
 describe.skipIf(process.platform === "win32")("pull requests route", () => {
   test("lists a page with the counts of each tab", async () => {
@@ -302,7 +221,7 @@ describe.skipIf(process.platform === "win32")("pull requests route", () => {
     fakeGhReply(PLAIN_REPLY);
 
     const response = await listPullRequests({
-      path: path.join(homeDir, "elsewhere"),
+      path: path.join(homeFolder(), "elsewhere"),
     });
 
     expect(response.status).toBe(404);
@@ -330,7 +249,7 @@ describe.skipIf(process.platform === "win32")("pull requests route", () => {
 
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({
-      ghPath: path.join(binDir, "gh"),
+      ghPath: ghFile(),
       pullRequests: [],
       status: "signed-out",
     });

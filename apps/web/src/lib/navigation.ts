@@ -25,7 +25,6 @@ import {
 type NavIcon = typeof SharedWifiIcon;
 
 export type PageId =
-  | "google-meet"
   | "groups"
   | "chat"
   | "composio"
@@ -97,12 +96,6 @@ const NAV_GROUPS: NavGroup[] = [
         "Groups",
         "Group chats where agents talk to each other",
         UserGroupIcon
-      ),
-      navItem(
-        "google-meet",
-        "Google Meet",
-        "Capture and read meeting transcripts",
-        SharedWifiIcon
       ),
       navItem("plugin-management", "Plugins", "Manage plugins", PackageIcon),
       navItem(
@@ -271,7 +264,7 @@ interface PageAccess {
 
 /** Whether this user can open the page, so it is not redirected away. */
 export function canOpenPage(pageId: PageId, access: PageAccess): boolean {
-  if (pageId === "google-meet" || pageId === "groups") {
+  if (pageId === "groups") {
     return canAccessIntegrationsPage(access.orgRole);
   }
 
@@ -526,7 +519,6 @@ export const PAGE_PATHS: Record<PageId, string> = {
   customize: "/settings",
   events: "/events",
   files: "/files",
-  "google-meet": "/google-meet",
   groups: "/groups",
   marketplace: "/marketplace",
   mcp: "/settings/mcp",
@@ -549,6 +541,7 @@ const PREFIX_PAGE_IDS: readonly [string, PageId][] = [
   [PAGE_PATHS.composio, "composio"],
   ["/settings/connections", "customize"],
   [PAGE_PATHS["plugin-management"], "plugin-management"],
+  [PAGE_PATHS["pull-requests"], "pull-requests"],
   [PAGE_PATHS.chat, "chat"],
   [PAGE_PATHS.groups, "groups"],
   [PAGE_PATHS.organization, "organization"],

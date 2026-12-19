@@ -1,11 +1,18 @@
 import type {
   CodeProjectResponse,
   CodeProjectsResponse,
+  CodePullRequestAction,
+  CodePullRequestConversationResponse,
+  CodePullRequestDetailResponse,
+  CodePullRequestFilesResponse,
+  CodePullRequestOptionsResponse,
   CodePullRequestsResponse,
+  CodePullRequestThreadsResponse,
   CodeSessionChangesResponse,
   CodeSessionDiffResponse,
   CodeTerminal,
   CodeTerminalsResponse,
+  CodingAgentId,
   CodingAgentUsageResponse,
   CreateCodeSessionResponse,
   GithubAccountResponse,
@@ -49,6 +56,89 @@ export class CodeClient extends NakamaClientCore {
     );
   }
 
+  async getCodePullRequest(
+    path: string,
+    number: number,
+    signal?: AbortSignal
+  ): Promise<CodePullRequestDetailResponse> {
+    return this.request<CodePullRequestDetailResponse>(
+      `/v1/code/github/pull-requests/${number}?${new URLSearchParams({ path })}`,
+      { signal }
+    );
+  }
+
+  async listCodePullRequestConversation(
+    path: string,
+    number: number,
+    cursor: string | null,
+    signal?: AbortSignal
+  ): Promise<CodePullRequestConversationResponse> {
+    const query = new URLSearchParams({ path });
+
+    if (cursor) {
+      query.set("cursor", cursor);
+    }
+
+    return this.request<CodePullRequestConversationResponse>(
+      `/v1/code/github/pull-requests/${number}/conversation?${query}`,
+      { signal }
+    );
+  }
+
+  async listCodePullRequestThreads(
+    path: string,
+    number: number,
+    cursor: string | null,
+    signal?: AbortSignal
+  ): Promise<CodePullRequestThreadsResponse> {
+    const query = new URLSearchParams({ path });
+
+    if (cursor) {
+      query.set("cursor", cursor);
+    }
+
+    return this.request<CodePullRequestThreadsResponse>(
+      `/v1/code/github/pull-requests/${number}/threads?${query}`,
+      { signal }
+    );
+  }
+
+  async listCodePullRequestFiles(
+    path: string,
+    number: number,
+    page: number,
+    signal?: AbortSignal
+  ): Promise<CodePullRequestFilesResponse> {
+    const query = new URLSearchParams({ page: String(page), path });
+
+    return this.request<CodePullRequestFilesResponse>(
+      `/v1/code/github/pull-requests/${number}/files?${query}`,
+      { signal }
+    );
+  }
+
+  async getCodePullRequestOptions(
+    path: string,
+    signal?: AbortSignal
+  ): Promise<CodePullRequestOptionsResponse> {
+    return this.request<CodePullRequestOptionsResponse>(
+      `/v1/code/github/pull-request-options?${new URLSearchParams({ path })}`,
+      { signal }
+    );
+  }
+
+  async actOnCodePullRequest(
+    target: { number: number; path: string; repository: string },
+    action: CodePullRequestAction
+  ): Promise<void> {
+    const { number, ...project } = target;
+
+    return this.request<void>(
+      `/v1/code/github/pull-requests/${number}/actions`,
+      { body: JSON.stringify({ ...project, ...action }), method: "POST" }
+    );
+  }
+
   async listCodeProjects(): Promise<CodeProjectsResponse> {
     return this.request<CodeProjectsResponse>("/v1/code/projects");
   }
@@ -80,10 +170,12 @@ export class CodeClient extends NakamaClientCore {
 
   async createCodeSession(
     projectPath: string,
-    model?: string
+    model?: string,
+    /** Runs the chat on a coding agent with this model. Not with `model`. */
+    codingAgent?: { agent: CodingAgentId; modelId: string }
   ): Promise<CreateCodeSessionResponse> {
     return this.request<CreateCodeSessionResponse>("/v1/code/sessions", {
-      body: JSON.stringify({ model, projectPath }),
+      body: JSON.stringify({ codingAgent, model, projectPath }),
       method: "POST",
     });
   }

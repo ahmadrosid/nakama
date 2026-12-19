@@ -8,6 +8,7 @@ import type {
   ChatMessage,
 } from "@nakama/core";
 import {
+  CODING_AGENT_IDS,
   decryptCredential,
   derivePluginToolName,
   encryptCredential,
@@ -232,6 +233,7 @@ interface SessionRow {
   branch_message_index: number | null;
   channel: string;
   closed_at?: string | null;
+  coding_agent?: string | null;
   coding_workspace_root?: string | null;
   created_at: string;
   id: string;
@@ -1624,13 +1626,14 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
 
   // org_id follows the profile's org. The profile move path keeps it in sync.
   const upsertSessionStmt = db.prepare(`
-    INSERT INTO sessions (id, profile_id, channel, created_at, updated_at, app_user_id, user_id, model, org_id, pinned, parent_session_id, branch_message_index, thinking_effort, coding_workspace_root, title)
-    VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO sessions (id, profile_id, channel, created_at, updated_at, app_user_id, user_id, model, org_id, pinned, parent_session_id, branch_message_index, thinking_effort, coding_workspace_root, coding_agent, title)
+    VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       profile_id = excluded.profile_id,
       channel = excluded.channel,
       user_id = COALESCE(excluded.user_id, sessions.user_id),
       model = excluded.model,
+      coding_agent = COALESCE(excluded.coding_agent, sessions.coding_agent),
       org_id = excluded.org_id
     WHERE sessions.app_user_id IS NULL
   `);
@@ -7750,6 +7753,7 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
         record.branchMessageIndex ?? null,
         record.thinkingEffort ?? null,
         record.codingWorkspaceRoot ?? null,
+        record.codingAgent ? JSON.stringify(record.codingAgent) : null,
         record.title ?? null
       );
     },
@@ -8250,6 +8254,38 @@ function parseThinkingEffort(value: string | null | undefined) {
   return isThinkingEffort(value) ? value : null;
 }
 
+/** Null for a value that does not parse: the chat then cannot run, never runs another agent. */
+function parseCodingAgent(
+  raw: string | null | undefined
+): StoredSessionRecord["codingAgent"] {
+  if (!raw) {
+    return null;
+  }
+
+  try {
+    const parsed: unknown = JSON.parse(raw);
+
+    if (!(isJsonRecord(parsed) && isJsonRecord(parsed.settings))) {
+      return null;
+    }
+
+    const agent = CODING_AGENT_IDS.find((id) => id === parsed.agent);
+    const settings: Record<string, string> = {};
+
+    for (const [key, value] of Object.entries(parsed.settings)) {
+      if (!isJsonString(value)) {
+        return null;
+      }
+
+      settings[key] = value;
+    }
+
+    return agent ? { agent, settings } : null;
+  } catch {
+    return null;
+  }
+}
+
 function toSessionRecord(row: SessionRow): StoredSessionRecord {
   return {
     agentQuestionnaire: parseAgentQuestionnaire(row.agent_questionnaire),
@@ -8257,6 +8293,7 @@ function toSessionRecord(row: SessionRow): StoredSessionRecord {
     branchMessageIndex: row.branch_message_index,
     channel: row.channel,
     closedAt: row.closed_at ?? null,
+    codingAgent: parseCodingAgent(row.coding_agent),
     codingWorkspaceRoot: row.coding_workspace_root ?? null,
     createdAt: row.created_at,
     id: row.id,

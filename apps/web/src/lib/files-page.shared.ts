@@ -77,3 +77,17 @@ export function canPreviewWorkspaceEntry(input: {
     withinCap && (input.isImage || input.isVideo || input.isPdf || input.isText)
   );
 }
+
+/** yyyy-mm-dd in the viewer's time zone, or a dash for a bad date. */
+export function formatFileDay(value: string): string {
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return "—";
+  }
+
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+
+  return `${date.getFullYear()}-${month}-${day}`;
+}

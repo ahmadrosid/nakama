@@ -487,6 +487,8 @@ import type { WorkerManagerService } from "./worker-manager-service";
 export type { SubAgentRunInput, SubAgentRunResult };
 
 export interface CreateSessionOptions {
+  /** A Code chat runs on this coding agent and model, not on a Nakama model. */
+  codingAgent?: { agent: CodingAgentId; modelId: string };
   codingWorkspaceRoot?: string;
   cognito?: boolean;
   excludeSuperNakama?: boolean;
@@ -3099,6 +3101,7 @@ export class AgentService {
       agentQuestionnaire: null,
       agentTodos: [],
       channel,
+      codingAgent: await codingAgentForNewChat(channel, options),
       codingWorkspaceRoot: options?.codingWorkspaceRoot ?? null,
       createdAt: new Date().toISOString(),
       id: sessionId,
@@ -3117,7 +3120,8 @@ export class AgentService {
       await this.db.upsertSession(record);
     }
 
-    if (profile.acpAgent) {
+    // A Code chat never runs on the profile's agent.
+    if (profile.acpAgent && channel !== "code") {
       // Keep the agent the user already configured on this draft.
       adoptAcpDraftSession(
         acpDraftKey(orgId, resolvedProfileId),
@@ -3258,6 +3262,14 @@ export class AgentService {
       await this.assertSessionOwner(record, access);
 
       const isCode = record.channel === "code";
+
+      // A coding agent runs a CLI on the server's computer with its own tools.
+      if (record.codingAgent && !access.isPlatformAdmin) {
+        throw new NakamaApiError(
+          "Only a platform admin can use coding agents.",
+          403
+        );
+      }
 
       // Only the local CLI can set this folder, so only it can run tools there.
       // A code chat is the exception: an admin in desktop Code mode.
@@ -3519,6 +3531,7 @@ export class AgentService {
     options?: { persistedOnly?: boolean }
   ): Promise<{
     channel: AgentChannel;
+    codingAgent: CodingAgentId | null;
     messages: ChatMessage[];
     messageMeta: Array<{ id: string; seq: number; createdAt: string }>;
     contextUsage: ChatContextUsage | null;
@@ -3557,6 +3570,7 @@ export class AgentService {
 
         return {
           channel,
+          codingAgent: record.codingAgent?.agent ?? null,
           contextUsage: liveSession.getContextUsage(),
           messageMeta: history.map((_, index) => ({
             createdAt: startedAt,
@@ -3583,6 +3597,7 @@ export class AgentService {
 
     return {
       channel,
+      codingAgent: record.codingAgent?.agent ?? null,
       contextUsage,
       messageMeta: storedMessages.map((message) => ({
         createdAt: message.createdAt,
@@ -3809,6 +3824,7 @@ export class AgentService {
 
     discardInFlightSessionWrites(sessionId);
     await this.sessions.end(sessionId);
+    stopAcpSession(`${orgId}:${sessionId}`);
     this.superNakamaSessionState.clearSession(sessionId);
     this.agentTodoState.clearSession(sessionId);
     this.agentQuestionnaireState.clearSession(sessionId);
@@ -4133,6 +4149,23 @@ export class AgentService {
       value
     );
 
+    const record = await this.getSessionRecordForOrg(sessionId, orgId);
+
+    // A Code chat keeps the choice by category, so it starts the same way again.
+    if (record?.codingAgent) {
+      const key =
+        configOptions.find((option) => option.id === configId)?.category ??
+        configId;
+
+      await this.db.upsertSession({
+        ...record,
+        codingAgent: {
+          ...record.codingAgent,
+          settings: { ...record.codingAgent.settings, [key]: value },
+        },
+      });
+    }
+
     return { settings: toAcpSessionSettings(configOptions) };
   }
 
@@ -4186,6 +4219,14 @@ export class AgentService {
 
     // Same key buildChatSession uses, so the settings and the chat share one agent.
     const sessionKey = `${orgId}:${sessionId}`;
+
+    if (record.channel === "code") {
+      const code = codeChatProfile(profile, record);
+
+      return code.profile.acpAgent
+        ? acpOptionsForProfile(code.profile, sessionKey, code.cwd)
+        : null;
+    }
 
     await this.registerAcpProfileTools(orgId, profile, sessionKey, {
       replace: false,
@@ -7620,7 +7661,13 @@ export class AgentService {
     const cognito = kind === "cognito";
     await this.refreshManagedProviderKeys();
     await this.ensureVisionSettingsLoaded();
-    const profile = await this.requireExecutionProfile(orgId, profileId);
+
+    const storedProfile = await this.requireExecutionProfile(orgId, profileId);
+
+    const code =
+      channel === "code" ? codeChatProfile(storedProfile, record) : null;
+
+    const profile = code?.profile ?? storedProfile;
 
     const selectedModel = modelOverride
       ? this.normalizeSessionModelOverride(modelOverride)
@@ -7666,17 +7713,20 @@ export class AgentService {
         ? "member"
         : orgRole;
 
+    // A coding agent brings its own tools and gets no Nakama tools.
     let tools =
-      channel === "code"
-        ? resolveCodeSessionTools()
-        : await this.resolveProfileTools(profile, kind, {
-            actorRole:
-              pluginOrgRole === "admin" || pluginOrgRole === "member"
-                ? pluginOrgRole
-                : undefined,
-            channel,
-            userId,
-          });
+      profile.acpAgent && code
+        ? []
+        : channel === "code"
+          ? resolveCodeSessionTools()
+          : await this.resolveProfileTools(profile, kind, {
+              actorRole:
+                pluginOrgRole === "admin" || pluginOrgRole === "member"
+                  ? pluginOrgRole
+                  : undefined,
+              channel,
+              userId,
+            });
 
     // Part of the "no tools" contract: session-history and channel-artifact
     // helpers are also platform groups, so a profile that resolved to zero
@@ -7688,7 +7738,7 @@ export class AgentService {
     // tools are platform builtins, so their names are trusted.
     let planModeTools: Set<ToolDefinition> | undefined;
 
-    if (channel === "code") {
+    if (channel === "code" && !profile.acpAgent) {
       tools = [...tools, this.writePlanTool];
       planModeTools = new Set(
         tools.filter(
@@ -7759,7 +7809,8 @@ export class AgentService {
           profile.thinkingEffort ??
           workspaceThinking.effort,
       },
-      sessionId
+      sessionId,
+      code?.cwd
     );
 
     if (withPlatformGroups) {
@@ -8290,7 +8341,8 @@ export class AgentService {
     acpSessionKey?: string,
     acpTools?: { context: ToolContext; tools: ToolDefinition[] },
     thinking: ThinkingSettings = this.resolveWorkspaceThinkingDefaults(),
-    sessionId?: string
+    sessionId?: string,
+    acpCwd?: string
   ): AgentDependencies {
     if (profile.acpAgent && profile.orgId) {
       const sessionKey = acpSessionKey ?? `${profile.id}:${randomUUID()}`;
@@ -8304,7 +8356,7 @@ export class AgentService {
 
       // ACP agents run their own model loop, so the profile's LLM provider is unused.
       const provider = createAcpProvider(
-        acpOptionsForProfile(profile, sessionKey)
+        acpOptionsForProfile(profile, sessionKey, acpCwd)
       );
 
       return this.createHarness({
@@ -8502,9 +8554,14 @@ function orderedCodingAgentModelIds(
   );
 }
 
+/**
+ * `cwd` is a Code chat's project folder. The agent edits files only there and
+ * gets no Nakama tools.
+ */
 function acpOptionsForProfile(
   profile: StoredProfileRecord,
-  sessionKey: string
+  sessionKey: string,
+  cwd?: string
 ): AcpProviderOptions {
   if (!profile.acpAgent) {
     throw new NakamaApiError("This profile does not use an ACP agent.", 400);
@@ -8516,11 +8573,91 @@ function acpOptionsForProfile(
 
   return {
     agent: profile.acpAgent,
-    cwd: getProfileSoulDir(profile.orgId, profile.id),
+    cwd: cwd ?? getProfileSoulDir(profile.orgId, profile.id),
     initialSettings: profile.acpSettings ?? {},
     // Every ACP session gets the Nakama tools, including ones created by a settings call.
-    mcpServers: [acpMcpServerFor(sessionKey)],
+    mcpServers: cwd ? [] : [acpMcpServerFor(sessionKey)],
     sessionKey,
+  };
+}
+
+/**
+ * A Code chat runs in its project folder, on its own coding agent or on a
+ * Nakama model: never on the profile's ACP agent.
+ */
+function codeChatProfile(
+  profile: StoredProfileRecord,
+  record: StoredSessionRecord
+) {
+  const cwd = record.codingWorkspaceRoot ?? undefined;
+
+  if (!record.codingAgent) {
+    return { cwd, profile: { ...profile, acpAgent: null } };
+  }
+
+  const { agent, settings } = record.codingAgent;
+  const preset = listAcpAgentPresets().find((entry) => entry.id === agent);
+
+  if (!(cwd && preset && isAcpAgentInstalled(preset.agent))) {
+    throw new NakamaApiError(
+      `${CODING_AGENT_LABELS[agent]} is not installed on this computer.`,
+      409
+    );
+  }
+
+  return {
+    cwd,
+    profile: { ...profile, acpAgent: preset.agent, acpSettings: settings },
+  };
+}
+
+/** Checks a new Code chat's coding agent and model against AI providers. */
+async function codingAgentForNewChat(
+  channel: AgentChannel,
+  options: CreateSessionOptions | undefined
+): Promise<StoredSessionRecord["codingAgent"]> {
+  const choice = options?.codingAgent;
+
+  if (!choice) {
+    return null;
+  }
+
+  if (channel !== "code" || !options.codingWorkspaceRoot || options.model) {
+    throw new NakamaApiError(
+      "A coding agent runs only in a Code mode project chat.",
+      400
+    );
+  }
+
+  if (!options.isPlatformAdmin) {
+    throw new NakamaApiError(
+      "Only a platform admin can use coding agents.",
+      403
+    );
+  }
+
+  const provider = (await loadCodingAgentProviders()).find(
+    (entry) => entry.agent === choice.agent
+  );
+
+  const model = provider?.enabledModelIds.includes(choice.modelId)
+    ? provider.models.find((entry) => entry.id === choice.modelId)
+    : undefined;
+
+  if (!(provider && model)) {
+    throw new NakamaApiError(
+      `${CODING_AGENT_LABELS[choice.agent]} does not have this model turned on.`,
+      400
+    );
+  }
+
+  const effort = provider.modelEfforts[model.id];
+
+  return {
+    agent: choice.agent,
+    settings: effort
+      ? { model: model.id, thought_level: effort }
+      : { model: model.id },
   };
 }
 

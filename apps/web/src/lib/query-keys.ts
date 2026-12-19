@@ -48,6 +48,18 @@ export const queryKeys = {
   browserSessions: ["browserSessions"] as const,
   cerebrasModels: ["cerebrasModels"] as const,
   codeProjects: ["codeProjects"] as const,
+  codePullRequest: (path: string, number: number) =>
+    ["codePullRequest", path, number] as const,
+  codePullRequestConversation: (path: string, number: number) =>
+    ["codePullRequestConversation", path, number] as const,
+  codePullRequestFiles: (path: string, number: number, headSha: string) =>
+    ["codePullRequestFiles", path, number, headSha] as const,
+  codePullRequestReload: (path: string, number: number) =>
+    ["codePullRequestReload", path, number] as const,
+  codePullRequestThreads: (path: string, number: number) =>
+    ["codePullRequestThreads", path, number] as const,
+  codePullRequestOptions: (path: string) =>
+    ["codePullRequestOptions", path] as const,
   codePullRequests: (params: ListCodePullRequestsParams) =>
     ["codePullRequests", params] as const,
   codeSessionChanges: (sessionId: string) =>

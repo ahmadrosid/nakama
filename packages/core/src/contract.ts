@@ -463,6 +463,198 @@ export interface CodePullRequestsResponse {
   total: number;
 }
 
+export type CodePullRequestStatus =
+  | GithubCliStatus
+  | "no-access"
+  | "no-remote"
+  | "not-found";
+
+export interface CodePullRequestComment {
+  author: string;
+  body: string;
+  createdAt: string;
+  cut: boolean;
+  id: string;
+  isPending: boolean;
+  url: string;
+}
+
+export interface CodePullRequestTimelineItem extends CodePullRequestComment {
+  kind: "approved" | "changes-requested" | "comment" | "dismissed" | "reviewed";
+}
+
+export interface CodePullRequestThread {
+  canReply: boolean;
+  canResolve: boolean;
+  comments: CodePullRequestComment[];
+  hiddenComments: number;
+  id: string;
+  isOutdated: boolean;
+  isResolved: boolean;
+  line: number | null;
+  path: string;
+  side: "left" | "right";
+  snippet: string | null;
+}
+
+export interface CodePullRequestCheck {
+  group: string | null;
+  id: string;
+  name: string;
+  runId: number | null;
+  state:
+    | "cancelled"
+    | "failure"
+    | "pending"
+    | "running"
+    | "skipped"
+    | "success";
+  url: string | null;
+}
+
+export interface CodePullRequestReviewer {
+  kind: "team" | "user";
+  name: string;
+  state:
+    | "approved"
+    | "changes-requested"
+    | "commented"
+    | "dismissed"
+    | "pending";
+}
+
+export type CodePullRequestMergeMethod = "merge" | "rebase" | "squash";
+
+export interface CodePullRequestDetail {
+  additions: number;
+  assignees: string[];
+  author: string;
+  base: string;
+  body: string;
+  can: {
+    close: boolean;
+    comment: boolean;
+    draft: boolean;
+    edit: boolean;
+    merge: boolean;
+    reopen: boolean;
+    rerun: boolean;
+    review: boolean;
+    triage: boolean;
+  };
+  changedFiles: number;
+  checks: CodePullRequestCheck[];
+  closedAt: string | null;
+  createdAt: string;
+  deletions: number;
+  hasPendingReview: boolean;
+  head: string;
+  headSha: string;
+  hiddenCheckStates: Partial<Record<CodePullRequestCheck["state"], number>>;
+  hiddenChecks: number;
+  isDraft: boolean;
+  labels: { color: string; name: string }[];
+  lastEditedAt: string | null;
+  mergedAt: string | null;
+  mergeMethods: CodePullRequestMergeMethod[];
+  mergeStatus:
+    | "behind"
+    | "blocked"
+    | "clean"
+    | "conflicts"
+    | "unknown"
+    | "unstable";
+  number: number;
+  repository: string;
+  reviewers: CodePullRequestReviewer[];
+  reviewRequired: boolean;
+  state: "closed" | "merged" | "open";
+  title: string;
+  updatedAt: string;
+  url: string;
+}
+
+export interface CodePullRequestDetailResponse {
+  ghPath?: string;
+  pullRequest: CodePullRequestDetail | null;
+  status: CodePullRequestStatus;
+}
+
+export type CodePullRequestConversationItem =
+  | { event: CodePullRequestTimelineItem; kind: "event" }
+  | { kind: "thread"; thread: CodePullRequestThread };
+
+export interface CodePullRequestThreadsResponse {
+  cursor: string | null;
+  status: CodePullRequestStatus;
+  threads: CodePullRequestThread[];
+  total: number;
+}
+
+export interface CodePullRequestConversationResponse {
+  cursor: string | null;
+  items: CodePullRequestConversationItem[];
+  status: CodePullRequestStatus;
+}
+
+export interface CodePullRequestFile {
+  additions: number;
+  cut: boolean;
+  deletions: number;
+  patch: string | null;
+  path: string;
+  previousPath: string | null;
+  status: string;
+}
+
+export interface CodePullRequestFilesResponse {
+  files: CodePullRequestFile[];
+  status: CodePullRequestStatus;
+}
+
+export interface CodePullRequestOptionsResponse {
+  hiddenLabels: number;
+  hiddenPeople: number;
+  labels: { color: string; name: string }[];
+  people: string[];
+  status: CodePullRequestStatus;
+}
+
+export type CodePullRequestAction =
+  | { action: "close" | "draft" | "ready" | "reopen" }
+  | { action: "comment"; body: string }
+  | { action: "edit"; body?: string; title?: string }
+  | {
+      action: "line-comment";
+      body: string;
+      file: string;
+      headSha: string;
+      line: number;
+      side: "left" | "right";
+    }
+  | {
+      action: "merge";
+      commitMessage?: string;
+      commitTitle?: string;
+      headSha: string;
+      method: CodePullRequestMergeMethod;
+    }
+  | { action: "reply"; body: string; threadId: string }
+  | { action: "rerun"; runId: number; scope: "all" | "failed" }
+  | { action: "resolve"; on: boolean; threadId: string }
+  | {
+      action: "review";
+      body: string;
+      event: "approve" | "comment" | "request-changes";
+      headSha: string;
+    }
+  | {
+      action: "toggle";
+      field: "assignee" | "label" | "reviewer";
+      name: string;
+      on: boolean;
+    };
+
 /** A folder Code mode works in. `path` is as the user sees it: `~/code/<name>`. */
 export interface CodeProject {
   /** The folder on this computer, for the desktop app and the clipboard. */
@@ -1586,6 +1778,8 @@ export interface ChatContextUsage {
 
 export interface SessionMessagesResponse {
   channel: AgentChannel;
+  /** Set when a Code chat runs on a coding agent: its model list comes from the agent. */
+  codingAgent?: CodingAgentId | null;
   contextUsage?: ChatContextUsage | null;
   messageMeta: SessionMessageMeta[];
   messages: ChatMessage[];

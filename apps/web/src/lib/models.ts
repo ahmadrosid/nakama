@@ -1,4 +1,5 @@
 import type {
+  CodingAgentProviderSummary,
   ConfigureProviderRequest,
   CreateProviderRequest,
   OllamaHostMode,
@@ -659,6 +660,28 @@ export function buildCreateProviderRequest(options: {
     ...(customModels ? { customModels } : {}),
     // oxlint-disable-next-line anti-slop/no-conditional-empty-object-spread -- This optional field must stay absent when no value exists to preserve the wire payload contract.
     ...(options.wireApi === "responses" ? { wireApi: options.wireApi } : {}),
+  };
+}
+
+/** Model picker groups for coding agents use this before the agent id. */
+export const CODING_AGENT_PROVIDER_PREFIX = "coding-agent:";
+
+/** A coding agent's turned-on models, in the order saved in AI providers. */
+export function codingAgentModelGroup(provider: CodingAgentProviderSummary) {
+  const providerId = `${CODING_AGENT_PROVIDER_PREFIX}${provider.agent}`;
+
+  return {
+    models: provider.enabledModelIds
+      .flatMap((id) => provider.models.find((model) => model.id === id) ?? [])
+      .map((model) => ({
+        id: model.id,
+        name: model.name,
+        provider: "acp" as const,
+        providerId,
+        providerLabel: provider.label,
+      })),
+    providerId,
+    providerLabel: provider.label,
   };
 }
 

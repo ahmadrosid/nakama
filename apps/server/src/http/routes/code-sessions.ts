@@ -4,6 +4,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { z } from "@hono/zod-openapi";
 import {
+  CODING_AGENT_IDS,
   type CodeSessionChangedFile,
   type CodeSessionChangesResponse,
   type CodeSessionDiffResponse,
@@ -37,10 +38,20 @@ const GIT_MAX_OUTPUT_BYTES = 1024 * 1024;
 
 const CODE_SESSION_PAGE_SIZE = 50;
 
-const createCodeSessionSchema = z.object({
-  model: z.string().trim().min(1).optional(),
-  projectPath: z.string().min(1),
-});
+const createCodeSessionSchema = z
+  .object({
+    codingAgent: z
+      .object({
+        agent: z.enum(CODING_AGENT_IDS),
+        modelId: z.string().trim().min(1),
+      })
+      .optional(),
+    model: z.string().trim().min(1).optional(),
+    projectPath: z.string().min(1),
+  })
+  .refine((body) => !(body.codingAgent && body.model), {
+    message: "Pick a model or a coding agent, not both.",
+  });
 
 // The service clamps the size; out-of-range numbers are not an error.
 const createCodeTerminalSchema = z.object({
@@ -176,6 +187,7 @@ export function registerCodeSessionRoutes(
       undefined,
       auth.user.id,
       {
+        codingAgent: body.codingAgent,
         codingWorkspaceRoot: project.path,
         isPlatformAdmin: auth.isPlatformAdmin,
         model: body.model,

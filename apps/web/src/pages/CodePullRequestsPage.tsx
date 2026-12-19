@@ -16,7 +16,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Navigate } from "react-router-dom";
 import { useCodeProjects } from "@/components/CodeModeSidebar";
 import { client, formatError } from "@/lib/client";
-import { useAppMode } from "@/lib/code-mode";
+import { useCodeModePage } from "@/lib/code-mode";
 import { PAGE_PATHS } from "@/lib/navigation";
 import { queryKeys } from "@/lib/query-keys";
 
@@ -48,6 +48,16 @@ const DEFAULT_FILTERS: Filters = {
   review: "any",
   show: "everyone",
 };
+
+let remembered:
+  | {
+      filters: Filters;
+      path: string;
+      position: Position;
+      search: string;
+      view: View;
+    }
+  | undefined;
 
 const SEARCH_MAX_LENGTH = 200;
 
@@ -87,9 +97,13 @@ function placeholderFor(
 }
 
 export function CodePullRequestsPage() {
-  const { mode } = useAppMode();
+  const state = useCodeModePage();
 
-  return mode === "code" ? (
+  if (state === "opening") {
+    return null;
+  }
+
+  return state === "ready" ? (
     <PullRequests />
   ) : (
     <Navigate replace to={PAGE_PATHS.chat} />
@@ -99,11 +113,14 @@ export function CodePullRequestsPage() {
 function PullRequests() {
   const { active, failed, loading, retry } = useCodeProjects();
 
-  const [view, setView] = useState<View>({
-    pageSize: 25,
-    sort: "updated",
-    state: "open",
-  });
+  const [view, setView] = useState<View>(
+    () =>
+      remembered?.view ?? {
+        pageSize: 25,
+        sort: "updated",
+        state: "open",
+      }
+  );
 
   if (active) {
     return (
@@ -133,9 +150,9 @@ function PullRequests() {
   return <PageFrame>{body}</PageFrame>;
 }
 
-function useSearch(onApply: () => void) {
-  const [searchInput, setSearchInput] = useState("");
-  const [search, setSearch] = useState("");
+function useSearch(initial: string, onApply: () => void) {
+  const [searchInput, setSearchInput] = useState(initial);
+  const [search, setSearch] = useState(initial);
   const timer = useRef<number | undefined>(undefined);
 
   useEffect(() => () => window.clearTimeout(timer.current), []);
@@ -252,6 +269,18 @@ function useCountsStale(
   );
 }
 
+function useSavedList(path: string) {
+  const [saved] = useState(() =>
+    remembered?.path === path ? remembered : undefined
+  );
+
+  return {
+    filters: saved?.filters ?? DEFAULT_FILTERS,
+    position: saved?.position ?? FIRST_PAGE,
+    search: saved?.search ?? "",
+  };
+}
+
 function ProjectPullRequests({
   onViewChange,
   project,
@@ -261,13 +290,27 @@ function ProjectPullRequests({
   project: CodeProject;
   view: View;
 }) {
-  const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
-  const [position, setPosition] = useState<Position>(FIRST_PAGE);
-  const { page } = position;
+  const saved = useSavedList(project.absolutePath);
 
-  const { changeSearch, search, searchInput } = useSearch(() =>
+  const [filters, setFilters] = useState<Filters>(saved.filters);
+
+  const [position, setPosition] = useState<Position>(saved.position);
+
+  const { changeSearch, search, searchInput } = useSearch(saved.search, () =>
     setPosition(FIRST_PAGE)
   );
+
+  useEffect(() => {
+    remembered = {
+      filters,
+      path: project.absolutePath,
+      position,
+      search,
+      view,
+    };
+  }, [filters, position, project.absolutePath, search, view]);
+
+  const { page } = position;
 
   const params: ListCodePullRequestsParams = {
     ...view,
@@ -424,7 +467,7 @@ function ProjectPullRequests({
   );
 }
 
-function StatusBody({
+export function StatusBody({
   busy,
   ghPath,
   onCheckAgain,

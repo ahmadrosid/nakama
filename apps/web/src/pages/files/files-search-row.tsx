@@ -19,6 +19,7 @@ import { FilesToolbar } from "@/pages/files/files-toolbar";
 
 export function FilesSearchRow({
   searchLabel = "Search files",
+  placeholder = "Search files…",
   searchQuery,
   onSearchQueryChange,
   typeOptions,
@@ -26,6 +27,7 @@ export function FilesSearchRow({
   onTypeFilterChange,
 }: {
   searchLabel?: string;
+  placeholder?: string;
   searchQuery: string;
   onSearchQueryChange: (value: string) => void;
   typeOptions: ArtifactTypeFilter[];
@@ -43,38 +45,40 @@ export function FilesSearchRow({
           aria-label={searchLabel}
           className="h-9 border-border bg-card pl-8 text-sm shadow-none focus-visible:border-foreground/20 focus-visible:bg-background focus-visible:ring-1 focus-visible:ring-foreground/10 dark:bg-muted/15 dark:focus-visible:bg-background/60"
           onChange={(event) => onSearchQueryChange(event.target.value)}
-          placeholder="Search files…"
+          placeholder={placeholder}
           value={searchQuery}
         />
       </div>
-      <Select
-        onValueChange={(value) => {
-          if (value != null) {
-            const selectedFilter = typeOptions.find(
-              (option) => option === value
-            );
+      {typeOptions.length > 1 ? (
+        <Select
+          onValueChange={(value) => {
+            if (value != null) {
+              const selectedFilter = typeOptions.find(
+                (option) => option === value
+              );
 
-            if (selectedFilter) {
-              onTypeFilterChange(selectedFilter);
+              if (selectedFilter) {
+                onTypeFilterChange(selectedFilter);
+              }
             }
-          }
-        }}
-        value={typeFilter}
-      >
-        <SelectTrigger
-          aria-label="Filter by file type"
-          className="h-9 w-full shrink-0 border-border bg-card shadow-none sm:w-40 dark:bg-muted/15"
+          }}
+          value={typeFilter}
         >
-          <SelectValue>{ARTIFACT_TYPE_FILTER_LABELS[typeFilter]}</SelectValue>
-        </SelectTrigger>
-        <SelectContent>
-          {typeOptions.map((option) => (
-            <SelectItem key={option} value={option}>
-              {ARTIFACT_TYPE_FILTER_LABELS[option]}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+          <SelectTrigger
+            aria-label="Filter by file type"
+            className="h-9 w-full shrink-0 border-border bg-card shadow-none sm:w-40 dark:bg-muted/15"
+          >
+            <SelectValue>{ARTIFACT_TYPE_FILTER_LABELS[typeFilter]}</SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            {typeOptions.map((option) => (
+              <SelectItem key={option} value={option}>
+                {ARTIFACT_TYPE_FILTER_LABELS[option]}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      ) : null}
     </div>
   );
 }
@@ -92,7 +96,7 @@ export function WorkspaceFilesToolbar({
   viewMode,
 }: {
   isFetching: boolean;
-  onRefresh: () => void;
+  onRefresh?: () => void;
   onSearchChange: (value: string) => void;
   onTypeFilterChange: (value: ArtifactTypeFilter) => void;
   onViewModeChange: (mode: FilesViewMode) => void;

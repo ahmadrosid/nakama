@@ -1616,7 +1616,7 @@ function migrateTenantOrgScope(db: Database): void {
  * Tools and MCP servers are install-wide: both create routes are platform admin
  * and neither service takes an org. Nothing writes their org_id, so the indexes
  * above compare NULL to NULL and never fire, which quietly retired the
- * uniqueness schema.sql still declares. These cover the rows they left behind.
+ * uniqueness the name-only indexes gave. These cover the rows they left behind.
  */
 function restoreGlobalNameUniqueness(db: Database): void {
   for (const table of ["tools", "mcp_servers"] as const) {
@@ -2164,6 +2164,7 @@ function migrateSessionsTable(db: Database): void {
   addNullableTextColumnIfMissing(db, "sessions", "thinking_effort");
   addNullableTextColumnIfMissing(db, "sessions", "closed_at");
   addNullableTextColumnIfMissing(db, "sessions", "coding_workspace_root");
+  addNullableTextColumnIfMissing(db, "sessions", "coding_agent");
 }
 
 function migrateSessionTree(db: Database): void {
@@ -2606,8 +2607,16 @@ function migrateSkillVersionsTable(db: Database): void {
 }
 
 function migrateRemoveGoogleMeetPlugin(db: Database): void {
-  // Meet is built in. Remove obsolete plugin contributions and their cascading
-  // profile assignments; meeting databases and transcripts live outside this DB.
+  // Google Meet is gone. Remove its plugin contributions and built-in tools with
+  // their profile assignments; meeting databases and transcripts live outside this DB.
+  db.exec(`
+    DELETE FROM profile_tools WHERE tool_id IN (
+      SELECT id FROM tools
+      WHERE handler_type = 'builtin' AND name LIKE 'google\\_meet\\_%' ESCAPE '\\'
+    );
+    DELETE FROM tools
+    WHERE handler_type = 'builtin' AND name LIKE 'google\\_meet\\_%' ESCAPE '\\';
+  `);
   db.prepare("DELETE FROM tools WHERE plugin_id = ?").run("google-meet");
   db.prepare("DELETE FROM skills WHERE plugin_id = ?").run("google-meet");
   db.prepare("DELETE FROM org_plugins WHERE plugin_id = ?").run("google-meet");

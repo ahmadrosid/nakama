@@ -9,7 +9,7 @@ import {
   removeLegacyKnowledgeSearchIndexes,
 } from "@nakama/core";
 import { resolveLocalAuthToken } from "@nakama/core/local-auth";
-import type { Server, ServerWebSocket, WebSocketHandler } from "bun";
+import type { Server, WebSocketHandler } from "bun";
 import { ensureProcessPath } from "./lib/ensure-process-path";
 import { createPluginAgentHost } from "./services/plugin-agent-host";
 
@@ -70,15 +70,11 @@ import type { ServerSocketData } from "./http/types";
 import { createProviderForInstance } from "./providers/create";
 import { runFirstBootSeed } from "./seed";
 import { AgentService } from "./services/agent-service";
-import { resolveTranscriptionProviderSelection } from "./services/audio-transcription";
 import { AuthService } from "./services/auth-service";
 import { AutomationDeliveryService } from "./services/automation-delivery-service";
 import { AutomationRunner } from "./services/automation-runner";
 import { AutomationService } from "./services/automation-service";
-import {
-  CodeTerminalService,
-  type CodeTerminalSocketData,
-} from "./services/code-terminals";
+import { CodeTerminalService } from "./services/code-terminals";
 import {
   isLoopbackComposioCallbackBaseUrl,
   resolveComposioCallbackBaseUrl,
@@ -93,11 +89,6 @@ import {
   getDataImportLimits,
   retireAppUserData,
 } from "./services/data-portability";
-import { openaiProviderKey } from "./services/google-meet/actions";
-import {
-  type CaptureSocketData,
-  GoogleMeetService,
-} from "./services/google-meet/service";
 import { LlmUsageTracker } from "./services/llm-usage-tracker";
 import { decodeSecretsKey, ManagedSecrets } from "./services/managed-secrets";
 import { McpClientManager } from "./services/mcp-client-manager";
@@ -107,7 +98,6 @@ import {
 } from "./services/mcp-email-delivery";
 import { installMcpSecretStore } from "./services/mcp-secret-store";
 import { McpService } from "./services/mcp-service";
-import { cleanupInterruptedMeetImports } from "./services/meet-recording-import";
 import { OrgMemoryService } from "./services/org-memory-service";
 import { OrgService } from "./services/org-service";
 import {
@@ -179,8 +169,6 @@ if (process.env.NAKAMA_CHECK_SECRETS_KEY === "1") {
 const MAX_AUTOMATION_RUN_RESUMES = 2;
 
 await seedDatabase(database.adapter, { grantBash: isTenantBashEnabled() });
-
-await cleanupInterruptedMeetImports();
 
 try {
   await cleanupDataPortabilityTempDirs(getUserConfigDir());
@@ -278,19 +266,6 @@ const agent = new AgentService(
 
 const composioService = new ComposioService(database.adapter, authService);
 
-const googleMeetService = new GoogleMeetService(
-  database.adapter,
-  getUserConfigDir(),
-  (request, signal) => agent.transcribeAudio(request, signal),
-  () => openaiProviderKey(agent.getUserConfig()),
-  composioService,
-  async () => {
-    await agent.ensureTranscriptionSettingsLoaded();
-
-    return resolveTranscriptionProviderSelection(agent.getUserConfig());
-  }
-);
-
 agent.setServerTools({
   generateImage: createGenerateImageTool({
     db: database.adapter,
@@ -315,7 +290,6 @@ agent.setServerTools({
     db: database.adapter,
     getUserConfig: () => agent.getUserConfig(),
   }),
-  googleMeet: googleMeetService.tools(),
   saveArtifact: createSaveArtifactTool({ db: database.adapter }),
   session: createSessionTools(agent),
   subAgent: createSubAgentTool(agent),
@@ -446,12 +420,9 @@ const orgService = new OrgService(database.adapter, authService);
 agent.setOrgService(orgService);
 
 orgService.beforeArchiveChannels = async (orgId) => {
-  const releaseMeet = googleMeetService.pauseOrganization(orgId);
   const owners: Array<{ orgId: string; profileId: string }> = [];
 
   const release = () => {
-    releaseMeet();
-
     for (const owner of owners) {
       workerManager.allowProfileChannels(owner);
     }
@@ -464,7 +435,6 @@ orgService.beforeArchiveChannels = async (orgId) => {
         profileId: profile.id,
       }))
     );
-    await googleMeetService.stopOrganization(orgId);
 
     for (const owner of owners) {
       await workerManager.disableProfileChannels(owner);
@@ -487,8 +457,6 @@ const pluginService = new PluginService(database.adapter, getUserConfigDir(), {
   workerManager,
 });
 
-await googleMeetService.initialize();
-
 const backupDir = process.env.NAKAMA_BACKUP_DIR?.trim();
 
 if (backupDir) {
@@ -496,10 +464,7 @@ if (backupDir) {
     assertBackupDirOutsideRoot(backupDir, getUserConfigDir());
     await startScheduledBackups({
       dir: backupDir,
-      exportFile: async () =>
-        await googleMeetService.withSnapshot(() =>
-          createNakamaDataExportFile()
-        ),
+      exportFile: createNakamaDataExportFile,
       key: decodeSecretsKey(process.env.NAKAMA_SECRETS_KEY ?? ""),
     });
   } catch (error) {
@@ -613,12 +578,10 @@ const app = createHonoApp({
     managedSecrets
   ),
   databaseAdapter: database.adapter,
-  googleMeetService,
   mcpService,
   // Windows cannot move an open SQLite file; POSIX restores keep the handle open as before.
   onBeforeDataRestore: async () => {
     await workerManager.pauseDataWorkers();
-    await googleMeetService.close();
 
     if (process.platform === "win32") {
       database.release();
@@ -627,7 +590,6 @@ const app = createHonoApp({
   onDataRestored: async () => {
     await database.reopen();
     await agent.reloadAfterDataRestore();
-    await googleMeetService.reopen();
     await migrateChannelBotTokens();
     await workerManager.recoverDesiredWorkers();
   },
@@ -651,19 +613,11 @@ const server = startServer({
   preferredPort: requestedPort,
   websocket: {
     close: (ws, code, reason) =>
-      isCodeTerminalSocket(ws)
-        ? codeTerminals?.socket.close?.(ws, code, reason)
-        : googleMeetService.captureSocket.close?.(meetSocket(ws), code, reason),
-    // Meet audio frames set the cap; the terminal page splits pastes under it.
-    maxPayloadLength: googleMeetService.captureSocket.maxPayloadLength,
-    message: (ws, message) =>
-      isCodeTerminalSocket(ws)
-        ? codeTerminals?.socket.message?.(ws, message)
-        : googleMeetService.captureSocket.message?.(meetSocket(ws), message),
-    open: (ws) =>
-      isCodeTerminalSocket(ws)
-        ? codeTerminals?.socket.open?.(ws)
-        : googleMeetService.captureSocket.open?.(meetSocket(ws)),
+      codeTerminals?.socket.close?.(ws, code, reason),
+    // The terminal page splits pastes under this cap.
+    maxPayloadLength: 48_000,
+    message: (ws, message) => codeTerminals?.socket.message?.(ws, message),
+    open: (ws) => codeTerminals?.socket.open?.(ws),
   },
 });
 
@@ -676,7 +630,6 @@ const shutdownRuntime = registerRuntimeCleanup(
   serverUrl,
   database,
   mcpClientManager,
-  googleMeetService,
   codeTerminals
 );
 
@@ -823,7 +776,7 @@ function startServer(options: {
     request: Request,
     server: Server<ServerSocketData>
   ) => Response | Promise<Response>;
-  /** Meet capture (`GET /v1/meet/capture`) and Code mode terminal sockets. */
+  /** Code mode terminal sockets. */
   websocket: WebSocketHandler<ServerSocketData>;
 }): Server<ServerSocketData> {
   const lastPort = options.canFallbackToNextPort
@@ -869,19 +822,6 @@ function startServer(options: {
   throw (
     lastError ?? new Error("Failed to find an open port for the Nakama server.")
   );
-}
-
-function isCodeTerminalSocket(
-  ws: ServerWebSocket<ServerSocketData>
-): ws is ServerWebSocket<CodeTerminalSocketData> {
-  return "codeTerminalId" in ws.data;
-}
-
-function meetSocket(
-  ws: ServerWebSocket<ServerSocketData>
-): ServerWebSocket<CaptureSocketData> {
-  // SAFETY: only Meet capture upgrades a socket without a terminal id.
-  return ws as ServerWebSocket<CaptureSocketData>;
 }
 
 function isAddressInUseError(error: Error): boolean {
@@ -932,7 +872,6 @@ function registerRuntimeCleanup(
   serverUrl: string,
   database: Database,
   mcpClientManager: McpClientManager,
-  googleMeetService: GoogleMeetService,
   codeTerminals: CodeTerminalService | null
 ): () => Promise<void> {
   let cleanedUp = false;
@@ -960,7 +899,6 @@ function registerRuntimeCleanup(
     }
 
     stopping = true;
-    await googleMeetService.close();
 
     if (process.env.NAKAMA_DESKTOP === "1") {
       // A quit during startup must not race workers being recreated after shutdown.

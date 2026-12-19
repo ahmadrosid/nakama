@@ -16,6 +16,7 @@ import type {
 } from "@nakama/core";
 import {
   AGENT_CHANNELS,
+  CODING_AGENT_IDS,
   fetchRemoteImage,
   MAX_SESSION_PLAN_LENGTH,
   MAX_SESSION_SEARCH_LENGTH,
@@ -189,6 +190,7 @@ export function registerSessionRoutes(
   const sessionMessagesResponseSchema = z
     .object({
       channel: agentChannelSchema,
+      codingAgent: z.enum(CODING_AGENT_IDS).nullable().optional(),
       messageMeta: z.array(sessionMessageMetaSchema),
       messages: z.array(z.object({}).passthrough()),
       model: z.string().nullable(),
@@ -926,7 +928,11 @@ export function registerSessionRoutes(
   });
 
   app.get("/v1/sessions/:sessionId/acp-settings", async (c) => {
-    const { orgId, sessionId } = await requireSessionAccess(c);
+    const { orgId, sessionId } = await requireSessionAccess(c, {
+      runsTools: true,
+      usesCodeProject: true,
+    });
+
     const response = await agent.getAcpSessionSettings(sessionId, orgId);
 
     if (!response) {
@@ -938,7 +944,12 @@ export function registerSessionRoutes(
 
   app.put("/v1/sessions/:sessionId/acp-settings/:configId", async (c) => {
     requireOrgMemberFromContext(c);
-    const { orgId, sessionId } = await requireSessionAccess(c);
+
+    const { orgId, sessionId } = await requireSessionAccess(c, {
+      runsTools: true,
+      usesCodeProject: true,
+    });
+
     const configId = decodeURIComponent(c.req.param("configId"));
     const body = await readJson(c.req.raw, acpSettingRequestSchema);
 
@@ -1050,6 +1061,7 @@ export function registerSessionRoutes(
 
     return json<SessionMessagesResponse>({
       channel: result.channel,
+      codingAgent: result.codingAgent,
       contextUsage: result.contextUsage,
       messageMeta: result.messageMeta,
       messages: result.messages,

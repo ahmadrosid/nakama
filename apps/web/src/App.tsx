@@ -25,6 +25,11 @@ const AutomationsPage = lazyPage(
 
 const ChatPage = lazyPage(() => import("@/pages/ChatPage"), "ChatPage");
 
+const CodePullRequestDetailPage = lazyPage(
+  () => import("@/pages/CodePullRequestDetailPage"),
+  "CodePullRequestDetailPage"
+);
+
 const CodePullRequestsPage = lazyPage(
   () => import("@/pages/CodePullRequestsPage"),
   "CodePullRequestsPage"
@@ -128,11 +133,6 @@ const AgentGroupsPage = lazyPage(
 const AgentGroupChatPage = lazyPage(
   () => import("@/pages/AgentGroupChatPage"),
   "AgentGroupChatPage"
-);
-
-const GoogleMeetPage = lazyPage(
-  () => import("@/pages/GoogleMeetPage"),
-  "GoogleMeetPage"
 );
 
 const PluginPage = lazyPage(() => import("@/pages/PluginPage"), "PluginPage");
@@ -268,6 +268,10 @@ function AppShell() {
                     path={PAGE_PATHS["pull-requests"]}
                   />
                   <Route
+                    element={<CodePullRequestDetailPage />}
+                    path={`${PAGE_PATHS["pull-requests"]}/:number`}
+                  />
+                  <Route
                     element={<CustomizePage />}
                     path={PAGE_PATHS.customize}
                   />
@@ -307,10 +311,6 @@ function AppShell() {
                     />
                   </Route>
                   <Route
-                    element={<GoogleMeetPage />}
-                    path={PAGE_PATHS["google-meet"]}
-                  />
-                  <Route
                     element={<AgentGroupsPage />}
                     path={PAGE_PATHS.groups}
                   />
@@ -321,12 +321,6 @@ function AppShell() {
                   <Route
                     element={<AgentGroupChatPage />}
                     path={`${PAGE_PATHS.groups}/:groupId/:sessionId`}
-                  />
-                  <Route
-                    element={
-                      <Navigate replace to={PAGE_PATHS["google-meet"]} />
-                    }
-                    path="/plugins/google-meet"
                   />
                   <Route element={<PluginPage />} path="/plugins/:pluginId" />
                   <Route element={<ProfilesPage />} path="/profiles" />
