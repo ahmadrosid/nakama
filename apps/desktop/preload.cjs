@@ -29,7 +29,7 @@ if (window.location.protocol !== "file:") {
       ipcRenderer.invoke("nakama:show-in-folder", String(folder)),
   });
 
-  // The web CSS hides its title bar while the window is full screen.
+  // The web CSS drops the traffic-light space while the window is full screen.
   ipcRenderer.on("nakama:full-screen", (_event, fullScreen) => {
     document.documentElement.toggleAttribute(
       "data-full-screen",

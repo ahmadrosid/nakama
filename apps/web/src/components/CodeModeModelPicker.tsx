@@ -121,15 +121,21 @@ export function useModelOptions(): {
     enabled: isPlatformAdmin,
   });
 
+  // With thinking off for the install and no profile effort, a chat runs
+  // with no thinking, so no effort shows or is sent.
+  const thinkingOff =
+    !profile?.thinkingEffort && thinkingSettings?.enabled === false;
+
   return useMemo(() => {
     const nativeGroups = groupModelsByProvider(models?.models ?? []);
 
     const native = nativeGroups.map((group) => ({
       ...group,
       models: group.models.map((model) => ({
-        efforts: resolveModelThinkingSupport(model)
-          ? thinkingEffortOptionsFor(model)
-          : null,
+        efforts:
+          !thinkingOff && resolveModelThinkingSupport(model)
+            ? thinkingEffortOptionsFor(model)
+            : null,
         model,
       })),
     }));
@@ -178,6 +184,7 @@ export function useModelOptions(): {
     models,
     profile?.thinkingEffort,
     profileModel,
+    thinkingOff,
     thinkingSettings?.effort,
   ]);
 }

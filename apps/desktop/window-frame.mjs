@@ -19,7 +19,7 @@ export const windowFrame = () => ({
   }),
 });
 
-/** Full screen has no window controls, so the page hides its title bar. */
+/** Full screen has no window controls, so the page drops their space. */
 export function syncFullScreen(window) {
   const send = (fullScreen) =>
     window.webContents.send("nakama:full-screen", fullScreen);

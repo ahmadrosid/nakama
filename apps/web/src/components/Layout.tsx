@@ -2,13 +2,20 @@ import { Button } from "@nakama/ui/button";
 import { TooltipProvider } from "@nakama/ui/tooltip";
 import { cn } from "@nakama/ui/utils";
 import {
+  ArrowLeft01Icon,
   ArrowLeft02Icon,
   ArrowRight01Icon,
   LayoutAlignLeftIcon,
   Search01Icon,
 } from "hugeicons-react";
 import { lazy, type ReactNode, Suspense, useMemo } from "react";
-import { Link, Outlet, useLocation, useMatch } from "react-router-dom";
+import {
+  Link,
+  Outlet,
+  useLocation,
+  useMatch,
+  useNavigate,
+} from "react-router-dom";
 import { AppSidebar } from "@/components/AppSidebar";
 import { CodeModeNewSession } from "@/components/CodeModeNewSession";
 import { CodeModeSettings } from "@/components/CodeModeSettings";
@@ -171,6 +178,7 @@ function codeModePage(
  * `html[data-desktop]`, which the Electron preload sets.
  */
 function DesktopTitleBar() {
+  const navigate = useNavigate();
   const mac = navigator.userAgent.includes("Mac");
   const shortcut = mac ? "⌘K" : "Ctrl K";
   const { collapsed, toggle } = useSidebarCollapsed();
@@ -193,6 +201,26 @@ function DesktopTitleBar() {
           className="size-4"
           strokeWidth={1.75}
         />
+      </Button>
+      <Button
+        aria-label="Back"
+        className="text-muted-foreground hover:text-foreground"
+        onClick={() => navigate(-1)}
+        size="icon-sm"
+        title="Back"
+        variant="ghost"
+      >
+        <ArrowLeft01Icon aria-hidden="true" className="size-4" />
+      </Button>
+      <Button
+        aria-label="Forward"
+        className="text-muted-foreground hover:text-foreground"
+        onClick={() => navigate(1)}
+        size="icon-sm"
+        title="Forward"
+        variant="ghost"
+      >
+        <ArrowRight01Icon aria-hidden="true" className="size-4" />
       </Button>
       <button
         className="desktop-title-bar-search"
