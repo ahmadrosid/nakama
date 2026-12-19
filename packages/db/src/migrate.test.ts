@@ -1,6 +1,6 @@
 import { Database, type SQLQueryBindings } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -1219,6 +1219,40 @@ describe("skill org id backfill", () => {
       expect(() => migrateDatabase(db)).not.toThrow();
       expectOrgScopedSkillIndexes(db);
       expect(db.query("SELECT count(*) c FROM skills").get()).toEqual({
+        c: 2,
+      });
+    } finally {
+      db.close();
+    }
+  });
+
+  test("schema.sql applied again keeps names and paths scoped per org", () => {
+    const db = new Database(":memory:");
+
+    try {
+      migrateDatabase(db);
+      // What a BOOTSTRAP_SCHEMA_VERSION bump does to every existing install.
+      db.exec(readFileSync(resolveSchemaPath(), "utf8"));
+
+      expectOrgScopedSkillIndexes(db);
+      insertPluginSkillInTwoOrgs(db);
+
+      for (const orgId of ["org_a", "org_b"]) {
+        db.prepare(
+          `INSERT INTO tools (id, name, description, handler_type, handler_config, org_id, created_at, updated_at)
+           VALUES (?, 'bash', '', 'bash', '{}', ?, 'now', 'now')`
+        ).run(`tool_${orgId}`, orgId);
+        db.prepare(
+          `INSERT INTO mcp_servers (id, name, transport, config, enabled, status, last_error, cached_tools, org_id, created_at, updated_at)
+           VALUES (?, 'github', 'stdio', '{}', 1, 'disconnected', NULL, '[]', ?, 'now', 'now')`
+        ).run(`mcp_${orgId}`, orgId);
+      }
+
+      expect(db.query("SELECT count(*) c FROM skills").get()).toEqual({
+        c: 2,
+      });
+      expect(db.query("SELECT count(*) c FROM tools").get()).toEqual({ c: 2 });
+      expect(db.query("SELECT count(*) c FROM mcp_servers").get()).toEqual({
         c: 2,
       });
     } finally {

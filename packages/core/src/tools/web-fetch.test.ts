@@ -758,6 +758,27 @@ describe("web_fetch content cap", () => {
     expect(out.content.endsWith(MARKER)).toBe(true);
     expect(out.content.isWellFormed()).toBe(true);
   });
+
+  test.each(["🇮🇩", "👨‍👩‍👧"])(
+    "does not cut %s in half at the cap",
+    async (emoji) => {
+      for (let pad = 0; pad < emoji.length; pad++) {
+        const html = `<div>${"y".repeat(pad)}${emoji.repeat(CAP)}</div>`;
+        stubFetch(async () => htmlResponse(html));
+
+        const out = await webFetchTool.run(
+          { raw: true, url: "https://example.com" },
+          CTX
+        );
+
+        const kept = out.content.slice("<div>".length + pad, -MARKER.length);
+
+        expect(out.truncated).toBe(true);
+        expect(kept.length % emoji.length).toBe(0);
+        expect(kept.replaceAll(emoji, "")).toBe("");
+      }
+    }
+  );
 });
 
 describe("remote chat images", () => {
