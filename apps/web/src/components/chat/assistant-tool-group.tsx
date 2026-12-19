@@ -292,9 +292,7 @@ function FailedTurnNotice({
             The reply stopped before it finished
           </p>
           <p className="text-muted-foreground text-sm leading-relaxed">
-            {onSwitchModel
-              ? failedTurnSummary(signInExpired, canReconnect)
-              : "Check the error details and retry."}
+            {failedTurnSummary(signInExpired, canReconnect)}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

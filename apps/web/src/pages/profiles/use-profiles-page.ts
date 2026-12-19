@@ -260,7 +260,9 @@ export function useProfilesPage() {
     () =>
       codingAgentProviders.map((provider) => ({
         ...codingAgentModelGroup(provider),
+        // Only the agent that is not running yet: a running agent lists its live models.
         acpAgentKey: acpAgentSettingsKey(provider.acpAgent),
+        // Older models stay off until an admin turns them on in AI providers.
         enabledModelIds: new Set(provider.enabledModelIds),
       })),
     [codingAgentProviders]

@@ -1,8 +1,4 @@
-import { Button } from "@nakama/ui/button";
-import { Spinner } from "@nakama/ui/spinner";
 import { lazy, Suspense, useEffect } from "react";
-import { Link } from "react-router-dom";
-import { ChatComposerError } from "@/components/chat/chat-tips";
 import { CodeBrowserPanel } from "@/components/chat/code-browser-panel";
 import { useActiveChatProfileStore } from "@/context/active-chat-profile-store";
 import { useBtwChatStore } from "@/context/btw-chat-store";
@@ -49,28 +45,6 @@ export function ChatPage() {
 
     return () => document.removeEventListener("keydown", focusComposer);
   }, []);
-
-  if (state.awaitingRouteSession) {
-    return (
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center gap-3">
-        {state.error ? (
-          <>
-            <ChatComposerError message={state.error} />
-            <Button
-              nativeButton={false}
-              render={<Link replace to="." />}
-              size="sm"
-              variant="outline"
-            >
-              Retry
-            </Button>
-          </>
-        ) : (
-          <Spinner className="size-6 text-muted-foreground" />
-        )}
-      </div>
-    );
-  }
 
   const content = (
     <ChatPageContent

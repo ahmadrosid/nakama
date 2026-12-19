@@ -1,16 +1,12 @@
-import {
-  CODING_AGENT_LABELS,
-  type CodeAgentSelection,
-  type ProviderModelOption,
-  type ThinkingEffort,
+import type {
+  ProviderModelOption,
+  ThinkingEffort,
 } from "@nakama/core/contract";
 import { clampThinkingEffort } from "@nakama/core/thinking-effort";
 import { useMemo } from "react";
 import { useAcpChatControls } from "@/hooks/use-acp-settings";
 import {
-  CODING_AGENT_PROVIDER_PREFIX,
   effectiveProfileModelSelection,
-  encodeModelSelection,
   findSelectedModel,
   groupModelsByProvider,
   resolveModelThinkingSupport,
@@ -24,8 +20,8 @@ import {
 interface ChatComposerControlsInput {
   /** The profile uses an ACP agent, so the agent's settings replace the workspace lists. */
   acpAgentKey: string;
+  acpEnabled: boolean;
   busy: boolean;
-  codingAgent: CodeAgentSelection | null;
   currentProviderId: string | null | undefined;
   models: ProviderModelOption[] | undefined;
   profileId: string | null;
@@ -48,8 +44,8 @@ interface ChatComposerControlsInput {
  */
 export function useChatComposerControls({
   acpAgentKey,
+  acpEnabled,
   busy,
-  codingAgent,
   currentProviderId,
   models,
   profileId,
@@ -63,8 +59,6 @@ export function useChatComposerControls({
   thinkingSettingsEffort,
   thinkingSettingsLoading,
 }: ChatComposerControlsInput) {
-  const acpEnabled = Boolean(acpAgentKey);
-
   const acp = useAcpChatControls({
     agentKey: acpAgentKey,
     enabled: acpEnabled,
@@ -77,45 +71,9 @@ export function useChatComposerControls({
     [models]
   );
 
-  const agentControls = useMemo(() => {
-    if (!codingAgent) {
-      return null;
-    }
-
-    const providerId = `${CODING_AGENT_PROVIDER_PREFIX}${codingAgent.agent}`;
-    const providerLabel = CODING_AGENT_LABELS[codingAgent.agent];
-
-    return {
-      selection: encodeModelSelection(providerId, codingAgent.modelId),
-      effort: {
-        disabled: true,
-        options: codingAgent.effort
-          ? [{ label: codingAgent.effort, value: codingAgent.effort }]
-          : [],
-        value: codingAgent.effort ?? "",
-        visible: codingAgent.effort !== undefined,
-      },
-      groups: [
-        {
-          models: [
-            {
-              id: codingAgent.modelId,
-              name: codingAgent.modelId,
-              provider: "acp" as const,
-              providerId,
-              providerLabel,
-            },
-          ],
-          providerId,
-          providerLabel,
-        },
-      ],
-    };
-  }, [codingAgent]);
-
-  const providerModelGroups =
-    agentControls?.groups ??
-    (acpEnabled ? acp.providerModelGroups : workspaceGroups);
+  const providerModelGroups = acpEnabled
+    ? acp.providerModelGroups
+    : workspaceGroups;
 
   const workspaceSelection = useMemo(
     () =>
@@ -127,9 +85,9 @@ export function useChatComposerControls({
     [currentProviderId, profileModel, sessionModel, workspaceGroups]
   );
 
-  const currentModelSelection =
-    agentControls?.selection ??
-    (acpEnabled ? acp.currentModelSelection : workspaceSelection);
+  const currentModelSelection = acpEnabled
+    ? acp.currentModelSelection
+    : workspaceSelection;
 
   const activeModel = useMemo(
     () => findSelectedModel(currentModelSelection, providerModelGroups),
@@ -152,31 +110,30 @@ export function useChatComposerControls({
     [activeModel]
   );
 
-  const effortLocked = busy || readOnlySession;
-
-  const effort =
-    agentControls?.effort ??
-    (acpEnabled
-      ? {
-          disabled: effortLocked || acp.isSaving,
-          options: acp.effortOptions,
-          value: acp.effortValue,
-          visible: acp.hasEffort,
-        }
-      : {
-          disabled:
-            effortLocked || thinkingSettingsLoading || saveThinkingPending,
-          options: workspaceEffortOptions,
-          // Show what the server will send: Max saved on DeepSeek reads as High on Gemini.
-          value: activeModel
-            ? clampThinkingEffort(
-                savedThinkingEffort,
-                activeModel.id,
-                activeModel.provider
-              )
-            : savedThinkingEffort,
-          visible: shouldShowThinkingEffort(activeModelSupportsThinking),
-        });
+  const effort = acpEnabled
+    ? {
+        disabled: busy || readOnlySession || acp.isSaving,
+        options: acp.effortOptions,
+        value: acp.effortValue,
+        visible: acp.hasEffort,
+      }
+    : {
+        disabled:
+          busy ||
+          thinkingSettingsLoading ||
+          saveThinkingPending ||
+          readOnlySession,
+        options: workspaceEffortOptions,
+        // Show what the server will send: Max saved on DeepSeek reads as High on Gemini.
+        value: activeModel
+          ? clampThinkingEffort(
+              savedThinkingEffort,
+              activeModel.id,
+              activeModel.provider
+            )
+          : savedThinkingEffort,
+        visible: shouldShowThinkingEffort(activeModelSupportsThinking),
+      };
 
   return {
     acpEnabled,

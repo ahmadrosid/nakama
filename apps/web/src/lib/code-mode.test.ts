@@ -84,14 +84,14 @@ test("Option+Cmd (Ctrl+Alt here) with an arrow picks the mode; Cmd+J does not", 
       window.dispatchEvent(new KeyboardEvent("keydown", init));
     });
 
+  await press({ altKey: true, ctrlKey: true, key: "ArrowRight" });
+  expect(seen.at(-1)).toBe("code");
+
   await press({ altKey: true, ctrlKey: true, key: "ArrowLeft" });
   expect(seen.at(-1)).toBe("agent");
 
   await press({ ctrlKey: true, key: "j" });
   expect(seen.at(-1)).toBe("agent");
-
-  await press({ altKey: true, ctrlKey: true, key: "ArrowRight" });
-  expect(seen.at(-1)).toBe("code");
 
   await act(() => root.unmount());
 });

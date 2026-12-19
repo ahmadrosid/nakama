@@ -51,19 +51,6 @@ with a port, then start a session.
 To use the browser panel in `bun run desktop`, set the same variable when you start it:
 `NAKAMA_DESKTOP_PRIVATE_BROWSER=/absolute/path/to/agent-browser bun run desktop`.
 
-### Code mode coding agents
-
-An organization admin who is also a platform admin can run a Code mode session on Claude Code, Codex or OpenCode:
-
-1. Install the CLI on this computer and sign in. If Desktop cannot find it, set `CLAUDE_CODE_EXECUTABLE`, `CODEX_PATH` or `OPENCODE_PATH` to the executable path before starting Desktop. The packaged runtime omits the vendor binaries.
-2. In Code mode settings, add the agent under Providers. Enable a model and choose an effort if offered. Model discovery does not verify your account.
-3. In a saved project, open New session. Search for a model or select an agent icon. The ACP label marks models that run through a local agent. Star a model to keep it at the top of the menu. Favorites survive a reload. A new local server port starts a separate list.
-4. Pick a model. To change its effort for this session, open the menu again and select the effort next to the model. Only models that support effort show this control.
-
-The session keeps that agent, model and effort. To change them, start a new session. Nakama starts the CLI in the project folder without Nakama tools. For permission requests, Nakama approves only file edits inside that folder and refuses shell commands. A CLI can run tools without asking Nakama. It runs with your account's permissions. Use only trusted projects and agents.
-
-Code mode keeps up to two agent sessions running. While both work, a third session is refused. When one is idle, the third session stops it. An agent stops after 10 minutes without use, and when you clear, delete or close its session. Stop also ends the OpenCode process because it can resume a cancelled request on the next turn. The chat keeps earlier messages and shows a notice when a new agent cannot see them.
-
 ## Local data
 
 Complete the normal setup wizard on first launch. Configure your model provider as on the web; cloud models still require internet access and provider credentials.
