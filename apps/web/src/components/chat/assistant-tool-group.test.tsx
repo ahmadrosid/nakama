@@ -13,6 +13,7 @@ import { useChatAttachmentPanel } from "@/context/use-chat-attachment-panel";
 import type { ChatListItem } from "@/lib/chat-history";
 import { client } from "@/lib/client";
 import { AssistantTurnSegmentView } from "./assistant-tool-group";
+import { SubAgentsButton } from "./sub-agent-panel";
 
 const spies: { mockRestore: () => void }[] = [];
 
@@ -161,6 +162,67 @@ test("sub_agent calls in a row read as one line that opens each agent in the Age
     expect(container.querySelector('a[href="/chat/p1/child-1"]')).toBeNull();
   } finally {
     await act(async () => root.unmount());
+  }
+});
+
+test("a desktop code chat's Agents button lists every sub_agent call of the chat", async () => {
+  const savedAgent = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+
+  process.env.VITE_CODE_MODE = "1";
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    value: { ...navigator, userAgent: "Mozilla/5.0 Electron/45.0.0" },
+  });
+
+  const messages: ChatListItem[] = [
+    subAgent("a1", "Find the retry loop"),
+    { content: "", id: "r1", role: "tool", tool: "read_file" },
+    { content: "Next step.", id: "m1", role: "assistant" },
+    subAgent("a2", "Write tests"),
+  ];
+
+  const container = document.createElement("div");
+  const root = createRoot(container);
+
+  const render = (channel: "code" | "web") =>
+    act(() =>
+      root.render(
+        <QueryClientProvider client={new QueryClient()}>
+          <MemoryRouter>
+            <ChatAttachmentPanelProvider>
+              <SubAgentsButton
+                channel={channel}
+                messages={messages}
+                profileId="p1"
+              />
+            </ChatAttachmentPanelProvider>
+          </MemoryRouter>
+        </QueryClientProvider>
+      )
+    );
+
+  try {
+    render("web");
+    expect(container.querySelector('[aria-label^="Agents"]')).toBeNull();
+
+    render("code");
+
+    const button = container.querySelector<HTMLButtonElement>(
+      '[aria-label="Agents (2)"]'
+    );
+
+    expect(button).not.toBeNull();
+    act(() => button?.click());
+    // The panel lists both calls, and not the other tool.
+    expect(container.querySelectorAll("li")).toHaveLength(2);
+    expect(button?.getAttribute("aria-pressed")).toBe("true");
+  } finally {
+    await act(async () => root.unmount());
+    delete process.env.VITE_CODE_MODE;
+
+    if (savedAgent) {
+      Object.defineProperty(globalThis, "navigator", savedAgent);
+    }
   }
 });
 

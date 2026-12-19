@@ -36,6 +36,7 @@ import {
   ChatMessageList,
   type SaveCaseReply,
 } from "@/components/chat/chat-message-list";
+import { SubAgentsButton } from "@/components/chat/sub-agent-panel";
 import { SaveRegressionCaseDialog } from "@/components/regression-cases";
 import { UserContextEditorDialog } from "@/components/UserContextCard";
 import { ChatAttachmentPanelProvider } from "@/context/chat-attachment-panel-context";
@@ -520,6 +521,12 @@ function ChatConversation({
                     busy={busy}
                     channel={sessionChannel}
                     sessionId={session.id}
+                  />
+                  <SubAgentsButton
+                    channel={sessionChannel}
+                    messages={messages}
+                    modelLabel={modelLabel}
+                    profileId={profileId}
                   />
                   <CodeTerminalButton
                     channel={sessionChannel}

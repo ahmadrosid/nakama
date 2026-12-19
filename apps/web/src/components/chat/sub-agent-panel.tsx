@@ -1,3 +1,4 @@
+import type { AgentChannel } from "@nakama/core";
 import type { ChatMessage } from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
 import { cn } from "@nakama/ui/utils";
@@ -18,9 +19,11 @@ import {
   formatSubAgentTitle,
   formatSubAgentToolResult,
   formatToolActionLabel,
+  isSubAgentTool,
   parseSubAgentResult,
 } from "@/lib/chat-stream";
 import { client, formatError } from "@/lib/client";
+import { isCodeModeAvailable } from "@/lib/code-mode";
 import { formatElapsedSeconds, useElapsedSeconds } from "@/lib/elapsed-time";
 import { readString } from "@/lib/json-readers";
 
@@ -126,26 +129,18 @@ function toolState(tool: ChatListItem): string {
   ]);
 }
 
-/** One line in the chat for the sub_agent calls of a step. It opens the Agents panel. */
-export function SubAgentQuietLine({
-  modelLabel,
-  profileId,
-  tools,
-}: {
+interface SubAgentsPanelProps {
   modelLabel?: string | null;
   profileId?: string | null;
   tools: ChatListItem[];
-}) {
-  const panel = useOptionalChatAttachmentPanel();
-  const [inlineOpen, setInlineOpen] = useState(false);
-  const panelId = `sub-agents:${tools[0]?.id ?? ""}`;
-  const active = tools.some(isRunning);
-  const [only] = tools;
+}
 
-  const title =
-    tools.length === 1 && only
-      ? formatSubAgentTitle(only.toolInput)
-      : `${tools.length} subagents`;
+/** Opens the Agents panel for these calls, and keeps it current while open. */
+function useSubAgentsPanel(
+  panelId: string,
+  { modelLabel, profileId, tools }: SubAgentsPanelProps
+) {
+  const panel = useOptionalChatAttachmentPanel();
 
   const content = (
     <SubAgentsPanel
@@ -168,20 +163,14 @@ export function SubAgentQuietLine({
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- `state` stands for `content`, which is new each render.
   }, [panelOpen, panelId, state, modelLabel, profileId]);
 
-  const open = () => {
-    if (!panel) {
-      setInlineOpen((current) => !current);
-
-      return;
-    }
-
+  const toggle = () => {
     if (panelOpen) {
-      panel.hide(panelId);
+      panel?.hide(panelId);
 
       return;
     }
 
-    panel.show({
+    panel?.show({
       bodyClassName: "flex min-h-0 flex-col p-0",
       content,
       id: panelId,
@@ -189,12 +178,35 @@ export function SubAgentQuietLine({
     });
   };
 
+  return { content, hasPanel: Boolean(panel), panelOpen, toggle };
+}
+
+/** One line in the chat for the sub_agent calls of a step. It opens the Agents panel. */
+export function SubAgentQuietLine(props: SubAgentsPanelProps) {
+  const { tools } = props;
+  const [inlineOpen, setInlineOpen] = useState(false);
+
+  const { content, hasPanel, panelOpen, toggle } = useSubAgentsPanel(
+    `sub-agents:${tools[0]?.id ?? ""}`,
+    props
+  );
+
+  const active = tools.some(isRunning);
+  const [only] = tools;
+
+  const title =
+    tools.length === 1 && only
+      ? formatSubAgentTitle(only.toolInput)
+      : `${tools.length} subagents`;
+
   return (
     <div className="w-full max-w-full">
       <button
-        aria-expanded={panel ? panelOpen : inlineOpen}
+        aria-expanded={hasPanel ? panelOpen : inlineOpen}
         className="group flex w-full min-w-0 items-center gap-2 py-0.5 text-left text-sm"
-        onClick={open}
+        onClick={() =>
+          hasPanel ? toggle() : setInlineOpen((current) => !current)
+        }
         type="button"
       >
         <SubAgentMark
@@ -215,23 +227,59 @@ export function SubAgentQuietLine({
           className="size-3.5 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground"
         />
       </button>
-      {!panel && inlineOpen ? (
+      {!hasPanel && inlineOpen ? (
         <div className="mt-2 rounded-lg border border-border/50">{content}</div>
       ) : null}
     </div>
   );
 }
 
-/** The Agents panel: the list of a step's sub_agent calls, then one call's detail. */
-function SubAgentsPanel({
+/** The Agents button in a desktop code chat's bar: every sub_agent call of the chat. */
+export function SubAgentsButton({
+  channel,
+  messages,
   modelLabel,
   profileId,
-  tools,
 }: {
+  channel: AgentChannel;
+  messages: ChatListItem[];
   modelLabel?: string | null;
   profileId?: string | null;
-  tools: ChatListItem[];
 }) {
+  const tools = messages.filter(
+    (message) => message.role === "tool" && isSubAgentTool(message.tool)
+  );
+
+  const { panelOpen, toggle } = useSubAgentsPanel("sub-agents:chat", {
+    modelLabel,
+    profileId,
+    tools,
+  });
+
+  if (!(channel === "code" && isCodeModeAvailable() && tools.length > 0)) {
+    return null;
+  }
+
+  return (
+    <Button
+      aria-label={`Agents (${tools.length})`}
+      aria-pressed={panelOpen}
+      className={cn(
+        "gap-1 text-muted-foreground",
+        panelOpen && "bg-accent text-foreground"
+      )}
+      onClick={toggle}
+      size="sm"
+      variant="ghost"
+    >
+      <SubAgentMark active={tools.some(isRunning)} className="size-4" />
+      <span className="tabular-nums">{tools.length}</span>
+    </Button>
+  );
+}
+
+/** The Agents panel: the list of a step's sub_agent calls, then one call's detail. */
+function SubAgentsPanel({ modelLabel, profileId, tools }: SubAgentsPanelProps) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [only] = tools;
 
