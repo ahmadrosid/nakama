@@ -204,10 +204,6 @@ export const RESOURCES_AUDIT_ROUTES: ReadonlyArray<
     ["composio.connect", "integration", ":toolkitSlug"],
   ],
   [
-    "POST /v1/composio/meet/:toolkitSlug/connect",
-    ["composio.connect", "integration", ":toolkitSlug"],
-  ],
-  [
     "POST /v1/composio/toolkits/:toolkitSlug/disconnect",
     ["composio.disconnect", "integration", ":toolkitSlug"],
   ],

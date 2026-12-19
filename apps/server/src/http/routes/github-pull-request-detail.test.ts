@@ -435,7 +435,7 @@ describe.skipIf(process.platform === "win32")("pull request actions", () => {
     expect(
       (
         await databaseAdapter.listAuditEvents({
-          action: "code_pull_request.update",
+          action: "code_pull_request.action",
         })
       ).events
     ).toMatchObject([

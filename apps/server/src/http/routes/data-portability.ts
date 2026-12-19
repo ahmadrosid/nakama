@@ -342,13 +342,7 @@ export function registerDataPortabilityRoutes(
   app.get("/v1/platform/data/export", async (c) => {
     requirePlatformAdminFromContext(c);
 
-    const result = options.googleMeetService
-      ? await options.googleMeetService.withSnapshot(() =>
-          createNakamaDataExportFile()
-        )
-      : await createNakamaDataExportFile();
-
-    return serveExportFile(result);
+    return serveExportFile(await createNakamaDataExportFile());
   });
 
   app.get("/v1/platform/data/backup-status", async (c) => {
@@ -437,9 +431,7 @@ export function registerDataPortabilityRoutes(
             return result;
           });
 
-        restore = options.googleMeetService
-          ? await options.googleMeetService.withSnapshot(restoreOperation)
-          : await restoreOperation();
+        restore = await restoreOperation();
       } catch (error) {
         return errorResponse(formatImportError(error), 400);
       }

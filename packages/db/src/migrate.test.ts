@@ -15,6 +15,7 @@ import {
 } from "./migrate";
 
 interface PluginCleanupRow {
+  id?: string;
   plugin_id?: string;
   skill_id?: string;
   tool_id?: string;
@@ -262,7 +263,7 @@ function closeDatabase(db: Database): void {
 }
 
 test.each(["normal upgrade", "retry after failed cleanup"])(
-  "removes legacy Google Meet plugin records: %s",
+  "removes legacy Google Meet plugin and tool records: %s",
   (scenario) => {
     const db = new Database(":memory:");
 
@@ -305,6 +306,9 @@ test.each(["normal upgrade", "retry after failed cleanup"])(
         UPDATE profiles SET is_default = 1 WHERE id = 'org-a';
         INSERT INTO tools (id, name, description, handler_type, org_id, created_at, updated_at)
           VALUES ('builtin-meet', 'google_meet_status', '', 'builtin', 'org-a', 'now', 'now');
+        INSERT INTO tools (id, name, description, handler_type, org_id, created_at, updated_at)
+          VALUES ('builtin-other', 'googleXmeetXstatus', '', 'builtin', 'org-a', 'now', 'now');
+        INSERT INTO profile_tools VALUES ('org-a', 'builtin-other');
         INSERT INTO skills (id, name, description, source_path, org_id, created_at, updated_at)
           VALUES ('bundled-meet', 'google-meet', '', 'bundled/google-meet/SKILL.md', 'org-a', 'now', 'now');
         INSERT INTO profile_tools VALUES ('org-a', 'builtin-meet');
@@ -354,7 +358,11 @@ test.each(["normal upgrade", "retry after failed cleanup"])(
         const retained = before[index].filter(
           (row) =>
             row.plugin_id !== "google-meet" &&
-            !String(row.tool_id ?? row.skill_id ?? "").endsWith("-google-meet")
+            !String(row.tool_id ?? row.skill_id ?? "").endsWith(
+              "-google-meet"
+            ) &&
+            row.tool_id !== "builtin-meet" &&
+            row.id !== "builtin-meet"
         );
 
         expect(db.query(`SELECT * FROM ${table}`).all()).toEqual(retained);

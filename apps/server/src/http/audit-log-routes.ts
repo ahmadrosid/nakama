@@ -98,8 +98,7 @@ function decodePathPart(value: string): string {
  * (`AUDIT_EVENT_RETENTION_DAYS`). Deliberately unaudited: chat message text
  * and LLM text/computer calls (hot path, like
  * tera-router's gateway), previews and connection tests (no state change),
- * push presence and user-context writes (client state), meet extension
- * control (ephemeral), automation drafts and read-state marks. Request bodies
+ * push presence and user-context writes (client state), automation drafts and read-state marks. Request bodies
  * are intentionally never recorded, so credentials cannot enter metadata.
  */
 export const AUDIT_ROUTES = new Map<string, AuditRule>([

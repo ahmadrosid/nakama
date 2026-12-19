@@ -463,20 +463,6 @@ describe("composio routes", () => {
     expect(adminBody.error).toContain("Some_Other_Error");
   });
 
-  test("meet connect also hides raw Composio errors from members", async () => {
-    const response = await connectWhenLinkFails(
-      "member",
-      OTHER_COMPOSIO_ERROR,
-      "/v1/composio/meet/gmail/connect"
-    );
-
-    // SAFETY: errorResponse writes `{ error }` for this route.
-    const body = (await response.json()) as { error: string };
-
-    expect(response.status).toBe(400);
-    expect(body.error).not.toContain("Some_Other_Error");
-  });
-
   test("sync hides raw Composio errors from members", async () => {
     const response = await postAsRole(
       "member",

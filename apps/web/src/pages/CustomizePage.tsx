@@ -64,7 +64,6 @@ export function CustomizePage() {
         "files",
         "usage",
         "workers",
-        "google-meet",
         "events",
         "settings",
       ],
