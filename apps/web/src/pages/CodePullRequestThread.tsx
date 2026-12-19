@@ -14,7 +14,6 @@ import {
 import { CheckmarkCircle02Icon } from "hugeicons-react";
 import {
   createContext,
-  type KeyboardEvent,
   type ReactElement,
   type ReactNode,
   useContext,
@@ -24,53 +23,14 @@ import {
 import { MessageResponse } from "@/components/ai-elements/message";
 import { formatSessionRelativeTime } from "@/lib/chat-history";
 import { formatError } from "@/lib/client";
-import { isMacPlatform, isPrimaryKey } from "@/lib/code-mode";
-import { queryClient } from "@/lib/query-client";
-import { queryKeys } from "@/lib/query-keys";
 import type { Act } from "@/pages/CodePullRequestActions";
+import {
+  onFormKeys,
+  sendKeys,
+  sendShortcut,
+} from "@/pages/code-pull-request.shared";
 
 const TEXT_MAX_LENGTH = 65_536;
-
-export function requireReady(
-  path: string,
-  number: number,
-  status: string,
-  failure: string
-) {
-  if (status === "ready") {
-    return;
-  }
-
-  void queryClient.invalidateQueries({
-    queryKey: queryKeys.codePullRequest(path, number),
-  });
-
-  throw new Error(failure);
-}
-
-export function sendKeys() {
-  return isMacPlatform() ? ["⌘", "Enter"] : ["Ctrl", "Enter"];
-}
-
-export function sendShortcut() {
-  return isMacPlatform() ? "Meta+Enter" : "Control+Enter";
-}
-
-export function onFormKeys(onCancel?: () => void) {
-  return (event: KeyboardEvent<HTMLElement>) => {
-    if (event.nativeEvent.isComposing) {
-      return;
-    }
-
-    if (event.key === "Enter" && isPrimaryKey(event.nativeEvent)) {
-      event.preventDefault();
-      event.currentTarget.closest("form")?.requestSubmit();
-    } else if (event.key === "Escape" && onCancel) {
-      event.preventDefault();
-      onCancel();
-    }
-  };
-}
 
 export function KeyTip({
   children,
