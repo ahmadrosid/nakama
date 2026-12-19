@@ -1,0 +1,104 @@
+{
+  "actions": [
+    {
+      "access": "member",
+      "description": "List the tools exposed by the remote Floo MCP server (app creation, deploys, Postgres, auth, scheduled jobs, storage, env and logs).",
+      "effect": "read",
+      "entry": "actions/actions.js",
+      "exposeAsTool": true,
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "required": [],
+        "type": "object"
+      },
+      "key": "list_tools"
+    },
+    {
+      "access": "member",
+      "description": "Call one Floo MCP tool by its exact name from list_tools, with the arguments that tool declares. Use it to create, deploy and manage apps on Floo.",
+      "effect": "write",
+      "entry": "actions/actions.js",
+      "exposeAsTool": true,
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "arguments": {
+            "type": "object"
+          },
+          "name": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "key": "call_tool"
+    },
+    {
+      "access": "admin",
+      "description": "Read the Floo connection settings without the API key.",
+      "effect": "read",
+      "entry": "actions/actions.js",
+      "exposeAsTool": true,
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "required": [],
+        "type": "object"
+      },
+      "key": "get_settings"
+    },
+    {
+      "access": "admin",
+      "description": "Save the Floo API key (FLOO_KEY) used for the remote Floo MCP server. Stored owner-only in the plugin data directory; never returned by reads.",
+      "effect": "write",
+      "entry": "actions/actions.js",
+      "exposeAsTool": true,
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "apiKey": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "apiKey"
+        ],
+        "type": "object"
+      },
+      "key": "save_settings"
+    },
+    {
+      "access": "admin",
+      "description": "Check the configured Floo MCP server with a tools/list call and report how many tools it exposes.",
+      "effect": "read",
+      "entry": "actions/actions.js",
+      "exposeAsTool": true,
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "required": [],
+        "type": "object"
+      },
+      "key": "check_connection"
+    }
+  ],
+  "apiVersion": 1,
+  "author": "Floo",
+  "description": "Build and run production web apps on Floo from Nakama: hosting, Postgres, auth, scheduled jobs and storage, managed through the remote Floo MCP server.",
+  "id": "floo",
+  "license": "MIT",
+  "minNakamaVersion": "0.4.10",
+  "name": "Floo",
+  "skills": [
+    {
+      "directory": "skills/floo",
+      "key": "floo"
+    }
+  ],
+  "version": "0.1.0"
+}

@@ -1,0 +1,17 @@
+{
+  "devDependencies": {
+    "@nakama/core": "workspace:*"
+  },
+  "files": [
+    "nakama.plugin.json",
+    "actions",
+    "skills"
+  ],
+  "name": "@nakama/plugin-floo",
+  "scripts": {
+    "build": "bun build ./src/actions.ts --outdir actions --target bun",
+    "test": "bun test src"
+  },
+  "type": "module",
+  "version": "0.1.0"
+}

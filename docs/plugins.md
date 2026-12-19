@@ -6,10 +6,10 @@ Nakama plugins are trusted npm packages. A platform admin installs the bytes. An
 
 The **Official plugins** catalog is an allowlist shipped with Nakama. Organization admins can install these packages with one click; no npm lookup or separate platform approval is required. Third-party package installation still requires platform approval.
 
-The shipped official catalog contains **Workflows**, **Supermemory**, and
-**Google Meet**. Workflows lives in `packages/plugins/workflows`; Supermemory
-lives in `packages/plugins/supermemory`; and Google Meet lives in
-`packages/plugins/google-meet`. Their manifests, bundled actions, UI, skills,
+The shipped official catalog contains **Workflows**, **Supermemory**,
+**Google Meet**, and **Floo**. Workflows lives in `packages/plugins/workflows`; Supermemory
+lives in `packages/plugins/supermemory`; Google Meet lives in
+`packages/plugins/google-meet`; and Floo lives in `packages/plugins/floo`. Their manifests, bundled actions, UI, skills,
 and migrations are copied into the same immutable release store used for npm
 plugins. A package's `author` or id never makes it official.
 
@@ -43,6 +43,12 @@ The plugin derives distinct memory/knowledge container tags from its persisted n
 Each save requires a stable `submissionKey`. Receipts reserve it under a SQLite uniqueness constraint before HTTP; changing content under the same key fails. Documents use a deterministic `customId`; unresolved memories reconcile with a scoped metadata-filtered list. No ambiguous write is automatically replayed. A process interrupted during submission becomes unknown after 30 seconds.
 
 Connection settings live in an atomic, owner-only `connection.json` under the plugin data directory. Redacted reads never return tokens. Settings updates and receipt reservations share the database write lock, without holding it during HTTP. The host restores files with owner-only permissions, which the plugin rechecks on use. Same-org backups preserve the namespace; a different-org dataset fails closed. Full backups contain credentials and need appropriate protection. External Supermemory data needs its own backup. Managed server data lives under the organization’s plugin data directory. Nakama stops plugin workers during export and resumes them afterwards; restored plugins stay disabled. Re-downloadable worker caches are excluded, and normal export/import size limits still apply.
+
+### Floo
+
+`packages/plugins/floo` is the official Floo deployment plugin. It gives workspace agents the tools to build and run production web apps on Floo: hosting, Postgres, auth, scheduled jobs and storage, managed through the remote Floo MCP server at `https://api.getfloo.com/mcp` (docs: https://getfloo.com/docs/guides/mcp). Floo offers a 7-day free trial.
+
+The plugin declares no workers, migrations, or UI. Its actions call the Floo MCP server directly over Streamable HTTP: `list_tools` returns the tools the server exposes, and `call_tool` invokes one by name, so new Floo tools work without a plugin update. An admin saves the organization's Floo API key (the `FLOO_KEY` value) with `save_settings`; it is stored owner-only in `connection.json` under the plugin data directory, redacted reads never return it, and a `FLOO_KEY` environment variable is the fallback when no key is saved. `check_connection` verifies the key with a `tools/list` call. Rebuild with `bun run --cwd packages/plugins/floo build` and include the updated action bundle in the change.
 
 ## Plugin workers
 

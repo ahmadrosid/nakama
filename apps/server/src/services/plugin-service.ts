@@ -177,6 +177,7 @@ const OFFICIAL_PLUGINS = new Map<
   // 1 GB machine kills it on every start.
   ["supermemory", { minMemoryMib: 2048, requiresHost: true }],
   ["data-view", { requiresHost: true }],
+  ["floo", { requiresHost: false }],
 ]);
 
 const lifecycleLocks = new Map<string, Promise<unknown>>();
