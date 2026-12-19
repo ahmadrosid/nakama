@@ -12,8 +12,7 @@ import {
 } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { getProfileSoulDir, PathGuardError } from "@nakama/core";
-import { removeTestDir } from "../test-config-dir";
+import { getProfileSoulDir, PathGuardError, removeDir } from "@nakama/core";
 import { resolveHostBash, runBash } from "./bash";
 
 describe("host Bash discovery", () => {
@@ -179,7 +178,7 @@ describe("bash tool", () => {
 
   afterEach(async () => {
     if (workspaceRoot) {
-      await removeTestDir(workspaceRoot);
+      await removeDir(workspaceRoot);
       workspaceRoot = "";
     }
   });
