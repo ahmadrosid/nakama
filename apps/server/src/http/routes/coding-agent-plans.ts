@@ -1,5 +1,5 @@
 import { type SpawnOptionsWithStdioTuple, spawn } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { z } from "@hono/zod-openapi";
@@ -9,7 +9,10 @@ import type {
   CodingAgentUsageResponse,
 } from "@nakama/core";
 import { resolveCodingAgentCli } from "../../providers/acp/acp-agent-presets";
-import { agentEnv } from "../../providers/acp/acp-agent-process";
+import {
+  agentEnv,
+  removeAgentFolder,
+} from "../../providers/acp/acp-agent-process";
 
 type CodingAgentPlan = NonNullable<
   CodingAgentUsageResponse["accounts"][number]["plan"]
@@ -140,17 +143,7 @@ async function askAgentCli(
     child.stdin.end();
     child.kill("SIGKILL");
 
-    // Windows can hold the folder for a moment after the process stops.
-    await rm(cwd, {
-      force: true,
-      maxRetries: 5,
-      recursive: true,
-      retryDelay: 100,
-    }).catch((error: Error) =>
-      console.warn("[code-usage] could not remove the plan folder", {
-        error: error.message,
-      })
-    );
+    await removeAgentFolder(cwd);
   }
 }
 
