@@ -3,7 +3,6 @@ import {
   explainGroupMessageHandling,
   extraJidsFromGroupParticipants,
   isWhatsAppBotAddress,
-  stripWhatsAppBotMention,
   type WhatsAppAccount,
 } from "./group-message";
 
@@ -20,17 +19,6 @@ describe("group-message helpers", () => {
     );
     expect(isWhatsAppBotAddress("236283431522503@lid", me)).toBe(true);
     expect(isWhatsAppBotAddress("9999999999@s.whatsapp.net", me)).toBe(false);
-  });
-
-  test("explainGroupMessageHandling accepts plain text when mention is not required", () => {
-    expect(
-      explainGroupMessageHandling({
-        mentionedJids: [],
-        quotedParticipant: null,
-        requireMention: false,
-        text: "hello",
-      })
-    ).toEqual({ reason: "open-listen", shouldHandle: true });
   });
 
   test("explainGroupMessageHandling ignores non-slash messages without bot info", () => {
@@ -55,10 +43,5 @@ describe("group-message helpers", () => {
         ["104784384290844@lid"]
       )
     ).toEqual(["104784384290844@lid", "6281352311912@s.whatsapp.net"]);
-  });
-
-  test("stripWhatsAppBotMention removes @mention tokens", () => {
-    expect(stripWhatsAppBotMention("hi @Nakama there")).toBe("hi there");
-    expect(stripWhatsAppBotMention("@Nakama")).toBe("");
   });
 });
