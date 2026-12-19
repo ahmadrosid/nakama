@@ -1,12 +1,9 @@
 import { afterEach, beforeEach } from "bun:test";
 import { mkdtempSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  readEnvValue,
-  removeDir,
-  setManagedSecretResolver,
-} from "@nakama/core";
+import { readEnvValue, setManagedSecretResolver } from "@nakama/core";
 import { createInMemoryDatabaseAdapter } from "@nakama/db";
 import { ManagedSecrets } from "./services/managed-secrets";
 
@@ -56,10 +53,37 @@ export function setupTestConfigDir(prefix = "nakama-server-test-"): void {
     }
 
     if (testConfigDir) {
-      await removeDir(testConfigDir);
+      await removeTestDir(testConfigDir);
       testConfigDir = "";
     }
   });
+}
+
+/**
+ * Windows refuses to delete a folder a just-killed child still holds as its
+ * cwd. Bun 1.4 parses rm's maxRetries/retryDelay but does not apply them.
+ */
+export async function removeTestDir(dir: string): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await rm(dir, { force: true, recursive: true });
+
+      return;
+    } catch (error) {
+      if (
+        process.platform !== "win32" ||
+        attempt >= 5 ||
+        !["EBUSY", "EPERM", "ENOTEMPTY"].includes(
+          // SAFETY: Bun file-system busy errors expose Node's standard errno code.
+          (error as NodeJS.ErrnoException).code ?? ""
+        )
+      ) {
+        throw error;
+      }
+
+      await Bun.sleep(100 * (attempt + 1));
+    }
+  }
 }
 
 /**

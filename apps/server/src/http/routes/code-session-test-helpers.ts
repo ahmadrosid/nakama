@@ -16,7 +16,6 @@ import {
   type GenerateChatInput,
   getProfileSoulDir,
   type JsonValue,
-  removeDir,
   type ToolCall,
 } from "@nakama/core";
 import { createInMemoryDatabaseAdapter } from "@nakama/db";
@@ -24,6 +23,7 @@ import { z } from "zod";
 import { stopAllAcpSessions } from "../../providers/acp/acp-provider";
 import { AgentService } from "../../services/agent-service";
 import { CodeTerminalService } from "../../services/code-terminals";
+import { removeTestDir } from "../../test-config-dir";
 import { createMinimalHonoApp } from "../test-app-helpers";
 import { loginUserSession, seedOrgAdmin } from "../test-session-helpers";
 
@@ -269,7 +269,7 @@ export function useCodeModeTestEnv() {
 
     // A just-closed shell can still hold its project folder on Windows.
     for (const folder of folders.splice(0)) {
-      await removeDir(folder);
+      await removeTestDir(folder);
     }
   });
 }
@@ -366,6 +366,7 @@ export async function waitUntil(
 }
 
 export function useCodingAgentTestEnv() {
+  useCodeModeTestEnv();
   beforeEach(() => {
     const folder = tempFolder();
 
@@ -403,10 +404,6 @@ export function useCodingAgentTestEnv() {
       restore(key, savedEnv[key]);
     }
   });
-
-  // Last, so agents stop before their folders are removed. Windows refuses to
-  // delete a folder that is still in use.
-  useCodeModeTestEnv();
 }
 
 export async function codingAgentScenario({
