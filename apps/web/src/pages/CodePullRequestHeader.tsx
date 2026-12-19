@@ -3,14 +3,27 @@ import { Button } from "@nakama/ui/button";
 import { Textarea } from "@nakama/ui/textarea";
 import { cn } from "@nakama/ui/utils";
 import { useMutation } from "@tanstack/react-query";
-import { PencilEdit02Icon } from "hugeicons-react";
+import {
+  GitMergeIcon,
+  GitPullRequestClosedIcon,
+  GitPullRequestDraftIcon,
+  GitPullRequestIcon,
+  PencilEdit02Icon,
+} from "hugeicons-react";
 import { useState } from "react";
 import { formatSessionRelativeTime } from "@/lib/chat-history";
 import { formatError } from "@/lib/client";
 import type { Act } from "@/pages/CodePullRequestActions";
-import { STATES, TITLE_MAX_LENGTH } from "@/pages/CodePullRequestDetailPage";
+import { TITLE_MAX_LENGTH } from "@/pages/CodePullRequestDetailPage";
 import { Changes } from "@/pages/CodePullRequestsList";
 import { Avatar, KeyTip } from "@/pages/CodePullRequestThread";
+
+const STATES = {
+  closed: { icon: GitPullRequestClosedIcon, label: "Closed" },
+  draft: { icon: GitPullRequestDraftIcon, label: "Draft" },
+  merged: { icon: GitMergeIcon, label: "Merged" },
+  open: { icon: GitPullRequestIcon, label: "Open" },
+} as const;
 
 export function Summary({
   act,
