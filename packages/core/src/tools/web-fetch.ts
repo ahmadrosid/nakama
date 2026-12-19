@@ -5,6 +5,7 @@ import { NodeHtmlMarkdown } from "node-html-markdown";
 import robotsParser from "robots-parser";
 import { z } from "zod";
 import { NakamaApiError } from "../api-error";
+import { cutIndex } from "../channels/message-format";
 import type { ImageAttachment, JsonSchema, ToolDefinition } from "../contract";
 import { type BunFetchInit, withDisabledFetchIdle } from "../fetch-idle";
 import { MAX_IMAGE_BYTES } from "../message-content";
@@ -845,13 +846,10 @@ export const webFetchTool: ToolDefinition<WebFetchInput, WebFetchOutput> = {
       const truncated = content.length > MAX_CONTENT_CHARS;
 
       if (truncated) {
-        let keep = Math.max(0, MAX_CONTENT_CHARS - TRUNCATION_MARKER.length);
-        const last = content.charCodeAt(keep - 1);
-
-        // A lone high surrogate makes the tool result invalid UTF-16 for the provider.
-        if (last >= 0xd8_00 && last <= 0xdb_ff) {
-          keep -= 1;
-        }
+        const keep = cutIndex(
+          content,
+          Math.max(0, MAX_CONTENT_CHARS - TRUNCATION_MARKER.length)
+        );
 
         content = `${content.slice(0, keep)}${TRUNCATION_MARKER}`;
       }
