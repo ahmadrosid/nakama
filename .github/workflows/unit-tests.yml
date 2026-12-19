@@ -41,15 +41,16 @@ jobs:
       # Budget: the job fails if its steps take longer, so a slowdown shows up
       # on the PR that causes it. Set from the slowest green run since the
       # shards landed (about 1.3x), and lowered as CI gets faster.
-      - name: Start the time budget
-        shell: bash
-        run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
-
+      # The clock starts after checkout: a slow GitHub fetch is not a slowdown.
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: 0
           filter: blob:none
+
+      - name: Start the time budget
+        shell: bash
+        run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
 
       - name: Check PR files
         id: scope
@@ -127,15 +128,44 @@ jobs:
           echo "Took ${took}s of a ${BUDGET}s budget."
           (( took <= BUDGET )) || { echo "::error::Over the time budget: ${took}s > ${BUDGET}s. Find what got slower."; exit 1; }
 
+  # Main saves the times of its last full run under its SHA. Every shard
+  # must split by the same times, or a file runs in two shards or none: a
+  # main run that saved new times while this run's shards were starting did
+  # exactly that. So one job picks the newest times and every shard restores
+  # that key. A re-run of failed shards keeps this job's answer. With none,
+  # bun splits the files by count.
+  timings:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      key: ${{ steps.lookup.outputs.cache-matched-key }}
+    steps:
+      # Lookup only: finds the key, downloads nothing. The same path and
+      # cross-OS setting as the save, or the cache does not match.
+      - name: Find the newest test timings
+        id: lookup
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .test-timings
+          key: test-timings-lookup
+          restore-keys: test-timings-
+          lookup-only: true
+          enableCrossOsArchive: true
+
+      - name: Show the timings key
+        env:
+          KEY: ${{ steps.lookup.outputs.cache-matched-key }}
+        run: |
+          echo "Timings: ${KEY:-none}"
+
   # Eight shards, balanced by the per-file times the last main run recorded.
   # Each shard writes the files it ran; test-files checks they add up to all.
   test:
     name: test (${{ matrix.shard }}/8)
+    needs: timings
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      # Lists the saved test timings (Pick test timings).
-      actions: read
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -155,10 +185,7 @@ jobs:
       # Budget: the job fails if its steps take longer, so a slowdown shows up
       # on the PR that causes it. Set from the slowest green run since the
       # shards landed (about 1.3x), and lowered as CI gets faster.
-      - name: Start the time budget
-        shell: bash
-        run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
-
+      # The clock starts after checkout: a slow GitHub fetch is not a slowdown.
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -166,6 +193,10 @@ jobs:
           # trees, not file contents, so this costs about what a shallow clone does.
           fetch-depth: 0
           filter: blob:none
+
+      - name: Start the time budget
+        shell: bash
+        run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
 
       # Does this PR touch only apps/web? Each job checks for itself, so no job
       # waits for a separate one to start.
@@ -199,27 +230,12 @@ jobs:
           # Bun 1.4 supports the HTTP agent interception used by plugin registry fixtures.
           bun-version: 1.4.5
 
-      # Main saves the times of its last full run under its SHA. Every shard
-      # must split by the same times, or a file runs in two shards or none: a
-      # main run that saved new times while this run's shards were starting did
-      # exactly that. So each shard takes the newest times saved before this run
-      # was created, the same answer for all shards and for re-runs. With none,
-      # bun splits the files by count.
-      - name: Pick test timings
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          created=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
-          key=$(gh api "repos/$GITHUB_REPOSITORY/actions/caches?key=test-timings-&ref=refs/heads/main&sort=created_at&direction=desc&per_page=100" \
-            --jq "[.actions_caches[] | select(.created_at < \"$created\")][0].key // \"\"")
-          echo "Run created $created; timings: ${key:-none}"
-          echo "TIMINGS_KEY=${key:-test-timings-none}" >> "$GITHUB_ENV"
-
       - name: Restore test timings
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .test-timings
-          key: ${{ env.TIMINGS_KEY }}
+          # Same times for every shard: see the timings job.
+          key: ${{ needs.timings.outputs.key || 'test-timings-none' }}
           enableCrossOsArchive: true
 
       - name: Install dependencies
@@ -293,15 +309,16 @@ jobs:
       # Budget: the job fails if its steps take longer, so a slowdown shows up
       # on the PR that causes it. Set from the slowest green run since the
       # shards landed (about 1.3x), and lowered as CI gets faster.
-      - name: Start the time budget
-        shell: bash
-        run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
-
+      # The clock starts after checkout: a slow GitHub fetch is not a slowdown.
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: 0
           filter: blob:none
+
+      - name: Start the time budget
+        shell: bash
+        run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
 
       - name: Download shard results
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -423,12 +440,11 @@ jobs:
   # Windows tests cover server and shared packages, not apps/web.
   test-windows:
     name: test-windows (${{ matrix.shard }}/4)
+    needs: timings
     runs-on: windows-latest
     timeout-minutes: 10
     permissions:
       contents: read
-      # Lists the saved test timings (Pick test timings).
-      actions: read
     strategy:
       fail-fast: false
       matrix:
@@ -437,10 +453,7 @@ jobs:
       # Budget: the job fails if its steps take longer, so a slowdown shows up
       # on the PR that causes it. Set from the slowest green run since the
       # shards landed (about 1.3x), and lowered as CI gets faster.
-      - name: Start the time budget
-        shell: bash
-        run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
-
+      # The clock starts after checkout: a slow GitHub fetch is not a slowdown.
       # C: (the default TEMP) syncs to disk about 14x slower than D: an SQLite
       # insert took 21 ms there and 1.5 ms on D:. Tests make their folders and
       # databases under TEMP, so it goes on D:. The Bun cache goes there too:
@@ -461,6 +474,10 @@ jobs:
           # trees, not file contents, so this costs about what a shallow clone does.
           fetch-depth: 0
           filter: blob:none
+
+      - name: Start the time budget
+        shell: bash
+        run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
 
       # Does this PR touch only apps/web? Each job checks for itself, so no job
       # waits for a separate one to start.
@@ -492,26 +509,14 @@ jobs:
         with:
           bun-version: 1.4.5
 
-      # Same times for every shard: see Pick test timings in the Linux job.
-      - name: Pick test timings
-        if: env.WEB_ONLY != 'true'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          created=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
-          key=$(gh api "repos/$GITHUB_REPOSITORY/actions/caches?key=test-timings-&ref=refs/heads/main&sort=created_at&direction=desc&per_page=100" \
-            --jq "[.actions_caches[] | select(.created_at < \"$created\")][0].key // \"\"")
-          echo "Run created $created; timings: ${key:-none}"
-          echo "TIMINGS_KEY=${key:-test-timings-none}" >> "$GITHUB_ENV"
-
       # Restored on Linux, read here: the same JSON on every OS.
       - name: Restore test timings
         if: env.WEB_ONLY != 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .test-timings
-          key: ${{ env.TIMINGS_KEY }}
+          # Same times for every shard: see the timings job.
+          key: ${{ needs.timings.outputs.key || 'test-timings-none' }}
           enableCrossOsArchive: true
 
       # Main fills this cache, so a PR with the same lockfile does not download

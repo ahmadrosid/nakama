@@ -621,7 +621,14 @@ export class PluginService {
             }
 
             return shouldEnable
-              ? this.enableOrgPlugin(request.orgId, pluginId, install.revision)
+              ? this.enableOrgPlugin(
+                  request.orgId,
+                  pluginId,
+                  install.revision,
+                  {
+                    restart: true,
+                  }
+                )
               : install;
           }
         );
@@ -748,7 +755,10 @@ export class PluginService {
     };
   }
 
-  async listOfficialPlugins() {
+  /** The machine's size is shown only to platform admins; orgs are tenants. */
+  async listOfficialPlugins({
+    showMachineMemory = false,
+  }: { showMachineMemory?: boolean } = {}) {
     if (!this.options.officialPackagesDir) {
       return [];
     }
@@ -757,7 +767,15 @@ export class PluginService {
       [...OFFICIAL_PLUGINS.keys()].map(async (pluginId) => {
         const inspected = await this.inspectOfficialPlugin(pluginId);
         const { id, name, description, version, icon } = inspected.manifest;
-        const memory = this.officialMemoryRequirement(pluginId);
+        const requirement = this.officialMemoryRequirement(pluginId);
+
+        const memory =
+          requirement && !showMachineMemory
+            ? {
+                enough: requirement.enough,
+                requiredMib: requirement.requiredMib,
+              }
+            : requirement;
 
         return {
           description,
@@ -796,7 +814,8 @@ export class PluginService {
     if (memory && !memory.enough) {
       throw new PluginHostError(
         "insufficient_memory",
-        `${name} needs at least ${formatMemoryGb(memory.requiredMib)} of memory, and this server has ${formatMemoryGb(memory.availableMib)}. Move Nakama to a machine with at least ${formatMemoryGb(memory.requiredMib)}, then add it.`
+        // The machine's own size goes only to platform admins, through the list.
+        `${name} needs at least ${formatMemoryGb(memory.requiredMib)} of memory, and this server has less. Move Nakama to a machine with at least ${formatMemoryGb(memory.requiredMib)}, then add it.`
       );
     }
   }
@@ -992,10 +1011,12 @@ export class PluginService {
         const enabledByInstall = install.lifecycleState === "disabled";
 
         if (enabledByInstall) {
+          // A new start passed the memory check above.
           install = await this.enableOrgPlugin(
             orgId,
             pluginId,
-            install.revision
+            install.revision,
+            { restart: true }
           );
         }
 
@@ -1437,7 +1458,9 @@ export class PluginService {
   async enableOrgPlugin(
     orgId: string,
     pluginId: string,
-    expectedRevision: number
+    expectedRevision: number,
+    // A restart of an install that already ran is not a new start.
+    { restart = false }: { restart?: boolean } = {}
   ): Promise<StoredOrgPluginRecord> {
     return this.withOrgPluginMutation(orgId, pluginId, async () => {
       const install = await this.requireDisabledOrgPlugin(
@@ -1453,6 +1476,10 @@ export class PluginService {
 
       if (!release) {
         throw new PluginHostError("package_unavailable");
+      }
+
+      if (!restart) {
+        this.assertEnoughMemory(pluginId, release.manifest.name);
       }
 
       if (await this.describeMissingPluginBytes(install)) {

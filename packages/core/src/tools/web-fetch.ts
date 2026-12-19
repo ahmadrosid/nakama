@@ -5,6 +5,7 @@ import { NodeHtmlMarkdown } from "node-html-markdown";
 import robotsParser from "robots-parser";
 import { z } from "zod";
 import { NakamaApiError } from "../api-error";
+import { cutIndex } from "../channels/message-format";
 import type { ImageAttachment, JsonSchema, ToolDefinition } from "../contract";
 import { type BunFetchInit, withDisabledFetchIdle } from "../fetch-idle";
 import { MAX_IMAGE_BYTES } from "../message-content";
@@ -845,7 +846,11 @@ export const webFetchTool: ToolDefinition<WebFetchInput, WebFetchOutput> = {
       const truncated = content.length > MAX_CONTENT_CHARS;
 
       if (truncated) {
-        const keep = Math.max(0, MAX_CONTENT_CHARS - TRUNCATION_MARKER.length);
+        const keep = cutIndex(
+          content,
+          Math.max(0, MAX_CONTENT_CHARS - TRUNCATION_MARKER.length)
+        );
+
         content = `${content.slice(0, keep)}${TRUNCATION_MARKER}`;
       }
 

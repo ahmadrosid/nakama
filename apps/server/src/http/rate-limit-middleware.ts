@@ -20,8 +20,14 @@ const DEFAULT_MAX = 600;
  */
 const DEFAULT_AUTH_MAX = 10;
 
-/** Beyond this many live keys, expired ones are swept before inserting more. */
-const SWEEP_AFTER_KEYS = 10_000;
+/**
+ * The most budgets kept at once (about 2 MB). A client that rotates addresses would
+ * otherwise grow the map without end. When every slot holds a live budget, the
+ * oldest one is dropped. A shared overflow budget would let a flood of addresses
+ * lock every new client out of login, and a client that rotates addresses gets
+ * past a per-address budget either way.
+ */
+const DEFAULT_MAX_KEYS = 10_000;
 
 /**
  * Credential routes, where a wrong guess is cheap for the caller and expensive
@@ -46,6 +52,8 @@ export interface RateLimitOptions {
   authMax?: number;
   /** Requests per window for everything outside the auth paths. */
   max?: number;
+  /** Most budgets kept at once. Injected by tests so the cap is reachable. */
+  maxKeys?: number;
   /** Injected by tests so a window can elapse without waiting for one. */
   now?: () => number;
   /**
@@ -90,15 +98,35 @@ export function createRateLimitMiddleware(
   const max = options.max ?? DEFAULT_MAX;
   const authMax = options.authMax ?? DEFAULT_AUTH_MAX;
   const trustProxy = options.trustProxy ?? false;
-  const now = options.now ?? (() => Date.now());
+  // Monotonic, so a wall-clock step back cannot stretch a window or break the
+  // resetAt order that sweepExpired relies on.
+  const now = options.now ?? (() => performance.now());
+  const maxKeys = options.maxKeys ?? DEFAULT_MAX_KEYS;
+  // Insertion order is resetAt order: a budget is only ever added at the end, with
+  // resetAt = now + windowMs. So expired budgets are at the front.
   const budgets = new Map<string, Budget>();
 
-  const sweep = (at: number) => {
+  const sweepExpired = (at: number) => {
     for (const [key, budget] of budgets) {
-      if (budget.resetAt <= at) {
-        budgets.delete(key);
+      if (budget.resetAt > at) {
+        return;
       }
+
+      budgets.delete(key);
     }
+  };
+
+  const liveBudget = (key: string, at: number) => {
+    const budget = budgets.get(key);
+
+    if (budget && budget.resetAt <= at) {
+      // Deleted, not reset in place, so a fresh budget goes to the end of the order.
+      budgets.delete(key);
+
+      return null;
+    }
+
+    return budget ?? null;
   };
 
   return async (c, next) => {
@@ -115,15 +143,23 @@ export function createRateLimitMiddleware(
 
     const isAuthPath = AUTH_PATHS.has(c.req.path);
     const limit = isAuthPath ? authMax : max;
-    const key = `${isAuthPath ? "auth" : "general"}:${address}`;
+    const scope = isAuthPath ? "auth" : "general";
     const at = now();
+    const key = `${scope}:${address}`;
+    const live = liveBudget(key, at);
 
-    if (budgets.size > SWEEP_AFTER_KEYS) {
-      sweep(at);
+    if (!live && budgets.size >= maxKeys) {
+      sweepExpired(at);
+
+      // Full of live budgets: drop the oldest, which is the first in the map.
+      for (const oldest of budgets.keys()) {
+        if (budgets.size < maxKeys) {
+          break;
+        }
+
+        budgets.delete(oldest);
+      }
     }
-
-    const budget = budgets.get(key);
-    const live = budget && budget.resetAt > at ? budget : null;
 
     if (!live) {
       budgets.set(key, { count: 1, resetAt: at + windowMs });

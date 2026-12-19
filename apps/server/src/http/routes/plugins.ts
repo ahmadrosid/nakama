@@ -49,10 +49,12 @@ export function registerPluginRoutes(
   options: ServerOptions
 ): void {
   app.get("/v1/plugins/official", async (c) => {
-    requireOrgMemberFromContext(c);
+    const auth = requireOrgMemberFromContext(c);
 
     return json({
-      plugins: await requirePluginService(options).listOfficialPlugins(),
+      plugins: await requirePluginService(options).listOfficialPlugins({
+        showMachineMemory: auth.isPlatformAdmin,
+      }),
     });
   });
   app.post("/v1/plugins/official/:pluginId/install", async (c) => {

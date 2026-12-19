@@ -84,16 +84,21 @@ function TodoStatusDot({ status }: { status: AgentTodo["status"] }) {
     return (
       <span
         aria-label="In progress"
-        className="mt-0.5 size-4 shrink-0 rounded-full border-2 border-primary/20 border-t-primary bg-background motion-safe:animate-spin"
+        className="relative mt-0.5 size-4 shrink-0 rounded-full border-[1.5px] border-dashed border-neutral-300 bg-background dark:border-border"
         role="img"
-      />
+      >
+        <span
+          aria-hidden="true"
+          className="-inset-[1.5px] absolute rounded-full border-[1.5px] border-transparent border-b-primary motion-safe:animate-spin"
+        />
+      </span>
     );
   }
 
   return (
     <span
       aria-label={status === "cancelled" ? "Cancelled" : "Pending"}
-      className="mt-0.5 size-4 shrink-0 rounded-full border-[1.5px] border-neutral-300 bg-background dark:border-border"
+      className="mt-0.5 size-4 shrink-0 rounded-full border-[1.5px] border-dashed border-neutral-300 bg-background dark:border-border"
       role="img"
     />
   );
