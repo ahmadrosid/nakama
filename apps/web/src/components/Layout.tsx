@@ -75,7 +75,7 @@ export function Layout() {
         >
           Skip to content
         </button>
-        <DesktopTitleBar codeMode={mode === "code"} />
+        <DesktopTitleBar />
         <div className="flex min-h-0 flex-1 overflow-hidden pl-[env(safe-area-inset-left)]">
           {/* The rail and sidebar cost a fixed 296px, so on a phone they live
             in MobileNavDrawer instead of the layout. */}
@@ -170,32 +170,30 @@ function codeModePage(
  * The desktop app's window title bar. CSS shows it only under
  * `html[data-desktop]`, which the Electron preload sets.
  */
-function DesktopTitleBar({ codeMode }: { codeMode: boolean }) {
+function DesktopTitleBar() {
   const mac = navigator.userAgent.includes("Mac");
   const shortcut = mac ? "⌘K" : "Ctrl K";
   const { collapsed, toggle } = useSidebarCollapsed();
 
   return (
     <div className="desktop-title-bar">
-      {/* Code mode's sidebar toggle sits by the window controls. */}
-      {codeMode ? (
-        <Button
-          aria-expanded={!collapsed}
-          aria-keyshortcuts={mac ? "Meta+B" : "Control+B"}
-          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          className="text-muted-foreground hover:text-foreground"
-          onClick={toggle}
-          size="icon-sm"
-          title={`${collapsed ? "Expand" : "Collapse"} sidebar (${mac ? "⌘B" : "Ctrl+B"})`}
-          variant="ghost"
-        >
-          <SidebarLeftIcon
-            aria-hidden="true"
-            className="size-4"
-            strokeWidth={1.75}
-          />
-        </Button>
-      ) : null}
+      {/* The sidebar toggle sits by the window controls, in both modes. */}
+      <Button
+        aria-expanded={!collapsed}
+        aria-keyshortcuts={mac ? "Meta+B" : "Control+B"}
+        aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+        className="text-muted-foreground hover:text-foreground"
+        onClick={toggle}
+        size="icon-sm"
+        title={`${collapsed ? "Expand" : "Collapse"} sidebar (${mac ? "⌘B" : "Ctrl+B"})`}
+        variant="ghost"
+      >
+        <SidebarLeftIcon
+          aria-hidden="true"
+          className="size-4"
+          strokeWidth={1.75}
+        />
+      </Button>
       <button
         className="desktop-title-bar-search"
         // CommandPalette owns its open state and listens for this shortcut.

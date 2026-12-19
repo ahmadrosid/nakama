@@ -17,7 +17,7 @@ import {
   useSidebarCollapsed,
 } from "@/hooks/use-sidebar-collapsed";
 import { chatProfileIdFromPath } from "@/lib/chat-history";
-import { isCodeModeAvailable } from "@/lib/code-mode";
+import { isCodeModeAvailable, isDesktopApp } from "@/lib/code-mode";
 import {
   enabledPluginNavEntries,
   groupPath,
@@ -53,6 +53,10 @@ export function AppSidebar({
 
   const collapsed = variant === "shell" && shellCollapsed;
 
+  // The desktop title bar holds the toggle, so there a collapsed sidebar
+  // hides in full. The web keeps the narrow strip and its own toggle.
+  const titleBarToggle = variant === "shell" && isDesktopApp();
+
   const items = visibleNavGroups({
     isPlatformAdmin: user?.isPlatformAdmin === true,
     orgRole: activeOrg?.role,
@@ -75,6 +79,10 @@ export function AppSidebar({
     (entry) => entry.pluginId === activePluginId
   );
 
+  if (collapsed && titleBarToggle) {
+    return null;
+  }
+
   return (
     <aside
       aria-label="Main navigation"
@@ -86,7 +94,7 @@ export function AppSidebar({
     >
       <SidebarHeader
         collapsed={collapsed}
-        collapsible={variant === "shell"}
+        collapsible={variant === "shell" && !titleBarToggle}
         onToggle={toggle}
       />
       <nav className="flex min-h-0 flex-1 flex-col">
