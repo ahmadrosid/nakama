@@ -46,8 +46,6 @@ CREATE TABLE IF NOT EXISTS tools (
   updated_at TEXT NOT NULL
 );
 
-CREATE UNIQUE INDEX IF NOT EXISTS tools_name_unique ON tools (name);
-
 CREATE TABLE IF NOT EXISTS profile_tools (
   profile_id TEXT NOT NULL,
   tool_id TEXT NOT NULL,
@@ -326,8 +324,6 @@ CREATE TABLE IF NOT EXISTS mcp_servers (
   updated_at TEXT NOT NULL
 );
 
-CREATE UNIQUE INDEX IF NOT EXISTS mcp_servers_name_unique ON mcp_servers (name);
-
 CREATE TABLE IF NOT EXISTS profile_mcp_servers (
   profile_id TEXT NOT NULL,
   server_id TEXT NOT NULL,
@@ -350,8 +346,6 @@ CREATE TABLE IF NOT EXISTS skills (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
-
-CREATE UNIQUE INDEX IF NOT EXISTS skills_source_path_unique ON skills (source_path);
 
 CREATE TABLE IF NOT EXISTS profile_skills (
   profile_id TEXT NOT NULL,
