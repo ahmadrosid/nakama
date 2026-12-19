@@ -205,6 +205,7 @@ import {
   loadUserVisionSettings,
   loadWebSearchSettingsPublic,
   loadWhatsAppSettingsPublic,
+  log,
   MODEL_CONNECTION_CLOSED_MESSAGE,
   messageContentHasImages,
   NakamaApiError,
@@ -228,6 +229,7 @@ import {
   regenerateWhatsAppPairingCode,
   rehydrateMessagesForProvider as rehydrateAttachmentMessages,
   rehydrateAttachmentRefsInContent,
+  removeDir,
   removeTelegramAccessRequest,
   replaceImagePartsWithDescriptions,
   requireToolOrgMember,
@@ -311,7 +313,6 @@ import {
   isAcpAgentInstalled,
   listAcpAgentPresets,
 } from "../providers/acp/acp-agent-presets";
-import { removeAgentFolder } from "../providers/acp/acp-agent-process";
 import { isCanonicalFolder } from "../providers/acp/acp-edit-policy";
 import {
   acpMcpServerFor,
@@ -5410,7 +5411,13 @@ export class AgentService {
         400
       );
     } finally {
-      await removeAgentFolder(cwd);
+      // A folder left behind must not fail a read that worked.
+      await removeDir(cwd).catch((error: Error) =>
+        log("warn", "coding_agent.model_folder_not_removed", {
+          agent,
+          error: error.message,
+        })
+      );
     }
 
     if (models.length === 0) {

@@ -3,16 +3,14 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { z } from "@hono/zod-openapi";
-import type {
-  AcpAgentConfig,
-  CodingAgentId,
-  CodingAgentUsageResponse,
+import {
+  type AcpAgentConfig,
+  type CodingAgentId,
+  type CodingAgentUsageResponse,
+  removeDir,
 } from "@nakama/core";
 import { resolveCodingAgentCli } from "../../providers/acp/acp-agent-presets";
-import {
-  agentEnv,
-  removeAgentFolder,
-} from "../../providers/acp/acp-agent-process";
+import { agentEnv } from "../../providers/acp/acp-agent-process";
 
 type CodingAgentPlan = NonNullable<
   CodingAgentUsageResponse["accounts"][number]["plan"]
@@ -143,7 +141,11 @@ async function askAgentCli(
     child.stdin.end();
     child.kill("SIGKILL");
 
-    await removeAgentFolder(cwd);
+    await removeDir(cwd).catch((error: Error) =>
+      console.warn("[code-usage] could not remove the plan folder", {
+        error: error.message,
+      })
+    );
   }
 }
 

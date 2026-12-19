@@ -80,6 +80,34 @@ export async function ensureDir(
   await mkdir(path, { mode, recursive: true });
 }
 
+/**
+ * Removes a folder. Windows refuses to delete one that a just-stopped child
+ * still holds as its cwd, and Bun 1.4 parses rm's maxRetries/retryDelay but
+ * does not apply them, so this retries for up to 1.5 seconds there.
+ */
+export async function removeDir(path: string): Promise<void> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await rm(path, { force: true, recursive: true });
+
+      return;
+    } catch (error) {
+      if (
+        process.platform !== "win32" ||
+        attempt >= 5 ||
+        !["EBUSY", "EPERM", "ENOTEMPTY"].includes(
+          // SAFETY: Filesystem errors carry errno codes used by this retry policy.
+          (error as NodeJS.ErrnoException).code ?? ""
+        )
+      ) {
+        throw error;
+      }
+
+      await Bun.sleep(100 * (attempt + 1));
+    }
+  }
+}
+
 export async function readText(path: string): Promise<string> {
   return readFile(path, "utf8");
 }

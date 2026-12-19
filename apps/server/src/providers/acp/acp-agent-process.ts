@@ -1,5 +1,4 @@
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
-import { rm } from "node:fs/promises";
 import { Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
 import { isSecretEnvKey, isToolHiddenEnvKey } from "@nakama/core";
@@ -200,39 +199,6 @@ export async function settlesWithin(
     return await Promise.race([promise.then(() => true), timeout]);
   } finally {
     clearTimeout(timer);
-  }
-}
-
-/**
- * Removes the private folder of a stopped agent. Windows can hold the folder
- * for a moment after the process stops, so a busy folder is tried again. Bun
- * 1.4 does not apply rm's maxRetries. A folder that stays is logged and never
- * thrown: the caller already has its result or its error.
- */
-export async function removeAgentFolder(folder: string): Promise<void> {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      await rm(folder, { force: true, recursive: true });
-
-      return;
-    } catch (error) {
-      // SAFETY: file-system errors carry Node's errno code.
-      const { code, message } = error as NodeJS.ErrnoException;
-
-      if (
-        attempt > 5 ||
-        !["EBUSY", "EPERM", "ENOTEMPTY"].includes(code ?? "")
-      ) {
-        console.warn("[acp] could not remove the agent folder", {
-          error: message,
-          folder,
-        });
-
-        return;
-      }
-
-      await Bun.sleep(100 * attempt);
-    }
   }
 }
 

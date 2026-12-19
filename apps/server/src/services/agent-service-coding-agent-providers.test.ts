@@ -229,15 +229,19 @@ describe("coding agent folder cleanup", () => {
     expect(existsSync(folders[0] ?? "")).toBe(false);
   });
 
-  test("a folder that stays busy for a moment is removed on a later try", async () => {
-    installOpencode(fakeAgent);
-    let tries = 0;
-    const folders = holdAgentFolder(() => ++tries < 3);
+  // removeDir tries again only on Windows.
+  test.skipIf(process.platform !== "win32")(
+    "a folder that stays busy for a moment is removed on a later try",
+    async () => {
+      installOpencode(fakeAgent);
+      let tries = 0;
+      const folders = holdAgentFolder(() => ++tries < 3);
 
-    expect((await addOpencode()).status).toBe(200);
-    expect(folders).toHaveLength(3);
-    expect(existsSync(folders[0] ?? "")).toBe(false);
-  });
+      expect((await addOpencode()).status).toBe(200);
+      expect(folders).toHaveLength(3);
+      expect(existsSync(folders[0] ?? "")).toBe(false);
+    }
+  );
 
   test.each([
     { body: fakeAgent, name: "the models", status: 200 },
@@ -251,8 +255,8 @@ describe("coding agent folder cleanup", () => {
     async ({ body, status }) => {
       installOpencode(body);
       const folders = holdAgentFolder(() => true);
-      const warn = spyOn(console, "warn").mockImplementation(() => undefined);
-      spies.push(warn);
+      const output = spyOn(console, "log").mockImplementation(() => undefined);
+      spies.push(output);
 
       const response = await addOpencode();
 
@@ -261,7 +265,9 @@ describe("coding agent folder cleanup", () => {
         status === 200 ? "fake-fast" : "no login"
       );
       expect(
-        warn.mock.calls.some(([, details]) => details?.folder === folders[0])
+        output.mock.calls.some(([line]) =>
+          String(line).includes("coding_agent.model_folder_not_removed")
+        )
       ).toBe(true);
 
       await removeFolder(folders[0] ?? "", { force: true, recursive: true });
