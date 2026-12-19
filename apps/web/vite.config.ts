@@ -82,7 +82,7 @@ export default defineConfig({
     proxy: {
       "/artifact-frame": serverUrl,
       "/health": serverUrl,
-      // ws: the Meet extension's capture socket is /v1/meet/capture.
+      // ws: Code mode terminal sockets live under /v1.
       "/v1": { target: serverUrl, ws: true },
     },
   },

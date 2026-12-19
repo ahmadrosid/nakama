@@ -26,7 +26,6 @@ export type CreateMinimalHonoAppOverrides = {
   composioService?: ServerOptions["composioService"];
   computerAuth?: ServerOptions["computerAuth"];
   databaseAdapter?: DatabaseAdapter;
-  googleMeetService?: ServerOptions["googleMeetService"];
   mcpService?: ServerOptions["mcpService"] | object;
   onBeforeDataRestore?: ServerOptions["onBeforeDataRestore"];
   onDataRestored?: ServerOptions["onDataRestored"];
@@ -80,7 +79,6 @@ export function createMinimalHonoApp(
     composioService: overrides.composioService,
     computerAuth: overrides.computerAuth,
     databaseAdapter,
-    googleMeetService: overrides.googleMeetService,
     mcpService: (overrides.mcpService ?? {}) as ServerOptions["mcpService"],
     onBeforeDataRestore: overrides.onBeforeDataRestore,
     onDataRestored: overrides.onDataRestored,

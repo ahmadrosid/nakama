@@ -1523,7 +1523,6 @@ export function registerAuthRoutes(app: HonoApp, options: ServerOptions): void {
       userId: auth.user.id,
     });
     // A paired Meet browser is a credential too.
-    await options.googleMeetService?.revokeExtensionKeys(auth.user.id);
 
     const response = c.json({ ok: true }, 200);
     clearBrowserSessionCookies(response.headers);
@@ -1585,7 +1584,6 @@ export function registerAuthRoutes(app: HonoApp, options: ServerOptions): void {
     // whose password changed.
     const userId = await orgService.resetPassword(body);
     c.set("auditResourceId", userId);
-    await options.googleMeetService?.revokeExtensionKeys(userId);
 
     return c.json({ ok: true }, 200);
   });
