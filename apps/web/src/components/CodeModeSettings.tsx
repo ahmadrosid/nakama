@@ -9,6 +9,7 @@ import { type ReactNode, useState } from "react";
 import { Link } from "react-router-dom";
 import { ProviderSettingsCard } from "@/components/settings/ProviderSettingsCard";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { useAuth } from "@/context/use-auth";
 import { client } from "@/lib/client";
 import { PAGE_PATHS } from "@/lib/navigation";
 import { queryKeys } from "@/lib/query-keys";
@@ -115,6 +116,8 @@ function GithubCliStatus() {
  * would read stay disabled, like the sidebar's New session.
  */
 export function CodeModeSettings() {
+  const { user } = useAuth();
+  const showCodingAgents = Boolean(user?.isPlatformAdmin);
   const [formError, setFormError] = useState<string | null>(null);
   const [addProviderOpen, setAddProviderOpen] = useState(false);
 
@@ -122,6 +125,7 @@ export function CodeModeSettings() {
     <div className="mx-auto max-w-150 space-y-6 py-1">
       <ProviderSettingsCard
         addOpen={addProviderOpen}
+        codingAgents={showCodingAgents}
         compact
         formError={formError}
         onAddOpenChange={setAddProviderOpen}

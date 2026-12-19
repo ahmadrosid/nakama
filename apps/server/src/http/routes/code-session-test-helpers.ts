@@ -1,14 +1,26 @@
 import { afterEach, beforeEach, expect } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   type GenerateChatInput,
   getProfileSoulDir,
+  type JsonValue,
   type ToolCall,
 } from "@nakama/core";
 import { createInMemoryDatabaseAdapter } from "@nakama/db";
+import { z } from "zod";
+import { stopAllAcpSessions } from "../../providers/acp/acp-provider";
 import { AgentService } from "../../services/agent-service";
 import { CodeTerminalService } from "../../services/code-terminals";
 import { removeTestDir } from "../../test-config-dir";
@@ -54,6 +66,15 @@ export function tempFolder(): string {
   return folder;
 }
 
+/** Renames two folders into each other's paths. */
+export function swapFolders(a: string, b: string): void {
+  const held = `${a}-held`;
+
+  renameSync(a, held);
+  renameSync(b, a);
+  renameSync(held, b);
+}
+
 export function tempRepo(): string {
   const folder = realpathSync(mkdtempSync(path.join(tmpdir(), "code-repo-")));
   folders.push(folder);
@@ -69,22 +90,28 @@ export function tempRepo(): string {
   return folder;
 }
 
-export async function createScenario() {
+export async function createScenario({
+  nativeProvider = true,
+  platformAdmin = false,
+}: { nativeProvider?: boolean; platformAdmin?: boolean } = {}) {
   const databaseAdapter = createInMemoryDatabaseAdapter();
 
   const agent = new AgentService(
-    {
-      defaultProviderId: "provider-test",
-      providers: [
-        {
-          apiKey: "test-key",
-          createdAt: new Date().toISOString(),
-          id: "provider-test",
-          label: "Test provider",
-          type: "openai",
-        },
-      ],
-    },
+    nativeProvider
+      ? {
+          defaultProviderId: "provider-test",
+          providers: [
+            {
+              apiKey: "test-key",
+              createdAt: new Date().toISOString(),
+              customModels: [{ id: "text-only", supportsVision: false }],
+              id: "provider-test",
+              label: "Test provider",
+              type: "openai",
+            },
+          ],
+        }
+      : null,
     null,
     databaseAdapter
   );
@@ -121,12 +148,14 @@ export async function createScenario() {
     });
   };
 
-  Object.assign(agent, {
-    _providerConfigured: true,
-    createHarnessForProfile: () => ({
-      provider: { generateChat: reply, name: "openai", streamChat: reply },
-    }),
-  });
+  if (nativeProvider) {
+    Object.assign(agent, {
+      _providerConfigured: true,
+      createHarnessForProfile: () => ({
+        provider: { generateChat: reply, name: "openai", streamChat: reply },
+      }),
+    });
+  }
 
   const codeTerminals = new CodeTerminalService();
   terminalServices.push(codeTerminals);
@@ -139,6 +168,7 @@ export async function createScenario() {
 
   await seedOrgAdmin(databaseAdapter, {
     email: "owner@example.com",
+    isPlatformAdmin: platformAdmin,
     orgId: ORG_ID,
     password: PASSWORD,
     profileId: "profile_owner",
@@ -167,7 +197,7 @@ export async function createScenario() {
   const call = (
     route: string,
     method = "GET",
-    body?: Record<string, string | number | boolean>
+    body?: Record<string, JsonValue>
   ) =>
     app.fetch(
       new Request(`${BASE}${route}`, {
@@ -242,4 +272,216 @@ export function useCodeModeTestEnv() {
       await removeTestDir(folder);
     }
   });
+}
+
+export const FAKE_AGENT = fileURLToPath(
+  new URL("../../testing/acp-fake-agent.ts", import.meta.url)
+);
+
+export const createdSession = z.object({ sessionId: z.string() });
+
+const ENV_KEYS = [
+  "FAKE_ACP_IGNORE_CANCEL",
+  "FAKE_ACP_LOG",
+  "FAKE_ACP_START_DELAY_MS",
+  "NAKAMA_SECRETS_KEY",
+  "OPENCODE_PATH",
+] as const;
+
+const savedEnv = Object.fromEntries(
+  ENV_KEYS.map((key) => [key, process.env[key]])
+);
+
+let agentLog = "";
+
+const logEntrySchema = z.object({
+  cwd: z.string(),
+  event: z.enum(["session", "start", "terminate"]),
+  pid: z.number(),
+});
+
+type LogEntry = z.infer<typeof logEntrySchema>;
+
+export function logEntries(): LogEntry[] {
+  if (!existsSync(agentLog)) {
+    return [];
+  }
+
+  return readFileSync(agentLog, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => logEntrySchema.parse(JSON.parse(line)));
+}
+
+export function isModelRead(entry: LogEntry): boolean {
+  return path.basename(entry.cwd).startsWith("nakama-agent-models-");
+}
+
+export function startsIn(folder: string): LogEntry[] {
+  return logEntries().filter(
+    (entry) => entry.event === "start" && entry.cwd === folder
+  );
+}
+
+export function sessionsIn(folder: string): LogEntry[] {
+  return logEntries().filter(
+    (entry) => entry.event === "session" && entry.cwd === folder
+  );
+}
+
+/** The pid of a logged agent. 0 or a negative id would signal a process group. */
+export function pidOf(entry: LogEntry | undefined): number {
+  const pid = entry?.pid;
+
+  if (pid === undefined || !Number.isInteger(pid) || pid <= 0) {
+    throw new Error("The fake agent did not log a process id.");
+  }
+
+  return pid;
+}
+
+export function isRunning(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function waitUntil(
+  check: () => boolean,
+  ms = 10_000
+): Promise<void> {
+  const deadline = Date.now() + ms;
+
+  while (!check()) {
+    if (Date.now() > deadline) {
+      throw new Error("Timed out waiting.");
+    }
+
+    await Bun.sleep(20);
+  }
+}
+
+export function useCodingAgentTestEnv() {
+  useCodeModeTestEnv();
+  beforeEach(() => {
+    const folder = tempFolder();
+
+    // Windows runs a .cmd launcher through cmd.exe, as the preset does for one.
+    const script = path.join(
+      folder,
+      process.platform === "win32" ? "opencode.cmd" : "opencode"
+    );
+
+    writeFileSync(
+      script,
+      process.platform === "win32"
+        ? `@"${process.execPath}" "${FAKE_AGENT}" %*\r\n`
+        : `#!/bin/sh\nexec "${process.execPath}" "${FAKE_AGENT}" "$@"\n`,
+      { mode: 0o755 }
+    );
+
+    agentLog = path.join(folder, "agent.log");
+    process.env.OPENCODE_PATH = script;
+    process.env.FAKE_ACP_LOG = agentLog;
+  });
+
+  afterEach(async () => {
+    await stopAllAcpSessions();
+
+    for (const entry of logEntries()) {
+      const pid = pidOf(entry);
+
+      if (isRunning(pid)) {
+        process.kill(pid, "SIGKILL");
+      }
+    }
+
+    for (const key of ENV_KEYS) {
+      restore(key, savedEnv[key]);
+    }
+  });
+}
+
+export async function codingAgentScenario({
+  platformAdmin = true,
+  nativeProvider = false,
+} = {}) {
+  const scenario = await createScenario({ nativeProvider, platformAdmin });
+  const { addProject, call, databaseAdapter } = scenario;
+
+  const addOpencode = async () => {
+    const response = await call("/v1/coding-agent-providers", "POST", {
+      agent: "opencode",
+      enabledModelIds: ["fake-fast", "fake-smart"],
+      modelEfforts: { "fake-smart": "high" },
+    });
+
+    expect(response.status).toBe(200);
+  };
+
+  const project = async () => {
+    const folder = tempRepo();
+    await addProject(folder);
+
+    return folder;
+  };
+
+  const start = (
+    projectPath: string,
+    codingAgent: Record<string, string>,
+    extra: Record<string, string> = {}
+  ) =>
+    call("/v1/code/sessions", "POST", { codingAgent, projectPath, ...extra });
+
+  const startOpencode = async (projectPath: string, modelId = "fake-smart") => {
+    const response = await start(projectPath, { agent: "opencode", modelId });
+
+    expect(response.status).toBe(201);
+
+    return createdSession.parse(await response.json()).sessionId;
+  };
+
+  const send = async (sessionId: string, message: string) => {
+    const response = await call(`/v1/sessions/${sessionId}/messages`, "POST", {
+      message,
+    });
+
+    const body = z
+      .object({ error: z.string().optional(), reply: z.string().optional() })
+      .parse(await response.json());
+
+    return { body, status: response.status };
+  };
+
+  const messages = async (sessionId: string) => {
+    const response = await call(`/v1/sessions/${sessionId}/messages`);
+
+    const body = z
+      .object({
+        codingAgent: z.unknown(),
+        codingAgentContextReset: z.boolean().optional(),
+        messages: z.array(z.unknown()),
+      })
+      .parse(await response.json());
+
+    return { body, status: response.status };
+  };
+
+  const sessionCount = async () =>
+    (await databaseAdapter.listSessions()).length;
+
+  return {
+    ...scenario,
+    addOpencode,
+    messages,
+    project,
+    send,
+    sessionCount,
+    start,
+    startOpencode,
+  };
 }

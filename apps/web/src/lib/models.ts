@@ -1,4 +1,6 @@
 import type {
+  CodingAgentModel,
+  CodingAgentProviderSummary,
   ConfigureProviderRequest,
   CreateProviderRequest,
   OllamaHostMode,
@@ -692,6 +694,69 @@ export function extractModelId(
   }
 
   return decodeModelSelection(value)?.modelId ?? value;
+}
+
+export const CODING_AGENT_PROVIDER_PREFIX = "coding-agent:";
+
+export function codeModelEffort(
+  agent: { model: CodingAgentModel; defaultEffort?: string } | undefined,
+  effort: string | undefined
+) {
+  const choices = agent?.model.efforts;
+
+  return (
+    choices?.find((entry) => entry.id === effort) ??
+    choices?.find((entry) => entry.id === agent?.defaultEffort)
+  );
+}
+
+export function codeAgentModels(provider: CodingAgentProviderSummary) {
+  const prefix = provider.label + "/";
+  const names = new Set<string>();
+  const duplicates = new Set<string>();
+
+  const models = provider.models.map((model) => {
+    const name = model.name.startsWith(prefix)
+      ? model.name.slice(prefix.length)
+      : model.name;
+
+    if (names.has(name)) {
+      duplicates.add(name);
+    }
+
+    names.add(name);
+
+    return name === model.name ? model : { ...model, name };
+  });
+
+  return models.map((model) =>
+    duplicates.has(model.name)
+      ? { ...model, name: `${model.id} (${model.name})` }
+      : model
+  );
+}
+
+/** The model list follows the order saved in AI providers. */
+export function codingAgentModelGroup(provider: CodingAgentProviderSummary) {
+  const providerId = CODING_AGENT_PROVIDER_PREFIX + provider.agent;
+  const byId = new Map(provider.models.map((model) => [model.id, model]));
+
+  const models = provider.enabledModelIds.flatMap((id) => {
+    const model = byId.get(id);
+
+    return model
+      ? [
+          {
+            ...model,
+            provider: "acp" as const,
+            providerId,
+            providerLabel: provider.label,
+          },
+        ]
+      : [];
+  });
+
+  return { models, providerId, providerLabel: provider.label };
 }
 
 export function groupModelsByProvider(models: ProviderModelOption[]): Array<{

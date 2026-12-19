@@ -54,6 +54,8 @@ const NO_CODING_AGENTS: ListCodingAgentProvidersResponse = {
 
 interface ProviderSettingsCardProps {
   addOpen: boolean;
+  /** Lists and adds coding agents. Only the full table does, unless set. */
+  codingAgents?: boolean;
   /** One line per provider, with its actions in a menu. */
   compact?: boolean;
   formError: string | null;
@@ -64,6 +66,7 @@ interface ProviderSettingsCardProps {
 export function ProviderSettingsCard({
   addOpen,
   compact = false,
+  codingAgents: listsCodingAgents = !compact,
   formError,
   onAddOpenChange: setAddOpen,
   onFormError,
@@ -84,14 +87,13 @@ export function ProviderSettingsCard({
     error: catalogQueryError,
     refetch: refetchModels,
   } = useModelsQuery({
-    enabled: (providersResponse?.providers.length ?? 0) > 0,
+    enabled: Boolean(providersResponse?.providers.length),
   });
 
-  // Only the full table lists coding agents.
   const {
-    data: { installedAgents, providers: codingAgents } = NO_CODING_AGENTS,
+    data: agentCatalog = NO_CODING_AGENTS,
     isLoading: codingAgentsLoading,
-  } = useCodingAgentProvidersQuery({ enabled: !compact });
+  } = useCodingAgentProvidersQuery({ enabled: listsCodingAgents });
 
   const updateProviderMutation = useUpdateProviderMutation();
   const deleteProviderMutation = useDeleteProviderMutation();
@@ -99,7 +101,12 @@ export function ProviderSettingsCard({
 
   const providers = providersResponse?.providers ?? [];
   const catalog = catalogResponse?.models ?? [];
-  const isConfigured = providers.length > 0 || codingAgents.length > 0;
+
+  const { installedAgents, providers: codingAgents } = listsCodingAgents
+    ? agentCatalog
+    : NO_CODING_AGENTS;
+
+  const isConfigured = providers.length + codingAgents.length > 0;
 
   const catalogError = catalogQueryError
     ? formatError(catalogQueryError)
@@ -179,6 +186,7 @@ export function ProviderSettingsCard({
   const codingAgentRows = codingAgents.map((provider) => (
     <CodingAgentProviderRow
       busy={deleteCodingAgentMutation.isPending}
+      compact={compact}
       key={provider.agent}
       onRemove={async () => {
         try {
@@ -220,7 +228,10 @@ export function ProviderSettingsCard({
           </div>
           <div className="divide-y divide-border rounded-lg border border-border dark:divide-border/40 dark:border-border/40 dark:bg-sidebar">
             {isConfigured ? (
-              rows
+              <>
+                {rows}
+                {codingAgentRows}
+              </>
             ) : (
               <p className="flex h-11 items-center px-3 text-[13px] text-muted-foreground">
                 No providers
@@ -307,9 +318,8 @@ export function ProviderSettingsCard({
 
       <AddProviderDialog
         codingAgents={
-          compact
-            ? undefined
-            : {
+          listsCodingAgents
+            ? {
                 // A server without the agent's CLI (a cloud install) does not offer it.
                 available: installedAgents.filter(
                   (agent) => !addedAgents.has(agent)
@@ -319,6 +329,7 @@ export function ProviderSettingsCard({
                   onFormError(null);
                 },
               }
+            : undefined
         }
         key={addFormKey}
         onAdded={(provider) => {

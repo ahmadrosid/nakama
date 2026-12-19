@@ -4,6 +4,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { z } from "@hono/zod-openapi";
 import {
+  CODING_AGENT_IDS,
   type CodeSessionChangedFile,
   type CodeSessionChangesResponse,
   type CodeSessionDiffResponse,
@@ -16,6 +17,7 @@ import {
   NakamaApiError,
 } from "@nakama/core";
 import { getToolExecutionEnv } from "../../lib/ensure-process-path";
+import { isSavedCodeRoot } from "../../services/code-projects";
 import { OrgUsageQuotaService } from "../../services/org-usage-quota-service";
 import { isDesktopCodeMode } from "../../tools/bash";
 import type { ServerOptions } from "../context";
@@ -27,7 +29,6 @@ import {
 import { errorResponse, json, readJson } from "../shared";
 import type { HonoApp } from "../types";
 import { readCodingAgentPlan } from "./coding-agent-plans";
-import { findSavedCodeProject } from "./github-repositories";
 
 const execFileAsync = promisify(execFile);
 
@@ -37,10 +38,23 @@ const GIT_MAX_OUTPUT_BYTES = 1024 * 1024;
 
 const CODE_SESSION_PAGE_SIZE = 50;
 
-const createCodeSessionSchema = z.object({
-  model: z.string().trim().min(1).optional(),
-  projectPath: z.string().min(1),
-});
+const createCodeSessionSchema = z
+  .object({
+    codingAgent: z
+      .object({
+        agent: z.enum(CODING_AGENT_IDS),
+        effort: z.string().trim().min(1).optional(),
+        modelId: z.string().trim().min(1),
+      })
+      .strict()
+      .optional(),
+    model: z.string().trim().min(1).optional(),
+    projectPath: z.string().min(1),
+  })
+  .strict()
+  .refine((body) => !(body.codingAgent && body.model), {
+    message: "Pick a Nakama model or a coding agent, not both.",
+  });
 
 // The service clamps the size; out-of-range numbers are not an error.
 const createCodeTerminalSchema = z.object({
@@ -145,7 +159,7 @@ export function registerCodeSessionRoutes(
 
     const { root } = session;
 
-    if (!(await findSavedCodeProject(root))) {
+    if (!(await isSavedCodeRoot(root))) {
       throw new NakamaApiError(
         "This project is gone or no longer in Code mode.",
         409
@@ -164,9 +178,12 @@ export function registerCodeSessionRoutes(
     }
 
     const body = await readJson(c.req.raw, createCodeSessionSchema);
-    const project = await findSavedCodeProject(body.projectPath);
 
-    if (!project) {
+    if (body.codingAgent && !auth.isPlatformAdmin) {
+      return errorResponse("Only a platform admin can use coding agents.", 403);
+    }
+
+    if (!(await isSavedCodeRoot(body.projectPath))) {
       return errorResponse("Add this folder to Code mode first.", 400);
     }
 
@@ -176,7 +193,8 @@ export function registerCodeSessionRoutes(
       undefined,
       auth.user.id,
       {
-        codingWorkspaceRoot: project.path,
+        codingAgent: body.codingAgent,
+        codingWorkspaceRoot: body.projectPath,
         isPlatformAdmin: auth.isPlatformAdmin,
         model: body.model,
         orgRole: auth.orgRole,
@@ -205,11 +223,9 @@ export function registerCodeSessionRoutes(
       throw new NakamaApiError("Not found", 404);
     }
 
-    const project = await findSavedCodeProject(
-      c.req.query("projectPath") ?? ""
-    );
+    const root = c.req.query("projectPath") ?? "";
 
-    if (!project) {
+    if (!(await isSavedCodeRoot(root))) {
       return errorResponse("Add this folder to Code mode first.", 400);
     }
 
@@ -230,7 +246,7 @@ export function registerCodeSessionRoutes(
         auth,
         { cursor: c.req.query("cursor"), limit: CODE_SESSION_PAGE_SIZE },
         query,
-        { codingWorkspaceRoot: project.path }
+        { codingWorkspaceRoot: root }
       )
     );
   });

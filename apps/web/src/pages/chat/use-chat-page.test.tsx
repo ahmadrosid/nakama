@@ -34,6 +34,7 @@ import {
 import { client } from "@/lib/client";
 import { queueCodeTask, takeCodeTask } from "@/lib/code-mode";
 import { queryKeys } from "@/lib/query-keys";
+import { ChatPage } from "@/pages/ChatPage";
 import { type ChatPageState, useChatPage } from "./use-chat-page";
 
 test.each([false, true])(
@@ -302,13 +303,21 @@ async function renderChatPage({
   initialEntry,
   messagesFor,
   textOnlyModel = false,
+  renderRealPage = false,
 }: {
   /** The server says a turn is still running in every chat. */
   activeTurn?: boolean;
   initialEntry: string;
+  renderRealPage?: boolean;
   textOnlyModel?: boolean;
   messagesFor: (id: string) => {
     channel: AgentChannel;
+    codingAgent?: {
+      agent: "claude" | "codex" | "opencode";
+      effort?: string;
+      modelId: string;
+    } | null;
+    codingAgentContextReset?: boolean;
     messages: ChatMessage[];
   };
 }) {
@@ -328,6 +337,8 @@ async function renderChatPage({
   const previousProfile = useActiveChatProfileStore.getState();
   useActiveChatProfileStore.setState({ orgId: null, profileId: "default" });
 
+  const getSessionMessages = spyOn(client, "getSessionMessages");
+
   const spies = [
     spyOn(client, "getMe").mockRejectedValue(new Error("Unauthenticated")),
     spyOn(client, "listUserOrgs").mockResolvedValue({ orgs: [] }),
@@ -339,7 +350,7 @@ async function renderChatPage({
     spyOn(client, "getSessionStatus").mockResolvedValue({
       active: activeTurn,
     }),
-    spyOn(client, "getSessionMessages").mockImplementation(async (id) => ({
+    getSessionMessages.mockImplementation(async (id) => ({
       ...messagesFor(id),
       messageMeta: [],
       model: textOnlyModel ? "or1::text-model" : null,
@@ -352,15 +363,21 @@ async function renderChatPage({
   let pathname = "";
   let navigate!: (to: string) => void;
 
-  function Probe() {
+  function HookProbe() {
     page = useChatPage();
-    pathname = useLocation().pathname;
-    navigate = useNavigate();
 
     return null;
   }
 
-  const root = createRoot(document.createElement("div"));
+  function Probe() {
+    pathname = useLocation().pathname;
+    navigate = useNavigate();
+
+    return renderRealPage ? <ChatPage /> : <HookProbe />;
+  }
+
+  const container = document.createElement("div");
+  const root = createRoot(container);
 
   await act(async () =>
     root.render(
@@ -411,6 +428,8 @@ async function renderChatPage({
   );
 
   return {
+    container,
+    getSessionMessages,
     navigate: (to: string) => act(async () => navigate(to)),
     get page() {
       return page;
@@ -3521,3 +3540,340 @@ test.each([
     }
   }
 );
+
+test("switching to a coding agent drops the native chat's Plan setting", async () => {
+  const sessions = createRetrySessions();
+
+  const chat = await renderChatPage({
+    initialEntry: "/chat/default/native",
+    messagesFor: (id) => ({
+      channel: "code",
+      codingAgent: id === "native" ? null : { agent: "codex", modelId: "x" },
+      messages: [],
+    }),
+  });
+
+  try {
+    await act(async () => chat.page.setPlanMode(true));
+    await chat.navigate("/chat/default/coding");
+    expect(chat.page.planMode).toBe(false);
+    await act(async () => {
+      await chat.page.sendMessage("fix bug");
+    });
+    expect(sessions.sent).toEqual(["coding"]);
+    expect(sessions.planModes).toEqual([undefined]);
+  } finally {
+    await chat.restore();
+    sessions.restore();
+  }
+});
+
+test.each(["loads", "fails"])(
+  "a Code chat that %s never shows the chat opened before it",
+  async (outcome) => {
+    const history = (id: string) => ({
+      channel: "code" as const,
+      codingAgent: { agent: "codex" as const, modelId: `${id}-model` },
+      messages: [
+        { content: `${id} check`, role: "user" as const },
+        { content: `${id} reply`, role: "assistant" as const },
+      ],
+    });
+
+    const chat = await renderChatPage({
+      initialEntry: "/chat/default/project-a",
+      messagesFor: history,
+      renderRealPage: true,
+    });
+
+    const pane = () => chat.container.textContent ?? "";
+
+    const liveComposer = () =>
+      chat.container.querySelector(
+        'textarea[name="message"]:not(:disabled)'
+      ) !== null;
+
+    const pending =
+      Promise.withResolvers<
+        Awaited<ReturnType<typeof client.getSessionMessages>>
+      >();
+
+    try {
+      await flush();
+      expect(pane()).toContain("project-a-model");
+
+      chat.getSessionMessages.mockImplementationOnce(() => pending.promise);
+
+      await chat.navigate("/chat/default/project-b");
+      await flush();
+
+      expect(chat.pathname).toBe("/chat/default/project-b");
+      expect(pane()).not.toContain("project-a");
+      expect(liveComposer()).toBe(false);
+
+      await act(async () => {
+        if (outcome === "fails") {
+          pending.reject(new Error("Chat store is offline"));
+        } else {
+          pending.resolve({
+            ...history("project-b"),
+            messageMeta: [],
+            model: null,
+            questionnaire: null,
+            todos: [],
+          });
+        }
+      });
+      await flush();
+
+      expect(pane()).not.toContain("project-a");
+
+      if (outcome === "fails") {
+        expect(chat.container.querySelector('[role="alert"]')).not.toBeNull();
+        expect(liveComposer()).toBe(false);
+        await chat.navigate("/chat/default/project-b");
+        await flush();
+      }
+
+      expect(pane()).toContain("project-b-model");
+      expect(liveComposer()).toBe(true);
+    } finally {
+      await chat.restore();
+    }
+  }
+);
+
+test("a failed first load offers a retry for the same chat instead of a draft", async () => {
+  const route = "/chat/default/project-b";
+  let offline = true;
+
+  const chat = await renderChatPage({
+    initialEntry: route,
+    messagesFor: () => {
+      if (offline) {
+        throw new Error("Offline");
+      }
+
+      return { channel: "code", messages: [] };
+    },
+    renderRealPage: true,
+  });
+
+  try {
+    await flush();
+    expect(chat.container.querySelector("textarea")).toBeNull();
+
+    const retry = chat.container.querySelector<HTMLAnchorElement>(
+      `a[href="${route}"]`
+    );
+
+    expect(retry).not.toBeNull();
+    offline = false;
+    await act(async () => retry?.click());
+    await flush();
+    expect(chat.container.querySelector("textarea")).not.toBeNull();
+    expect(chat.pathname).toBe(route);
+  } finally {
+    await chat.restore();
+  }
+});
+
+test("a failed first load keeps the Code task out of a web chat", async () => {
+  const route = "/chat/default/new-code";
+  queueCodeTask("new-code", "Fix addition");
+
+  const chat = await renderChatPage({
+    initialEntry: route,
+    messagesFor: () => {
+      throw new Error("Offline");
+    },
+  });
+
+  const create = spyOn(client, "createSession").mockRejectedValue(
+    new Error("Unexpected new session")
+  );
+
+  try {
+    await flush();
+    expect(chat.page.composerEntry.initialInput).toBe("Fix addition");
+    await act(async () => chat.page.sendMessage("Fix addition"));
+    expect(create).not.toHaveBeenCalled();
+    expect(chat.pathname).toBe(route);
+  } finally {
+    create.mockRestore();
+    await chat.restore();
+  }
+});
+
+test("a chat deleted elsewhere moves the URL to the chat that replaces it", async () => {
+  const chat = await renderChatPage({
+    initialEntry: "/chat/default/gone",
+    messagesFor: () => ({ channel: "web", messages: [] }),
+  });
+
+  const createSession = spyOn(client, "createSession").mockImplementation(
+    async () => client.createChatSession("fresh", "web")
+  );
+
+  try {
+    const session = chat.page.session;
+
+    if (!session) {
+      throw new Error("Missing session");
+    }
+
+    spyOn(session, "sendStream").mockRejectedValueOnce(
+      new Error("Session not found")
+    );
+
+    await act(async () => {
+      await chat.page.sendMessage("hello");
+    });
+
+    expect(createSession).toHaveBeenCalledTimes(1);
+    expect(chat.page.session?.id).toBe("fresh");
+    expect(chat.pathname).toBe("/chat/default/fresh");
+  } finally {
+    await chat.restore();
+    createSession.mockRestore();
+  }
+});
+
+test("a failed turn leaves a coding agent's reset notice visible", async () => {
+  const sessions = createRetrySessions();
+
+  const chat = await renderChatPage({
+    initialEntry: "/chat/default/source",
+    messagesFor: () => ({
+      channel: "code",
+      codingAgent: { agent: "codex", modelId: "x" },
+      codingAgentContextReset: true,
+      messages: [],
+    }),
+  });
+
+  try {
+    const session = chat.page.session;
+
+    if (!session) {
+      throw new Error("Missing session");
+    }
+
+    const send = spyOn(session, "sendStream").mockRejectedValueOnce(
+      new Error("Sign in")
+    );
+
+    await act(async () => {
+      await chat.page.sendMessage("follow up");
+    });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(chat.page.codingAgentContextReset).toBe(true);
+  } finally {
+    await chat.restore();
+    sessions.restore();
+  }
+});
+
+test("reloading after a reconnected turn keeps the agent's context notice", async () => {
+  const subscribe = spyOn(client, "subscribeSessionStream").mockResolvedValue({
+    reconnected: true,
+    reply: "done",
+  });
+
+  let reads = 0;
+
+  const chat = await renderChatPage({
+    activeTurn: true,
+    initialEntry: "/chat/default/source",
+    messagesFor: () => ({
+      channel: "code",
+      codingAgent: { agent: "codex", modelId: "x" },
+      codingAgentContextReset: ++reads > 1,
+      messages: [],
+    }),
+  });
+
+  try {
+    await flush();
+    expect(subscribe).toHaveBeenCalledTimes(1);
+    expect(chat.page.codingAgentContextReset).toBe(true);
+  } finally {
+    await chat.restore();
+    subscribe.mockRestore();
+  }
+});
+
+test("a Code chat on a coding agent keeps its agent and model, with no model change and no profile agent", async () => {
+  const acpSettings = spyOn(client, "getSessionAcpSettings");
+
+  const subscribe = spyOn(client, "subscribeSessionStream").mockImplementation(
+    (_id, _handlers, options) =>
+      new Promise((_resolve, reject) => {
+        options?.signal?.addEventListener("abort", () =>
+          reject(new DOMException("Aborted", "AbortError"))
+        );
+      })
+  );
+
+  const stopTurn = spyOn(client, "stopSessionTurn").mockResolvedValue();
+
+  const chat = await renderChatPage({
+    activeTurn: true,
+    initialEntry: "/chat/default/source",
+    messagesFor: () => ({
+      channel: "code",
+      codingAgent: { agent: "codex", effort: "high", modelId: "gpt-x" },
+      codingAgentContextReset: true,
+      messages: [],
+    }),
+  });
+
+  try {
+    await flush();
+
+    expect(chat.page.sessionCodingAgent).toEqual({
+      agent: "codex",
+      effort: "high",
+      modelId: "gpt-x",
+    });
+    expect(chat.page.codingAgentContextReset).toBe(true);
+    expect(
+      chat.page.providerModelGroups.map((group) => [
+        group.providerLabel,
+        group.models.map((model) => model.id),
+      ])
+    ).toEqual([["Codex", ["gpt-x"]]]);
+    expect(acpSettings).not.toHaveBeenCalled();
+
+    expect(subscribe).toHaveBeenCalledTimes(1);
+    expect(chat.page.canStop).toBe(true);
+  } finally {
+    await act(async () => chat.page.stopStreaming());
+    await chat.restore();
+    acpSettings.mockRestore();
+    subscribe.mockRestore();
+    stopTurn.mockRestore();
+  }
+});
+
+test("Retry of a Code chat's first reply never opens a web chat", async () => {
+  const sessions = createRetrySessions();
+
+  const chat = await renderChatPage({
+    initialEntry: "/chat/default/source",
+    messagesFor: () => ({ channel: "code", messages: RETRY_MESSAGES }),
+  });
+
+  try {
+    await act(async () =>
+      chat.page.handleTryAgainMessage(replyAt(chat.page, 1))
+    );
+
+    expect(sessions.createSession).not.toHaveBeenCalled();
+    expect(sessions.sent).toEqual([]);
+    expect(chat.page.error).not.toBeNull();
+  } finally {
+    await chat.restore();
+    sessions.restore();
+  }
+});

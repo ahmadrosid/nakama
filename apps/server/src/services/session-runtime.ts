@@ -32,6 +32,7 @@ export function sessionKind(record: {
 type InheritedFields = Pick<
   StoredSessionRecord,
   | "channel"
+  | "codingAgent"
   | "codingWorkspaceRoot"
   | "model"
   | "profileId"
@@ -50,6 +51,7 @@ export function inheritFrom(
 ): InheritedFields {
   return {
     channel: parent.channel,
+    codingAgent: kind === "branch" ? (parent.codingAgent ?? null) : null,
     codingWorkspaceRoot: parent.codingWorkspaceRoot ?? null,
     model: kind === "branch" ? parent.model : null,
     profileId: parent.profileId,

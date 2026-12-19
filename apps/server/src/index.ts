@@ -67,6 +67,7 @@ import {
   disableBunIdleTimeoutForSse,
 } from "./http/sse-idle-timeout";
 import type { ServerSocketData } from "./http/types";
+import { stopAllAcpSessions } from "./providers/acp/acp-provider";
 import { createProviderForInstance } from "./providers/create";
 import { runFirstBootSeed } from "./seed";
 import { AgentService } from "./services/agent-service";
@@ -944,6 +945,7 @@ function registerRuntimeCleanup(
 
     cleanedUp = true;
     codeTerminals?.closeAll();
+    void stopAllAcpSessions();
     void shutdownPluginRuntime(1500);
     void mcpClientManager.disconnectAll();
     clearRuntimeServerUrl(serverUrl);
@@ -960,7 +962,7 @@ function registerRuntimeCleanup(
     }
 
     stopping = true;
-    await googleMeetService.close();
+    await Promise.all([googleMeetService.close(), stopAllAcpSessions()]);
 
     if (process.env.NAKAMA_DESKTOP === "1") {
       // A quit during startup must not race workers being recreated after shutdown.

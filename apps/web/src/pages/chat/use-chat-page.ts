@@ -9,6 +9,7 @@ import type {
   AgentQuestionnaire,
   AgentTodo,
   ChatContextUsage,
+  CodeAgentSelection,
   ThinkingEffort,
 } from "@nakama/core/contract";
 import { isThinkingEffort } from "@nakama/core/thinking-effort";
@@ -314,6 +315,12 @@ export function useChatPage() {
     useState<ThinkingEffort | null>(null);
 
   const [sessionChannel, setSessionChannel] = useState<AgentChannel>("web");
+
+  const [sessionCodingAgent, setSessionCodingAgent] =
+    useState<CodeAgentSelection | null>(null);
+
+  const [codingAgentContextReset, setCodingAgentContextReset] = useState(false);
+
   const [codeBrowserSessionId, setCodeBrowserSessionId] = useState<string>();
   const [codeBrowserError, setCodeBrowserError] = useState("");
   const [codeBrowserUrl, setCodeBrowserUrl] = useState("");
@@ -469,6 +476,7 @@ export function useChatPage() {
         return;
       }
 
+      setCodingAgentContextReset(stored.codingAgentContextReset === true);
       setMessages(chatMessagesToListItems(stored.messages, stored.messageMeta));
       setAgentTodos(stored.todos);
       setAgentQuestionnaire(stored.questionnaire);
@@ -540,7 +548,9 @@ export function useChatPage() {
     [busy, error, messages]
   );
 
-  const showOfflineHint = health != null && !health.providerConfigured;
+  const showOfflineHint =
+    health?.providerConfigured === false && !sessionCodingAgent;
+
   const branchSessionMutation = useBranchSessionMutation();
   const updateSessionMutation = useUpdateSessionMutation();
 
@@ -587,12 +597,25 @@ export function useChatPage() {
 
   const readOnlySession = isReadOnlySessionChannel(sessionChannel);
 
-  // An ACP profile picks its model and effort from the agent. The composer
-  // controls hook chooses the agent's lists or the workspace's.
+  // Wait for the route's channel before starting a profile agent.
+  const { acpAgentKey, awaitingRouteSession } = useMemo(() => {
+    const pending = Boolean(
+      routeSession && routeSession.sessionId !== session?.id
+    );
+
+    return {
+      acpAgentKey:
+        pending || sessionChannel === "code"
+          ? ""
+          : acpAgentSettingsKey(activeProfile?.acpAgent),
+      awaitingRouteSession: pending,
+    };
+  }, [activeProfile?.acpAgent, routeSession, session?.id, sessionChannel]);
+
   const composer = useChatComposerControls({
-    acpAgentKey: acpAgentSettingsKey(activeProfile?.acpAgent),
-    acpEnabled: Boolean(activeProfile?.acpAgent),
+    acpAgentKey,
     busy,
+    codingAgent: sessionCodingAgent,
     currentProviderId: models?.currentProviderId,
     models: models?.models,
     profileId: profileId || null,
@@ -679,6 +702,10 @@ export function useChatPage() {
 
   const handleModelChange = useCallback(
     (selection: string) => {
+      if (sessionCodingAgent) {
+        return;
+      }
+
       if (acpProfile) {
         composer.setAcpModel(selection);
 
@@ -733,6 +760,7 @@ export function useChatPage() {
       profileId,
       readOnlySession,
       session,
+      sessionCodingAgent,
       sessionModel,
       updateSessionMutation,
     ]
@@ -758,6 +786,8 @@ export function useChatPage() {
       setSessionModel(restoreLastChatModel(nextProfileId));
       setSessionThinkingEffort(null);
       setSessionChannel("web");
+      setSessionCodingAgent(null);
+      setCodingAgentContextReset(false);
       setMessages([]);
       setError(null);
       setAgentTodos([]);
@@ -815,6 +845,8 @@ export function useChatPage() {
     setContextUsage(null);
     setSessionModel(null);
     setSessionThinkingEffort(null);
+    setSessionCodingAgent(null);
+    setCodingAgentContextReset(false);
     setError(null);
 
     if (routeSession) {
@@ -831,6 +863,10 @@ export function useChatPage() {
 
   const handleThinkingEffortChange = useCallback(
     (effort: string) => {
+      if (sessionCodingAgent) {
+        return;
+      }
+
       if (acpProfile) {
         composer.setAcpEffort(effort);
 
@@ -907,6 +943,7 @@ export function useChatPage() {
       busy,
       saveThinkingSettingsMutation,
       session,
+      sessionCodingAgent,
       sessionThinkingEffort,
       updateSessionMutation,
     ]
@@ -999,6 +1036,8 @@ export function useChatPage() {
 
         const {
           channel,
+          codingAgent,
+          codingAgentContextReset: contextReset,
           messages: storedMessages,
           messageMeta,
           model,
@@ -1029,6 +1068,13 @@ export function useChatPage() {
         setSession(nextSession);
         setSessionModel(model);
         setSessionThinkingEffort(storedThinkingEffort ?? null);
+
+        if (codingAgent) {
+          setPlanMode(false);
+        }
+
+        setSessionCodingAgent(codingAgent ?? null);
+        setCodingAgentContextReset(contextReset === true);
         setMessages(listItems);
         setAgentTodos(todos);
         setAgentQuestionnaire(questionnaire);
@@ -1038,7 +1084,7 @@ export function useChatPage() {
         syncChatUrl(nextProfileId, sessionId);
         drainAfterLoadRef.current = true;
 
-        if (channel === "web") {
+        if (channel === "web" || channel === "code") {
           const status = await client.getSessionStatus(sessionId);
 
           if (!isCurrentLoad()) {
@@ -1164,6 +1210,9 @@ export function useChatPage() {
               setError(null);
             }
 
+            setCodingAgentContextReset(
+              refreshed.codingAgentContextReset === true
+            );
             setMessages(refreshedItems);
             setAgentTodos(refreshed.todos);
             setAgentQuestionnaire(refreshed.questionnaire);
@@ -1220,6 +1269,7 @@ export function useChatPage() {
 
           // A load that never reached the chat has no chat to send them to.
           if (!drainAfterLoadRef.current) {
+            loadedRouteRef.current = null;
             messageQueueRef.current = [];
             setQueuedMessages([]);
           }
@@ -1238,6 +1288,7 @@ export function useChatPage() {
       reloadStoppedTurn,
       resetTurn,
       setComposerEntry,
+      setPlanMode,
       setProfileId,
       setTurn,
       syncChatUrl,
@@ -1758,7 +1809,7 @@ export function useChatPage() {
             documents: documents.length > 0 ? documents : undefined,
             images: images.length > 0 ? images : undefined,
             message: text,
-            planMode: planModeRef.current || undefined,
+            planMode: (!sessionCodingAgent && planModeRef.current) || undefined,
             promptId: options.reuseSavedPrompt ? undefined : promptId,
             retryPromptId: options.reuseSavedPrompt ? promptId : undefined,
           },
@@ -1816,6 +1867,7 @@ export function useChatPage() {
 
         const {
           messages: storedMessages,
+          codingAgentContextReset: agentRestarted,
           messageMeta,
           todos,
           questionnaire,
@@ -1843,6 +1895,7 @@ export function useChatPage() {
         }
 
         setMessages(shownItems);
+        setCodingAgentContextReset(agentRestarted === true);
         setAgentTodos(todos);
         setAgentQuestionnaire(questionnaire);
         setAgentPlan(plan ?? null);
@@ -1912,7 +1965,11 @@ export function useChatPage() {
           return;
         }
 
-        if (message.includes("Session not found") && profileId) {
+        if (
+          message.includes("Session not found") &&
+          profileId &&
+          sessionChannel !== "code"
+        ) {
           try {
             const nextSession = await client.createSession("web", {
               cognito: cognitoRef.current || undefined,
@@ -1926,6 +1983,7 @@ export function useChatPage() {
                 sessionStorageKey(profileId),
                 nextSession.id
               );
+              syncChatUrl(profileId, nextSession.id);
             }
 
             activeSessionIdRef.current = nextSession.id;
@@ -2033,6 +2091,7 @@ export function useChatPage() {
     [
       session,
       sessionChannel,
+      sessionCodingAgent,
       profileId,
       user?.id,
       activeOrg?.id,
@@ -2055,7 +2114,7 @@ export function useChatPage() {
       files: FileUIPart[] = [],
       options: SendMessageOptions = {}
     ) => {
-      if (readOnlySession) {
+      if (readOnlySession || awaitingRouteSession) {
         return;
       }
 
@@ -2095,7 +2154,7 @@ export function useChatPage() {
 
       await executeSend(text, files, options);
     },
-    [executeSend, profileId, readOnlySession]
+    [awaitingRouteSession, executeSend, profileId, readOnlySession]
   );
 
   // Send what was queued while a chat loaded, now that it is on the page.
@@ -2191,6 +2250,12 @@ export function useChatPage() {
         return;
       }
 
+      if (!plan && sessionChannel === "code") {
+        setError("Start a new session to try this task again.");
+
+        return;
+      }
+
       setBranchingMessageId(anchorId);
       setError(null);
 
@@ -2264,6 +2329,7 @@ export function useChatPage() {
       readOnlySession,
       sendMessage,
       session,
+      sessionChannel,
       newSessionModel,
       sessionThinkingEffort,
       syncChatUrl,
@@ -2475,10 +2541,12 @@ export function useChatPage() {
     agentQuestionnaire,
     agentTodos,
     availableSkills,
+    awaitingRouteSession,
     branchingMessageId,
     busy,
     canStop,
     chatStatus,
+    codingAgentContextReset,
     cognito,
     codeBrowserError,
     codeBrowserSessionId,
@@ -2515,6 +2583,7 @@ export function useChatPage() {
     sendQueuedMessageNow,
     session,
     sessionChannel,
+    sessionCodingAgent,
     setPlanMode,
     showOfflineHint,
     showThinking,

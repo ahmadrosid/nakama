@@ -25,6 +25,7 @@ import { useUpdateProfileMutation } from "@/hooks/use-resource-mutations";
 import { ACP_PROVIDER_ID } from "@/lib/acp-settings";
 import { formatError } from "@/lib/client";
 import {
+  CODING_AGENT_PROVIDER_PREFIX,
   decodeModelSelection,
   encodeModelSelection,
   extractModelId,
@@ -35,10 +36,7 @@ import {
   EditableProfileAvatar,
   ProfileSaveIndicator,
 } from "@/pages/profiles/profiles-ui";
-import {
-  CODING_AGENT_PROVIDER_PREFIX,
-  type ProfilesPageState,
-} from "@/pages/profiles/use-profiles-page";
+import type { ProfilesPageState } from "@/pages/profiles/use-profiles-page";
 
 type IdentityState = Pick<
   ProfilesPageState,

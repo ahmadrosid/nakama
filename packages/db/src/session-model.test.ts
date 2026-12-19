@@ -3,7 +3,9 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { CodeAgentSelection } from "@nakama/core";
 import { createSqliteDatabase } from "./adapters/sqlite";
+import type { StoredSessionRecord } from "./types";
 
 describe("SQLite session model persistence", () => {
   test("stores, updates, and clears a session model override", async () => {
@@ -172,6 +174,78 @@ describe("SQLite session model persistence", () => {
           )
           .get()
       ).toEqual({ org_id: "org_b", profile_id: "profile_org_b" });
+    } finally {
+      raw.close(true);
+      database.release();
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
+  test("keeps a Code chat's coding agent as set at creation, and marks a damaged one", async () => {
+    const root = mkdtempSync(join(tmpdir(), "session-agent-"));
+    const filename = join(root, "nakama.db");
+    const database = await createSqliteDatabase(`file:${filename}`);
+    const raw = new Database(filename);
+    const now = new Date().toISOString();
+
+    const codingAgent = {
+      agent: "codex",
+      effort: "high",
+      modelId: "gpt-x",
+    } satisfies CodeAgentSelection;
+
+    const record: StoredSessionRecord = {
+      agentQuestionnaire: null,
+      agentTodos: [],
+      channel: "code",
+      codingAgent,
+      createdAt: now,
+      id: "session_agent",
+      model: null,
+      profileId: "profile_agent",
+      title: null,
+      userId: null,
+    };
+
+    try {
+      await database.adapter.upsertProfile({
+        createdAt: now,
+        id: "profile_agent",
+        isSuper: false,
+        model: null,
+        name: "Agent",
+        orgId: null,
+        systemPrompt: "",
+        updatedAt: now,
+      });
+      await database.adapter.upsertSession(record);
+      await database.adapter.upsertSession({
+        ...record,
+        codingAgent: null,
+        id: "session_native",
+      });
+
+      await database.adapter.upsertSession({
+        ...record,
+        codingAgent: { agent: "claude", modelId: "other" },
+      });
+
+      expect(
+        (await database.adapter.getSession("session_agent"))?.codingAgent
+      ).toEqual({ agent: "codex", effort: "high", modelId: "gpt-x" });
+      expect(
+        (await database.adapter.getSession("session_native"))?.codingAgent
+      ).toBeNull();
+
+      for (const damaged of ['{"agent":"gemini","modelId":"x"}', "not json"]) {
+        raw
+          .query("UPDATE sessions SET coding_agent = ? WHERE id = ?")
+          .run(damaged, "session_agent");
+
+        expect(
+          (await database.adapter.getSession("session_agent"))?.codingAgent
+        ).toBe("invalid");
+      }
     } finally {
       raw.close(true);
       database.release();
