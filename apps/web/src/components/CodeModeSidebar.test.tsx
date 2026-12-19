@@ -308,6 +308,27 @@ test("removing the open chat's project leaves the chat", async () => {
 });
 
 test("a collapsed sidebar hides in full", async () => {
+  // With storage the toggle saves there, so no in-memory state leaks into
+  // later test files.
+  const saved = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: window.localStorage,
+    writable: true,
+  });
+  localStorage.clear();
+
+  cleanups.push(async () => {
+    localStorage.clear();
+
+    if (saved) {
+      Object.defineProperty(globalThis, "localStorage", saved);
+    } else {
+      Reflect.deleteProperty(globalThis, "localStorage");
+    }
+  });
+
   await renderAt("/chat");
 
   const sidebar = () =>
