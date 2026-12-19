@@ -29,6 +29,7 @@ export class AgentQuestionnaireState {
       id: questionnaire.id.trim(),
       questions: questionnaire.questions.map((question) => ({
         allowCustomAnswer: question.allowCustomAnswer,
+        blocking: question.blocking,
         choices: question.choices.map((choice) => ({
           id: choice.id.trim(),
           label: choice.label.trim(),
@@ -45,7 +46,7 @@ export class AgentQuestionnaireState {
       throw new Error("Questionnaire id is required.");
     }
 
-    if (!normalized.title) {
+    if (!normalized.title || normalized.title.length > 250) {
       throw new Error("Questionnaire title is required.");
     }
 
@@ -64,7 +65,11 @@ export class AgentQuestionnaireState {
         throw new Error("Each question must have a non-empty id.");
       }
 
-      if (!question.prompt) {
+      if (
+        !question.prompt ||
+        question.prompt.length > 1000 ||
+        (question.placeholder?.length ?? 0) > 250
+      ) {
         throw new Error(`Question "${question.id}" must include prompt text.`);
       }
 
@@ -75,7 +80,7 @@ export class AgentQuestionnaireState {
       }
 
       for (const choice of question.choices) {
-        if (!(choice.id && choice.label)) {
+        if (!(choice.id && choice.label) || choice.label.length > 500) {
           throw new Error(`Question "${question.id}" has an invalid choice.`);
         }
       }

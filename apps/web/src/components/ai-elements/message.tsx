@@ -160,7 +160,10 @@ function messageResponseBodyPropsEqual(
 
 MessageResponseBody.displayName = "MessageResponseBody";
 
-export function MessageResponse(props: MessageResponseProps) {
+export function MessageResponse({
+  allowCodeRun = true,
+  ...props
+}: MessageResponseProps & { allowCodeRun?: boolean }) {
   const { resolvedTheme } = useTheme();
   const codeRun = useCodeRunEnabled();
 
@@ -173,7 +176,10 @@ export function MessageResponse(props: MessageResponseProps) {
   return (
     <MessageResponseBody
       {...props}
-      plugins={props.plugins ?? (codeRun ? codeRunPlugins : streamdownPlugins)}
+      plugins={
+        props.plugins ??
+        (codeRun && allowCodeRun ? codeRunPlugins : streamdownPlugins)
+      }
       shikiTheme={shikiTheme}
     />
   );
