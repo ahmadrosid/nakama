@@ -6,6 +6,7 @@ import type {
   CodeSessionDiffResponse,
   CodeTerminal,
   CodeTerminalsResponse,
+  CodingAgentId,
   CodingAgentUsageResponse,
   CreateCodeSessionResponse,
   GithubAccountResponse,
@@ -80,10 +81,12 @@ export class CodeClient extends NakamaClientCore {
 
   async createCodeSession(
     projectPath: string,
-    model?: string
+    model?: string,
+    /** Runs the chat on a coding agent with this model. Not with `model`. */
+    codingAgent?: { agent: CodingAgentId; modelId: string }
   ): Promise<CreateCodeSessionResponse> {
     return this.request<CreateCodeSessionResponse>("/v1/code/sessions", {
-      body: JSON.stringify({ model, projectPath }),
+      body: JSON.stringify({ codingAgent, model, projectPath }),
       method: "POST",
     });
   }

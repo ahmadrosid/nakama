@@ -4,11 +4,14 @@ import {
   NakamaApiError,
 } from "@nakama/core/api-error";
 import type {
+  AcpAgentConfig,
   AgentChannel,
   AgentQuestionAnswer,
   AgentQuestionnaire,
   AgentTodo,
   ChatContextUsage,
+  CodingAgentId,
+  CodingAgentProviderSummary,
   ThinkingEffort,
 } from "@nakama/core/contract";
 import { isThinkingEffort } from "@nakama/core/thinking-effort";
@@ -36,6 +39,7 @@ import { useAppContext } from "@/context/use-app-context";
 import { useAuth } from "@/context/use-auth";
 import {
   buildThinkingSettingsPayload,
+  useCodingAgentProvidersQuery,
   useProfileQuery,
   useProfilesQuery,
   useSaveThinkingSettings,
@@ -268,6 +272,24 @@ function refreshProfilesAfterCreate(queryClient: QueryClient, tool: string) {
   }
 }
 
+/** A Code chat never runs on the profile's agent, only on its own. */
+function chatAcpAgent(
+  channel: AgentChannel,
+  codingAgent: CodingAgentId | null,
+  providers: CodingAgentProviderSummary[] | undefined,
+  profileAgent: AcpAgentConfig | null | undefined
+) {
+  if (channel !== "code") {
+    return { agent: profileAgent, enabled: Boolean(profileAgent) };
+  }
+
+  return {
+    agent: providers?.find((provider) => provider.agent === codingAgent)
+      ?.acpAgent,
+    enabled: Boolean(codingAgent),
+  };
+}
+
 export function useChatPage() {
   const queryClient = useQueryClient();
   const host = useChatHost();
@@ -314,6 +336,11 @@ export function useChatPage() {
     useState<ThinkingEffort | null>(null);
 
   const [sessionChannel, setSessionChannel] = useState<AgentChannel>("web");
+
+  // A Code chat on a coding agent takes its model list from the agent.
+  const [sessionCodingAgent, setSessionCodingAgent] =
+    useState<CodingAgentId | null>(null);
+
   const [codeBrowserSessionId, setCodeBrowserSessionId] = useState<string>();
   const [codeBrowserError, setCodeBrowserError] = useState("");
   const [codeBrowserUrl, setCodeBrowserUrl] = useState("");
@@ -587,11 +614,22 @@ export function useChatPage() {
 
   const readOnlySession = isReadOnlySessionChannel(sessionChannel);
 
+  const { data: codingAgentProviders } = useCodingAgentProvidersQuery({
+    enabled: Boolean(sessionCodingAgent),
+  });
+
+  const chatAcp = chatAcpAgent(
+    sessionChannel,
+    sessionCodingAgent,
+    codingAgentProviders?.providers,
+    activeProfile?.acpAgent
+  );
+
   // An ACP profile picks its model and effort from the agent. The composer
   // controls hook chooses the agent's lists or the workspace's.
   const composer = useChatComposerControls({
-    acpAgentKey: acpAgentSettingsKey(activeProfile?.acpAgent),
-    acpEnabled: Boolean(activeProfile?.acpAgent),
+    acpAgentKey: acpAgentSettingsKey(chatAcp.agent),
+    acpEnabled: chatAcp.enabled,
     busy,
     currentProviderId: models?.currentProviderId,
     models: models?.models,
@@ -758,6 +796,7 @@ export function useChatPage() {
       setSessionModel(restoreLastChatModel(nextProfileId));
       setSessionThinkingEffort(null);
       setSessionChannel("web");
+      setSessionCodingAgent(null);
       setMessages([]);
       setError(null);
       setAgentTodos([]);
@@ -999,6 +1038,7 @@ export function useChatPage() {
 
         const {
           channel,
+          codingAgent,
           messages: storedMessages,
           messageMeta,
           model,
@@ -1026,6 +1066,7 @@ export function useChatPage() {
 
         setProfileId(nextProfileId);
         setSessionChannel(channel);
+        setSessionCodingAgent(codingAgent ?? null);
         setSession(nextSession);
         setSessionModel(model);
         setSessionThinkingEffort(storedThinkingEffort ?? null);

@@ -1586,6 +1586,8 @@ export interface ChatContextUsage {
 
 export interface SessionMessagesResponse {
   channel: AgentChannel;
+  /** Set when a Code chat runs on a coding agent: its model list comes from the agent. */
+  codingAgent?: CodingAgentId | null;
   contextUsage?: ChatContextUsage | null;
   messageMeta: SessionMessageMeta[];
   messages: ChatMessage[];

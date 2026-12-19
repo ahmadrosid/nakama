@@ -419,8 +419,11 @@ async function applyInitialSettings(
   live: LiveSession,
   settings: Record<string, string>
 ): Promise<void> {
-  for (const [configId, value] of Object.entries(settings)) {
-    const option = live.configOptions.find((item) => item.id === configId);
+  for (const [key, value] of Object.entries(settings)) {
+    // A Code chat saves its choice by category: each agent names its own ids.
+    const option =
+      live.configOptions.find((item) => item.id === key) ??
+      live.configOptions.find((item) => item.category === key);
 
     if (
       option?.type !== "select" ||
@@ -432,7 +435,7 @@ async function applyInitialSettings(
     const response = await live.process.connection.request(
       acp.methods.agent.session.setConfigOption,
       {
-        configId,
+        configId: option.id,
         // SAFETY: ensureSession sets sessionId before this runs.
         sessionId: live.sessionId as string,
         value,

@@ -53,6 +53,8 @@ import { acpAgentSettingsKey, NO_ACP_AGENT_PRESETS } from "@/lib/acp-settings";
 import { resolveProfilesPageProfileId } from "@/lib/chat-history";
 import { client, formatError } from "@/lib/client";
 import {
+  CODING_AGENT_PROVIDER_PREFIX,
+  codingAgentModelGroup,
   effectiveProfileModelSelection,
   extractModelId,
   findSelectedModel,
@@ -256,30 +258,13 @@ export function useProfilesPage() {
 
   const codingAgentModelGroups = useMemo(
     () =>
-      codingAgentProviders.map((provider) => {
-        const providerId = `${CODING_AGENT_PROVIDER_PREFIX}${provider.agent}`;
-
-        return {
-          // Only the agent that is not running yet: a running agent lists its live models.
-          acpAgentKey: acpAgentSettingsKey(provider.acpAgent),
-          // Older models stay off until an admin turns them on in AI providers.
-          enabledModelIds: new Set(provider.enabledModelIds),
-          // In the order the admin sorted them in AI providers.
-          models: provider.enabledModelIds
-            .flatMap(
-              (id) => provider.models.find((model) => model.id === id) ?? []
-            )
-            .map((model) => ({
-              id: model.id,
-              name: model.name,
-              provider: "acp" as const,
-              providerId,
-              providerLabel: provider.label,
-            })),
-          providerId,
-          providerLabel: provider.label,
-        };
-      }),
+      codingAgentProviders.map((provider) => ({
+        ...codingAgentModelGroup(provider),
+        // Only the agent that is not running yet: a running agent lists its live models.
+        acpAgentKey: acpAgentSettingsKey(provider.acpAgent),
+        // Older models stay off until an admin turns them on in AI providers.
+        enabledModelIds: new Set(provider.enabledModelIds),
+      })),
     [codingAgentProviders]
   );
 
@@ -1602,6 +1587,3 @@ export function useProfilesPage() {
 export type ProfilesPageState = ReturnType<typeof useProfilesPage>;
 
 const NO_CODING_AGENT_PROVIDERS: CodingAgentProviderSummary[] = [];
-
-/** Model picker groups for coding agents use this before the agent id. */
-export const CODING_AGENT_PROVIDER_PREFIX = "coding-agent:";

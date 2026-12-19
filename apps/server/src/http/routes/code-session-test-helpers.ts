@@ -69,7 +69,7 @@ export function tempRepo(): string {
   return folder;
 }
 
-export async function createScenario() {
+export async function createScenario({ platformAdmin = false } = {}) {
   const databaseAdapter = createInMemoryDatabaseAdapter();
 
   const agent = new AgentService(
@@ -139,6 +139,7 @@ export async function createScenario() {
 
   await seedOrgAdmin(databaseAdapter, {
     email: "owner@example.com",
+    isPlatformAdmin: platformAdmin,
     orgId: ORG_ID,
     password: PASSWORD,
     profileId: "profile_owner",
@@ -167,7 +168,7 @@ export async function createScenario() {
   const call = (
     route: string,
     method = "GET",
-    body?: Record<string, string | number | boolean>
+    body?: Record<string, string | number | boolean | Record<string, string>>
   ) =>
     app.fetch(
       new Request(`${BASE}${route}`, {
@@ -211,6 +212,7 @@ export async function createScenario() {
 
   return {
     addProject,
+    agent,
     app,
     call,
     callToolNext,

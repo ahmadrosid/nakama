@@ -169,6 +169,7 @@ export async function loginUserSession(
 export type SeedOrgAdminOptions = {
   authService?: AuthService;
   email?: string;
+  isPlatformAdmin?: boolean;
   orgId?: string;
   password?: string;
   /** When set, also upserts a default profile with this id. */
@@ -193,6 +194,7 @@ export async function seedOrgAdmin(
     createdAt: now,
     email,
     id: userId,
+    isPlatformAdmin: opts.isPlatformAdmin,
     passwordHash: await authService.hashPassword(password),
     updatedAt: now,
   });

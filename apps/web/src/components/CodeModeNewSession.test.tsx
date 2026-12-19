@@ -212,7 +212,122 @@ test("starting a session creates a code chat with the picked model, opens it and
 
   await waitFor(() => container.querySelector('[data-testid="chat"]'));
 
-  expect(spies[2]).toHaveBeenCalledWith("/repo/app", "pv1::m2");
+  expect(spies[2]).toHaveBeenCalledWith("/repo/app", "pv1::m2", undefined);
   expect(takeCodeTask("s1")).toBe("Fix the build");
   expect(takeCodeTask("s1")).toBeUndefined();
+});
+
+test("a platform admin can start a code chat on a coding agent model", async () => {
+  const spies = [
+    spyOn(client, "listCodeProjects").mockResolvedValue({
+      projects: [
+        {
+          absolutePath: "/repo/app",
+          branch: "main",
+          name: "app",
+          path: "~/repo/app",
+        },
+      ],
+    }),
+    spyOn(client, "listProfiles").mockResolvedValue({ profiles: [] }),
+    spyOn(client, "listCodingAgentProviders").mockResolvedValue({
+      installedAgents: ["codex"],
+      providers: [
+        {
+          acpAgent: { args: [], command: "codex-acp" },
+          agent: "codex",
+          createdAt: "",
+          enabledModelIds: ["gpt-5"],
+          label: "Codex",
+          modelEfforts: {},
+          models: [{ efforts: [], id: "gpt-5", name: "GPT-5" }],
+        },
+      ],
+    }),
+    spyOn(client, "createCodeSession").mockResolvedValue({
+      profileId: "p1",
+      sessionId: "s2",
+    }),
+  ];
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+
+  cleanups.push(async () => {
+    for (const spy of spies) {
+      spy.mockRestore();
+    }
+
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  await act(async () => {
+    root.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AppContext.Provider
+          value={
+            /* SAFETY: The composer reads only models from the app context. */
+            { models: null } as never
+          }
+        >
+          <AuthContext.Provider
+            value={
+              /* SAFETY: the model picker reads only activeOrg and user. */
+              {
+                activeOrg: { role: "admin" },
+                user: { isPlatformAdmin: true },
+              } as AuthContextValue
+            }
+          >
+            <MemoryRouter>
+              <CodeModeNewSession />
+            </MemoryRouter>
+          </AuthContext.Provider>
+        </AppContext.Provider>
+      </QueryClientProvider>
+    );
+  });
+
+  const modelTrigger = await waitFor(() => {
+    const trigger = container.querySelector<HTMLButtonElement>(
+      'button[aria-label^="Model"]'
+    );
+
+    return trigger?.disabled === false ? trigger : null;
+  });
+
+  await act(async () => modelTrigger.click());
+  const model = await waitFor(() => menuItem("GPT-5"));
+  await act(async () => model.click());
+
+  const task = await waitFor(() =>
+    container.querySelector<HTMLTextAreaElement>('textarea[placeholder*="app"]')
+  );
+
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      Object.getPrototypeOf(task),
+      "value"
+    )?.set?.call(task, "Fix it");
+    const view = task.ownerDocument.defaultView;
+
+    if (view) {
+      task.dispatchEvent(new view.Event("input", { bubbles: true }));
+    }
+  });
+
+  await act(async () =>
+    container
+      .querySelector<HTMLButtonElement>('button[aria-label="Start session"]')
+      ?.click()
+  );
+
+  await waitFor(() => (spies[3]?.mock.calls.length ? true : null));
+
+  expect(spies[3]).toHaveBeenCalledWith("/repo/app", undefined, {
+    agent: "codex",
+    modelId: "gpt-5",
+  });
 });

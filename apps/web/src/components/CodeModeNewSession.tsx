@@ -1,4 +1,7 @@
-import type { ProviderModelOption } from "@nakama/core/contract";
+import {
+  CODING_AGENT_IDS,
+  type ProviderModelOption,
+} from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
 import {
   DropdownMenu,
@@ -24,11 +27,17 @@ import { useCodeProjects } from "@/components/CodeModeSidebar";
 import { ModelLogo } from "@/components/coding-agent-logos";
 import { useAppContext } from "@/context/use-app-context";
 import { useAuth } from "@/context/use-auth";
-import { useProfilesQuery } from "@/hooks/use-app-queries";
+import {
+  useCodingAgentProvidersQuery,
+  useProfilesQuery,
+} from "@/hooks/use-app-queries";
 import { buildChatPath } from "@/lib/chat-history";
 import { client, formatError } from "@/lib/client";
 import { queueCodeTask } from "@/lib/code-mode";
 import {
+  CODING_AGENT_PROVIDER_PREFIX,
+  codingAgentModelGroup,
+  decodeModelSelection,
   effectiveProfileModelSelection,
   encodeModelSelection,
   groupModelsByProvider,
@@ -163,17 +172,31 @@ type ModelOption = {
 /**
  * The configured models, and the one a session runs on with no pick: the
  * default profile's model. The provider is named only when there are several.
+ * A platform admin also gets the coding agents added in AI providers.
  */
 function useModelOptions(): {
   options: ModelOption[];
   profileModel: string | null;
 } {
   const { models } = useAppContext();
+  const { user } = useAuth();
   const { data: profiles = [] } = useProfilesQuery();
   const profileModel = findDefaultProfile(profiles)?.model ?? null;
+  const isPlatformAdmin = user?.isPlatformAdmin === true;
+
+  const { data: codingAgents } = useCodingAgentProvidersQuery({
+    enabled: isPlatformAdmin,
+  });
 
   return useMemo(() => {
-    const groups = groupModelsByProvider(models?.models ?? []);
+    const nativeGroups = groupModelsByProvider(models?.models ?? []);
+
+    const groups = [
+      ...nativeGroups,
+      ...(isPlatformAdmin ? (codingAgents?.providers ?? []) : []).map(
+        codingAgentModelGroup
+      ),
+    ];
 
     const options = groups.flatMap((group) =>
       group.models.map((model) => ({
@@ -194,11 +217,22 @@ function useModelOptions(): {
       options,
       profileModel: effectiveProfileModelSelection(
         profileModel,
-        groups,
+        nativeGroups,
         models?.currentProviderId
       ),
     };
-  }, [models, profileModel]);
+  }, [codingAgents, isPlatformAdmin, models, profileModel]);
+}
+
+/** A coding agent pick, or null for a Nakama model. */
+function codingAgentChoice(selection: string | null) {
+  const decoded = selection ? decodeModelSelection(selection) : null;
+
+  const agent = CODING_AGENT_IDS.find(
+    (id) => decoded?.providerId === `${CODING_AGENT_PROVIDER_PREFIX}${id}`
+  );
+
+  return agent && decoded ? { agent, modelId: decoded.modelId } : null;
 }
 
 /** Picks the new session's model. */
@@ -344,9 +378,12 @@ export function CodeModeNewSession() {
       task: string;
       previewUrl?: string;
     }) => {
+      const codingAgent = codingAgentChoice(sessionModel);
+
       const session = await client.createCodeSession(
         projectPath,
-        sessionModel ?? undefined
+        codingAgent ? undefined : (sessionModel ?? undefined),
+        codingAgent ?? undefined
       );
 
       return { projectPath, session };
