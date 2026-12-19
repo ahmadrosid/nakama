@@ -624,6 +624,12 @@
     @apply pl-20;
   }
 
+  /* Full screen has no traffic lights to make room for. The bar stays, as it
+     holds the sidebar toggle. */
+  html[data-desktop="darwin"][data-full-screen] .desktop-title-bar {
+    @apply pl-2;
+  }
+
   html[data-desktop="win32"] .desktop-title-bar {
     @apply pr-36;
   }

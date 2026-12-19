@@ -52,6 +52,34 @@ describe("code sessions", () => {
     expect(await createCodeSession(folder)).toBeString();
   });
 
+  test("a new code chat keeps the picked thinking effort", async () => {
+    const { addProject, call, databaseAdapter } = await createScenario();
+    const folder = tempRepo();
+    await addProject(folder);
+
+    const created = await call("/v1/code/sessions", "POST", {
+      projectPath: folder,
+      thinkingEffort: "high",
+    });
+
+    expect(created.status).toBe(201);
+
+    // SAFETY: the route returns CreateCodeSessionResponse.
+    const { sessionId } = (await created.json()) as { sessionId: string };
+
+    expect((await databaseAdapter.getSession(sessionId))?.thinkingEffort).toBe(
+      "high"
+    );
+
+    const withAgent = await call("/v1/code/sessions", "POST", {
+      codingAgent: { agent: "codex", modelId: "gpt-5.2" },
+      projectPath: folder,
+      thinkingEffort: "high",
+    });
+
+    expect(withAgent.status).toBe(400);
+  });
+
   test("the sessions route refuses the code channel", async () => {
     const { call } = await createScenario();
 

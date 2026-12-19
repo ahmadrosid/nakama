@@ -5,6 +5,7 @@ import {
   ArrowLeft01Icon,
   ArrowLeft02Icon,
   ArrowRight01Icon,
+  LayoutAlignLeftIcon,
   Search01Icon,
 } from "hugeicons-react";
 import { lazy, type ReactNode, Suspense, useMemo } from "react";
@@ -36,6 +37,7 @@ import { useAppContext } from "@/context/use-app-context";
 import { useAgentGroupQuery } from "@/hooks/use-agent-groups";
 import { useOrgPlugins } from "@/hooks/use-plugins";
 import { useChatSessionSummary } from "@/hooks/use-resource-mutations";
+import { useSidebarCollapsed } from "@/hooks/use-sidebar-collapsed";
 import { useOrgFromNotification, usePushPresence } from "@/hooks/use-web-push";
 import { useAppMode, useModeShortcut } from "@/lib/code-mode";
 import {
@@ -177,10 +179,29 @@ function codeModePage(
  */
 function DesktopTitleBar() {
   const navigate = useNavigate();
-  const shortcut = navigator.userAgent.includes("Mac") ? "⌘K" : "Ctrl K";
+  const mac = navigator.userAgent.includes("Mac");
+  const shortcut = mac ? "⌘K" : "Ctrl K";
+  const { collapsed, toggle } = useSidebarCollapsed();
 
   return (
     <div className="desktop-title-bar">
+      {/* The sidebar toggle sits by the window controls, in both modes. */}
+      <Button
+        aria-expanded={!collapsed}
+        aria-keyshortcuts={mac ? "Meta+B" : "Control+B"}
+        aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+        className="text-muted-foreground hover:text-foreground"
+        onClick={toggle}
+        size="icon-sm"
+        title={`${collapsed ? "Expand" : "Collapse"} sidebar (${mac ? "⌘B" : "Ctrl+B"})`}
+        variant="ghost"
+      >
+        <LayoutAlignLeftIcon
+          aria-hidden="true"
+          className="size-4"
+          strokeWidth={1.75}
+        />
+      </Button>
       <Button
         aria-label="Back"
         className="text-muted-foreground hover:text-foreground"

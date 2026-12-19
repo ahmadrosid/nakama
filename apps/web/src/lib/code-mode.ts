@@ -17,15 +17,17 @@ const listeners = new Set<() => void>();
 let chosenMode: AppMode | null = null;
 
 /**
- * Code mode is desktop only and off unless the web build sets
- * `VITE_CODE_MODE=1`. The Electron preload sets `data-desktop` after the first
- * render, so the user agent is the check that holds from the start.
+ * The desktop app, which has its own title bar. The Electron preload sets
+ * `data-desktop` after the first render, so the user agent is the check that
+ * holds from the start.
  */
+export function isDesktopApp(): boolean {
+  return navigator.userAgent.includes("Electron/");
+}
+
+/** Code mode is desktop only and off unless the web build sets `VITE_CODE_MODE=1`. */
 export function isCodeModeAvailable(): boolean {
-  return (
-    import.meta.env.VITE_CODE_MODE === "1" &&
-    navigator.userAgent.includes("Electron/")
-  );
+  return import.meta.env.VITE_CODE_MODE === "1" && isDesktopApp();
 }
 
 const PROVIDER_SETUP_KEY = "nakama-provider-setup-seen";
