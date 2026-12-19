@@ -1,6 +1,11 @@
 import type { AgentChannel } from "@nakama/core";
 import type { SessionSummary } from "@nakama/core/contract";
-import { useEffect, useEffectEvent, useSyncExternalStore } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 type AppMode = "agent" | "code";
 
@@ -222,6 +227,27 @@ export function useAppMode() {
   const mode = useSyncExternalStore(subscribe, readAppMode);
 
   return { mode, setMode: setAppMode };
+}
+
+export function useCodeModePage() {
+  const { mode, setMode } = useAppMode();
+
+  const [isOpening, setIsOpening] = useState(
+    () => mode !== "code" && isCodeModeAvailable()
+  );
+
+  useEffect(() => {
+    if (isOpening) {
+      setMode("code");
+      setIsOpening(false);
+    }
+  }, [isOpening, setMode]);
+
+  if (mode === "code") {
+    return "ready";
+  }
+
+  return isOpening ? "opening" : "closed";
 }
 
 /** The path of the project picked last. It can name a project that is gone. */

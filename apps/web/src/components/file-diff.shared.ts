@@ -169,6 +169,40 @@ export function buildFileDiffRows(
   );
 }
 
+export function buildPatchHunks(patch: string) {
+  const hunks: { header: string; rows: FileDiffRow[] }[] = [];
+  let old = 0;
+  let cur = 0;
+
+  for (const line of patch.split("\n")) {
+    const header = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
+
+    if (header) {
+      old = Number(header[1]);
+      cur = Number(header[2]);
+      hunks.push({ header: line, rows: [] });
+      continue;
+    }
+
+    const rows = hunks.at(-1)?.rows;
+    const text = line.slice(1);
+
+    if (line.startsWith("+")) {
+      rows?.push({ cur, old: null, text, type: "add" });
+      cur += 1;
+    } else if (line.startsWith("-")) {
+      rows?.push({ cur: null, old, text, type: "del" });
+      old += 1;
+    } else if (line.startsWith(" ")) {
+      rows?.push({ cur, old, text, type: "ctx" });
+      cur += 1;
+      old += 1;
+    }
+  }
+
+  return hunks;
+}
+
 function formatJsonValue(value: string | null): string | null {
   if (!value) {
     return value;
