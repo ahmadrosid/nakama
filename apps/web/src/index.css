@@ -624,6 +624,11 @@
     @apply pl-20;
   }
 
+  /* Full screen has no window controls to make room for. */
+  html[data-desktop][data-full-screen] .desktop-title-bar {
+    @apply hidden;
+  }
+
   html[data-desktop="win32"] .desktop-title-bar {
     @apply pr-36;
   }
