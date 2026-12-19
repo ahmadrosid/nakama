@@ -4,8 +4,8 @@ import { cn } from "@nakama/ui/utils";
 import {
   ArrowLeft02Icon,
   ArrowRight01Icon,
+  LayoutAlignLeftIcon,
   Search01Icon,
-  SidebarLeftIcon,
 } from "hugeicons-react";
 import { lazy, type ReactNode, Suspense, useMemo } from "react";
 import { Link, Outlet, useLocation, useMatch } from "react-router-dom";
@@ -188,7 +188,7 @@ function DesktopTitleBar() {
         title={`${collapsed ? "Expand" : "Collapse"} sidebar (${mac ? "⌘B" : "Ctrl+B"})`}
         variant="ghost"
       >
-        <SidebarLeftIcon
+        <LayoutAlignLeftIcon
           aria-hidden="true"
           className="size-4"
           strokeWidth={1.75}

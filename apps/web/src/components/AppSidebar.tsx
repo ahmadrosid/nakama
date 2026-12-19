@@ -1,7 +1,7 @@
 import { Button } from "@nakama/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nakama/ui/tooltip";
 import { cn } from "@nakama/ui/utils";
-import { ArrowRight01Icon, SidebarLeftIcon } from "hugeicons-react";
+import { ArrowRight01Icon, LayoutAlignLeftIcon } from "hugeicons-react";
 import type { ElementType } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { GroupRecents } from "@/components/agent-groups/group-recents";
@@ -233,7 +233,7 @@ function SidebarCollapseButton({ onToggle }: { onToggle: () => void }) {
       type="button"
       variant="ghost"
     >
-      <SidebarLeftIcon aria-hidden className="size-4" strokeWidth={1.75} />
+      <LayoutAlignLeftIcon aria-hidden className="size-4" strokeWidth={1.75} />
     </Button>
   );
 }
