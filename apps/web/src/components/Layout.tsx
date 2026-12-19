@@ -177,15 +177,16 @@ function DesktopTitleBar({ codeMode }: { codeMode: boolean }) {
 
   return (
     <div className="desktop-title-bar">
-      {/* A hidden Code mode sidebar leaves only this button to bring it back. */}
-      {codeMode && collapsed ? (
+      {/* Code mode's sidebar toggle sits by the window controls. */}
+      {codeMode ? (
         <Button
+          aria-expanded={!collapsed}
           aria-keyshortcuts={mac ? "Meta+B" : "Control+B"}
-          aria-label="Expand sidebar"
+          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
           className="text-muted-foreground hover:text-foreground"
           onClick={toggle}
           size="icon-sm"
-          title={`Expand sidebar (${mac ? "⌘B" : "Ctrl+B"})`}
+          title={`${collapsed ? "Expand" : "Collapse"} sidebar (${mac ? "⌘B" : "Ctrl+B"})`}
           variant="ghost"
         >
           <SidebarLeftIcon

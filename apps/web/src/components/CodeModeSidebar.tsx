@@ -11,7 +11,6 @@ import {
   OptionIcon,
   PencilEdit02Icon,
   Search01Icon,
-  SidebarLeftIcon,
   SourceCodeIcon,
 } from "hugeicons-react";
 import { type ReactElement, useEffect, useRef } from "react";
@@ -205,22 +204,6 @@ export function useLeaveChatOnModeChange() {
   }, [mode, navigate, pathname]);
 }
 
-function CollapseButton({ onClick }: { onClick: () => void }) {
-  return (
-    <Button
-      aria-label="Collapse sidebar"
-      className="-mr-1 shrink-0 bg-muted text-muted-foreground hover:text-foreground"
-      onClick={onClick}
-      size="icon-sm"
-      title="Collapse sidebar"
-      type="button"
-      variant="ghost"
-    >
-      <SidebarLeftIcon aria-hidden className="size-4" strokeWidth={1.75} />
-    </Button>
-  );
-}
-
 /** Cmd+N (Ctrl+N off a Mac) does the same; see CodeModeSessionSwitcher. */
 function NewSessionButton() {
   return (
@@ -284,8 +267,9 @@ export function CodeModeSidebar({
 }) {
   const { resolvedTheme } = useTheme();
 
-  // Same stored state and Ctrl/Cmd+B shortcut as the agent sidebar.
-  const { collapsed: shellCollapsed, toggle } = useSidebarCollapsed({
+  // Same stored state and Ctrl/Cmd+B shortcut as the agent sidebar. The
+  // title bar holds the button.
+  const { collapsed: shellCollapsed } = useSidebarCollapsed({
     shortcut: variant === "shell",
   });
 
@@ -297,7 +281,7 @@ export function CodeModeSidebar({
       <CodeModeSessionSwitcher projectPath={active?.absolutePath ?? null} />
     ) : null;
 
-  // Hidden in full; the title bar shows the button that brings it back.
+  // Hidden in full; the title bar's button brings it back.
   if (variant === "shell" && shellCollapsed) {
     return switcher;
   }
@@ -321,7 +305,6 @@ export function CodeModeSidebar({
           nakama
         </span>
         <ModeSwitch />
-        {variant === "shell" ? <CollapseButton onClick={toggle} /> : null}
       </div>
       <nav className="flex min-h-0 flex-1 flex-col">
         {/* Search and filter are not built yet, so they stay off. */}
