@@ -616,6 +616,8 @@ export class AgentService {
   /** The one group service; its in-memory run state lives as long as this. */
   readonly groups: AgentGroupService;
   private readonly profileService: ProfileService;
+  /** sub_agent chats are counted and started one at a time per parent. */
+  private readonly childSessionLocks = new Map<string, Promise<unknown>>();
   private readonly superNakamaSessionState = new SuperNakamaSessionState();
   private readonly agentTodoState: AgentTodoState;
   private readonly agentQuestionnaireState: AgentQuestionnaireState;
@@ -3147,7 +3149,9 @@ export class AgentService {
     parentSessionId: string,
     orgId: string,
     title: string,
-    access: Pick<CreateSessionOptions, "isPlatformAdmin" | "orgRole">
+    access: Pick<CreateSessionOptions, "isPlatformAdmin" | "orgRole">,
+    /** Starts the child's turn before another sub-agent may take its place. */
+    start?: (sessionId: string) => Promise<void>
   ): Promise<string> {
     if (this.sessions.isCognito(parentSessionId)) {
       throw new NakamaApiError("A cognito chat cannot start other chats.", 400);
@@ -3166,36 +3170,90 @@ export class AgentService {
       );
     }
 
-    await this.assertChildSessionRoom(parentSessionId);
-
     const inherited = inheritFrom(parent, "child");
 
     // Web even under a Telegram or Discord chat: no bot chat is bound to the
     // child, so the user opens it from Recents.
-    return await this.createSession(
-      orgId,
-      "web",
-      inherited.profileId,
-      inherited.userId,
-      {
-        ...access,
-        codingWorkspaceRoot: inherited.codingWorkspaceRoot ?? undefined,
-        model: inherited.model,
-        parentSessionId,
-        thinkingEffort: inherited.thinkingEffort,
-        title,
+    return await this.withChildSessionRoom(parentSessionId, async () => {
+      const sessionId = await this.createSession(
+        orgId,
+        "web",
+        inherited.profileId,
+        inherited.userId,
+        {
+          ...access,
+          codingWorkspaceRoot: inherited.codingWorkspaceRoot ?? undefined,
+          model: inherited.model,
+          parentSessionId,
+          thinkingEffort: inherited.thinkingEffort,
+          title,
+        }
+      );
+
+      try {
+        await start?.(sessionId);
+      } catch (error) {
+        // A child that never started would hold a place under the cap.
+        await this.db.updateSessionClosedAt(
+          sessionId,
+          new Date().toISOString()
+        );
+
+        throw error;
       }
-    );
+
+      return sessionId;
+    });
+  }
+
+  /**
+   * Checks the cap, then runs `open` before another sub-agent of the same
+   * parent may check it. Pass the work that starts the turn, so a parallel
+   * call counts it. `ownId` is a chat being continued, so it does not count.
+   */
+  async withChildSessionRoom<T>(
+    parentSessionId: string,
+    open: () => Promise<T>,
+    ownId?: string
+  ): Promise<T> {
+    // sub_agent calls in one step run in parallel, and each would count the
+    // others before any of them is saved.
+    const previous =
+      this.childSessionLocks.get(parentSessionId) ?? Promise.resolve();
+
+    const current = previous
+      .catch(() => undefined)
+      .then(async () => {
+        await this.assertChildSessionRoom(parentSessionId, ownId);
+
+        return await open();
+      });
+
+    this.childSessionLocks.set(parentSessionId, current);
+
+    try {
+      return await current;
+    } finally {
+      if (this.childSessionLocks.get(parentSessionId) === current) {
+        this.childSessionLocks.delete(parentSessionId);
+      }
+    }
   }
 
   /**
    * Branches and closed chats do not count: the cap is on open sub_agent
    * chats, so a closed one must also fit before it opens again.
    */
-  private async assertChildSessionRoom(parentSessionId: string): Promise<void> {
+  private async assertChildSessionRoom(
+    parentSessionId: string,
+    ownId?: string
+  ): Promise<void> {
     const openChildren = (
       await this.db.listChildSessions(parentSessionId)
-    ).filter((child) => sessionKind(child) === "child" && !child.closedAt);
+    ).filter(
+      (child) =>
+        sessionKind(child) === "child" && child.id !== ownId && !child.closedAt
+    );
 
     if (openChildren.length >= MAX_CHILD_SESSIONS) {
       throw new NakamaApiError(
@@ -4068,8 +4126,10 @@ export class AgentService {
     orgId: string
   ): Promise<void> {
     if (record.closedAt) {
+      // No lock: a sub_agent turn already holds its parent's. A user's message
+      // to a closed child can race one sub_agent call past the cap, as before.
       if (record.parentSessionId && sessionKind(record) === "child") {
-        await this.assertChildSessionRoom(record.parentSessionId);
+        await this.assertChildSessionRoom(record.parentSessionId, record.id);
       }
 
       await this.db.updateSessionClosedAt(record.id, null);
