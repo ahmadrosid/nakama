@@ -9,6 +9,7 @@ import {
   type AuthContextValue,
 } from "@/context/auth-context-shared";
 import { ChatAttachmentPanelProvider } from "@/context/chat-attachment-panel-context";
+import { ThemeProvider } from "@/context/theme-context";
 import { useChatAttachmentPanel } from "@/context/use-chat-attachment-panel";
 import type { ChatListItem } from "@/lib/chat-history";
 import { client } from "@/lib/client";
@@ -83,11 +84,13 @@ function renderSubAgents(tools: ChatListItem[]) {
   act(() =>
     root.render(
       <QueryClientProvider client={new QueryClient()}>
-        <MemoryRouter>
-          <ChatAttachmentPanelProvider>
-            <PanelAwareTurn tools={tools} />
-          </ChatAttachmentPanelProvider>
-        </MemoryRouter>
+        <ThemeProvider>
+          <MemoryRouter>
+            <ChatAttachmentPanelProvider>
+              <PanelAwareTurn tools={tools} />
+            </ChatAttachmentPanelProvider>
+          </MemoryRouter>
+        </ThemeProvider>
       </QueryClientProvider>
     )
   );
@@ -160,6 +163,46 @@ test("sub_agent calls in a row read as one line that opens each agent in the Age
     clickButton(container, "All agents");
     expect(container.textContent).toContain("Write tests");
     expect(container.querySelector('a[href="/chat/p1/child-1"]')).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+test("a sub_agent's reply shows as formatted markdown in the Agents panel", async () => {
+  const messagesSpy = spyOn(client, "getSessionMessages").mockResolvedValue({
+    channel: "web",
+    messageMeta: [],
+    messages: [],
+    model: null,
+    questionnaire: null,
+    todos: [],
+  });
+
+  spies.push(messagesSpy);
+
+  const reply = "Added it:\n\n```js\nexport const one = 1;\n```";
+
+  const { container, root } = renderSubAgents([
+    subAgent("a1", "Add a constant", {
+      toolResult: {
+        output: reply,
+        sessionId: "child-1",
+        status: "success",
+        summary: reply,
+      },
+    }),
+  ]);
+
+  try {
+    clickButton(container, "Add a constant");
+
+    for (let i = 0; i < 20 && !container.querySelector("pre code"); i++) {
+      await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
+    }
+
+    // The code block is a code element, not text with its fence marks.
+    expect(container.querySelector("pre code")).not.toBeNull();
+    expect(container.textContent?.includes("```")).toBe(false);
   } finally {
     await act(async () => root.unmount());
   }

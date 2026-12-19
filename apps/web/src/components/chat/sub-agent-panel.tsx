@@ -12,6 +12,7 @@ import {
 } from "hugeicons-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { MessageResponse } from "@/components/ai-elements/message";
 import { useOptionalChatAttachmentPanel } from "@/context/use-chat-attachment-panel";
 import { buildChatPath, type ChatListItem } from "@/lib/chat-history";
 import {
@@ -564,9 +565,9 @@ function SubAgentTranscript({
         </p>
       ) : null}
       {text ? (
-        <p className="whitespace-pre-wrap pt-1 text-[13px] text-foreground leading-relaxed">
+        <MessageResponse className="pt-1 text-[13px] text-foreground leading-relaxed">
           {text}
-        </p>
+        </MessageResponse>
       ) : null}
     </div>
   );
