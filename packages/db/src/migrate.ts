@@ -1616,7 +1616,7 @@ function migrateTenantOrgScope(db: Database): void {
  * Tools and MCP servers are install-wide: both create routes are platform admin
  * and neither service takes an org. Nothing writes their org_id, so the indexes
  * above compare NULL to NULL and never fire, which quietly retired the
- * uniqueness schema.sql still declares. These cover the rows they left behind.
+ * uniqueness the name-only indexes gave. These cover the rows they left behind.
  */
 function restoreGlobalNameUniqueness(db: Database): void {
   for (const table of ["tools", "mcp_servers"] as const) {
