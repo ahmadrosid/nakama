@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync, rmSync } from "node:fs";
+import { createInMemoryDatabaseAdapter } from "@nakama/db";
 
 import {
   act,
@@ -418,6 +419,34 @@ describe.skipIf(process.platform === "win32")("pull request actions", () => {
 
     expect(response.status).toBe(400);
     expect(existsSync(argsFile())).toBe(false);
+  });
+
+  test.each([
+    ["success", 204, () => fakeGhWrite()],
+    ["failure", 403, () => fakeGhHttpError(403)],
+  ])("records a %s in the audit log", async (outcome, status, setupGh) => {
+    setupGh();
+
+    const databaseAdapter = createInMemoryDatabaseAdapter();
+
+    const response = await act({ action: "close" }, false, databaseAdapter);
+
+    expect(response.status).toBe(status);
+    expect(
+      (
+        await databaseAdapter.listAuditEvents({
+          action: "code_pull_request.update",
+        })
+      ).events
+    ).toMatchObject([
+      {
+        actorUserId: expect.any(String),
+        orgId: null,
+        outcome,
+        resourceId: `${REPOSITORY}#7`,
+        status,
+      },
+    ]);
   });
 
   test("refuses a member who is not an organization admin", async () => {
