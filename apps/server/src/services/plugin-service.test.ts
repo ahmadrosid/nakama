@@ -16,7 +16,11 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
-import { getPluginReleaseDir, PLUGIN_MANIFEST_API_VERSION } from "@nakama/core";
+import {
+  getOrgPluginDataDir,
+  getPluginReleaseDir,
+  PLUGIN_MANIFEST_API_VERSION,
+} from "@nakama/core";
 import { createInMemoryDatabaseAdapter } from "@nakama/db";
 import {
   approvedPluginPackage,
@@ -903,6 +907,97 @@ describe("PluginService", () => {
     });
   }
 
+  test("refuses to start Supermemory on a machine under 2 GB", async () => {
+    const db = createInMemoryDatabaseAdapter();
+    const officialPackagesDir = join(configDir, "official");
+
+    for (const id of ["supermemory", "workflows", "data-view"]) {
+      await cp(
+        resolve(import.meta.dir, "../../../../packages/plugins", id),
+        join(officialPackagesDir, id),
+        { recursive: true }
+      );
+    }
+
+    let machineMib = 980;
+
+    const service = new PluginService(db, configDir, {
+      machineMemoryMib: () => machineMib,
+      officialPackagesDir,
+      async onHostRequest() {
+        return {};
+      },
+      workerManager: {
+        async registerPluginWorkers() {},
+        async unregisterPluginWorkers() {},
+      },
+    });
+
+    const actor = { id: "admin", role: "admin" as const };
+
+    const listed = await service.listOfficialPlugins({
+      showMachineMemory: true,
+    });
+
+    expect(
+      listed.find((plugin) => plugin.id === "supermemory")?.memory
+    ).toEqual({ availableMib: 980, enough: false, requiredMib: 2048 });
+    // Org members are tenants: they get no machine size.
+    expect(
+      (await service.listOfficialPlugins()).find(
+        (plugin) => plugin.id === "supermemory"
+      )?.memory
+    ).toEqual({ enough: false, requiredMib: 2048 });
+    expect(
+      listed.find((plugin) => plugin.id === "workflows")?.memory
+    ).toBeUndefined();
+
+    await expect(
+      service.installOfficialPlugin("org-a", "supermemory", actor)
+    ).rejects.toMatchObject({ code: "insufficient_memory" });
+    expect(await db.getOrgPlugin("org-a", "supermemory")).toBeNull();
+
+    // A 2 GB machine reports a little under 2048 MiB.
+    machineMib = 1950;
+
+    const installed = await service.installOfficialPlugin(
+      "org-a",
+      "supermemory",
+      actor
+    );
+
+    expect(installed.lifecycleState).toBe("enabled");
+
+    // An install that already runs keeps working when the machine shrinks.
+    machineMib = 980;
+
+    const reinstalled = await service.installOfficialPlugin(
+      "org-a",
+      "supermemory",
+      actor,
+      { expectedRevision: installed.revision }
+    );
+
+    expect(reinstalled.lifecycleState).toBe("enabled");
+
+    const disabled = await service.disableOrgPlugin(
+      "org-a",
+      "supermemory",
+      reinstalled.revision
+    );
+
+    await expect(
+      service.installOfficialPlugin("org-a", "supermemory", actor)
+    ).rejects.toMatchObject({ code: "insufficient_memory" });
+    expect(await db.getOrgPlugin("org-a", "supermemory")).toEqual(disabled);
+
+    // The enable route starts it too.
+    await expect(
+      service.enableOrgPlugin("org-a", "supermemory", disabled.revision)
+    ).rejects.toMatchObject({ code: "insufficient_memory" });
+    expect(await db.getOrgPlugin("org-a", "supermemory")).toEqual(disabled);
+  });
+
   test("installs rebuilt Supermemory bytes without replacing another org's release", async () => {
     const db = createInMemoryDatabaseAdapter();
     const officialPackagesDir = join(configDir, "official");
@@ -973,6 +1068,96 @@ describe("PluginService", () => {
     );
 
     expect(repeated.selectedVersion).toBe(second.selectedVersion);
+  });
+
+  test("moves installed orgs onto rebuilt official bytes at startup", async () => {
+    const db = createInMemoryDatabaseAdapter();
+    const officialPackagesDir = join(configDir, "official");
+    await cp(
+      resolve(import.meta.dir, "../../../../packages/plugins/supermemory"),
+      join(officialPackagesDir, "supermemory"),
+      { recursive: true }
+    );
+
+    const started: string[] = [];
+
+    const service = new PluginService(db, configDir, {
+      officialPackagesDir,
+      async onHostRequest() {
+        return {};
+      },
+      workerManager: {
+        async registerPluginWorkers(registration, start) {
+          if (start) {
+            started.push(`${registration.orgId}@${registration.version}`);
+          }
+        },
+        async unregisterPluginWorkers() {},
+      },
+    });
+
+    const actor = { id: "admin", role: "admin" as const };
+
+    const enabled = await service.installOfficialPlugin(
+      "org-a",
+      "supermemory",
+      actor
+    );
+
+    const installed = await service.installOfficialPlugin(
+      "org-b",
+      "supermemory",
+      actor
+    );
+
+    const disabled = await service.disableOrgPlugin(
+      "org-b",
+      "supermemory",
+      installed.revision
+    );
+
+    // Nothing shipped changed, so startup leaves both installs alone.
+    await service.syncOfficialPlugins();
+    expect(await db.getOrgPlugin("org-a", "supermemory")).toEqual(enabled);
+    expect(await db.getOrgPlugin("org-b", "supermemory")).toEqual(disabled);
+
+    const dataFile = join(
+      getOrgPluginDataDir("org-a", "supermemory", configDir),
+      "kept.txt"
+    );
+
+    await mkdir(dirname(dataFile), { recursive: true });
+    await writeFile(dataFile, "memories");
+    await appendFile(
+      join(officialPackagesDir, "supermemory/workers/server.js"),
+      "\n// rebuilt\n"
+    );
+    started.length = 0;
+
+    await service.syncOfficialPlugins();
+
+    const a = (await db.getOrgPlugin("org-a", "supermemory"))!;
+    const b = (await db.getOrgPlugin("org-b", "supermemory"))!;
+    expect(a.selectedVersion).not.toBe(enabled.selectedVersion);
+    expect(a.lifecycleState).toBe("enabled");
+    expect(b.selectedVersion).toBe(a.selectedVersion);
+    expect(b.lifecycleState).toBe("disabled");
+    expect(started).toEqual([`org-a@${a.selectedVersion}`]);
+    expect(
+      await readFile(
+        join(
+          getPluginReleaseDir("supermemory", a.selectedVersion!, configDir),
+          "workers/server.js"
+        ),
+        "utf8"
+      )
+    ).toEndWith("\n// rebuilt\n");
+    expect(await readFile(dataFile, "utf8")).toBe("memories");
+
+    // The next startup finds them current.
+    await service.syncOfficialPlugins();
+    expect(await db.getOrgPlugin("org-a", "supermemory")).toEqual(a);
+    expect(await db.getOrgPlugin("org-b", "supermemory")).toEqual(b);
   });
 
   test("previews and installs a npm package without running top-level side-effect code", async () => {

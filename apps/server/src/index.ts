@@ -739,6 +739,8 @@ try {
     await workerManager.recoverDesiredWorkers();
     // After recovery restarted workers that read the token only from config.ini.
     await migrateChannelBotTokens();
+    // Before the workers start, so they run this build's plugin bytes.
+    await pluginService.syncOfficialPlugins();
     await pluginService.recoverPluginWorkers();
   })();
   await workerRecovery;

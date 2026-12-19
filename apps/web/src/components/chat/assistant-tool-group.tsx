@@ -57,6 +57,7 @@ import {
   type LocalFileCitation,
   toolGroupElapsedSeconds,
 } from "@/components/chat/assistant-tool-group.shared";
+import { SubAgentQuietLine } from "@/components/chat/sub-agent-panel";
 import {
   ThinkingReasoning,
   WorkChevron,
@@ -80,21 +81,13 @@ import {
 import { useOrgPlugins } from "@/hooks/use-plugins";
 import { useRafCoalescedValue } from "@/hooks/use-raf-coalesced-value";
 import { isArtifactMetaSidecarTool } from "@/lib/chat-artifacts";
+import { buildNewChatPath, type ChatListItem } from "@/lib/chat-history";
 import {
-  buildChatPath,
-  buildNewChatPath,
-  type ChatListItem,
-} from "@/lib/chat-history";
-import {
-  formatSubAgentSubtitle,
-  formatSubAgentTitle,
-  formatSubAgentToolResult,
   formatToolActionLabel,
   formatToolCommand,
   formatToolResult,
   isSubAgentTool,
   isToolResultError,
-  parseSubAgentResult,
   splitToolResultImages,
 } from "@/lib/chat-stream";
 import {
@@ -111,11 +104,7 @@ import {
 } from "@/lib/chat-stream-web-search";
 import { isRunWorkflowTool } from "@/lib/chat-stream-workflow";
 import { client, formatError } from "@/lib/client";
-import {
-  formatElapsedSeconds,
-  useElapsedSeconds,
-  workedLabel,
-} from "@/lib/elapsed-time";
+import { formatElapsedSeconds, workedLabel } from "@/lib/elapsed-time";
 import { readString } from "@/lib/json-readers";
 import {
   MCP_SERVER_PROPOSAL_EVENT,
@@ -943,6 +932,18 @@ function ToolStepList({
   return steps.map((step, index) => {
     const isLast = index === steps.length - 1;
 
+    if (step.kind === "agents") {
+      return (
+        <TimelineStep isLast={isLast} key={step.tools[0]?.id}>
+          <SubAgentQuietLine
+            modelLabel={modelLabel}
+            profileId={profileId}
+            tools={step.tools}
+          />
+        </TimelineStep>
+      );
+    }
+
     if (step.kind === "files") {
       return (
         <TimelineStep isLast={isLast} key={step.tools[0]?.id}>
@@ -1113,10 +1114,10 @@ function DedicatedToolRow({
   }
 
   return (
-    <SubAgentToolRow
-      message={message}
+    <SubAgentQuietLine
       modelLabel={modelLabel}
       profileId={profileId}
+      tools={[message]}
     />
   );
 }
@@ -1222,305 +1223,6 @@ export function McpConnectCard({ proposal }: { proposal: McpServerProposal }) {
         <ArrowRight02Icon aria-hidden className="size-4" />
       </Button>
     </div>
-  );
-}
-
-function subAgentStatusTone(status: string | undefined): string {
-  if (status === "fail") {
-    return "text-red-600 dark:text-red-400";
-  }
-
-  if (status === "timeout") {
-    return "text-amber-700 dark:text-amber-400";
-  }
-
-  return "text-muted-foreground";
-}
-
-function SubAgentToolHeader({
-  activity,
-  isRunning,
-  modelLabel,
-  statusTone,
-  subtitle,
-  title,
-}: {
-  activity: ChatListItem["subAgentActivity"];
-  isRunning: boolean;
-  modelLabel?: string | null;
-  statusTone: string;
-  subtitle: string;
-  title: string;
-}) {
-  return (
-    <div className="flex min-w-0 items-start gap-2.5">
-      <SubAgentMark
-        active={isRunning}
-        className={cn(
-          "mt-0.5 size-4 shrink-0",
-          isRunning ? "text-foreground/70" : "text-muted-foreground"
-        )}
-      />
-      <div className="min-w-0 flex-1">
-        {modelLabel ? (
-          <span className="block text-muted-foreground text-xs">
-            {modelLabel}
-          </span>
-        ) : null}
-        <p className="min-w-0 truncate font-medium text-foreground text-sm">
-          {title}
-        </p>
-        <p
-          className={cn(
-            "mt-0.5 truncate text-sm",
-            isRunning && activity
-              ? "todo-shimmer-text font-medium text-foreground"
-              : statusTone
-          )}
-        >
-          {subtitle}
-        </p>
-      </div>
-    </div>
-  );
-}
-
-function SubAgentRunningFooter({
-  activity,
-  elapsedSeconds,
-}: {
-  activity: ChatListItem["subAgentActivity"];
-  elapsedSeconds: number;
-}) {
-  return (
-    <div className="flex items-center gap-2 pl-6 text-muted-foreground text-xs tabular-nums">
-      {activity ? null : (
-        <span className="todo-shimmer-text text-muted-foreground text-sm">
-          Waiting for subagent
-        </span>
-      )}
-      <span>{formatElapsedSeconds(elapsedSeconds)}</span>
-    </div>
-  );
-}
-
-function SubAgentOutputSection({
-  expanded,
-  hasExpandableOutput,
-  onToggle,
-  output,
-}: {
-  expanded: boolean;
-  hasExpandableOutput: boolean;
-  onToggle: () => void;
-  output: string | null;
-}) {
-  if (hasExpandableOutput) {
-    return (
-      <div className="pl-6">
-        <button
-          aria-expanded={expanded}
-          className="flex w-fit max-w-full items-center gap-1 text-left text-muted-foreground text-sm transition-colors hover:text-foreground"
-          onClick={onToggle}
-          type="button"
-        >
-          <span className="min-w-0 flex-1">
-            {expanded ? "Hide full output" : "Show full output"}
-          </span>
-          <ArrowDown01Icon
-            aria-hidden
-            className={cn(
-              "size-3.5 shrink-0 transition-transform duration-200",
-              !expanded && "-rotate-90"
-            )}
-          />
-        </button>
-        {expanded && output ? (
-          <DetailBlock content={output} label="Output" tone="output" />
-        ) : null}
-      </div>
-    );
-  }
-
-  if (output) {
-    return (
-      <div className="pl-6">
-        <DetailBlock content={output} label="Output" tone="output" />
-      </div>
-    );
-  }
-
-  return null;
-}
-
-/** The chat a sub_agent run went to, with its live state while a background run is still answering. */
-function SubAgentChatLink({
-  background,
-  profileId,
-  sessionId,
-}: {
-  background: boolean;
-  profileId: string;
-  sessionId: string;
-}) {
-  // A background child keeps answering after the tool returns, so poll until it ends.
-  const { data } = useQuery({
-    enabled: background,
-    queryFn: () => client.getSessionStatus(sessionId),
-    queryKey: ["session-status", sessionId],
-    refetchInterval: (query) =>
-      query.state.status === "error" || query.state.data?.active === false
-        ? false
-        : 3000,
-  });
-
-  return (
-    <div className="flex items-center gap-3 pl-6">
-      <Button
-        className="min-h-10 shrink-0 rounded-lg transition-transform active:scale-[0.96]"
-        render={<Link to={buildChatPath(profileId, sessionId)} />}
-        size="sm"
-        type="button"
-        variant="outline"
-      >
-        Open chat
-        <ArrowRight01Icon aria-hidden className="size-4" />
-      </Button>
-      {data ? (
-        <span className="text-muted-foreground text-sm">
-          {data.active ? "Answering…" : "Finished"}
-        </span>
-      ) : null}
-    </div>
-  );
-}
-
-function SubAgentToolRow({
-  message,
-  modelLabel,
-  profileId,
-}: {
-  message: ChatListItem;
-  modelLabel?: string | null;
-  profileId?: string | null;
-}) {
-  const isRunning = message.toolStatus === "running";
-  const elapsedSeconds = useElapsedSeconds(isRunning, message.createdAt);
-
-  const parsed =
-    message.toolStatus === "done"
-      ? parseSubAgentResult(message.toolResult)
-      : null;
-
-  const output =
-    message.toolStatus === "done"
-      ? formatSubAgentToolResult(message.toolResult)
-      : null;
-
-  const [open, setOpen] = useState(false);
-
-  return (
-    <div className="w-full max-w-full space-y-2">
-      <SubAgentToolHeader
-        activity={message.subAgentActivity}
-        isRunning={isRunning}
-        modelLabel={modelLabel}
-        statusTone={subAgentStatusTone(parsed?.status)}
-        subtitle={formatSubAgentSubtitle(
-          message.toolInput,
-          message.toolResult,
-          isRunning,
-          message.subAgentActivity
-        )}
-        title={formatSubAgentTitle(message.toolInput)}
-      />
-      {isRunning ? (
-        <SubAgentRunningFooter
-          activity={message.subAgentActivity}
-          elapsedSeconds={elapsedSeconds}
-        />
-      ) : (
-        <SubAgentOutputSection
-          expanded={open}
-          hasExpandableOutput={Boolean(
-            output && (!parsed?.summary || output !== parsed.summary)
-          )}
-          onToggle={() => setOpen((current) => !current)}
-          output={output}
-        />
-      )}
-      {parsed?.sessionId && profileId ? (
-        <SubAgentChatLink
-          background={message.toolInput?.background === true}
-          profileId={profileId}
-          sessionId={parsed.sessionId}
-        />
-      ) : null}
-    </div>
-  );
-}
-
-function SubAgentMark({
-  className,
-  active,
-}: {
-  className?: string;
-  active?: boolean;
-}) {
-  return (
-    <svg
-      aria-hidden
-      className={cn(active && "subagent-mark-active", className)}
-      fill="none"
-      viewBox="0 0 16 16"
-      xmlns="http://www.w3.org/2000/svg"
-    >
-      <circle
-        className="subagent-dot subagent-dot-top"
-        cx="8"
-        cy="3.5"
-        fill="currentColor"
-        r="1.6"
-      />
-      <circle
-        className="subagent-dot subagent-dot-br"
-        cx="12.5"
-        cy="12"
-        fill="currentColor"
-        r="1.6"
-      />
-      <circle
-        className="subagent-dot subagent-dot-bl"
-        cx="3.5"
-        cy="12"
-        fill="currentColor"
-        r="1.6"
-      />
-      <path
-        className="subagent-edge subagent-edge-top-br"
-        d="M8.8 4.8 11.6 10.4"
-        pathLength={1}
-        stroke="currentColor"
-        strokeLinecap="round"
-        strokeWidth="1.2"
-      />
-      <path
-        className="subagent-edge subagent-edge-br-bl"
-        d="M10.8 12 5.2 12"
-        pathLength={1}
-        stroke="currentColor"
-        strokeLinecap="round"
-        strokeWidth="1.2"
-      />
-      <path
-        className="subagent-edge subagent-edge-bl-top"
-        d="M4.4 10.4 7.2 4.8"
-        pathLength={1}
-        stroke="currentColor"
-        strokeLinecap="round"
-        strokeWidth="1.2"
-      />
-    </svg>
   );
 }
 

@@ -1,4 +1,9 @@
-import type { ArtifactFile } from "@nakama/core/contract";
+import type { ArtifactFile, WorkspaceEntry } from "@nakama/core/contract";
+import {
+  type ArtifactTypeFilter,
+  artifactMatchesTypeFilter,
+  availableArtifactTypeFilters,
+} from "@/components/soul-tools/artifacts-tab-filters";
 
 export type ArtifactFolderEntry = {
   fileCount: number;
@@ -107,4 +112,26 @@ export function listArtifactsInFolder(
       left.name.localeCompare(right.name)
     ),
   };
+}
+
+/** A workspace folder's entries that match the search and the type filter. */
+export function filterWorkspaceEntries(
+  all: WorkspaceEntry[],
+  search: string,
+  typeFilter: ArtifactTypeFilter
+) {
+  const typeOptions = availableArtifactTypeFilters(
+    all.filter((entry) => entry.kind !== "directory")
+  );
+
+  const entries = all.filter(
+    (entry) =>
+      artifactBasename(entry.filename)
+        .toLowerCase()
+        .includes(search.trim().toLowerCase()) &&
+      (entry.kind === "directory" ||
+        artifactMatchesTypeFilter(entry, typeFilter))
+  );
+
+  return { entries, typeOptions };
 }

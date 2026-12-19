@@ -62,6 +62,11 @@ import * as pacote from "pacote";
 import { Parser } from "tar";
 import { z } from "zod";
 import { spawnJsonTool } from "./custom-tool-subprocess";
+import {
+  formatMemoryGb,
+  meetsMemoryRequirement,
+  readMachineMemoryMib,
+} from "./machine-memory";
 import type { WorkerManagerService } from "./worker-manager-service";
 
 const MAX_COMPRESSED_BYTES = 20 * 1024 * 1024;
@@ -165,10 +170,12 @@ const localInstallLocks = new Map<string, Promise<unknown>>();
 // Shipped composition, rather than package author/id claims, grants official status.
 const OFFICIAL_PLUGINS = new Map<
   string,
-  { requiresHost: boolean; setupAction?: string }
+  { minMemoryMib?: number; requiresHost: boolean; setupAction?: string }
 >([
   ["workflows", { requiresHost: true, setupAction: "import_legacy" }],
-  ["supermemory", { requiresHost: true }],
+  // Its bundled server takes 1–1.5 GB while it starts, on top of Nakama, so a
+  // 1 GB machine kills it on every start.
+  ["supermemory", { minMemoryMib: 2048, requiresHost: true }],
   ["data-view", { requiresHost: true }],
 ]);
 
@@ -204,6 +211,8 @@ const SPOOFABLE_INPUT_KEYS = new Set([
 
 export interface PluginServiceOptions {
   drainTimeoutMs?: number;
+  /** Memory this server can use, in MiB; defaults to the machine's. */
+  machineMemoryMib?: () => number;
   officialPackagesDir?: string;
   onHostRequest?: (
     request: PluginJsonValue,
@@ -610,7 +619,14 @@ export class PluginService {
             }
 
             return shouldEnable
-              ? this.enableOrgPlugin(request.orgId, pluginId, install.revision)
+              ? this.enableOrgPlugin(
+                  request.orgId,
+                  pluginId,
+                  install.revision,
+                  {
+                    restart: true,
+                  }
+                )
               : install;
           }
         );
@@ -737,7 +753,10 @@ export class PluginService {
     };
   }
 
-  async listOfficialPlugins() {
+  /** The machine's size is shown only to platform admins; orgs are tenants. */
+  async listOfficialPlugins({
+    showMachineMemory = false,
+  }: { showMachineMemory?: boolean } = {}) {
     if (!this.options.officialPackagesDir) {
       return [];
     }
@@ -746,17 +765,152 @@ export class PluginService {
       [...OFFICIAL_PLUGINS.keys()].map(async (pluginId) => {
         const inspected = await this.inspectOfficialPlugin(pluginId);
         const { id, name, description, version, icon } = inspected.manifest;
+        const requirement = this.officialMemoryRequirement(pluginId);
 
-        return { description, id, name, version, ...(icon && { icon }) };
+        const memory =
+          requirement && !showMachineMemory
+            ? {
+                enough: requirement.enough,
+                requiredMib: requirement.requiredMib,
+              }
+            : requirement;
+
+        return {
+          description,
+          id,
+          name,
+          version,
+          ...(icon && { icon }),
+          ...(memory && { memory }),
+        };
       })
     );
+  }
+
+  /** What an official plugin needs in memory and what this machine has. */
+  private officialMemoryRequirement(pluginId: string) {
+    const requiredMib = OFFICIAL_PLUGINS.get(pluginId)?.minMemoryMib;
+
+    if (!requiredMib) {
+      return null;
+    }
+
+    const availableMib = (
+      this.options.machineMemoryMib ?? readMachineMemoryMib
+    )();
+
+    return {
+      availableMib,
+      enough: meetsMemoryRequirement(availableMib, requiredMib),
+      requiredMib,
+    };
+  }
+
+  private assertEnoughMemory(pluginId: string, name: string) {
+    const memory = this.officialMemoryRequirement(pluginId);
+
+    if (memory && !memory.enough) {
+      throw new PluginHostError(
+        "insufficient_memory",
+        // The machine's own size goes only to platform admins, through the list.
+        `${name} needs at least ${formatMemoryGb(memory.requiredMib)} of memory, and this server has less. Move Nakama to a machine with at least ${formatMemoryGb(memory.requiredMib)}, then add it.`
+      );
+    }
+  }
+
+  /**
+   * Moves every organization onto the official plugin bytes this build ships.
+   * An install keeps the release it was given, so without this an upgraded
+   * Nakama would go on running the old copy until an admin reinstalled it.
+   * Organization data stays; a disabled plugin is updated but stays disabled.
+   */
+  async syncOfficialPlugins(): Promise<void> {
+    if (!this.options.officialPackagesDir) {
+      return;
+    }
+
+    // The versions this build's bytes publish as: the plain version, or the
+    // digest-tagged one a reinstall or a changed rebuild gives them.
+    const shipped = new Map<string, Promise<Set<string>>>();
+
+    const shippedVersions = (pluginId: string) => {
+      let versions = shipped.get(pluginId);
+
+      if (!versions) {
+        versions = Promise.all([
+          this.inspectOfficialPlugin(pluginId),
+          this.inspectOfficialPlugin(pluginId, true),
+        ]).then(
+          (inspected) =>
+            new Set(inspected.map((package_) => package_.manifest.version))
+        );
+        shipped.set(pluginId, versions);
+      }
+
+      return versions;
+    };
+
+    for (const install of await this.db.listOrgPlugins()) {
+      if (
+        !(OFFICIAL_PLUGINS.has(install.pluginId) && install.selectedVersion) ||
+        install.pendingOperation ||
+        !["enabled", "disabled"].includes(install.lifecycleState)
+      ) {
+        continue;
+      }
+
+      try {
+        if (
+          (await shippedVersions(install.pluginId)).has(install.selectedVersion)
+        ) {
+          continue;
+        }
+
+        const release = await this.db.getPluginRelease(
+          install.pluginId,
+          install.selectedVersion
+        );
+
+        // Releases from before provenance was recorded read as legacy; a
+        // package installed from elsewhere under an official id stays put.
+        if (
+          release &&
+          !["official", "legacy", undefined].includes(release.source)
+        ) {
+          continue;
+        }
+
+        const updated = await this.installOfficialPlugin(
+          install.orgId,
+          install.pluginId,
+          { id: "system", role: "admin" },
+          { expectedRevision: install.revision },
+          { runSetup: false }
+        );
+
+        console.log(
+          `Updated the ${install.pluginId} plugin for org ${install.orgId} from ${install.selectedVersion} to ${updated.selectedVersion}.`
+        );
+      } catch (error) {
+        console.warn(
+          "Could not update official plugin",
+          install.pluginId,
+          "for org",
+          install.orgId,
+          lifecycleErrorMessage(error instanceof Error ? error : String(error))
+        );
+      }
+    }
   }
 
   async installOfficialPlugin(
     orgId: string,
     pluginId: string,
     actor: PluginExecutionActor,
-    reinstall?: PluginRevisionRequest
+    reinstall?: PluginRevisionRequest,
+    // The boot-time sync skips setup: it ran at install, and a failure here
+    // would disable a plugin that was working.
+    { runSetup = true }: { runSetup?: boolean } = {}
   ) {
     if (actor.role !== "admin") {
       throw new PluginHostError("forbidden");
@@ -801,6 +955,12 @@ export class PluginService {
           if (install.revision !== reinstall.expectedRevision) {
             throw new PluginHostError("stale_revision");
           }
+        }
+
+        // Only a new start is refused: an install that already runs, a
+        // reinstall and the boot-time sync keep working as they are.
+        if (!reinstall && install?.lifecycleState !== "enabled") {
+          this.assertEnoughMemory(pluginId, inspected.manifest.name);
         }
 
         const shouldEnable =
@@ -849,10 +1009,12 @@ export class PluginService {
         const enabledByInstall = install.lifecycleState === "disabled";
 
         if (enabledByInstall) {
+          // A new start passed the memory check above.
           install = await this.enableOrgPlugin(
             orgId,
             pluginId,
-            install.revision
+            install.revision,
+            { restart: true }
           );
         }
 
@@ -860,7 +1022,7 @@ export class PluginService {
           throw new PluginHostError("invalid_state");
         }
 
-        if (official.setupAction) {
+        if (official.setupAction && runSetup) {
           try {
             await this.invokePluginAction({
               access: "ui",
@@ -1286,7 +1448,9 @@ export class PluginService {
   async enableOrgPlugin(
     orgId: string,
     pluginId: string,
-    expectedRevision: number
+    expectedRevision: number,
+    // A restart of an install that already ran is not a new start.
+    { restart = false }: { restart?: boolean } = {}
   ): Promise<StoredOrgPluginRecord> {
     return this.withOrgPluginMutation(orgId, pluginId, async () => {
       const install = await this.requireDisabledOrgPlugin(
@@ -1302,6 +1466,10 @@ export class PluginService {
 
       if (!release) {
         throw new PluginHostError("package_unavailable");
+      }
+
+      if (!restart) {
+        this.assertEnoughMemory(pluginId, release.manifest.name);
       }
 
       if (await this.describeMissingPluginBytes(install)) {

@@ -20,6 +20,7 @@ import type {
 import {
   CHAT_RETRY_PROMPT_UNAVAILABLE_CODE,
   createId,
+  isValidTimezone,
   MODEL_CONNECTION_CLOSED_MESSAGE,
   NakamaApiError,
   ProviderStreamInterruptedError,
@@ -151,6 +152,7 @@ interface StreamHandlers {
   onSubAgentActivity?: (event: {
     parentToolCallId: string;
     label: string;
+    sessionId?: string;
   }) => void;
   onThinking?: (delta: string) => void;
   onToolEnd?: (event: {
@@ -284,6 +286,9 @@ export function createAgentChatSession(
     userTimezone: options.userTimezone,
   });
 
+  const userTimezone = options.userTimezone?.trim() || "UTC";
+  const timeZone = isValidTimezone(userTimezone) ? userTimezone : "UTC";
+
   const history: ChatMessage[] = options.initialHistory
     ? [...options.initialHistory]
     : [];
@@ -307,7 +312,7 @@ export function createAgentChatSession(
   }
 
   function currentTokenBreakdown(): HistoryTokenBreakdown {
-    const dateLine = `Today is ${formatCurrentDate()}.`;
+    const dateLine = `Today is ${formatCurrentDate(timeZone)}.`;
 
     return estimateHistoryTokenBreakdown(
       history,
@@ -527,6 +532,7 @@ export function createAgentChatSession(
           resolvePromptContext: options.resolvePromptContext,
           runCompaction,
           signal: sendOptions?.signal,
+          timeZone,
           toolContext: options.toolContext,
           whatsappMessage: sendOptions?.whatsappMessage,
         }
@@ -555,6 +561,7 @@ export function createAgentChatSession(
           resolvePromptContext: options.resolvePromptContext,
           runCompaction,
           signal: streamOptions?.signal,
+          timeZone,
           toolContext: options.toolContext,
           whatsappMessage: streamOptions?.whatsappMessage,
         }
@@ -597,6 +604,7 @@ async function sendMessage(
       options: RehydrateMessagesOptions
     ) => Promise<ChatMessage[]>;
     signal?: AbortSignal;
+    timeZone?: string;
     whatsappMessage?: ToolContext["whatsappMessage"];
   }
 ): Promise<string> {
@@ -807,7 +815,8 @@ async function sendMessage(
       options.onContextUsage,
       options.signal,
       options.preprocessUserContent,
-      options.onTurnUsage
+      options.onTurnUsage,
+      options.timeZone
     );
 
     return reply;
@@ -889,7 +898,8 @@ async function runConversation(
   ) => void,
   signal?: AbortSignal,
   preprocessUserContent?: AgentChatSessionOptions["preprocessUserContent"],
-  onTurnUsage?: (usage: ChatUsage) => void
+  onTurnUsage?: (usage: ChatUsage) => void,
+  timeZone?: string
 ): Promise<string> {
   let producedTokens = 0;
   let stoppedReply = "";
@@ -932,7 +942,7 @@ async function runConversation(
     const reservedTokens =
       estimateHistoryTokens(
         history,
-        `${iterationPrompt}\n\nToday is ${formatCurrentDate()}.`,
+        `${iterationPrompt}\n\nToday is ${formatCurrentDate(timeZone)}.`,
         llmTools,
         providerReplaysThinking(provider.name)
       ) + Math.max(0, MAX_TURN_OUTPUT_TOKENS - producedTokens);
@@ -959,14 +969,15 @@ async function runConversation(
         handlers,
         rehydrateMessagesForProvider,
         signal,
-        toolGroupId
+        toolGroupId,
+        timeZone
       );
 
       const usedTokens =
         result.usage?.inputTokens ??
         estimateHistoryTokens(
           history,
-          `${iterationPrompt}\n\nToday is ${formatCurrentDate()}.`,
+          `${iterationPrompt}\n\nToday is ${formatCurrentDate(timeZone)}.`,
           llmTools,
           providerReplaysThinking(provider.name)
         );
@@ -1217,10 +1228,12 @@ async function executeToolCalls(
 
     return {
       ...toolContext,
-      emitSubAgentActivity: (label) =>
+      emitSubAgentActivity: (label, sessionId) =>
         handlers.onSubAgentActivity?.({
           label,
           parentToolCallId: call.id,
+          // oxlint-disable-next-line anti-slop/no-conditional-empty-object-spread -- An in-memory run has no chat, so the field stays absent.
+          ...(sessionId ? { sessionId } : {}),
         }),
     };
   };
@@ -1364,10 +1377,12 @@ async function prepareVisualToolResult(
   }
 }
 
-function formatCurrentDate(): string {
+// The prompt names the user's timezone, so today's date must be in it too.
+function formatCurrentDate(timeZone = "UTC"): string {
   return new Date().toLocaleDateString("en-US", {
     day: "numeric",
     month: "long",
+    timeZone,
     weekday: "long",
     year: "numeric",
   });
@@ -1386,9 +1401,10 @@ async function generateReply(
     options: RehydrateMessagesOptions
   ) => Promise<ChatMessage[]>,
   signal?: AbortSignal,
-  toolGroupId?: string
+  toolGroupId?: string,
+  timeZone?: string
 ) {
-  const dateLine = `Today is ${formatCurrentDate()}.`;
+  const dateLine = `Today is ${formatCurrentDate(timeZone)}.`;
   // All tool replies must precede the visual content, including parallel calls.
   // Expand only for the provider so these don't become fabricated user turns.
   const expanded: ChatMessage[] = [];

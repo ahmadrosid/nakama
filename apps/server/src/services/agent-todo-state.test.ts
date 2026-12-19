@@ -98,6 +98,55 @@ test("write demotes extra in_progress todos to pending", async () => {
   expect(todos.find((todo) => todo.id === "2")?.status).toBe("in_progress");
 });
 
+test("merge keeps the todo the update moves to in_progress", async () => {
+  const { db, state } = await createState();
+
+  await state.write("session_test", {
+    merge: false,
+    todos: [
+      { content: "First", id: "1", status: "pending" },
+      { content: "Second", id: "2", status: "in_progress" },
+    ],
+  });
+
+  await state.write("session_test", {
+    merge: true,
+    todos: [{ id: "1", status: "in_progress" }],
+  });
+
+  expect(await db.getSessionTodos("session_test")).toEqual([
+    { content: "First", id: "1", status: "in_progress" },
+    { content: "Second", id: "2", status: "pending" },
+  ]);
+});
+
+test("merge keeps an in_progress todo when a later update moves the started one off it", async () => {
+  const { db, state } = await createState();
+
+  await state.write("session_test", {
+    merge: false,
+    todos: [
+      { content: "First", id: "1", status: "pending" },
+      { content: "Second", id: "2", status: "in_progress" },
+    ],
+  });
+
+  await state.write("session_test", {
+    merge: true,
+    todos: [
+      { content: "Third", id: "3", status: "in_progress" },
+      { id: "1", status: "in_progress" },
+      { id: "1", status: "pending" },
+    ],
+  });
+
+  expect(await db.getSessionTodos("session_test")).toEqual([
+    { content: "First", id: "1", status: "pending" },
+    { content: "Second", id: "2", status: "pending" },
+    { content: "Third", id: "3", status: "in_progress" },
+  ]);
+});
+
 test("formatForPrompt renders active todos", async () => {
   const { state } = await createState();
 

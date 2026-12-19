@@ -1,6 +1,4 @@
-import { hasActiveAgentTodos } from "@nakama/core/agent-todo";
 import type {
-  AgentTodo,
   ChatUsage,
   CheckProviderResponse,
   CodeAgentSelection,
@@ -83,7 +81,6 @@ import {
   usePromptInputAttachments,
   usePromptInputController,
 } from "@/components/ai-elements/prompt-input";
-import { AgentTodoPanel } from "@/components/chat/AgentTodoPanel";
 import {
   ChatMessageQueuePanel,
   type QueuedComposerMessage,
@@ -190,7 +187,6 @@ interface ChatComposerBaseProps {
    */
   promptHistoryRef?: RefObject<string[]>;
   queuedMessages?: QueuedComposerMessage[];
-  todos?: AgentTodo[];
 }
 
 interface ChatComposerMinimalProps extends ChatComposerBaseProps {
@@ -235,8 +231,6 @@ interface ChatComposerFullProps extends ChatComposerBaseProps {
 export type ChatComposerProps =
   | ChatComposerMinimalProps
   | ChatComposerFullProps;
-
-const EMPTY_TODOS: AgentTodo[] = [];
 
 const EMPTY_QUEUED_MESSAGES: QueuedComposerMessage[] = [];
 
@@ -307,107 +301,6 @@ const FULL_TEXTAREA_CLASS =
 
 const MINIMAL_TEXTAREA_CLASS =
   "max-h-32 min-h-10 px-1 py-1.5 text-sm leading-relaxed [scrollbar-gutter:stable] placeholder:text-muted-foreground";
-
-function ChatComposerStackedPrompt({
-  availableSkills,
-  busy,
-  canStop,
-  chatStatus,
-  disabled,
-  displayError,
-  footerClassName,
-  headerNotice,
-  onAddCommand,
-  onStop,
-  onSubmit,
-  placeholder,
-  primarySupportsVision,
-  props,
-  setAttachmentError,
-  showTips,
-  skillPickerKey,
-}: {
-  availableSkills: SkillSummary[];
-  busy: boolean;
-  canStop: boolean;
-  chatStatus: ChatStatus;
-  disabled: boolean;
-  displayError: string | null;
-  footerClassName?: string;
-  headerNotice?: ReactNode;
-  onAddCommand?: (action: ComposerAddCommandAction) => void;
-  onStop?: () => void;
-  onSubmit: (text: string, files: FileUIPart[]) => void;
-  placeholder: string;
-  primarySupportsVision?: boolean;
-  props: ChatComposerFullProps;
-  setAttachmentError: (message: string | null) => void;
-  showTips: boolean;
-  skillPickerKey: string;
-}) {
-  const [dictationActive, setDictationActive] = useState(false);
-
-  return (
-    <>
-      <ChatComposerNotice
-        error={displayError}
-        headerNotice={headerNotice}
-        showTips={showTips}
-      />
-      <PromptInput
-        accept={ALL_ATTACHMENT_ACCEPT}
-        className={composerShellClass}
-        inputGroupClassName={composerInputGroupClass}
-        maxFileSize={MAX_IMAGE_BYTES}
-        maxFiles={MAX_FOLDER_FILES}
-        multiple
-        onError={(attachmentErr) => setAttachmentError(attachmentErr.message)}
-        onSubmit={({ text, files }) => {
-          if (dictationActive) {
-            return;
-          }
-
-          setAttachmentError(null);
-          onSubmit(text.trim(), files);
-        }}
-        prepareFiles={prepareChatUploadFiles}
-        rimActive={busy}
-      >
-        <ChatComposerCommandBanner availableSkills={availableSkills} />
-        <ChatAttachmentHeader primarySupportsVision={primarySupportsVision} />
-        <PromptInputBody>
-          <ChatComposerTextarea
-            availableSkills={availableSkills}
-            className={FULL_TEXTAREA_CLASS}
-            disabled={disabled}
-            key={skillPickerKey}
-            longPasteWordThreshold={LONG_PASTE_WORD_THRESHOLD}
-            onAddCommand={onAddCommand}
-            placeholder={placeholder}
-          />
-        </PromptInputBody>
-        <PromptInputFooter
-          className={cn(
-            "w-full border-0 px-0 py-0",
-            "flex-nowrap items-center gap-1.5 pt-1",
-            footerClassName
-          )}
-        >
-          <ChatComposerFullFooter
-            busy={busy}
-            canStop={canStop}
-            chatStatus={chatStatus}
-            dictationActive={dictationActive}
-            disabled={disabled}
-            onDictationActiveChange={setDictationActive}
-            onStop={onStop}
-            props={props}
-          />
-        </PromptInputFooter>
-      </PromptInput>
-    </>
-  );
-}
 
 function ChatComposerBarePrompt({
   availableSkills,
@@ -549,14 +442,10 @@ function isFullComposer(
 
 function resolveChatComposerLayout(
   props: ChatComposerProps,
-  displayError: string | null,
   enableAddCommands = false
 ) {
   const isMinimal = props.variant === "minimal";
-  const todos = props.todos ?? EMPTY_TODOS;
   const queuedMessages = props.queuedMessages ?? EMPTY_QUEUED_MESSAGES;
-
-  const showTodos = hasActiveAgentTodos(todos) && !displayError;
 
   const availableSkills = isMinimal
     ? EMPTY_SKILLS
@@ -570,11 +459,8 @@ function resolveChatComposerLayout(
     placeholder: props.placeholder ?? "Do anything...",
     queuedMessages,
     showOfflineHint: !isMinimal && props.showOfflineHint === true,
-    showStacked: showTodos && !isMinimal,
     showTips: !isMinimal && props.showTips === true,
-    showTodos,
     skillPickerKey: availableSkills.map((skill) => skill.id).join("\0"),
-    todos,
   };
 }
 
@@ -617,22 +503,6 @@ function ChatComposerMain({
       onSendNow={props.onSendQueuedMessageNow}
     />
   );
-
-  if (layout.showStacked && isFullComposer(props)) {
-    return (
-      <div className="relative flex w-full flex-col">
-        {queue}
-        <AgentTodoPanel stack todos={layout.todos} />
-        <div className="relative z-10 -mt-2 w-full">
-          <ChatComposerStackedPrompt
-            {...promptProps}
-            primarySupportsVision={props.primarySupportsVision}
-            props={props}
-          />
-        </div>
-      </div>
-    );
-  }
 
   return (
     <>
@@ -941,11 +811,7 @@ export function ChatComposer(props: ChatComposerProps) {
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const displayError = props.error ?? attachmentError;
 
-  const layout = resolveChatComposerLayout(
-    composerProps,
-    displayError,
-    canAddCapabilities
-  );
+  const layout = resolveChatComposerLayout(composerProps, canAddCapabilities);
 
   const addProfileId =
     isFullComposer(composerProps) && layout.enableAddCommands

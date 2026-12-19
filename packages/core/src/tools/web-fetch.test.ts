@@ -743,6 +743,21 @@ describe("web_fetch content cap", () => {
     expect(out.content.length).toBe(CAP);
     expect(out.content.endsWith(MARKER)).toBe(true);
   });
+
+  test("does not cut an emoji in half at the cap", async () => {
+    // "<div>x" puts a high surrogate exactly at the last kept index.
+    const html = `<div>x${"😀".repeat(20_000)}</div>`;
+    stubFetch(async () => htmlResponse(html));
+
+    const out = await webFetchTool.run(
+      { raw: true, url: "https://example.com" },
+      CTX
+    );
+
+    expect(out.truncated).toBe(true);
+    expect(out.content.endsWith(MARKER)).toBe(true);
+    expect(out.content.isWellFormed()).toBe(true);
+  });
 });
 
 describe("remote chat images", () => {
