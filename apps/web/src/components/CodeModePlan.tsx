@@ -45,28 +45,85 @@ interface PlanActions {
 function planPanelConfig(
   plan: string,
   actions: PlanActions,
-  editOnOpen = false
+  editRequest?: { focusEditor: true }
 ): Omit<ChatAttachmentPanelConfig, "id"> {
   return {
     bodyClassName: "flex min-h-0 flex-col overflow-hidden p-0",
-    content: <CodePlanPanel {...actions} editOnOpen={editOnOpen} plan={plan} />,
+    content: (
+      <CodePlanPanel {...actions} editRequest={editRequest} plan={plan} />
+    ),
     title: "Plan",
   };
 }
 
-function ApprovePlan({ onApprove, review }: Omit<PlanActions, "onSave">) {
-  const reserved =
-    review?.mode === "build" &&
+function PlanReviewActions({
+  approvalBlocked,
+  onApprove,
+  onEdit,
+  onKeepPlanning,
+  review,
+  showUnavailable = false,
+}: Pick<PlanActions, "onApprove" | "review"> & {
+  approvalBlocked: boolean;
+  onEdit: () => void;
+  onKeepPlanning: () => void;
+  showUnavailable?: boolean;
+}) {
+  if (!review) {
+    return null;
+  }
+
+  const showReview =
+    review.mode === "plan" && (showUnavailable || (review.ready && onApprove));
+
+  const canResume =
+    onApprove &&
+    review.mode === "build" &&
     review.approvedPromptId &&
     !review.buildDispatched;
 
-  return review &&
-    onApprove &&
-    (reserved || (review.ready && review.mode === "plan")) ? (
-    <Button onClick={() => onApprove(review.revision)} size="sm">
-      {reserved ? "Resume Build" : "Approve plan"}
-    </Button>
-  ) : null;
+  if (!(showReview || canResume)) {
+    return null;
+  }
+
+  return (
+    <div className="flex shrink-0 flex-wrap items-center gap-2 border-border border-t bg-muted/40 px-3 py-2.5">
+      <Button
+        disabled={
+          approvalBlocked || !onApprove || (showReview && !review.ready)
+        }
+        onClick={() => onApprove?.(review.revision)}
+        size="sm"
+      >
+        {canResume ? "Resume Build" : "Approve plan"}
+      </Button>
+      {showReview ? (
+        <>
+          <Button
+            disabled={!onApprove}
+            onClick={onEdit}
+            size="sm"
+            variant="outline"
+          >
+            Edit plan
+          </Button>
+          <Button onClick={onKeepPlanning} size="sm" variant="ghost">
+            Keep planning
+          </Button>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+function focusPlanComposer(hide: (panelId: string) => void) {
+  if (window.matchMedia("(max-width: 767px)").matches) {
+    hide(PANEL_ID);
+  }
+
+  document
+    .querySelector<HTMLTextAreaElement>("[data-chat-composer-input]")
+    ?.focus();
 }
 
 function CodePlanFooter({
@@ -115,21 +172,40 @@ function CodePlanFooter({
 function CodePlanPanel({
   answers,
   draft: savedDraft,
-  editOnOpen,
+  editRequest,
   onApprove,
   onDraftChange,
   onReview,
   onSave,
   plan,
   review,
-}: PlanActions & { editOnOpen: boolean; plan: string }) {
+}: PlanActions & { editRequest?: { focusEditor: true }; plan: string }) {
   const [localDraft, setLocalDraft] = useState<CodePlanDraft | null>(null);
   const edit = savedDraft === undefined ? localDraft : savedDraft;
   const setEdit = onDraftChange ?? setLocalDraft;
 
   const [mode, setMode] = useState<ArtifactPreviewMode>(
-    editOnOpen || edit || !review ? "source" : "preview"
+    editRequest || edit || !review ? "source" : "preview"
   );
+
+  const { hide } = useChatAttachmentPanel();
+  const editorRef = useRef<HTMLTextAreaElement>(null);
+  const focusEditorRef = useRef(Boolean(editRequest));
+
+  useEffect(() => {
+    if (editRequest?.focusEditor) {
+      focusEditorRef.current = true;
+      setMode("source");
+      editorRef.current?.focus();
+    }
+  }, [editRequest]);
+
+  useEffect(() => {
+    if (mode === "source" && focusEditorRef.current) {
+      focusEditorRef.current = false;
+      editorRef.current?.focus();
+    }
+  }, [mode]);
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -188,6 +264,7 @@ function CodePlanPanel({
             })
           }
           onSave={() => void save()}
+          ref={editorRef}
           value={draft}
         />
       ) : (
@@ -225,23 +302,36 @@ function CodePlanPanel({
           replaced={replaced}
           saving={saving}
         />
-      ) : onApprove &&
-        (review?.ready ||
-          (review?.approvedPromptId && !review.buildDispatched)) ? (
-        <div className="border-border border-t px-5 py-3">
-          <ApprovePlan onApprove={onApprove} review={review} />
-        </div>
-      ) : onReview && review?.mode === "plan" && !review.ready ? (
-        <div className="border-border border-t px-5 py-3">
-          <Button
-            onClick={() => onReview(review.revision)}
-            size="sm"
-            variant="outline"
-          >
-            Review saved plan
-          </Button>
-        </div>
-      ) : null}
+      ) : (
+        <>
+          {onReview && review?.mode === "plan" && !review.ready ? (
+            <div className="border-border border-t px-5 py-3">
+              <Button
+                onClick={() => onReview(review.revision)}
+                size="sm"
+                variant="outline"
+              >
+                Review saved plan
+              </Button>
+            </div>
+          ) : null}
+          <PlanReviewActions
+            approvalBlocked={replaced || saving}
+            onApprove={onApprove}
+            onEdit={() => {
+              if (mode === "source") {
+                editorRef.current?.focus();
+              } else {
+                focusEditorRef.current = true;
+                setMode("source");
+              }
+            }}
+            onKeepPlanning={() => focusPlanComposer(hide)}
+            review={review}
+            showUnavailable
+          />
+        </>
+      )}
     </>
   );
 }
@@ -425,62 +515,42 @@ export function CodePlanCard({
               : null}
         </span>
       </button>
-      {open ? null : (
-        <>
-          {steps.length > 0 ? (
-            <ol className="list-decimal space-y-2 border-border border-t py-3 pr-4 pl-9 text-sm">
-              {steps.map((step, index) => (
-                <li key={`${index}-${step}`}>{step}</li>
-              ))}
-            </ol>
-          ) : null}
-          {onApprove &&
-          (review?.ready ||
-            (review?.approvedPromptId && !review.buildDispatched)) ? (
-            <div className="flex items-center gap-2 border-border border-t px-3 py-2">
-              {draft ? null : (
-                <ApprovePlan onApprove={onApprove} review={review} />
-              )}
-              <Button
-                onClick={() =>
-                  show({
-                    id: PANEL_ID,
-                    ...planPanelConfig(
-                      plan,
-                      {
-                        answers,
-                        draft,
-                        onApprove,
-                        onDraftChange,
-                        onSave,
-                        review,
-                      },
-                      true
-                    ),
-                  })
-                }
-                size="sm"
-                variant="outline"
-              >
-                Edit plan
-              </Button>
-              <Button
-                onClick={() =>
-                  document
-                    .querySelector<HTMLTextAreaElement>(
-                      "[data-chat-composer-input]"
-                    )
-                    ?.focus()
-                }
-                size="sm"
-                variant="ghost"
-              >
-                Keep planning
-              </Button>
-            </div>
-          ) : null}
-        </>
-      )}
+      {!open && steps.length > 0 ? (
+        <ol className="list-decimal space-y-2 border-border border-t py-3 pr-4 pl-9 text-sm">
+          {steps.map((step, index) => (
+            <li key={`${index}-${step}`}>{step}</li>
+          ))}
+        </ol>
+      ) : null}
+      <PlanReviewActions
+        approvalBlocked={Boolean(
+          draft &&
+          (draft.text !== plan ||
+            draft.base !== plan ||
+            draft.revision !== review?.revision)
+        )}
+        onApprove={onApprove}
+        onEdit={() =>
+          show({
+            id: PANEL_ID,
+            ...planPanelConfig(
+              plan,
+              {
+                answers,
+                draft,
+                onApprove,
+                onDraftChange,
+                onReview,
+                onSave,
+                review,
+              },
+              { focusEditor: true }
+            ),
+          })
+        }
+        onKeepPlanning={() => focusPlanComposer(hide)}
+        review={review}
+      />
     </section>
   );
 }

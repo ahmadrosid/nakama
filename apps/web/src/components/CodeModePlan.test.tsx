@@ -1,8 +1,14 @@
 import { afterEach, expect, mock, test } from "bun:test";
+import type { SessionPlanReview } from "@nakama/core/contract";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { CodePlanBridge, CodePlanCard } from "@/components/CodeModePlan";
+import {
+  CodePlanBridge,
+  CodePlanCard,
+  type CodePlanDraft,
+} from "@/components/CodeModePlan";
 import { ChatAttachmentPanelProvider } from "@/context/chat-attachment-panel-context";
+import { ThemeProvider } from "@/context/theme-context";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 
@@ -38,22 +44,42 @@ async function mount() {
 
   const onSave = mock(async (_plan: string) => undefined);
 
-  const render = (plan: string | null, writes = 0) =>
+  const onApprove = mock((_revision: number) => undefined);
+
+  const render = (
+    plan: string | null,
+    writes = 0,
+    review?: SessionPlanReview,
+    draft?: CodePlanDraft
+  ) =>
     act(async () => {
       root.render(
-        <ChatAttachmentPanelProvider>
-          <CodePlanBridge
-            channel="code"
-            onSave={onSave}
-            plan={plan}
-            writes={writes}
-          />
-          <CodePlanCard channel="code" onSave={onSave} plan={plan} />
-        </ChatAttachmentPanelProvider>
+        <ThemeProvider>
+          <ChatAttachmentPanelProvider>
+            <textarea aria-label="Composer" data-chat-composer-input />
+            <CodePlanBridge
+              channel="code"
+              draft={draft}
+              onApprove={onApprove}
+              onSave={onSave}
+              plan={plan}
+              review={review}
+              writes={writes}
+            />
+            <CodePlanCard
+              channel="code"
+              draft={draft}
+              onApprove={onApprove}
+              onSave={onSave}
+              plan={plan}
+              review={review}
+            />
+          </ChatAttachmentPanelProvider>
+        </ThemeProvider>
       );
     });
 
-  return { container, onSave, render };
+  return { container, onApprove, onSave, render };
 }
 
 function button(container: HTMLElement, text: string) {
@@ -147,4 +173,87 @@ test("a failed save keeps the edit and shows the error", async () => {
 
   expect(editor(container)?.value).toBe("1. Mine");
   expect(container.querySelector('[role="alert"]')).not.toBeNull();
+});
+
+test("a ready plan offers the same actions in chat and in the open preview", async () => {
+  const { container, onApprove, render } = await mount();
+
+  const review: SessionPlanReview = {
+    approvedPromptId: null,
+    mode: "plan",
+    ready: true,
+    revision: 3,
+  };
+
+  const plan = "# Goal\n\n1. One";
+
+  const actions = (label: string) =>
+    [...container.querySelectorAll("button")].filter(
+      (item) => item.textContent?.trim() === label
+    );
+
+  await render(plan, 0, review);
+  expect(actions("Approve plan")).toHaveLength(1);
+
+  await act(async () => button(container, "Plan")?.click());
+  await waitFor(() => actions("Approve plan").length === 2);
+  expect(actions("Edit plan")).toHaveLength(2);
+  expect(actions("Keep planning")).toHaveLength(2);
+
+  for (const approve of actions("Approve plan")) {
+    await act(async () => approve.click());
+  }
+
+  expect(onApprove.mock.calls).toEqual([[3], [3]]);
+
+  await act(async () => actions("Keep planning").at(-1)?.click());
+  expect(document.activeElement).toBe(
+    container.querySelector("[data-chat-composer-input]")
+  );
+  expect(onApprove).toHaveBeenCalledTimes(2);
+
+  await act(async () => actions("Edit plan")[0]?.click());
+  const textarea = await waitFor(() => editor(container));
+  expect(document.activeElement).toBe(textarea);
+
+  await act(async () =>
+    container
+      .querySelector<HTMLButtonElement>('button[aria-label="Preview"]')
+      ?.click()
+  );
+  await act(async () => actions("Edit plan").at(-1)?.click());
+  expect(document.activeElement).toBe(await waitFor(() => editor(container)));
+
+  expect(actions("Approve plan")).toHaveLength(2);
+  expect(actions("Edit plan")).toHaveLength(2);
+  expect(actions("Keep planning")).toHaveLength(2);
+
+  const draft = { base: plan, revision: 3, text: "Unsaved" };
+  await render(plan, 0, review, draft);
+  expect(actions("Approve plan")).toHaveLength(1);
+  expect(actions("Approve plan").every((item) => item.disabled)).toBe(true);
+
+  const togglePanel = () =>
+    container
+      .querySelector<HTMLElement>('section[aria-label="Plan"] > button')
+      ?.click();
+
+  await act(async () => togglePanel());
+  expect(editor(container)).toBeNull();
+  expect(actions("Approve plan")).toHaveLength(1);
+
+  await act(async () => togglePanel());
+  expect((await waitFor(() => editor(container))).value).toBe(draft.text);
+  expect(actions("Approve plan")).toHaveLength(1);
+  expect(actions("Approve plan").every((item) => item.disabled)).toBe(true);
+  expect(actions("Edit plan")).toHaveLength(1);
+  expect(actions("Keep planning")).toHaveLength(1);
+  expect(button(container, "Save plan")).toBeDefined();
+
+  await render(plan, 0, review);
+  expect(button(container, "Save plan")).toBeUndefined();
+  expect(actions("Approve plan")).toHaveLength(2);
+  expect(actions("Edit plan")).toHaveLength(2);
+  expect(actions("Keep planning")).toHaveLength(2);
+  expect(onApprove).toHaveBeenCalledTimes(2);
 });
