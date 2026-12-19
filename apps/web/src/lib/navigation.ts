@@ -536,6 +536,7 @@ const PREFIX_PAGE_IDS: readonly [string, PageId][] = [
   [PAGE_PATHS.composio, "composio"],
   ["/settings/connections", "customize"],
   [PAGE_PATHS["plugin-management"], "plugin-management"],
+  [PAGE_PATHS["pull-requests"], "pull-requests"],
   [PAGE_PATHS.chat, "chat"],
   [PAGE_PATHS.groups, "groups"],
   [PAGE_PATHS.organization, "organization"],
