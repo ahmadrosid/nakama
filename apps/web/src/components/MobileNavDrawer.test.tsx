@@ -5,7 +5,7 @@ import { act, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { AppSidebar } from "@/components/AppSidebar";
-import { CodeModeSidebar } from "@/components/CodeModeSidebar";
+import { CodeModeSidebar, ModeSwitch } from "@/components/CodeModeSidebar";
 import { MobileNavDrawer } from "@/components/MobileNavDrawer";
 import { AppContext } from "@/context/app-context-shared";
 import {
@@ -195,14 +195,23 @@ function DesktopSidebar() {
   return useAppMode().mode === "code" ? <CodeModeSidebar /> : <AppSidebar />;
 }
 
-test("the collapsed desktop sidebar can still switch the mode", async () => {
-  await renderApp("/chat", <DesktopSidebar />);
-  expect(button("Expand sidebar")).not.toBeNull();
+test("a collapsed desktop sidebar hides in full in Code mode and stays a rail in agent mode", async () => {
+  await renderApp(
+    "/chat",
+    <>
+      <ModeSwitch />
+      <DesktopSidebar />
+    </>
+  );
+
+  await waitFor(() => button("Agent mode"));
+  expect(codeSidebar()).toBeNull();
+  expect(button("Expand sidebar")).toBeNull();
 
   await click(await waitFor(() => button("Agent mode")));
   expect(agentSidebar()).not.toBeNull();
   expect(button("Expand sidebar")).not.toBeNull();
 
   await click(await waitFor(() => button("Code mode")));
-  expect(codeSidebar()).not.toBeNull();
+  expect(codeSidebar()).toBeNull();
 });

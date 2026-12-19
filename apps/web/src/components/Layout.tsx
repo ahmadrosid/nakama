@@ -6,6 +6,7 @@ import {
   ArrowLeft02Icon,
   ArrowRight01Icon,
   Search01Icon,
+  SidebarLeftIcon,
 } from "hugeicons-react";
 import { lazy, type ReactNode, Suspense, useMemo } from "react";
 import {
@@ -36,6 +37,7 @@ import { useAppContext } from "@/context/use-app-context";
 import { useAgentGroupQuery } from "@/hooks/use-agent-groups";
 import { useOrgPlugins } from "@/hooks/use-plugins";
 import { useChatSessionSummary } from "@/hooks/use-resource-mutations";
+import { useSidebarCollapsed } from "@/hooks/use-sidebar-collapsed";
 import { useOrgFromNotification, usePushPresence } from "@/hooks/use-web-push";
 import { useAppMode, useModeShortcut } from "@/lib/code-mode";
 import {
@@ -80,7 +82,7 @@ export function Layout() {
         >
           Skip to content
         </button>
-        <DesktopTitleBar />
+        <DesktopTitleBar codeMode={mode === "code"} />
         <div className="flex min-h-0 flex-1 overflow-hidden pl-[env(safe-area-inset-left)]">
           {/* The rail and sidebar cost a fixed 296px, so on a phone they live
             in MobileNavDrawer instead of the layout. */}
@@ -175,12 +177,32 @@ function codeModePage(
  * The desktop app's window title bar. CSS shows it only under
  * `html[data-desktop]`, which the Electron preload sets.
  */
-function DesktopTitleBar() {
+function DesktopTitleBar({ codeMode }: { codeMode: boolean }) {
   const navigate = useNavigate();
-  const shortcut = navigator.userAgent.includes("Mac") ? "⌘K" : "Ctrl K";
+  const mac = navigator.userAgent.includes("Mac");
+  const shortcut = mac ? "⌘K" : "Ctrl K";
+  const { collapsed, toggle } = useSidebarCollapsed();
 
   return (
     <div className="desktop-title-bar">
+      {/* A hidden Code mode sidebar leaves only this button to bring it back. */}
+      {codeMode && collapsed ? (
+        <Button
+          aria-keyshortcuts={mac ? "Meta+B" : "Control+B"}
+          aria-label="Expand sidebar"
+          className="text-muted-foreground hover:text-foreground"
+          onClick={toggle}
+          size="icon-sm"
+          title={`Expand sidebar (${mac ? "⌘B" : "Ctrl+B"})`}
+          variant="ghost"
+        >
+          <SidebarLeftIcon
+            aria-hidden="true"
+            className="size-4"
+            strokeWidth={1.75}
+          />
+        </Button>
+      ) : null}
       <Button
         aria-label="Back"
         className="text-muted-foreground hover:text-foreground"
