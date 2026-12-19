@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { loadLocalAuthToken, verifyLocalAuthToken } from "@nakama/core";
 import { createSqliteDatabase } from "@nakama/db";
-import { GoogleMeetService } from "../services/google-meet/service";
 import { setupTestConfigDir } from "../test-config-dir";
 import {
   createHonoApp,
@@ -18,66 +17,10 @@ import {
   seedOrgForUser,
   TEST_ORG_ID,
 } from "./test-org-helpers";
-import { setupFreshInstallSession } from "./test-session-helpers";
 
 setupTestConfigDir("nakama-http-app-test-");
 
 describe("createHonoApp", () => {
-  test("built-in Meet routes use current org roles and reject spoofed actor fields", async () => {
-    const options = createServerOptions();
-    const root = await mkdtemp(join(tmpdir(), "meet-http-"));
-
-    const googleMeetService = new GoogleMeetService(
-      options.databaseAdapter,
-      root,
-      async () => ({ text: "Speech" }),
-      () => null
-    );
-
-    try {
-      const app = createHonoApp({ ...options, googleMeetService });
-
-      const session = await setupFreshInstallSession(
-        app,
-        options.databaseAdapter
-      );
-
-      const user =
-        await options.databaseAdapter.getUserByEmail("admin@example.com");
-
-      const request = (action: string, input = {}) =>
-        app.fetch(
-          new Request(`http://localhost:4310/v1/meet/actions/${action}`, {
-            body: JSON.stringify(input),
-            headers: session.headers({ "X-CSRF-Token": session.csrfToken }),
-            method: "POST",
-          })
-        );
-
-      expect((await request("meetings")).status).toBe(200);
-      expect(
-        (await request("meetings", { actorId: "someone-else" })).status
-      ).toBe(400);
-      expect((await request("toString")).status).toBe(404);
-      await options.databaseAdapter.upsertOrgMember({
-        createdAt: new Date().toISOString(),
-        orgId: session.orgId,
-        role: "member",
-        userId: user!.id,
-      });
-      expect((await request("meetings")).status).toBe(200);
-      expect((await request("configure", { enabled: false })).status).toBe(403);
-      await options.databaseAdapter.deleteOrgMember(session.orgId, user!.id);
-      expect((await request("meetings")).status).toBe(403);
-      expect(
-        (await request("upload", { content: "YQ==", filename: "notes.md" }))
-          .status
-      ).toBe(403);
-    } finally {
-      await googleMeetService.close();
-      await rm(root, { force: true, recursive: true });
-    }
-  });
   test("rejects oversized request bodies before public route handlers", async () => {
     const app = createHonoApp(createServerOptions());
 

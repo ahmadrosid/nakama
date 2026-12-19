@@ -39,7 +39,6 @@ import { registerDataPortabilityRoutes } from "./routes/data-portability";
 import { registerGithubPullRequestDetailRoutes } from "./routes/github-pull-request-detail";
 import { registerGithubPullRequestRoutes } from "./routes/github-pull-requests";
 import { registerGithubRepositoryRoutes } from "./routes/github-repositories";
-import { registerGoogleMeetRoutes } from "./routes/google-meet";
 import { registerInternalAutomationRoutes } from "./routes/internal-automations";
 import { registerInternalCuratorRoutes } from "./routes/internal-curator";
 import { registerComputerRoutes, registerLlmRoutes } from "./routes/llm";
@@ -501,7 +500,6 @@ export function createHonoApp(options: ServerOptions) {
   registerSkillRoutes(app, options);
   registerToolRoutes(app, options);
   registerPluginRoutes(app, options);
-  registerGoogleMeetRoutes(app, options);
   registerAgentGroupRoutes(app, options);
   registerAutomationRoutes(app, options);
   registerNotificationDestinationRoutes(app, options);

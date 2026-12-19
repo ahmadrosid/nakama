@@ -32,7 +32,7 @@ When the user wants to connect an MCP server, or a setup guide gives an MCP serv
 
 - **Platform admin**: runs the Nakama install. Only role that can open AI Providers, Skills, and MCP.
 - **Org admin**: manages one organization.
-- **Member** and **viewer**: org roles with less access. Viewers cannot use Groups, Google Meet, Organization, or Browse Files.
+- **Member** and **viewer**: org roles with less access. Viewers cannot use Groups, Organization, or Browse Files.
 
 ## Pages
 
@@ -54,7 +54,6 @@ When the user wants to connect an MCP server, or a setup guide gives an MCP serv
 | Browse Files | `/files` | Agent artifacts and workspace files | Platform admin, org admin, member |
 | Usage | `/settings/usage` | Token usage and cost | Platform admin, org admin |
 | Workers | `/workers` | Automation and channel workers, worker logs | Platform admin, org admin |
-| Google Meet | `/google-meet` | Meeting capture and transcripts | Org admin, member |
 | Preferences | `/settings/preferences` | Appearance, user context, token usage in chat, version, browser sessions, MFA. Org admin: local API token. Platform admin: Web public URL, Composio, data export | Everyone (sections by role) |
 
 ### Settings → Agent tools

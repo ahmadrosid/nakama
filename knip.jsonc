@@ -66,11 +66,7 @@
       ]
     },
     "apps/web": {
-      "entry": [
-        "src/shims/*.ts",
-        "sw/service-worker.ts",
-        "public/google-meet-extension/*.js"
-      ]
+      "entry": ["src/shims/*.ts", "sw/service-worker.ts"]
     },
     // Not in package.json#workspaces; Knip would skip it otherwise.
     "docs/website": {}
