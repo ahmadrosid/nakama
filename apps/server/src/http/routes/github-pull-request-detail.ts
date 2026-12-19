@@ -283,8 +283,6 @@ export function registerGithubPullRequestDetailRoutes(app: HonoApp): void {
       );
     }
 
-    c.set("auditResourceId", `${repository}#${number}`);
-
     await runAction(
       action.action,
       isReviewAction(action)

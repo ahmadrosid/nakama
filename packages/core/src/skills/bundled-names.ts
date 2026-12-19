@@ -26,12 +26,12 @@ export const RETIRED_BUNDLED_SKILL_NAMES = [
   "coding-backend-opencode",
   "coding-backend-pi",
   "coding-backend-cursor",
+  "google-meet",
 ] as const;
 
 /** Bundled skills that install/sync but are never auto-assigned (manual opt-in). */
 export const OPT_IN_BUNDLED_SKILL_NAMES = [
   "agent-browser",
-  "google-meet",
   "knowledge-base-wiki",
 ] as const;
 

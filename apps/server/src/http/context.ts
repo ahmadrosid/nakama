@@ -5,7 +5,6 @@ import type { AutomationService } from "../services/automation-service";
 import type { CodeTerminalService } from "../services/code-terminals";
 import type { ComposioService } from "../services/composio-service";
 import type { ComputerAuthService } from "../services/computer-auth";
-import type { GoogleMeetService } from "../services/google-meet/service";
 import type { McpService } from "../services/mcp-service";
 import type { OrgMemoryService } from "../services/org-memory-service";
 import type { OrgService } from "../services/org-service";
@@ -26,7 +25,6 @@ export interface ServerOptions {
   /** Nakama Desktop computers; null leaves /v1/llm/* unregistered. */
   computerAuth?: ComputerAuthService | null;
   databaseAdapter?: DatabaseAdapter | null;
-  googleMeetService?: GoogleMeetService | null;
   mcpService: McpService;
   /**
    * Release the SQLite file before a restore moves the data root. Set only on

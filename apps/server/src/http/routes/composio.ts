@@ -168,35 +168,6 @@ export function registerComposioRoutes(
     }
   });
 
-  app.post("/v1/composio/meet/:toolkitSlug/connect", async (c) => {
-    const auth = requireOrgMemberFromContext(c);
-
-    try {
-      const body = await readOptionalJson<ComposioConnectRequest>(
-        c.req.raw,
-        {}
-      );
-
-      return json<ComposioConnectResponse>(
-        await service.connectMeetRecordingSource(
-          auth.activeOrgId!,
-          auth.user.id,
-          c.req.param("toolkitSlug"),
-          resolveComposioCallbackBaseUrl({
-            clientOrigin: body.callbackOrigin,
-            request: c.req.raw,
-          })
-        )
-      );
-    } catch (error) {
-      return memberSafeErrorResponse(
-        error instanceof Error ? error : new Error(String(error)),
-        auth.orgRole === "admin",
-        "start sign-in"
-      );
-    }
-  });
-
   app.post("/v1/composio/toolkits/:toolkitSlug/connect", async (c) => {
     const auth = requireOrgMemberFromContext(c);
 

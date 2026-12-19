@@ -2607,8 +2607,16 @@ function migrateSkillVersionsTable(db: Database): void {
 }
 
 function migrateRemoveGoogleMeetPlugin(db: Database): void {
-  // Meet is built in. Remove obsolete plugin contributions and their cascading
-  // profile assignments; meeting databases and transcripts live outside this DB.
+  // Google Meet is gone. Remove its plugin contributions and built-in tools with
+  // their profile assignments; meeting databases and transcripts live outside this DB.
+  db.exec(`
+    DELETE FROM profile_tools WHERE tool_id IN (
+      SELECT id FROM tools
+      WHERE handler_type = 'builtin' AND name LIKE 'google\\_meet\\_%' ESCAPE '\\'
+    );
+    DELETE FROM tools
+    WHERE handler_type = 'builtin' AND name LIKE 'google\\_meet\\_%' ESCAPE '\\';
+  `);
   db.prepare("DELETE FROM tools WHERE plugin_id = ?").run("google-meet");
   db.prepare("DELETE FROM skills WHERE plugin_id = ?").run("google-meet");
   db.prepare("DELETE FROM org_plugins WHERE plugin_id = ?").run("google-meet");

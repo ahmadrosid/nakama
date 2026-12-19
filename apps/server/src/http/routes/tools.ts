@@ -396,10 +396,6 @@ export function registerToolRoutes(app: HonoApp, options: ServerOptions): void {
 
   app.get("/v1/tools", async (c) => {
     const orgId = requireActiveOrgIdFromContext(c);
-    // Unavailable Meet capture must not hide unrelated tools.
-    await options.googleMeetService
-      ?.ensureOrganization(orgId)
-      .catch(() => undefined);
 
     return json<ListToolsResponse>(
       await omitUnavailableToolDetails(await agent.listTools(orgId))

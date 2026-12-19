@@ -56,7 +56,7 @@ nakama/
 │   ├── core/                   # Contracts, soul, config, builtin tools
 │   ├── db/                     # SQLite schema, adapters, migrations
 │   ├── client/                 # Shared HTTP/SSE client
-│   ├── plugins/                # Bundled plugins, including workflows, Supermemory, and Google Meet
+│   ├── plugins/                # Bundled plugins, including workflows and Supermemory
 │   └── ui/                    # Shared UI components
 └── docs/website/
 ```
@@ -73,7 +73,7 @@ nakama/
 | `packages/agent` | This package owns prompts, the tool loop, compaction, and `AgentChatSession`. |
 | `packages/core` | This package owns contracts, soul compose, builtins, channel helpers, and config. |
 | `packages/db` | This package owns the schema and adapters for persisted entities. |
-| `packages/plugins` | Bundled plugins add capabilities such as workflows, Supermemory, and Google Meet. `PluginService` manages releases and org installations. |
+| `packages/plugins` | Bundled plugins add capabilities such as workflows and Supermemory. `PluginService` manages releases and org installations. |
 
 ## HTTP
 

@@ -28,30 +28,11 @@ import type {
   UpdateWhatsAppSettingsRequest,
   WhatsAppSettingsResponse,
 } from "@nakama/core/contract";
-import type {
-  MeetActionInput,
-  MeetActionResults,
-  MeetSessionAction,
-} from "@nakama/core/google-meet";
 import { readBrowserOrigin } from "./browser";
 import { AutomationsClient } from "./client-automations";
 
-/** Channels and connectors: Telegram, Discord, Slack, WhatsApp, Composio, notifications, Google Meet. */
+/** Channels and connectors: Telegram, Discord, Slack, WhatsApp, Composio, notifications. */
 export class ChannelsClient extends AutomationsClient {
-  invokeGoogleMeet<Action extends MeetSessionAction>(
-    action: Action,
-    input: MeetActionInput | undefined,
-    orgId: string,
-    signal?: AbortSignal
-  ): Promise<MeetActionResults[Action]> {
-    return this.request(`/v1/meet/actions/${encodeURIComponent(action)}`, {
-      body: JSON.stringify(input ?? {}),
-      headers: { "X-Org-Id": orgId },
-      method: "POST",
-      signal,
-    });
-  }
-
   /** Workers only: the server decrypts the bot token for the local token holder. */
   async getChannelBotToken(
     scope: string,
@@ -419,26 +400,6 @@ export class ChannelsClient extends AutomationsClient {
 
     return this.request<ComposioConnectResponse>(
       `/v1/composio/toolkits/${encodeURIComponent(toolkitSlug)}/connect`,
-      {
-        body: JSON.stringify(body),
-        method: "POST",
-      }
-    );
-  }
-
-  async connectMeetRecordingSource(
-    toolkitSlug: string
-  ): Promise<ComposioConnectResponse> {
-    const body: ComposioConnectRequest = {};
-
-    const callbackOrigin = readBrowserOrigin();
-
-    if (callbackOrigin) {
-      body.callbackOrigin = callbackOrigin;
-    }
-
-    return this.request<ComposioConnectResponse>(
-      `/v1/composio/meet/${encodeURIComponent(toolkitSlug)}/connect`,
       {
         body: JSON.stringify(body),
         method: "POST",

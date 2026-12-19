@@ -187,9 +187,7 @@ function resolveRequestListenerOrigin(request?: Request): string | undefined {
 }
 
 /** Where the request landed: the proxy-named origin behind a trusted proxy, the listener otherwise. */
-export function resolveRequestSelfOrigin(
-  request?: Request
-): string | undefined {
+function resolveRequestSelfOrigin(request?: Request): string | undefined {
   if (!request) {
     return;
   }
