@@ -16,17 +16,16 @@ import { client, formatError } from "@/lib/client";
 import { queryKeys } from "@/lib/query-keys";
 import type { Act } from "@/pages/CodePullRequestActions";
 import { FileList } from "@/pages/CodePullRequestFileList";
-import { plural } from "@/pages/CodePullRequestMergeCard";
 import { Changes, Message } from "@/pages/CodePullRequestsList";
 import {
   GithubLink,
-  requireReady,
   TextForm,
   Thread,
   ThreadBadge,
   useKeptFlag,
   useKeptLines,
 } from "@/pages/CodePullRequestThread";
+import { plural, requireReady } from "@/pages/code-pull-request.shared";
 
 const FILES_PER_PAGE = 20;
 
