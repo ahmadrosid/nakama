@@ -407,6 +407,11 @@ function KnowledgeDocumentRow({
     <tr className="group/file h-10 border-border/70 border-b hover:bg-muted/40">
       <td className="p-0">
         <KnowledgeNameCell profileId={profileId} row={row} />
+        {failed && document.error ? (
+          <p className="text-pretty pr-3 pb-2 pl-[46px] text-destructive text-xs">
+            {document.error}
+          </p>
+        ) : null}
       </td>
       {showSource ? <KnowledgeSourceCell source={row.source} /> : null}
       <td
@@ -414,12 +419,8 @@ function KnowledgeDocumentRow({
           "truncate px-3",
           failed ? "text-destructive" : "text-muted-foreground"
         )}
-        title={failed ? document.error : undefined}
       >
         {knowledgeStatusLabel(row)}
-        {failed && document.error ? (
-          <span className="sr-only">: {document.error}</span>
-        ) : null}
       </td>
       <td className="hidden px-3 text-right font-mono text-muted-foreground text-xs tabular-nums sm:table-cell">
         {formatBytes(document.sizeBytes)}

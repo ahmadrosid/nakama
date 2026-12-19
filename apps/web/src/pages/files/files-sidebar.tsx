@@ -149,29 +149,50 @@ export function FilesSidebar({
 
 /** Below md the sidebar does not fit, so the sources become tabs. */
 export function FilesSourceTabs({
+  folder,
   onNavigate,
+  pinned,
+  pinsError,
+  profileId,
   view,
 }: {
-  onNavigate: (view: FilesView) => void;
+  folder: string;
+  onNavigate: (view: FilesView, folder?: string) => void;
+  pinned: WorkspaceEntry[];
+  pinsError: unknown;
+  profileId: string | null;
   view: FilesView;
 }) {
   return (
-    <nav
-      aria-label="File sources"
-      className="flex shrink-0 gap-6 border-border border-b px-5 md:hidden"
-    >
-      {(["workspace", "artifacts", "knowledge"] as const).map((source) => (
-        <button
-          aria-current={view === source ? "page" : undefined}
-          className={`-mb-px border-b-2 py-3 text-sm ${view === source ? "border-foreground font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
-          key={source}
-          onClick={() => onNavigate(source)}
-          type="button"
-        >
-          {FILES_VIEW_LABELS[source]}
-        </button>
-      ))}
-    </nav>
+    <>
+      <nav
+        aria-label="File sources"
+        className="flex shrink-0 gap-6 border-border border-b px-5 md:hidden"
+      >
+        {(["workspace", "artifacts", "knowledge"] as const).map((source) => (
+          <button
+            aria-current={view === source ? "page" : undefined}
+            className={`-mb-px border-b-2 py-3 text-sm ${view === source ? "border-foreground font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
+            key={source}
+            onClick={() => onNavigate(source)}
+            type="button"
+          >
+            {FILES_VIEW_LABELS[source]}
+          </button>
+        ))}
+      </nav>
+      {profileId && (pinsError || pinned.length > 0) ? (
+        <div className="max-h-48 shrink-0 overflow-y-auto border-border border-b px-3 py-3 md:hidden">
+          <PinnedGroup
+            activeFolder={view === "workspace" ? folder : null}
+            entries={pinned}
+            error={pinsError}
+            onOpenFolder={(path) => onNavigate("workspace", path)}
+            profileId={profileId}
+          />
+        </div>
+      ) : null}
+    </>
   );
 }
 

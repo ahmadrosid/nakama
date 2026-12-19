@@ -138,7 +138,14 @@ export function FilesPage() {
             ) : null}
             <div className="flex min-h-0 min-w-0 flex-1 flex-col">
               {canViewFiles ? (
-                <FilesSourceTabs onNavigate={navigate} view={view} />
+                <FilesSourceTabs
+                  folder={folder}
+                  onNavigate={navigate}
+                  pinned={pins.entries}
+                  pinsError={pins.error}
+                  profileId={profileId}
+                  view={view}
+                />
               ) : null}
               {!canViewFiles || view === "artifacts" ? (
                 <FilesArtifactsPage

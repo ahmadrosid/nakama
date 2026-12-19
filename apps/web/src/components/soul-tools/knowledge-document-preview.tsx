@@ -68,9 +68,12 @@ export function KnowledgeDocumentPreview({
   /** "name" opens the preview from the file name in a table row. */
   variant?: "icon" | "name";
 }) {
-  const { show, update, activeId } = useChatAttachmentPanel();
+  const { show, update, hide, activeId } = useChatAttachmentPanel();
   const id = `kb-doc-${document.id}`;
   const open = activeId === id;
+
+  // Search and scope filters unmount the row that feeds the open panel.
+  useEffect(() => () => hide(id), [hide, id]);
   const [fullscreen, setFullscreen] = useState(false);
   const [copied, setCopied] = useState(false);
 
