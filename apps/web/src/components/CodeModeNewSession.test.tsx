@@ -10,7 +10,7 @@ import {
   type AuthContextValue,
 } from "@/context/auth-context-shared";
 import { client } from "@/lib/client";
-import { takeCodeTask } from "@/lib/code-mode";
+import { selectCodeProject, takeCodeTask } from "@/lib/code-mode";
 
 // SAFETY: the model picker reads only activeOrg and user from the auth context.
 const auth = {
@@ -46,7 +46,7 @@ function menuItem(title: string) {
   );
 }
 
-test("the permission picker shows Full access and stays off, since code chats do not ask yet", async () => {
+test("the permission mode shows Full access and stays off, since code chats do not ask yet", async () => {
   const spy = spyOn(client, "listCodeProjects").mockResolvedValue({
     projects: [],
   });
@@ -81,13 +81,18 @@ test("the permission picker shows Full access and stays off, since code chats do
     );
   });
 
-  const trigger = () =>
-    container.querySelector<HTMLButtonElement>(
-      'button[aria-label^="Permissions"]'
-    );
+  await act(async () =>
+    container
+      .querySelector<HTMLButtonElement>('button[aria-label="Add"]')
+      ?.click()
+  );
 
-  expect(trigger()?.textContent).toBe("Full access");
-  expect(trigger()?.disabled).toBe(true);
+  const permissions = await waitFor(() =>
+    document.querySelector<HTMLElement>('[aria-label^="Permissions"]')
+  );
+
+  expect(permissions.textContent).toContain("Full access");
+  expect(permissions.getAttribute("aria-disabled")).toBe("true");
 });
 
 test("starting a session creates a code chat with the picked model, opens it and queues the task", async () => {
@@ -109,6 +114,10 @@ test("starting a session creates a code chat with the picked model, opens it and
     spyOn(client, "createCodeSession").mockResolvedValue({
       profileId: "p1",
       sessionId: "s1",
+    }),
+    spyOn(client, "getThinkingSettings").mockResolvedValue({
+      effort: "high",
+      enabled: true,
     }),
   ];
 
@@ -176,15 +185,36 @@ test("starting a session creates a code chat with the picked model, opens it and
   const modelTrigger = () =>
     container.querySelector<HTMLButtonElement>('button[aria-label^="Model"]');
 
+  // The trigger also shows the install effort the session starts at.
   await waitFor(() =>
-    modelTrigger()?.textContent === "One" ? modelTrigger() : null
+    modelTrigger()?.textContent === "OneHigh" ? modelTrigger() : null
   );
 
   await act(async () => modelTrigger()?.click());
   const two = await waitFor(() => menuItem("Two"));
   await act(async () => two.click());
 
-  expect(modelTrigger()?.textContent).toBe("Two");
+  expect(modelTrigger()?.textContent).toBe("TwoHigh");
+
+  // The user lowers the effort for this session.
+  await act(async () => modelTrigger()?.click());
+
+  const effort = await waitFor(() =>
+    document.querySelector<HTMLElement>('[aria-label^="Thinking effort"]')
+  );
+
+  await act(async () => effort.click());
+
+  const low = await waitFor(() =>
+    [
+      ...document.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]'),
+    ].find((element) => element.textContent === "Low")
+  );
+
+  await act(async () => low.click());
+  await waitFor(() =>
+    modelTrigger()?.textContent === "TwoLow" ? modelTrigger() : null
+  );
 
   const task = await waitFor(() =>
     container.querySelector<HTMLTextAreaElement>('textarea[placeholder*="app"]')
@@ -212,7 +242,12 @@ test("starting a session creates a code chat with the picked model, opens it and
 
   await waitFor(() => container.querySelector('[data-testid="chat"]'));
 
-  expect(spies[2]).toHaveBeenCalledWith("/repo/app", "pv1::m2", undefined);
+  expect(spies[2]).toHaveBeenCalledWith(
+    "/repo/app",
+    "pv1::m2",
+    undefined,
+    "low"
+  );
   expect(takeCodeTask("s1")).toBe("Fix the build");
   expect(takeCodeTask("s1")).toBeUndefined();
 });
@@ -326,8 +361,77 @@ test("a platform admin can start a code chat on a coding agent model", async () 
 
   await waitFor(() => (spies[3]?.mock.calls.length ? true : null));
 
-  expect(spies[3]).toHaveBeenCalledWith("/repo/app", undefined, {
-    agent: "codex",
-    modelId: "gpt-5",
+  // A coding agent sets its own effort, so none is sent.
+  expect(spies[3]).toHaveBeenCalledWith(
+    "/repo/app",
+    undefined,
+    {
+      agent: "codex",
+      modelId: "gpt-5",
+    },
+    undefined
+  );
+});
+
+test("the project picker switches the project the session works in", async () => {
+  const spy = spyOn(client, "listCodeProjects").mockResolvedValue({
+    projects: [
+      { absolutePath: "/repo/app", branch: "main", name: "app", path: "~/app" },
+      { absolutePath: "/repo/api", branch: "main", name: "api", path: "~/api" },
+    ],
   });
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+
+  cleanups.push(async () => {
+    spy.mockRestore();
+    selectCodeProject("~/app");
+
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  await act(async () => {
+    root.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AppContext.Provider
+          value={
+            /* SAFETY: The composer reads only models from the app context. */
+            { models: null } as never
+          }
+        >
+          <AuthContext.Provider value={auth}>
+            <MemoryRouter>
+              <CodeModeNewSession />
+            </MemoryRouter>
+          </AuthContext.Provider>
+        </AppContext.Provider>
+      </QueryClientProvider>
+    );
+  });
+
+  const trigger = await waitFor(() =>
+    container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Project: app"]'
+    )
+  );
+
+  await act(async () => trigger.click());
+
+  const api = await waitFor(() =>
+    [...document.querySelectorAll<HTMLElement>('[cmdk-item=""]')].find(
+      (element) => element.textContent === "api"
+    )
+  );
+
+  await act(async () => api.click());
+
+  await waitFor(() =>
+    container.querySelector('textarea[placeholder="What should api build?"]')
+  );
+  expect(
+    container.querySelector('button[aria-label="Project: api"]')
+  ).not.toBeNull();
 });

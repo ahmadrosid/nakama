@@ -25,7 +25,11 @@ import {
   importRecoveryKey,
   loadDesktopSecretsKey,
 } from "./secrets-key.mjs";
-import { titleBarOverlay, windowFrame } from "./window-frame.mjs";
+import {
+  syncFullScreen,
+  titleBarOverlay,
+  windowFrame,
+} from "./window-frame.mjs";
 
 function installDesktopMenu(updateItem = null, recovery = null) {
   const recoveryItems = recovery
@@ -439,6 +443,8 @@ export async function createWindow(url, { show = true, codeBrowser } = {}) {
 
     shell.showItemInFolder(target);
   });
+
+  syncFullScreen(window);
 
   if (process.platform === "win32") {
     const syncOverlay = () => window.setTitleBarOverlay(titleBarOverlay());
