@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import {
+  isCycleShortcut,
   markProviderSetupSeen,
   needsProviderSetup,
   useAppMode,
@@ -94,4 +95,30 @@ test("Option+Cmd (Ctrl+Alt here) with an arrow picks the mode; Cmd+J does not", 
   expect(seen.at(-1)).toBe("agent");
 
   await act(() => root.unmount());
+});
+
+test("the cycle shortcut does not reach the page while a dialog is open", () => {
+  const press = () =>
+    new KeyboardEvent("keydown", {
+      cancelable: true,
+      code: "KeyM",
+      ctrlKey: true,
+      shiftKey: true,
+    });
+
+  expect(isCycleShortcut(press(), "KeyM")).toBe(true);
+
+  const taken = press();
+  taken.preventDefault();
+  expect(isCycleShortcut(taken, "KeyM")).toBe(false);
+
+  const dialog = document.createElement("div");
+  dialog.setAttribute("role", "dialog");
+  document.body.append(dialog);
+
+  try {
+    expect(isCycleShortcut(press(), "KeyM")).toBe(false);
+  } finally {
+    dialog.remove();
+  }
 });
