@@ -33,7 +33,6 @@ import { toast } from "@nakama/ui/toast";
 import { cn } from "@nakama/ui/utils";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import {
-  Add01Icon,
   Folder01Icon,
   FolderAddIcon,
   GithubIcon,
@@ -43,7 +42,7 @@ import {
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { formatSessionRelativeTime } from "@/lib/chat-history";
 import { client, formatError } from "@/lib/client";
-import { selectCodeProject } from "@/lib/code-mode";
+import { ADD_PROJECT_CHOICES, selectCodeProject } from "@/lib/code-mode";
 import { queryKeys } from "@/lib/query-keys";
 
 declare global {
@@ -62,14 +61,6 @@ declare global {
 }
 
 type AddProjectDialogKind = "github" | "new";
-
-// GitHub clones into ~/code and local folder adds a folder as it is. Create
-// new repository only holds input yet.
-export const ADD_PROJECT_CHOICES = [
-  { action: "new", icon: Add01Icon, label: "Create new repository" },
-  { action: "github", icon: GithubIcon, label: "Start from GitHub" },
-  { action: "folder", icon: Folder01Icon, label: "Start from local folder" },
-] as const;
 
 type AddProjectAction = (typeof ADD_PROJECT_CHOICES)[number]["action"];
 

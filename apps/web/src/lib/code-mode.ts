@@ -1,11 +1,22 @@
 import type { AgentChannel } from "@nakama/core";
-import type { SessionSummary } from "@nakama/core/contract";
+import {
+  CODING_AGENT_IDS,
+  type ProviderModelOption,
+  type SessionSummary,
+  type ThinkingEffort,
+} from "@nakama/core/contract";
+import { clampThinkingEffort } from "@nakama/core/thinking-effort";
+import { Add01Icon, Folder01Icon, GithubIcon } from "hugeicons-react";
 import {
   useEffect,
   useEffectEvent,
   useState,
   useSyncExternalStore,
 } from "react";
+import {
+  CODING_AGENT_PROVIDER_PREFIX,
+  decodeModelSelection,
+} from "@/lib/models";
 
 type AppMode = "agent" | "code";
 
@@ -339,4 +350,57 @@ export function planComposerProps({
 
 export function codeSessionTitle(session: SessionSummary) {
   return session.title || session.preview || "New session";
+}
+
+// GitHub clones into ~/code and local folder adds a folder as it is. Create
+// new repository only holds input yet.
+export const ADD_PROJECT_CHOICES = [
+  { action: "new", icon: Add01Icon, label: "Create new repository" },
+  { action: "github", icon: GithubIcon, label: "Start from GitHub" },
+  { action: "folder", icon: Folder01Icon, label: "Start from local folder" },
+] as const;
+
+/** Cmd+Shift on a Mac, Ctrl+Shift elsewhere, plus `key`. */
+export function isCycleShortcut(event: globalThis.KeyboardEvent, code: string) {
+  const mod = isMacPlatform() ? event.metaKey : event.ctrlKey;
+
+  return mod && event.shiftKey && !event.altKey && event.code === code;
+}
+
+/** The next item after `current`, back to the first after the last. */
+export function nextOf<T extends string>(
+  items: readonly T[],
+  current: string | null
+) {
+  const values: readonly string[] = items;
+
+  return items[(values.indexOf(current ?? "") + 1) % items.length];
+}
+
+/** A coding agent pick, or null for a Nakama model. */
+export function codingAgentChoice(selection: string | null) {
+  const decoded = selection ? decodeModelSelection(selection) : null;
+
+  const agent = CODING_AGENT_IDS.find(
+    (id) => decoded?.providerId === `${CODING_AGENT_PROVIDER_PREFIX}${id}`
+  );
+
+  return agent && decoded ? { agent, modelId: decoded.modelId } : null;
+}
+
+/** The effort a model runs at: the pick, lowered to what the model takes. */
+export function effortFor(
+  option:
+    | {
+        efforts: readonly unknown[] | null;
+        model: Pick<ProviderModelOption, "id" | "provider">;
+      }
+    | undefined,
+  effort: ThinkingEffort
+) {
+  if (!option?.efforts) {
+    return null;
+  }
+
+  return clampThinkingEffort(effort, option.model.id, option.model.provider);
 }

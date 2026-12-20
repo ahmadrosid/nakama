@@ -1,9 +1,7 @@
-import {
-  CODING_AGENT_IDS,
-  type ProviderModelOption,
-  type ThinkingEffort,
+import type {
+  ProviderModelOption,
+  ThinkingEffort,
 } from "@nakama/core/contract";
-import { clampThinkingEffort } from "@nakama/core/thinking-effort";
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -35,9 +33,7 @@ import {
 } from "@/hooks/use-app-queries";
 import { isMacPlatform } from "@/lib/code-mode";
 import {
-  CODING_AGENT_PROVIDER_PREFIX,
   codingAgentModelGroup,
-  decodeModelSelection,
   effectiveProfileModelSelection,
   encodeModelSelection,
   groupModelsByProvider,
@@ -53,13 +49,6 @@ import {
 const SHORTCUT_KEY_CLASS =
   "flex h-5 min-w-5 items-center justify-center rounded-[4px] border border-border px-1 font-mono text-[11px] text-muted-foreground leading-none";
 
-/** Cmd+Shift on a Mac, Ctrl+Shift elsewhere, plus `key`. */
-export function isCycleShortcut(event: globalThis.KeyboardEvent, code: string) {
-  const mod = isMacPlatform() ? event.metaKey : event.ctrlKey;
-
-  return mod && event.shiftKey && !event.altKey && event.code === code;
-}
-
 function CycleHint({ keyLabel, label }: { keyLabel: string; label: string }) {
   const mac = isMacPlatform();
 
@@ -73,16 +62,6 @@ function CycleHint({ keyLabel, label }: { keyLabel: string; label: string }) {
       {label}
     </span>
   );
-}
-
-/** The next item after `current`, back to the first after the last. */
-export function nextOf<T extends string>(
-  items: readonly T[],
-  current: string | null
-) {
-  const values: readonly string[] = items;
-
-  return items[(values.indexOf(current ?? "") + 1) % items.length];
 }
 
 type EffortOption = { label: string; value: ThinkingEffort };
@@ -187,29 +166,6 @@ export function useModelOptions(): {
     thinkingOff,
     thinkingSettings?.effort,
   ]);
-}
-
-/** A coding agent pick, or null for a Nakama model. */
-export function codingAgentChoice(selection: string | null) {
-  const decoded = selection ? decodeModelSelection(selection) : null;
-
-  const agent = CODING_AGENT_IDS.find(
-    (id) => decoded?.providerId === `${CODING_AGENT_PROVIDER_PREFIX}${id}`
-  );
-
-  return agent && decoded ? { agent, modelId: decoded.modelId } : null;
-}
-
-/** The effort a model runs at: the pick, lowered to what the model takes. */
-export function effortFor(
-  option: ModelOption | undefined,
-  effort: ThinkingEffort
-) {
-  if (!option?.efforts) {
-    return null;
-  }
-
-  return clampThinkingEffort(effort, option.model.id, option.model.provider);
 }
 
 /** Picks the new session's model and thinking effort. */

@@ -37,12 +37,9 @@ import {
   Tick02Icon,
 } from "hugeicons-react";
 import { type ReactNode, useState } from "react";
-import {
-  ADD_PROJECT_CHOICES,
-  useAddProject,
-} from "@/components/CodeModeAddProject";
+import { useAddProject } from "@/components/CodeModeAddProject";
 import type { useCodeProjects } from "@/components/CodeModeSidebar";
-import { selectCodeProject } from "@/lib/code-mode";
+import { ADD_PROJECT_CHOICES, selectCodeProject } from "@/lib/code-mode";
 
 export const PICKER_CLASS =
   "flex h-7 min-w-0 items-center gap-1.5 rounded-md px-2 text-[13px] text-foreground transition-colors hover:bg-muted disabled:opacity-50 aria-expanded:bg-muted data-popup-open:bg-muted";

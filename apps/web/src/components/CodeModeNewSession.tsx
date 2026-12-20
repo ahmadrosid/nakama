@@ -8,18 +8,17 @@ import {
   ProjectPicker,
   RunsOnPicker,
 } from "@/components/CodeModeComposerMenus";
+import { ModelPicker, useModelOptions } from "@/components/CodeModeModelPicker";
+import { useCodeProjects } from "@/components/CodeModeSidebar";
+import { buildChatPath } from "@/lib/chat-history";
+import { client, formatError } from "@/lib/client";
 import {
   codingAgentChoice,
   effortFor,
   isCycleShortcut,
-  ModelPicker,
   nextOf,
-  useModelOptions,
-} from "@/components/CodeModeModelPicker";
-import { useCodeProjects } from "@/components/CodeModeSidebar";
-import { buildChatPath } from "@/lib/chat-history";
-import { client, formatError } from "@/lib/client";
-import { queueCodeTask } from "@/lib/code-mode";
+  queueCodeTask,
+} from "@/lib/code-mode";
 import { queryKeys } from "@/lib/query-keys";
 
 /**
