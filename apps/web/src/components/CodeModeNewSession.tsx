@@ -56,7 +56,7 @@ export function CodeModeNewSession() {
   const effort = effortFor(shownOption, pickedEffort ?? profileEffort);
 
   // Cmd+Shift+M (Ctrl+Shift+M off a Mac) cycles the models, and
-  // Cmd+Shift+/ cycles the effort of the one shown.
+  // Cmd+Shift+E cycles the effort of the one shown.
   useEffect(() => {
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       if (isCycleShortcut(event, "KeyM") && modelOptions.length > 1) {
@@ -67,7 +67,7 @@ export function CodeModeNewSession() {
             shownModel
           ) ?? null
         );
-      } else if (isCycleShortcut(event, "Slash") && shownOption?.efforts) {
+      } else if (isCycleShortcut(event, "KeyE") && shownOption?.efforts) {
         event.preventDefault();
         setPickedEffort(
           nextOf(

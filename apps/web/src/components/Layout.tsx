@@ -21,6 +21,7 @@ import { CodeModeNewSession } from "@/components/CodeModeNewSession";
 import { CodeModeSettings } from "@/components/CodeModeSettings";
 import {
   CodeModeSidebar,
+  ModeSwitch,
   useLeaveChatOnModeChange,
 } from "@/components/CodeModeSidebar";
 import {
@@ -39,7 +40,11 @@ import { useOrgPlugins } from "@/hooks/use-plugins";
 import { useChatSessionSummary } from "@/hooks/use-resource-mutations";
 import { useSidebarCollapsed } from "@/hooks/use-sidebar-collapsed";
 import { useOrgFromNotification, usePushPresence } from "@/hooks/use-web-push";
-import { useAppMode, useModeShortcut } from "@/lib/code-mode";
+import {
+  isCodeModeAvailable,
+  useAppMode,
+  useModeShortcut,
+} from "@/lib/code-mode";
 import {
   enabledPluginNavEntries,
   findNavItem,
@@ -177,7 +182,8 @@ function codeModePage(
  * The desktop app's window title bar. CSS shows it only under
  * `html[data-desktop]`, which the Electron preload sets.
  */
-function DesktopTitleBar() {
+/** The desktop window title bar. */
+export function DesktopTitleBar() {
   const navigate = useNavigate();
   const mac = navigator.userAgent.includes("Mac");
   const shortcut = mac ? "⌘K" : "Ctrl K";
@@ -222,6 +228,8 @@ function DesktopTitleBar() {
       >
         <ArrowRight01Icon aria-hidden="true" className="size-4" />
       </Button>
+      {/* The collapsed sidebar hides in full, so its mode switch moves here. */}
+      {collapsed && isCodeModeAvailable() ? <ModeSwitch /> : null}
       <button
         className="desktop-title-bar-search"
         // CommandPalette owns its open state and listens for this shortcut.

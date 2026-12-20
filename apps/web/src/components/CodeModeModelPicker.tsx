@@ -310,7 +310,7 @@ export function ModelPicker({
                 <div className="flex h-8 items-center justify-between gap-2 px-2 font-medium text-muted-foreground text-xs">
                   Effort
                   {efforts.length > 1 ? (
-                    <CycleHint keyLabel="/" label="Cycle effort" />
+                    <CycleHint keyLabel="E" label="Cycle effort" />
                   ) : null}
                 </div>
                 {efforts.map((option) => (

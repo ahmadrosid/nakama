@@ -362,6 +362,14 @@ export const ADD_PROJECT_CHOICES = [
 
 /** Cmd+Shift on a Mac, Ctrl+Shift elsewhere, plus `key`. */
 export function isCycleShortcut(event: globalThis.KeyboardEvent, code: string) {
+  // A key in a dialog, or one a dialog takes, is not for the page behind it.
+  if (
+    event.defaultPrevented ||
+    document.querySelector('[role="dialog"], [role="alertdialog"]')
+  ) {
+    return false;
+  }
+
   const mod = isMacPlatform() ? event.metaKey : event.ctrlKey;
 
   return mod && event.shiftKey && !event.altKey && event.code === code;

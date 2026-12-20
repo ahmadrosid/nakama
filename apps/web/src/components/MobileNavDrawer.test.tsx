@@ -5,7 +5,8 @@ import { act, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { AppSidebar } from "@/components/AppSidebar";
-import { CodeModeSidebar, ModeSwitch } from "@/components/CodeModeSidebar";
+import { CodeModeSidebar } from "@/components/CodeModeSidebar";
+import { DesktopTitleBar } from "@/components/Layout";
 import { MobileNavDrawer } from "@/components/MobileNavDrawer";
 import { AppContext } from "@/context/app-context-shared";
 import {
@@ -199,7 +200,7 @@ test("a collapsed desktop sidebar hides in full in both modes", async () => {
   await renderApp(
     "/chat",
     <>
-      <ModeSwitch />
+      <DesktopTitleBar />
       <DesktopSidebar />
     </>
   );
@@ -210,7 +211,9 @@ test("a collapsed desktop sidebar hides in full in both modes", async () => {
   await click(await waitFor(() => button("Agent mode")));
   expect(agentSidebar()).toBeNull();
   // The desktop title bar holds the toggle, so the sidebar has none.
-  expect(button("Expand sidebar")).toBeNull();
+  expect(
+    document.querySelectorAll('[aria-label="Expand sidebar"]')
+  ).toHaveLength(1);
 
   await click(await waitFor(() => button("Code mode")));
   expect(codeSidebar()).toBeNull();
