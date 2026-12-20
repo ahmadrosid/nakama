@@ -4,12 +4,18 @@ import {
   ArrowDown01Icon,
   ArrowRight01Icon,
   SecurityCheckIcon,
+  UnavailableIcon,
 } from "hugeicons-react";
 import { type ReactNode, useState } from "react";
 import { Link } from "react-router-dom";
 import { ProviderSettingsCard } from "@/components/settings/ProviderSettingsCard";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { client } from "@/lib/client";
+import {
+  CODE_BACKGROUNDS,
+  type CodeBackgroundId,
+  useCodeBackground,
+} from "@/lib/code-mode";
 import { PAGE_PATHS } from "@/lib/navigation";
 import { queryKeys } from "@/lib/query-keys";
 
@@ -110,6 +116,98 @@ function GithubCliStatus() {
   );
 }
 
+function BackgroundOption({
+  checked,
+  children,
+  id,
+  label,
+  onPick,
+}: {
+  checked: boolean;
+  children: ReactNode;
+  id: CodeBackgroundId;
+  label: string;
+  onPick: (id: CodeBackgroundId) => void;
+}) {
+  return (
+    <label className="flex min-w-0 cursor-pointer flex-col gap-1.5">
+      <input
+        checked={checked}
+        className="peer sr-only"
+        name="code-background"
+        onChange={() => onPick(id)}
+        type="radio"
+        value={id}
+      />
+      <span
+        className={`flex h-20 w-full items-center justify-center overflow-hidden rounded-md border bg-background peer-focus-visible:ring-2 peer-focus-visible:ring-ring ${checked ? "border-foreground ring-1 ring-foreground" : "border-border hover:border-muted-foreground"}`}
+      >
+        {children}
+      </span>
+      <span
+        className={`text-xs ${checked ? "font-medium text-foreground" : "text-muted-foreground"}`}
+      >
+        {label}
+      </span>
+    </label>
+  );
+}
+
+function BackgroundSettings() {
+  const { id, opacity, setBackground, setOpacity } = useCodeBackground();
+
+  return (
+    <SettingsGroup title="Background">
+      <fieldset className="grid grid-cols-4 gap-2.5 p-3">
+        <legend className="sr-only">Background</legend>
+        <BackgroundOption
+          checked={id === "none"}
+          id="none"
+          label="None"
+          onPick={setBackground}
+        >
+          <UnavailableIcon
+            aria-hidden
+            className="size-6 text-muted-foreground"
+          />
+        </BackgroundOption>
+        {CODE_BACKGROUNDS.map((background) => (
+          <BackgroundOption
+            checked={id === background.id}
+            id={background.id}
+            key={background.id}
+            label={background.label}
+            onPick={setBackground}
+          >
+            <img
+              alt=""
+              className="size-full object-cover object-bottom"
+              src={background.src}
+            />
+          </BackgroundOption>
+        ))}
+      </fieldset>
+      <SettingRow label="Opacity">
+        <div className="flex items-center gap-3">
+          <input
+            aria-label="Opacity"
+            className="w-40 accent-foreground disabled:opacity-50"
+            disabled={id === "none"}
+            max={100}
+            min={0}
+            onChange={(event) => setOpacity(Number(event.target.value))}
+            type="range"
+            value={opacity}
+          />
+          <span className="w-9 text-right text-[13px] text-muted-foreground tabular-nums">
+            {opacity}%
+          </span>
+        </div>
+      </SettingRow>
+    </SettingsGroup>
+  );
+}
+
 /**
  * Code mode settings. Sessions are not built yet, so the rows that only they
  * would read stay disabled, like the sidebar's New session.
@@ -189,6 +287,8 @@ export function CodeModeSettings() {
           <ThemeToggle compact />
         </SettingRow>
       </SettingsGroup>
+
+      <BackgroundSettings />
     </div>
   );
 }

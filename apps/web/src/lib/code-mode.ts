@@ -132,6 +132,96 @@ export function selectCodeProject(path: string) {
   notify();
 }
 
+/** Art for the back of the Code mode new session screen, from `public/`. */
+export const CODE_BACKGROUNDS = [
+  { id: "rooftop", label: "Rooftop", src: "/code-backgrounds/rooftop.webp" },
+  { id: "hilltop", label: "Hilltop", src: "/code-backgrounds/hilltop.webp" },
+  { id: "planet", label: "Planet", src: "/code-backgrounds/planet.webp" },
+] as const;
+
+export type CodeBackgroundId = "none" | (typeof CODE_BACKGROUNDS)[number]["id"];
+
+const CODE_BACKGROUND_KEY = "nakama-code-background";
+
+const CODE_BACKGROUND_OPACITY_KEY = "nakama-code-background-opacity";
+
+const DEFAULT_CODE_BACKGROUND: CodeBackgroundId = "rooftop";
+
+const DEFAULT_CODE_BACKGROUND_OPACITY = 70;
+
+// Keep the picks for this visit when storage is unavailable.
+let chosenBackground: CodeBackgroundId | null = null;
+
+let chosenBackgroundOpacity: number | null = null;
+
+function isCodeBackgroundId(value: string | null): value is CodeBackgroundId {
+  return (
+    value === "none" ||
+    CODE_BACKGROUNDS.some((background) => background.id === value)
+  );
+}
+
+function readCodeBackground(): CodeBackgroundId {
+  if (chosenBackground) {
+    return chosenBackground;
+  }
+
+  try {
+    const stored = localStorage.getItem(CODE_BACKGROUND_KEY);
+
+    // A value from an older build that names art now gone gets the default.
+    return isCodeBackgroundId(stored) ? stored : DEFAULT_CODE_BACKGROUND;
+  } catch {
+    return DEFAULT_CODE_BACKGROUND;
+  }
+}
+
+function clampOpacity(value: number) {
+  return Math.min(100, Math.max(0, Math.round(value)));
+}
+
+function readCodeBackgroundOpacity(): number {
+  if (chosenBackgroundOpacity !== null) {
+    return chosenBackgroundOpacity;
+  }
+
+  try {
+    const stored = localStorage.getItem(CODE_BACKGROUND_OPACITY_KEY);
+    const value = stored === null ? Number.NaN : Number(stored);
+
+    return Number.isFinite(value)
+      ? clampOpacity(value)
+      : DEFAULT_CODE_BACKGROUND_OPACITY;
+  } catch {
+    return DEFAULT_CODE_BACKGROUND_OPACITY;
+  }
+}
+
+function setCodeBackground(id: CodeBackgroundId) {
+  chosenBackground = id;
+
+  try {
+    localStorage.setItem(CODE_BACKGROUND_KEY, id);
+  } catch {
+    // Private mode or a full quota: `chosenBackground` keeps it for this visit.
+  }
+
+  notify();
+}
+
+function setCodeBackgroundOpacity(value: number) {
+  const opacity = clampOpacity(value);
+  chosenBackgroundOpacity = opacity;
+
+  try {
+    localStorage.setItem(CODE_BACKGROUND_OPACITY_KEY, String(opacity));
+  } catch {
+    // Private mode or a full quota: `chosenBackgroundOpacity` keeps it.
+  }
+
+  notify();
+}
+
 export function isMacPlatform(): boolean {
   return navigator.userAgent.includes("Mac");
 }
@@ -266,6 +356,20 @@ export function useCodeModePage() {
 /** The path of the project picked last. It can name a project that is gone. */
 export function useSelectedCodeProject() {
   return useSyncExternalStore(subscribe, readCodeProject);
+}
+
+/** The new session background and its opacity, 0 to 100. */
+export function useCodeBackground() {
+  const id = useSyncExternalStore(subscribe, readCodeBackground);
+  const opacity = useSyncExternalStore(subscribe, readCodeBackgroundOpacity);
+
+  return {
+    background: CODE_BACKGROUNDS.find((background) => background.id === id),
+    id,
+    opacity,
+    setBackground: setCodeBackground,
+    setOpacity: setCodeBackgroundOpacity,
+  };
 }
 
 // A new code chat's first task, by session id, until the chat page sends it
