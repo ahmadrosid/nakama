@@ -962,28 +962,37 @@ function ToolStepList({
   });
 }
 
-function fileGroupVerb(tool: string | undefined, isRunning: boolean) {
-  if (tool === "write_file") {
-    return isRunning ? "Writing" : "Wrote";
+function fileGroupLabel(
+  tool: string | undefined,
+  count: number,
+  isRunning: boolean
+) {
+  switch (tool) {
+    case "write_file":
+      return `${isRunning ? "Writing" : "Wrote"} ${count} files`;
+    case "edit_file":
+      return `${isRunning ? "Editing" : "Edited"} ${count} files`;
+    case "web_fetch":
+      return `${isRunning ? "Fetching" : "Fetched"} ${count} pages`;
+    case "web_search":
+      return `${isRunning ? "Searching" : "Searched"} the web ${count} times`;
+    case "search_files":
+    case "ripgrep":
+      return `${isRunning ? "Searching" : "Searched"} files ${count} times`;
+    case "knowledge_base_search":
+      return `${isRunning ? "Searching" : "Searched"} knowledge base ${count} times`;
+    default:
+      return `${isRunning ? "Reading" : "Read"} ${count} files`;
   }
-
-  if (tool === "edit_file") {
-    return isRunning ? "Editing" : "Edited";
-  }
-
-  if (tool === "web_fetch") {
-    return isRunning ? "Fetching" : "Fetched";
-  }
-
-  return isRunning ? "Reading" : "Read";
 }
 
 function FileGroupRow({ tools }: { tools: ChatListItem[] }) {
   const [open, setOpen] = useState(false);
   const tool = tools[0]?.tool;
 
-  const verb = fileGroupVerb(
+  const label = fileGroupLabel(
     tool,
+    tools.length,
     tools.some((item) => item.toolStatus === "running")
   );
 
@@ -994,7 +1003,7 @@ function FileGroupRow({ tools }: { tools: ChatListItem[] }) {
     <div>
       <CollapsibleTrigger
         className="pl-0"
-        label={`${verb} ${tools.length} ${tool === "web_fetch" ? "pages" : "files"}${failed ? `, ${failed} failed` : ""}`}
+        label={`${label}${failed ? `, ${failed} failed` : ""}`}
         labelClassName={failed ? "text-red-600 dark:text-red-400" : undefined}
         onToggle={() => setOpen((current) => !current)}
         open={open}
@@ -1003,7 +1012,7 @@ function FileGroupRow({ tools }: { tools: ChatListItem[] }) {
       {open ? (
         <div className="mt-2 ml-[7px] flex flex-col gap-2 border-border border-l pl-5">
           {tools.map((item) =>
-            item.tool === "web_fetch" ? (
+            isDedicatedTool(item) ? (
               <ToolRow key={item.id} message={item} />
             ) : (
               <ToolTimelineItem key={item.id} message={item} nested />

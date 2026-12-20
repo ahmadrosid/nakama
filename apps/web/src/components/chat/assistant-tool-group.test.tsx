@@ -198,6 +198,60 @@ test("a running sub_agent with a chat can be stopped from the Agents panel", asy
   }
 });
 
+test("searches of one tool in a row collapse into one row", async () => {
+  const container = document.createElement("div");
+  const root = createRoot(container);
+
+  const search = (tool: string, id: string, query: string) => ({
+    content: "",
+    id,
+    role: "tool" as const,
+    tool,
+    toolInput: { query },
+    toolResult: { output: "ok" },
+    toolStatus: "done" as const,
+  });
+
+  try {
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={new QueryClient()}>
+          <MemoryRouter>
+            <AssistantTurnSegmentView
+              segment={{
+                active: true,
+                kind: "work",
+                tools: [
+                  search("web_search", "s1", "citilink check-in"),
+                  search("web_search", "s2", "citilink baggage"),
+                  search("search_files", "f1", "TODO"),
+                  search("search_files", "f2", "FIXME"),
+                  search("ripgrep", "g1", "useState"),
+                  search("ripgrep", "g2", "useEffect"),
+                  search("knowledge_base_search", "k1", "refund policy"),
+                  search("knowledge_base_search", "k2", "baggage policy"),
+                ],
+              }}
+            />
+          </MemoryRouter>
+        </QueryClientProvider>
+      )
+    );
+
+    const buttons = () => [...container.querySelectorAll("button")];
+
+    // The work header, then one row per run: web, files, ripgrep, knowledge base.
+    expect(buttons()).toHaveLength(5);
+
+    await act(async () => buttons().at(-1)?.click());
+
+    // The opened knowledge base group shows its two searches.
+    expect(buttons()).toHaveLength(7);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 test("fetches in a row collapse into one row that opens to the pages", async () => {
   const container = document.createElement("div");
   const root = createRoot(container);

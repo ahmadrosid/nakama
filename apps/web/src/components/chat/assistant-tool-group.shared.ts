@@ -91,12 +91,16 @@ export type ToolStep =
 
 const GROUPED_FILE_TOOLS = new Set([
   "edit_file",
+  "knowledge_base_search",
   "read_file",
+  "ripgrep",
+  "search_files",
   "web_fetch",
+  "web_search",
   "write_file",
 ]);
 
-/** Two or more reads, writes, edits or fetches in a row collapse into one step, and so do sub_agent calls. */
+/** Two or more file, fetch or search calls of one tool in a row collapse into one step, and so do sub_agent calls. */
 export function groupFileSteps(tools: ChatListItem[]): ToolStep[] {
   const steps: ToolStep[] = [];
 
