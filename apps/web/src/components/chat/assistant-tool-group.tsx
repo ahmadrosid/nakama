@@ -1011,7 +1011,7 @@ function FileGroupRow({ tools }: { tools: ChatListItem[] }) {
         tool={tool}
       />
       {open ? (
-        <div className="mt-2 ml-[7px] flex flex-col gap-2 border-border border-l pl-5">
+        <div className="relative z-10 mt-2 ml-[6.5px] flex flex-col gap-2 border-border border-l pl-5">
           {tools.map((item) => {
             if (shouldRenderWebSearchToolRow(item)) {
               return <WebSearchToolRow hideIcon key={item.id} message={item} />;
@@ -1407,7 +1407,7 @@ function ToolTimelineItem({
     <div>
       <div className="flex items-center gap-3">
         <CollapsibleTrigger
-          className="pl-0"
+          className={cn("pl-0", nested && "leading-5")}
           command={command}
           disabled={!hasDetails}
           hideIcon={nested}

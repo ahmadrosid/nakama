@@ -8,7 +8,6 @@
   --ease: cubic-bezier(0.32, 0.72, 0, 1);
   display: flex;
   flex-direction: column;
-  gap: 4px;
   font-size: 0.875rem;
   line-height: 1.25rem;
   color: var(--c-muted);
@@ -78,7 +77,6 @@
 
 .wsLabel {
   display: flex;
-  flex: 1;
   align-items: center;
   min-width: 0;
   white-space: nowrap;
@@ -117,7 +115,6 @@
   flex: none;
   width: 14px;
   height: 14px;
-  margin-left: auto;
   color: var(--c-subtle);
   transition:
     transform 0.2s var(--ease),
@@ -162,7 +159,7 @@
   flex-direction: column;
   gap: 6px;
   min-width: 0;
-  padding: 4px 0 2px;
+  padding: 8px 0 2px;
   margin: 0;
   list-style: none;
 }
