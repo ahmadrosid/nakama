@@ -195,6 +195,26 @@ async function run() {
     ""
   );
 
+  const fullScreen = () =>
+    window.webContents.executeJavaScript(
+      "document.documentElement.hasAttribute('data-full-screen')"
+    );
+
+  const waitForFullScreen = async (expected) => {
+    const deadline = Date.now() + 2000;
+
+    while ((await fullScreen()) !== expected && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+
+    assert.equal(await fullScreen(), expected);
+  };
+
+  window.emit("enter-full-screen");
+  await waitForFullScreen(true);
+  window.emit("leave-full-screen");
+  await waitForFullScreen(false);
+
   const cloudSignIn = new Promise((resolve) =>
     window.webContents.ipc.once("nakama:cloud-sign-in", resolve)
   );

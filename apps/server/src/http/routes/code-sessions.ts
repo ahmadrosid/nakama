@@ -16,6 +16,7 @@ import {
   MAX_SESSION_SEARCH_LENGTH,
   NakamaApiError,
 } from "@nakama/core";
+import { THINKING_EFFORTS } from "@nakama/core/thinking-effort";
 import { getToolExecutionEnv } from "../../lib/ensure-process-path";
 import { OrgUsageQuotaService } from "../../services/org-usage-quota-service";
 import { isDesktopCodeMode } from "../../tools/bash";
@@ -49,9 +50,14 @@ const createCodeSessionSchema = z
     model: z.string().trim().min(1).optional(),
     planMode: z.boolean().optional(),
     projectPath: z.string().min(1),
+    thinkingEffort: z.enum(THINKING_EFFORTS).optional(),
   })
   .refine((body) => !(body.codingAgent && body.model), {
     message: "Pick a model or a coding agent, not both.",
+  })
+  // A coding agent sets its own effort.
+  .refine((body) => !(body.codingAgent && body.thinkingEffort), {
+    message: "A coding agent chat takes no thinking effort.",
   });
 
 // The service clamps the size; out-of-range numbers are not an error.
@@ -198,6 +204,7 @@ export function registerCodeSessionRoutes(
         isPlatformAdmin: auth.isPlatformAdmin,
         model: body.model,
         orgRole: auth.orgRole,
+        thinkingEffort: body.thinkingEffort,
       }
     );
 

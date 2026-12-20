@@ -36,6 +36,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   Add01Icon,
   Alert02Icon,
+  ArrowDown01Icon,
   ArrowExpand01Icon,
   ArrowRight01Icon,
   ArrowShrink02Icon,
@@ -203,6 +204,11 @@ interface ChatComposerFullProps extends ChatComposerBaseProps {
   /** Shows the Plan toggle. Code chats only. */
   onPlanModeChange?: (on: boolean) => void;
   onThinkingEffortChange?: (effort: string) => void;
+  /**
+   * Puts Plan and the model picker in a bar under the box, as Code mode's new
+   * session does. The box keeps the + and send buttons.
+   */
+  optionsBelow?: boolean;
   planMode?: boolean;
   primarySupportsVision?: boolean;
   profileId?: string | null;
@@ -427,6 +433,11 @@ function ChatComposerBarePrompt({
           )}
         </PromptInputFooter>
       </PromptInput>
+      <ChatComposerOptionsBar
+        busy={busy}
+        disabled={disabled}
+        props={fullProps}
+      />
     </>
   );
 }
@@ -1429,12 +1440,15 @@ function resolveModelPickerState(props: ChatComposerFullProps) {
       ? props.thinkingEffort
       : null;
 
-  const effortLabel = effort
-    ? shortEffortLabel(
-        effort,
-        effortOptions.find((option) => option.value === effort)?.label ?? effort
-      )
+  const fullEffortLabel = effort
+    ? (effortOptions.find((option) => option.value === effort)?.label ?? effort)
     : null;
+
+  // Under the box there is room for the full name, as on the new session screen.
+  const effortLabel =
+    effort && fullEffortLabel && !props.optionsBelow
+      ? shortEffortLabel(effort, fullEffortLabel)
+      : fullEffortLabel;
 
   const baseModelLabel = props.currentModelSelection
     ? (props.renderModelLabel(props.currentModelSelection) ?? "Model")
@@ -1472,8 +1486,37 @@ function resolveModelPickerState(props: ChatComposerFullProps) {
       ),
     effortLabel,
     modelLabel,
+    // Under the box the picker sits at the right edge.
+    popoverAlign: props.optionsBelow ? ("end" as const) : ("start" as const),
     triggerLabel: effortLabel ? `${modelLabel} · ${effortLabel}` : modelLabel,
   };
+}
+
+function ModelPickerTriggerLabel({
+  below,
+  effortLabel,
+  modelLabel,
+}: {
+  below: boolean;
+  effortLabel: string | null;
+  modelLabel: string;
+}) {
+  return (
+    <>
+      <span className="min-w-0 truncate font-medium text-foreground">
+        {modelLabel}
+      </span>
+      {effortLabel ? (
+        <span className="shrink-0 text-muted-foreground">{effortLabel}</span>
+      ) : null}
+      {below ? (
+        <ArrowDown01Icon
+          aria-hidden
+          className="size-3.5 shrink-0 text-muted-foreground"
+        />
+      ) : null}
+    </>
+  );
 }
 
 function ChatModelEffortMenu({
@@ -1583,6 +1626,7 @@ function ChatModelPicker({
     hasModels,
     modelLabel,
     showProfileModel,
+    popoverAlign,
     triggerLabel,
   } = resolveModelPickerState(props);
 
@@ -1671,23 +1715,21 @@ function ChatModelPicker({
       >
         <PopoverTrigger
           aria-label="Select model and effort"
-          className="flex h-7 max-w-full items-center gap-1.5 overflow-hidden rounded-full px-2 text-[13px] leading-none transition-[background-color,opacity] hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 aria-expanded:bg-muted"
+          className="flex h-7 max-w-full items-center gap-1.5 overflow-hidden rounded-full px-2 text-[13px] leading-none transition-[background-color,opacity] hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 aria-expanded:bg-muted data-below:rounded-md"
+          data-below={props.optionsBelow || undefined}
           disabled={disabled || !(hasModels || effort)}
           ref={props.modelPickerTriggerRef}
           title={triggerLabel}
           type="button"
         >
-          <span className="min-w-0 truncate font-medium text-foreground">
-            {modelLabel}
-          </span>
-          {effortLabel ? (
-            <span className="shrink-0 text-muted-foreground">
-              {effortLabel}
-            </span>
-          ) : null}
+          <ModelPickerTriggerLabel
+            below={props.optionsBelow === true}
+            effortLabel={effortLabel}
+            modelLabel={modelLabel}
+          />
         </PopoverTrigger>
         <PopoverContent
-          align="start"
+          align={popoverAlign}
           className="w-75 min-w-0 max-w-[92vw] overflow-hidden p-0"
         >
           <Command
@@ -1861,28 +1903,15 @@ function ChatComposerFullFooter({
   return (
     <>
       <div
-        aria-label="Composer options"
+        aria-label={props.optionsBelow ? "Attachments" : "Composer options"}
         className={composerToolbarClass}
         role="toolbar"
       >
         <ChatAttachmentButton disabled={disabled} />
 
-        {props.providerConfigured ? (
-          <ChatModelPicker busy={busy} disabled={disabled} props={props} />
-        ) : (
-          <span className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-amber-500/10 px-3 font-medium text-amber-800 text-sm dark:text-amber-200">
-            <WifiOff01Icon aria-hidden className="size-3.5 shrink-0" />
-            Offline
-          </span>
+        {props.optionsBelow ? null : (
+          <ChatComposerOptions busy={busy} disabled={disabled} props={props} />
         )}
-
-        {props.onPlanModeChange ? (
-          <ChatPlanModeToggle
-            disabled={disabled || busy}
-            on={Boolean(props.planMode)}
-            onChange={props.onPlanModeChange}
-          />
-        ) : null}
       </div>
 
       <div
@@ -1912,6 +1941,72 @@ function ChatComposerFullFooter({
           />
         )}
       </div>
+    </>
+  );
+}
+
+/** The bar under the box, for `optionsBelow`. */
+function ChatComposerOptionsBar({
+  busy,
+  disabled,
+  props,
+}: {
+  busy: boolean;
+  disabled: boolean;
+  props?: ChatComposerFullProps;
+}) {
+  if (!props?.optionsBelow) {
+    return null;
+  }
+
+  return (
+    <div
+      aria-label="Composer options"
+      className="flex min-w-0 items-center gap-1 px-1 pt-1.5"
+      role="toolbar"
+    >
+      <ChatComposerOptions busy={busy} disabled={disabled} props={props} />
+    </div>
+  );
+}
+
+/** The model picker and Plan: in the box, or with `optionsBelow` in the bar under it. */
+function ChatComposerOptions({
+  busy,
+  disabled,
+  props,
+}: {
+  busy: boolean;
+  disabled: boolean;
+  props: ChatComposerFullProps;
+}) {
+  const plan = props.onPlanModeChange ? (
+    <ChatPlanModeToggle
+      disabled={disabled || busy}
+      on={Boolean(props.planMode)}
+      onChange={props.onPlanModeChange}
+    />
+  ) : null;
+
+  const model = props.providerConfigured ? (
+    <ChatModelPicker busy={busy} disabled={disabled} props={props} />
+  ) : (
+    <span className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-amber-500/10 px-3 font-medium text-amber-800 text-sm dark:text-amber-200">
+      <WifiOff01Icon aria-hidden className="size-3.5 shrink-0" />
+      Offline
+    </span>
+  );
+
+  // Under the box the model sits at the right, as on the new session screen.
+  return props.optionsBelow ? (
+    <>
+      {plan}
+      <div className="ml-auto flex min-w-0 justify-end">{model}</div>
+    </>
+  ) : (
+    <>
+      {model}
+      {plan}
     </>
   );
 }

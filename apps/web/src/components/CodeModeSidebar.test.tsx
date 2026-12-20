@@ -307,6 +307,53 @@ test("removing the open chat's project leaves the chat", async () => {
   await waitFor(() => path() === "/chat");
 });
 
+test("a collapsed sidebar hides in full", async () => {
+  // With storage the toggle saves there, so no in-memory state leaks into
+  // later test files.
+  const saved = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: window.localStorage,
+    writable: true,
+  });
+  localStorage.clear();
+
+  cleanups.push(async () => {
+    localStorage.clear();
+
+    if (saved) {
+      Object.defineProperty(globalThis, "localStorage", saved);
+    } else {
+      Reflect.deleteProperty(globalThis, "localStorage");
+    }
+  });
+
+  await renderAt("/chat");
+
+  const sidebar = () =>
+    document.querySelector('aside[aria-label="Code navigation"]');
+
+  const toggle = () =>
+    act(() => {
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          cancelable: true,
+          key: "b",
+          metaKey: true,
+        })
+      );
+    });
+
+  await waitFor(sidebar);
+  toggle();
+  expect(sidebar()).toBeNull();
+  expect(document.body.textContent).not.toContain("nakama");
+
+  toggle();
+  expect(sidebar()).not.toBeNull();
+});
+
 function ModeShell() {
   const { pathname, search } = useLocation();
 

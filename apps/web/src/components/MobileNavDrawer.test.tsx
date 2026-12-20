@@ -6,6 +6,7 @@ import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { AppSidebar } from "@/components/AppSidebar";
 import { CodeModeSidebar } from "@/components/CodeModeSidebar";
+import { DesktopTitleBar } from "@/components/Layout";
 import { MobileNavDrawer } from "@/components/MobileNavDrawer";
 import { AppContext } from "@/context/app-context-shared";
 import {
@@ -69,13 +70,13 @@ function replaceGlobal(
 }
 
 /** The desktop app, which starts in code mode, with its sidebar collapsed. */
-async function renderApp(path: string, ui: ReactElement) {
+async function renderApp(path: string, ui: ReactElement, desktop = true) {
   process.env.VITE_CODE_MODE = "1";
 
   const restores = [
     replaceGlobal("navigator", {
       ...navigator,
-      userAgent: "Mozilla/5.0 Electron/45.0.0",
+      userAgent: desktop ? "Mozilla/5.0 Electron/45.0.0" : "Mozilla/5.0",
     }),
     replaceGlobal("localStorage", {
       getItem: (key: string) => (key === SIDEBAR_COLLAPSED_KEY ? "true" : null),
@@ -195,14 +196,32 @@ function DesktopSidebar() {
   return useAppMode().mode === "code" ? <CodeModeSidebar /> : <AppSidebar />;
 }
 
-test("the collapsed desktop sidebar can still switch the mode", async () => {
-  await renderApp("/chat", <DesktopSidebar />);
-  expect(button("Expand sidebar")).not.toBeNull();
+test("a collapsed desktop sidebar hides in full in both modes", async () => {
+  await renderApp(
+    "/chat",
+    <>
+      <DesktopTitleBar />
+      <DesktopSidebar />
+    </>
+  );
+
+  await waitFor(() => button("Agent mode"));
+  expect(codeSidebar()).toBeNull();
 
   await click(await waitFor(() => button("Agent mode")));
-  expect(agentSidebar()).not.toBeNull();
-  expect(button("Expand sidebar")).not.toBeNull();
+  expect(agentSidebar()).toBeNull();
+  // The desktop title bar holds the toggle, so the sidebar has none.
+  expect(
+    document.querySelectorAll('[aria-label="Expand sidebar"]')
+  ).toHaveLength(1);
 
   await click(await waitFor(() => button("Code mode")));
-  expect(codeSidebar()).not.toBeNull();
+  expect(codeSidebar()).toBeNull();
+});
+
+test("on the web, with no title bar, the collapsed agent sidebar keeps its strip and toggle", async () => {
+  await renderApp("/chat", <AppSidebar />, false);
+
+  expect(agentSidebar()).not.toBeNull();
+  expect(button("Expand sidebar")).not.toBeNull();
 });

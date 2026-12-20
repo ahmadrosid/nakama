@@ -232,6 +232,7 @@ export function ChatPageContent({
           void sendMessage(text, files);
         }}
         onThinkingEffortChange={handleThinkingEffortChange}
+        optionsBelow={sessionChannel === "code"}
         {...planComposerProps({
           channel: sessionChannel,
           readOnly: readOnlySession || !session || !canPlan,
