@@ -56,6 +56,7 @@ import {
   groupFileSteps,
   type LocalFileCitation,
   toolGroupElapsedSeconds,
+  toolGroupKey,
 } from "@/components/chat/assistant-tool-group.shared";
 import { SubAgentQuietLine } from "@/components/chat/sub-agent-panel";
 import {
@@ -991,7 +992,7 @@ function FileGroupRow({ tools }: { tools: ChatListItem[] }) {
   const tool = tools[0]?.tool;
 
   const label = fileGroupLabel(
-    tool,
+    toolGroupKey(tool) ?? tool,
     tools.length,
     tools.some((item) => item.toolStatus === "running")
   );

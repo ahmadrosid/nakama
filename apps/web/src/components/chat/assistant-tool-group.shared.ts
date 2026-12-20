@@ -1,4 +1,6 @@
 import type { ChatListItem } from "@/lib/chat-history";
+import { isWebFetchTool } from "@/lib/chat-stream-web-fetch";
+import { isWebSearchTool } from "@/lib/chat-stream-web-search";
 
 export interface LocalFileCitation {
   href: string;
@@ -100,13 +102,26 @@ const GROUPED_FILE_TOOLS = new Set([
   "write_file",
 ]);
 
-/** Two or more file, fetch or search calls of one tool in a row collapse into one step, and so do sub_agent calls. */
+/** The key calls share to group together; Exa MCP fetch and search tools group with the built-in ones. Null when the tool does not group. */
+export function toolGroupKey(tool: string | undefined): string | null {
+  if (isWebFetchTool(tool)) {
+    return "web_fetch";
+  }
+
+  if (isWebSearchTool(tool)) {
+    return "web_search";
+  }
+
+  return tool && GROUPED_FILE_TOOLS.has(tool) ? tool : null;
+}
+
+/** Two or more file, fetch or search calls of one kind in a row collapse into one step, and so do sub_agent calls. */
 export function groupFileSteps(tools: ChatListItem[]): ToolStep[] {
   const steps: ToolStep[] = [];
 
   for (const tool of tools) {
     const previous = steps.at(-1);
-    const groupable = GROUPED_FILE_TOOLS.has(tool.tool ?? "");
+    const key = toolGroupKey(tool.tool);
 
     // sub_agent calls in a row read as one line that opens the Agents panel.
     if (tool.tool === "sub_agent") {
@@ -119,15 +134,15 @@ export function groupFileSteps(tools: ChatListItem[]): ToolStep[] {
       continue;
     }
 
-    if (groupable && previous?.kind === "files") {
-      if (previous.tools[0]?.tool === tool.tool) {
+    if (key && previous?.kind === "files") {
+      if (toolGroupKey(previous.tools[0]?.tool) === key) {
         previous.tools.push(tool);
         continue;
       }
     } else if (
-      groupable &&
+      key &&
       previous?.kind === "tool" &&
-      previous.tool.tool === tool.tool
+      toolGroupKey(previous.tool.tool) === key
     ) {
       steps[steps.length - 1] = {
         kind: "files",
