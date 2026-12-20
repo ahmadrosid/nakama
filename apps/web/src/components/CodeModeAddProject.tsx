@@ -33,7 +33,6 @@ import { toast } from "@nakama/ui/toast";
 import { cn } from "@nakama/ui/utils";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import {
-  Add01Icon,
   Folder01Icon,
   FolderAddIcon,
   GithubIcon,
@@ -43,7 +42,7 @@ import {
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { formatSessionRelativeTime } from "@/lib/chat-history";
 import { client, formatError } from "@/lib/client";
-import { selectCodeProject } from "@/lib/code-mode";
+import { ADD_PROJECT_CHOICES, selectCodeProject } from "@/lib/code-mode";
 import { queryKeys } from "@/lib/query-keys";
 
 declare global {
@@ -63,13 +62,7 @@ declare global {
 
 type AddProjectDialogKind = "github" | "new";
 
-// GitHub clones into ~/code and local folder adds a folder as it is. Create
-// new repository only holds input yet.
-const ADD_PROJECT_CHOICES = [
-  { action: "new", icon: Add01Icon, label: "Create new repository" },
-  { action: "github", icon: GithubIcon, label: "Start from GitHub" },
-  { action: "folder", icon: Folder01Icon, label: "Start from local folder" },
-] as const;
+type AddProjectAction = (typeof ADD_PROJECT_CHOICES)[number]["action"];
 
 /** Makes a new project the current one and shows it in the rail. */
 function showAddedProject(queryClient: QueryClient, project: CodeProject) {
@@ -423,7 +416,11 @@ function AddProjectDialog({
   );
 }
 
-export function AddProjectButton() {
+/**
+ * The add-project choices, for the rail button and the new session's project
+ * picker. Render `dialog` outside a menu, so it stays open when the menu closes.
+ */
+export function useAddProject() {
   const [dialog, setDialog] = useState<AddProjectDialogKind | null>(null);
   const queryClient = useQueryClient();
   const picker = window.nakamaDesktop;
@@ -446,6 +443,19 @@ export function AddProjectButton() {
     }
   }
 
+  return {
+    canPickFolder: Boolean(picker),
+    choose: (action: AddProjectAction) =>
+      action === "folder" ? void addLocalFolder() : setDialog(action),
+    dialog: dialog ? (
+      <AddProjectDialog kind={dialog} onClose={() => setDialog(null)} />
+    ) : null,
+  };
+}
+
+export function AddProjectButton() {
+  const { canPickFolder, choose, dialog } = useAddProject();
+
   return (
     <>
       <DropdownMenu>
@@ -467,13 +477,9 @@ export function AddProjectButton() {
           {ADD_PROJECT_CHOICES.map((choice) => (
             <DropdownMenuItem
               className="h-8 gap-2.5 px-2"
-              disabled={choice.action === "folder" && !picker}
+              disabled={choice.action === "folder" && !canPickFolder}
               key={choice.label}
-              onClick={() =>
-                choice.action === "folder"
-                  ? void addLocalFolder()
-                  : setDialog(choice.action)
-              }
+              onClick={() => choose(choice.action)}
             >
               <choice.icon
                 aria-hidden
@@ -485,9 +491,7 @@ export function AddProjectButton() {
           ))}
         </DropdownMenuContent>
       </DropdownMenu>
-      {dialog ? (
-        <AddProjectDialog kind={dialog} onClose={() => setDialog(null)} />
-      ) : null}
+      {dialog}
     </>
   );
 }

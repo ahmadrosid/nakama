@@ -5,6 +5,7 @@ import {
   ArrowLeft01Icon,
   ArrowLeft02Icon,
   ArrowRight01Icon,
+  LayoutAlignLeftIcon,
   Search01Icon,
 } from "hugeicons-react";
 import { lazy, type ReactNode, Suspense, useMemo } from "react";
@@ -20,6 +21,7 @@ import { CodeModeNewSession } from "@/components/CodeModeNewSession";
 import { CodeModeSettings } from "@/components/CodeModeSettings";
 import {
   CodeModeSidebar,
+  ModeSwitch,
   useLeaveChatOnModeChange,
 } from "@/components/CodeModeSidebar";
 import {
@@ -36,8 +38,13 @@ import { useAppContext } from "@/context/use-app-context";
 import { useAgentGroupQuery } from "@/hooks/use-agent-groups";
 import { useOrgPlugins } from "@/hooks/use-plugins";
 import { useChatSessionSummary } from "@/hooks/use-resource-mutations";
+import { useSidebarCollapsed } from "@/hooks/use-sidebar-collapsed";
 import { useOrgFromNotification, usePushPresence } from "@/hooks/use-web-push";
-import { useAppMode, useModeShortcut } from "@/lib/code-mode";
+import {
+  isCodeModeAvailable,
+  useAppMode,
+  useModeShortcut,
+} from "@/lib/code-mode";
 import {
   enabledPluginNavEntries,
   findNavItem,
@@ -175,12 +182,32 @@ function codeModePage(
  * The desktop app's window title bar. CSS shows it only under
  * `html[data-desktop]`, which the Electron preload sets.
  */
-function DesktopTitleBar() {
+/** The desktop window title bar. */
+export function DesktopTitleBar() {
   const navigate = useNavigate();
-  const shortcut = navigator.userAgent.includes("Mac") ? "⌘K" : "Ctrl K";
+  const mac = navigator.userAgent.includes("Mac");
+  const shortcut = mac ? "⌘K" : "Ctrl K";
+  const { collapsed, toggle } = useSidebarCollapsed();
 
   return (
     <div className="desktop-title-bar">
+      {/* The sidebar toggle sits by the window controls, in both modes. */}
+      <Button
+        aria-expanded={!collapsed}
+        aria-keyshortcuts={mac ? "Meta+B" : "Control+B"}
+        aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+        className="text-muted-foreground hover:text-foreground"
+        onClick={toggle}
+        size="icon-sm"
+        title={`${collapsed ? "Expand" : "Collapse"} sidebar (${mac ? "⌘B" : "Ctrl+B"})`}
+        variant="ghost"
+      >
+        <LayoutAlignLeftIcon
+          aria-hidden="true"
+          className="size-4"
+          strokeWidth={1.75}
+        />
+      </Button>
       <Button
         aria-label="Back"
         className="text-muted-foreground hover:text-foreground"
@@ -201,6 +228,8 @@ function DesktopTitleBar() {
       >
         <ArrowRight01Icon aria-hidden="true" className="size-4" />
       </Button>
+      {/* The collapsed sidebar hides in full, so its mode switch moves here. */}
+      {collapsed && isCodeModeAvailable() ? <ModeSwitch /> : null}
       <button
         className="desktop-title-bar-search"
         // CommandPalette owns its open state and listens for this shortcut.
