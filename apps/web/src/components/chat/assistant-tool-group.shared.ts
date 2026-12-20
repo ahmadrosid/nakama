@@ -89,9 +89,14 @@ export type ToolStep =
   | { kind: "files"; tools: ChatListItem[] }
   | { kind: "agents"; tools: ChatListItem[] };
 
-const GROUPED_FILE_TOOLS = new Set(["edit_file", "read_file", "write_file"]);
+const GROUPED_FILE_TOOLS = new Set([
+  "edit_file",
+  "read_file",
+  "web_fetch",
+  "write_file",
+]);
 
-/** Two or more reads, writes or edits in a row collapse into one step, and so do sub_agent calls. */
+/** Two or more reads, writes, edits or fetches in a row collapse into one step, and so do sub_agent calls. */
 export function groupFileSteps(tools: ChatListItem[]): ToolStep[] {
   const steps: ToolStep[] = [];
 

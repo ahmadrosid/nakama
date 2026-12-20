@@ -971,6 +971,10 @@ function fileGroupVerb(tool: string | undefined, isRunning: boolean) {
     return isRunning ? "Editing" : "Edited";
   }
 
+  if (tool === "web_fetch") {
+    return isRunning ? "Fetching" : "Fetched";
+  }
+
   return isRunning ? "Reading" : "Read";
 }
 
@@ -990,7 +994,7 @@ function FileGroupRow({ tools }: { tools: ChatListItem[] }) {
     <div>
       <CollapsibleTrigger
         className="pl-0"
-        label={`${verb} ${tools.length} files${failed ? `, ${failed} failed` : ""}`}
+        label={`${verb} ${tools.length} ${tool === "web_fetch" ? "pages" : "files"}${failed ? `, ${failed} failed` : ""}`}
         labelClassName={failed ? "text-red-600 dark:text-red-400" : undefined}
         onToggle={() => setOpen((current) => !current)}
         open={open}
@@ -998,9 +1002,13 @@ function FileGroupRow({ tools }: { tools: ChatListItem[] }) {
       />
       {open ? (
         <div className="mt-2 ml-[7px] flex flex-col gap-2 border-border border-l pl-5">
-          {tools.map((item) => (
-            <ToolTimelineItem key={item.id} message={item} nested />
-          ))}
+          {tools.map((item) =>
+            item.tool === "web_fetch" ? (
+              <ToolRow key={item.id} message={item} />
+            ) : (
+              <ToolTimelineItem key={item.id} message={item} nested />
+            )
+          )}
         </div>
       ) : null}
     </div>

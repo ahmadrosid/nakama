@@ -198,6 +198,59 @@ test("a running sub_agent with a chat can be stopped from the Agents panel", asy
   }
 });
 
+test("fetches in a row collapse into one row that opens to the pages", async () => {
+  const container = document.createElement("div");
+  const root = createRoot(container);
+
+  const fetch = (id: string, url: string) => ({
+    content: "",
+    id,
+    role: "tool" as const,
+    tool: "web_fetch",
+    toolInput: { url },
+    toolResult: { output: "ok" },
+    toolStatus: "done" as const,
+  });
+
+  try {
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={new QueryClient()}>
+          <MemoryRouter>
+            <AssistantTurnSegmentView
+              segment={{
+                active: true,
+                kind: "work",
+                tools: [
+                  fetch("f1", "https://example.com/a"),
+                  fetch("f2", "https://example.org/b"),
+                  fetch("f3", "https://example.net/c"),
+                ],
+              }}
+            />
+          </MemoryRouter>
+        </QueryClientProvider>
+      )
+    );
+
+    const buttons = () =>
+      [...container.querySelectorAll("button")].map((b) => b.textContent);
+
+    expect(buttons()).toContain("Fetched 3 pages");
+    expect(container.textContent).not.toContain("example.org/b");
+
+    const group = [...container.querySelectorAll("button")].find(
+      (b) => b.textContent === "Fetched 3 pages"
+    );
+
+    await act(async () => group?.click());
+
+    expect(container.textContent).toContain("example.org/b");
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 test("reads, writes or edits in a row collapse into one row that opens to the file names", async () => {
   const container = document.createElement("div");
   const root = createRoot(container);
