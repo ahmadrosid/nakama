@@ -163,6 +163,16 @@ test("fetches in a row collapse into one row that opens to the pages", async () 
     await act(async () => group?.click());
 
     expect(container.textContent).toContain("example.org/b");
+
+    // Only the group row has an icon; a page row keeps just its chevron.
+    const pages = [
+      ...container.querySelectorAll('button[aria-label="Toggle results"]'),
+    ];
+
+    expect(pages).toHaveLength(3);
+    expect(pages.map((page) => page.querySelectorAll("svg").length)).toEqual([
+      1, 1, 1,
+    ]);
   } finally {
     await act(async () => root.unmount());
   }

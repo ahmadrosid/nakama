@@ -1012,13 +1012,17 @@ function FileGroupRow({ tools }: { tools: ChatListItem[] }) {
       />
       {open ? (
         <div className="mt-2 ml-[7px] flex flex-col gap-2 border-border border-l pl-5">
-          {tools.map((item) =>
-            isDedicatedTool(item) ? (
-              <ToolRow key={item.id} message={item} />
-            ) : (
-              <ToolTimelineItem key={item.id} message={item} nested />
-            )
-          )}
+          {tools.map((item) => {
+            if (shouldRenderWebSearchToolRow(item)) {
+              return <WebSearchToolRow hideIcon key={item.id} message={item} />;
+            }
+
+            if (shouldRenderWebFetchToolRow(item)) {
+              return <WebFetchToolRow hideIcon key={item.id} message={item} />;
+            }
+
+            return <ToolTimelineItem key={item.id} message={item} nested />;
+          })}
         </div>
       ) : null}
     </div>

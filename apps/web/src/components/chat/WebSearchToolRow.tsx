@@ -5,12 +5,19 @@ import {
   shouldRenderWebSearchToolRow,
 } from "@/lib/chat-stream-web-search";
 
-export function WebSearchToolRow({ message }: { message: ChatListItem }) {
+export function WebSearchToolRow({
+  hideIcon,
+  message,
+}: {
+  hideIcon?: boolean;
+  message: ChatListItem;
+}) {
   const state = buildWebSearchToolState(message);
 
   return (
     <WebSourceToolRow
       headerText={state.query ?? "the web"}
+      hideIcon={hideIcon}
       mode="search"
       sources={state.sources}
       status={state.status}
