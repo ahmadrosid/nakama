@@ -1266,7 +1266,9 @@ describe("file builtin tools", () => {
 
     const found = await runSearchFiles({ query: "project" }, cli);
     expect(found.root).toBe(tempDir);
-    expect(found.matches.map((match) => match.file)).toContain("src/app.ts");
+    expect(found.matches.map((match) => match.file)).toContain(
+      path.join("src", "app.ts")
+    );
 
     // No allowed folder, or a channel that is not the local CLI: the profile.
     const soulDir = getProfileSoulDir("org_test", "profile_test");
