@@ -10,13 +10,16 @@ import { Add01Icon, Folder01Icon, GithubIcon } from "hugeicons-react";
 import {
   useEffect,
   useEffectEvent,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
   CODING_AGENT_PROVIDER_PREFIX,
   decodeModelSelection,
 } from "@/lib/models";
+import { PAGE_PATHS } from "@/lib/navigation";
 
 type AppMode = "agent" | "code";
 
@@ -190,6 +193,34 @@ export function usePanelShortcut({
 
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [enabled]);
+}
+
+/**
+ * Cmd+, (Ctrl+, off a Mac) opens Settings. From any Settings page it goes back
+ * to the page open before Settings, or to chat when there was none.
+ */
+export function useSettingsShortcut() {
+  const navigate = useNavigate();
+  const { pathname, search } = useLocation();
+  const pageBeforeSettings = useRef<string>(PAGE_PATHS.chat);
+
+  const inSettings =
+    pathname === PAGE_PATHS.customize ||
+    pathname.startsWith(`${PAGE_PATHS.customize}/`);
+
+  useEffect(() => {
+    if (!inSettings) {
+      pageBeforeSettings.current = `${pathname}${search}`;
+    }
+  }, [inSettings, pathname, search]);
+
+  usePanelShortcut({
+    enabled: true,
+    key: ",",
+    shift: false,
+    toggle: () =>
+      navigate(inSettings ? pageBeforeSettings.current : PAGE_PATHS.customize),
+  });
 }
 
 export function useModeShortcut() {

@@ -11,6 +11,7 @@ import type { ProfileAvatarProfile } from "@/components/moodstone";
 import type { ChatStatus } from "@/lib/ai-ui-types";
 import type { ChatListItem } from "@/lib/chat-history";
 import { upsertStreamingToolMessage } from "@/lib/chat-stream-artifact";
+import { isWebSearchTool } from "@/lib/chat-stream-web-search";
 import {
   formatListWorkflowsToolResult,
   isListWorkflowsTool,
@@ -553,6 +554,10 @@ export function formatToolActionLabel(
     const searchPath = path === null ? null : basename(path);
 
     return searchPath ? `Searched ${searchPath}` : "Searched files";
+  }
+
+  if (isWebSearchTool(tool) && summary) {
+    return `Searched “${truncateDisplay(summary, 96)}”`;
   }
 
   if (tool === "knowledge_base_search") {
