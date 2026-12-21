@@ -38,6 +38,7 @@ import {
   FolderAddIcon,
   GithubIcon,
   LockIcon,
+  PencilEdit02Icon,
   Search01Icon,
 } from "hugeicons-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -63,9 +64,10 @@ declare global {
 
 type AddProjectDialogKind = "github" | "new";
 
-// GitHub clones into ~/code and local folder adds a folder as it is. Create
-// new repository only holds input yet.
+// Scratch makes today's folder in ~/code, GitHub clones into ~/code and local
+// folder adds a folder as it is. Create new repository only holds input yet.
 const ADD_PROJECT_CHOICES = [
+  { action: "scratch", icon: PencilEdit02Icon, label: "Start from scratch" },
   { action: "new", icon: Add01Icon, label: "Create new repository" },
   { action: "github", icon: GithubIcon, label: "Start from GitHub" },
   { action: "folder", icon: Folder01Icon, label: "Start from local folder" },
@@ -446,6 +448,16 @@ export function AddProjectButton() {
     }
   }
 
+  async function startFromScratch() {
+    try {
+      const { project } = await client.startScratchCodeProject();
+
+      showAddedProject(queryClient, project);
+    } catch (cause) {
+      toast(formatError(cause));
+    }
+  }
+
   return (
     <>
       <DropdownMenu>
@@ -469,11 +481,15 @@ export function AddProjectButton() {
               className="h-8 gap-2.5 px-2"
               disabled={choice.action === "folder" && !picker}
               key={choice.label}
-              onClick={() =>
-                choice.action === "folder"
-                  ? void addLocalFolder()
-                  : setDialog(choice.action)
-              }
+              onClick={() => {
+                if (choice.action === "folder") {
+                  void addLocalFolder();
+                } else if (choice.action === "scratch") {
+                  void startFromScratch();
+                } else {
+                  setDialog(choice.action);
+                }
+              }}
             >
               <choice.icon
                 aria-hidden

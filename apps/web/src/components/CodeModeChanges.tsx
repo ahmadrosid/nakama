@@ -68,7 +68,7 @@ function splitPath(path: string) {
 }
 
 /** All uncommitted changes in the chat's project, not only this chat's. */
-export function useCodeChanges(
+function useCodeChanges(
   sessionId: string,
   options: { enabled?: boolean; refetchInterval?: typeof refreshUnlessRefused }
 ) {

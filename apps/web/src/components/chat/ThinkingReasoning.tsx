@@ -267,7 +267,7 @@ function ThinkingReasoningHeader({
   const durationLabel =
     elapsedSeconds === null || !stepLabelOverride
       ? ""
-      : ` · ${formatElapsedSeconds(elapsedSeconds)}`;
+      : `· ${formatElapsedSeconds(elapsedSeconds)}`;
 
   const liveLabel =
     activityLabel ??
@@ -287,18 +287,21 @@ function ThinkingReasoningHeader({
       onClick={onToggle}
       type="button"
     >
-      <span className={cn(styles.label, !done && styles.shimmer)}>
-        {done ? (
-          <>
-            {doneLabel}
-            <span className={cn(stepLabelOverride ? styles.verb : undefined)}>
-              {durationLabel}
-            </span>
-          </>
-        ) : (
-          `${liveLabel}${liveStepLabel}`
-        )}
-      </span>
+      {done ? (
+        <>
+          <span className={styles.label}>{doneLabel}</span>
+          {durationLabel ? (
+            <span className={styles.duration}>{durationLabel}</span>
+          ) : null}
+        </>
+      ) : (
+        <>
+          <span className={cn(styles.label, styles.shimmer)}>{liveLabel}</span>
+          {liveStepLabel ? (
+            <span className={styles.duration}>{liveStepLabel.slice(1)}</span>
+          ) : null}
+        </>
+      )}
       <WorkChevron />
     </button>
   );
