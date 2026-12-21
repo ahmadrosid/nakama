@@ -98,6 +98,28 @@ describe("readAcpAgentModels", () => {
     });
   });
 
+  test("leaves out a model the agent refuses to switch to", async () => {
+    const models = await readAcpAgentModels(
+      { args: [FAKE_AGENT, "--refuse-smart-model"], command: "bun" },
+      process.cwd()
+    );
+
+    expect(models.models.map((model) => model.id)).toEqual([
+      "fake-fast",
+      "fake-mini",
+    ]);
+  });
+
+  test("keeps the current model when the plan has no other", async () => {
+    const models = await readAcpAgentModels(
+      { args: [FAKE_AGENT, "--refuse-model-switch"], command: "bun" },
+      process.cwd()
+    );
+
+    expect(models.currentModelId).toBe("fake-fast");
+    expect(models.models.map((model) => model.id)).toEqual(["fake-fast"]);
+  });
+
   test("each model switch has its own deadline", async () => {
     const started = Date.now();
 

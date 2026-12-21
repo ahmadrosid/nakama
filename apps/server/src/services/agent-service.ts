@@ -516,8 +516,11 @@ const QUESTIONNAIRE_ANSWERS_CONTEXT =
 const PLAN_MODE_CONTEXT =
   "Plan mode is on. Read the project instructions and relevant code with read_file and search_files. Use ask_user_question for decisions that change the work. Set blocking to false only for optional questions, and state assumptions for skipped optional questions. When ready, use write_plan for the full plan with a goal, numbered steps, affected files, and checks. Stop after presenting it.";
 
-/** sub_agent chats one parent may start; the cap proposed on #2036. */
+/** sub_agent chats one parent may have open (Code mode: running); the cap proposed on #2036. */
 const MAX_CHILD_SESSIONS = 5;
+
+/** Longest one sub_agent start holds its parent's lock. */
+const CHILD_SESSION_LOCK_MS = 10_000;
 
 /** How often the desktop reloads the team's model list from Nakama Cloud. */
 const NAKAMA_CLOUD_MODELS_TTL_MS = 5 * 60 * 1000;
@@ -621,6 +624,8 @@ export class AgentService {
   /** The one group service; its in-memory run state lives as long as this. */
   readonly groups: AgentGroupService;
   private readonly profileService: ProfileService;
+  /** sub_agent chats are counted and started one at a time per parent. */
+  private readonly childSessionLocks = new Map<string, Promise<unknown>>();
   private readonly superNakamaSessionState = new SuperNakamaSessionState();
   private readonly agentTodoState: AgentTodoState;
   private readonly agentQuestionnaireState: AgentQuestionnaireState;
@@ -3399,7 +3404,12 @@ export class AgentService {
     parentSessionId: string,
     orgId: string,
     title: string,
-    access: Pick<CreateSessionOptions, "isPlatformAdmin" | "orgRole">
+    access: Pick<CreateSessionOptions, "isPlatformAdmin" | "orgRole">,
+    /**
+     * Starts the child's turn before another sub-agent may take its place.
+     * Resolves false when the turn did not start.
+     */
+    start?: (sessionId: string) => Promise<boolean>
   ): Promise<string> {
     if (this.sessions.isCognito(parentSessionId)) {
       throw new NakamaApiError("A cognito chat cannot start other chats.", 400);
@@ -3418,40 +3428,136 @@ export class AgentService {
       );
     }
 
-    await this.assertChildSessionRoom(parentSessionId);
-
     const inherited = inheritFrom(parent, "child");
 
     // Web even under a Telegram or Discord chat: no bot chat is bound to the
-    // child, so the user opens it from Recents.
-    return await this.createSession(
-      orgId,
-      "web",
-      inherited.profileId,
-      inherited.userId,
-      {
-        ...access,
-        codingWorkspaceRoot: inherited.codingWorkspaceRoot ?? undefined,
-        model: inherited.model,
-        parentSessionId,
-        thinkingEffort: inherited.thinkingEffort,
-        title,
+    // child, so the user opens it from Recents. A code chat's child stays a
+    // code chat: same tools and access rules, in the same project folder.
+    return await this.withChildSessionRoom(parentSessionId, async () => {
+      const sessionId = await this.createSession(
+        orgId,
+        parent.channel === "code" ? "code" : "web",
+        inherited.profileId,
+        inherited.userId,
+        {
+          ...access,
+          codingWorkspaceRoot: inherited.codingWorkspaceRoot ?? undefined,
+          model: inherited.model,
+          parentSessionId,
+          thinkingEffort: inherited.thinkingEffort,
+          title,
+        }
+      );
+
+      // A child that never started would hold a place under the cap.
+      const close = () =>
+        this.db.updateSessionClosedAt(sessionId, new Date().toISOString());
+
+      try {
+        if ((await start?.(sessionId)) === false) {
+          await close();
+        }
+      } catch (error) {
+        await close();
+
+        throw error;
       }
-    );
+
+      return sessionId;
+    });
   }
 
   /**
-   * Branches and closed chats do not count: the cap is on open sub_agent
-   * chats, so a closed one must also fit before it opens again.
+   * Checks the cap, then runs `open` before another sub-agent of the same
+   * parent may check it. Pass the work that starts the turn, so a parallel
+   * call counts it. `ownId` is a chat being continued, so it does not count.
    */
-  private async assertChildSessionRoom(parentSessionId: string): Promise<void> {
-    const openChildren = (
-      await this.db.listChildSessions(parentSessionId)
-    ).filter((child) => sessionKind(child) === "child" && !child.closedAt);
+  async withChildSessionRoom<T>(
+    parentSessionId: string,
+    open: () => Promise<T>,
+    ownId?: string
+  ): Promise<T> {
+    // sub_agent calls in one step run in parallel, and each would count the
+    // others before any of them is saved.
+    const previous =
+      this.childSessionLocks.get(parentSessionId) ?? Promise.resolve();
 
-    if (openChildren.length >= MAX_CHILD_SESSIONS) {
+    const current = previous
+      .catch(() => undefined)
+      .then(async () => {
+        await this.assertChildSessionRoom(parentSessionId, ownId);
+
+        return await open();
+      });
+
+    // The turn is marked running before its slow setup, so the next call may
+    // check the cap after a deadline even when this start has not settled.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const held = Promise.race([
+      current.then(
+        () => undefined,
+        () => undefined
+      ),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, CHILD_SESSION_LOCK_MS);
+      }),
+    ]).finally(() => clearTimeout(timer));
+
+    this.childSessionLocks.set(parentSessionId, held);
+
+    try {
+      return await current;
+    } finally {
+      clearTimeout(timer);
+
+      if (this.childSessionLocks.get(parentSessionId) === held) {
+        this.childSessionLocks.delete(parentSessionId);
+      }
+    }
+  }
+
+  /**
+   * Branches never count. In Code mode the cap is on running sub-agents: a
+   * finished one uses no model calls and no process, and a code chat has no
+   * close_session. Other chats count open ones, so a closed one must also
+   * fit before it opens again.
+   */
+  private async assertChildSessionRoom(
+    parentSessionId: string,
+    ownId?: string
+  ): Promise<void> {
+    const parent = await this.db.getSession(parentSessionId);
+
+    if (!parent) {
+      throw new NakamaApiError("Session not found.", 404);
+    }
+
+    const code = parent.channel === "code";
+
+    const children = await this.db.listChildSessions(parentSessionId);
+
+    // An open chat continued outside Code mode already has its place, as
+    // before the cap counted continued chats.
+    if (
+      !code &&
+      children.some((child) => child.id === ownId && !child.closedAt)
+    ) {
+      return;
+    }
+
+    const counted = children.filter(
+      (child) =>
+        sessionKind(child) === "child" &&
+        child.id !== ownId &&
+        (code ? sessionTurnRegistry.isActive(child.id) : !child.closedAt)
+    );
+
+    if (counted.length >= MAX_CHILD_SESSIONS) {
       throw new NakamaApiError(
-        `This chat already has ${MAX_CHILD_SESSIONS} open chats.`,
+        code
+          ? `This chat already has ${MAX_CHILD_SESSIONS} sub-agents running. Wait for one to finish.`
+          : `This chat already has ${MAX_CHILD_SESSIONS} open chats.`,
         400
       );
     }
@@ -4458,8 +4564,10 @@ export class AgentService {
     orgId: string
   ): Promise<void> {
     if (record.closedAt) {
+      // No lock: a sub_agent turn already holds its parent's. A user's message
+      // to a closed child can race one sub_agent call past the cap, as before.
       if (record.parentSessionId && sessionKind(record) === "child") {
-        await this.assertChildSessionRoom(record.parentSessionId);
+        await this.assertChildSessionRoom(record.parentSessionId, record.id);
       }
 
       await this.db.updateSessionClosedAt(record.id, null);
@@ -8134,7 +8242,12 @@ export class AgentService {
       profile.acpAgent && code
         ? []
         : channel === "code"
-          ? resolveCodeSessionTools()
+          ? resolveCodeSessionTools({
+              child: kind === "child",
+              subAgent: policy.tools?.subAgent
+                ? this.serverTools.subAgent
+                : null,
+            })
           : await this.resolveProfileTools(profile, kind, {
               actorRole:
                 pluginOrgRole === "admin" || pluginOrgRole === "member"

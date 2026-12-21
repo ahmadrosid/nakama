@@ -112,7 +112,7 @@ function GithubCliStatus() {
 
 /**
  * Code mode settings. Sessions are not built yet, so the rows that only they
- * would read stay disabled, like the sidebar's New session.
+ * would read stay disabled.
  */
 export function CodeModeSettings() {
   const [formError, setFormError] = useState<string | null>(null);
