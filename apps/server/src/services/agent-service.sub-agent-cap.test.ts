@@ -69,6 +69,25 @@ describe("the sub_agent chat cap", () => {
     expect(child?.closedAt).toBeString();
   });
 
+  test("a sub_agent chat whose turn does not start is closed", async () => {
+    const { db, service } = await createService();
+
+    const parentId = await service.createSession(
+      ORG_ID,
+      "web",
+      "profile_default",
+      USER.id
+    );
+
+    await service.createChildSession(parentId, ORG_ID, "Busy", access, () =>
+      Promise.resolve(false)
+    );
+
+    const [child] = await db.listChildSessions(parentId);
+
+    expect(child?.closedAt).toBeString();
+  });
+
   test("in Code mode only running sub_agent chats count toward the cap", async () => {
     const { db, service } = await createService();
     const started: string[] = [];
@@ -85,7 +104,7 @@ describe("the sub_agent chat cap", () => {
       sessionTurnRegistry.beginTurn(id);
       started.push(id);
 
-      return Promise.resolve();
+      return Promise.resolve(true);
     };
 
     try {

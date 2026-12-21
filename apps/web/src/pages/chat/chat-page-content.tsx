@@ -338,8 +338,7 @@ export function ChatPageContent({
           <DialogHeader>
             <DialogTitle>Clear plan?</DialogTitle>
             <DialogDescription>
-              Clear the saved plan and pending questions. The chat stays in Plan
-              mode.
+              Clear the saved plan and pending questions, and leave Plan mode.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

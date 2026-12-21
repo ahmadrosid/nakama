@@ -519,6 +519,9 @@ const PLAN_MODE_CONTEXT =
 /** sub_agent chats one parent may have open (Code mode: running); the cap proposed on #2036. */
 const MAX_CHILD_SESSIONS = 5;
 
+/** Longest one sub_agent start holds its parent's lock. */
+const CHILD_SESSION_LOCK_MS = 10_000;
+
 /** How often the desktop reloads the team's model list from Nakama Cloud. */
 const NAKAMA_CLOUD_MODELS_TTL_MS = 5 * 60 * 1000;
 
@@ -634,6 +637,7 @@ export class AgentService {
   private automationRunHistoryTools: ToolDefinition[] = [];
   private questionTools: ToolDefinition[] = [];
   private readonly planQuestionTools: ToolDefinition[];
+  private readonly codeQuestionTools: ToolDefinition[];
   private todoTools: ToolDefinition[] = [];
   channelWorkers?: WorkerManagerService;
 
@@ -735,7 +739,6 @@ export class AgentService {
           state.mode === "build" &&
           !state.buildDispatched &&
           state.approvedPromptId &&
-          state.approvedBy === approval.userId &&
           state.revision === approval.revision
         ) {
           return {
@@ -813,6 +816,10 @@ export class AgentService {
         }
 
         if (!(question && reply)) {
+          if (question) {
+            await this.agentQuestionnaireState.clear(record.id);
+          }
+
           return { ...input, planMode: true };
         }
 
@@ -898,6 +905,8 @@ export class AgentService {
         };
       }
 
+      await this.agentQuestionnaireState.clear(record.id);
+
       return input;
     },
     loadRecord: (sessionId, orgId) =>
@@ -958,6 +967,11 @@ export class AgentService {
     this.writePlanTool = createWritePlanTool(this.agentPlanState);
     this.planQuestionTools = createAskUserQuestionTools(
       this.agentQuestionnaireState,
+      true
+    );
+    this.codeQuestionTools = createAskUserQuestionTools(
+      this.agentQuestionnaireState,
+      true,
       true
     );
     this.superNakamaTools = createSuperNakamaTools(
@@ -3391,8 +3405,11 @@ export class AgentService {
     orgId: string,
     title: string,
     access: Pick<CreateSessionOptions, "isPlatformAdmin" | "orgRole">,
-    /** Starts the child's turn before another sub-agent may take its place. */
-    start?: (sessionId: string) => Promise<void>
+    /**
+     * Starts the child's turn before another sub-agent may take its place.
+     * Resolves false when the turn did not start.
+     */
+    start?: (sessionId: string) => Promise<boolean>
   ): Promise<string> {
     if (this.sessions.isCognito(parentSessionId)) {
       throw new NakamaApiError("A cognito chat cannot start other chats.", 400);
@@ -3432,14 +3449,16 @@ export class AgentService {
         }
       );
 
+      // A child that never started would hold a place under the cap.
+      const close = () =>
+        this.db.updateSessionClosedAt(sessionId, new Date().toISOString());
+
       try {
-        await start?.(sessionId);
+        if ((await start?.(sessionId)) === false) {
+          await close();
+        }
       } catch (error) {
-        // A child that never started would hold a place under the cap.
-        await this.db.updateSessionClosedAt(
-          sessionId,
-          new Date().toISOString()
-        );
+        await close();
 
         throw error;
       }
@@ -3471,12 +3490,28 @@ export class AgentService {
         return await open();
       });
 
-    this.childSessionLocks.set(parentSessionId, current);
+    // The turn is marked running before its slow setup, so the next call may
+    // check the cap after a deadline even when this start has not settled.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const held = Promise.race([
+      current.then(
+        () => undefined,
+        () => undefined
+      ),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, CHILD_SESSION_LOCK_MS);
+      }),
+    ]).finally(() => clearTimeout(timer));
+
+    this.childSessionLocks.set(parentSessionId, held);
 
     try {
       return await current;
     } finally {
-      if (this.childSessionLocks.get(parentSessionId) === current) {
+      clearTimeout(timer);
+
+      if (this.childSessionLocks.get(parentSessionId) === held) {
         this.childSessionLocks.delete(parentSessionId);
       }
     }
@@ -3500,7 +3535,18 @@ export class AgentService {
 
     const code = parent.channel === "code";
 
-    const counted = (await this.db.listChildSessions(parentSessionId)).filter(
+    const children = await this.db.listChildSessions(parentSessionId);
+
+    // An open chat continued outside Code mode already has its place, as
+    // before the cap counted continued chats.
+    if (
+      !code &&
+      children.some((child) => child.id === ownId && !child.closedAt)
+    ) {
+      return;
+    }
+
+    const counted = children.filter(
       (child) =>
         sessionKind(child) === "child" &&
         child.id !== ownId &&
@@ -3859,7 +3905,7 @@ export class AgentService {
         approvedPromptId: null,
         approvedBy: null,
         buildDispatched: false,
-        mode: "plan" as const,
+        mode: cancel ? ("build" as const) : ("plan" as const),
         ready: action.action === "review",
         revision: cancel ? state.revision + 1 : state.revision,
       };
@@ -3923,7 +3969,15 @@ export class AgentService {
   ): Promise<boolean> {
     const record = await this.getSessionRecordForOrg(sessionId, orgId);
 
-    if (record?.channel !== "code" || record.codingAgent) {
+    if (record?.channel !== "code") {
+      return false;
+    }
+
+    if (revision === undefined) {
+      return (await this.agentPlanState.write(sessionId, plan)) !== null;
+    }
+
+    if (record.codingAgent) {
       return false;
     }
 
@@ -8214,12 +8268,21 @@ export class AgentService {
     let planModeTools: Set<ToolDefinition> | undefined;
 
     if (channel === "code" && !profile.acpAgent) {
-      tools = [...tools, ...this.planQuestionTools, this.writePlanTool];
+      // One ask_user_question: where the profile has the questions tool, the
+      // Code variant takes its place; else the plan-only variant is added.
+      const asks = tools.some((tool) => this.questionTools.includes(tool));
+
+      tools = [
+        ...tools.filter((tool) => !this.questionTools.includes(tool)),
+        ...(asks ? this.codeQuestionTools : this.planQuestionTools),
+        this.writePlanTool,
+      ];
       planModeTools = new Set(
         tools.filter(
           (tool) =>
             tool === this.writePlanTool ||
             this.planQuestionTools.includes(tool) ||
+            this.codeQuestionTools.includes(tool) ||
             READ_ONLY_TOOL_NAMES.has(tool.name)
         )
       );
