@@ -271,7 +271,7 @@ export function ProviderSettingsCard({
                 </TableHead>
               </TableRow>
             </TableHeader>
-            <TableBody className="dark:divide-border/40 dark:border-border/40">
+            <TableBody>
               {rows}
               {codingAgentRows}
             </TableBody>

@@ -31,7 +31,10 @@ function TableHeader({ className, ...props }: React.ComponentProps<"thead">) {
 function TableBody({ className, ...props }: React.ComponentProps<"tbody">) {
   return (
     <tbody
-      className={cn("divide-y divide-border border-border border-t", className)}
+      className={cn(
+        "divide-y divide-border border-border border-t dark:divide-border/40 dark:border-border/40",
+        className
+      )}
       data-slot="table-body"
       {...props}
     />
