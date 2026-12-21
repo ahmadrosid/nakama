@@ -28,15 +28,17 @@ import {
   Bubble,
   KeyTip,
   Markdown,
-  onFormKeys,
-  requireReady,
-  sendKeys,
-  sendShortcut,
   TextForm,
   Thread,
   ThreadBadge,
   useKeptFlag,
 } from "@/pages/CodePullRequestThread";
+import {
+  onFormKeys,
+  requireReady,
+  sendKeys,
+  sendShortcut,
+} from "@/pages/code-pull-request.shared";
 
 const COMMENT_MAX_LENGTH = 65_536;
 

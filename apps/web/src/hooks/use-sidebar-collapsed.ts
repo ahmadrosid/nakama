@@ -25,14 +25,49 @@ export function useLocalStorageFlag(key: string, getInitial: () => boolean) {
   return { collapsed, toggle };
 }
 
-/** With `shortcut`, Ctrl+B / Cmd+B toggles the sidebar. */
+const sidebarListeners = new Set<() => void>();
+
+// Holds the state only while storage refuses writes (private browsing).
+let unsavedSidebarCollapsed: boolean | null = null;
+
+function readSidebarCollapsed() {
+  return unsavedSidebarCollapsed ?? getInitialSidebarCollapsed();
+}
+
+function subscribeSidebarCollapsed(listener: () => void) {
+  sidebarListeners.add(listener);
+
+  return () => {
+    sidebarListeners.delete(listener);
+  };
+}
+
+function toggleSidebarCollapsed() {
+  const next = !readSidebarCollapsed();
+
+  try {
+    localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(next));
+    unsavedSidebarCollapsed = null;
+  } catch {
+    unsavedSidebarCollapsed = next;
+  }
+
+  for (const listener of sidebarListeners) {
+    listener();
+  }
+}
+
+/**
+ * One state for every caller, so the sidebar and the title bar's expand
+ * button agree. With `shortcut`, Ctrl+B / Cmd+B toggles the sidebar.
+ */
 export function useSidebarCollapsed({ shortcut = false } = {}) {
-  const flag = useLocalStorageFlag(
-    SIDEBAR_COLLAPSED_KEY,
-    getInitialSidebarCollapsed
+  const collapsed = useSyncExternalStore(
+    subscribeSidebarCollapsed,
+    readSidebarCollapsed
   );
 
-  const { toggle } = flag;
+  const toggle = toggleSidebarCollapsed;
 
   useEffect(() => {
     if (!shortcut) {
@@ -58,7 +93,7 @@ export function useSidebarCollapsed({ shortcut = false } = {}) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [shortcut, toggle]);
 
-  return flag;
+  return { collapsed, toggle };
 }
 
 export function usePinnedPlugins() {

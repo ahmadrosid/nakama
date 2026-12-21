@@ -15,13 +15,14 @@ import { useMutation } from "@tanstack/react-query";
 import { ArrowDown01Icon, CircleIcon, Tick02Icon } from "hugeicons-react";
 import { type ReactNode, useId, useState } from "react";
 import { formatError } from "@/lib/client";
+import type { Act, OpenAction } from "@/pages/CodePullRequestActions";
 import {
-  type Act,
+  CHECK_STATES,
+  finishedRuns,
   MERGE_LABELS,
-  type OpenAction,
+  plural,
   readMergeMethod,
-} from "@/pages/CodePullRequestActions";
-import { CHECK_STATES, finishedRuns } from "@/pages/CodePullRequestChecks";
+} from "@/pages/code-pull-request.shared";
 
 const MAX_FAILED_ROWS = 3;
 
@@ -40,10 +41,6 @@ interface Verdict {
   ready?: boolean;
   state: State;
   text: string;
-}
-
-export function plural(count: number, text: string) {
-  return `${count} ${text}${count === 1 ? "" : "s"}`;
 }
 
 function countChecks(
