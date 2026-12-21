@@ -1011,7 +1011,7 @@ function FileGroupRow({ tools }: { tools: ChatListItem[] }) {
         tool={tool}
       />
       {open ? (
-        <div className="relative z-10 mt-2 ml-[6.5px] flex flex-col gap-2 border-border border-l pl-5">
+        <div className="relative z-10 mt-1 ml-[6.5px] flex flex-col gap-1 border-border border-l pl-5">
           {tools.map((item) => {
             if (shouldRenderWebSearchToolRow(item)) {
               return <WebSearchToolRow hideIcon key={item.id} message={item} />;
@@ -1586,7 +1586,7 @@ function TimelineStep({
   children: ReactNode;
   isLast: boolean;
 }) {
-  return <div className={cn(!isLast && "pb-3")}>{children}</div>;
+  return <div className={cn(!isLast && "pb-1.5")}>{children}</div>;
 }
 
 function DetailBlock({
