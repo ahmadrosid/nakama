@@ -1100,7 +1100,10 @@ describe("plugin lifecycle", () => {
   });
 
   test("a disable whose cleanup fails records the error, and a retry finishes it", async () => {
-    for (const failingStep of ["workers", "skills"] as const) {
+    for (const [failingStep, message] of [
+      ["workers", "worker manager stop failed"],
+      ["skills", "profile skill sync failed"],
+    ] as const) {
       await resetPluginAdmissionForTests();
       const db = createInMemoryDatabaseAdapter();
       let fail = true;
@@ -1111,7 +1114,7 @@ describe("plugin lifecycle", () => {
           registerPluginWorkers: async () => undefined,
           unregisterPluginWorkers: async () => {
             if (fail && failingStep === "workers") {
-              throw new Error("worker manager stop failed");
+              throw new Error(message);
             }
           },
         },
@@ -1121,7 +1124,7 @@ describe("plugin lifecycle", () => {
         skillSyncs += 1;
 
         if (fail && failingStep === "skills") {
-          throw new Error("profile skill sync failed");
+          throw new Error(message);
         }
       });
 
@@ -1136,19 +1139,12 @@ describe("plugin lifecycle", () => {
 
       await expect(
         service.disableOrgPlugin("org_a", "notes", enabled.revision)
-      ).rejects.toThrow(
-        failingStep === "workers"
-          ? "worker manager stop failed"
-          : "profile skill sync failed"
-      );
+      ).rejects.toThrow(message);
 
       const stuck = await db.getOrgPlugin("org_a", "notes");
 
       expect(stuck).toMatchObject({
-        lastLifecycleError:
-          failingStep === "workers"
-            ? "worker manager stop failed"
-            : "profile skill sync failed",
+        lastLifecycleError: message,
         lifecycleState: "disabling",
       });
 
@@ -1186,7 +1182,8 @@ describe("plugin lifecycle", () => {
     }
   });
 
-  test("startup recovery syncs profile skills for an interrupted disable", async () => {
+  // The process died after the `disabling` write of a disable.
+  async function interruptedDisable() {
     const db = createInMemoryDatabaseAdapter();
     const service = new PluginService(db, configDir);
     await service.installPluginPackage(v1Bundle());
@@ -1198,7 +1195,6 @@ describe("plugin lifecycle", () => {
       addedRow.revision
     );
 
-    // The process died after the `disabling` write.
     service.setProfileSkillSync(async () => {
       throw new Error("process died");
     });
@@ -1206,6 +1202,12 @@ describe("plugin lifecycle", () => {
     await expect(
       service.disableOrgPlugin("org_a", "notes", enabled.revision)
     ).rejects.toThrow("process died");
+
+    return { db, service };
+  }
+
+  test("startup recovery syncs profile skills for an interrupted disable", async () => {
+    const { db, service } = await interruptedDisable();
 
     const synced: string[] = [];
 
@@ -1223,24 +1225,7 @@ describe("plugin lifecycle", () => {
   });
 
   test("startup recovery records a failed profile skill sync", async () => {
-    const db = createInMemoryDatabaseAdapter();
-    const service = new PluginService(db, configDir);
-    await service.installPluginPackage(v1Bundle());
-    const addedRow = await added(service, "org_a", "notes");
-
-    const enabled = await service.enableOrgPlugin(
-      "org_a",
-      "notes",
-      addedRow.revision
-    );
-
-    service.setProfileSkillSync(async () => {
-      throw new Error("process died");
-    });
-
-    await expect(
-      service.disableOrgPlugin("org_a", "notes", enabled.revision)
-    ).rejects.toThrow("process died");
+    const { db, service } = await interruptedDisable();
 
     service.setProfileSkillSync(async () => {
       throw new Error("workspace not writable");
