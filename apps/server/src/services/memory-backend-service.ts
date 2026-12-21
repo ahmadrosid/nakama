@@ -387,8 +387,9 @@ export class MemoryBackendService {
           throw new Error("Invalid Supermemory search response");
         }
 
+        // Search hits carry the customId as documentId, not the document id.
         const owned = new Map(
-          searched.map(([id, doc]) => [doc.id, { doc, id }])
+          searched.map(([id, doc]) => [doc.customId, { doc, id }])
         );
 
         const matches: { id: string; text: string }[] = [];

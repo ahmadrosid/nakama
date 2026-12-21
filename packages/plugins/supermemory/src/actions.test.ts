@@ -310,7 +310,8 @@ test("failed document removal excludes search immediately and retries safely", a
         results: [
           {
             chunks: [{ content: "Guide excerpt", isRelevant: true }],
-            documentId: "doc-1",
+            // Supermemory returns the customId here, not the document id.
+            documentId: customId,
             metadata: meta,
           },
         ],

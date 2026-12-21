@@ -46,6 +46,7 @@ async function setup() {
     {
       containerTags: string[];
       content: string;
+      customId: string;
       id: string;
       metadata: object;
       status: string;
@@ -71,7 +72,12 @@ async function setup() {
 
     if (path === "/v3/documents" && init.method === "POST") {
       writes++;
-      const id = body.customId;
+
+      // Supermemory gives each document its own id, apart from the customId.
+      const id =
+        [...documents.values()].find((doc) => doc.customId === body.customId)
+          ?.id ?? `doc_${writes}`;
+
       documents.set(id, {
         ...body,
         content: body.content.trim(),
@@ -103,7 +109,7 @@ async function setup() {
           return [
             {
               chunks: [{ content: doc.content }],
-              documentId: doc.id,
+              documentId: doc.customId,
               metadata: doc.metadata,
             },
           ];
@@ -111,8 +117,11 @@ async function setup() {
       });
     }
 
-    const id = decodeURIComponent(path.slice("/v3/documents/".length));
-    const document = documents.get(id);
+    const key = decodeURIComponent(path.slice("/v3/documents/".length));
+
+    const document = [...documents.values()].find(
+      (doc) => doc.id === key || doc.customId === key
+    );
 
     if (!document) {
       return new Response(null, { status: 404 });
@@ -123,7 +132,7 @@ async function setup() {
     }
 
     if (init.method === "DELETE") {
-      documents.delete(id);
+      documents.delete(document.id);
     }
 
     return Response.json(malformedResponse === "GET" ? null : document);
