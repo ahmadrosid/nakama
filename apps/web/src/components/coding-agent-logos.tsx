@@ -1,29 +1,8 @@
 import type { CodingAgentId, ProviderModelOption } from "@nakama/core/contract";
-import { cn } from "@nakama/ui/utils";
 import { AiChipIcon } from "hugeicons-react";
 import { type ReactNode, useId } from "react";
 import { ACP_AGENT_LABELS } from "@/lib/acp-settings";
 import { DeepSeekLogo, OllamaLogo, OpenAILogo } from "./model-maker-logos";
-
-function LogoFrame({
-  children,
-  className,
-}: {
-  children: ReactNode;
-  className?: string;
-}) {
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        "flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-sm bg-muted outline outline-1 outline-black/10 -outline-offset-1 dark:outline-white/10",
-        className
-      )}
-    >
-      {children}
-    </span>
-  );
-}
 
 // Codex mark from @lobehub/icons-static-svg 1.107.0 (MIT), without its tile.
 function CodexLogo({ className }: { className?: string }) {
@@ -222,21 +201,5 @@ export function ModelLogo({
     >
       {logo}
     </span>
-  );
-}
-
-/** A provider's mark in a small frame, for the providers table. */
-export function ProviderLogo({
-  label,
-  type,
-}: {
-  /** For a coding agent: its name, which picks the mark. */
-  label?: string;
-  type: ProviderModelOption["provider"];
-}) {
-  return (
-    <LogoFrame className="size-7">
-      <ModelLogo model={{ id: "", provider: type, providerLabel: label }} />
-    </LogoFrame>
   );
 }
