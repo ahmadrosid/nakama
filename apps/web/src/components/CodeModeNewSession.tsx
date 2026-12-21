@@ -3,7 +3,6 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowUp02Icon } from "hugeicons-react";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { CodeModeBackground } from "@/components/CodeModeBackground";
 import {
   AttachMenu,
   ProjectPicker,
@@ -11,7 +10,6 @@ import {
 } from "@/components/CodeModeComposerMenus";
 import { ModelPicker, useModelOptions } from "@/components/CodeModeModelPicker";
 import { useCodeProjects } from "@/components/CodeModeSidebar";
-import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { buildChatPath } from "@/lib/chat-history";
 import { client, formatError } from "@/lib/client";
 import {
@@ -20,31 +18,8 @@ import {
   isCycleShortcut,
   nextOf,
   queueCodeTask,
-  useCodeBackground,
 } from "@/lib/code-mode";
 import { queryKeys } from "@/lib/query-keys";
-
-/** The scene picked in Code mode settings. It is night art, so dark theme only. */
-function CodeBackground() {
-  const { background, opacity } = useCodeBackground();
-  const reducedMotion = useReducedMotion();
-
-  if (!background) {
-    return null;
-  }
-
-  return (
-    <div
-      aria-hidden
-      className="pointer-events-none absolute inset-0 hidden dark:block"
-    >
-      <div className="absolute inset-0" style={{ opacity: opacity / 100 }}>
-        <CodeModeBackground animate={!reducedMotion} scene={background.id} />
-      </div>
-      <div className="absolute inset-0 bg-linear-to-b from-85% from-transparent to-background" />
-    </div>
-  );
-}
 
 /**
  * Code mode new session. It starts a code chat in the picked project and opens
@@ -157,19 +132,18 @@ export function CodeModeNewSession() {
   };
 
   return (
-    <div className="relative isolate flex min-h-0 flex-1 flex-col overflow-hidden">
-      <CodeBackground />
-      <header className="app-shell-header relative hidden bg-background/60 px-4 backdrop-blur sm:flex">
+    <div className="flex min-h-0 flex-1 flex-col">
+      <header className="app-shell-header hidden px-4 sm:flex">
         <h1 className="min-w-0 truncate px-1 font-semibold text-[15px] text-foreground tracking-tight">
           New session
         </h1>
       </header>
-      <div className="relative flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-4 pb-16 sm:px-8">
+      <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-4 pb-16 sm:px-8">
         <h2 className="mb-6 text-center font-semibold text-[28px] text-foreground tracking-tight">
           What should we work on?
         </h2>
         <div className="flex w-full max-w-160 flex-col gap-1.5">
-          <div className="flex w-full flex-col gap-2 rounded-[14px] border border-border bg-card px-3 dark:bg-background pt-2.5 pb-2 shadow-xs">
+          <div className="flex w-full flex-col gap-2 rounded-[14px] border border-border bg-card px-3 pt-2.5 pb-2 shadow-xs">
             <textarea
               aria-label="Task"
               className="field-sizing-content max-h-60 min-h-10 w-full resize-none bg-transparent text-foreground text-sm leading-normal outline-none placeholder:text-muted-foreground"

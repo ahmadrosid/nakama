@@ -10,11 +10,7 @@ import {
   type AuthContextValue,
 } from "@/context/auth-context-shared";
 import { client } from "@/lib/client";
-import {
-  selectCodeProject,
-  takeCodeTask,
-  useCodeBackground,
-} from "@/lib/code-mode";
+import { selectCodeProject, takeCodeTask } from "@/lib/code-mode";
 
 // SAFETY: the model picker reads only activeOrg and user from the auth context.
 const auth = {
@@ -438,74 +434,4 @@ test("the project picker switches the project the session works in", async () =>
   expect(
     container.querySelector('button[aria-label="Project: api"]')
   ).not.toBeNull();
-});
-
-async function renderNewSession() {
-  const spy = spyOn(client, "listCodeProjects").mockResolvedValue({
-    projects: [],
-  });
-
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-
-  let setBackground: ReturnType<
-    typeof useCodeBackground
-  >["setBackground"] = () => undefined;
-
-  // Sets the pick through the same store Code mode settings uses.
-  function BackgroundPicker() {
-    setBackground = useCodeBackground().setBackground;
-
-    return null;
-  }
-
-  cleanups.push(async () => {
-    spy.mockRestore();
-
-    await act(async () => root.unmount());
-    container.remove();
-  });
-
-  await act(async () => {
-    root.render(
-      <QueryClientProvider client={new QueryClient()}>
-        <AppContext.Provider
-          value={
-            /* SAFETY: The composer reads only models from the app context. */
-            { models: null } as never
-          }
-        >
-          <AuthContext.Provider value={auth}>
-            <MemoryRouter>
-              <BackgroundPicker />
-              <CodeModeNewSession />
-            </MemoryRouter>
-          </AuthContext.Provider>
-        </AppContext.Provider>
-      </QueryClientProvider>
-    );
-  });
-
-  return {
-    container,
-    setBackground: (id: Parameters<typeof setBackground>[0]) =>
-      setBackground(id),
-  };
-}
-
-function backgroundScene(container: HTMLElement) {
-  return container.querySelector<HTMLCanvasElement>("canvas[data-scene]");
-}
-
-test("the new session screen shows the picked background and none for None", async () => {
-  const { container, setBackground } = await renderNewSession();
-
-  await act(async () => setBackground("planet"));
-
-  expect(backgroundScene(container)?.dataset.scene).toBe("planet");
-
-  await act(async () => setBackground("none"));
-
-  expect(backgroundScene(container)).toBeNull();
 });
