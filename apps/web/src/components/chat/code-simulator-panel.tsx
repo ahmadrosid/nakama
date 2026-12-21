@@ -17,6 +17,7 @@ import {
 } from "hugeicons-react";
 import {
   type PointerEvent,
+  type RefObject,
   useEffect,
   useEffectEvent,
   useRef,
@@ -25,6 +26,7 @@ import {
 import { useChatAttachmentPanel } from "@/context/use-chat-attachment-panel";
 import { client } from "@/lib/client";
 import { isCodeModeAvailable, useAppMode } from "@/lib/code-mode";
+import { createH264Player, h264Supported } from "@/lib/h264-player";
 
 const PANEL_ID = "code-simulator";
 
@@ -40,7 +42,13 @@ const EDITING_KEYS = new Set([
 
 type Device = { id: string; name: string; runtime: string; state: string };
 
-type Frame = { bytes: Uint8Array<ArrayBuffer>; width: number; height: number };
+/** H.264 bytes since the last pull. `reset`: wait for the next key frame. */
+type Frame = {
+  bytes: Uint8Array<ArrayBuffer>;
+  height: number;
+  reset: boolean;
+  width: number;
+};
 
 type Input = {
   action: "tap" | "swipe" | "text" | "key" | "home";
@@ -57,6 +65,23 @@ type Commands = {
   ready: [undefined, boolean];
   input: [Input, boolean];
 };
+
+/** Draws a decoded frame at its own size; CSS fits the canvas to the panel. */
+function draw(target: HTMLCanvasElement | null, video: VideoFrame) {
+  if (target) {
+    if (
+      target.width !== video.displayWidth ||
+      target.height !== video.displayHeight
+    ) {
+      target.width = video.displayWidth;
+      target.height = video.displayHeight;
+    }
+
+    target.getContext("2d")?.drawImage(video, 0, 0);
+  }
+
+  video.close();
+}
 
 export type CodeSimulatorCommand = <Action extends keyof Commands>(
   action: Action,
@@ -134,11 +159,9 @@ function CodeSimulatorPanel({
   const [connected, setConnected] = useState(false);
   const [connecting, setConnecting] = useState(false);
 
-  const [frame, setFrame] = useState<{
-    url: string;
-    width: number;
-    height: number;
-  }>();
+  // The screen in points, set once video plays.
+  const [frame, setFrame] = useState<{ width: number; height: number }>();
+  const canvas = useRef<HTMLCanvasElement>(null);
 
   const lease = useRef(false);
   const renewNow = useRef<() => void>(null);
@@ -278,9 +301,20 @@ function CodeSimulatorPanel({
       return;
     }
 
+    if (!h264Supported()) {
+      setStatus("This app cannot play the simulator video");
+
+      return;
+    }
+
     let stopped = false;
     let timer: ReturnType<typeof setTimeout>;
     lastFrame.current = Date.now();
+
+    const player = createH264Player(
+      (video) => draw(canvas.current, video),
+      () => setStatus("Simulator video failed")
+    );
 
     async function pull() {
       const next = await command("frame", sessionId).catch(() => null);
@@ -291,13 +325,12 @@ function CodeSimulatorPanel({
 
       if (next) {
         lastFrame.current = Date.now();
-        setFrame({
-          height: next.height,
-          url: URL.createObjectURL(
-            new Blob([next.bytes], { type: "image/jpeg" })
-          ),
-          width: next.width,
-        });
+        player.push(next.bytes, next.reset);
+        setFrame((old) =>
+          old?.width === next.width && old.height === next.height
+            ? old
+            : { height: next.height, width: next.width }
+        );
       } else if (Date.now() - lastFrame.current > 10_000) {
         setStatus("Simulator connection lost");
         setConnected(false);
@@ -307,7 +340,7 @@ function CodeSimulatorPanel({
         return;
       }
 
-      timer = setTimeout(pull, 65);
+      timer = setTimeout(pull, 33);
     }
 
     void pull();
@@ -315,17 +348,9 @@ function CodeSimulatorPanel({
     return () => {
       stopped = true;
       clearTimeout(timer);
+      player.close();
     };
   }, [command, connected, sessionId]);
-
-  useEffect(
-    () => () => {
-      if (frame) {
-        URL.revokeObjectURL(frame.url);
-      }
-    },
-    [frame]
-  );
 
   async function disconnect() {
     inputQueue.current = [];
@@ -410,6 +435,7 @@ function CodeSimulatorPanel({
         status={status}
       />
       <SimulatorScreen
+        canvas={canvas}
         frame={frame}
         onInput={(value) => void sendInput(value)}
         onReset={() => {
@@ -550,19 +576,20 @@ function SimulatorToolbar({
 
 /** The live phone: taps, swipes, scrolls and typing go to the simulator. */
 function SimulatorScreen({
+  canvas: screen,
   frame,
   onInput,
   onReset,
   status,
 }: {
-  frame?: { url: string; width: number; height: number };
+  canvas: RefObject<HTMLCanvasElement | null>;
+  frame?: { width: number; height: number };
   onInput: (value: Input) => void;
   onReset: () => void;
   status: string;
 }) {
   const pointer = useRef<{ point: number[]; frame: string }>(null);
   const lastScroll = useRef(0);
-  const screen = useRef<HTMLImageElement>(null);
 
   function point(event: PointerEvent<HTMLButtonElement>) {
     const rect = screen.current?.getBoundingClientRect();
@@ -571,7 +598,7 @@ function SimulatorScreen({
       return null;
     }
 
-    // The phone frame is the image's border, so measure its screen only.
+    // The phone frame is the canvas's border, so measure its screen only.
     const image = screen.current;
     const width = image?.clientWidth || rect.width;
     const height = image?.clientHeight || rect.height;
@@ -584,7 +611,7 @@ function SimulatorScreen({
   function isLandscape() {
     const image = screen.current;
 
-    return Boolean(image && image.naturalWidth > image.naturalHeight);
+    return Boolean(image && image.width > image.height);
   }
 
   return (
@@ -690,12 +717,11 @@ function SimulatorScreen({
             }}
             type="button"
           >
-            <img
-              alt="Live iPhone simulator"
+            <canvas
+              aria-label="Live iPhone simulator"
               className="absolute inset-0 m-auto box-border max-h-full max-w-full rounded-[3rem] border-[10px] border-neutral-900 bg-black shadow-lg"
-              draggable={false}
               ref={screen}
-              src={frame.url}
+              role="img"
             />
           </button>
           <p className="text-muted-foreground text-xs tabular-nums">

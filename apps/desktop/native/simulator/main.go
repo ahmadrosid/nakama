@@ -92,9 +92,12 @@ func video(ctx context.Context, conn *grpc.ClientConn, output io.Writer) error {
 	if err != nil {
 		return err
 	}
-	start := append(intField(2, 15), intField(3, 2)...)
-	start = append(start, doubleField(4, 0.55)...)
-	start = append(start, doubleField(5, 0.35)...)
+	// H.264 (format 0) at full scale: 30 fps, 8 Mbps, a key frame every 2 s.
+	// The panel decodes it with WebCodecs, so it stays sharp on Retina.
+	start := append(intField(2, 30), intField(3, 0)...)
+	start = append(start, doubleField(5, 1)...)
+	start = append(start, doubleField(6, 8_000_000)...)
+	start = append(start, doubleField(7, 2)...)
 	request := bytesField(1, start)
 	if err := stream.SendMsg(&request); err != nil {
 		return err
