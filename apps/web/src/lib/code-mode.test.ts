@@ -96,6 +96,11 @@ test("Option+Cmd (Ctrl+Alt here) with an arrow picks the mode; Cmd+J does not", 
   await press({ ctrlKey: true, key: "j" });
   expect(seen.at(-1)).toBe("agent");
 
+  // The mode is module state: go back to the desktop default, code mode, so
+  // later test files do not start in agent mode.
+  await press({ altKey: true, ctrlKey: true, key: "ArrowRight" });
+  expect(seen.at(-1)).toBe("code");
+
   await act(() => root.unmount());
 });
 
