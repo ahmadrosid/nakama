@@ -237,10 +237,8 @@ export class SkillsService {
     this.pluginService?.setProfileSkillSync(null);
     this.pluginService = service;
     service?.setProfileSkillSync(async (orgId) => {
-      for (const profile of await this.db.listProfiles()) {
-        if (profile.orgId === orgId) {
-          await this.materializeAssignedPluginSkills(orgId, profile.id);
-        }
+      for (const profile of await this.db.listProfilesForOrg(orgId)) {
+        await this.materializeAssignedPluginSkills(orgId, profile.id);
       }
     });
   }
