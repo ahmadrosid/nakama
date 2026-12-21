@@ -104,6 +104,7 @@ export async function runSearchFiles(
   const searchResult = await runRipgrep(args, {
     maxResults: parsed.maxResults,
     searchRoot,
+    signal: context.planMode ? context.signal : undefined,
     workspaceRoot,
   });
 

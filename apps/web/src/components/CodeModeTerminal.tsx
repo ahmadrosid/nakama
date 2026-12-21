@@ -413,9 +413,11 @@ function CodeTerminalPanel({
 export function CodeTerminalButton({
   channel,
   sessionId,
+  withShortcut = true,
 }: {
   channel: AgentChannel;
   sessionId: string;
+  withShortcut?: boolean;
 }) {
   const panel = useChatAttachmentPanel();
   const showPanel = useShowTerminalPanel(sessionId);
@@ -425,7 +427,12 @@ export function CodeTerminalButton({
   const toggle = () => (open ? panel.hide(PANEL_ID) : showPanel());
 
   // Cmd+J (Ctrl+J off a Mac) opens and closes the panel.
-  usePanelShortcut({ enabled, key: "j", shift: false, toggle });
+  usePanelShortcut({
+    enabled: enabled && withShortcut,
+    key: "j",
+    shift: false,
+    toggle,
+  });
 
   if (!enabled) {
     return null;

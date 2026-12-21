@@ -74,6 +74,9 @@ export function AgentQuestionnairePanel({
 
       return {
         answer,
+        choiceId: useCustomAnswer
+          ? undefined
+          : (state?.selectedChoiceId ?? undefined),
         prompt: question.prompt,
         questionId: question.id,
       };

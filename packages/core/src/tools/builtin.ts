@@ -1,4 +1,11 @@
-import { mkdir, readFile, stat, unlink, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  open,
+  readFile,
+  stat,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import { isDocxFile, isLegacyDocFile } from "../artifact-mime";
@@ -1057,8 +1064,28 @@ export async function runReadFile(
 ): Promise<ReadFileOutput> {
   const parsed = parseToolInput(readFileInputSchema, input);
   const guardOptions = buildFileGuardOptions(context, options);
-  guardOptions.allowedDirs!.push(getGlobalSkillsDir());
-  let maxBytes = fileSizeLimit(parsed.path, guardOptions);
+
+  const planRoot = context.planMode
+    ? codeModeWorkspaceRoot(context)
+    : undefined;
+
+  if (context.planMode) {
+    if (!planRoot || parsed.path.startsWith("published-skill://")) {
+      throw new PathGuardError(
+        "Plan mode reads project files only",
+        "SPECIAL_FILE"
+      );
+    }
+
+    guardOptions.allowedDirs = [planRoot];
+  } else {
+    guardOptions.allowedDirs!.push(getGlobalSkillsDir());
+  }
+
+  let maxBytes = Math.min(
+    fileSizeLimit(parsed.path, guardOptions),
+    planRoot ? 256 * 1024 : Number.MAX_SAFE_INTEGER
+  );
 
   let filePath: string;
   let contentPath: string;
@@ -1113,7 +1140,21 @@ export async function runReadFile(
 
     await assertReadableFile(filePath, maxBytes, "Reading");
 
-    bytes = await readFile(filePath);
+    if (planRoot) {
+      const file = await open(filePath, "r");
+
+      try {
+        const buffer = Buffer.alloc(maxBytes + 1);
+        const { bytesRead } = await file.read(buffer, 0, buffer.length, 0);
+        context.signal?.throwIfAborted();
+        bytes = buffer.subarray(0, bytesRead);
+      } finally {
+        await file.close();
+      }
+    } else {
+      bytes = await readFile(filePath);
+    }
+
     contentPath = filePath;
   }
 
@@ -1122,6 +1163,16 @@ export async function runReadFile(
   }
 
   const mediaType = detectImageMediaType(bytes);
+
+  if (
+    planRoot &&
+    (mediaType ||
+      bytes.includes(0) ||
+      isDocxFile(contentPath) ||
+      isLegacyDocFile(contentPath))
+  ) {
+    throw new PathGuardError("Plan mode reads text files only", "SPECIAL_FILE");
+  }
 
   if (mediaType) {
     if (bytes.length > MAX_IMAGE_BYTES) {
@@ -1143,7 +1194,7 @@ export async function runReadFile(
   const localContent = await readFileAsText(contentPath, bytes);
 
   const rawContent =
-    !shared && context.memoryFiles
+    !(shared || planRoot) && context.memoryFiles
       ? await context.memoryFiles.read(filePath, localContent)
       : localContent;
 
