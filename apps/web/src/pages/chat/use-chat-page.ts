@@ -563,7 +563,6 @@ export function useChatPage() {
     [busy, error, messages]
   );
 
-  const showOfflineHint = health != null && !health.providerConfigured;
   const branchSessionMutation = useBranchSessionMutation();
   const updateSessionMutation = useUpdateSessionMutation();
 
@@ -652,6 +651,10 @@ export function useChatPage() {
     thinkingEffortOptions,
     thinkingEffortVisible,
   } = composer;
+
+  // Workspace health only reports native providers. ACP supplies its own models.
+  const providerConfigured = acpProfile || health?.providerConfigured;
+  const showOfflineHint = providerConfigured === false;
 
   // A saved pick can name a provider that is gone, and an ACP agent picks its
   // model itself, so a new session asks only for a model the workspace has.
@@ -2686,13 +2689,13 @@ export function useChatPage() {
     handleProfileSwitch,
     handleThinkingEffortChange,
     handleTryAgainMessage,
-    health,
     isEmptyState,
     lastSuccessfulTurnAt,
     messages,
     profileId,
     profiles,
     promptHistoryRef,
+    providerConfigured,
     providerModelGroups,
     queuedMessages,
     readOnlySession,

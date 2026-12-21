@@ -6,7 +6,7 @@ import { cn } from "./utils";
 function Table({ className, ...props }: React.ComponentProps<"table">) {
   return (
     <div
-      className="w-full overflow-x-auto rounded-xl border border-border"
+      className="w-full overflow-x-auto rounded-xl border border-border dark:border-border/40"
       data-slot="table-container"
     >
       <table
@@ -31,7 +31,10 @@ function TableHeader({ className, ...props }: React.ComponentProps<"thead">) {
 function TableBody({ className, ...props }: React.ComponentProps<"tbody">) {
   return (
     <tbody
-      className={cn("divide-y divide-border border-border border-t", className)}
+      className={cn(
+        "divide-y divide-border border-border border-t dark:divide-border/40 dark:border-border/40",
+        className
+      )}
       data-slot="table-body"
       {...props}
     />

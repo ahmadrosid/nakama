@@ -15,7 +15,6 @@ import {
 import { type ComponentType, useEffect, useMemo, useRef } from "react";
 import { CatalogProviderModelFields } from "@/components/CatalogProviderModelFields";
 import { isCatalogShortlistProvider } from "@/components/catalog-provider-model-fields.shared";
-import { ProviderLogo } from "@/components/coding-agent-logos";
 import { ModelUsageContext } from "@/components/model-list-editor.shared";
 import { OpenRouterProviderModelFields } from "@/components/OpenRouterProviderModelFields";
 import { ShortlistBrowseProviderModelFields } from "@/components/ShortlistBrowseProviderModelFields";
@@ -212,7 +211,6 @@ function ProviderInstanceRow({
     >
       <TableCell className="max-w-64">
         <div className="flex min-w-0 items-center gap-2.5">
-          <ProviderLogo type={instance.type} />
           <div className="min-w-0">
             <p className="flex min-w-0 items-center gap-2 font-medium text-foreground">
               <span className="truncate">{instance.label}</span>

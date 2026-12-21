@@ -14,7 +14,6 @@ import {
   Settings02Icon,
 } from "hugeicons-react";
 import { useState } from "react";
-import { ProviderLogo } from "@/components/coding-agent-logos";
 import { useUpdateCodingAgentProviderMutation } from "@/hooks/use-app-queries";
 import { formatError } from "@/lib/client";
 import {
@@ -146,7 +145,6 @@ export function CodingAgentProviderRow({
     <TableRow>
       <TableCell className="max-w-64">
         <div className="flex min-w-0 items-center gap-2.5">
-          <ProviderLogo label={provider.label} type="acp" />
           <div className="min-w-0">
             <p className="truncate font-medium text-foreground">
               {provider.label}

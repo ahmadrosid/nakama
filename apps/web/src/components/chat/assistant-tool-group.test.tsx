@@ -303,6 +303,67 @@ test("a running sub_agent with a chat can be stopped from the Agents panel", asy
   }
 });
 
+test("shell steps read without their cd prefix, and the running step names its command", async () => {
+  const container = document.createElement("div");
+  const root = createRoot(container);
+
+  const bash = (
+    id: string,
+    command: string,
+    toolStatus: "done" | "running" = "done"
+  ): ChatListItem => ({
+    content: "",
+    id,
+    role: "tool",
+    tool: "bash",
+    toolInput: { command },
+    toolResult: toolStatus === "done" ? { output: "ok" } : undefined,
+    toolStatus,
+  });
+
+  try {
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={new QueryClient()}>
+          <MemoryRouter>
+            <AssistantTurnSegmentView
+              segment={{
+                active: true,
+                kind: "work",
+                tools: [
+                  bash("b1", "cd /Users/ada/code/scratch && ls -la"),
+                  bash(
+                    "b2",
+                    "cd /Users/ada/code/scratch/EPLTable && cat > EPLTableApp.swift <<'EOF'\nimport SwiftUI\nEOF"
+                  ),
+                  bash(
+                    "b3",
+                    'cd "/Users/ada/my code" && xcodebuild',
+                    "running"
+                  ),
+                ],
+              }}
+            />
+          </MemoryRouter>
+        </QueryClientProvider>
+      )
+    );
+
+    const buttons = [...container.querySelectorAll("button")].map(
+      (b) => b.textContent
+    );
+
+    expect(buttons.filter((label) => label?.includes("cd "))).toEqual([]);
+    expect(buttons).toContain("Wrote EPLTableApp.swift");
+    expect(buttons).toContain("Ran xcodebuild");
+    expect(
+      container.querySelector('[aria-label="Toggle activity"]')?.textContent
+    ).toStartWith("Running xcodebuild· 3 steps");
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
 test("a failed reply shows its error without opening Details", async () => {
   const container = document.createElement("div");
   const root = createRoot(container);

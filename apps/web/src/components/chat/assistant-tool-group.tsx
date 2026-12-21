@@ -38,7 +38,6 @@ import {
   Search01Icon,
   SearchList01Icon,
   TaskEdit01Icon,
-  Tick02Icon,
   VideoAiIcon,
 } from "hugeicons-react";
 import type { MouseEvent, ReactNode } from "react";
@@ -699,9 +698,7 @@ function OtherWorkGroup({
 
   return (
     <ThinkingReasoning
-      activityLabel={
-        runningTool ? toolActivityLabel(runningTool.tool) : undefined
-      }
+      activityLabel={runningTool ? runningToolLabel(runningTool) : undefined}
       className="w-full max-w-full"
       isThinkingStreaming={isThinkingStreaming}
       isWorkActive={active}
@@ -741,15 +738,14 @@ function SingleToolLabel({ message }: { message: ChatListItem }) {
 
   const split = label.indexOf(" ");
   const failed = toolItemFailed(message);
+  const ToolIcon = toolIcon(message.tool);
 
   return (
     <>
-      {failed ? null : (
-        <Tick02Icon
-          aria-hidden
-          className="mr-1.5 inline size-3.5 align-[-2px] text-emerald-600 dark:text-emerald-400"
-        />
-      )}
+      <ToolIcon
+        aria-hidden
+        className="mr-1.5 inline size-3.5 align-[-2px] text-muted-foreground"
+      />
       <span
         className={
           failed ? "text-red-600 dark:text-red-400" : thinkingStyles.verb
@@ -792,6 +788,31 @@ function QuietToolOutput({ message }: { message: ChatListItem }) {
       {output}
     </pre>
   );
+}
+
+const PRESENT_VERBS = new Map([
+  ["Deleted", "Deleting"],
+  ["Edited", "Editing"],
+  ["Ran", "Running"],
+  ["Read", "Reading"],
+  ["Searched", "Searching"],
+  ["Wrote", "Writing"],
+]);
+
+/** The running step as its action, e.g. "Writing App.swift". */
+function runningToolLabel(message: ChatListItem): string {
+  const label = formatToolActionLabel(
+    message.tool,
+    message.toolInput,
+    message.toolResult
+  );
+
+  const split = label.indexOf(" ");
+  const present = PRESENT_VERBS.get(split > 0 ? label.slice(0, split) : "");
+
+  return present
+    ? `${present}${label.slice(split)}`
+    : toolActivityLabel(message.tool);
 }
 
 function toolActivityLabel(tool: string | undefined): string {
@@ -855,26 +876,32 @@ function ToolOnlyWorkGroup({
         type="button"
       >
         {done ? (
-          <span className={thinkingStyles.label}>
-            {single ?? (
-              <span className={thinkingStyles.verb}>
-                {workedLabel(elapsedSeconds, toolLabel)}
-              </span>
-            )}
+          <>
+            <span className={thinkingStyles.label}>
+              {single ?? (
+                <span className={thinkingStyles.verb}>
+                  {workedLabel(elapsedSeconds, toolLabel)}
+                </span>
+              )}
+            </span>
             {single && elapsedSeconds !== null ? (
-              <span className={thinkingStyles.verb}>
-                {` · ${formatElapsedSeconds(elapsedSeconds)}`}
+              <span className={thinkingStyles.duration}>
+                {`· ${formatElapsedSeconds(elapsedSeconds)}`}
               </span>
             ) : null}
-          </span>
+          </>
         ) : (
-          <span className={cn(thinkingStyles.label, thinkingStyles.shimmer)}>
-            {runningTool ? toolActivityLabel(runningTool.tool) : "Working…"}
-            {` · ${toolLabel}`}
-            {elapsedSeconds === null
-              ? null
-              : ` · ${formatElapsedSeconds(elapsedSeconds)}`}
-          </span>
+          <>
+            <span className={cn(thinkingStyles.label, thinkingStyles.shimmer)}>
+              {runningTool ? runningToolLabel(runningTool) : "Working…"}
+            </span>
+            <span className={thinkingStyles.duration}>
+              {`· ${toolLabel}`}
+              {elapsedSeconds === null
+                ? null
+                : ` · ${formatElapsedSeconds(elapsedSeconds)}`}
+            </span>
+          </>
         )}
         <WorkChevron />
       </button>
@@ -1510,6 +1537,18 @@ const TOOL_ICONS = new Map<string, typeof AiBrain01Icon>([
   ["write_file", FileEditIcon],
 ]);
 
+function toolIcon(tool: string | undefined) {
+  const isMcpTool =
+    tool?.includes("__") &&
+    !tool.startsWith("plugin_") &&
+    !tool.startsWith("composio__");
+
+  return (
+    (tool ? TOOL_ICONS.get(tool) : undefined) ??
+    (isMcpTool ? McpServerIcon : AiBrain01Icon)
+  );
+}
+
 function CollapsibleTrigger({
   open,
   onToggle,
@@ -1531,14 +1570,7 @@ function CollapsibleTrigger({
   className?: string;
   tool?: string;
 }) {
-  const isMcpTool =
-    tool?.includes("__") &&
-    !tool.startsWith("plugin_") &&
-    !tool.startsWith("composio__");
-
-  const ToolIcon =
-    (tool ? TOOL_ICONS.get(tool) : undefined) ??
-    (isMcpTool ? McpServerIcon : AiBrain01Icon);
+  const ToolIcon = toolIcon(tool);
 
   return (
     <button
