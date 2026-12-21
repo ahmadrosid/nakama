@@ -16,6 +16,7 @@ import {
   Settings01Icon,
   SharedWifiIcon,
   SlidersHorizontalIcon,
+  Store01Icon,
   UserGroupIcon,
   UserSquareIcon,
   WorkflowSquare01Icon,
@@ -44,6 +45,7 @@ export type PageId =
   | "workers"
   | "plugins"
   | "plugin-management"
+  | "marketplace"
   | "pull-requests";
 
 export interface NavItem {
@@ -101,6 +103,12 @@ const NAV_GROUPS: NavGroup[] = [
         "Connections",
         "Connect apps and manage plugins",
         PuzzleIcon
+      ),
+      navItem(
+        "marketplace",
+        "Marketplace",
+        "Install agents and plugins others have shared",
+        Store01Icon
       ),
     ],
     label: "Chat",
@@ -189,9 +197,13 @@ export const SIDEBAR_PAGE_IDS: readonly PageId[] = [
   "customize",
 ];
 
-/** Plugins and Skills are tabs of Connections, so they light up the Connections item. */
+/** Plugins, Skills and Marketplace are tabs of Connections, so they light up the Connections item. */
 export function sidebarPageId(page: PageId): PageId {
-  return page === "plugin-management" || page === "skills" ? "composio" : page;
+  return page === "plugin-management" ||
+    page === "skills" ||
+    page === "marketplace"
+    ? "composio"
+    : page;
 }
 
 export const STANDALONE_PAGES: Partial<Record<PageId, NavItem>> = {
@@ -256,7 +268,7 @@ export function canOpenPage(pageId: PageId, access: PageAccess): boolean {
     return canAccessIntegrationsPage(access.orgRole);
   }
 
-  if (pageId === "composio") {
+  if (pageId === "composio" || pageId === "marketplace") {
     return access.isPlatformAdmin || canAccessIntegrationsPage(access.orgRole);
   }
 
@@ -508,6 +520,7 @@ export const PAGE_PATHS: Record<PageId, string> = {
   events: "/events",
   files: "/files",
   groups: "/groups",
+  marketplace: "/marketplace",
   mcp: "/settings/mcp",
   notifications: "/notifications",
   organization: "/organization",

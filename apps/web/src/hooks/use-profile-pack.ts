@@ -5,7 +5,10 @@ import { queryKeys } from "@/lib/query-keys";
 
 export function useExportProfilePackMutation() {
   return useMutation({
-    mutationFn: (profileId: string) => client.exportProfilePack(profileId),
+    mutationFn: (request: { forMarketplace?: boolean; profileId: string }) =>
+      client.exportProfilePack(request.profileId, {
+        forMarketplace: request.forMarketplace,
+      }),
   });
 }
 
