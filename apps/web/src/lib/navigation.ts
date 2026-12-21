@@ -323,6 +323,10 @@ export const pluginManagementPath = (): string =>
 
 const PLUGIN_PAGE_PREFIX = "/plugins";
 
+export function marketplaceListingPath(slug: string): string {
+  return `${PAGE_PATHS.marketplace}/${encodeURIComponent(slug)}`;
+}
+
 export function pluginPagePath(pluginId: string): string {
   return `${PLUGIN_PAGE_PREFIX}/${encodeURIComponent(pluginId)}`;
 }
@@ -549,6 +553,7 @@ const PREFIX_PAGE_IDS: readonly [string, PageId][] = [
   [PAGE_PATHS.profiles, "profiles"],
   [PAGE_PATHS.files, "files"],
   [PAGE_PATHS.plugins, "plugins"],
+  [PAGE_PATHS.marketplace, "marketplace"],
 ];
 
 export function pathForPage(pageId: PageId): string {

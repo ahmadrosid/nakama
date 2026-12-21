@@ -2,70 +2,289 @@ import type {
   MarketplaceListing,
   MarketplaceListingKind,
 } from "@nakama/core/contract";
+import { Button } from "@nakama/ui/button";
 import { Input } from "@nakama/ui/input";
 import { cn } from "@nakama/ui/utils";
-import { Search01Icon } from "hugeicons-react";
+import { ArrowRight01Icon, Search01Icon } from "hugeicons-react";
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { IntegrationsTabs } from "@/components/IntegrationsTabs";
-import { useAuth } from "@/context/use-auth";
+import {
+  MOODSTONE_COLORS,
+  moodstoneIndexes,
+  moodstoneSvg,
+} from "@/components/moodstone";
 import { useMarketplaceListings } from "@/hooks/use-marketplace";
 import { formatError } from "@/lib/client";
-import {
-  canAccessIntegrationsPage,
-  canManagePluginReleases,
-} from "@/lib/navigation";
-import { MarketplaceInstallDialog } from "@/pages/marketplace/marketplace-install-dialog";
+import { marketplaceListingPath } from "@/lib/navigation";
 
-const KINDS: readonly { id: MarketplaceListingKind; label: string }[] = [
-  { id: "agent", label: "Agents" },
-  { id: "plugin", label: "Plugins" },
-];
+const FEATURED_COUNT = 3;
 
-function ListingCard({
-  listing,
-  onOpen,
+const SHELF_SIZE = 4;
+
+/** A listing has no avatar of its own, so its slug picks a Moodstone face. */
+function ListingAvatar({
+  className,
+  slug,
 }: {
-  listing: MarketplaceListing;
-  onOpen: () => void;
+  className?: string;
+  slug: string;
 }) {
+  const { avatarIndex, colorIndex } = moodstoneIndexes(slug);
+
+  return (
+    <img
+      alt=""
+      className={cn("shrink-0 rounded-full", className)}
+      src={`data:image/svg+xml,${encodeURIComponent(moodstoneSvg(avatarIndex, colorIndex))}`}
+    />
+  );
+}
+
+/** The listing's avatar on a soft fill of its own color. */
+export function ListingPanel({
+  avatarClassName,
+  className,
+  slug,
+}: {
+  avatarClassName: string;
+  className: string;
+  slug: string;
+}) {
+  const { colorIndex } = moodstoneIndexes(slug);
+
+  return (
+    <span
+      className={cn("flex items-center justify-center", className)}
+      style={{
+        backgroundColor: `color-mix(in oklab, ${MOODSTONE_COLORS[colorIndex]?.lit} 16%, var(--background))`,
+      }}
+    >
+      <ListingAvatar className={avatarClassName} slug={slug} />
+    </span>
+  );
+}
+
+function categoryOf(listing: MarketplaceListing): string {
+  return listing.category || "Other";
+}
+
+/** Not a button: the whole row opens the listing, where Add installs it. */
+function AddPill() {
+  return (
+    <span className="inline-flex h-8 shrink-0 items-center rounded-full border px-3.5 font-medium text-[13px] group-hover:bg-muted">
+      Add
+    </span>
+  );
+}
+
+export function ListingRow({ listing }: { listing: MarketplaceListing }) {
   return (
     <li>
-      <button
-        className="flex h-full w-full flex-col gap-2 rounded-lg border bg-card p-4 text-left hover:border-foreground/30 focus-visible:outline-2 focus-visible:outline-ring"
-        onClick={onOpen}
-        type="button"
+      <Link
+        className="group flex items-start gap-4 rounded-xl focus-visible:outline-2 focus-visible:outline-ring"
+        to={marketplaceListingPath(listing.slug)}
       >
-        <span className="flex w-full items-baseline justify-between gap-3">
-          <span className="min-w-0 truncate font-medium">{listing.name}</span>
-          {listing.category ? (
-            <span className="shrink-0 text-muted-foreground text-xs">
-              {listing.category}
-            </span>
-          ) : null}
-        </span>
-        <span className="line-clamp-2 text-muted-foreground text-sm">
-          {listing.summary}
-        </span>
-        <span className="mt-auto flex w-full justify-between gap-3 pt-1 text-muted-foreground text-xs">
-          <span className="min-w-0 truncate">By {listing.publisherName}</span>
-          <span className="shrink-0">
-            {listing.installCount.toLocaleString()}{" "}
-            {listing.installCount === 1 ? "install" : "installs"}
+        <ListingAvatar className="size-10" slug={listing.slug} />
+        <span className="flex min-w-0 flex-1 flex-col gap-1">
+          <span className="truncate font-medium text-sm">{listing.name}</span>
+          <span className="truncate text-[13px] text-muted-foreground">
+            {listing.publisherName}
+          </span>
+          <span className="line-clamp-2 pt-1 text-muted-foreground text-sm leading-relaxed">
+            {listing.summary}
           </span>
         </span>
-      </button>
+        <AddPill />
+      </Link>
     </li>
+  );
+}
+
+function FeaturedCard({ listing }: { listing: MarketplaceListing }) {
+  return (
+    <li>
+      <Link
+        className="group flex h-full flex-col gap-3 rounded-2xl border p-2 pb-3 hover:border-foreground/30 focus-visible:outline-2 focus-visible:outline-ring"
+        to={marketplaceListingPath(listing.slug)}
+      >
+        <ListingPanel
+          avatarClassName="size-14"
+          className="h-36 rounded-xl"
+          slug={listing.slug}
+        />
+        <span className="flex items-center justify-between gap-2 px-2">
+          <span className="flex min-w-0 flex-col gap-1">
+            <span className="truncate font-medium text-sm">{listing.name}</span>
+            <span className="truncate text-muted-foreground text-xs">
+              {listing.publisherName}
+            </span>
+          </span>
+          <AddPill />
+        </span>
+      </Link>
+    </li>
+  );
+}
+
+/** Categories with the most listings first, each in install order. */
+function shelvesOf(listings: MarketplaceListing[]) {
+  const byCategory = new Map<string, MarketplaceListing[]>();
+
+  for (const listing of listings) {
+    const category = categoryOf(listing);
+    byCategory.set(category, [...(byCategory.get(category) ?? []), listing]);
+  }
+
+  return [...byCategory]
+    .map(([category, items]) => ({
+      category,
+      items: items.toSorted((a, b) => b.installCount - a.installCount),
+    }))
+    .toSorted(
+      (a, b) =>
+        b.items.length - a.items.length || a.category.localeCompare(b.category)
+    );
+}
+
+type Shelf = ReturnType<typeof shelvesOf>[number];
+
+function statusText(
+  noun: string,
+  query: string,
+  results: { error: unknown; isPending: boolean },
+  count: number
+): string | null {
+  if (results.isPending) {
+    return `Loading ${noun}…`;
+  }
+
+  if (results.error || count > 0) {
+    return null;
+  }
+
+  return query
+    ? `No ${noun} match “${query}”.`
+    : `No ${noun} have been published yet.`;
+}
+
+function MarketplaceHeader({
+  kind,
+  onSwitchKind,
+  submitUrl,
+}: {
+  kind: MarketplaceListingKind;
+  onSwitchKind: () => void;
+  submitUrl: string | undefined;
+}) {
+  return (
+    <header className="flex flex-wrap items-center gap-4">
+      <span className="flex size-14 shrink-0 items-center justify-center rounded-2xl bg-muted">
+        <img alt="" className="size-7 dark:invert" src="/nakama-mark.svg" />
+      </span>
+      <h1 className="min-w-0 flex-1 font-semibold text-2xl tracking-tight">
+        Marketplace
+      </h1>
+      <div className="flex items-center gap-2">
+        <Button
+          className="h-9 rounded-full px-4"
+          onClick={onSwitchKind}
+          type="button"
+          variant="outline"
+        >
+          {kind === "agent" ? "Browse plugins" : "Browse agents"}
+        </Button>
+        {submitUrl ? (
+          <a
+            className="inline-flex h-9 items-center rounded-full bg-foreground px-4 font-medium text-background text-sm hover:bg-foreground/85"
+            href={submitUrl}
+            rel="noreferrer"
+            target="_blank"
+          >
+            Publish yours
+          </a>
+        ) : null}
+      </div>
+    </header>
+  );
+}
+
+function CategoryPills({
+  categories,
+  onSelect,
+  selected,
+}: {
+  categories: string[];
+  onSelect: (category: string | null) => void;
+  selected: string | null;
+}) {
+  return (
+    <div aria-label="Category" className="flex flex-wrap gap-1">
+      {[null, ...categories].map((item) => (
+        <button
+          aria-pressed={selected === item}
+          className={cn(
+            "h-8 rounded-full px-3.5 text-[13px]",
+            selected === item
+              ? "bg-muted font-medium text-foreground"
+              : "text-muted-foreground hover:text-foreground"
+          )}
+          key={item ?? "all"}
+          onClick={() => onSelect(item)}
+          type="button"
+        >
+          {item ?? "All"}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** One category; `onViewAll` is left out when the shelf already shows it all. */
+function CategoryShelf({
+  onViewAll,
+  shelf,
+}: {
+  onViewAll?: () => void;
+  shelf: Shelf;
+}) {
+  const items = onViewAll ? shelf.items.slice(0, SHELF_SIZE) : shelf.items;
+
+  return (
+    <section className="space-y-4">
+      <div className="flex items-baseline justify-between gap-3">
+        <h2 className="flex items-baseline gap-2 font-medium text-base">
+          {shelf.category}
+          <span className="text-muted-foreground text-sm tabular-nums">
+            {shelf.items.length}
+          </span>
+        </h2>
+        {onViewAll && shelf.items.length > SHELF_SIZE ? (
+          <button
+            className="flex items-center gap-1 text-[13px] text-muted-foreground hover:text-foreground"
+            onClick={onViewAll}
+            type="button"
+          >
+            View all
+            <ArrowRight01Icon aria-hidden="true" className="size-3.5" />
+          </button>
+        ) : null}
+      </div>
+      <ul className="grid gap-x-10 gap-y-6 sm:grid-cols-2">
+        {items.map((listing) => (
+          <ListingRow key={listing.slug} listing={listing} />
+        ))}
+      </ul>
+    </section>
   );
 }
 
 /** Agents and plugins other Nakama users have shared, reviewed before listing. */
 export function MarketplacePage() {
-  const { activeOrg, user } = useAuth();
-  const orgId = activeOrg?.id ?? "";
   const [kind, setKind] = useState<MarketplaceListingKind>("agent");
+  const [category, setCategory] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
-  const [open, setOpen] = useState<MarketplaceListing | null>(null);
 
   useEffect(() => {
     const timer = setTimeout(() => setQuery(search.trim()), 300);
@@ -76,71 +295,57 @@ export function MarketplacePage() {
   const results = useMarketplaceListings(kind, query);
   const listings = results.data?.listings ?? [];
   const noun = kind === "agent" ? "agents" : "plugins";
+  const shelves = shelvesOf(listings);
+  const status = statusText(noun, query, results, listings.length);
 
-  let status: string | null = null;
+  const shown = category
+    ? shelves.filter((shelf) => shelf.category === category)
+    : shelves;
 
-  if (results.isPending) {
-    status = `Loading ${noun}…`;
-  } else if (!results.error && listings.length === 0) {
-    status = query
-      ? `No ${noun} match “${query}”.`
-      : `No ${noun} have been published yet.`;
+  const featured =
+    query || category
+      ? []
+      : listings
+          .toSorted((a, b) => b.installCount - a.installCount)
+          .slice(0, FEATURED_COUNT);
+
+  function switchKind() {
+    setKind(kind === "agent" ? "plugin" : "agent");
+    setCategory(null);
   }
 
   return (
-    <div className="mx-auto min-w-0 max-w-4xl space-y-6">
+    <div className="mx-auto min-w-0 max-w-4xl space-y-8">
       <IntegrationsTabs>
         <div className="relative">
           <Search01Icon
             aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+            className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground"
           />
           <Input
             aria-label={`Search ${noun}`}
-            className="pl-9"
+            className="rounded-full pl-10"
             onChange={(event) => setSearch(event.target.value)}
-            placeholder={`Search ${noun}`}
+            placeholder={`Search ${noun} or makers`}
             type="search"
             value={search}
           />
         </div>
       </IntegrationsTabs>
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div
-          aria-label="Kind"
-          className="flex rounded-lg bg-muted p-0.5"
-          role="tablist"
-        >
-          {KINDS.map((item) => (
-            <button
-              aria-selected={kind === item.id}
-              className={cn(
-                "rounded-md px-3 py-1.5 text-sm",
-                kind === item.id
-                  ? "bg-background font-medium text-foreground shadow-sm"
-                  : "text-muted-foreground hover:text-foreground"
-              )}
-              key={item.id}
-              onClick={() => setKind(item.id)}
-              role="tab"
-              type="button"
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-        {results.data ? (
-          <a
-            className="text-sm underline underline-offset-4"
-            href={results.data.submitUrl}
-            rel="noreferrer"
-            target="_blank"
-          >
-            Publish yours
-          </a>
-        ) : null}
-      </div>
+      <MarketplaceHeader
+        kind={kind}
+        onSwitchKind={switchKind}
+        submitUrl={results.data?.submitUrl}
+      />
+
+      {shelves.length > 1 ? (
+        <CategoryPills
+          categories={shelves.map((shelf) => shelf.category)}
+          onSelect={setCategory}
+          selected={category}
+        />
+      ) : null}
 
       {results.error ? (
         <p
@@ -157,30 +362,24 @@ export function MarketplacePage() {
         </p>
       ) : null}
 
-      {listings.length > 0 ? (
-        <ul className="grid min-w-0 gap-3 sm:grid-cols-2">
-          {listings.map((listing) => (
-            <ListingCard
-              key={listing.slug}
-              listing={listing}
-              onOpen={() => setOpen(listing)}
-            />
-          ))}
-        </ul>
+      {featured.length > 0 ? (
+        <section className="space-y-4">
+          <h2 className="font-medium text-base">Most installed</h2>
+          <ul className="grid gap-4 sm:grid-cols-3">
+            {featured.map((listing) => (
+              <FeaturedCard key={listing.slug} listing={listing} />
+            ))}
+          </ul>
+        </section>
       ) : null}
 
-      {open ? (
-        <MarketplaceInstallDialog
-          canInstallAgents={canAccessIntegrationsPage(activeOrg?.role)}
-          canInstallPlugins={canManagePluginReleases(
-            user?.isPlatformAdmin === true
-          )}
-          key={open.slug}
-          listing={open}
-          onClose={() => setOpen(null)}
-          orgId={orgId}
+      {shown.map((shelf) => (
+        <CategoryShelf
+          key={shelf.category}
+          onViewAll={category ? undefined : () => setCategory(shelf.category)}
+          shelf={shelf}
         />
-      ) : null}
+      ))}
     </div>
   );
 }

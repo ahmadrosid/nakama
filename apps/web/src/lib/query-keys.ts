@@ -125,6 +125,7 @@ export const queryKeys = {
   marketplace: {
     all: ["marketplace"] as const,
     info: ["marketplace", "info"] as const,
+    listing: (slug: string) => ["marketplace", "listing", slug] as const,
     listings: (kind: string, query: string) =>
       ["marketplace", "listings", kind, query] as const,
     preview: (orgId: string, slug: string) =>
