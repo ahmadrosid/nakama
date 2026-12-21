@@ -57,8 +57,11 @@ stop the user's own app on 3003 / 4310.
    behind. `status` prints the values again.
 4. **Open BrowserOS.** Load the `browseros-neo` tools. `name_session` (category
    `testing-and-qa`), `tabs action="list"`, then `tabs action="new"` with
-   `<web>/<route>`. Never work in the user's own tabs. Cookies on `localhost`
-   are shared across ports, so the user's login carries over.
+   `<web>/<route>`. Never work in the user's own tabs. The app is on
+   `verify.localhost`, so it has its own cookie and never signs the user out
+   of their app on `localhost:3003`. If it shows the sign-in page, ask the
+   user to sign in on your BrowserOS tab (`request_human_help`, kind `login`).
+   `stop` keeps that sign-in for the next `start`, until it expires.
 5. **Drive it.** `snapshot mode="interactive"` → `act` by ref → `screenshot`
    for each state. Wait with `wait for="text"`, not a fixed pause.
 6. **Do what the check needs.** Save, create, edit or delete when the goal
