@@ -25,6 +25,7 @@ import {
   type ArtifactShareControlsState,
   useArtifactShareControls,
 } from "@/components/chat/use-artifact-share-controls";
+import { useCodeArtifactSessionId } from "@/context/chat-attachment-panel-context-shared";
 import { useAuth } from "@/context/use-auth";
 import { useChatAttachmentPanel } from "@/context/use-chat-attachment-panel";
 import {
@@ -120,12 +121,14 @@ async function copyArtifactContent({
   isImage,
   isVideo,
   isWordDocument,
+  codeSessionId,
   content,
   profileId,
   artifactPath,
   setContent,
   setCopied,
 }: {
+  codeSessionId: string | null;
   isImage: boolean;
   isVideo: boolean;
   isWordDocument: boolean;
@@ -147,6 +150,7 @@ async function copyArtifactContent({
         profileId,
         artifactPath,
         {
+          codeSessionId,
           inline: true,
           maxBytes: FILE_PREVIEW_MAX_BYTES,
           render: isWordDocument ? "markdown" : undefined,
@@ -190,7 +194,8 @@ export function useArtifactAttachmentPreviewPanel({
     useState<ArtifactPreviewMode>("preview");
 
   const { activeOrg } = useAuth();
-  const downloadUrl = `${client.baseUrl}${buildArtifactContentUrl(profileId, artifact.path)}`;
+  const codeSessionId = useCodeArtifactSessionId(artifact.ownerProfileId);
+  const downloadUrl = `${client.baseUrl}${buildArtifactContentUrl(profileId, artifact.path, false, codeSessionId)}`;
 
   const mimeType = resolveArtifactMimeType(
     artifact.mimeType,
@@ -279,6 +284,7 @@ export function useArtifactAttachmentPreviewPanel({
         artifact.path,
         (path) =>
           scopedClient.readProfileArtifactContent(profileId, path, {
+            codeSessionId,
             inline: true,
           }),
         new AbortController().signal
@@ -415,6 +421,7 @@ export function useArtifactAttachmentPreviewPanel({
           onCopy={() =>
             void copyArtifactContent({
               artifactPath: artifact.path,
+              codeSessionId,
               content,
               isImage,
               isVideo,

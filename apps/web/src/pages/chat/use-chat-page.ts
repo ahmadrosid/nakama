@@ -268,6 +268,11 @@ const AUTOMATION_COMPOSER_PLACEHOLDER =
  * The profile list has no other way to learn about an agent made in a turn,
  * and the new agent's "Start conversation" link needs it in the list.
  */
+/** When the running turn started, or null when it is idle. */
+function turnStart(turn: ChatTurn) {
+  return "startedAt" in turn ? turn.startedAt : null;
+}
+
 function refreshProfilesAfterCreate(queryClient: QueryClient, tool: string) {
   if (tool === "create_profile") {
     void invalidateQueries(queryClient, queryKeys.profiles.all);
@@ -380,7 +385,7 @@ export function useChatPage() {
   const [turn, setTurnState] = useState<ChatTurn>(IDLE_TURN);
   const busy = turn.kind !== "idle";
   const canStop = turn.kind === "streaming" || turn.kind === "reconnecting";
-  const turnStartedAt = "startedAt" in turn ? turn.startedAt : null;
+  const turnStartedAt = turnStart(turn);
 
   const [lastSuccessfulTurnAt, setLastSuccessfulTurnAt] = useState<
     number | null

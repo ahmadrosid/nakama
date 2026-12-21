@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useCodeArtifactSessionId } from "@/context/chat-attachment-panel-context-shared";
 import { useAuth } from "@/context/use-auth";
 import {
   type ChatArtifactRef,
@@ -14,7 +15,9 @@ import { client, formatError } from "@/lib/client";
 
 export function useAuthenticatedImagePreview(
   profileId: string | null | undefined,
-  artifactPath: string | null | undefined
+  artifactPath: string | null | undefined,
+  /** A code chat: read from its project's artifacts/ first. */
+  codeSessionId?: string | null
 ) {
   const [blob, setBlob] = useState<Blob | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -35,6 +38,7 @@ export function useAuthenticatedImagePreview(
 
     void client
       .readProfileArtifactContent(profileId, artifactPath, {
+        codeSessionId,
         inline: true,
         maxBytes: FILE_PREVIEW_MAX_BYTES,
         signal: controller.signal,
@@ -72,7 +76,7 @@ export function useAuthenticatedImagePreview(
     return () => {
       controller.abort();
     };
-  }, [artifactPath, profileId]);
+  }, [artifactPath, codeSessionId, profileId]);
 
   return { error, url };
 }
@@ -121,7 +125,8 @@ export function useArtifactPreviewContent({
 }) {
   const { activeOrg } = useAuth();
   const orgId = activeOrg?.id;
-  const key = `${orgId}:${profileId}:${artifact.path}`;
+  const codeSessionId = useCodeArtifactSessionId(artifact.ownerProfileId);
+  const key = `${orgId}:${profileId}:${codeSessionId}:${artifact.path}`;
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -159,6 +164,7 @@ export function useArtifactPreviewContent({
     void client
       .forOrg(orgId ?? null)
       .readProfileArtifactContent(profileId, artifact.path, {
+        codeSessionId,
         inline: true,
         maxBytes: FILE_PREVIEW_MAX_BYTES,
         render: isWordDocument ? "markdown" : undefined,
@@ -270,6 +276,7 @@ export function useArtifactPreviewContent({
     artifact.path,
     artifact.filename,
     artifact.sizeBytes,
+    codeSessionId,
     orgId,
     key,
   ]);

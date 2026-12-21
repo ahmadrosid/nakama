@@ -180,7 +180,7 @@ export class CodeClient extends NakamaClientCore {
     projectPath: string,
     model?: string,
     /** Runs the chat on a coding agent with this model. Not with `model`. */
-    codingAgent?: { agent: CodingAgentId; modelId: string },
+    codingAgent?: { agent: CodingAgentId; effort?: string; modelId: string },
     /** Overrides the install thinking effort. Not with `codingAgent`. */
     thinkingEffort?: ThinkingEffort,
     planMode?: boolean

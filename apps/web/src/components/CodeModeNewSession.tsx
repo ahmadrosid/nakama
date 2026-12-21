@@ -1,4 +1,4 @@
-import type { ThinkingEffort } from "@nakama/core/contract";
+import { isThinkingEffort } from "@nakama/core/thinking-effort";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowUp02Icon } from "hugeicons-react";
 import { useEffect, useState } from "react";
@@ -18,6 +18,7 @@ import {
   isCycleShortcut,
   nextOf,
   queueCodeTask,
+  selectCodeProject,
 } from "@/lib/code-mode";
 import { queryKeys } from "@/lib/query-keys";
 
@@ -26,7 +27,10 @@ import { queryKeys } from "@/lib/query-keys";
  * it in the chat page, which sends the task.
  */
 export function CodeModeNewSession() {
-  const { active, projects } = useCodeProjects();
+  const { active, loading: projectsLoading, projects } = useCodeProjects();
+  const [pickedScratch, setPickedScratch] = useState(false);
+  // With no project yet, a session starts from scratch.
+  const scratch = pickedScratch || (!projectsLoading && projects.length === 0);
   const [task, setTask] = useState("");
   const canPreview = Boolean(window.nakamaDesktop?.codeBrowser);
   const [previewUrl, setPreviewUrl] = useState("");
@@ -41,7 +45,7 @@ export function CodeModeNewSession() {
 
   const [pickedModel, setPickedModel] = useState<string | null>(null);
   const [planMode, setPlanMode] = useState(false);
-  const [pickedEffort, setPickedEffort] = useState<ThinkingEffort | null>(null);
+  const [pickedEffort, setPickedEffort] = useState<string | null>(null);
 
   // The pick, while it is still configured. With none, the session runs on
   // the profile's model, as an agent chat does, so none is sent.
@@ -54,7 +58,7 @@ export function CodeModeNewSession() {
     (option) => option.value === shownModel
   );
 
-  const effort = effortFor(shownOption, pickedEffort ?? profileEffort);
+  const effort = effortFor(shownOption, pickedEffort, profileEffort);
 
   // Cmd+Shift+M (Ctrl+Shift+M off a Mac) cycles the models, and
   // Cmd+Shift+E cycles the effort of the one shown.
@@ -87,22 +91,38 @@ export function CodeModeNewSession() {
   const start = useMutation({
     mutationFn: async ({
       model: sessionModel,
-      projectPath,
+      projectPath: pickedPath,
       thinkingEffort,
     }: {
       model: string | null;
-      projectPath: string;
+      /** Null starts from scratch, in a new empty folder. */
+      projectPath: string | null;
       task: string;
       previewUrl?: string;
-      thinkingEffort?: ThinkingEffort;
+      thinkingEffort?: string;
     }) => {
       const codingAgent = codingAgentChoice(sessionModel);
+      let projectPath = pickedPath;
+
+      if (projectPath === null) {
+        const { project } = await client.startScratchCodeProject();
+
+        // The new folder is the project from now on, as an added one is.
+        selectCodeProject(project.path);
+        setPickedScratch(false);
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.codeProjects,
+        });
+        projectPath = project.absolutePath;
+      }
 
       const session = await client.createCodeSession(
         projectPath,
         codingAgent ? undefined : (sessionModel ?? undefined),
-        codingAgent ?? undefined,
-        codingAgent ? undefined : thinkingEffort,
+        codingAgent ? { ...codingAgent, effort: thinkingEffort } : undefined,
+        codingAgent || !isThinkingEffort(thinkingEffort)
+          ? undefined
+          : thinkingEffort,
         ...(planMode && !codingAgent ? ([true] as const) : [])
       );
 
@@ -118,13 +138,16 @@ export function CodeModeNewSession() {
     },
   });
 
-  const canStart = Boolean(active && task.trim()) && !start.isPending;
+  const project = scratch ? null : active;
+
+  const canStart =
+    Boolean((scratch || active) && task.trim()) && !start.isPending;
 
   const submit = () => {
-    if (active && canStart) {
+    if (canStart) {
       start.mutate({
         model,
-        projectPath: active.absolutePath,
+        projectPath: project?.absolutePath ?? null,
         previewUrl: canPreview ? previewUrl.trim() : undefined,
         task: task.trim(),
         // With no pick the session follows the profile's effort, so none is sent.
@@ -161,7 +184,9 @@ export function CodeModeNewSession() {
                 }
               }}
               placeholder={
-                active ? `What should ${active.name} build?` : "Describe a task"
+                project
+                  ? `What should ${project.name} build?`
+                  : "Describe a task"
               }
               value={task}
             />
@@ -180,7 +205,12 @@ export function CodeModeNewSession() {
             </div>
           </div>
           <div className="flex items-center gap-1 px-1">
-            <ProjectPicker active={active} projects={projects} />
+            <ProjectPicker
+              active={active}
+              onScratchChange={setPickedScratch}
+              projects={projects}
+              scratch={scratch}
+            />
             <RunsOnPicker />
             <ModelPicker
               effort={effort}
