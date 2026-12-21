@@ -142,6 +142,7 @@ interface AuditEventRow {
 interface AutomationRunRow {
   automation_id: string;
   completed_at: string | null;
+  delivery_attempts: number | null;
   delivery_error: string | null;
   delivery_status: string | null;
   error: string | null;
@@ -1010,13 +1011,13 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
   `);
 
   const insertAutomationRunStmt = db.prepare(`
-    INSERT INTO automation_runs (id, automation_id, status, started_at, completed_at, output, error, delivery_status, delivery_error, progress, source, input)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO automation_runs (id, automation_id, status, started_at, completed_at, output, error, delivery_status, delivery_error, delivery_attempts, progress, source, input)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
   const updateAutomationRunStmt = db.prepare(`
     UPDATE automation_runs
-    SET status = ?, completed_at = ?, output = ?, error = ?, delivery_status = ?, delivery_error = ?, progress = ?,
+    SET status = ?, completed_at = ?, output = ?, error = ?, delivery_status = ?, delivery_error = ?, delivery_attempts = ?, progress = ?,
       input = CASE WHEN ? = 'running' THEN input ELSE NULL END
     WHERE id = ?
   `);
@@ -1121,6 +1122,15 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
     UPDATE workflow_runs
     SET status = 'failed', completed_at = ?, error = ?
     WHERE status = 'running'
+  `);
+
+  // The timer and the per-chat progress of a delivery retry live in memory, so
+  // after a restart the server cannot tell which chats got it: stop, do not resend.
+  const failRetryingAutomationDeliveriesStmt = db.prepare(`
+    UPDATE automation_runs
+    SET delivery_status = 'failed',
+      delivery_error = COALESCE(delivery_error || ' ', '') || ?
+    WHERE delivery_status = 'retrying'
   `);
 
   const failInterruptedWorkflowRunStepsStmt = db.prepare(`
@@ -5887,7 +5897,11 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
         INTERRUPTED_RUN_ERROR
       );
 
-      return workflows.changes;
+      const deliveries = failRetryingAutomationDeliveriesStmt.run(
+        "(Retry stopped by a restart.)"
+      );
+
+      return workflows.changes + deliveries.changes;
     },
 
     async getActiveArtifactShareByPath(orgId, profileId, sourcePath) {
@@ -6518,6 +6532,7 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
         record.error,
         record.deliveryStatus ?? null,
         record.deliveryError ?? null,
+        record.deliveryAttempts ?? 0,
         record.progress ? JSON.stringify(record.progress) : null,
         record.source ?? null,
         record.input ?? null
@@ -7548,6 +7563,7 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
         record.error,
         record.deliveryStatus ?? null,
         record.deliveryError ?? null,
+        record.deliveryAttempts ?? 0,
         record.progress ? JSON.stringify(record.progress) : null,
         record.status,
         record.id
@@ -7908,6 +7924,7 @@ function toAutomationRunRecord(
   return {
     automationId: row.automation_id,
     completedAt: row.completed_at,
+    deliveryAttempts: row.delivery_attempts ?? 0,
     deliveryError: row.delivery_error,
     deliveryStatus: row.delivery_status,
     error: row.error,

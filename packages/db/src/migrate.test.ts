@@ -398,6 +398,34 @@ test("adds automation transcripts to existing databases idempotently", () => {
   }
 });
 
+test("adds delivery attempts to existing automation runs as 0", () => {
+  const db = new Database(":memory:");
+
+  try {
+    migrateDatabase(db);
+    db.exec(`
+      INSERT INTO profiles (id, name, system_prompt, created_at, updated_at)
+      VALUES ('profile_old', 'Old', '', '2026-01-01', '2026-01-01');
+      INSERT INTO automations (id, name, version, definition, profile_id, enabled, created_at, updated_at)
+      VALUES ('auto_old', 'Old', 1, '{}', 'profile_old', 1, '2026-01-01', '2026-01-01');
+      ALTER TABLE automation_runs DROP COLUMN delivery_attempts;
+      INSERT INTO automation_runs (id, automation_id, status, started_at, delivery_status)
+      VALUES ('run_old', 'auto_old', 'completed', '2026-01-01', 'sent');
+    `);
+    migrateDatabase(db);
+
+    const row = db
+      .query<{ delivery_attempts: number }, SQLQueryBindings[]>(
+        "SELECT delivery_attempts FROM automation_runs WHERE id = 'run_old'"
+      )
+      .get();
+
+    expect(row?.delivery_attempts).toBe(0);
+  } finally {
+    db.close();
+  }
+});
+
 test("drops the coding harness columns from workspace settings", () => {
   const db = new Database(":memory:");
 

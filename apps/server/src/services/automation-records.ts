@@ -17,7 +17,9 @@ import { z } from "zod";
 import type { AutomationServiceOptions } from "./automation-options";
 import type { ProfileAccess } from "./automation-profile-access";
 
-const DeliveryStatusSchema = z.enum(["sent", "failed", "skipped"]).nullish();
+const DeliveryStatusSchema = z
+  .enum(["sent", "failed", "skipped", "retrying"])
+  .nullish();
 
 const WEBHOOK_SIGNATURE_PATTERN = /^sha256=([0-9a-f]{64})$/;
 
@@ -72,6 +74,7 @@ export function toRunRecord(
     error: string | null;
     deliveryStatus?: string | null;
     deliveryError?: string | null;
+    deliveryAttempts?: number;
     source?: "webhook" | null;
   },
   readThroughAt?: string | null
@@ -79,6 +82,7 @@ export function toRunRecord(
   const record: AutomationRunRecord = {
     automationId: run.automationId,
     completedAt: run.completedAt,
+    deliveryAttempts: run.deliveryAttempts ?? 0,
     deliveryError: run.deliveryError ?? null,
     deliveryStatus: DeliveryStatusSchema.parse(run.deliveryStatus) ?? null,
     error: run.error,

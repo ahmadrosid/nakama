@@ -183,6 +183,7 @@ CREATE TABLE IF NOT EXISTS automation_runs (
   error TEXT,
   delivery_status TEXT,
   delivery_error TEXT,
+  delivery_attempts INTEGER NOT NULL DEFAULT 0,
   resume_count INTEGER NOT NULL DEFAULT 0,
   source TEXT,
   input TEXT,

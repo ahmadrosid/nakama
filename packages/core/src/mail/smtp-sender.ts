@@ -1,4 +1,5 @@
 import nodemailer from "nodemailer";
+import { z } from "zod";
 import { sanitizeMailError } from "./sanitize";
 import type {
   MailboxConfig,
@@ -6,6 +7,11 @@ import type {
   MailSendInput,
   MailSendResult,
 } from "./types";
+
+export const SmtpErrorCodeSchema = z.object({
+  code: z.string().optional(),
+  responseCode: z.number().optional(),
+});
 
 interface SmtpMessageOptions {
   from: string;
@@ -49,7 +55,11 @@ export function createSmtpSender(config: MailboxConfig): MailSender {
 
         return { messageId: info.messageId || "sent" };
       } catch (err) {
-        throw new Error(sanitizeMailError(err));
+        // The cause keeps only the SMTP codes (never the raw error, which can
+        // hold credentials), so a caller can tell a 4xx from a 5xx.
+        throw new Error(sanitizeMailError(err), {
+          cause: SmtpErrorCodeSchema.safeParse(err).data,
+        });
       }
     },
   };
