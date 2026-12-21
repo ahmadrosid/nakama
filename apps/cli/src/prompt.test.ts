@@ -26,6 +26,7 @@ describe("promptChoice", () => {
     expect(await choose(["\x1b[B", "\r"])).toBe(1);
     expect(await choose(["\x1b[A", "\r"])).toBe(1);
     expect(await choose(["\x1b[B\x1b[B\r"])).toBe(0);
+    expect(await choose(["\x1bOB", "\r"])).toBe(1);
   });
 
   test("an arrow key split across reads is not taken as Esc", async () => {

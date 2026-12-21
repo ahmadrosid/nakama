@@ -116,7 +116,7 @@ export function consumeTerminalInput(buffer: string) {
 
     if (pending.startsWith("\x1b")) {
       const match = pending.match(
-        /^\x1b(?:\r|\[[0-9;:]*[A-Za-z~]|\[<\d+;\d+;\d+[mM]|\][^\x07]*(?:\x07|\x1b\\)|[OPINOZ=><^]|\([AB012])/
+        /^\x1b(?:\r|\[[0-9;:]*[A-Za-z~]|O[A-D]|\[<\d+;\d+;\d+[mM]|\][^\x07]*(?:\x07|\x1b\\)|[OPINOZ=><^]|\([AB012])/
       );
 
       if (!match) {

@@ -1,12 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { loadLocalAuthToken } from "@nakama/core";
+import { type CreateSessionRequest, loadLocalAuthToken } from "@nakama/core";
+import type { AgentService } from "../services/agent-service";
 import { setupTestConfigDir } from "../test-config-dir";
 import { createHonoApp } from "./app";
 import { createServerOptions as createSharedServerOptions } from "./test-app-helpers";
 import {
   buildSetupAuthBody,
   createPlatformAdminUser,
+  LOCAL_CLIENT_EMAIL,
   seedLocalClientUser,
+  seedOrgForUser,
   withOrgId,
 } from "./test-org-helpers";
 import {
@@ -617,4 +620,52 @@ test("Nakama Desktop signs its window in only for one password-only person signe
       process.env.NAKAMA_DESKTOP = desktop;
     }
   }
+});
+
+test("a local CLI chat gets its folder only with the user's consent", async () => {
+  const options = createServerOptions();
+  const roots: (string | undefined)[] = [];
+
+  options.agent.createSession = async (
+    ...[, , , , session]: Parameters<AgentService["createSession"]>
+  ) => {
+    roots.push(session?.codingWorkspaceRoot);
+
+    return "session_1";
+  };
+
+  await seedLocalClientUser(options.databaseAdapter);
+  await seedOrgForUser(options.databaseAdapter, LOCAL_CLIENT_EMAIL);
+  const app = createHonoApp(options);
+
+  const token = await loadLocalAuthToken();
+
+  const create = (body: Omit<CreateSessionRequest, "channel">) =>
+    app.fetch(
+      new Request("http://localhost:4310/v1/sessions", {
+        body: JSON.stringify({ channel: "cli", ...body }),
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        method: "POST",
+      })
+    );
+
+  // A CLI that never asked the user sends the folder without consent.
+  expect((await create({ codingWorkspaceRoot: "/work/app" })).status).toBe(201);
+  expect(
+    (
+      await create({
+        codingWorkspaceAllowed: true,
+        codingWorkspaceRoot: "/work/app",
+      })
+    ).status
+  ).toBe(201);
+  expect(roots).toEqual([undefined, "/work/app"]);
+
+  expect(
+    (await create({ codingWorkspaceAllowed: true, codingWorkspaceRoot: "app" }))
+      .status
+  ).toBe(400);
 });
