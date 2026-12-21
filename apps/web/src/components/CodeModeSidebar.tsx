@@ -235,9 +235,23 @@ function CodeNavButtons() {
     }
 
     return (
-      <IconAction key={pageId} label={item.label}>
+      <IconAction
+        key={pageId}
+        label={
+          pageId === "customize"
+            ? `${item.label} (${isMacPlatform() ? "⌘," : "Ctrl+,"})`
+            : item.label
+        }
+      >
         <Button
           aria-current={page === pageId ? "page" : undefined}
+          aria-keyshortcuts={
+            pageId === "customize"
+              ? isMacPlatform()
+                ? "Meta+,"
+                : "Control+,"
+              : undefined
+          }
           aria-label={item.label}
           className={cn(
             "text-muted-foreground hover:text-foreground",
