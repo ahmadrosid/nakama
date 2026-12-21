@@ -163,8 +163,9 @@ running `bun run --cwd apps/desktop package`. The runtime build compiles the
 Nakama helper and stages the companion. Test signing and notarization before
 distributing a build with the bridge.
 
-For `bun run desktop`, set the same variable. The launcher builds the helper
-and runs the companion from where it is.
+For `bun run desktop`, unpack the release into `~/.local/share/idb-companion`
+or put `idb_companion` on `PATH`, or set the same variable. The launcher builds
+the helper and runs the companion from where it is.
 
 With full Xcode and an iOS runtime installed, open a Code chat in a saved project.
 Select **Simulator**, choose an iPhone and connect. Use Terminal to build for the

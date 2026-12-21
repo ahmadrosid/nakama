@@ -1,4 +1,4 @@
-import { mkdirSync, statSync } from "node:fs";
+import { mkdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -53,8 +53,24 @@ if (
 }
 
 // The Code mode Simulator panel: the absolute path of idb_companion (see the
-// README). It runs where it is; only the Nakama helper is built here.
-const simulatorCompanion = process.env.NAKAMA_DESKTOP_SIMULATOR_COMPANION;
+// README). It runs where it is; only the Nakama helper is built here. Unset,
+// it is found in ~/.local/share/idb-companion or on PATH, by its real path
+// because it loads its libraries from beside itself.
+function findCompanion() {
+  if (remoteUrl || process.platform !== "darwin") {
+    return;
+  }
+
+  const found = [
+    join(homedir(), ".local/share/idb-companion/idb_companion"),
+    Bun.which("idb_companion"),
+  ].find((path) => path && statSync(path, { throwIfNoEntry: false })?.isFile());
+
+  return found ? realpathSync(found) : undefined;
+}
+
+const simulatorCompanion =
+  process.env.NAKAMA_DESKTOP_SIMULATOR_COMPANION || findCompanion();
 
 if (
   simulatorCompanion &&
@@ -220,6 +236,7 @@ if (!browserDriver) {
 }
 
 if (simulatorCompanion) {
+  electronEnv.NAKAMA_DESKTOP_SIMULATOR_COMPANION = simulatorCompanion;
   electronEnv.NAKAMA_DESKTOP_SIMULATOR_HELPER = simulatorHelper;
 } else {
   delete electronEnv.NAKAMA_DESKTOP_SIMULATOR_COMPANION;
