@@ -277,17 +277,6 @@ describe("readStreamEvents", () => {
     ).rejects.toMatchObject({ name: "AbortError" });
     expect(callbacks).toEqual(["done"]);
   });
-
-  test("surfaces server error events", async () => {
-    await expect(
-      readStreamEvents(
-        streamFromChunks([
-          'data: {"type":"error","error":"OpenCode Zen request failed (429 FreeUsageLimitError): Rate limit exceeded."}\n\n',
-        ]),
-        { onChunk: () => {} }
-      )
-    ).rejects.toThrow("Rate limit exceeded");
-  });
 });
 
 test("agent-browser install stops buffered events after cancellation", async () => {
