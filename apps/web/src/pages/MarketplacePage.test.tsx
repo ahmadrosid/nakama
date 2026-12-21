@@ -85,10 +85,19 @@ function button(label: string) {
   );
 }
 
-async function mount(isPlatformAdmin: boolean, role?: "member") {
+function agentsFor(query: string | undefined) {
+  // A search for "research" holds only the Research listing.
+  return query === "research" ? [agent] : [agent, writer];
+}
+
+async function mount(
+  isPlatformAdmin: boolean,
+  role?: "member",
+  path = "/marketplace"
+) {
   const listings = spyOn(client, "listMarketplaceListings").mockImplementation(
     async (filter) => ({
-      listings: filter?.kind === "plugin" ? [plugin] : [agent, writer],
+      listings: filter?.kind === "plugin" ? [plugin] : agentsFor(filter?.query),
       submitUrl: "https://withnakama.com/marketplace/submit",
     })
   );
@@ -125,7 +134,7 @@ async function mount(isPlatformAdmin: boolean, role?: "member") {
         }
       >
         <AuthContext.Provider value={auth}>
-          <MemoryRouter initialEntries={["/marketplace"]}>
+          <MemoryRouter initialEntries={[path]}>
             <Routes>
               <Route element={<MarketplacePage />} path="/marketplace" />
               <Route
@@ -147,7 +156,7 @@ async function mount(isPlatformAdmin: boolean, role?: "member") {
 async function openListing(slug: string) {
   await act(async () =>
     document
-      .querySelector<HTMLAnchorElement>(`a[href="/marketplace/${slug}"]`)
+      .querySelector<HTMLAnchorElement>(`a[href^="/marketplace/${slug}"]`)
       ?.click()
   );
   await settle();
@@ -197,7 +206,6 @@ test("a member installs an agent after seeing what this workspace lacks, and lan
   await openListing("research-buddy");
 
   expect(document.querySelector("h1")?.textContent).toBe("Research Buddy");
-  expect(document.body.textContent).toContain("12 installs");
   expect(preview).toHaveBeenCalledWith("research-buddy");
   expect(
     document.querySelectorAll("[data-marketplace-skipped] li")
@@ -218,18 +226,18 @@ test("a member installs an agent after seeing what this workspace lacks, and lan
 test("a category shows only its own listings", async () => {
   await mount(false, "member");
 
-  // With no filter, the most installed listing leads.
-  expect(document.body.textContent).toContain("Most installed");
+  // With no filter, the most installed listings lead.
+  expect(document.querySelector("[data-marketplace-featured]")).not.toBeNull();
 
   await act(async () => button("Engineering")?.click());
   await settle();
 
-  expect(document.body.textContent).not.toContain("Most installed");
+  expect(document.querySelector("[data-marketplace-featured]")).toBeNull();
   expect(
-    document.querySelector('a[href="/marketplace/release-notes-writer"]')
+    document.querySelector('a[href^="/marketplace/release-notes-writer"]')
   ).not.toBeNull();
   expect(
-    document.querySelector('a[href="/marketplace/research-buddy"]')
+    document.querySelector('a[href^="/marketplace/research-buddy"]')
   ).toBeNull();
 });
 
@@ -301,4 +309,79 @@ test("a platform admin outside the workspace cannot install an agent into it", a
 
   expect(button("Add agent")).toBeUndefined();
   expect(preview).not.toHaveBeenCalled();
+});
+
+test("a search that leaves the chosen category empty shows all results", async () => {
+  await mount(false, "member", "/marketplace?category=Engineering&q=research");
+
+  expect(
+    document.querySelector('a[href^="/marketplace/research-buddy"]')
+  ).not.toBeNull();
+});
+
+test("going back from a listing keeps the kind and the search", async () => {
+  await mount(false, "member", "/marketplace?kind=plugin&q=notes");
+  await openListing("notes");
+
+  await act(async () =>
+    document
+      .querySelector<HTMLAnchorElement>(
+        'a[href="/marketplace?kind=plugin&q=notes"]'
+      )
+      ?.click()
+  );
+  await settle();
+
+  expect(document.querySelector("input")?.value).toBe("notes");
+  expect(
+    document.querySelector('a[href^="/marketplace/notes"]')
+  ).not.toBeNull();
+});
+
+test("rows offer Add only to people who can install", async () => {
+  await mount(true);
+
+  expect(document.querySelector("[data-marketplace-add]")).toBeNull();
+});
+
+test("the listing shows the previewed version, the one Add installs", async () => {
+  const preview = spyOn(client, "previewMarketplaceInstall").mockResolvedValue({
+    listing: { ...agent, version: "2" },
+    skippedAssignments: [],
+  });
+
+  cleanups.push(() => preview.mockRestore());
+
+  await mount(false, "member");
+  await openListing("research-buddy");
+
+  const versions = [...document.querySelectorAll("dd")].map(
+    (item) => item.textContent
+  );
+
+  expect(versions).toContain("2");
+  expect(versions).not.toContain("1");
+});
+
+test("a preview with no reviewed version cannot be installed", async () => {
+  const preview = spyOn(client, "previewMarketplaceInstall").mockResolvedValue({
+    listing: {
+      ...agent,
+      agent: agent.agent && { ...agent.agent, packSha256: "" },
+    },
+    skippedAssignments: [],
+  });
+
+  const install = spyOn(client, "installMarketplaceListing");
+  cleanups.push(() => {
+    preview.mockRestore();
+    install.mockRestore();
+  });
+
+  await mount(false, "member");
+  await openListing("research-buddy");
+
+  expect(button("Add agent")?.disabled).toBe(true);
+  expect(document.querySelector('[role="alert"]')).not.toBeNull();
+  expect(install).not.toHaveBeenCalled();
 });

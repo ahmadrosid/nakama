@@ -262,6 +262,16 @@ interface PageAccess {
   orgRole: string | undefined;
 }
 
+/** An agent goes into the workspace, so only its members add one; a plugin needs a platform admin. */
+export function canInstallListing(
+  kind: "agent" | "plugin",
+  access: PageAccess
+): boolean {
+  return kind === "plugin"
+    ? canManagePluginReleases(access.isPlatformAdmin)
+    : canAccessIntegrationsPage(access.orgRole);
+}
+
 /** Whether this user can open the page, so it is not redirected away. */
 export function canOpenPage(pageId: PageId, access: PageAccess): boolean {
   if (pageId === "groups") {
@@ -323,8 +333,9 @@ export const pluginManagementPath = (): string =>
 
 const PLUGIN_PAGE_PREFIX = "/plugins";
 
-export function marketplaceListingPath(slug: string): string {
-  return `${PAGE_PATHS.marketplace}/${encodeURIComponent(slug)}`;
+/** `listSearch` carries the list's filters, so the listing's Back link keeps them. */
+export function marketplaceListingPath(slug: string, listSearch = ""): string {
+  return `${PAGE_PATHS.marketplace}/${encodeURIComponent(slug)}${listSearch}`;
 }
 
 export function pluginPagePath(pluginId: string): string {

@@ -3,19 +3,9 @@ import type {
   ProfilePackSkippedItem,
 } from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@nakama/ui/dropdown-menu";
 import { toast } from "@nakama/ui/toast";
-import {
-  ArrowLeft01Icon,
-  Copy01Icon,
-  MoreHorizontalIcon,
-} from "hugeicons-react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { ArrowLeft01Icon, Copy01Icon } from "hugeicons-react";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "@/context/use-auth";
 import {
   useInstallMarketplaceListing,
@@ -25,8 +15,7 @@ import {
 } from "@/hooks/use-marketplace";
 import { formatError } from "@/lib/client";
 import {
-  canAccessIntegrationsPage,
-  canManagePluginReleases,
+  canInstallListing,
   marketplaceListingPath,
   PAGE_PATHS,
   profilePath,
@@ -113,7 +102,7 @@ function Skipped({ items }: { items: ProfilePackSkippedItem[] }) {
   );
 }
 
-function MoreActions({ slug }: { slug: string }) {
+function CopyLinkButton({ slug }: { slug: string }) {
   async function copyLink() {
     try {
       await navigator.clipboard.writeText(
@@ -126,26 +115,16 @@ function MoreActions({ slug }: { slug: string }) {
   }
 
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <Button
-            aria-label="More actions"
-            className="rounded-full"
-            size="icon-lg"
-            variant="outline"
-          />
-        }
-      >
-        <MoreHorizontalIcon aria-hidden="true" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-56">
-        <DropdownMenuItem onClick={() => void copyLink()}>
-          <Copy01Icon aria-hidden="true" />
-          Copy link
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <Button
+      aria-label="Copy link"
+      className="rounded-full"
+      onClick={() => void copyLink()}
+      size="icon-lg"
+      type="button"
+      variant="outline"
+    >
+      <Copy01Icon aria-hidden="true" />
+    </Button>
   );
 }
 
@@ -205,7 +184,15 @@ function Details({
   );
 }
 
-function MoreInCategory({ listing }: { listing: MarketplaceListing }) {
+function MoreInCategory({
+  listing,
+  listSearch,
+  showAdd,
+}: {
+  listSearch: string;
+  listing: MarketplaceListing;
+  showAdd: boolean;
+}) {
   const sameKind = useMarketplaceListings(listing.kind, "");
 
   const more = (sameKind.data?.listings ?? [])
@@ -214,7 +201,8 @@ function MoreInCategory({ listing }: { listing: MarketplaceListing }) {
     )
     .slice(0, MORE_COUNT);
 
-  if (more.length === 0) {
+  // A listing with no category has no shelf to point at.
+  if (!listing.category || more.length === 0) {
     return null;
   }
 
@@ -223,7 +211,12 @@ function MoreInCategory({ listing }: { listing: MarketplaceListing }) {
       <h2 className="font-medium text-base">More in {listing.category}</h2>
       <ul className="grid gap-x-10 gap-y-6 sm:grid-cols-2">
         {more.map((item) => (
-          <ListingRow key={item.slug} listing={item} />
+          <ListingRow
+            key={item.slug}
+            listing={item}
+            listSearch={listSearch}
+            showAdd={showAdd}
+          />
         ))}
       </ul>
     </section>
@@ -238,27 +231,41 @@ function addLabel(listing: MarketplaceListing, pending: boolean): string {
   return listing.kind === "agent" ? "Add agent" : "Add plugin";
 }
 
-function ListingDetail({ listing }: { listing: MarketplaceListing }) {
+/** A preview with no pin cannot be installed, so say so instead of a dead button. */
+const NO_PIN_ERROR = new Error(
+  "This listing has no reviewed version, so it cannot be installed."
+);
+
+function ListingDetail({
+  fetched,
+  listSearch,
+}: {
+  fetched: MarketplaceListing;
+  listSearch: string;
+}) {
   const { activeOrg, user } = useAuth();
   const orgId = activeOrg?.id ?? "";
   const navigate = useNavigate();
 
-  const blocked =
-    listing.kind === "plugin"
-      ? !canManagePluginReleases(user?.isPlatformAdmin === true)
-      : !canAccessIntegrationsPage(activeOrg?.role);
+  const blocked = !canInstallListing(fetched.kind, {
+    isPlatformAdmin: user?.isPlatformAdmin === true,
+    orgRole: activeOrg?.role,
+  });
 
-  const preview = useMarketplaceInstallPreview(orgId, listing.slug, !blocked);
+  const preview = useMarketplaceInstallPreview(orgId, fetched.slug, !blocked);
   const install = useInstallMarketplaceListing(orgId);
-  const error = install.error ?? preview.error;
+  // Show the version that Add installs: the preview's, once it has loaded.
+  const listing = preview.data?.listing ?? fetched;
+
+  // The install is refused if the listing moved on since the preview.
+  const expectedPin =
+    preview.data?.listing.agent?.packSha256 ??
+    preview.data?.listing.plugin?.integrity;
+
+  const missingPin = preview.data && !expectedPin ? NO_PIN_ERROR : null;
+  const error = install.error ?? preview.error ?? missingPin;
 
   async function handleInstall() {
-    const previewed = preview.data?.listing;
-
-    // The install is refused if the listing moved on since the preview.
-    const expectedPin =
-      previewed?.agent?.packSha256 ?? previewed?.plugin?.integrity;
-
     if (!expectedPin) {
       return;
     }
@@ -305,11 +312,11 @@ function ListingDetail({ listing }: { listing: MarketplaceListing }) {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <MoreActions slug={listing.slug} />
+          <CopyLinkButton slug={listing.slug} />
           {blocked ? null : (
             <Button
               className="h-9 rounded-full bg-foreground px-5 text-background hover:bg-foreground/85"
-              disabled={install.isPending || !preview.data}
+              disabled={install.isPending || !expectedPin}
               onClick={() => void handleInstall()}
               type="button"
             >
@@ -344,7 +351,11 @@ function ListingDetail({ listing }: { listing: MarketplaceListing }) {
         <Details blocked={blocked} listing={listing} />
       </div>
 
-      <MoreInCategory listing={listing} />
+      <MoreInCategory
+        listing={listing}
+        listSearch={listSearch}
+        showAdd={!blocked}
+      />
     </div>
   );
 }
@@ -355,13 +366,15 @@ function ListingDetail({ listing }: { listing: MarketplaceListing }) {
  */
 export function MarketplaceListingPage() {
   const { slug = "" } = useParams();
+  // The list's filters ride along in the URL, so Back returns to the same list.
+  const { search: listSearch } = useLocation();
   const result = useMarketplaceListing(slug);
 
   return (
     <div className="mx-auto min-w-0 max-w-4xl space-y-6">
       <Link
         className="inline-flex items-center gap-1.5 text-[13px] text-muted-foreground hover:text-foreground"
-        to={PAGE_PATHS.marketplace}
+        to={`${PAGE_PATHS.marketplace}${listSearch}`}
       >
         <ArrowLeft01Icon aria-hidden="true" className="size-4" />
         Marketplace
@@ -384,8 +397,9 @@ export function MarketplaceListingPage() {
 
       {result.data ? (
         <ListingDetail
+          fetched={result.data.listing}
           key={result.data.listing.slug}
-          listing={result.data.listing}
+          listSearch={listSearch}
         />
       ) : null}
     </div>

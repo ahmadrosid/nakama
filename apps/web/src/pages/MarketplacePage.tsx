@@ -6,17 +6,18 @@ import { Button } from "@nakama/ui/button";
 import { Input } from "@nakama/ui/input";
 import { cn } from "@nakama/ui/utils";
 import { ArrowRight01Icon, Search01Icon } from "hugeicons-react";
-import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { IntegrationsTabs } from "@/components/IntegrationsTabs";
 import {
   MOODSTONE_COLORS,
   moodstoneIndexes,
   moodstoneSvg,
 } from "@/components/moodstone";
+import { useAuth } from "@/context/use-auth";
 import { useMarketplaceListings } from "@/hooks/use-marketplace";
 import { formatError } from "@/lib/client";
-import { marketplaceListingPath } from "@/lib/navigation";
+import { canInstallListing, marketplaceListingPath } from "@/lib/navigation";
 
 const FEATURED_COUNT = 3;
 
@@ -30,14 +31,14 @@ function ListingAvatar({
   className?: string;
   slug: string;
 }) {
-  const { avatarIndex, colorIndex } = moodstoneIndexes(slug);
+  const src = useMemo(() => {
+    const { avatarIndex, colorIndex } = moodstoneIndexes(slug);
+
+    return `data:image/svg+xml,${encodeURIComponent(moodstoneSvg(avatarIndex, colorIndex))}`;
+  }, [slug]);
 
   return (
-    <img
-      alt=""
-      className={cn("shrink-0 rounded-full", className)}
-      src={`data:image/svg+xml,${encodeURIComponent(moodstoneSvg(avatarIndex, colorIndex))}`}
-    />
+    <img alt="" className={cn("shrink-0 rounded-full", className)} src={src} />
   );
 }
 
@@ -72,18 +73,28 @@ function categoryOf(listing: MarketplaceListing): string {
 /** Not a button: the whole row opens the listing, where Add installs it. */
 function AddPill() {
   return (
-    <span className="inline-flex h-8 shrink-0 items-center rounded-full border px-3.5 font-medium text-[13px] group-hover:bg-muted">
+    <span
+      className="inline-flex h-8 shrink-0 items-center rounded-full border px-3.5 font-medium text-[13px] group-hover:bg-muted"
+      data-marketplace-add
+    >
       Add
     </span>
   );
 }
 
-export function ListingRow({ listing }: { listing: MarketplaceListing }) {
+/** How a row or card opens its listing: `listSearch` is the list's filters. */
+interface ListingLinkProps {
+  listing: MarketplaceListing;
+  listSearch: string;
+  showAdd: boolean;
+}
+
+export function ListingRow({ listing, listSearch, showAdd }: ListingLinkProps) {
   return (
     <li>
       <Link
         className="group flex items-start gap-4 rounded-xl focus-visible:outline-2 focus-visible:outline-ring"
-        to={marketplaceListingPath(listing.slug)}
+        to={marketplaceListingPath(listing.slug, listSearch)}
       >
         <ListingAvatar className="size-10" slug={listing.slug} />
         <span className="flex min-w-0 flex-1 flex-col gap-1">
@@ -95,18 +106,18 @@ export function ListingRow({ listing }: { listing: MarketplaceListing }) {
             {listing.summary}
           </span>
         </span>
-        <AddPill />
+        {showAdd ? <AddPill /> : null}
       </Link>
     </li>
   );
 }
 
-function FeaturedCard({ listing }: { listing: MarketplaceListing }) {
+function FeaturedCard({ listing, listSearch, showAdd }: ListingLinkProps) {
   return (
     <li>
       <Link
         className="group flex h-full flex-col gap-3 rounded-2xl border p-2 pb-3 hover:border-foreground/30 focus-visible:outline-2 focus-visible:outline-ring"
-        to={marketplaceListingPath(listing.slug)}
+        to={marketplaceListingPath(listing.slug, listSearch)}
       >
         <ListingPanel
           avatarClassName="size-14"
@@ -120,7 +131,7 @@ function FeaturedCard({ listing }: { listing: MarketplaceListing }) {
               {listing.publisherName}
             </span>
           </span>
-          <AddPill />
+          {showAdd ? <AddPill /> : null}
         </span>
       </Link>
     </li>
@@ -133,7 +144,13 @@ function shelvesOf(listings: MarketplaceListing[]) {
 
   for (const listing of listings) {
     const category = categoryOf(listing);
-    byCategory.set(category, [...(byCategory.get(category) ?? []), listing]);
+    const items = byCategory.get(category);
+
+    if (items) {
+      items.push(listing);
+    } else {
+      byCategory.set(category, [listing]);
+    }
   }
 
   return [...byCategory]
@@ -148,6 +165,23 @@ function shelvesOf(listings: MarketplaceListing[]) {
 }
 
 type Shelf = ReturnType<typeof shelvesOf>[number];
+
+/** A copy of the params with one value set, or removed when `value` is null. */
+function withParam(
+  current: URLSearchParams,
+  name: string,
+  value: string | null
+): URLSearchParams {
+  const next = new URLSearchParams(current);
+
+  if (value) {
+    next.set(name, value);
+  } else {
+    next.delete(name);
+  }
+
+  return next;
+}
 
 function statusText(
   noun: string,
@@ -242,11 +276,15 @@ function CategoryPills({
 
 /** One category; `onViewAll` is left out when the shelf already shows it all. */
 function CategoryShelf({
+  listSearch,
   onViewAll,
   shelf,
+  showAdd,
 }: {
+  listSearch: string;
   onViewAll?: () => void;
   shelf: Shelf;
+  showAdd: boolean;
 }) {
   const items = onViewAll ? shelf.items.slice(0, SHELF_SIZE) : shelf.items;
 
@@ -272,7 +310,12 @@ function CategoryShelf({
       </div>
       <ul className="grid gap-x-10 gap-y-6 sm:grid-cols-2">
         {items.map((listing) => (
-          <ListingRow key={listing.slug} listing={listing} />
+          <ListingRow
+            key={listing.slug}
+            listing={listing}
+            listSearch={listSearch}
+            showAdd={showAdd}
+          />
         ))}
       </ul>
     </section>
@@ -281,22 +324,56 @@ function CategoryShelf({
 
 /** Agents and plugins other Nakama users have shared, reviewed before listing. */
 export function MarketplacePage() {
-  const [kind, setKind] = useState<MarketplaceListingKind>("agent");
-  const [category, setCategory] = useState<string | null>(null);
-  const [search, setSearch] = useState("");
-  const [query, setQuery] = useState("");
+  const { activeOrg, user } = useAuth();
+  const { search: listSearch } = useLocation();
+  // Kind, search and category live in the URL, so Back from a listing keeps them.
+  const [params, setParams] = useSearchParams();
+
+  const kind: MarketplaceListingKind =
+    params.get("kind") === "plugin" ? "plugin" : "agent";
+
+  const query = params.get("q") ?? "";
+  const [search, setSearch] = useState(query);
+
+  const setParam = (name: string, value: string | null) =>
+    setParams((current) => withParam(current, name, value), { replace: true });
 
   useEffect(() => {
-    const timer = setTimeout(() => setQuery(search.trim()), 300);
+    const timer = setTimeout(() => {
+      const trimmed = search.trim();
+
+      if (trimmed !== (params.get("q") ?? "")) {
+        setParams((current) => withParam(current, "q", trimmed || null), {
+          replace: true,
+        });
+      }
+    }, 300);
 
     return () => clearTimeout(timer);
-  }, [search]);
+  }, [params, search, setParams]);
 
   const results = useMarketplaceListings(kind, query);
   const listings = results.data?.listings ?? [];
   const noun = kind === "agent" ? "agents" : "plugins";
-  const shelves = shelvesOf(listings);
+
+  const shelves = useMemo(
+    () => shelvesOf(results.data?.listings ?? []),
+    [results.data]
+  );
+
   const status = statusText(noun, query, results, listings.length);
+
+  const showAdd = canInstallListing(kind, {
+    isPlatformAdmin: user?.isPlatformAdmin === true,
+    orgRole: activeOrg?.role,
+  });
+
+  // A category the current results do not hold falls back to All, never to an empty page.
+  const wanted = params.get("category");
+
+  const category = shelves.some((shelf) => shelf.category === wanted)
+    ? wanted
+    : null;
 
   const shown = category
     ? shelves.filter((shelf) => shelf.category === category)
@@ -310,8 +387,15 @@ export function MarketplacePage() {
           .slice(0, FEATURED_COUNT);
 
   function switchKind() {
-    setKind(kind === "agent" ? "plugin" : "agent");
-    setCategory(null);
+    setParams(
+      (current) =>
+        withParam(
+          withParam(current, "category", null),
+          "kind",
+          kind === "agent" ? "plugin" : null
+        ),
+      { replace: true }
+    );
   }
 
   return (
@@ -342,7 +426,7 @@ export function MarketplacePage() {
       {shelves.length > 1 ? (
         <CategoryPills
           categories={shelves.map((shelf) => shelf.category)}
-          onSelect={setCategory}
+          onSelect={(item) => setParam("category", item)}
           selected={category}
         />
       ) : null}
@@ -365,9 +449,14 @@ export function MarketplacePage() {
       {featured.length > 0 ? (
         <section className="space-y-4">
           <h2 className="font-medium text-base">Most installed</h2>
-          <ul className="grid gap-4 sm:grid-cols-3">
+          <ul className="grid gap-4 sm:grid-cols-3" data-marketplace-featured>
             {featured.map((listing) => (
-              <FeaturedCard key={listing.slug} listing={listing} />
+              <FeaturedCard
+                key={listing.slug}
+                listing={listing}
+                listSearch={listSearch}
+                showAdd={showAdd}
+              />
             ))}
           </ul>
         </section>
@@ -376,8 +465,12 @@ export function MarketplacePage() {
       {shown.map((shelf) => (
         <CategoryShelf
           key={shelf.category}
-          onViewAll={category ? undefined : () => setCategory(shelf.category)}
+          listSearch={listSearch}
+          onViewAll={
+            category ? undefined : () => setParam("category", shelf.category)
+          }
           shelf={shelf}
+          showAdd={showAdd}
         />
       ))}
     </div>
