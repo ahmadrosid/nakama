@@ -95,6 +95,11 @@ export function createWritePlanTool(planState: AgentPlanState): ToolDefinition {
         throw new Error("write_plan requires an active chat session.");
       }
 
+      if (!context.planMode) {
+        throw new Error("Plan mode is required to write a plan.");
+      }
+
+      context.signal?.throwIfAborted();
       const parsed = WritePlanInputSchema.safeParse(input);
 
       if (!parsed.success) {

@@ -1138,6 +1138,7 @@ function ChatComposerTextarea({
       ) : null}
       <PromptInputTextarea
         className={className}
+        data-chat-composer-input
         disabled={disabled}
         longPasteWordThreshold={longPasteWordThreshold}
         onChange={(event) => {
@@ -1981,7 +1982,7 @@ function ChatComposerOptions({
 }) {
   const plan = props.onPlanModeChange ? (
     <ChatPlanModeToggle
-      disabled={disabled}
+      disabled={disabled || busy}
       on={Boolean(props.planMode)}
       onChange={props.onPlanModeChange}
     />

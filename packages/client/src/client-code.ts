@@ -175,10 +175,17 @@ export class CodeClient extends NakamaClientCore {
     /** Runs the chat on a coding agent with this model. Not with `model`. */
     codingAgent?: { agent: CodingAgentId; modelId: string },
     /** Overrides the install thinking effort. Not with `codingAgent`. */
-    thinkingEffort?: ThinkingEffort
+    thinkingEffort?: ThinkingEffort,
+    planMode?: boolean
   ): Promise<CreateCodeSessionResponse> {
     return this.request<CreateCodeSessionResponse>("/v1/code/sessions", {
-      body: JSON.stringify({ codingAgent, model, projectPath, thinkingEffort }),
+      body: JSON.stringify({
+        codingAgent,
+        model,
+        planMode,
+        projectPath,
+        thinkingEffort,
+      }),
       method: "POST",
     });
   }
