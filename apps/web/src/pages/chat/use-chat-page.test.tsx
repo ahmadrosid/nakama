@@ -2862,6 +2862,38 @@ test.each([
   }
 );
 
+test("a code chat on a coding agent the server no longer lists shows the offline hint", async () => {
+  const spies = [
+    spyOn(client, "listCodingAgentProviders").mockResolvedValue({
+      installedAgents: [],
+      providers: [],
+    }),
+  ];
+
+  const chat = await renderChatPage({
+    health: healthWith(true),
+    initialEntry: "/chat/default/agent",
+    messagesFor: () => ({
+      channel: "code",
+      codingAgent: "codex",
+      messages: [],
+    }),
+  });
+
+  try {
+    await flush();
+
+    expect(chat.page.providerConfigured).toBe(false);
+    expect(chat.page.showOfflineHint).toBe(true);
+  } finally {
+    await chat.restore();
+
+    for (const spy of spies) {
+      spy.mockRestore();
+    }
+  }
+});
+
 test("stopping a branched retry targets the branched session", async () => {
   const sessions = createHeldSessions();
 
