@@ -12,6 +12,7 @@ import type {
   ChatContextUsage,
   CodingAgentId,
   CodingAgentProviderSummary,
+  SessionPlanReview,
   ThinkingEffort,
 } from "@nakama/core/contract";
 import { isThinkingEffort } from "@nakama/core/thinking-effort";
@@ -126,6 +127,7 @@ import {
 import { useChatComposerControls } from "@/pages/chat/use-chat-composer-controls";
 
 interface SendMessageOptions {
+  approvePlanRevision?: number;
   codeBrowserPreview?: string;
   initialMessages?: ChatListItem[];
   promptId?: string;
@@ -351,21 +353,14 @@ export function useChatPage() {
     useState<AgentQuestionnaire | null>(null);
 
   const [agentPlan, setAgentPlan] = useState<string | null>(null);
+  const [planReview, applyPlanReview] = useState<SessionPlanReview>();
+
   // Bumped by each plan_updated event, so only a written plan opens the panel.
   const [agentPlanWrites, setAgentPlanWrites] = useState(0);
 
   const onAgentPlanWritten = useCallback((plan: string) => {
     setAgentPlan(plan);
     setAgentPlanWrites((count) => count + 1);
-  }, []);
-
-  const [planMode, setPlanModeState] = useState(false);
-  // A queued message sends later, with the mode set then.
-  const planModeRef = useRef(false);
-
-  const setPlanMode = useCallback((on: boolean) => {
-    planModeRef.current = on;
-    setPlanModeState(on);
   }, []);
 
   const [contextUsage, setContextUsage] = useState<ChatContextUsage | null>(
@@ -500,6 +495,7 @@ export function useChatPage() {
       setAgentTodos(stored.todos);
       setAgentQuestionnaire(stored.questionnaire);
       setAgentPlan(stored.plan ?? null);
+      applyPlanReview(stored.planReview);
       setContextUsage(stored.contextUsage ?? null);
     } catch (err) {
       if (stillShown()) {
@@ -802,7 +798,7 @@ export function useChatPage() {
       setAgentTodos([]);
       setAgentQuestionnaire(null);
       setAgentPlan(null);
-      setPlanMode(false);
+      applyPlanReview(undefined);
       setContextUsage(null);
       // oxlint-enable react-doctor/no-adjust-state-on-prop-change
 
@@ -850,7 +846,7 @@ export function useChatPage() {
     setAgentTodos([]);
     setAgentQuestionnaire(null);
     setAgentPlan(null);
-    setPlanMode(false);
+    applyPlanReview(undefined);
     setContextUsage(null);
     setSessionModel(null);
     setSessionThinkingEffort(null);
@@ -1047,6 +1043,7 @@ export function useChatPage() {
           questionnaire,
           plan,
           contextUsage: nextContextUsage,
+          planReview: storedReview,
         } = await client.getSessionMessages(sessionId);
 
         if (!isCurrentLoad()) {
@@ -1074,6 +1071,7 @@ export function useChatPage() {
         setAgentTodos(todos);
         setAgentQuestionnaire(questionnaire);
         setAgentPlan(plan ?? null);
+        applyPlanReview(storedReview);
         setContextUsage(nextContextUsage ?? null);
         setError(null);
         syncChatUrl(nextProfileId, sessionId);
@@ -1209,6 +1207,7 @@ export function useChatPage() {
             setAgentTodos(refreshed.todos);
             setAgentQuestionnaire(refreshed.questionnaire);
             setAgentPlan(refreshed.plan ?? null);
+            applyPlanReview(refreshed.planReview);
             setContextUsage(refreshed.contextUsage ?? null);
             setSessionModel(refreshed.model);
             setSessionThinkingEffort(refreshed.thinkingEffort ?? null);
@@ -1799,7 +1798,20 @@ export function useChatPage() {
             documents: documents.length > 0 ? documents : undefined,
             images: images.length > 0 ? images : undefined,
             message: text,
-            planMode: planModeRef.current || undefined,
+            approvePlanRevision: options.approvePlanRevision,
+            planQuestionnaireReply:
+              planReview?.mode === "plan" && agentQuestionnaire
+                ? {
+                    answers: options.questionnaireAnswers?.map(
+                      ({ answer, choiceId, questionId }) => ({
+                        answer,
+                        choiceId,
+                        questionId,
+                      })
+                    ),
+                    id: agentQuestionnaire.id,
+                  }
+                : undefined,
             promptId: options.reuseSavedPrompt ? undefined : promptId,
             retryPromptId: options.reuseSavedPrompt ? promptId : undefined,
           },
@@ -1862,6 +1874,7 @@ export function useChatPage() {
           questionnaire,
           plan,
           contextUsage: nextContextUsage,
+          planReview: storedReview,
           model: nextSessionModel,
           thinkingEffort: nextThinkingEffort,
         } = await client.getSessionMessages(activeSession.id);
@@ -1887,6 +1900,7 @@ export function useChatPage() {
         setAgentTodos(todos);
         setAgentQuestionnaire(questionnaire);
         setAgentPlan(plan ?? null);
+        applyPlanReview(storedReview);
         setContextUsage(nextContextUsage ?? null);
         setSessionModel(nextSessionModel);
         setSessionThinkingEffort(nextThinkingEffort ?? null);
@@ -1895,6 +1909,17 @@ export function useChatPage() {
           setLastSuccessfulTurnAt((previous) => nextSuccessfulTurnAt(previous));
         }
       } catch (err) {
+        if (
+          options.approvePlanRevision !== undefined &&
+          activeSession &&
+          !detached
+        ) {
+          setError(formatError(err));
+          await reloadStoppedTurn(activeSession.id);
+
+          return;
+        }
+
         if (!activeSession) {
           if (detached) {
             return;
@@ -2085,6 +2110,8 @@ export function useChatPage() {
       sessionThinkingEffort,
       queryClient,
       notifyTurnDone,
+      agentQuestionnaire,
+      planReview?.mode,
       setTurn,
       reloadStoppedTurn,
     ]
@@ -2114,6 +2141,10 @@ export function useChatPage() {
 
       // Any running turn queues: a send, a chat load, or a reconnect.
       if (turnRef.current.kind !== "idle") {
+        if (options.approvePlanRevision !== undefined) {
+          return;
+        }
+
         const queuedItem: QueuedSend = {
           files,
           id: createClientId(),
@@ -2495,17 +2526,133 @@ export function useChatPage() {
   const composerDisabled =
     !profileId || readOnlySession || updateSessionMutation.isPending;
 
+  const refreshAgentPlan = useCallback(async (sessionId: string) => {
+    const stored = await client.getSessionMessages(sessionId);
+
+    if (activeSessionIdRef.current === sessionId) {
+      setAgentPlan(stored.plan ?? null);
+      applyPlanReview(stored.planReview);
+      setAgentQuestionnaire(stored.questionnaire);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (sessionChannel !== "code" || !session || busy) {
+      return;
+    }
+
+    const refresh = () => {
+      void refreshAgentPlan(session.id).catch((err) => {
+        if (activeSessionIdRef.current === session.id) {
+          setError(formatError(err));
+        }
+      });
+    };
+
+    window.addEventListener("focus", refresh);
+
+    return () => window.removeEventListener("focus", refresh);
+  }, [busy, refreshAgentPlan, session, sessionChannel]);
+
   const saveAgentPlan = useCallback(
-    async (plan: string) => {
-      // The panel keeps the edit and shows this.
+    async (plan: string, revision?: number) => {
       if (!session) {
         throw new Error("The plan was not saved: no chat is open.");
       }
 
-      await client.updateSessionPlan(session.id, plan);
-      setAgentPlan(plan.trim());
+      try {
+        await client.updateSessionPlan(session.id, plan, revision);
+      } catch (err) {
+        if (err instanceof NakamaApiError && err.status === 409) {
+          await refreshAgentPlan(session.id);
+        }
+
+        throw err;
+      }
+
+      await refreshAgentPlan(session.id);
     },
-    [session]
+    [refreshAgentPlan, session]
+  );
+
+  const enterPlanMode = useCallback(
+    async (on: boolean) => {
+      if (!session || busy || readOnlySession) {
+        return;
+      }
+
+      try {
+        if (!on) {
+          if (!planReview) {
+            return;
+          }
+
+          await client.enterSessionPlanMode(session.id, {
+            action: "cancel",
+            revision: planReview.revision,
+          });
+          await refreshAgentPlan(session.id);
+
+          return;
+        }
+
+        const review = await client.enterSessionPlanMode(session.id);
+
+        if (activeSessionIdRef.current === session.id) {
+          applyPlanReview(review);
+        }
+      } catch (err) {
+        if (activeSessionIdRef.current === session.id) {
+          setError(formatError(err));
+        }
+      }
+    },
+    [
+      applyPlanReview,
+      busy,
+      planReview,
+      readOnlySession,
+      refreshAgentPlan,
+      session,
+    ]
+  );
+
+  const reviewAgentPlan = useCallback(
+    async (revision: number) => {
+      if (!session || busy || readOnlySession) {
+        return;
+      }
+
+      try {
+        await client.enterSessionPlanMode(session.id, {
+          action: "review",
+          revision,
+        });
+        await refreshAgentPlan(session.id);
+      } catch (err) {
+        if (activeSessionIdRef.current === session.id) {
+          setError(formatError(err));
+        }
+      }
+    },
+    [busy, readOnlySession, refreshAgentPlan, session]
+  );
+
+  const approveAgentPlan = useCallback(
+    (revision: number) => {
+      if (busy || readOnlySession || sessionCodingAgent) {
+        return;
+      }
+
+      void sendMessage(
+        "Implement the approved plan, then verify the result.",
+        [],
+        {
+          approvePlanRevision: revision,
+        }
+      );
+    },
+    [busy, readOnlySession, sendMessage, sessionCodingAgent]
   );
 
   return {
@@ -2513,6 +2660,7 @@ export function useChatPage() {
     activeProfile,
     agentPlan,
     agentPlanWrites,
+    approveAgentPlan,
     agentQuestionnaire,
     agentTodos,
     availableSkills,
@@ -2548,15 +2696,18 @@ export function useChatPage() {
     providerModelGroups,
     queuedMessages,
     readOnlySession,
-    planMode,
+    canPlan: sessionChannel === "code" && !sessionCodingAgent,
+    planMode: planReview?.mode === "plan",
+    planReview,
     removeQueuedMessage,
     renderModelLabel,
+    reviewAgentPlan,
     saveAgentPlan,
     sendMessage,
     sendQueuedMessageNow,
     session,
     sessionChannel,
-    setPlanMode,
+    setPlanMode: enterPlanMode,
     showOfflineHint,
     showThinking,
     stopStreaming,

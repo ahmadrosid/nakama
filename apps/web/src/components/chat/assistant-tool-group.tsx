@@ -56,6 +56,7 @@ import {
   groupFileSteps,
   type LocalFileCitation,
   toolGroupElapsedSeconds,
+  toolGroupKey,
 } from "@/components/chat/assistant-tool-group.shared";
 import { SubAgentQuietLine } from "@/components/chat/sub-agent-panel";
 import {
@@ -962,24 +963,37 @@ function ToolStepList({
   });
 }
 
-function fileGroupVerb(tool: string | undefined, isRunning: boolean) {
-  if (tool === "write_file") {
-    return isRunning ? "Writing" : "Wrote";
+function fileGroupLabel(
+  tool: string | undefined,
+  count: number,
+  isRunning: boolean
+) {
+  switch (tool) {
+    case "write_file":
+      return `${isRunning ? "Writing" : "Wrote"} ${count} files`;
+    case "edit_file":
+      return `${isRunning ? "Editing" : "Edited"} ${count} files`;
+    case "web_fetch":
+      return `${isRunning ? "Fetching" : "Fetched"} ${count} pages`;
+    case "web_search":
+      return `${isRunning ? "Searching" : "Searched"} the web ${count} times`;
+    case "search_files":
+    case "ripgrep":
+      return `${isRunning ? "Searching" : "Searched"} files ${count} times`;
+    case "knowledge_base_search":
+      return `${isRunning ? "Searching" : "Searched"} knowledge base ${count} times`;
+    default:
+      return `${isRunning ? "Reading" : "Read"} ${count} files`;
   }
-
-  if (tool === "edit_file") {
-    return isRunning ? "Editing" : "Edited";
-  }
-
-  return isRunning ? "Reading" : "Read";
 }
 
 function FileGroupRow({ tools }: { tools: ChatListItem[] }) {
   const [open, setOpen] = useState(false);
   const tool = tools[0]?.tool;
 
-  const verb = fileGroupVerb(
-    tool,
+  const label = fileGroupLabel(
+    toolGroupKey(tool) ?? tool,
+    tools.length,
     tools.some((item) => item.toolStatus === "running")
   );
 
@@ -990,17 +1004,25 @@ function FileGroupRow({ tools }: { tools: ChatListItem[] }) {
     <div>
       <CollapsibleTrigger
         className="pl-0"
-        label={`${verb} ${tools.length} files${failed ? `, ${failed} failed` : ""}`}
+        label={`${label}${failed ? `, ${failed} failed` : ""}`}
         labelClassName={failed ? "text-red-600 dark:text-red-400" : undefined}
         onToggle={() => setOpen((current) => !current)}
         open={open}
         tool={tool}
       />
       {open ? (
-        <div className="mt-2 ml-[7px] flex flex-col gap-2 border-border border-l pl-5">
-          {tools.map((item) => (
-            <ToolTimelineItem key={item.id} message={item} nested />
-          ))}
+        <div className="relative z-10 mt-1 ml-[6.5px] flex flex-col gap-1 border-border border-l pl-5">
+          {tools.map((item) => {
+            if (shouldRenderWebSearchToolRow(item)) {
+              return <WebSearchToolRow hideIcon key={item.id} message={item} />;
+            }
+
+            if (shouldRenderWebFetchToolRow(item)) {
+              return <WebFetchToolRow hideIcon key={item.id} message={item} />;
+            }
+
+            return <ToolTimelineItem key={item.id} message={item} nested />;
+          })}
         </div>
       ) : null}
     </div>
@@ -1385,7 +1407,7 @@ function ToolTimelineItem({
     <div>
       <div className="flex items-center gap-3">
         <CollapsibleTrigger
-          className="pl-0"
+          className={cn("pl-0", nested && "leading-5")}
           command={command}
           disabled={!hasDetails}
           hideIcon={nested}
@@ -1564,7 +1586,7 @@ function TimelineStep({
   children: ReactNode;
   isLast: boolean;
 }) {
-  return <div className={cn(!isLast && "pb-3")}>{children}</div>;
+  return <div className={cn(!isLast && "pb-1.5")}>{children}</div>;
 }
 
 function DetailBlock({

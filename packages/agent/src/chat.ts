@@ -621,7 +621,7 @@ async function sendMessage(
     planModeTools && input.planMode
       ? assignedTools.map((tool) =>
           planModeTools.has(tool)
-            ? tool
+            ? { ...tool, parallelSafe: false }
             : {
                 ...tool,
                 // A hosted tool runs at the provider, past `run`.
@@ -793,6 +793,7 @@ async function sendMessage(
             : []
         )
       : [],
+    planMode: input.planMode,
     whatsappMessage: options.whatsappMessage,
   };
 

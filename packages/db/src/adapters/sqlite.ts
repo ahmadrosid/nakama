@@ -1710,7 +1710,9 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
   >("SELECT agent_plan FROM sessions WHERE id = ? AND app_user_id IS NULL");
 
   const updateSessionPlanStmt = db.prepare(
-    "UPDATE sessions SET agent_plan = ? WHERE id = ? AND app_user_id IS NULL"
+    `UPDATE sessions
+      SET agent_plan = ?, agent_plan_revision = agent_plan_revision + 1, agent_plan_ready = 0
+      WHERE id = ? AND app_user_id IS NULL`
   );
 
   const listMessagesForSessionStmt = db.prepare<
@@ -1863,6 +1865,12 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
         AND s.channel IN (SELECT value FROM json_each(?2))
         AND (?8 IS NULL OR s.id = ?8)
         AND (?13 IS NULL OR s.coding_workspace_root = ?13)
+        -- A Code mode sub-agent chat shows in its parent's Agents panel.
+        AND (
+          ?13 IS NULL
+          OR s.parent_session_id IS NULL
+          OR s.branch_message_index IS NOT NULL
+        )
         AND (
           ?10 IS NULL
           OR s.user_id = ?10
@@ -6188,6 +6196,65 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
       return row ? toSessionRecord(row) : null;
     },
 
+    async getSessionPlanReview(sessionId) {
+      const row = db
+        .query<
+          {
+            agent_plan_mode: number;
+            agent_plan_revision: number;
+            agent_plan_ready: number;
+            agent_plan_approval: string | null;
+            agent_plan_approved_by: string | null;
+            agent_plan_dispatched: number;
+          },
+          [string]
+        >(
+          `SELECT agent_plan_mode, agent_plan_revision, agent_plan_ready, agent_plan_approval,
+            agent_plan_approved_by, agent_plan_dispatched
+          FROM sessions WHERE id = ? AND channel = 'code' AND app_user_id IS NULL`
+        )
+        .get(sessionId);
+
+      return row
+        ? {
+            approvedBy: row.agent_plan_approved_by,
+            approvedPromptId: row.agent_plan_approval,
+            buildDispatched: row.agent_plan_dispatched === 1,
+            mode: row.agent_plan_mode === 1 ? "plan" : "build",
+            ready: row.agent_plan_ready === 1,
+            revision: row.agent_plan_revision,
+          }
+        : null;
+    },
+    async updateSessionPlanReview(sessionId, expected, next, plan) {
+      return (
+        db
+          .query(
+            `UPDATE sessions SET agent_plan_mode = ?, agent_plan_revision = ?, agent_plan_ready = ?,
+          agent_plan_approval = ?, agent_plan_approved_by = ?, agent_plan_dispatched = ?,
+          agent_plan = CASE WHEN ? THEN ? ELSE agent_plan END
+          WHERE id = ? AND channel = 'code' AND app_user_id IS NULL
+            AND agent_plan_mode = ? AND agent_plan_revision = ? AND agent_plan_ready = ?
+            AND agent_plan_approval IS ? AND agent_plan_dispatched = ?`
+          )
+          .run(
+            next.mode === "plan" ? 1 : 0,
+            next.revision,
+            next.ready ? 1 : 0,
+            next.approvedPromptId,
+            next.approvedBy ?? null,
+            next.buildDispatched ? 1 : 0,
+            plan === undefined ? 0 : 1,
+            plan ?? null,
+            sessionId,
+            expected.mode === "plan" ? 1 : 0,
+            expected.revision,
+            expected.ready ? 1 : 0,
+            expected.approvedPromptId,
+            expected.buildDispatched ? 1 : 0
+          ).changes > 0
+      );
+    },
     async getSessionPlan(sessionId) {
       return getSessionPlanStmt.get(sessionId)?.agent_plan ?? null;
     },

@@ -30,6 +30,10 @@ export const RESOURCES_AUDIT_ROUTES: ReadonlyArray<
     ["session.compact", "session", ":sessionId"],
   ],
   [
+    "POST /v1/sessions/:sessionId/plan",
+    ["session.plan_enter", "session", ":sessionId"],
+  ],
+  [
     "PUT /v1/sessions/:sessionId/plan",
     ["session.plan_update", "session", ":sessionId"],
   ],

@@ -7,11 +7,13 @@ import {
   type GenerateChatInput,
   getProfileSoulDir,
   removeDir,
+  type SendMessageRequest,
   type ToolCall,
 } from "@nakama/core";
 import { createInMemoryDatabaseAdapter } from "@nakama/db";
 import { AgentService } from "../../services/agent-service";
 import { CodeTerminalService } from "../../services/code-terminals";
+import { createSubAgentTool } from "../../tools/sub-agent-tool";
 import { createMinimalHonoApp } from "../test-app-helpers";
 import { loginUserSession, seedOrgAdmin } from "../test-session-helpers";
 
@@ -128,6 +130,8 @@ export async function createScenario({ platformAdmin = false } = {}) {
     }),
   });
 
+  agent.setServerTools({ subAgent: createSubAgentTool(agent) });
+
   const codeTerminals = new CodeTerminalService();
   terminalServices.push(codeTerminals);
 
@@ -168,7 +172,12 @@ export async function createScenario({ platformAdmin = false } = {}) {
   const call = (
     route: string,
     method = "GET",
-    body?: Record<string, string | number | boolean | Record<string, string>>
+    body?:
+      | Record<string, string | number | boolean | Record<string, string>>
+      | Pick<
+          SendMessageRequest,
+          "message" | "planQuestionnaireReply" | "approvePlanRevision"
+        >
   ) =>
     app.fetch(
       new Request(`${BASE}${route}`, {

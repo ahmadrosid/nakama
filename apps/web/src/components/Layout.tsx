@@ -44,6 +44,7 @@ import {
   isCodeModeAvailable,
   useAppMode,
   useModeShortcut,
+  useSettingsShortcut,
 } from "@/lib/code-mode";
 import {
   enabledPluginNavEntries,
@@ -68,6 +69,7 @@ export function Layout() {
   const shell = useAppShell();
   const { mode } = useAppMode();
   useModeShortcut();
+  useSettingsShortcut();
   useLeaveChatOnModeChange();
   usePushPresence();
   const switchingOrg = useOrgFromNotification();

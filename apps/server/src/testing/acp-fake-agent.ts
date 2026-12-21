@@ -27,6 +27,9 @@ function initialConfigOptions(): acp.SessionConfigOption[] {
       options: [
         { name: "Fast", value: "fake-fast" },
         { name: "Smart", value: "fake-smart" },
+        ...(process.argv.includes("--refuse-smart-model")
+          ? [{ name: "Mini", value: "fake-mini" }]
+          : []),
       ],
       type: "select",
     },
@@ -93,6 +96,16 @@ class FakeAgent {
       params.configId === "model"
     ) {
       return new Promise(() => undefined);
+    }
+
+    // Like Claude Code on a plan without the model: the switch is refused.
+    if (
+      (process.argv.includes("--refuse-smart-model") &&
+        params.value === "fake-smart") ||
+      (process.argv.includes("--refuse-model-switch") &&
+        params.configId === "model")
+    ) {
+      throw acp.RequestError.internalError({ details: "model not changed" });
     }
 
     this.configOptions = this.configOptions.map((option) =>
