@@ -80,13 +80,16 @@ type ModelOption = {
 
 /**
  * The configured models, and the one a session runs on with no pick: the
- * default profile's model. The provider is named only when there are several.
- * A platform admin also gets the coding agents added in AI providers.
+ * default profile's model, or the first coding agent model when no provider
+ * is configured. The provider is named only when there are several. A platform
+ * admin also gets the coding agents added in AI providers.
  */
 export function useModelOptions(): {
+  defaultModel: string | null;
+  /** No model can run yet, and the coding agents are still loading. */
+  defaultPending: boolean;
   options: ModelOption[];
   profileEffort: ThinkingEffort;
-  profileModel: string | null;
 } {
   const { models } = useAppContext();
   const { user } = useAuth();
@@ -96,9 +99,8 @@ export function useModelOptions(): {
   const profileModel = profile?.model ?? null;
   const isPlatformAdmin = user?.isPlatformAdmin === true;
 
-  const { data: codingAgents } = useCodingAgentProvidersQuery({
-    enabled: isPlatformAdmin,
-  });
+  const { data: codingAgents, fetchStatus: codingAgentsFetch } =
+    useCodingAgentProvidersQuery({ enabled: isPlatformAdmin });
 
   // With thinking off for the install and no profile effort, a chat runs
   // with no thinking, so no effort shows or is sent.
@@ -106,7 +108,13 @@ export function useModelOptions(): {
     !profile?.thinkingEffort && thinkingSettings?.enabled === false;
 
   return useMemo(() => {
-    const nativeGroups = groupModelsByProvider(models?.models ?? []);
+    // With no provider configured, the server sends its catalog, which no
+    // session can run on.
+    const noProvider = models?.providers.length === 0;
+
+    const nativeGroups = groupModelsByProvider(
+      noProvider ? [] : (models?.models ?? [])
+    );
 
     const native = nativeGroups.map((group) => ({
       ...group,
@@ -145,20 +153,25 @@ export function useModelOptions(): {
     );
 
     return {
+      defaultModel: noProvider
+        ? (options[0]?.value ?? null)
+        : effectiveProfileModelSelection(
+            profileModel,
+            nativeGroups,
+            models?.currentProviderId
+          ),
+      defaultPending:
+        noProvider && options.length === 0 && codingAgentsFetch !== "idle",
       options,
       // The agent's effort, else the install effort, as an agent chat starts.
       profileEffort:
         profile?.thinkingEffort ??
         thinkingSettings?.effort ??
         DEFAULT_THINKING_EFFORT,
-      profileModel: effectiveProfileModelSelection(
-        profileModel,
-        nativeGroups,
-        models?.currentProviderId
-      ),
     };
   }, [
     codingAgents,
+    codingAgentsFetch,
     isPlatformAdmin,
     models,
     profile?.thinkingEffort,
