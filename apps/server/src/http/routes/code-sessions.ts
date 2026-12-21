@@ -48,6 +48,7 @@ const createCodeSessionSchema = z
       })
       .optional(),
     model: z.string().trim().min(1).optional(),
+    planMode: z.boolean().optional(),
     projectPath: z.string().min(1),
     thinkingEffort: z.enum(THINKING_EFFORTS).optional(),
   })
@@ -210,6 +211,11 @@ export function registerCodeSessionRoutes(
     }
 
     const body = await readJson(c.req.raw, createCodeSessionSchema);
+
+    if (body.planMode && body.codingAgent) {
+      return errorResponse("Plan mode requires a native Code chat.", 400);
+    }
+
     const project = await findSavedCodeProject(body.projectPath);
 
     if (!project) {
@@ -230,6 +236,10 @@ export function registerCodeSessionRoutes(
         thinkingEffort: body.thinkingEffort,
       }
     );
+
+    if (body.planMode) {
+      await agent.enterSessionPlanMode(sessionId, orgId);
+    }
 
     // A new chat has no messages, so the session summary routes do not list
     // it yet: answer with the profile the chat page needs.

@@ -273,6 +273,24 @@ describe("code sessions", () => {
     expect(existsSync(path.join(folder, "hello.txt"))).toBe(false);
 
     callToolNext({
+      arguments: { content: "no\n", path: "hello.txt" },
+      id: "call-stored-mode",
+      name: "write_file",
+    });
+
+    const stillPlanning = await call(
+      `/v1/sessions/${sessionId}/messages`,
+      "POST",
+      {
+        message: "write hello.txt",
+        planMode: false,
+      }
+    );
+
+    expect(stillPlanning.status).toBe(200);
+    expect(existsSync(path.join(folder, "hello.txt"))).toBe(false);
+
+    callToolNext({
       arguments: { plan: "# Goal\n\n1. Add hello.txt" },
       id: "call-2",
       name: "write_plan",
@@ -285,20 +303,152 @@ describe("code sessions", () => {
 
     const read = async () =>
       // SAFETY: the route returns SessionMessagesResponse.
-      (
-        (await (await call(`/v1/sessions/${sessionId}/messages`)).json()) as {
-          plan: string | null;
-        }
-      ).plan;
+      (await (await call(`/v1/sessions/${sessionId}/messages`)).json()) as {
+        plan: string | null;
+        planReview: { ready: boolean; revision: number; mode: string };
+      };
 
-    expect(await read()).toBe("# Goal\n\n1. Add hello.txt");
+    const first = await read();
+    expect(first.plan).toBe("# Goal\n\n1. Add hello.txt");
+    expect(first.planReview).toMatchObject({ mode: "plan", ready: true });
 
     const saved = await call(`/v1/sessions/${sessionId}/plan`, "PUT", {
       plan: "1. Add hello.txt\n2. Test it",
+      revision: first.planReview.revision,
     });
 
     expect(saved.status).toBe(204);
-    expect(await read()).toBe("1. Add hello.txt\n2. Test it");
+    const edited = await read();
+    expect(edited.plan).toBe("1. Add hello.txt\n2. Test it");
+    expect(edited.planReview.revision).toBeGreaterThan(
+      first.planReview.revision
+    );
+
+    const stale = await call(`/v1/sessions/${sessionId}/messages`, "POST", {
+      approvePlanRevision: first.planReview.revision,
+      message: "",
+    });
+
+    expect(stale.status).toBe(409);
+    expect(existsSync(path.join(folder, "hello.txt"))).toBe(false);
+
+    callToolNext({
+      arguments: { content: "hi\n", path: "hello.txt" },
+      id: "build-1",
+      name: "write_file",
+    });
+
+    const approved = await call(`/v1/sessions/${sessionId}/messages`, "POST", {
+      approvePlanRevision: edited.planReview.revision,
+      message: "",
+    });
+
+    expect(approved.status).toBe(200);
+    expect(readFileSync(path.join(folder, "hello.txt"), "utf8")).toBe("hi\n");
+    expect((await read()).planReview.mode).toBe("build");
+
+    const duplicate = await call(`/v1/sessions/${sessionId}/messages`, "POST", {
+      approvePlanRevision: edited.planReview.revision,
+      message: "",
+    });
+
+    expect(duplicate.status).toBe(409);
+  });
+
+  test("a skipped blocking question prevents plan approval", async () => {
+    const { addProject, call, callToolNext, createCodeSession } =
+      await createScenario();
+
+    const folder = tempRepo();
+    await addProject(folder);
+    const sessionId = await createCodeSession(folder);
+    const route = `/v1/sessions/${sessionId}/messages`;
+
+    callToolNext({
+      arguments: {
+        title: "Requirements",
+        questions: [
+          {
+            allowCustomAnswer: true,
+            blocking: true,
+            choices: ["Stop (Recommended)", "Retry"],
+            prompt: "What happens at the limit?",
+          },
+        ],
+      },
+      id: "question",
+      name: "ask_user_question",
+    });
+    expect(
+      (
+        await call(route, "POST", {
+          message: "Plan a retry limit",
+          planMode: true,
+        })
+      ).status
+    ).toBe(200);
+
+    const read = async () =>
+      // SAFETY: the session messages route returns SessionMessagesResponse.
+      (await (
+        await call(route)
+      ).json()) as import("@nakama/core").SessionMessagesResponse;
+
+    const question = (await read()).questionnaire;
+    expect(question?.questions[0]?.blocking).toBe(true);
+
+    const reply = {
+      id: question!.id,
+      answers: [{ questionId: question!.questions[0]!.id, answer: "" }],
+    };
+
+    callToolNext({
+      arguments: { plan: "# Retry limit\n\n1. Add the retry limit" },
+      id: "draft",
+      name: "write_plan",
+    });
+    expect(
+      (
+        await call(route, "POST", {
+          message: "Skip",
+          planQuestionnaireReply: reply,
+        })
+      ).status
+    ).toBe(200);
+    const skipped = await read();
+    expect(skipped.questionnaire?.id).toBe(question?.id);
+    expect(skipped.planReview?.ready).toBe(false);
+    expect(
+      (
+        await call(route, "POST", {
+          approvePlanRevision: skipped.planReview?.revision,
+          message: "",
+        })
+      ).status
+    ).toBe(409);
+
+    callToolNext({
+      arguments: { plan: "# Retry limit\n\n1. Stop at the limit" },
+      id: "revised",
+      name: "write_plan",
+    });
+    expect(
+      (
+        await call(route, "POST", {
+          message: "Stop",
+          planQuestionnaireReply: {
+            id: reply.id,
+            answers: [{ ...reply.answers[0], answer: "Stop" }],
+          },
+        })
+      ).status
+    ).toBe(200);
+    const answered = await read();
+    expect(answered.questionnaire).toBeNull();
+    expect(answered.planReview?.ready).toBe(true);
+    expect(answered.planReview?.revision).toBeGreaterThan(
+      skipped.planReview?.revision ?? 0
+    );
   });
 
   test("a web chat has no plan mode and no plan", async () => {

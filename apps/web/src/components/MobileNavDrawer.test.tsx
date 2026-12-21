@@ -180,7 +180,7 @@ test("opening a chat closes the drawer", async () => {
 
 test("a new session closes the drawer when that page is already open", async () => {
   await openDrawer("/chat");
-  await click(await waitFor(() => button("New session")));
+  await click(await waitFor(() => button("New session in one")));
   await waitFor(() => !codeSidebar());
 });
 

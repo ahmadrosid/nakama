@@ -3,9 +3,12 @@ import {
   hasActiveAgentQuestionnaire,
 } from "@nakama/core/agent-questionnaire";
 import type { AgentTodo } from "@nakama/core/contract";
+import { Button } from "@nakama/ui/button";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@nakama/ui/dialog";
@@ -15,6 +18,7 @@ import {
   lazy,
   type ReactNode,
   Suspense,
+  useCallback,
   useMemo,
   useRef,
   useState,
@@ -24,7 +28,12 @@ import {
   CodeChangesCard,
   CodeChangesControl,
 } from "@/components/CodeModeChanges";
-import { CodePlanBridge, CodePlanCard } from "@/components/CodeModePlan";
+import {
+  CodePlanBridge,
+  CodePlanCard,
+  CodePlanControl,
+  type CodePlanDraft,
+} from "@/components/CodeModePlan";
 import { CodeRunProvider } from "@/components/CodeModeRunBlock";
 import { CodeSimulatorButton } from "@/components/chat/code-simulator-panel";
 import { CodeTerminalButton } from "@/components/CodeModeTerminal";
@@ -37,6 +46,7 @@ import {
   ChatMessageList,
   type SaveCaseReply,
 } from "@/components/chat/chat-message-list";
+import { SubAgentsButton } from "@/components/chat/sub-agent-panel";
 import { SaveRegressionCaseDialog } from "@/components/regression-cases";
 import { UserContextEditorDialog } from "@/components/UserContextCard";
 import { ChatAttachmentPanelProvider } from "@/context/chat-attachment-panel-context";
@@ -132,12 +142,14 @@ export function ChatPageContent({
     sendMessage,
     stopStreaming,
     agentPlan,
+    canPlan,
     planMode,
     setPlanMode,
     promptHistoryRef,
   } = state;
 
   const [providerDialogOpen, setProviderDialogOpen] = useState(false);
+  const [clearPlanSessionId, setClearPlanSessionId] = useState<string>();
 
   const onboarding = useOnboarding({
     cognito,
@@ -225,11 +237,17 @@ export function ChatPageContent({
         optionsBelow={sessionChannel === "code"}
         {...planComposerProps({
           channel: sessionChannel,
-          readOnly: readOnlySession || !session,
+          readOnly: readOnlySession || !session || !canPlan,
           placeholder: isEmptyState ? composerEntry.placeholder : undefined,
           plan: agentPlan,
           planMode,
-          setPlanMode,
+          setPlanMode: (on) => {
+            if (on) {
+              void setPlanMode(true);
+            } else {
+              setClearPlanSessionId(session?.id);
+            }
+          },
         })}
         primarySupportsVision={activeModelSupportsVision}
         profileId={profileId}
@@ -304,6 +322,42 @@ export function ChatPageContent({
               submitLabel="Connect provider"
             />
           </Suspense>
+        </DialogContent>
+      </Dialog>
+      <Dialog
+        onOpenChange={(open) => {
+          if (!open) {
+            setClearPlanSessionId(undefined);
+          }
+        }}
+        open={
+          clearPlanSessionId !== undefined && clearPlanSessionId === session?.id
+        }
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Clear plan?</DialogTitle>
+            <DialogDescription>
+              Clear the saved plan and pending questions. The chat stays in Plan
+              mode.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              onClick={() => setClearPlanSessionId(undefined)}
+              variant="outline"
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={() => {
+                setClearPlanSessionId(undefined);
+                void setPlanMode(false);
+              }}
+            >
+              Clear plan
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </PromptInputProvider>
@@ -392,6 +446,8 @@ function ChatConversation({
     activeProfile,
     agentPlan,
     agentPlanWrites,
+    approveAgentPlan,
+    planReview,
     agentQuestionnaire,
     agentTodos,
     branchingMessageId,
@@ -408,6 +464,7 @@ function ChatConversation({
     queuedMessages,
     readOnlySession,
     renderModelLabel,
+    reviewAgentPlan,
     saveAgentPlan,
     sendMessage,
     session,
@@ -415,6 +472,27 @@ function ChatConversation({
     showThinking,
     turnStartedAt,
   } = state;
+
+  const [localPlanDraft, setLocalPlanDraft] = useState<{
+    sessionId: string;
+    draft: CodePlanDraft;
+  }>();
+
+  const planDraft =
+    localPlanDraft?.sessionId === session?.id
+      ? (localPlanDraft?.draft ?? null)
+      : null;
+
+  const updatePlanDraft = useCallback(
+    (draft: CodePlanDraft | null) => {
+      if (draft && session) {
+        setLocalPlanDraft({ draft, sessionId: session.id });
+      } else {
+        setLocalPlanDraft(undefined);
+      }
+    },
+    [session]
+  );
 
   const agentActivity = useAgentActivity(
     busy,
@@ -434,6 +512,14 @@ function ChatConversation({
   const modelLabel = renderModelLabel(currentModelSelection);
 
   // A new element each render would render every turn again.
+  const planAnswers = useMemo(
+    () =>
+      messages
+        .flatMap((message) => message.questionnaireAnswers ?? [])
+        .slice(-15),
+    [messages]
+  );
+
   const changesCard = useMemo(
     () => (
       <>
@@ -445,9 +531,19 @@ function ChatConversation({
           }
         />
         <CodePlanCard
+          answers={planAnswers}
           channel={sessionChannel}
+          draft={planDraft}
+          onApprove={busy || readOnlySession ? undefined : approveAgentPlan}
+          onDraftChange={updatePlanDraft}
+          onReview={
+            busy || readOnlySession || agentQuestionnaire
+              ? undefined
+              : reviewAgentPlan
+          }
           onSave={saveAgentPlan}
           plan={agentPlan}
+          review={planReview}
         />
         <CodeChangesCard
           busy={busy}
@@ -458,6 +554,13 @@ function ChatConversation({
     ),
     [
       agentPlan,
+      approveAgentPlan,
+      reviewAgentPlan,
+      planReview,
+      planDraft,
+      planAnswers,
+      updatePlanDraft,
+      readOnlySession,
       agentQuestionnaire,
       agentTodos,
       busy,
@@ -492,6 +595,39 @@ function ChatConversation({
     <ChatStatusProvider data={statusData} key={session?.id ?? "new"}>
       <ChatAttachmentPanelProvider
         below={below}
+        codePanelActions={
+          session && sessionChannel === "code" ? (
+            <>
+              <CodePlanControl
+                answers={planAnswers}
+                draft={planDraft}
+                onApprove={
+                  busy || readOnlySession ? undefined : approveAgentPlan
+                }
+                onDraftChange={updatePlanDraft}
+                onReview={
+                  busy || readOnlySession || agentQuestionnaire
+                    ? undefined
+                    : reviewAgentPlan
+                }
+                onSave={saveAgentPlan}
+                plan={agentPlan}
+                review={planReview}
+              />
+              <CodeChangesControl
+                busy={busy}
+                channel={sessionChannel}
+                inPanel
+                sessionId={session.id}
+              />
+              <CodeTerminalButton
+                channel={sessionChannel}
+                sessionId={session.id}
+                withShortcut={false}
+              />
+            </>
+          ) : undefined
+        }
         key={session?.id ?? "new"}
         rememberId={rememberId}
       >
@@ -501,9 +637,19 @@ function ChatConversation({
         />
         <ChatStatusArtifactOpener />
         <CodePlanBridge
+          answers={planAnswers}
           channel={sessionChannel}
+          draft={planDraft}
+          onApprove={busy || readOnlySession ? undefined : approveAgentPlan}
+          onDraftChange={updatePlanDraft}
+          onReview={
+            busy || readOnlySession || agentQuestionnaire
+              ? undefined
+              : reviewAgentPlan
+          }
           onSave={saveAgentPlan}
           plan={agentPlan}
+          review={planReview}
           writes={agentPlanWrites}
         />
         <ChatStatusShortcut />
@@ -518,10 +664,34 @@ function ChatConversation({
               actions={
                 <>
                   {cognitoToggle}
+                  {sessionChannel === "code" ? (
+                    <CodePlanControl
+                      answers={planAnswers}
+                      draft={planDraft}
+                      onApprove={
+                        busy || readOnlySession ? undefined : approveAgentPlan
+                      }
+                      onDraftChange={updatePlanDraft}
+                      onReview={
+                        busy || readOnlySession || agentQuestionnaire
+                          ? undefined
+                          : reviewAgentPlan
+                      }
+                      onSave={saveAgentPlan}
+                      plan={agentPlan}
+                      review={planReview}
+                    />
+                  ) : null}
                   <CodeChangesControl
                     busy={busy}
                     channel={sessionChannel}
                     sessionId={session.id}
+                  />
+                  <SubAgentsButton
+                    channel={sessionChannel}
+                    messages={messages}
+                    modelLabel={modelLabel}
+                    profileId={profileId}
                   />
                   <CodeTerminalButton
                     channel={sessionChannel}

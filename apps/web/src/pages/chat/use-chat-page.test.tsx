@@ -604,12 +604,19 @@ test.each([1, 3])(
   }
 );
 
-test("a retry in plan mode sends the retry in plan mode", async () => {
+test("a Plan retry uses the mode stored on its branched session", async () => {
   const sessions = createRetrySessions();
 
   const branchSession = spyOn(client, "branchSession").mockResolvedValue({
     channel: "code",
     sessionId: "branched",
+  });
+
+  const enterMode = spyOn(client, "enterSessionPlanMode").mockResolvedValue({
+    approvedPromptId: null,
+    mode: "plan",
+    ready: false,
+    revision: 0,
   });
 
   const chat = await renderChatPage({
@@ -619,16 +626,19 @@ test("a retry in plan mode sends the retry in plan mode", async () => {
 
   try {
     await act(async () => chat.page.setPlanMode(true));
+    expect(chat.page.planMode).toBe(true);
+    expect(enterMode).toHaveBeenCalledWith("source");
     await act(async () =>
       chat.page.handleTryAgainMessage(replyAt(chat.page, 3))
     );
 
     expect(sessions.sent).toEqual(["branched"]);
-    expect(sessions.planModes).toEqual([true]);
+    expect(sessions.planModes).toEqual([undefined]);
   } finally {
     await chat.restore();
     sessions.restore();
     branchSession.mockRestore();
+    enterMode.mockRestore();
   }
 });
 

@@ -1,6 +1,7 @@
 import type { StreamEvent, ToolContext, ToolDefinition } from "@nakama/core";
 import { z } from "zod";
 import type { AgentService } from "../services/agent-service";
+import type { TurnStart } from "../services/turn-runner";
 import { formatToolActivityLabel } from "./sub-agent-activity";
 import {
   buildSubAgentPrompt,
@@ -34,7 +35,7 @@ export function createSubAgentTool(agentService: AgentService): ToolDefinition {
       properties: {
         background: {
           description:
-            "Return at once instead of waiting for the answer. Up to 5 sub-agent chats per chat.",
+            "Return at once instead of waiting for the answer. Up to 5 sub-agent chats per chat; in Code mode, up to 5 running at a time.",
           type: "boolean",
         },
         context: {
@@ -159,9 +160,33 @@ async function runInChildSession(
   context: ToolContext & { orgId: string },
   agentService: AgentService
 ): Promise<SubAgentToolOutput> {
+  // The turn publishes to the turn registry, which is what a browser tab
+  // opening the chat follows. Stop on the parent also stops a child it is
+  // waiting for; a background child outlives the parent turn on purpose.
+  const startTurn = (id: string) => {
+    // Before the turn starts, so it never replaces a label the turn sends.
+    if (!run.background) {
+      context.emitSubAgentActivity?.("Starting…", id);
+    }
+
+    return agentService.turns.start(
+      id,
+      context.orgId,
+      { clientOrigin: context.clientOrigin, message: run.prompt },
+      run.background
+        ? { timeoutMs: run.timeoutMs }
+        : {
+            onEvent: activityLabels(context, id),
+            signal: context.signal,
+            timeoutMs: run.timeoutMs,
+          }
+    );
+  };
+
   // createChildSession refuses a parent that is itself a child chat, and such
   // a parent has no children to send to.
   let sessionId = run.childSessionId;
+  let turn: TurnStart | null = null;
 
   if (sessionId) {
     const child = await agentService.getSessionSummary(
@@ -174,35 +199,29 @@ async function runInChildSession(
         `Session ${sessionId} was not started from this chat.`
       );
     }
+
+    const childId = sessionId;
+
+    turn = await agentService.withChildSessionRoom(
+      run.parentSessionId,
+      () => startTurn(childId),
+      childId
+    );
   } else {
     sessionId = await agentService.createChildSession(
       run.parentSessionId,
       context.orgId,
       run.task.slice(0, 80),
-      { isPlatformAdmin: context.isPlatformAdmin, orgRole: context.orgRole }
+      { isPlatformAdmin: context.isPlatformAdmin, orgRole: context.orgRole },
+      async (id) => {
+        turn = await startTurn(id);
+      }
     );
   }
 
-  // Before the turn starts, so it never replaces a label the turn sends.
-  if (!run.background) {
-    context.emitSubAgentActivity?.("Starting…", sessionId);
+  if (!turn) {
+    return failSubAgentResult(`Session ${sessionId} did not start.`);
   }
-
-  // The turn publishes to the turn registry, which is what a browser tab
-  // opening the chat follows. Stop on the parent also stops a child it is
-  // waiting for; a background child outlives the parent turn on purpose.
-  const turn = await agentService.turns.start(
-    sessionId,
-    context.orgId,
-    { clientOrigin: context.clientOrigin, message: run.prompt },
-    run.background
-      ? { timeoutMs: run.timeoutMs }
-      : {
-          onEvent: activityLabels(context, sessionId),
-          signal: context.signal,
-          timeoutMs: run.timeoutMs,
-        }
-  );
 
   if (turn.status !== "started") {
     return failSubAgentResult(

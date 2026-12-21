@@ -40,6 +40,7 @@ export function CodeModeNewSession() {
   } = useModelOptions();
 
   const [pickedModel, setPickedModel] = useState<string | null>(null);
+  const [planMode, setPlanMode] = useState(false);
   const [pickedEffort, setPickedEffort] = useState<ThinkingEffort | null>(null);
 
   // The pick, while it is still configured. With none, the session runs on
@@ -101,7 +102,8 @@ export function CodeModeNewSession() {
         projectPath,
         codingAgent ? undefined : (sessionModel ?? undefined),
         codingAgent ?? undefined,
-        codingAgent ? undefined : thinkingEffort
+        codingAgent ? undefined : thinkingEffort,
+        ...(planMode && !codingAgent ? ([true] as const) : [])
       );
 
       return { projectPath, session };
@@ -187,6 +189,17 @@ export function CodeModeNewSession() {
               options={modelOptions}
               value={shownModel}
             />
+            {codingAgentChoice(model) ? null : (
+              <button
+                aria-pressed={planMode}
+                className="h-7 rounded-full px-2 font-medium text-[13px] hover:bg-muted"
+                disabled={start.isPending}
+                onClick={() => setPlanMode(!planMode)}
+                type="button"
+              >
+                {planMode ? "Plan" : "Build"}
+              </button>
+            )}
           </div>
         </div>
         {canPreview && (
