@@ -287,12 +287,22 @@ function chatAcpAgent(
   profileAgent: AcpAgentConfig | null | undefined
 ) {
   if (channel !== "code") {
-    return { agent: profileAgent, enabled: Boolean(profileAgent) };
+    return {
+      agent: profileAgent,
+      configured: true,
+      enabled: Boolean(profileAgent),
+    };
   }
 
+  const agent = providers?.find(
+    (provider) => provider.agent === codingAgent
+  )?.acpAgent;
+
+  // The server no longer lists the chat's agent: it cannot answer. Unknown
+  // while the list loads.
   return {
-    agent: providers?.find((provider) => provider.agent === codingAgent)
-      ?.acpAgent,
+    agent,
+    configured: providers ? Boolean(agent) : undefined,
     enabled: Boolean(codingAgent),
   };
 }
@@ -658,7 +668,10 @@ export function useChatPage() {
   } = composer;
 
   // Workspace health only reports native providers. ACP supplies its own models.
-  const providerConfigured = acpProfile || health?.providerConfigured;
+  const providerConfigured = acpProfile
+    ? chatAcp.configured
+    : health?.providerConfigured;
+
   const showOfflineHint = providerConfigured === false;
 
   // A saved pick can name a provider that is gone, and an ACP agent picks its
