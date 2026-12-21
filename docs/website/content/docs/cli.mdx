@@ -27,7 +27,14 @@ The CLI then:
 
 Use `--profile` to choose a profile by ID, exact name, unique partial name, or number from the sorted picker. If you don't pass one, the CLI reuses the saved profile, then Super Nakama, then prompts you to pick from the sorted list, where an empty answer selects the organization default. Use `--org` to choose an organization by ID or slug.
 
-When the CLI connects to a local server, shell work uses the directory where you launched the CLI. Run the command from the project directory when you want an agent to work in that checkout. Remote server sessions stay in the server's profile workspace.
+When the CLI connects to a local server, it can work in the folder where you launched it. Run the command from your project folder when you want the agent to read, edit, search and run commands there. The first time you start the CLI in a folder, it asks whether Nakama may work in it. Choose an answer with the arrow keys and press Enter, or press Esc to quit:
+
+- **Yes:** the agent's tools work in that folder and its subfolders. The CLI saves your answer and does not ask again for that folder.
+- **No** (the default): the chat still opens, and the agent's tools work in its own profile workspace. The CLI asks again next time.
+
+The chat header shows the folder the agent works in.
+
+When the CLI cannot ask, for example when its input comes from a pipe, it works in a folder only if you allowed that folder before. Remote server sessions always stay in the server's profile workspace.
 
 If the local server has no provider configured yet, chat runs in offline mode until you finish [First-time setup](/first-time-setup).
 

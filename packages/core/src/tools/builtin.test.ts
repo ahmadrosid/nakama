@@ -27,6 +27,7 @@ import {
   writeFileTool,
 } from "./builtin";
 import { buildToolExecutionContext } from "./context";
+import { runSearchFiles } from "./search-files";
 
 const PROFILE_CONTEXT = { orgId: "org_test", profileId: "profile_test" };
 
@@ -1229,6 +1230,68 @@ describe("file builtin tools", () => {
     expect(
       await readFile(path.join(tempDir, "memory-archive", "index.md"), "utf8")
     ).toBe("index");
+  });
+
+  test("a local CLI chat's file tools work in its folder, where memory, attachment and artifact names are project files", async () => {
+    configDir = await mkdtemp(path.join(os.tmpdir(), "nakama-cli-config-"));
+    process.env.NAKAMA_CONFIG_DIR = configDir;
+    tempDir = await realpath(
+      await mkdtemp(path.join(os.tmpdir(), "nakama-cli-folder-"))
+    );
+    await mkdir(path.join(tempDir, "artifacts"), { recursive: true });
+    await writeFile(path.join(tempDir, "artifacts", "old.html"), "old", "utf8");
+
+    const cli = {
+      ...PROFILE_CONTEXT,
+      channel: "cli" as const,
+      codingWorkspaceRoot: tempDir,
+      forbidArtifactFileWrites: true,
+      forbidMemoryWrites: true,
+    };
+
+    for (const file of [
+      "src/app.ts",
+      "MEMORY.md",
+      "attachments/notes.txt",
+      "artifacts/new.html",
+    ]) {
+      await runWriteFile({ content: "project", path: file }, cli);
+      expect(await readFile(path.join(tempDir, file), "utf8")).toBe("project");
+    }
+
+    await runDeleteFile({ path: "artifacts/old.html" }, cli);
+    expect(await readdir(path.join(tempDir, "artifacts"))).toEqual([
+      "new.html",
+    ]);
+
+    const found = await runSearchFiles({ query: "project" }, cli);
+    expect(found.root).toBe(tempDir);
+    expect(found.matches.map((match) => match.file)).toContain(
+      path.join("src", "app.ts")
+    );
+
+    // No allowed folder, or a channel that is not the local CLI: the profile.
+    const soulDir = getProfileSoulDir("org_test", "profile_test");
+    await mkdir(soulDir, { recursive: true });
+
+    for (const context of [
+      { ...PROFILE_CONTEXT, channel: "cli" as const },
+      {
+        ...PROFILE_CONTEXT,
+        channel: "web" as const,
+        codingWorkspaceRoot: tempDir,
+      },
+    ]) {
+      await runWriteFile(
+        { content: context.channel, path: "home.txt" },
+        context
+      );
+      expect(await readFile(path.join(soulDir, "home.txt"), "utf8")).toBe(
+        context.channel
+      );
+    }
+
+    expect(await readdir(tempDir)).not.toContain("home.txt");
   });
 
   test.skipIf(process.platform !== "win32")(

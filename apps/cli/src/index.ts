@@ -7,12 +7,14 @@ import { resolveServerUrl } from "@nakama/core/runtime";
 import { runChat, runCleanupThenExit } from "./chat";
 import {
   loadSavedCliServerUrl,
+  resolveCliWorkFolder,
   saveCliServerUrl,
   setCliConfigScope,
 } from "./cli-config";
-import { isCliVerbose } from "./display-path";
+import { formatCliDisplayPath, isCliVerbose } from "./display-path";
 import { parseCliOrgArgs, resolveCliOrgId } from "./org";
 import { parseCliProfileArgs } from "./profile";
+import { PromptCancelledError, promptChoice } from "./prompt";
 import {
   formatRotateTokenError,
   isRotateTokenCommand,
@@ -27,7 +29,14 @@ import {
   parseConnectionArgs,
   promptRemoteLogin,
 } from "./setup";
-import { detectTheme, setTheme, type Theme } from "./styled-text";
+import {
+  detectTheme,
+  serializeStyledLine,
+  setTheme,
+  styledLine,
+  type Theme,
+} from "./styled-text";
+import { printLine } from "./terminal-safe";
 import { InvalidThemeArgError, parseThemeArg } from "./theme-arg";
 
 if (
@@ -216,10 +225,27 @@ try {
 
   const cliProfile = parseCliProfileArgs();
 
+  // Only a local server can reach this folder. A remote chat always stays in
+  // the server's profile workspace.
+  const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY);
+
+  const workFolder = remote
+    ? undefined
+    : await resolveCliWorkFolder(
+        process.cwd(),
+        interactive ? askFolderAccess : null
+      );
+
+  if (!(remote || workFolder || interactive)) {
+    process.stderr.write(
+      "This folder is not allowed, so Nakama works in the agent's own folder. To allow it, run nakama here in a terminal.\n"
+    );
+  }
+
   await runChat({
     channel: "cli",
     client,
-    codingWorkspaceRoot: remote ? undefined : process.cwd(),
+    codingWorkspaceRoot: workFolder,
     offline: !health.providerConfigured,
     profileId: cliProfile.profileId,
     signal: abortController.signal,
@@ -239,6 +265,50 @@ try {
 }
 
 process.exit(0);
+
+async function askFolderAccess(folder: string): Promise<boolean> {
+  console.log("");
+  console.log(
+    serializeStyledLine(
+      styledLine("Allow Nakama to work in this folder?", {
+        bold: true,
+        color: "yellow",
+      })
+    )
+  );
+  console.log("");
+  printLine(formatCliDisplayPath(folder, isCliVerbose()));
+  console.log("");
+  console.log(
+    "Only allow a folder you trust. The agent can change files and run commands here."
+  );
+  console.log("");
+
+  try {
+    const choice = await promptChoice(
+      ["No, use the agent's own folder", "Yes, work in this folder"],
+      { hint: "↑/↓ to choose · enter to confirm · esc to quit" }
+    );
+
+    console.log(
+      choice === 1
+        ? serializeStyledLine(
+            styledLine("✓ Nakama works in this folder.", { color: "green" })
+          )
+        : "Nakama works in the agent's own folder."
+    );
+    console.log("");
+
+    return choice === 1;
+  } catch (error) {
+    // Esc, Ctrl+C or Ctrl+D at the question quits, as at the chat prompt.
+    if (error instanceof PromptCancelledError) {
+      process.exit(0);
+    }
+
+    throw error;
+  }
+}
 
 function registerCleanupHandlers(cleanup: () => void | Promise<void>): void {
   let exiting = false;
