@@ -173,6 +173,35 @@ export function registerCodeSessionRoutes(
     return root;
   };
 
+  app.post("/v1/code/sessions/:sessionId/simulator-grant", async (c) => {
+    if (
+      process.platform !== "darwin" ||
+      process.env.NAKAMA_DESKTOP_SIMULATOR !== "1" ||
+      !process.connected
+    ) {
+      return errorResponse("Not found", 404);
+    }
+
+    const auth = requireOrgAdminFromContext(c);
+    const orgId = requireActiveOrgIdFromContext(c);
+    await requireCodeSessionRoot(c);
+
+    const { challenge } = await readJson(
+      c.req.raw,
+      z.object({ challenge: z.string().uuid() })
+    );
+
+    process.send?.({
+      challenge,
+      orgId,
+      sessionId: c.req.param("sessionId"),
+      type: "nakama:simulator-grant",
+      userId: auth.user.id,
+    });
+
+    return json({ ok: true });
+  });
+
   app.post("/v1/code/sessions", async (c) => {
     const auth = requireOrgAdminFromContext(c);
     const orgId = requireActiveOrgIdFromContext(c);

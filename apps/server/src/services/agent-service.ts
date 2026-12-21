@@ -637,6 +637,7 @@ export class AgentService {
   private automationRunHistoryTools: ToolDefinition[] = [];
   private questionTools: ToolDefinition[] = [];
   private readonly planQuestionTools: ToolDefinition[];
+  private readonly codeQuestionTools: ToolDefinition[];
   private todoTools: ToolDefinition[] = [];
   channelWorkers?: WorkerManagerService;
 
@@ -738,7 +739,6 @@ export class AgentService {
           state.mode === "build" &&
           !state.buildDispatched &&
           state.approvedPromptId &&
-          state.approvedBy === approval.userId &&
           state.revision === approval.revision
         ) {
           return {
@@ -816,6 +816,10 @@ export class AgentService {
         }
 
         if (!(question && reply)) {
+          if (question) {
+            await this.agentQuestionnaireState.clear(record.id);
+          }
+
           return { ...input, planMode: true };
         }
 
@@ -901,6 +905,8 @@ export class AgentService {
         };
       }
 
+      await this.agentQuestionnaireState.clear(record.id);
+
       return input;
     },
     loadRecord: (sessionId, orgId) =>
@@ -961,6 +967,11 @@ export class AgentService {
     this.writePlanTool = createWritePlanTool(this.agentPlanState);
     this.planQuestionTools = createAskUserQuestionTools(
       this.agentQuestionnaireState,
+      true
+    );
+    this.codeQuestionTools = createAskUserQuestionTools(
+      this.agentQuestionnaireState,
+      true,
       true
     );
     this.superNakamaTools = createSuperNakamaTools(
@@ -3894,7 +3905,7 @@ export class AgentService {
         approvedPromptId: null,
         approvedBy: null,
         buildDispatched: false,
-        mode: "plan" as const,
+        mode: cancel ? ("build" as const) : ("plan" as const),
         ready: action.action === "review",
         revision: cancel ? state.revision + 1 : state.revision,
       };
@@ -3958,7 +3969,15 @@ export class AgentService {
   ): Promise<boolean> {
     const record = await this.getSessionRecordForOrg(sessionId, orgId);
 
-    if (record?.channel !== "code" || record.codingAgent) {
+    if (record?.channel !== "code") {
+      return false;
+    }
+
+    if (revision === undefined) {
+      return (await this.agentPlanState.write(sessionId, plan)) !== null;
+    }
+
+    if (record.codingAgent) {
       return false;
     }
 
@@ -8249,12 +8268,21 @@ export class AgentService {
     let planModeTools: Set<ToolDefinition> | undefined;
 
     if (channel === "code" && !profile.acpAgent) {
-      tools = [...tools, ...this.planQuestionTools, this.writePlanTool];
+      // One ask_user_question: where the profile has the questions tool, the
+      // Code variant takes its place; else the plan-only variant is added.
+      const asks = tools.some((tool) => this.questionTools.includes(tool));
+
+      tools = [
+        ...tools.filter((tool) => !this.questionTools.includes(tool)),
+        ...(asks ? this.codeQuestionTools : this.planQuestionTools),
+        this.writePlanTool,
+      ];
       planModeTools = new Set(
         tools.filter(
           (tool) =>
             tool === this.writePlanTool ||
             this.planQuestionTools.includes(tool) ||
+            this.codeQuestionTools.includes(tool) ||
             READ_ONLY_TOOL_NAMES.has(tool.name)
         )
       );

@@ -30,7 +30,9 @@ const QuestionnaireInputSchema = z.object({
 
 export function createAskUserQuestionTools(
   questionnaireState: AgentQuestionnaireState,
-  planOnly = false
+  planOnly = false,
+  /** Also runs outside plan mode, in place of the plain questions tool. */
+  anyMode = false
 ): ToolDefinition[] {
   const baseQuestionProperties = {
     allowCustomAnswer: { type: "boolean" },
@@ -71,7 +73,7 @@ export function createAskUserQuestionTools(
           throw new Error("ask_user_question requires an active chat session.");
         }
 
-        if (planOnly && !context.planMode) {
+        if (planOnly && !anyMode && !context.planMode) {
           throw new Error("Plan mode is required for these questions.");
         }
 

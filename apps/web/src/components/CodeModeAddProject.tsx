@@ -1,3 +1,4 @@
+import type { CodeSimulatorCommand } from "@/components/chat/code-simulator-panel";
 import type {
   CodeProject,
   GithubRepositoriesResponse,
@@ -54,6 +55,7 @@ declare global {
         id: string,
         value?: string | { key: string } | { x: number; y: number }
       ) => Promise<string | null | undefined>;
+      codeSimulator?: CodeSimulatorCommand;
       pickFolder: () => Promise<string | null>;
       showInFolder: (folder: string) => Promise<void>;
     };
