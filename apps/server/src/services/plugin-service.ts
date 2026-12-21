@@ -2843,8 +2843,24 @@ export class PluginService {
       }
 
       // An interrupted disable can leave the plugin's skill files in profile
-      // workspaces; the row is now disabled, so sync them away.
-      await this.syncProfileSkills?.(install.orgId);
+      // workspaces; the row is now disabled, so sync them away. Record a
+      // failure on the recovered row, so the admin sees it.
+      try {
+        await this.syncProfileSkills?.(install.orgId);
+      } catch (error) {
+        await this.writeOrgPluginState({
+          databaseGeneration: recovered.databaseGeneration,
+          expectedRevision: recovered.revision,
+          lastLifecycleError: lifecycleErrorMessage(
+            error instanceof Error ? error : String(error)
+          ),
+          lifecycleState: "disabled",
+          orgId: recovered.orgId,
+          pendingOperation: null,
+          pluginId: recovered.pluginId,
+          selectedVersion: recovered.selectedVersion,
+        });
+      }
     }
 
     const current =

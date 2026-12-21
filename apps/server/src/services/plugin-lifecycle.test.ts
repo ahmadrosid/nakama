@@ -1221,4 +1221,37 @@ describe("plugin lifecycle", () => {
     });
     expect(synced).toEqual(["org_a"]);
   });
+
+  test("startup recovery records a failed profile skill sync", async () => {
+    const db = createInMemoryDatabaseAdapter();
+    const service = new PluginService(db, configDir);
+    await service.installPluginPackage(v1Bundle());
+    const addedRow = await added(service, "org_a", "notes");
+
+    const enabled = await service.enableOrgPlugin(
+      "org_a",
+      "notes",
+      addedRow.revision
+    );
+
+    service.setProfileSkillSync(async () => {
+      throw new Error("process died");
+    });
+
+    await expect(
+      service.disableOrgPlugin("org_a", "notes", enabled.revision)
+    ).rejects.toThrow("process died");
+
+    service.setProfileSkillSync(async () => {
+      throw new Error("workspace not writable");
+    });
+
+    await service.recoverInterruptedPluginOperations();
+
+    expect(await db.getOrgPlugin("org_a", "notes")).toMatchObject({
+      lastLifecycleError: "workspace not writable",
+      lifecycleState: "disabled",
+      pendingOperation: null,
+    });
+  });
 });
