@@ -233,6 +233,9 @@ export async function runChat(options: RunChatOptions): Promise<void> {
   const useStickyInput = renderer.apply();
 
   printLine(` Profile: ${currentProfile.name} (${currentProfile.id})`);
+  printLine(
+    ` Folder: ${options.codingWorkspaceRoot ? formatCliDisplayPath(options.codingWorkspaceRoot) : "agent's own folder"}`
+  );
   console.log("");
 
   if (options.offline) {

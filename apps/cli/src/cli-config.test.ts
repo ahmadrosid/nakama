@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -7,6 +13,7 @@ import {
   loadSavedCliOrgId,
   loadSavedCliProfileId,
   loadSavedCliServerUrl,
+  resolveCliWorkFolder,
   saveCliOrgId,
   saveCliProfileId,
   saveCliServerUrl,
@@ -84,6 +91,72 @@ describe("cli-config", () => {
       expect(raw).not.toContain("another");
       expect(raw).not.toContain("injected");
       expect(raw).not.toContain("payload");
+    });
+  });
+
+  test("asks once per folder: a yes covers its subfolders, a no or a pipe keeps the profile workspace", async () => {
+    await withCliConfigDir(async () => {
+      const root = await realpath(
+        await mkdtemp(join(tmpdir(), "nakama-cli-work-"))
+      );
+
+      const app = join(root, "app");
+
+      // Shares the name prefix, but is not inside `app`.
+      const sibling = join(root, "app2");
+      await mkdir(join(app, "src"), { recursive: true });
+      await mkdir(sibling);
+
+      const asked: string[] = [];
+
+      const answer = (yes: boolean) => async (folder: string) => {
+        asked.push(folder);
+
+        return yes;
+      };
+
+      expect(await resolveCliWorkFolder(app, null)).toBeUndefined();
+      expect(await resolveCliWorkFolder(app, answer(false))).toBeUndefined();
+      expect(await resolveCliWorkFolder(app, answer(true))).toBe(app);
+      expect(await resolveCliWorkFolder(app, null)).toBe(app);
+      expect(await resolveCliWorkFolder(join(app, "src"), answer(false))).toBe(
+        join(app, "src")
+      );
+      expect(await resolveCliWorkFolder(sibling, null)).toBeUndefined();
+      expect(asked).toEqual([app, app]);
+    });
+  });
+
+  test("keeps the newest 100 allowed folders and allows nothing from a broken list", async () => {
+    await withCliConfigDir(async () => {
+      const root = await realpath(
+        await mkdtemp(join(tmpdir(), "nakama-cli-cap-"))
+      );
+
+      const folders = Array.from({ length: 101 }, (_, index) =>
+        join(root, `folder-${index}`)
+      );
+
+      await Promise.all(folders.map((folder) => mkdir(folder)));
+      const [first, second] = folders;
+      const newest = folders.at(-1) ?? root;
+
+      // An empty entry would match every folder; it and non-text entries count for nothing.
+      for (const broken of ["not json", '[""]', "[1, null]", '{"a": 1}']) {
+        await writeFile(getCliConfigPath(), `trusted_folders=${broken}\n`);
+        expect(await resolveCliWorkFolder(root, null)).toBeUndefined();
+      }
+
+      await writeFile(
+        getCliConfigPath(),
+        `profile_id=kept\ntrusted_folders=${JSON.stringify(folders.slice(0, 100))}\n`
+      );
+
+      expect(await resolveCliWorkFolder(first ?? root, null)).toBe(first);
+      expect(await resolveCliWorkFolder(newest, async () => true)).toBe(newest);
+      expect(await resolveCliWorkFolder(first ?? root, null)).toBeUndefined();
+      expect(await resolveCliWorkFolder(second ?? root, null)).toBe(second);
+      expect(await loadSavedCliProfileId()).toBe("kept");
     });
   });
 });
