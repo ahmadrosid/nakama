@@ -2,6 +2,7 @@ import {
   createSmtpSender,
   type EmailOutboundAdapter,
   isEmailConfigComplete,
+  isTransientSmtpError,
   loadEmailConfig,
   toMailboxConfig,
 } from "@nakama/core";
@@ -119,6 +120,7 @@ export function createMcpAwareEmailOutboundAdapter(
         return {
           error: error instanceof Error ? error.message : String(error),
           ok: false,
+          transient: isTransientSmtpError(error),
         };
       }
     },

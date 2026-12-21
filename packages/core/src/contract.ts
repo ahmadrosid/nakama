@@ -90,11 +90,17 @@ export interface StoredAutomation extends AutomationDefinition {
 
 export type AutomationRunStatus = "running" | "completed" | "failed";
 
-export type AutomationDeliveryStatus = "sent" | "failed" | "skipped";
+export type AutomationDeliveryStatus =
+  | "sent"
+  | "failed"
+  | "skipped"
+  | "retrying";
 
 export interface AutomationRunRecord {
   automationId: string;
   completedAt: string | null;
+  /** Sends tried so far; 0 for a run from before retries. */
+  deliveryAttempts?: number;
   deliveryError?: string | null;
   deliveryStatus?: AutomationDeliveryStatus | null;
   error: string | null;

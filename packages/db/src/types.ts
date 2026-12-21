@@ -42,6 +42,7 @@ export interface StoredAutomationRecord {
 export interface StoredAutomationRunRecord {
   automationId: string;
   completedAt: string | null;
+  deliveryAttempts?: number;
   deliveryError?: string | null;
   deliveryStatus?: string | null;
   error: string | null;
@@ -1136,7 +1137,7 @@ export interface DatabaseAdapter {
    *
    * Returns the number of automation and workflow runs settled.
    */
-  /** Settles workflow runs a dead process left `running`. Automation runs are handled by `claimInterruptedAutomationRuns`. */
+  /** Settles workflow runs a dead process left `running`, and automation deliveries it left `retrying`. Automation runs are handled by `claimInterruptedAutomationRuns`. */
   failInterruptedRuns(): Promise<number>;
   getActiveArtifactShareByPath(
     orgId: string,
