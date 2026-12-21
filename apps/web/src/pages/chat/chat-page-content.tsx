@@ -35,6 +35,7 @@ import {
   type CodePlanDraft,
 } from "@/components/CodeModePlan";
 import { CodeRunProvider } from "@/components/CodeModeRunBlock";
+import { CodeSimulatorButton } from "@/components/chat/code-simulator-panel";
 import { CodeTerminalButton } from "@/components/CodeModeTerminal";
 import { AgentTodoPanel } from "@/components/chat/AgentTodoPanel";
 import { ArtifactStreamingPanelBridge } from "@/components/chat/artifact-streaming-panel-bridge";
@@ -692,6 +693,10 @@ function ChatConversation({
                     profileId={profileId}
                   />
                   <CodeTerminalButton
+                    channel={sessionChannel}
+                    sessionId={session.id}
+                  />
+                  <CodeSimulatorButton
                     channel={sessionChannel}
                     sessionId={session.id}
                   />
