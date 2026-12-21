@@ -231,7 +231,7 @@ test("a composer that mounts later does not take focus", async () => {
   expect(document.activeElement).not.toBe(container.querySelector("textarea"));
 });
 
-test("a Code chat's + menu has no Add folder", async () => {
+test("a Code chat's + menu has no Add folder or MCP servers", async () => {
   const menuItems = async (optionsBelow: boolean) => {
     const { container, root } = renderComposer();
     await mount(container, root, false, optionsBelow);
@@ -254,10 +254,14 @@ test("a Code chat's + menu has no Add folder", async () => {
     return items;
   };
 
-  expect(
-    (await menuItems(false)).some((item) => item.includes("Add folder"))
-  ).toBe(true);
-  expect(
-    (await menuItems(true)).some((item) => item.includes("Add folder"))
-  ).toBe(false);
+  const has = (items: string[], label: string) =>
+    items.some((item) => item.includes(label));
+
+  const agentChat = await menuItems(false);
+  const codeChat = await menuItems(true);
+
+  expect(has(agentChat, "Add folder")).toBe(true);
+  expect(has(agentChat, "MCP servers")).toBe(true);
+  expect(has(codeChat, "Add folder")).toBe(false);
+  expect(has(codeChat, "MCP servers")).toBe(false);
 });

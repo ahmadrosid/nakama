@@ -2220,7 +2220,7 @@ function addFilesShortcutLabel(): string {
   return navigator.userAgent.includes("Mac") ? "⌘U" : "Ctrl U";
 }
 
-/** `codeChat`: a Code chat works in its project, so no folder and no plugins. */
+/** `codeChat`: a Code chat works in its project, so no folder, plugins or MCP servers. */
 function ChatAttachmentButton({
   codeChat,
   disabled,
@@ -2331,8 +2331,12 @@ function ChatAttachmentButton({
           />
           Slash commands
         </DropdownMenuItem>
-        {codeChat ? null : <ChatPluginsSubmenu disabled={disabled} />}
-        <ChatConnectorsSubmenu disabled={disabled} />
+        {codeChat ? null : (
+          <>
+            <ChatPluginsSubmenu disabled={disabled} />
+            <ChatConnectorsSubmenu disabled={disabled} />
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
