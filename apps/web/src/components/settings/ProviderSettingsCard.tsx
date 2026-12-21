@@ -256,7 +256,10 @@ export function ProviderSettingsCard({
               Add provider
             </Button>
           </div>
-          <Table aria-labelledby="providers-heading" className="min-w-xl">
+          <Table
+            aria-labelledby="providers-heading"
+            className="min-w-xl dark:bg-sidebar"
+          >
             <TableHeader>
               <TableRow className="text-xs hover:bg-transparent">
                 <TableHead>Provider</TableHead>
@@ -268,7 +271,7 @@ export function ProviderSettingsCard({
                 </TableHead>
               </TableRow>
             </TableHeader>
-            <TableBody>
+            <TableBody className="dark:divide-border/40 dark:border-border/40">
               {rows}
               {codingAgentRows}
             </TableBody>
