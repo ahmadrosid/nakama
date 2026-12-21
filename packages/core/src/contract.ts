@@ -1794,7 +1794,7 @@ export function getSessionPlanSteps(plan: string) {
         fence = "";
       }
     } else if (!fence) {
-      const step = line.match(/^\d+\.\s+(.+)$/)?.[1];
+      const step = line.match(/^\d+\.\s+(\S.*)$/)?.[1];
 
       if (step) {
         steps.push(step);
