@@ -343,7 +343,7 @@ function CodeSimulatorPanel({
   function point(event: PointerEvent<HTMLButtonElement>) {
     const rect = screen.current?.getBoundingClientRect();
 
-    if (!rect?.width || !rect.height) {
+    if (!(rect?.width && rect.height)) {
       return null;
     }
 
@@ -444,7 +444,6 @@ function CodeSimulatorPanel({
               pointer.current = null;
               inputQueue.current = [];
             }}
-            type="button"
             onKeyDown={(event) => {
               if (
                 event.metaKey ||
@@ -499,8 +498,7 @@ function CodeSimulatorPanel({
               const end = point(event);
 
               if (
-                !start ||
-                !end ||
+                !(start && end) ||
                 start.frame !== `${frame.width}x${frame.height}` ||
                 isLandscape()
               ) {
@@ -536,6 +534,7 @@ function CodeSimulatorPanel({
                 payload: [0.5, down ? 0.7 : 0.3, 0.5, down ? 0.3 : 0.7],
               });
             }}
+            type="button"
           >
             <img
               alt="Live iPhone simulator"
