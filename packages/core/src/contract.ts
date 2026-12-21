@@ -1671,6 +1671,11 @@ export interface ResetPasswordRequest {
 
 export interface CreateSessionRequest {
   channel: AgentChannel;
+  /**
+   * True when the user allowed the CLI to work in `codingWorkspaceRoot`. A
+   * folder sent without it, as from a CLI that never asks, is not used.
+   */
+  codingWorkspaceAllowed?: boolean;
   codingWorkspaceRoot?: string;
   /**
    * A cognito session lives only in server memory: no `sessions` row, no
