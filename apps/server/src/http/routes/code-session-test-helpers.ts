@@ -13,6 +13,7 @@ import {
 import { createInMemoryDatabaseAdapter } from "@nakama/db";
 import { AgentService } from "../../services/agent-service";
 import { CodeTerminalService } from "../../services/code-terminals";
+import { createSubAgentTool } from "../../tools/sub-agent-tool";
 import { createMinimalHonoApp } from "../test-app-helpers";
 import { loginUserSession, seedOrgAdmin } from "../test-session-helpers";
 
@@ -128,6 +129,8 @@ export async function createScenario({ platformAdmin = false } = {}) {
       provider: { generateChat: reply, name: "openai", streamChat: reply },
     }),
   });
+
+  agent.setServerTools({ subAgent: createSubAgentTool(agent) });
 
   const codeTerminals = new CodeTerminalService();
   terminalServices.push(codeTerminals);

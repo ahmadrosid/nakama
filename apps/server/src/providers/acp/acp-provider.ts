@@ -255,15 +255,27 @@ async function listModelsWithEfforts(
   const models: AcpAgentModel[] = [];
 
   for (const option of model?.options ?? []) {
-    const current =
-      model && option.value !== model.currentValue
-        ? await withStepDeadline(
-            setAcpConfigOption(options, model.id, option.value),
-            deadlines.switchMs,
-            `The agent did not switch to ${option.name} in ${deadlines.switchMs / 1000} seconds.`,
-            options.sessionKey
-          )
-        : configOptions;
+    let current = configOptions;
+
+    if (model && option.value !== model.currentValue) {
+      try {
+        current = await withStepDeadline(
+          setAcpConfigOption(options, model.id, option.value),
+          deadlines.switchMs,
+          `The agent did not switch to ${option.name} in ${deadlines.switchMs / 1000} seconds.`,
+          options.sessionKey
+        );
+      } catch (error) {
+        // The agent refused this model (Claude Code: a plan without it), so
+        // the account cannot use it. A missed deadline still fails the read.
+        if (error instanceof acp.RequestError) {
+          console.warn(`The agent refused to switch to ${option.name}:`, error);
+          continue;
+        }
+
+        throw error;
+      }
+    }
 
     const effort = toAcpSessionSettings(current).find(
       (setting) => setting.category === "thought_level"
