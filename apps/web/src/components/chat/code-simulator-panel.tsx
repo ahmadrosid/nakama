@@ -55,6 +55,8 @@ type Frame = {
 
 type Input = {
   action: "tap" | "swipe" | "text" | "key" | "home" | "rotate";
+  /** The screen shows landscape, so touch points scale by its turned size. */
+  landscape?: true;
   payload?: number[] | string;
 };
 
@@ -576,7 +578,7 @@ function SimulatorScreen({
   onInput: (value: Input) => void;
   onReset: () => void;
 }) {
-  const pointer = useRef<{ point: number[]; frame: string }>(null);
+  const pointer = useRef<{ point: number[]; turned: boolean }>(null);
   const lastScroll = useRef(0);
 
   function point(event: PointerEvent<HTMLButtonElement>) {
@@ -638,11 +640,7 @@ function SimulatorScreen({
           pointer.current = null;
         }}
         onPointerDown={(event) => {
-          if (
-            event.button !== 0 ||
-            frame.width > frame.height ||
-            isLandscape()
-          ) {
+          if (event.button !== 0 || frame.width > frame.height) {
             return;
           }
 
@@ -654,21 +652,15 @@ function SimulatorScreen({
 
           event.currentTarget.focus();
           event.currentTarget.setPointerCapture(event.pointerId);
-          pointer.current = {
-            frame: `${frame.width}x${frame.height}`,
-            point: start,
-          };
+          pointer.current = { point: start, turned: isLandscape() };
         }}
         onPointerUp={(event) => {
           const start = pointer.current;
           pointer.current = null;
           const end = point(event);
 
-          if (
-            !(start && end) ||
-            start.frame !== `${frame.width}x${frame.height}` ||
-            isLandscape()
-          ) {
+          // The screen turned during the drag: its points no longer match.
+          if (!(start && end) || start.turned !== isLandscape()) {
             return;
           }
 
@@ -679,6 +671,7 @@ function SimulatorScreen({
           onInput({
             action: swipe ? "swipe" : "tap",
             payload: swipe ? [...start.point, ...end] : end,
+            ...(start.turned && { landscape: true }),
           });
         }}
         onWheel={(event) => {
@@ -686,7 +679,6 @@ function SimulatorScreen({
 
           if (
             view !== document.activeElement ||
-            isLandscape() ||
             event.deltaY === 0 ||
             Date.now() - lastScroll.current < 300
           ) {
@@ -699,6 +691,7 @@ function SimulatorScreen({
           onInput({
             action: "swipe",
             payload: [0.5, down ? 0.7 : 0.3, 0.5, down ? 0.3 : 0.7],
+            ...(isLandscape() && { landscape: true }),
           });
         }}
         type="button"

@@ -169,12 +169,9 @@ func events(action string, payload json.RawMessage, width, height float64) ([]me
 	return nil, errors.New("unknown action")
 }
 
-// The next physical orientation, turning left: portrait, landscape left,
-// upside down, landscape right. get_orientation counts from 1 (0 is
-// unknown), set_orientation's HID values from 0.
-var nextOrientation = map[uint64]uint64{1: 2, 3: 1, 2: 3, 4: 0}
-
-// rotate turns the device left. The video turns with it.
+// rotate turns a portrait device left, and any other back to portrait. The
+// video turns with it. get_orientation counts portrait as 1; in
+// set_orientation's HID values portrait is 0 and landscape left 2.
 func rotate(ctx context.Context, conn *grpc.ClientConn) error {
 	limited, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -182,8 +179,11 @@ func rotate(ctx context.Context, conn *grpc.ClientConn) error {
 	if err := conn.Invoke(limited, service+"get_orientation", &empty, &reply); err != nil {
 		return err
 	}
-	// Unknown, face up or face down: back to portrait.
-	request, done := intField(1, nextOrientation[uintField(reply, 1)]), message{}
+	next := uint64(0)
+	if uintField(reply, 1) == 1 {
+		next = 2
+	}
+	request, done := intField(1, next), message{}
 	return conn.Invoke(limited, service+"set_orientation", &request, &done)
 }
 
@@ -217,16 +217,20 @@ func commands(ctx context.Context, conn *grpc.ClientConn, width, height float64)
 	for scanner.Scan() {
 		var command []json.RawMessage
 		var action string
+		// A third value, true, says the screen shows landscape. idb then reads
+		// touch points on the turned screen, so the long side is x.
+		landscape := false
 		var err error
-		if json.Unmarshal(scanner.Bytes(), &command) != nil || len(command) != 2 ||
-			json.Unmarshal(command[0], &action) != nil {
+		if json.Unmarshal(scanner.Bytes(), &command) != nil || len(command) < 2 || len(command) > 3 ||
+			json.Unmarshal(command[0], &action) != nil ||
+			(len(command) == 3 && json.Unmarshal(command[2], &landscape) != nil) {
 			err = errors.New("invalid input message")
+		} else if action == "rotate" {
+			err = rotate(ctx, conn)
+		} else if landscape {
+			err = send(ctx, conn, action, command[1], height, width)
 		} else {
-			if action == "rotate" {
-				err = rotate(ctx, conn)
-			} else {
-				err = send(ctx, conn, action, command[1], width, height)
-			}
+			err = send(ctx, conn, action, command[1], width, height)
 		}
 		reply := map[string]any{"ok": err == nil}
 		if err != nil {

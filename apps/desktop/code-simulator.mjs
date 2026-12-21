@@ -67,7 +67,14 @@ export function validSimulatorInput(value) {
     return false;
   }
 
-  const { action, payload } = value;
+  const { action, landscape, payload } = value;
+
+  if (
+    landscape !== undefined &&
+    !(landscape === true && (action === "tap" || action === "swipe"))
+  ) {
+    return false;
+  }
 
   if (action === "tap" || action === "swipe") {
     return (
@@ -483,7 +490,11 @@ export function installCodeSimulator(
             };
 
             current.capture.stdin.write(
-              JSON.stringify([value.action, value.payload ?? null]) + "\n"
+              JSON.stringify(
+                value.landscape
+                  ? [value.action, value.payload, true]
+                  : [value.action, value.payload ?? null]
+              ) + "\n"
             );
           });
         }
