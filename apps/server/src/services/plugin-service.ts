@@ -1591,16 +1591,24 @@ export class PluginService {
         throw new PluginHostError("stale_revision");
       }
 
-      if (install.lifecycleState !== "enabled") {
+      // A disable that failed half way stays `disabling` with its error; a
+      // retry runs the cleanup again from the start.
+      const retry =
+        install.lifecycleState === "disabling" &&
+        parsePending(install.pendingOperation)?.kind === "disable";
+
+      if (install.lifecycleState !== "enabled" && !retry) {
         throw new PluginHostError("invalid_state");
       }
 
-      const pending = serializePending({
-        kind: "disable",
-        operationId: randomUUID(),
-        targetGeneration: install.databaseGeneration,
-        targetVersion: install.selectedVersion,
-      });
+      const pending = retry
+        ? install.pendingOperation
+        : serializePending({
+            kind: "disable",
+            operationId: randomUUID(),
+            targetGeneration: install.databaseGeneration,
+            targetVersion: install.selectedVersion,
+          });
 
       const disabling = await this.writeOrgPluginState({
         databaseGeneration: install.databaseGeneration,
@@ -1613,13 +1621,32 @@ export class PluginService {
         selectedVersion: install.selectedVersion,
       });
 
-      await this.closePluginAdmission(orgId, pluginId);
-      await this.options.workerManager?.unregisterPluginWorkers(
-        orgId,
-        pluginId
-      );
+      try {
+        await this.closePluginAdmission(orgId, pluginId);
+        await this.options.workerManager?.unregisterPluginWorkers(
+          orgId,
+          pluginId
+        );
 
-      await this.syncProfileSkills?.(orgId);
+        await this.syncProfileSkills?.(orgId);
+      } catch (error) {
+        // Keep admission closed and the row `disabling`, with the error, so
+        // the admin can see it and turn the plugin off again.
+        await this.writeOrgPluginState({
+          databaseGeneration: install.databaseGeneration,
+          expectedRevision: disabling.revision,
+          lastLifecycleError: lifecycleErrorMessage(
+            error instanceof Error ? error : String(error)
+          ),
+          lifecycleState: "disabling",
+          orgId,
+          pendingOperation: pending,
+          pluginId,
+          selectedVersion: install.selectedVersion,
+        });
+
+        throw error;
+      }
 
       return this.writeOrgPluginState({
         databaseGeneration: install.databaseGeneration,
@@ -2814,6 +2841,10 @@ export class PluginService {
           pending.targetGeneration
         );
       }
+
+      // An interrupted disable can leave the plugin's skill files in profile
+      // workspaces; the row is now disabled, so sync them away.
+      await this.syncProfileSkills?.(install.orgId);
     }
 
     const current =
