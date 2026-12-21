@@ -104,6 +104,64 @@ describe("failInterruptedRuns", () => {
   });
 });
 
+describe("failInterruptedRuns delivery retries", () => {
+  test("fails a delivery left retrying and keeps its last error and attempts", async () => {
+    const db = createInMemoryDatabaseAdapter();
+    const now = new Date().toISOString();
+
+    await db.upsertProfile({
+      createdAt: now,
+      id: "profile_a",
+      isSuper: false,
+      model: null,
+      name: "A",
+      systemPrompt: "a",
+      updatedAt: now,
+    });
+    await db.upsertAutomation({
+      createdAt: now,
+      definition: { trigger: { type: "manual" } },
+      enabled: true,
+      id: "auto_a",
+      name: "Auto",
+      profileId: "profile_a",
+      updatedAt: now,
+      version: 1,
+    });
+
+    for (const [id, deliveryStatus] of [
+      ["arun_retrying", "retrying"],
+      ["arun_sent", "sent"],
+    ] as const) {
+      await db.insertAutomationRun({
+        automationId: "auto_a",
+        completedAt: now,
+        deliveryAttempts: 2,
+        deliveryError:
+          deliveryStatus === "retrying" ? "Telegram API error (429)" : null,
+        deliveryStatus,
+        error: null,
+        id,
+        output: "report",
+        startedAt: now,
+        status: "completed",
+      });
+    }
+
+    expect(await db.failInterruptedRuns()).toBe(1);
+
+    const runs = await db.listAutomationRuns("auto_a", 10);
+    const retrying = runs.find((run) => run.id === "arun_retrying");
+    const sent = runs.find((run) => run.id === "arun_sent");
+
+    expect(retrying?.deliveryStatus).toBe("failed");
+    expect(retrying?.deliveryError).toStartWith("Telegram API error (429)");
+    expect(retrying?.deliveryAttempts).toBe(2);
+    expect(sent?.deliveryStatus).toBe("sent");
+    expect(sent?.deliveryError).toBeNull();
+  });
+});
+
 describe("claimInterruptedAutomationRuns", () => {
   async function setup() {
     const db = createInMemoryDatabaseAdapter();

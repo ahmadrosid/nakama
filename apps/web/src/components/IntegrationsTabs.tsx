@@ -20,13 +20,14 @@ const INTEGRATION_TABS = [
   { id: "composio", label: "Connectors" },
   { id: "plugin-management", label: "Plugins" },
   { id: "skills", label: "Skills" },
+  { id: "marketplace", label: "Marketplace" },
 ] as const;
 
 /** The Plugins page opens the matching install dialog when it sees this param. */
 export const PLUGIN_ADD_PARAM = "add";
 
 /**
- * Connectors, Plugins and Skills share one sidebar item; this switches between
+ * Connectors, Plugins, Skills and Marketplace share one sidebar item; this switches between
  * them. `children` (the page's search) fills the row. The Add menu sits after
  * the tabs on each of them.
  */

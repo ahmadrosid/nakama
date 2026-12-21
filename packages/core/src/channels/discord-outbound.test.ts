@@ -283,4 +283,67 @@ describe("createDiscordOutboundAdapter", () => {
       }
     );
   });
+
+  test("reads Retry-After on a 429 and resumes only the failed user", async () => {
+    await withDiscordConfig(
+      "bot_token=test-bot-token\npaired_user_ids=111111111111111111,222222222222222222\n",
+      async () => {
+        const urls: string[] = [];
+        let rateLimited = false;
+
+        const adapter = createDiscordOutboundAdapter({
+          fetchImpl: asTestFetch(async (input, init) => {
+            const url = String(input);
+            urls.push(url);
+
+            if (url.endsWith("/users/@me/channels")) {
+              const body = parseJsonObject(String(init?.body));
+
+              return new Response(
+                JSON.stringify({ id: `dm_${String(body.recipient_id)}` }),
+                { status: 200 }
+              );
+            }
+
+            if (url.includes("dm_222222222222222222") && !rateLimited) {
+              rateLimited = true;
+
+              return new Response(JSON.stringify({ retry_after: 9 }), {
+                headers: { "Retry-After": "1.5" },
+                status: 429,
+              });
+            }
+
+            return new Response("{}", { status: 200 });
+          }),
+        });
+
+        const first = await adapter.send({ ...owner, text: "hello" });
+
+        expect(first.ok).toBe(false);
+        expect(first.transient).toBe(true);
+        expect(first.failures).toEqual([
+          expect.objectContaining({
+            fromChunk: 0,
+            retryAfterMs: 1500,
+            target: "222222222222222222",
+            transient: true,
+          }),
+        ]);
+
+        urls.length = 0;
+
+        const resumed = await adapter.send({
+          ...owner,
+          resume: [{ fromChunk: 0, target: "222222222222222222" }],
+          text: "hello",
+        });
+
+        expect(resumed).toEqual({ ok: true });
+        expect(urls.filter((url) => url.endsWith("/messages"))).toEqual([
+          "https://discord.com/api/v10/channels/dm_222222222222222222/messages",
+        ]);
+      }
+    );
+  });
 });

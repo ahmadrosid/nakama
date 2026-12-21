@@ -90,11 +90,17 @@ export interface StoredAutomation extends AutomationDefinition {
 
 export type AutomationRunStatus = "running" | "completed" | "failed";
 
-export type AutomationDeliveryStatus = "sent" | "failed" | "skipped";
+export type AutomationDeliveryStatus =
+  | "sent"
+  | "failed"
+  | "skipped"
+  | "retrying";
 
 export interface AutomationRunRecord {
   automationId: string;
   completedAt: string | null;
+  /** Sends tried so far; 0 for a run from before retries. */
+  deliveryAttempts?: number;
   deliveryError?: string | null;
   deliveryStatus?: AutomationDeliveryStatus | null;
   error: string | null;
@@ -3227,6 +3233,74 @@ export interface SkillsMarketplaceSkill {
 
 export interface SkillsMarketplaceResponse {
   skills: SkillsMarketplaceSkill[];
+}
+
+export type MarketplaceListingKind = "agent" | "plugin";
+
+/** What an agent listing expects the installer to have, by name. */
+export interface MarketplaceAgentContents {
+  composioToolkitSlugs: string[];
+  mcpServerNames: string[];
+  model: string | null;
+  packSha256: string;
+  skillNames: string[];
+  toolNames: string[];
+}
+
+/** The npm package a plugin listing installs, pinned to the reviewed bytes. */
+export interface MarketplacePluginContents {
+  integrity: string;
+  minNakamaVersion: string | null;
+  packageName: string;
+  pluginId: string;
+  version: string;
+}
+
+export interface MarketplaceListing {
+  agent: MarketplaceAgentContents | null;
+  category: string;
+  description: string;
+  installCount: number;
+  kind: MarketplaceListingKind;
+  name: string;
+  plugin: MarketplacePluginContents | null;
+  publisherName: string;
+  slug: string;
+  summary: string;
+  updatedAt: string;
+  version: string;
+}
+
+export interface MarketplaceListingsResponse {
+  listings: MarketplaceListing[];
+  /** Where publishers submit an agent or a plugin for review. */
+  submitUrl: string;
+}
+
+/** Where this install's marketplace lives. */
+export interface MarketplaceInfoResponse {
+  /** Where publishers submit an agent or a plugin for review. */
+  submitUrl: string;
+}
+
+export interface MarketplaceListingResponse {
+  listing: MarketplaceListing;
+}
+
+export interface MarketplaceInstallPreviewResponse {
+  listing: MarketplaceListing;
+  /** Agent only: tools, skills and connections the pack names that this workspace lacks. */
+  skippedAssignments: ProfilePackSkippedItem[];
+}
+
+export interface MarketplaceInstallResponse {
+  kind: MarketplaceListingKind;
+  listing: MarketplaceListing;
+  /** Plugin only. The plugin is added to the workspace turned off. */
+  pluginId?: string;
+  /** Agent only. */
+  profileId?: string;
+  skippedAssignments: ProfilePackSkippedItem[];
 }
 
 export interface SkillInstallPreviewResponse {

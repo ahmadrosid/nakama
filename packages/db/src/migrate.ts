@@ -2299,6 +2299,12 @@ function migrateAutomationRunsTable(db: Database): void {
     `);
   }
 
+  if (!columnNames.has("delivery_attempts")) {
+    db.exec(`
+      ALTER TABLE automation_runs ADD COLUMN delivery_attempts INTEGER NOT NULL DEFAULT 0;
+    `);
+  }
+
   if (!columnNames.has("resume_count")) {
     db.exec(`
       ALTER TABLE automation_runs ADD COLUMN resume_count INTEGER NOT NULL DEFAULT 0;
