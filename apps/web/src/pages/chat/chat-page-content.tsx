@@ -120,7 +120,7 @@ export function ChatPageContent({
     removeQueuedMessage,
     sendQueuedMessageNow,
     showOfflineHint,
-    health,
+    providerConfigured,
     providerModelGroups,
     currentModelSelection,
     activeModelSupportsVision,
@@ -253,7 +253,7 @@ export function ChatPageContent({
         profileId={profileId}
         profileModelId={extractModelId(currentModelSelection)}
         promptHistoryRef={promptHistoryRef}
-        providerConfigured={health?.providerConfigured}
+        providerConfigured={providerConfigured}
         providerModelGroups={providerModelGroups}
         queuedMessages={queuedMessages}
         renderModelLabel={renderModelLabel}
