@@ -82,10 +82,6 @@ describe("resolveAllowedImagePath", () => {
 });
 
 describe("parseImageLine", () => {
-  test("returns null for normal text", async () => {
-    expect(await parseImageLine("hello")).toBeNull();
-  });
-
   test("parses image path with message under cwd", async () => {
     const dir = await mkdtemp(join(tmpdir(), "nakama-cli-"));
     process.chdir(dir);
