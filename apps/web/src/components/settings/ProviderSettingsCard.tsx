@@ -27,6 +27,7 @@ import {
   ProviderSetupForm,
   ProviderSetupFormBody,
 } from "@/components/ProviderSetupForm";
+import { useAuth } from "@/context/use-auth";
 import {
   useCodingAgentModelsQuery,
   useCodingAgentProvidersQuery,
@@ -68,6 +69,9 @@ export function ProviderSettingsCard({
   onAddOpenChange: setAddOpen,
   onFormError,
 }: ProviderSettingsCardProps) {
+  const { user } = useAuth();
+  const isPlatformAdmin = user?.isPlatformAdmin === true;
+
   // A new key after each close gives the next Add a fresh form.
   const [addFormKey, setAddFormKey] = useState(0);
   const [addedProviderId, setAddedProviderId] = useState<string | null>(null);
@@ -78,28 +82,29 @@ export function ProviderSettingsCard({
     refetch: refetchProviders,
   } = useProvidersQuery();
 
+  const providers = providersResponse?.providers ?? [];
+
   const {
     data: catalogResponse,
     isLoading: catalogLoading,
     error: catalogQueryError,
     refetch: refetchModels,
   } = useModelsQuery({
-    enabled: (providersResponse?.providers.length ?? 0) > 0,
+    enabled: providers.length > 0,
   });
 
-  // Only the full table lists coding agents.
-  const {
-    data: { installedAgents, providers: codingAgents } = NO_CODING_AGENTS,
-    isLoading: codingAgentsLoading,
-  } = useCodingAgentProvidersQuery({ enabled: !compact });
+  const { data: agentCatalog, isLoading: codingAgentsLoading } =
+    useCodingAgentProvidersQuery({ enabled: isPlatformAdmin });
+
+  const { installedAgents, providers: codingAgents } =
+    (isPlatformAdmin && agentCatalog) || NO_CODING_AGENTS;
 
   const updateProviderMutation = useUpdateProviderMutation();
   const deleteProviderMutation = useDeleteProviderMutation();
   const deleteCodingAgentMutation = useDeleteCodingAgentProviderMutation();
 
-  const providers = providersResponse?.providers ?? [];
   const catalog = catalogResponse?.models ?? [];
-  const isConfigured = providers.length > 0 || codingAgents.length > 0;
+  const isConfigured = providers.length + codingAgents.length > 0;
 
   const catalogError = catalogQueryError
     ? formatError(catalogQueryError)
@@ -179,6 +184,7 @@ export function ProviderSettingsCard({
   const codingAgentRows = codingAgents.map((provider) => (
     <CodingAgentProviderRow
       busy={deleteCodingAgentMutation.isPending}
+      compact={compact}
       key={provider.agent}
       onRemove={async () => {
         try {
@@ -220,7 +226,10 @@ export function ProviderSettingsCard({
           </div>
           <div className="divide-y divide-border rounded-lg border border-border dark:divide-border/40 dark:border-border/40 dark:bg-sidebar">
             {isConfigured ? (
-              rows
+              <>
+                {rows}
+                {codingAgentRows}
+              </>
             ) : (
               <p className="flex h-11 items-center px-3 text-[13px] text-muted-foreground">
                 No providers
@@ -307,9 +316,8 @@ export function ProviderSettingsCard({
 
       <AddProviderDialog
         codingAgents={
-          compact
-            ? undefined
-            : {
+          isPlatformAdmin
+            ? {
                 // A server without the agent's CLI (a cloud install) does not offer it.
                 available: installedAgents.filter(
                   (agent) => !addedAgents.has(agent)
@@ -319,6 +327,7 @@ export function ProviderSettingsCard({
                   onFormError(null);
                 },
               }
+            : undefined
         }
         key={addFormKey}
         onAdded={(provider) => {
