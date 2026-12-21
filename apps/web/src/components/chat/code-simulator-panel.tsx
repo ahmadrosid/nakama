@@ -10,6 +10,7 @@ import {
 import { cn } from "@nakama/ui/utils";
 import {
   ArrowDown01Icon,
+  Camera01Icon,
   Home01Icon,
   MoreHorizontalIcon,
   SmartPhone01Icon,
@@ -94,6 +95,31 @@ function sameSize(
   return old?.width === next.width && old.height === next.height
     ? old
     : { height: next.height, width: next.width };
+}
+
+/** Saves the last frame at full size, as the app saves other files. */
+export function saveScreenshot(
+  target: HTMLCanvasElement | null,
+  name = "iPhone"
+) {
+  if (!target?.width) {
+    return;
+  }
+
+  const stamp = new Date().toISOString().slice(0, 19).replaceAll(":", "-");
+
+  target.toBlob((blob) => {
+    if (!blob) {
+      return;
+    }
+
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${name} ${stamp}.png`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }, "image/png");
 }
 
 export type CodeSimulatorCommand = <Action extends keyof Commands>(
@@ -432,6 +458,7 @@ function CodeSimulatorPanel({
     <div className="flex min-h-0 flex-1 flex-col">
       <SimulatorToolbar
         {...picker}
+        canvas={canvas}
         onCopy={() =>
           void navigator.clipboard
             .writeText(selected)
@@ -461,6 +488,7 @@ function CodeSimulatorPanel({
 
 /** The device chip, Home and the More menu above the phone. */
 function SimulatorToolbar({
+  canvas,
   connected,
   connecting,
   inventory,
@@ -472,6 +500,7 @@ function SimulatorToolbar({
   selected,
   status,
 }: SimulatorPicker & {
+  canvas: RefObject<HTMLCanvasElement | null>;
   onCopy: () => void;
   onDisconnect: () => void;
   onHome: () => void;
@@ -535,6 +564,16 @@ function SimulatorToolbar({
           variant="ghost"
         >
           <Home01Icon aria-hidden className="size-4" />
+        </Button>
+        <Button
+          aria-label="Screenshot"
+          disabled={!connected}
+          onClick={() => saveScreenshot(canvas.current, device?.name)}
+          size="icon-sm"
+          title="Screenshot"
+          variant="ghost"
+        >
+          <Camera01Icon aria-hidden className="size-4" />
         </Button>
         <DropdownMenu>
           <DropdownMenuTrigger
