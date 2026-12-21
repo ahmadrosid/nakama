@@ -92,9 +92,12 @@ func video(ctx context.Context, conn *grpc.ClientConn, output io.Writer) error {
 	if err != nil {
 		return err
 	}
-	start := append(intField(2, 15), intField(3, 2)...)
-	start = append(start, doubleField(4, 0.55)...)
-	start = append(start, doubleField(5, 0.35)...)
+	// H.264 (format 0) at full scale: 30 fps, 8 Mbps, a key frame every 2 s.
+	// The panel decodes it with WebCodecs, so it stays sharp on Retina.
+	start := append(intField(2, 30), intField(3, 0)...)
+	start = append(start, doubleField(5, 1)...)
+	start = append(start, doubleField(6, 8_000_000)...)
+	start = append(start, doubleField(7, 2)...)
 	request := bytesField(1, start)
 	if err := stream.SendMsg(&request); err != nil {
 		return err
@@ -166,6 +169,24 @@ func events(action string, payload json.RawMessage, width, height float64) ([]me
 	return nil, errors.New("unknown action")
 }
 
+// rotate turns a portrait device left, and any other back to portrait. The
+// video turns with it. get_orientation counts portrait as 1; in
+// set_orientation's HID values portrait is 0 and landscape left 2.
+func rotate(ctx context.Context, conn *grpc.ClientConn) error {
+	limited, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	empty, reply := message{}, message{}
+	if err := conn.Invoke(limited, service+"get_orientation", &empty, &reply); err != nil {
+		return err
+	}
+	next := uint64(0)
+	if uintField(reply, 1) == 1 {
+		next = 2
+	}
+	request, done := intField(1, next), message{}
+	return conn.Invoke(limited, service+"set_orientation", &request, &done)
+}
+
 func send(ctx context.Context, conn *grpc.ClientConn, action string, payload json.RawMessage, width, height float64) error {
 	request, err := events(action, payload, width, height)
 	if err != nil {
@@ -196,10 +217,18 @@ func commands(ctx context.Context, conn *grpc.ClientConn, width, height float64)
 	for scanner.Scan() {
 		var command []json.RawMessage
 		var action string
+		// A third value, true, says the screen shows landscape. idb then reads
+		// touch points on the turned screen, so the long side is x.
+		landscape := false
 		var err error
-		if json.Unmarshal(scanner.Bytes(), &command) != nil || len(command) != 2 ||
-			json.Unmarshal(command[0], &action) != nil {
+		if json.Unmarshal(scanner.Bytes(), &command) != nil || len(command) < 2 || len(command) > 3 ||
+			json.Unmarshal(command[0], &action) != nil ||
+			(len(command) == 3 && json.Unmarshal(command[2], &landscape) != nil) {
 			err = errors.New("invalid input message")
+		} else if action == "rotate" {
+			err = rotate(ctx, conn)
+		} else if landscape {
+			err = send(ctx, conn, action, command[1], height, width)
 		} else {
 			err = send(ctx, conn, action, command[1], width, height)
 		}

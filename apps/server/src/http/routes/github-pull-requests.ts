@@ -7,11 +7,11 @@ import {
 import { requireActiveOrgIdFromContext } from "../org-guards";
 import { json } from "../shared";
 import type { HonoApp } from "../types";
+import { readStoredProjects } from "./code-projects";
 import {
   findGh,
   parseGhJson,
   readRemoteRepository,
-  readStoredProjects,
   runGh,
 } from "./github-repositories";
 

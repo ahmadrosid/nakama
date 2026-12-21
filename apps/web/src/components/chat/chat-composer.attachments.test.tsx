@@ -60,7 +60,8 @@ function renderComposer() {
 async function mount(
   container: HTMLDivElement,
   root: ReturnType<typeof createRoot>,
-  disabled: boolean
+  disabled: boolean,
+  optionsBelow = false
 ) {
   await act(async () => {
     root.render(
@@ -77,6 +78,7 @@ async function mount(
                 error={null}
                 onModelChange={() => undefined}
                 onSubmit={() => undefined}
+                optionsBelow={optionsBelow}
                 profileId="agent-a"
                 providerModelGroups={[]}
                 renderModelLabel={() => null}
@@ -227,4 +229,39 @@ test("a composer that mounts later does not take focus", async () => {
   await act(async () => root.render(composerAt("second")));
 
   expect(document.activeElement).not.toBe(container.querySelector("textarea"));
+});
+
+test("a Code chat's + menu has no Add folder or MCP servers", async () => {
+  const menuItems = async (optionsBelow: boolean) => {
+    const { container, root } = renderComposer();
+    await mount(container, root, false, optionsBelow);
+
+    await act(async () =>
+      container
+        .querySelector<HTMLElement>('button[aria-label="Add attachment"]')
+        ?.click()
+    );
+    await waitFor(() =>
+      Boolean(findByText('[role="menuitem"]', "Add files or photos"))
+    );
+
+    const items = [
+      ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+    ].map((node) => node.textContent ?? "");
+
+    await act(async () => root.unmount());
+
+    return items;
+  };
+
+  const has = (items: string[], label: string) =>
+    items.some((item) => item.includes(label));
+
+  const agentChat = await menuItems(false);
+  const codeChat = await menuItems(true);
+
+  expect(has(agentChat, "Add folder")).toBe(true);
+  expect(has(agentChat, "MCP servers")).toBe(true);
+  expect(has(codeChat, "Add folder")).toBe(false);
+  expect(has(codeChat, "MCP servers")).toBe(false);
 });

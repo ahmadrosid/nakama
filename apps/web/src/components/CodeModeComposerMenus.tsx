@@ -32,6 +32,7 @@ import {
   GitBranchIcon,
   GitForkIcon,
   LaptopIcon,
+  PencilEdit02Icon,
   SecurityCheckIcon,
   ShieldKeyIcon,
   Tick02Icon,
@@ -174,13 +175,36 @@ export function AttachMenu() {
 
 type CodeProjectChoice = ReturnType<typeof useCodeProjects>["projects"][number];
 
-/** Picks the project a new session works in, or adds one. */
+const SCRATCH_LABEL = "Start from scratch";
+
+const SCRATCH_VALUE = "scratch";
+
+function PickedTick() {
+  return (
+    <CommandShortcut className="flex size-5 items-center justify-center">
+      <Tick02Icon
+        aria-hidden
+        className="size-3.5 text-foreground"
+        strokeWidth={1.75}
+      />
+    </CommandShortcut>
+  );
+}
+
+/**
+ * Picks the project a new session works in, or adds one. "Start from scratch"
+ * runs the session in a new empty folder, made when it starts.
+ */
 export function ProjectPicker({
   active,
+  onScratchChange,
   projects,
+  scratch,
 }: {
   active: CodeProjectChoice | null;
+  onScratchChange: (scratch: boolean) => void;
   projects: CodeProjectChoice[];
+  scratch: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -198,8 +222,10 @@ export function ProjectPicker({
     setQuery("");
   };
 
+  const showScratch = SCRATCH_LABEL.toLowerCase().includes(needle);
+
   let recent: ReactNode = matches.map((project) => {
-    const selected = project.path === active?.path;
+    const selected = !scratch && project.path === active?.path;
 
     return (
       <CommandItem
@@ -208,6 +234,7 @@ export function ProjectPicker({
         key={project.path}
         onSelect={() => {
           selectCodeProject(project.path);
+          onScratchChange(false);
           close();
         }}
         title={project.path}
@@ -215,23 +242,15 @@ export function ProjectPicker({
       >
         <Folder01Icon aria-hidden strokeWidth={1.75} />
         <span className="min-w-0 flex-1 truncate">{project.name}</span>
-        {selected ? (
-          <CommandShortcut className="flex size-5 items-center justify-center">
-            <Tick02Icon
-              aria-hidden
-              className="size-3.5 text-foreground"
-              strokeWidth={1.75}
-            />
-          </CommandShortcut>
-        ) : null}
+        {selected ? <PickedTick /> : null}
       </CommandItem>
     );
   });
 
-  if (matches.length === 0) {
+  if (matches.length === 0 && !showScratch) {
     recent = (
       <p className="flex h-8 items-center px-2 text-muted-foreground text-sm">
-        {projects.length === 0 ? "No projects yet" : "No matching project"}
+        No matching project
       </p>
     );
   }
@@ -243,16 +262,26 @@ export function ProjectPicker({
         open={open}
       >
         <PopoverTrigger
-          aria-label={`Project: ${active?.name ?? "none"}`}
+          aria-label={`Project: ${scratch ? SCRATCH_LABEL : (active?.name ?? "none")}`}
           className={PICKER_CLASS}
           type="button"
         >
-          <Folder01Icon
-            aria-hidden
-            className="size-3.5 shrink-0"
-            strokeWidth={1.75}
-          />
-          <span className="truncate">{active?.name ?? "Select project"}</span>
+          {scratch ? (
+            <PencilEdit02Icon
+              aria-hidden
+              className="size-3.5 shrink-0"
+              strokeWidth={1.75}
+            />
+          ) : (
+            <Folder01Icon
+              aria-hidden
+              className="size-3.5 shrink-0"
+              strokeWidth={1.75}
+            />
+          )}
+          <span className="truncate">
+            {scratch ? SCRATCH_LABEL : (active?.name ?? "Select project")}
+          </span>
           <ArrowDown01Icon
             aria-hidden
             className="size-3.5 shrink-0 text-muted-foreground"
@@ -264,7 +293,7 @@ export function ProjectPicker({
         >
           <Command
             className="rounded-lg bg-transparent p-0"
-            defaultValue={active?.path}
+            defaultValue={scratch ? SCRATCH_VALUE : active?.path}
             shouldFilter={false}
           >
             <div className="border-border border-b p-1 [&_[data-slot=command-input-wrapper]]:p-0">
@@ -281,6 +310,23 @@ export function ProjectPicker({
                 className="p-0 **:[[cmdk-group-heading]]:flex **:[[cmdk-group-heading]]:h-7 **:[[cmdk-group-heading]]:items-center **:[[cmdk-group-heading]]:py-0"
                 heading="Recent"
               >
+                {showScratch ? (
+                  <CommandItem
+                    className={MENU_ITEM_CLASS}
+                    data-checked={scratch}
+                    onSelect={() => {
+                      onScratchChange(true);
+                      close();
+                    }}
+                    value={SCRATCH_VALUE}
+                  >
+                    <PencilEdit02Icon aria-hidden strokeWidth={1.75} />
+                    <span className="min-w-0 flex-1 truncate">
+                      {SCRATCH_LABEL}
+                    </span>
+                    {scratch ? <PickedTick /> : null}
+                  </CommandItem>
+                ) : null}
                 {recent}
               </CommandGroup>
               <CommandSeparator className="my-1" />

@@ -263,6 +263,9 @@ function useRememberedPanel(
   return { pendingRestoreRef, requestRestore };
 }
 
+/** Code chat panels that show the panel switcher in their header. */
+const CODE_PANELS = new Set(["code-plan", "code-changes", "code-terminal"]);
+
 export function ChatAttachmentPanelProvider({
   below,
   children,
@@ -454,9 +457,7 @@ export function ChatAttachmentPanelProvider({
         )}
         fullscreen={fullscreen}
         headerActions={
-          config.id === "code-plan" ||
-          config.id === "code-changes" ||
-          config.id === "code-terminal" ? (
+          CODE_PANELS.has(config.id) ? (
             <>
               {codePanelActions}
               {config.headerActions}

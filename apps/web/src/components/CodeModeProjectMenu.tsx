@@ -103,7 +103,7 @@ export function CodeModeProjectMenu({
               variant="destructive"
             >
               <Delete02Icon aria-hidden strokeWidth={1.75} />
-              Remove {project.name}
+              Remove project
             </DropdownMenuItem>
           </ContextMenu.Popup>
         </ContextMenu.Positioner>

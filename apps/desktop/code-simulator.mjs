@@ -10,13 +10,11 @@ const exec = promisify(execFile);
 
 const UDID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
-const MAX_FRAME = 2 * 1024 * 1024;
+// H.264 bytes not yet pulled by the panel. Past this the panel is behind:
+// drop them and let it wait for the next key frame.
+const MAX_VIDEO_BACKLOG = 4 * 1024 * 1024;
 
 const GRANT_MS = 8000;
-
-const FRAME_START = Buffer.from([0xff, 0xd8]);
-
-const FRAME_END = Buffer.from([0xff, 0xd9]);
 
 const editingKeys = new Set([
   "Backspace",
@@ -69,7 +67,14 @@ export function validSimulatorInput(value) {
     return false;
   }
 
-  const { action, payload } = value;
+  const { action, landscape, payload } = value;
+
+  if (
+    landscape !== undefined &&
+    !(landscape === true && (action === "tap" || action === "swipe"))
+  ) {
+    return false;
+  }
 
   if (action === "tap" || action === "swipe") {
     return (
@@ -91,7 +96,7 @@ export function validSimulatorInput(value) {
     return editingKeys.has(payload);
   }
 
-  return action === "home" && payload == null;
+  return (action === "home" || action === "rotate") && payload == null;
 }
 
 function stopChild(child) {
@@ -140,7 +145,7 @@ export function installCodeSimulator(
 
   function stopCapture(current) {
     current.abort.abort();
-    current.frame = null;
+    current.video = null;
     current.reply?.(false);
     cleanup = cleanup.then(() => disposeCapture(current));
   }
@@ -336,41 +341,24 @@ export function installCodeSimulator(
         onClose();
       }
     });
-    let buffer = Buffer.alloc(0);
+    // The H.264 stream, in order. `reset` tells the panel to drop what it
+    // has and wait for a key frame.
+    const video = { chunks: [], reset: true, size: 0 };
+    current.video = video;
     capture.stdio[3].on("data", (chunk) => {
       if (signal.aborted) {
         return;
       }
 
-      if (buffer.length + chunk.length > MAX_FRAME) {
-        onClose();
-
-        return;
+      if (video.size + chunk.length > MAX_VIDEO_BACKLOG) {
+        video.chunks = [];
+        video.size = 0;
+        video.reset = true;
       }
 
-      buffer = Buffer.concat([buffer, chunk]);
-
-      for (;;) {
-        const start = buffer.indexOf(FRAME_START);
-
-        if (start < 0) {
-          buffer = buffer.subarray(-1);
-          break;
-        }
-
-        const end = buffer.indexOf(FRAME_END, start + 2);
-
-        if (end < 0) {
-          buffer = buffer.subarray(start);
-          break;
-        }
-
-        current.frame = {
-          bytes: Buffer.from(buffer.subarray(start, end + 2)),
-          at: Date.now(),
-        };
-        buffer = buffer.subarray(end + 2);
-      }
+      video.chunks.push(chunk);
+      video.size += chunk.length;
+      video.at = Date.now();
     });
     selection = { id, owner: current.owner };
 
@@ -463,12 +451,21 @@ export function installCodeSimulator(
         }
 
         if (action === "frame") {
-          const frame = current.frame;
-          current.frame = null;
+          const video = current.video;
 
-          return frame && Date.now() - frame.at < 2000 && current.dimensions
-            ? { bytes: frame.bytes, ...current.dimensions }
-            : null;
+          if (
+            !(video?.at && Date.now() - video.at < 2000 && current.dimensions)
+          ) {
+            return null;
+          }
+
+          const bytes = Buffer.concat(video.chunks, video.size);
+          const reset = video.reset;
+          video.chunks = [];
+          video.size = 0;
+          video.reset = false;
+
+          return { bytes, reset, ...current.dimensions };
         }
 
         if (
@@ -493,7 +490,11 @@ export function installCodeSimulator(
             };
 
             current.capture.stdin.write(
-              JSON.stringify([value.action, value.payload ?? null]) + "\n"
+              JSON.stringify(
+                value.landscape
+                  ? [value.action, value.payload, true]
+                  : [value.action, value.payload ?? null]
+              ) + "\n"
             );
           });
         }

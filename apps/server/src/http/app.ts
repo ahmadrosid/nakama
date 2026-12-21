@@ -506,6 +506,7 @@ export function createHonoApp(options: ServerOptions) {
   registerNotificationDestinationRoutes(app, options);
   registerWebPushRoutes(app);
   registerAutomationWorkerSettingsRoutes(app, options);
+  registerCodeProjectRoutes(app);
   registerGithubRepositoryRoutes(app);
   registerCodeProjectRoutes(app);
   registerCodeSessionRoutes(app, options);

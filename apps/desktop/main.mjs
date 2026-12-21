@@ -603,11 +603,24 @@ if (!process.argv.includes("--smoke-test")) {
           // `bun run desktop` with a driver: its launcher passes the
           // server's browser commands through this process.
           const executable = process.env.NAKAMA_DESKTOP_PRIVATE_BROWSER;
+          const companion = process.env.NAKAMA_DESKTOP_SIMULATOR_COMPANION;
+          const helper = process.env.NAKAMA_DESKTOP_SIMULATOR_HELPER;
 
           return createWindow(url, {
             codeBrowser:
               executable && isAbsolute(executable) && process.send
                 ? { child: process, executable }
+                : undefined,
+            // `bun run desktop` with idb_companion: its launcher passes the
+            // server's simulator grants through this process.
+            simulator:
+              process.platform === "darwin" &&
+              companion &&
+              helper &&
+              isAbsolute(companion) &&
+              isAbsolute(helper) &&
+              process.send
+                ? { child: process, companion, helper }
                 : undefined,
           });
         }

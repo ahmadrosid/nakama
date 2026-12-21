@@ -16,6 +16,7 @@ import {
   suggestToolParamsFromPrompt,
 } from "@nakama/agent";
 import type {
+  AcpSessionSetting,
   AcpSessionSettingsResponse,
   AgentBrowserStatusResponse,
   AgentChannel,
@@ -495,7 +496,7 @@ export type { SubAgentRunInput, SubAgentRunResult };
 
 export interface CreateSessionOptions {
   /** A Code chat runs on this coding agent and model, not on a Nakama model. */
-  codingAgent?: { agent: CodingAgentId; modelId: string };
+  codingAgent?: { agent: CodingAgentId; effort?: string; modelId: string };
   codingWorkspaceRoot?: string;
   cognito?: boolean;
   excludeSuperNakama?: boolean;
@@ -4645,8 +4646,71 @@ export class AgentService {
     }
 
     return {
-      settings: toAcpSessionSettings(await getAcpConfigOptions(agentOptions)),
+      settings: await this.limitCodingAgentModels(
+        sessionId,
+        orgId,
+        toAcpSessionSettings(await getAcpConfigOptions(agentOptions))
+      ),
     };
+  }
+
+  /**
+   * A Code chat on a coding agent lists only the models turned on in AI
+   * providers, in that order, as the new session picker does. The chat's
+   * current model stays, so a model turned off later still shows.
+   */
+  private async limitCodingAgentModels(
+    sessionId: string,
+    orgId: string,
+    settings: AcpSessionSetting[]
+  ): Promise<AcpSessionSetting[]> {
+    const enabledIds = await this.codingAgentModelIds(sessionId, orgId);
+
+    if (!enabledIds) {
+      return settings;
+    }
+
+    return settings.map((setting) => {
+      if (setting.category !== "model") {
+        return setting;
+      }
+
+      const byValue = new Map(
+        setting.options.map((option) => [option.value, option])
+      );
+
+      const enabled = enabledIds.flatMap((id) => byValue.get(id) ?? []);
+      const current = byValue.get(setting.currentValue);
+
+      return {
+        ...setting,
+        options:
+          current && !enabledIds.includes(current.value)
+            ? [...enabled, current]
+            : enabled,
+      };
+    });
+  }
+
+  /** The models turned on for a Code chat's coding agent, or null for any other chat. */
+  private async codingAgentModelIds(
+    sessionId: string,
+    orgId: string
+  ): Promise<string[] | null> {
+    const record = await this.getSessionRecordForOrg(sessionId, orgId);
+
+    if (!record?.codingAgent) {
+      return null;
+    }
+
+    const { agent } = record.codingAgent;
+
+    // A provider removed after the chat started turns nothing on.
+    return (
+      (await loadCodingAgentProviders()).find(
+        (provider) => provider.agent === agent
+      )?.enabledModelIds ?? []
+    );
   }
 
   async setAcpSessionSetting(
@@ -4659,6 +4723,21 @@ export class AgentService {
 
     if (!agentOptions) {
       return null;
+    }
+
+    const enabledIds = await this.codingAgentModelIds(sessionId, orgId);
+
+    if (enabledIds && !enabledIds.includes(value)) {
+      const model = toAcpSessionSettings(
+        await getAcpConfigOptions(agentOptions)
+      ).find((setting) => setting.category === "model");
+
+      if (model?.id === configId) {
+        throw new NakamaApiError(
+          "This model is not turned on in AI providers.",
+          400
+        );
+      }
     }
 
     const configOptions = await setAcpConfigOption(
@@ -4684,7 +4763,13 @@ export class AgentService {
       });
     }
 
-    return { settings: toAcpSessionSettings(configOptions) };
+    return {
+      settings: await this.limitCodingAgentModels(
+        sessionId,
+        orgId,
+        toAcpSessionSettings(configOptions)
+      ),
+    };
   }
 
   /**
@@ -9194,7 +9279,14 @@ async function codingAgentForNewChat(
     );
   }
 
-  const effort = provider.modelEfforts[model.id];
+  if (
+    choice.effort &&
+    !model.efforts.some((entry) => entry.id === choice.effort)
+  ) {
+    throw new NakamaApiError(`${model.name} does not offer this effort.`, 400);
+  }
+
+  const effort = choice.effort ?? provider.modelEfforts[model.id];
 
   return {
     agent: choice.agent,

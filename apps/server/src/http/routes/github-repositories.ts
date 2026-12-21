@@ -24,8 +24,6 @@ import {
   toCodeProject,
 } from "./code-projects";
 
-export { findSavedCodeProject, readStoredProjects } from "./code-projects";
-
 const GH_TIMEOUT_MS = 15_000;
 
 // 100 repositories fit well under this; a larger reply is not ours to parse.
