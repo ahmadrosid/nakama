@@ -52,6 +52,43 @@ if (
   );
 }
 
+// The Code mode Simulator panel: the absolute path of idb_companion (see the
+// README). It runs where it is; only the Nakama helper is built here.
+const simulatorCompanion = process.env.NAKAMA_DESKTOP_SIMULATOR_COMPANION;
+
+if (
+  simulatorCompanion &&
+  (remoteUrl ||
+    process.platform !== "darwin" ||
+    !isAbsolute(simulatorCompanion) ||
+    !statSync(simulatorCompanion, { throwIfNoEntry: false })?.isFile())
+) {
+  throw new Error(
+    "Set NAKAMA_DESKTOP_SIMULATOR_COMPANION to the absolute path of idb_companion on macOS, without NAKAMA_DESKTOP_URL."
+  );
+}
+
+const simulatorHelper = join(
+  desktopRoot,
+  "dist/dev-simulator/nakama-simulator"
+);
+
+if (simulatorCompanion) {
+  const build = Bun.spawn(
+    ["go", "build", "-mod=readonly", "-trimpath", "-o", simulatorHelper, "."],
+    {
+      cwd: join(desktopRoot, "native/simulator"),
+      env: { ...process.env, CGO_ENABLED: "0" },
+      stderr: "inherit",
+      stdout: "inherit",
+    }
+  );
+
+  if ((await build.exited) !== 0) {
+    throw new Error("Simulator helper build failed.");
+  }
+}
+
 let server = null;
 
 let web = null;
@@ -88,13 +125,17 @@ if (!remoteUrl) {
           NAKAMA_DESKTOP: "1",
           NAKAMA_DESKTOP_CODE_MODE: "1",
           NAKAMA_DESKTOP_PRIVATE_BROWSER: browserDriver ? "1" : "0",
+          NAKAMA_DESKTOP_SIMULATOR: simulatorCompanion ? "1" : "0",
           NAKAMA_HOST: "127.0.0.1",
           NAKAMA_PORT: "0",
         },
         ipc(message) {
           if (message?.type === "nakama-ready") {
             resolve(message.url);
-          } else if (message?.type === "code-browser-command") {
+          } else if (
+            message?.type === "code-browser-command" ||
+            message?.type === "nakama:simulator-grant"
+          ) {
             electron?.send(message);
           }
         },
@@ -178,11 +219,20 @@ if (!browserDriver) {
   delete electronEnv.NAKAMA_DESKTOP_PRIVATE_BROWSER;
 }
 
+if (simulatorCompanion) {
+  electronEnv.NAKAMA_DESKTOP_SIMULATOR_HELPER = simulatorHelper;
+} else {
+  delete electronEnv.NAKAMA_DESKTOP_SIMULATOR_COMPANION;
+}
+
+// The browser and the simulator talk to the server through this process.
+const channel = Boolean(browserDriver || simulatorCompanion);
+
 electron = Bun.spawn(
   [
     // The npm `electron` script starts the app as its own child, so the
-    // browser channel needs the app binary itself.
-    browserDriver
+    // channel needs the app binary itself.
+    channel
       ? (await import("electron")).default
       : process.platform === "win32"
         ? "electron.cmd"
@@ -194,7 +244,7 @@ electron = Bun.spawn(
     cwd: desktopRoot,
     env: electronEnv,
     // Browser results go back to the server that asked.
-    ...(browserDriver && {
+    ...(channel && {
       ipc(message) {
         if (message?.type === "code-browser-result") {
           server?.send(message);
