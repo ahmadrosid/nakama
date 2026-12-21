@@ -6,7 +6,7 @@ import { cn } from "./utils";
 function Table({ className, ...props }: React.ComponentProps<"table">) {
   return (
     <div
-      className="w-full overflow-x-auto rounded-xl border border-border"
+      className="w-full overflow-x-auto rounded-xl border border-border dark:border-border/40"
       data-slot="table-container"
     >
       <table
