@@ -12,7 +12,7 @@ const UDID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 const MAX_FRAME = 2 * 1024 * 1024;
 
-const GRANT_MS = 8_000;
+const GRANT_MS = 8000;
 
 const FRAME_START = Buffer.from([0xff, 0xd8]);
 

@@ -524,8 +524,7 @@ function CodeSimulatorPanel({
               const end = point(event);
 
               if (
-                !(start &&
-                end ) ||
+                !(start && end) ||
                 start.frame !== `${frame.width}x${frame.height}` ||
                 isLandscape()
               ) {

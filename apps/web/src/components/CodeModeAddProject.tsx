@@ -1,4 +1,3 @@
-import type { CodeSimulatorCommand } from "@/components/chat/code-simulator-panel";
 import type {
   CodeProject,
   GithubRepositoriesResponse,
@@ -41,6 +40,7 @@ import {
   Search01Icon,
 } from "hugeicons-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import type { CodeSimulatorCommand } from "@/components/chat/code-simulator-panel";
 import { formatSessionRelativeTime } from "@/lib/chat-history";
 import { client, formatError } from "@/lib/client";
 import { ADD_PROJECT_CHOICES, selectCodeProject } from "@/lib/code-mode";

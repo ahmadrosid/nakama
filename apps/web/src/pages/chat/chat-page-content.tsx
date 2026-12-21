@@ -26,7 +26,6 @@ import {
 } from "@/components/CodeModeChanges";
 import { CodePlanBridge, CodePlanCard } from "@/components/CodeModePlan";
 import { CodeRunProvider } from "@/components/CodeModeRunBlock";
-import { CodeSimulatorButton } from "@/components/chat/code-simulator-panel";
 import { CodeTerminalButton } from "@/components/CodeModeTerminal";
 import { AgentTodoPanel } from "@/components/chat/AgentTodoPanel";
 import { ArtifactStreamingPanelBridge } from "@/components/chat/artifact-streaming-panel-bridge";
@@ -37,6 +36,7 @@ import {
   ChatMessageList,
   type SaveCaseReply,
 } from "@/components/chat/chat-message-list";
+import { CodeSimulatorButton } from "@/components/chat/code-simulator-panel";
 import { SaveRegressionCaseDialog } from "@/components/regression-cases";
 import { UserContextEditorDialog } from "@/components/UserContextCard";
 import { ChatAttachmentPanelProvider } from "@/context/chat-attachment-panel-context";
