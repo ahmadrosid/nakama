@@ -476,13 +476,13 @@ if (backupDir) {
   }
 }
 
+skillsService.setPluginService(pluginService);
+
 try {
   await pluginService.recoverInterruptedPluginOperations();
 } catch (error) {
   console.warn("Could not recover plugin operations:", error);
 }
-
-skillsService.setPluginService(pluginService);
 
 agent.setPluginService(pluginService);
 

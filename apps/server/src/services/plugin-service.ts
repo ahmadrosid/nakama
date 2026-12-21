@@ -1603,13 +1603,35 @@ export class PluginService {
         selectedVersion: install.selectedVersion,
       });
 
-      await this.closePluginAdmission(orgId, pluginId);
-      await this.options.workerManager?.unregisterPluginWorkers(
-        orgId,
-        pluginId
-      );
+      try {
+        await this.closePluginAdmission(orgId, pluginId);
+        await this.options.workerManager?.unregisterPluginWorkers(
+          orgId,
+          pluginId
+        );
+        await this.syncProfileSkills?.(orgId);
+      } catch (error) {
+        const rolledBack = await this.writeOrgPluginState({
+          databaseGeneration: install.databaseGeneration,
+          expectedRevision: disabling.revision,
+          lastLifecycleError: lifecycleErrorMessage(
+            error instanceof Error ? error : String(error)
+          ),
+          lifecycleState: "enabled",
+          orgId,
+          pendingOperation: null,
+          pluginId,
+          selectedVersion: install.selectedVersion,
+        })
+          .then(() => true)
+          .catch(() => false);
 
-      await this.syncProfileSkills?.(orgId);
+        if (rolledBack) {
+          this.openPluginAdmission(orgId, pluginId);
+        }
+
+        throw error;
+      }
 
       return this.writeOrgPluginState({
         databaseGeneration: install.databaseGeneration,
@@ -2131,29 +2153,51 @@ export class PluginService {
   }
 
   async recoverInterruptedPluginOperations(): Promise<void> {
-    return withPluginMutation(async () => {
+    const recoveredOrgIds = await withPluginMutation(async () => {
       const installs = await this.db.listOrgPlugins();
+      const orgIds = new Set<string>();
 
       for (const install of installs) {
         try {
-          await this.recoverOneInstall(install);
+          if (await this.recoverOneInstall(install)) {
+            orgIds.add(install.orgId);
+          }
         } catch (error) {
-          await this.writeOrgPluginState({
+          const recovered = await this.writeOrgPluginState({
             databaseGeneration: install.databaseGeneration,
             expectedRevision: install.revision,
             lastLifecycleError: lifecycleErrorMessage(
               error instanceof Error ? error : String(error)
             ),
-            lifecycleState:
-              install.lifecycleState === "enabled" ? "disabled" : "disabled",
+            lifecycleState: "disabled",
             orgId: install.orgId,
             pendingOperation: null,
             pluginId: install.pluginId,
             selectedVersion: install.selectedVersion,
-          }).catch(() => undefined);
+          })
+            .then(() => true)
+            .catch(() => false);
+
+          if (recovered) {
+            orgIds.add(install.orgId);
+          }
         }
       }
+
+      return orgIds;
     });
+
+    for (const orgId of recoveredOrgIds) {
+      try {
+        await this.syncProfileSkills?.(orgId);
+      } catch (error) {
+        console.warn(
+          "Could not sync profile skills after plugin recovery:",
+          orgId,
+          lifecycleErrorMessage(error instanceof Error ? error : String(error))
+        );
+      }
+    }
   }
 
   private async assertToolAssignment(
@@ -2770,8 +2814,9 @@ export class PluginService {
 
   private async recoverOneInstall(
     install: StoredOrgPluginRecord
-  ): Promise<void> {
+  ): Promise<boolean> {
     const pending = parsePending(install.pendingOperation);
+    let transitioned = false;
 
     const transient =
       install.lifecycleState === "enabling" ||
@@ -2791,6 +2836,8 @@ export class PluginService {
         pluginId: install.pluginId,
         selectedVersion: install.selectedVersion,
       });
+
+      transitioned = true;
 
       if (
         pending?.targetGeneration &&
@@ -2812,17 +2859,17 @@ export class PluginService {
     const missing = await this.describeMissingPluginBytes(current);
 
     if (!missing) {
-      return;
+      return transitioned;
     }
 
     if (
       current.lastLifecycleError === missing &&
       current.lifecycleState !== "enabled"
     ) {
-      return;
+      return transitioned;
     }
 
-    await this.writeOrgPluginState({
+    const disabled = await this.writeOrgPluginState({
       databaseGeneration: current.databaseGeneration,
       expectedRevision: current.revision,
       lastLifecycleError: missing,
@@ -2831,7 +2878,11 @@ export class PluginService {
       pendingOperation: null,
       pluginId: current.pluginId,
       selectedVersion: current.selectedVersion,
-    }).catch(() => undefined);
+    })
+      .then(() => true)
+      .catch(() => false);
+
+    return transitioned || disabled;
   }
 
   private async describeMissingPluginBytes(
