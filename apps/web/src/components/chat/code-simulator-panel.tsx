@@ -54,7 +54,7 @@ type Frame = {
 };
 
 type Input = {
-  action: "tap" | "swipe" | "text" | "key" | "home";
+  action: "tap" | "swipe" | "text" | "key" | "home" | "rotate";
   payload?: number[] | string;
 };
 
@@ -710,7 +710,12 @@ function SimulatorScreen({
           role="img"
         />
       </button>
-      <SimulatorDock canvas={screen} name={name} onHome={onHome} />
+      <SimulatorDock
+        canvas={screen}
+        name={name}
+        onHome={onHome}
+        onRotate={() => onInput({ action: "rotate" })}
+      />
     </div>
   );
 }

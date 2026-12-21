@@ -14,6 +14,8 @@ test("the simulator validates normalized points and rejects unbounded or unknown
   );
   expect(validSimulatorInput({ action: "tap", payload: [0, 1.1] })).toBe(false);
   expect(validSimulatorInput({ action: "key", payload: "Escape" })).toBe(false);
+  expect(validSimulatorInput({ action: "rotate" })).toBe(true);
+  expect(validSimulatorInput({ action: "rotate", payload: 90 })).toBe(false);
   expect(
     validSimulatorInput({ action: "text", payload: "é".repeat(129) })
   ).toBe(false);

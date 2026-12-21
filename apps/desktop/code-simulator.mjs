@@ -89,7 +89,7 @@ export function validSimulatorInput(value) {
     return editingKeys.has(payload);
   }
 
-  return action === "home" && payload == null;
+  return (action === "home" || action === "rotate") && payload == null;
 }
 
 function stopChild(child) {

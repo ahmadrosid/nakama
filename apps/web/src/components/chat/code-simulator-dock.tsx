@@ -3,6 +3,7 @@ import { cn } from "@nakama/ui/utils";
 import {
   Camera01Icon,
   Home01Icon,
+  RotateLeft01Icon,
   StopIcon,
   Video01Icon,
 } from "hugeicons-react";
@@ -100,15 +101,17 @@ export function startRecording(
   return recorder;
 }
 
-/** Home, Screenshot and Record under the phone. */
+/** Home, Rotate, Screenshot and Record under the phone. */
 export function SimulatorDock({
   canvas,
   name = "iPhone",
   onHome,
+  onRotate,
 }: {
   canvas: RefObject<HTMLCanvasElement | null>;
   name?: string;
   onHome: () => void;
+  onRotate: () => void;
 }) {
   const recorder = useRef<MediaRecorder>(null);
   const [recording, setRecording] = useState(false);
@@ -151,6 +154,15 @@ export function SimulatorDock({
         variant="ghost"
       >
         <Home01Icon aria-hidden className="size-4" />
+      </Button>
+      <Button
+        aria-label="Rotate"
+        onClick={onRotate}
+        size="icon-sm"
+        title="Rotate"
+        variant="ghost"
+      >
+        <RotateLeft01Icon aria-hidden className="size-4" />
       </Button>
       <Button
         aria-label="Screenshot"
