@@ -9,7 +9,6 @@ import {
 import { cn } from "@nakama/ui/utils";
 import { useQuery } from "@tanstack/react-query";
 import {
-  Add01Icon,
   ArrowDown01Icon,
   Delete02Icon,
   GitBranchIcon,
@@ -253,7 +252,11 @@ function ProjectSection({
             title={`New session in ${project.name}`}
             variant="ghost"
           >
-            <Add01Icon aria-hidden className="size-3.5" strokeWidth={1.75} />
+            <PencilEdit02Icon
+              aria-hidden
+              className="size-3.5"
+              strokeWidth={1.75}
+            />
           </Button>
         </span>
       </div>

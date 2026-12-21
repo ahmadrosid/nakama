@@ -9,7 +9,6 @@ import {
   FilterHorizontalIcon,
   Message01Icon,
   OptionIcon,
-  PencilEdit02Icon,
   Search01Icon,
   SourceCodeIcon,
 } from "hugeicons-react";
@@ -204,25 +203,6 @@ export function useLeaveChatOnModeChange() {
   }, [mode, navigate, pathname]);
 }
 
-/** Cmd+N (Ctrl+N off a Mac) does the same; see CodeModeSessionSwitcher. */
-function NewSessionButton() {
-  return (
-    <IconAction label={`New session (${isMacPlatform() ? "⌘N" : "Ctrl+N"})`}>
-      <Button
-        aria-keyshortcuts={isMacPlatform() ? "Meta+N" : "Control+N"}
-        aria-label="New session"
-        className="text-muted-foreground hover:text-foreground"
-        nativeButton={false}
-        render={<Link to={PAGE_PATHS.chat} />}
-        size="icon-xs"
-        variant="ghost"
-      >
-        <PencilEdit02Icon aria-hidden className="size-3.5" strokeWidth={1.75} />
-      </Button>
-    </IconAction>
-  );
-}
-
 /** Pull requests, Automations and Customize, in the footer. */
 function CodeNavButtons() {
   const page = pageIdFromPath(useLocation().pathname);
@@ -354,7 +334,6 @@ export function CodeModeSidebar({
               />
             </Button>
             <AddProjectButton />
-            <NewSessionButton />
           </div>
         </div>
         <ProjectSections
