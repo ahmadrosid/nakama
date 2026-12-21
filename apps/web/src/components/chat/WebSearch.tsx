@@ -150,6 +150,7 @@ function CheckIcon() {
 interface WebSourceCardProps {
   formatDisplayUrl?: (source: WebSearchSource) => string;
   headerText: string;
+  hideIcon?: boolean;
   isComplete: boolean;
   mode: WebSourceCardMode;
   onOpenChange: (open: boolean) => void;
@@ -187,6 +188,7 @@ function WebSourceCardHeaderContent({
   canExpand,
   headerLabel,
   headerText,
+  hideIcon,
   isComplete,
   mode,
   open,
@@ -195,6 +197,7 @@ function WebSourceCardHeaderContent({
   canExpand: boolean;
   headerLabel: string;
   headerText: string;
+  hideIcon?: boolean;
   isComplete: boolean;
   mode: WebSourceCardMode;
   open: boolean;
@@ -202,13 +205,15 @@ function WebSourceCardHeaderContent({
 }) {
   return (
     <>
-      <span className={styles.wsIcon}>
-        {mode === "fetch" ? (
-          <GlobeIcon aria-hidden size={14} />
-        ) : (
-          <SearchIcon />
-        )}
-      </span>
+      {hideIcon ? null : (
+        <span className={styles.wsIcon}>
+          {mode === "fetch" ? (
+            <GlobeIcon aria-hidden size={14} />
+          ) : (
+            <SearchIcon />
+          )}
+        </span>
+      )}
       <span className={styles.wsLabel}>
         <span
           className={`${styles.wsShimmer}${isComplete ? ` ${styles.isDone}` : ""}`}
@@ -371,6 +376,7 @@ function WebSourceCardResults({
 function WebSourceCard({
   mode,
   headerText,
+  hideIcon,
   sources,
   siteStates,
   isComplete,
@@ -391,6 +397,7 @@ function WebSourceCard({
           canExpand={canExpand}
           headerLabel={webSearchHeaderLabel(mode, isComplete)}
           headerText={headerText}
+          hideIcon={hideIcon}
           isComplete={isComplete}
           mode={mode}
           open={open}
@@ -410,12 +417,14 @@ function WebSourceCard({
 /** A web tool call in the chat: open while it runs, closed once it is done. */
 export function WebSourceToolRow({
   headerText,
+  hideIcon,
   mode,
   sources,
   status,
   visible,
 }: {
   headerText: string;
+  hideIcon?: boolean;
   mode: WebSourceCardMode;
   sources: WebSearchSource[];
   status: "running" | "done";
@@ -440,6 +449,7 @@ export function WebSourceToolRow({
     <div className="w-full max-w-full">
       <WebSourceCard
         headerText={headerText}
+        hideIcon={hideIcon}
         isComplete={!isRunning}
         mode={mode}
         onOpenChange={setOpen}

@@ -1,11 +1,30 @@
 import type { AgentChannel } from "@nakama/core";
-import type { SessionSummary } from "@nakama/core/contract";
+import {
+  CODING_AGENT_IDS,
+  type ProviderModelOption,
+  type SessionSummary,
+  type ThinkingEffort,
+} from "@nakama/core/contract";
+import { clampThinkingEffort } from "@nakama/core/thinking-effort";
+import {
+  Add01Icon,
+  Folder01Icon,
+  GithubIcon,
+  PencilEdit02Icon,
+} from "hugeicons-react";
 import {
   useEffect,
   useEffectEvent,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import {
+  CODING_AGENT_PROVIDER_PREFIX,
+  decodeModelSelection,
+} from "@/lib/models";
+import { PAGE_PATHS } from "@/lib/navigation";
 
 type AppMode = "agent" | "code";
 
@@ -17,15 +36,17 @@ const listeners = new Set<() => void>();
 let chosenMode: AppMode | null = null;
 
 /**
- * Code mode is desktop only and off unless the web build sets
- * `VITE_CODE_MODE=1`. The Electron preload sets `data-desktop` after the first
- * render, so the user agent is the check that holds from the start.
+ * The desktop app, which has its own title bar. The Electron preload sets
+ * `data-desktop` after the first render, so the user agent is the check that
+ * holds from the start.
  */
+export function isDesktopApp(): boolean {
+  return navigator.userAgent.includes("Electron/");
+}
+
+/** Code mode is desktop only and off unless the web build sets `VITE_CODE_MODE=1`. */
 export function isCodeModeAvailable(): boolean {
-  return (
-    import.meta.env.VITE_CODE_MODE === "1" &&
-    navigator.userAgent.includes("Electron/")
-  );
+  return import.meta.env.VITE_CODE_MODE === "1" && isDesktopApp();
 }
 
 const PROVIDER_SETUP_KEY = "nakama-provider-setup-seen";
@@ -177,6 +198,34 @@ export function usePanelShortcut({
 
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [enabled]);
+}
+
+/**
+ * Cmd+, (Ctrl+, off a Mac) opens Settings. From any Settings page it goes back
+ * to the page open before Settings, or to chat when there was none.
+ */
+export function useSettingsShortcut() {
+  const navigate = useNavigate();
+  const { pathname, search } = useLocation();
+  const pageBeforeSettings = useRef<string>(PAGE_PATHS.chat);
+
+  const inSettings =
+    pathname === PAGE_PATHS.customize ||
+    pathname.startsWith(`${PAGE_PATHS.customize}/`);
+
+  useEffect(() => {
+    if (!inSettings) {
+      pageBeforeSettings.current = `${pathname}${search}`;
+    }
+  }, [inSettings, pathname, search]);
+
+  usePanelShortcut({
+    enabled: true,
+    key: ",",
+    shift: false,
+    toggle: () =>
+      navigate(inSettings ? pageBeforeSettings.current : PAGE_PATHS.customize),
+  });
 }
 
 export function useModeShortcut() {
@@ -337,4 +386,66 @@ export function planComposerProps({
 
 export function codeSessionTitle(session: SessionSummary) {
   return session.title || session.preview || "New session";
+}
+
+// Scratch makes today's folder in ~/code, GitHub clones into ~/code and local
+// folder adds a folder as it is. Create new repository only holds input yet.
+export const ADD_PROJECT_CHOICES = [
+  { action: "scratch", icon: PencilEdit02Icon, label: "Start from scratch" },
+  { action: "new", icon: Add01Icon, label: "Create new repository" },
+  { action: "github", icon: GithubIcon, label: "Start from GitHub" },
+  { action: "folder", icon: Folder01Icon, label: "Start from local folder" },
+] as const;
+
+/** Cmd+Shift on a Mac, Ctrl+Shift elsewhere, plus `key`. */
+export function isCycleShortcut(event: globalThis.KeyboardEvent, code: string) {
+  // A key in a dialog, or one a dialog takes, is not for the page behind it.
+  if (
+    event.defaultPrevented ||
+    document.querySelector('[role="dialog"], [role="alertdialog"]')
+  ) {
+    return false;
+  }
+
+  const mod = isMacPlatform() ? event.metaKey : event.ctrlKey;
+
+  return mod && event.shiftKey && !event.altKey && event.code === code;
+}
+
+/** The next item after `current`, back to the first after the last. */
+export function nextOf<T extends string>(
+  items: readonly T[],
+  current: string | null
+) {
+  const values: readonly string[] = items;
+
+  return items[(values.indexOf(current ?? "") + 1) % items.length];
+}
+
+/** A coding agent pick, or null for a Nakama model. */
+export function codingAgentChoice(selection: string | null) {
+  const decoded = selection ? decodeModelSelection(selection) : null;
+
+  const agent = CODING_AGENT_IDS.find(
+    (id) => decoded?.providerId === `${CODING_AGENT_PROVIDER_PREFIX}${id}`
+  );
+
+  return agent && decoded ? { agent, modelId: decoded.modelId } : null;
+}
+
+/** The effort a model runs at: the pick, lowered to what the model takes. */
+export function effortFor(
+  option:
+    | {
+        efforts: readonly unknown[] | null;
+        model: Pick<ProviderModelOption, "id" | "provider">;
+      }
+    | undefined,
+  effort: ThinkingEffort
+) {
+  if (!option?.efforts) {
+    return null;
+  }
+
+  return clampThinkingEffort(effort, option.model.id, option.model.provider);
 }

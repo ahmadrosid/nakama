@@ -1,0 +1,371 @@
+import { Button } from "@nakama/ui/button";
+import {
+  Command,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+  CommandSeparator,
+  CommandShortcut,
+} from "@nakama/ui/command";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from "@nakama/ui/dropdown-menu";
+import { Popover, PopoverContent, PopoverTrigger } from "@nakama/ui/popover";
+import { Switch } from "@nakama/ui/switch";
+import { cn } from "@nakama/ui/utils";
+import {
+  Add01Icon,
+  Alert02Icon,
+  ArrowDown01Icon,
+  Attachment01Icon,
+  CloudIcon,
+  Folder01Icon,
+  FourFinger03Icon,
+  GitBranchIcon,
+  GitForkIcon,
+  LaptopIcon,
+  SecurityCheckIcon,
+  ShieldKeyIcon,
+  Tick02Icon,
+} from "hugeicons-react";
+import { type ReactNode, useState } from "react";
+import { useAddProject } from "@/components/CodeModeAddProject";
+import type { useCodeProjects } from "@/components/CodeModeSidebar";
+import { ADD_PROJECT_CHOICES, selectCodeProject } from "@/lib/code-mode";
+
+export const PICKER_CLASS =
+  "flex h-7 min-w-0 items-center gap-1.5 rounded-md px-2 text-[13px] text-foreground transition-colors hover:bg-muted disabled:opacity-50 aria-expanded:bg-muted data-popup-open:bg-muted";
+
+const MENU_ITEM_CLASS = "h-8 gap-2.5 px-2";
+
+const MENU_LABEL_CLASS =
+  "flex h-7 items-center px-2 font-medium text-muted-foreground text-xs";
+
+const PERMISSIONS = [
+  {
+    description: "Nakama asks before it edits files or runs commands.",
+    icon: FourFinger03Icon,
+    label: "Ask",
+    mode: "ask",
+    title: "Ask for approval",
+  },
+  {
+    description: "A reviewer checks each action and approves the safe ones.",
+    icon: SecurityCheckIcon,
+    label: "Auto",
+    mode: "auto",
+    title: "Approve for me",
+  },
+  {
+    description:
+      "Nakama runs everything without asking. Use it only in a trusted repo.",
+    icon: Alert02Icon,
+    label: "Full access",
+    mode: "full",
+    title: "Full access",
+  },
+] as const;
+
+type PermissionMode = (typeof PERMISSIONS)[number]["mode"];
+
+/**
+ * The composer's add menu: files, and how much the session may do without
+ * asking. Code chats take no files and do not ask yet, so both stay off and
+ * the mode shows Full access until the server takes them.
+ */
+export function AttachMenu() {
+  const [mode, setMode] = useState<PermissionMode>("full");
+
+  const current =
+    PERMISSIONS.find((option) => option.mode === mode) ?? PERMISSIONS[0];
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            aria-label="Add"
+            className="-ml-1 data-popup-open:bg-muted"
+            size="icon-sm"
+            title="Add"
+            type="button"
+            variant="ghost"
+          />
+        }
+      >
+        <Add01Icon aria-hidden className="size-4" strokeWidth={1.75} />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-62">
+        <DropdownMenuItem className={MENU_ITEM_CLASS} disabled>
+          <Attachment01Icon aria-hidden strokeWidth={1.75} />
+          Add files or photos
+        </DropdownMenuItem>
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger
+            aria-label={`Permissions: ${current.title}`}
+            className={MENU_ITEM_CLASS}
+            disabled
+          >
+            <ShieldKeyIcon aria-hidden strokeWidth={1.75} />
+            <span className="flex-1">Permission mode</span>
+            <span className="text-[13px] text-muted-foreground">
+              {current.label}
+            </span>
+          </DropdownMenuSubTrigger>
+          <DropdownMenuSubContent className="flex w-85 flex-col gap-1">
+            {PERMISSIONS.map((option) => {
+              const selected = option.mode === mode;
+
+              return (
+                <DropdownMenuItem
+                  className={cn(
+                    "items-start gap-3 px-2.5 py-2",
+                    selected && "bg-muted"
+                  )}
+                  key={option.mode}
+                  onClick={() => setMode(option.mode)}
+                >
+                  <span
+                    className={cn(
+                      "mt-px flex size-7 shrink-0 items-center justify-center rounded-md",
+                      option.mode === "full"
+                        ? "bg-destructive/10 text-destructive"
+                        : "bg-muted text-foreground"
+                    )}
+                  >
+                    <option.icon
+                      aria-hidden
+                      className="size-4"
+                      strokeWidth={1.75}
+                    />
+                  </span>
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="font-medium text-[13px] text-foreground leading-5">
+                      {option.title}
+                    </span>
+                    <span className="text-muted-foreground text-xs leading-4">
+                      {option.description}
+                    </span>
+                  </span>
+                  {selected ? (
+                    <Tick02Icon
+                      aria-hidden
+                      className="mt-[3px] size-3.5 text-foreground"
+                      strokeWidth={1.75}
+                    />
+                  ) : null}
+                </DropdownMenuItem>
+              );
+            })}
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+type CodeProjectChoice = ReturnType<typeof useCodeProjects>["projects"][number];
+
+/** Picks the project a new session works in, or adds one. */
+export function ProjectPicker({
+  active,
+  projects,
+}: {
+  active: CodeProjectChoice | null;
+  projects: CodeProjectChoice[];
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const { canPickFolder, choose, dialog } = useAddProject();
+  const needle = query.trim().toLowerCase();
+
+  const matches = projects.filter(
+    (project) =>
+      project.name.toLowerCase().includes(needle) ||
+      project.path.toLowerCase().includes(needle)
+  );
+
+  const close = () => {
+    setOpen(false);
+    setQuery("");
+  };
+
+  let recent: ReactNode = matches.map((project) => {
+    const selected = project.path === active?.path;
+
+    return (
+      <CommandItem
+        className={MENU_ITEM_CLASS}
+        data-checked={selected}
+        key={project.path}
+        onSelect={() => {
+          selectCodeProject(project.path);
+          close();
+        }}
+        title={project.path}
+        value={project.path}
+      >
+        <Folder01Icon aria-hidden strokeWidth={1.75} />
+        <span className="min-w-0 flex-1 truncate">{project.name}</span>
+        {selected ? (
+          <CommandShortcut className="flex size-5 items-center justify-center">
+            <Tick02Icon
+              aria-hidden
+              className="size-3.5 text-foreground"
+              strokeWidth={1.75}
+            />
+          </CommandShortcut>
+        ) : null}
+      </CommandItem>
+    );
+  });
+
+  if (matches.length === 0) {
+    recent = (
+      <p className="flex h-8 items-center px-2 text-muted-foreground text-sm">
+        {projects.length === 0 ? "No projects yet" : "No matching project"}
+      </p>
+    );
+  }
+
+  return (
+    <>
+      <Popover
+        onOpenChange={(next) => (next ? setOpen(true) : close())}
+        open={open}
+      >
+        <PopoverTrigger
+          aria-label={`Project: ${active?.name ?? "none"}`}
+          className={PICKER_CLASS}
+          type="button"
+        >
+          <Folder01Icon
+            aria-hidden
+            className="size-3.5 shrink-0"
+            strokeWidth={1.75}
+          />
+          <span className="truncate">{active?.name ?? "Select project"}</span>
+          <ArrowDown01Icon
+            aria-hidden
+            className="size-3.5 shrink-0 text-muted-foreground"
+          />
+        </PopoverTrigger>
+        <PopoverContent
+          align="start"
+          className="w-66 min-w-0 overflow-hidden p-0"
+        >
+          <Command
+            className="rounded-lg bg-transparent p-0"
+            defaultValue={active?.path}
+            shouldFilter={false}
+          >
+            <div className="border-border border-b p-1 [&_[data-slot=command-input-wrapper]]:p-0">
+              <CommandInput
+                aria-label="Search projects"
+                autoFocus
+                onValueChange={setQuery}
+                placeholder="Search projects"
+                value={query}
+              />
+            </div>
+            <CommandList className="max-h-96 p-1">
+              <CommandGroup
+                className="p-0 **:[[cmdk-group-heading]]:flex **:[[cmdk-group-heading]]:h-7 **:[[cmdk-group-heading]]:items-center **:[[cmdk-group-heading]]:py-0"
+                heading="Recent"
+              >
+                {recent}
+              </CommandGroup>
+              <CommandSeparator className="my-1" />
+              {ADD_PROJECT_CHOICES.map((choice) => (
+                <CommandItem
+                  className={MENU_ITEM_CLASS}
+                  disabled={choice.action === "folder" && !canPickFolder}
+                  key={choice.action}
+                  onSelect={() => {
+                    close();
+                    choose(choice.action);
+                  }}
+                  value={`add:${choice.action}`}
+                >
+                  <choice.icon aria-hidden strokeWidth={1.75} />
+                  {choice.label}
+                </CommandItem>
+              ))}
+            </CommandList>
+          </Command>
+        </PopoverContent>
+      </Popover>
+      {dialog}
+    </>
+  );
+}
+
+/**
+ * Where the session runs. Only this computer is ready: cloud runs, branches
+ * and worktrees need server support, so they show and stay off.
+ */
+export function RunsOnPicker() {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <button
+            aria-label="Runs on: Local"
+            className={PICKER_CLASS}
+            type="button"
+          />
+        }
+      >
+        <LaptopIcon aria-hidden className="size-3.5 shrink-0" />
+        Local
+        <ArrowDown01Icon
+          aria-hidden
+          className="size-3.5 shrink-0 text-muted-foreground"
+        />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-66">
+        <div className={MENU_LABEL_CLASS}>Runs on</div>
+        <DropdownMenuItem className={MENU_ITEM_CLASS}>
+          <LaptopIcon aria-hidden />
+          <span className="flex-1">Local</span>
+          <Tick02Icon
+            aria-hidden
+            className="size-3.5 text-foreground"
+            strokeWidth={1.75}
+          />
+        </DropdownMenuItem>
+        <DropdownMenuItem className={MENU_ITEM_CLASS} disabled>
+          <CloudIcon aria-hidden />
+          <span className="flex-1">Cloud</span>
+          <span className="flex h-6 items-center rounded-sm border border-border bg-background px-2 font-medium text-foreground text-xs">
+            Set up
+          </span>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator className="mx-1 my-1" />
+        <DropdownMenuItem className={MENU_ITEM_CLASS} disabled>
+          <GitBranchIcon aria-hidden strokeWidth={1.75} />
+          Branch
+        </DropdownMenuItem>
+        <DropdownMenuItem className={MENU_ITEM_CLASS} disabled>
+          <GitForkIcon aria-hidden />
+          <span className="flex-1">Worktree</span>
+          <Switch
+            aria-label="Worktree"
+            checked={false}
+            disabled
+            onCheckedChange={() => undefined}
+            size="sm"
+          />
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}

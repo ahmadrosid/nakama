@@ -18,6 +18,7 @@ const QuestionnaireInputSchema = z.object({
   questions: z.array(
     z.object({
       allowCustomAnswer: z.boolean().optional().catch(undefined),
+      blocking: z.boolean().optional(),
       choices: z.array(QuestionnaireChoiceSchema),
       id: z.string().optional().catch(undefined),
       placeholder: z.string().optional().catch(undefined),
@@ -28,12 +29,25 @@ const QuestionnaireInputSchema = z.object({
 });
 
 export function createAskUserQuestionTools(
-  questionnaireState: AgentQuestionnaireState
+  questionnaireState: AgentQuestionnaireState,
+  planOnly = false,
+  /** Also runs outside plan mode, in place of the plain questions tool. */
+  anyMode = false
 ): ToolDefinition[] {
+  const baseQuestionProperties = {
+    allowCustomAnswer: { type: "boolean" },
+    choices: { items: { type: "string" }, type: "array" },
+    prompt: { type: "string" },
+  };
+
+  const questionProperties = planOnly
+    ? { ...baseQuestionProperties, blocking: { type: "boolean" } }
+    : baseQuestionProperties;
+
   return [
     {
       description:
-        'Ask short multiple-choice questions only when blocked. Every question needs one choice ending in "(Recommended)".',
+        'Ask only when blocked. End one choice per question with "(Recommended)".',
       name: "ask_user_question",
       parameters: {
         additionalProperties: false,
@@ -41,11 +55,7 @@ export function createAskUserQuestionTools(
           questions: {
             items: {
               additionalProperties: false,
-              properties: {
-                allowCustomAnswer: { type: "boolean" },
-                choices: { items: { type: "string" }, type: "array" },
-                prompt: { type: "string" },
-              },
+              properties: questionProperties,
               required: ["prompt", "choices"],
               type: "object",
             },
@@ -63,6 +73,11 @@ export function createAskUserQuestionTools(
           throw new Error("ask_user_question requires an active chat session.");
         }
 
+        if (planOnly && !anyMode && !context.planMode) {
+          throw new Error("Plan mode is required for these questions.");
+        }
+
+        context.signal?.throwIfAborted();
         const questionnaire = readQuestionnaire(input);
 
         if (!questionnaire) {
@@ -146,6 +161,7 @@ function readQuestionnaire(input: unknown): AgentQuestionnaire | null {
 
     return {
       allowCustomAnswer: question.allowCustomAnswer ?? false,
+      blocking: question.blocking,
       choices,
       id: questionId,
       placeholder: question.placeholder?.trim() || undefined,

@@ -19,6 +19,7 @@ import type {
   GithubRepositoriesResponse,
   ListCodePullRequestsParams,
   ListSessionsResponse,
+  ThinkingEffort,
 } from "@nakama/core/contract";
 import { NakamaClientCore } from "./client-core";
 
@@ -179,10 +180,19 @@ export class CodeClient extends NakamaClientCore {
     projectPath: string,
     model?: string,
     /** Runs the chat on a coding agent with this model. Not with `model`. */
-    codingAgent?: { agent: CodingAgentId; modelId: string }
+    codingAgent?: { agent: CodingAgentId; modelId: string },
+    /** Overrides the install thinking effort. Not with `codingAgent`. */
+    thinkingEffort?: ThinkingEffort,
+    planMode?: boolean
   ): Promise<CreateCodeSessionResponse> {
     return this.request<CreateCodeSessionResponse>("/v1/code/sessions", {
-      body: JSON.stringify({ codingAgent, model, projectPath }),
+      body: JSON.stringify({
+        codingAgent,
+        model,
+        planMode,
+        projectPath,
+        thinkingEffort,
+      }),
       method: "POST",
     });
   }
@@ -218,6 +228,13 @@ export class CodeClient extends NakamaClientCore {
   ): Promise<CodeSessionDiffResponse> {
     return this.request<CodeSessionDiffResponse>(
       `/v1/code/sessions/${encodeURIComponent(sessionId)}/changes/diff?path=${encodeURIComponent(filePath)}`
+    );
+  }
+
+  async authorizeCodeSimulator(sessionId: string, challenge: string) {
+    return this.request<{ ok: boolean }>(
+      `/v1/code/sessions/${encodeURIComponent(sessionId)}/simulator-grant`,
+      { body: JSON.stringify({ challenge }), method: "POST" }
     );
   }
 

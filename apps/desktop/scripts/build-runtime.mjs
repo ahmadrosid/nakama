@@ -27,8 +27,15 @@ if (
 // The temporary browser package opts into Code mode by staging a pinned driver.
 const privateBrowser = process.env.NAKAMA_DESKTOP_PRIVATE_BROWSER;
 
+const simulatorCompanion = process.env.NAKAMA_DESKTOP_SIMULATOR_COMPANION;
+
+if (simulatorCompanion && process.platform !== "darwin") {
+  throw new Error("The simulator runtime requires macOS.");
+}
+
 const codeMode =
-  process.argv.includes("--code-mode") || Boolean(privateBrowser);
+  process.argv.includes("--code-mode") ||
+  Boolean(privateBrowser || simulatorCompanion);
 
 const web = Bun.spawn(
   [process.execPath, "run", "--filter", "@nakama/web", "build"],
@@ -115,6 +122,37 @@ if (privateBrowser) {
       process.platform === "win32" ? "agent-browser.exe" : "agent-browser"
     )
   );
+}
+
+if (simulatorCompanion) {
+  const native = join(root, "apps/desktop/native/simulator");
+
+  const build = Bun.spawn(
+    [
+      "go",
+      "build",
+      "-mod=readonly",
+      "-trimpath",
+      "-ldflags",
+      "-s -w",
+      "-o",
+      join(output, "bin/nakama-simulator"),
+      ".",
+    ],
+    {
+      cwd: native,
+      env: { ...process.env, CGO_ENABLED: "0" },
+      stdout: "inherit",
+      stderr: "inherit",
+    }
+  );
+
+  if ((await build.exited) !== 0) {
+    throw new Error("Simulator helper build failed.");
+  }
+
+  await cp(resolve(simulatorCompanion), join(output, "bin/idb_companion"));
+  await cp(join(native, "idb-LICENSE"), join(output, "bin/idb-LICENSE"));
 }
 
 await cp(join(root, "apps/web/dist"), join(output, "apps/web/dist"), {

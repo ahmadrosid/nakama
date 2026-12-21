@@ -1684,6 +1684,7 @@ export const MAX_SESSION_PLAN_LENGTH = 32_000;
 
 export interface UpdateSessionPlanRequest {
   plan: string;
+  revision?: number;
 }
 
 export interface CreateSessionResponse {
@@ -1730,6 +1731,7 @@ export interface AgentQuestionChoice {
 
 export interface AgentQuestionItem {
   allowCustomAnswer: boolean;
+  blocking?: boolean;
   choices: AgentQuestionChoice[];
   id: string;
   placeholder?: string;
@@ -1744,6 +1746,7 @@ export interface AgentQuestionnaire {
 
 export interface AgentQuestionAnswer {
   answer: string;
+  choiceId?: string;
   prompt: string;
   questionId: string;
 }
@@ -1776,6 +1779,45 @@ export interface ChatContextUsage {
   usedTokens: number;
 }
 
+/** Only top-level ordered steps outside fenced examples appear in the card. */
+export function getSessionPlanSteps(plan: string) {
+  let fence = "";
+  const steps: string[] = [];
+
+  for (const line of plan.split("\n")) {
+    const marker = line.trimStart().match(/^(`{3,}|~{3,})/)?.[0];
+
+    if (marker) {
+      if (!fence) {
+        fence = marker;
+      } else if (marker.startsWith(fence)) {
+        fence = "";
+      }
+    } else if (!fence) {
+      const step = line.match(/^\d+\.\s+(\S.*)$/)?.[1];
+
+      if (step) {
+        steps.push(step);
+      }
+    }
+  }
+
+  return steps;
+}
+
+export type SessionPlanAction =
+  | { action: "enter" }
+  | { action: "cancel" | "review"; revision: number };
+
+export interface SessionPlanReview {
+  approvedBy?: string | null;
+  approvedPromptId: string | null;
+  buildDispatched?: boolean;
+  mode: "build" | "plan";
+  ready: boolean;
+  revision: number;
+}
+
 export interface SessionMessagesResponse {
   channel: AgentChannel;
   /** Set when a Code chat runs on a coding agent: its model list comes from the agent. */
@@ -1786,6 +1828,7 @@ export interface SessionMessagesResponse {
   model: string | null;
   /** The chat's plan.md, written by write_plan or saved by the user. */
   plan?: string | null;
+  planReview?: SessionPlanReview;
   questionnaire: AgentQuestionnaire | null;
   /** Null or absent follows the install thinking effort. */
   thinkingEffort?: ThinkingEffort | null;
@@ -1868,6 +1911,7 @@ export interface DocumentAttachment {
 }
 
 export interface SendMessageInput {
+  approvePlanRevision?: number;
   /** Browser origin for OAuth callbacks (e.g. window.location.origin). */
   clientOrigin?: string;
   documents?: DocumentAttachment[];
@@ -1878,6 +1922,10 @@ export interface SendMessageInput {
    * the agent writes a plan instead of changing files.
    */
   planMode?: boolean;
+  planQuestionnaireReply?: {
+    id: string;
+    answers?: { questionId: string; answer: string; choiceId?: string }[];
+  };
   /** Stable across sends of the same prompt within a session. */
   promptId?: string;
   /** Only answer the saved unanswered prompt with this ID. */
@@ -4099,6 +4147,7 @@ export interface ToolContext {
   orgId?: string;
   /** Org role of the invoking user. Org-memory tools gate on this; undefined means deny-by-default. */
   orgRole?: OrgRole;
+  planMode?: boolean;
   profileId?: string;
   /** Reads assigned parent skill files after live server publication checks. */
   readPublishedSkillFile?: (

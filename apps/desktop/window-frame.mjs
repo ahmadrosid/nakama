@@ -18,3 +18,19 @@ export const windowFrame = () => ({
     titleBarStyle: "hidden",
   }),
 });
+
+/** Full screen has no window controls, so the page drops their space. */
+export function syncFullScreen(window) {
+  const send = (fullScreen) => {
+    // The window can close while it is full screen.
+    if (window.isDestroyed() || window.webContents.isDestroyed()) {
+      return;
+    }
+
+    window.webContents.send("nakama:full-screen", fullScreen);
+  };
+
+  window.on("enter-full-screen", () => send(true));
+  window.on("leave-full-screen", () => send(false));
+  window.webContents.on("did-finish-load", () => send(window.isFullScreen()));
+}

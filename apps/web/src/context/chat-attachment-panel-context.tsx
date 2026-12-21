@@ -268,10 +268,12 @@ export function ChatAttachmentPanelProvider({
   children,
   presentation = "push",
   rememberId,
+  codePanelActions,
 }: {
   /** A second panel. It sits under the open panel, or alone on the right. */
   below?: ReactNode;
   children: ReactNode;
+  codePanelActions?: ReactNode;
   /** `push` shares row space (chat). `overlay` slides over content from the right. */
   presentation?: "push" | "overlay";
   /** Chat id: when set, the open panel opens again after a reload. */
@@ -451,7 +453,18 @@ export function ChatAttachmentPanelProvider({
             "slide-in-from-right animate-in transition-none duration-200"
         )}
         fullscreen={fullscreen}
-        headerActions={config.headerActions}
+        headerActions={
+          config.id === "code-plan" ||
+          config.id === "code-changes" ||
+          config.id === "code-terminal" ? (
+            <>
+              {codePanelActions}
+              {config.headerActions}
+            </>
+          ) : (
+            config.headerActions
+          )
+        }
         leading={config.leading}
         onClose={handlePanelClose}
         onResizeEnd={commitWidth}

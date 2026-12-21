@@ -9,9 +9,7 @@ import {
   FilterHorizontalIcon,
   Message01Icon,
   OptionIcon,
-  PencilEdit02Icon,
   Search01Icon,
-  SidebarLeftIcon,
   SourceCodeIcon,
 } from "hugeicons-react";
 import { type ReactElement, useEffect, useRef } from "react";
@@ -161,20 +159,18 @@ export function ModeSwitch({ vertical = false }: { vertical?: boolean }) {
   );
 }
 
-/** An icon button with a tooltip, for the footer and the collapsed sidebar. */
+/** An icon button with a tooltip above it. */
 function IconAction({
   children,
   label,
-  side,
 }: {
   children: ReactElement;
   label: string;
-  side: "right" | "top";
 }) {
   return (
     <Tooltip>
       <TooltipTrigger render={children} />
-      <TooltipContent side={side} sideOffset={8}>
+      <TooltipContent side="top" sideOffset={8}>
         {label}
       </TooltipContent>
     </Tooltip>
@@ -207,50 +203,8 @@ export function useLeaveChatOnModeChange() {
   }, [mode, navigate, pathname]);
 }
 
-function CollapseButton({ onClick }: { onClick: () => void }) {
-  return (
-    <Button
-      aria-label="Collapse sidebar"
-      className="-mr-1 shrink-0 bg-muted text-muted-foreground hover:text-foreground"
-      onClick={onClick}
-      size="icon-sm"
-      title="Collapse sidebar"
-      type="button"
-      variant="ghost"
-    >
-      <SidebarLeftIcon aria-hidden className="size-4" strokeWidth={1.75} />
-    </Button>
-  );
-}
-
-/** Cmd+N (Ctrl+N off a Mac) does the same; see CodeModeSessionSwitcher. */
-function NewSessionButton({ collapsed }: { collapsed: boolean }) {
-  return (
-    <IconAction
-      label={`New session (${isMacPlatform() ? "⌘N" : "Ctrl+N"})`}
-      side={collapsed ? "right" : "top"}
-    >
-      <Button
-        aria-keyshortcuts={isMacPlatform() ? "Meta+N" : "Control+N"}
-        aria-label="New session"
-        className="text-muted-foreground hover:text-foreground"
-        nativeButton={false}
-        render={<Link to={PAGE_PATHS.chat} />}
-        size={collapsed ? "icon-sm" : "icon-xs"}
-        variant="ghost"
-      >
-        <PencilEdit02Icon
-          aria-hidden
-          className={collapsed ? "size-4" : "size-3.5"}
-          strokeWidth={1.75}
-        />
-      </Button>
-    </IconAction>
-  );
-}
-
 /** Pull requests, Automations and Customize, in the footer. */
-function CodeNavButtons({ side }: { side: "right" | "top" }) {
+function CodeNavButtons() {
   const page = pageIdFromPath(useLocation().pathname);
 
   return CODE_NAV_PAGES.map((pageId) => {
@@ -261,9 +215,23 @@ function CodeNavButtons({ side }: { side: "right" | "top" }) {
     }
 
     return (
-      <IconAction key={pageId} label={item.label} side={side}>
+      <IconAction
+        key={pageId}
+        label={
+          pageId === "customize"
+            ? `${item.label} (${isMacPlatform() ? "⌘," : "Ctrl+,"})`
+            : item.label
+        }
+      >
         <Button
           aria-current={page === pageId ? "page" : undefined}
+          aria-keyshortcuts={
+            pageId === "customize"
+              ? isMacPlatform()
+                ? "Meta+,"
+                : "Control+,"
+              : undefined
+          }
           aria-label={item.label}
           className={cn(
             "text-muted-foreground hover:text-foreground",
@@ -293,16 +261,24 @@ export function CodeModeSidebar({
 }) {
   const { resolvedTheme } = useTheme();
 
-  // Same stored state and Ctrl/Cmd+B shortcut as the agent sidebar.
-  const { collapsed: shellCollapsed, toggle } = useSidebarCollapsed({
+  // Same stored state and Ctrl/Cmd+B shortcut as the agent sidebar. The
+  // title bar holds the button.
+  const { collapsed: shellCollapsed } = useSidebarCollapsed({
     shortcut: variant === "shell",
   });
 
-  const collapsed = variant === "shell" && shellCollapsed;
   const { active, failed, loading, projects } = useCodeProjects();
-  const tooltipSide = collapsed ? "right" : "top";
 
-  const newSession = <NewSessionButton collapsed={collapsed} />;
+  // The drawer copy mounts beside the shell one: one set of keys only.
+  const switcher =
+    variant === "shell" ? (
+      <CodeModeSessionSwitcher projectPath={active?.absolutePath ?? null} />
+    ) : null;
+
+  // Hidden in full; the title bar's button brings it back.
+  if (variant === "shell" && shellCollapsed) {
+    return switcher;
+  }
 
   return (
     <aside
@@ -311,107 +287,66 @@ export function CodeModeSidebar({
         "sidebar-shell flex h-full shrink-0 flex-col overflow-hidden border-border/50 border-r",
         variant === "drawer" ? "w-full border-r-0" : "sidebar-shell--wide"
       )}
-      data-collapsed={collapsed || undefined}
     >
-      {/* The drawer copy mounts beside the shell one: one set of keys only. */}
-      {variant === "shell" ? (
-        <CodeModeSessionSwitcher projectPath={active?.absolutePath ?? null} />
-      ) : null}
+      {switcher}
       <div className="app-shell-header">
-        {collapsed ? (
-          <Button
-            aria-label="Expand sidebar"
-            className="text-muted-foreground hover:text-foreground"
-            onClick={toggle}
-            size="icon-sm"
-            title="Expand sidebar"
-            type="button"
-            variant="ghost"
-          >
-            <ArrowRight01Icon aria-hidden className="size-4" />
-          </Button>
-        ) : (
-          <>
-            <img
-              alt="Nakama"
-              className="ml-1 size-5 shrink-0 object-contain"
-              src={markLogoSrc(resolvedTheme)}
-            />
-            <span className="-ml-1 min-w-0 flex-1 truncate px-1.5 font-medium text-foreground text-sm">
-              nakama
-            </span>
-            <ModeSwitch />
-            {variant === "shell" ? <CollapseButton onClick={toggle} /> : null}
-          </>
-        )}
+        <img
+          alt="Nakama"
+          className="ml-1 size-5 shrink-0 object-contain"
+          src={markLogoSrc(resolvedTheme)}
+        />
+        <span className="-ml-1 min-w-0 flex-1 truncate px-1.5 font-medium text-foreground text-sm">
+          nakama
+        </span>
+        <ModeSwitch />
       </div>
       <nav className="flex min-h-0 flex-1 flex-col">
-        {collapsed ? (
-          <>
-            <ModeSwitch vertical />
-            {newSession}
-          </>
-        ) : (
-          <>
-            {/* Search and filter are not built yet, so they stay off. */}
-            <div className="flex shrink-0 items-center gap-1.5 px-2 pb-1">
-              <label className="flex h-7 min-w-0 flex-1 items-center gap-2 text-muted-foreground">
-                <Search01Icon
-                  aria-hidden
-                  className="size-3.5 shrink-0"
-                  strokeWidth={1.75}
-                />
-                <input
-                  aria-label="Search sessions"
-                  className="min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground"
-                  disabled
-                  placeholder="Search"
-                  type="text"
-                />
-              </label>
-              <div className="-mr-1 flex shrink-0 items-center gap-0.5">
-                <Button
-                  aria-label="Filter sessions"
-                  className="text-muted-foreground"
-                  disabled
-                  size="icon-xs"
-                  title="Filter sessions"
-                  type="button"
-                  variant="ghost"
-                >
-                  <FilterHorizontalIcon
-                    aria-hidden
-                    className="size-3.5"
-                    strokeWidth={1.75}
-                  />
-                </Button>
-                <AddProjectButton />
-                {newSession}
-              </div>
-            </div>
-            <ProjectSections
-              active={active}
-              failed={failed}
-              loading={loading}
-              projects={projects}
+        {/* Search and filter are not built yet, so they stay off. */}
+        <div className="flex shrink-0 items-center gap-1.5 px-2 pb-1">
+          <label className="flex h-7 min-w-0 flex-1 items-center gap-2 text-muted-foreground">
+            <Search01Icon
+              aria-hidden
+              className="size-3.5 shrink-0"
+              strokeWidth={1.75}
             />
-          </>
-        )}
+            <input
+              aria-label="Search sessions"
+              className="min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground"
+              disabled
+              placeholder="Search"
+              type="text"
+            />
+          </label>
+          <div className="-mr-1 flex shrink-0 items-center gap-0.5">
+            <Button
+              aria-label="Filter sessions"
+              className="text-muted-foreground"
+              disabled
+              size="icon-xs"
+              title="Filter sessions"
+              type="button"
+              variant="ghost"
+            >
+              <FilterHorizontalIcon
+                aria-hidden
+                className="size-3.5"
+                strokeWidth={1.75}
+              />
+            </Button>
+            <AddProjectButton />
+          </div>
+        </div>
+        <ProjectSections
+          active={active}
+          failed={failed}
+          loading={loading}
+          projects={projects}
+        />
       </nav>
-      <div
-        className={cn(
-          "flex shrink-0 items-center gap-0.5",
-          collapsed ? "flex-col-reverse gap-1.5 py-3" : "px-3 pt-2 pb-3"
-        )}
-      >
+      <div className="flex shrink-0 items-center gap-0.5 px-3 pt-2 pb-3">
         <SidebarUserMenu />
-        <div
-          className={cn(
-            "flex items-center gap-0.5 text-muted-foreground",
-            collapsed ? "flex-col" : "ml-auto"
-          )}
-        >
-          <CodeNavButtons side={tooltipSide} />
+        <div className="ml-auto flex items-center gap-0.5 text-muted-foreground">
+          <CodeNavButtons />
         </div>
       </div>
     </aside>

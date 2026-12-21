@@ -16,6 +16,7 @@ import {
   MAX_SESSION_SEARCH_LENGTH,
   NakamaApiError,
 } from "@nakama/core";
+import { THINKING_EFFORTS } from "@nakama/core/thinking-effort";
 import { getToolExecutionEnv } from "../../lib/ensure-process-path";
 import { OrgUsageQuotaService } from "../../services/org-usage-quota-service";
 import { isDesktopCodeMode } from "../../tools/bash";
@@ -47,10 +48,16 @@ const createCodeSessionSchema = z
       })
       .optional(),
     model: z.string().trim().min(1).optional(),
+    planMode: z.boolean().optional(),
     projectPath: z.string().min(1),
+    thinkingEffort: z.enum(THINKING_EFFORTS).optional(),
   })
   .refine((body) => !(body.codingAgent && body.model), {
     message: "Pick a model or a coding agent, not both.",
+  })
+  // A coding agent sets its own effort.
+  .refine((body) => !(body.codingAgent && body.thinkingEffort), {
+    message: "A coding agent chat takes no thinking effort.",
   });
 
 // The service clamps the size; out-of-range numbers are not an error.
@@ -166,6 +173,35 @@ export function registerCodeSessionRoutes(
     return root;
   };
 
+  app.post("/v1/code/sessions/:sessionId/simulator-grant", async (c) => {
+    if (
+      process.platform !== "darwin" ||
+      process.env.NAKAMA_DESKTOP_SIMULATOR !== "1" ||
+      !process.connected
+    ) {
+      return errorResponse("Not found", 404);
+    }
+
+    const auth = requireOrgAdminFromContext(c);
+    const orgId = requireActiveOrgIdFromContext(c);
+    await requireCodeSessionRoot(c);
+
+    const { challenge } = await readJson(
+      c.req.raw,
+      z.object({ challenge: z.string().uuid() })
+    );
+
+    process.send?.({
+      challenge,
+      orgId,
+      sessionId: c.req.param("sessionId"),
+      type: "nakama:simulator-grant",
+      userId: auth.user.id,
+    });
+
+    return json({ ok: true });
+  });
+
   app.post("/v1/code/sessions", async (c) => {
     const auth = requireOrgAdminFromContext(c);
     const orgId = requireActiveOrgIdFromContext(c);
@@ -175,6 +211,11 @@ export function registerCodeSessionRoutes(
     }
 
     const body = await readJson(c.req.raw, createCodeSessionSchema);
+
+    if (body.planMode && body.codingAgent) {
+      return errorResponse("Plan mode requires a native Code chat.", 400);
+    }
+
     const project = await findSavedCodeProject(body.projectPath);
 
     if (!project) {
@@ -192,8 +233,13 @@ export function registerCodeSessionRoutes(
         isPlatformAdmin: auth.isPlatformAdmin,
         model: body.model,
         orgRole: auth.orgRole,
+        thinkingEffort: body.thinkingEffort,
       }
     );
+
+    if (body.planMode) {
+      await agent.enterSessionPlanMode(sessionId, orgId);
+    }
 
     // A new chat has no messages, so the session summary routes do not list
     // it yet: answer with the profile the chat page needs.
