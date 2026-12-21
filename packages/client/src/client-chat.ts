@@ -49,6 +49,7 @@ export class ChatClient extends ProfileFilesClient {
     const response = await this.request<CreateSessionResponse>("/v1/sessions", {
       body: JSON.stringify({
         channel,
+        codingWorkspaceAllowed: options.codingWorkspaceRoot ? true : undefined,
         codingWorkspaceRoot: options.codingWorkspaceRoot,
         cognito: options.cognito,
         model: options.model,

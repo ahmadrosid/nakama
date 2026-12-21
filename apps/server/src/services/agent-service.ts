@@ -3432,12 +3432,15 @@ export class AgentService {
     const inherited = inheritFrom(parent, "child");
 
     // Web even under a Telegram or Discord chat: no bot chat is bound to the
-    // child, so the user opens it from Recents. A code chat's child stays a
-    // code chat: same tools and access rules, in the same project folder.
+    // child, so the user opens it from Recents. A code or CLI chat's child
+    // keeps its parent's channel: same tools and access rules, in the same
+    // project folder.
     return await this.withChildSessionRoom(parentSessionId, async () => {
       const sessionId = await this.createSession(
         orgId,
-        parent.channel === "code" ? "code" : "web",
+        parent.channel === "code" || parent.channel === "cli"
+          ? parent.channel
+          : "web",
         inherited.profileId,
         inherited.userId,
         {

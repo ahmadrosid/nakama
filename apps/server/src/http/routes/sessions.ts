@@ -1,3 +1,4 @@
+import path from "node:path";
 import { createRoute, z } from "@hono/zod-openapi";
 import type {
   AcpSessionSettingsResponse,
@@ -93,6 +94,7 @@ export function registerSessionRoutes(
   const createSessionRequestSchema = z
     .object({
       channel: agentChannelSchema,
+      codingWorkspaceAllowed: z.literal(true).optional(),
       cognito: z.boolean().optional(),
       codingWorkspaceRoot: z.string().optional(),
       model: z.string().trim().min(1).optional(),
@@ -773,6 +775,13 @@ export function registerSessionRoutes(
       );
     }
 
+    if (
+      body.codingWorkspaceRoot !== undefined &&
+      !path.isAbsolute(body.codingWorkspaceRoot)
+    ) {
+      return errorResponse("Coding workspace must be an absolute path.", 400);
+    }
+
     const sessionId = await agent.createSession(
       orgId,
       channel,
@@ -780,7 +789,11 @@ export function registerSessionRoutes(
       auth.user.id,
       {
         cognito: body.cognito,
-        codingWorkspaceRoot: body.codingWorkspaceRoot,
+        // A CLI that did not ask the user sends no consent: its chat stays in
+        // the profile workspace.
+        codingWorkspaceRoot: body.codingWorkspaceAllowed
+          ? body.codingWorkspaceRoot
+          : undefined,
         excludeSuperNakama: auth.mode === "local-token" && channel !== "cli",
         isPlatformAdmin: auth.isPlatformAdmin,
         model: body.model,

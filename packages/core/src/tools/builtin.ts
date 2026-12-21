@@ -199,7 +199,11 @@ export function refuseProfileSkillMarkdownWrite(
   context: ToolContext,
   resolvedPath: string
 ): void {
-  if (!context.forbidProfileSkillMarkdownWrites) {
+  // A project folder's own `skills/` files are not profile skills.
+  if (
+    !context.forbidProfileSkillMarkdownWrites ||
+    projectWorkspaceRoot(context)
+  ) {
     return;
   }
 
@@ -1078,6 +1082,17 @@ export async function runReadFile(
     guardOptions.allowedDirs = [planRoot];
   } else {
     guardOptions.allowedDirs!.push(getGlobalSkillsDir());
+
+    // A CLI chat in a project folder still reads its profile's skills and
+    // soul files by full path. Writes stay in the project.
+    if (
+      context.channel === "cli" &&
+      !options.workspaceRoot &&
+      projectWorkspaceRoot(context)
+    ) {
+      const { orgId, profileId } = requireProfileScope(context);
+      guardOptions.allowedDirs!.push(getProfileSoulDir(orgId, profileId));
+    }
   }
 
   let maxBytes = Math.min(

@@ -123,6 +123,9 @@ describe("cli-config", () => {
         join(app, "src")
       );
       expect(await resolveCliWorkFolder(sibling, null)).toBeUndefined();
+      expect(
+        await resolveCliWorkFolder(join(root, "gone"), answer(true))
+      ).toBeUndefined();
       expect(asked).toEqual([app, app]);
     });
   });

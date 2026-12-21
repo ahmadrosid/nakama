@@ -57,7 +57,19 @@ export async function resolveCliWorkFolder(
   cwd: string,
   ask: ((folder: string) => Promise<boolean>) | null
 ): Promise<string | undefined> {
-  const folder = await realpath(cwd);
+  let folder: string;
+
+  try {
+    folder = await realpath(cwd);
+  } catch (error) {
+    // A deleted folder: the chat uses the profile workspace.
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+      return undefined;
+    }
+
+    throw error;
+  }
+
   const trusted = await loadTrustedCliFolders();
 
   if (isWithinRoots(folder, trusted)) {
