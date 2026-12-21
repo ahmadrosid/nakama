@@ -40,20 +40,11 @@ afterEach(() => {
 
 useCodeModeTestEnv();
 
-beforeEach(async () => {
-  spyOn(presets, "listAcpAgentPresets").mockReturnValue([
-    {
-      agent: { args: [FAKE_AGENT], command: process.execPath },
-      id: "codex",
-      label: "Codex",
-    },
-  ]);
-  spyOn(presets, "isAcpAgentInstalled").mockReturnValue(true);
-
-  await saveCodingAgentProvider("codex", {
+function saveProvider(enabledModelIds: string[]) {
+  return saveCodingAgentProvider("codex", {
     agent: "codex",
     createdAt: new Date().toISOString(),
-    enabledModelIds: ["fake-smart"],
+    enabledModelIds,
     modelEfforts: { "fake-smart": "high" },
     models: [
       { efforts: [], id: "fake-fast", name: "Fast" },
@@ -67,6 +58,19 @@ beforeEach(async () => {
       },
     ],
   });
+}
+
+beforeEach(async () => {
+  spyOn(presets, "listAcpAgentPresets").mockReturnValue([
+    {
+      agent: { args: [FAKE_AGENT], command: process.execPath },
+      id: "codex",
+      label: "Codex",
+    },
+  ]);
+  spyOn(presets, "isAcpAgentInstalled").mockReturnValue(true);
+
+  await saveProvider(["fake-smart"]);
 });
 
 async function agentScenario(platformAdmin = true) {
@@ -135,6 +139,7 @@ describe("Code chats on a coding agent", () => {
   });
 
   test("keep a model change after the agent restarts", async () => {
+    await saveProvider(["fake-smart", "fake-fast"]);
     const { call, start } = await agentScenario();
     const sessionId = await sessionIdOf(await start("fake-smart"));
 
@@ -179,6 +184,35 @@ describe("Code chats on a coding agent", () => {
     const { start } = await agentScenario();
 
     expect((await start("fake-smart", "max")).status).toBe(400);
+  });
+
+  test("list and take only the models turned on in AI providers", async () => {
+    const { call, start } = await agentScenario();
+    const sessionId = await sessionIdOf(await start("fake-smart"));
+
+    // SAFETY: the route returns AcpSessionSettingsResponse.
+    const { settings } = (await (
+      await call(`/v1/sessions/${sessionId}/acp-settings`)
+    ).json()) as {
+      settings: Array<{
+        category: string | null;
+        options: { value: string }[];
+      }>;
+    };
+
+    expect(
+      settings
+        .find(({ category }) => category === "model")
+        ?.options.map(({ value }) => value)
+    ).toEqual(["fake-smart"]);
+
+    const changed = await call(
+      `/v1/sessions/${sessionId}/acp-settings/model`,
+      "PUT",
+      { value: "fake-fast" }
+    );
+
+    expect(changed.status).toBe(400);
   });
 
   test("refuse a model that is not turned on", async () => {
