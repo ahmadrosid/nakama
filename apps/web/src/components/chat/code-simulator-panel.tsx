@@ -10,8 +10,6 @@ import {
 import { cn } from "@nakama/ui/utils";
 import {
   ArrowDown01Icon,
-  Camera01Icon,
-  Home01Icon,
   MoreHorizontalIcon,
   SmartPhone01Icon,
 } from "hugeicons-react";
@@ -23,6 +21,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { SimulatorDock } from "@/components/chat/code-simulator-dock";
 import {
   type SimulatorDevice,
   SimulatorDeviceItems,
@@ -95,31 +94,6 @@ function sameSize(
   return old?.width === next.width && old.height === next.height
     ? old
     : { height: next.height, width: next.width };
-}
-
-/** Saves the last frame at full size, as the app saves other files. */
-export function saveScreenshot(
-  target: HTMLCanvasElement | null,
-  name = "iPhone"
-) {
-  if (!target?.width) {
-    return;
-  }
-
-  const stamp = new Date().toISOString().slice(0, 19).replaceAll(":", "-");
-
-  target.toBlob((blob) => {
-    if (!blob) {
-      return;
-    }
-
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${name} ${stamp}.png`;
-    link.click();
-    URL.revokeObjectURL(url);
-  }, "image/png");
 }
 
 export type CodeSimulatorCommand = <Action extends keyof Commands>(
@@ -458,14 +432,12 @@ function CodeSimulatorPanel({
     <div className="flex min-h-0 flex-1 flex-col">
       <SimulatorToolbar
         {...picker}
-        canvas={canvas}
         onCopy={() =>
           void navigator.clipboard
             .writeText(selected)
             .catch(() => setStatus("Could not copy the device ID"))
         }
         onDisconnect={() => void disconnect()}
-        onHome={() => void sendInput({ action: "home" })}
         onPick={onPick}
         onRefresh={() => void refresh()}
         status={status}
@@ -474,6 +446,8 @@ function CodeSimulatorPanel({
         <SimulatorScreen
           canvas={canvas}
           frame={frame}
+          name={inventory.find((item) => item.id === selected)?.name}
+          onHome={() => void sendInput({ action: "home" })}
           onInput={(value) => void sendInput(value)}
           onReset={() => {
             inputQueue.current = [];
@@ -488,22 +462,18 @@ function CodeSimulatorPanel({
 
 /** The device chip, Home and the More menu above the phone. */
 function SimulatorToolbar({
-  canvas,
   connected,
   connecting,
   inventory,
   onCopy,
   onDisconnect,
-  onHome,
   onPick,
   onRefresh,
   selected,
   status,
 }: SimulatorPicker & {
-  canvas: RefObject<HTMLCanvasElement | null>;
   onCopy: () => void;
   onDisconnect: () => void;
-  onHome: () => void;
   onRefresh: () => void;
   status: string;
 }) {
@@ -555,26 +525,6 @@ function SimulatorToolbar({
         {status}
       </span>
       <div className="ml-auto flex items-center gap-1">
-        <Button
-          aria-label="Home"
-          disabled={!connected}
-          onClick={onHome}
-          size="icon-sm"
-          title="Home"
-          variant="ghost"
-        >
-          <Home01Icon aria-hidden className="size-4" />
-        </Button>
-        <Button
-          aria-label="Screenshot"
-          disabled={!connected}
-          onClick={() => saveScreenshot(canvas.current, device?.name)}
-          size="icon-sm"
-          title="Screenshot"
-          variant="ghost"
-        >
-          <Camera01Icon aria-hidden className="size-4" />
-        </Button>
         <DropdownMenu>
           <DropdownMenuTrigger
             render={
@@ -614,11 +564,15 @@ function SimulatorToolbar({
 function SimulatorScreen({
   canvas: screen,
   frame,
+  name,
+  onHome,
   onInput,
   onReset,
 }: {
   canvas: RefObject<HTMLCanvasElement | null>;
   frame: { width: number; height: number };
+  name?: string;
+  onHome: () => void;
   onInput: (value: Input) => void;
   onReset: () => void;
 }) {
@@ -756,9 +710,7 @@ function SimulatorScreen({
           role="img"
         />
       </button>
-      <p className="text-muted-foreground text-xs tabular-nums">
-        {frame.width} × {frame.height} · Fit
-      </p>
+      <SimulatorDock canvas={screen} name={name} onHome={onHome} />
     </div>
   );
 }
