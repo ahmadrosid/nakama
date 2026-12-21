@@ -217,6 +217,13 @@ export class CodeClient extends NakamaClientCore {
     );
   }
 
+  async authorizeCodeSimulator(sessionId: string, challenge: string) {
+    return this.request<{ ok: boolean }>(
+      `/v1/code/sessions/${encodeURIComponent(sessionId)}/simulator-grant`,
+      { body: JSON.stringify({ challenge }), method: "POST" }
+    );
+  }
+
   async listCodeTerminals(sessionId: string): Promise<CodeTerminalsResponse> {
     return this.request<CodeTerminalsResponse>(
       `/v1/code/sessions/${encodeURIComponent(sessionId)}/terminals`

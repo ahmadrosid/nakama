@@ -24,6 +24,10 @@ if (window.location.protocol !== "file:") {
       codeBrowser: (action, id, value) =>
         ipcRenderer.invoke("nakama:code-browser", action, id, value),
     }),
+    ...(process.argv.includes("--nakama-code-simulator") && {
+      codeSimulator: (action, sessionId, value) =>
+        ipcRenderer.invoke("nakama:code-simulator", action, sessionId, value),
+    }),
     pickFolder: () => ipcRenderer.invoke("nakama:pick-folder"),
     showInFolder: (folder) =>
       ipcRenderer.invoke("nakama:show-in-folder", String(folder)),
