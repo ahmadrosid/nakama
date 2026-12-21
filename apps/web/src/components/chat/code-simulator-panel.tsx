@@ -613,7 +613,7 @@ function SimulatorScreen({
     <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-hidden p-6">
       <button
         aria-label="Simulator viewport"
-        className="relative min-h-0 w-full flex-1 touch-none select-none rounded-[3rem] outline-none focus-visible:ring-2"
+        className="relative min-h-0 w-full flex-1 touch-none select-none outline-none"
         onBlur={() => {
           pointer.current = null;
           onReset();
