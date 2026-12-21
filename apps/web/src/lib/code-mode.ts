@@ -430,6 +430,14 @@ export function codingAgentChoice(selection: string | null) {
   return agent && decoded ? { agent, modelId: decoded.modelId } : null;
 }
 
+/** A code chat's session id, so its artifacts read from the project. */
+export function codeChatSessionId(
+  session: { id: string } | null | undefined,
+  channel: string | null | undefined
+): string | undefined {
+  return channel === "code" ? session?.id : undefined;
+}
+
 /**
  * The effort a model runs at. A native model takes the pick, else the
  * profile's, lowered to what it takes. A coding agent takes the pick if it

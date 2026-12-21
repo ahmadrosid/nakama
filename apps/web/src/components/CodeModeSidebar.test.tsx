@@ -292,7 +292,7 @@ test("removing the open chat's project leaves the chat", async () => {
     await click(
       await waitFor(() =>
         [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
-          (item) => item.textContent === `Remove ${name}`
+          (item) => item.textContent === "Remove project"
         )
       )
     );

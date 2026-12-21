@@ -26,6 +26,16 @@ import { readBoundedFile } from "./client-helpers";
 import { ProfilesClient } from "./client-profiles";
 
 /** An agent's soul, workspace files, artifacts, and knowledge base. */
+/** The artifact content route: a code chat's own, else the profile's. */
+function artifactContentPath(
+  profileId: string,
+  codeSessionId?: string | null
+): string {
+  return codeSessionId
+    ? `/v1/code/sessions/${encodeURIComponent(codeSessionId)}/artifacts/content`
+    : `/v1/profiles/${encodeURIComponent(profileId)}/artifacts/content`;
+}
+
 export class ProfileFilesClient extends ProfilesClient {
   async getProfileSoulStatus(
     profileId: string,
@@ -202,6 +212,8 @@ export class ProfileFilesClient extends ProfilesClient {
     profileId: string,
     artifactPath: string,
     options: {
+      /** A code chat: read from its project's artifacts/ first. */
+      codeSessionId?: string | null;
       inline?: boolean;
       render?: "markdown";
       signal?: AbortSignal;
@@ -219,7 +231,7 @@ export class ProfileFilesClient extends ProfilesClient {
     }
 
     const response = await this.fetchRaw(
-      `/v1/profiles/${encodeURIComponent(profileId)}/artifacts/content?${query.toString()}`,
+      `${artifactContentPath(profileId, options.codeSessionId)}?${query.toString()}`,
       { signal: options.signal }
     );
 
@@ -243,13 +255,15 @@ export class ProfileFilesClient extends ProfilesClient {
 
   async hasProfileArtifact(
     profileId: string,
-    artifactPath: string
+    artifactPath: string,
+    /** A code chat: look in its project's artifacts/ first. */
+    codeSessionId?: string | null
   ): Promise<boolean> {
     const query = new URLSearchParams({ path: artifactPath });
 
     try {
       await this.fetchRaw(
-        `/v1/profiles/${encodeURIComponent(profileId)}/artifacts/content?${query.toString()}`,
+        `${artifactContentPath(profileId, codeSessionId)}?${query.toString()}`,
         { method: "HEAD" }
       );
 

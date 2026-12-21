@@ -15,6 +15,7 @@ import {
   type ListSessionsResponse,
   MAX_SESSION_SEARCH_LENGTH,
   NakamaApiError,
+  readArtifactFile,
 } from "@nakama/core";
 import { THINKING_EFFORTS } from "@nakama/core/thinking-effort";
 import { getToolExecutionEnv } from "../../lib/ensure-process-path";
@@ -163,16 +164,14 @@ export function registerCodeSessionRoutes(
       throw new NakamaApiError("Session not found", 404);
     }
 
-    const { root } = session;
-
-    if (!(await findSavedCodeProject(root))) {
+    if (!(await findSavedCodeProject(session.root))) {
       throw new NakamaApiError(
         "This project is gone or no longer in Code mode.",
         409
       );
     }
 
-    return root;
+    return { auth, orgId, ...session };
   };
 
   app.post("/v1/code/sessions/:sessionId/simulator-grant", async (c) => {
@@ -339,7 +338,7 @@ export function registerCodeSessionRoutes(
   });
 
   app.get("/v1/code/sessions/:sessionId/changes", async (c) => {
-    const root = await requireCodeSessionRoot(c);
+    const { root } = await requireCodeSessionRoot(c);
 
     // A new repository has no commit yet: then every file is new.
     const hasHead = await repoHasHead(root);
@@ -405,7 +404,7 @@ export function registerCodeSessionRoutes(
   });
 
   app.get("/v1/code/sessions/:sessionId/changes/diff", async (c) => {
-    const root = await requireCodeSessionRoot(c);
+    const { root } = await requireCodeSessionRoot(c);
     const file = path.normalize(c.req.query("path") ?? "");
 
     if (
@@ -481,7 +480,7 @@ export function registerCodeSessionRoutes(
   ) => {
     requireOrgAdminFromContext(c);
 
-    const root = await requireCodeSessionRoot(c);
+    const { root } = await requireCodeSessionRoot(c);
 
     if (!options.codeTerminals) {
       throw new NakamaApiError("Not found", 404);
@@ -493,6 +492,63 @@ export function registerCodeSessionRoutes(
       terminals: options.codeTerminals,
     };
   };
+
+  // An artifact of a code chat. The agent writes artifacts/ in the project,
+  // so that folder comes first; save_artifact files are in the profile's.
+  app.get("/v1/code/sessions/:sessionId/artifacts/content", async (c) => {
+    const { auth, orgId, profileId, root } = await requireCodeSessionRoot(c);
+    const artifactPath = c.req.query("path");
+
+    if (!artifactPath) {
+      return errorResponse("path is required", 400);
+    }
+
+    const read = {
+      filename: artifactPath,
+      headOnly: c.req.method === "HEAD" || undefined,
+      orgId,
+      profileId,
+      render:
+        c.req.query("render") === "markdown"
+          ? ("markdown" as const)
+          : undefined,
+    };
+
+    let artifact: Awaited<ReturnType<typeof readArtifactFile>>;
+
+    try {
+      artifact = await readArtifactFile({
+        ...read,
+        artifactsDir: path.join(root, "artifacts"),
+      });
+    } catch (error) {
+      if (!(error instanceof NakamaApiError && error.status === 404)) {
+        throw error;
+      }
+
+      // A member reads only the profile artifacts they made, as on the
+      // profile route.
+      artifact = await agent.readProfileArtifact(
+        orgId,
+        profileId,
+        artifactPath,
+        read,
+        auth.isPlatformAdmin || auth.orgRole === "admin"
+          ? undefined
+          : auth.user.id
+      );
+    }
+
+    const downloadName = artifactPath.split("/").pop() ?? "artifact";
+    const disposition = c.req.query("inline") === "1" ? "inline" : "attachment";
+
+    return new Response(new Uint8Array(artifact.bytes), {
+      headers: {
+        "Content-Disposition": `${disposition}; filename*=UTF-8''${encodeURIComponent(downloadName)}`,
+        "Content-Type": artifact.contentType,
+      },
+    });
+  });
 
   app.get("/v1/code/sessions/:sessionId/terminals", async (c) => {
     const { sessionId, terminals } = await requireTerminals(c);
