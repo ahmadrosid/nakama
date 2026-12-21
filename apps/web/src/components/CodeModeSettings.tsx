@@ -8,6 +8,7 @@ import {
 } from "hugeicons-react";
 import { type ReactNode, useState } from "react";
 import { Link } from "react-router-dom";
+import { CodeModeBackground } from "@/components/CodeModeBackground";
 import { ProviderSettingsCard } from "@/components/settings/ProviderSettingsCard";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { client } from "@/lib/client";
@@ -179,11 +180,13 @@ function BackgroundSettings() {
             label={background.label}
             onPick={setBackground}
           >
-            <img
-              alt=""
-              className="size-full object-cover object-bottom"
-              src={background.src}
-            />
+            <span className="relative size-full bg-neutral-950">
+              <CodeModeBackground
+                animate={false}
+                pixel={1}
+                scene={background.id}
+              />
+            </span>
           </BackgroundOption>
         ))}
       </fieldset>

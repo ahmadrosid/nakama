@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowUp02Icon } from "hugeicons-react";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { CodeModeBackground } from "@/components/CodeModeBackground";
 import {
   AttachMenu,
   ProjectPicker,
@@ -10,6 +11,7 @@ import {
 } from "@/components/CodeModeComposerMenus";
 import { ModelPicker, useModelOptions } from "@/components/CodeModeModelPicker";
 import { useCodeProjects } from "@/components/CodeModeSidebar";
+import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { buildChatPath } from "@/lib/chat-history";
 import { client, formatError } from "@/lib/client";
 import {
@@ -22,25 +24,10 @@ import {
 } from "@/lib/code-mode";
 import { queryKeys } from "@/lib/query-keys";
 
-// Small stars over the art, by position in the column.
-const STARS = [
-  { amber: true, left: "8%", opacity: 0.8, size: 3, top: "9%" },
-  { amber: false, left: "19%", opacity: 0.4, size: 2, top: "22%" },
-  { amber: true, left: "31%", opacity: 0.6, size: 2, top: "6%" },
-  { amber: false, left: "43%", opacity: 0.5, size: 3, top: "16%" },
-  { amber: true, left: "57%", opacity: 0.5, size: 2, top: "8%" },
-  { amber: false, left: "66%", opacity: 0.35, size: 2, top: "24%" },
-  { amber: true, left: "74%", opacity: 0.7, size: 3, top: "5%" },
-  { amber: true, left: "13%", opacity: 0.45, size: 2, top: "41%" },
-  { amber: false, left: "88%", opacity: 0.45, size: 3, top: "33%" },
-  { amber: false, left: "5%", opacity: 0.3, size: 2, top: "58%" },
-  { amber: true, left: "93%", opacity: 0.5, size: 2, top: "55%" },
-  { amber: true, left: "50%", opacity: 0.4, size: 2, top: "28%" },
-];
-
-/** The art picked in Code mode settings. It is night art, so dark theme only. */
+/** The scene picked in Code mode settings. It is night art, so dark theme only. */
 function CodeBackground() {
   const { background, opacity } = useCodeBackground();
+  const reducedMotion = useReducedMotion();
 
   if (!background) {
     return null;
@@ -52,23 +39,7 @@ function CodeBackground() {
       className="pointer-events-none absolute inset-0 hidden dark:block"
     >
       <div className="absolute inset-0" style={{ opacity: opacity / 100 }}>
-        <div
-          className="absolute inset-0 bg-center bg-cover bg-no-repeat"
-          style={{ backgroundImage: `url(${background.src})` }}
-        />
-        {STARS.map((star) => (
-          <span
-            className={`absolute ${star.amber ? "bg-primary" : "bg-foreground"}`}
-            key={`${star.left}-${star.top}`}
-            style={{
-              height: star.size,
-              left: star.left,
-              opacity: star.opacity,
-              top: star.top,
-              width: star.size,
-            }}
-          />
-        ))}
+        <CodeModeBackground animate={!reducedMotion} scene={background.id} />
       </div>
       <div className="absolute inset-0 bg-linear-to-b from-85% from-transparent to-background" />
     </div>

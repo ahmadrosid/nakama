@@ -135,11 +135,11 @@ export function selectCodeProject(path: string) {
   notify();
 }
 
-/** Art for the back of the Code mode new session screen, from `public/`. */
+/** Scenes for the back of the Code mode new session screen; see CodeModeBackground. */
 export const CODE_BACKGROUNDS = [
-  { id: "rooftop", label: "Rooftop", src: "/code-backgrounds/rooftop.webp" },
-  { id: "hilltop", label: "Hilltop", src: "/code-backgrounds/hilltop.webp" },
-  { id: "planet", label: "Planet", src: "/code-backgrounds/planet.webp" },
+  { id: "rooftop", label: "Rooftop" },
+  { id: "hilltop", label: "Hilltop" },
+  { id: "planet", label: "Planet" },
 ] as const;
 
 export type CodeBackgroundId = "none" | (typeof CODE_BACKGROUNDS)[number]["id"];

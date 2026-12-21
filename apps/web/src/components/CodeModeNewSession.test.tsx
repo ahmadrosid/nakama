@@ -494,8 +494,8 @@ async function renderNewSession() {
   };
 }
 
-function backgroundArt(container: HTMLElement) {
-  return container.querySelector<HTMLElement>('[style*="code-backgrounds/"]');
+function backgroundScene(container: HTMLElement) {
+  return container.querySelector<HTMLCanvasElement>("canvas[data-scene]");
 }
 
 test("the new session screen shows the picked background and none for None", async () => {
@@ -503,11 +503,9 @@ test("the new session screen shows the picked background and none for None", asy
 
   await act(async () => setBackground("planet"));
 
-  expect(backgroundArt(container)?.style.backgroundImage).toContain(
-    "/code-backgrounds/planet.webp"
-  );
+  expect(backgroundScene(container)?.dataset.scene).toBe("planet");
 
   await act(async () => setBackground("none"));
 
-  expect(backgroundArt(container)).toBeNull();
+  expect(backgroundScene(container)).toBeNull();
 });
