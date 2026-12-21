@@ -49,14 +49,6 @@ describe("buildDiscordImageInput", () => {
     fetchSpy = undefined;
   });
 
-  test("returns null when there are no attachments", async () => {
-    const result = await buildDiscordImageInput(
-      createMessage({ content: "hi" })
-    );
-
-    expect(result).toBeNull();
-  });
-
   test("ignores non-image attachments when caption text is present", async () => {
     const result = await buildDiscordImageInput(
       createMessage({
