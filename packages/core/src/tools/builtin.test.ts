@@ -1247,10 +1247,12 @@ describe("file builtin tools", () => {
       codingWorkspaceRoot: tempDir,
       forbidArtifactFileWrites: true,
       forbidMemoryWrites: true,
+      forbidProfileSkillMarkdownWrites: true,
     };
 
     for (const file of [
       "src/app.ts",
+      ".agents/skills/release/SKILL.md",
       "MEMORY.md",
       "attachments/notes.txt",
       "artifacts/new.html",
@@ -1292,6 +1294,10 @@ describe("file builtin tools", () => {
     }
 
     expect(await readdir(tempDir)).not.toContain("home.txt");
+
+    // The profile's own files stay readable by full path.
+    const soulFile = path.join(await realpath(soulDir), "home.txt");
+    expect((await runReadFile({ path: soulFile }, cli)).content).toBe("web");
   });
 
   test.skipIf(process.platform !== "win32")(
