@@ -1,8 +1,5 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
-import {
-  saveScreenshot,
-  startRecording,
-} from "@/components/chat/code-simulator-dock";
+import { saveScreenshot, startRecording } from "@/lib/simulator-capture";
 
 const spies: Array<{ mockRestore: () => void }> = [];
 
