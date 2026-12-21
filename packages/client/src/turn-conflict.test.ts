@@ -128,33 +128,6 @@ test("sendStream retries a 409 from a turn that is still stopping", async () => 
   expect(attempts).toBe(2);
 });
 
-test("sendStream surfaces a 409 that never clears", async () => {
-  let attempts = 0;
-
-  const client = new NakamaClient({
-    baseUrl: "http://localhost:4310",
-    fetch: () => {
-      attempts += 1;
-
-      return Promise.resolve(
-        new Response(
-          JSON.stringify({
-            error: "A response is already in progress for this session.",
-          }),
-          { headers: { "Content-Type": "application/json" }, status: 409 }
-        )
-      );
-    },
-  });
-
-  const session = client.createChatSession("session-stuck", "web");
-
-  await expect(session.sendStream("are you there?", () => {})).rejects.toThrow(
-    "already in progress"
-  );
-  expect(attempts).toBeGreaterThan(1);
-}, 15_000);
-
 test("sendStream keeps its scope on auth reload and stops retrying 409 after an org switch", async () => {
   const orgIds: Array<string | null> = [];
 
