@@ -8,6 +8,12 @@
 #     API gets its own PM2_HOME, so it cannot restart or stop the live workers.
 #   - Automation runs that were `running` are settled in the snapshot, so the
 #     API does not run them a second time with real credentials.
+#   - The web app is served on verify.localhost, not localhost. A browser keeps
+#     cookies per host, not per port, so a sign-in here never replaces the
+#     session cookie of the live app on localhost:3003.
+#   - Sign-ins made in a snapshot are kept in $ROOT/sessions.sqlite when it
+#     stops, and put back into the next snapshot, so one sign-in lasts until it
+#     expires.
 #
 # Usage: verify-env.sh start|stop|status [worktree]
 set -euo pipefail
@@ -16,6 +22,8 @@ umask 077
 SOURCE="${NAKAMA_VERIFY_SOURCE:-$HOME/.nakama}"
 ROOT="${XDG_CACHE_HOME:-$HOME/.cache}/nakama-verify"
 MARKER=".nakama-verify-snapshot"
+WEB_HOST="verify.localhost"
+KEPT_SESSIONS="$ROOT/sessions.sqlite"
 WEB_PORT_FROM=3010
 API_PORT_FROM=4311
 READY_SECONDS=90
@@ -119,7 +127,7 @@ load_state() {
 
 print_state() {
   cat <<EOF
-web=http://localhost:$WEB_PORT
+web=http://$WEB_HOST:$WEB_PORT
 api=http://127.0.0.1:$API_PORT
 data=$data
 snapshot_of=$SOURCE
@@ -189,7 +197,52 @@ snapshot() {
       die "could not settle automation runs in the snapshot"
   fi
 
+  restore_sessions "$file"
   cp "$data/config.ini" "$state/config.ini.at-start" 2>/dev/null || true
+}
+
+has_sessions_table() {
+  [[ -f "$1" ]] && [[ -n "$(sqlite3 "$1" \
+    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='browser_sessions'")" ]]
+}
+
+# Puts the sign-ins kept from earlier snapshots into this one. Only live
+# sessions of users that still exist go in; the ids the snapshot had at start
+# are saved, so `stop` keeps only the sign-ins made in a snapshot.
+restore_sessions() {
+  local db="$1"
+
+  has_sessions_table "$db" || return 0
+  sqlite3 "$state/sessions-at-start.sqlite" \
+    "ATTACH '$db' AS snap; CREATE TABLE ids AS SELECT id FROM snap.browser_sessions"
+  has_sessions_table "$KEPT_SESSIONS" || return 0
+  sqlite3 "$db" "ATTACH '$KEPT_SESSIONS' AS kept;
+    INSERT OR IGNORE INTO browser_sessions
+      SELECT k.* FROM kept.browser_sessions k
+      WHERE k.revoked_at IS NULL
+        AND k.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+        AND k.user_id IN (SELECT id FROM users);" ||
+    echo "verify-env: could not restore kept sign-ins; sign in again" >&2
+}
+
+# Saves the sign-ins made in this snapshot, so the next one has them. A session
+# the snapshot had at start came from the live data and is not kept.
+keep_sessions() {
+  local db="$data/data/sqlite/nakama.sqlite" ids="$state/sessions-at-start.sqlite"
+
+  has_sessions_table "$db" && [[ -f "$ids" ]] || return 0
+  sqlite3 "$KEPT_SESSIONS" "ATTACH '$db' AS snap; ATTACH '$ids' AS start;
+    CREATE TABLE IF NOT EXISTS browser_sessions AS
+      SELECT * FROM snap.browser_sessions WHERE 0;
+    DELETE FROM browser_sessions
+      WHERE id IN (SELECT id FROM snap.browser_sessions)
+        OR revoked_at IS NOT NULL
+        OR expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now');
+    INSERT INTO browser_sessions
+      SELECT * FROM snap.browser_sessions
+      WHERE id NOT IN (SELECT id FROM start.ids)
+        AND revoked_at IS NULL;" ||
+    echo "verify-env: could not keep the sign-ins of this snapshot" >&2
 }
 
 read_secrets_key() {
@@ -308,6 +361,7 @@ case "$command" in
     ;;
   stop)
     stop_all
+    keep_sessions
     warn_changed_tokens
     remove_state
     echo "stopped; snapshot removed"
