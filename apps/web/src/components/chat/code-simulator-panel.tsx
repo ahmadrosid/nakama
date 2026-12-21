@@ -128,6 +128,7 @@ function CodeSimulatorPanel({
   }>();
 
   const lease = useRef(false);
+  const renewNow = useRef<() => void>(null);
   const pointer = useRef<{ point: number[]; frame: string }>(null);
   const lastFrame = useRef(0);
   const lastScroll = useRef(0);
@@ -161,8 +162,18 @@ function CodeSimulatorPanel({
     let live = true;
     let request: ReturnType<typeof setTimeout>;
     let renewed = false;
+    let running = false;
+    let again = false;
 
     async function renew() {
+      if (running) {
+        again = true;
+
+        return;
+      }
+
+      running = true;
+
       try {
         if (document.hidden || !live) {
           return;
@@ -208,11 +219,21 @@ function CodeSimulatorPanel({
         lease.current = false;
         await command("hide", sessionId);
       } finally {
+        running = false;
+
         if (live) {
-          request = setTimeout(renew, 3000);
+          request = setTimeout(renew, again ? 0 : 3000);
         }
+
+        again = false;
       }
     }
+
+    renewNow.current = () => {
+      lease.current = false;
+      clearTimeout(request);
+      void renew();
+    };
 
     function onVisibility() {
       if (document.hidden) {
@@ -223,6 +244,8 @@ function CodeSimulatorPanel({
         setFrame(undefined);
         setStatus("Simulator disconnected");
         void command("hide", sessionId);
+      } else {
+        renewNow.current?.();
       }
     }
 
@@ -232,6 +255,7 @@ function CodeSimulatorPanel({
     return () => {
       live = false;
       lease.current = false;
+      renewNow.current = null;
       inputQueue.current = [];
       clearTimeout(request);
       document.removeEventListener("visibilitychange", onVisibility);
@@ -268,7 +292,7 @@ function CodeSimulatorPanel({
         setStatus("Simulator connection lost");
         setConnected(false);
         setFrame(undefined);
-        void command("hide", sessionId);
+        void command("hide", sessionId).then(() => renewNow.current?.());
 
         return;
       }
@@ -313,7 +337,7 @@ function CodeSimulatorPanel({
   }
 
   async function sendInput(value: Input) {
-    if (!connected || inputQueue.current.length >= 16) {
+    if (!(connected && lease.current) || inputQueue.current.length >= 16) {
       return;
     }
 
@@ -343,7 +367,7 @@ function CodeSimulatorPanel({
   function point(event: PointerEvent<HTMLButtonElement>) {
     const rect = screen.current?.getBoundingClientRect();
 
-    if (!rect?.width || !rect.height) {
+    if (!(rect?.width && rect.height)) {
       return null;
     }
 
@@ -391,7 +415,9 @@ function CodeSimulatorPanel({
                 setConnected(false);
                 setFrame(undefined);
                 setStatus("Simulator disconnected");
-                void command("disconnect", sessionId);
+                void command("disconnect", sessionId).then(() =>
+                  renewNow.current?.()
+                );
               }}
               size="sm"
               variant="ghost"
@@ -444,7 +470,6 @@ function CodeSimulatorPanel({
               pointer.current = null;
               inputQueue.current = [];
             }}
-            type="button"
             onKeyDown={(event) => {
               if (
                 event.metaKey ||
@@ -499,8 +524,8 @@ function CodeSimulatorPanel({
               const end = point(event);
 
               if (
-                !start ||
-                !end ||
+                !(start &&
+                end ) ||
                 start.frame !== `${frame.width}x${frame.height}` ||
                 isLandscape()
               ) {
@@ -536,6 +561,7 @@ function CodeSimulatorPanel({
                 payload: [0.5, down ? 0.7 : 0.3, 0.5, down ? 0.3 : 0.7],
               });
             }}
+            type="button"
           >
             <img
               alt="Live iPhone simulator"

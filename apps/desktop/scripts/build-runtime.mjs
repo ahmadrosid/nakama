@@ -151,7 +151,17 @@ if (simulatorCompanion) {
     throw new Error("Simulator helper build failed.");
   }
 
-  await cp(resolve(simulatorCompanion), join(output, "bin/idb_companion"));
+  const companion = resolve(simulatorCompanion);
+  await cp(companion, join(output, "bin/idb_companion"));
+  // idb_companion loads its frameworks from @executable_path/../Frameworks.
+  await cp(
+    join(dirname(companion), "../Frameworks"),
+    join(output, "Frameworks"),
+    {
+      recursive: true,
+      verbatimSymlinks: true,
+    }
+  );
   await cp(join(native, "idb-LICENSE"), join(output, "bin/idb-LICENSE"));
 }
 
