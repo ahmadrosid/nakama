@@ -38,9 +38,10 @@ export function CodeModeNewSession() {
   const queryClient = useQueryClient();
 
   const {
+    defaultModel,
+    defaultPending,
     options: modelOptions,
     profileEffort,
-    profileModel,
   } = useModelOptions();
 
   const [pickedModel, setPickedModel] = useState<string | null>(null);
@@ -48,11 +49,13 @@ export function CodeModeNewSession() {
   const [pickedEffort, setPickedEffort] = useState<string | null>(null);
 
   // The pick, while it is still configured. With none, the session runs on
-  // the profile's model, as an agent chat does, so none is sent.
+  // the profile's model, as an agent chat does, so none is sent. The server
+  // cannot infer a coding agent, so a coding agent default is sent.
   const model =
-    modelOptions.find((option) => option.value === pickedModel)?.value ?? null;
+    modelOptions.find((option) => option.value === pickedModel)?.value ??
+    (codingAgentChoice(defaultModel) ? defaultModel : null);
 
-  const shownModel = model ?? profileModel;
+  const shownModel = model ?? defaultModel;
 
   const shownOption = modelOptions.find(
     (option) => option.value === shownModel
@@ -140,8 +143,11 @@ export function CodeModeNewSession() {
 
   const project = scratch ? null : active;
 
+  // The default model is unknown while the coding agents load. A session
+  // with no pick would then start as a native chat with no provider.
   const canStart =
-    Boolean((scratch || active) && task.trim()) && !start.isPending;
+    Boolean((scratch || active) && task.trim()) &&
+    !(start.isPending || defaultPending);
 
   const submit = () => {
     if (canStart) {

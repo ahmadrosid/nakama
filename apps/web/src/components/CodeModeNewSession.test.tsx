@@ -160,7 +160,16 @@ test("starting a session creates a code chat with the picked model, opens it and
                   },
                 ],
                 provider: null,
-                providers: [],
+                providers: [
+                  {
+                    createdAt: "",
+                    hasApiKey: true,
+                    id: "pv1",
+                    label: "OpenAI",
+                    modelCount: 2,
+                    type: "openai",
+                  },
+                ],
               },
             } as never
           }
