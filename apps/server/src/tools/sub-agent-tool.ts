@@ -215,6 +215,8 @@ async function runInChildSession(
       { isPlatformAdmin: context.isPlatformAdmin, orgRole: context.orgRole },
       async (id) => {
         turn = await startTurn(id);
+
+        return turn.status === "started";
       }
     );
   }

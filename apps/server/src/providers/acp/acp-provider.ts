@@ -235,6 +235,9 @@ async function withStepDeadline<T>(
   }
 }
 
+/** JSON-RPC invalid params and internal error: how an agent refuses a model. */
+const REFUSED_SWITCH_CODES = new Set([-32_602, -32_603]);
+
 /** Each model's effort levels: the agent may offer other levels per model. */
 async function listModelsWithEfforts(
   options: AcpProviderOptions,
@@ -267,8 +270,12 @@ async function listModelsWithEfforts(
         );
       } catch (error) {
         // The agent refused this model (Claude Code: a plan without it), so
-        // the account cannot use it. A missed deadline still fails the read.
-        if (error instanceof acp.RequestError) {
+        // the account cannot use it. A missed deadline, a lost session, an
+        // auth error or a cancel still fails the read.
+        if (
+          error instanceof acp.RequestError &&
+          REFUSED_SWITCH_CODES.has(error.code)
+        ) {
           console.warn(`The agent refused to switch to ${option.name}:`, error);
           continue;
         }
