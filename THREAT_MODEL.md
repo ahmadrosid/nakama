@@ -203,6 +203,18 @@ Evidence anchors: `Dockerfile`, `docker-compose.yaml`, `apps/server/src/index.ts
 `apps/desktop/main.mjs`, `apps/desktop/electron-builder.yml`, and
 `apps/cli/src/setup.ts`.
 
+The optional macOS Simulator bridge receives short-lived Code Session grants over
+the private desktop parent connection. The local server checks the org, owner,
+admin role and saved project. Electron binds the grant to its top frame and
+expires it within eight seconds if revalidation stops. Frames and input use
+bounded local pipes and a private Unix socket. The bridge owns its helper
+processes and leaves the user's simulator and applications running. Same-user
+Xcode or shell tools can still change the selected device. The bridge does not
+isolate the host from those tools.
+
+Evidence anchors: `apps/desktop/code-simulator.mjs` and
+`apps/server/src/http/routes/code-sessions.ts`.
+
 ## Residual-risk register
 
 | ID | Risk | Owner / treatment |

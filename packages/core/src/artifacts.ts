@@ -323,6 +323,8 @@ export async function resolveArtifactName(input: {
 export async function readArtifactFile(input: {
   orgId: string;
   profileId: string;
+  /** Reads from this folder in place of the profile's artifacts/, such as a Code project's. */
+  artifactsDir?: string;
   filename: string;
   headOnly?: boolean;
   /**
@@ -332,7 +334,7 @@ export async function readArtifactFile(input: {
   render?: "markdown";
 }): Promise<{ bytes: Buffer; contentType: string; filePath: string }> {
   const located = await locateArtifact(
-    getProfileArtifactsDir(input.orgId, input.profileId),
+    input.artifactsDir ?? getProfileArtifactsDir(input.orgId, input.profileId),
     input.filename
   );
 

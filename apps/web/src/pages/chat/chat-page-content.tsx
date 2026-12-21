@@ -3,9 +3,12 @@ import {
   hasActiveAgentQuestionnaire,
 } from "@nakama/core/agent-questionnaire";
 import type { AgentTodo } from "@nakama/core/contract";
+import { Button } from "@nakama/ui/button";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@nakama/ui/dialog";
@@ -15,6 +18,7 @@ import {
   lazy,
   type ReactNode,
   Suspense,
+  useCallback,
   useMemo,
   useRef,
   useState,
@@ -24,7 +28,12 @@ import {
   CodeChangesCard,
   CodeChangesControl,
 } from "@/components/CodeModeChanges";
-import { CodePlanBridge, CodePlanCard } from "@/components/CodeModePlan";
+import {
+  CodePlanBridge,
+  CodePlanCard,
+  CodePlanControl,
+  type CodePlanDraft,
+} from "@/components/CodeModePlan";
 import { CodeRunProvider } from "@/components/CodeModeRunBlock";
 import { CodeTerminalButton } from "@/components/CodeModeTerminal";
 import { AgentTodoPanel } from "@/components/chat/AgentTodoPanel";
@@ -36,6 +45,8 @@ import {
   ChatMessageList,
   type SaveCaseReply,
 } from "@/components/chat/chat-message-list";
+import { CodeSimulatorButton } from "@/components/chat/code-simulator-panel";
+import { SubAgentsButton } from "@/components/chat/sub-agent-panel";
 import { SaveRegressionCaseDialog } from "@/components/regression-cases";
 import { UserContextEditorDialog } from "@/components/UserContextCard";
 import { ChatAttachmentPanelProvider } from "@/context/chat-attachment-panel-context";
@@ -109,7 +120,7 @@ export function ChatPageContent({
     removeQueuedMessage,
     sendQueuedMessageNow,
     showOfflineHint,
-    health,
+    providerConfigured,
     providerModelGroups,
     currentModelSelection,
     activeModelSupportsVision,
@@ -131,12 +142,14 @@ export function ChatPageContent({
     sendMessage,
     stopStreaming,
     agentPlan,
+    canPlan,
     planMode,
     setPlanMode,
     promptHistoryRef,
   } = state;
 
   const [providerDialogOpen, setProviderDialogOpen] = useState(false);
+  const [clearPlanSessionId, setClearPlanSessionId] = useState<string>();
 
   const onboarding = useOnboarding({
     cognito,
@@ -224,17 +237,23 @@ export function ChatPageContent({
         optionsBelow={sessionChannel === "code"}
         {...planComposerProps({
           channel: sessionChannel,
-          readOnly: readOnlySession || !session,
+          readOnly: readOnlySession || !session || !canPlan,
           placeholder: isEmptyState ? composerEntry.placeholder : undefined,
           plan: agentPlan,
           planMode,
-          setPlanMode,
+          setPlanMode: (on) => {
+            if (on) {
+              void setPlanMode(true);
+            } else {
+              setClearPlanSessionId(session?.id);
+            }
+          },
         })}
         primarySupportsVision={activeModelSupportsVision}
         profileId={profileId}
         profileModelId={extractModelId(currentModelSelection)}
         promptHistoryRef={promptHistoryRef}
-        providerConfigured={health?.providerConfigured}
+        providerConfigured={providerConfigured}
         providerModelGroups={providerModelGroups}
         queuedMessages={queuedMessages}
         renderModelLabel={renderModelLabel}
@@ -303,6 +322,41 @@ export function ChatPageContent({
               submitLabel="Connect provider"
             />
           </Suspense>
+        </DialogContent>
+      </Dialog>
+      <Dialog
+        onOpenChange={(open) => {
+          if (!open) {
+            setClearPlanSessionId(undefined);
+          }
+        }}
+        open={
+          clearPlanSessionId !== undefined && clearPlanSessionId === session?.id
+        }
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Clear plan?</DialogTitle>
+            <DialogDescription>
+              Clear the saved plan and pending questions, and leave Plan mode.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              onClick={() => setClearPlanSessionId(undefined)}
+              variant="outline"
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={() => {
+                setClearPlanSessionId(undefined);
+                void setPlanMode(false);
+              }}
+            >
+              Clear plan
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </PromptInputProvider>
@@ -389,7 +443,6 @@ function ChatConversation({
 }) {
   const {
     activeProfile,
-    agentPlan,
     agentPlanWrites,
     agentQuestionnaire,
     agentTodos,
@@ -407,13 +460,14 @@ function ChatConversation({
     queuedMessages,
     readOnlySession,
     renderModelLabel,
-    saveAgentPlan,
     sendMessage,
     session,
     sessionChannel,
     showThinking,
     turnStartedAt,
   } = state;
+
+  const plan = useCodePlanProps(state);
 
   const agentActivity = useAgentActivity(
     busy,
@@ -422,17 +476,13 @@ function ChatConversation({
     session?.id ?? "new"
   );
 
-  const { caseTarget, openCase, setCaseDraft } = useChatCaseDraft(
-    session?.id,
-    profileId,
-    cognito
-  );
+  const caseDraft = useChatCaseDraft(session?.id, profileId, cognito);
+  const { caseTarget, setCaseDraft } = caseDraft;
 
   // Cognito chats are not kept, so neither is their open panel.
   const rememberId = session && !cognito ? session.id : undefined;
   const modelLabel = renderModelLabel(currentModelSelection);
 
-  // A new element each render would render every turn again.
   const changesCard = useMemo(
     () => (
       <>
@@ -443,11 +493,7 @@ function ChatConversation({
               : agentTodos
           }
         />
-        <CodePlanCard
-          channel={sessionChannel}
-          onSave={saveAgentPlan}
-          plan={agentPlan}
-        />
+        <CodePlanCard {...plan} channel={sessionChannel} />
         <CodeChangesCard
           busy={busy}
           channel={sessionChannel}
@@ -455,15 +501,7 @@ function ChatConversation({
         />
       </>
     ),
-    [
-      agentPlan,
-      agentQuestionnaire,
-      agentTodos,
-      busy,
-      saveAgentPlan,
-      session,
-      sessionChannel,
-    ]
+    [plan, agentQuestionnaire, agentTodos, busy, session, sessionChannel]
   );
 
   const statusData = useMemo(
@@ -491,6 +529,11 @@ function ChatConversation({
     <ChatStatusProvider data={statusData} key={session?.id ?? "new"}>
       <ChatAttachmentPanelProvider
         below={below}
+        codePanelActions={
+          session && sessionChannel === "code" ? (
+            <CodePanelActions busy={busy} plan={plan} sessionId={session.id} />
+          ) : undefined
+        }
         key={session?.id ?? "new"}
         rememberId={rememberId}
       >
@@ -500,9 +543,8 @@ function ChatConversation({
         />
         <ChatStatusArtifactOpener />
         <CodePlanBridge
+          {...plan}
           channel={sessionChannel}
-          onSave={saveAgentPlan}
-          plan={agentPlan}
           writes={agentPlanWrites}
         />
         <ChatStatusShortcut />
@@ -515,19 +557,13 @@ function ChatConversation({
           {session && showSessionBar ? (
             <ChatSessionBar
               actions={
-                <>
-                  {cognitoToggle}
-                  <CodeChangesControl
-                    busy={busy}
-                    channel={sessionChannel}
-                    sessionId={session.id}
-                  />
-                  <CodeTerminalButton
-                    channel={sessionChannel}
-                    sessionId={session.id}
-                  />
-                  <ChatStatusButton />
-                </>
+                <ChatSessionActions
+                  cognitoToggle={cognitoToggle}
+                  modelLabel={modelLabel}
+                  plan={plan}
+                  sessionId={session.id}
+                  state={state}
+                />
               }
               activity={agentActivity}
               cognito={cognito}
@@ -606,26 +642,179 @@ function ChatConversation({
               <div className="mx-auto w-full max-w-3xl">{composer}</div>
             </div>
           </div>
-          {caseTarget && openCase ? (
-            <SaveRegressionCaseDialog
-              expectedResult={openCase.expectedResult}
-              onOpenChange={(open) => {
-                if (!open) {
-                  setCaseDraft(null);
-                }
-              }}
-              open
-              profileId={caseTarget.profileId}
-              source={{
-                messageIndex: openCase.messageIndex,
-                sourceId: caseTarget.sessionId,
-                sourceType: "session",
-              }}
-            />
-          ) : null}
+          <ChatCaseDialog {...caseDraft} />
         </ChatPageColumn>
       </ChatAttachmentPanelProvider>
     </ChatStatusProvider>
+  );
+}
+
+type CodePlanProps = ReturnType<typeof useCodePlanProps>;
+
+/** The props every Code plan surface shares, with the unsaved plan edit. */
+function useCodePlanProps(state: ChatPageState) {
+  const {
+    agentPlan,
+    agentQuestionnaire,
+    approveAgentPlan,
+    busy,
+    messages,
+    planReview,
+    readOnlySession,
+    reviewAgentPlan,
+    saveAgentPlan,
+    session,
+  } = state;
+
+  const [localPlanDraft, setLocalPlanDraft] = useState<{
+    sessionId: string;
+    draft: CodePlanDraft;
+  }>();
+
+  const draft =
+    localPlanDraft?.sessionId === session?.id
+      ? (localPlanDraft?.draft ?? null)
+      : null;
+
+  const onDraftChange = useCallback(
+    (next: CodePlanDraft | null) => {
+      if (next && session) {
+        setLocalPlanDraft({ draft: next, sessionId: session.id });
+      } else {
+        setLocalPlanDraft(undefined);
+      }
+    },
+    [session]
+  );
+
+  // A new element each render would render every turn again.
+  const answers = useMemo(
+    () =>
+      messages
+        .flatMap((message) => message.questionnaireAnswers ?? [])
+        .slice(-15),
+    [messages]
+  );
+
+  const locked = busy || readOnlySession;
+
+  return useMemo(
+    () => ({
+      answers,
+      draft,
+      onApprove: locked ? undefined : approveAgentPlan,
+      onDraftChange,
+      onReview: locked || agentQuestionnaire ? undefined : reviewAgentPlan,
+      onSave: saveAgentPlan,
+      plan: agentPlan,
+      review: planReview,
+    }),
+    [
+      answers,
+      draft,
+      locked,
+      approveAgentPlan,
+      onDraftChange,
+      agentQuestionnaire,
+      reviewAgentPlan,
+      saveAgentPlan,
+      agentPlan,
+      planReview,
+    ]
+  );
+}
+
+/** Plan, Changes and Terminal in the header of a Code chat panel. */
+function CodePanelActions({
+  busy,
+  plan,
+  sessionId,
+}: {
+  busy: boolean;
+  plan: CodePlanProps;
+  sessionId: string;
+}) {
+  return (
+    <>
+      <CodePlanControl {...plan} />
+      <CodeChangesControl
+        busy={busy}
+        channel="code"
+        inPanel
+        sessionId={sessionId}
+      />
+      <CodeTerminalButton
+        channel="code"
+        sessionId={sessionId}
+        withShortcut={false}
+      />
+    </>
+  );
+}
+
+/** The buttons in the chat session bar. */
+function ChatSessionActions({
+  cognitoToggle,
+  modelLabel,
+  plan,
+  sessionId,
+  state,
+}: {
+  cognitoToggle: ReactNode;
+  modelLabel: ReturnType<ChatPageState["renderModelLabel"]>;
+  plan: CodePlanProps;
+  sessionId: string;
+  state: ChatPageState;
+}) {
+  const { busy, messages, profileId, sessionChannel } = state;
+
+  return (
+    <>
+      {cognitoToggle}
+      {sessionChannel === "code" ? <CodePlanControl {...plan} /> : null}
+      <CodeChangesControl
+        busy={busy}
+        channel={sessionChannel}
+        sessionId={sessionId}
+      />
+      <SubAgentsButton
+        channel={sessionChannel}
+        messages={messages}
+        modelLabel={modelLabel}
+        profileId={profileId}
+      />
+      <CodeTerminalButton channel={sessionChannel} sessionId={sessionId} />
+      <CodeSimulatorButton channel={sessionChannel} sessionId={sessionId} />
+      <ChatStatusButton />
+    </>
+  );
+}
+
+function ChatCaseDialog({
+  caseTarget,
+  openCase,
+  setCaseDraft,
+}: ReturnType<typeof useChatCaseDraft>) {
+  if (!(caseTarget && openCase)) {
+    return null;
+  }
+
+  return (
+    <SaveRegressionCaseDialog
+      expectedResult={openCase.expectedResult}
+      onOpenChange={(open) => {
+        if (!open) {
+          setCaseDraft(null);
+        }
+      }}
+      open
+      profileId={caseTarget.profileId}
+      source={{
+        messageIndex: openCase.messageIndex,
+        sourceId: caseTarget.sessionId,
+        sourceType: "session",
+      }}
+    />
   );
 }
 

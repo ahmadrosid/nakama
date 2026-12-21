@@ -224,6 +224,19 @@ export async function startLocalServer(runtime, dataDir) {
       })
     )?.isFile();
 
+  const simulatorTools = ["nakama-simulator", "idb_companion"].map((name) =>
+    join(runtime, "bin", name)
+  );
+
+  const simulator =
+    codeMode &&
+    process.platform === "darwin" &&
+    (
+      await Promise.all(
+        simulatorTools.map((file) => stat(file).catch(() => null))
+      )
+    ).every((file) => file?.isFile());
+
   // NAKAMA_PYTHON_BIN survives on Windows so users whose Python is not on PATH
   // can point the server at it; the server still checks it against its allowlist.
   const env = Object.fromEntries(
@@ -249,6 +262,7 @@ export async function startLocalServer(runtime, dataDir) {
         // The server signs the window in with no password only in Code mode.
         NAKAMA_DESKTOP_CODE_MODE: codeMode ? "1" : "0",
         NAKAMA_DESKTOP_PRIVATE_BROWSER: privateBrowser ? "1" : "0",
+        NAKAMA_DESKTOP_SIMULATOR: simulator ? "1" : "0",
         NAKAMA_DISABLE_FIX_PATH: "1",
         NAKAMA_HOST: "127.0.0.1",
         NAKAMA_PORT: "0",
@@ -331,6 +345,9 @@ export async function startLocalServer(runtime, dataDir) {
     return {
       child,
       codeBrowser: privateBrowser ? { child, executable } : undefined,
+      simulator: simulator
+        ? { child, helper: simulatorTools[0], companion: simulatorTools[1] }
+        : undefined,
       stop,
       url: url.replace(/\/$/, ""),
     };
@@ -378,7 +395,10 @@ export const windowIcon = app.isPackaged
   ? undefined
   : join(import.meta.dirname, "../web/public/icons/icon-512-v2.png");
 
-export async function createWindow(url, { show = true, codeBrowser } = {}) {
+export async function createWindow(
+  url,
+  { show = true, codeBrowser, simulator } = {}
+) {
   const origin = new URL(serverUrl(url)).origin;
 
   const window = new BrowserWindow({
@@ -391,7 +411,10 @@ export async function createWindow(url, { show = true, codeBrowser } = {}) {
     title: "Nakama",
     ...windowFrame(),
     webPreferences: {
-      additionalArguments: codeBrowser ? ["--nakama-code-browser"] : [],
+      additionalArguments: [
+        ...(codeBrowser ? ["--nakama-code-browser"] : []),
+        ...(simulator ? ["--nakama-code-simulator"] : []),
+      ],
       contextIsolation: true,
       nodeIntegration: false,
       preload: join(import.meta.dirname, "preload.cjs"),
@@ -498,6 +521,11 @@ export async function createWindow(url, { show = true, codeBrowser } = {}) {
     );
   }
 
+  if (simulator) {
+    const { installCodeSimulator } = await import("./code-simulator.mjs");
+    installCodeSimulator(window, origin, simulator);
+  }
+
   while (!window.isDestroyed()) {
     try {
       await window.loadURL(url);
@@ -575,11 +603,24 @@ if (!process.argv.includes("--smoke-test")) {
           // `bun run desktop` with a driver: its launcher passes the
           // server's browser commands through this process.
           const executable = process.env.NAKAMA_DESKTOP_PRIVATE_BROWSER;
+          const companion = process.env.NAKAMA_DESKTOP_SIMULATOR_COMPANION;
+          const helper = process.env.NAKAMA_DESKTOP_SIMULATOR_HELPER;
 
           return createWindow(url, {
             codeBrowser:
               executable && isAbsolute(executable) && process.send
                 ? { child: process, executable }
+                : undefined,
+            // `bun run desktop` with idb_companion: its launcher passes the
+            // server's simulator grants through this process.
+            simulator:
+              process.platform === "darwin" &&
+              companion &&
+              helper &&
+              isAbsolute(companion) &&
+              isAbsolute(helper) &&
+              process.send
+                ? { child: process, companion, helper }
                 : undefined,
           });
         }
@@ -654,6 +695,7 @@ if (!process.argv.includes("--smoke-test")) {
 
         const window = await createWindow(chatUrl, {
           codeBrowser: localServer.codeBrowser,
+          simulator: localServer.simulator,
         });
 
         const askAgain = createAskAgain({

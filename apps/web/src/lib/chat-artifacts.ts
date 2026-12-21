@@ -462,7 +462,9 @@ export function extractTurnArtifacts(
 export function buildArtifactContentUrl(
   profileId: string,
   artifactPath: string,
-  inline = false
+  inline = false,
+  /** A code chat: its own route, which reads the project's artifacts/ first. */
+  codeSessionId?: string | null
 ): string {
   const query = new URLSearchParams({ path: artifactPath });
 
@@ -470,5 +472,9 @@ export function buildArtifactContentUrl(
     query.set("inline", "1");
   }
 
-  return `/v1/profiles/${encodeURIComponent(profileId)}/artifacts/content?${query.toString()}`;
+  const base = codeSessionId
+    ? `/v1/code/sessions/${encodeURIComponent(codeSessionId)}`
+    : `/v1/profiles/${encodeURIComponent(profileId)}`;
+
+  return `${base}/artifacts/content?${query.toString()}`;
 }

@@ -466,6 +466,50 @@ describe("chatMessagesToListItems", () => {
     expect(webSearchItems[0]?.toolCallId).toBe("srvtool_abc");
   });
 
+  test("keeps hosted searches from a reply that has only tool calls", () => {
+    const search = (id: string, query: string) => ({
+      action: { query, type: "search" },
+      id,
+      status: "completed",
+      type: "web_search_call",
+    });
+
+    const items = chatMessagesToListItems([
+      { content: "Research this.", role: "user" },
+      {
+        content: "",
+        providerContent: [
+          search("ws_1", "bun release notes"),
+          search("ws_2", "sqlite wal mode"),
+        ],
+        role: "assistant",
+        toolCalls: [
+          {
+            arguments: { url: "https://example.com" },
+            id: "call_1",
+            name: "web_fetch",
+          },
+        ],
+      },
+      {
+        content: "{}",
+        name: "web_fetch",
+        role: "tool",
+        toolCallId: "call_1",
+      },
+      { content: "Done.", role: "assistant" },
+    ]);
+
+    expect(items.map((item) => item.tool ?? item.role)).toEqual([
+      "user",
+      "web_search",
+      "web_search",
+      "web_fetch",
+      "assistant",
+    ]);
+    expect(items[1]?.toolInput).toEqual({ query: "bun release notes" });
+  });
+
   test("preserves web_fetch tool rows from persisted tool messages", () => {
     const fetchResult = {
       bytes: 42,

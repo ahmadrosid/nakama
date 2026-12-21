@@ -41,6 +41,8 @@ const UNAUDITED_ROUTES = new Set([
   "POST /v1/providers/check-key",
   // Starts the agent to list its models; saves nothing.
   "POST /v1/coding-agent-providers/:agent/models",
+  // A one-time grant for the desktop simulator panel; saves nothing.
+  "POST /v1/code/sessions/:sessionId/simulator-grant",
   "POST /v1/sessions/:sessionId/messages",
   "POST /v1/settings/email/test",
   "POST /v1/settings/error-tracking/test",

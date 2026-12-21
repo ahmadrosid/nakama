@@ -30,6 +30,7 @@ import { registerAuditEventRoutes } from "./routes/audit-events";
 import { registerAuthRoutes } from "./routes/auth";
 import { registerAutomationWorkerSettingsRoutes } from "./routes/automation-worker-settings";
 import { registerAutomationRoutes } from "./routes/automations";
+import { registerCodeProjectRoutes } from "./routes/code-projects";
 import { registerCodeSessionRoutes } from "./routes/code-sessions";
 import {
   registerComposioOAuthRoutes,
@@ -507,7 +508,9 @@ export function createHonoApp(options: ServerOptions) {
   registerNotificationDestinationRoutes(app, options);
   registerWebPushRoutes(app);
   registerAutomationWorkerSettingsRoutes(app, options);
+  registerCodeProjectRoutes(app);
   registerGithubRepositoryRoutes(app);
+  registerCodeProjectRoutes(app);
   registerCodeSessionRoutes(app, options);
   registerGithubPullRequestRoutes(app);
   registerGithubPullRequestDetailRoutes(app);

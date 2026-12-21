@@ -22,6 +22,7 @@ import {
   AuthContext,
   type AuthContextValue,
 } from "@/context/auth-context-shared";
+import { CodeArtifactSessionContext } from "@/context/chat-attachment-panel-context-shared";
 import { artifactShareStorageKey } from "@/lib/artifact-share-storage";
 import { client } from "@/lib/client";
 import { invalidateQueries } from "@/lib/query-client";
@@ -1587,6 +1588,54 @@ test.each(["assign", "unassign"])(
   }
 );
 
+test("useArtifactsExist checks a code chat's own artifacts through the chat", async () => {
+  const exists = spyOn(client, "hasProfileArtifact").mockResolvedValue(true);
+
+  const existsClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  function Probe() {
+    useArtifactsExist(
+      [{ path: "page.html" }, { ownerProfileId: "other", path: "shared.md" }],
+      "profile",
+      true
+    );
+
+    return null;
+  }
+
+  try {
+    renderToString(
+      createElement(
+        QueryClientProvider,
+        { client: existsClient },
+        createElement(
+          CodeArtifactSessionContext.Provider,
+          { value: "session_code" },
+          createElement(Probe)
+        )
+      )
+    );
+
+    await Promise.allSettled(
+      existsClient
+        .getQueryCache()
+        .getAll()
+        .map((query) => query.fetch())
+    );
+
+    // Another profile's artifact is never in the chat's project.
+    expect(exists.mock.calls).toEqual([
+      ["profile", "page.html", "session_code"],
+      ["other", "shared.md", null],
+    ]);
+  } finally {
+    exists.mockRestore();
+    existsClient.clear();
+  }
+});
+
 test("useArtifactsExist hides only the artifacts the server reports missing", async () => {
   const exists = spyOn(client, "hasProfileArtifact").mockImplementation(
     async (_profileId, path) => {
@@ -1647,7 +1696,7 @@ test("useArtifactsExist hides only the artifacts the server reports missing", as
     render();
 
     expect(result).toEqual([true, false, true, true]);
-    expect(exists.mock.calls).toContainEqual(["other", "shared.md"]);
+    expect(exists.mock.calls).toContainEqual(["other", "shared.md", null]);
   } finally {
     exists.mockRestore();
     existsClient.clear();

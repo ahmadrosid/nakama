@@ -22,6 +22,7 @@ import { AgentService } from "./agent-service";
 import {
   omitUnavailableBuiltinTools,
   omitUnavailableToolDetails,
+  resolveCodeSessionTools,
   resolveProfileStoredTools,
   resolveToolsFromStorage,
 } from "./tool-resolver";
@@ -294,5 +295,57 @@ describe("resolveProfileStoredTools web_search", () => {
     expect(webSearch).toHaveLength(1);
     expect(webSearch[0]?.hosted).toBe(false);
     expect(webSearch[0]?.description).toContain("Exa");
+  });
+});
+
+describe("resolveCodeSessionTools", () => {
+  test("a sub-agent chat gets neither sub_agent nor the browser", () => {
+    const saved = {
+      browser: process.env.NAKAMA_DESKTOP_PRIVATE_BROWSER,
+      codeMode: process.env.NAKAMA_DESKTOP_CODE_MODE,
+      connected: Object.getOwnPropertyDescriptor(process, "connected"),
+      desktop: process.env.NAKAMA_DESKTOP,
+    };
+
+    process.env.NAKAMA_DESKTOP = "1";
+    process.env.NAKAMA_DESKTOP_CODE_MODE = "1";
+    process.env.NAKAMA_DESKTOP_PRIVATE_BROWSER = "1";
+    Object.defineProperty(process, "connected", {
+      configurable: true,
+      value: true,
+    });
+
+    try {
+      // SAFETY: building the tool reads no service; it is never run here.
+      const subAgent = createSubAgentTool({} as AgentService);
+
+      const names = (options: Parameters<typeof resolveCodeSessionTools>[0]) =>
+        resolveCodeSessionTools(options).map((tool) => tool.name);
+
+      expect(names({ subAgent })).toContain("sub_agent");
+      expect(names({ subAgent })).toContain("code_browser");
+      expect(names({ child: true, subAgent })).not.toContain("sub_agent");
+      expect(names({ child: true, subAgent })).not.toContain("code_browser");
+      expect(names({ child: true, subAgent })).toContain("bash");
+    } finally {
+      for (const [key, value] of [
+        ["NAKAMA_DESKTOP", saved.desktop],
+        ["NAKAMA_DESKTOP_CODE_MODE", saved.codeMode],
+        ["NAKAMA_DESKTOP_PRIVATE_BROWSER", saved.browser],
+      ] as const) {
+        if (value === undefined) {
+          delete process.env[key];
+        } else {
+          process.env[key] = value;
+        }
+      }
+
+      if (saved.connected) {
+        Object.defineProperty(process, "connected", saved.connected);
+      } else {
+        // SAFETY: the test added the property; removing it restores the old state.
+        delete (process as { connected?: boolean }).connected;
+      }
+    }
   });
 });

@@ -1138,6 +1138,7 @@ function ChatComposerTextarea({
       ) : null}
       <PromptInputTextarea
         className={className}
+        data-chat-composer-input
         disabled={disabled}
         longPasteWordThreshold={longPasteWordThreshold}
         onChange={(event) => {
@@ -1906,7 +1907,10 @@ function ChatComposerFullFooter({
         className={composerToolbarClass}
         role="toolbar"
       >
-        <ChatAttachmentButton disabled={disabled} />
+        <ChatAttachmentButton
+          codeChat={props.optionsBelow === true}
+          disabled={disabled}
+        />
 
         {props.optionsBelow ? null : (
           <ChatComposerOptions busy={busy} disabled={disabled} props={props} />
@@ -1981,7 +1985,7 @@ function ChatComposerOptions({
 }) {
   const plan = props.onPlanModeChange ? (
     <ChatPlanModeToggle
-      disabled={disabled}
+      disabled={disabled || busy}
       on={Boolean(props.planMode)}
       onChange={props.onPlanModeChange}
     />
@@ -2216,7 +2220,14 @@ function addFilesShortcutLabel(): string {
   return navigator.userAgent.includes("Mac") ? "⌘U" : "Ctrl U";
 }
 
-function ChatAttachmentButton({ disabled }: { disabled: boolean }) {
+/** `codeChat`: a Code chat works in its project, so no folder, plugins or MCP servers. */
+function ChatAttachmentButton({
+  codeChat,
+  disabled,
+}: {
+  codeChat: boolean;
+  disabled: boolean;
+}) {
   const attachments = usePromptInputAttachments();
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const focusAfterCloseRef = useRef<HTMLTextAreaElement | null>(null);
@@ -2304,10 +2315,15 @@ function ChatAttachmentButton({ disabled }: { disabled: boolean }) {
             {addFilesShortcutLabel()}
           </kbd>
         </DropdownMenuItem>
-        <DropdownMenuItem disabled={disabled} onClick={openFolderPicker}>
-          <Folder01Icon aria-hidden className="size-4 text-muted-foreground" />
-          Add folder
-        </DropdownMenuItem>
+        {codeChat ? null : (
+          <DropdownMenuItem disabled={disabled} onClick={openFolderPicker}>
+            <Folder01Icon
+              aria-hidden
+              className="size-4 text-muted-foreground"
+            />
+            Add folder
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem disabled={disabled} onClick={insertSlashCommand}>
           <CommandLineIcon
             aria-hidden
@@ -2315,8 +2331,12 @@ function ChatAttachmentButton({ disabled }: { disabled: boolean }) {
           />
           Slash commands
         </DropdownMenuItem>
-        <ChatPluginsSubmenu disabled={disabled} />
-        <ChatConnectorsSubmenu disabled={disabled} />
+        {codeChat ? null : (
+          <>
+            <ChatPluginsSubmenu disabled={disabled} />
+            <ChatConnectorsSubmenu disabled={disabled} />
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );

@@ -232,7 +232,7 @@ test("clicking a project's name hides and shows its chats", async () => {
   expect(sectionLinks("two")).toEqual(["/chat/p2/t1"]);
 });
 
-test("the open chat shows the branch the chat header loaded", async () => {
+test("the open chat shows no branch, even when the chat header loaded one", async () => {
   const { container, queryClient } = await renderAt("/chat/p1/s2");
 
   const open = () => container.querySelector('a[aria-current="page"]');
@@ -248,7 +248,8 @@ test("the open chat shows the branch the chat header loaded", async () => {
       removed: 0,
     });
   });
-  await waitFor(() => open()?.textContent === "s2feat/sections");
+  await act(() => Bun.sleep(20));
+  expect(open()?.textContent).toBe("s2");
 });
 
 test("opening a chat in another project makes that project the one in use", async () => {
@@ -292,7 +293,7 @@ test("removing the open chat's project leaves the chat", async () => {
     await click(
       await waitFor(() =>
         [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
-          (item) => item.textContent === `Remove ${name}`
+          (item) => item.textContent === "Remove project"
         )
       )
     );

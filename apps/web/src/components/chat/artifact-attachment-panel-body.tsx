@@ -8,6 +8,7 @@ import {
 } from "@/components/chat/artifact-markdown-toc";
 import type { ArtifactPreviewMode } from "@/components/chat/artifact-preview-mode-toggle";
 import { SpreadsheetGrid } from "@/components/chat/artifact-spreadsheet-editor";
+import { useCodeArtifactSessionId } from "@/context/chat-attachment-panel-context-shared";
 import { useAuth } from "@/context/use-auth";
 import {
   ARTIFACT_FRAME_READY,
@@ -261,6 +262,7 @@ function ArtifactHtmlPreview({
 }) {
   const { activeOrg } = useAuth();
   const orgId = activeOrg?.id;
+  const codeSessionId = useCodeArtifactSessionId();
 
   const [preview, setPreview] = useState<{
     content: string;
@@ -281,6 +283,7 @@ function ArtifactHtmlPreview({
       artifactPath,
       (path) =>
         scopedClient.readProfileArtifactContent(profileId, path, {
+          codeSessionId,
           inline: true,
         }),
       controller.signal
@@ -297,7 +300,7 @@ function ArtifactHtmlPreview({
       });
 
     return () => controller.abort();
-  }, [content, artifactPath, profileId, orgId]);
+  }, [content, artifactPath, codeSessionId, profileId, orgId]);
 
   const current =
     preview?.content === content && preview.orgId === orgId ? preview : null;

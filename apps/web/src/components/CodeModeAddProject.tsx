@@ -40,6 +40,7 @@ import {
   Search01Icon,
 } from "hugeicons-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import type { CodeSimulatorCommand } from "@/components/chat/code-simulator-panel";
 import { formatSessionRelativeTime } from "@/lib/chat-history";
 import { client, formatError } from "@/lib/client";
 import { ADD_PROJECT_CHOICES, selectCodeProject } from "@/lib/code-mode";
@@ -54,6 +55,7 @@ declare global {
         id: string,
         value?: string | { key: string } | { x: number; y: number }
       ) => Promise<string | null | undefined>;
+      codeSimulator?: CodeSimulatorCommand;
       pickFolder: () => Promise<string | null>;
       showInFolder: (folder: string) => Promise<void>;
     };
@@ -443,10 +445,27 @@ export function useAddProject() {
     }
   }
 
+  async function startFromScratch() {
+    try {
+      const { project } = await client.startScratchCodeProject();
+
+      showAddedProject(queryClient, project);
+    } catch (cause) {
+      toast(formatError(cause));
+    }
+  }
+
   return {
     canPickFolder: Boolean(picker),
-    choose: (action: AddProjectAction) =>
-      action === "folder" ? void addLocalFolder() : setDialog(action),
+    choose: (action: AddProjectAction) => {
+      if (action === "folder") {
+        void addLocalFolder();
+      } else if (action === "scratch") {
+        void startFromScratch();
+      } else {
+        setDialog(action);
+      }
+    },
     dialog: dialog ? (
       <AddProjectDialog kind={dialog} onClose={() => setDialog(null)} />
     ) : null,

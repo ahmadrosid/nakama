@@ -66,6 +66,7 @@ choice, then its worker keeps a connection open without another click.
 | Skill scripts, custom tools, and plugins | **Configured**, then **opt-in** | Any destination implemented by the installed JavaScript, TypeScript, Python, worker, or action code | Any tool input, workspace data, credentials, and environment values that code can read. Declared skill scripts and tool modules can run as host code after the applicable review and assignment; this egress is not statically enumerable. |
 | CLI remote-server connection | **Configured** | The operator-selected Nakama server URL | Login credentials, session token, org context, chat requests, files, and API responses. The CLI refuses to send its saved session to a different origin. |
 | Desktop remote-server connection | **Configured** with `NAKAMA_DESKTOP_URL` | The operator-selected Nakama web origin | Normal browser traffic to that Nakama deployment, including login, org context, chat requests, files, and API responses. |
+| Desktop iOS Simulator | **Opt-in** | Local bundled server, Xcode, and a private Unix socket on the Mac | Code Session authorization, simulator frames and user input remain local. |
 
 ## Built-in model destinations
 

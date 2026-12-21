@@ -73,7 +73,12 @@ export function buildRipgrepArgs(options: {
 
 export async function runRipgrep(
   args: string[],
-  options: { workspaceRoot: string; searchRoot: string; maxResults: number }
+  options: {
+    workspaceRoot: string;
+    searchRoot: string;
+    maxResults: number;
+    signal?: AbortSignal;
+  }
 ): Promise<RipgrepSearchResult> {
   if (!path.isAbsolute(options.workspaceRoot)) {
     throw new Error(
@@ -98,8 +103,11 @@ export async function runRipgrep(
       }
     }
 
+    options.signal?.throwIfAborted();
+
     const child = spawn(command, args, {
       env,
+      signal: options.signal,
       stdio: ["ignore", "pipe", "pipe"],
       windowsHide: true,
     });

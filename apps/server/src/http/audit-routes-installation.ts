@@ -26,6 +26,15 @@ export const INSTALLATION_AUDIT_ROUTES: ReadonlyArray<
     ["code_project.clone", "code_project", null, null],
   ],
   ["POST /v1/code/projects", ["code_project.add", "code_project", null, null]],
+  // Desktop Code mode: makes an empty git folder in ~/code.
+  [
+    "POST /v1/code/projects/scratch",
+    ["code_project.scratch", "code_project", null, null],
+  ],
+  [
+    "POST /v1/code/projects/scratch",
+    ["code_project.add", "code_project", null, null],
+  ],
   [
     "DELETE /v1/code/projects",
     ["code_project.remove", "code_project", null, null],

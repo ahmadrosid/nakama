@@ -737,11 +737,6 @@ export function chatMessagesToListItems(
     }
 
     if (message.role === "assistant") {
-      if (!message.content.trim() && message.toolCalls?.length) {
-        carriedUsage = addChatUsage(carriedUsage, message.usage);
-        continue;
-      }
-
       for (const block of extractWebSearchBlocksFromProviderContent(
         message.providerContent
       )) {
@@ -765,6 +760,11 @@ export function chatMessagesToListItems(
           toolResult: block.result,
           toolStatus: "done",
         });
+      }
+
+      if (!message.content.trim() && message.toolCalls?.length) {
+        carriedUsage = addChatUsage(carriedUsage, message.usage);
+        continue;
       }
 
       const thinking = extractThinkingFromAssistantMessage(message);
