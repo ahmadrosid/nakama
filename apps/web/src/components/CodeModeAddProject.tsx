@@ -445,10 +445,27 @@ export function useAddProject() {
     }
   }
 
+  async function startFromScratch() {
+    try {
+      const { project } = await client.startScratchCodeProject();
+
+      showAddedProject(queryClient, project);
+    } catch (cause) {
+      toast(formatError(cause));
+    }
+  }
+
   return {
     canPickFolder: Boolean(picker),
-    choose: (action: AddProjectAction) =>
-      action === "folder" ? void addLocalFolder() : setDialog(action),
+    choose: (action: AddProjectAction) => {
+      if (action === "folder") {
+        void addLocalFolder();
+      } else if (action === "scratch") {
+        void startFromScratch();
+      } else {
+        setDialog(action);
+      }
+    },
     dialog: dialog ? (
       <AddProjectDialog kind={dialog} onClose={() => setDialog(null)} />
     ) : null,

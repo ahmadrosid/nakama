@@ -497,6 +497,30 @@ function basename(value: string): string {
   return parts[parts.length - 1] || normalized;
 }
 
+// Agents often start a command with `cd <project> &&`. The chat header names
+// the project, so the label starts at the command that does the work.
+const LEADING_CD = /^cd\s+(?:"[^"]*"|'[^']*'|\S+)\s*(?:&&|;)\s*/;
+
+// `cat > file <<'EOF'` writes a file through the shell.
+const HEREDOC_WRITE = /^cat\s+>\s*(?:"([^"]+)"|'([^']+)'|(\S+))\s*<</;
+
+function commandLabel(command: string): string {
+  let rest = command.trim();
+
+  while (LEADING_CD.test(rest)) {
+    rest = rest.replace(LEADING_CD, "");
+  }
+
+  const write = HEREDOC_WRITE.exec(rest);
+  const written = write?.[1] ?? write?.[2] ?? write?.[3];
+
+  if (written) {
+    return `Wrote ${basename(written)}`;
+  }
+
+  return `Ran ${truncateDisplay(rest || command, 96)}`;
+}
+
 export function formatToolActionLabel(
   tool: string | undefined,
   // oxlint-disable-next-line anti-slop/no-unsafe-dictionary-type -- This dictionary holds external JSON keys until the boundary parser validates each value.
@@ -526,7 +550,7 @@ export function formatToolActionLabel(
   if (tool === "bash") {
     const command = summary?.split("\n")[0];
 
-    return command ? `Ran ${truncateDisplay(command, 96)}` : "Ran command";
+    return command ? commandLabel(command) : "Ran command";
   }
 
   if (
@@ -576,7 +600,7 @@ export function formatToolActionLabel(
         firstLine
       )
     ) {
-      return `Ran ${truncateDisplay(firstLine, 96)}`;
+      return commandLabel(firstLine);
     }
 
     if (path !== null) {

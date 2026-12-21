@@ -4,6 +4,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { AddProjectButton } from "@/components/CodeModeAddProject";
 import { client } from "@/lib/client";
+import { useSelectedCodeProject } from "@/lib/code-mode";
 
 const cleanups: Array<() => Promise<void>> = [];
 
@@ -104,4 +105,58 @@ test("Clone turns off when the pasted URL leaves the search box", async () => {
 
   await type(search, "billing");
   expect(cloneButton()?.disabled).toBe(true);
+});
+
+function PickedProject() {
+  return <data>{useSelectedCodeProject()}</data>;
+}
+
+test("Start from scratch adds today's scratch folder and picks it", async () => {
+  const project = {
+    absolutePath: "/home/ada/code/scratch-2026-12-21",
+    branch: null,
+    name: "scratch-2026-12-21",
+    path: "~/code/scratch-2026-12-21",
+  };
+
+  const spy = spyOn(client, "startScratchCodeProject").mockResolvedValue({
+    project,
+  });
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+
+  cleanups.push(async () => {
+    spy.mockRestore();
+
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  await act(async () => {
+    root.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AddProjectButton />
+        <PickedProject />
+      </QueryClientProvider>
+    );
+  });
+
+  const trigger = await waitFor(() =>
+    container.querySelector<HTMLButtonElement>('[aria-label="Add project"]')
+  );
+
+  await act(async () => trigger.click());
+
+  const scratchChoice = await waitFor(() =>
+    byText('[role="menuitem"]', "Start from scratch")
+  );
+
+  await act(async () => scratchChoice.click());
+
+  await waitFor(
+    () => container.querySelector("data")?.textContent === project.path
+  );
+  expect(spy).toHaveBeenCalledTimes(1);
 });

@@ -151,6 +151,13 @@ export class CodeClient extends NakamaClientCore {
     });
   }
 
+  /** Makes and adds today's `~/code/scratch-YYYY-MM-DD` folder. */
+  async startScratchCodeProject(): Promise<CodeProjectResponse> {
+    return this.request<CodeProjectResponse>("/v1/code/projects/scratch", {
+      method: "POST",
+    });
+  }
+
   async removeCodeProject(absolutePath: string): Promise<void> {
     return this.request<void>(
       `/v1/code/projects?path=${encodeURIComponent(absolutePath)}`,
