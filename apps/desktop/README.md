@@ -157,10 +157,15 @@ The pinned electron-builder uses its `appx` target to invoke Windows SDK MakeApp
 
 Make a macOS arm64 Desktop Code Mode build with the optional simulator bridge.
 Use Go 1.25 and a trusted arm64 idb v1.8.0 companion from the upstream release.
-Set `NAKAMA_DESKTOP_SIMULATOR_COMPANION` to its absolute executable path when
+Set `NAKAMA_DESKTOP_SIMULATOR_COMPANION` to the absolute path of `bin/idb_companion`
+in the unpacked release. Its sibling `Frameworks` folder is staged too. Do this when
 running `bun run --cwd apps/desktop package`. The runtime build compiles the
 Nakama helper and stages the companion. Test signing and notarization before
 distributing a build with the bridge.
+
+For `bun run desktop`, unpack the release into `~/.local/share/idb-companion`
+or put `idb_companion` on `PATH`, or set the same variable. The launcher builds
+the helper and runs the companion from where it is.
 
 With full Xcode and an iOS runtime installed, open a Code chat in a saved project.
 Select **Simulator**, choose an iPhone and connect. Use Terminal to build for the

@@ -1,4 +1,4 @@
-import { createContext, type ReactNode } from "react";
+import { createContext, type ReactNode, useContext } from "react";
 
 export interface ChatAttachmentPanelConfig {
   bodyClassName?: string;
@@ -83,3 +83,20 @@ export interface ChatAttachmentPanelContextValue {
 
 export const ChatAttachmentPanelContext =
   createContext<ChatAttachmentPanelContextValue | null>(null);
+
+/**
+ * The code chat whose project holds this chat's artifacts/. Null outside a
+ * code chat, and for an artifact of another profile.
+ */
+export const CodeArtifactSessionContext = createContext<string | undefined>(
+  undefined
+);
+
+/** The code session to read `ownerProfileId`'s artifacts through, or null. */
+export function useCodeArtifactSessionId(
+  ownerProfileId?: string
+): string | null {
+  const sessionId = useContext(CodeArtifactSessionContext);
+
+  return ownerProfileId ? null : (sessionId ?? null);
+}

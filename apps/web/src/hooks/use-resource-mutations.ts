@@ -22,7 +22,8 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useCallback, useMemo } from "react";
+import { useCallback, useContext, useMemo } from "react";
+import { CodeArtifactSessionContext } from "@/context/chat-attachment-panel-context-shared";
 import { useRunningTurnsStore } from "@/context/running-turns-store";
 import { useAuth } from "@/context/use-auth";
 import { HISTORY_SESSION_CHANNELS } from "@/lib/chat-history";
@@ -832,18 +833,27 @@ export function useArtifactsExist(
   profileId: string | null | undefined,
   enabled: boolean
 ): boolean[] {
+  const codeSessionId = useContext(CodeArtifactSessionContext);
+
   return useQueries({
     // Unknown (loading or failed) keeps the chip: only a 404 hides it.
     combine: (results) => results.map((result) => result.data !== false),
     queries: artifacts.map((artifact) => {
       const ownerId = artifact.ownerProfileId ?? profileId ?? "";
 
+      // Another profile's artifact is not in this code chat's project.
+      const sessionId = artifact.ownerProfileId
+        ? null
+        : (codeSessionId ?? null);
+
       return {
         enabled: enabled && Boolean(ownerId),
-        queryFn: () => client.hasProfileArtifact(ownerId, artifact.path),
+        queryFn: () =>
+          client.hasProfileArtifact(ownerId, artifact.path, sessionId),
         queryKey: [
           ...queryKeys.artifacts.profile(ownerId),
           "exists",
+          sessionId,
           artifact.path,
         ],
       };

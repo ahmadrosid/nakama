@@ -15,6 +15,7 @@ import {
 import type { ReactNode } from "react";
 import { useArtifactAttachmentPreviewPanel } from "@/components/chat/use-artifact-attachment-preview-panel";
 import { useAuthenticatedImagePreview } from "@/components/chat/use-artifact-preview-content";
+import { useCodeArtifactSessionId } from "@/context/chat-attachment-panel-context-shared";
 import { isXlsxFile } from "@/lib/artifact-spreadsheet";
 import {
   buildArtifactContentUrl,
@@ -40,6 +41,7 @@ export function ArtifactAttachmentPreview({
   variant = "chip",
 }: ArtifactAttachmentPreviewProps) {
   const ownerProfileId = artifact.ownerProfileId ?? profileId;
+  const codeSessionId = useCodeArtifactSessionId(artifact.ownerProfileId);
 
   const { isImage, isVideo, openPanel } = useArtifactAttachmentPreviewPanel({
     artifact,
@@ -53,7 +55,8 @@ export function ArtifactAttachmentPreview({
 
   const image = useAuthenticatedImagePreview(
     showImage ? ownerProfileId : null,
-    showImage ? artifact.path : null
+    showImage ? artifact.path : null,
+    codeSessionId
   );
 
   if (variant === "overlay") {
@@ -105,7 +108,7 @@ export function ArtifactAttachmentPreview({
       isVideo={isVideo}
       onDownload={() => {
         const link = document.createElement("a");
-        link.href = `${client.baseUrl}${buildArtifactContentUrl(ownerProfileId, artifact.path)}`;
+        link.href = `${client.baseUrl}${buildArtifactContentUrl(ownerProfileId, artifact.path, false, codeSessionId)}`;
         link.download = artifact.filename;
         document.body.append(link);
         link.click();

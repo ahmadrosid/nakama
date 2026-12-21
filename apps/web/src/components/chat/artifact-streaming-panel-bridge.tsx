@@ -10,6 +10,7 @@ import {
   type ArtifactPreviewMode,
   ArtifactPreviewModeToggle,
 } from "@/components/chat/artifact-preview-mode-toggle";
+import { useCodeArtifactSessionId } from "@/context/chat-attachment-panel-context-shared";
 import { useChatAttachmentPanel } from "@/context/use-chat-attachment-panel";
 import {
   artifactCodeLanguage,
@@ -223,6 +224,7 @@ export function ArtifactStreamingPanelBridge({
   profileId?: string | null;
 }) {
   const { show, update, activeId } = useChatAttachmentPanel();
+  const codeSessionId = useCodeArtifactSessionId();
   const dismissedRef = useRef(new Set<string>());
   const openedRef = useRef<string | null>(null);
   const lastEligibleRef = useRef<EligibleStreamTarget | null>(null);
@@ -420,6 +422,7 @@ export function ArtifactStreamingPanelBridge({
 
     void client
       .readProfileArtifactContent(profileId, handoffTarget.relativePath, {
+        codeSessionId,
         inline: true,
         render: handoffTarget.tool === "write_docx" ? "markdown" : undefined,
       })
@@ -461,7 +464,7 @@ export function ArtifactStreamingPanelBridge({
     return () => {
       cancelled = true;
     };
-  }, [activeId, handoffTarget, profileId, update]);
+  }, [activeId, codeSessionId, handoffTarget, profileId, update]);
 
   useEffect(() => {
     if (!stableContent || activeId !== stableContent.toolCallId) {

@@ -64,10 +64,12 @@ function CycleHint({ keyLabel, label }: { keyLabel: string; label: string }) {
   );
 }
 
-type EffortOption = { label: string; value: ThinkingEffort };
+type EffortOption = { label: string; value: string };
 
 type ModelOption = {
-  /** Null when the model takes no thinking effort, as coding agents do here. */
+  /** A coding agent model's effort from AI providers. Null for a native model. */
+  defaultEffort: string | null;
+  /** Null when the model takes no thinking effort. */
   efforts: EffortOption[] | null;
   label: string;
   model: Pick<
@@ -111,6 +113,7 @@ export function useModelOptions(): {
     const native = nativeGroups.map((group) => ({
       ...group,
       models: group.models.map((model) => ({
+        defaultEffort: null,
         efforts:
           !thinkingOff && resolveModelThinkingSupport(model)
             ? thinkingEffortOptionsFor(model)
@@ -119,17 +122,38 @@ export function useModelOptions(): {
       })),
     }));
 
-    const agents = (isPlatformAdmin ? (codingAgents?.providers ?? []) : [])
-      .map(codingAgentModelGroup)
-      .map((group) => ({
-        ...group,
-        models: group.models.map((model) => ({ efforts: null, model })),
-      }));
+    const agents = (isPlatformAdmin ? (codingAgents?.providers ?? []) : []).map(
+      (provider) => {
+        const group = codingAgentModelGroup(provider);
+
+        return {
+          ...group,
+          models: group.models.map((model) => {
+            const efforts =
+              provider.models.find((entry) => entry.id === model.id)?.efforts ??
+              [];
+
+            return {
+              defaultEffort: provider.modelEfforts[model.id] ?? null,
+              efforts:
+                efforts.length > 0
+                  ? efforts.map((entry) => ({
+                      label: entry.name,
+                      value: entry.id,
+                    }))
+                  : null,
+              model,
+            };
+          }),
+        };
+      }
+    );
 
     const groups = [...native, ...agents];
 
     const options = groups.flatMap((group) =>
-      group.models.map(({ efforts, model }) => ({
+      group.models.map(({ defaultEffort, efforts, model }) => ({
+        defaultEffort,
         efforts,
         label:
           groups.length > 1
@@ -176,9 +200,9 @@ export function ModelPicker({
   options,
   value,
 }: {
-  effort: ThinkingEffort | null;
+  effort: string | null;
   onChange: (value: string) => void;
-  onEffortChange: (effort: ThinkingEffort) => void;
+  onEffortChange: (effort: string) => void;
   options: ModelOption[];
   value: string | null;
 }) {

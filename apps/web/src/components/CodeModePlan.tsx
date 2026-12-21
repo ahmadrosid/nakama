@@ -168,6 +168,87 @@ function CodePlanFooter({
   );
 }
 
+/**
+ * Preview or source mode of the plan panel. A new edit request opens the
+ * editor and focuses it; so does a later switch to source after `onEdit`.
+ */
+function usePlanEditorMode(
+  editRequest: { focusEditor: true } | undefined,
+  startInSource: boolean
+) {
+  const [mode, setMode] = useState<ArtifactPreviewMode>(
+    startInSource ? "source" : "preview"
+  );
+
+  const editorRef = useRef<HTMLTextAreaElement>(null);
+  const focusEditorRef = useRef(Boolean(editRequest));
+  const [seenRequest, setSeenRequest] = useState(editRequest);
+
+  if (editRequest !== seenRequest) {
+    setSeenRequest(editRequest);
+
+    if (editRequest?.focusEditor) {
+      setMode("source");
+    }
+  }
+
+  useEffect(() => {
+    if (editRequest?.focusEditor) {
+      editorRef.current?.focus();
+    }
+  }, [editRequest]);
+
+  useEffect(() => {
+    if (mode === "source" && focusEditorRef.current) {
+      focusEditorRef.current = false;
+      editorRef.current?.focus();
+    }
+  }, [mode]);
+
+  return { editorRef, focusEditorRef, mode, setMode };
+}
+
+function PlanAnswers({ answers }: { answers: PlanActions["answers"] }) {
+  if (!answers?.length) {
+    return null;
+  }
+
+  return (
+    <section className="mt-5 border-border border-t pt-4">
+      <h3 className="mb-2 font-medium text-sm">Your answers</h3>
+      <dl className="space-y-2 text-sm">
+        {answers.map(({ answer, prompt, questionId }) => (
+          <div key={questionId}>
+            <dt className="text-muted-foreground">{prompt}</dt>
+            <dd className="whitespace-pre-wrap">{answer}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+function ReviewSavedPlan({
+  onReview,
+  review,
+}: Pick<PlanActions, "onReview" | "review">) {
+  if (!(onReview && review?.mode === "plan" && !review.ready)) {
+    return null;
+  }
+
+  return (
+    <div className="border-border border-t px-5 py-3">
+      <Button
+        onClick={() => onReview(review.revision)}
+        size="sm"
+        variant="outline"
+      >
+        Review saved plan
+      </Button>
+    </div>
+  );
+}
+
 /** The plan.md editor in the side panel of a Code chat. */
 function CodePlanPanel({
   answers,
@@ -184,28 +265,12 @@ function CodePlanPanel({
   const edit = savedDraft === undefined ? localDraft : savedDraft;
   const setEdit = onDraftChange ?? setLocalDraft;
 
-  const [mode, setMode] = useState<ArtifactPreviewMode>(
-    editRequest || edit || !review ? "source" : "preview"
+  const { editorRef, focusEditorRef, mode, setMode } = usePlanEditorMode(
+    editRequest,
+    Boolean(editRequest || edit || !review)
   );
 
   const { hide } = useChatAttachmentPanel();
-  const editorRef = useRef<HTMLTextAreaElement>(null);
-  const focusEditorRef = useRef(Boolean(editRequest));
-
-  useEffect(() => {
-    if (editRequest?.focusEditor) {
-      focusEditorRef.current = true;
-      setMode("source");
-      editorRef.current?.focus();
-    }
-  }, [editRequest]);
-
-  useEffect(() => {
-    if (mode === "source" && focusEditorRef.current) {
-      focusEditorRef.current = false;
-      editorRef.current?.focus();
-    }
-  }, [mode]);
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -274,19 +339,7 @@ function CodePlanPanel({
               {draft}
             </MessageResponse>
           </Suspense>
-          {answers?.length ? (
-            <section className="mt-5 border-border border-t pt-4">
-              <h3 className="mb-2 font-medium text-sm">Your answers</h3>
-              <dl className="space-y-2 text-sm">
-                {answers.map(({ answer, prompt }, index) => (
-                  <div key={`${index}-${prompt}`}>
-                    <dt className="text-muted-foreground">{prompt}</dt>
-                    <dd className="whitespace-pre-wrap">{answer}</dd>
-                  </div>
-                ))}
-              </dl>
-            </section>
-          ) : null}
+          <PlanAnswers answers={answers} />
         </div>
       )}
 
@@ -304,17 +357,7 @@ function CodePlanPanel({
         />
       ) : (
         <>
-          {onReview && review?.mode === "plan" && !review.ready ? (
-            <div className="border-border border-t px-5 py-3">
-              <Button
-                onClick={() => onReview(review.revision)}
-                size="sm"
-                variant="outline"
-              >
-                Review saved plan
-              </Button>
-            </div>
-          ) : null}
+          <ReviewSavedPlan onReview={onReview} review={review} />
           <PlanReviewActions
             approvalBlocked={replaced || saving}
             onApprove={onApprove}
