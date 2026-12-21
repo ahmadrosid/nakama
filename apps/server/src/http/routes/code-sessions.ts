@@ -28,8 +28,8 @@ import {
 } from "../org-guards";
 import { errorResponse, json, readJson } from "../shared";
 import type { HonoApp } from "../types";
+import { findSavedCodeProject } from "./code-projects";
 import { readCodingAgentPlan } from "./coding-agent-plans";
-import { findSavedCodeProject } from "./github-repositories";
 
 const execFileAsync = promisify(execFile);
 
@@ -44,6 +44,8 @@ const createCodeSessionSchema = z
     codingAgent: z
       .object({
         agent: z.enum(CODING_AGENT_IDS),
+        /** One of the model's efforts. Omitted: the effort set in AI providers. */
+        effort: z.string().trim().min(1).optional(),
         modelId: z.string().trim().min(1),
       })
       .optional(),
@@ -55,9 +57,9 @@ const createCodeSessionSchema = z
   .refine((body) => !(body.codingAgent && body.model), {
     message: "Pick a model or a coding agent, not both.",
   })
-  // A coding agent sets its own effort.
+  // A coding agent takes its effort in `codingAgent.effort`.
   .refine((body) => !(body.codingAgent && body.thinkingEffort), {
-    message: "A coding agent chat takes no thinking effort.",
+    message: "Send a coding agent's effort in codingAgent.effort.",
   });
 
 // The service clamps the size; out-of-range numbers are not an error.

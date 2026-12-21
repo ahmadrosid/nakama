@@ -495,7 +495,7 @@ export type { SubAgentRunInput, SubAgentRunResult };
 
 export interface CreateSessionOptions {
   /** A Code chat runs on this coding agent and model, not on a Nakama model. */
-  codingAgent?: { agent: CodingAgentId; modelId: string };
+  codingAgent?: { agent: CodingAgentId; effort?: string; modelId: string };
   codingWorkspaceRoot?: string;
   cognito?: boolean;
   excludeSuperNakama?: boolean;
@@ -9194,7 +9194,14 @@ async function codingAgentForNewChat(
     );
   }
 
-  const effort = provider.modelEfforts[model.id];
+  if (
+    choice.effort &&
+    !model.efforts.some((entry) => entry.id === choice.effort)
+  ) {
+    throw new NakamaApiError(`${model.name} does not offer this effort.`, 400);
+  }
+
+  const effort = choice.effort ?? provider.modelEfforts[model.id];
 
   return {
     agent: choice.agent,

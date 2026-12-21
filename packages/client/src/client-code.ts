@@ -151,6 +151,13 @@ export class CodeClient extends NakamaClientCore {
     });
   }
 
+  /** Makes a new empty git folder in ~/code and adds it as a project. */
+  async createScratchCodeProject(): Promise<CodeProjectResponse> {
+    return this.request<CodeProjectResponse>("/v1/code/projects/scratch", {
+      method: "POST",
+    });
+  }
+
   async removeCodeProject(absolutePath: string): Promise<void> {
     return this.request<void>(
       `/v1/code/projects?path=${encodeURIComponent(absolutePath)}`,
@@ -173,7 +180,7 @@ export class CodeClient extends NakamaClientCore {
     projectPath: string,
     model?: string,
     /** Runs the chat on a coding agent with this model. Not with `model`. */
-    codingAgent?: { agent: CodingAgentId; modelId: string },
+    codingAgent?: { agent: CodingAgentId; effort?: string; modelId: string },
     /** Overrides the install thinking effort. Not with `codingAgent`. */
     thinkingEffort?: ThinkingEffort,
     planMode?: boolean

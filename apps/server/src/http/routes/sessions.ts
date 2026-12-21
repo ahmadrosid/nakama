@@ -47,7 +47,7 @@ import {
   streamTurnSubscribe,
 } from "../shared";
 import type { HonoApp } from "../types";
-import { findSavedCodeProject } from "./github-repositories";
+import { findSavedCodeProject } from "./code-projects";
 import { pushTurnEnded } from "./web-push";
 
 const MAX_SESSION_PAGE_SIZE = 100;

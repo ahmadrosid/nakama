@@ -77,9 +77,11 @@ async function agentScenario(platformAdmin = true) {
   const folder = tempRepo();
   await scenario.addProject(folder);
 
-  const start = (modelId: string) =>
+  const start = (modelId: string, effort?: string) =>
     scenario.call("/v1/code/sessions", "POST", {
-      codingAgent: { agent: "codex", modelId },
+      codingAgent: effort
+        ? { agent: "codex", effort, modelId }
+        : { agent: "codex", modelId },
       projectPath: folder,
     });
 
@@ -154,6 +156,29 @@ describe("Code chats on a coding agent", () => {
 
     // A smart reply starts with "[smart]"; the fast model has no tag.
     expect(reply.startsWith("fake: ")).toBe(true);
+  });
+
+  test("start the agent with the effort picked for the chat", async () => {
+    const { call, start } = await agentScenario();
+    const sessionId = await sessionIdOf(await start("fake-smart", "low"));
+
+    // SAFETY: the route returns AcpSessionSettingsResponse.
+    const { settings } = (await (
+      await call(`/v1/sessions/${sessionId}/acp-settings`)
+    ).json()) as {
+      settings: Array<{ category: string | null; currentValue: string }>;
+    };
+
+    expect(
+      settings.find(({ category }) => category === "thought_level")
+        ?.currentValue
+    ).toBe("low");
+  });
+
+  test("refuse an effort the model does not offer", async () => {
+    const { start } = await agentScenario();
+
+    expect((await start("fake-smart", "max")).status).toBe(400);
   });
 
   test("refuse a model that is not turned on", async () => {

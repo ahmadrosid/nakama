@@ -5,7 +5,10 @@ import {
   type SessionSummary,
   type ThinkingEffort,
 } from "@nakama/core/contract";
-import { clampThinkingEffort } from "@nakama/core/thinking-effort";
+import {
+  clampThinkingEffort,
+  isThinkingEffort,
+} from "@nakama/core/thinking-effort";
 import { Add01Icon, Folder01Icon, GithubIcon } from "hugeicons-react";
 import {
   useEffect,
@@ -427,19 +430,35 @@ export function codingAgentChoice(selection: string | null) {
   return agent && decoded ? { agent, modelId: decoded.modelId } : null;
 }
 
-/** The effort a model runs at: the pick, lowered to what the model takes. */
+/**
+ * The effort a model runs at. A native model takes the pick, else the
+ * profile's, lowered to what it takes. A coding agent takes the pick if it
+ * offers it, else the effort set in AI providers.
+ */
 export function effortFor(
   option:
     | {
-        efforts: readonly unknown[] | null;
+        defaultEffort: string | null;
+        efforts: ReadonlyArray<{ value: string }> | null;
         model: Pick<ProviderModelOption, "id" | "provider">;
       }
     | undefined,
-  effort: ThinkingEffort
-) {
+  picked: string | null,
+  profileEffort: ThinkingEffort
+): string | null {
   if (!option?.efforts) {
     return null;
   }
 
-  return clampThinkingEffort(effort, option.model.id, option.model.provider);
+  if (option.model.provider === "acp") {
+    return picked && option.efforts.some((entry) => entry.value === picked)
+      ? picked
+      : option.defaultEffort;
+  }
+
+  return clampThinkingEffort(
+    isThinkingEffort(picked) ? picked : profileEffort,
+    option.model.id,
+    option.model.provider
+  );
 }
