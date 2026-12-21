@@ -19,6 +19,7 @@ import {
   addStoredProject,
   homeDir,
   PROJECTS_DIR_NAME,
+  REQUEST_BODY_MAX_BYTES,
   shownPath,
   toCodeProject,
 } from "./code-projects";
@@ -36,8 +37,6 @@ const GIT_CLONE_TIMEOUT_MS = 10 * 60_000;
 
 // `git clone` prints progress to stderr; keep enough to log a failure.
 const GIT_MAX_OUTPUT_BYTES = 1024 * 1024;
-
-const REQUEST_BODY_MAX_BYTES = 16 * 1024;
 
 // Only GitHub, in the HTTPS and SSH forms `gh` and github.com hand out.
 // Groups: owner, repository.

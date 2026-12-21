@@ -446,7 +446,7 @@ test("with no project the session starts from scratch in a new folder", async ()
 
   const spies = [
     spyOn(client, "listCodeProjects").mockResolvedValue({ projects: [] }),
-    spyOn(client, "createScratchCodeProject").mockResolvedValue({
+    spyOn(client, "startScratchCodeProject").mockResolvedValue({
       project: scratchProject,
     }),
     spyOn(client, "createCodeSession").mockResolvedValue({

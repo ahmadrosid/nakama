@@ -1,5 +1,4 @@
-import { execFile } from "node:child_process";
-import { mkdir, readFile, realpath, rm, stat } from "node:fs/promises";
+import { mkdir, readFile, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { z } from "@hono/zod-openapi";
@@ -11,7 +10,6 @@ import {
   NakamaApiError,
   writeTextFile,
 } from "@nakama/core";
-import { getToolExecutionEnv } from "../../lib/ensure-process-path";
 import {
   requireActiveOrgIdFromContext,
   requireOrgAdminFromContext,
@@ -19,15 +17,7 @@ import {
 import { json, readJson } from "../shared";
 import type { HonoApp } from "../types";
 
-// `git init` prints little; keep enough to log a failure.
-const GIT_MAX_OUTPUT_BYTES = 1024 * 1024;
-
-const REQUEST_BODY_MAX_BYTES = 16 * 1024;
-
-const GIT_INIT_TIMEOUT_MS = 10_000;
-
-// Scratch folders of one day: scratch-2026-12-21, then -2 and up to this.
-const MAX_SCRATCH_FOLDERS_PER_DAY = 100;
+export const REQUEST_BODY_MAX_BYTES = 16 * 1024;
 
 // The folder the web app names `~/code`.
 export const PROJECTS_DIR_NAME = "code";
@@ -49,70 +39,12 @@ const storedProjectsSchema = z.object({
 
 type StoredProject = z.infer<typeof storedProjectsSchema>["projects"][number];
 
-/** Makes `target` a git repository, so the session's Changes panel works. */
-function gitInit(target: string) {
-  return new Promise<void>((resolve, reject) => {
-    execFile(
-      "git",
-      ["init", "--quiet", "--", target],
-      {
-        env: getToolExecutionEnv(),
-        maxBuffer: GIT_MAX_OUTPUT_BYTES,
-        timeout: GIT_INIT_TIMEOUT_MS,
-        windowsHide: true,
-      },
-      (error, _stdout, stderr) => {
-        if (!error) {
-          resolve();
+/** `scratch-2026-12-21`, in this computer's time zone. */
+function scratchFolderName(date: Date) {
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
 
-          return;
-        }
-
-        // SAFETY: execFile sets `code` to the exit code, or to an errno name.
-        const { code } = error as { code?: number | string };
-
-        if (code === "ENOENT") {
-          reject(new NakamaApiError("Git is not installed.", 502));
-
-          return;
-        }
-
-        console.error("[code-scratch] git init failed", {
-          code,
-          killed: error.killed,
-          stderr: stderr.slice(-500),
-        });
-        reject(new NakamaApiError("Git could not set up the folder.", 502));
-      }
-    );
-  });
-}
-
-/** Claims a new empty folder in `projectsDir`, named for today. */
-async function claimScratchFolder(projectsDir: string) {
-  const day = new Date().toISOString().slice(0, 10);
-
-  for (let index = 1; index <= MAX_SCRATCH_FOLDERS_PER_DAY; index += 1) {
-    const name = index === 1 ? `scratch-${day}` : `scratch-${day}-${index}`;
-    const target = path.join(projectsDir, name);
-
-    try {
-      await mkdir(target);
-
-      return { name, path: target };
-    } catch (error) {
-      if (
-        !(error instanceof Error && "code" in error && error.code === "EEXIST")
-      ) {
-        throw error;
-      }
-    }
-  }
-
-  throw new NakamaApiError(
-    `Code mode makes at most ${MAX_SCRATCH_FOLDERS_PER_DAY} scratch folders a day.`,
-    409
-  );
+  return `scratch-${date.getFullYear()}-${month}-${day}`;
 }
 
 export function homeDir() {
@@ -245,7 +177,7 @@ export async function toCodeProject(
   };
 }
 
-/** The Code mode project list: list, add, remove, and start from scratch. */
+/** The Code mode project list: list, add, remove and start from scratch. */
 export function registerCodeProjectRoutes(app: HonoApp): void {
   // The folders on this computer that Code mode shows, so only the desktop
   // app serves it. A folder that is gone or cannot be read is left out.
@@ -351,8 +283,8 @@ export function registerCodeProjectRoutes(app: HonoApp): void {
     return json<CodeProjectResponse>({ project: await toCodeProject(project) });
   });
 
-  // Makes a new empty git folder in ~/code for a session that starts from
-  // scratch, and adds it as a project. Only the desktop app serves it.
+  // Makes today's scratch folder in ~/code and adds it, so a chat can start
+  // with no project. A second call on the same day adds the same folder.
   app.post("/v1/code/projects/scratch", async (c) => {
     requireOrgAdminFromContext(c);
 
@@ -361,23 +293,34 @@ export function registerCodeProjectRoutes(app: HonoApp): void {
     }
 
     const projectsDir = path.join(homeDir(), PROJECTS_DIR_NAME);
+    const name = scratchFolderName(new Date());
+    const target = path.join(projectsDir, name);
+    const project = { name, path: target };
+    let created = true;
 
     await mkdir(projectsDir, { recursive: true });
 
-    const project = await claimScratchFolder(projectsDir);
-
-    // The folder is ours and still empty, so a failure removes it.
     try {
-      await gitInit(project.path);
-      await addStoredProject(project);
+      await mkdir(target);
     } catch (error) {
-      await rm(project.path, { force: true, recursive: true });
-      throw error;
+      if (
+        !(error instanceof Error && "code" in error && error.code === "EEXIST")
+      ) {
+        throw error;
+      }
+
+      if (!(await stat(target)).isDirectory()) {
+        throw new NakamaApiError(`${shownPath(target)} is a file.`, 409);
+      }
+
+      created = false;
     }
+
+    await addStoredProject(project);
 
     return json<CodeProjectResponse>(
       { project: await toCodeProject(project) },
-      201
+      created ? 201 : 200
     );
   });
 }

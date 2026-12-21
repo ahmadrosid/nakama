@@ -9,7 +9,12 @@ import {
   clampThinkingEffort,
   isThinkingEffort,
 } from "@nakama/core/thinking-effort";
-import { Add01Icon, Folder01Icon, GithubIcon } from "hugeicons-react";
+import {
+  Add01Icon,
+  Folder01Icon,
+  GithubIcon,
+  PencilEdit02Icon,
+} from "hugeicons-react";
 import {
   useEffect,
   useEffectEvent,
@@ -386,9 +391,10 @@ export function codeSessionTitle(session: SessionSummary) {
   return session.title || session.preview || "New session";
 }
 
-// GitHub clones into ~/code and local folder adds a folder as it is. Create
-// new repository only holds input yet.
+// Scratch makes today's folder in ~/code, GitHub clones into ~/code and local
+// folder adds a folder as it is. Create new repository only holds input yet.
 export const ADD_PROJECT_CHOICES = [
+  { action: "scratch", icon: PencilEdit02Icon, label: "Start from scratch" },
   { action: "new", icon: Add01Icon, label: "Create new repository" },
   { action: "github", icon: GithubIcon, label: "Start from GitHub" },
   { action: "folder", icon: Folder01Icon, label: "Start from local folder" },

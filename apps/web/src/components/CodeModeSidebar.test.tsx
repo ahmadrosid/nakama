@@ -232,12 +232,13 @@ test("clicking a project's name hides and shows its chats", async () => {
   expect(sectionLinks("two")).toEqual(["/chat/p2/t1"]);
 });
 
-test("the open chat shows its title and no branch", async () => {
+test("the open chat shows no branch, even when the chat header loaded one", async () => {
   const { container, queryClient } = await renderAt("/chat/p1/s2");
 
   const open = () => container.querySelector('a[aria-current="page"]');
 
   await waitFor(() => open());
+  expect(open()?.textContent).toBe("s2");
 
   await act(async () => {
     queryClient.setQueryData(queryKeys.codeSessionChanges("s2"), {
@@ -247,7 +248,7 @@ test("the open chat shows its title and no branch", async () => {
       removed: 0,
     });
   });
-
+  await act(() => Bun.sleep(20));
   expect(open()?.textContent).toBe("s2");
 });
 

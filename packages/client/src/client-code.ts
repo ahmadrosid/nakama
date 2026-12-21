@@ -151,8 +151,8 @@ export class CodeClient extends NakamaClientCore {
     });
   }
 
-  /** Makes a new empty git folder in ~/code and adds it as a project. */
-  async createScratchCodeProject(): Promise<CodeProjectResponse> {
+  /** Makes and adds today's `~/code/scratch-YYYY-MM-DD` folder. */
+  async startScratchCodeProject(): Promise<CodeProjectResponse> {
     return this.request<CodeProjectResponse>("/v1/code/projects/scratch", {
       method: "POST",
     });

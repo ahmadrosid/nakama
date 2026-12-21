@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
-  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
@@ -26,12 +26,8 @@ const BASE = "http://localhost:4310";
 
 const saved = {
   desktop: process.env.NAKAMA_DESKTOP,
-  fixPath: process.env.NAKAMA_DISABLE_FIX_PATH,
   home: process.env.HOME,
-  path: process.env.PATH,
 };
-
-let binDir: string;
 
 let homeDir: string;
 
@@ -41,34 +37,6 @@ function restore(key: string, value: string | undefined) {
   } else {
     process.env[key] = value;
   }
-}
-
-function fakeBin(name: string, script: string) {
-  const file = path.join(binDir, name);
-
-  writeFileSync(file, `#!/bin/sh\n${script}\n`);
-  chmodSync(file, 0o755);
-}
-
-async function createScratchProject() {
-  const databaseAdapter = createInMemoryDatabaseAdapter();
-  const { app } = createMinimalHonoApp({ databaseAdapter });
-
-  const session = await setupFreshInstallSession(
-    app,
-    databaseAdapter,
-    "admin@org.com"
-  );
-
-  return app.fetch(
-    new Request(`${BASE}/v1/code/projects/scratch`, {
-      headers: session.headers(
-        { "X-CSRF-Token": session.csrfToken },
-        session.orgId!
-      ),
-      method: "POST",
-    })
-  );
 }
 
 async function listProjects() {
@@ -115,6 +83,35 @@ async function addProject(folder: string) {
       method: "POST",
     })
   );
+}
+
+async function startFromScratch() {
+  const databaseAdapter = createInMemoryDatabaseAdapter();
+  const { app } = createMinimalHonoApp({ databaseAdapter });
+
+  const session = await setupFreshInstallSession(
+    app,
+    databaseAdapter,
+    "admin@org.com"
+  );
+
+  return app.fetch(
+    new Request(`${BASE}/v1/code/projects/scratch`, {
+      headers: session.headers(
+        { "X-CSRF-Token": session.csrfToken },
+        session.orgId!
+      ),
+      method: "POST",
+    })
+  );
+}
+
+function todaysScratchName() {
+  const today = new Date();
+  const month = String(today.getMonth() + 1).padStart(2, "0");
+  const day = String(today.getDate()).padStart(2, "0");
+
+  return `scratch-${today.getFullYear()}-${month}-${day}`;
 }
 
 async function removeProject(folder: string) {
@@ -177,22 +174,15 @@ async function memberRequest(
 
 beforeEach(() => {
   rmSync(path.join(getUserConfigDir(), "code-projects.json"), { force: true });
-  binDir = mkdtempSync(path.join(tmpdir(), "nakama-fake-git-"));
   // Real path, as the route resolves a picked folder: macOS tmp is a symlink.
   homeDir = realpathSync(mkdtempSync(path.join(tmpdir(), "nakama-fake-home-")));
   process.env.HOME = homeDir;
   process.env.NAKAMA_DESKTOP = "1";
-  // Keep the real `gh` on this machine out of the lookup.
-  process.env.NAKAMA_DISABLE_FIX_PATH = "1";
-  process.env.PATH = binDir;
 });
 
 afterEach(() => {
   restore("NAKAMA_DESKTOP", saved.desktop);
-  restore("NAKAMA_DISABLE_FIX_PATH", saved.fixPath);
   restore("HOME", saved.home);
-  restore("PATH", saved.path);
-  rmSync(binDir, { force: true, recursive: true });
   rmSync(homeDir, { force: true, recursive: true });
 });
 
@@ -343,60 +333,44 @@ describe("code project removal", () => {
 });
 
 describe("scratch project route", () => {
-  const day = new Date().toISOString().slice(0, 10);
+  test("makes today's scratch folder in ~/code once", async () => {
+    const name = todaysScratchName();
 
-  // The fake git is a shell script, which Windows cannot run.
-  test.skipIf(process.platform === "win32")(
-    "makes a new git folder in ~/code and adds it",
-    async () => {
-      // `git init --quiet -- <target>`.
-      fakeBin(
-        "git",
-        '/bin/mkdir "$4/.git"; echo "ref: refs/heads/main" > "$4/.git/HEAD"'
-      );
+    const project = {
+      absolutePath: path.join(homeDir, "code", name),
+      branch: null,
+      name,
+      path: `~/code/${name}`,
+    };
 
-      const first = await createScratchProject();
-      const second = await createScratchProject();
+    const first = await startFromScratch();
 
-      const project = (name: string) => ({
-        absolutePath: path.join(homeDir, "code", name),
-        branch: "main",
-        name,
-        path: `~/code/${name}`,
-      });
+    expect(first.status).toBe(201);
+    expect(await first.json()).toEqual({ project });
+    expect(existsSync(project.absolutePath)).toBe(true);
 
-      expect(first.status).toBe(201);
-      expect(await first.json()).toEqual({
-        project: project(`scratch-${day}`),
-      });
-      expect(second.status).toBe(201);
-      expect(await second.json()).toEqual({
-        project: project(`scratch-${day}-2`),
-      });
-      expect(await listProjects()).toEqual({
-        projects: [project(`scratch-${day}`), project(`scratch-${day}-2`)],
-      });
-    }
-  );
+    writeFileSync(path.join(project.absolutePath, "notes.txt"), "keep");
 
-  test.skipIf(process.platform === "win32")(
-    "removes the folder when git fails",
-    async () => {
-      fakeBin("git", "exit 1");
+    const again = await startFromScratch();
 
-      const response = await createScratchProject();
+    expect(again.status).toBe(200);
+    expect(await listProjects()).toEqual({ projects: [project] });
+    expect(
+      readFileSync(path.join(project.absolutePath, "notes.txt"), "utf8")
+    ).toBe("keep");
+  });
 
-      expect(response.status).toBe(502);
-      expect(existsSync(path.join(homeDir, "code", `scratch-${day}`))).toBe(
-        false
-      );
-      expect(await listProjects()).toEqual({ projects: [] });
-    }
-  );
+  test("refuses when a file holds the scratch name", async () => {
+    mkdirSync(path.join(homeDir, "code"));
+    writeFileSync(path.join(homeDir, "code", todaysScratchName()), "");
+
+    const response = await startFromScratch();
+
+    expect(response.status).toBe(409);
+    expect(await listProjects()).toEqual({ projects: [] });
+  });
 
   test("refuses a member who is not an admin", async () => {
-    fakeBin("git", "exit 0");
-
     const response = await memberRequest("/v1/code/projects/scratch", {
       method: "POST",
     });
@@ -407,9 +381,8 @@ describe("scratch project route", () => {
 
   test("is not served outside the desktop app", async () => {
     delete process.env.NAKAMA_DESKTOP;
-    fakeBin("git", "exit 0");
 
-    const response = await createScratchProject();
+    const response = await startFromScratch();
 
     expect(response.status).toBe(404);
     expect(existsSync(path.join(homeDir, "code"))).toBe(false);

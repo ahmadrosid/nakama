@@ -105,7 +105,7 @@ export function CodeModeNewSession() {
       let projectPath = pickedPath;
 
       if (projectPath === null) {
-        const { project } = await client.createScratchCodeProject();
+        const { project } = await client.startScratchCodeProject();
 
         // The new folder is the project from now on, as an added one is.
         selectCodeProject(project.path);
