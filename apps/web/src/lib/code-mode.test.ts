@@ -1,12 +1,14 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import {
   isCycleShortcut,
   markProviderSetupSeen,
   needsProviderSetup,
   useAppMode,
   useModeShortcut,
+  useSettingsShortcut,
 } from "./code-mode";
 
 const store = new Map<string, string>();
@@ -126,4 +128,76 @@ test("the cycle shortcut does not reach the page while a dialog is open", () => 
   } finally {
     dialog.remove();
   }
+});
+
+test("Cmd+, (Ctrl+, here) opens Settings, and again goes back to the page before it", async () => {
+  const seen: string[] = [];
+
+  function Probe() {
+    useSettingsShortcut();
+    const location = useLocation();
+    seen.push(`${location.pathname}${location.search}`);
+
+    return null;
+  }
+
+  const root = createRoot(document.createElement("div"));
+
+  await act(() =>
+    root.render(
+      createElement(
+        MemoryRouter,
+        { initialEntries: ["/pull-requests?state=open"] },
+        createElement(Probe)
+      )
+    )
+  );
+
+  const press = () =>
+    act(() => {
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", { ctrlKey: true, key: "," })
+      );
+    });
+
+  await press();
+  expect(seen.at(-1)).toBe("/settings");
+
+  await press();
+  expect(seen.at(-1)).toBe("/pull-requests?state=open");
+
+  await act(() => root.unmount());
+});
+
+test("Cmd+, from a Settings page with nothing before it goes to chat", async () => {
+  const seen: string[] = [];
+
+  function Probe() {
+    useSettingsShortcut();
+    seen.push(useLocation().pathname);
+
+    return null;
+  }
+
+  const root = createRoot(document.createElement("div"));
+
+  await act(() =>
+    root.render(
+      createElement(
+        MemoryRouter,
+        { initialEntries: ["/settings/usage"] },
+        createElement(Probe)
+      )
+    )
+  );
+
+  await act(() => {
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { ctrlKey: true, key: "," })
+    );
+  });
+
+  expect(seen.at(-1)).toBe("/chat");
+
+  await act(() => root.unmount());
 });
