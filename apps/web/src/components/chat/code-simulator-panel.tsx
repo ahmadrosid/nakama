@@ -13,7 +13,6 @@ import {
   Home01Icon,
   MoreHorizontalIcon,
   SmartPhone01Icon,
-  Tick02Icon,
 } from "hugeicons-react";
 import {
   type PointerEvent,
@@ -23,6 +22,12 @@ import {
   useRef,
   useState,
 } from "react";
+import {
+  type SimulatorDevice,
+  SimulatorDeviceItems,
+  SimulatorEmptyState,
+  type SimulatorPicker,
+} from "@/components/chat/code-simulator-empty";
 import { useChatAttachmentPanel } from "@/context/use-chat-attachment-panel";
 import { client } from "@/lib/client";
 import { isCodeModeAvailable, useAppMode } from "@/lib/code-mode";
@@ -40,8 +45,6 @@ const EDITING_KEYS = new Set([
   "ArrowDown",
 ]);
 
-type Device = { id: string; name: string; runtime: string; state: string };
-
 /** H.264 bytes since the last pull. `reset`: wait for the next key frame. */
 type Frame = {
   bytes: Uint8Array<ArrayBuffer>;
@@ -57,7 +60,7 @@ type Input = {
 
 type Commands = {
   challenge: [undefined, string];
-  devices: [undefined, { devices: Device[]; selected: string | null }];
+  devices: [undefined, { devices: SimulatorDevice[]; selected: string | null }];
   connect: [string, boolean];
   disconnect: [undefined, boolean];
   hide: [undefined, boolean];
@@ -81,6 +84,16 @@ function draw(target: HTMLCanvasElement | null, video: VideoFrame) {
   }
 
   video.close();
+}
+
+/** Keeps the old size object when nothing changed, so React skips a render. */
+function sameSize(
+  old: { width: number; height: number } | undefined,
+  next: { width: number; height: number }
+) {
+  return old?.width === next.width && old.height === next.height
+    ? old
+    : { height: next.height, width: next.width };
 }
 
 export type CodeSimulatorCommand = <Action extends keyof Commands>(
@@ -153,7 +166,7 @@ function CodeSimulatorPanel({
   command: CodeSimulatorCommand;
   sessionId: string;
 }) {
-  const [inventory, setInventory] = useState<Device[]>([]);
+  const [inventory, setInventory] = useState<SimulatorDevice[]>([]);
   const [selected, setSelected] = useState("");
   const [status, setStatus] = useState("Checking Xcode");
   const [connected, setConnected] = useState(false);
@@ -326,11 +339,7 @@ function CodeSimulatorPanel({
       if (next) {
         lastFrame.current = Date.now();
         player.push(next.bytes, next.reset);
-        setFrame((old) =>
-          old?.width === next.width && old.height === next.height
-            ? old
-            : { height: next.height, width: next.width }
-        );
+        setFrame((old) => sameSize(old, next));
       } else if (Date.now() - lastFrame.current > 10_000) {
         setStatus("Simulator connection lost");
         setConnected(false);
@@ -416,12 +425,13 @@ function CodeSimulatorPanel({
     }
   }
 
+  const picker = { connected, connecting, inventory, selected };
+  const onPick = (id: string) => void connect(id);
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <SimulatorToolbar
-        connected={connected}
-        connecting={connecting}
-        inventory={inventory}
+        {...picker}
         onCopy={() =>
           void navigator.clipboard
             .writeText(selected)
@@ -429,20 +439,22 @@ function CodeSimulatorPanel({
         }
         onDisconnect={() => void disconnect()}
         onHome={() => void sendInput({ action: "home" })}
-        onPick={(id) => void connect(id)}
+        onPick={onPick}
         onRefresh={() => void refresh()}
-        selected={selected}
         status={status}
       />
-      <SimulatorScreen
-        canvas={canvas}
-        frame={frame}
-        onInput={(value) => void sendInput(value)}
-        onReset={() => {
-          inputQueue.current = [];
-        }}
-        status={status}
-      />
+      {frame ? (
+        <SimulatorScreen
+          canvas={canvas}
+          frame={frame}
+          onInput={(value) => void sendInput(value)}
+          onReset={() => {
+            inputQueue.current = [];
+          }}
+        />
+      ) : (
+        <SimulatorEmptyState {...picker} onPick={onPick} status={status} />
+      )}
     </div>
   );
 }
@@ -459,16 +471,11 @@ function SimulatorToolbar({
   onRefresh,
   selected,
   status,
-}: {
-  connected: boolean;
-  connecting: boolean;
-  inventory: Device[];
+}: SimulatorPicker & {
   onCopy: () => void;
   onDisconnect: () => void;
   onHome: () => void;
-  onPick: (id: string) => void;
   onRefresh: () => void;
-  selected: string;
   status: string;
 }) {
   const device = inventory.find((item) => item.id === selected);
@@ -508,21 +515,11 @@ function SimulatorToolbar({
           }
         />
         <DropdownMenuContent align="start" className="min-w-64">
-          {inventory.map((item) => (
-            <DropdownMenuItem key={item.id} onClick={() => onPick(item.id)}>
-              <span className="flex-1 truncate">{item.name}</span>
-              <span className="text-muted-foreground text-xs">
-                {item.runtime}
-              </span>
-              <Tick02Icon
-                aria-hidden
-                className={cn(
-                  "size-4",
-                  item.id === selected ? "opacity-100" : "opacity-0"
-                )}
-              />
-            </DropdownMenuItem>
-          ))}
+          <SimulatorDeviceItems
+            inventory={inventory}
+            onPick={onPick}
+            selected={selected}
+          />
         </DropdownMenuContent>
       </DropdownMenu>
       <span className="sr-only" role="status">
@@ -580,13 +577,11 @@ function SimulatorScreen({
   frame,
   onInput,
   onReset,
-  status,
 }: {
   canvas: RefObject<HTMLCanvasElement | null>;
-  frame?: { width: number; height: number };
+  frame: { width: number; height: number };
   onInput: (value: Input) => void;
   onReset: () => void;
-  status: string;
 }) {
   const pointer = useRef<{ point: number[]; frame: string }>(null);
   const lastScroll = useRef(0);
@@ -616,121 +611,115 @@ function SimulatorScreen({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-hidden p-6">
-      {frame ? (
-        <>
-          <button
-            aria-label="Simulator viewport"
-            className="relative min-h-0 w-full flex-1 touch-none select-none rounded-[3rem] outline-none focus-visible:ring-2"
-            onBlur={() => {
-              pointer.current = null;
-              onReset();
-            }}
-            onKeyDown={(event) => {
-              if (
-                event.metaKey ||
-                event.ctrlKey ||
-                event.altKey ||
-                event.nativeEvent.isComposing
-              ) {
-                return;
-              }
+      <button
+        aria-label="Simulator viewport"
+        className="relative min-h-0 w-full flex-1 touch-none select-none rounded-[3rem] outline-none focus-visible:ring-2"
+        onBlur={() => {
+          pointer.current = null;
+          onReset();
+        }}
+        onKeyDown={(event) => {
+          if (
+            event.metaKey ||
+            event.ctrlKey ||
+            event.altKey ||
+            event.nativeEvent.isComposing
+          ) {
+            return;
+          }
 
-              const key = event.key;
+          const key = event.key;
 
-              if (!(EDITING_KEYS.has(key) || key.length === 1)) {
-                return;
-              }
+          if (!(EDITING_KEYS.has(key) || key.length === 1)) {
+            return;
+          }
 
-              event.preventDefault();
-              event.stopPropagation();
-              onInput({
-                action: EDITING_KEYS.has(key) ? "key" : "text",
-                payload: key,
-              });
-            }}
-            onPointerCancel={() => {
-              pointer.current = null;
-            }}
-            onPointerDown={(event) => {
-              if (
-                event.button !== 0 ||
-                frame.width > frame.height ||
-                isLandscape()
-              ) {
-                return;
-              }
+          event.preventDefault();
+          event.stopPropagation();
+          onInput({
+            action: EDITING_KEYS.has(key) ? "key" : "text",
+            payload: key,
+          });
+        }}
+        onPointerCancel={() => {
+          pointer.current = null;
+        }}
+        onPointerDown={(event) => {
+          if (
+            event.button !== 0 ||
+            frame.width > frame.height ||
+            isLandscape()
+          ) {
+            return;
+          }
 
-              const start = point(event);
+          const start = point(event);
 
-              if (!start) {
-                return;
-              }
+          if (!start) {
+            return;
+          }
 
-              event.currentTarget.focus();
-              event.currentTarget.setPointerCapture(event.pointerId);
-              pointer.current = {
-                frame: `${frame.width}x${frame.height}`,
-                point: start,
-              };
-            }}
-            onPointerUp={(event) => {
-              const start = pointer.current;
-              pointer.current = null;
-              const end = point(event);
+          event.currentTarget.focus();
+          event.currentTarget.setPointerCapture(event.pointerId);
+          pointer.current = {
+            frame: `${frame.width}x${frame.height}`,
+            point: start,
+          };
+        }}
+        onPointerUp={(event) => {
+          const start = pointer.current;
+          pointer.current = null;
+          const end = point(event);
 
-              if (
-                !(start && end) ||
-                start.frame !== `${frame.width}x${frame.height}` ||
-                isLandscape()
-              ) {
-                return;
-              }
+          if (
+            !(start && end) ||
+            start.frame !== `${frame.width}x${frame.height}` ||
+            isLandscape()
+          ) {
+            return;
+          }
 
-              const swipe =
-                Math.hypot(start.point[0] - end[0], start.point[1] - end[1]) >
-                0.025;
+          const swipe =
+            Math.hypot(start.point[0] - end[0], start.point[1] - end[1]) >
+            0.025;
 
-              onInput({
-                action: swipe ? "swipe" : "tap",
-                payload: swipe ? [...start.point, ...end] : end,
-              });
-            }}
-            onWheel={(event) => {
-              const view = event.currentTarget;
+          onInput({
+            action: swipe ? "swipe" : "tap",
+            payload: swipe ? [...start.point, ...end] : end,
+          });
+        }}
+        onWheel={(event) => {
+          const view = event.currentTarget;
 
-              if (
-                view !== document.activeElement ||
-                isLandscape() ||
-                event.deltaY === 0 ||
-                Date.now() - lastScroll.current < 300
-              ) {
-                return;
-              }
+          if (
+            view !== document.activeElement ||
+            isLandscape() ||
+            event.deltaY === 0 ||
+            Date.now() - lastScroll.current < 300
+          ) {
+            return;
+          }
 
-              lastScroll.current = Date.now();
-              const down = event.deltaY > 0;
+          lastScroll.current = Date.now();
+          const down = event.deltaY > 0;
 
-              onInput({
-                action: "swipe",
-                payload: [0.5, down ? 0.7 : 0.3, 0.5, down ? 0.3 : 0.7],
-              });
-            }}
-            type="button"
-          >
-            <canvas
-              aria-label="Live iPhone simulator"
-              className="absolute inset-0 m-auto box-border max-h-full max-w-full rounded-[3rem] border-[10px] border-neutral-900 bg-black shadow-lg"
-              ref={screen}
-              role="img"
-            />
-          </button>
-          <p className="text-muted-foreground text-xs tabular-nums">
-            {frame.width} × {frame.height} · Fit
-          </p>
-        </>
-      ) : (
-        <p className="text-muted-foreground text-sm">{status}</p>
-      )}
+          onInput({
+            action: "swipe",
+            payload: [0.5, down ? 0.7 : 0.3, 0.5, down ? 0.3 : 0.7],
+          });
+        }}
+        type="button"
+      >
+        <canvas
+          aria-label="Live iPhone simulator"
+          className="absolute inset-0 m-auto box-border max-h-full max-w-full rounded-[3rem] border-[10px] border-neutral-900 bg-black shadow-lg"
+          ref={screen}
+          role="img"
+        />
+      </button>
+      <p className="text-muted-foreground text-xs tabular-nums">
+        {frame.width} × {frame.height} · Fit
+      </p>
     </div>
   );
 }
