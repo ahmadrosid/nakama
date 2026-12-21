@@ -5477,7 +5477,7 @@ async function run(input, context) {
         if (!isJsonString(remoteId)) {
           continue;
         }
-        const row = db.query(kind === "memory" ? "SELECT * FROM receipts WHERE profile_id = ? AND kind = ? AND upstream_id = ? AND state IN ('ready','pending')" : "SELECT * FROM receipts WHERE profile_id = ? AND kind = ? AND custom_id = ? AND state IN ('ready','pending')").get(profileId, kind, remoteId);
+        const row = db.query("SELECT * FROM receipts WHERE profile_id = ? AND kind = ? AND (upstream_id = ? OR (kind = 'knowledge' AND custom_id = ?)) AND state IN ('ready','pending')").get(profileId, kind, remoteId, remoteId);
         if (!row) {
           continue;
         }

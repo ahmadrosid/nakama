@@ -56,6 +56,7 @@ async function setup() {
 
   let unavailable = false;
   let pending = false;
+  let searchReturnsId = false;
   let loseWriteResponse = false;
   let malformedResponse: "GET" | "POST" | undefined;
   let writes = 0;
@@ -109,7 +110,7 @@ async function setup() {
           return [
             {
               chunks: [{ content: doc.content }],
-              documentId: doc.customId,
+              documentId: searchReturnsId ? doc.id : doc.customId,
               metadata: doc.metadata,
             },
           ];
@@ -175,6 +176,9 @@ async function setup() {
     },
     setPending: (value: boolean) => {
       pending = value;
+    },
+    setSearchReturnsId: (value: boolean) => {
+      searchReturnsId = value;
     },
     setSearchQuery: (filter: (query: string) => boolean) => {
       searchQuery = filter;
@@ -402,6 +406,17 @@ test("search rejects incomplete indexing and excludes removed documents", async 
     await h.service.search("org", "knowledge:agent", [], "vacation", 10)
   ).toEqual([]);
   expect(h.documents.size).toBe(0);
+});
+
+test("search accepts hits that name the document id", async () => {
+  const h = await setup();
+  await h.enable("org");
+  h.setSearchReturnsId(true);
+  const entries = [{ content: "holiday policy", id: "one" }];
+
+  expect(
+    await h.service.search("org", "knowledge:agent", entries, "vacation", 10)
+  ).toEqual([{ id: "one", text: "holiday policy" }]);
 });
 
 test("uncertain writes recover without creating duplicate documents", async () => {

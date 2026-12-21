@@ -297,6 +297,7 @@ test("failed document removal excludes search immediately and retries safely", a
   let meta: JsonRecord = {};
   let customId = "";
   let failDelete = true;
+  let searchReturnsId = false;
   reply = (path, body) => {
     if (path === "/v3/documents") {
       meta = asJsonRecord(body.metadata);
@@ -310,8 +311,8 @@ test("failed document removal excludes search immediately and retries safely", a
         results: [
           {
             chunks: [{ content: "Guide excerpt", isRelevant: true }],
-            // Supermemory returns the customId here, not the document id.
-            documentId: customId,
+            // The pinned server returns the customId; others may return the id.
+            documentId: searchReturnsId ? "doc-1" : customId,
             metadata: meta,
           },
         ],
@@ -358,6 +359,10 @@ test("failed document removal excludes search immediately and retries safely", a
   expect(
     await invoke("get_document", { agentId: "alice", id: savedId })
   ).toMatchObject({ content: "Full document content", state: "ready" });
+  expect(
+    await invoke("search_knowledge", { agentId: "alice", query: "guide" })
+  ).toMatchObject({ items: [{ excerpt: "Guide excerpt", id: savedId }] });
+  searchReturnsId = true;
   expect(
     await invoke("search_knowledge", { agentId: "alice", query: "guide" })
   ).toMatchObject({ items: [{ excerpt: "Guide excerpt", id: savedId }] });

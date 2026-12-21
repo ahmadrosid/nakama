@@ -387,9 +387,12 @@ export class MemoryBackendService {
           throw new Error("Invalid Supermemory search response");
         }
 
-        // Search hits carry the customId as documentId, not the document id.
+        // The pinned server puts the customId in documentId; others may use the id.
         const owned = new Map(
-          searched.map(([id, doc]) => [doc.customId, { doc, id }])
+          searched.flatMap(([id, doc]) => [
+            [doc.customId, { doc, id }],
+            [doc.id, { doc, id }],
+          ])
         );
 
         const matches: { id: string; text: string }[] = [];

@@ -667,14 +667,12 @@ export async function run(input: Input, context: Context): Promise<JsonValue> {
           continue;
         }
 
-        // Document hits carry the customId as documentId, not the document id.
+        // The pinned server puts the customId in documentId; others may use the id.
         const row = db
-          .query<Receipt, [string, string, string]>(
-            kind === "memory"
-              ? "SELECT * FROM receipts WHERE profile_id = ? AND kind = ? AND upstream_id = ? AND state IN ('ready','pending')"
-              : "SELECT * FROM receipts WHERE profile_id = ? AND kind = ? AND custom_id = ? AND state IN ('ready','pending')"
+          .query<Receipt, [string, string, string, string]>(
+            "SELECT * FROM receipts WHERE profile_id = ? AND kind = ? AND (upstream_id = ? OR (kind = 'knowledge' AND custom_id = ?)) AND state IN ('ready','pending')"
           )
-          .get(profileId, kind, remoteId);
+          .get(profileId, kind, remoteId, remoteId);
 
         if (!row) {
           continue;
