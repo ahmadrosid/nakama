@@ -1591,16 +1591,24 @@ export class PluginService {
         throw new PluginHostError("stale_revision");
       }
 
-      if (install.lifecycleState !== "enabled") {
+      // A disable that failed half way stays `disabling` with its error; a
+      // retry runs the cleanup again from the start.
+      const retry =
+        install.lifecycleState === "disabling" &&
+        parsePending(install.pendingOperation)?.kind === "disable";
+
+      if (install.lifecycleState !== "enabled" && !retry) {
         throw new PluginHostError("invalid_state");
       }
 
-      const pending = serializePending({
-        kind: "disable",
-        operationId: randomUUID(),
-        targetGeneration: install.databaseGeneration,
-        targetVersion: install.selectedVersion,
-      });
+      const pending = retry
+        ? install.pendingOperation
+        : serializePending({
+            kind: "disable",
+            operationId: randomUUID(),
+            targetGeneration: install.databaseGeneration,
+            targetVersion: install.selectedVersion,
+          });
 
       const disabling = await this.writeOrgPluginState({
         databaseGeneration: install.databaseGeneration,
@@ -1613,13 +1621,32 @@ export class PluginService {
         selectedVersion: install.selectedVersion,
       });
 
-      await this.closePluginAdmission(orgId, pluginId);
-      await this.options.workerManager?.unregisterPluginWorkers(
-        orgId,
-        pluginId
-      );
+      try {
+        await this.closePluginAdmission(orgId, pluginId);
+        await this.options.workerManager?.unregisterPluginWorkers(
+          orgId,
+          pluginId
+        );
 
-      await this.syncProfileSkills?.(orgId);
+        await this.syncProfileSkills?.(orgId);
+      } catch (error) {
+        // Keep admission closed and the row `disabling`, with the error, so
+        // the admin can see it and turn the plugin off again.
+        await this.writeOrgPluginState({
+          databaseGeneration: install.databaseGeneration,
+          expectedRevision: disabling.revision,
+          lastLifecycleError: lifecycleErrorMessage(
+            error instanceof Error ? error : String(error)
+          ),
+          lifecycleState: "disabling",
+          orgId,
+          pendingOperation: pending,
+          pluginId,
+          selectedVersion: install.selectedVersion,
+        });
+
+        throw error;
+      }
 
       return this.writeOrgPluginState({
         databaseGeneration: install.databaseGeneration,
@@ -2143,8 +2170,18 @@ export class PluginService {
   async recoverInterruptedPluginOperations(): Promise<void> {
     return withPluginMutation(async () => {
       const installs = await this.db.listOrgPlugins();
+      // An interrupted operation can leave plugin skill files in profile
+      // workspaces; sync each affected org once after its rows are reset.
+      const recoveredByOrg = new Map<string, string[]>();
 
       for (const install of installs) {
+        if (isTransientLifecycle(install.lifecycleState)) {
+          recoveredByOrg.set(install.orgId, [
+            ...(recoveredByOrg.get(install.orgId) ?? []),
+            install.pluginId,
+          ]);
+        }
+
         try {
           await this.recoverOneInstall(install);
         } catch (error) {
@@ -2163,7 +2200,40 @@ export class PluginService {
           }).catch(() => undefined);
         }
       }
+
+      for (const [orgId, pluginIds] of recoveredByOrg) {
+        try {
+          await this.syncProfileSkills?.(orgId);
+        } catch (error) {
+          await this.recordSkillSyncError(
+            orgId,
+            pluginIds,
+            lifecycleErrorMessage(
+              error instanceof Error ? error : String(error)
+            )
+          );
+        }
+      }
     });
+  }
+
+  // Record a failed skill sync on each recovered row, so the admin sees it.
+  private async recordSkillSyncError(
+    orgId: string,
+    pluginIds: string[],
+    message: string
+  ): Promise<void> {
+    for (const pluginId of pluginIds) {
+      const row = await this.db.getOrgPlugin(orgId, pluginId);
+
+      if (row) {
+        await this.writeOrgPluginState({
+          ...row,
+          expectedRevision: row.revision,
+          lastLifecycleError: message,
+        });
+      }
+    }
   }
 
   private async assertToolAssignment(
@@ -2783,12 +2853,7 @@ export class PluginService {
   ): Promise<void> {
     const pending = parsePending(install.pendingOperation);
 
-    const transient =
-      install.lifecycleState === "enabling" ||
-      install.lifecycleState === "disabling" ||
-      install.lifecycleState === "updating";
-
-    if (transient) {
+    if (isTransientLifecycle(install.lifecycleState)) {
       const published = isPublishedPair(install, pending);
 
       const recovered = await this.writeOrgPluginState({
@@ -3865,6 +3930,10 @@ function compareSemver(left: string, right: string): number {
 
 function lifecycleErrorMessage(error: Error | string): string {
   return error instanceof Error ? error.message || String(error) : error;
+}
+
+function isTransientLifecycle(state: string): boolean {
+  return state === "enabling" || state === "disabling" || state === "updating";
 }
 
 function asMigrationFailure(error: Error | string): PluginHostError {
