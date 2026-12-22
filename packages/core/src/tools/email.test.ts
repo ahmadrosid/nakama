@@ -171,6 +171,70 @@ describe("email tool", () => {
     ).toContain(".");
   });
 
+  test("reads a message with an attachment when no signing key is set", async () => {
+    const saved = {
+      attachment: process.env.NAKAMA_EMAIL_ATTACHMENT_SECRET,
+      secrets: process.env.NAKAMA_SECRETS_KEY,
+    };
+
+    delete process.env.NAKAMA_EMAIL_ATTACHMENT_SECRET;
+    delete process.env.NAKAMA_SECRETS_KEY;
+
+    try {
+      const reader = createFakeMailReader([
+        {
+          attachments: [
+            {
+              disposition: "inline",
+              filename: "logo.png",
+              id: "0",
+              mediaType: "image/png",
+              size: 10,
+            },
+          ],
+          date: "2026-06-21T00:00:00.000Z",
+          folder: "INBOX",
+          from: "team@example.com",
+          subject: "Hello",
+          text: "Body",
+          uid: 7,
+        },
+      ]);
+
+      const result = await runEmailTool(
+        { action: "read", uid: 7 },
+        {
+          createReader: () => reader,
+          loadConfig: async () => completeConfig,
+        },
+        {
+          orgId: "org_test",
+          profileId: "profile_test",
+          sessionId: "session_test",
+        }
+      );
+
+      expect("message" in result && result.message).toMatchObject({
+        attachments: [{ filename: "logo.png" }],
+        text: "Body",
+      });
+      expect(
+        "message" in result && result.message?.attachments?.[0]?.documentRef
+      ).toBeUndefined();
+    } finally {
+      for (const [name, value] of [
+        ["NAKAMA_EMAIL_ATTACHMENT_SECRET", saved.attachment],
+        ["NAKAMA_SECRETS_KEY", saved.secrets],
+      ] as const) {
+        if (value === undefined) {
+          delete process.env[name];
+        } else {
+          process.env[name] = value;
+        }
+      }
+    }
+  });
+
   test("searches messages", async () => {
     const reader = createFakeMailReader([
       {

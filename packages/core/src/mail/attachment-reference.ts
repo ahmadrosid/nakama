@@ -45,16 +45,37 @@ function contextScope(
   };
 }
 
-function sign(payload: string): string {
+// An explicit secret wins. Else derive one from NAKAMA_SECRETS_KEY, which
+// every documented install sets; the label keeps the two keys apart.
+function signingKey(): Buffer | string | null {
   const secret = process.env.NAKAMA_EMAIL_ATTACHMENT_SECRET?.trim();
 
-  if (!secret || secret.length < 32) {
-    throw new Error(
-      "NAKAMA_EMAIL_ATTACHMENT_SECRET must be configured with at least 32 characters."
-    );
+  if (secret) {
+    if (secret.length < 32) {
+      throw new Error(
+        "NAKAMA_EMAIL_ATTACHMENT_SECRET must be configured with at least 32 characters."
+      );
+    }
+
+    return secret;
   }
 
-  return createHmac("sha256", secret).update(payload).digest("base64url");
+  const secretsKey = process.env.NAKAMA_SECRETS_KEY?.trim();
+
+  return secretsKey
+    ? createHmac("sha256", secretsKey)
+        .update("nakama:email-attachment-reference")
+        .digest()
+    : null;
+}
+
+/** False when no key is set: list attachments without a reference. */
+export function canSignAttachmentReferences(): boolean {
+  return signingKey() !== null;
+}
+
+function sign(payload: string, key: Buffer | string): string {
+  return createHmac("sha256", key).update(payload).digest("base64url");
 }
 
 export function getMailboxIdentity(config: MailboxConfig): string {
@@ -78,6 +99,12 @@ export function createAttachmentReference(
     mailboxId: string;
   }
 ): string {
+  const key = signingKey();
+
+  if (!key) {
+    throw new Error("Email attachment references need a signing key.");
+  }
+
   const claims: AttachmentReferenceClaims = {
     ...contextScope(context),
     ...input,
@@ -88,7 +115,7 @@ export function createAttachmentReference(
     "base64url"
   );
 
-  return `${payload}.${sign(payload)}`;
+  return `${payload}.${sign(payload, key)}`;
 }
 
 export function verifyAttachmentReference(
@@ -103,8 +130,13 @@ export function verifyAttachmentReference(
   }
 
   const [payload, signature] = parts;
+  const key = signingKey();
 
-  const expected = sign(payload);
+  if (!key) {
+    throw new Error("Invalid email attachment reference.");
+  }
+
+  const expected = sign(payload, key);
   const actualBuffer = Buffer.from(signature);
   const expectedBuffer = Buffer.from(expected);
 

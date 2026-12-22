@@ -6,6 +6,7 @@ import {
   toMailboxConfig,
 } from "../email-config";
 import {
+  canSignAttachmentReferences,
   createAttachmentReference,
   getMailboxIdentity,
 } from "../mail/attachment-reference";
@@ -131,7 +132,7 @@ export interface EmailToolSuccess {
     html?: string;
     truncated?: boolean;
     attachments?: Array<{
-      documentRef: string;
+      documentRef?: string;
       filename: string;
       mediaType: string;
       size: number;
@@ -315,16 +316,20 @@ function toEmailMessage(
     return messageWithoutAttachments;
   }
 
+  const signed = canSignAttachmentReferences();
+
   return {
     ...messageWithoutAttachments,
     attachments: attachments.map((attachment) => ({
       disposition: attachment.disposition,
-      documentRef: createAttachmentReference(context, {
-        attachmentId: attachment.id,
-        folder: message.folder,
-        mailboxId,
-        uid: message.uid,
-      }),
+      documentRef: signed
+        ? createAttachmentReference(context, {
+            attachmentId: attachment.id,
+            folder: message.folder,
+            mailboxId,
+            uid: message.uid,
+          })
+        : undefined,
       filename: attachment.filename,
       mediaType: attachment.mediaType,
       size: attachment.size,

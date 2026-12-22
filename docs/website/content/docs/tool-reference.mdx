@@ -212,7 +212,7 @@ The notice rides inside `text` rather than in a field of its own because the too
 
 **Limits:** Attachments larger than 5 MB are rejected. Extracted text is limited to 256 KB. OCR for scanned/image-only PDFs is not supported.
 
-**Availability:** When assigned. It is independent of the built-in email mailbox configuration and can be used by other document-capable integrations.
+**Availability:** When assigned. It is independent of the built-in email mailbox configuration and can be used by other document-capable integrations. Email attachment references are signed with a key derived from `NAKAMA_SECRETS_KEY`, or with `NAKAMA_EMAIL_ATTACHMENT_SECRET` (32 characters or more) when you set it. When neither is set, `email` still reads the message and lists its attachments, but without a `documentRef`.
 
 ## `bash`
 
