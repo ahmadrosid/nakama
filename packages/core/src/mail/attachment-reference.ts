@@ -45,19 +45,23 @@ function contextScope(
   };
 }
 
-// An explicit secret wins. Else derive one from NAKAMA_SECRETS_KEY, which
-// every documented install sets; the label keeps the two keys apart.
+let warnedShortSecret = false;
+
+// An explicit secret of 32+ characters wins. Else derive one from
+// NAKAMA_SECRETS_KEY, which every documented install sets; the label keeps
+// the two keys apart. A short secret is skipped, so email read still works.
 function signingKey(): Buffer | string | null {
   const secret = process.env.NAKAMA_EMAIL_ATTACHMENT_SECRET?.trim();
 
-  if (secret) {
-    if (secret.length < 32) {
-      throw new Error(
-        "NAKAMA_EMAIL_ATTACHMENT_SECRET must be configured with at least 32 characters."
-      );
-    }
-
+  if (secret && secret.length >= 32) {
     return secret;
+  }
+
+  if (secret && !warnedShortSecret) {
+    warnedShortSecret = true;
+    console.warn(
+      "NAKAMA_EMAIL_ATTACHMENT_SECRET is shorter than 32 characters and is not used."
+    );
   }
 
   const secretsKey = process.env.NAKAMA_SECRETS_KEY?.trim();

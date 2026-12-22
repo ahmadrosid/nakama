@@ -116,6 +116,16 @@ describe("email attachment references", () => {
         verifyAttachmentReference(context, reference, "mailbox_test")
       ).toThrow();
 
+      // A short secret is skipped for the derived key.
+      process.env.NAKAMA_EMAIL_ATTACHMENT_SECRET = "short";
+      expect(
+        verifyAttachmentReference(
+          context,
+          createAttachmentReference(context, input),
+          "mailbox_test"
+        ).uid
+      ).toBe(42);
+
       delete process.env.NAKAMA_SECRETS_KEY;
       expect(canSignAttachmentReferences()).toBe(false);
       expect(() =>
