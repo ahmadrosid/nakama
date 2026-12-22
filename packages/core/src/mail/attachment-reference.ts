@@ -1,4 +1,4 @@
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, hkdfSync, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import type { ToolContext } from "../contract";
 import type { MailboxConfig } from "./types";
@@ -50,11 +50,11 @@ let warnedShortSecret = false;
 // An explicit secret of 32+ characters wins. Else derive one from
 // NAKAMA_SECRETS_KEY, which every documented install sets; the label keeps
 // the two keys apart. A short secret is skipped, so email read still works.
-function signingKey(): Buffer | string | null {
+function signingKey(): Buffer | null {
   const secret = process.env.NAKAMA_EMAIL_ATTACHMENT_SECRET?.trim();
 
   if (secret && secret.length >= 32) {
-    return secret;
+    return Buffer.from(secret, "utf8");
   }
 
   if (secret && !warnedShortSecret) {
@@ -67,18 +67,19 @@ function signingKey(): Buffer | string | null {
   const secretsKey = process.env.NAKAMA_SECRETS_KEY?.trim();
 
   return secretsKey
-    ? createHmac("sha256", secretsKey)
-        .update("nakama:email-attachment-reference")
-        .digest()
+    ? Buffer.from(
+        hkdfSync(
+          "sha256",
+          secretsKey,
+          "",
+          "nakama-email-attachment-reference",
+          32
+        )
+      )
     : null;
 }
 
-/** False when no key is set: list attachments without a reference. */
-export function canSignAttachmentReferences(): boolean {
-  return signingKey() !== null;
-}
-
-function sign(payload: string, key: Buffer | string): string {
+function sign(payload: string, key: Buffer): string {
   return createHmac("sha256", key).update(payload).digest("base64url");
 }
 
@@ -102,11 +103,12 @@ export function createAttachmentReference(
     attachmentId: string;
     mailboxId: string;
   }
-): string {
+): string | undefined {
   const key = signingKey();
 
+  // Without a key, the caller lists the attachment with no reference.
   if (!key) {
-    throw new Error("Email attachment references need a signing key.");
+    return undefined;
   }
 
   const claims: AttachmentReferenceClaims = {

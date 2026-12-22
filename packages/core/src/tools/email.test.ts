@@ -214,13 +214,13 @@ describe("email tool", () => {
         }
       );
 
-      expect("message" in result && result.message).toMatchObject({
+      const message = "message" in result ? result.message : undefined;
+
+      expect(message).toMatchObject({
         attachments: [{ filename: "logo.png" }],
         text: "Body",
       });
-      expect(
-        "message" in result && result.message?.attachments?.[0]?.documentRef
-      ).toBeUndefined();
+      expect(message?.attachments?.[0]?.documentRef).toBeUndefined();
     } finally {
       for (const [name, value] of [
         ["NAKAMA_EMAIL_ATTACHMENT_SECRET", saved.attachment],
