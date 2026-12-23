@@ -487,6 +487,9 @@ test("only Data View reaches Google Sheets, as the calling member", async () => 
     host(write, { ...context, pluginId: "workflows" })
   ).rejects.toThrow();
   await expect(
+    host(write, { ...context, callerPluginId: "other" })
+  ).rejects.toThrow();
+  await expect(
     host({ ...write, spreadsheetId: "../other" }, context)
   ).rejects.toThrow();
   expect(await host(write, context)).toEqual({ totalUpdatedCells: 1 });

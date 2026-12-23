@@ -1,4 +1,5 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
+import type { SessionSummary } from "@nakama/core/contract";
 import { TooltipProvider } from "@nakama/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
@@ -72,7 +73,7 @@ function session(id: string, profileId = "p1", active = false) {
     profileId,
     title: id,
     updatedAt: new Date(Date.now() - 2 * 3_600_000).toISOString(),
-  } as never;
+  } as SessionSummary;
 }
 
 async function renderAt(
@@ -80,7 +81,8 @@ async function renderAt(
   sessionsByProject: Record<string, string[]> = {
     "/repo/one": ["s1", "s2", "s3"],
     "/repo/two": ["t1"],
-  }
+  },
+  fields: Record<string, Partial<SessionSummary>> = {}
 ) {
   selectCodeProject("~/repo/one");
 
@@ -91,9 +93,10 @@ async function renderAt(
     spyOn(client, "listCodeSessions").mockImplementation((projectPath) =>
       Promise.resolve({
         nextCursor: null,
-        sessions: (sessionsByProject[projectPath] ?? []).map((id) =>
-          session(id, id.startsWith("t") ? "p2" : "p1", id === "s1")
-        ),
+        sessions: (sessionsByProject[projectPath] ?? []).map((id) => ({
+          ...session(id, id.startsWith("t") ? "p2" : "p1", id === "s1"),
+          ...fields[id],
+        })),
       })
     ),
   ];
@@ -172,6 +175,50 @@ const readSelectedProject = () => document.querySelector("data")?.textContent;
 
 const click = (element: HTMLElement | null | undefined) =>
   act(async () => element?.click());
+
+test("each chat's icon names its coding agent, else its AI provider", async () => {
+  const { container } = await renderAt("/chat/p1/s1", undefined, {
+    s1: { provider: { label: "My ChatGPT", type: "chatgpt" } },
+    s2: { codingAgent: "claude", provider: null },
+    s3: { provider: { label: "Cloud", type: "nakama_cloud" } },
+  });
+
+  const icon = (id: string) =>
+    container.querySelector<HTMLElement>(
+      `a[href$="/${id}"] [role="img"]:first-child`
+    );
+
+  expect(
+    ["s1", "s2", "s3", "t1"].map((id) => icon(id)?.getAttribute("aria-label"))
+  ).toEqual(["My ChatGPT", "Claude Code", "Nakama", "Nakama"]);
+  expect(
+    ["s1", "s2", "s3", "t1"].map((id) =>
+      Boolean(icon(id)?.querySelector('img[src*="nakama-mark"]'))
+    )
+  ).toEqual([false, false, true, true]);
+
+  await act(async () => {
+    for (const type of ["mouseenter", "mousemove"]) {
+      icon("s1")?.dispatchEvent(new MouseEvent(type, { bubbles: true }));
+    }
+
+    await Bun.sleep(50);
+  });
+
+  expect(
+    document.querySelector('[data-slot="tooltip-content"]')?.textContent
+  ).toBe("My ChatGPT");
+});
+
+test("a provider with no logo of its own still gets an icon", async () => {
+  const { container } = await renderAt("/chat", undefined, {
+    s1: { provider: { label: "My Groq", type: "groq" } },
+  });
+
+  expect(
+    container.querySelector('a[href$="/s1"] [aria-label="My Groq"] svg')
+  ).not.toBeNull();
+});
 
 test("each project has a section of its chats", async () => {
   const { sectionLinks } = await renderAt("/chat");

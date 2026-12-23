@@ -53,6 +53,6 @@ Path bugs (a tool resolves under the repo instead of `~/.nakama`) → start here
 | Playground | `POST /v1/tools/:toolId/run` → `runToolPlayground()` |
 | Param suggest | `POST /v1/tools/:toolId/params/suggest` |
 
-**Parallel tool calls:** `parallelSafe: true` on read/search/fetch builtins (`read_file`, `search_files`, `knowledge_base_search`, `web_search`, `web_fetch`). Mutating / shell stay sequential; `sub_agent` is the exception and runs in parallel. Custom JS opts in via `handlerConfig.parallelSafe`; Python always sequential. Mixed turn → whole turn sequential.
+**Parallel tool calls:** `parallelSafe: true` marks read-only builtins (for example `read_file`, `web_fetch`, `list_artifacts`, `load_skill`); search for the flag to get the current set. Mutating / shell stay sequential; `sub_agent` is the exception and runs in parallel. Custom JS opts in via `handlerConfig.parallelSafe`; Python always sequential. Mixed turn → whole turn sequential.
 
 **Playground UI:** `/system/playground/:toolId` — `apps/web/src/pages/ToolPlaygroundPage.tsx`, `apps/web/src/components/tools/ToolPlaygroundPanel.tsx`; admin-only via `canUseToolPlayground()`.

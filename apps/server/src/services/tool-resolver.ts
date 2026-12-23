@@ -406,6 +406,7 @@ async function loadPluginTool(
         access: "tool",
         actionKey,
         actor: pluginActorFromContext(context),
+        callerPluginId: context.callerPlugin?.pluginId,
         input,
         orgId: trustedOrgId,
         pluginId,
@@ -430,7 +431,7 @@ export function pluginActorFromContext(
     context.channel === "teams";
 
   return {
-    id: context.userId?.trim() ?? "",
+    id: context.callerPlugin?.actorId ?? context.userId?.trim() ?? "",
     role: messagingChannel
       ? "member"
       : pluginActorRoleFromOrgRole(context.orgRole),

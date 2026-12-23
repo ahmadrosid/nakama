@@ -1,5 +1,5 @@
 import type { ChatMessage, ProviderClient } from "@nakama/core";
-import { getUserMessageText } from "@nakama/core";
+import { countUserImages, getUserMessageText } from "@nakama/core";
 
 const SNIPPET_MAX_LENGTH = 500;
 
@@ -26,7 +26,10 @@ function truncateSnippet(
     return trimmed;
   }
 
-  return `${trimmed.slice(0, maxLength).trimEnd()}…`;
+  return `${trimmed
+    .slice(0, maxLength)
+    .replace(/[\uD800-\uDBFF]$/, "")
+    .trimEnd()}…`;
 }
 
 function extractUserSnippet(
@@ -83,27 +86,27 @@ export function buildSessionTitlePrompt(
   return lines.join("\n");
 }
 
-function fallbackSessionTitleFromMessages(
+export function fallbackSessionTitleFromMessages(
   messages: readonly ChatMessage[]
 ): string | null {
-  const firstUser = messages.find(
-    (message): message is Extract<ChatMessage, { role: "user" }> =>
-      message.role === "user"
+  const userContents = messages.flatMap((message) =>
+    message.role === "user" ? [message.content] : []
   );
 
-  if (!firstUser) {
-    return null;
+  const text = userContents
+    .map((content) => getUserMessageText(content).trim())
+    .find(Boolean)
+    ?.split("\n")[0];
+
+  if (!text) {
+    return userContents.some((content) => countUserImages(content) > 0)
+      ? "Image"
+      : null;
   }
 
-  const text =
-    getUserMessageText(firstUser.content).trim().split("\n")[0] ?? "";
-
-  if (!text.trim()) {
-    return Array.isArray(firstUser.content) ? "Image" : null;
-  }
-
-  return normalizeSessionTitle(
-    truncateSnippet(text, FALLBACK_TITLE_MAX_LENGTH)
+  return truncateSnippet(
+    text.replace(/\s+/g, " "),
+    FALLBACK_TITLE_MAX_LENGTH - 1
   );
 }
 

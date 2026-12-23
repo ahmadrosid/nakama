@@ -190,6 +190,8 @@ export interface PluginExecutionContext {
   actionKey?: string;
   actor: PluginExecutionActor;
   apiVersion: typeof PLUGIN_MANIFEST_API_VERSION;
+  /** The plugin whose host call started this action. */
+  callerPluginId?: string;
   databasePath?: string;
   dataDir: string;
   invocationId: string;

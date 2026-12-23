@@ -170,7 +170,10 @@ export function useUpdateProfileMutation() {
         return;
       }
 
-      await invalidateProfileQueries(queryClient, variables.profileId);
+      await Promise.all([
+        invalidateProfileQueries(queryClient, variables.profileId),
+        invalidateQueries(queryClient, ["codeSessions"]),
+      ]);
     },
   });
 }
