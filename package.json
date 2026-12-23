@@ -43,6 +43,9 @@
   },
   "overrides": {
     "@peculiar/asn1-schema": "2.9.5",
+    "domutils": "4.1.2",
+    "hast-util-from-html": "2.1.0",
+    "hast-util-raw": "9.2.2",
     "js-yaml": "4.3.2",
     "libsignal": "6.0.0",
     "nodemailer": "10.1.4",
