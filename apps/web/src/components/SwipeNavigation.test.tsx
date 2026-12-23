@@ -142,6 +142,10 @@ const FINGERS_DOWN: { deltas: number[]; every?: number; name: string }[] = [
     name: "a slow fade",
   },
   { deltas: [60, 50, 45, 42, 38], name: "a short fade" },
+  {
+    deltas: [...STEADY, 40, ...STEADY],
+    name: "one merged event in steady movement",
+  },
 ];
 
 for (const { deltas, every, name } of FINGERS_DOWN) {

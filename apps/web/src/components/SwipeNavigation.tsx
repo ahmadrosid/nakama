@@ -77,7 +77,11 @@ function fadesSmoothly(values: number[]) {
     middle <= ((first + last) / 2) * 1.02 &&
     last >= first * 0.5 &&
     last < first * 0.85 &&
-    values.every((value, index) => value <= (values[index - 1] ?? value) * 1.02)
+    values.every((value, index) => {
+      const previous = values[index - 1] ?? value;
+
+      return value <= previous * 1.02 && value >= previous * 0.7;
+    })
   );
 }
 
