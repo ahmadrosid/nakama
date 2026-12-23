@@ -2729,6 +2729,7 @@ export class AgentService {
         | "agentDepth"
         | "automationId"
         | "automationRunId"
+        | "callerPlugin"
         | "clientOrigin"
         | "sessionId"
         | "sharedDir"
@@ -3191,6 +3192,7 @@ export class AgentService {
       canReadOrganizationKnowledge: input.canReadOrganizationKnowledge,
       context: {
         agentDepth: input.agentDepth,
+        callerPlugin: input.callerPlugin,
         clientOrigin: input.clientOrigin,
         sessionId: input.sessionId,
         sharedDir: input.sharedDir,
