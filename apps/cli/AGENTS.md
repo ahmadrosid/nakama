@@ -10,4 +10,4 @@ Root rules: [`../../AGENTS.md`](../../AGENTS.md).
 
 `PersistentPrompt` sends composer state to `TerminalRenderer`, which calls `buildComposerLines()`. `TerminalLayout` reserves composer rows. The transcript uses `beginMessage`, `writelnScroll`, and `endMessage`. The stream writes to `streamBuffer`. `endStream()` seals the stream.
 
-Spacing has layers. User-bubble padding, composer padding, and inter-message gaps are different. `shouldInsertLeadingGap` adds a gap before a message. `endStream()` adds a gap after the stream.
+Spacing has layers. User-bubble padding, composer padding, and inter-message gaps are different. `shouldInsertLeadingGap` adds a gap before a message. `endStream()` adds one blank row above the sealed reply.
