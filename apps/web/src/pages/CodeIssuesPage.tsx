@@ -302,13 +302,7 @@ function IssuesToolbar({
 }) {
   return (
     <div className="flex items-center gap-2">
-      <Button
-        disabled={!ready}
-        onClick={onNew}
-        size="sm"
-        type="button"
-        variant="outline"
-      >
+      <Button disabled={!ready} onClick={onNew} type="button" variant="outline">
         <PlusSignIcon aria-hidden />
         <span className="max-sm:sr-only">New issue</span>
       </Button>

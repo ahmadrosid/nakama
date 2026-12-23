@@ -72,7 +72,22 @@ export type OpenAction =
   | { headSha: string; kind: "review" }
   | { kind: keyof typeof CONFIRMS };
 
-export function StartSessionButton() {
+export function StartSessionButton({ compact = false }: { compact?: boolean }) {
+  if (compact) {
+    return (
+      <Button
+        aria-label="Start session"
+        className="bg-primary/10 text-primary"
+        disabled
+        size="icon-sm"
+        type="button"
+        variant="ghost"
+      >
+        <ArrowRight02Icon aria-hidden />
+      </Button>
+    );
+  }
+
   return (
     <Button disabled size="sm" type="button" variant="outline">
       <ArrowRight02Icon aria-hidden />

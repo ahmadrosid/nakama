@@ -23,7 +23,7 @@ import {
   ArrowLeftDoubleIcon,
   ArrowRight01Icon,
   ArrowRightDoubleIcon,
-  FilterHorizontalIcon,
+  SlidersHorizontalIcon,
   Tick02Icon,
 } from "hugeicons-react";
 import type { ReactNode } from "react";
@@ -113,11 +113,10 @@ export function FilterMenu({
           <Button
             aria-label={active > 0 ? "Filters, applied" : undefined}
             className="relative"
-            size="sm"
             type="button"
             variant="outline"
           >
-            <FilterHorizontalIcon aria-hidden className="size-4" />
+            <SlidersHorizontalIcon aria-hidden className="size-4" />
             Filters
             {active > 0 ? (
               <span
@@ -225,7 +224,7 @@ export function Pager({
         }}
         value={String(pageSize)}
       >
-        <SelectTrigger aria-label={`${noun} per page`} className="w-20">
+        <SelectTrigger aria-label={`${noun} per page`} className="w-18">
           <SelectValue>{String(pageSize)}</SelectValue>
         </SelectTrigger>
         <SelectContent>
@@ -259,7 +258,7 @@ export function Pager({
         >
           <ArrowLeft01Icon aria-hidden className="size-4" />
         </Button>
-        <span className="text-muted-foreground text-xs tabular-nums">
+        <span className="text-muted-foreground text-13 tabular-nums">
           Page {page} of {pages}
         </span>
         <Button
