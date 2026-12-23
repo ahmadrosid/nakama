@@ -101,26 +101,26 @@ export function Loading() {
         <ColumnHeaders />
         <TableBody>
           {SKELETON_ROWS.map((row) => (
-            <TableRow className="h-16" key={row}>
-              <TableCell>
+            <TableRow key={row}>
+              <TableCell className="py-2">
                 <div className="flex items-center gap-2">
                   <div className="skeleton-shimmer size-4 shrink-0 rounded" />
                   <div className="skeleton-shimmer h-4 w-2/3 rounded" />
                 </div>
               </TableCell>
-              <TableCell className="pl-0">
+              <TableCell className="py-2 pl-0">
                 <div className="skeleton-shimmer h-5 w-16 rounded-full" />
               </TableCell>
-              <TableCell className="pl-0">
+              <TableCell className="py-2 pl-0">
                 <div className="skeleton-shimmer h-4 w-24 rounded" />
               </TableCell>
-              <TableCell className="pl-0">
+              <TableCell className="py-2 pl-0">
                 <div className="skeleton-shimmer h-4 w-20 rounded" />
               </TableCell>
-              <TableCell className="pl-0">
+              <TableCell className="py-2 pl-0">
                 <div className="skeleton-shimmer h-4 w-14 rounded" />
               </TableCell>
-              <TableCell className="pl-0">
+              <TableCell className="py-2 pl-0">
                 <div className="skeleton-shimmer ml-auto h-7 w-15 rounded-lg" />
               </TableCell>
             </TableRow>
@@ -333,8 +333,8 @@ function PullRequestRow({
   const draft = pullRequest.isDraft && state === "open";
 
   return (
-    <TableRow className="relative h-16">
-      <TableCell>
+    <TableRow className="relative">
+      <TableCell className="py-2">
         <div className="flex items-center gap-2">
           <Icon
             aria-hidden
@@ -353,25 +353,25 @@ function PullRequestRow({
           </Link>
         </div>
       </TableCell>
-      <TableCell className="pl-0">
+      <TableCell className="py-2 pl-0">
         <ChecksBadge checks={pullRequest.checks} />
       </TableCell>
-      <TableCell className="pl-0">
+      <TableCell className="py-2 pl-0">
         {reviewLabel(pullRequest, state, awaitingFilter, draft)}
       </TableCell>
-      <TableCell className="pl-0 text-muted-foreground tabular-nums">
+      <TableCell className="py-2 pl-0 text-muted-foreground tabular-nums">
         <Changes
           additions={pullRequest.additions}
           deletions={pullRequest.deletions}
         />
       </TableCell>
       <TableCell
-        className="pl-0 text-muted-foreground tabular-nums"
+        className="py-2 pl-0 text-muted-foreground tabular-nums"
         title={new Date(pullRequest.updatedAt).toLocaleString()}
       >
         {updatedLabel(pullRequest.updatedAt)}
       </TableCell>
-      <TableCell className="pl-0">
+      <TableCell className="py-2 pl-0">
         <div className="relative z-10 ml-auto flex w-fit items-center gap-1">
           <StartSessionButton compact />
           <a
