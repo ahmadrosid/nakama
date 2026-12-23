@@ -1,10 +1,38 @@
-import { isKeyRelease, ProcessTerminal } from "@earendil-works/pi-tui";
+import {
+  isKeyRelease,
+  ProcessTerminal,
+  parseKey,
+} from "@earendil-works/pi-tui";
 
 const CURSOR_POSITION_REPORT = /^\x1b\[(\d+);(\d+)R$/;
 
 const CURSOR_POSITION_REPORT_GLOBAL = /\x1b\[(\d+);(\d+)R/g;
 
 const MOUSE_EVENT_REPORT = /^\x1b\[<\d+;\d+;\d+[mM]$/;
+
+/** How long a lone Esc waits, as it may be the start of a longer sequence. */
+const ESC_WAIT_MS = 50;
+
+/**
+ * The bytes the CLI compares keys with. Terminals with the kitty keyboard
+ * protocol, and some multiplexers, send other bytes for the same keys.
+ */
+const KEY_BYTES = new Map([
+  ["alt+enter", "\x1b\r"],
+  ["backspace", "\x7f"],
+  ["ctrl+c", "\x03"],
+  ["ctrl+d", "\x04"],
+  ["ctrl+j", "\n"],
+  ["down", "\x1b[B"],
+  ["end", "\x1b[F"],
+  ["enter", "\r"],
+  ["escape", "\x1b"],
+  ["home", "\x1b[H"],
+  ["pageDown", "\x1b[6~"],
+  ["pageUp", "\x1b[5~"],
+  ["tab", "\t"],
+  ["up", "\x1b[A"],
+]);
 
 type ReadableEncodingState = {
   decoder?: unknown;
@@ -135,7 +163,7 @@ export function consumeTerminalInput(buffer: string) {
       if (isMouseEventReport(sequence)) {
         events.push(sequence);
       } else if (!(isTerminalResponse(sequence) || isKeyRelease(sequence))) {
-        events.push(sequence);
+        events.push(KEY_BYTES.get(parseKey(sequence) ?? "") ?? sequence);
       }
 
       pending = pending.slice(sequence.length);
@@ -151,6 +179,7 @@ export function consumeTerminalInput(buffer: string) {
 
 export class TerminalInput {
   private active = false;
+  private escTimer: ReturnType<typeof setTimeout> | undefined;
   private pending = "";
   private listeners = new Set<(chunk: string) => void>();
   private cursorWaiters = new Set<(row: number) => void>();
@@ -173,6 +202,7 @@ export class TerminalInput {
     }
 
     this.active = false;
+    clearTimeout(this.escTimer);
     this.terminal.stop();
     restoreReadableEncoding(process.stdin, this.previousEncoding);
     this.previousEncoding = undefined;
@@ -211,6 +241,7 @@ export class TerminalInput {
   }
 
   private handleData = (chunk: Buffer | string): void => {
+    clearTimeout(this.escTimer);
     this.pending += String(chunk);
 
     const stripped = stripCursorPositionReports(this.pending);
@@ -227,10 +258,21 @@ export class TerminalInput {
     const consumed = consumeTerminalInput(this.pending);
     this.pending = consumed.pending;
 
-    for (const event of consumed.events) {
+    this.emit(consumed.events);
+
+    if (this.pending === "\x1b") {
+      this.escTimer = setTimeout(() => {
+        this.pending = "";
+        this.emit(["\x1b"]);
+      }, ESC_WAIT_MS);
+    }
+  };
+
+  private emit(events: string[]): void {
+    for (const event of events) {
       for (const listener of this.listeners) {
         listener(event);
       }
     }
-  };
+  }
 }
