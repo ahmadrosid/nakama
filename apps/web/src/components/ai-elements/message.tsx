@@ -4,6 +4,7 @@ import { cn } from "@nakama/ui/utils";
 import { cjk } from "@streamdown/cjk";
 import { code } from "@streamdown/code";
 import { math } from "@streamdown/math";
+import "katex/dist/katex.min.css";
 import { type ComponentProps, type HTMLAttributes, memo } from "react";
 import {
   type Components,

@@ -13,6 +13,7 @@ const TRUNCATION_MARKER = "\n...[truncated]";
 
 export interface SubAgentRunInput {
   agentDepth: number;
+  callerPlugin?: ToolContext["callerPlugin"];
   canReadOrganizationKnowledge?: ToolContext["canReadOrganizationKnowledge"];
   clientOrigin?: string;
   context?: string;

@@ -1856,6 +1856,7 @@ export interface SessionSummary {
   active: boolean;
   branchMessageIndex: number | null;
   channel: AgentChannel;
+  codingAgent?: CodingAgentId | null;
   createdAt: string;
   id: string;
   messageCount: number;
@@ -1863,6 +1864,7 @@ export interface SessionSummary {
   pinned: boolean;
   preview: string | null;
   profileId: string;
+  provider?: { label: string; type: ProviderName } | null;
   sortPosition: number | null;
   title: string | null;
   updatedAt: string;
@@ -4169,6 +4171,11 @@ export interface ToolContext {
   ) => Promise<() => Promise<void>>;
   automationId?: string;
   automationRunId?: string;
+  /**
+   * The plugin action whose host call started this run. A plugin tool run with
+   * it gets this actor, and cannot start further plugin tools.
+   */
+  callerPlugin?: { actorId: string; pluginId: string };
   /** Checks live access to organization documents attached to this profile. */
   canReadOrganizationKnowledge?: () => Promise<boolean>;
   /** Session channel when known (used for interactive-only tool gates). */

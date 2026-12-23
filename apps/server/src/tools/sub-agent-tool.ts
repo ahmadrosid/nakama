@@ -112,6 +112,7 @@ export async function runSubAgentTool(
 
       return await agentService.runSubAgentPrompt({
         agentDepth: depth + 1,
+        callerPlugin: context.callerPlugin,
         canReadOrganizationKnowledge: context.canReadOrganizationKnowledge,
         clientOrigin: context.clientOrigin,
         context: scopedContext,

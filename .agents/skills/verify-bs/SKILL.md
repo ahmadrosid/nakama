@@ -12,7 +12,7 @@ description: >-
 Each session runs its own API and Vite from its own worktree, so several
 sessions can check changes at the same time. Each one works on its own
 snapshot of the user's `~/.nakama` data, so nothing it does changes the live
-data. Do not use `agent:ui`, Playwright or the built-in browser. Do not use or
+data. Do not use Playwright or the built-in browser. Do not use or
 stop the user's own app on 3003 / 4310.
 
 ## Data rules
