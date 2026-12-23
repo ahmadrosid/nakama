@@ -114,6 +114,10 @@ export async function findSavedCodeProject(
   return null;
 }
 
+export async function isCodeProjectSaved(folder: string): Promise<boolean> {
+  return (await findSavedCodeProject(folder)) !== null;
+}
+
 // One server writes the list, so taking turns in this process is enough.
 let projectsUpdate: Promise<unknown> = Promise.resolve();
 
@@ -238,8 +242,9 @@ export function registerCodeProjectRoutes(
       return next;
     });
 
-    await agent.backgroundJobs?.closeRemovedProjects(
-      async (root) => (await findSavedCodeProject(root)) !== null
+    await agent.backgroundJobs?.closeWhere(
+      async ({ projectRoot }) =>
+        projectRoot !== null && !(await isCodeProjectSaved(projectRoot))
     );
 
     return new Response(null, { status: 204 });

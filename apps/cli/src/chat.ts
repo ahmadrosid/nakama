@@ -222,7 +222,7 @@ const JOB_STOP_TIMEOUT_MS = 2000;
  */
 export function createJobFollower(options: {
   current: () => { client: NakamaClient; session: RemoteChatSession };
-  onJobs?: (jobs: BackgroundJob[]) => void;
+  onJobs?: (jobs: BackgroundJob[], running: number) => void;
   /** The server started a reply because a job ended. */
   onWake: () => void;
 }) {
@@ -235,7 +235,7 @@ export function createJobFollower(options: {
 
   const setJobs = (jobs: BackgroundJob[]) => {
     running = jobs.filter((job) => job.exitCode === null).length;
-    options.onJobs?.(jobs);
+    options.onJobs?.(jobs, running);
   };
 
   const stopTracked = async () => {
@@ -535,10 +535,8 @@ async function runStickyChat(
 
   const jobs = createJobFollower({
     current: () => ({ client: options.client, session }),
-    onJobs: (list) => {
-      renderer.setRunningJobs(
-        list.filter((job) => job.exitCode === null).length
-      );
+    onJobs: (list, running) => {
+      renderer.setRunningJobs(running);
       jobPanel.update(list);
     },
     onWake: () => {

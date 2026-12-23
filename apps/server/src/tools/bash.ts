@@ -157,7 +157,8 @@ export async function runBash(
   context: ToolContext,
   options: BashRunOptions = {}
 ): Promise<BashOutput> {
-  const { command, orgId, profileId } = requireBashAccess(input, context);
+  const access = requireBashAccess(input, context);
+  const { command, orgId, profileId } = access;
 
   // The CLI channel stays on host bash: it is the operator's own terminal.
   if (!runsLocally(context) && resolveBashBackend() === "remote") {
@@ -172,7 +173,7 @@ export async function runBash(
     });
   }
 
-  const { cwd, env } = await resolveHostRun(input, context, options);
+  const { cwd, env } = await resolveHostRun(input, context, access, options);
 
   return runShellCommand(command, cwd, readTimeout(input.timeoutMs), env, {
     signal: context.signal,
@@ -190,7 +191,9 @@ async function startBackgroundBash(
   }
 
   context.signal?.throwIfAborted();
-  const { command, cwd, env } = await resolveHostRun(input, context);
+  const access = requireBashAccess(input, context);
+  const { command } = access;
+  const { cwd, env } = await resolveHostRun(input, context, access);
 
   return context.backgroundJobs.start({
     ...hostShellCommand(command, env),
@@ -203,10 +206,9 @@ async function startBackgroundBash(
 async function resolveHostRun(
   input: BashInput,
   context: ToolContext,
+  { command, orgId, profileId }: ReturnType<typeof requireBashAccess>,
   options: BashRunOptions = {}
 ) {
-  const { command, orgId, profileId } = requireBashAccess(input, context);
-
   const codingWorkspace = runsLocally(context)
     ? context.codingWorkspaceRoot
     : undefined;
@@ -238,7 +240,7 @@ async function resolveHostRun(
     env
   );
 
-  return { command, cwd, env };
+  return { cwd, env };
 }
 
 /** Names that only Nakama's own secret state uses, refused wherever they appear. */

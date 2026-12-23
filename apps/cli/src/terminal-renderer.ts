@@ -152,20 +152,6 @@ function buildComposerLines(
     );
   }
 
-  if (lines.length === 0) {
-    const cursor = state.composer.cursorVisible ? "▌" : "";
-    const content = `${state.composer.prefix}${cursor}`;
-
-    return {
-      cursorIndex: 1,
-      lines: [
-        composerSurfaceLine(""),
-        composerSurfaceLine(content),
-        composerSurfaceLine(""),
-      ],
-    };
-  }
-
   return { cursorIndex, lines };
 }
 
@@ -348,6 +334,6 @@ export class TerminalRenderer {
 
   private renderComposer(): void {
     const { cursorIndex, lines } = buildComposerLines(this.state);
-    this.layout.setReservedRows(lines.length, lines, cursorIndex);
+    this.layout.setInputLines(lines, cursorIndex);
   }
 }

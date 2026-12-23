@@ -16,7 +16,7 @@ import { CodeTerminalService } from "../../services/code-terminals";
 import { createSubAgentTool } from "../../tools/sub-agent-tool";
 import { createMinimalHonoApp } from "../test-app-helpers";
 import { loginUserSession, seedOrgAdmin } from "../test-session-helpers";
-import { findSavedCodeProject } from "./code-projects";
+import { isCodeProjectSaved } from "./code-projects";
 
 export const BASE = "http://localhost:4310";
 
@@ -139,10 +139,7 @@ export async function createScenario({ platformAdmin = false } = {}) {
 
   const codeTerminals = new CodeTerminalService();
   terminalServices.push(codeTerminals);
-  agent.enableBackgroundJobs(
-    codeTerminals,
-    async (root) => (await findSavedCodeProject(root)) !== null
-  );
+  agent.enableBackgroundJobs(codeTerminals, isCodeProjectSaved);
 
   const { app } = createMinimalHonoApp({
     agent,

@@ -1,14 +1,14 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { JOB_ENDED_PREFIX, type SessionJobsResponse } from "@nakama/core";
 import {
   createScenario,
-  restore,
   tempRepo,
   useCodeModeTestEnv,
 } from "../http/routes/code-session-test-helpers";
 import { setupTestConfigDir } from "../test-config-dir";
 import { BackgroundJobs } from "./background-jobs";
 import { CodeTerminalService } from "./code-terminals";
+import { waitForExit } from "./coding-agent-test-fixtures";
 import type { TurnStart } from "./turn-runner";
 
 setupTestConfigDir("nakama-background-jobs-test-");
@@ -311,16 +311,10 @@ describe("background jobs and access", () => {
 });
 
 describe("background job limits", () => {
-  const savedDesktop = process.env.NAKAMA_DESKTOP;
   const terminals = new CodeTerminalService();
-
-  beforeEach(() => {
-    process.env.NAKAMA_DESKTOP = "1";
-  });
 
   afterEach(() => {
     terminals.closeAll();
-    restore("NAKAMA_DESKTOP", savedDesktop);
   });
 
   function start(jobs: BackgroundJobs, sessionId: string, script: string) {
@@ -422,15 +416,7 @@ describe("background job limits", () => {
         () => terminals.get("killed", killed.id) === null,
         "the cleanup"
       );
-      await waitFor(() => {
-        try {
-          process.kill(pid, 0);
-
-          return false;
-        } catch {
-          return true;
-        }
-      }, "the process to end");
+      expect(await waitForExit(pid, 8000)).toBe(true);
       await Bun.sleep(600);
       expect(terminals.get("open", open.id)?.exitCode).toBeNull();
     } finally {
@@ -535,9 +521,9 @@ describe("background job limits", () => {
     });
 
     const { id } = await start(jobs, "gone", "sleep 60");
-    jobs.closeOrg("other");
+    await jobs.closeWhere((chat) => chat.orgId === "other");
     expect(terminals.get("gone", id)).not.toBeNull();
-    jobs.closeOrg("o");
+    await jobs.closeWhere((chat) => chat.orgId === "o");
     expect(terminals.get("gone", id)).toBeNull();
   }, 15_000);
 
@@ -549,9 +535,9 @@ describe("background job limits", () => {
     });
 
     const { id } = await start(jobs, "gone", "sleep 60");
-    jobs.closeProfile("other");
+    await jobs.closeWhere((chat) => chat.profileId === "other");
     expect(terminals.get("gone", id)).not.toBeNull();
-    jobs.closeProfile("p");
+    await jobs.closeWhere((chat) => chat.profileId === "p");
     expect(terminals.get("gone", id)).toBeNull();
   }, 15_000);
 
@@ -583,14 +569,6 @@ describe("background job limits", () => {
         sessionId: "tree",
       })
       .stop(job.id);
-    await waitFor(() => {
-      try {
-        process.kill(child, 0);
-
-        return false;
-      } catch {
-        return true;
-      }
-    }, "the child to end");
+    expect(await waitForExit(child, 8000)).toBe(true);
   }, 15_000);
 });

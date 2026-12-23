@@ -226,7 +226,8 @@ export class BackgroundJobs {
             job.end = {
               ...end,
               skipped: end.skipped || text.length < end.text.length,
-              text,
+              // A copy: a slice keeps the whole output in memory.
+              text: Buffer.from(text).toString(),
             };
           }
 
@@ -460,30 +461,12 @@ export class BackgroundJobs {
     }
   }
 
-  /** Ends the jobs of an agent that was deleted. */
-  closeProfile(profileId: string): void {
-    for (const [sessionId, chat] of [...this.chats]) {
-      if (chat.profileId === profileId) {
-        this.closeSession(sessionId);
-      }
-    }
-  }
-
-  /** Ends the jobs of an organization that was archived or deleted. */
-  closeOrg(orgId: string): void {
-    for (const [sessionId, chat] of [...this.chats]) {
-      if (chat.orgId === orgId) {
-        this.closeSession(sessionId);
-      }
-    }
-  }
-
-  /** Ends the jobs of Code chats whose project is no longer saved. */
-  async closeRemovedProjects(
-    isSaved: (root: string) => Promise<boolean>
+  /** Ends the jobs of the chats that match, as nobody can open them now. */
+  async closeWhere(
+    match: (chat: ChatJobs) => boolean | Promise<boolean>
   ): Promise<void> {
     for (const [sessionId, chat] of [...this.chats]) {
-      if (chat.projectRoot && !(await isSaved(chat.projectRoot))) {
+      if (await match(chat)) {
         this.closeSession(sessionId);
       }
     }

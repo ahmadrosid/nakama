@@ -187,16 +187,10 @@ export class TerminalLayout {
     return this.debugOverlay;
   }
 
-  setReservedRows(
-    rows: number,
-    lines: Array<StyledLine | string>,
-    cursorIndex = lines.length - 2
-  ): void {
+  setInputLines(lines: StyledLine[], cursorIndex: number): void {
     this.cursorIndex = cursorIndex;
-    this.reservedRows = Math.max(1, rows);
-    this.inputLines = (lines.length > 0 ? lines : [plainLine("")]).map((line) =>
-      normalizeStyledLine(line)
-    );
+    this.reservedRows = lines.length;
+    this.inputLines = lines;
     this.render();
   }
 

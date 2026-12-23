@@ -50,7 +50,7 @@ import {
   streamTurnSubscribe,
 } from "../shared";
 import type { HonoApp } from "../types";
-import { findSavedCodeProject } from "./code-projects";
+import { isCodeProjectSaved } from "./code-projects";
 import { pushTurnEnded } from "./web-push";
 
 const MAX_SESSION_PAGE_SIZE = 100;
@@ -81,8 +81,7 @@ export function registerSessionRoutes(
 
     // A code chat works only in a project that is still saved and on disk.
     if (usesCodeProject) {
-      access.codeProjectSaved = async (root) =>
-        (await findSavedCodeProject(root)) !== null;
+      access.codeProjectSaved = isCodeProjectSaved;
     }
 
     await agent.assertSessionProfileAccess(sessionId, orgId, auth, access);

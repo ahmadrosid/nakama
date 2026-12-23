@@ -6647,7 +6647,9 @@ export class AgentService {
 
   async deleteProfile(orgId: string, profileId: string): Promise<void> {
     await this.profileService.deleteProfile(orgId, profileId);
-    this.backgroundJobs?.closeProfile(profileId);
+    await this.backgroundJobs?.closeWhere(
+      (chat) => chat.profileId === profileId
+    );
 
     await this.sessions.invalidateProfile(profileId, { clear: true });
   }

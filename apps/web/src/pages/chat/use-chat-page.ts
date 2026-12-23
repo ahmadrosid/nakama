@@ -1490,9 +1490,14 @@ export function useChatPage() {
     authLoading,
   ]);
 
-  /** Loads the open chat again and keeps `waiting`, to send after the load. */
+  /** Loads the open chat again. `first` and the queue go out after the load. */
   const resumeWithQueue = useCallback(
-    (nextProfileId: string, sessionId: string, waiting: QueuedSend[]) => {
+    (nextProfileId: string, sessionId: string, first?: QueuedSend) => {
+      // Read before the load starts, as that clears the queue.
+      const waiting = first
+        ? [first, ...messageQueueRef.current]
+        : messageQueueRef.current;
+
       void resumeSession(nextProfileId, sessionId);
       messageQueueRef.current = waiting;
       setQueuedMessages(
@@ -1506,15 +1511,9 @@ export function useChatPage() {
     [resumeSession]
   );
 
-  const showWake = useCallback(
-    (nextProfileId: string, sessionId: string) =>
-      resumeWithQueue(nextProfileId, sessionId, messageQueueRef.current),
-    [resumeWithQueue]
-  );
-
   useChatJobs({
     idle: turn.kind === "idle",
-    onWake: showWake,
+    onWake: resumeWithQueue,
     profileId,
     sessionId: jobsSessionId(sessionChannel, session),
   });
@@ -2033,10 +2032,16 @@ export function useChatPage() {
           sessionChannel === "code" &&
           options.approvePlanRevision === undefined
         ) {
-          resumeWithQueue(profileId, activeSession.id, [
-            queueItem ?? { files, id: createClientId(), options, text },
-            ...messageQueueRef.current,
-          ]);
+          resumeWithQueue(
+            profileId,
+            activeSession.id,
+            queueItem ?? {
+              files,
+              id: createClientId(),
+              options,
+              text,
+            }
+          );
 
           return;
         }

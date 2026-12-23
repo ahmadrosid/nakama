@@ -224,7 +224,7 @@ export function registerPlatformOrgRoutes(
     );
 
     // Nobody can open its chats to stop them.
-    agent.backgroundJobs?.closeOrg(orgId);
+    await agent.backgroundJobs?.closeWhere((chat) => chat.orgId === orgId);
 
     return json<OrganizationResponse>({ organization });
   });
@@ -257,7 +257,7 @@ export function registerPlatformOrgRoutes(
 
     const orgId = decodeURIComponent(c.req.param("orgId"));
     await orgService.permanentlyDeleteOrganization(orgId);
-    agent.backgroundJobs?.closeOrg(orgId);
+    await agent.backgroundJobs?.closeWhere((chat) => chat.orgId === orgId);
 
     return new Response(null, { status: 204 });
   });
