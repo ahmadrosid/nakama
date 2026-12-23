@@ -4,6 +4,7 @@ import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import {
+  type BackgroundJobOutput,
   comparablePath,
   getProfileSoulDir,
   getUserConfigDir,
@@ -31,6 +32,7 @@ const MAX_OUTPUT_CHARS = 32_000;
 const EXIT_STDIO_GRACE_MS = 100;
 
 export interface BashInput {
+  background?: boolean;
   command: string;
   cwd?: string;
   env?: Record<string, string>;
@@ -63,12 +65,20 @@ function bashToolDescription(): string {
   return `${BASH_TOOL_DESCRIPTION_BASE} Host execution is unrestricted by Nakama and uses the server process's OS permissions. Commands can access files outside the profile workspace, including other profiles' files when OS permissions allow. Assign host bash only to trusted profiles.`;
 }
 
-export const bashTool: ToolDefinition<BashInput, BashOutput> = {
+export const bashTool: ToolDefinition<
+  BashInput,
+  BackgroundJobOutput | BashOutput
+> = {
   description: bashToolDescription(),
   name: "bash",
   parameters: {
     additionalProperties: false,
     properties: {
+      background: {
+        description:
+          "Set true for a command that does not end by itself, such as a dev server or a watcher. The call returns a job ID and the first output, and the command keeps running: use the job tool to read its output or stop it. Never end a command with & instead. Works only in a CLI chat or a desktop Code mode chat. timeoutMs does not apply.",
+        type: "boolean",
+      },
       command: { description: "Shell command to run.", type: "string" },
       cwd: {
         description:
@@ -91,7 +101,9 @@ export const bashTool: ToolDefinition<BashInput, BashOutput> = {
     type: "object",
   },
   run(input, context) {
-    return runBash(input, context);
+    return input.background === true
+      ? startBackgroundBash(input, context)
+      : runBash(input, context);
   },
 };
 
@@ -104,18 +116,15 @@ export function isDesktopCodeMode(): boolean {
 }
 
 // Runs on this machine: CLI terminal or desktop Code mode.
-function runsLocally(context: ToolContext): boolean {
+export function runsLocally(context: Pick<ToolContext, "channel">): boolean {
   return (
     context.channel === "cli" ||
     (context.channel === "code" && isDesktopCodeMode())
   );
 }
 
-export async function runBash(
-  input: BashInput,
-  context: ToolContext,
-  options: BashRunOptions = {}
-): Promise<BashOutput> {
+/** Who may run which command, for a normal run and a background one. */
+function requireBashAccess(input: BashInput, context: ToolContext) {
   const profileId = context.profileId?.trim();
   const orgId = context.orgId?.trim();
 
@@ -140,6 +149,16 @@ export async function runBash(
     throw new Error("command is required.");
   }
 
+  return { command, orgId, profileId };
+}
+
+export async function runBash(
+  input: BashInput,
+  context: ToolContext,
+  options: BashRunOptions = {}
+): Promise<BashOutput> {
+  const { command, orgId, profileId } = requireBashAccess(input, context);
+
   // The CLI channel stays on host bash: it is the operator's own terminal.
   if (!runsLocally(context) && resolveBashBackend() === "remote") {
     return runRemoteBash({
@@ -152,6 +171,41 @@ export async function runBash(
       timeoutMs: readTimeout(input.timeoutMs),
     });
   }
+
+  const { cwd, env } = await resolveHostRun(input, context, options);
+
+  return runShellCommand(command, cwd, readTimeout(input.timeoutMs), env, {
+    signal: context.signal,
+  });
+}
+
+async function startBackgroundBash(
+  input: BashInput,
+  context: ToolContext
+): Promise<BackgroundJobOutput> {
+  if (!(context.backgroundJobs && runsLocally(context))) {
+    throw new Error(
+      "Background jobs work only in a CLI chat or a desktop Code mode chat."
+    );
+  }
+
+  context.signal?.throwIfAborted();
+  const { command, cwd, env } = await resolveHostRun(input, context);
+
+  return context.backgroundJobs.start({
+    ...hostShellCommand(command, env),
+    command,
+    cwd,
+  });
+}
+
+/** The folder and env of a command on this host, after its safety checks. */
+async function resolveHostRun(
+  input: BashInput,
+  context: ToolContext,
+  options: BashRunOptions = {}
+) {
+  const { command, orgId, profileId } = requireBashAccess(input, context);
 
   const codingWorkspace = runsLocally(context)
     ? context.codingWorkspaceRoot
@@ -175,7 +229,6 @@ export async function runBash(
       ).resolved
     : workspaceRoot;
 
-  const timeoutMs = readTimeout(input.timeoutMs);
   const env = input.env ?? {};
 
   refuseNakamaStateAccess(
@@ -185,9 +238,7 @@ export async function runBash(
     env
   );
 
-  return runShellCommand(command, cwd, timeoutMs, env, {
-    signal: context.signal,
-  });
+  return { command, cwd, env };
 }
 
 /** Names that only Nakama's own secret state uses, refused wherever they appear. */
@@ -1881,6 +1932,27 @@ export function resolveHostBash(
   );
 }
 
+/** The shell, its arguments and its env for one command on this host. */
+function hostShellCommand(
+  command: string,
+  envOverrides: Record<string, string>
+) {
+  const env = mergeBashSpawnEnv(getToolExecutionEnv(), envOverrides);
+
+  // A login shell may rebuild PATH from /etc/profile, as Debian in the Docker
+  // image does. Put back the dirs the harness probe finds CLIs in, after the
+  // profile's own so nothing that resolved before changes.
+  const restorePath =
+    process.platform !== "win32" && env.PATH
+      ? 'PATH="$PATH:$NAKAMA_TOOL_PATH"; unset NAKAMA_TOOL_PATH; '
+      : "";
+
+  return {
+    argv: [resolveHostBash(), "-lc", restorePath + command],
+    env: restorePath ? { ...env, NAKAMA_TOOL_PATH: env.PATH } : env,
+  };
+}
+
 function runShellCommand(
   command: string,
   cwd: string,
@@ -1890,20 +1962,13 @@ function runShellCommand(
 ): Promise<BashOutput> {
   return new Promise((resolve, reject) => {
     options.signal?.throwIfAborted();
-    const env = mergeBashSpawnEnv(getToolExecutionEnv(), envOverrides);
+    const { argv, env } = hostShellCommand(command, envOverrides);
+    const [shell = "bash", ...args] = argv;
 
-    // A login shell may rebuild PATH from /etc/profile, as Debian in the Docker
-    // image does. Put back the dirs the harness probe finds CLIs in, after the
-    // profile's own so nothing that resolved before changes.
-    const restorePath =
-      process.platform !== "win32" && env.PATH
-        ? 'PATH="$PATH:$NAKAMA_TOOL_PATH"; unset NAKAMA_TOOL_PATH; '
-        : "";
-
-    const child = spawn(resolveHostBash(), ["-lc", restorePath + command], {
+    const child = spawn(shell, args, {
       cwd,
       detached: process.platform !== "win32",
-      env: restorePath ? { ...env, NAKAMA_TOOL_PATH: env.PATH } : env,
+      env,
       stdio: ["ignore", "pipe", "pipe"],
       windowsHide: true,
     });

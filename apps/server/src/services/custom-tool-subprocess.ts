@@ -32,7 +32,9 @@ type SubprocessJsonValue =
  * taskkill completion before releasing inherited output handles.
  */
 export function killProcessTree(
-  child: ChildProcess,
+  child: Pick<ChildProcess, "pid"> & {
+    kill(signal: NodeJS.Signals): boolean | void;
+  },
   signal: NodeJS.Signals
 ): Promise<void> {
   const killChild = () => {

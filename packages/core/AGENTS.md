@@ -24,6 +24,7 @@ Super Nakama rules: `SUPER_NAKAMA_SYSTEM_PROMPT` in `packages/db/src/constants.t
 | `knowledge_base_search` / `web_search` / `email` | KB, web, mailbox |
 | `search_files` / `ripgrep` | File/content search |
 | `bash` | Profile workspace shell — assign per profile; Super Nakama by default |
+| `job` | Reads and stops what `bash` started with `background: true`. CLI and desktop Code chats only, added with `bash`, never assigned — `apps/server/src/tools/job-tool.ts`, `apps/server/src/services/background-jobs.ts` |
 | `sub_agent` | Opt-in same-profile delegate (not repo coding) |
 | `agent-browser` | Opt-in browser CLI; needs host install — `docs/website/content/docs/agent-browser.mdx` |
 | `create-profile` | Super Nakama only, confirm-first — `apps/server/src/tools/super-nakama-tools.ts` |

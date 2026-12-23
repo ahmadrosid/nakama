@@ -703,6 +703,45 @@ export interface CodeTerminal {
   title: string;
 }
 
+/** Starts the message the server sends the agent when a job ends by itself. */
+export const JOB_ENDED_PREFIX = "Background job ended: ";
+
+/** A command the agent left running in its chat. */
+export interface BackgroundJob {
+  command: string;
+  /** Null while it runs. */
+  exitCode: number | null;
+  id: string;
+  /** The user ended it, so it did not crash. */
+  stoppedByUser?: boolean;
+}
+
+export interface BackgroundJobOutput extends BackgroundJob {
+  /** Output since the last read. */
+  output: string;
+}
+
+/** The background jobs of one chat, for its tools. */
+export interface BackgroundJobAccess {
+  list(): BackgroundJob[];
+  output(id: string): BackgroundJobOutput;
+  start(input: {
+    argv: string[];
+    command: string;
+    cwd: string;
+    env: Record<string, string | undefined>;
+  }): Promise<BackgroundJobOutput>;
+  stop(id: string): Promise<BackgroundJobOutput>;
+}
+
+export interface SessionJobsResponse {
+  jobs: BackgroundJob[];
+  /** A job runs, or a reply about an ended job is about to start. */
+  pending: boolean;
+  /** Replies the server started because a job ended. */
+  wakeups: number;
+}
+
 export interface CodeTerminalsResponse {
   terminals: CodeTerminal[];
 }
@@ -4169,6 +4208,8 @@ export interface ToolContext {
   ) => Promise<() => Promise<void>>;
   automationId?: string;
   automationRunId?: string;
+  /** Present only in chats that run on this computer. */
+  backgroundJobs?: BackgroundJobAccess;
   /**
    * The plugin action whose host call started this run. A plugin tool run with
    * it gets this actor, and cannot start further plugin tools.
