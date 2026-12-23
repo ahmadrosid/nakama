@@ -1,4 +1,8 @@
-import type { CodeProject, SessionSummary } from "@nakama/core/contract";
+import {
+  CODING_AGENT_LABELS,
+  type CodeProject,
+  type SessionSummary,
+} from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
 import {
   DropdownMenu,
@@ -6,6 +10,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@nakama/ui/dropdown-menu";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@nakama/ui/tooltip";
 import { cn } from "@nakama/ui/utils";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -18,11 +23,13 @@ import {
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { CodeModeProjectMenu } from "@/components/CodeModeProjectMenu";
+import { CodingAgentLogo, ModelLogo } from "@/components/coding-agent-logos";
 import {
   RecentChatsDialogs,
   type SessionTarget,
 } from "@/components/sidebar-recents";
 import { useRunningTurnsStore } from "@/context/running-turns-store";
+import { useTheme } from "@/context/use-theme";
 import {
   useDeleteSessionMutation,
   useUpdateSessionMutation,
@@ -33,6 +40,7 @@ import { client, formatError } from "@/lib/client";
 import { codeSessionTitle, selectCodeProject } from "@/lib/code-mode";
 import { PAGE_PATHS } from "@/lib/navigation";
 import { queryKeys } from "@/lib/query-keys";
+import { markLogoSrc } from "@/lib/theme";
 
 // AI titles come after a chat's first turn, so the list checks back now and then.
 const CODE_SESSIONS_REFRESH_MS = 15_000;
@@ -52,6 +60,45 @@ function SessionStatus({ session }: { session: SessionSummary }) {
         <GitBranchIcon aria-hidden className="size-3.5" strokeWidth={1.75} />
       )}
     </span>
+  );
+}
+
+function SessionAgentIcon({ session }: { session: SessionSummary }) {
+  const { resolvedTheme } = useTheme();
+  const agent = session.codingAgent;
+
+  const provider =
+    session.provider?.type === "nakama_cloud" ? null : session.provider;
+
+  const label = agent
+    ? CODING_AGENT_LABELS[agent]
+    : (provider?.label ?? "Nakama");
+
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <span
+            aria-label={label}
+            className="flex size-4 shrink-0 items-center justify-center"
+            role="img"
+          />
+        }
+      >
+        {agent ? (
+          <CodingAgentLogo agent={agent} className="size-3.5" />
+        ) : provider ? (
+          <ModelLogo model={{ id: "", provider: provider.type }} />
+        ) : (
+          <img
+            alt=""
+            className="size-3.5 object-contain"
+            src={markLogoSrc(resolvedTheme)}
+          />
+        )}
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -119,6 +166,7 @@ function SessionRow({
         className="flex h-8 min-w-0 items-center gap-2.5 rounded-md bg-foreground/10 pr-8 pl-2 text-muted-foreground"
         to={href}
       >
+        <SessionAgentIcon session={session} />
         <span className="min-w-0 flex-1 truncate font-medium text-[13px] text-foreground">
           {codeSessionTitle(session)}
         </span>
@@ -132,6 +180,7 @@ function SessionRow({
       className="flex h-8 min-w-0 items-center gap-2.5 rounded-md pr-8 pl-2 text-[13px] text-muted-foreground group-focus-within/row:bg-muted/60 group-focus-within/row:text-foreground group-hover/row:bg-muted/60 group-hover/row:text-foreground"
       to={href}
     >
+      <SessionAgentIcon session={session} />
       <span className="min-w-0 flex-1 truncate">
         {codeSessionTitle(session)}
       </span>

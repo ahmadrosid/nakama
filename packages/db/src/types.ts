@@ -244,9 +244,11 @@ export interface StoredAttachmentRecord {
 export interface StoredSessionSummaryRecord {
   branchMessageIndex: number | null;
   channel: string;
+  codingAgent: CodingAgentId | null;
   createdAt: string;
   id: string;
   messageCount: number;
+  model: string | null;
   orgId?: string | null;
   parentSessionId: string | null;
   pinned: boolean;
@@ -254,6 +256,7 @@ export interface StoredSessionSummaryRecord {
   position: number;
   preview: string | null;
   profileId: string;
+  profileModel: string | null;
   sortPosition: number | null;
   title: string | null;
   updatedAt: string;

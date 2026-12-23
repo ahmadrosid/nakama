@@ -1856,6 +1856,7 @@ export interface SessionSummary {
   active: boolean;
   branchMessageIndex: number | null;
   channel: AgentChannel;
+  codingAgent?: CodingAgentId | null;
   createdAt: string;
   id: string;
   messageCount: number;
@@ -1863,6 +1864,7 @@ export interface SessionSummary {
   pinned: boolean;
   preview: string | null;
   profileId: string;
+  provider?: { label: string; type: ProviderName } | null;
   sortPosition: number | null;
   title: string | null;
   updatedAt: string;

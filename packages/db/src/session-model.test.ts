@@ -98,6 +98,108 @@ describe("SQLite session model persistence", () => {
     }
   });
 
+  test("summaries carry the coding agent id, the chat's model and its profile's", async () => {
+    const root = mkdtempSync(join(tmpdir(), "session-summary-"));
+    const filename = join(root, "nakama.sqlite");
+    const database = await createSqliteDatabase(`file:${filename}`);
+    const raw = new Database(filename);
+    const now = new Date().toISOString();
+
+    try {
+      await database.adapter.upsertOrganization({
+        createdAt: now,
+        id: "org_test",
+        name: "Test",
+        slug: "test",
+        updatedAt: now,
+      });
+      await database.adapter.upsertProfile({
+        createdAt: now,
+        id: "profile_test",
+        isDefault: true,
+        isSuper: false,
+        model: "provider-1::profile-model",
+        name: "Test",
+        orgId: "org_test",
+        systemPrompt: "Test",
+        updatedAt: now,
+      });
+
+      const stored = {
+        broken: "{",
+        codex: '{"agent":"codex","settings":{"model":"m"}}',
+        native: null,
+        unknown: '{"agent":"retired-agent","settings":{}}',
+      };
+
+      for (const [id, codingAgent] of Object.entries(stored)) {
+        await database.adapter.upsertSession({
+          agentQuestionnaire: null,
+          agentTodos: [],
+          channel: "code",
+          createdAt: now,
+          id,
+          model: id === "native" ? "provider-2::chat-model" : null,
+          profileId: "profile_test",
+          title: null,
+          userId: null,
+        });
+        await database.adapter.appendMessagesForSession(id, [
+          {
+            createdAt: now,
+            id: `msg_${id}`,
+            payload: { content: "hello", role: "user" },
+            seq: 0,
+            sessionId: id,
+          },
+        ]);
+        raw.run("UPDATE sessions SET coding_agent = ? WHERE id = ?", [
+          codingAgent,
+          id,
+        ]);
+      }
+
+      const summaries = await database.adapter.listSessionSummaries(
+        ["profile_test"],
+        ["code"]
+      );
+
+      expect(
+        Object.fromEntries(
+          summaries.map(({ codingAgent, id, model, profileModel }) => [
+            id,
+            { codingAgent, model, profileModel },
+          ])
+        )
+      ).toEqual({
+        broken: {
+          codingAgent: null,
+          model: null,
+          profileModel: "provider-1::profile-model",
+        },
+        codex: {
+          codingAgent: "codex",
+          model: null,
+          profileModel: "provider-1::profile-model",
+        },
+        native: {
+          codingAgent: null,
+          model: "provider-2::chat-model",
+          profileModel: "provider-1::profile-model",
+        },
+        unknown: {
+          codingAgent: null,
+          model: null,
+          profileModel: "provider-1::profile-model",
+        },
+      });
+    } finally {
+      raw.close();
+      database.close();
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
   test("writes the profile org on insert and follows a profile move on re-upsert", async () => {
     const root = mkdtempSync(join(tmpdir(), "session-org-"));
     const filename = join(root, "nakama.sqlite");

@@ -2531,7 +2531,9 @@ export class AgentService {
           )[0];
 
         if (session) {
-          conversation.sessions.push(toSessionSummary(session));
+          conversation.sessions.push(
+            toSessionSummary(session, this.userConfig)
+          );
         }
       }
 
@@ -4250,7 +4252,9 @@ export class AgentService {
     );
 
     if (!page) {
-      return { sessions: rows.map(toSessionSummary) };
+      return {
+        sessions: rows.map((row) => toSessionSummary(row, this.userConfig)),
+      };
     }
 
     const sessions = rows.slice(0, page.limit);
@@ -4259,7 +4263,7 @@ export class AgentService {
     return {
       nextCursor:
         rows.length > page.limit && last ? encodeSessionCursor(last) : null,
-      sessions: sessions.map(toSessionSummary),
+      sessions: sessions.map((row) => toSessionSummary(row, this.userConfig)),
       // A cursor is issued only with a row after it, and the rows above it keep
       // their count while none cross it. Anything else means chats moved across
       // it since the previous page, which then no longer joins this one.
@@ -4283,7 +4287,7 @@ export class AgentService {
       { sessionId }
     );
 
-    return session ? toSessionSummary(session) : null;
+    return session ? toSessionSummary(session, this.userConfig) : null;
   }
 
   scheduleSessionTitleGeneration(sessionId: string): void {
@@ -9388,12 +9392,31 @@ function clampSubAgentTimeout(timeoutMs: number | undefined): number {
   return Math.min(Math.floor(timeoutMs), MAX_SUB_AGENT_TIMEOUT_MS);
 }
 
-function toSessionSummary(session: StoredSessionSummaryRecord): SessionSummary {
+function toSessionSummary(
+  session: StoredSessionSummaryRecord,
+  userConfig: UserConfig | null
+): SessionSummary {
+  let instance: ProviderInstance | null | undefined = null;
+
+  if (session.channel === "code" && !session.codingAgent) {
+    instance = session.model
+      ? findProviderInstance(
+          userConfig,
+          decodeStoredModelSelection(session.model)?.providerId ?? ""
+        )
+      : resolveProfileProviderSelection({
+          defaultProviderId: userConfig?.defaultProviderId,
+          profileModel: session.profileModel,
+          providers: userConfig?.providers ?? [],
+        })?.instance;
+  }
+
   return {
     active: sessionTurnRegistry.isActive(session.id),
     branchMessageIndex: session.branchMessageIndex,
     // The query returns only the channels it was asked for, all of them valid.
     channel: parseAgentChannel(session.channel) ?? "web",
+    codingAgent: session.codingAgent,
     createdAt: session.createdAt,
     id: session.id,
     messageCount: session.messageCount,
@@ -9401,6 +9424,7 @@ function toSessionSummary(session: StoredSessionSummaryRecord): SessionSummary {
     pinned: session.pinned,
     preview: session.preview,
     profileId: session.profileId,
+    provider: instance ? { label: instance.label, type: instance.type } : null,
     sortPosition: session.sortPosition,
     title: session.title,
     updatedAt: session.updatedAt,

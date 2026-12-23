@@ -274,14 +274,17 @@ interface AttachmentRow {
 interface SessionSummaryRow {
   branch_message_index: number | null;
   channel: string;
+  coding_agent: string | null;
   created_at: string;
   first_user_payload: string | null;
   id: string;
   message_count: number;
+  model: string | null;
   parent_session_id: string | null;
   pinned: number;
   position: number;
   profile_id: string;
+  profile_model: string | null;
   sort_position: number | null;
   title: string | null;
   updated_at: string;
@@ -1947,6 +1950,9 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
     )
     SELECT
       page.*,
+      s.coding_agent,
+      s.model,
+      p.model AS profile_model,
       (
         SELECT payload
         FROM session_messages
@@ -1956,7 +1962,9 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
         LIMIT 1
       ) AS first_user_payload
     FROM page
-    ORDER BY position
+    JOIN sessions s ON s.id = page.id
+    LEFT JOIN profiles p ON p.id = page.profile_id
+    ORDER BY page.position
   `);
 
   const getLlmUsageStatsStmt = db.prepare<LlmUsageStatsRow, SQLQueryBindings[]>(
@@ -8455,14 +8463,17 @@ function toSessionSummaryRecord(
   return {
     branchMessageIndex: row.branch_message_index,
     channel: row.channel,
+    codingAgent: parseCodingAgent(row.coding_agent)?.agent ?? null,
     createdAt: row.created_at,
     id: row.id,
     messageCount: row.message_count,
+    model: row.model,
     parentSessionId: row.parent_session_id,
     pinned: row.pinned === 1,
     position: row.position,
     preview: previewFromFirstUserPayload(row.first_user_payload),
     profileId: row.profile_id,
+    profileModel: row.profile_model,
     sortPosition: row.sort_position,
     title: row.title ?? null,
     updatedAt: row.updated_at,
