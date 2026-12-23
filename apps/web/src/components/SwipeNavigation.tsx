@@ -3,6 +3,17 @@ import { ArrowLeft01Icon, ArrowRight01Icon } from "hugeicons-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
+declare global {
+  interface Navigation {
+    readonly canGoBack: boolean;
+    readonly canGoForward: boolean;
+  }
+
+  interface Window {
+    readonly navigation: Navigation;
+  }
+}
+
 const START_DISTANCE = 12;
 
 const SWIPE_DISTANCE = 120;
