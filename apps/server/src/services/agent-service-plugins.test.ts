@@ -10,15 +10,19 @@ import {
 } from "@nakama/core";
 import {
   createInMemoryDatabaseAdapter,
+  seedDatabase,
   seedOrgDefaultProfile,
 } from "@nakama/db";
+import type { z } from "zod";
 import { createTurnTools } from "../../../../packages/agent/src/tool-loop";
 import {
   closePluginPackageRegistry,
   pluginPackage,
 } from "../testing/plugin-package-fixture";
+import { createSubAgentTool } from "../tools/sub-agent-tool";
 import { AgentService } from "./agent-service";
 import { startStoppedTurn } from "./agent-service-test-fixtures";
+import { createPluginAgentHost } from "./plugin-agent-host";
 import { PluginService } from "./plugin-service";
 import { SkillsService } from "./skills-service";
 import {
@@ -75,6 +79,52 @@ description: Capture notes. Use when the user asks about notes.
 
 Plugin notes skill.
 `,
+  });
+}
+
+// Reports who called it, and runs `input.name` through the host when given.
+const PROBE_JS = `
+export async function run(input, context) {
+  return {
+    actorId: context.actor.id,
+    by: context.pluginId,
+    caller: context.callerPluginId ?? null,
+    result: input.name
+      ? await context.host({
+          agentId: context.profileId ?? input.agentId,
+          input: input.input ?? {},
+          name: input.name,
+          op: "execute_tool",
+        })
+      : null,
+  };
+}
+`;
+
+function probeBundle(id: string): ReturnType<typeof pluginPackage> {
+  return pluginPackage({
+    "actions/call.js": PROBE_JS,
+    "nakama.plugin.json": JSON.stringify({
+      actions: [
+        {
+          access: "member",
+          description: "Call a tool",
+          effect: "read",
+          entry: "actions/call.js",
+          exposeAsTool: true,
+          inputSchema: { type: "object" },
+          key: "call",
+        },
+      ],
+      apiVersion: PLUGIN_MANIFEST_API_VERSION,
+      author: "Nakama",
+      description: "Probe plugin",
+      id,
+      license: "MIT",
+      minNakamaVersion: "0.1.0",
+      name: id,
+      version: "1.0.0",
+    }),
   });
 }
 
@@ -426,5 +476,134 @@ describe("AgentService plugin capabilities", () => {
 
     expect(child.status).toBe("fail");
     expect(child.error).toContain("Provider is not configured");
+  });
+
+  describe("plugin tools run through a host call", () => {
+    const CALL_A = derivePluginToolName("probe-a", "call");
+    const CALL_B = derivePluginToolName("probe-b", "call");
+
+    async function probes() {
+      const db = createInMemoryDatabaseAdapter();
+      const profile = await seedOrgDefaultProfile(db, ORG_ID);
+      const agent = new AgentService(null, null, db);
+
+      const plugins = new PluginService(db, configDir, {
+        onHostRequest: createPluginAgentHost(db, agent),
+      });
+
+      agent.setPluginService(plugins);
+      agent.setServerTools({ subAgent: createSubAgentTool(agent) });
+      await seedDatabase(db);
+
+      for (const id of ["probe-a", "probe-b"]) {
+        await plugins.installPluginPackage(probeBundle(id));
+        const added = await plugins.addOrgPlugin(ORG_ID, id);
+        await plugins.enableOrgPlugin(ORG_ID, id, added.revision);
+      }
+
+      for (const tool of await db.listTools()) {
+        if (tool.pluginId || tool.name === "sub_agent") {
+          await db.assignToolToProfile(profile.id, tool.id);
+        }
+      }
+
+      const callA = async (input: Record<string, z.core.util.JSONType>) =>
+        (
+          await plugins.invokePluginAction({
+            access: "ui",
+            actionKey: "call",
+            actor: { id: "user_1", role: "member" },
+            input: { agentId: profile.id, ...input },
+            orgId: ORG_ID,
+            pluginId: "probe-a",
+          })
+        ).result;
+
+      return { agent, callA };
+    }
+
+    test("one level runs, with the caller and actor; the next level does not", async () => {
+      const { callA } = await probes();
+
+      expect(await callA({ name: CALL_B })).toEqual({
+        actorId: "user_1",
+        by: "probe-a",
+        caller: null,
+        result: {
+          actorId: "user_1",
+          by: "probe-b",
+          caller: "probe-a",
+          result: null,
+        },
+      });
+
+      for (const [name, input] of [
+        [CALL_A, {}],
+        ["sub_agent", { task: "Call a plugin" }],
+      ] as const) {
+        const outer = await callA({ input: { input, name }, name: CALL_B });
+
+        // Refused before it runs: a sub-agent that ran would report a status.
+        expect(outer).toMatchObject({
+          result: { by: "probe-b", result: { error: expect.any(String) } },
+        });
+        expect(outer).not.toHaveProperty("result.result.status");
+      }
+    });
+
+    test("a sub-agent started by a host call keeps the limit", async () => {
+      const { agent, callA } = await probes();
+      const previous = process.env.NAKAMA_PLUGIN_TOOLS_UPFRONT;
+      process.env.NAKAMA_PLUGIN_TOOLS_UPFRONT = "1";
+      let toolResult = "";
+
+      // The sub-agent's model calls probe-b, which tries to call probe-a.
+      const generate = (input: GenerateChatInput) => {
+        const last = input.messages.at(-1);
+        const done = last?.role === "tool";
+
+        if (done) {
+          toolResult = JSON.stringify(last.content);
+        }
+
+        const toolCalls = done
+          ? []
+          : [{ arguments: { name: CALL_A }, id: "call_1", name: CALL_B }];
+
+        const content = done ? "done" : "";
+
+        return Promise.resolve({
+          assistantMessage: { content, role: "assistant" as const, toolCalls },
+          content,
+          toolCalls,
+        });
+      };
+
+      Object.assign(agent, {
+        _providerConfigured: true,
+        createHarnessForProfile: () => ({
+          provider: {
+            generateChat: generate,
+            name: "openai",
+            streamChat: generate,
+          },
+        }),
+      });
+
+      try {
+        await callA({ input: { task: "Call probe-b" }, name: "sub_agent" });
+      } finally {
+        if (previous === undefined) {
+          delete process.env.NAKAMA_PLUGIN_TOOLS_UPFRONT;
+        } else {
+          process.env.NAKAMA_PLUGIN_TOOLS_UPFRONT = previous;
+        }
+      }
+
+      expect(toolResult).toContain("probe-b");
+      expect(toolResult).toContain("error");
+      expect(toolResult).not.toContain('by\\":\\"probe-a');
+      expect(toolResult).toContain("user_1");
+    });
   });
 });

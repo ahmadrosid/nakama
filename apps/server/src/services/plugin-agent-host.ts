@@ -3,6 +3,7 @@ import type { PluginExecutionContext } from "@nakama/core";
 import { inspectWorkflowSqlite } from "@nakama/core";
 import { type DatabaseAdapter, DatabaseWorkflowStore } from "@nakama/db";
 import { z } from "zod";
+import { SUB_AGENT_TOOL_NAME } from "../tools/sub-agent-tool";
 import type { AgentService } from "./agent-service";
 import type { ComposioService } from "./composio-service";
 
@@ -182,10 +183,19 @@ export function createPluginAgentHost(
       );
     }
 
-    // Assigned plugin tools are valid workflow steps; workflow tools would recurse.
+    // An action may run other plugins' tools, one level deep: an action started
+    // that way gets none, nor a sub-agent that could run them. Workflow tools
+    // would recurse.
     const tools = (
       await agent.resolvePluginExecutionTools(orgId, profileId)
-    ).filter((tool) => !tool.name.startsWith("plugin_workflows__"));
+    ).filter(
+      ({ name }) =>
+        !(
+          name.startsWith("plugin_workflows__") ||
+          (context.callerPluginId &&
+            (name.startsWith("plugin_") || name === SUB_AGENT_TOOL_NAME))
+        )
+    );
 
     if (request.op === "tools") {
       return toPluginJson(
@@ -211,6 +221,11 @@ export function createPluginAgentHost(
             runId: request.runId ?? context.invocationId,
             workflowId: request.workflowId ?? context.pluginId,
           }),
+          // Not `userId`: built-in tools would then act as this person.
+          callerPlugin: {
+            actorId: context.actor.id,
+            pluginId: context.pluginId,
+          },
           orgRole: context.actor.role,
           signal,
         }
