@@ -15,8 +15,6 @@ const POLL_MS = 2000;
  */
 const TITLE_WAIT_MS = 120_000;
 
-const CODE_TITLE_WAIT_MS = 30_000;
-
 /**
  * How often the session list should look again, or `false` to leave it alone.
  *
@@ -27,7 +25,7 @@ const CODE_TITLE_WAIT_MS = 30_000;
  * it the list would never look again, having nothing outstanding to see.
  *
  * A Code chat has a title from its first message, which the generated one can
- * still replace, so it is looked at again for a short time after each update.
+ * still replace, so it is looked at again for the same time after each update.
  */
 export function sessionListPollInterval(
   sessions: SessionSummary[] | undefined,
@@ -42,10 +40,8 @@ export function sessionListPollInterval(
   const waiting = sessions?.some(
     (session) =>
       session.active ||
-      (session.title === null &&
-        now - Date.parse(session.updatedAt) < TITLE_WAIT_MS) ||
-      (session.channel === "code" &&
-        now - Date.parse(session.updatedAt) < CODE_TITLE_WAIT_MS)
+      ((session.title === null || session.channel === "code") &&
+        now - Date.parse(session.updatedAt) < TITLE_WAIT_MS)
   );
 
   return waiting ? POLL_MS : false;

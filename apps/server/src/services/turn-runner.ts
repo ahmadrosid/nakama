@@ -85,6 +85,7 @@ export interface TurnRunnerDeps {
     get(sessionId: string, orgId: string): Promise<TurnChat | null>;
   };
   timeoutMs?: number;
+  /** Runs once the user's message is stored. */
   titleFirstMessage?(
     record: StoredSessionRecord,
     message: string
@@ -305,14 +306,6 @@ export class TurnRunner {
           options.approvePlan
         );
       }
-
-      if (chat && !(abort.signal.aborted || options.signal?.aborted)) {
-        try {
-          await this.deps.titleFirstMessage?.(record, sentMessage);
-        } catch (error) {
-          void this.report(error, { kind: "turn", source: "server" });
-        }
-      }
     } catch (error) {
       this.registry.cancelTurn(sessionId);
       throw error;
@@ -325,7 +318,7 @@ export class TurnRunner {
     }
 
     return {
-      done: this.run(record, chat, input, options, abort),
+      done: this.run(record, chat, input, sentMessage, options, abort),
       status: "started",
     };
   }
@@ -334,6 +327,7 @@ export class TurnRunner {
     record: StoredSessionRecord,
     chat: TurnChat,
     input: SendMessageInput,
+    sentMessage: string,
     options: TurnOptions,
     abort: AbortController
   ): Promise<TurnEnd> {
@@ -415,7 +409,17 @@ export class TurnRunner {
             sawOutput = true;
             send(event);
           }),
-          { signal, whatsappMessage: options.whatsappMessage }
+          {
+            onUserMessage: async () => {
+              try {
+                await this.deps.titleFirstMessage?.(record, sentMessage);
+              } catch (error) {
+                void this.report(error, { kind: "turn", source: "server" });
+              }
+            },
+            signal,
+            whatsappMessage: options.whatsappMessage,
+          }
         ),
         failAfter(
           timeoutMs,
