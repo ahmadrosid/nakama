@@ -23,6 +23,9 @@ const TITLE_WAIT_MS = 120_000;
  * The last one cannot be read off the list at all, because a turn in a brand new
  * chat begins before that chat has a row, so the caller passes it in. Without
  * it the list would never look again, having nothing outstanding to see.
+ *
+ * A Code chat has a title from its first message, which the generated one can
+ * still replace, so it is looked at again for the same time after each update.
  */
 export function sessionListPollInterval(
   sessions: SessionSummary[] | undefined,
@@ -37,7 +40,7 @@ export function sessionListPollInterval(
   const waiting = sessions?.some(
     (session) =>
       session.active ||
-      (session.title === null &&
+      ((session.title === null || session.channel === "code") &&
         now - Date.parse(session.updatedAt) < TITLE_WAIT_MS)
   );
 
