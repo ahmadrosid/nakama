@@ -227,6 +227,12 @@ export class TerminalInput {
     const consumed = consumeTerminalInput(this.pending);
     this.pending = consumed.pending;
 
+    // ProcessTerminal joins split sequences, so a lone ESC here is the Esc key.
+    if (this.pending === "\x1b") {
+      consumed.events.push(this.pending);
+      this.pending = "";
+    }
+
     for (const event of consumed.events) {
       for (const listener of this.listeners) {
         listener(event);
