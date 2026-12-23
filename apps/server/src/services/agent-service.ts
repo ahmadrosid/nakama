@@ -1102,9 +1102,37 @@ export class AgentService {
   }
 
   /** Lets chats on this computer leave commands running. */
-  enableBackgroundJobs(terminals: CodeTerminalService): void {
+  enableBackgroundJobs(
+    terminals: CodeTerminalService,
+    codeProjectSaved: (root: string) => Promise<boolean>
+  ): void {
     this.backgroundJobs = new BackgroundJobs(terminals, {
       canWake: async (sessionId, orgId) => {
+        const record = await this.getSessionRecordForOrg(sessionId, orgId);
+
+        if (!record) {
+          return false;
+        }
+
+        // The same checks as a message from the user who owns the chat.
+        try {
+          await this.assertSessionProfileAccess(
+            sessionId,
+            orgId,
+            {
+              ...(await this.resolveSessionAccess(orgId, record.userId)),
+              user: record.userId ? { id: record.userId } : undefined,
+            },
+            { codeProjectSaved, localClient: record.channel === "cli" }
+          );
+        } catch (error) {
+          if (error instanceof NakamaApiError && error.status < 500) {
+            return false;
+          }
+
+          throw error;
+        }
+
         // A new message clears an open question and un-readies a plan.
         const plan = await this.getSessionPlanReview(sessionId, orgId);
 
@@ -8549,6 +8577,7 @@ export class AgentService {
         channel,
         orgId,
         profileId,
+        projectRoot: channel === "code" ? codingRoot : undefined,
         sessionId,
       }),
       channel,

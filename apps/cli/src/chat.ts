@@ -11,8 +11,10 @@ import {
   type HealthResponse,
   type InitSoulResponse,
   type InitUserContextResponse,
+  JOB_ENDED_PREFIX,
   type ListUserOrgsResponse,
   type ModelsResponse,
+  NakamaApiError,
   type ProfileSummary,
   type SendMessageInput,
   type SoulStatusResponse,
@@ -222,7 +224,7 @@ export function createJobFollower(options: {
   current: () => { client: NakamaClient; session: RemoteChatSession };
   onJobs?: (jobs: BackgroundJob[]) => void;
   /** The server started a reply because a job ended. */
-  onWake: () => Promise<void> | void;
+  onWake: () => void;
 }) {
   let tracked = options.current();
   let running = 0;
@@ -284,7 +286,8 @@ export function createJobFollower(options: {
       wakeups = status.wakeups;
 
       if (woke) {
-        await options.onWake();
+        // Not awaited: the server stops the jobs of a CLI that does not ask.
+        options.onWake();
       }
     } catch {
       // It keeps the last state and asks again: a job may run unseen, and the
@@ -312,18 +315,41 @@ export function createJobFollower(options: {
   };
 }
 
-/** The newest reply of a chat, for one that ended before the CLI saw it. */
-async function readLastReply(
+/** The reply about the newest ended job, when it ended before the CLI saw it. */
+async function readWakeReply(
   client: NakamaClient,
   sessionId: string
 ): Promise<string> {
   const { messages } = await client.getSessionMessages(sessionId);
 
-  const last = messages.findLast(
+  const start = messages.findLastIndex(
+    (message) =>
+      message.role === "user" &&
+      !Array.isArray(message.content) &&
+      message.content.startsWith(JOB_ENDED_PREFIX)
+  );
+
+  const after = start < 0 ? [] : messages.slice(start + 1);
+  const next = after.findIndex((message) => message.role === "user");
+
+  const last = (next < 0 ? after : after.slice(0, next)).findLast(
     (message) => message.role === "assistant" && message.content
   );
 
-  return last?.role === "assistant" ? last.content : "";
+  if (last?.role !== "assistant") {
+    throw new Error("The agent's reply about the ended job failed.");
+  }
+
+  return last.content;
+}
+
+/** The server was already replying, such as about a job that ended. */
+function isTurnConflict(error: Error): boolean {
+  return (
+    error instanceof NakamaApiError &&
+    error.status === 409 &&
+    error.message.includes("already in progress")
+  );
 }
 
 function formatBusyDropLine(dropCount: number): string {
@@ -744,17 +770,16 @@ async function runStickyChat(
 
     // The reply ended before this CLI could follow it.
     if (missed) {
-      const reply = await readLastReply(client, id);
+      const reply = await readWakeReply(client, id);
 
-      if (reply) {
-        renderer.beginStream();
-        renderer.appendStreamChunk(reply);
-        renderer.endStream();
-      }
+      renderer.beginStream();
+      renderer.appendStreamChunk(reply);
+      renderer.endStream();
     }
   }
 
-  async function runOneSend(message: PendingMessage): Promise<void> {
+  /** False when a wake-up reply took the turn, so the message must go again. */
+  async function runOneSend(message: PendingMessage): Promise<boolean> {
     abortController = new AbortController();
 
     let aborted = false;
@@ -781,11 +806,21 @@ async function runStickyChat(
 
     // Post-stream output — the stream buffer is now flushed into the VirtualMessageList,
     // so any appended output appears after the assistant's response, not before it.
+    if (caught instanceof Error && isTurnConflict(caught)) {
+      await jobs.check();
+
+      if (wakeWaiting) {
+        return false;
+      }
+    }
+
     if (caught !== undefined) {
       writeError(caught);
     } else if (aborted) {
       renderer.appendStoppedLine();
     }
+
+    return true;
   }
 
   async function startSend(message: PendingMessage): Promise<void> {
@@ -829,7 +864,10 @@ async function runStickyChat(
 
           if (current) {
             try {
-              await runOneSend(current);
+              if (!(await runOneSend(current))) {
+                current.echoed = true;
+                continue;
+              }
             } catch (error) {
               abortController = null;
               writeError(error);
@@ -1534,6 +1572,10 @@ async function runBlockingChat(context: ChatContext): Promise<void> {
       onToolEnd: (event) => {
         process.stdout.write(`\x1b[2m [tool: ${event.tool} done] \x1b[0m\n`);
         thinkingIndicator.start();
+
+        if (event.tool === "bash" || event.tool === "job") {
+          void jobs.check();
+        }
       },
       onToolStart: (event) => {
         thinkingIndicator.stop();
@@ -1575,38 +1617,67 @@ async function runBlockingChat(context: ChatContext): Promise<void> {
 
   const jobs = createJobFollower({
     current: () => ({ client: options.client, session }),
-    onWake: followWake,
+    onWake: () => {
+      wakeWaiting = true;
+
+      // While a reply prints, the code that prints it runs this after it.
+      if (!processing) {
+        void followWake();
+      }
+    },
   });
 
   /** Prints the reply that the server started because a job ended. */
   async function followWake(): Promise<void> {
-    // The loop below runs it after the reply that prints now.
-    wakeWaiting = processing;
+    processing = true;
 
-    if (processing) {
-      return;
+    while (wakeWaiting) {
+      wakeWaiting = false;
+      lastChunk = null;
+
+      try {
+        const { reconnected } = await options.client.subscribeSessionStream(
+          session.id,
+          createStreamHandlers()
+        );
+
+        if (!reconnected) {
+          lastChunk = await readWakeReply(options.client, session.id);
+          process.stdout.write(lastChunk);
+        }
+
+        finishStreamOutput(false);
+      } catch (error) {
+        printError(error);
+      } finally {
+        thinkingIndicator.stop();
+      }
     }
 
-    processing = true;
-    lastChunk = null;
+    processing = false;
+  }
 
-    try {
-      const { reconnected } = await options.client.subscribeSessionStream(
-        session.id,
-        createStreamHandlers()
-      );
+  /** Sends a message, again after a wake-up reply that took its turn. */
+  async function sendAfterWake(input: SendMessageInput): Promise<void> {
+    for (;;) {
+      try {
+        const { aborted } = await sendMessageStream(input);
+        finishStreamOutput(aborted);
 
-      if (!reconnected) {
-        lastChunk = await readLastReply(options.client, session.id);
-        process.stdout.write(lastChunk);
+        return;
+      } catch (error) {
+        if (error instanceof Error && isTurnConflict(error)) {
+          await jobs.check();
+
+          if (wakeWaiting) {
+            await followWake();
+            processing = true;
+            continue;
+          }
+        }
+
+        throw error;
       }
-
-      finishStreamOutput(false);
-    } catch (error) {
-      printError(error);
-    } finally {
-      thinkingIndicator.stop();
-      processing = false;
     }
   }
 
@@ -1753,20 +1824,14 @@ async function runBlockingChat(context: ChatContext): Promise<void> {
       }
 
       try {
-        const { aborted } = await sendMessageStream(sendInput);
-        finishStreamOutput(aborted);
+        await sendAfterWake(sendInput);
       } catch (error) {
         printError(error);
-      } finally {
-        processing = false;
-        busyDrops = 0;
       }
 
       await jobs.check();
-
-      if (wakeWaiting) {
-        await followWake();
-      }
+      await followWake();
+      busyDrops = 0;
     }
   } finally {
     await jobs.stop();

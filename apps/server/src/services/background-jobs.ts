@@ -31,6 +31,8 @@ interface Job {
   command: string;
   /** Output bytes the agent already read. */
   cursor: number;
+  /** Kept at the end, as the terminal may be closed to make room for others. */
+  end?: NonNullable<ReturnType<CodeTerminalService["read"]>>;
   /** The agent knows this job ended, or it was stopped on purpose. */
   endKnown: boolean;
   id: string;
@@ -43,13 +45,18 @@ interface ChatJobs {
   missedChecks: number | null;
   orgId: string;
   profileId: string;
+  /** The project folder of a Code chat, else null. */
+  projectRoot: string | null;
   streak: number;
   wakeups: number;
   waking: boolean;
 }
 
 export interface BackgroundJobsDeps {
-  /** False when a reply now would disturb the chat, such as an open question. */
+  /**
+   * False when a reply now would disturb the chat, such as an open question,
+   * or when its user may not run tools there any more.
+   */
   canWake(sessionId: string, orgId: string): Promise<boolean>;
   cliCheckMs?: number;
   retryMs?: number;
@@ -79,6 +86,7 @@ export class BackgroundJobs {
     channel: AgentChannel;
     orgId: string;
     profileId: string;
+    projectRoot?: string;
     sessionId: string;
   }): BackgroundJobAccess {
     const { sessionId } = chat;
@@ -92,12 +100,12 @@ export class BackgroundJobs {
   }
 
   private info(sessionId: string, job: Job): BackgroundJob | null {
-    const terminal = this.terminals.get(sessionId, job.id);
+    const state = this.terminals.get(sessionId, job.id) ?? job.end;
 
-    return terminal
+    return state
       ? {
           command: job.command,
-          exitCode: terminal.exitCode,
+          exitCode: state.exitCode,
           id: job.id,
           stoppedByUser: job.stoppedByUser,
         }
@@ -111,8 +119,11 @@ export class BackgroundJobs {
       return [];
     }
 
-    // A tab the user closed took its job with it.
-    chat.jobs = chat.jobs.filter((job) => this.info(sessionId, job));
+    // A closed terminal takes its job with it, once the agent knows the end.
+    chat.jobs = chat.jobs.filter(
+      (job) =>
+        this.terminals.get(sessionId, job.id) || (job.end && !job.endKnown)
+    );
 
     return chat.jobs.flatMap((job) => {
       const info = this.info(sessionId, job);
@@ -143,7 +154,7 @@ export class BackgroundJobs {
 
   private output(sessionId: string, id: string): BackgroundJobOutput {
     const job = this.requireJob(sessionId, id);
-    const read = this.read(sessionId, job.id, job.cursor, MAX_OUTPUT_CHARS);
+    const read = this.read(sessionId, job, job.cursor, MAX_OUTPUT_CHARS);
 
     job.cursor = read.end;
 
@@ -160,13 +171,8 @@ export class BackgroundJobs {
   }
 
   /** The newest output after `cursor`, as plain text. */
-  private read(
-    sessionId: string,
-    id: string,
-    cursor: number,
-    maxChars: number
-  ) {
-    const raw = this.terminals.read(sessionId, id, cursor);
+  private read(sessionId: string, job: Job, cursor: number, maxChars: number) {
+    const raw = this.terminals.read(sessionId, job.id, cursor) ?? job.end;
 
     if (!raw) {
       throw new Error("This background job was closed.");
@@ -198,6 +204,7 @@ export class BackgroundJobs {
         missedChecks: chat.channel === "cli" ? 0 : null,
         orgId: chat.orgId,
         profileId: chat.profileId,
+        projectRoot: chat.projectRoot ?? null,
         streak: 0,
         waking: false,
         wakeups: 0,
@@ -207,7 +214,25 @@ export class BackgroundJobs {
 
     const terminal = this.terminals.create(sessionId, input.cwd, {
       cols: 120,
-      job: { argv: input.argv, env: input.env, onExit: ended.resolve },
+      job: {
+        argv: input.argv,
+        env: input.env,
+        onExit: () => {
+          const end = this.terminals.read(sessionId, job.id, job.cursor);
+
+          if (end) {
+            const text = end.text.slice(-MAX_WAKE_OUTPUT_CHARS);
+
+            job.end = {
+              ...end,
+              skipped: end.skipped || text.length < end.text.length,
+              text,
+            };
+          }
+
+          ended.resolve();
+        },
+      },
       rows: 30,
       run: input.command,
     });
@@ -296,7 +321,7 @@ export class BackgroundJobs {
           .map((job) => {
             const read = this.read(
               sessionId,
-              job.id,
+              job,
               job.cursor,
               MAX_WAKE_OUTPUT_CHARS
             );
@@ -397,7 +422,7 @@ export class BackgroundJobs {
 
     const { exitCode, output } = this.read(
       sessionId,
-      id,
+      job,
       0,
       MAX_WAKE_OUTPUT_CHARS
     );
@@ -439,6 +464,26 @@ export class BackgroundJobs {
   closeProfile(profileId: string): void {
     for (const [sessionId, chat] of [...this.chats]) {
       if (chat.profileId === profileId) {
+        this.closeSession(sessionId);
+      }
+    }
+  }
+
+  /** Ends the jobs of an organization that was archived or deleted. */
+  closeOrg(orgId: string): void {
+    for (const [sessionId, chat] of [...this.chats]) {
+      if (chat.orgId === orgId) {
+        this.closeSession(sessionId);
+      }
+    }
+  }
+
+  /** Ends the jobs of Code chats whose project is no longer saved. */
+  async closeRemovedProjects(
+    isSaved: (root: string) => Promise<boolean>
+  ): Promise<void> {
+    for (const [sessionId, chat] of [...this.chats]) {
+      if (chat.projectRoot && !(await isSaved(chat.projectRoot))) {
         this.closeSession(sessionId);
       }
     }

@@ -269,6 +269,47 @@ describe("background jobs in a Code chat", () => {
   }, 20_000);
 });
 
+describe("background jobs and access", () => {
+  test("removing the project ends its jobs, and a job that ends there starts no reply", async () => {
+    const scenario = await createScenario();
+    const folder = tempRepo();
+    await scenario.addProject(folder);
+    const sessionId = await scenario.createCodeSession(folder);
+    const jobs = scenario.agent.backgroundJobs;
+
+    const start = (script: string) =>
+      jobs
+        ?.access({
+          channel: "code",
+          orgId: "org_code",
+          profileId: "profile_owner",
+          projectRoot: folder,
+          sessionId,
+        })
+        .start({
+          argv: ["bash", "-c", script],
+          command: script,
+          cwd: folder,
+          env: process.env,
+        });
+
+    const remove = () =>
+      scenario.call(
+        `/v1/code/projects?path=${encodeURIComponent(folder)}`,
+        "DELETE"
+      );
+
+    const job = await start(FOREVER);
+    expect((await remove()).status).toBe(204);
+    expect(scenario.codeTerminals.get(sessionId, job?.id ?? "")).toBeNull();
+
+    // As if the job started while the project was removed.
+    await start("sleep 1.8; exit 1");
+    await waitFor(() => jobs?.status(sessionId).pending === false, "the end");
+    expect(jobs?.status(sessionId).wakeups).toBe(0);
+  }, 20_000);
+});
+
 describe("background job limits", () => {
   const savedDesktop = process.env.NAKAMA_DESKTOP;
   const terminals = new CodeTerminalService();
@@ -452,6 +493,52 @@ describe("background job limits", () => {
       "the jobs to end"
     );
     expect((await start(jobs, "new", "sleep 60")).exitCode).toBeNull();
+  }, 15_000);
+
+  test("an ended job that lost its place still wakes the agent", async () => {
+    let busy = true;
+    const sent: string[] = [];
+
+    const jobs = new BackgroundJobs(terminals, {
+      canWake: async () => true,
+      retryMs: 20,
+      startTurn: async (_session, _org, message): Promise<TurnStart> => {
+        if (busy) {
+          return { status: "busy" };
+        }
+
+        sent.push(message);
+
+        return { done: Promise.resolve(done), status: "started" };
+      },
+      startWaitMs: 200,
+    });
+
+    const crashed = await start(jobs, "a", "sleep 0.4; echo boom; exit 7");
+    await waitFor(() => jobs.status("a").jobs[0]?.exitCode === 7, "the end");
+    await Promise.all(
+      Array.from({ length: 8 }, () => start(jobs, "b", "sleep 60"))
+    );
+    expect(terminals.get("a", crashed.id)).toBeNull();
+
+    busy = false;
+    await waitFor(() => sent.length === 1, "the wake-up");
+    expect(sent[0]).toContain("boom");
+    expect(sent[0]).toContain("7");
+  }, 15_000);
+
+  test("deleting an organization ends its jobs", async () => {
+    const jobs = new BackgroundJobs(terminals, {
+      canWake: async () => false,
+      startTurn: async () => ({ status: "not_found" }),
+      startWaitMs: 200,
+    });
+
+    const { id } = await start(jobs, "gone", "sleep 60");
+    jobs.closeOrg("other");
+    expect(terminals.get("gone", id)).not.toBeNull();
+    jobs.closeOrg("o");
+    expect(terminals.get("gone", id)).toBeNull();
   }, 15_000);
 
   test("deleting an agent ends its jobs", async () => {

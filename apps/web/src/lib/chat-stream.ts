@@ -34,7 +34,8 @@ function formatBashToolResult(result: unknown): string | null {
     return null;
   }
 
-  const stdout = readRawString(record.stdout);
+  // A background run has one `output` in place of stdout and stderr.
+  const stdout = readRawString(record.stdout) ?? readRawString(record.output);
   const stderr = readRawString(record.stderr);
   const parts: string[] = [];
 

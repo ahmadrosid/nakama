@@ -10,6 +10,7 @@ import {
   NakamaApiError,
   writeTextFile,
 } from "@nakama/core";
+import type { ServerOptions } from "../context";
 import {
   requireActiveOrgIdFromContext,
   requireOrgAdminFromContext,
@@ -178,7 +179,10 @@ export async function toCodeProject(
 }
 
 /** The Code mode project list: list, add, remove and start from scratch. */
-export function registerCodeProjectRoutes(app: HonoApp): void {
+export function registerCodeProjectRoutes(
+  app: HonoApp,
+  { agent }: Pick<ServerOptions, "agent">
+): void {
   // The folders on this computer that Code mode shows, so only the desktop
   // app serves it. A folder that is gone or cannot be read is left out.
   app.get("/v1/code/projects", async (c) => {
@@ -233,6 +237,10 @@ export function registerCodeProjectRoutes(app: HonoApp): void {
 
       return next;
     });
+
+    await agent.backgroundJobs?.closeRemovedProjects(
+      async (root) => (await findSavedCodeProject(root)) !== null
+    );
 
     return new Response(null, { status: 204 });
   });

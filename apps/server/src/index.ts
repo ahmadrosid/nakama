@@ -62,6 +62,7 @@ import {
   seedDatabase,
 } from "@nakama/db";
 import { createHonoApp, MAX_HTTP_REQUEST_BODY_LIMIT_BYTES } from "./http/app";
+import { findSavedCodeProject } from "./http/routes/code-projects";
 import {
   disableBunIdleTimeoutForLongHeldRequest,
   disableBunIdleTimeoutForSse,
@@ -567,7 +568,10 @@ const webDistDir = resolveWebDistDir(projectRoot);
 
 const terminals = new CodeTerminalService();
 
-agent.enableBackgroundJobs(terminals);
+agent.enableBackgroundJobs(
+  terminals,
+  async (root) => (await findSavedCodeProject(root)) !== null
+);
 
 // Desktop Code mode only: other installs never open a shell for a viewer.
 const codeTerminals = isDesktopCodeMode() ? terminals : null;

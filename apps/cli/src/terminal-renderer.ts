@@ -47,7 +47,7 @@ function buildComposerLines(
     "composer" | "jobPanel" | "pendingMessages" | "runningJobs"
   >,
   width = getTerminalColumns()
-): StyledLine[] {
+) {
   const composerWidth = Math.max(1, width);
 
   const composerSurfaceLine = (content: string) => {
@@ -110,6 +110,8 @@ function buildComposerLines(
     lines.push(composerSurfaceLine(content));
   }
 
+  const cursorIndex = lines.length - 1;
+
   lines.push(composerSurfaceLine(""));
 
   if (state.runningJobs > 0) {
@@ -154,14 +156,17 @@ function buildComposerLines(
     const cursor = state.composer.cursorVisible ? "▌" : "";
     const content = `${state.composer.prefix}${cursor}`;
 
-    return [
-      composerSurfaceLine(""),
-      composerSurfaceLine(content),
-      composerSurfaceLine(""),
-    ];
+    return {
+      cursorIndex: 1,
+      lines: [
+        composerSurfaceLine(""),
+        composerSurfaceLine(content),
+        composerSurfaceLine(""),
+      ],
+    };
   }
 
-  return lines;
+  return { cursorIndex, lines };
 }
 
 function cloneComposerState(state: ComposerState): ComposerState {
@@ -342,7 +347,7 @@ export class TerminalRenderer {
   }
 
   private renderComposer(): void {
-    const lines = buildComposerLines(this.state);
-    this.layout.setReservedRows(lines.length, lines);
+    const { cursorIndex, lines } = buildComposerLines(this.state);
+    this.layout.setReservedRows(lines.length, lines, cursorIndex);
   }
 }

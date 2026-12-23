@@ -15,7 +15,7 @@ export function registerPlatformOrgRoutes(
   app: HonoApp,
   options: ServerOptions
 ): void {
-  const { orgService } = options;
+  const { agent, orgService } = options;
 
   const createOrganizationSchema = z
     .object({
@@ -223,6 +223,9 @@ export function registerPlatformOrgRoutes(
       auth.user.id
     );
 
+    // Nobody can open its chats to stop them.
+    agent.backgroundJobs?.closeOrg(orgId);
+
     return json<OrganizationResponse>({ organization });
   });
 
@@ -254,6 +257,7 @@ export function registerPlatformOrgRoutes(
 
     const orgId = decodeURIComponent(c.req.param("orgId"));
     await orgService.permanentlyDeleteOrganization(orgId);
+    agent.backgroundJobs?.closeOrg(orgId);
 
     return new Response(null, { status: 204 });
   });

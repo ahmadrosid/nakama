@@ -2686,6 +2686,86 @@ test("a message that meets the agent's own reply in a code chat waits, then goes
   }
 });
 
+test("a message that meets the agent's own reply survives the jobs poll", async () => {
+  const agent = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  let wakeups = 0;
+
+  const getJobs = spyOn(client, "getSessionJobs").mockImplementation(
+    async () => ({ jobs: [], pending: false, wakeups })
+  );
+
+  process.env.VITE_CODE_MODE = "1";
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    value: { ...navigator, userAgent: "Mozilla/5.0 Electron/45.0.0" },
+  });
+
+  const sessions = createHeldSessions();
+
+  const chat = await renderChatPage({
+    initialEntry: "/chat/default/source",
+    messagesFor: () => ({ channel: "code", messages: [] }),
+  });
+
+  try {
+    await flush();
+    await flush();
+    expect(getJobs).toHaveBeenCalled();
+
+    await act(async () => {
+      void chat.page.sendMessage("fix it");
+    });
+    await flush();
+
+    const status =
+      Promise.withResolvers<
+        Awaited<ReturnType<typeof client.getSessionStatus>>
+      >();
+
+    // SAFETY: renderChatPage has already replaced getSessionStatus with a spy.
+    (
+      client.getSessionStatus as Mock<typeof client.getSessionStatus>
+    ).mockImplementationOnce(() => status.promise);
+
+    wakeups = 1;
+    await act(async () => {
+      sessions.sends[0]!.reply.reject(
+        new NakamaApiError(
+          "A response is already in progress for this session.",
+          409
+        )
+      );
+    });
+    await flush();
+    await act(async () => {
+      await chat.queryClient.refetchQueries({
+        queryKey: queryKeys.sessionJobs("source"),
+      });
+    });
+    await act(async () => status.resolve({ active: false }));
+    await flush();
+    await flush();
+    await flush();
+
+    expect(sessions.sends.map((entry) => entry.message)).toEqual([
+      "fix it",
+      "fix it",
+    ]);
+
+    await act(async () => sessions.sends[1]!.reply.resolve("reply"));
+    await flush();
+  } finally {
+    await chat.restore();
+    sessions.restore();
+    getJobs.mockRestore();
+    delete process.env.VITE_CODE_MODE;
+
+    if (agent) {
+      Object.defineProperty(globalThis, "navigator", agent);
+    }
+  }
+});
+
 test("queued messages keep the turn busy until the last reply ends", async () => {
   const sessions = createHeldSessions();
 

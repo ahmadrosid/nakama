@@ -1490,9 +1490,31 @@ export function useChatPage() {
     authLoading,
   ]);
 
+  /** Loads the open chat again and keeps `waiting`, to send after the load. */
+  const resumeWithQueue = useCallback(
+    (nextProfileId: string, sessionId: string, waiting: QueuedSend[]) => {
+      void resumeSession(nextProfileId, sessionId);
+      messageQueueRef.current = waiting;
+      setQueuedMessages(
+        waiting.map((item) => ({
+          attachmentCount: item.files.length,
+          id: item.id,
+          text: item.text,
+        }))
+      );
+    },
+    [resumeSession]
+  );
+
+  const showWake = useCallback(
+    (nextProfileId: string, sessionId: string) =>
+      resumeWithQueue(nextProfileId, sessionId, messageQueueRef.current),
+    [resumeWithQueue]
+  );
+
   useChatJobs({
     idle: turn.kind === "idle",
-    onWake: resumeSession,
+    onWake: showWake,
     profileId,
     sessionId: jobsSessionId(sessionChannel, session),
   });
@@ -2011,20 +2033,10 @@ export function useChatPage() {
           sessionChannel === "code" &&
           options.approvePlanRevision === undefined
         ) {
-          const waiting = [
+          resumeWithQueue(profileId, activeSession.id, [
             queueItem ?? { files, id: createClientId(), options, text },
             ...messageQueueRef.current,
-          ];
-
-          void resumeSession(profileId, activeSession.id);
-          messageQueueRef.current = waiting;
-          setQueuedMessages(
-            waiting.map((item) => ({
-              attachmentCount: item.files.length,
-              id: item.id,
-              text: item.text,
-            }))
-          );
+          ]);
 
           return;
         }
@@ -2175,7 +2187,7 @@ export function useChatPage() {
       planReview?.mode,
       setTurn,
       reloadStoppedTurn,
-      resumeSession,
+      resumeWithQueue,
     ]
   );
 
