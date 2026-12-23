@@ -331,7 +331,7 @@ export class PersistentPrompt {
       return;
     }
 
-    if (key === "\u001b" && this.onAbortStream) {
+    if (matchesKey(key, Key.escape) && this.onAbortStream) {
       this.onAbortStream();
 
       return;
