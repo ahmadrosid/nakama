@@ -12,6 +12,11 @@ import {
   DropdownMenuTrigger,
 } from "@nakama/ui/dropdown-menu";
 import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from "@nakama/ui/input-group";
+import {
   Select,
   SelectContent,
   SelectItem,
@@ -23,10 +28,11 @@ import {
   ArrowLeftDoubleIcon,
   ArrowRight01Icon,
   ArrowRightDoubleIcon,
+  Search01Icon,
   SlidersHorizontalIcon,
   Tick02Icon,
 } from "hugeicons-react";
-import type { ReactNode } from "react";
+import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
 
 export type View = Pick<
   ListCodePullRequestsParams,
@@ -142,41 +148,113 @@ export function FilterMenu({
 
 export function FilterSubmenu<T extends string>({
   label,
+  note,
   onChange,
   options,
+  searchLabel,
   value,
   valueLabel,
 }: {
   label: string;
+  note?: string;
   onChange: (value: T) => void;
   options: readonly { label: ReactNode; value: T }[];
+  searchLabel?: string;
   value: T;
   valueLabel: string | undefined;
 }) {
+  const [search, setSearch] = useState("");
+  const searchField = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const text = search.trim().toLowerCase();
+
+  const shown = text
+    ? options.filter((option) => option.value.toLowerCase().includes(text))
+    : options;
+
+  function onSearchKey(event: KeyboardEvent) {
+    if (event.key === "Escape" || event.key === "Tab") {
+      return;
+    }
+
+    // The menu jumps to an item when a letter reaches it.
+    event.stopPropagation();
+
+    const first = list.current?.querySelector<HTMLElement>(
+      "[role=menuitemcheckbox]"
+    );
+
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      first?.focus();
+    } else if (event.key === "Enter" && text) {
+      first?.click();
+    }
+  }
+
   return (
-    <DropdownMenuSub>
+    <DropdownMenuSub
+      highlightItemOnHover={!searchLabel}
+      onOpenChange={(open) => {
+        if (open) {
+          setSearch("");
+        }
+      }}
+      // The menu puts the focus on its first item, so take it back after that.
+      onOpenChangeComplete={(open) => {
+        if (open) {
+          searchField.current?.focus();
+        }
+      }}
+    >
       <DropdownMenuSubTrigger>
         <span className="flex-1">{label}</span>
-        <span className="pr-1 text-muted-foreground">{valueLabel}</span>
+        <span className="max-w-32 truncate pr-1 text-muted-foreground">
+          {valueLabel}
+        </span>
       </DropdownMenuSubTrigger>
-      <DropdownMenuSubContent className="min-w-48">
-        {options.map((option) => (
-          <DropdownMenuCheckboxItem
-            checked={option.value === value}
-            closeOnClick
-            key={option.value}
-            onCheckedChange={() => {
-              if (option.value !== value) {
-                onChange(option.value);
-              }
-            }}
-          >
-            <span className="flex-1">{option.label}</span>
-            {option.value === value ? (
-              <Tick02Icon aria-hidden className="text-primary" />
-            ) : null}
-          </DropdownMenuCheckboxItem>
-        ))}
+      <DropdownMenuSubContent className={searchLabel ? "w-60" : "min-w-48"}>
+        {searchLabel ? (
+          <InputGroup className="mb-1">
+            <InputGroupInput
+              aria-label={searchLabel}
+              onChange={(event) => setSearch(event.target.value)}
+              onKeyDown={onSearchKey}
+              placeholder={searchLabel}
+              ref={searchField}
+              value={search}
+            />
+            <InputGroupAddon align="inline-end">
+              <Search01Icon aria-hidden strokeWidth={1.75} />
+            </InputGroupAddon>
+          </InputGroup>
+        ) : null}
+        <div className={searchLabel && "max-h-72 overflow-y-auto"} ref={list}>
+          {shown.map((option) => (
+            <DropdownMenuCheckboxItem
+              checked={option.value === value}
+              className={searchLabel && "hover:bg-accent"}
+              closeOnClick
+              key={option.value}
+              onCheckedChange={() => {
+                if (option.value !== value) {
+                  onChange(option.value);
+                }
+              }}
+            >
+              <span className="min-w-0 flex-1">{option.label}</span>
+              {option.value === value ? (
+                <Tick02Icon aria-hidden className="text-primary" />
+              ) : null}
+            </DropdownMenuCheckboxItem>
+          ))}
+          {shown.length === 0 ? (
+            <p className="py-6 text-center text-sm">Nothing found</p>
+          ) : null}
+        </div>
+        {note ? (
+          <p className="px-1.5 py-1 text-muted-foreground text-xs">{note}</p>
+        ) : null}
       </DropdownMenuSubContent>
     </DropdownMenuSub>
   );

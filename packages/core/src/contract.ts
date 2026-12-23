@@ -730,8 +730,13 @@ export interface CodeIssue {
   url: string;
 }
 
+/** GitHub refuses "@" in a login, so this never hides a real person. */
+export const NO_ASSIGNEE = "@none";
+
 export interface ListCodeIssuesParams {
   after?: string;
+  /** A login, or `NO_ASSIGNEE` for issues that nobody has. */
+  assignee?: string;
   before?: string;
   label?: string;
   last?: number;

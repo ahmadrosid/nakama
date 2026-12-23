@@ -41,13 +41,18 @@ export interface IssueView {
 }
 
 export interface IssueFilterValues {
+  assignee: string;
   label: string;
   show: NonNullable<ListCodeIssuesParams["show"]>;
 }
 
 const FIRST_PAGE: IssuePosition = { page: 1 };
 
-const DEFAULT_FILTERS: IssueFilterValues = { label: "", show: "everyone" };
+const DEFAULT_FILTERS: IssueFilterValues = {
+  assignee: "",
+  label: "",
+  show: "everyone",
+};
 
 const SEARCH_MAX_LENGTH = 200;
 
@@ -198,6 +203,7 @@ function placeholderFor(
     before.sort === params.sort &&
     before.pageSize === params.pageSize &&
     before.search === params.search &&
+    before.assignee === params.assignee &&
     before.label === params.label &&
     before.show === params.show
     ? previous
@@ -271,14 +277,15 @@ function useCountsStale(
 
   return (
     placeholder &&
-    (settled.current.label !== current.label ||
+    (settled.current.assignee !== current.assignee ||
+      settled.current.label !== current.label ||
       settled.current.show !== current.show ||
       settled.current.search !== current.search)
   );
 }
 
 function countFilters(filters: IssueFilterValues) {
-  return (["label", "show"] as const).filter(
+  return (["assignee", "label", "show"] as const).filter(
     (key) => filters[key] !== DEFAULT_FILTERS[key]
   ).length;
 }
