@@ -112,6 +112,7 @@ export function CodeBrowserPanel({
     <section
       aria-label="Browser"
       className="flex w-[45%] min-w-0 flex-col border-l"
+      data-no-swipe=""
     >
       <PreviewAddress url={previewUrl} />
       {live && (

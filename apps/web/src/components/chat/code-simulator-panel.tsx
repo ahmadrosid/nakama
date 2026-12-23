@@ -431,7 +431,7 @@ function CodeSimulatorPanel({
   const onPick = (id: string) => void connect(id);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col" data-no-swipe="">
       <SimulatorToolbar
         {...picker}
         onCopy={() =>

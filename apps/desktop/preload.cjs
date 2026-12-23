@@ -28,6 +28,17 @@ if (window.location.protocol !== "file:") {
       codeSimulator: (action, sessionId, value) =>
         ipcRenderer.invoke("nakama:code-simulator", action, sessionId, value),
     }),
+    ...(process.platform === "darwin" && {
+      onScrollEnd: (listener) => {
+        const onEnd = () => listener();
+        ipcRenderer.on("nakama:scroll-end", onEnd);
+
+        return () => {
+          ipcRenderer.off("nakama:scroll-end", onEnd);
+        };
+      },
+      swipeEnabled: () => ipcRenderer.invoke("nakama:swipe-enabled"),
+    }),
     pickFolder: () => ipcRenderer.invoke("nakama:pick-folder"),
     showInFolder: (folder) =>
       ipcRenderer.invoke("nakama:show-in-folder", String(folder)),

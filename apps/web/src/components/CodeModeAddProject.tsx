@@ -56,8 +56,10 @@ declare global {
         value?: string | { key: string } | { x: number; y: number }
       ) => Promise<string | null | undefined>;
       codeSimulator?: CodeSimulatorCommand;
+      onScrollEnd?: (listener: () => void) => () => void;
       pickFolder: () => Promise<string | null>;
       showInFolder: (folder: string) => Promise<void>;
+      swipeEnabled?: () => Promise<boolean>;
     };
   }
 }
