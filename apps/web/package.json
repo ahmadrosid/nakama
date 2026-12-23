@@ -28,6 +28,7 @@
     "ghostty-web": "github:anomalyco/ghostty-web#6e24d040458ddd7aae81572fe2901deec32f9fe7",
     "hashvatar": "^0.1.2",
     "hugeicons-react": "^0.4.0",
+    "katex": "^0.16.47",
     "qrcode.react": "^4.2.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
