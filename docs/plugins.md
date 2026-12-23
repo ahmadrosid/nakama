@@ -69,7 +69,7 @@ Declare supervised Bun entrypoints in the manifest:
 
 Bundle each entry and include `workers/` in the npm package’s `files`. Up to eight workers can be declared per plugin. Entries must be relative JavaScript paths within the approved release; installation verifies that they exist.
 
-Enabling starts each worker through PM2. Disabling stops and unregisters it before completing. Updating a disabled plugin selects the next release’s entries on enable. Uninstall retains worker data; deleting retained plugin data removes it. Startup restores registrations from enabled installations and honors a manually stopped worker’s saved desired state. Stale processes from disabled or removed installations are removed.
+Enabling starts each worker through PM2. Disabling stops and unregisters it before completing. If a step of disabling fails, the plugin stays in `disabling` with the error, admission stays closed, and turning it off again finishes the cleanup; a restart also finishes it. Updating a disabled plugin selects the next release’s entries on enable. Uninstall retains worker data; deleting retained plugin data removes it. Startup restores registrations from enabled installations and honors a manually stopped worker’s saved desired state. Stale processes from disabled or removed installations are removed.
 
 Workers receive `NAKAMA_ORG_ID`, `NAKAMA_PLUGIN_ID`, `NAKAMA_PLUGIN_VERSION`, `NAKAMA_PLUGIN_DATA_DIR`, and `NAKAMA_WORKER_DATA_DIR`. The working directory is the organization’s plugin data directory. Keep durable state there, never under the immutable release directory. Reserve `workers/<key>/cache/` for disposable downloads; exports exclude it.
 

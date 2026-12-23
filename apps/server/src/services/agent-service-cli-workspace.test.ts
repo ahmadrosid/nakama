@@ -59,6 +59,7 @@ describe("AgentService CLI coding workspace", () => {
       expect(roots.length).toBeGreaterThanOrEqual(4);
       expect(new Set(roots)).toEqual(new Set([repo]));
       expect((await db.getSession(childId))?.codingWorkspaceRoot).toBe(repo);
+      expect((await db.getSession(childId))?.channel).toBe("cli");
       expect(
         branch && (await db.getSession(branch.sessionId))?.codingWorkspaceRoot
       ).toBe(repo);

@@ -16,7 +16,7 @@ import { markdownToDocx } from "../docx-write";
 import { MAX_IMAGE_BYTES } from "../message-content";
 import { getGlobalSkillsDir } from "../skills/paths";
 import { getProfileSoulDir } from "../soul/resolve";
-import { codeModeWorkspaceRoot } from "./context";
+import { projectWorkspaceRoot } from "./context";
 import { emailTool } from "./email";
 import { extractDocumentTextTool } from "./extract-document-text";
 import { knowledgeBaseSearchTool } from "./knowledge-base-search";
@@ -199,7 +199,11 @@ export function refuseProfileSkillMarkdownWrite(
   context: ToolContext,
   resolvedPath: string
 ): void {
-  if (!context.forbidProfileSkillMarkdownWrites) {
+  // A project folder's own `skills/` files are not profile skills.
+  if (
+    !context.forbidProfileSkillMarkdownWrites ||
+    projectWorkspaceRoot(context)
+  ) {
     return;
   }
 
@@ -251,8 +255,8 @@ export function refuseMemoryFileWrite(
   resolvedPath: string,
   workspaceRoot: string
 ): void {
-  // A Code mode project is not the profile workspace: no memory files there.
-  if (!context.forbidMemoryWrites || codeModeWorkspaceRoot(context)) {
+  // A project folder is not the profile workspace: no memory files there.
+  if (!context.forbidMemoryWrites || projectWorkspaceRoot(context)) {
     return;
   }
 
@@ -320,7 +324,7 @@ function fileToolWorkspaceRoot(
 
   const workspaceRoot =
     options.workspaceRoot ??
-    codeModeWorkspaceRoot(context) ??
+    projectWorkspaceRoot(context) ??
     getProfileSoulDir(orgId, profileId);
 
   assertAbsoluteWorkspaceRoot(workspaceRoot);
@@ -340,8 +344,8 @@ function refuseAttachmentPath(
       getProfileSoulDir(orgId, profileId),
       resolvedPath
     ) ||
-    // A Code mode project may hold its own `attachments/` folder.
-    (!codeModeWorkspaceRoot(context) &&
+    // A project folder may hold its own `attachments/` folder.
+    (!projectWorkspaceRoot(context) &&
       isWorkspaceAttachmentPath(
         fileToolWorkspaceRoot(context, options),
         resolvedPath
@@ -486,7 +490,7 @@ export async function runWriteFile(
 
   if (
     context.forbidArtifactFileWrites &&
-    !codeModeWorkspaceRoot(context) &&
+    !projectWorkspaceRoot(context) &&
     targetsArtifact(parsed.path, filePath, workspaceRoot)
   ) {
     throw new Error(
@@ -604,7 +608,7 @@ export async function runDeleteFile(
   // artifact deletes it and saves a new one under the old name, losing the original.
   if (
     context.forbidArtifactFileWrites &&
-    !codeModeWorkspaceRoot(context) &&
+    !projectWorkspaceRoot(context) &&
     targetsArtifact(
       parsed.path,
       guarded.resolved,
@@ -1065,9 +1069,7 @@ export async function runReadFile(
   const parsed = parseToolInput(readFileInputSchema, input);
   const guardOptions = buildFileGuardOptions(context, options);
 
-  const planRoot = context.planMode
-    ? codeModeWorkspaceRoot(context)
-    : undefined;
+  const planRoot = context.planMode ? projectWorkspaceRoot(context) : undefined;
 
   if (context.planMode) {
     if (!planRoot || parsed.path.startsWith("published-skill://")) {
@@ -1080,6 +1082,17 @@ export async function runReadFile(
     guardOptions.allowedDirs = [planRoot];
   } else {
     guardOptions.allowedDirs!.push(getGlobalSkillsDir());
+
+    // A CLI chat in a project folder still reads its profile's skills and
+    // soul files by full path. Writes stay in the project.
+    if (
+      context.channel === "cli" &&
+      !options.workspaceRoot &&
+      projectWorkspaceRoot(context)
+    ) {
+      const { orgId, profileId } = requireProfileScope(context);
+      guardOptions.allowedDirs!.push(getProfileSoulDir(orgId, profileId));
+    }
   }
 
   let maxBytes = Math.min(

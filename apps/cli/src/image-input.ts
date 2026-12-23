@@ -70,7 +70,7 @@ function resolveAllowedRoots(): string[] {
   });
 }
 
-function isWithinRoots(target: string, roots: string[]): boolean {
+export function isWithinRoots(target: string, roots: string[]): boolean {
   for (const root of roots) {
     if (target === root) {
       return true;

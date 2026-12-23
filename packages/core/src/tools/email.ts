@@ -131,7 +131,7 @@ export interface EmailToolSuccess {
     html?: string;
     truncated?: boolean;
     attachments?: Array<{
-      documentRef: string;
+      documentRef?: string;
       filename: string;
       mediaType: string;
       size: number;
