@@ -2170,18 +2170,12 @@ export class PluginService {
   async recoverInterruptedPluginOperations(): Promise<void> {
     return withPluginMutation(async () => {
       const installs = await this.db.listOrgPlugins();
-      // An interrupted operation can leave plugin skill files in profile
-      // workspaces; sync each affected org once after its rows are reset.
+      // An interrupted operation, or a plugin turned off because its files are
+      // missing, can leave plugin skill files in profile workspaces; sync each
+      // affected org once after its rows are reset.
       const recoveredByOrg = new Map<string, string[]>();
 
       for (const install of installs) {
-        if (isTransientLifecycle(install.lifecycleState)) {
-          recoveredByOrg.set(install.orgId, [
-            ...(recoveredByOrg.get(install.orgId) ?? []),
-            install.pluginId,
-          ]);
-        }
-
         try {
           await this.recoverOneInstall(install);
         } catch (error) {
@@ -2191,13 +2185,31 @@ export class PluginService {
             lastLifecycleError: lifecycleErrorMessage(
               error instanceof Error ? error : String(error)
             ),
-            lifecycleState:
-              install.lifecycleState === "enabled" ? "disabled" : "disabled",
+            lifecycleState: "disabled",
             orgId: install.orgId,
             pendingOperation: null,
             pluginId: install.pluginId,
             selectedVersion: install.selectedVersion,
           }).catch(() => undefined);
+        }
+
+        const transient = isTransientLifecycle(install.lifecycleState);
+
+        const turnedOff =
+          install.lifecycleState === "enabled" &&
+          (await this.db.getOrgPlugin(install.orgId, install.pluginId))
+            ?.lifecycleState === "disabled";
+
+        if (transient || turnedOff) {
+          const pluginIds = recoveredByOrg.get(install.orgId) ?? [];
+
+          // A turned-off row already holds the reason; do not replace it with
+          // a skill sync error.
+          if (transient) {
+            pluginIds.push(install.pluginId);
+          }
+
+          recoveredByOrg.set(install.orgId, pluginIds);
         }
       }
 
@@ -2205,13 +2217,16 @@ export class PluginService {
         try {
           await this.syncProfileSkills?.(orgId);
         } catch (error) {
-          await this.recordSkillSyncError(
-            orgId,
-            pluginIds,
-            lifecycleErrorMessage(
-              error instanceof Error ? error : String(error)
-            )
+          const message = lifecycleErrorMessage(
+            error instanceof Error ? error : String(error)
           );
+
+          console.warn(
+            "Could not sync profile skills after plugin recovery:",
+            orgId,
+            message
+          );
+          await this.recordSkillSyncError(orgId, pluginIds, message);
         }
       }
     });
