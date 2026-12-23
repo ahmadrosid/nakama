@@ -28,7 +28,8 @@ import {
   PickerList,
   useToggles,
 } from "@/pages/CodePullRequestSidePanel";
-import { Message, updatedLabel } from "@/pages/CodePullRequestsList";
+import { Message } from "@/pages/CodePullRequestsList";
+import { updatedLabel } from "@/pages/code-pull-request.shared";
 
 const LABELS_SHOWN = 2;
 

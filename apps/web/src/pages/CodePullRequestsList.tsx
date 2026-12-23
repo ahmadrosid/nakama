@@ -20,10 +20,10 @@ import {
   LinkSquare02Icon,
 } from "hugeicons-react";
 import { Link } from "react-router-dom";
-import { formatSessionRelativeTime } from "@/lib/chat-history";
 import { PAGE_PATHS } from "@/lib/navigation";
 import { StartSessionButton } from "@/pages/CodePullRequestActions";
 import type { View } from "@/pages/CodePullRequestsControls";
+import { updatedLabel } from "@/pages/code-pull-request.shared";
 
 const TABS = [
   {
@@ -70,9 +70,6 @@ const REVIEWS = {
   awaiting: "Awaiting review",
   "changes-requested": "Changes requested",
 } as const;
-
-/** From here on `formatSessionRelativeTime` gives a date and time, too long for the column. */
-const DATE_AFTER_MS = 6.5 * 24 * 60 * 60 * 1000;
 
 const SKELETON_ROWS = ["a", "b", "c", "d", "e", "f"] as const;
 
@@ -213,14 +210,6 @@ export function PullRequestList({
       </Table>
     </div>
   );
-}
-
-export function updatedLabel(value: string) {
-  const date = new Date(value);
-
-  return Date.now() - date.getTime() < DATE_AFTER_MS
-    ? formatSessionRelativeTime(value)
-    : date.toLocaleDateString(undefined, { day: "numeric", month: "short" });
 }
 
 function reviewLabel(
