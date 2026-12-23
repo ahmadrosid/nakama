@@ -602,7 +602,7 @@ function TabBody({
         </div>
         {tab === "files" ? null : (
           <aside className="flex min-w-0 flex-col gap-5 @4xl:sticky @4xl:top-0 @4xl:max-h-[calc(100cqh-2.25rem)] @4xl:overflow-y-auto">
-            <PullRequestStatus act={act} pullRequest={pullRequest} />
+            <PullRequestStatus onOpen={onOpen} pullRequest={pullRequest} />
             <PullRequestPeople
               assignees={pullRequest.assignees}
               author={pullRequest.author}
@@ -629,10 +629,10 @@ function TabBody({
 }
 
 function PullRequestStatus({
-  act,
+  onOpen,
   pullRequest: { can, isDraft },
 }: {
-  act: Act;
+  onOpen: (action: OpenAction) => void;
   pullRequest: CodePullRequestDetail;
 }) {
   const options: StatusOption[] = [];
@@ -640,28 +640,28 @@ function PullRequestStatus({
   if (can.reopen) {
     options.push({
       label: "Reopen pull request",
-      onSubmit: () => act({ action: "reopen" }),
+      onSubmit: () => onOpen({ kind: "reopen" }),
     });
   }
 
   if (can.draft && isDraft) {
     options.push({
       label: "Ready for review",
-      onSubmit: () => act({ action: "ready" }),
+      onSubmit: () => onOpen({ kind: "ready" }),
     });
   }
 
   if (can.close) {
     options.push({
       label: "Close pull request",
-      onSubmit: () => act({ action: "close" }),
+      onSubmit: () => onOpen({ kind: "close" }),
     });
   }
 
   if (can.draft && !isDraft) {
     options.push({
       label: "Convert to draft",
-      onSubmit: () => act({ action: "draft" }),
+      onSubmit: () => onOpen({ kind: "draft" }),
     });
   }
 

@@ -313,6 +313,60 @@ describe.skipIf(process.platform === "win32")("issues list route", () => {
     });
   });
 
+  test("still lists issues when GitHub hides a linked pull request", async () => {
+    const hidden = row(7);
+
+    const reply = {
+      data: {
+        repository: {
+          ...PLAIN_REPLY.data.repository,
+          list: {
+            ...PLAIN_REPLY.data.repository.list,
+            nodes: [
+              {
+                ...hidden,
+                closedByPullRequestsReferences: {
+                  nodes: [null],
+                  totalCount: 1,
+                },
+              },
+              row(6),
+            ],
+          },
+        },
+      },
+    };
+
+    const list = ["repository", "list", "nodes", 0];
+
+    const linked = {
+      path: [...list, "closedByPullRequestsReferences", "nodes", 0],
+      type: "FORBIDDEN",
+    };
+
+    fakeGh(
+      `printf '%s' '${JSON.stringify({ ...reply, errors: [linked] })}'\nexit 1`
+    );
+
+    const response = await listIssues();
+
+    expect(response.status).toBe(200);
+
+    const { issues } = await response.json();
+
+    expect(issues).toHaveLength(2);
+    expect(issues[0]).toMatchObject({
+      linkedPullRequests: 1,
+      pullRequests: [],
+    });
+
+    fakeGh(
+      `printf '%s' '${JSON.stringify({ ...reply, errors: [linked, { path: list, type: "FORBIDDEN" }] })}'\nexit 1`
+    );
+
+    expect((await listIssues()).status).toBe(502);
+  });
+
   test("keeps a reply it cannot read", async () => {
     fakeGhReply({ data: { repository: { hasIssuesEnabled: true } } });
 

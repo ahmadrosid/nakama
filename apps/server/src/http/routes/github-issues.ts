@@ -62,6 +62,7 @@ import {
   parseNumber,
   parsePath,
   readFromGh,
+  runGhRead,
 } from "./github-pull-request-detail-mapping";
 import {
   ACTION_MAX_BYTES,
@@ -315,7 +316,7 @@ export function registerGithubIssueRoutes(app: HonoApp): void {
               ...(query.after ? ["-f", `after=${query.after}`] : []),
             ];
 
-    const result = await runGh(
+    const result = await runGhRead(
       [
         ...graphqlArgs(LIST_QUERY, repository),
         "-f",

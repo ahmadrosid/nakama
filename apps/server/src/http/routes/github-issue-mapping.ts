@@ -20,6 +20,9 @@ import {
   ISSUE_STATE_REASONS,
 } from "./github-pull-request-detail-queries";
 
+/** Parts of flags and keycaps, which have no joiner between them. */
+const UNJOINED = /[\p{Regional_Indicator}\u20E3\u{E0020}-\u{E007F}]/u;
+
 export function toEmojis(images: z.infer<typeof emojisSchema>) {
   const entries = Object.entries(images).sort(([one], [two]) =>
     one < two ? -1 : 1
@@ -33,15 +36,22 @@ export function toEmojis(images: z.infer<typeof emojisSchema>) {
       return [];
     }
 
-    const text = String.fromCodePoint(
-      ...code.split("-").map((part) => Number.parseInt(part, 16))
-    );
+    const parts = code
+      .split("-")
+      .map((part) => String.fromCodePoint(Number.parseInt(part, 16)));
+
+    // GitHub leaves the joiners and variation selectors out of its file names.
+    const joiner = parts.some((part) => UNJOINED.test(part)) ? "" : "\u200D";
 
     return [
       {
-        emoji: /^\p{Emoji_Presentation}/u.test(text)
-          ? text
-          : text.replace(/^./u, "$&\uFE0F"),
+        emoji: parts
+          .map((part) =>
+            UNJOINED.test(part) || /\p{Emoji_Presentation}/u.test(part)
+              ? part
+              : `${part}\uFE0F`
+          )
+          .join(joiner),
         name,
       },
     ];

@@ -128,6 +128,11 @@ export function NewIssueDialog({
                 disabled={busy}
                 maxLength={TITLE_MAX_LENGTH}
                 onChange={(event) => setTitle(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                  }
+                }}
                 value={title}
               />
             </label>

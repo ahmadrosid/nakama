@@ -30,6 +30,7 @@ import {
   cursorSchema,
   type DetailRepository,
   type eventSchema,
+  linkedErrorsSchema,
   notFoundSchema,
   numberSchema,
   type PullRequestRow,
@@ -420,6 +421,23 @@ type ReadResult<T> =
   | { repository: string; status: "not-found"; stdout: string }
   | { status: "missing" | "no-access" | "no-remote" | "signed-out" };
 
+/**
+ * `gh` fails when GitHub hides one linked issue or pull request, for example
+ * behind the SAML sign-in of another organization. The rest of the reply is good.
+ */
+export async function runGhRead(
+  args: string[],
+  failure: string,
+  signal: AbortSignal
+): ReturnType<typeof runGh> {
+  const result = await runGh(args, failure, signal);
+
+  return result.kind === "failed" &&
+    parseGhJson(result.stdout, linkedErrorsSchema)
+    ? { kind: "ok", stdout: result.stdout }
+    : result;
+}
+
 export async function readFromGh<T>(
   folder: string,
   args: (repository: string) => string[],
@@ -433,7 +451,7 @@ export async function readFromGh<T>(
     return { status: "no-remote" };
   }
 
-  const result = await runGh(args(repository), failure, signal);
+  const result = await runGhRead(args(repository), failure, signal);
 
   if (result.kind === "failed") {
     if (parseGhJson(result.stdout, noAccessSchema)) {

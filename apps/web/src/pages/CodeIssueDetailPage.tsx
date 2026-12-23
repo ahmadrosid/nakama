@@ -29,7 +29,7 @@ import {
 import { PullRequestPeople } from "@/pages/CodePullRequestSidePanel";
 import { Message } from "@/pages/CodePullRequestsList";
 import { KeptProvider } from "@/pages/CodePullRequestThread";
-import { useTimeline } from "@/pages/code-issue.shared";
+import { useTimeline, useTimelineReload } from "@/pages/code-issue.shared";
 import { RepositoryContext } from "@/pages/code-pull-request.shared";
 
 export function CodeIssueDetailPage() {
@@ -109,6 +109,7 @@ function Issue({ number, path }: { number: number; path: string }) {
   });
 
   const timeline = useTimeline(path, number);
+  const reloadTimeline = useTimelineReload(path, number);
 
   const { data } = query;
   const ready = data?.status === "ready" && Boolean(data.issue);
@@ -188,9 +189,7 @@ function Issue({ number, path }: { number: number; path: string }) {
       }
     } finally {
       void queryClient.invalidateQueries({ queryKey: ["codeIssues"] });
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.codeIssueTimeline(path, number),
-      });
+      reloadTimeline();
       await queryClient.invalidateQueries({ queryKey });
     }
   }
@@ -216,7 +215,12 @@ function Issue({ number, path }: { number: number; path: string }) {
             {timeline.data === undefined && timeline.isPending ? (
               <TimelineLoading />
             ) : (
-              <Conversation act={act} issue={issue} timeline={timeline} />
+              <Conversation
+                act={act}
+                issue={issue}
+                path={path}
+                timeline={timeline}
+              />
             )}
           </div>
           <aside className="flex min-w-0 flex-col gap-4 @4xl:sticky @4xl:top-0 @4xl:max-h-[calc(100cqh-2rem)] @4xl:overflow-y-auto">

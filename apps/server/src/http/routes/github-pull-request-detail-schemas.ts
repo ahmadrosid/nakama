@@ -355,6 +355,26 @@ export const notFoundSchema = z.object({
   ),
 });
 
+const LINKED_FIELDS = new Set<unknown>([
+  "closedByPullRequestsReferences",
+  "closingIssuesReferences",
+  "duplicateOf",
+  "source",
+]);
+
+export const linkedErrorsSchema = z.object({
+  data: z.object({ repository: z.unknown() }),
+  errors: z
+    .array(
+      z.object({
+        path: z
+          .array(z.unknown())
+          .refine((path) => path.some((part) => LINKED_FIELDS.has(part))),
+      })
+    )
+    .min(1),
+});
+
 export const restErrorSchema = z.object({ status: z.coerce.number() });
 
 export const graphqlErrorSchema = z.object({

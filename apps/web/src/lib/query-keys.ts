@@ -56,6 +56,8 @@ export const queryKeys = {
   codeIssues: (params: ListCodeIssuesParams) => ["codeIssues", params] as const,
   codeIssueTimeline: (path: string, number: number) =>
     ["codeIssueTimeline", path, number] as const,
+  codeIssueTimelineReload: (path: string, number: number) =>
+    ["codeIssueTimelineReload", path, number] as const,
   codeProjects: ["codeProjects"] as const,
   codePullRequest: (path: string, number: number) =>
     ["codePullRequest", path, number] as const,

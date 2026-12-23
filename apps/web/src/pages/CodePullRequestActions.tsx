@@ -61,7 +61,10 @@ const REVIEW_EVENTS: { event: ReviewEvent; label: string }[] = [
 ];
 
 const CONFIRMS = {
+  close: { label: "Close", title: "Close this pull request?" },
+  draft: { label: "Convert", title: "Convert to draft?" },
   ready: { label: "Mark ready", title: "Mark as ready for review?" },
+  reopen: { label: "Reopen", title: "Reopen this pull request?" },
 } as const;
 
 export type OpenAction =

@@ -120,7 +120,7 @@ export function applyToggles(names: string[], toggles: Toggle[], field: Field) {
 export interface StatusOption {
   label: string;
   onPick?: () => void;
-  onSubmit: () => Promise<void>;
+  onSubmit: () => Promise<void> | void;
   title?: string;
 }
 
@@ -129,7 +129,7 @@ export function StatusButton({ options }: { options: StatusOption[] }) {
 
   // oxlint-disable-next-line react-doctor/query-mutation-missing-invalidation -- act() reloads the page after every write.
   const submit = useMutation({
-    mutationFn: (option: StatusOption) => option.onSubmit(),
+    mutationFn: async (option: StatusOption) => option.onSubmit(),
   });
 
   const current = options.find(({ label }) => label === picked) ?? options[0];

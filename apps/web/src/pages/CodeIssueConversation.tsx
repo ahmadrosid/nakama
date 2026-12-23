@@ -5,6 +5,7 @@ import type {
 import { Button } from "@nakama/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nakama/ui/tooltip";
 import { cn } from "@nakama/ui/utils";
+import { useIsMutating } from "@tanstack/react-query";
 import {
   CheckmarkCircle02Icon,
   Copy01Icon,
@@ -19,6 +20,7 @@ import {
 import { useEffect, useState } from "react";
 import { formatSessionRelativeTime } from "@/lib/chat-history";
 import { formatError } from "@/lib/client";
+import { queryKeys } from "@/lib/query-keys";
 import { CommentBox } from "@/pages/CodeGithubForms";
 import { Avatar, GithubLink, PullRequestPill } from "@/pages/CodeGithubParts";
 import { Markdown } from "@/pages/CodeMarkdown";
@@ -49,21 +51,28 @@ const TIMELINE_ROW = "grid grid-cols-[1.5rem_minmax(0,1fr)] gap-2.5";
 export function Conversation({
   act,
   issue,
+  path,
   timeline,
 }: {
   act: Act;
   issue: CodeIssueDetail;
+  path: string;
   timeline: ReturnType<typeof useTimeline>;
 }) {
   const { fetchNextPage, hasNextPage, isFetching } = timeline;
   const [draft, setDraft] = useKeptText("comment");
   const failed = timeline.isError && !isFetching;
 
+  const reloading =
+    useIsMutating({
+      mutationKey: queryKeys.codeIssueTimelineReload(path, issue.number),
+    }) > 0;
+
   useEffect(() => {
-    if (hasNextPage && !isFetching && !failed) {
+    if (hasNextPage && !isFetching && !failed && !reloading) {
       void fetchNextPage();
     }
-  }, [failed, fetchNextPage, hasNextPage, isFetching]);
+  }, [failed, fetchNextPage, hasNextPage, isFetching, reloading]);
 
   const pages = timeline.data?.pages ?? [];
   const items = pages.flatMap((page) => page.items);

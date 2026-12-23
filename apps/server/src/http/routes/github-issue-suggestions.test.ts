@@ -152,10 +152,15 @@ describe.skipIf(process.platform === "win32")(
       fakeGhReply({
         100: image("unicode/1f4af"),
         "+1": image("unicode/1f44d"),
+        england: image("unicode/1f3f4-e0067-e0062-e0065-e006e-e0067-e007f"),
+        hash: image("unicode/0023-20e3"),
         heart: image("unicode/2764"),
         indonesia: image("unicode/1f1ee-1f1e9"),
+        man_technologist: image("unicode/1f468-1f4bb"),
         octocat: image("octocat"),
+        rainbow_flag: image("unicode/1f3f3-1f308"),
         smile: image("unicode/1f604"),
+        weight_lifting_woman: image("unicode/1f3cb-2640"),
       });
 
       const response = await codeRequest("emojis");
@@ -165,9 +170,21 @@ describe.skipIf(process.platform === "win32")(
         emojis: [
           { emoji: "\u{1F44D}", name: "+1" },
           { emoji: "\u{1F4AF}", name: "100" },
+          {
+            emoji:
+              "\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}",
+            name: "england",
+          },
+          { emoji: "#\uFE0F\u20E3", name: "hash" },
           { emoji: "\u2764\uFE0F", name: "heart" },
           { emoji: "\u{1F1EE}\u{1F1E9}", name: "indonesia" },
+          { emoji: "\u{1F468}\u200D\u{1F4BB}", name: "man_technologist" },
+          { emoji: "\u{1F3F3}\uFE0F\u200D\u{1F308}", name: "rainbow_flag" },
           { emoji: "\u{1F604}", name: "smile" },
+          {
+            emoji: "\u{1F3CB}\uFE0F\u200D\u2640\uFE0F",
+            name: "weight_lifting_woman",
+          },
         ],
         status: "ready",
       });

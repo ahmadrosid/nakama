@@ -90,6 +90,37 @@ describe.skipIf(process.platform === "win32")("pull request detail", () => {
     ]);
   });
 
+  test("still shows the pull request when GitHub hides a linked issue", async () => {
+    const reply = detailReply();
+    const linked = reply.data.repository.pullRequest.closingIssuesReferences;
+    const path = ["repository", "pullRequest", "closingIssuesReferences"];
+
+    const hidden = {
+      data: {
+        repository: {
+          ...reply.data.repository,
+          pullRequest: {
+            ...reply.data.repository.pullRequest,
+            closingIssuesReferences: {
+              ...linked,
+              nodes: [linked.nodes[0], null],
+            },
+          },
+        },
+      },
+      errors: [{ path: [...path, "nodes", 1], type: "FORBIDDEN" }],
+    };
+
+    fakeGh(`printf '%s' '${JSON.stringify(hidden)}'\nexit 1`);
+
+    const { pullRequest, status } = await (await readDetail()).json();
+
+    expect(status).toBe("ready");
+    expect(
+      pullRequest.closingIssues.map(({ number }: { number: number }) => number)
+    ).toEqual([12]);
+  });
+
   test("offers no write action to an author with read access", async () => {
     const reply = detailReply({
       viewerDidAuthor: true,
