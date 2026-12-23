@@ -26,6 +26,21 @@ async function settle() {
   });
 }
 
+/** Waits for what a chain of queries renders, which a busy CI runner can take past one settle. */
+async function waitFor<T>(find: () => T | null | undefined): Promise<T> {
+  for (let tries = 0; tries < 100; tries++) {
+    const found = find();
+
+    if (found) {
+      return found;
+    }
+
+    await act(() => Bun.sleep(10));
+  }
+
+  throw new Error("Element not found");
+}
+
 const agent: MarketplaceListing = {
   agent: {
     composioToolkitSlugs: [],
@@ -207,9 +222,13 @@ test("a member installs an agent after seeing what this workspace lacks, and lan
 
   expect(document.querySelector("h1")?.textContent).toBe("Research Buddy");
   expect(preview).toHaveBeenCalledWith("research-buddy");
-  expect(
-    document.querySelectorAll("[data-marketplace-skipped] li")
-  ).toHaveLength(1);
+
+  // The preview starts once the listing has loaded.
+  const skipped = await waitFor(() =>
+    document.querySelector("[data-marketplace-skipped]")
+  );
+
+  expect(skipped.querySelectorAll("li")).toHaveLength(1);
 
   await act(async () => button("Add agent")?.click());
   await settle();
