@@ -55,6 +55,8 @@ Required headers:
 `title` is optional.
 `level` is optional and can be `info`, `success`, `warning`, or `error`.
 
+A request over 256 KB is rejected with status 413.
+
 Nakama sends the title, body, and level indicator through the chosen channel. WhatsApp uses plain text; Telegram and Discord retain title emphasis.
 
 ## Design note
