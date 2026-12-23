@@ -43,7 +43,12 @@ const MODES = [
   { icon: SourceCodeIcon, label: "Code mode", mode: "code" },
 ] as const;
 
-const CODE_NAV_PAGES: PageId[] = ["pull-requests", "automations", "customize"];
+const CODE_NAV_PAGES: PageId[] = [
+  "pull-requests",
+  "issues",
+  "automations",
+  "customize",
+];
 
 /** The saved projects, and the picked one or else the first. */
 export function useCodeProjects() {

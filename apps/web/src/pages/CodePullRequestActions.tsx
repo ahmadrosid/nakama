@@ -4,6 +4,7 @@ import type {
   CodePullRequestMergeMethod,
 } from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
+import { buttonVariants } from "@nakama/ui/button-variants";
 import {
   ConfirmDialog,
   Dialog,
@@ -16,7 +17,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@nakama/ui/dropdown-menu";
 import { Input } from "@nakama/ui/input";
@@ -25,19 +25,19 @@ import { Textarea } from "@nakama/ui/textarea";
 import { toast } from "@nakama/ui/toast";
 import { useMutation } from "@tanstack/react-query";
 import {
+  ArrowLeft01Icon,
   ArrowRight02Icon,
   Comment01Icon,
   Copy01Icon,
-  GitPullRequestClosedIcon,
-  GitPullRequestDraftIcon,
-  GitPullRequestIcon,
   LinkSquare02Icon,
   MoreHorizontalIcon,
   RefreshIcon,
 } from "hugeicons-react";
 import { type ReactNode, useState } from "react";
+import { Link } from "react-router-dom";
 import { formatError } from "@/lib/client";
-import { KeyTip } from "@/pages/CodePullRequestThread";
+import { KeyTip } from "@/pages/CodeGithubParts";
+import { MarkdownEditor } from "@/pages/CodeMarkdownEditor";
 import {
   onFormKeys,
   saveMergeMethod,
@@ -72,12 +72,54 @@ export type OpenAction =
   | { headSha: string; kind: "review" }
   | { kind: keyof typeof CONFIRMS };
 
-export function StartSessionButton() {
+export function StartSessionButton({ compact = false }: { compact?: boolean }) {
+  if (compact) {
+    return (
+      <Button
+        aria-label="Start session"
+        className="bg-primary/10 text-primary"
+        disabled
+        size="icon-sm"
+        type="button"
+        variant="ghost"
+      >
+        <ArrowRight02Icon aria-hidden />
+      </Button>
+    );
+  }
+
   return (
     <Button disabled size="sm" type="button" variant="outline">
       <ArrowRight02Icon aria-hidden />
       <span className="max-sm:sr-only">Start session</span>
     </Button>
+  );
+}
+
+export function BackButton({ label, to }: { label: string; to: string }) {
+  return (
+    <Link
+      aria-label={label}
+      className={buttonVariants({ size: "icon-sm", variant: "ghost" })}
+      to={to}
+    >
+      <ArrowLeft01Icon aria-hidden className="size-4" />
+    </Link>
+  );
+}
+
+export function OpenOnGithub({ url }: { url: string }) {
+  return (
+    <a
+      aria-label="Open on GitHub"
+      className={buttonVariants({ size: "sm", variant: "outline" })}
+      href={url}
+      rel="noopener noreferrer"
+      target="_blank"
+    >
+      <LinkSquare02Icon aria-hidden />
+      <span className="max-sm:sr-only">Open on GitHub</span>
+    </a>
   );
 }
 
@@ -90,7 +132,7 @@ export function PullRequestActions({
   onRefresh: () => void;
   pullRequest: CodePullRequestDetail;
 }) {
-  const { can, headSha, isDraft, url } = pullRequest;
+  const { can, headSha, url } = pullRequest;
 
   async function copyLink() {
     try {
@@ -115,6 +157,7 @@ export function PullRequestActions({
         </Button>
       ) : null}
       <StartSessionButton />
+      <OpenOnGithub url={url} />
       <DropdownMenu>
         <DropdownMenuTrigger
           render={
@@ -137,40 +180,6 @@ export function PullRequestActions({
             <Copy01Icon aria-hidden />
             Copy GitHub link
           </DropdownMenuItem>
-          <DropdownMenuItem
-            onClick={() => window.open(url, "_blank", "noopener")}
-          >
-            <LinkSquare02Icon aria-hidden />
-            Open on GitHub
-          </DropdownMenuItem>
-          {can.draft ? (
-            <DropdownMenuItem
-              onClick={() => onOpen({ kind: isDraft ? "ready" : "draft" })}
-            >
-              {isDraft ? (
-                <GitPullRequestIcon aria-hidden />
-              ) : (
-                <GitPullRequestDraftIcon aria-hidden />
-              )}
-              {isDraft ? "Ready for review" : "Convert to draft"}
-            </DropdownMenuItem>
-          ) : null}
-          {can.close || can.reopen ? <DropdownMenuSeparator /> : null}
-          {can.close ? (
-            <DropdownMenuItem
-              onClick={() => onOpen({ kind: "close" })}
-              variant="destructive"
-            >
-              <GitPullRequestClosedIcon aria-hidden />
-              Close pull request
-            </DropdownMenuItem>
-          ) : null}
-          {can.reopen ? (
-            <DropdownMenuItem onClick={() => onOpen({ kind: "reopen" })}>
-              <GitPullRequestIcon aria-hidden />
-              Reopen pull request
-            </DropdownMenuItem>
-          ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
     </>
@@ -420,11 +429,11 @@ function ReviewDialog({
       submitLabel="Submit review"
       title={hasPendingReview ? "Finish review" : "Review"}
     >
-      <Textarea
-        aria-label="Review comment"
-        className="min-h-32"
+      <MarkdownEditor
+        className="max-h-[40dvh] min-h-32"
+        label="Review comment"
         maxLength={BODY_MAX_LENGTH}
-        onChange={(change) => setBody(change.target.value)}
+        onChange={setBody}
         value={body}
       />
       {canDecide ? (

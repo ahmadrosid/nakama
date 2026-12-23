@@ -5,7 +5,6 @@ import type {
   CodePullRequestDetail,
   CodePullRequestThreadsResponse,
 } from "@nakama/core/contract";
-import { buttonVariants } from "@nakama/ui/button-variants";
 import { cn } from "@nakama/ui/utils";
 import {
   type InfiniteData,
@@ -13,9 +12,8 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { ArrowLeft01Icon } from "hugeicons-react";
 import { type ReactNode, useRef, useState } from "react";
-import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
+import { Navigate, useParams, useSearchParams } from "react-router-dom";
 import { useCodeProjects } from "@/components/CodeModeSidebar";
 import { client, formatError } from "@/lib/client";
 import { useCodeModePage } from "@/lib/code-mode";
@@ -24,6 +22,7 @@ import { queryKeys } from "@/lib/query-keys";
 import {
   type Act,
   ActionDialog,
+  BackButton,
   type OpenAction,
   PullRequestActions,
 } from "@/pages/CodePullRequestActions";
@@ -35,10 +34,16 @@ import {
 import { PullRequestFiles } from "@/pages/CodePullRequestFiles";
 import { Summary } from "@/pages/CodePullRequestHeader";
 import { MergeCard } from "@/pages/CodePullRequestMergeCard";
-import { PullRequestPeople } from "@/pages/CodePullRequestSidePanel";
+import {
+  PullRequestIssues,
+  PullRequestPeople,
+  StatusButton,
+  type StatusOption,
+} from "@/pages/CodePullRequestSidePanel";
 import { Message } from "@/pages/CodePullRequestsList";
 import { StatusBody } from "@/pages/CodePullRequestsPage";
 import { KeptProvider, useKeptText } from "@/pages/CodePullRequestThread";
+import { RepositoryContext } from "@/pages/code-pull-request.shared";
 
 const CONVERSATION_ACTIONS = new Set<CodePullRequestAction["action"]>([
   "comment",
@@ -75,8 +80,6 @@ const CHECKS_POLL_MS = 30_000;
 const RERUN_POLL_MS = 3000;
 
 const RERUN_WAIT_MS = 60_000;
-
-export const TITLE_MAX_LENGTH = 256;
 
 const TABS = ["conversation", "checks", "files"] as const;
 
@@ -437,47 +440,49 @@ function PullRequest({ number, path }: { number: number; path: string }) {
   }
 
   return (
-    <Frame
-      actions={
-        <PullRequestActions
-          onOpen={setOpen}
-          onRefresh={() =>
-            queryClient.isMutating({
-              mutationKey: queryKeys.codePullRequestReload(path, number),
-            }) === 0 && refresh.mutate()
-          }
-          pullRequest={pullRequest}
-        />
-      }
-      fixed
-      title={`${repository} · #${number}`}
-    >
-      <div className="shrink-0 px-4 pt-4 sm:px-6">
-        {query.isError ? (
-          <p className="mb-3 text-destructive text-sm" role="alert">
-            {formatError(query.error)}
-          </p>
-        ) : null}
-        <Summary act={act} pullRequest={pullRequest} />
-        <TabBar pullRequest={pullRequest} />
-      </div>
-      <TabBody
-        act={act}
-        busy={query.isFetching}
-        onOpen={setOpen}
-        onRefresh={() => void query.refetch()}
-        path={path}
-        pullRequest={pullRequest}
-      />
-      {open ? (
-        <ActionDialog
+    <RepositoryContext value={repository}>
+      <Frame
+        actions={
+          <PullRequestActions
+            onOpen={setOpen}
+            onRefresh={() =>
+              queryClient.isMutating({
+                mutationKey: queryKeys.codePullRequestReload(path, number),
+              }) === 0 && refresh.mutate()
+            }
+            pullRequest={pullRequest}
+          />
+        }
+        fixed
+        title={`${repository} · #${number}`}
+      >
+        <div className="shrink-0 px-4 pt-4 sm:px-6">
+          {query.isError ? (
+            <p className="mb-3 text-destructive text-sm" role="alert">
+              {formatError(query.error)}
+            </p>
+          ) : null}
+          <Summary act={act} pullRequest={pullRequest} />
+          <TabBar pullRequest={pullRequest} />
+        </div>
+        <TabBody
           act={act}
-          onClose={() => setOpen(null)}
-          open={open}
+          busy={query.isFetching}
+          onOpen={setOpen}
+          onRefresh={() => void query.refetch()}
+          path={path}
           pullRequest={pullRequest}
         />
-      ) : null}
-    </Frame>
+        {open ? (
+          <ActionDialog
+            act={act}
+            onClose={() => setOpen(null)}
+            open={open}
+            pullRequest={pullRequest}
+          />
+        ) : null}
+      </Frame>
+    </RepositoryContext>
   );
 }
 
@@ -597,10 +602,21 @@ function TabBody({
         </div>
         {tab === "files" ? null : (
           <aside className="flex min-w-0 flex-col gap-5 @4xl:sticky @4xl:top-0 @4xl:max-h-[calc(100cqh-2.25rem)] @4xl:overflow-y-auto">
+            <PullRequestStatus onOpen={onOpen} pullRequest={pullRequest} />
             <PullRequestPeople
-              act={act}
+              assignees={pullRequest.assignees}
+              author={pullRequest.author}
+              labels={pullRequest.labels}
+              number={pullRequest.number}
+              onToggle={(change) => act({ action: "toggle", ...change })}
               path={path}
-              pullRequest={pullRequest}
+              reviewers={pullRequest.reviewers}
+              triage={pullRequest.can.triage}
+            />
+            <PullRequestIssues
+              closingIssueCount={pullRequest.closingIssueCount}
+              closingIssues={pullRequest.closingIssues}
+              repository={pullRequest.repository}
             />
             <div className="order-first empty:hidden @4xl:order-none">
               <MergeCard act={act} onOpen={onOpen} pullRequest={pullRequest} />
@@ -610,6 +626,46 @@ function TabBody({
       </div>
     </div>
   );
+}
+
+function PullRequestStatus({
+  onOpen,
+  pullRequest: { can, isDraft },
+}: {
+  onOpen: (action: OpenAction) => void;
+  pullRequest: CodePullRequestDetail;
+}) {
+  const options: StatusOption[] = [];
+
+  if (can.reopen) {
+    options.push({
+      label: "Reopen pull request",
+      onSubmit: () => onOpen({ kind: "reopen" }),
+    });
+  }
+
+  if (can.draft && isDraft) {
+    options.push({
+      label: "Ready for review",
+      onSubmit: () => onOpen({ kind: "ready" }),
+    });
+  }
+
+  if (can.close) {
+    options.push({
+      label: "Close pull request",
+      onSubmit: () => onOpen({ kind: "close" }),
+    });
+  }
+
+  if (can.draft && !isDraft) {
+    options.push({
+      label: "Convert to draft",
+      onSubmit: () => onOpen({ kind: "draft" }),
+    });
+  }
+
+  return <StatusButton options={options} />;
 }
 
 function Count({ value }: { value: number }) {
@@ -647,13 +703,10 @@ function Frame({
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="app-shell-header justify-between gap-4 px-4 sm:px-6">
         <div className="flex min-w-0 items-center gap-2">
-          <Link
-            aria-label="Back to pull requests"
-            className={buttonVariants({ size: "icon-sm", variant: "ghost" })}
+          <BackButton
+            label="Back to pull requests"
             to={PAGE_PATHS["pull-requests"]}
-          >
-            <ArrowLeft01Icon aria-hidden className="size-4" />
-          </Link>
+          />
           <span className="truncate text-muted-foreground text-sm">
             {title}
           </span>
