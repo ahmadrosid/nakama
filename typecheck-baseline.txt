@@ -24,9 +24,6 @@ apps/platform/automation/src/index.ts: TS2322
 apps/platform/automation/src/scheduler.test.ts: TS2352
 apps/platform/automation/src/scheduler.test.ts: TS2352
 apps/platform/automation/src/scheduler.test.ts: TS2352
-apps/platform/automation/src/scheduler.ts: TS2339
-apps/platform/automation/src/scheduler.ts: TS2339
-apps/platform/automation/src/scheduler.ts: TS2339
 apps/platform/discord/src/bot.ts: TS2345
 apps/platform/discord/src/channel-artifact-flow.ts: TS2322
 apps/platform/discord/src/chat-handler.test.ts: TS2322

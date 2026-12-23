@@ -5,11 +5,13 @@ import {
   CHATGPT_SIGN_IN_EXPIRED_CODE,
   NakamaApiError,
 } from "@nakama/core/api-error";
-import type {
-  AgentChannel,
-  ChatMessage,
-  CodingAgentId,
-  DocumentAttachment,
+import {
+  type AgentChannel,
+  type ChatMessage,
+  type CodingAgentId,
+  type DocumentAttachment,
+  type HealthResponse,
+  NAKAMA_API_VERSION,
 } from "@nakama/core/contract";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, StrictMode } from "react";
@@ -300,12 +302,14 @@ const RETRY_MESSAGES: ChatMessage[] = [
  */
 async function renderChatPage({
   activeTurn = false,
+  health = null,
   initialEntry,
   messagesFor,
   textOnlyModel = false,
 }: {
   /** The server says a turn is still running in every chat. */
   activeTurn?: boolean;
+  health?: HealthResponse | null;
   initialEntry: string;
   textOnlyModel?: boolean;
   messagesFor: (id: string) => {
@@ -378,7 +382,7 @@ async function renderChatPage({
                   throw new Error("Unexpected write");
                 },
                 error: null,
-                health: null,
+                health,
                 loading: false,
                 models: textOnlyModel
                   ? {
@@ -604,12 +608,19 @@ test.each([1, 3])(
   }
 );
 
-test("a retry in plan mode sends the retry in plan mode", async () => {
+test("a Plan retry uses the mode stored on its branched session", async () => {
   const sessions = createRetrySessions();
 
   const branchSession = spyOn(client, "branchSession").mockResolvedValue({
     channel: "code",
     sessionId: "branched",
+  });
+
+  const enterMode = spyOn(client, "enterSessionPlanMode").mockResolvedValue({
+    approvedPromptId: null,
+    mode: "plan",
+    ready: false,
+    revision: 0,
   });
 
   const chat = await renderChatPage({
@@ -619,16 +630,19 @@ test("a retry in plan mode sends the retry in plan mode", async () => {
 
   try {
     await act(async () => chat.page.setPlanMode(true));
+    expect(chat.page.planMode).toBe(true);
+    expect(enterMode).toHaveBeenCalledWith("source");
     await act(async () =>
       chat.page.handleTryAgainMessage(replyAt(chat.page, 3))
     );
 
     expect(sessions.sent).toEqual(["branched"]);
-    expect(sessions.planModes).toEqual([true]);
+    expect(sessions.planModes).toEqual([undefined]);
   } finally {
     await chat.restore();
     sessions.restore();
     branchSession.mockRestore();
+    enterMode.mockRestore();
   }
 });
 
@@ -2734,8 +2748,22 @@ test("a code chat's first task waits until the chat is idle, then sends", async 
   }
 });
 
-test("a code chat on a coding agent takes its models from the agent", async () => {
-  const spies = [
+function healthWith(providerConfigured: boolean): HealthResponse {
+  return {
+    apiVersion: NAKAMA_API_VERSION,
+    composioAvailable: false,
+    composioConfigured: false,
+    ok: true,
+    onboardingEnabled: false,
+    providerConfigured,
+    updateCheckEnabled: false,
+    userConfigured: true,
+    version: "test",
+  };
+}
+
+function spyOnCodexAgent() {
+  return [
     spyOn(client, "listCodingAgentProviders").mockResolvedValue({
       installedAgents: ["codex"],
       providers: [
@@ -2762,6 +2790,10 @@ test("a code chat on a coding agent takes its models from the agent", async () =
       ],
     }),
   ];
+}
+
+test("a code chat on a coding agent takes its models from the agent", async () => {
+  const spies = spyOnCodexAgent();
 
   const chat = await renderChatPage({
     initialEntry: "/chat/default/source",
@@ -2782,6 +2814,77 @@ test("a code chat on a coding agent takes its models from the agent", async () =
         group.models.map((model) => model.id),
       ])
     ).toEqual([["Codex", ["gpt-5"]]]);
+  } finally {
+    await chat.restore();
+
+    for (const spy of spies) {
+      spy.mockRestore();
+    }
+  }
+});
+
+test.each([
+  { health: healthWith(false), hint: true, picker: false, state: "missing" },
+  { health: healthWith(true), hint: false, picker: true, state: "configured" },
+  { health: null, hint: false, picker: undefined, state: "loading" },
+])(
+  "switching from Codex to a native chat with the workspace provider $state",
+  async ({ health, hint, picker }) => {
+    const spies = spyOnCodexAgent();
+
+    const chat = await renderChatPage({
+      health,
+      initialEntry: "/chat/default/agent",
+      messagesFor: (id) =>
+        id === "agent"
+          ? { channel: "code", codingAgent: "codex", messages: [] }
+          : { channel: "code", messages: [] },
+    });
+
+    try {
+      await flush();
+
+      expect(chat.page.showOfflineHint).toBe(false);
+      expect(chat.page.providerConfigured).toBe(true);
+
+      await chat.navigate("/chat/default/native");
+      await flush();
+
+      expect(chat.page.showOfflineHint).toBe(hint);
+      expect(chat.page.providerConfigured).toBe(picker);
+    } finally {
+      await chat.restore();
+
+      for (const spy of spies) {
+        spy.mockRestore();
+      }
+    }
+  }
+);
+
+test("a code chat on a coding agent the server no longer lists shows the offline hint", async () => {
+  const spies = [
+    spyOn(client, "listCodingAgentProviders").mockResolvedValue({
+      installedAgents: [],
+      providers: [],
+    }),
+  ];
+
+  const chat = await renderChatPage({
+    health: healthWith(true),
+    initialEntry: "/chat/default/agent",
+    messagesFor: () => ({
+      channel: "code",
+      codingAgent: "codex",
+      messages: [],
+    }),
+  });
+
+  try {
+    await flush();
+
+    expect(chat.page.providerConfigured).toBe(false);
+    expect(chat.page.showOfflineHint).toBe(true);
   } finally {
     await chat.restore();
 

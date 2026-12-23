@@ -5,18 +5,29 @@ import {
   type SessionSummary,
   type ThinkingEffort,
 } from "@nakama/core/contract";
-import { clampThinkingEffort } from "@nakama/core/thinking-effort";
-import { Add01Icon, Folder01Icon, GithubIcon } from "hugeicons-react";
+import {
+  clampThinkingEffort,
+  isThinkingEffort,
+} from "@nakama/core/thinking-effort";
+import {
+  Add01Icon,
+  Folder01Icon,
+  GithubIcon,
+  PencilEdit02Icon,
+} from "hugeicons-react";
 import {
   useEffect,
   useEffectEvent,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
   CODING_AGENT_PROVIDER_PREFIX,
   decodeModelSelection,
 } from "@/lib/models";
+import { PAGE_PATHS } from "@/lib/navigation";
 
 type AppMode = "agent" | "code";
 
@@ -192,6 +203,34 @@ export function usePanelShortcut({
   }, [enabled]);
 }
 
+/**
+ * Cmd+, (Ctrl+, off a Mac) opens Settings. From any Settings page it goes back
+ * to the page open before Settings, or to chat when there was none.
+ */
+export function useSettingsShortcut() {
+  const navigate = useNavigate();
+  const { pathname, search } = useLocation();
+  const pageBeforeSettings = useRef<string>(PAGE_PATHS.chat);
+
+  const inSettings =
+    pathname === PAGE_PATHS.customize ||
+    pathname.startsWith(`${PAGE_PATHS.customize}/`);
+
+  useEffect(() => {
+    if (!inSettings) {
+      pageBeforeSettings.current = `${pathname}${search}`;
+    }
+  }, [inSettings, pathname, search]);
+
+  usePanelShortcut({
+    enabled: true,
+    key: ",",
+    shift: false,
+    toggle: () =>
+      navigate(inSettings ? pageBeforeSettings.current : PAGE_PATHS.customize),
+  });
+}
+
 export function useModeShortcut() {
   useEffect(() => {
     if (!isCodeModeAvailable()) {
@@ -352,9 +391,10 @@ export function codeSessionTitle(session: SessionSummary) {
   return session.title || session.preview || "New session";
 }
 
-// GitHub clones into ~/code and local folder adds a folder as it is. Create
-// new repository only holds input yet.
+// Scratch makes today's folder in ~/code, GitHub clones into ~/code and local
+// folder adds a folder as it is. Create new repository only holds input yet.
 export const ADD_PROJECT_CHOICES = [
+  { action: "scratch", icon: PencilEdit02Icon, label: "Start from scratch" },
   { action: "new", icon: Add01Icon, label: "Create new repository" },
   { action: "github", icon: GithubIcon, label: "Start from GitHub" },
   { action: "folder", icon: Folder01Icon, label: "Start from local folder" },
@@ -396,19 +436,43 @@ export function codingAgentChoice(selection: string | null) {
   return agent && decoded ? { agent, modelId: decoded.modelId } : null;
 }
 
-/** The effort a model runs at: the pick, lowered to what the model takes. */
+/** A code chat's session id, so its artifacts read from the project. */
+export function codeChatSessionId(
+  session: { id: string } | null | undefined,
+  channel: string | null | undefined
+): string | undefined {
+  return channel === "code" ? session?.id : undefined;
+}
+
+/**
+ * The effort a model runs at. A native model takes the pick, else the
+ * profile's, lowered to what it takes. A coding agent takes the pick if it
+ * offers it, else the effort set in AI providers.
+ */
 export function effortFor(
   option:
     | {
-        efforts: readonly unknown[] | null;
+        defaultEffort: string | null;
+        efforts: ReadonlyArray<{ value: string }> | null;
         model: Pick<ProviderModelOption, "id" | "provider">;
       }
     | undefined,
-  effort: ThinkingEffort
-) {
+  picked: string | null,
+  profileEffort: ThinkingEffort
+): string | null {
   if (!option?.efforts) {
     return null;
   }
 
-  return clampThinkingEffort(effort, option.model.id, option.model.provider);
+  if (option.model.provider === "acp") {
+    return picked && option.efforts.some((entry) => entry.value === picked)
+      ? picked
+      : option.defaultEffort;
+  }
+
+  return clampThinkingEffort(
+    isThinkingEffort(picked) ? picked : profileEffort,
+    option.model.id,
+    option.model.provider
+  );
 }

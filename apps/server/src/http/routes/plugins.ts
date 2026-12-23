@@ -941,6 +941,7 @@ const PLUGIN_ERROR_STATUS = new Map(
     archive_too_large: 413,
     busy: 429,
     digest_mismatch: 400,
+    manifest_mismatch: 400,
     duplicate_entry: 400,
     expansion_limit: 413,
     forbidden: 403,
@@ -962,7 +963,7 @@ const PLUGIN_ERROR_STATUS = new Map(
   })
 );
 
-function throwPluginHttpError<T>(error: T): never {
+export function throwPluginHttpError<T>(error: T): never {
   if (error instanceof PluginHostError) {
     throw new NakamaApiError(
       // These carry a message written for the person who acted.

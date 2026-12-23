@@ -68,7 +68,7 @@ function splitPath(path: string) {
 }
 
 /** All uncommitted changes in the chat's project, not only this chat's. */
-export function useCodeChanges(
+function useCodeChanges(
   sessionId: string,
   options: { enabled?: boolean; refetchInterval?: typeof refreshUnlessRefused }
 ) {
@@ -254,10 +254,12 @@ export function CodeChangesControl({
   busy,
   channel,
   sessionId,
+  inPanel = false,
 }: {
   busy: boolean;
   channel: AgentChannel;
   sessionId: string;
+  inPanel?: boolean;
 }) {
   const panel = useChatAttachmentPanel();
   const showPanel = useShowChangesPanel(sessionId);
@@ -270,7 +272,12 @@ export function CodeChangesControl({
   const toggle = () => (open ? panel.hide(PANEL_ID) : showPanel());
 
   // Shift+Cmd+D (Ctrl+Shift+D off a Mac) opens and closes the panel.
-  usePanelShortcut({ enabled, key: "d", shift: true, toggle });
+  usePanelShortcut({
+    enabled: enabled && !inPanel,
+    key: "d",
+    shift: true,
+    toggle,
+  });
 
   if (!enabled) {
     return null;
@@ -278,7 +285,7 @@ export function CodeChangesControl({
 
   return (
     <>
-      {branch ? (
+      {branch && !inPanel ? (
         <span
           className="flex h-6 min-w-0 max-w-48 items-center gap-1 rounded-full bg-muted px-2 text-muted-foreground text-xs"
           title={branch}

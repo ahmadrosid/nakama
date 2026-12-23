@@ -1099,7 +1099,148 @@ describe("plugin lifecycle", () => {
     ).toBe("enabled");
   });
 
-  test("a disable drain timeout rolls back to enabled, records the error, reopens admission, and stays retryable", async () => {
+  test("a disable whose cleanup fails records the error, and a retry finishes it", async () => {
+    for (const [failingStep, message] of [
+      ["workers", "worker manager stop failed"],
+      ["skills", "profile skill sync failed"],
+    ] as const) {
+      await resetPluginAdmissionForTests();
+      const db = createInMemoryDatabaseAdapter();
+      let fail = true;
+      let skillSyncs = 0;
+
+      const service = new PluginService(db, configDir, {
+        workerManager: {
+          registerPluginWorkers: async () => undefined,
+          unregisterPluginWorkers: async () => {
+            if (fail && failingStep === "workers") {
+              throw new Error(message);
+            }
+          },
+        },
+      });
+
+      service.setProfileSkillSync(async () => {
+        skillSyncs += 1;
+
+        if (fail && failingStep === "skills") {
+          throw new Error(message);
+        }
+      });
+
+      await service.installPluginPackage(v1Bundle());
+      const addedRow = await added(service, "org_a", "notes");
+
+      const enabled = await service.enableOrgPlugin(
+        "org_a",
+        "notes",
+        addedRow.revision
+      );
+
+      await expect(
+        service.disableOrgPlugin("org_a", "notes", enabled.revision)
+      ).rejects.toThrow(message);
+
+      const stuck = await db.getOrgPlugin("org_a", "notes");
+
+      expect(stuck).toMatchObject({
+        lastLifecycleError: message,
+        lifecycleState: "disabling",
+      });
+
+      // Admission stays closed while the disable is unfinished.
+      await expect(
+        service.invokePluginAction({
+          access: "ui",
+          actionKey: "write",
+          actor,
+          input: { body: "x", id: "n1" },
+          orgId: "org_a",
+          pluginId: "notes",
+        })
+      ).rejects.toMatchObject({ code: "admission_closed" });
+
+      fail = false;
+
+      const disabled = await service.disableOrgPlugin(
+        "org_a",
+        "notes",
+        stuck?.revision ?? 0
+      );
+
+      expect(disabled).toMatchObject({
+        lastLifecycleError: null,
+        lifecycleState: "disabled",
+        pendingOperation: null,
+      });
+      expect(skillSyncs).toBe(failingStep === "skills" ? 2 : 1);
+
+      expect(
+        (await service.enableOrgPlugin("org_a", "notes", disabled.revision))
+          .lifecycleState
+      ).toBe("enabled");
+    }
+  });
+
+  // The process died after the `disabling` write of a disable.
+  async function interruptedDisable() {
+    const db = createInMemoryDatabaseAdapter();
+    const service = new PluginService(db, configDir);
+    await service.installPluginPackage(v1Bundle());
+    const addedRow = await added(service, "org_a", "notes");
+
+    const enabled = await service.enableOrgPlugin(
+      "org_a",
+      "notes",
+      addedRow.revision
+    );
+
+    service.setProfileSkillSync(async () => {
+      throw new Error("process died");
+    });
+
+    await expect(
+      service.disableOrgPlugin("org_a", "notes", enabled.revision)
+    ).rejects.toThrow("process died");
+
+    return { db, service };
+  }
+
+  test("startup recovery syncs profile skills for an interrupted disable", async () => {
+    const { db, service } = await interruptedDisable();
+
+    const synced: string[] = [];
+
+    service.setProfileSkillSync(async (orgId) => {
+      synced.push(orgId);
+    });
+
+    await service.recoverInterruptedPluginOperations();
+
+    expect(await db.getOrgPlugin("org_a", "notes")).toMatchObject({
+      lifecycleState: "disabled",
+      pendingOperation: null,
+    });
+    expect(synced).toEqual(["org_a"]);
+  });
+
+  test("startup recovery records a failed profile skill sync", async () => {
+    const { db, service } = await interruptedDisable();
+
+    service.setProfileSkillSync(async () => {
+      throw new Error("workspace not writable");
+    });
+
+    await service.recoverInterruptedPluginOperations();
+
+    expect(await db.getOrgPlugin("org_a", "notes")).toMatchObject({
+      lastLifecycleError: "workspace not writable",
+      lifecycleState: "disabled",
+      pendingOperation: null,
+    });
+  });
+
+  test("a disable drain timeout records the error, keeps admission closed, and a retry finishes it", async () => {
     const db = createInMemoryDatabaseAdapter();
     const service = new PluginService(db, configDir, { drainTimeoutMs: 0 });
     const readyFile = join(configDir, "disable-slow-ready.pid");
@@ -1178,30 +1319,29 @@ export async function run(input) {
       service.disableOrgPlugin("org-a", "notes", enabled.revision)
     ).rejects.toMatchObject({ code: "in_use" });
 
-    const rolledBack = (await db.getOrgPlugin("org-a", "notes"))!;
-    expect(rolledBack).toMatchObject({
+    const stuck = (await db.getOrgPlugin("org-a", "notes"))!;
+    expect(stuck).toMatchObject({
       lastLifecycleError: "in_use",
-      lifecycleState: "enabled",
-      pendingOperation: null,
+      lifecycleState: "disabling",
     });
 
-    const echo = await service.invokePluginAction({
-      access: "ui",
-      actionKey: "echo",
-      actor: { id: "user_1", role: "member" },
-      input: {},
-      orgId: "org-a",
-      pluginId: "notes",
-    });
-
-    expect(echo.result).toEqual({ ok: true });
+    await expect(
+      service.invokePluginAction({
+        access: "ui",
+        actionKey: "echo",
+        actor: { id: "user_1", role: "member" },
+        input: {},
+        orgId: "org-a",
+        pluginId: "notes",
+      })
+    ).rejects.toMatchObject({ code: "admission_closed" });
 
     await Promise.allSettled([active]);
 
     const disabled = await service.disableOrgPlugin(
       "org-a",
       "notes",
-      rolledBack.revision
+      stuck.revision
     );
 
     expect(disabled).toMatchObject({
@@ -1211,227 +1351,45 @@ export async function run(input) {
     });
   });
 
-  test("a worker stop failure during disable rolls back to enabled, reopens admission, and stays retryable", async () => {
+  test("startup recovery syncs profile skills when missing files turn a plugin off", async () => {
     const db = createInMemoryDatabaseAdapter();
-    let fail = true;
-    const stopError = new Error("worker manager stop failed");
-    const syncedOrgs: string[] = [];
-
-    const service = new PluginService(db, configDir, {
-      workerManager: {
-        registerPluginWorkers: async () => {},
-        unregisterPluginWorkers: async () => {
-          if (fail) {
-            throw stopError;
-          }
-        },
-      },
-    });
-
-    service.setProfileSkillSync(async (orgId) => {
-      syncedOrgs.push(orgId);
-    });
-
-    const source = pluginPackage({
-      "actions/echo.js": "export async function run() { return { ok: true }; }",
-      "nakama.plugin.json": JSON.stringify(
-        baseManifest("notes", "1.0.0", {
-          actions: [
-            {
-              access: "member",
-              description: "Fast echo",
-              effect: "read",
-              entry: "actions/echo.js",
-              exposeAsTool: true,
-              inputSchema: { additionalProperties: true, type: "object" },
-              key: "echo",
-            },
-          ],
-          database: undefined,
-          skills: [],
-          workers: [{ entry: "worker.js", key: "index", name: "Indexer" }],
-        })
-      ),
-      "worker.js": "setInterval(() => {}, 1000)",
-    });
-
-    await service.installPluginPackage(source);
-    const install = await added(service, "org-a", "notes");
-
-    const enabled = await service.enableOrgPlugin(
-      "org-a",
-      "notes",
-      install.revision
-    );
-
-    await expect(
-      service.disableOrgPlugin("org-a", "notes", enabled.revision)
-    ).rejects.toBe(stopError);
-    expect(syncedOrgs).toEqual([]);
-
-    const rolledBack = (await db.getOrgPlugin("org-a", "notes"))!;
-    expect(rolledBack).toMatchObject({
-      lastLifecycleError: "worker manager stop failed",
-      lifecycleState: "enabled",
-      pendingOperation: null,
-    });
-
-    const echo = await service.invokePluginAction({
-      access: "ui",
-      actionKey: "echo",
-      actor: { id: "user_1", role: "member" },
-      input: {},
-      orgId: "org-a",
-      pluginId: "notes",
-    });
-
-    expect(echo.result).toEqual({ ok: true });
-
-    fail = false;
-
-    const disabled = await service.disableOrgPlugin(
-      "org-a",
-      "notes",
-      rolledBack.revision
-    );
-
-    expect(disabled).toMatchObject({
-      lastLifecycleError: null,
-      lifecycleState: "disabled",
-      pendingOperation: null,
-    });
-    expect(syncedOrgs).toEqual(["org-a"]);
-  });
-
-  test("a skill sync failure during disable rolls back to enabled and stays retryable", async () => {
-    const db = createInMemoryDatabaseAdapter();
-    let fail = true;
-    const syncError = new Error("profile skill sync failed");
-
-    const service = new PluginService(db, configDir, {
-      workerManager: {
-        registerPluginWorkers: async () => {},
-        unregisterPluginWorkers: async () => {},
-      },
-    });
-
-    service.setProfileSkillSync(async () => {
-      if (fail) {
-        throw syncError;
-      }
-    });
-
-    const source = pluginPackage({
-      "nakama.plugin.json": JSON.stringify(
-        baseManifest("notes", "1.0.0", {
-          actions: [],
-          database: undefined,
-          skills: [],
-          workers: [{ entry: "worker.js", key: "index", name: "Indexer" }],
-        })
-      ),
-      "worker.js": "setInterval(() => {}, 1000)",
-    });
-
-    await service.installPluginPackage(source);
-    const install = await added(service, "org-a", "notes");
-
-    const enabled = await service.enableOrgPlugin(
-      "org-a",
-      "notes",
-      install.revision
-    );
-
-    await expect(
-      service.disableOrgPlugin("org-a", "notes", enabled.revision)
-    ).rejects.toBe(syncError);
-
-    const rolledBack = (await db.getOrgPlugin("org-a", "notes"))!;
-    expect(rolledBack).toMatchObject({
-      lastLifecycleError: "profile skill sync failed",
-      lifecycleState: "enabled",
-      pendingOperation: null,
-    });
-
-    fail = false;
-
-    const disabled = await service.disableOrgPlugin(
-      "org-a",
-      "notes",
-      rolledBack.revision
-    );
-
-    expect(disabled).toMatchObject({
-      lastLifecycleError: null,
-      lifecycleState: "disabled",
-      pendingOperation: null,
-    });
-  });
-
-  test("startup recovery syncs profile skills once per recovered org and survives sync errors", async () => {
-    const db = createInMemoryDatabaseAdapter();
-    const syncedOrgs: string[] = [];
-    let failSync = false;
-
     const service = new PluginService(db, configDir);
-    service.setProfileSkillSync(async (orgId) => {
-      syncedOrgs.push(orgId);
-
-      if (failSync) {
-        throw new Error("skill sync boom");
-      }
-    });
-
-    const source = pluginPackage({
-      "nakama.plugin.json": JSON.stringify(
-        baseManifest("notes", "1.0.0", {
-          actions: [],
-          database: undefined,
-          skills: [],
-        })
-      ),
-    });
-
-    await service.installPluginPackage(source);
-    const install = await added(service, "org-a", "notes");
+    await service.installPluginPackage(v1Bundle());
+    const addedRow = await added(service, "org_a", "notes");
 
     const enabled = await service.enableOrgPlugin(
-      "org-a",
+      "org_a",
       "notes",
-      install.revision
+      addedRow.revision
     );
 
-    const seeded = await db.compareAndSetOrgPluginState({
-      databaseGeneration: enabled.databaseGeneration,
-      expectedRevision: enabled.revision,
-      lastLifecycleError: null,
-      lifecycleState: "disabling",
-      now: new Date().toISOString(),
-      orgId: "org-a",
-      pendingOperation: JSON.stringify({
-        kind: "disable",
-        operationId: "op-disable-recovery",
-        targetGeneration: enabled.databaseGeneration,
-        targetVersion: "1.0.0",
-      }),
-      pluginId: "notes",
-      selectedVersion: "1.0.0",
+    await rm(
+      getOrgPluginDatabasePath(
+        "org_a",
+        "notes",
+        enabled.databaseGeneration ?? "",
+        configDir
+      )
+    );
+
+    const synced: string[] = [];
+
+    service.setProfileSkillSync(async (orgId) => {
+      synced.push(orgId);
+      throw new Error("workspace not writable");
     });
 
-    expect(seeded.ok).toBe(true);
-
-    failSync = true;
     await service.recoverInterruptedPluginOperations();
 
-    const recovered = (await db.getOrgPlugin("org-a", "notes"))!;
-    expect(recovered).toMatchObject({
-      lifecycleState: "disabled",
-      pendingOperation: null,
-    });
-    expect(syncedOrgs).toEqual(["org-a"]);
+    const row = await db.getOrgPlugin("org_a", "notes");
+    expect(row?.lifecycleState).toBe("disabled");
+    // The row keeps the reason it was turned off, not the sync error.
+    expect(row?.lastLifecycleError).toBeTruthy();
+    expect(row?.lastLifecycleError).not.toBe("workspace not writable");
+    expect(synced).toEqual(["org_a"]);
 
-    failSync = false;
+    // The next start has nothing new to recover.
     await service.recoverInterruptedPluginOperations();
-    expect(syncedOrgs).toEqual(["org-a"]);
+    expect(synced).toEqual(["org_a"]);
   });
 });

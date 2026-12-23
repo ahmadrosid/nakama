@@ -64,10 +64,12 @@ function CycleHint({ keyLabel, label }: { keyLabel: string; label: string }) {
   );
 }
 
-type EffortOption = { label: string; value: ThinkingEffort };
+type EffortOption = { label: string; value: string };
 
 type ModelOption = {
-  /** Null when the model takes no thinking effort, as coding agents do here. */
+  /** A coding agent model's effort from AI providers. Null for a native model. */
+  defaultEffort: string | null;
+  /** Null when the model takes no thinking effort. */
   efforts: EffortOption[] | null;
   label: string;
   model: Pick<
@@ -80,13 +82,16 @@ type ModelOption = {
 
 /**
  * The configured models, and the one a session runs on with no pick: the
- * default profile's model. The provider is named only when there are several.
- * A platform admin also gets the coding agents added in AI providers.
+ * default profile's model, or the first coding agent model when no provider
+ * is configured. The provider is named only when there are several. A platform
+ * admin also gets the coding agents added in AI providers.
  */
 export function useModelOptions(): {
+  defaultModel: string | null;
+  /** No model can run yet, and the coding agents are still loading. */
+  defaultPending: boolean;
   options: ModelOption[];
   profileEffort: ThinkingEffort;
-  profileModel: string | null;
 } {
   const { models } = useAppContext();
   const { user } = useAuth();
@@ -96,9 +101,8 @@ export function useModelOptions(): {
   const profileModel = profile?.model ?? null;
   const isPlatformAdmin = user?.isPlatformAdmin === true;
 
-  const { data: codingAgents } = useCodingAgentProvidersQuery({
-    enabled: isPlatformAdmin,
-  });
+  const { data: codingAgents, fetchStatus: codingAgentsFetch } =
+    useCodingAgentProvidersQuery({ enabled: isPlatformAdmin });
 
   // With thinking off for the install and no profile effort, a chat runs
   // with no thinking, so no effort shows or is sent.
@@ -106,11 +110,18 @@ export function useModelOptions(): {
     !profile?.thinkingEffort && thinkingSettings?.enabled === false;
 
   return useMemo(() => {
-    const nativeGroups = groupModelsByProvider(models?.models ?? []);
+    // With no provider configured, the server sends its catalog, which no
+    // session can run on.
+    const noProvider = models?.providers.length === 0;
+
+    const nativeGroups = groupModelsByProvider(
+      noProvider ? [] : (models?.models ?? [])
+    );
 
     const native = nativeGroups.map((group) => ({
       ...group,
       models: group.models.map((model) => ({
+        defaultEffort: null,
         efforts:
           !thinkingOff && resolveModelThinkingSupport(model)
             ? thinkingEffortOptionsFor(model)
@@ -119,17 +130,38 @@ export function useModelOptions(): {
       })),
     }));
 
-    const agents = (isPlatformAdmin ? (codingAgents?.providers ?? []) : [])
-      .map(codingAgentModelGroup)
-      .map((group) => ({
-        ...group,
-        models: group.models.map((model) => ({ efforts: null, model })),
-      }));
+    const agents = (isPlatformAdmin ? (codingAgents?.providers ?? []) : []).map(
+      (provider) => {
+        const group = codingAgentModelGroup(provider);
+
+        return {
+          ...group,
+          models: group.models.map((model) => {
+            const efforts =
+              provider.models.find((entry) => entry.id === model.id)?.efforts ??
+              [];
+
+            return {
+              defaultEffort: provider.modelEfforts[model.id] ?? null,
+              efforts:
+                efforts.length > 0
+                  ? efforts.map((entry) => ({
+                      label: entry.name,
+                      value: entry.id,
+                    }))
+                  : null,
+              model,
+            };
+          }),
+        };
+      }
+    );
 
     const groups = [...native, ...agents];
 
     const options = groups.flatMap((group) =>
-      group.models.map(({ efforts, model }) => ({
+      group.models.map(({ defaultEffort, efforts, model }) => ({
+        defaultEffort,
         efforts,
         label:
           groups.length > 1
@@ -145,20 +177,25 @@ export function useModelOptions(): {
     );
 
     return {
+      defaultModel: noProvider
+        ? (options[0]?.value ?? null)
+        : effectiveProfileModelSelection(
+            profileModel,
+            nativeGroups,
+            models?.currentProviderId
+          ),
+      defaultPending:
+        noProvider && options.length === 0 && codingAgentsFetch !== "idle",
       options,
       // The agent's effort, else the install effort, as an agent chat starts.
       profileEffort:
         profile?.thinkingEffort ??
         thinkingSettings?.effort ??
         DEFAULT_THINKING_EFFORT,
-      profileModel: effectiveProfileModelSelection(
-        profileModel,
-        nativeGroups,
-        models?.currentProviderId
-      ),
     };
   }, [
     codingAgents,
+    codingAgentsFetch,
     isPlatformAdmin,
     models,
     profile?.thinkingEffort,
@@ -176,9 +213,9 @@ export function ModelPicker({
   options,
   value,
 }: {
-  effort: ThinkingEffort | null;
+  effort: string | null;
   onChange: (value: string) => void;
-  onEffortChange: (effort: ThinkingEffort) => void;
+  onEffortChange: (effort: string) => void;
   options: ModelOption[];
   value: string | null;
 }) {

@@ -18,6 +18,7 @@ async function tickSkillCurator(
     "listSkillCuratorOrgs" | "runSkillCuratorInternal"
   >,
   retryAt: Map<string, number>,
+  signal: AbortSignal,
   now = new Date()
 ): Promise<void> {
   const { orgs } = await client.listSkillCuratorOrgs();
@@ -32,6 +33,10 @@ async function tickSkillCurator(
   let consecutiveFailures = 0;
 
   for (const org of orgs) {
+    if (signal.aborted) {
+      return;
+    }
+
     const action = resolveCuratorScheduleAction({
       enabled: org.skillsCuratorEnabled,
       lastRunAt: org.skillsCuratorLastRunAt,
@@ -46,12 +51,17 @@ async function tickSkillCurator(
       await client.runSkillCuratorInternal(
         org.id,
         { trigger: action },
-        AbortSignal.timeout(CURATOR_RUN_TIMEOUT_MS)
+        AbortSignal.any([signal, AbortSignal.timeout(CURATOR_RUN_TIMEOUT_MS)])
       );
 
       retryAt.delete(org.id);
       consecutiveFailures = 0;
     } catch (error) {
+      // The worker stopped: not a failure, so no retry hold and no log.
+      if (signal.aborted) {
+        return;
+      }
+
       retryAt.set(org.id, now.getTime() + CURATOR_RETRY_DELAY_MS);
       consecutiveFailures += 1;
 
@@ -73,6 +83,10 @@ export class AutomationWorkerScheduler {
   private readonly curatorRetryAt = new Map<string, number>();
   private pollIntervalMs: number | null = null;
   private pollTimer: ReturnType<typeof setInterval> | null = null;
+  private pollInFlight = false;
+  /** A curator pass can take minutes, so it runs beside the poll, never inside it. */
+  private curatorRun: Promise<void> | null = null;
+  private curatorAbort = new AbortController();
 
   constructor(
     private readonly client: NakamaClient,
@@ -88,12 +102,14 @@ export class AutomationWorkerScheduler {
   }
 
   async start(): Promise<void> {
+    this.curatorAbort = new AbortController();
     await this.scheduler.start();
-    await this.tickCurator();
+    this.tickCurator();
     this.notifyStatus();
   }
 
   stop(): void {
+    this.curatorAbort.abort();
     this.stopPolling();
     this.scheduler.stop();
     this.notifyStatus();
@@ -124,7 +140,7 @@ export class AutomationWorkerScheduler {
         }
 
         await this.scheduler.reload();
-        await this.tickCurator();
+        this.tickCurator();
         this.notifyStatus();
       } catch (error) {
         console.error("Failed to reload automation schedules:", error);
@@ -141,12 +157,23 @@ export class AutomationWorkerScheduler {
     }
   }
 
-  private async tickCurator(): Promise<void> {
-    try {
-      await tickSkillCurator(this.client, this.curatorRetryAt);
-    } catch (error) {
-      console.error("Failed to tick skill curator:", error);
+  /** Starts a curator pass unless one is still running; does not wait for it. */
+  private tickCurator(): void {
+    if (this.curatorRun) {
+      return;
     }
+
+    this.curatorRun = tickSkillCurator(
+      this.client,
+      this.curatorRetryAt,
+      this.curatorAbort.signal
+    )
+      .catch((error) => {
+        console.error("Failed to tick skill curator:", error);
+      })
+      .finally(() => {
+        this.curatorRun = null;
+      });
   }
 
   private async fetchSchedules(): Promise<AutomationSchedule[]> {

@@ -691,6 +691,7 @@ export class AutomationService {
     runId: string,
     automationId: string,
     result: {
+      deliveryAttempts?: number;
       deliveryStatus: AutomationDeliveryStatus;
       deliveryError: string | null;
     }
@@ -702,11 +703,8 @@ export class AutomationService {
       throw new Error("Automation run not found.");
     }
 
-    const updated = {
-      ...run,
-      deliveryError: result.deliveryError,
-      deliveryStatus: result.deliveryStatus,
-    };
+    // A result without attempts keeps the stored count.
+    const updated = { ...run, ...result };
 
     await this.db.updateAutomationRun(updated);
 

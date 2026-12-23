@@ -42,6 +42,7 @@ export interface StoredAutomationRecord {
 export interface StoredAutomationRunRecord {
   automationId: string;
   completedAt: string | null;
+  deliveryAttempts?: number;
   deliveryError?: string | null;
   deliveryStatus?: string | null;
   error: string | null;
@@ -1136,7 +1137,7 @@ export interface DatabaseAdapter {
    *
    * Returns the number of automation and workflow runs settled.
    */
-  /** Settles workflow runs a dead process left `running`. Automation runs are handled by `claimInterruptedAutomationRuns`. */
+  /** Settles workflow runs a dead process left `running`, and automation deliveries it left `retrying`. Automation runs are handled by `claimInterruptedAutomationRuns`. */
   failInterruptedRuns(): Promise<number>;
   getActiveArtifactShareByPath(
     orgId: string,
@@ -1285,6 +1286,9 @@ export interface DatabaseAdapter {
   ): Promise<StoredRegressionCaseRunRecord | null>;
   getSession(id: string): Promise<StoredSessionRecord | null>;
   getSessionPlan(sessionId: string): Promise<string | null>;
+  getSessionPlanReview(
+    sessionId: string
+  ): Promise<import("@nakama/core").SessionPlanReview | null>;
   getSessionQuestionnaire(
     sessionId: string
   ): Promise<AgentQuestionnaire | null>;
@@ -1810,6 +1814,12 @@ export interface DatabaseAdapter {
   updateSessionPinned(sessionId: string, pinned: boolean): Promise<boolean>;
   /** False when no session row was updated. */
   updateSessionPlan(sessionId: string, plan: string | null): Promise<boolean>;
+  updateSessionPlanReview(
+    sessionId: string,
+    expected: import("@nakama/core").SessionPlanReview,
+    next: import("@nakama/core").SessionPlanReview,
+    plan?: string | null
+  ): Promise<boolean>;
   updateSessionQuestionnaire(
     sessionId: string,
     questionnaire: AgentQuestionnaire | null

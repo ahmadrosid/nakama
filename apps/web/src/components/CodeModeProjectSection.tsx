@@ -9,7 +9,6 @@ import {
 import { cn } from "@nakama/ui/utils";
 import { useQuery } from "@tanstack/react-query";
 import {
-  Add01Icon,
   ArrowDown01Icon,
   Delete02Icon,
   GitBranchIcon,
@@ -18,7 +17,6 @@ import {
 } from "hugeicons-react";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { useCodeChanges } from "@/components/CodeModeChanges";
 import { CodeModeProjectMenu } from "@/components/CodeModeProjectMenu";
 import {
   RecentChatsDialogs,
@@ -50,18 +48,6 @@ function SessionStatus({ session }: { session: SessionSummary }) {
       )}
     </span>
   );
-}
-
-/**
- * The branch of the folder the open chat works in, as the chat header reads
- * it. The header loads it, so the sidebar sends no request of its own.
- */
-function OpenSessionBranch({ sessionId }: { sessionId: string }) {
-  const branch = useCodeChanges(sessionId, { enabled: false }).data?.branch;
-
-  return branch ? (
-    <span className="truncate text-2xs text-muted-foreground">{branch}</span>
-  ) : null;
 }
 
 /** Rename and delete, on hover or focus. */
@@ -125,18 +111,13 @@ function SessionRow({
     return (
       <Link
         aria-current="page"
-        className="flex min-w-0 items-start gap-2.5 rounded-md bg-foreground/10 py-1.5 pr-8 pl-2 text-muted-foreground"
+        className="flex h-8 min-w-0 items-center gap-2.5 rounded-md bg-foreground/10 pr-8 pl-2 text-muted-foreground"
         to={href}
       >
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate font-medium text-[13px] text-foreground">
-            {codeSessionTitle(session)}
-          </span>
-          <OpenSessionBranch sessionId={session.id} />
+        <span className="min-w-0 flex-1 truncate font-medium text-[13px] text-foreground">
+          {codeSessionTitle(session)}
         </span>
-        <span className="mt-[3px] flex">
-          <SessionStatus session={session} />
-        </span>
+        <SessionStatus session={session} />
       </Link>
     );
   }
@@ -253,7 +234,11 @@ function ProjectSection({
             title={`New session in ${project.name}`}
             variant="ghost"
           >
-            <Add01Icon aria-hidden className="size-3.5" strokeWidth={1.75} />
+            <PencilEdit02Icon
+              aria-hidden
+              className="size-3.5"
+              strokeWidth={1.75}
+            />
           </Button>
         </span>
       </div>

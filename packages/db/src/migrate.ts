@@ -2125,6 +2125,19 @@ function migrateSessionsTable(db: Database): void {
     `);
   }
 
+  for (const [name, definition] of [
+    ["agent_plan_mode", "INTEGER NOT NULL DEFAULT 0"],
+    ["agent_plan_revision", "INTEGER NOT NULL DEFAULT 0"],
+    ["agent_plan_ready", "INTEGER NOT NULL DEFAULT 0"],
+    ["agent_plan_approval", "TEXT"],
+    ["agent_plan_approved_by", "TEXT"],
+    ["agent_plan_dispatched", "INTEGER NOT NULL DEFAULT 0"],
+  ] as const) {
+    if (!columnNames.has(name)) {
+      db.exec(`ALTER TABLE sessions ADD COLUMN ${name} ${definition}`);
+    }
+  }
+
   if (!columnNames.has("agent_plan")) {
     db.exec(`
       ALTER TABLE sessions ADD COLUMN agent_plan TEXT;
@@ -2283,6 +2296,12 @@ function migrateAutomationRunsTable(db: Database): void {
   if (!columnNames.has("delivery_error")) {
     db.exec(`
       ALTER TABLE automation_runs ADD COLUMN delivery_error TEXT;
+    `);
+  }
+
+  if (!columnNames.has("delivery_attempts")) {
+    db.exec(`
+      ALTER TABLE automation_runs ADD COLUMN delivery_attempts INTEGER NOT NULL DEFAULT 0;
     `);
   }
 

@@ -14,6 +14,7 @@ import type {
   SendMessageResponse,
   SessionBrowserResponse,
   SessionMessagesResponse,
+  SessionPlanAction,
   SessionStatusResponse,
   SessionSummary,
   SetupChecklistRequest,
@@ -48,6 +49,7 @@ export class ChatClient extends ProfileFilesClient {
     const response = await this.request<CreateSessionResponse>("/v1/sessions", {
       body: JSON.stringify({
         channel,
+        codingWorkspaceAllowed: options.codingWorkspaceRoot ? true : undefined,
         codingWorkspaceRoot: options.codingWorkspaceRoot,
         cognito: options.cognito,
         model: options.model,
@@ -129,11 +131,28 @@ export class ChatClient extends ProfileFilesClient {
     );
   }
 
-  async updateSessionPlan(sessionId: string, plan: string): Promise<void> {
+  async enterSessionPlanMode(
+    sessionId: string,
+    action?: SessionPlanAction
+  ): Promise<NonNullable<SessionMessagesResponse["planReview"]>> {
+    return this.request(`/v1/sessions/${encodeURIComponent(sessionId)}/plan`, {
+      body: action ? JSON.stringify(action) : undefined,
+      method: "POST",
+    });
+  }
+
+  async updateSessionPlan(
+    sessionId: string,
+    plan: string,
+    revision?: number
+  ): Promise<void> {
     await this.request<void>(
       `/v1/sessions/${encodeURIComponent(sessionId)}/plan`,
       {
-        body: JSON.stringify({ plan } satisfies UpdateSessionPlanRequest),
+        body: JSON.stringify({
+          plan,
+          revision,
+        } satisfies UpdateSessionPlanRequest),
         method: "PUT",
       }
     );

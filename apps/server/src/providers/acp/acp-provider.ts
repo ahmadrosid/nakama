@@ -235,6 +235,9 @@ async function withStepDeadline<T>(
   }
 }
 
+/** JSON-RPC invalid params and internal error: how an agent refuses a model. */
+const REFUSED_SWITCH_CODES = new Set([-32_602, -32_603]);
+
 /** Each model's effort levels: the agent may offer other levels per model. */
 async function listModelsWithEfforts(
   options: AcpProviderOptions,
@@ -255,15 +258,31 @@ async function listModelsWithEfforts(
   const models: AcpAgentModel[] = [];
 
   for (const option of model?.options ?? []) {
-    const current =
-      model && option.value !== model.currentValue
-        ? await withStepDeadline(
-            setAcpConfigOption(options, model.id, option.value),
-            deadlines.switchMs,
-            `The agent did not switch to ${option.name} in ${deadlines.switchMs / 1000} seconds.`,
-            options.sessionKey
-          )
-        : configOptions;
+    let current = configOptions;
+
+    if (model && option.value !== model.currentValue) {
+      try {
+        current = await withStepDeadline(
+          setAcpConfigOption(options, model.id, option.value),
+          deadlines.switchMs,
+          `The agent did not switch to ${option.name} in ${deadlines.switchMs / 1000} seconds.`,
+          options.sessionKey
+        );
+      } catch (error) {
+        // The agent refused this model (Claude Code: a plan without it), so
+        // the account cannot use it. A missed deadline, a lost session, an
+        // auth error or a cancel still fails the read.
+        if (
+          error instanceof acp.RequestError &&
+          REFUSED_SWITCH_CODES.has(error.code)
+        ) {
+          console.warn(`The agent refused to switch to ${option.name}:`, error);
+          continue;
+        }
+
+        throw error;
+      }
+    }
 
     const effort = toAcpSessionSettings(current).find(
       (setting) => setting.category === "thought_level"

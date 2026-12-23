@@ -1,4 +1,11 @@
-import { mkdir, readFile, stat, unlink, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  open,
+  readFile,
+  stat,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import { isDocxFile, isLegacyDocFile } from "../artifact-mime";
@@ -9,7 +16,7 @@ import { markdownToDocx } from "../docx-write";
 import { MAX_IMAGE_BYTES } from "../message-content";
 import { getGlobalSkillsDir } from "../skills/paths";
 import { getProfileSoulDir } from "../soul/resolve";
-import { codeModeWorkspaceRoot } from "./context";
+import { projectWorkspaceRoot } from "./context";
 import { emailTool } from "./email";
 import { extractDocumentTextTool } from "./extract-document-text";
 import { knowledgeBaseSearchTool } from "./knowledge-base-search";
@@ -192,7 +199,11 @@ export function refuseProfileSkillMarkdownWrite(
   context: ToolContext,
   resolvedPath: string
 ): void {
-  if (!context.forbidProfileSkillMarkdownWrites) {
+  // A project folder's own `skills/` files are not profile skills.
+  if (
+    !context.forbidProfileSkillMarkdownWrites ||
+    projectWorkspaceRoot(context)
+  ) {
     return;
   }
 
@@ -244,8 +255,8 @@ export function refuseMemoryFileWrite(
   resolvedPath: string,
   workspaceRoot: string
 ): void {
-  // A Code mode project is not the profile workspace: no memory files there.
-  if (!context.forbidMemoryWrites || codeModeWorkspaceRoot(context)) {
+  // A project folder is not the profile workspace: no memory files there.
+  if (!context.forbidMemoryWrites || projectWorkspaceRoot(context)) {
     return;
   }
 
@@ -313,7 +324,7 @@ function fileToolWorkspaceRoot(
 
   const workspaceRoot =
     options.workspaceRoot ??
-    codeModeWorkspaceRoot(context) ??
+    projectWorkspaceRoot(context) ??
     getProfileSoulDir(orgId, profileId);
 
   assertAbsoluteWorkspaceRoot(workspaceRoot);
@@ -333,8 +344,8 @@ function refuseAttachmentPath(
       getProfileSoulDir(orgId, profileId),
       resolvedPath
     ) ||
-    // A Code mode project may hold its own `attachments/` folder.
-    (!codeModeWorkspaceRoot(context) &&
+    // A project folder may hold its own `attachments/` folder.
+    (!projectWorkspaceRoot(context) &&
       isWorkspaceAttachmentPath(
         fileToolWorkspaceRoot(context, options),
         resolvedPath
@@ -479,7 +490,7 @@ export async function runWriteFile(
 
   if (
     context.forbidArtifactFileWrites &&
-    !codeModeWorkspaceRoot(context) &&
+    !projectWorkspaceRoot(context) &&
     targetsArtifact(parsed.path, filePath, workspaceRoot)
   ) {
     throw new Error(
@@ -597,7 +608,7 @@ export async function runDeleteFile(
   // artifact deletes it and saves a new one under the old name, losing the original.
   if (
     context.forbidArtifactFileWrites &&
-    !codeModeWorkspaceRoot(context) &&
+    !projectWorkspaceRoot(context) &&
     targetsArtifact(
       parsed.path,
       guarded.resolved,
@@ -1057,8 +1068,37 @@ export async function runReadFile(
 ): Promise<ReadFileOutput> {
   const parsed = parseToolInput(readFileInputSchema, input);
   const guardOptions = buildFileGuardOptions(context, options);
-  guardOptions.allowedDirs!.push(getGlobalSkillsDir());
-  let maxBytes = fileSizeLimit(parsed.path, guardOptions);
+
+  const planRoot = context.planMode ? projectWorkspaceRoot(context) : undefined;
+
+  if (context.planMode) {
+    if (!planRoot || parsed.path.startsWith("published-skill://")) {
+      throw new PathGuardError(
+        "Plan mode reads project files only",
+        "SPECIAL_FILE"
+      );
+    }
+
+    guardOptions.allowedDirs = [planRoot];
+  } else {
+    guardOptions.allowedDirs!.push(getGlobalSkillsDir());
+
+    // A CLI chat in a project folder still reads its profile's skills and
+    // soul files by full path. Writes stay in the project.
+    if (
+      context.channel === "cli" &&
+      !options.workspaceRoot &&
+      projectWorkspaceRoot(context)
+    ) {
+      const { orgId, profileId } = requireProfileScope(context);
+      guardOptions.allowedDirs!.push(getProfileSoulDir(orgId, profileId));
+    }
+  }
+
+  let maxBytes = Math.min(
+    fileSizeLimit(parsed.path, guardOptions),
+    planRoot ? 256 * 1024 : Number.MAX_SAFE_INTEGER
+  );
 
   let filePath: string;
   let contentPath: string;
@@ -1113,7 +1153,21 @@ export async function runReadFile(
 
     await assertReadableFile(filePath, maxBytes, "Reading");
 
-    bytes = await readFile(filePath);
+    if (planRoot) {
+      const file = await open(filePath, "r");
+
+      try {
+        const buffer = Buffer.alloc(maxBytes + 1);
+        const { bytesRead } = await file.read(buffer, 0, buffer.length, 0);
+        context.signal?.throwIfAborted();
+        bytes = buffer.subarray(0, bytesRead);
+      } finally {
+        await file.close();
+      }
+    } else {
+      bytes = await readFile(filePath);
+    }
+
     contentPath = filePath;
   }
 
@@ -1122,6 +1176,16 @@ export async function runReadFile(
   }
 
   const mediaType = detectImageMediaType(bytes);
+
+  if (
+    planRoot &&
+    (mediaType ||
+      bytes.includes(0) ||
+      isDocxFile(contentPath) ||
+      isLegacyDocFile(contentPath))
+  ) {
+    throw new PathGuardError("Plan mode reads text files only", "SPECIAL_FILE");
+  }
 
   if (mediaType) {
     if (bytes.length > MAX_IMAGE_BYTES) {
@@ -1143,7 +1207,7 @@ export async function runReadFile(
   const localContent = await readFileAsText(contentPath, bytes);
 
   const rawContent =
-    !shared && context.memoryFiles
+    !(shared || planRoot) && context.memoryFiles
       ? await context.memoryFiles.read(filePath, localContent)
       : localContent;
 

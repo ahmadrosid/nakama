@@ -476,6 +476,8 @@ if (backupDir) {
   }
 }
 
+// Wire skill sync first, so recovery can remove the skill files of an
+// interrupted disable.
 skillsService.setPluginService(pluginService);
 
 try {

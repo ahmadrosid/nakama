@@ -25,6 +25,8 @@
   gap: 6px;
   align-items: center;
   align-self: flex-start;
+  max-width: 100%;
+  min-width: 0;
   min-height: 20px;
   padding: 0;
   cursor: default;
@@ -37,11 +39,24 @@
 }
 
 .label {
+  min-width: 0;
+  overflow: hidden;
   font-size: 14px;
   font-weight: 400;
   line-height: 20px;
   color: var(--foreground);
+  text-overflow: ellipsis;
   letter-spacing: -0.005em;
+  white-space: nowrap;
+}
+
+/* The time and step count stay on the row when a long label is cut. */
+.duration {
+  flex-shrink: 0;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--c-verb);
+  white-space: nowrap;
 }
 
 .verb {

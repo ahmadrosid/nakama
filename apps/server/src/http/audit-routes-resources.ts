@@ -30,6 +30,10 @@ export const RESOURCES_AUDIT_ROUTES: ReadonlyArray<
     ["session.compact", "session", ":sessionId"],
   ],
   [
+    "POST /v1/sessions/:sessionId/plan",
+    ["session.plan_enter", "session", ":sessionId"],
+  ],
+  [
     "PUT /v1/sessions/:sessionId/plan",
     ["session.plan_update", "session", ":sessionId"],
   ],
@@ -229,6 +233,10 @@ export const RESOURCES_AUDIT_ROUTES: ReadonlyArray<
   [
     "POST /v1/platform/plugins/install-local",
     ["plugin.install_local", "plugin"],
+  ],
+  [
+    "POST /v1/marketplace/listings/:slug/install",
+    ["marketplace.install", "marketplace_listing", ":slug"],
   ],
   ["POST /v1/platform/plugins/releases", ["plugin.release_install", "plugin"]],
   [

@@ -30,6 +30,7 @@ import { registerAuditEventRoutes } from "./routes/audit-events";
 import { registerAuthRoutes } from "./routes/auth";
 import { registerAutomationWorkerSettingsRoutes } from "./routes/automation-worker-settings";
 import { registerAutomationRoutes } from "./routes/automations";
+import { registerCodeProjectRoutes } from "./routes/code-projects";
 import { registerCodeSessionRoutes } from "./routes/code-sessions";
 import {
   registerComposioOAuthRoutes,
@@ -43,6 +44,7 @@ import { registerInternalAutomationRoutes } from "./routes/internal-automations"
 import { registerInternalCuratorRoutes } from "./routes/internal-curator";
 import { registerComputerRoutes, registerLlmRoutes } from "./routes/llm";
 import { DESKTOP_CHAT_BODY_LIMIT_BYTES } from "./routes/llm-request-safety";
+import { registerMarketplaceRoutes } from "./routes/marketplace";
 import { registerMcpOAuthRoutes, registerMcpRoutes } from "./routes/mcp";
 import { registerModelRoutes } from "./routes/models";
 import { registerNakamaCloudSignInRoutes } from "./routes/nakama-cloud";
@@ -500,12 +502,15 @@ export function createHonoApp(options: ServerOptions) {
   registerSkillRoutes(app, options);
   registerToolRoutes(app, options);
   registerPluginRoutes(app, options);
+  registerMarketplaceRoutes(app, options);
   registerAgentGroupRoutes(app, options);
   registerAutomationRoutes(app, options);
   registerNotificationDestinationRoutes(app, options);
   registerWebPushRoutes(app);
   registerAutomationWorkerSettingsRoutes(app, options);
+  registerCodeProjectRoutes(app);
   registerGithubRepositoryRoutes(app);
+  registerCodeProjectRoutes(app);
   registerCodeSessionRoutes(app, options);
   registerGithubPullRequestRoutes(app);
   registerGithubPullRequestDetailRoutes(app);

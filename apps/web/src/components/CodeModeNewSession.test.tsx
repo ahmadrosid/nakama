@@ -160,7 +160,16 @@ test("starting a session creates a code chat with the picked model, opens it and
                   },
                 ],
                 provider: null,
-                providers: [],
+                providers: [
+                  {
+                    createdAt: "",
+                    hasApiKey: true,
+                    id: "pv1",
+                    label: "OpenAI",
+                    modelCount: 2,
+                    type: "openai",
+                  },
+                ],
               },
             } as never
           }
@@ -434,4 +443,105 @@ test("the project picker switches the project the session works in", async () =>
   expect(
     container.querySelector('button[aria-label="Project: api"]')
   ).not.toBeNull();
+});
+
+test("with no project the session starts from scratch in a new folder", async () => {
+  const scratchProject = {
+    absolutePath: "/home/me/code/scratch-2026-12-21",
+    branch: "main",
+    name: "scratch-2026-12-21",
+    path: "~/code/scratch-2026-12-21",
+  };
+
+  const spies = [
+    spyOn(client, "listCodeProjects").mockResolvedValue({ projects: [] }),
+    spyOn(client, "startScratchCodeProject").mockResolvedValue({
+      project: scratchProject,
+    }),
+    spyOn(client, "createCodeSession").mockResolvedValue({
+      profileId: "p1",
+      sessionId: "s2",
+    }),
+  ];
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+
+  cleanups.push(async () => {
+    for (const spy of spies) {
+      spy.mockRestore();
+    }
+
+    selectCodeProject("~/app");
+
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  await act(async () => {
+    root.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AppContext.Provider
+          value={
+            /* SAFETY: The composer reads only models from the app context. */
+            { models: null } as never
+          }
+        >
+          <AuthContext.Provider value={auth}>
+            <MemoryRouter initialEntries={["/chat"]}>
+              <Routes>
+                <Route element={<CodeModeNewSession />} path="/chat" />
+                <Route
+                  element={<p data-testid="chat">opened</p>}
+                  path="/chat/:profileId/:sessionId"
+                />
+              </Routes>
+            </MemoryRouter>
+          </AuthContext.Provider>
+        </AppContext.Provider>
+      </QueryClientProvider>
+    );
+  });
+
+  await waitFor(() =>
+    container.querySelector('button[aria-label="Project: Start from scratch"]')
+  );
+
+  const task = await waitFor(() =>
+    container.querySelector<HTMLTextAreaElement>(
+      'textarea[placeholder="Describe a task"]'
+    )
+  );
+
+  await act(async () => {
+    const setValue = Object.getOwnPropertyDescriptor(
+      Object.getPrototypeOf(task),
+      "value"
+    )?.set;
+
+    setValue?.call(task, "Make a todo app");
+    const view = task.ownerDocument.defaultView;
+
+    if (view) {
+      task.dispatchEvent(new view.Event("input", { bubbles: true }));
+    }
+  });
+
+  await act(async () =>
+    container
+      .querySelector<HTMLButtonElement>('button[aria-label="Start session"]')
+      ?.click()
+  );
+
+  await waitFor(() => container.querySelector('[data-testid="chat"]'));
+
+  expect(spies[1]).toHaveBeenCalledTimes(1);
+  expect(spies[2]).toHaveBeenCalledWith(
+    scratchProject.absolutePath,
+    undefined,
+    undefined,
+    undefined
+  );
+  expect(takeCodeTask("s2")).toBe("Make a todo app");
 });

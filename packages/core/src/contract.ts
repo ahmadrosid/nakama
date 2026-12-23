@@ -90,11 +90,17 @@ export interface StoredAutomation extends AutomationDefinition {
 
 export type AutomationRunStatus = "running" | "completed" | "failed";
 
-export type AutomationDeliveryStatus = "sent" | "failed" | "skipped";
+export type AutomationDeliveryStatus =
+  | "sent"
+  | "failed"
+  | "skipped"
+  | "retrying";
 
 export interface AutomationRunRecord {
   automationId: string;
   completedAt: string | null;
+  /** Sends tried so far; 0 for a run from before retries. */
+  deliveryAttempts?: number;
   deliveryError?: string | null;
   deliveryStatus?: AutomationDeliveryStatus | null;
   error: string | null;
@@ -1665,6 +1671,11 @@ export interface ResetPasswordRequest {
 
 export interface CreateSessionRequest {
   channel: AgentChannel;
+  /**
+   * True when the user allowed the CLI to work in `codingWorkspaceRoot`. A
+   * folder sent without it, as from a CLI that never asks, is not used.
+   */
+  codingWorkspaceAllowed?: boolean;
   codingWorkspaceRoot?: string;
   /**
    * A cognito session lives only in server memory: no `sessions` row, no
@@ -1684,6 +1695,7 @@ export const MAX_SESSION_PLAN_LENGTH = 32_000;
 
 export interface UpdateSessionPlanRequest {
   plan: string;
+  revision?: number;
 }
 
 export interface CreateSessionResponse {
@@ -1730,6 +1742,7 @@ export interface AgentQuestionChoice {
 
 export interface AgentQuestionItem {
   allowCustomAnswer: boolean;
+  blocking?: boolean;
   choices: AgentQuestionChoice[];
   id: string;
   placeholder?: string;
@@ -1744,6 +1757,7 @@ export interface AgentQuestionnaire {
 
 export interface AgentQuestionAnswer {
   answer: string;
+  choiceId?: string;
   prompt: string;
   questionId: string;
 }
@@ -1776,6 +1790,45 @@ export interface ChatContextUsage {
   usedTokens: number;
 }
 
+/** Only top-level ordered steps outside fenced examples appear in the card. */
+export function getSessionPlanSteps(plan: string) {
+  let fence = "";
+  const steps: string[] = [];
+
+  for (const line of plan.split("\n")) {
+    const marker = line.trimStart().match(/^(`{3,}|~{3,})/)?.[0];
+
+    if (marker) {
+      if (!fence) {
+        fence = marker;
+      } else if (marker.startsWith(fence)) {
+        fence = "";
+      }
+    } else if (!fence) {
+      const step = line.match(/^\d+\.\s+(\S.*)$/)?.[1];
+
+      if (step) {
+        steps.push(step);
+      }
+    }
+  }
+
+  return steps;
+}
+
+export type SessionPlanAction =
+  | { action: "enter" }
+  | { action: "cancel" | "review"; revision: number };
+
+export interface SessionPlanReview {
+  approvedBy?: string | null;
+  approvedPromptId: string | null;
+  buildDispatched?: boolean;
+  mode: "build" | "plan";
+  ready: boolean;
+  revision: number;
+}
+
 export interface SessionMessagesResponse {
   channel: AgentChannel;
   /** Set when a Code chat runs on a coding agent: its model list comes from the agent. */
@@ -1786,6 +1839,7 @@ export interface SessionMessagesResponse {
   model: string | null;
   /** The chat's plan.md, written by write_plan or saved by the user. */
   plan?: string | null;
+  planReview?: SessionPlanReview;
   questionnaire: AgentQuestionnaire | null;
   /** Null or absent follows the install thinking effort. */
   thinkingEffort?: ThinkingEffort | null;
@@ -1868,6 +1922,7 @@ export interface DocumentAttachment {
 }
 
 export interface SendMessageInput {
+  approvePlanRevision?: number;
   /** Browser origin for OAuth callbacks (e.g. window.location.origin). */
   clientOrigin?: string;
   documents?: DocumentAttachment[];
@@ -1878,6 +1933,10 @@ export interface SendMessageInput {
    * the agent writes a plan instead of changing files.
    */
   planMode?: boolean;
+  planQuestionnaireReply?: {
+    id: string;
+    answers?: { questionId: string; answer: string; choiceId?: string }[];
+  };
   /** Stable across sends of the same prompt within a session. */
   promptId?: string;
   /** Only answer the saved unanswered prompt with this ID. */
@@ -3181,6 +3240,74 @@ export interface SkillsMarketplaceResponse {
   skills: SkillsMarketplaceSkill[];
 }
 
+export type MarketplaceListingKind = "agent" | "plugin";
+
+/** What an agent listing expects the installer to have, by name. */
+export interface MarketplaceAgentContents {
+  composioToolkitSlugs: string[];
+  mcpServerNames: string[];
+  model: string | null;
+  packSha256: string;
+  skillNames: string[];
+  toolNames: string[];
+}
+
+/** The npm package a plugin listing installs, pinned to the reviewed bytes. */
+export interface MarketplacePluginContents {
+  integrity: string;
+  minNakamaVersion: string | null;
+  packageName: string;
+  pluginId: string;
+  version: string;
+}
+
+export interface MarketplaceListing {
+  agent: MarketplaceAgentContents | null;
+  category: string;
+  description: string;
+  installCount: number;
+  kind: MarketplaceListingKind;
+  name: string;
+  plugin: MarketplacePluginContents | null;
+  publisherName: string;
+  slug: string;
+  summary: string;
+  updatedAt: string;
+  version: string;
+}
+
+export interface MarketplaceListingsResponse {
+  listings: MarketplaceListing[];
+  /** Where publishers submit an agent or a plugin for review. */
+  submitUrl: string;
+}
+
+/** Where this install's marketplace lives. */
+export interface MarketplaceInfoResponse {
+  /** Where publishers submit an agent or a plugin for review. */
+  submitUrl: string;
+}
+
+export interface MarketplaceListingResponse {
+  listing: MarketplaceListing;
+}
+
+export interface MarketplaceInstallPreviewResponse {
+  listing: MarketplaceListing;
+  /** Agent only: tools, skills and connections the pack names that this workspace lacks. */
+  skippedAssignments: ProfilePackSkippedItem[];
+}
+
+export interface MarketplaceInstallResponse {
+  kind: MarketplaceListingKind;
+  listing: MarketplaceListing;
+  /** Plugin only. The plugin is added to the workspace turned off. */
+  pluginId?: string;
+  /** Agent only. */
+  profileId?: string;
+  skippedAssignments: ProfilePackSkippedItem[];
+}
+
 export interface SkillInstallPreviewResponse {
   description: string;
   estimatedTokens: number;
@@ -4099,6 +4226,7 @@ export interface ToolContext {
   orgId?: string;
   /** Org role of the invoking user. Org-memory tools gate on this; undefined means deny-by-default. */
   orgRole?: OrgRole;
+  planMode?: boolean;
   profileId?: string;
   /** Reads assigned parent skill files after live server publication checks. */
   readPublishedSkillFile?: (

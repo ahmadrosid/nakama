@@ -1,6 +1,7 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import type {
   GithubAccountResponse,
+  ListCodingAgentProvidersResponse,
   ProviderInstanceSummary,
 } from "@nakama/core/contract";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -15,6 +16,7 @@ import {
 } from "@/context/auth-context-shared";
 import { ThemeProvider } from "@/context/theme-context";
 import { client } from "@/lib/client";
+import { queryKeys } from "@/lib/query-keys";
 
 const cleanups: Array<() => Promise<void>> = [];
 
@@ -47,9 +49,53 @@ const DEEPSEEK: ProviderInstanceSummary = {
   type: "deepseek",
 };
 
+const AGENT_CATALOG: ListCodingAgentProvidersResponse = {
+  installedAgents: ["claude", "codex"],
+  providers: [
+    {
+      acpAgent: { args: [], command: "codex" },
+      agent: "codex",
+      createdAt: "2026-12-01T00:00:00Z",
+      enabledModelIds: ["gpt-x"],
+      label: "Codex",
+      modelEfforts: {},
+      models: [{ efforts: [], id: "gpt-x", name: "GPT X" }],
+    },
+  ],
+};
+
+function unusedAuthAction(): never {
+  throw new Error("Unexpected auth action");
+}
+
+function settingsAuth(isPlatformAdmin: boolean): AuthContextValue {
+  return {
+    activeOrg: null,
+    archiveOrg: unusedAuthAction,
+    createOrg: unusedAuthAction,
+    isAuthenticated: true,
+    isLoading: false,
+    login: unusedAuthAction,
+    logout: unusedAuthAction,
+    orgs: [],
+    platformOrgs: [],
+    platformOrgsError: false,
+    refreshPlatformOrgs: unusedAuthAction,
+    refreshSession: unusedAuthAction,
+    setup: unusedAuthAction,
+    switchOrg: unusedAuthAction,
+    updateOrg: unusedAuthAction,
+    user: { email: "user@example.com", id: "user", isPlatformAdmin },
+  };
+}
+
 async function renderSettings(
   account: GithubAccountResponse,
-  providers: ProviderInstanceSummary[] = [DEEPSEEK]
+  providers: ProviderInstanceSummary[] = [DEEPSEEK],
+  {
+    cached = false,
+    isPlatformAdmin = false,
+  }: { cached?: boolean; isPlatformAdmin?: boolean } = {}
 ) {
   const accountSpy = spyOn(client, "getGithubAccount").mockResolvedValue(
     account
@@ -68,6 +114,26 @@ async function renderSettings(
     providers: [],
   });
 
+  const codingAgentsSpy = spyOn(
+    client,
+    "listCodingAgentProviders"
+  ).mockResolvedValue(AGENT_CATALOG);
+
+  const deleteAgentSpy = spyOn(
+    client,
+    "deleteCodingAgentProvider"
+  ).mockResolvedValue();
+
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  if (cached) {
+    queryClient.setQueryData(queryKeys.codingAgentProviders, AGENT_CATALOG, {
+      updatedAt: 1,
+    });
+  }
+
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -76,6 +142,8 @@ async function renderSettings(
     accountSpy.mockRestore();
     providersSpy.mockRestore();
     modelsSpy.mockRestore();
+    codingAgentsSpy.mockRestore();
+    deleteAgentSpy.mockRestore();
 
     await act(async () => root.unmount());
     container.remove();
@@ -83,17 +151,8 @@ async function renderSettings(
 
   await act(async () => {
     root.render(
-      <QueryClientProvider
-        client={
-          new QueryClient({ defaultOptions: { queries: { retry: false } } })
-        }
-      >
-        <AuthContext.Provider
-          value={
-            /* SAFETY: The Add provider form reads only isAuthenticated before a submit. */
-            { isAuthenticated: false } as AuthContextValue
-          }
-        >
+      <QueryClientProvider client={queryClient}>
+        <AuthContext.Provider value={settingsAuth(isPlatformAdmin)}>
           <AppContext.Provider
             value={
               /* SAFETY: createProvider runs only on submit, which this test never does. */
@@ -113,7 +172,7 @@ async function renderSettings(
     );
   });
 
-  return { accountSpy, container };
+  return { accountSpy, codingAgentsSpy, container, deleteAgentSpy };
 }
 
 function githubRow(container: HTMLElement) {
@@ -152,6 +211,10 @@ test("Add provider opens its dialog when no provider is saved yet", async () => 
     []
   );
 
+  await openAddProvider(container);
+});
+
+async function openAddProvider(container: HTMLElement) {
   const addButton = await waitFor(() =>
     container.querySelector<HTMLButtonElement>(
       'button[aria-label="Add provider"]'
@@ -160,8 +223,8 @@ test("Add provider opens its dialog when no provider is saved yet", async () => 
 
   await act(async () => addButton.click());
 
-  await waitFor(() => document.querySelector('[role="dialog"]'));
-});
+  return waitFor(() => document.querySelector('[role="dialog"]'));
+}
 
 test("a provider row's menu opens the remove dialog", async () => {
   const { container } = await renderSettings({
@@ -169,21 +232,103 @@ test("a provider row's menu opens the remove dialog", async () => {
     status: "ready",
   });
 
+  await openMenuItem(container, "DeepSeek", "Remove");
+  await waitFor(() => document.querySelector('[role="dialog"]'));
+});
+
+async function openMenuItem(
+  container: HTMLElement,
+  label: string,
+  item: string
+) {
   const menuButton = await waitFor(() =>
     container.querySelector<HTMLButtonElement>(
-      'button[aria-label="DeepSeek actions"]'
+      `button[aria-label="${label} actions"]`
     )
   );
 
   await act(async () => menuButton.click());
 
-  const remove = await waitFor(() =>
+  const menuItem = await waitFor(() =>
     [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
-      (item) => item.textContent?.trim() === "Remove"
+      (found) => found.textContent?.trim() === item
     )
   );
 
-  await act(async () => remove.click());
+  await act(async () => menuItem.click());
+}
 
-  await waitFor(() => document.querySelector('[role="dialog"]'));
+async function addProviderOptions(container: HTMLElement) {
+  const dialog = await openAddProvider(container);
+
+  const trigger = await waitFor(() =>
+    dialog.querySelector<HTMLButtonElement>('[aria-label="Select provider"]')
+  );
+
+  await act(async () => trigger.click());
+
+  return waitFor(() => {
+    const items = [
+      ...document.body.querySelectorAll<HTMLElement>("[cmdk-item]"),
+    ].map((item) => item.textContent);
+
+    return items.length > 0 ? items : null;
+  });
+}
+
+test("a platform admin manages a coding agent saved without any other provider", async () => {
+  const { container } = await renderSettings(
+    { login: "acme-dev", status: "ready" },
+    [],
+    { isPlatformAdmin: true }
+  );
+
+  await openMenuItem(container, "Codex", "Manage");
+
+  const dialog = await waitFor(() =>
+    document.querySelector<HTMLElement>('[role="dialog"]')
+  );
+
+  expect(dialog.textContent).toContain("GPT X");
+});
+
+test("a platform admin removes a saved coding agent", async () => {
+  const { container, deleteAgentSpy } = await renderSettings(
+    { login: "acme-dev", status: "ready" },
+    [DEEPSEEK],
+    { isPlatformAdmin: true }
+  );
+
+  await openMenuItem(container, "Codex", "Remove");
+
+  await waitFor(() => deleteAgentSpy.mock.calls.length > 0);
+
+  expect(deleteAgentSpy).toHaveBeenCalledWith("codex");
+});
+
+test("Add provider offers a platform admin the installed agents not added yet", async () => {
+  const { container } = await renderSettings(
+    { login: "acme-dev", status: "ready" },
+    [DEEPSEEK],
+    { isPlatformAdmin: true }
+  );
+
+  const offered = await addProviderOptions(container);
+
+  expect(offered).toContain("Claude Code");
+  expect(offered).not.toContain("Codex");
+});
+
+test("coding agents stay hidden from a user who is not a platform admin", async () => {
+  const { codingAgentsSpy, container } = await renderSettings(
+    { login: "acme-dev", status: "ready" },
+    [DEEPSEEK],
+    { cached: true }
+  );
+
+  const offered = await addProviderOptions(container);
+
+  expect(container.textContent).not.toContain("Codex");
+  expect(offered).not.toContain("Claude Code");
+  expect(codingAgentsSpy).not.toHaveBeenCalled();
 });

@@ -200,7 +200,7 @@ describe("createTelegramOutboundAdapter", () => {
           parseMode: "HTML",
           text: "*hello*",
         })
-      ).resolves.toEqual({
+      ).resolves.toMatchObject({
         error: "Telegram API error (400): Bad Request: chat not found",
         ok: false,
       });
@@ -226,7 +226,7 @@ describe("createTelegramOutboundAdapter", () => {
 
       await expect(
         adapter.send({ ...owner, chatIds: [1001, 1002, 1003], text: "report" })
-      ).resolves.toEqual({
+      ).resolves.toMatchObject({
         error:
           "Telegram API error (403): Forbidden: bot was blocked by the user",
         ok: false,

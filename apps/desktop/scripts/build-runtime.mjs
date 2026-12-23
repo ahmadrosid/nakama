@@ -5,6 +5,7 @@ import {
   realpath,
   rename,
   rm,
+  stat,
   writeFile,
 } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -27,8 +28,15 @@ if (
 // The temporary browser package opts into Code mode by staging a pinned driver.
 const privateBrowser = process.env.NAKAMA_DESKTOP_PRIVATE_BROWSER;
 
+const simulatorCompanion = process.env.NAKAMA_DESKTOP_SIMULATOR_COMPANION;
+
+if (simulatorCompanion && process.platform !== "darwin") {
+  throw new Error("The simulator runtime requires macOS.");
+}
+
 const codeMode =
-  process.argv.includes("--code-mode") || Boolean(privateBrowser);
+  process.argv.includes("--code-mode") ||
+  Boolean(privateBrowser || simulatorCompanion);
 
 const web = Bun.spawn(
   [process.execPath, "run", "--filter", "@nakama/web", "build"],
@@ -115,6 +123,69 @@ if (privateBrowser) {
       process.platform === "win32" ? "agent-browser.exe" : "agent-browser"
     )
   );
+}
+
+if (simulatorCompanion) {
+  const native = join(root, "apps/desktop/native/simulator");
+
+  const build = Bun.spawn(
+    [
+      "go",
+      "build",
+      "-mod=readonly",
+      "-trimpath",
+      "-ldflags",
+      "-s -w",
+      "-o",
+      join(output, "bin/nakama-simulator"),
+      ".",
+    ],
+    {
+      cwd: native,
+      env: { ...process.env, CGO_ENABLED: "0" },
+      stdout: "inherit",
+      stderr: "inherit",
+    }
+  );
+
+  if ((await build.exited) !== 0) {
+    throw new Error("Simulator helper build failed.");
+  }
+
+  const companion = resolve(simulatorCompanion);
+  const companionDir = dirname(companion);
+  await cp(companion, join(output, "bin/idb_companion"));
+
+  // idb v1.8.0 keeps its Swift libraries in Resources/ and its SwiftPM
+  // resources in *.bundle folders beside idb_companion. The idb-repl and
+  // sim-video tools beside it are not used.
+  for (const entry of await readdir(companionDir, { withFileTypes: true })) {
+    if (
+      entry.isDirectory() &&
+      (entry.name === "Resources" || entry.name.endsWith(".bundle"))
+    ) {
+      await cp(
+        join(companionDir, entry.name),
+        join(output, "bin", entry.name),
+        {
+          recursive: true,
+          verbatimSymlinks: true,
+        }
+      );
+    }
+  }
+
+  // Older releases keep the frameworks in @executable_path/../Frameworks.
+  const frameworks = join(companionDir, "../Frameworks");
+
+  if (await stat(frameworks).catch(() => null)) {
+    await cp(frameworks, join(output, "Frameworks"), {
+      recursive: true,
+      verbatimSymlinks: true,
+    });
+  }
+
+  await cp(join(native, "idb-LICENSE"), join(output, "bin/idb-LICENSE"));
 }
 
 await cp(join(root, "apps/web/dist"), join(output, "apps/web/dist"), {

@@ -948,6 +948,7 @@ function RunHistoryRow({
         >
           {runPreviewText(run) || runStatusLabel(run.status)}
           {run.deliveryStatus === "failed" ? " · Delivery failed" : ""}
+          {run.deliveryStatus === "retrying" ? " · Retrying delivery" : ""}
         </span>
         <span className="hidden w-16 shrink-0 text-muted-foreground text-xs sm:block">
           {formatSessionRelativeTime(run.startedAt)}
@@ -1141,11 +1142,20 @@ function RunDetailBody({
     needsTranscript
   );
 
+  const deliveryAttempts = run.deliveryAttempts ?? 0;
+
   return (
     <>
+      {run.deliveryStatus === "sent" && deliveryAttempts > 1 ? (
+        <p className="px-4 py-2 text-muted-foreground text-sm">
+          Delivered after {deliveryAttempts - 1}{" "}
+          {deliveryAttempts === 2 ? "retry" : "retries"}
+        </p>
+      ) : null}
       {run.deliveryError ? (
         <p className="px-4 py-2 text-destructive text-sm" role="alert">
           {run.deliveryError}
+          {deliveryAttempts > 1 ? ` (${deliveryAttempts} attempts)` : ""}
         </p>
       ) : null}
       {needsTranscript && transcript.error ? (

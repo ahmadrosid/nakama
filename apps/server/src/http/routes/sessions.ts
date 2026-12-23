@@ -1,3 +1,4 @@
+import path from "node:path";
 import { createRoute, z } from "@hono/zod-openapi";
 import type {
   AcpSessionSettingsResponse,
@@ -47,7 +48,7 @@ import {
   streamTurnSubscribe,
 } from "../shared";
 import type { HonoApp } from "../types";
-import { findSavedCodeProject } from "./github-repositories";
+import { findSavedCodeProject } from "./code-projects";
 import { pushTurnEnded } from "./web-push";
 
 const MAX_SESSION_PAGE_SIZE = 100;
@@ -93,6 +94,7 @@ export function registerSessionRoutes(
   const createSessionRequestSchema = z
     .object({
       channel: agentChannelSchema,
+      codingWorkspaceAllowed: z.literal(true).optional(),
       cognito: z.boolean().optional(),
       codingWorkspaceRoot: z.string().optional(),
       model: z.string().trim().min(1).optional(),
@@ -172,6 +174,7 @@ export function registerSessionRoutes(
   const agentQuestionItemSchema = z
     .object({
       allowCustomAnswer: z.boolean(),
+      blocking: z.boolean().optional(),
       choices: z.array(agentQuestionChoiceSchema),
       id: z.string(),
       placeholder: z.string().optional(),
@@ -202,7 +205,10 @@ export function registerSessionRoutes(
     .openapi("SessionMessagesResponse");
 
   const updateSessionPlanRequestSchema = z
-    .object({ plan: z.string().trim().min(1).max(MAX_SESSION_PLAN_LENGTH) })
+    .object({
+      plan: z.string().trim().min(1).max(MAX_SESSION_PLAN_LENGTH),
+      revision: z.number().int().nonnegative().optional(),
+    })
     .openapi("UpdateSessionPlanRequest");
 
   const branchSessionRequestSchema = z
@@ -238,6 +244,7 @@ export function registerSessionRoutes(
 
   const sendMessageRequestSchema = z
     .object({
+      approvePlanRevision: z.number().int().nonnegative().optional(),
       clientOrigin: z.string().optional(),
       documents: z
         .array(
@@ -257,6 +264,21 @@ export function registerSessionRoutes(
         .optional(),
       message: z.string(),
       planMode: z.boolean().optional(),
+      planQuestionnaireReply: z
+        .object({
+          id: z.string().min(1).max(128),
+          answers: z
+            .array(
+              z.object({
+                questionId: z.string().min(1).max(128),
+                answer: z.string().trim().max(2000),
+                choiceId: z.string().min(1).max(128).optional(),
+              })
+            )
+            .max(5)
+            .optional(),
+        })
+        .optional(),
       promptId: z.string().min(1).max(128).optional(),
       retryPromptId: z.string().min(1).max(128).optional(),
       stream: z.boolean().optional(),
@@ -753,6 +775,13 @@ export function registerSessionRoutes(
       );
     }
 
+    if (
+      body.codingWorkspaceRoot !== undefined &&
+      !path.isAbsolute(body.codingWorkspaceRoot)
+    ) {
+      return errorResponse("Coding workspace must be an absolute path.", 400);
+    }
+
     const sessionId = await agent.createSession(
       orgId,
       channel,
@@ -760,7 +789,11 @@ export function registerSessionRoutes(
       auth.user.id,
       {
         cognito: body.cognito,
-        codingWorkspaceRoot: body.codingWorkspaceRoot,
+        // A CLI that did not ask the user sends no consent: its chat stays in
+        // the profile workspace.
+        codingWorkspaceRoot: body.codingWorkspaceAllowed
+          ? body.codingWorkspaceRoot
+          : undefined,
         excludeSuperNakama: auth.mode === "local-token" && channel !== "cli",
         isPlatformAdmin: auth.isPlatformAdmin,
         model: body.model,
@@ -1059,6 +1092,11 @@ export function registerSessionRoutes(
 
     const plan = await agent.getSessionPlan(sessionId, orgId);
 
+    const planReview =
+      plan === null && result.channel !== "code"
+        ? undefined
+        : await agent.getSessionPlanReview(sessionId, orgId);
+
     return json<SessionMessagesResponse>({
       channel: result.channel,
       codingAgent: result.codingAgent,
@@ -1067,10 +1105,46 @@ export function registerSessionRoutes(
       messages: result.messages,
       model: result.model,
       plan,
+      planReview,
       questionnaire,
       thinkingEffort: result.thinkingEffort,
       todos,
     });
+  });
+
+  app.post("/v1/sessions/:sessionId/plan", async (c) => {
+    requireOrgMemberFromContext(c);
+
+    const { orgId, sessionId } = await requireSessionAccess(c, {
+      runsTools: true,
+      usesCodeProject: true,
+    });
+
+    const action = await readOptionalJson(c.req.raw, {
+      action: "enter",
+    } as const);
+
+    const parsed = z
+      .discriminatedUnion("action", [
+        z.object({ action: z.literal("enter") }),
+        z.object({
+          action: z.literal("cancel"),
+          revision: z.number().int().nonnegative(),
+        }),
+        z.object({
+          action: z.literal("review"),
+          revision: z.number().int().nonnegative(),
+        }),
+      ])
+      .safeParse(action);
+
+    if (!parsed.success) {
+      return errorResponse("Invalid plan action.", 400);
+    }
+
+    return json(
+      await agent.enterSessionPlanMode(sessionId, orgId, parsed.data)
+    );
   });
 
   app.put("/v1/sessions/:sessionId/plan", async (c) => {
@@ -1083,7 +1157,9 @@ export function registerSessionRoutes(
 
     const body = await readJson(c.req.raw, updateSessionPlanRequestSchema);
 
-    if (!(await agent.saveSessionPlan(sessionId, orgId, body.plan))) {
+    if (
+      !(await agent.saveSessionPlan(sessionId, orgId, body.plan, body.revision))
+    ) {
       return errorResponse("Session not found", 404);
     }
 
@@ -1201,6 +1277,7 @@ export function registerSessionRoutes(
       images: body.images,
       message: body.message ?? "",
       planMode: body.planMode,
+      planQuestionnaireReply: body.planQuestionnaireReply,
       promptId: body.promptId,
       retryPromptId: body.retryPromptId,
     };
@@ -1219,6 +1296,10 @@ export function registerSessionRoutes(
     const fromBrowser = turnStream !== null && mode === "browser-session";
 
     const turn = await agent.turns.start(sessionId, orgId, input, {
+      approvePlan:
+        body.approvePlanRevision === undefined
+          ? undefined
+          : { revision: body.approvePlanRevision, userId: user.id },
       onEvent: turnStream?.onEvent,
       signal:
         turnStream && !fromBrowser

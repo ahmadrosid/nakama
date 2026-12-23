@@ -9,10 +9,12 @@ import {
   type AuthContextValue,
 } from "@/context/auth-context-shared";
 import { ChatAttachmentPanelProvider } from "@/context/chat-attachment-panel-context";
+import { ThemeProvider } from "@/context/theme-context";
 import { useChatAttachmentPanel } from "@/context/use-chat-attachment-panel";
 import type { ChatListItem } from "@/lib/chat-history";
 import { client } from "@/lib/client";
 import { AssistantTurnSegmentView } from "./assistant-tool-group";
+import { SubAgentsButton } from "./sub-agent-panel";
 
 const spies: { mockRestore: () => void }[] = [];
 
@@ -82,11 +84,13 @@ function renderSubAgents(tools: ChatListItem[]) {
   act(() =>
     root.render(
       <QueryClientProvider client={new QueryClient()}>
-        <MemoryRouter>
-          <ChatAttachmentPanelProvider>
-            <PanelAwareTurn tools={tools} />
-          </ChatAttachmentPanelProvider>
-        </MemoryRouter>
+        <ThemeProvider>
+          <MemoryRouter>
+            <ChatAttachmentPanelProvider>
+              <PanelAwareTurn tools={tools} />
+            </ChatAttachmentPanelProvider>
+          </MemoryRouter>
+        </ThemeProvider>
       </QueryClientProvider>
     )
   );
@@ -164,6 +168,107 @@ test("sub_agent calls in a row read as one line that opens each agent in the Age
   }
 });
 
+test("a sub_agent's reply shows as formatted markdown in the Agents panel", async () => {
+  const messagesSpy = spyOn(client, "getSessionMessages").mockResolvedValue({
+    channel: "web",
+    messageMeta: [],
+    messages: [],
+    model: null,
+    questionnaire: null,
+    todos: [],
+  });
+
+  spies.push(messagesSpy);
+
+  const reply = "Added it:\n\n```js\nexport const one = 1;\n```";
+
+  const { container, root } = renderSubAgents([
+    subAgent("a1", "Add a constant", {
+      toolResult: {
+        output: reply,
+        sessionId: "child-1",
+        status: "success",
+        summary: reply,
+      },
+    }),
+  ]);
+
+  try {
+    clickButton(container, "Add a constant");
+
+    for (let i = 0; i < 20 && !container.querySelector("pre code"); i++) {
+      await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
+    }
+
+    // The code block is a code element, not text with its fence marks.
+    expect(container.querySelector("pre code")).not.toBeNull();
+    expect(container.textContent?.includes("```")).toBe(false);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+test("a desktop code chat's Agents button lists every sub_agent call of the chat", async () => {
+  const savedAgent = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+
+  process.env.VITE_CODE_MODE = "1";
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    value: { ...navigator, userAgent: "Mozilla/5.0 Electron/45.0.0" },
+  });
+
+  const messages: ChatListItem[] = [
+    subAgent("a1", "Find the retry loop"),
+    { content: "", id: "r1", role: "tool", tool: "read_file" },
+    { content: "Next step.", id: "m1", role: "assistant" },
+    subAgent("a2", "Write tests"),
+  ];
+
+  const container = document.createElement("div");
+  const root = createRoot(container);
+
+  const render = (channel: "code" | "web") =>
+    act(() =>
+      root.render(
+        <QueryClientProvider client={new QueryClient()}>
+          <MemoryRouter>
+            <ChatAttachmentPanelProvider>
+              <SubAgentsButton
+                channel={channel}
+                messages={messages}
+                profileId="p1"
+              />
+            </ChatAttachmentPanelProvider>
+          </MemoryRouter>
+        </QueryClientProvider>
+      )
+    );
+
+  try {
+    render("web");
+    expect(container.querySelector('[aria-label^="Agents"]')).toBeNull();
+
+    render("code");
+
+    const button = container.querySelector<HTMLButtonElement>(
+      '[aria-label="Agents (2)"]'
+    );
+
+    expect(button).not.toBeNull();
+    act(() => button?.click());
+    // The panel lists both calls, and not the other tool.
+    expect(container.querySelectorAll("li")).toHaveLength(2);
+    expect(button?.getAttribute("aria-pressed")).toBe("true");
+  } finally {
+    await act(async () => root.unmount());
+    delete process.env.VITE_CODE_MODE;
+
+    if (savedAgent) {
+      Object.defineProperty(globalThis, "navigator", savedAgent);
+    }
+  }
+});
+
 test("a running sub_agent with a chat can be stopped from the Agents panel", async () => {
   const stopSpy = spyOn(client, "stopSessionTurn").mockResolvedValue();
 
@@ -198,18 +303,22 @@ test("a running sub_agent with a chat can be stopped from the Agents panel", asy
   }
 });
 
-test("reads, writes or edits in a row collapse into one row that opens to the file names", async () => {
+test("shell steps read without their cd prefix, and the running step names its command", async () => {
   const container = document.createElement("div");
   const root = createRoot(container);
 
-  const file = (tool: string, id: string, path: string) => ({
+  const bash = (
+    id: string,
+    command: string,
+    toolStatus: "done" | "running" = "done"
+  ): ChatListItem => ({
     content: "",
     id,
-    role: "tool" as const,
-    tool,
-    toolInput: { path },
-    toolResult: { output: "ok" },
-    toolStatus: "done" as const,
+    role: "tool",
+    tool: "bash",
+    toolInput: { command },
+    toolResult: toolStatus === "done" ? { output: "ok" } : undefined,
+    toolStatus,
   });
 
   try {
@@ -222,22 +331,16 @@ test("reads, writes or edits in a row collapse into one row that opens to the fi
                 active: true,
                 kind: "work",
                 tools: [
-                  file("read_file", "r1", "plugin/ui.jsx"),
-                  file("read_file", "r2", "plugin/ui.css"),
-                  {
-                    content: "",
-                    id: "b1",
-                    role: "tool",
-                    tool: "bash",
-                    toolInput: { command: "ls" },
-                    toolResult: { output: "ok" },
-                    toolStatus: "done",
-                  },
-                  file("read_file", "r3", "BUILD.md"),
-                  file("write_file", "w1", "plugin/001.sql"),
-                  file("write_file", "w2", "plugin/ui.css"),
-                  file("edit_file", "e1", "plugin/ui.jsx"),
-                  file("edit_file", "e2", "plugin/ui.css"),
+                  bash("b1", "cd /Users/ada/code/scratch && ls -la"),
+                  bash(
+                    "b2",
+                    "cd /Users/ada/code/scratch/EPLTable && cat > EPLTableApp.swift <<'EOF'\nimport SwiftUI\nEOF"
+                  ),
+                  bash(
+                    "b3",
+                    'cd "/Users/ada/my code" && xcodebuild',
+                    "running"
+                  ),
                 ],
               }}
             />
@@ -246,48 +349,16 @@ test("reads, writes or edits in a row collapse into one row that opens to the fi
       )
     );
 
-    const buttons = () =>
-      [...container.querySelectorAll("button")].map((b) => b.textContent);
-
-    expect(buttons()).toContain("Read 2 files");
-    expect(buttons()).toContain("Read BUILD.md");
-    expect(buttons()).toContain("Wrote 2 files");
-    expect(buttons()).toContain("Edited 2 files");
-    expect(buttons()).not.toContain("ui.jsx");
-
-    const group = [...container.querySelectorAll("button")].find(
-      (b) => b.textContent === "Read 2 files"
+    const buttons = [...container.querySelectorAll("button")].map(
+      (b) => b.textContent
     );
 
-    await act(async () => group?.click());
-
-    expect(buttons()).toContain("ui.jsx");
-    expect(buttons()).toContain("ui.css");
-
-    await act(async () =>
-      root.render(
-        <QueryClientProvider client={new QueryClient()}>
-          <MemoryRouter>
-            <AssistantTurnSegmentView
-              segment={{
-                active: false,
-                kind: "work",
-                tools: [
-                  file("write_file", "w3", "plugin/a.sql"),
-                  {
-                    ...file("write_file", "w4", "plugin/b.sql"),
-                    toolResult: { error: "EACCES" },
-                  },
-                ],
-              }}
-            />
-          </MemoryRouter>
-        </QueryClientProvider>
-      )
-    );
-
-    // A failed write shows in the error color while the group is closed.
-    expect(container.querySelector("button .text-red-600")).not.toBeNull();
+    expect(buttons.filter((label) => label?.includes("cd "))).toEqual([]);
+    expect(buttons).toContain("Wrote EPLTableApp.swift");
+    expect(buttons).toContain("Ran xcodebuild");
+    expect(
+      container.querySelector('[aria-label="Toggle activity"]')?.textContent
+    ).toStartWith("Running xcodebuild· 3 steps");
   } finally {
     act(() => root.unmount());
   }

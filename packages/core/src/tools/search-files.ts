@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { ToolContext, ToolDefinition } from "../contract";
 import { getProfileSoulDir } from "../soul/resolve";
-import { codeModeWorkspaceRoot } from "./context";
+import { projectWorkspaceRoot } from "./context";
 import {
   guardFilePath,
   isWorkspaceAttachmentPath,
@@ -70,12 +70,12 @@ export async function runSearchFiles(
 
   const parsed = parseToolInput(searchFilesInputSchema, input);
 
-  const codeRoot = options.workspaceRoot
+  const projectRoot = options.workspaceRoot
     ? undefined
-    : codeModeWorkspaceRoot(context);
+    : projectWorkspaceRoot(context);
 
   const workspaceRoot = await resolveWorkspaceRoot(
-    options.workspaceRoot ?? codeRoot ?? getProfileSoulDir(orgId, profileId)
+    options.workspaceRoot ?? projectRoot ?? getProfileSoulDir(orgId, profileId)
   );
 
   const searchRoot = await resolveSearchRoot(
@@ -83,8 +83,8 @@ export async function runSearchFiles(
     parsed.path ?? null
   );
 
-  // A Code mode project may hold its own `attachments/` folder.
-  if (!codeRoot && isWorkspaceAttachmentPath(workspaceRoot, searchRoot)) {
+  // A project folder may hold its own `attachments/` folder.
+  if (!projectRoot && isWorkspaceAttachmentPath(workspaceRoot, searchRoot)) {
     throw new PathGuardError("Attachment files are private", "SPECIAL_FILE");
   }
 
@@ -97,13 +97,14 @@ export async function runSearchFiles(
   });
 
   // Exclude attachments when the search starts above their directory.
-  if (!codeRoot) {
+  if (!projectRoot) {
     args.splice(args.indexOf("--"), 0, "--glob", "!**/attachments/**");
   }
 
   const searchResult = await runRipgrep(args, {
     maxResults: parsed.maxResults,
     searchRoot,
+    signal: context.planMode ? context.signal : undefined,
     workspaceRoot,
   });
 

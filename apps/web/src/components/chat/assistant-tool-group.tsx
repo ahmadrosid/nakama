@@ -38,7 +38,6 @@ import {
   Search01Icon,
   SearchList01Icon,
   TaskEdit01Icon,
-  Tick02Icon,
   VideoAiIcon,
 } from "hugeicons-react";
 import type { MouseEvent, ReactNode } from "react";
@@ -56,6 +55,7 @@ import {
   groupFileSteps,
   type LocalFileCitation,
   toolGroupElapsedSeconds,
+  toolGroupKey,
 } from "@/components/chat/assistant-tool-group.shared";
 import { SubAgentQuietLine } from "@/components/chat/sub-agent-panel";
 import {
@@ -698,9 +698,7 @@ function OtherWorkGroup({
 
   return (
     <ThinkingReasoning
-      activityLabel={
-        runningTool ? toolActivityLabel(runningTool.tool) : undefined
-      }
+      activityLabel={runningTool ? runningToolLabel(runningTool) : undefined}
       className="w-full max-w-full"
       isThinkingStreaming={isThinkingStreaming}
       isWorkActive={active}
@@ -740,15 +738,14 @@ function SingleToolLabel({ message }: { message: ChatListItem }) {
 
   const split = label.indexOf(" ");
   const failed = toolItemFailed(message);
+  const ToolIcon = toolIcon(message.tool);
 
   return (
     <>
-      {failed ? null : (
-        <Tick02Icon
-          aria-hidden
-          className="mr-1.5 inline size-3.5 align-[-2px] text-emerald-600 dark:text-emerald-400"
-        />
-      )}
+      <ToolIcon
+        aria-hidden
+        className="mr-1.5 inline size-3.5 align-[-2px] text-muted-foreground"
+      />
       <span
         className={
           failed ? "text-red-600 dark:text-red-400" : thinkingStyles.verb
@@ -791,6 +788,31 @@ function QuietToolOutput({ message }: { message: ChatListItem }) {
       {output}
     </pre>
   );
+}
+
+const PRESENT_VERBS = new Map([
+  ["Deleted", "Deleting"],
+  ["Edited", "Editing"],
+  ["Ran", "Running"],
+  ["Read", "Reading"],
+  ["Searched", "Searching"],
+  ["Wrote", "Writing"],
+]);
+
+/** The running step as its action, e.g. "Writing App.swift". */
+function runningToolLabel(message: ChatListItem): string {
+  const label = formatToolActionLabel(
+    message.tool,
+    message.toolInput,
+    message.toolResult
+  );
+
+  const split = label.indexOf(" ");
+  const present = PRESENT_VERBS.get(split > 0 ? label.slice(0, split) : "");
+
+  return present
+    ? `${present}${label.slice(split)}`
+    : toolActivityLabel(message.tool);
 }
 
 function toolActivityLabel(tool: string | undefined): string {
@@ -854,26 +876,32 @@ function ToolOnlyWorkGroup({
         type="button"
       >
         {done ? (
-          <span className={thinkingStyles.label}>
-            {single ?? (
-              <span className={thinkingStyles.verb}>
-                {workedLabel(elapsedSeconds, toolLabel)}
-              </span>
-            )}
+          <>
+            <span className={thinkingStyles.label}>
+              {single ?? (
+                <span className={thinkingStyles.verb}>
+                  {workedLabel(elapsedSeconds, toolLabel)}
+                </span>
+              )}
+            </span>
             {single && elapsedSeconds !== null ? (
-              <span className={thinkingStyles.verb}>
-                {` · ${formatElapsedSeconds(elapsedSeconds)}`}
+              <span className={thinkingStyles.duration}>
+                {`· ${formatElapsedSeconds(elapsedSeconds)}`}
               </span>
             ) : null}
-          </span>
+          </>
         ) : (
-          <span className={cn(thinkingStyles.label, thinkingStyles.shimmer)}>
-            {runningTool ? toolActivityLabel(runningTool.tool) : "Working…"}
-            {` · ${toolLabel}`}
-            {elapsedSeconds === null
-              ? null
-              : ` · ${formatElapsedSeconds(elapsedSeconds)}`}
-          </span>
+          <>
+            <span className={cn(thinkingStyles.label, thinkingStyles.shimmer)}>
+              {runningTool ? runningToolLabel(runningTool) : "Working…"}
+            </span>
+            <span className={thinkingStyles.duration}>
+              {`· ${toolLabel}`}
+              {elapsedSeconds === null
+                ? null
+                : ` · ${formatElapsedSeconds(elapsedSeconds)}`}
+            </span>
+          </>
         )}
         <WorkChevron />
       </button>
@@ -962,24 +990,37 @@ function ToolStepList({
   });
 }
 
-function fileGroupVerb(tool: string | undefined, isRunning: boolean) {
-  if (tool === "write_file") {
-    return isRunning ? "Writing" : "Wrote";
+function fileGroupLabel(
+  tool: string | undefined,
+  count: number,
+  isRunning: boolean
+) {
+  switch (tool) {
+    case "write_file":
+      return `${isRunning ? "Writing" : "Wrote"} ${count} files`;
+    case "edit_file":
+      return `${isRunning ? "Editing" : "Edited"} ${count} files`;
+    case "web_fetch":
+      return `${isRunning ? "Fetching" : "Fetched"} ${count} pages`;
+    case "web_search":
+      return `${isRunning ? "Searching" : "Searched"} the web ${count} times`;
+    case "search_files":
+    case "ripgrep":
+      return `${isRunning ? "Searching" : "Searched"} files ${count} times`;
+    case "knowledge_base_search":
+      return `${isRunning ? "Searching" : "Searched"} knowledge base ${count} times`;
+    default:
+      return `${isRunning ? "Reading" : "Read"} ${count} files`;
   }
-
-  if (tool === "edit_file") {
-    return isRunning ? "Editing" : "Edited";
-  }
-
-  return isRunning ? "Reading" : "Read";
 }
 
 function FileGroupRow({ tools }: { tools: ChatListItem[] }) {
   const [open, setOpen] = useState(false);
   const tool = tools[0]?.tool;
 
-  const verb = fileGroupVerb(
-    tool,
+  const label = fileGroupLabel(
+    toolGroupKey(tool) ?? tool,
+    tools.length,
     tools.some((item) => item.toolStatus === "running")
   );
 
@@ -990,17 +1031,25 @@ function FileGroupRow({ tools }: { tools: ChatListItem[] }) {
     <div>
       <CollapsibleTrigger
         className="pl-0"
-        label={`${verb} ${tools.length} files${failed ? `, ${failed} failed` : ""}`}
+        label={`${label}${failed ? `, ${failed} failed` : ""}`}
         labelClassName={failed ? "text-red-600 dark:text-red-400" : undefined}
         onToggle={() => setOpen((current) => !current)}
         open={open}
         tool={tool}
       />
       {open ? (
-        <div className="mt-2 ml-[7px] flex flex-col gap-2 border-border border-l pl-5">
-          {tools.map((item) => (
-            <ToolTimelineItem key={item.id} message={item} nested />
-          ))}
+        <div className="relative z-10 mt-1 ml-[6.5px] flex flex-col gap-1 border-border border-l pl-5">
+          {tools.map((item) => {
+            if (shouldRenderWebSearchToolRow(item)) {
+              return <WebSearchToolRow hideIcon key={item.id} message={item} />;
+            }
+
+            if (shouldRenderWebFetchToolRow(item)) {
+              return <WebFetchToolRow hideIcon key={item.id} message={item} />;
+            }
+
+            return <ToolTimelineItem key={item.id} message={item} nested />;
+          })}
         </div>
       ) : null}
     </div>
@@ -1385,7 +1434,7 @@ function ToolTimelineItem({
     <div>
       <div className="flex items-center gap-3">
         <CollapsibleTrigger
-          className="pl-0"
+          className={cn("pl-0", nested && "leading-5")}
           command={command}
           disabled={!hasDetails}
           hideIcon={nested}
@@ -1488,6 +1537,18 @@ const TOOL_ICONS = new Map<string, typeof AiBrain01Icon>([
   ["write_file", FileEditIcon],
 ]);
 
+function toolIcon(tool: string | undefined) {
+  const isMcpTool =
+    tool?.includes("__") &&
+    !tool.startsWith("plugin_") &&
+    !tool.startsWith("composio__");
+
+  return (
+    (tool ? TOOL_ICONS.get(tool) : undefined) ??
+    (isMcpTool ? McpServerIcon : AiBrain01Icon)
+  );
+}
+
 function CollapsibleTrigger({
   open,
   onToggle,
@@ -1509,14 +1570,7 @@ function CollapsibleTrigger({
   className?: string;
   tool?: string;
 }) {
-  const isMcpTool =
-    tool?.includes("__") &&
-    !tool.startsWith("plugin_") &&
-    !tool.startsWith("composio__");
-
-  const ToolIcon =
-    (tool ? TOOL_ICONS.get(tool) : undefined) ??
-    (isMcpTool ? McpServerIcon : AiBrain01Icon);
+  const ToolIcon = toolIcon(tool);
 
   return (
     <button
@@ -1564,7 +1618,7 @@ function TimelineStep({
   children: ReactNode;
   isLast: boolean;
 }) {
-  return <div className={cn(!isLast && "pb-3")}>{children}</div>;
+  return <div className={cn(!isLast && "pb-1.5")}>{children}</div>;
 }
 
 function DetailBlock({
