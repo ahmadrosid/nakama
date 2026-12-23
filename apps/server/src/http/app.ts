@@ -28,7 +28,10 @@ import { registerAgentGroupRoutes } from "./routes/agent-groups";
 import { registerArtifactShareRoutes } from "./routes/artifact-shares";
 import { registerAuditEventRoutes } from "./routes/audit-events";
 import { registerAuthRoutes } from "./routes/auth";
-import { registerAutomationWorkerSettingsRoutes } from "./routes/automation-worker-settings";
+import {
+  registerAutomationWorkerSettingsRoutes,
+  registerWorkerSettingsReadRoutes,
+} from "./routes/automation-worker-settings";
 import { registerAutomationRoutes } from "./routes/automations";
 import { registerCodeProjectRoutes } from "./routes/code-projects";
 import { registerCodeSessionRoutes } from "./routes/code-sessions";
@@ -480,6 +483,7 @@ export function createHonoApp(options: ServerOptions) {
 
   registerComposioOAuthRoutes(app, options);
   registerMcpOAuthRoutes(app, options);
+  registerWorkerSettingsReadRoutes(app, options);
   app.use("*", createOrgContextMiddleware(options));
 
   registerSystemRoutes(app, options);
