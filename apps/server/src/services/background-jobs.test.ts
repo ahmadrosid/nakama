@@ -436,10 +436,20 @@ describe("background job limits", () => {
       expect(badFolder()).rejects.toThrow();
     }
 
-    await Promise.all(
+    const ended = await Promise.all(
       Array.from({ length: 8 }, (_, index) =>
         start(jobs, `ended-${index}`, "true")
       )
+    );
+
+    // Starting a shell can take longer than the wait above, as on Windows.
+    await waitFor(
+      () =>
+        ended.every(
+          ({ id }, index) =>
+            terminals.get(`ended-${index}`, id)?.exitCode !== null
+        ),
+      "the jobs to end"
     );
     expect((await start(jobs, "new", "sleep 60")).exitCode).toBeNull();
   }, 15_000);
