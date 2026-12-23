@@ -141,6 +141,10 @@ describe("notification webhook routes", () => {
         expect(
           (await notify("evt_1", { body: "Received", level: "fatal" })).status
         ).toBe(400);
+        // Over 256 KB, and the key stays free for the real event below.
+        expect(
+          (await notify("evt_1", { body: "x".repeat(256 * 1024) })).status
+        ).toBe(413);
         expect(calls).toEqual([]);
         expect((await notify("evt_1")).status).toBe(204);
         expect((await notify("evt_1")).status).toBe(409);
