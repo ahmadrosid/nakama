@@ -38,7 +38,7 @@ interface GhCall {
   input?: string;
 }
 
-function apiCall(
+export function apiCall(
   method: string,
   endpoint: string,
   body?: Record<string, number | string | string[] | undefined>
