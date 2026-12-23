@@ -1828,7 +1828,11 @@ export interface DatabaseAdapter {
     sessionId: string,
     effort: ThinkingEffort | null
   ): Promise<boolean>;
-  updateSessionTitle(sessionId: string, title: string): Promise<boolean>;
+  updateSessionTitle(
+    sessionId: string,
+    title: string,
+    currentTitle?: string | null
+  ): Promise<boolean>;
   updateSessionTodos(sessionId: string, todos: AgentTodo[]): Promise<void>;
   updateSkillProposalStatus(
     orgId: string,

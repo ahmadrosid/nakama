@@ -85,6 +85,10 @@ export interface TurnRunnerDeps {
     get(sessionId: string, orgId: string): Promise<TurnChat | null>;
   };
   timeoutMs?: number;
+  titleFirstMessage?(
+    record: StoredSessionRecord,
+    message: string
+  ): Promise<void>;
 }
 
 const agentTodoResultSchema = z.object({
@@ -286,6 +290,7 @@ export class TurnRunner {
     const abort = new AbortController();
     this.registry.attachAbort(sessionId, abort);
 
+    const sentMessage = input.message;
     let chat: TurnChat | null;
 
     try {
@@ -299,6 +304,14 @@ export class TurnRunner {
           input,
           options.approvePlan
         );
+      }
+
+      if (chat && !(abort.signal.aborted || options.signal?.aborted)) {
+        try {
+          await this.deps.titleFirstMessage?.(record, sentMessage);
+        } catch (error) {
+          void this.report(error, { kind: "turn", source: "server" });
+        }
       }
     } catch (error) {
       this.registry.cancelTurn(sessionId);

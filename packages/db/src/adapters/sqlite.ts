@@ -1683,7 +1683,7 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
   `);
 
   const updateSessionTitleStmt = db.prepare(`
-    UPDATE sessions SET title = ? WHERE id = ? AND app_user_id IS NULL AND title IS NULL
+    UPDATE sessions SET title = ? WHERE id = ? AND app_user_id IS NULL AND title IS ?
   `);
 
   const getSessionTodosStmt = db.prepare<
@@ -7646,8 +7646,8 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
       return result.changes > 0;
     },
 
-    async updateSessionTitle(sessionId, title) {
-      const result = updateSessionTitleStmt.run(title, sessionId);
+    async updateSessionTitle(sessionId, title, currentTitle = null) {
+      const result = updateSessionTitleStmt.run(title, sessionId, currentTitle);
 
       return result.changes > 0;
     },

@@ -918,6 +918,15 @@ export class AgentService {
     scheduleTitle: (sessionId) =>
       this.scheduleSessionTitleGeneration(sessionId),
     sessions: this.sessions,
+    titleFirstMessage: async (record, message) => {
+      if (
+        record.channel === "code" &&
+        record.title === null &&
+        !this.sessions.isCognito(record.id)
+      ) {
+        await this.sessionTitleService.saveFirstTitle(record.id, message);
+      }
+    },
   });
   private readonly nakamaCloud: NakamaCloudSignIn | null;
   private nakamaCloudModelsCheckedAt = 0;
@@ -4498,6 +4507,8 @@ export class AgentService {
     if (!record) {
       return false;
     }
+
+    this.sessionTitleService.keepTitle(sessionId);
 
     return this.db.renameSessionTitle(sessionId, title.trim());
   }

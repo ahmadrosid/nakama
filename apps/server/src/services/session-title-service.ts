@@ -1,17 +1,51 @@
-import { generateSessionTitleFromMessages } from "@nakama/agent";
+import {
+  fallbackSessionTitleFromMessages,
+  generateSessionTitleFromMessages,
+} from "@nakama/agent";
 import type { ChatMessage, UserConfig } from "@nakama/core";
 import type { DatabaseAdapter } from "@nakama/db";
 import { createProviderForProfile } from "./provider-instance-helpers";
 
 const SESSION_TITLE_FALLBACK = "Untitled";
 
+const MAX_FIRST_TITLES = 500;
+
 export class SessionTitleService {
+  private readonly firstTitles = new Map<string, string>();
   private readonly inFlight = new Set<string>();
 
   constructor(
     private readonly db: DatabaseAdapter,
     private readonly getUserConfig: () => UserConfig | null
   ) {}
+
+  async saveFirstTitle(sessionId: string, message: string): Promise<void> {
+    const stored = await this.db.listMessagesForSession(sessionId);
+
+    const title = fallbackSessionTitleFromMessages([
+      // SAFETY: The message store only contains ChatMessage payloads.
+      ...stored.map((record) => record.payload as ChatMessage),
+      { content: message, role: "user" },
+    ]);
+
+    if (!(title && (await this.db.updateSessionTitle(sessionId, title)))) {
+      return;
+    }
+
+    for (const oldest of this.firstTitles.keys()) {
+      if (this.firstTitles.size < MAX_FIRST_TITLES) {
+        break;
+      }
+
+      this.firstTitles.delete(oldest);
+    }
+
+    this.firstTitles.set(sessionId, title);
+  }
+
+  keepTitle(sessionId: string): void {
+    this.firstTitles.delete(sessionId);
+  }
 
   scheduleSessionTitleGeneration(sessionId: string): void {
     void this.generateSessionTitle(sessionId).catch((error) => {
@@ -47,8 +81,9 @@ export class SessionTitleService {
 
     try {
       const session = await this.db.getSession(sessionId);
+      const firstTitle = this.firstTitles.get(sessionId) ?? null;
 
-      if (!session || session.title !== null) {
+      if (!session || session.title !== firstTitle) {
         return;
       }
 
@@ -63,27 +98,33 @@ export class SessionTitleService {
         return;
       }
 
-      const provider = await createProviderForProfile(
-        this.db,
-        session.profileId,
-        this.getUserConfig(),
-        { sessionId }
-      );
+      try {
+        const provider = await createProviderForProfile(
+          this.db,
+          session.profileId,
+          this.getUserConfig(),
+          { sessionId }
+        );
 
-      if (!provider) {
-        await this.db.updateSessionTitle(sessionId, SESSION_TITLE_FALLBACK);
+        const title = await generateSessionTitleFromMessages(messages, {
+          provider: provider ?? undefined,
+        });
 
-        return;
+        if (firstTitle === null) {
+          await this.db.updateSessionTitle(
+            sessionId,
+            title ?? SESSION_TITLE_FALLBACK
+          );
+        } else if (
+          title &&
+          title !== fallbackSessionTitleFromMessages(messages) &&
+          this.firstTitles.get(sessionId) === firstTitle
+        ) {
+          await this.db.updateSessionTitle(sessionId, title, firstTitle);
+        }
+      } finally {
+        this.firstTitles.delete(sessionId);
       }
-
-      const title = await generateSessionTitleFromMessages(messages, {
-        provider,
-      });
-
-      await this.db.updateSessionTitle(
-        sessionId,
-        title ?? SESSION_TITLE_FALLBACK
-      );
     } finally {
       this.inFlight.delete(sessionId);
     }
