@@ -365,6 +365,40 @@ describe.skipIf(process.platform === "win32")("issue timeline route", () => {
     });
   });
 
+  test("still reads the timeline when GitHub hides a linked item", async () => {
+    const { data } = timelineReply(null);
+    const { nodes, pageInfo } = data.repository.issue.timelineItems;
+
+    const hidden = {
+      data: {
+        repository: {
+          issue: { timelineItems: { nodes: [nodes[0], null], pageInfo } },
+        },
+      },
+      errors: [
+        {
+          path: ["repository", "issue", "timelineItems", "nodes", 1, "source"],
+          type: "FORBIDDEN",
+        },
+      ],
+    };
+
+    fakeGh(`printf '%s' '${JSON.stringify(hidden)}'\nexit 1`);
+
+    const response = await readTimeline();
+
+    expect(response.status).toBe(200);
+
+    const { items, status } = await response.json();
+
+    expect(status).toBe("ready");
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({
+      comment: { body: "Same here" },
+      kind: "comment",
+    });
+  });
+
   test("reads an assignee that is not a person", async () => {
     const event = {
       __typename: "AssignedEvent",

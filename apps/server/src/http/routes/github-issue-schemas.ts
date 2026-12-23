@@ -301,7 +301,10 @@ export const timelineSchema = z.object({
     repository: z.object({
       issue: z.object({
         timelineItems: z.object({
-          nodes: z.array(timelineEventSchema),
+          // GitHub sends null for an event whose source it hides.
+          nodes: z
+            .array(timelineEventSchema.nullable())
+            .transform((nodes) => nodes.filter((node) => node !== null)),
           pageInfo: z.object({
             endCursor: z.string().nullable(),
             hasNextPage: z.boolean(),
