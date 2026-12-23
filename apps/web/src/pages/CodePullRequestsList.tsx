@@ -215,7 +215,7 @@ export function PullRequestList({
   );
 }
 
-function updatedLabel(value: string) {
+export function updatedLabel(value: string) {
   const date = new Date(value);
 
   return Date.now() - date.getTime() < DATE_AFTER_MS
