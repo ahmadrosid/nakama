@@ -193,13 +193,10 @@ export function createPluginAgentHost(
     // would recurse.
     const tools = (
       await agent.resolvePluginExecutionTools(orgId, profileId)
-    ).filter(
-      ({ name }) =>
-        !(
-          name.startsWith("plugin_workflows__") ||
-          (context.callerPluginId &&
-            (name.startsWith("plugin_") || name === SUB_AGENT_TOOL_NAME))
-        )
+    ).filter(({ name }) =>
+      context.callerPluginId
+        ? !name.startsWith("plugin_") && name !== SUB_AGENT_TOOL_NAME
+        : !name.startsWith("plugin_workflows__")
     );
 
     if (request.op === "tools") {

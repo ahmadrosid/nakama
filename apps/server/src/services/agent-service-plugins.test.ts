@@ -15,6 +15,7 @@ import {
 } from "@nakama/db";
 import type { z } from "zod";
 import { createTurnTools } from "../../../../packages/agent/src/tool-loop";
+import { withTestEnv } from "../test-config-dir";
 import {
   closePluginPackageRegistry,
   pluginPackage,
@@ -553,8 +554,6 @@ describe("AgentService plugin capabilities", () => {
 
     test("a sub-agent started by a host call keeps the limit", async () => {
       const { agent, callA } = await probes();
-      const previous = process.env.NAKAMA_PLUGIN_TOOLS_UPFRONT;
-      process.env.NAKAMA_PLUGIN_TOOLS_UPFRONT = "1";
       let toolResult = "";
 
       // The sub-agent's model calls probe-b, which tries to call probe-a.
@@ -563,7 +562,7 @@ describe("AgentService plugin capabilities", () => {
         const done = last?.role === "tool";
 
         if (done) {
-          toolResult = JSON.stringify(last.content);
+          toolResult = last.content;
         }
 
         const toolCalls = done
@@ -590,20 +589,16 @@ describe("AgentService plugin capabilities", () => {
         }),
       });
 
-      try {
-        await callA({ input: { task: "Call probe-b" }, name: "sub_agent" });
-      } finally {
-        if (previous === undefined) {
-          delete process.env.NAKAMA_PLUGIN_TOOLS_UPFRONT;
-        } else {
-          process.env.NAKAMA_PLUGIN_TOOLS_UPFRONT = previous;
-        }
-      }
+      await withTestEnv({ NAKAMA_PLUGIN_TOOLS_UPFRONT: "1" }, () =>
+        callA({ input: { task: "Call probe-b" }, name: "sub_agent" })
+      );
 
-      expect(toolResult).toContain("probe-b");
-      expect(toolResult).toContain("error");
-      expect(toolResult).not.toContain('by\\":\\"probe-a');
-      expect(toolResult).toContain("user_1");
+      expect(JSON.parse(toolResult)).toMatchObject({
+        actorId: "user_1",
+        by: "probe-b",
+        caller: "probe-a",
+        result: { error: expect.any(String) },
+      });
     });
   });
 });
