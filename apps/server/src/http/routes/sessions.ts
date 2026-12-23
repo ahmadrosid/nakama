@@ -113,6 +113,7 @@ export function registerSessionRoutes(
     .object({
       active: z.boolean().optional(),
       channel: agentChannelSchema,
+      codingAgent: z.enum(CODING_AGENT_IDS).nullable().optional(),
       createdAt: z.string().optional(),
       id: z.string(),
       messageCount: z.number().optional(),
@@ -122,6 +123,10 @@ export function registerSessionRoutes(
       sortPosition: z.number().int().nullable().optional(),
       preview: z.string().nullable().optional(),
       profileId: z.string(),
+      provider: z
+        .object({ label: z.string(), type: z.string() })
+        .nullable()
+        .optional(),
       title: z.string().nullable().optional(),
       updatedAt: z.string().optional(),
     })

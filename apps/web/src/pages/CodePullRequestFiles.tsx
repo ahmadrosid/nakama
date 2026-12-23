@@ -14,11 +14,11 @@ import { Virtuoso, type VirtuosoHandle } from "react-virtuoso";
 import { buildPatchHunks, FileDiff } from "@/components/file-diff";
 import { client, formatError } from "@/lib/client";
 import { queryKeys } from "@/lib/query-keys";
+import { GithubLink } from "@/pages/CodeGithubParts";
 import type { Act } from "@/pages/CodePullRequestActions";
 import { FileList } from "@/pages/CodePullRequestFileList";
 import { Changes, Message } from "@/pages/CodePullRequestsList";
 import {
-  GithubLink,
   TextForm,
   Thread,
   ThreadBadge,
@@ -61,8 +61,7 @@ async function readFiles(
   );
 
   requireReady(
-    path,
-    number,
+    queryKeys.codePullRequest(path, number),
     reply.status,
     "GitHub did not send the changed files."
   );
@@ -84,8 +83,7 @@ async function readThreads(
   );
 
   requireReady(
-    path,
-    number,
+    queryKeys.codePullRequest(path, number),
     reply.status,
     "GitHub did not send the review threads."
   );

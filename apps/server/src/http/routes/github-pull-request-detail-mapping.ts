@@ -4,8 +4,8 @@ import {
   type CodePullRequestConversationItem,
   type CodePullRequestConversationResponse,
   type CodePullRequestDetail,
+  type CodePullRequestIssue,
   type CodePullRequestReviewer,
-  type CodePullRequestStatus,
   type CodePullRequestThread,
   type CodePullRequestTimelineItem,
   NakamaApiError,
@@ -16,6 +16,7 @@ import {
   COMMENT_MAX_CHARS,
   CONTEXT_STATES,
   CONVERSATION_PAGE,
+  ISSUE_STATE_REASONS,
   MERGE_STATUSES,
   REVIEW_STATES,
   THREAD_COMMENT_MAX_CHARS,
@@ -29,6 +30,7 @@ import {
   cursorSchema,
   type DetailRepository,
   type eventSchema,
+  linkedErrorsSchema,
   notFoundSchema,
   numberSchema,
   type PullRequestRow,
@@ -309,6 +311,26 @@ export function toThread({
   };
 }
 
+function toClosedIssue({
+  number,
+  repository,
+  state,
+  stateReason,
+  title,
+  url,
+}: DetailRepository["pullRequest"]["closingIssuesReferences"]["nodes"][number]): CodePullRequestIssue {
+  return {
+    number,
+    repository: repository.nameWithOwner.toLowerCase(),
+    state: state === "CLOSED" ? "closed" : "open",
+    stateReason: stateReason
+      ? (ISSUE_STATE_REASONS.get(stateReason) ?? null)
+      : null,
+    title,
+    url,
+  };
+}
+
 export function toDetail(
   repository: string,
   data: DetailRepository
@@ -339,6 +361,8 @@ export function toDetail(
     changedFiles: row.changedFiles,
     checks,
     closedAt: row.closedAt,
+    closingIssues: row.closingIssuesReferences.nodes.map(toClosedIssue),
+    closingIssueCount: row.closingIssuesReferences.totalCount,
     createdAt: row.createdAt,
     deletions: row.deletions,
     hasPendingReview: (row.pendingReviews?.totalCount ?? 0) > 0,
@@ -372,11 +396,11 @@ export function toDetail(
   };
 }
 
-export function parseNumber(value: string) {
+export function parseNumber(value: string, what = "pull request") {
   const { data } = numberSchema.safeParse(value);
 
   if (!data) {
-    throw new NakamaApiError("The pull request number is not valid.", 400);
+    throw new NakamaApiError(`The ${what} number is not valid.`, 400);
   }
 
   return data;
@@ -394,7 +418,25 @@ export function parsePath(value: string | undefined) {
 
 type ReadResult<T> =
   | { data: T; repository: string; status: "ready" }
-  | { status: Exclude<CodePullRequestStatus, "ready"> };
+  | { repository: string; status: "not-found"; stdout: string }
+  | { status: "missing" | "no-access" | "no-remote" | "signed-out" };
+
+/**
+ * `gh` fails when GitHub hides one linked issue or pull request, for example
+ * behind the SAML sign-in of another organization. The rest of the reply is good.
+ */
+export async function runGhRead(
+  args: string[],
+  failure: string,
+  signal: AbortSignal
+): ReturnType<typeof runGh> {
+  const result = await runGh(args, failure, signal);
+
+  return result.kind === "failed" &&
+    parseGhJson(result.stdout, linkedErrorsSchema)
+    ? { kind: "ok", stdout: result.stdout }
+    : result;
+}
 
 export async function readFromGh<T>(
   folder: string,
@@ -409,7 +451,7 @@ export async function readFromGh<T>(
     return { status: "no-remote" };
   }
 
-  const result = await runGh(args(repository), failure, signal);
+  const result = await runGhRead(args(repository), failure, signal);
 
   if (result.kind === "failed") {
     if (parseGhJson(result.stdout, noAccessSchema)) {
@@ -420,7 +462,7 @@ export async function readFromGh<T>(
       parseGhJson(result.stdout, notFoundSchema) ||
       parseGhJson(result.stdout, restErrorSchema)?.status === 404
     ) {
-      return { status: "not-found" };
+      return { repository, status: "not-found", stdout: result.stdout };
     }
 
     throw result.error;

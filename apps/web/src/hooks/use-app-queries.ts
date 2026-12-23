@@ -825,6 +825,7 @@ async function invalidateProviderQueries(queryClient: QueryClient) {
     queryKeys.health,
     queryKeys.models,
     queryKeys.providers,
+    ["codeSessions"],
     ["organizationOverview"],
     ["organizationPublicationCatalog"]
   );

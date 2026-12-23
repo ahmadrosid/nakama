@@ -3,8 +3,6 @@ import type {
   CodePullRequestThread,
 } from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
-import { Textarea } from "@nakama/ui/textarea";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@nakama/ui/tooltip";
 import { cn } from "@nakama/ui/utils";
 import {
   useMutation,
@@ -14,15 +12,16 @@ import {
 import { CheckmarkCircle02Icon } from "hugeicons-react";
 import {
   createContext,
-  type ReactElement,
   type ReactNode,
   useContext,
   useState,
   useSyncExternalStore,
 } from "react";
-import { MessageResponse } from "@/components/ai-elements/message";
 import { formatSessionRelativeTime } from "@/lib/chat-history";
 import { formatError } from "@/lib/client";
+import { Avatar, GithubLink, KeyTip } from "@/pages/CodeGithubParts";
+import { Markdown } from "@/pages/CodeMarkdown";
+import { MarkdownEditor } from "@/pages/CodeMarkdownEditor";
 import type { Act } from "@/pages/CodePullRequestActions";
 import {
   onFormKeys,
@@ -31,23 +30,6 @@ import {
 } from "@/pages/code-pull-request.shared";
 
 const TEXT_MAX_LENGTH = 65_536;
-
-export function KeyTip({
-  children,
-  keys,
-}: {
-  children: ReactElement;
-  keys: string[];
-}) {
-  return (
-    <Tooltip>
-      <TooltipTrigger render={children} />
-      <TooltipContent side="top" sideOffset={6}>
-        <kbd className="font-sans">{keys.join(" ")}</kbd>
-      </TooltipContent>
-    </Tooltip>
-  );
-}
 
 interface Kept {
   emit: () => void;
@@ -162,69 +144,6 @@ export function useKeptLines(key: string) {
   }
 
   return [lines, update] as const;
-}
-
-export function Avatar({
-  className,
-  name,
-  team = false,
-}: {
-  className?: string;
-  name: string;
-  team?: boolean;
-}) {
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        "relative inline-flex size-6 shrink-0 items-center justify-center overflow-hidden rounded-full border bg-muted font-semibold text-[11px] text-muted-foreground uppercase",
-        className
-      )}
-    >
-      {name.slice(0, 1)}
-      {team ? null : (
-        <img
-          alt=""
-          className="absolute inset-0 size-full bg-muted object-cover"
-          height={24}
-          loading="lazy"
-          onError={(event) => {
-            event.currentTarget.hidden = true;
-          }}
-          referrerPolicy="no-referrer"
-          src={`https://avatars.githubusercontent.com/${encodeURIComponent(name)}?size=48`}
-          width={24}
-        />
-      )}
-    </span>
-  );
-}
-
-export function GithubLink({
-  children,
-  href,
-}: {
-  children: ReactNode;
-  href: string;
-}) {
-  return (
-    <a
-      className="inline-block text-muted-foreground text-sm underline underline-offset-2"
-      href={href}
-      rel="noopener noreferrer"
-      target="_blank"
-    >
-      {children}
-    </a>
-  );
-}
-
-export function Markdown({ children }: { children: string }) {
-  return (
-    <MessageResponse className="[&_:is(ol,ul)]:list-outside">
-      {children}
-    </MessageResponse>
-  );
 }
 
 export function Bubble({
@@ -505,13 +424,13 @@ export function TextForm({
       }}
     >
       {showLabel ? <p className="font-medium text-sm">{label}</p> : null}
-      <Textarea
-        aria-label={label}
+      <MarkdownEditor
         autoFocus
         className={cn("min-h-16", className)}
         disabled={pending}
+        label={label}
         maxLength={TEXT_MAX_LENGTH}
-        onChange={(event) => setText(event.target.value)}
+        onChange={setText}
         onKeyDown={onFormKeys(pending ? undefined : cancel)}
         value={text}
       />

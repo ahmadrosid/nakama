@@ -28,7 +28,10 @@ import { registerAgentGroupRoutes } from "./routes/agent-groups";
 import { registerArtifactShareRoutes } from "./routes/artifact-shares";
 import { registerAuditEventRoutes } from "./routes/audit-events";
 import { registerAuthRoutes } from "./routes/auth";
-import { registerAutomationWorkerSettingsRoutes } from "./routes/automation-worker-settings";
+import {
+  registerAutomationWorkerSettingsRoutes,
+  registerWorkerSettingsReadRoutes,
+} from "./routes/automation-worker-settings";
 import { registerAutomationRoutes } from "./routes/automations";
 import { registerCodeProjectRoutes } from "./routes/code-projects";
 import { registerCodeSessionRoutes } from "./routes/code-sessions";
@@ -37,6 +40,7 @@ import {
   registerComposioRoutes,
 } from "./routes/composio";
 import { registerDataPortabilityRoutes } from "./routes/data-portability";
+import { registerGithubIssueRoutes } from "./routes/github-issues";
 import { registerGithubPullRequestDetailRoutes } from "./routes/github-pull-request-detail";
 import { registerGithubPullRequestRoutes } from "./routes/github-pull-requests";
 import { registerGithubRepositoryRoutes } from "./routes/github-repositories";
@@ -480,6 +484,7 @@ export function createHonoApp(options: ServerOptions) {
 
   registerComposioOAuthRoutes(app, options);
   registerMcpOAuthRoutes(app, options);
+  registerWorkerSettingsReadRoutes(app, options);
   app.use("*", createOrgContextMiddleware(options));
 
   registerSystemRoutes(app, options);
@@ -514,6 +519,7 @@ export function createHonoApp(options: ServerOptions) {
   registerCodeSessionRoutes(app, options);
   registerGithubPullRequestRoutes(app);
   registerGithubPullRequestDetailRoutes(app);
+  registerGithubIssueRoutes(app);
   registerComposioRoutes(app, options);
   registerPlatformOrgRoutes(app, options);
   registerDataPortabilityRoutes(app, options);

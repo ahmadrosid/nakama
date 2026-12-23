@@ -2297,14 +2297,6 @@ export function registerModelRoutes(
     return json<ListTimezonesResponse>(await getTimezoneCatalog());
   });
 
-  app.get("/v1/settings/timezone", async (c) => {
-    getRequestAuth(c);
-
-    return json<TimezoneSettingsResponse>({
-      timezone: await agent.getUserTimezone(),
-    });
-  });
-
   app.put("/v1/settings/timezone", async (c) => {
     requirePlatformAdminFromContext(c);
     const body = await readJson(c.req.raw, updateTimezoneRequestSchema);

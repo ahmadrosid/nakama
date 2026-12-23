@@ -6,7 +6,10 @@ export type { CompactionConfig } from "./history-compaction";
 
 export { expandLearnInLastUserMessage } from "./learn-prompt";
 
-export { generateSessionTitleFromMessages } from "./session-title";
+export {
+  fallbackSessionTitleFromMessages,
+  generateSessionTitleFromMessages,
+} from "./session-title";
 
 export {
   buildSetupChecklist,

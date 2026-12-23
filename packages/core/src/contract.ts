@@ -531,6 +531,15 @@ export interface CodePullRequestReviewer {
 
 export type CodePullRequestMergeMethod = "merge" | "rebase" | "squash";
 
+export interface CodePullRequestIssue {
+  number: number;
+  repository: string;
+  state: "closed" | "open";
+  stateReason: CodeIssueStateReason;
+  title: string;
+  url: string;
+}
+
 export interface CodePullRequestDetail {
   additions: number;
   assignees: string[];
@@ -551,6 +560,8 @@ export interface CodePullRequestDetail {
   changedFiles: number;
   checks: CodePullRequestCheck[];
   closedAt: string | null;
+  closingIssueCount: number;
+  closingIssues: CodePullRequestIssue[];
   createdAt: string;
   deletions: number;
   hasPendingReview: boolean;
@@ -626,6 +637,33 @@ export interface CodePullRequestOptionsResponse {
   status: CodePullRequestStatus;
 }
 
+export interface ListCodeSuggestionsParams {
+  kind: "issues" | "people" | "references";
+  path: string;
+  search: string;
+}
+
+export interface CodeSuggestionsResponse {
+  people: { login: string; name: string | null }[];
+  references: {
+    kind: "issue" | "pull-request";
+    number: number;
+    state: "closed" | "merged" | "open";
+    title: string;
+  }[];
+  status: Exclude<CodePullRequestStatus, "not-found">;
+}
+
+export interface CodeEmojisResponse {
+  emojis: { emoji: string; name: string }[];
+  status: GithubCliStatus;
+}
+
+export interface CodeSavedRepliesResponse {
+  replies: { body: string; id: string; title: string }[];
+  status: GithubCliStatus | "missing-scope";
+}
+
 export type CodePullRequestAction =
   | { action: "close" | "draft" | "ready" | "reopen" }
   | { action: "comment"; body: string }
@@ -660,6 +698,196 @@ export type CodePullRequestAction =
       name: string;
       on: boolean;
     };
+
+export type CodeIssueStateReason =
+  | "completed"
+  | "duplicate"
+  | "not-planned"
+  | "reopened"
+  | null;
+
+export type CodeIssueStatus =
+  | GithubCliStatus
+  | "is-pull-request"
+  | "issues-disabled"
+  | "no-access"
+  | "no-remote"
+  | "not-found";
+
+export interface CodeIssue {
+  assignees: string[];
+  author: string;
+  comments: number;
+  labelCount: number;
+  labels: { color: string; name: string }[];
+  linkedPullRequests: number;
+  number: number;
+  pullRequests: CodeIssuePullRequestReference[];
+  state: "closed" | "open";
+  stateReason: CodeIssueStateReason;
+  title: string;
+  updatedAt: string;
+  url: string;
+}
+
+export interface ListCodeIssuesParams {
+  after?: string;
+  before?: string;
+  label?: string;
+  last?: number;
+  page: number;
+  pageSize: 10 | 25 | 50;
+  path: string;
+  search?: string;
+  show?: "assigned" | "created" | "everyone";
+  sort: "comments" | "newest" | "oldest" | "updated";
+  state: "closed" | "open";
+}
+
+export interface CodeIssuesResponse {
+  canTriage: boolean;
+  counts: { closed: number; open: number };
+  endCursor: string | null;
+  ghPath?: string;
+  issues: CodeIssue[];
+  page: number;
+  pageSize: number;
+  repository: string | null;
+  startCursor: string | null;
+  status: Exclude<CodeIssueStatus, "is-pull-request" | "not-found">;
+  total: number;
+}
+
+export interface CodeIssueComment {
+  author: string;
+  body: string;
+  createdAt: string;
+  cut: boolean;
+  id: string;
+  url: string;
+}
+
+export interface CodeIssueReference {
+  number: number;
+  repository: string;
+  title: string;
+  url: string;
+}
+
+export interface CodeIssuePullRequestReference extends CodeIssueReference {
+  state: "closed" | "merged" | "open";
+}
+
+export type CodeIssueTimelineItem =
+  | { comment: CodeIssueComment; kind: "comment" }
+  | {
+      actor: string | null;
+      createdAt: string;
+      id: string;
+      kind: "closed";
+      stateReason: CodeIssueStateReason;
+    }
+  | { actor: string | null; createdAt: string; id: string; kind: "reopened" }
+  | {
+      actor: string | null;
+      color: string | null;
+      createdAt: string;
+      id: string;
+      kind: "labeled" | "unlabeled";
+      name: string;
+    }
+  | {
+      actor: string | null;
+      createdAt: string;
+      id: string;
+      kind: "assigned" | "unassigned";
+      name: string;
+    }
+  | {
+      actor: string | null;
+      createdAt: string;
+      id: string;
+      kind: "renamed";
+      title: string;
+    }
+  | {
+      actor: string | null;
+      createdAt: string;
+      id: string;
+      kind: "referenced";
+      pullRequest: CodeIssuePullRequestReference | null;
+    };
+
+export interface CodeIssueTimelineResponse {
+  cursor: string | null;
+  items: CodeIssueTimelineItem[];
+  status: CodeIssueStatus;
+}
+
+export interface CodeIssueDetail {
+  assignees: string[];
+  author: string;
+  body: string;
+  can: {
+    close: boolean;
+    comment: boolean;
+    edit: boolean;
+    reopen: boolean;
+    triage: boolean;
+  };
+  closedAt: string | null;
+  comments: number;
+  createdAt: string;
+  duplicateOf: CodeIssueReference | null;
+  labels: { color: string; name: string }[];
+  locked: boolean;
+  milestone: string | null;
+  number: number;
+  pullRequestCount: number;
+  pullRequests: CodeIssuePullRequestReference[];
+  repository: string;
+  state: "closed" | "open";
+  stateReason: CodeIssueStateReason;
+  subIssues: { completed: number; total: number };
+  title: string;
+  type: string | null;
+  updatedAt: string;
+  url: string;
+}
+
+export interface CodeIssueDetailResponse {
+  ghPath?: string;
+  issue: CodeIssueDetail | null;
+  repository?: string | null;
+  status: CodeIssueStatus;
+}
+
+export type CodeIssueAction =
+  | { action: "close"; reason: "completed" | "not-planned" }
+  | { action: "close"; duplicateOf: number; reason: "duplicate" }
+  | { action: "comment"; body: string }
+  | { action: "edit"; body?: string; title?: string }
+  | { action: "reopen" }
+  | {
+      action: "toggle";
+      field: "assignee" | "label";
+      name: string;
+      on: boolean;
+    };
+
+export interface CreateCodeIssueParams {
+  assignees: string[];
+  body: string;
+  labels: string[];
+  path: string;
+  repository: string;
+  title: string;
+}
+
+export interface CreateCodeIssueResponse {
+  number: number;
+  url: string;
+}
 
 /** A folder Code mode works in. `path` is as the user sees it: `~/code/<name>`. */
 export interface CodeProject {
@@ -1895,6 +2123,7 @@ export interface SessionSummary {
   active: boolean;
   branchMessageIndex: number | null;
   channel: AgentChannel;
+  codingAgent?: CodingAgentId | null;
   createdAt: string;
   id: string;
   messageCount: number;
@@ -1902,6 +2131,7 @@ export interface SessionSummary {
   pinned: boolean;
   preview: string | null;
   profileId: string;
+  provider?: { label: string; type: ProviderName } | null;
   sortPosition: number | null;
   title: string | null;
   updatedAt: string;

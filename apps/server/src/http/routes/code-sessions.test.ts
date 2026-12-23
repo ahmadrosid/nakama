@@ -9,6 +9,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import type { ListSessionsResponse } from "@nakama/core";
 import { setupTestConfigDir } from "../../test-config-dir";
 import { loginUserSession, seedOrgAdmin } from "../test-session-helpers";
 import {
@@ -150,6 +151,118 @@ describe("code sessions", () => {
 
     expect(response.status).toBe(200);
     expect(body.sessions.map((session) => session.id)).toEqual([mine]);
+  });
+
+  test("the list names what each code chat runs on, without its settings or keys", async () => {
+    const { addProject, agent, call, databaseAdapter } = await createScenario();
+    const folder = tempRepo();
+    await addProject(folder);
+
+    const createdAt = new Date().toISOString();
+
+    const provider = (id: string, label: string, type: string) => ({
+      apiKey: "secret-key",
+      createdAt,
+      id,
+      label,
+      type,
+    });
+
+    Object.assign(agent, {
+      userConfig: {
+        defaultProviderId: "default",
+        providers: [
+          provider("default", "My ChatGPT", "chatgpt"),
+          provider("other", "My Groq", "groq"),
+        ],
+      },
+    });
+
+    const owner = await databaseAdapter.getProfile("profile_owner");
+
+    if (!owner) {
+      throw new Error("The owner profile is missing.");
+    }
+
+    await databaseAdapter.upsertProfile({ ...owner, model: null });
+
+    const add = async (
+      id: string,
+      options: { agent?: "codex"; channel?: string; model?: string } = {}
+    ) => {
+      const channel = options.channel ?? "code";
+
+      await databaseAdapter.upsertSession({
+        agentQuestionnaire: null,
+        agentTodos: [],
+        channel,
+        codingAgent: options.agent
+          ? { agent: options.agent, settings: { model: "secret-model" } }
+          : null,
+        codingWorkspaceRoot: channel === "code" ? folder : null,
+        createdAt,
+        id,
+        model: options.model ?? null,
+        profileId: "profile_owner",
+        title: null,
+        userId: "user_owner",
+      });
+      await databaseAdapter.appendMessagesForSession(id, [
+        {
+          createdAt,
+          id: `msg_${id}`,
+          payload: { content: "hi", role: "user" },
+          seq: 0,
+          sessionId: id,
+        },
+      ]);
+    };
+
+    await add("agent", { agent: "codex" });
+    await add("default_model");
+    await add("own_model", { model: "other::llama" });
+    await add("removed_provider", { model: "gone::model" });
+    await add("web", { channel: "web", model: "other::llama" });
+
+    const list = async (route: string) => {
+      const response = await call(route);
+      expect(response.status).toBe(200);
+      const text = await response.text();
+      expect(text).not.toContain("secret-");
+
+      // SAFETY: both routes return ListSessionsResponse.
+      const { sessions } = JSON.parse(text) as ListSessionsResponse;
+
+      return Object.fromEntries(
+        sessions.map((session) => [
+          session.id,
+          { codingAgent: session.codingAgent, provider: session.provider },
+        ])
+      );
+    };
+
+    const codeList = `/v1/code/sessions?projectPath=${encodeURIComponent(folder)}`;
+
+    const chatgpt = { label: "My ChatGPT", type: "chatgpt" as const };
+
+    expect(await list(codeList)).toEqual({
+      agent: { codingAgent: "codex", provider: null },
+      default_model: { codingAgent: null, provider: chatgpt },
+      own_model: {
+        codingAgent: null,
+        provider: { label: "My Groq", type: "groq" as const },
+      },
+      removed_provider: { codingAgent: null, provider: null },
+    });
+
+    await databaseAdapter.upsertProfile({ ...owner, model: "gone::model" });
+    expect((await list(codeList)).default_model?.provider).toEqual(chatgpt);
+
+    expect(
+      await list("/v1/sessions?profileId=profile_owner&channel=web")
+    ).toEqual({
+      web: { codingAgent: null, provider: null },
+    });
   });
 
   test("keeps a project's code chats listed after the default profile changes", async () => {

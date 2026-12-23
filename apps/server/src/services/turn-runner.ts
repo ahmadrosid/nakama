@@ -85,6 +85,11 @@ export interface TurnRunnerDeps {
     get(sessionId: string, orgId: string): Promise<TurnChat | null>;
   };
   timeoutMs?: number;
+  /** Runs once the user's message is stored. */
+  titleFirstMessage?(
+    record: StoredSessionRecord,
+    message: string
+  ): Promise<void>;
 }
 
 const agentTodoResultSchema = z.object({
@@ -286,6 +291,7 @@ export class TurnRunner {
     const abort = new AbortController();
     this.registry.attachAbort(sessionId, abort);
 
+    const sentMessage = input.message;
     let chat: TurnChat | null;
 
     try {
@@ -312,7 +318,7 @@ export class TurnRunner {
     }
 
     return {
-      done: this.run(record, chat, input, options, abort),
+      done: this.run(record, chat, input, sentMessage, options, abort),
       status: "started",
     };
   }
@@ -321,6 +327,7 @@ export class TurnRunner {
     record: StoredSessionRecord,
     chat: TurnChat,
     input: SendMessageInput,
+    sentMessage: string,
     options: TurnOptions,
     abort: AbortController
   ): Promise<TurnEnd> {
@@ -402,7 +409,17 @@ export class TurnRunner {
             sawOutput = true;
             send(event);
           }),
-          { signal, whatsappMessage: options.whatsappMessage }
+          {
+            onUserMessage: async () => {
+              try {
+                await this.deps.titleFirstMessage?.(record, sentMessage);
+              } catch (error) {
+                void this.report(error, { kind: "turn", source: "server" });
+              }
+            },
+            signal,
+            whatsappMessage: options.whatsappMessage,
+          }
         ),
         failAfter(
           timeoutMs,
