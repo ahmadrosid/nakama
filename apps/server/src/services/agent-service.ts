@@ -400,7 +400,7 @@ import {
   TRANSCRIPTION_MODEL_REQUIRED_MESSAGE,
 } from "./audio-transcription";
 import type { AutomationRunner } from "./automation-runner";
-import { BackgroundJobs } from "./background-jobs";
+import { BackgroundJobs, withJobsNote } from "./background-jobs";
 import type { CodeTerminalService } from "./code-terminals";
 import type { ComposioService } from "./composio-service";
 import {
@@ -8412,6 +8412,8 @@ export class AgentService {
         ? this.backgroundJobs
         : null;
 
+    let jobsNote = "";
+
     if (backgroundJobs) {
       tools = [...tools, jobTool];
     }
@@ -8732,11 +8734,10 @@ export class AgentService {
             ? expandLearnInLastUserMessage(rehydrated)
             : rehydrated;
 
-        return (
-          backgroundJobs?.addToLastUserMessage(sessionId, expanded) ?? expanded
-        );
+        return withJobsNote(expanded, jobsNote);
       },
       resolvePromptContext: async (context) => {
+        jobsNote = backgroundJobs?.note(sessionId) ?? "";
         const parts: string[] = [];
 
         if (this.skillsService) {

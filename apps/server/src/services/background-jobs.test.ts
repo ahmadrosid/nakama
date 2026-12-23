@@ -90,7 +90,7 @@ describe("background jobs in a Code chat", () => {
   }
 
   test("a job keeps running after the reply, and the agent reads and stops it", async () => {
-    const { status, useTool } = await chatScenario();
+    const { seenMessages, status, useTool } = await chatScenario();
 
     const started = await useTool("bash", {
       background: true,
@@ -99,6 +99,11 @@ describe("background jobs in a Code chat", () => {
 
     expect(started).toMatchObject({ exitCode: null });
     expect(started.output).toContain("ready");
+    // It started after the message, so the message must not list it.
+    expect(
+      seenMessages.at(-1)?.findLast((message) => message.role === "user")
+        ?.content
+    ).toBe("go");
     expect(await status()).toMatchObject({
       jobs: [{ command: FOREVER, exitCode: null, id: started.id }],
       pending: true,

@@ -343,34 +343,24 @@ export class BackgroundJobs {
   }
 
   /**
-   * Puts the state of the jobs beside the user's message, for the model only.
-   * In the system prompt, models often trust their own older "it is running".
+   * The jobs as a new message finds them, for the model only. It goes beside
+   * the message: in the system prompt, models often trust their own older "it
+   * is running". Made once per turn, or a job that the agent starts in the turn
+   * looks older than the message.
    */
-  addToLastUserMessage(
-    sessionId: string,
-    messages: ChatMessage[]
-  ): ChatMessage[] {
+  note(sessionId: string): string {
     const jobs = this.list(sessionId);
-    const index = messages.findLastIndex((message) => message.role === "user");
-    const message = messages[index];
 
-    if (jobs.length === 0 || message?.role !== "user") {
-      return messages;
+    if (jobs.length === 0) {
+      return "";
     }
 
-    const note = `[Background jobs right now, newer than earlier messages:\n${jobs
+    return `[Background jobs when this message was sent, newer than earlier messages:\n${jobs
       .map(
         (job) =>
           `- ${job.id}: ${job.command} (${job.exitCode === null ? "running" : job.stoppedByUser ? "not running, stopped by the user" : `not running, ended with exit code ${job.exitCode}`})`
       )
       .join("\n")}]`;
-
-    return messages.with(index, {
-      ...message,
-      content: Array.isArray(message.content)
-        ? [...message.content, { text: note, type: "text" }]
-        : `${message.content}\n\n${note}`,
-    });
   }
 
   /** The jobs for the app that shows the chat. It also counts as a sign of life. */
@@ -491,4 +481,24 @@ export class BackgroundJobs {
     }, this.deps.cliCheckMs ?? CLI_CHECK_MS);
     this.cliTimer.unref();
   }
+}
+
+/** The messages with the jobs note beside the last one from the user. */
+export function withJobsNote(
+  messages: ChatMessage[],
+  note: string
+): ChatMessage[] {
+  const index = messages.findLastIndex((message) => message.role === "user");
+  const message = messages[index];
+
+  if (!note || message?.role !== "user") {
+    return messages;
+  }
+
+  return messages.with(index, {
+    ...message,
+    content: Array.isArray(message.content)
+      ? [...message.content, { text: note, type: "text" }]
+      : `${message.content}\n\n${note}`,
+  });
 }
