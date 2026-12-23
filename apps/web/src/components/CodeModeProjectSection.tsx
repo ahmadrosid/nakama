@@ -28,6 +28,7 @@ import {
   RecentChatsDialogs,
   type SessionTarget,
 } from "@/components/sidebar-recents";
+import { useRunningTurnsStore } from "@/context/running-turns-store";
 import { useTheme } from "@/context/use-theme";
 import {
   useDeleteSessionMutation,
@@ -41,8 +42,12 @@ import { PAGE_PATHS } from "@/lib/navigation";
 import { queryKeys } from "@/lib/query-keys";
 import { markLogoSrc } from "@/lib/theme";
 
-// Titles come after a chat's first turn, so the list checks back now and then.
+// AI titles come after a chat's first turn, so the list checks back now and then.
 const CODE_SESSIONS_REFRESH_MS = 15_000;
+
+const NEW_SESSION_REFRESH_MS = 1000;
+
+const NEW_SESSION_WAIT_MS = 10_000;
 
 function SessionStatus({ session }: { session: SessionSummary }) {
   return (
@@ -210,11 +215,44 @@ function ProjectSection({
     }
   });
 
+  const startingId = useRunningTurnsStore((state) =>
+    state.sessionIds.find((id) => pathname.endsWith(`/${id}`))
+  );
+
+  const [waitingForRow, setWaitingForRow] = useState(false);
+
+  useEffect(() => {
+    if (!startingId) {
+      return;
+    }
+
+    setWaitingForRow(true);
+
+    const timer = setTimeout(
+      () => setWaitingForRow(false),
+      NEW_SESSION_WAIT_MS
+    );
+
+    return () => {
+      clearTimeout(timer);
+      setWaitingForRow(false);
+    };
+  }, [startingId]);
+
   const query = useQuery({
     queryFn: () => client.listCodeSessions(project.absolutePath),
     queryKey: queryKeys.codeSessions(project.absolutePath),
     // Only the project in use gets new titles often.
-    refetchInterval: active ? CODE_SESSIONS_REFRESH_MS : false,
+    refetchInterval: ({ state }) => {
+      if (!active) {
+        return false;
+      }
+
+      return waitingForRow &&
+        state.data?.sessions.every((session) => session.id !== startingId)
+        ? NEW_SESSION_REFRESH_MS
+        : CODE_SESSIONS_REFRESH_MS;
+    },
   });
 
   const sessions = query.data?.sessions ?? [];
