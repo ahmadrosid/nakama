@@ -5,13 +5,8 @@ import type {
 } from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
 import { buttonVariants } from "@nakama/ui/button-variants";
-import { Textarea } from "@nakama/ui/textarea";
 import { cn } from "@nakama/ui/utils";
-import {
-  useInfiniteQuery,
-  useIsMutating,
-  useMutation,
-} from "@tanstack/react-query";
+import { useInfiniteQuery, useIsMutating } from "@tanstack/react-query";
 import {
   ArrowDown01Icon,
   LinkSquare02Icon,
@@ -23,24 +18,17 @@ import { buildPatchHunks, FileDiff } from "@/components/file-diff";
 import { formatSessionRelativeTime } from "@/lib/chat-history";
 import { client, formatError } from "@/lib/client";
 import { queryKeys } from "@/lib/query-keys";
+import { CommentBox } from "@/pages/CodeGithubForms";
+import { Markdown } from "@/pages/CodeMarkdown";
 import type { Act } from "@/pages/CodePullRequestActions";
 import {
   Bubble,
-  KeyTip,
-  Markdown,
   TextForm,
   Thread,
   ThreadBadge,
   useKeptFlag,
 } from "@/pages/CodePullRequestThread";
-import {
-  onFormKeys,
-  requireReady,
-  sendKeys,
-  sendShortcut,
-} from "@/pages/code-pull-request.shared";
-
-const COMMENT_MAX_LENGTH = 65_536;
+import { requireReady } from "@/pages/code-pull-request.shared";
 
 const FIRST_PAGE: string | null = null;
 
@@ -74,8 +62,7 @@ export function useConversation(path: string, number: number) {
       );
 
       requireReady(
-        path,
-        number,
+        queryKeys.codePullRequest(path, number),
         page.status,
         "GitHub did not send the conversation."
       );
@@ -191,7 +178,11 @@ export function PullRequestConversation({
         </div>
       ) : null}
       {can.comment ? (
-        <CommentBox act={act} draft={draft} onDraftChange={onDraftChange} />
+        <CommentBox
+          draft={draft}
+          onDraftChange={onDraftChange}
+          onSend={(body) => act({ action: "comment", body })}
+        />
       ) : null}
     </div>
   );
@@ -357,61 +348,5 @@ function ConversationThread({
     >
       {snippet && showCode ? <Snippet id={codeId} patch={snippet} /> : null}
     </Thread>
-  );
-}
-
-function CommentBox({
-  act,
-  draft,
-  onDraftChange,
-}: {
-  act: Act;
-  draft: string;
-  onDraftChange: (draft: string) => void;
-}) {
-  const send = useMutation({
-    mutationFn: () => act({ action: "comment", body: draft }),
-    onSuccess: () => onDraftChange(""),
-  });
-
-  return (
-    <form
-      className="space-y-2"
-      onSubmit={(event) => {
-        event.preventDefault();
-
-        if (draft.trim() && !send.isPending) {
-          send.mutate();
-        }
-      }}
-    >
-      <Textarea
-        aria-label="Add a comment"
-        className="min-h-24"
-        disabled={send.isPending}
-        maxLength={COMMENT_MAX_LENGTH}
-        onChange={(event) => onDraftChange(event.target.value)}
-        onKeyDown={onFormKeys()}
-        placeholder="Add a comment"
-        value={draft}
-      />
-      {send.isError ? (
-        <p className="text-destructive text-sm" role="alert">
-          {formatError(send.error)}
-        </p>
-      ) : null}
-      <div className="flex justify-end">
-        <KeyTip keys={sendKeys()}>
-          <Button
-            aria-keyshortcuts={sendShortcut()}
-            disabled={!draft.trim() || send.isPending}
-            size="sm"
-            type="submit"
-          >
-            Comment
-          </Button>
-        </KeyTip>
-      </div>
-    </form>
   );
 }

@@ -15,6 +15,14 @@ export function useMarketplaceListings(
   });
 }
 
+export function useMarketplaceListing(slug: string) {
+  return useQuery({
+    queryFn: () => client.getMarketplaceListing(slug),
+    queryKey: queryKeys.marketplace.listing(slug),
+    staleTime: 60_000,
+  });
+}
+
 /** What installing the listing into this workspace would do. */
 export function useMarketplaceInstallPreview(
   orgId: string,

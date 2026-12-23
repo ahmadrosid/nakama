@@ -25,6 +25,16 @@ const AutomationsPage = lazyPage(
 
 const ChatPage = lazyPage(() => import("@/pages/ChatPage"), "ChatPage");
 
+const CodeIssueDetailPage = lazyPage(
+  () => import("@/pages/CodeIssueDetailPage"),
+  "CodeIssueDetailPage"
+);
+
+const CodeIssuesPage = lazyPage(
+  () => import("@/pages/CodeIssuesPage"),
+  "CodeIssuesPage"
+);
+
 const CodePullRequestDetailPage = lazyPage(
   () => import("@/pages/CodePullRequestDetailPage"),
   "CodePullRequestDetailPage"
@@ -140,6 +150,11 @@ const PluginPage = lazyPage(() => import("@/pages/PluginPage"), "PluginPage");
 const MarketplacePage = lazyPage(
   () => import("@/pages/MarketplacePage"),
   "MarketplacePage"
+);
+
+const MarketplaceListingPage = lazyPage(
+  () => import("@/pages/marketplace/marketplace-listing-page"),
+  "MarketplaceListingPage"
 );
 
 const PluginsPage = lazyPage(
@@ -264,6 +279,14 @@ function AppShell() {
                     path="/chat/:profileId/:sessionId"
                   />
                   <Route
+                    element={<CodeIssuesPage />}
+                    path={PAGE_PATHS.issues}
+                  />
+                  <Route
+                    element={<CodeIssueDetailPage />}
+                    path={`${PAGE_PATHS.issues}/:number`}
+                  />
+                  <Route
                     element={<CodePullRequestsPage />}
                     path={PAGE_PATHS["pull-requests"]}
                   />
@@ -342,6 +365,10 @@ function AppShell() {
                   <Route element={<IntegrationsPage />} path="/integrations" />
                   <Route element={<IntegrationsPage />} path="/connectors" />
                   <Route element={<MarketplacePage />} path="/marketplace" />
+                  <Route
+                    element={<MarketplaceListingPage />}
+                    path="/marketplace/:slug"
+                  />
                   <Route
                     element={<IntegrationsPage />}
                     path="/settings/connections/:section"

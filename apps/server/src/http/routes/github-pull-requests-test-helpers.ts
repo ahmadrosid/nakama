@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import type { JsonValue } from "@nakama/core";
 import { getUserConfigDir } from "@nakama/core";
 import { createInMemoryDatabaseAdapter } from "@nakama/db";
 import { setupTestConfigDir } from "../../test-config-dir";
@@ -154,6 +155,27 @@ export function detailReply(
           body: "Adds billing",
           changedFiles: 2,
           closedAt: null,
+          closingIssuesReferences: {
+            nodes: [
+              {
+                number: 12,
+                repository: { nameWithOwner: "Acme/Billing-API" },
+                state: "OPEN",
+                stateReason: null,
+                title: "Usage bar",
+                url: "https://github.com/acme/billing-api/issues/12",
+              },
+              {
+                number: 41,
+                repository: { nameWithOwner: "octo/shared-ui" },
+                state: "CLOSED",
+                stateReason: "NOT_PLANNED",
+                title: "Shared usage bar",
+                url: "https://github.com/octo/shared-ui/issues/41",
+              },
+            ],
+            totalCount: 3,
+          },
           commits: {
             nodes: [
               {
@@ -243,12 +265,14 @@ export function detailReply(
   };
 }
 
+export type CodeRequestBody = Record<
+  string,
+  boolean | number | string | string[]
+>;
+
 export async function codeRequest(
   pathname: string,
-  {
-    body,
-    member = false,
-  }: { body?: Record<string, boolean | number | string>; member?: boolean } = {}
+  { body, member = false }: { body?: CodeRequestBody; member?: boolean } = {}
 ) {
   const databaseAdapter = createInMemoryDatabaseAdapter();
   const { app } = createMinimalHonoApp({ databaseAdapter });
@@ -458,4 +482,8 @@ export function fakeGhHttpError(status: number) {
   fakeGhWrite(
     `echo '{"message":"secret detail","status":"${status}"}'\nexit 1`
   );
+}
+
+export function fakeGhReply(reply: JsonValue) {
+  fakeGh(`printf '%s' '${JSON.stringify(reply)}'`);
 }

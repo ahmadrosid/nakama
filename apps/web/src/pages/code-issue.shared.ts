@@ -1,0 +1,109 @@
+import type {
+  CodeIssueAction,
+  CodeIssueStateReason,
+  CodeIssueTimelineResponse,
+} from "@nakama/core/contract";
+import {
+  type InfiniteData,
+  useInfiniteQuery,
+  useMutation,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { client } from "@/lib/client";
+import { queryKeys } from "@/lib/query-keys";
+import { requireReady } from "@/pages/code-pull-request.shared";
+
+const FIRST_PAGE: string | null = null;
+
+const MAX_PAGES = 50;
+
+export const REASONS: Record<CodeIssueStateReason & string, string> = {
+  completed: "completed",
+  duplicate: "duplicate",
+  "not-planned": "not planned",
+  reopened: "reopened",
+};
+
+export function useTimeline(path: string, number: number) {
+  return useInfiniteQuery({
+    getNextPageParam: (
+      page: CodeIssueTimelineResponse,
+      pages: CodeIssueTimelineResponse[]
+    ) => (pages.length < MAX_PAGES ? page.cursor : null),
+    initialPageParam: FIRST_PAGE,
+    queryFn: async ({ pageParam, signal }) => {
+      const page = await client.listCodeIssueTimeline(
+        path,
+        number,
+        pageParam,
+        signal
+      );
+
+      requireReady(
+        queryKeys.codeIssue(path, number),
+        page.status,
+        "GitHub did not send the issue timeline."
+      );
+
+      return page;
+    },
+    queryKey: queryKeys.codeIssueTimeline(path, number),
+    staleTime: 60_000,
+  });
+}
+
+/** Reloads the last loaded page, where new events land, not the whole timeline. */
+export function useTimelineReload(path: string, number: number) {
+  const queryClient = useQueryClient();
+  const queryKey = queryKeys.codeIssueTimeline(path, number);
+
+  // oxlint-disable-next-line react-doctor/query-mutation-missing-invalidation -- It is the cache reload.
+  const { mutate } = useMutation({
+    mutationFn: async () => {
+      const state = queryClient.getQueryState(queryKey);
+      const walking = state?.fetchStatus === "fetching" && !state.fetchMeta;
+
+      await queryClient.cancelQueries({ queryKey });
+
+      const data =
+        queryClient.getQueryData<
+          InfiniteData<CodeIssueTimelineResponse, string | null>
+        >(queryKey);
+
+      if (walking || !data || data.pages.length === 0) {
+        void queryClient.invalidateQueries({ queryKey });
+
+        return;
+      }
+
+      const at = data.pages.length - 1;
+
+      try {
+        const page = await client.listCodeIssueTimeline(
+          path,
+          number,
+          data.pageParams[at] ?? null
+        );
+
+        if (page.status !== "ready") {
+          throw new Error(`GitHub sent the page as ${page.status}.`);
+        }
+
+        queryClient.setQueryData<typeof data>(queryKey, (old) =>
+          old?.pages[at] === data.pages[at]
+            ? { ...old, pages: old.pages.with(at, page) }
+            : old
+        );
+      } catch (error) {
+        console.error("Could not reload the issue timeline", error);
+        void queryClient.invalidateQueries({ queryKey });
+      }
+    },
+    mutationKey: queryKeys.codeIssueTimelineReload(path, number),
+    scope: { id: `codeIssueTimelineReload:${path}:${number}` },
+  });
+
+  return mutate;
+}
+
+export type Act = (...actions: CodeIssueAction[]) => Promise<void>;

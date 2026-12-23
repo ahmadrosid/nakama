@@ -1,4 +1,5 @@
 import type {
+  CodeIssueStateReason,
   CodePullRequestAction,
   CodePullRequestCheck,
   CodePullRequestDetail,
@@ -38,6 +39,7 @@ query($owner: String!, $name: String!, $number: Int!) {
       mergeStateStatus reviewDecision viewerDidAuthor viewerCanUpdate viewerCanClose viewerCanReopen
       labels(first: 30) { nodes { name color } }
       assignees(first: 20) { nodes { login } }
+      closingIssuesReferences(first: 10) { totalCount nodes { number title state stateReason url repository { nameWithOwner } } }
       reviewRequests(first: 30) { nodes { requestedReviewer { ... on User { login } ... on Bot { login } ... on Mannequin { login } ... on Team { name } } } }
       latestReviews(first: 30) { nodes { author { login } state } }
       pendingReviews: reviews(first: 1, states: [PENDING]) { totalCount }
@@ -185,6 +187,13 @@ export const REVIEW_STATES = {
   DISMISSED: "dismissed",
   PENDING: "pending",
 } as const;
+
+export const ISSUE_STATE_REASONS = new Map<string, CodeIssueStateReason>([
+  ["COMPLETED", "completed"],
+  ["DUPLICATE", "duplicate"],
+  ["NOT_PLANNED", "not-planned"],
+  ["REOPENED", "reopened"],
+]);
 
 export const TIMELINE_KINDS = {
   APPROVED: "approved",
