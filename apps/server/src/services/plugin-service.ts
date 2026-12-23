@@ -197,6 +197,7 @@ const SPOOFABLE_INPUT_KEYS = new Set([
   "apiVersion",
   "context",
   "databasePath",
+  "callerPluginId",
   "dataDir",
   "dataDirectory",
   "invocationId",
@@ -271,6 +272,7 @@ export interface InvokePluginActionInput {
   access: PluginActionAccessKind;
   actionKey: string;
   actor: PluginExecutionActor;
+  callerPluginId?: string;
   input: unknown;
   orgId: string;
   pluginId: string;
@@ -1215,6 +1217,10 @@ export class PluginService {
       });
 
       context.actionKey = action.key;
+
+      if (input.callerPluginId) {
+        context.callerPluginId = input.callerPluginId;
+      }
 
       if (input.access === "tool" && !context.profileId) {
         throw new PluginHostError("invalid_input");
