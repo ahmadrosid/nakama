@@ -161,6 +161,7 @@ export function IssueFilters({
                 No assignees
               </span>
             ),
+            searchText: "No assignees",
             value: NO_ASSIGNEE,
           },
           ...(ready?.people ?? []).map((name) => ({

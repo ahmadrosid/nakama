@@ -191,15 +191,19 @@ function IssueRow({
             strokeWidth={1.75}
           />
           <Link
-            className="block truncate font-medium text-foreground outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
+            className="block min-w-32 shrink-[999] truncate font-medium text-foreground outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
             title={issue.title}
             to={`${PAGE_PATHS.issues}/${issue.number}`}
           >
             {issue.title}
           </Link>
-          <div className="ml-auto flex shrink-0 items-center gap-1.5 text-muted-foreground text-xs">
+          <div className="ml-auto flex min-w-0 items-center gap-1.5 text-muted-foreground text-xs">
             {issue.labels.slice(0, LABELS_SHOWN).map(({ color, name }) => (
-              <span className="inline-flex max-w-28" key={name} title={name}>
+              <span
+                className="inline-flex min-w-0 max-w-28"
+                key={name}
+                title={name}
+              >
                 <LabelChip color={color} name={name} />
               </span>
             ))}
@@ -209,11 +213,15 @@ function IssueRow({
               </span>
             ) : null}
             {pullRequests.map((pullRequest) => (
-              <PullRequestPill
+              <span
+                className="inline-flex min-w-0 max-w-40"
                 key={`${pullRequest.repository}#${pullRequest.number}`}
-                pullRequest={pullRequest}
-                repository={repository}
-              />
+              >
+                <PullRequestPill
+                  pullRequest={pullRequest}
+                  repository={repository}
+                />
+              </span>
             ))}
             {hiddenPulls > 0 ? (
               <span className="tabular-nums">+{hiddenPulls}</span>

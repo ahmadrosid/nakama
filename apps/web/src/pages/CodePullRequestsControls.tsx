@@ -158,7 +158,7 @@ export function FilterSubmenu<T extends string>({
   label: string;
   note?: string;
   onChange: (value: T) => void;
-  options: readonly { label: ReactNode; value: T }[];
+  options: readonly { label: ReactNode; searchText?: string; value: T }[];
   searchLabel?: string;
   value: T;
   valueLabel: string | undefined;
@@ -169,7 +169,9 @@ export function FilterSubmenu<T extends string>({
   const text = search.trim().toLowerCase();
 
   const shown = text
-    ? options.filter((option) => option.value.toLowerCase().includes(text))
+    ? options.filter((option) =>
+        (option.searchText ?? option.value).toLowerCase().includes(text)
+      )
     : options;
 
   function onSearchKey(event: KeyboardEvent) {
