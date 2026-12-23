@@ -125,6 +125,7 @@ import {
   releaseChatStream,
 } from "@/pages/chat/chat-page.shared";
 import { useChatComposerControls } from "@/pages/chat/use-chat-composer-controls";
+import { jobsSessionId, useChatJobs } from "@/pages/chat/use-chat-jobs";
 
 interface SendMessageOptions {
   approvePlanRevision?: number;
@@ -1098,7 +1099,8 @@ export function useChatPage() {
         syncChatUrl(nextProfileId, sessionId);
         drainAfterLoadRef.current = true;
 
-        if (channel === "web") {
+        // A Code chat can be answering by itself, after a background job ended.
+        if (channel === "web" || channel === "code") {
           const status = await client.getSessionStatus(sessionId);
 
           if (!isCurrentLoad()) {
@@ -1286,6 +1288,8 @@ export function useChatPage() {
           }
 
           setTurn(IDLE_TURN);
+          // The reply it showed may have started a background job.
+          void invalidateQueries(queryClient, ["sessionJobs"]);
         }
       }
     },
@@ -1485,6 +1489,13 @@ export function useChatPage() {
     activeOrg?.id,
     authLoading,
   ]);
+
+  useChatJobs({
+    idle: turn.kind === "idle",
+    onWake: resumeSession,
+    profileId,
+    sessionId: jobsSessionId(sessionChannel, session),
+  });
 
   useEffect(() => {
     if (!routeSession) {
@@ -1993,6 +2004,31 @@ export function useChatPage() {
           return;
         }
 
+        // The agent answers by itself, after a background job ended. Show
+        // that reply, then send this message and the ones behind it.
+        if (
+          isActiveTurnConflictError(message) &&
+          sessionChannel === "code" &&
+          options.approvePlanRevision === undefined
+        ) {
+          const waiting = [
+            queueItem ?? { files, id: createClientId(), options, text },
+            ...messageQueueRef.current,
+          ];
+
+          void resumeSession(profileId, activeSession.id);
+          messageQueueRef.current = waiting;
+          setQueuedMessages(
+            waiting.map((item) => ({
+              attachmentCount: item.files.length,
+              id: item.id,
+              text: item.text,
+            }))
+          );
+
+          return;
+        }
+
         if (isActiveTurnConflictError(message) && activeSession) {
           setError("The agent is still responding to your last message.");
 
@@ -2075,9 +2111,13 @@ export function useChatPage() {
         // else here belongs to a detached turn: the page has moved on and
         // releaseActiveStream already cleared the flags and the queue.
         // Code chats have their own list, in the Code mode sidebar.
-        void invalidateQueries(queryClient, queryKeys.sessions(profileId), [
-          "codeSessions",
-        ]);
+        // A turn can also start or stop a background job.
+        void invalidateQueries(
+          queryClient,
+          queryKeys.sessions(profileId),
+          ["codeSessions"],
+          ["sessionJobs"]
+        );
         // A turn can remove an artifact owned by any profile.
         void invalidateQueries(queryClient, ["artifacts"]);
         // A turn's first automation turns the profile's automations on.
@@ -2135,6 +2175,7 @@ export function useChatPage() {
       planReview?.mode,
       setTurn,
       reloadStoppedTurn,
+      resumeSession,
     ]
   );
 
