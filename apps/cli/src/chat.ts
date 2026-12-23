@@ -6,6 +6,7 @@ import type {
 } from "@nakama/client";
 import {
   type AgentChannel,
+  type BackgroundJob,
   formatClientError,
   type HealthResponse,
   type InitSoulResponse,
@@ -31,6 +32,7 @@ import {
 } from "./commands";
 import { formatCliDisplayPath } from "./display-path";
 import { mergeSendInput, parseImageLine } from "./image-input";
+import { createJobPanel } from "./job-panel";
 import { createSerializedQueue, type PendingMessage } from "./message-queue";
 import { switchChatOrg } from "./org";
 import { PersistentPrompt } from "./persistent-prompt";
@@ -207,6 +209,123 @@ export function createChatExitController(signal?: AbortSignal) {
   };
 }
 
+const JOB_POLL_MS = 3000;
+
+/** Longest the CLI waits on exit for the server to stop its jobs. */
+const JOB_STOP_TIMEOUT_MS = 2000;
+
+/**
+ * Follows the background jobs of the open chat. It asks the server only while
+ * a job runs, which also tells the server that this CLI is still here.
+ */
+export function createJobFollower(options: {
+  current: () => { client: NakamaClient; session: RemoteChatSession };
+  onJobs?: (jobs: BackgroundJob[]) => void;
+  /** The server started a reply because a job ended. */
+  onWake: () => Promise<void> | void;
+}) {
+  let tracked = options.current();
+  let running = 0;
+  let pending = false;
+  let wakeups = 0;
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const setJobs = (jobs: BackgroundJob[]) => {
+    running = jobs.filter((job) => job.exitCode === null).length;
+    options.onJobs?.(jobs);
+  };
+
+  const stopTracked = async () => {
+    if (running === 0) {
+      return;
+    }
+
+    try {
+      await tracked.client.stopSessionJobs(tracked.session.id, {
+        signal: AbortSignal.timeout(JOB_STOP_TIMEOUT_MS),
+      });
+    } catch {
+      // The server stops them itself once this CLI stops asking.
+    }
+  };
+
+  const check = async (): Promise<void> => {
+    clearTimeout(timer);
+
+    if (stopped) {
+      return;
+    }
+
+    const now = options.current();
+
+    // The old chat is gone from the screen, and its jobs with it.
+    if (now.session.id !== tracked.session.id) {
+      void stopTracked();
+      pending = false;
+      wakeups = 0;
+      setJobs([]);
+    }
+
+    tracked = now;
+    let failed = false;
+
+    try {
+      const status = await now.client.getSessionJobs(now.session.id);
+
+      if (stopped || options.current().session.id !== now.session.id) {
+        return;
+      }
+
+      pending = status.pending;
+      setJobs(status.jobs);
+
+      const woke = status.wakeups > wakeups;
+      wakeups = status.wakeups;
+
+      if (woke) {
+        await options.onWake();
+      }
+    } catch {
+      // It keeps the last state and asks again: a job may run unseen, and the
+      // server stops the jobs of a CLI that does not ask.
+      failed = true;
+    }
+
+    clearTimeout(timer);
+
+    if ((pending || failed) && !stopped) {
+      timer = setTimeout(() => void check(), JOB_POLL_MS);
+    }
+  };
+
+  return {
+    check,
+    get pending() {
+      return pending;
+    },
+    async stop(): Promise<void> {
+      stopped = true;
+      clearTimeout(timer);
+      await stopTracked();
+    },
+  };
+}
+
+/** The newest reply of a chat, for one that ended before the CLI saw it. */
+async function readLastReply(
+  client: NakamaClient,
+  sessionId: string
+): Promise<string> {
+  const { messages } = await client.getSessionMessages(sessionId);
+
+  const last = messages.findLast(
+    (message) => message.role === "assistant" && message.content
+  );
+
+  return last?.role === "assistant" ? last.content : "";
+}
+
 function formatBusyDropLine(dropCount: number): string {
   if (dropCount >= 3) {
     return `[busy] ignored input (${dropCount} while processing)`;
@@ -379,6 +498,32 @@ async function runStickyChat(
 
   const cache = await loadChatCache(() => options.client, options.offline);
 
+  let wakeWaiting = false;
+
+  const jobPanel = createJobPanel({
+    onChange: () => void jobs.check(),
+    read: (id) => options.client.getSessionJob(session.id, id),
+    render: (lines) => renderer.setJobPanel(lines),
+    stop: (id) => options.client.stopSessionJob(session.id, id),
+  });
+
+  const jobs = createJobFollower({
+    current: () => ({ client: options.client, session }),
+    onJobs: (list) => {
+      renderer.setRunningJobs(
+        list.filter((job) => job.exitCode === null).length
+      );
+      jobPanel.update(list);
+    },
+    onWake: () => {
+      wakeWaiting = true;
+
+      if (!isStreaming) {
+        void drain();
+      }
+    },
+  });
+
   function writeOutput(text: string): void {
     renderer.appendOutputLine(text);
   }
@@ -475,6 +620,10 @@ async function runStickyChat(
         const active = activeTools.get(event.toolCallId);
         activeTools.delete(event.toolCallId);
 
+        if (event.tool === "bash" || event.tool === "job") {
+          void jobs.check();
+        }
+
         const failed =
           isCliToolResult(event.result) && toolResultFailed(event.result);
 
@@ -550,6 +699,61 @@ async function runStickyChat(
     }
   }
 
+  /** Shows the reply that the server started because a job ended. */
+  async function followWake(): Promise<void> {
+    const { client } = options;
+    const { id } = session;
+    const handlers = createStreamHandlers();
+    const controller = new AbortController();
+
+    abortController = controller;
+    writeOutput("A background job ended.");
+    renderer.beginStream();
+    thinkingIndicator.start();
+
+    let missed = false;
+    let caught: unknown;
+
+    try {
+      const { reconnected } = await client.subscribeSessionStream(
+        id,
+        handlers,
+        { signal: controller.signal }
+      );
+
+      missed = !reconnected;
+    } catch (error) {
+      caught = error;
+    } finally {
+      abortController = null;
+      thinkingIndicator.stop();
+      handlers.finishTools();
+      renderer.endStream();
+    }
+
+    if (controller.signal.aborted) {
+      await client.stopSessionTurn(id);
+      renderer.appendStoppedLine();
+
+      return;
+    }
+
+    if (caught !== undefined) {
+      throw caught;
+    }
+
+    // The reply ended before this CLI could follow it.
+    if (missed) {
+      const reply = await readLastReply(client, id);
+
+      if (reply) {
+        renderer.beginStream();
+        renderer.appendStreamChunk(reply);
+        renderer.endStream();
+      }
+    }
+  }
+
   async function runOneSend(message: PendingMessage): Promise<void> {
     abortController = new AbortController();
 
@@ -580,7 +784,7 @@ async function runStickyChat(
     if (caught !== undefined) {
       writeError(caught);
     } else if (aborted) {
-      renderer.appendOutputLine(styledLine("[stopped]", { dim: true }));
+      renderer.appendStoppedLine();
     }
   }
 
@@ -595,19 +799,41 @@ async function runStickyChat(
       return;
     }
 
+    lastUserMessage = message.sendInput.message || message.line;
+    await drain(message);
+  }
+
+  /** Runs one message, then the waiting ones, and any wake-up reply between. */
+  async function drain(first?: PendingMessage): Promise<void> {
     // Reserve the whole drain before yielding, including async /paste arrivals.
     isStreaming = true;
-    lastUserMessage = message.sendInput.message || message.line;
     await sendQueue.enqueue(async () => {
       try {
-        let current: PendingMessage | undefined = message;
+        let current = first;
 
-        while (current && !chatExit.exiting) {
-          try {
-            await runOneSend(current);
-          } catch (error) {
-            abortController = null;
-            writeError(error);
+        while ((current || wakeWaiting) && !chatExit.exiting) {
+          // A wake-up reply may have started since the last check.
+          if (current && jobs.pending) {
+            await jobs.check();
+          }
+
+          if (wakeWaiting) {
+            wakeWaiting = false;
+
+            try {
+              await followWake();
+            } catch (error) {
+              writeError(error);
+            }
+          }
+
+          if (current) {
+            try {
+              await runOneSend(current);
+            } catch (error) {
+              abortController = null;
+              writeError(error);
+            }
           }
 
           current = queue.shift();
@@ -615,6 +841,8 @@ async function runStickyChat(
         }
       } finally {
         isStreaming = false;
+        // Not awaited: a slow answer must not hold back the next message.
+        void jobs.check();
       }
     });
   }
@@ -1175,6 +1403,8 @@ async function runStickyChat(
         profiles: cache.profiles,
       });
     },
+    onKey: (key, promptEmpty) =>
+      jobPanel.onKey(key, promptEmpty && renderer.isAtLatest()),
     onAbortStream: () => {
       if (isStreaming && abortController) {
         abortController.abort();
@@ -1267,6 +1497,7 @@ async function runStickyChat(
   prompt.start();
 
   function cleanupChat(): void {
+    jobPanel.close();
     prompt.stop();
     renderer.reset();
     terminalInput.stop();
@@ -1274,6 +1505,7 @@ async function runStickyChat(
 
   await chatExit.wait();
   cleanupChat();
+  await jobs.stop();
 }
 
 async function runBlockingChat(context: ChatContext): Promise<void> {
@@ -1339,6 +1571,45 @@ async function runBlockingChat(context: ChatContext): Promise<void> {
     }
   }
 
+  let wakeWaiting = false;
+
+  const jobs = createJobFollower({
+    current: () => ({ client: options.client, session }),
+    onWake: followWake,
+  });
+
+  /** Prints the reply that the server started because a job ended. */
+  async function followWake(): Promise<void> {
+    // The loop below runs it after the reply that prints now.
+    wakeWaiting = processing;
+
+    if (processing) {
+      return;
+    }
+
+    processing = true;
+    lastChunk = null;
+
+    try {
+      const { reconnected } = await options.client.subscribeSessionStream(
+        session.id,
+        createStreamHandlers()
+      );
+
+      if (!reconnected) {
+        lastChunk = await readLastReply(options.client, session.id);
+        process.stdout.write(lastChunk);
+      }
+
+      finishStreamOutput(false);
+    } catch (error) {
+      printError(error);
+    } finally {
+      thinkingIndicator.stop();
+      processing = false;
+    }
+  }
+
   function finishStreamOutput(aborted: boolean): void {
     thinkingIndicator.stop();
 
@@ -1347,7 +1618,7 @@ async function runBlockingChat(context: ChatContext): Promise<void> {
         process.stdout.write("\n");
       }
 
-      process.stdout.write("\x1b[2m[stopped]\x1b[0m\n");
+      process.stdout.write("\x1b[31m[stopped]\x1b[0m\n");
 
       return;
     }
@@ -1490,8 +1761,15 @@ async function runBlockingChat(context: ChatContext): Promise<void> {
         processing = false;
         busyDrops = 0;
       }
+
+      await jobs.check();
+
+      if (wakeWaiting) {
+        await followWake();
+      }
     }
   } finally {
+    await jobs.stop();
     disableRawModeIfActive(process.stdin);
 
     if (process.stdin.isTTY) {

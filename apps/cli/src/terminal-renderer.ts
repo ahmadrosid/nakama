@@ -34,12 +34,18 @@ export interface UserMessageOptions {
 
 export interface TerminalRendererState {
   composer: ComposerState;
+  /** Lines under the selected job line. Null while the prompt has the keys. */
+  jobPanel: StyledLine[] | null;
   pendingMessages: PendingMessage[];
+  runningJobs: number;
   statusLine: StyledLine | null;
 }
 
 function buildComposerLines(
-  state: Pick<TerminalRendererState, "composer" | "pendingMessages">,
+  state: Pick<
+    TerminalRendererState,
+    "composer" | "jobPanel" | "pendingMessages" | "runningJobs"
+  >,
   width = getTerminalColumns()
 ): StyledLine[] {
   const composerWidth = Math.max(1, width);
@@ -93,13 +99,38 @@ function buildComposerLines(
     const lineText = inputLines[index] ?? "";
     const linePrefix = index === 0 ? state.composer.prefix : continuationPrefix;
     const isLastInputLine = index === inputLines.length - 1;
-    const cursor = state.composer.cursorVisible && isLastInputLine ? "▌" : "";
+
+    const cursor =
+      state.composer.cursorVisible && isLastInputLine && !state.jobPanel
+        ? "▌"
+        : "";
+
     const content = `${linePrefix}${lineText}${cursor}`;
 
     lines.push(composerSurfaceLine(content));
   }
 
   lines.push(composerSurfaceLine(""));
+
+  if (state.runningJobs > 0) {
+    const count = `${state.runningJobs} ${state.runningJobs === 1 ? "job" : "jobs"} running`;
+
+    if (!state.jobPanel) {
+      lines.push(styledLine(`○ ${count} · ↓`, { dim: true }));
+    } else if (state.jobPanel.length > 0) {
+      lines.push(styledLine(`● ${count}`, { color: "green" }));
+    } else {
+      lines.push(
+        styledLine(`● ${count} · Enter to view`, {
+          background: "surface",
+          bold: true,
+          color: "green",
+        })
+      );
+    }
+  }
+
+  lines.push(...(state.jobPanel ?? []));
 
   const labelWidth = 14;
   const suggestionPrefixWidth = labelWidth + 3;
@@ -150,7 +181,9 @@ export class TerminalRenderer {
       suggestions: [],
       value: "",
     },
+    jobPanel: null,
     pendingMessages: [],
+    runningJobs: 0,
     statusLine: null,
   };
 
@@ -178,7 +211,9 @@ export class TerminalRenderer {
         suggestions: [],
         value: "",
       },
+      jobPanel: null,
       pendingMessages: [],
+      runningJobs: 0,
       statusLine: null,
     };
     this.layout.reset();
@@ -201,6 +236,18 @@ export class TerminalRenderer {
   setPendingMessages(messages: PendingMessage[]): void {
     this.state.pendingMessages = [...messages];
     this.renderComposer();
+  }
+
+  setJobPanel(lines: StyledLine[] | null): void {
+    this.state.jobPanel = lines;
+    this.renderComposer();
+  }
+
+  setRunningJobs(count: number): void {
+    if (this.state.runningJobs !== count) {
+      this.state.runningJobs = count;
+      this.renderComposer();
+    }
   }
 
   setStatusLine(text: StyledLine | null): void {
@@ -237,6 +284,12 @@ export class TerminalRenderer {
     this.layout.endMessage();
   }
 
+  appendStoppedLine(): void {
+    this.layout.beginMessage("stopped");
+    this.layout.writelnScroll("[stopped]");
+    this.layout.endMessage();
+  }
+
   appendToolLine(text: string | StyledLine): void {
     this.layout.beginMessage("tool");
     this.layout.writelnScroll(text);
@@ -270,6 +323,10 @@ export class TerminalRenderer {
 
   scrollLines(deltaLines: number): void {
     this.layout.scrollLines(deltaLines);
+  }
+
+  isAtLatest(): boolean {
+    return this.layout.isAtLatest();
   }
 
   scrollToLatest(): void {

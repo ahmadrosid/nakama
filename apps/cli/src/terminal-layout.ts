@@ -48,7 +48,7 @@ function getVisiblePinnedInputRows(
   return Math.min(rows, maxVisibleRows);
 }
 
-function getTerminalRows(): number {
+export function getTerminalRows(): number {
   return process.stdout.rows ?? 24;
 }
 
@@ -306,6 +306,10 @@ export class TerminalLayout {
     this.historyOffset += deltaLines;
     this.followOutput = false;
     this.render();
+  }
+
+  isAtLatest(): boolean {
+    return this.historyOffset === 0;
   }
 
   scrollToLatest(): void {
