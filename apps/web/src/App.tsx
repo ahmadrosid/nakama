@@ -152,6 +152,11 @@ const MarketplacePage = lazyPage(
   "MarketplacePage"
 );
 
+const MarketplaceListingPage = lazyPage(
+  () => import("@/pages/marketplace/marketplace-listing-page"),
+  "MarketplaceListingPage"
+);
+
 const PluginsPage = lazyPage(
   () => import("@/pages/PluginsPage"),
   "PluginsPage"
@@ -360,6 +365,10 @@ function AppShell() {
                   <Route element={<IntegrationsPage />} path="/integrations" />
                   <Route element={<IntegrationsPage />} path="/connectors" />
                   <Route element={<MarketplacePage />} path="/marketplace" />
+                  <Route
+                    element={<MarketplaceListingPage />}
+                    path="/marketplace/:slug"
+                  />
                   <Route
                     element={<IntegrationsPage />}
                     path="/settings/connections/:section"
