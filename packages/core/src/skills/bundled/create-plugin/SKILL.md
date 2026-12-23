@@ -56,7 +56,7 @@ When an action scrapes HTML, decode entities (`&amp;`, `&#39;`, `&quot;`) in eve
 
 Export `async function run(input, context)`. `context` has `orgId`, `pluginId`, `pluginVersion`, `actionKey`, `actor`, `invocationId`, `dataDir`, and `databasePath`; tool calls also get `profileId`, `sessionId`, and `workspaceRoot`. Write files under `context.dataDir`. For SQLite use `context.databasePath`, parameterized queries, and close the database in `finally`. Never take organization, role, or storage paths from input.
 
-Host calls, one at a time: `await context.host({op:"profiles"})`, `{op:"tools",agentId}`, `{op:"execute_tool",agentId,name,input}`, `{op:"summarize",agentId,prompt,bag}`. The host checks profile access. Plugin tools cannot call plugin tools. Summaries have no tools.
+Host calls, one at a time: `await context.host({op:"profiles"})`, `{op:"tools",agentId}`, `{op:"execute_tool",agentId,name,input}`, `{op:"summarize",agentId,prompt,bag}`. The host checks profile access. An action can run another plugin's assigned tool, one level deep: an action started that way cannot run plugin tools or `sub_agent`, and gets the calling plugin's id in `context.callerPluginId`. Workflows tools are never available. Summaries have no tools.
 
 ## Page
 

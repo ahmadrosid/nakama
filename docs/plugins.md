@@ -186,7 +186,7 @@ Spoofed org, role, or path fields in input are stripped. Use `bun:sqlite` agains
 
 ## Host calls
 
-Actions can call `await context.host(request)` sequentially through the invocation's IPC channel. The host supplies organization and actor identity, checks profile access, and only executes tools assigned to the requested profile. Host work is cancelled when the action ends, times out, or is disabled. An action can run another plugin's assigned tool, one level deep: an action started by a host call cannot run plugin tools or sub-agents. The Workflows tools are never available to host calls.
+Actions can call `await context.host(request)` sequentially through the invocation's IPC channel. The host supplies organization and actor identity, checks profile access, and only executes tools assigned to the requested profile. Host work is cancelled when the action ends, times out, or is disabled. An action can run another plugin's assigned tool, one level deep: an action started by a host call cannot run plugin tools or sub-agents, and Data View does not use the person's Google account for it. The Workflows tools are never available to host calls.
 
 Supported operations: `profiles`; `tools` with `agentId`; `execute_tool` with `agentId`, `name`, and `input`; and `summarize` with `agentId`, `prompt`, and a `bag` of step results. A summary has no tools. Requests cannot choose the organization or actor. Viewers and cross-organization profiles are rejected; Super Nakama requires an admin.
 

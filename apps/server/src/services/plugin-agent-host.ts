@@ -97,6 +97,11 @@ export function createPluginAgentHost(
         throw new Error("Forbidden");
       }
 
+      // Else any plugin could reach this person's Google account through Data View.
+      if (context.callerPluginId) {
+        throw new Error("Google Sheets is not available to another plugin.");
+      }
+
       const args = {
         info: { spreadsheet_id: request.spreadsheetId },
         read: {
