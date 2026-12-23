@@ -13,6 +13,7 @@ import {
   Plug01Icon,
   PlusSignSquareIcon,
   PuzzleIcon,
+  RecordIcon,
   Settings01Icon,
   SharedWifiIcon,
   SlidersHorizontalIcon,
@@ -46,7 +47,8 @@ export type PageId =
   | "plugins"
   | "plugin-management"
   | "marketplace"
-  | "pull-requests";
+  | "pull-requests"
+  | "issues";
 
 export interface NavItem {
   description: string;
@@ -220,6 +222,13 @@ const PULL_REQUESTS_ITEM = navItem(
   "Pull requests",
   "Pull requests of the selected project",
   GitPullRequestIcon
+);
+
+const ISSUES_ITEM = navItem(
+  "issues",
+  "Issues",
+  "Issues of the selected project",
+  RecordIcon
 );
 
 export const SETUP_PATH = "/setup";
@@ -528,6 +537,7 @@ export const PAGE_PATHS: Record<PageId, string> = {
   plugins: PLUGIN_PAGE_PREFIX,
   profiles: "/profiles",
   providers: "/settings/providers",
+  issues: "/issues",
   "pull-requests": "/pull-requests",
   settings: "/settings/preferences",
   skills: "/settings/skills",
@@ -542,6 +552,7 @@ const PREFIX_PAGE_IDS: readonly [string, PageId][] = [
   ["/settings/connections", "customize"],
   [PAGE_PATHS["plugin-management"], "plugin-management"],
   [PAGE_PATHS["pull-requests"], "pull-requests"],
+  [PAGE_PATHS.issues, "issues"],
   [PAGE_PATHS.chat, "chat"],
   [PAGE_PATHS.groups, "groups"],
   [PAGE_PATHS.organization, "organization"],
@@ -575,6 +586,10 @@ export function navHrefForPage(
 export function findNavItem(pageId: PageId): NavItem | undefined {
   if (pageId === PULL_REQUESTS_ITEM.id) {
     return PULL_REQUESTS_ITEM;
+  }
+
+  if (pageId === ISSUES_ITEM.id) {
+    return ISSUES_ITEM;
   }
 
   return (

@@ -37,6 +37,7 @@ import {
   registerComposioRoutes,
 } from "./routes/composio";
 import { registerDataPortabilityRoutes } from "./routes/data-portability";
+import { registerGithubIssueRoutes } from "./routes/github-issues";
 import { registerGithubPullRequestDetailRoutes } from "./routes/github-pull-request-detail";
 import { registerGithubPullRequestRoutes } from "./routes/github-pull-requests";
 import { registerGithubRepositoryRoutes } from "./routes/github-repositories";
@@ -514,6 +515,7 @@ export function createHonoApp(options: ServerOptions) {
   registerCodeSessionRoutes(app, options);
   registerGithubPullRequestRoutes(app);
   registerGithubPullRequestDetailRoutes(app);
+  registerGithubIssueRoutes(app);
   registerComposioRoutes(app, options);
   registerPlatformOrgRoutes(app, options);
   registerDataPortabilityRoutes(app, options);

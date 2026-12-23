@@ -1,4 +1,9 @@
 import type {
+  CodeEmojisResponse,
+  CodeIssueAction,
+  CodeIssueDetailResponse,
+  CodeIssuesResponse,
+  CodeIssueTimelineResponse,
   CodeProjectResponse,
   CodeProjectsResponse,
   CodePullRequestAction,
@@ -8,16 +13,22 @@ import type {
   CodePullRequestOptionsResponse,
   CodePullRequestsResponse,
   CodePullRequestThreadsResponse,
+  CodeSavedRepliesResponse,
   CodeSessionChangesResponse,
   CodeSessionDiffResponse,
+  CodeSuggestionsResponse,
   CodeTerminal,
   CodeTerminalsResponse,
   CodingAgentId,
   CodingAgentUsageResponse,
+  CreateCodeIssueParams,
+  CreateCodeIssueResponse,
   CreateCodeSessionResponse,
   GithubAccountResponse,
   GithubRepositoriesResponse,
+  ListCodeIssuesParams,
   ListCodePullRequestsParams,
+  ListCodeSuggestionsParams,
   ListSessionsResponse,
   ThinkingEffort,
 } from "@nakama/core/contract";
@@ -128,6 +139,31 @@ export class CodeClient extends NakamaClientCore {
     );
   }
 
+  async listCodeSuggestions(
+    params: ListCodeSuggestionsParams,
+    signal?: AbortSignal
+  ): Promise<CodeSuggestionsResponse> {
+    return this.request<CodeSuggestionsResponse>(
+      `/v1/code/github/suggestions?${new URLSearchParams({ ...params })}`,
+      { signal }
+    );
+  }
+
+  async listCodeEmojis(signal?: AbortSignal): Promise<CodeEmojisResponse> {
+    return this.request<CodeEmojisResponse>("/v1/code/github/emojis", {
+      signal,
+    });
+  }
+
+  async listCodeSavedReplies(
+    signal?: AbortSignal
+  ): Promise<CodeSavedRepliesResponse> {
+    return this.request<CodeSavedRepliesResponse>(
+      "/v1/code/github/saved-replies",
+      { signal }
+    );
+  }
+
   async actOnCodePullRequest(
     target: { number: number; path: string; repository: string },
     action: CodePullRequestAction
@@ -138,6 +174,73 @@ export class CodeClient extends NakamaClientCore {
       `/v1/code/github/pull-requests/${number}/actions`,
       { body: JSON.stringify({ ...project, ...action }), method: "POST" }
     );
+  }
+
+  async listCodeIssues(
+    params: ListCodeIssuesParams,
+    signal?: AbortSignal
+  ): Promise<CodeIssuesResponse> {
+    const query = new URLSearchParams();
+
+    for (const [key, value] of Object.entries(params)) {
+      if (value !== undefined) {
+        query.set(key, String(value));
+      }
+    }
+
+    return this.request<CodeIssuesResponse>(`/v1/code/github/issues?${query}`, {
+      signal,
+    });
+  }
+
+  async getCodeIssue(
+    path: string,
+    number: number,
+    signal?: AbortSignal
+  ): Promise<CodeIssueDetailResponse> {
+    return this.request<CodeIssueDetailResponse>(
+      `/v1/code/github/issues/${number}?${new URLSearchParams({ path })}`,
+      { signal }
+    );
+  }
+
+  async listCodeIssueTimeline(
+    path: string,
+    number: number,
+    after: string | null,
+    signal?: AbortSignal
+  ): Promise<CodeIssueTimelineResponse> {
+    const query = new URLSearchParams({ path });
+
+    if (after) {
+      query.set("after", after);
+    }
+
+    return this.request<CodeIssueTimelineResponse>(
+      `/v1/code/github/issues/${number}/timeline?${query}`,
+      { signal }
+    );
+  }
+
+  async actOnCodeIssue(
+    target: { number: number; path: string; repository: string },
+    action: CodeIssueAction
+  ): Promise<void> {
+    const { number, ...project } = target;
+
+    return this.request<void>(`/v1/code/github/issues/${number}/actions`, {
+      body: JSON.stringify({ ...project, ...action }),
+      method: "POST",
+    });
+  }
+
+  async createCodeIssue(
+    issue: CreateCodeIssueParams
+  ): Promise<CreateCodeIssueResponse> {
+    return this.request<CreateCodeIssueResponse>("/v1/code/github/issues", {
+      body: JSON.stringify(issue),
+      method: "POST",
+    });
   }
 
   async listCodeProjects(): Promise<CodeProjectsResponse> {

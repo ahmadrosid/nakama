@@ -64,6 +64,32 @@ describe.skipIf(process.platform === "win32")("pull request detail", () => {
     ]);
   });
 
+  test("lists the issues the pull request closes, with their repository", async () => {
+    fakeGh(`printf '%s' '${JSON.stringify(detailReply())}'`);
+
+    const { pullRequest } = await (await readDetail()).json();
+
+    expect(pullRequest.closingIssueCount).toBe(3);
+    expect(pullRequest.closingIssues).toEqual([
+      {
+        number: 12,
+        repository: "acme/billing-api",
+        state: "open",
+        stateReason: null,
+        title: "Usage bar",
+        url: "https://github.com/acme/billing-api/issues/12",
+      },
+      {
+        number: 41,
+        repository: "octo/shared-ui",
+        state: "closed",
+        stateReason: "not-planned",
+        title: "Shared usage bar",
+        url: "https://github.com/octo/shared-ui/issues/41",
+      },
+    ]);
+  });
+
   test("offers no write action to an author with read access", async () => {
     const reply = detailReply({
       viewerDidAuthor: true,

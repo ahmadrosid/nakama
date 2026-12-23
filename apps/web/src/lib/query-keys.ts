@@ -1,4 +1,8 @@
-import type { ListCodePullRequestsParams } from "@nakama/core/contract";
+import type {
+  ListCodeIssuesParams,
+  ListCodePullRequestsParams,
+  ListCodeSuggestionsParams,
+} from "@nakama/core/contract";
 
 export const queryKeys = {
   acpAgentPresets: ["acpAgentPresets"] as const,
@@ -47,6 +51,11 @@ export const queryKeys = {
   backupStatus: ["data", "backupStatus"] as const,
   browserSessions: ["browserSessions"] as const,
   cerebrasModels: ["cerebrasModels"] as const,
+  codeIssue: (path: string, number: number) =>
+    ["codeIssue", path, number] as const,
+  codeIssues: (params: ListCodeIssuesParams) => ["codeIssues", params] as const,
+  codeIssueTimeline: (path: string, number: number) =>
+    ["codeIssueTimeline", path, number] as const,
   codeProjects: ["codeProjects"] as const,
   codePullRequest: (path: string, number: number) =>
     ["codePullRequest", path, number] as const,
@@ -62,11 +71,15 @@ export const queryKeys = {
     ["codePullRequestOptions", path] as const,
   codePullRequests: (params: ListCodePullRequestsParams) =>
     ["codePullRequests", params] as const,
+  codeEmojis: ["codeEmojis"] as const,
+  codeSavedReplies: ["codeSavedReplies"] as const,
   codeSessionChanges: (sessionId: string) =>
     ["codeSessionChanges", sessionId] as const,
   codeSessionDiff: (sessionId: string, path: string) =>
     ["codeSessionDiff", sessionId, path] as const,
   codeSessions: (projectPath: string) => ["codeSessions", projectPath] as const,
+  codeSuggestions: (params: ListCodeSuggestionsParams) =>
+    ["codeSuggestions", params] as const,
   codeTerminals: (sessionId: string) => ["codeTerminals", sessionId] as const,
   composio: {
     profileToolkits: (profileId: string) =>

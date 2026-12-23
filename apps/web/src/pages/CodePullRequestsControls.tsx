@@ -26,6 +26,7 @@ import {
   FilterHorizontalIcon,
   Tick02Icon,
 } from "hugeicons-react";
+import type { ReactNode } from "react";
 
 export type View = Pick<
   ListCodePullRequestsParams,
@@ -77,6 +78,35 @@ export function PullRequestFilters({
   )?.label;
 
   return (
+    <FilterMenu active={active} onClear={onClear}>
+      <FilterSubmenu
+        label="Review"
+        onChange={(review) => onChange({ review })}
+        options={REVIEW_FILTERS}
+        value={filters.review}
+        valueLabel={reviewLabel}
+      />
+      <FilterSubmenu
+        label="Show"
+        onChange={(show) => onChange({ show })}
+        options={SHOW_FILTERS}
+        value={filters.show}
+        valueLabel={showLabel}
+      />
+    </FilterMenu>
+  );
+}
+
+export function FilterMenu({
+  active,
+  children,
+  onClear,
+}: {
+  active: number;
+  children: ReactNode;
+  onClear: () => void;
+}) {
+  return (
     <DropdownMenu>
       <DropdownMenuTrigger
         render={
@@ -99,20 +129,7 @@ export function PullRequestFilters({
         }
       />
       <DropdownMenuContent align="end" className="min-w-56">
-        <FilterSubmenu
-          label="Review"
-          onChange={(review) => onChange({ review })}
-          options={REVIEW_FILTERS}
-          value={filters.review}
-          valueLabel={reviewLabel}
-        />
-        <FilterSubmenu
-          label="Show"
-          onChange={(show) => onChange({ show })}
-          options={SHOW_FILTERS}
-          value={filters.show}
-          valueLabel={showLabel}
-        />
+        {children}
         {active > 0 ? (
           <>
             <DropdownMenuSeparator />
@@ -124,7 +141,7 @@ export function PullRequestFilters({
   );
 }
 
-function FilterSubmenu<T extends string>({
+export function FilterSubmenu<T extends string>({
   label,
   onChange,
   options,
@@ -133,7 +150,7 @@ function FilterSubmenu<T extends string>({
 }: {
   label: string;
   onChange: (value: T) => void;
-  options: readonly { label: string; value: T }[];
+  options: readonly { label: ReactNode; value: T }[];
   value: T;
   valueLabel: string | undefined;
 }) {
@@ -170,6 +187,7 @@ export function Pager({
   hasNext,
   hasPrevious,
   loading,
+  noun = "pull requests",
   onFirst,
   onLast,
   onNext,
@@ -182,6 +200,7 @@ export function Pager({
   hasNext: boolean;
   hasPrevious: boolean;
   loading: boolean;
+  noun?: string;
   onFirst: () => void;
   onLast: () => void;
   onNext: () => void;
@@ -206,7 +225,7 @@ export function Pager({
         }}
         value={String(pageSize)}
       >
-        <SelectTrigger aria-label="Pull requests per page" className="w-20">
+        <SelectTrigger aria-label={`${noun} per page`} className="w-20">
           <SelectValue>{String(pageSize)}</SelectValue>
         </SelectTrigger>
         <SelectContent>

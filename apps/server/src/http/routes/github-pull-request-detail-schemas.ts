@@ -13,12 +13,12 @@ export const pathSchema = z.string().min(1).max(4096);
 
 const bodySchema = z.string().max(BODY_MAX_CHARS);
 
-const headShaSchema = z.string().regex(/^[0-9a-f]{40,64}$/);
-
-const loginSchema = z
+export const loginSchema = z
   .string()
   .max(100)
   .regex(/^[\w-]+(\[bot\])?$/);
+
+const headShaSchema = z.string().regex(/^[0-9a-f]{40,64}$/);
 
 const threadIdSchema = z.string().regex(/^[\w=-]{1,200}$/);
 
@@ -195,6 +195,23 @@ const pullRequestSchema = z.object({
   body: z.string(),
   changedFiles: z.number(),
   closedAt: z.string().nullable(),
+  closingIssuesReferences: z.object({
+    nodes: z
+      .array(
+        z
+          .object({
+            number: z.number(),
+            repository: z.object({ nameWithOwner: z.string() }),
+            state: z.enum(["CLOSED", "OPEN"]),
+            stateReason: z.string().nullable(),
+            title: z.string(),
+            url: z.string().startsWith("https://"),
+          })
+          .nullable()
+      )
+      .transform((nodes) => nodes.filter((node) => node !== null)),
+    totalCount: z.number(),
+  }),
   commits: z.object({
     nodes: z.array(
       z.object({
@@ -327,7 +344,10 @@ export const notFoundSchema = z.object({
       (error) =>
         z
           .object({
-            path: z.tuple([z.literal("repository"), z.literal("pullRequest")]),
+            path: z.tuple([
+              z.literal("repository"),
+              z.enum(["issue", "issueOrPullRequest", "pullRequest"]),
+            ]),
             type: z.literal("NOT_FOUND"),
           })
           .safeParse(error).success
