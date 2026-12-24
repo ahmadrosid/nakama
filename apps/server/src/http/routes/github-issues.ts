@@ -8,6 +8,7 @@ import {
   type CodeSuggestionsResponse,
   type CreateCodeIssueResponse,
   NakamaApiError,
+  NO_ASSIGNEE,
 } from "@nakama/core";
 import {
   requireActiveOrgIdFromContext,
@@ -277,8 +278,14 @@ export function registerGithubIssueRoutes(app: HonoApp): void {
     const text = searchText(query.search);
     const label = searchText(query.label);
 
+    const assignee =
+      query.assignee === NO_ASSIGNEE
+        ? "no:assignee"
+        : query.assignee && `assignee:${query.assignee}`;
+
     const searchFilters = [
       ISSUE_SHOWS[query.show],
+      assignee,
       label ? `label:"${label}"` : "",
     ].filter(Boolean);
 

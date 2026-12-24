@@ -1,4 +1,4 @@
-import type { CodeIssuesResponse } from "@nakama/core/contract";
+import { type CodeIssuesResponse, NO_ASSIGNEE } from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
 import {
   Select,
@@ -8,9 +8,10 @@ import {
   SelectValue,
 } from "@nakama/ui/select";
 import { useQuery } from "@tanstack/react-query";
-import { CheckmarkCircle02Icon, RecordIcon } from "hugeicons-react";
-import { client } from "@/lib/client";
+import { CheckmarkCircle02Icon, RecordIcon, UserIcon } from "hugeicons-react";
+import { client, formatError } from "@/lib/client";
 import { queryKeys } from "@/lib/query-keys";
+import { Avatar } from "@/pages/CodeGithubParts";
 import { LabelChip } from "@/pages/CodeIssuesList";
 import type { IssueFilterValues, IssueView } from "@/pages/CodeIssuesPage";
 import { FilterMenu, FilterSubmenu } from "@/pages/CodePullRequestsControls";
@@ -112,14 +113,26 @@ export function IssueFilters({
   onClear: () => void;
   path: string;
 }) {
-  const labels = useQuery({
+  const query = useQuery({
     queryFn: ({ signal }) => client.getCodePullRequestOptions(path, signal),
     queryKey: queryKeys.codePullRequestOptions(path),
     staleTime: (query) =>
       query.state.data?.status === "ready" ? 5 * 60_000 : 0,
   });
 
-  const options = labels.data?.status === "ready" ? labels.data.labels : [];
+  const ready = query.data?.status === "ready" ? query.data : null;
+
+  let peopleNote: string | undefined;
+
+  if (query.isPending) {
+    peopleNote = "Loading…";
+  } else if (!ready) {
+    peopleNote = query.isError
+      ? formatError(query.error)
+      : "GitHub did not send the list.";
+  } else if (ready.hiddenPeople > 0) {
+    peopleNote = `${ready.hiddenPeople} more on GitHub`;
+  }
 
   return (
     <FilterMenu active={active} onClear={onClear}>
@@ -133,11 +146,46 @@ export function IssueFilters({
         }
       />
       <FilterSubmenu
+        label="Assignee"
+        note={peopleNote}
+        onChange={(assignee) => onChange({ assignee })}
+        options={[
+          { label: "Any", value: "" },
+          {
+            label: (
+              <span className="flex items-center gap-2">
+                <UserIcon
+                  aria-hidden
+                  className="size-5 p-0.5 text-muted-foreground"
+                />
+                No assignees
+              </span>
+            ),
+            searchText: "No assignees",
+            value: NO_ASSIGNEE,
+          },
+          ...(ready?.people ?? []).map((name) => ({
+            label: (
+              <span className="flex items-center gap-2">
+                <Avatar className="size-5" name={name} />
+                <span className="truncate">{name}</span>
+              </span>
+            ),
+            value: name,
+          })),
+        ]}
+        searchLabel="Search assignees"
+        value={filters.assignee}
+        valueLabel={
+          filters.assignee === NO_ASSIGNEE ? "None" : filters.assignee || "Any"
+        }
+      />
+      <FilterSubmenu
         label="Label"
         onChange={(label) => onChange({ label })}
         options={[
           { label: "Any", value: "" },
-          ...options.map(({ color, name }) => ({
+          ...(ready?.labels ?? []).map(({ color, name }) => ({
             label: <LabelChip color={color} name={name} />,
             value: name,
           })),
