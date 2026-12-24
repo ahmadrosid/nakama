@@ -1,4 +1,4 @@
-import { type CodeIssuesResponse, NO_ASSIGNEE } from "@nakama/core/contract";
+import { NO_ASSIGNEE } from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
 import {
   Select,
@@ -35,11 +35,9 @@ const SHOW_FILTERS = [
 ] as const;
 
 export function IssueTabs({
-  counts,
   onChange,
   state,
 }: {
-  counts: CodeIssuesResponse["counts"] | null;
   onChange: (state: IssueView["state"]) => void;
   state: IssueView["state"];
 }) {
@@ -57,9 +55,6 @@ export function IssueTabs({
           variant={state === tab.state ? "secondary" : "ghost"}
         >
           {tab.label}
-          <span className="text-muted-foreground tabular-nums">
-            {counts ? counts[tab.state] : "–"}
-          </span>
         </Button>
       ))}
     </div>

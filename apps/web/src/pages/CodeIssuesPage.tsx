@@ -26,7 +26,12 @@ import { IssueList, ListLoading } from "@/pages/CodeIssuesList";
 import { NewIssueDialog } from "@/pages/CodeNewIssueDialog";
 import { PAGE_SIZE, Pager } from "@/pages/CodePullRequestsControls";
 import { Message } from "@/pages/CodePullRequestsList";
-import { RepositoryContext } from "@/pages/code-pull-request.shared";
+import {
+  RepositoryContext,
+  type Slow,
+  slowFields,
+  useLightFirst,
+} from "@/pages/code-pull-request.shared";
 import { GithubCliSetup } from "@/pages/GithubCliSetup";
 
 export type IssuePosition = Pick<
@@ -259,28 +264,6 @@ function useSavedList(path: string) {
   };
 }
 
-function useCountsStale(
-  current: IssueFilterValues & { search: string },
-  placeholder: boolean,
-  data: CodeIssuesResponse | undefined
-) {
-  const settled = useRef(current);
-
-  useEffect(() => {
-    if (data && !placeholder) {
-      settled.current = current;
-    }
-  });
-
-  return (
-    placeholder &&
-    (settled.current.assignee !== current.assignee ||
-      settled.current.label !== current.label ||
-      settled.current.show !== current.show ||
-      settled.current.search !== current.search)
-  );
-}
-
 function countFilters(filters: IssueFilterValues) {
   return (["assignee", "label", "show"] as const).filter(
     (key) => filters[key] !== DEFAULT_FILTERS[key]
@@ -401,6 +384,7 @@ function LoadedIssues({
   onMove,
   page,
   path,
+  slow,
   view,
 }: {
   capped: boolean;
@@ -409,6 +393,7 @@ function LoadedIssues({
   onMove: (position: IssuePosition) => void;
   page: number;
   path: string;
+  slow: Slow;
   view: IssueView;
 }) {
   const { canTriage, issues, repository, total } = data;
@@ -424,6 +409,7 @@ function LoadedIssues({
         path={path}
         repository={repository}
         searching={capped}
+        slow={slow}
         state={view.state}
       />
       {total > 0 ? (
@@ -480,10 +466,10 @@ function useCheckAgain(query: ReturnType<typeof useIssueList>, path: string) {
   return () => void check();
 }
 
-function isEmptyPage({
-  data,
-  isPlaceholderData,
-}: ReturnType<typeof useIssueList>) {
+function isEmptyPage(
+  data: CodeIssuesResponse | undefined,
+  isPlaceholderData: boolean
+) {
   return (
     data?.status === "ready" && !isPlaceholderData && data.issues.length === 0
   );
@@ -557,18 +543,17 @@ function ProjectIssues({
   const query = useIssueList(params);
   const checkAgain = useCheckAgain(query, project.absolutePath);
 
-  const { data } = query;
+  const { data, isLight, isPlaceholderData } = useLightFirst(
+    query,
+    queryKeys.codeIssues(params),
+    (signal) => client.listCodeIssues({ ...params, light: 1 }, signal)
+  );
+
   const status = data?.status ?? "ready";
 
   const capped = search !== "" || countFilters(filters) > 0;
 
-  const countsStale = useCountsStale(
-    { ...filters, search },
-    query.isPlaceholderData,
-    data
-  );
-
-  if (page > 1 && isEmptyPage(query)) {
+  if (page > 1 && isEmptyPage(data, isPlaceholderData)) {
     setPosition(FIRST_PAGE);
   }
 
@@ -644,7 +629,6 @@ function ProjectIssues({
     >
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <IssueTabs
-          counts={data && !countsStale ? data.counts : null}
           onChange={(state) => changeView({ state })}
           state={view.state}
         />
@@ -655,10 +639,11 @@ function ProjectIssues({
         <LoadedIssues
           capped={capped}
           data={data}
-          loading={query.isPlaceholderData}
+          loading={isPlaceholderData}
           onMove={setPosition}
           page={page}
           path={project.absolutePath}
+          slow={isLight ? slowFields(query.isError) : "ready"}
           view={view}
         />
       ) : null}

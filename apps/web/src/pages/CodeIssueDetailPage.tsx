@@ -1,4 +1,8 @@
-import type { CodeIssueAction, CodeIssueDetail } from "@nakama/core/contract";
+import type {
+  CodeIssue,
+  CodeIssueAction,
+  CodeIssueDetail,
+} from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
 import { buttonVariants } from "@nakama/ui/button-variants";
 import {
@@ -17,8 +21,8 @@ import { client, formatError } from "@/lib/client";
 import { useCodeModePage } from "@/lib/code-mode";
 import { PAGE_PATHS } from "@/lib/navigation";
 import { queryKeys } from "@/lib/query-keys";
-import { Conversation, TimelineLoading } from "@/pages/CodeIssueConversation";
-import { Summary } from "@/pages/CodeIssueHeader";
+import { Conversation } from "@/pages/CodeIssueConversation";
+import { ListedSummary, Summary } from "@/pages/CodeIssueHeader";
 import { IssueFacts, IssueStatus } from "@/pages/CodeIssueSidePanel";
 import { IssueStatusBody } from "@/pages/CodeIssuesPage";
 import {
@@ -29,7 +33,11 @@ import {
 import { PullRequestPeople } from "@/pages/CodePullRequestSidePanel";
 import { Message } from "@/pages/CodePullRequestsList";
 import { KeptProvider } from "@/pages/CodePullRequestThread";
-import { useTimeline, useTimelineReload } from "@/pages/code-issue.shared";
+import {
+  useListedIssue,
+  useTimeline,
+  useTimelineReload,
+} from "@/pages/code-issue.shared";
 import { RepositoryContext } from "@/pages/code-pull-request.shared";
 
 export function CodeIssueDetailPage() {
@@ -109,11 +117,13 @@ function Issue({ number, path }: { number: number; path: string }) {
   });
 
   const timeline = useTimeline(path, number);
+  const listed = useListedIssue(path, number);
   const reloadTimeline = useTimelineReload(path, number);
 
   const { data } = query;
   const ready = data?.status === "ready" && Boolean(data.issue);
   const wasReady = useRef(false);
+  const [scroller, setScroller] = useState<HTMLElement | null>(null);
 
   useEffect(() => {
     if (
@@ -147,7 +157,7 @@ function Issue({ number, path }: { number: number; path: string }) {
             text={formatError(query.error)}
           />
         ) : (
-          <Loading />
+          <Loading issue={listed} />
         )}
       </Frame>
     );
@@ -208,20 +218,18 @@ function Issue({ number, path }: { number: number; path: string }) {
             <Summary act={act} issue={issue} />
           </>
         }
+        scrollRef={setScroller}
         title={`${repository} · #${number}`}
       >
         <div className="grid items-start gap-x-9 gap-y-6 @4xl:grid-cols-[minmax(0,1fr)_18.5rem]">
           <div className="min-w-0">
-            {timeline.data === undefined && timeline.isPending ? (
-              <TimelineLoading />
-            ) : (
-              <Conversation
-                act={act}
-                issue={issue}
-                path={path}
-                timeline={timeline}
-              />
-            )}
+            <Conversation
+              act={act}
+              issue={issue}
+              path={path}
+              scroller={scroller}
+              timeline={timeline}
+            />
           </div>
           <aside className="flex min-w-0 flex-col gap-4 @4xl:sticky @4xl:top-0 @4xl:max-h-[calc(100cqh-2rem)] @4xl:overflow-y-auto">
             <IssueStatus act={act} issue={issue} />
@@ -332,12 +340,20 @@ function NotFound() {
   );
 }
 
-export function Loading() {
+export function Loading({ issue }: { issue?: CodeIssue }) {
   return (
-    <div className="space-y-4" role="status">
-      <span className="sr-only">Loading issue…</span>
-      <div className="skeleton-shimmer h-7 w-2/3 rounded" />
-      <div className="skeleton-shimmer h-5 w-1/2 rounded" />
+    <div className="space-y-4">
+      {issue ? (
+        <ListedSummary issue={issue} />
+      ) : (
+        <>
+          <div className="skeleton-shimmer h-7 w-2/3 rounded" />
+          <div className="skeleton-shimmer h-5 w-1/2 rounded" />
+        </>
+      )}
+      <span className="sr-only" role="status">
+        Loading issue…
+      </span>
       <div className="skeleton-shimmer h-32 rounded-lg" />
       <div className="skeleton-shimmer h-24 rounded-lg" />
     </div>
@@ -348,11 +364,13 @@ function Frame({
   actions,
   children,
   header,
+  scrollRef,
   title = "Issue",
 }: {
   actions?: React.ReactNode;
   children: React.ReactNode;
   header?: React.ReactNode;
+  scrollRef?: React.Ref<HTMLDivElement>;
   title?: string;
 }) {
   return (
@@ -369,7 +387,10 @@ function Frame({
       {header ? (
         <div className="shrink-0 border-b px-4 py-4 sm:px-6">{header}</div>
       ) : null}
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4 [container-type:size] sm:px-6">
+      <div
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4 [container-type:size] sm:px-6"
+        ref={scrollRef}
+      >
         {children}
       </div>
     </div>

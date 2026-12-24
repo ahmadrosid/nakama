@@ -47,7 +47,9 @@ import {
   conversationSchema,
   detailSchema,
   filesSchema,
+  lightPullRequestSchema,
   optionsSchema,
+  pullRequestSchema,
   threadsSchema,
 } from "./github-pull-request-detail-schemas";
 import {
@@ -95,6 +97,7 @@ export function registerGithubPullRequestDetailRoutes(app: HonoApp): void {
     requireCodeRoutes();
 
     const number = parseNumber(c.req.param("number"));
+    const light = c.req.query("light") === "1";
 
     const result = await readFromGh(
       parsePath(c.req.query("path")),
@@ -102,8 +105,10 @@ export function registerGithubPullRequestDetailRoutes(app: HonoApp): void {
         ...graphqlArgs(DETAIL_QUERY, repository),
         "-F",
         `number=${number}`,
+        "-F",
+        `full=${!light}`,
       ],
-      detailSchema,
+      detailSchema(light ? lightPullRequestSchema : pullRequestSchema),
       "GitHub CLI could not read the pull request.",
       c.req.raw.signal
     );
@@ -113,7 +118,8 @@ export function registerGithubPullRequestDetailRoutes(app: HonoApp): void {
         ? {
             pullRequest: toDetail(
               result.repository,
-              result.data.data.repository
+              result.data.data.repository,
+              light
             ),
             status: "ready",
           }
