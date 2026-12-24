@@ -13,6 +13,7 @@ import { createRoot } from "react-dom/client";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { ThemeProvider } from "@/context/theme-context";
 import { client } from "@/lib/client";
+import { selectCodeProject } from "@/lib/code-mode";
 import { CodeIssueDetailPage } from "./CodeIssueDetailPage";
 import { CodeIssuesPage } from "./CodeIssuesPage";
 import { CodePullRequestDetailPage } from "./CodePullRequestDetailPage";
@@ -221,6 +222,12 @@ async function renderPage() {
     spyOn(client, "listCodeProjects").mockResolvedValue({
       projects: [
         { absolutePath: "/repo", branch: "main", name: "app", path: "/repo" },
+        {
+          absolutePath: "/home/ana/personal/app",
+          branch: "main",
+          name: "app",
+          path: "~/personal/app",
+        },
       ],
     }),
     spyOn(client, "getCodePullRequestOptions").mockResolvedValue({
@@ -339,6 +346,47 @@ test("the pager moves through pages of 25 and back", async () => {
     container.querySelector<HTMLButtonElement>('[aria-label="Previous page"]')
       ?.disabled
   ).toBe(true);
+});
+
+test("the project picker tells projects with the same name apart by path", async () => {
+  cleanups.push(() => selectCodeProject("/repo"));
+
+  const { container, requests } = await renderPage();
+
+  const trigger = () =>
+    container.querySelector<HTMLButtonElement>("button[title][id]");
+
+  expect(trigger()?.title).toBe("/repo");
+
+  await act(async () => trigger()?.click());
+
+  const search = await waitFor(() =>
+    document.querySelector<HTMLInputElement>("[data-slot=command-input]")
+  );
+
+  const items = () => [
+    ...document.querySelectorAll<HTMLElement>("[data-slot=command-item]"),
+  ];
+
+  expect(items().map(({ title }) => title)).toEqual([
+    "/repo",
+    "~/personal/app",
+  ]);
+
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      Object.getPrototypeOf(search),
+      "value"
+    )?.set?.call(search, "personal");
+    search.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+
+  expect(items().map(({ title }) => title)).toEqual(["~/personal/app"]);
+
+  await act(async () => items()[0]?.click());
+  await waitFor(() => trigger()?.title === "~/personal/app");
+
+  expect(requests.at(-1)?.path).toBe("/home/ana/personal/app");
 });
 
 test("each checks icon has its own name for a screen reader", async () => {

@@ -219,10 +219,12 @@ function AddProjectItems({
 
 function ProjectPickerTrigger({
   name,
+  path,
   projectsOnly,
   scratch,
 }: {
   name?: string;
+  path?: string;
   projectsOnly: boolean;
   scratch?: boolean;
 }) {
@@ -237,7 +239,7 @@ function ProjectPickerTrigger({
         projectsOnly && "-ml-2 w-40 font-semibold text-[15px]"
       )}
       id={projectsOnly ? LIST_PICKER_ID : undefined}
-      title={projectsOnly ? name : undefined}
+      title={projectsOnly ? path : undefined}
       type="button"
     >
       <Icon aria-hidden className="size-3.5 shrink-0" strokeWidth={1.75} />
@@ -278,7 +280,7 @@ export function ProjectPicker({
   const matches = projects.filter(
     (project) =>
       project.name.toLowerCase().includes(needle) ||
-      (!projectsOnly && project.path.toLowerCase().includes(needle))
+      project.path.toLowerCase().includes(needle)
   );
 
   const close = () => {
@@ -308,7 +310,7 @@ export function ProjectPicker({
             );
           }
         }}
-        title={projectsOnly ? project.name : project.path}
+        title={project.path}
         value={project.path}
       >
         <Folder01Icon aria-hidden strokeWidth={1.75} />
@@ -334,6 +336,7 @@ export function ProjectPicker({
       >
         <ProjectPickerTrigger
           name={active?.name}
+          path={active?.path}
           projectsOnly={projectsOnly}
           scratch={scratch}
         />
