@@ -11,33 +11,51 @@ const LIST_PAGES = [
   { label: "Pull requests", page: "pull-requests" },
 ] as const;
 
-/** Moves between the two lists. Below `md` the toolbar needs the full width. */
-export function GithubPageTabs({
+/**
+ * The frame of the issues and pull requests lists. The tabs are the only way
+ * to the issues, so a narrow window puts the toolbar below them.
+ */
+export function GithubPageFrame({
+  children,
   page,
+  toolbar,
 }: {
+  children: ReactNode;
   page: (typeof LIST_PAGES)[number]["page"];
+  toolbar?: ReactNode;
 }) {
   return (
-    <nav
-      aria-label="GitHub"
-      className="-mb-px hidden shrink-0 gap-5 self-stretch md:flex"
-    >
-      {LIST_PAGES.map((tab) => (
-        <Link
-          aria-current={tab.page === page ? "page" : undefined}
-          className={cn(
-            "flex items-center border-b-2 pt-0.5 text-[15px] tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-            tab.page === page
-              ? "border-primary font-semibold text-foreground"
-              : "border-transparent font-medium text-muted-foreground hover:text-foreground"
-          )}
-          key={tab.page}
-          to={PAGE_PATHS[tab.page]}
+    <div className="flex min-h-0 flex-1 flex-col">
+      <header className="app-shell-header justify-between gap-4 px-4 max-md:h-auto max-md:flex-col max-md:items-stretch max-md:gap-3 max-md:border-b-0 sm:px-6">
+        <h1 className="sr-only">
+          {LIST_PAGES.find((tab) => tab.page === page)?.label}
+        </h1>
+        <nav
+          aria-label="GitHub"
+          className="flex shrink-0 gap-5 self-stretch border-border/50 max-md:h-11 max-md:border-b"
         >
-          {tab.label}
-        </Link>
-      ))}
-    </nav>
+          {LIST_PAGES.map((tab) => (
+            <Link
+              aria-current={tab.page === page ? "page" : undefined}
+              className={cn(
+                "-mb-px flex items-center border-b-2 pt-0.5 text-[15px] tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                tab.page === page
+                  ? "border-primary font-semibold text-foreground"
+                  : "border-transparent font-medium text-muted-foreground hover:text-foreground"
+              )}
+              key={tab.page}
+              to={PAGE_PATHS[tab.page]}
+            >
+              {tab.label}
+            </Link>
+          ))}
+        </nav>
+        {toolbar}
+      </header>
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4 sm:px-6">
+        {children}
+      </div>
+    </div>
   );
 }
 

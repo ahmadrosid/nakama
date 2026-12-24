@@ -264,6 +264,15 @@ test("Delete in a chat's menu removes the chat and leaves it when it is open", a
   expect(remove.mock.calls[0]).toContain("s2");
 });
 
+test("the footer marks Pull requests on the issues pages and has no Issues link", async () => {
+  const { container } = await renderAt("/issues/12");
+
+  expect(
+    container.querySelector('a[aria-current="page"]')?.getAttribute("href")
+  ).toBe("/pull-requests");
+  expect(container.querySelector('a[href="/issues"]')).toBeNull();
+});
+
 test("clicking a project's name hides and shows its chats", async () => {
   const { container, sectionLinks } = await renderAt("/chat");
 

@@ -9,10 +9,9 @@ import {
   InputGroupInput,
 } from "@nakama/ui/input-group";
 import { toast } from "@nakama/ui/toast";
-import { cn } from "@nakama/ui/utils";
 import { useQuery } from "@tanstack/react-query";
 import { Search01Icon } from "hugeicons-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Navigate } from "react-router-dom";
 import { useCodeProjects } from "@/components/CodeModeSidebar";
 import { client, formatError } from "@/lib/client";
@@ -20,7 +19,7 @@ import { useCodeModePage } from "@/lib/code-mode";
 import { PAGE_PATHS } from "@/lib/navigation";
 import { queryKeys } from "@/lib/query-keys";
 
-import { GithubPageTabs } from "@/pages/CodeGithubParts";
+import { GithubPageFrame } from "@/pages/CodeGithubParts";
 import {
   type Filters,
   PAGE_SIZE,
@@ -144,7 +143,7 @@ function PullRequests() {
     );
   }
 
-  return <PageFrame>{body}</PageFrame>;
+  return <GithubPageFrame page="pull-requests">{body}</GithubPageFrame>;
 }
 
 function useSearch(initial: string, onApply: () => void) {
@@ -378,7 +377,7 @@ function ProjectPullRequests({
 
   if (status !== "ready") {
     return (
-      <PageFrame>
+      <GithubPageFrame page="pull-requests">
         {error}
         <StatusBody
           busy={query.isFetching}
@@ -386,13 +385,14 @@ function ProjectPullRequests({
           onCheckAgain={() => void checkAgain()}
           status={status}
         />
-      </PageFrame>
+      </GithubPageFrame>
     );
   }
 
   return (
-    <PageFrame
-      search={
+    <GithubPageFrame
+      page="pull-requests"
+      toolbar={
         <div className="flex min-w-0 items-center gap-2">
           <PullRequestFilters
             active={activeFilters}
@@ -446,7 +446,7 @@ function ProjectPullRequests({
           pages={pages}
         />
       ) : null}
-    </PageFrame>
+    </GithubPageFrame>
   );
 }
 
@@ -482,31 +482,5 @@ export function StatusBody({
       onCheckAgain={onCheckAgain}
       status={status}
     />
-  );
-}
-
-function PageFrame({
-  children,
-  search,
-}: {
-  children: ReactNode;
-  search?: ReactNode;
-}) {
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <header
-        className={cn(
-          "app-shell-header justify-between gap-4 px-4 sm:px-6",
-          !search && "hidden md:flex"
-        )}
-      >
-        <h1 className="sr-only">Pull requests</h1>
-        <GithubPageTabs page="pull-requests" />
-        {search}
-      </header>
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4 sm:px-6">
-        {children}
-      </div>
-    </div>
   );
 }
