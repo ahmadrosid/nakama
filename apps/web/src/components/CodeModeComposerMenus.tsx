@@ -1,3 +1,4 @@
+import type { CodeProject } from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
 import {
   Command,
@@ -39,7 +40,6 @@ import {
 } from "hugeicons-react";
 import { type ReactNode, useState } from "react";
 import { useAddProject } from "@/components/CodeModeAddProject";
-import type { useCodeProjects } from "@/components/CodeModeSidebar";
 import { ADD_PROJECT_CHOICES, selectCodeProject } from "@/lib/code-mode";
 
 export const PICKER_CLASS =
@@ -173,7 +173,7 @@ export function AttachMenu() {
   );
 }
 
-type CodeProjectChoice = ReturnType<typeof useCodeProjects>["projects"][number];
+const LIST_PICKER_ID = "github-project-picker";
 
 const SCRATCH_LABEL = "Start from scratch";
 
@@ -191,9 +191,71 @@ function PickedTick() {
   );
 }
 
+function AddProjectItems({
+  canPickFolder,
+  onChoose,
+}: {
+  canPickFolder: boolean;
+  onChoose: ReturnType<typeof useAddProject>["choose"];
+}) {
+  return (
+    <>
+      <CommandSeparator className="my-1" />
+      {ADD_PROJECT_CHOICES.map((choice) => (
+        <CommandItem
+          className={MENU_ITEM_CLASS}
+          disabled={choice.action === "folder" && !canPickFolder}
+          key={choice.action}
+          onSelect={() => onChoose(choice.action)}
+          value={`add:${choice.action}`}
+        >
+          <choice.icon aria-hidden strokeWidth={1.75} />
+          {choice.label}
+        </CommandItem>
+      ))}
+    </>
+  );
+}
+
+function ProjectPickerTrigger({
+  name,
+  projectsOnly,
+  scratch,
+}: {
+  name?: string;
+  projectsOnly: boolean;
+  scratch?: boolean;
+}) {
+  const Icon = scratch ? PencilEdit02Icon : Folder01Icon;
+  const label = scratch ? SCRATCH_LABEL : name;
+
+  return (
+    <PopoverTrigger
+      aria-label={`Project: ${label ?? "none"}`}
+      className={cn(
+        PICKER_CLASS,
+        projectsOnly && "-ml-2 w-40 font-semibold text-[15px]"
+      )}
+      id={projectsOnly ? LIST_PICKER_ID : undefined}
+      title={projectsOnly ? name : undefined}
+      type="button"
+    >
+      <Icon aria-hidden className="size-3.5 shrink-0" strokeWidth={1.75} />
+      <span className={cn("truncate", projectsOnly && "flex-1 text-left")}>
+        {label ?? "Select project"}
+      </span>
+      <ArrowDown01Icon
+        aria-hidden
+        className="size-3.5 shrink-0 text-muted-foreground"
+      />
+    </PopoverTrigger>
+  );
+}
+
 /**
  * Picks the project a new session works in, or adds one. "Start from scratch"
- * runs the session in a new empty folder, made when it starts.
+ * runs the session in a new empty folder, made when it starts. The issues and
+ * pull requests lists leave out `onScratchChange`, so they only pick a project.
  */
 export function ProjectPicker({
   active,
@@ -201,20 +263,22 @@ export function ProjectPicker({
   projects,
   scratch,
 }: {
-  active: CodeProjectChoice | null;
-  onScratchChange: (scratch: boolean) => void;
-  projects: CodeProjectChoice[];
-  scratch: boolean;
+  active: CodeProject | null;
+  onScratchChange?: (scratch: boolean) => void;
+  projects: CodeProject[];
+  scratch?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const { canPickFolder, choose, dialog } = useAddProject();
+  const projectsOnly = !onScratchChange;
+  const listLabel = projectsOnly ? "Projects" : undefined;
   const needle = query.trim().toLowerCase();
 
   const matches = projects.filter(
     (project) =>
       project.name.toLowerCase().includes(needle) ||
-      project.path.toLowerCase().includes(needle)
+      (!projectsOnly && project.path.toLowerCase().includes(needle))
   );
 
   const close = () => {
@@ -222,7 +286,8 @@ export function ProjectPicker({
     setQuery("");
   };
 
-  const showScratch = SCRATCH_LABEL.toLowerCase().includes(needle);
+  const showScratch =
+    onScratchChange && SCRATCH_LABEL.toLowerCase().includes(needle);
 
   let recent: ReactNode = matches.map((project) => {
     const selected = !scratch && project.path === active?.path;
@@ -234,10 +299,16 @@ export function ProjectPicker({
         key={project.path}
         onSelect={() => {
           selectCodeProject(project.path);
-          onScratchChange(false);
+          onScratchChange?.(false);
           close();
+
+          if (projectsOnly && project.path !== active?.path) {
+            requestAnimationFrame(() =>
+              document.getElementById(LIST_PICKER_ID)?.focus()
+            );
+          }
         }}
-        title={project.path}
+        title={projectsOnly ? project.name : project.path}
         value={project.path}
       >
         <Folder01Icon aria-hidden strokeWidth={1.75} />
@@ -261,34 +332,14 @@ export function ProjectPicker({
         onOpenChange={(next) => (next ? setOpen(true) : close())}
         open={open}
       >
-        <PopoverTrigger
-          aria-label={`Project: ${scratch ? SCRATCH_LABEL : (active?.name ?? "none")}`}
-          className={PICKER_CLASS}
-          type="button"
-        >
-          {scratch ? (
-            <PencilEdit02Icon
-              aria-hidden
-              className="size-3.5 shrink-0"
-              strokeWidth={1.75}
-            />
-          ) : (
-            <Folder01Icon
-              aria-hidden
-              className="size-3.5 shrink-0"
-              strokeWidth={1.75}
-            />
-          )}
-          <span className="truncate">
-            {scratch ? SCRATCH_LABEL : (active?.name ?? "Select project")}
-          </span>
-          <ArrowDown01Icon
-            aria-hidden
-            className="size-3.5 shrink-0 text-muted-foreground"
-          />
-        </PopoverTrigger>
+        <ProjectPickerTrigger
+          name={active?.name}
+          projectsOnly={projectsOnly}
+          scratch={scratch}
+        />
         <PopoverContent
           align="start"
+          aria-label={listLabel}
           className="w-66 min-w-0 overflow-hidden p-0"
         >
           <Command
@@ -305,10 +356,10 @@ export function ProjectPicker({
                 value={query}
               />
             </div>
-            <CommandList className="max-h-96 p-1">
+            <CommandList className="max-h-96 p-1" label={listLabel}>
               <CommandGroup
                 className="p-0 **:[[cmdk-group-heading]]:flex **:[[cmdk-group-heading]]:h-7 **:[[cmdk-group-heading]]:items-center **:[[cmdk-group-heading]]:py-0"
-                heading="Recent"
+                heading={projectsOnly ? undefined : "Recent"}
               >
                 {showScratch ? (
                   <CommandItem
@@ -329,22 +380,15 @@ export function ProjectPicker({
                 ) : null}
                 {recent}
               </CommandGroup>
-              <CommandSeparator className="my-1" />
-              {ADD_PROJECT_CHOICES.map((choice) => (
-                <CommandItem
-                  className={MENU_ITEM_CLASS}
-                  disabled={choice.action === "folder" && !canPickFolder}
-                  key={choice.action}
-                  onSelect={() => {
+              {projectsOnly ? null : (
+                <AddProjectItems
+                  canPickFolder={canPickFolder}
+                  onChoose={(action) => {
                     close();
-                    choose(choice.action);
+                    choose(action);
                   }}
-                  value={`add:${choice.action}`}
-                >
-                  <choice.icon aria-hidden strokeWidth={1.75} />
-                  {choice.label}
-                </CommandItem>
-              ))}
+                />
+              )}
             </CommandList>
           </Command>
         </PopoverContent>

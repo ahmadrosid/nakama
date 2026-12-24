@@ -316,7 +316,7 @@ function ProjectPullRequests({
     staleTime: 30_000,
   });
 
-  const { data } = query;
+  const { data, dataUpdatedAt } = query;
   const status = data?.status ?? "ready";
 
   const activeFilters = (["review", "show"] as const).filter(
@@ -353,7 +353,12 @@ function ProjectPullRequests({
     const result = await query.refetch();
     const unchanged = UNCHANGED_STATUS_TEXT[status];
 
-    if (unchanged && result.data?.status === status && !result.isError) {
+    if (
+      unchanged &&
+      result.dataUpdatedAt !== dataUpdatedAt &&
+      result.data?.status === status &&
+      !result.isError
+    ) {
       toast(unchanged);
     }
   }
