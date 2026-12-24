@@ -203,9 +203,13 @@ export function useLeaveChatOnModeChange() {
   }, [mode, navigate, pathname]);
 }
 
-/** Pull requests, Automations and Customize, in the footer. */
+/**
+ * Pull requests, Automations and Customize, in the footer. Issues is a tab of
+ * the pull requests page, so it has no button of its own.
+ */
 function CodeNavButtons() {
-  const page = pageIdFromPath(useLocation().pathname);
+  const current = pageIdFromPath(useLocation().pathname);
+  const page = current === "issues" ? "pull-requests" : current;
 
   return CODE_NAV_PAGES.map((pageId) => {
     const item = findNavItem(pageId);

@@ -230,6 +230,10 @@ function toPullRequest(
   };
 }
 
+export function searchText(value: string) {
+  return value.replace(/["\\\p{Cc}]/gu, " ").trim();
+}
+
 export function requireCodeRoutes() {
   if (process.env.NAKAMA_DESKTOP !== "1") {
     throw new NakamaApiError("Not found", 404);
@@ -284,7 +288,7 @@ export function registerGithubPullRequestRoutes(app: HonoApp): void {
     const [owner, name] = repository.split("/");
     const state = PULL_REQUEST_STATES[query.state];
     const sort = PULL_REQUEST_SORTS[query.sort];
-    const text = query.search.replace(/["\\\p{Cc}]/gu, " ").trim();
+    const text = searchText(query.search);
 
     const filters = [
       PULL_REQUEST_REVIEWS[query.review],

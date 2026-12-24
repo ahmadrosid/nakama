@@ -9,10 +9,9 @@ import {
   InputGroupInput,
 } from "@nakama/ui/input-group";
 import { toast } from "@nakama/ui/toast";
-import { cn } from "@nakama/ui/utils";
 import { useQuery } from "@tanstack/react-query";
 import { Search01Icon } from "hugeicons-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Navigate } from "react-router-dom";
 import { useCodeProjects } from "@/components/CodeModeSidebar";
 import { client, formatError } from "@/lib/client";
@@ -20,8 +19,10 @@ import { useCodeModePage } from "@/lib/code-mode";
 import { PAGE_PATHS } from "@/lib/navigation";
 import { queryKeys } from "@/lib/query-keys";
 
+import { GithubPageFrame } from "@/pages/CodeGithubParts";
 import {
   type Filters,
+  PAGE_SIZE,
   Pager,
   PullRequestFilters,
   SortSelect,
@@ -35,10 +36,7 @@ import {
 } from "@/pages/CodePullRequestsList";
 import { GithubCliSetup } from "@/pages/GithubCliSetup";
 
-type Position = Pick<
-  ListCodePullRequestsParams,
-  "after" | "before" | "last" | "page"
->;
+type Position = Pick<ListCodePullRequestsParams, "after" | "before" | "page">;
 
 type Status = CodePullRequestsResponse["status"];
 
@@ -82,7 +80,6 @@ function placeholderFor(
 
   return before.state === params.state &&
     before.sort === params.sort &&
-    before.pageSize === params.pageSize &&
     before.search === params.search &&
     before.review === params.review &&
     before.show === params.show
@@ -116,7 +113,6 @@ function PullRequests() {
   const [view, setView] = useState<View>(
     () =>
       remembered?.view ?? {
-        pageSize: 25,
         sort: "updated",
         state: "open",
       }
@@ -147,7 +143,7 @@ function PullRequests() {
     );
   }
 
-  return <PageFrame>{body}</PageFrame>;
+  return <GithubPageFrame page="pull-requests">{body}</GithubPageFrame>;
 }
 
 function useSearch(initial: string, onApply: () => void) {
@@ -200,21 +196,15 @@ function isEmptyLaterPage(
 function PagerBar({
   data,
   loading,
-  onPageSizeChange,
   onPosition,
   page,
-  pageSize,
   pages,
-  total,
 }: {
   data: CodePullRequestsResponse;
   loading: boolean;
-  onPageSizeChange: (pageSize: View["pageSize"]) => void;
   onPosition: (position: Position) => void;
   page: number;
-  pageSize: View["pageSize"];
   pages: number;
-  total: number;
 }) {
   if (data.total === 0) {
     return null;
@@ -225,14 +215,9 @@ function PagerBar({
       hasNext={data.endCursor !== null}
       hasPrevious={page === 2 || data.startCursor !== null}
       loading={loading}
-      onFirst={() => onPosition(FIRST_PAGE)}
-      onLast={() =>
-        onPosition({ last: total - (pages - 1) * pageSize, page: pages })
-      }
       onNext={() =>
         onPosition({ after: data.endCursor ?? undefined, page: page + 1 })
       }
-      onPageSizeChange={onPageSizeChange}
       onPrevious={() =>
         onPosition(
           page === 2
@@ -241,7 +226,6 @@ function PagerBar({
         )
       }
       page={page}
-      pageSize={pageSize}
       pages={pages}
     />
   );
@@ -316,6 +300,7 @@ function ProjectPullRequests({
     ...view,
     ...filters,
     ...position,
+    pageSize: PAGE_SIZE,
     path: project.absolutePath,
     search: search || undefined,
   };
@@ -348,7 +333,7 @@ function ProjectPullRequests({
     data
   );
 
-  const pages = Math.max(1, Math.ceil(total / view.pageSize));
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   if (isEmptyLaterPage(data, query.isPlaceholderData, page)) {
     setPosition(FIRST_PAGE);
@@ -392,7 +377,7 @@ function ProjectPullRequests({
 
   if (status !== "ready") {
     return (
-      <PageFrame>
+      <GithubPageFrame page="pull-requests">
         {error}
         <StatusBody
           busy={query.isFetching}
@@ -400,21 +385,22 @@ function ProjectPullRequests({
           onCheckAgain={() => void checkAgain()}
           status={status}
         />
-      </PageFrame>
+      </GithubPageFrame>
     );
   }
 
   return (
-    <PageFrame
-      search={
-        <div className="flex items-center gap-2">
+    <GithubPageFrame
+      page="pull-requests"
+      toolbar={
+        <div className="flex min-w-0 items-center gap-2">
           <PullRequestFilters
             active={activeFilters}
             filters={filters}
             onChange={changeFilter}
             onClear={() => changeFilter(DEFAULT_FILTERS)}
           />
-          <InputGroup className="sm:max-w-60">
+          <InputGroup className="sm:w-60">
             <InputGroupInput
               aria-label="Search pull requests"
               maxLength={SEARCH_MAX_LENGTH}
@@ -455,15 +441,12 @@ function ProjectPullRequests({
         <PagerBar
           data={data}
           loading={query.isPlaceholderData}
-          onPageSizeChange={(pageSize) => changeView({ pageSize })}
           onPosition={setPosition}
           page={page}
-          pageSize={view.pageSize}
           pages={pages}
-          total={total}
         />
       ) : null}
-    </PageFrame>
+    </GithubPageFrame>
   );
 }
 
@@ -499,32 +482,5 @@ export function StatusBody({
       onCheckAgain={onCheckAgain}
       status={status}
     />
-  );
-}
-
-function PageFrame({
-  children,
-  search,
-}: {
-  children: ReactNode;
-  search?: ReactNode;
-}) {
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <header
-        className={cn(
-          "app-shell-header justify-between gap-4 px-4 sm:px-6",
-          !search && "hidden sm:flex"
-        )}
-      >
-        <h1 className="hidden min-w-0 truncate font-semibold text-[15px] text-foreground tracking-tight sm:block">
-          Pull requests
-        </h1>
-        {search}
-      </header>
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4 sm:px-6">
-        {children}
-      </div>
-    </div>
   );
 }

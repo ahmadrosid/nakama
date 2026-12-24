@@ -24,6 +24,7 @@ import type {
   MarketplaceInstallPreviewResponse,
   MarketplaceInstallResponse,
   MarketplaceListingKind,
+  MarketplaceListingResponse,
   MarketplaceListingsResponse,
   ModelsResponse,
   NakamaUpgradeResponse,
@@ -324,6 +325,14 @@ export class SystemClient extends CodeClient {
 
     return this.request<MarketplaceListingsResponse>(
       `/v1/marketplace/listings?${params}`
+    );
+  }
+
+  async getMarketplaceListing(
+    slug: string
+  ): Promise<MarketplaceListingResponse> {
+    return this.request<MarketplaceListingResponse>(
+      `/v1/marketplace/listings/${encodeURIComponent(slug)}`
     );
   }
 
