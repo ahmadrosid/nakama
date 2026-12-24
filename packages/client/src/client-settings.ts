@@ -69,6 +69,16 @@ export class SettingsClient extends SystemClient {
     );
   }
 
+  /** Starts the agent on the server to read its models again, and saves them. */
+  async refreshCodingAgentProvider(
+    agent: CodingAgentId
+  ): Promise<CodingAgentProviderSummary> {
+    return this.request<CodingAgentProviderSummary>(
+      `/v1/coding-agent-providers/${encodeURIComponent(agent)}/refresh`,
+      { method: "POST" }
+    );
+  }
+
   async updateCodingAgentProvider(
     agent: CodingAgentId,
     request: UpdateCodingAgentProviderRequest

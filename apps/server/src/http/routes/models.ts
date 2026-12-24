@@ -2088,6 +2088,28 @@ export function registerModelRoutes(
     }
   });
 
+  // Starts the agent to read its models again, and saves them.
+  app.post("/v1/coding-agent-providers/:agent/refresh", async (c) => {
+    requirePlatformAdminFromContext(c);
+    const parsed = z.enum(CODING_AGENT_IDS).safeParse(c.req.param("agent"));
+
+    if (!parsed.success) {
+      return errorResponse("Unknown coding agent.", 404);
+    }
+
+    try {
+      return json<CodingAgentProviderSummary>(
+        await agent.refreshCodingAgentProvider(parsed.data)
+      );
+    } catch (error) {
+      if (error instanceof NakamaApiError) {
+        return errorResponse(error.message, error.status);
+      }
+
+      throw error;
+    }
+  });
+
   app.patch("/v1/coding-agent-providers/:agent", async (c) => {
     requirePlatformAdminFromContext(c);
     const parsed = z.enum(CODING_AGENT_IDS).safeParse(c.req.param("agent"));

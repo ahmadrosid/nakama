@@ -130,6 +130,76 @@ describe("coding agent providers", () => {
   });
 });
 
+describe("coding agent refresh", () => {
+  setupTestConfigDir("nakama-coding-agent-refresh-");
+  useCodeModeTestEnv();
+
+  const model = (id: string) => ({
+    efforts: ["high", "max"].map((effort) => ({ id: effort, name: effort })),
+    id,
+    name: id,
+  });
+
+  const read = (...ids: string[]) => ({
+    currentModelId: ids[0] ?? null,
+    models: ids.map(model),
+  });
+
+  test("a refresh saves the new list and keeps the order and efforts", async () => {
+    const readModels = spyOn(acpProvider, "readAcpAgentModels");
+
+    try {
+      const { call } = await createScenario({ platformAdmin: true });
+      const url = "/v1/coding-agent-providers";
+
+      expect((await call(`${url}/claude/refresh`, "POST")).status).toBe(404);
+      expect(readModels).not.toHaveBeenCalled();
+
+      readModels.mockResolvedValue(read("a", "b", "gone"));
+      await call(url, "POST", {
+        agent: "claude",
+        enabledModelIds: ["gone", "b", "a"],
+        modelEfforts: { b: "max" },
+      });
+
+      readModels.mockResolvedValue(read("new", "a", "b"));
+      const response = await call(`${url}/claude/refresh`, "POST");
+      expect(response.status).toBe(200);
+
+      const expected = {
+        enabledModelIds: ["b", "a"],
+        modelEfforts: { a: "high", b: "max", new: "high" },
+        models: read("new", "a", "b").models,
+      };
+
+      expect(await response.json()).toMatchObject(expected);
+      expect(await (await call(url, "GET")).json()).toMatchObject({
+        providers: [expected],
+      });
+
+      // A failed read keeps the saved list.
+      readModels.mockRejectedValue(new Error("no login"));
+      expect((await call(`${url}/claude/refresh`, "POST")).status).toBe(400);
+      expect(await (await call(url, "GET")).json()).toMatchObject({
+        providers: [expected],
+      });
+
+      // Removed while the agent starts: the refresh must not add it back.
+      readModels.mockImplementation(async () => {
+        await call(`${url}/claude`, "DELETE");
+
+        return read("a");
+      });
+      expect((await call(`${url}/claude/refresh`, "POST")).status).toBe(404);
+      expect(await (await call(url, "GET")).json()).toMatchObject({
+        providers: [],
+      });
+    } finally {
+      readModels.mockRestore();
+    }
+  });
+});
+
 describe("coding agent folder cleanup", () => {
   setupTestConfigDir("nakama-coding-agent-cleanup-");
   useCodeModeTestEnv();

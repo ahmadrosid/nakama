@@ -409,6 +409,7 @@ const INSTALL_WRITES: { body?: unknown; method: string; path: string }[] = [
   },
   { method: "DELETE", path: "/v1/coding-agent-providers/claude" },
   { method: "POST", path: "/v1/coding-agent-providers/claude/models" },
+  { method: "POST", path: "/v1/coding-agent-providers/claude/refresh" },
   {
     body: { apiKey: "sk-test", type: "openai" },
     method: "POST",

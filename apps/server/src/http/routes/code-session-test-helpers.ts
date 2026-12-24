@@ -179,7 +179,10 @@ export async function createScenario({ platformAdmin = false } = {}) {
     route: string,
     method = "GET",
     body?:
-      | Record<string, string | number | boolean | Record<string, string>>
+      | Record<
+          string,
+          string | number | boolean | string[] | Record<string, string>
+        >
       | Pick<
           SendMessageRequest,
           "message" | "planQuestionnaireReply" | "approvePlanRevision"
