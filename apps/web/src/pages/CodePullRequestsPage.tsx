@@ -34,6 +34,7 @@ import {
   PullRequestList,
   StateTabs,
 } from "@/pages/CodePullRequestsList";
+import { slowFields, useLightFirst } from "@/pages/code-pull-request.shared";
 import { GithubCliSetup } from "@/pages/GithubCliSetup";
 
 type Position = Pick<ListCodePullRequestsParams, "after" | "before" | "page">;
@@ -231,28 +232,6 @@ function PagerBar({
   );
 }
 
-/** True while a placeholder shows counts for other filters or search text. */
-function useCountsStale(
-  current: Filters & { search: string },
-  placeholder: boolean,
-  data: CodePullRequestsResponse | undefined
-) {
-  const settled = useRef(current);
-
-  useEffect(() => {
-    if (data && !placeholder) {
-      settled.current = current;
-    }
-  });
-
-  return (
-    placeholder &&
-    (settled.current.review !== current.review ||
-      settled.current.show !== current.show ||
-      settled.current.search !== current.search)
-  );
-}
-
 function useSavedList(path: string) {
   const [saved] = useState(() =>
     remembered?.path === path ? remembered : undefined
@@ -316,7 +295,12 @@ function ProjectPullRequests({
     staleTime: 30_000,
   });
 
-  const { data } = query;
+  const { data, isLight, isPlaceholderData } = useLightFirst(
+    query,
+    queryKeys.codePullRequests(params),
+    (signal) => client.listCodePullRequests({ ...params, light: 1 }, signal)
+  );
+
   const status = data?.status ?? "ready";
 
   const activeFilters = (["review", "show"] as const).filter(
@@ -327,15 +311,9 @@ function ProjectPullRequests({
 
   const total = data ? cappedTotal(data.total, capped) : 0;
 
-  const countsStale = useCountsStale(
-    { ...filters, search },
-    query.isPlaceholderData,
-    data
-  );
-
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
-  if (isEmptyLaterPage(data, query.isPlaceholderData, page)) {
+  if (isEmptyLaterPage(data, isPlaceholderData, page)) {
     setPosition(FIRST_PAGE);
   }
 
@@ -417,7 +395,6 @@ function ProjectPullRequests({
     >
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <StateTabs
-          counts={data && !countsStale ? data.counts : null}
           onChange={(state) => changeView({ state })}
           state={view.state}
         />
@@ -430,9 +407,10 @@ function ProjectPullRequests({
       {data ? (
         <PullRequestList
           awaitingFilter={filters.review === "awaiting"}
-          loading={query.isPlaceholderData}
+          loading={isPlaceholderData}
           pullRequests={data.pullRequests}
           searching={search !== "" || activeFilters > 0}
+          slow={isLight ? slowFields(query.isError) : "ready"}
           state={view.state}
         />
       ) : null}
@@ -440,7 +418,7 @@ function ProjectPullRequests({
       {data ? (
         <PagerBar
           data={data}
-          loading={query.isPlaceholderData}
+          loading={isPlaceholderData}
           onPosition={setPosition}
           page={page}
           pages={pages}

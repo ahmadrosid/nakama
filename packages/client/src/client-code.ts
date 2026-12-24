@@ -50,8 +50,9 @@ export class CodeClient extends NakamaClientCore {
     return this.request<CodingAgentUsageResponse>("/v1/code/usage");
   }
 
+  /** `light` leaves the slow columns empty: checks, review and changes. */
   async listCodePullRequests(
-    params: ListCodePullRequestsParams,
+    params: ListCodePullRequestsParams & { light?: 1 },
     signal?: AbortSignal
   ): Promise<CodePullRequestsResponse> {
     const query = new URLSearchParams();
@@ -68,13 +69,21 @@ export class CodeClient extends NakamaClientCore {
     );
   }
 
+  /** `light` leaves checks, reviews, linked issues, merge state and `can` empty. */
   async getCodePullRequest(
     path: string,
     number: number,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    { light = false } = {}
   ): Promise<CodePullRequestDetailResponse> {
+    const query = new URLSearchParams({ path });
+
+    if (light) {
+      query.set("light", "1");
+    }
+
     return this.request<CodePullRequestDetailResponse>(
-      `/v1/code/github/pull-requests/${number}?${new URLSearchParams({ path })}`,
+      `/v1/code/github/pull-requests/${number}?${query}`,
       { signal }
     );
   }
@@ -176,8 +185,9 @@ export class CodeClient extends NakamaClientCore {
     );
   }
 
+  /** `light` leaves labels, comments and linked pull requests empty. */
   async listCodeIssues(
-    params: ListCodeIssuesParams,
+    params: ListCodeIssuesParams & { light?: 1 },
     signal?: AbortSignal
   ): Promise<CodeIssuesResponse> {
     const query = new URLSearchParams();

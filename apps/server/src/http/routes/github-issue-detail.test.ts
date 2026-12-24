@@ -365,6 +365,18 @@ describe.skipIf(process.platform === "win32")("issue timeline route", () => {
     });
   });
 
+  test("reads a small first page and bigger later pages", async () => {
+    fakeGhReply(timelineReply("C40"));
+
+    await readTimeline();
+    const first = Number(ghArgument("first"));
+
+    await readTimeline("C10");
+
+    expect(ghArgument("after")).toBe("C10");
+    expect(Number(ghArgument("first"))).toBeGreaterThan(first);
+  });
+
   test("still reads the timeline when GitHub hides a linked item", async () => {
     const { data } = timelineReply(null);
     const { nodes, pageInfo } = data.repository.issue.timelineItems;
