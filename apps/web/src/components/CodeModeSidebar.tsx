@@ -43,12 +43,7 @@ const MODES = [
   { icon: SourceCodeIcon, label: "Code mode", mode: "code" },
 ] as const;
 
-const CODE_NAV_PAGES: PageId[] = [
-  "pull-requests",
-  "issues",
-  "automations",
-  "customize",
-];
+const CODE_NAV_PAGES: PageId[] = ["pull-requests", "automations", "customize"];
 
 /** The saved projects, and the picked one or else the first. */
 export function useCodeProjects() {
@@ -208,9 +203,13 @@ export function useLeaveChatOnModeChange() {
   }, [mode, navigate, pathname]);
 }
 
-/** Pull requests, Automations and Customize, in the footer. */
+/**
+ * Pull requests, Automations and Customize, in the footer. Issues is a tab of
+ * the pull requests page, so it has no button of its own.
+ */
 function CodeNavButtons() {
-  const page = pageIdFromPath(useLocation().pathname);
+  const current = pageIdFromPath(useLocation().pathname);
+  const page = current === "issues" ? "pull-requests" : current;
 
   return CODE_NAV_PAGES.map((pageId) => {
     const item = findNavItem(pageId);

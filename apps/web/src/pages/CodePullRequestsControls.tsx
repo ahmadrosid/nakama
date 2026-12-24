@@ -25,19 +25,14 @@ import {
 } from "@nakama/ui/select";
 import {
   ArrowLeft01Icon,
-  ArrowLeftDoubleIcon,
   ArrowRight01Icon,
-  ArrowRightDoubleIcon,
   Search01Icon,
   SlidersHorizontalIcon,
   Tick02Icon,
 } from "hugeicons-react";
 import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
 
-export type View = Pick<
-  ListCodePullRequestsParams,
-  "pageSize" | "sort" | "state"
->;
+export type View = Pick<ListCodePullRequestsParams, "sort" | "state">;
 
 export type Filters = Required<
   Pick<ListCodePullRequestsParams, "review" | "show">
@@ -47,7 +42,7 @@ const REVIEW_FILTERS = [
   { label: "Any", value: "any" },
   { label: "Approved", value: "approved" },
   { label: "Changes requested", value: "changes-requested" },
-  { label: "Awaiting review", value: "awaiting" },
+  { label: "Pending", value: "awaiting" },
 ] as const;
 
 const SHOW_FILTERS = [
@@ -62,7 +57,7 @@ const SORTS = [
   { label: "Oldest", sort: "oldest" },
 ] as const;
 
-const PAGE_SIZES = [10, 25, 50] as const;
+export const PAGE_SIZE = 25;
 
 export function PullRequestFilters({
   active,
@@ -266,104 +261,46 @@ export function Pager({
   hasNext,
   hasPrevious,
   loading,
-  noun = "pull requests",
-  onFirst,
-  onLast,
   onNext,
-  onPageSizeChange,
   onPrevious,
   page,
   pages,
-  pageSize,
 }: {
   hasNext: boolean;
   hasPrevious: boolean;
   loading: boolean;
-  noun?: string;
-  onFirst: () => void;
-  onLast: () => void;
   onNext: () => void;
-  onPageSizeChange: (pageSize: View["pageSize"]) => void;
   onPrevious: () => void;
   page: number;
   pages: number;
-  pageSize: View["pageSize"];
 }) {
-  const atStart = loading || page <= 1;
-  const atEnd = loading || page >= pages;
-
   return (
-    <div className="mt-3 flex shrink-0 items-center justify-between gap-2">
-      <Select
-        onValueChange={(value) => {
-          const next = PAGE_SIZES.find((size) => String(size) === value);
-
-          if (next) {
-            onPageSizeChange(next);
-          }
-        }}
-        value={String(pageSize)}
+    <div className="mt-3 flex shrink-0 items-center justify-end gap-1">
+      <Button
+        aria-label="Previous page"
+        disabled={loading || page <= 1 || !hasPrevious}
+        onClick={onPrevious}
+        size="icon-sm"
+        title="Previous page"
+        type="button"
+        variant="ghost"
       >
-        <SelectTrigger aria-label={`${noun} per page`} className="w-18">
-          <SelectValue>{String(pageSize)}</SelectValue>
-        </SelectTrigger>
-        <SelectContent>
-          {PAGE_SIZES.map((size) => (
-            <SelectItem key={size} value={String(size)}>
-              {size}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      <div className="flex items-center gap-2">
-        <Button
-          aria-label="First page"
-          disabled={atStart}
-          onClick={onFirst}
-          size="icon-sm"
-          title="First page"
-          type="button"
-          variant="outline"
-        >
-          <ArrowLeftDoubleIcon aria-hidden className="size-4" />
-        </Button>
-        <Button
-          aria-label="Previous page"
-          disabled={atStart || !hasPrevious}
-          onClick={onPrevious}
-          size="icon-sm"
-          title="Previous page"
-          type="button"
-          variant="outline"
-        >
-          <ArrowLeft01Icon aria-hidden className="size-4" />
-        </Button>
-        <span className="text-muted-foreground text-13 tabular-nums">
-          Page {page} of {pages}
-        </span>
-        <Button
-          aria-label="Next page"
-          disabled={atEnd || !hasNext}
-          onClick={onNext}
-          size="icon-sm"
-          title="Next page"
-          type="button"
-          variant="outline"
-        >
-          <ArrowRight01Icon aria-hidden className="size-4" />
-        </Button>
-        <Button
-          aria-label="Last page"
-          disabled={atEnd}
-          onClick={onLast}
-          size="icon-sm"
-          title="Last page"
-          type="button"
-          variant="outline"
-        >
-          <ArrowRightDoubleIcon aria-hidden className="size-4" />
-        </Button>
-      </div>
+        <ArrowLeft01Icon aria-hidden className="size-4" />
+      </Button>
+      <span className="px-1.5 text-13 text-muted-foreground tabular-nums">
+        {page} of {pages}
+      </span>
+      <Button
+        aria-label="Next page"
+        disabled={loading || page >= pages || !hasNext}
+        onClick={onNext}
+        size="icon-sm"
+        title="Next page"
+        type="button"
+        variant="ghost"
+      >
+        <ArrowRight01Icon aria-hidden className="size-4" />
+      </Button>
     </div>
   );
 }
