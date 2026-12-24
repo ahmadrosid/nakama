@@ -18,13 +18,13 @@ import {
 } from "@/context/auth-context-shared";
 import { ThemeProvider } from "@/context/theme-context";
 import { client } from "@/lib/client";
-import { takeCodeTask } from "@/lib/code-mode";
+import { selectCodeProject, takeCodeTask } from "@/lib/code-mode";
 import { CodeIssueDetailPage } from "./CodeIssueDetailPage";
 import { CodeIssuesPage } from "./CodeIssuesPage";
 import { CodePullRequestDetailPage } from "./CodePullRequestDetailPage";
 import { CodePullRequestsPage } from "./CodePullRequestsPage";
 
-// SAFETY: the model picker reads only activeOrg and user from the auth context.
+// SAFETY: the model picker reads only these from the auth context.
 const auth = {
   activeOrg: { role: "member" },
   user: { isPlatformAdmin: false },
@@ -233,6 +233,12 @@ async function renderPage() {
     spyOn(client, "listCodeProjects").mockResolvedValue({
       projects: [
         { absolutePath: "/repo", branch: "main", name: "app", path: "/repo" },
+        {
+          absolutePath: "/home/ana/personal/app",
+          branch: "main",
+          name: "app",
+          path: "~/personal/app",
+        },
       ],
     }),
     spyOn(client, "listProfiles").mockResolvedValue({ profiles: [] }),
@@ -302,7 +308,7 @@ async function renderPage() {
         <QueryClientProvider client={queryClient}>
           <AppContext.Provider
             value={
-              /* SAFETY: The composer reads only models from the app context. */
+              /* SAFETY: the composer reads only models. */
               { models: null } as never
             }
           >
@@ -375,6 +381,47 @@ test("the pager moves through pages of 25 and back", async () => {
     container.querySelector<HTMLButtonElement>('[aria-label="Previous page"]')
       ?.disabled
   ).toBe(true);
+});
+
+test("the project picker tells projects with the same name apart by path", async () => {
+  cleanups.push(() => selectCodeProject("/repo"));
+
+  const { container, requests } = await renderPage();
+
+  const trigger = () =>
+    container.querySelector<HTMLButtonElement>("button[title][id]");
+
+  expect(trigger()?.title).toBe("/repo");
+
+  await act(async () => trigger()?.click());
+
+  const search = await waitFor(() =>
+    document.querySelector<HTMLInputElement>("[data-slot=command-input]")
+  );
+
+  const items = () => [
+    ...document.querySelectorAll<HTMLElement>("[data-slot=command-item]"),
+  ];
+
+  expect(items().map(({ title }) => title)).toEqual([
+    "/repo",
+    "~/personal/app",
+  ]);
+
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      Object.getPrototypeOf(search),
+      "value"
+    )?.set?.call(search, "personal");
+    search.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+
+  expect(items().map(({ title }) => title)).toEqual(["~/personal/app"]);
+
+  await act(async () => items()[0]?.click());
+  await waitFor(() => trigger()?.title === "~/personal/app");
+
+  expect(requests.at(-1)?.path).toBe("/home/ana/personal/app");
 });
 
 test("each checks icon has its own name for a screen reader", async () => {
@@ -611,7 +658,7 @@ test("the pull request text shows first, with no checks, merge state or actions"
   expect(container.querySelector("textarea")).not.toBeNull();
 });
 
-test("a task sent from a pull request starts a session in its project, with the pull request named", async () => {
+test("a task sent from a pull request starts a session that names it", async () => {
   const { container } = await renderPage();
 
   spyOn(client, "getCodePullRequest").mockResolvedValue({
@@ -627,23 +674,15 @@ test("a task sent from a pull request starts a session in its project, with the 
   cleanups.push(() => create.mockRestore());
   await openRow(container, "Change 1");
 
-  const task = await waitFor(() =>
-    container.querySelector<HTMLTextAreaElement>("textarea[aria-label=Task]")
+  // A prompt chip fills the task box.
+  const chip = await waitFor(() =>
+    [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Find risky files"
+    )
   );
 
-  await act(async () => {
-    const setValue = Object.getOwnPropertyDescriptor(
-      Object.getPrototypeOf(task),
-      "value"
-    )?.set;
-
-    setValue?.call(task, "Find risky files");
-    const view = task.ownerDocument.defaultView;
-
-    if (view) {
-      task.dispatchEvent(new view.Event("input", { bubbles: true }));
-    }
-  });
+  await act(async () => chip.click());
+  expect(create).not.toHaveBeenCalled();
 
   await act(async () =>
     container
@@ -654,11 +693,7 @@ test("a task sent from a pull request starts a session in its project, with the 
   await waitFor(() => container.querySelector('[data-testid="chat"]'));
 
   expect(create.mock.calls[0]?.[0]).toBe("/repo");
-
-  const queued = takeCodeTask("s1");
-
-  expect(queued).toStartWith("Find risky files");
-  expect(queued).toContain(PULL_REQUEST.url);
+  expect(takeCodeTask("s1")).toContain(PULL_REQUEST.url);
 });
 
 test("the issue text shows before its timeline", async () => {
