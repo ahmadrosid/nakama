@@ -14,10 +14,13 @@ import {
 } from "@nakama/ui/table";
 import { cn } from "@nakama/ui/utils";
 import {
+  Cancel01Icon,
   GitMergeIcon,
   GitPullRequestClosedIcon,
   GitPullRequestIcon,
   LinkSquare02Icon,
+  Loading03Icon,
+  Tick02Icon,
 } from "hugeicons-react";
 import { Link } from "react-router-dom";
 import { PAGE_PATHS } from "@/lib/navigation";
@@ -48,26 +51,30 @@ const TABS = [
 
 const CHECKS = {
   failing: {
-    className: "bg-destructive/10 text-destructive",
+    className: "text-destructive",
+    icon: Cancel01Icon,
     label: "Failing",
   },
   passing: {
-    className: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
+    className: "text-emerald-600 dark:text-emerald-400",
+    icon: Tick02Icon,
     label: "Passing",
   },
   pending: {
-    className: "bg-muted text-muted-foreground",
+    className: "text-muted-foreground",
+    icon: Loading03Icon,
     label: "Pending",
   },
   running: {
-    className: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
+    className: "text-amber-600 dark:text-amber-400",
+    icon: Loading03Icon,
     label: "Running",
   },
 } as const;
 
 const REVIEWS = {
   approved: "Approved",
-  awaiting: "Awaiting review",
+  awaiting: "Pending",
   "changes-requested": "Changes requested",
 } as const;
 
@@ -106,10 +113,10 @@ export function Loading() {
                 </div>
               </TableCell>
               <TableCell className="py-2 pl-0">
-                <div className="skeleton-shimmer h-5 w-16 rounded-full" />
+                <div className="skeleton-shimmer size-4 rounded-full" />
               </TableCell>
               <TableCell className="py-2 pl-0">
-                <div className="skeleton-shimmer h-4 w-24 rounded" />
+                <div className="skeleton-shimmer h-4 w-14 rounded" />
               </TableCell>
               <TableCell className="py-2 pl-0">
                 <div className="skeleton-shimmer h-4 w-20 rounded" />
@@ -231,21 +238,17 @@ function reviewLabel(
     : REVIEWS[pullRequest.review];
 }
 
-function ChecksBadge({ checks }: { checks: CodePullRequest["checks"] }) {
+function ChecksIcon({ checks }: { checks: CodePullRequest["checks"] }) {
   if (!checks) {
     return "—";
   }
 
-  const { className, label } = CHECKS[checks];
+  const { className, icon: Icon, label } = CHECKS[checks];
 
   return (
-    <span
-      className={cn(
-        "inline-flex items-center rounded-full px-2 py-0.5 font-medium text-xs",
-        className
-      )}
-    >
-      {label}
+    <span className="relative z-10 inline-flex align-middle" title={label}>
+      <Icon aria-hidden className={cn("size-4", className)} strokeWidth={2} />
+      <span className="sr-only">{label}</span>
     </span>
   );
 }
@@ -343,7 +346,7 @@ function PullRequestRow({
         </div>
       </TableCell>
       <TableCell className="py-2 pl-0">
-        <ChecksBadge checks={pullRequest.checks} />
+        <ChecksIcon checks={pullRequest.checks} />
       </TableCell>
       <TableCell className="py-2 pl-0">
         {reviewLabel(pullRequest, state, awaitingFilter, draft)}
