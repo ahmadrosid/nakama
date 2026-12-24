@@ -15,6 +15,7 @@ import {
   Cancel01Icon,
   DragDropVerticalIcon,
   MinusSignCircleIcon,
+  ReloadIcon,
   Search01Icon,
   Tick02Icon,
 } from "hugeicons-react";
@@ -62,18 +63,24 @@ function modelSource(model: CodingAgentModel): string | null {
 /**
  * The models that are on, as rows to sort, each with its effort, and the
  * others as chips that add one. Drag a row, or press Up or Down on its handle.
+ * With `onRefresh`, Refresh stays below the rows when every model is on.
  */
 export function CodingAgentModelPicker({
   agentLabel,
   disabled,
   models,
   onChange,
+  onRefresh,
+  refreshing = false,
   value,
 }: {
   agentLabel: string;
   disabled: boolean;
   models: CodingAgentModel[];
   onChange: (value: CodingAgentModelChoice) => void;
+  /** Reads the agent's models again. Without it there is no Refresh. */
+  onRefresh?: () => void;
+  refreshing?: boolean;
   value: CodingAgentModelChoice;
 }) {
   const [dragged, setDragged] = useState<string | null>(null);
@@ -97,6 +104,21 @@ export function CodingAgentModelPicker({
     <ModelLogo model={{ id: "", provider: "acp", providerLabel: agentLabel }} />
   );
 
+  const refresh = onRefresh ? (
+    <button
+      className="-mr-2 flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-[13px] text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:bg-muted disabled:pointer-events-none disabled:opacity-50"
+      disabled={disabled}
+      onClick={onRefresh}
+      type="button"
+    >
+      <ReloadIcon
+        aria-hidden
+        className={cn("size-3.5", refreshing && "animate-spin")}
+      />
+      Refresh
+    </button>
+  ) : null;
+
   return (
     <div className="flex flex-col rounded-lg border border-border">
       <ul aria-label="Models on" className="flex flex-col px-3">
@@ -109,7 +131,7 @@ export function CodingAgentModelPicker({
               className={cn(
                 "flex h-11 items-center gap-3 border-border border-b",
                 dragged === model.id && "opacity-50",
-                off.length === 0 && "last:border-b-0"
+                off.length === 0 && !refresh && "last:border-b-0"
               )}
               draggable={!disabled}
               key={model.id}
@@ -196,11 +218,15 @@ export function CodingAgentModelPicker({
       </ul>
       {off.length > 0 ? (
         <AddModelChips
+          action={refresh}
           disabled={disabled}
           logo={logo}
           models={off}
           onAdd={(id) => setEnabled([...value.enabledModelIds, id])}
         />
+      ) : null}
+      {off.length === 0 && refresh ? (
+        <div className="flex justify-end p-3">{refresh}</div>
       ) : null}
     </div>
   );
@@ -212,11 +238,14 @@ export function CodingAgentModelPicker({
  * rows, a search field filters them by name, provider or id.
  */
 function AddModelChips({
+  action,
   disabled,
   logo,
   models,
   onAdd,
 }: {
+  /** A control at the end of the heading row, such as Refresh. */
+  action: ReactNode;
   disabled: boolean;
   logo: ReactNode;
   models: CodingAgentModel[];
@@ -269,12 +298,15 @@ function AddModelChips({
   return (
     <div className="flex flex-col gap-2.5 p-3">
       <div className="flex items-center justify-between gap-3">
-        <p className="text-[13px] text-muted-foreground">Add to your picker</p>
-        {terms.length > 0 ? (
-          <p className="text-[13px] text-muted-foreground tabular-nums">
-            {matches.length} of {models.length}
-          </p>
-        ) : null}
+        <p className="text-[13px] text-muted-foreground">Add models</p>
+        <div className="flex items-center gap-3">
+          {terms.length > 0 ? (
+            <p className="text-[13px] text-muted-foreground tabular-nums">
+              {matches.length} of {models.length}
+            </p>
+          ) : null}
+          {action}
+        </div>
       </div>
       {searchable ? (
         <div className="flex h-9 items-center gap-2 rounded-md border border-border bg-background px-2.5 focus-within:border-foreground">

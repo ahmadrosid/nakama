@@ -152,7 +152,7 @@ test("Refresh models shows new models and keeps unsaved changes", async () => {
     await click(
       (button) => button.getAttribute("aria-label") === "Add Opus 4.8"
     );
-    await click((button) => button.textContent === "Refresh models");
+    await click((button) => button.textContent === "Refresh");
     expect(refresh).toHaveBeenCalledWith("claude");
 
     // The providers query brings the saved list.
@@ -171,6 +171,35 @@ test("Refresh models shows new models and keeps unsaved changes", async () => {
     update.mockRestore();
     container.remove();
   }
+});
+
+test("Refresh stays when every model is on", async () => {
+  let refreshes = 0;
+
+  await act(async () =>
+    root.render(
+      <CodingAgentModelPicker
+        agentLabel="Claude Code"
+        disabled={false}
+        models={provider.models}
+        onChange={() => undefined}
+        onRefresh={() => {
+          refreshes += 1;
+        }}
+        value={{ enabledModelIds: ["opus-5", "opus-4-8"], modelEfforts: {} }}
+      />
+    )
+  );
+
+  expect(container.querySelector('button[aria-label^="Add "]')).toBeNull();
+
+  await act(async () =>
+    [...container.querySelectorAll("button")]
+      .find((button) => button.textContent === "Refresh")
+      ?.click()
+  );
+
+  expect(refreshes).toBe(1);
 });
 
 test("more chips than two rows hide behind Show more and a search", async () => {

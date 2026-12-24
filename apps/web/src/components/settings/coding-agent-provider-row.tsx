@@ -8,11 +8,9 @@ import {
 } from "@nakama/ui/dropdown-menu";
 import { TableCell, TableRow } from "@nakama/ui/table";
 import { toast } from "@nakama/ui/toast";
-import { cn } from "@nakama/ui/utils";
 import {
   Delete02Icon,
   MoreHorizontalIcon,
-  RefreshIcon,
   Settings02Icon,
 } from "hugeicons-react";
 import { useState } from "react";
@@ -110,23 +108,6 @@ export function CodingAgentProviderRow({
       busy={dialogBusy}
       dialogError={dialogError}
       dirty={dirty}
-      footerAction={
-        <Button
-          disabled={dialogBusy}
-          onClick={refreshModels}
-          type="button"
-          variant="outline"
-        >
-          <RefreshIcon
-            aria-hidden
-            className={cn(
-              "size-4",
-              refreshMutation.isPending && "animate-spin"
-            )}
-          />
-          Refresh models
-        </Button>
-      }
       onOpenChange={setManageOpen}
       onSave={() => {
         setDialogError(null);
@@ -143,13 +124,15 @@ export function CodingAgentProviderRow({
       }}
       open={manageOpen}
       saveSummary={`${draft.enabledModelIds.length} of ${provider.models.length} models on`}
-      title={`${provider.label} models`}
+      title={provider.label}
     >
       <CodingAgentModelPicker
         agentLabel={provider.label}
         disabled={dialogBusy}
         models={provider.models}
         onChange={setDraft}
+        onRefresh={refreshModels}
+        refreshing={refreshMutation.isPending}
         value={draft}
       />
     </ProviderManageModelsDialog>
