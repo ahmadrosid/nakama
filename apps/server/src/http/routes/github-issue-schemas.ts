@@ -1,4 +1,5 @@
 import { z } from "@hono/zod-openapi";
+import { NO_ASSIGNEE } from "@nakama/core";
 import {
   BODY_MAX_CHARS,
   CURSOR_MAX_CHARS,
@@ -101,6 +102,7 @@ export const listQuerySchema = z
       .max(CURSOR_MAX_CHARS)
       .regex(/^[A-Za-z0-9+/=_-]*$/)
       .default(""),
+    assignee: z.union([z.enum(["", NO_ASSIGNEE]), loginSchema]).default(""),
     before: z
       .string()
       .max(CURSOR_MAX_CHARS)

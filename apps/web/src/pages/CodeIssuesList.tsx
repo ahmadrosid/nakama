@@ -19,7 +19,6 @@ import {
   RecordIcon,
 } from "hugeicons-react";
 import { Link } from "react-router-dom";
-import { formatSessionRelativeTime } from "@/lib/chat-history";
 import { PAGE_PATHS } from "@/lib/navigation";
 import { Avatar, PullRequestPill } from "@/pages/CodeGithubParts";
 import type { IssueView } from "@/pages/CodeIssuesPage";
@@ -30,8 +29,9 @@ import {
   useToggles,
 } from "@/pages/CodePullRequestSidePanel";
 import { Message } from "@/pages/CodePullRequestsList";
+import { updatedLabel } from "@/pages/code-pull-request.shared";
 
-const LABELS_SHOWN = 3;
+const LABELS_SHOWN = 2;
 
 const ASSIGNEES_SHOWN = 3;
 
@@ -58,14 +58,13 @@ export function LabelChip({ color, name }: { color: string; name: string }) {
 
 function ColumnHeaders() {
   return (
-    <TableHeader className="text-xs uppercase tracking-wide">
+    <TableHeader className="text-2xs uppercase tracking-wide">
       <TableRow>
-        <TableHead className="w-20 font-medium">#</TableHead>
-        <TableHead className="font-medium">Issue</TableHead>
-        <TableHead className="w-28 font-medium">Assignees</TableHead>
-        <TableHead className="w-28 font-medium">Comments</TableHead>
-        <TableHead className="w-32 font-medium">Updated</TableHead>
-        <TableHead className="w-48 pr-4 pl-0">
+        <TableHead className="py-2 font-medium">Issue</TableHead>
+        <TableHead className="w-28 py-2 pl-0 font-medium">Assignees</TableHead>
+        <TableHead className="w-24 py-2 pl-0 font-medium">Comments</TableHead>
+        <TableHead className="w-22 py-2 pl-0 font-medium">Updated</TableHead>
+        <TableHead className="w-19 py-2 pl-0">
           <span className="sr-only">Actions</span>
         </TableHead>
       </TableRow>
@@ -77,34 +76,28 @@ export function ListLoading() {
   return (
     <div className="shrink-0" role="status">
       <span className="sr-only">Loading issues…</span>
-      <Table aria-hidden className="min-w-250 table-fixed">
+      <Table aria-hidden className="min-w-200 table-fixed">
         <ColumnHeaders />
         <TableBody>
           {SKELETON_ROWS.map((row) => (
             <TableRow key={row}>
-              <TableCell className="align-top">
-                <div className="skeleton-shimmer h-4 w-8 rounded" />
-              </TableCell>
-              <TableCell className="align-top">
-                <div className="flex gap-3">
-                  <div className="skeleton-shimmer mt-0.5 size-4 shrink-0 rounded" />
-                  <div className="min-w-0 flex-1 space-y-2">
-                    <div className="skeleton-shimmer h-4 w-2/3 rounded" />
-                    <div className="skeleton-shimmer h-3 w-1/2 rounded" />
-                  </div>
+              <TableCell className="py-2">
+                <div className="flex items-center gap-2">
+                  <div className="skeleton-shimmer size-4 shrink-0 rounded" />
+                  <div className="skeleton-shimmer h-4 w-2/3 rounded" />
                 </div>
               </TableCell>
-              <TableCell className="align-top">
+              <TableCell className="py-2 pl-0">
                 <div className="skeleton-shimmer size-6 rounded-full" />
               </TableCell>
-              <TableCell className="align-top">
+              <TableCell className="py-2 pl-0">
                 <div className="skeleton-shimmer h-4 w-6 rounded" />
               </TableCell>
-              <TableCell className="align-top">
-                <div className="skeleton-shimmer h-4 w-16 rounded" />
+              <TableCell className="py-2 pl-0">
+                <div className="skeleton-shimmer h-4 w-14 rounded" />
               </TableCell>
-              <TableCell className="pr-4 pl-0 align-top">
-                <div className="skeleton-shimmer ml-auto h-7 w-40 rounded-lg" />
+              <TableCell className="py-2 pl-0">
+                <div className="skeleton-shimmer ml-auto h-7 w-15 rounded-lg" />
               </TableCell>
             </TableRow>
           ))}
@@ -146,7 +139,7 @@ export function IssueList({
       aria-busy={loading}
       className={cn("shrink-0 transition-opacity", loading && "opacity-50")}
     >
-      <Table className="min-w-250 table-fixed">
+      <Table className="min-w-200 table-fixed">
         <ColumnHeaders />
         <TableBody>
           {issues.map((issue) => (
@@ -180,58 +173,63 @@ function IssueRow({
 }) {
   const Icon = issue.state === "open" ? RecordIcon : CheckmarkCircle02Icon;
   const hidden = Math.max(0, issue.labelCount - LABELS_SHOWN);
-  const hiddenPulls = issue.linkedPullRequests - issue.pullRequests.length;
+  const pullRequests = issue.pullRequests.slice(0, 1);
+  const hiddenPulls = issue.linkedPullRequests - pullRequests.length;
 
   return (
     <TableRow className="relative">
-      <TableCell className="align-top text-muted-foreground tabular-nums">
-        #{issue.number}
-      </TableCell>
-      <TableCell className="align-top">
-        <div className="flex gap-3">
+      <TableCell className="py-2">
+        <div className="flex items-center gap-2">
           <Icon
             aria-hidden
             className={cn(
-              "mt-0.5 size-4 shrink-0",
+              "size-4 shrink-0",
               issue.state === "closed"
                 ? "text-muted-foreground"
-                : "text-primary"
+                : "text-emerald-600 dark:text-emerald-400"
             )}
             strokeWidth={1.75}
           />
-          <div className="min-w-0">
-            <Link
-              className="block truncate font-medium text-foreground outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
-              title={issue.title}
-              to={`${PAGE_PATHS.issues}/${issue.number}`}
-            >
-              {issue.title}
-            </Link>
-            <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-1.5 text-muted-foreground text-xs">
-              <span className="truncate">{issue.author}</span>
-              {issue.pullRequests.map((pullRequest) => (
+          <Link
+            className="block min-w-32 shrink-[999] truncate font-medium text-foreground outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
+            title={issue.title}
+            to={`${PAGE_PATHS.issues}/${issue.number}`}
+          >
+            {issue.title}
+          </Link>
+          <div className="ml-auto flex min-w-0 items-center gap-1.5 text-muted-foreground text-xs">
+            {issue.labels.slice(0, LABELS_SHOWN).map(({ color, name }) => (
+              <span
+                className="inline-flex min-w-0 max-w-28"
+                key={name}
+                title={name}
+              >
+                <LabelChip color={color} name={name} />
+              </span>
+            ))}
+            {hidden > 0 ? (
+              <span className="rounded-full border px-1.5 py-0.5 tabular-nums">
+                +{hidden}
+              </span>
+            ) : null}
+            {pullRequests.map((pullRequest) => (
+              <span
+                className="inline-flex min-w-0 max-w-40"
+                key={`${pullRequest.repository}#${pullRequest.number}`}
+              >
                 <PullRequestPill
-                  key={`${pullRequest.repository}#${pullRequest.number}`}
                   pullRequest={pullRequest}
                   repository={repository}
                 />
-              ))}
-              {hiddenPulls > 0 ? (
-                <span className="tabular-nums">+{hiddenPulls}</span>
-              ) : null}
-              {issue.labels.slice(0, LABELS_SHOWN).map(({ color, name }) => (
-                <LabelChip color={color} key={name} name={name} />
-              ))}
-              {hidden > 0 ? (
-                <span className="rounded-full border px-1.5 py-0.5 tabular-nums">
-                  +{hidden}
-                </span>
-              ) : null}
-            </div>
+              </span>
+            ))}
+            {hiddenPulls > 0 ? (
+              <span className="tabular-nums">+{hiddenPulls}</span>
+            ) : null}
           </div>
         </div>
       </TableCell>
-      <TableCell className="align-top">
+      <TableCell className="py-2 pl-0">
         <IssueAssignees
           canTriage={canTriage}
           issue={issue}
@@ -239,21 +237,21 @@ function IssueRow({
           path={path}
         />
       </TableCell>
-      <TableCell className="align-top text-muted-foreground tabular-nums">
+      <TableCell className="py-2 pl-0 text-muted-foreground tabular-nums">
         <span className="inline-flex items-center gap-1">
           <Comment01Icon aria-hidden className="size-3.5" />
           {issue.comments}
         </span>
       </TableCell>
       <TableCell
-        className="align-top text-muted-foreground tabular-nums"
+        className="py-2 pl-0 text-muted-foreground tabular-nums"
         title={new Date(issue.updatedAt).toLocaleString()}
       >
-        {formatSessionRelativeTime(issue.updatedAt)}
+        {updatedLabel(issue.updatedAt)}
       </TableCell>
-      <TableCell className="pr-4 pl-0 align-top">
+      <TableCell className="py-2 pl-0">
         <div className="relative z-10 ml-auto flex w-fit items-center gap-1">
-          <StartSessionButton />
+          <StartSessionButton compact />
           <a
             aria-label="Open on GitHub"
             className={buttonVariants({ size: "icon-sm", variant: "ghost" })}
@@ -319,7 +317,7 @@ function IssueAssignees({
         render={
           <Button
             aria-label={`Edit assignees of #${issue.number}`}
-            className="relative z-10 -ml-1.5 border-border border-dashed px-1.5"
+            className="relative z-10 border-border border-dashed px-1.5"
             size="sm"
             type="button"
             variant="ghost"

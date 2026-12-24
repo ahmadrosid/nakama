@@ -188,6 +188,40 @@ describe.skipIf(process.platform === "win32")("issues list route", () => {
     expect(ghArgument("search")).toContain("assignee:@me");
   });
 
+  test("finds the issues of one person and keeps the label filter", async () => {
+    fakeGhReply(SEARCH_REPLY);
+
+    const response = await listIssues({ assignee: "dana-w", label: "bug" });
+
+    expect(response.status).toBe(200);
+    expect(ghArgument("find")).toBe("true");
+
+    for (const query of ["search", "open", "closed"]) {
+      expect(ghArgument(query)).toContain("assignee:dana-w");
+      expect(ghArgument(query)).toContain('label:"bug"');
+    }
+  });
+
+  test("finds the issues nobody is assigned to", async () => {
+    fakeGhReply(SEARCH_REPLY);
+
+    const response = await listIssues({ assignee: "@none" });
+
+    expect(response.status).toBe(200);
+    expect(ghArgument("find")).toBe("true");
+    expect(ghArgument("search")).toContain("no:assignee");
+    expect(ghArgument("search")).not.toContain("@none");
+  });
+
+  test("refuses an assignee that is not a login before it runs gh", async () => {
+    fakeGhReply(PLAIN_REPLY);
+
+    const response = await listIssues({ assignee: "dana repo:cli/cli" });
+
+    expect(response.status).toBe(400);
+    expect(existsSync(argsFile())).toBe(false);
+  });
+
   test("keeps search text inside its quotes", async () => {
     fakeGhReply(SEARCH_REPLY);
 
