@@ -22,21 +22,8 @@ import {
 } from "@/lib/code-mode";
 import { queryKeys } from "@/lib/query-keys";
 
-/**
- * Code mode new session. It starts a code chat in the picked project and opens
- * it in the chat page, which sends the task.
- */
-export function CodeModeNewSession() {
-  const { active, loading: projectsLoading, projects } = useCodeProjects();
-  const [pickedScratch, setPickedScratch] = useState(false);
-  // With no project yet, a session starts from scratch.
-  const scratch = pickedScratch || (!projectsLoading && projects.length === 0);
-  const [task, setTask] = useState("");
-  const canPreview = Boolean(window.nakamaDesktop?.codeBrowser);
-  const [previewUrl, setPreviewUrl] = useState("");
-  const navigate = useNavigate();
-  const queryClient = useQueryClient();
-
+/** The model and effort the session starts with, and the shortcuts that cycle them. */
+function useModelChoice() {
   const {
     defaultModel,
     defaultPending,
@@ -45,7 +32,6 @@ export function CodeModeNewSession() {
   } = useModelOptions();
 
   const [pickedModel, setPickedModel] = useState<string | null>(null);
-  const [planMode, setPlanMode] = useState(false);
   const [pickedEffort, setPickedEffort] = useState<string | null>(null);
 
   // The pick, while it is still configured. With none, the session runs on
@@ -90,6 +76,45 @@ export function CodeModeNewSession() {
 
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [effort, modelOptions, shownModel, shownOption]);
+
+  return {
+    defaultPending,
+    effort,
+    model,
+    modelOptions,
+    pickedEffort,
+    setPickedEffort,
+    setPickedModel,
+    shownModel,
+  };
+}
+
+/**
+ * Code mode new session. It starts a code chat in the picked project and opens
+ * it in the chat page, which sends the task.
+ */
+export function CodeModeNewSession() {
+  const { active, loading: projectsLoading, projects } = useCodeProjects();
+  const [pickedScratch, setPickedScratch] = useState(false);
+  // With no project yet, a session starts from scratch.
+  const scratch = pickedScratch || (!projectsLoading && projects.length === 0);
+  const [task, setTask] = useState("");
+  const canPreview = Boolean(window.nakamaDesktop?.codeBrowser);
+  const [previewUrl, setPreviewUrl] = useState("");
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [planMode, setPlanMode] = useState(false);
+
+  const {
+    defaultPending,
+    effort,
+    model,
+    modelOptions,
+    pickedEffort,
+    setPickedEffort,
+    setPickedModel,
+    shownModel,
+  } = useModelChoice();
 
   const start = useMutation({
     mutationFn: async ({
