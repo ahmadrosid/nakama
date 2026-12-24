@@ -9,6 +9,9 @@ export const numberSchema = z
   .regex(/^[1-9]\d{0,8}$/)
   .transform(Number);
 
+/** Set to read a reply without the fields that GitHub is slow to give. */
+export const lightSchema = z.enum(["0", "1"]).default("0");
+
 export const pathSchema = z.string().min(1).max(4096);
 
 const bodySchema = z.string().max(BODY_MAX_CHARS);
@@ -187,7 +190,7 @@ export const threadSchema = z.object({
   viewerCanUnresolve: z.boolean(),
 });
 
-const pullRequestSchema = z.object({
+export const pullRequestSchema = z.object({
   additions: z.number(),
   assignees: z.object({ nodes: z.array(z.object({ login: z.string() })) }),
   author: authorSchema,
@@ -276,17 +279,40 @@ const pullRequestSchema = z.object({
   viewerDidAuthor: z.boolean(),
 });
 
-export const detailSchema = z.object({
-  data: z.object({
-    repository: z.object({
-      mergeCommitAllowed: z.boolean(),
-      pullRequest: pullRequestSchema,
-      rebaseMergeAllowed: z.boolean(),
-      squashMergeAllowed: z.boolean(),
-      viewerPermission: z.string().nullable(),
+/** Without checks, reviews, linked issues and merge state. */
+export const lightPullRequestSchema = pullRequestSchema
+  .omit({
+    closingIssuesReferences: true,
+    commits: true,
+    latestReviews: true,
+    mergeStateStatus: true,
+    pendingReviews: true,
+    reviewDecision: true,
+    reviewRequests: true,
+  })
+  .transform((row): PullRequestRow => ({
+    ...row,
+    closingIssuesReferences: { nodes: [], totalCount: 0 },
+    commits: { nodes: [] },
+    latestReviews: null,
+    mergeStateStatus: "UNKNOWN",
+    pendingReviews: null,
+    reviewDecision: null,
+    reviewRequests: null,
+  }));
+
+export const detailSchema = (row: z.ZodType<PullRequestRow>) =>
+  z.object({
+    data: z.object({
+      repository: z.object({
+        mergeCommitAllowed: z.boolean(),
+        pullRequest: row,
+        rebaseMergeAllowed: z.boolean(),
+        squashMergeAllowed: z.boolean(),
+        viewerPermission: z.string().nullable(),
+      }),
     }),
-  }),
-});
+  });
 
 const pageInfoSchema = z.object({ hasNextPage: z.boolean() });
 
@@ -432,7 +458,7 @@ export const optionsSchema = z.object({
 });
 
 export type DetailRepository = z.infer<
-  typeof detailSchema
+  ReturnType<typeof detailSchema>
 >["data"]["repository"];
 
 export type PullRequestRow = z.infer<typeof pullRequestSchema>;

@@ -140,6 +140,44 @@ describe.skipIf(process.platform === "win32")("pull requests route", () => {
     expect(ghArgument("find")).toBe("false");
   });
 
+  test("a light read lists the rows without the slow fields", async () => {
+    const {
+      additions: _additions,
+      commits: _commits,
+      deletions: _deletions,
+      latestOpinionatedReviews: _reviews,
+      reviewDecision: _decision,
+      ...lightRow
+    } = row(7);
+
+    const { repository } = PLAIN_REPLY.data;
+
+    const reply = {
+      data: {
+        repository: {
+          ...repository,
+          list: { ...repository.list, nodes: [lightRow] },
+        },
+      },
+    };
+
+    fakeGh(`printf '%s' '${JSON.stringify(reply)}'`);
+
+    const response = await listPullRequests({ light: "1" });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      counts: { closed: 4, merged: 30, open: 9 },
+      pullRequests: [{ checks: null, number: 7, title: "Pull request 7" }],
+      status: "ready",
+    });
+    expect(ghArgument("full")).toBe("false");
+
+    // A full read must not take a reply without them for a real one.
+    expect((await listPullRequests()).status).toBe(502);
+    expect(ghArgument("full")).toBe("true");
+  });
+
   test("turns the filters into a GitHub search", async () => {
     fakeGhReply(SEARCH_REPLY);
 

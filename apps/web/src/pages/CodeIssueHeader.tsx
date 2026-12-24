@@ -1,8 +1,8 @@
-import type { CodeIssueDetail } from "@nakama/core/contract";
+import type { CodeIssue, CodeIssueDetail } from "@nakama/core/contract";
 import { cn } from "@nakama/ui/utils";
 import { CheckmarkCircle02Icon, RecordIcon } from "hugeicons-react";
 import { formatSessionRelativeTime } from "@/lib/chat-history";
-import { EditableTitle } from "@/pages/CodeGithubForms";
+import { EditableTitle, Title } from "@/pages/CodeGithubForms";
 import { Avatar } from "@/pages/CodeGithubParts";
 import { type Act, REASONS } from "@/pages/code-issue.shared";
 
@@ -13,7 +13,6 @@ const STATES = {
 
 export function Summary({ act, issue }: { act: Act; issue: CodeIssueDetail }) {
   const { state } = issue;
-  const { icon: Icon, label } = STATES[state];
 
   const time =
     state === "closed" ? (issue.closedAt ?? issue.updatedAt) : issue.createdAt;
@@ -26,24 +25,7 @@ export function Summary({ act, issue }: { act: Act; issue: CodeIssueDetail }) {
         title={issue.title}
       />
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-muted-foreground text-sm">
-        <span
-          className={cn(
-            "inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium text-xs",
-            state === "closed"
-              ? "bg-muted text-muted-foreground"
-              : "bg-primary/10 text-primary"
-          )}
-        >
-          <Icon aria-hidden className="size-3.5" />
-          {label}
-          {state === "closed" && issue.stateReason
-            ? ` as ${REASONS[issue.stateReason]}`
-            : ""}
-        </span>
-        <span className="inline-flex items-center gap-1.5">
-          <Avatar name={issue.author} />
-          {issue.author}
-        </span>
+        <StateAndAuthor issue={issue} />
         <time
           className="text-xs"
           dateTime={time}
@@ -57,5 +39,46 @@ export function Summary({ act, issue }: { act: Act; issue: CodeIssueDetail }) {
         </span>
       </div>
     </div>
+  );
+}
+
+/** The title and state from the list, with no actions. */
+export function ListedSummary({ issue }: { issue: CodeIssue }) {
+  return (
+    <div className="space-y-2">
+      <Title>{issue.title}</Title>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-muted-foreground text-sm">
+        <StateAndAuthor issue={issue} />
+      </div>
+    </div>
+  );
+}
+
+function StateAndAuthor({
+  issue: { author, state, stateReason },
+}: {
+  issue: Pick<CodeIssue, "author" | "state" | "stateReason">;
+}) {
+  const { icon: Icon, label } = STATES[state];
+
+  return (
+    <>
+      <span
+        className={cn(
+          "inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium text-xs",
+          state === "closed"
+            ? "bg-muted text-muted-foreground"
+            : "bg-primary/10 text-primary"
+        )}
+      >
+        <Icon aria-hidden className="size-3.5" />
+        {label}
+        {state === "closed" && stateReason ? ` as ${REASONS[stateReason]}` : ""}
+      </span>
+      <span className="inline-flex items-center gap-1.5">
+        <Avatar name={author} />
+        {author}
+      </span>
+    </>
   );
 }

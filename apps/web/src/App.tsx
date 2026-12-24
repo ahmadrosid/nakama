@@ -39,14 +39,50 @@ const lazyPage = <Name extends string>(
   return Page;
 };
 
-const Layout = lazyPage(() => import("@/components/Layout"), "Layout");
+/**
+ * A lazy page that can load before it renders. A page that is ready renders at
+ * once: a Suspense fallback holds the next one back for 300 ms.
+ */
+function preloadablePage(load: () => Promise<ComponentType>) {
+  const LazyPage = lazy(async () => ({ default: await load() }));
+  let loaded: ComponentType | null = null;
+
+  function Page() {
+    // Kept for the life of the page, so a late load does not remount it.
+    const [content] = useState(() => ({ Page: loaded ?? LazyPage }));
+
+    return <content.Page />;
+  }
+
+  const preload = async () => {
+    try {
+      loaded = await load();
+    } catch {
+      // LazyPage loads it again and RouteBoundary shows the error.
+    }
+  };
+
+  return [Page, preload] as const;
+}
+
+const [Layout, preloadLayout] = preloadablePage(
+  async () => (await import("@/components/Layout")).Layout
+);
 
 const AutomationsPage = lazyPage(
   () => import("@/pages/AutomationsPage"),
   "AutomationsPage"
 );
 
-const ChatPage = lazyPage(() => import("@/pages/ChatPage"), "ChatPage");
+const [ChatPage, preloadChatPage] = preloadablePage(
+  async () => (await import("@/pages/ChatPage")).ChatPage
+);
+
+// Most visits open here, so load both now, not after the guards' API calls.
+if (/^\/(chat(\/|$)|$)/.test(window.location.pathname)) {
+  void preloadLayout();
+  void preloadChatPage();
+}
 
 // A reload on a chat loads the shell and the chat page together, during sign-in.
 // A failed download is tried again, and reported, when the route renders.
