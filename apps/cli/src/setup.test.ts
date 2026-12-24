@@ -19,6 +19,7 @@ import { AgentService } from "../../server/src/services/agent-service";
 import {
   setupTestConfigDir,
   setupTestManagedSecrets,
+  withTestEnv,
 } from "../../server/src/test-config-dir";
 import {
   createRemoteConnection,
@@ -470,6 +471,24 @@ describe("first-run setup through the CLI entrypoint", () => {
         new Date().toISOString()
       )
     ).toEqual(before);
+  }, 30_000);
+
+  test("a provider whose key comes from the server environment is kept", async () => {
+    await withTestEnv({ OPENAI_API_KEY: GOOD_KEY }, async () => {
+      await using server = startServer();
+      await setupFreshInstallSession(
+        server.app,
+        server.databaseAdapter,
+        admin.email
+      );
+      await using cli = startCli(server.url);
+      await cli.answer("Email: ", `${admin.email}\r`);
+      await cli.answer("Password: ", `${admin.password}\r`);
+      await answerProvider(cli);
+      await quitAtFolderQuestion(cli);
+
+      expect(server.agent.providerConfigured).toBe(true);
+    });
   }, 30_000);
 
   test("without a terminal it exits with an error and creates nothing", async () => {

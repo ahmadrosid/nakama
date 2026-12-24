@@ -205,8 +205,13 @@ async function configureProvider(client: NakamaClient): Promise<void> {
     try {
       await client.setProviderSecret(result.provider.id, instance.apiKey);
     } catch (error) {
-      await client.deleteProvider(result.provider.id);
-      throw error;
+      // 409: the server's environment already holds this key, so the provider works.
+      if (!(error instanceof NakamaApiError && error.status === 409)) {
+        await client.deleteProvider(result.provider.id);
+        throw error;
+      }
+
+      printLine(`\n${error.message}`);
     }
   }
 
@@ -219,7 +224,7 @@ async function configureProvider(client: NakamaClient): Promise<void> {
   printLine(
     `\nProvider configured (${result.provider.type}, ${result.initialModel}).`
   );
-  console.log("Provider settings saved. The key is stored securely.\n");
+  console.log("Provider settings saved.\n");
 }
 
 function createModelHelpers(models: ProviderModelOption[]) {
