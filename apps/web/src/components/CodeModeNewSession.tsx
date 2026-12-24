@@ -243,13 +243,16 @@ export function SessionComposer({
         placeholder={placeholder}
         value={task}
       >
-        <ModelPicker
-          effort={effort}
-          onChange={setPickedModel}
-          onEffortChange={setPickedEffort}
-          options={modelOptions}
-          value={shownModel}
-        />
+        {/* Holds the picker at the left: its own margin would center it. */}
+        <div className="-ml-2 flex min-w-0">
+          <ModelPicker
+            effort={effort}
+            onChange={setPickedModel}
+            onEffortChange={setPickedEffort}
+            options={modelOptions}
+            value={shownModel}
+          />
+        </div>
       </TaskBox>
       {start.isError ? (
         <p className="text-destructive text-sm" role="alert">

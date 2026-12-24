@@ -113,17 +113,24 @@ export function TabBody({
   const { tab } = useTab();
   const [draft, setDraft] = useKeptText("comment");
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
+  // Files takes the full width and has no side panel or task box.
+  const column = tab !== "files";
+  const full = column && !isLight;
 
   return (
     <>
       <div
-        className="min-h-0 flex-1 overflow-y-auto px-4 pt-5 pb-4 [container-type:size] sm:px-6"
+        className={cn(
+          "min-h-0 flex-1 overflow-y-auto px-4 pt-5 pb-4 [container-type:size] sm:px-6",
+          // A gutter on each side keeps the column in line with the title.
+          column && "[scrollbar-gutter:stable_both-edges]"
+        )}
         ref={setScroller}
       >
         <div
           className={cn(
             "grid items-start gap-y-6",
-            tab !== "files" && "mx-auto max-w-3xl"
+            column && "mx-auto max-w-3xl"
           )}
         >
           <div className="min-w-0">
@@ -154,8 +161,8 @@ export function TabBody({
               />
             ) : null}
           </div>
-          {tab !== "files" && isLight && !failed ? <StateLoading /> : null}
-          {tab === "files" || isLight ? null : (
+          {column && isLight && !failed ? <StateLoading /> : null}
+          {full ? (
             <aside className="flex min-w-0 flex-col gap-5">
               <PullRequestStatus onOpen={onOpen} pullRequest={pullRequest} />
               <PullRequestPeople
@@ -177,10 +184,10 @@ export function TabBody({
                 <MergeCard act={act} pullRequest={pullRequest} />
               </div>
             </aside>
-          )}
+          ) : null}
         </div>
       </div>
-      {tab === "files" || isLight ? null : (
+      {full ? (
         <div className="shrink-0 px-4 pt-2 pb-4 sm:px-6">
           <div className="mx-auto max-w-3xl">
             <SessionComposer
@@ -191,7 +198,7 @@ export function TabBody({
             />
           </div>
         </div>
-      )}
+      ) : null}
     </>
   );
 }
