@@ -6,6 +6,7 @@ import {
   rename,
   rm,
   stat,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -50,6 +51,16 @@ const web = Bun.spawn(
 
 if ((await web.exited) !== 0) {
   throw new Error("Web build failed");
+}
+
+// One file starts faster than thousands of modules; Docker runs the same build.
+const serverBundle = Bun.spawn(
+  [process.execPath, "run", "--filter", "@nakama/server", "build"],
+  { cwd: root, stderr: "inherit", stdout: "inherit" }
+);
+
+if ((await serverBundle.exited) !== 0) {
+  throw new Error("Server build failed");
 }
 
 await rm(output, { force: true, recursive: true });
@@ -188,9 +199,13 @@ if (simulatorCompanion) {
   await cp(join(native, "idb-LICENSE"), join(output, "bin/idb-LICENSE"));
 }
 
-await cp(join(root, "apps/web/dist"), join(output, "apps/web/dist"), {
-  recursive: true,
-});
+for (const name of ["server", "web"]) {
+  await cp(
+    join(root, "apps", name, "dist"),
+    join(output, "apps", name, "dist"),
+    { recursive: true }
+  );
+}
 
 const install = Bun.spawn(
   [
@@ -216,6 +231,17 @@ const install = Bun.spawn(
 
 if ((await install.exited) !== 0) {
   throw new Error("Runtime dependency installation failed");
+}
+
+if (process.platform !== "win32") {
+  // The server bundle keeps this native package external, but only core has it.
+  // Windows hoists it, so the bundle finds it there.
+  const scope = join(output, "apps/server/node_modules/@firecrawl");
+  await mkdir(scope, { recursive: true });
+  await symlink(
+    "../../../../packages/core/node_modules/@firecrawl/anydoc",
+    join(scope, "anydoc")
+  );
 }
 
 // The Codex and Claude Code binaries are more than half of the installer.

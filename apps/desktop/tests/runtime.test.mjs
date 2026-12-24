@@ -34,13 +34,13 @@ test("stopping the local server disconnects IPC and waits for cleanup", async ()
   const runtime = join(root, "runtime");
   const data = join(root, "data");
   await mkdir(join(runtime, "bin"), { recursive: true });
-  await mkdir(join(runtime, "apps/server/src"), { recursive: true });
+  await mkdir(join(runtime, "apps/server/dist"), { recursive: true });
   await cp(
     process.execPath,
     join(runtime, "bin", process.platform === "win32" ? "bun.exe" : "bun")
   );
   await writeFile(
-    join(runtime, "apps/server/src/index.ts"),
+    join(runtime, "apps/server/dist/index.js"),
     `
     import { join } from 'node:path';
     process.on('disconnect', async () => {
@@ -52,9 +52,15 @@ test("stopping the local server disconnects IPC and waits for cleanup", async ()
     setInterval(() => {}, 1000);
   `
   );
-  const local = await startLocalServer(runtime, data);
+  const order = [];
+
+  // The window opens from this callback, so it must not wait for the server.
+  const starting = startLocalServer(runtime, data, () => order.push("spawn"));
+  void starting.then(() => order.push("ready"));
+  const local = await starting;
 
   try {
+    expect(order).toEqual(["spawn", "ready"]);
     expect(local.url).toBe("http://127.0.0.1:12345");
     await local.stop();
     expect(await readFile(join(data, "cleaned"), "utf8")).toBe("yes");

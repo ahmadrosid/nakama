@@ -58,7 +58,6 @@ import type {
   StoredSkillRecord,
   StoredToolRecord,
 } from "@nakama/db";
-import * as pacote from "pacote";
 import { Parser } from "tar";
 import { z } from "zod";
 import { spawnJsonTool } from "./custom-tool-subprocess";
@@ -1920,6 +1919,8 @@ export class PluginService {
             ).name
           );
 
+          const pacote = await import("pacote");
+
           const { version } = await pacote.manifest(`${packageName}@latest`, {
             ...registryOptions(),
             signal: AbortSignal.timeout(10_000),
@@ -3214,6 +3215,7 @@ async function inspectPluginPackage<T>(
   let integrity: string;
 
   try {
+    const pacote = await import("pacote");
     const metadata = await pacote.manifest(spec, options);
     integrity = metadata.dist?.integrity ?? "";
     const tarball = new URL(metadata.dist?.tarball ?? "");

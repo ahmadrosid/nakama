@@ -1,4 +1,4 @@
-import { Composio } from "@composio/core";
+import type { Composio } from "@composio/core";
 import type { ComposioCachedToolSummary } from "@nakama/core";
 import { z } from "zod";
 
@@ -389,13 +389,21 @@ export function parseSessionToolItems(
 }
 
 export class ComposioApiClient {
-  private readonly composio: Composio;
+  private composio: Promise<Composio> | undefined;
 
-  constructor(apiKey: string) {
-    this.composio = new Composio({
-      apiKey,
-      toolkitVersions: { gmail: "latest", googledrive: "latest" },
-    });
+  constructor(private readonly apiKey: string) {}
+
+  /** The SDK is large, so it loads on the first call, not at server start. */
+  private sdk(): Promise<Composio> {
+    this.composio ??= import("@composio/core").then(
+      ({ Composio }) =>
+        new Composio({
+          apiKey: this.apiKey,
+          toolkitVersions: { gmail: "latest", googledrive: "latest" },
+        })
+    );
+
+    return this.composio;
   }
 
   async executeTool(
@@ -406,7 +414,7 @@ export class ComposioApiClient {
     args: Record<string, unknown>
     // oxlint-disable-next-line anti-slop/no-unknown-returns -- Composio tool payloads are untyped JSON passed through to the caller.
   ): Promise<unknown> {
-    return this.composio.tools.execute(slug, {
+    return (await this.sdk()).tools.execute(slug, {
       arguments: args,
       connectedAccountId,
       dangerouslySkipVersionCheck: true,
@@ -418,10 +426,12 @@ export class ComposioApiClient {
     limit?: number;
   }): Promise<ComposioCatalogToolkit[]> {
     if (!options?.limit) {
-      return listAllCatalogToolkits(this.composio.getClient());
+      return listAllCatalogToolkits((await this.sdk()).getClient());
     }
 
-    const response = await this.composio.toolkits.get({
+    const response = await (
+      await this.sdk()
+    ).toolkits.get({
       limit: options.limit,
     });
 
@@ -436,12 +446,10 @@ export class ComposioApiClient {
     callbackUrl: string
   ): Promise<ComposioLinkResult> {
     try {
-      const authConfigId = await resolveAuthConfigId(
-        this.composio,
-        toolkitSlug
-      );
+      const composio = await this.sdk();
+      const authConfigId = await resolveAuthConfigId(composio, toolkitSlug);
 
-      const response = await this.composio.connectedAccounts.link(
+      const response = await composio.connectedAccounts.link(
         userId,
         authConfigId,
         {
@@ -468,7 +476,7 @@ export class ComposioApiClient {
   }
 
   async deleteConnectedAccount(connectedAccountId: string): Promise<void> {
-    await this.composio.connectedAccounts.delete(connectedAccountId);
+    await (await this.sdk()).connectedAccounts.delete(connectedAccountId);
   }
 
   async createProfileSession(
@@ -478,7 +486,9 @@ export class ComposioApiClient {
     connectedAccountsByToolkit: Record<string, string> = {}
   ): Promise<ComposioSessionMcpEndpoint> {
     return this.openSession(
-      await this.composio.create(
+      await (
+        await this.sdk()
+      ).create(
         userId,
         this.sessionConfig(
           toolkitSlugs,
@@ -492,9 +502,9 @@ export class ComposioApiClient {
   async listSessionTools(
     session: ComposioSessionMcpEndpoint
   ): Promise<ComposioCachedToolSummary[]> {
-    const tools = await this.composio.tools.getRawToolRouterSessionTools(
-      session.sessionId
-    );
+    const tools = await (
+      await this.sdk()
+    ).tools.getRawToolRouterSessionTools(session.sessionId);
 
     return parseSessionToolItems(extractComposioListItems(tools));
   }
