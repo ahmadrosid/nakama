@@ -32,6 +32,7 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -139,6 +140,9 @@ function useUserTogglePinPause() {
   return { isPinPaused, onClickCapture };
 }
 
+/** The list shows after this many frames even if it never reached the end. */
+const MAX_HIDDEN_FRAMES = 30;
+
 /** Top/bottom inset as Virtuoso Header/Footer — never put padding on the scroller. */
 function VirtuosoEdgePad() {
   return <div aria-hidden className="h-4 shrink-0" />;
@@ -210,7 +214,6 @@ interface ChatMessageListProps {
   /** True while the assistant reply SSE stream is in flight. */
   streamActive?: boolean;
   turnStartedAt?: string | null;
-  workStreamActive?: boolean;
 }
 
 export function ChatMessageList(props: ChatMessageListProps) {
@@ -219,16 +222,86 @@ export function ChatMessageList(props: ChatMessageListProps) {
   return <ChatMessageListSession key={sessionAnchor} {...props} />;
 }
 
-function useListPinning() {
+const AT_BOTTOM_THRESHOLD = 80;
+
+const TEXT_LINE_CHARS = 90;
+
+const TEXT_LINE_HEIGHT = 24;
+
+const MAX_TURN_ESTIMATE = 1400;
+
+function estimateTurnHeight(turn: MessageTurn): number {
+  const messages =
+    turn.kind === "user"
+      ? [turn.message]
+      : turn.messages.map(({ message }) => message);
+
+  let lines = 0;
+
+  for (const { content, role } of messages) {
+    // A tool result is folded into one row.
+    if (role !== "tool") {
+      for (const line of content.split("\n")) {
+        lines += Math.ceil(line.length / TEXT_LINE_CHARS) || 1;
+      }
+    }
+  }
+
+  // Long code folds, so a turn is rarely taller than this.
+  return Math.min(80 + lines * TEXT_LINE_HEIGHT, MAX_TURN_ESTIMATE);
+}
+
+/**
+ * Without estimates every turn counts as tall as the first one, and a chat with
+ * long replies draws many turns that nobody sees.
+ */
+function estimateTurnHeights(turns: MessageTurn[]): number[] {
+  const heights = turns.map(estimateTurnHeight);
+  const total = heights.reduce((sum, height) => sum + height, 0);
+
+  // Virtuoso draws the top before it can go to the end. Let the first turn fill
+  // the screen, so it draws one old turn there.
+  if (total > window.innerHeight) {
+    heights[0] = window.innerHeight * 2;
+  }
+
+  return heights;
+}
+
+function distanceFromEnd(scroller: HTMLElement): number {
+  return scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
+}
+
+/** Scrolls to the end, and shows the list once the last turn is there. */
+function showAtLatest(scroller: HTMLElement, lastTurn: number) {
+  if (!scroller.querySelector(`[data-item-index="${lastTurn}"]`)) {
+    scroller.scrollTop = scroller.scrollHeight;
+
+    return;
+  }
+
+  if (distanceFromEnd(scroller) <= 2) {
+    scroller.style.visibility = "";
+  } else {
+    scroller.scrollTop = scroller.scrollHeight;
+  }
+}
+
+function useListPinning(turnCount: number) {
   const virtuosoRef = useRef<VirtuosoHandle>(null);
   const scrollerRef = useRef<HTMLElement | null>(null);
   const isAtBottomRef = useRef(true);
   const stickIntentRef = useRef(true);
   const lastListHeightRef = useRef(0);
   const didInitialPinRef = useRef(false);
+  const lastTurnRef = useRef(turnCount - 1);
   const userTogglePinPause = useUserTogglePinPause();
   const { isPinPaused } = userTogglePinPause;
   const [isAtBottom, setIsAtBottom] = useState(true);
+
+  useLayoutEffect(() => {
+    lastTurnRef.current = turnCount - 1;
+  }, [turnCount]);
 
   const pinLatest = useCallback((behavior: "auto" | "smooth") => {
     const scroller = scrollerRef.current;
@@ -275,8 +348,40 @@ function useListPinning() {
     stickIntentRef.current = atBottom;
   }, []);
 
+  // Virtuoso draws the first turns before it can scroll to the last one. Keep
+  // the list hidden for those frames, so a chat does not open with a jump.
   const handleScrollerRef = useCallback((ref: HTMLElement | Window | null) => {
-    scrollerRef.current = ref instanceof HTMLElement ? ref : null;
+    const scroller = ref instanceof HTMLElement ? ref : null;
+    scrollerRef.current = scroller;
+
+    if (!scroller) {
+      return;
+    }
+
+    scroller.style.visibility = "hidden";
+    let frames = 0;
+
+    const showWhenReady = () => {
+      if (scrollerRef.current !== scroller || !scroller.style.visibility) {
+        return;
+      }
+
+      frames += 1;
+
+      if (frames >= MAX_HIDDEN_FRAMES) {
+        scroller.style.visibility = "";
+
+        return;
+      }
+
+      if (didInitialPinRef.current) {
+        showAtLatest(scroller, lastTurnRef.current);
+      }
+
+      requestAnimationFrame(showWhenReady);
+    };
+
+    requestAnimationFrame(showWhenReady);
   }, []);
 
   // followOutput is Virtuoso's documented append follower. It scrolls with
@@ -307,14 +412,28 @@ function useListPinning() {
         didInitialPinRef.current = true;
         pinLatest("auto");
 
+        if (scrollerRef.current) {
+          showAtLatest(scrollerRef.current, lastTurnRef.current);
+        }
+
         return;
       }
 
+      const scroller = scrollerRef.current;
+      const growth = height - previous;
+
+      // Virtuoso can report "at bottom" for a moment while it measures a turn
+      // above, so ask the scroller itself. Move now too: the list grew before
+      // the paint, and Virtuoso scrolls after it.
       if (
-        height > previous &&
+        scroller &&
+        growth > 0 &&
         shouldAutoscrollOnHeightGrowth(stickIntentRef.current) &&
+        (scroller.style.visibility === "hidden" ||
+          distanceFromEnd(scroller) - growth <= AT_BOTTOM_THRESHOLD) &&
         !isPinPaused()
       ) {
+        scroller.scrollTop = scroller.scrollHeight;
         pinLatest("auto");
       }
     },
@@ -345,7 +464,6 @@ function ChatMessageListSession({
   readOnly = false,
   streamActive = false,
   turnStartedAt = null,
-  workStreamActive = streamActive,
   onBranchMessage,
   onEditMessage,
   onRetryMessage,
@@ -359,6 +477,8 @@ function ChatMessageListSession({
   contentClassName,
 }: ChatMessageListProps) {
   const turns = useMemo(() => groupMessagesIntoTurns(messages), [messages]);
+  // Virtuoso reads these once, when the chat opens.
+  const [heightEstimates] = useState(() => estimateTurnHeights(turns));
 
   // A plugin draft card marks "Try it" once its tool runs anywhere in the chat.
   const usedPluginToolKey = [
@@ -382,7 +502,7 @@ function ChatMessageListSession({
     stickiness,
     userTogglePinPause,
     virtuosoRef,
-  } = useListPinning();
+  } = useListPinning(turns.length);
 
   const canPreviewCitations = useOptionalChatAttachmentPanel() !== null;
 
@@ -426,7 +546,7 @@ function ChatMessageListSession({
               busy={branchingMessageId != null || streamActive}
               disabled={actionsDisabled}
               message={turn.message}
-              onEditMessage={onEditMessage}
+              onEditMessage={readOnly ? undefined : onEditMessage}
             />
           </div>
         );
@@ -467,9 +587,7 @@ function ChatMessageListSession({
             streamActive={streamActive}
             turnStartedAt={turnStartedAt}
             usedPluginTools={usedPluginTools}
-            workStreamActive={
-              workStreamActive && turnIndex === turns.length - 1
-            }
+            workStreamActive={streamActive && turnIndex === turns.length - 1}
           />
         </div>
       );
@@ -498,7 +616,6 @@ function ChatMessageListSession({
       showUsage,
       streamActive,
       turnStartedAt,
-      workStreamActive,
       turns.length,
       usedPluginTools,
     ]
@@ -530,16 +647,17 @@ function ChatMessageListSession({
       >
         <Virtuoso
           atBottomStateChange={handleAtBottomStateChange}
-          atBottomThreshold={80}
+          atBottomThreshold={AT_BOTTOM_THRESHOLD}
           className="no-scrollbar h-full"
           components={virtuosoComponents}
           computeItemKey={(_, turn) => turnKey(turn)}
           data={turns}
-          followOutput={handleFollowOutput}
-          increaseViewportBy={{ bottom: 200, top: 200 }}
           // Default is top-aligned for short lists. Do not set alignToBottom —
           // that uses marginTop:auto and packs messages to the bottom.
           // https://virtuoso.dev/react-virtuoso/api-reference/virtuoso/
+          followOutput={handleFollowOutput}
+          heightEstimates={heightEstimates}
+          increaseViewportBy={{ bottom: 200, top: 200 }}
           initialTopMostItemIndex={0}
           itemContent={renderTurn}
           ref={virtuosoRef}
@@ -1240,8 +1358,8 @@ function ChatMessageRow({
 }) {
   const [draft, setDraft] = useState<string | null>(null);
 
-  const canEdit =
-    Boolean(onEditMessage) && !disabled && isEditableUserMessage(message);
+  // A disabled button keeps its place, or the row grows when the chat is ready.
+  const canEdit = Boolean(onEditMessage) && isEditableUserMessage(message);
 
   if (draft !== null && onEditMessage) {
     const trimmed = draft.trim();
@@ -1327,8 +1445,8 @@ function ChatMessageRow({
       {canEdit ? (
         <button
           aria-label="Edit message"
-          className="mr-1 inline-flex size-8 items-center justify-center self-end rounded-lg text-muted-foreground opacity-0 transition-colors transition-opacity hover:bg-muted hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-40 group-focus-within:opacity-100 group-hover:opacity-60 group-hover:hover:opacity-100"
-          disabled={busy}
+          className="mr-1 inline-flex size-8 items-center justify-center self-end rounded-lg text-muted-foreground opacity-0 transition-colors transition-opacity hover:bg-muted hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-0 group-focus-within:opacity-100 group-hover:opacity-60 group-hover:hover:opacity-100"
+          disabled={busy || disabled}
           onClick={() => setDraft(message.content)}
           title="Edit message"
           type="button"

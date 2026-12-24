@@ -232,7 +232,7 @@ describe("AgentService branching", () => {
       })
     ).toBe(true);
     expect((await db.getSession(sessionId))?.thinkingEffort).toBe("high");
-    await service.getSessionMessages(sessionId, ORG_ID);
+    await service.getSessionContextUsage(sessionId, ORG_ID);
     expect(builtEfforts.at(-1)).toBe("high");
 
     expect(
@@ -241,7 +241,7 @@ describe("AgentService branching", () => {
       })
     ).toBe(true);
     expect((await db.getSession(sessionId))?.thinkingEffort).toBeNull();
-    await service.getSessionMessages(sessionId, ORG_ID);
+    await service.getSessionContextUsage(sessionId, ORG_ID);
     expect(builtEfforts.at(-1)).toBe("medium");
   });
 

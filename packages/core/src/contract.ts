@@ -2105,6 +2105,7 @@ export interface SessionMessagesResponse {
   channel: AgentChannel;
   /** Set when a Code chat runs on a coding agent: its model list comes from the agent. */
   codingAgent?: CodingAgentId | null;
+  /** Null when the server has not built the chat yet: read it on its own route. */
   contextUsage?: ChatContextUsage | null;
   messageMeta: SessionMessageMeta[];
   messages: ChatMessage[];
@@ -2116,6 +2117,10 @@ export interface SessionMessagesResponse {
   /** Null or absent follows the install thinking effort. */
   thinkingEffort?: ThinkingEffort | null;
   todos: AgentTodo[];
+}
+
+export interface SessionContextUsageResponse {
+  contextUsage: ChatContextUsage | null;
 }
 
 export interface SessionStatusResponse {
