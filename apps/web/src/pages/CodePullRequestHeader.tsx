@@ -7,10 +7,11 @@ import {
   GitPullRequestIcon,
 } from "hugeicons-react";
 import { formatSessionRelativeTime } from "@/lib/chat-history";
-import { EditableTitle } from "@/pages/CodeGithubForms";
+import { EditableTitle, Title } from "@/pages/CodeGithubForms";
 import { Avatar } from "@/pages/CodeGithubParts";
 import type { Act } from "@/pages/CodePullRequestActions";
 import { Changes } from "@/pages/CodePullRequestsList";
+import type { ListedPullRequest } from "@/pages/code-pull-request.shared";
 
 const STATES = {
   closed: { icon: GitPullRequestClosedIcon, label: "Closed" },
@@ -26,10 +27,6 @@ export function Summary({
   act: Act;
   pullRequest: CodePullRequestDetail;
 }) {
-  const { isDraft, state } = pullRequest;
-  const draft = isDraft && state === "open";
-  const { icon: Icon, label } = STATES[draft ? "draft" : state];
-
   const time =
     pullRequest.mergedAt ?? pullRequest.closedAt ?? pullRequest.updatedAt;
 
@@ -41,21 +38,7 @@ export function Summary({
         title={pullRequest.title}
       />
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-muted-foreground text-sm">
-        <span
-          className={cn(
-            "inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium text-xs",
-            draft || state === "closed"
-              ? "bg-muted text-muted-foreground"
-              : "bg-primary/10 text-primary"
-          )}
-        >
-          <Icon aria-hidden className="size-3.5" />
-          {label}
-        </span>
-        <span className="inline-flex items-center gap-1.5">
-          <Avatar name={pullRequest.author} />
-          {pullRequest.author}
-        </span>
+        <StateAndAuthor pullRequest={pullRequest} />
         <span className="inline-flex min-w-0 items-center gap-1.5">
           <Branch name={pullRequest.base} />
           <span aria-label="from">←</span>
@@ -76,6 +59,51 @@ export function Summary({
         </time>
       </div>
     </div>
+  );
+}
+
+/** The title and state from the list, with no checks, merge state or actions. */
+export function ListedSummary({
+  pullRequest,
+}: {
+  pullRequest: ListedPullRequest;
+}) {
+  return (
+    <div className="space-y-2">
+      <Title>{pullRequest.title}</Title>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-muted-foreground text-sm">
+        <StateAndAuthor pullRequest={pullRequest} />
+      </div>
+    </div>
+  );
+}
+
+function StateAndAuthor({
+  pullRequest: { author, isDraft, state },
+}: {
+  pullRequest: ListedPullRequest;
+}) {
+  const draft = isDraft && state === "open";
+  const { icon: Icon, label } = STATES[draft ? "draft" : state];
+
+  return (
+    <>
+      <span
+        className={cn(
+          "inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium text-xs",
+          draft || state === "closed"
+            ? "bg-muted text-muted-foreground"
+            : "bg-primary/10 text-primary"
+        )}
+      >
+        <Icon aria-hidden className="size-3.5" />
+        {label}
+      </span>
+      <span className="inline-flex items-center gap-1.5">
+        <Avatar name={author} />
+        {author}
+      </span>
+    </>
   );
 }
 

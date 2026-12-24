@@ -410,7 +410,7 @@ test("stopping a real response reports one abort and leaves no stray error", asy
       controller.signal
     );
 
-    expect(reply).rejects.toMatchObject({ name: "AbortError" });
+    await expect(reply).rejects.toMatchObject({ name: "AbortError" });
     await Bun.sleep(50);
     expect(stray).toBe(0);
   } finally {

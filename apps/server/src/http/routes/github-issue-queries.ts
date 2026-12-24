@@ -9,7 +9,7 @@ const LINKED_SHOWN = 5;
 const REFERENCES_SHOWN = 10;
 
 export const LIST_QUERY = `
-query($owner: String!, $name: String!, $states: [IssueState!], $order: IssueOrder!, $search: String!, $open: String!, $closed: String!, $find: Boolean!, $first: Int, $last: Int, $after: String, $before: String) {
+query($owner: String!, $name: String!, $states: [IssueState!], $order: IssueOrder!, $search: String!, $open: String!, $closed: String!, $find: Boolean!, $full: Boolean!, $first: Int, $last: Int, $after: String, $before: String) {
   repository(owner: $owner, name: $name) {
     hasIssuesEnabled
     viewerPermission
@@ -31,10 +31,10 @@ query($owner: String!, $name: String!, $states: [IssueState!], $order: IssueOrde
 }
 fragment row on Issue {
   number title url state stateReason updatedAt author { login }
-  labels(first: ${LABELS_SHOWN}) { totalCount nodes { name color } }
+  labels(first: ${LABELS_SHOWN}) @include(if: $full) { totalCount nodes { name color } }
   assignees(first: ${PEOPLE_SHOWN}) { nodes { login } }
-  comments { totalCount }
-  closedByPullRequestsReferences(first: ${LINKED_SHOWN}) { totalCount nodes { number title state url repository { nameWithOwner } } }
+  comments @include(if: $full) { totalCount }
+  closedByPullRequestsReferences(first: ${LINKED_SHOWN}) @include(if: $full) { totalCount nodes { number title state url repository { nameWithOwner } } }
 }`;
 
 export const PEOPLE_QUERY = `
@@ -85,14 +85,17 @@ query($owner: String!, $name: String!, $number: Int!) {
   }
 }`;
 
-const TIMELINE_PAGE = 10;
+/** The first page is small, so it comes fast. */
+export const TIMELINE_FIRST_PAGE = 10;
+
+export const TIMELINE_PAGE = 50;
 
 export const TIMELINE_QUERY = `
-query($owner: String!, $name: String!, $number: Int!, $after: String) {
+query($owner: String!, $name: String!, $number: Int!, $first: Int!, $after: String) {
   repository(owner: $owner, name: $name) {
     hasIssuesEnabled
     issue(number: $number) {
-      timelineItems(first: ${TIMELINE_PAGE}, after: $after, itemTypes: [ISSUE_COMMENT, CLOSED_EVENT, REOPENED_EVENT, LABELED_EVENT, UNLABELED_EVENT, ASSIGNED_EVENT, UNASSIGNED_EVENT, CROSS_REFERENCED_EVENT, RENAMED_TITLE_EVENT]) {
+      timelineItems(first: $first, after: $after, itemTypes: [ISSUE_COMMENT, CLOSED_EVENT, REOPENED_EVENT, LABELED_EVENT, UNLABELED_EVENT, ASSIGNED_EVENT, UNASSIGNED_EVENT, CROSS_REFERENCED_EVENT, RENAMED_TITLE_EVENT]) {
         pageInfo { hasNextPage endCursor }
         nodes {
           __typename

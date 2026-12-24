@@ -1,7 +1,9 @@
 import type {
   CodeIssueAction,
   CodeIssueStateReason,
+  CodeIssuesResponse,
   CodeIssueTimelineResponse,
+  ListCodeIssuesParams,
 } from "@nakama/core/contract";
 import {
   type InfiniteData,
@@ -9,13 +11,15 @@ import {
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
+import { useState } from "react";
 import { client } from "@/lib/client";
 import { queryKeys } from "@/lib/query-keys";
-import { requireReady } from "@/pages/code-pull-request.shared";
+import { findInLists, requireReady } from "@/pages/code-pull-request.shared";
 
 const FIRST_PAGE: string | null = null;
 
-const MAX_PAGES = 50;
+// The first page has 10 events and the others 50, so this keeps about 500.
+const MAX_PAGES = 11;
 
 export const REASONS: Record<CodeIssueStateReason & string, string> = {
   completed: "completed",
@@ -23,6 +27,23 @@ export const REASONS: Record<CodeIssueStateReason & string, string> = {
   "not-planned": "not planned",
   reopened: "reopened",
 };
+
+/** What the list shows of this issue, for the time its detail loads. */
+export function useListedIssue(path: string, number: number) {
+  const cache = useQueryClient();
+
+  const [listed] = useState(() =>
+    findInLists(
+      cache,
+      "codeIssues",
+      path,
+      (reply: CodeIssuesResponse, _params: ListCodeIssuesParams) =>
+        reply.issues.find((issue) => issue.number === number)
+    )
+  );
+
+  return listed;
+}
 
 export function useTimeline(path: string, number: number) {
   return useInfiniteQuery({

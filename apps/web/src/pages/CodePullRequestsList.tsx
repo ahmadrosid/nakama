@@ -1,7 +1,4 @@
-import type {
-  CodePullRequest,
-  CodePullRequestsResponse,
-} from "@nakama/core/contract";
+import type { CodePullRequest } from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
 import { buttonVariants } from "@nakama/ui/button-variants";
 import {
@@ -22,11 +19,12 @@ import {
   Loading03Icon,
   Tick02Icon,
 } from "hugeicons-react";
+import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { PAGE_PATHS } from "@/lib/navigation";
 import { StartSessionButton } from "@/pages/CodePullRequestActions";
 import type { View } from "@/pages/CodePullRequestsControls";
-import { updatedLabel } from "@/pages/code-pull-request.shared";
+import { type Slow, updatedLabel } from "@/pages/code-pull-request.shared";
 
 const TABS = [
   {
@@ -172,17 +170,40 @@ export function Message({
   );
 }
 
+export function SlowField({
+  children,
+  className,
+  slow,
+}: {
+  children: ReactNode;
+  className: string;
+  slow: Slow;
+}) {
+  if (slow === "ready") {
+    return children;
+  }
+
+  return slow === "loading" ? (
+    <span
+      aria-hidden
+      className={cn("skeleton-shimmer block rounded", className)}
+    />
+  ) : null;
+}
+
 export function PullRequestList({
   awaitingFilter,
   loading,
   pullRequests,
   searching,
+  slow,
   state,
 }: {
   awaitingFilter: boolean;
   loading: boolean;
   pullRequests: CodePullRequest[];
   searching: boolean;
+  slow: Slow;
   state: View["state"];
 }) {
   if (pullRequests.length === 0) {
@@ -210,6 +231,7 @@ export function PullRequestList({
               awaitingFilter={awaitingFilter}
               key={pullRequest.number}
               pullRequest={pullRequest}
+              slow={slow}
               state={state}
             />
           ))}
@@ -279,11 +301,9 @@ export function Changes({
 }
 
 export function StateTabs({
-  counts,
   onChange,
   state,
 }: {
-  counts: CodePullRequestsResponse["counts"] | null;
   onChange: (state: View["state"]) => void;
   state: View["state"];
 }) {
@@ -301,9 +321,6 @@ export function StateTabs({
           variant={state === tab.state ? "secondary" : "ghost"}
         >
           {tab.label}
-          <span className="text-muted-foreground tabular-nums">
-            {counts ? counts[tab.state] : "–"}
-          </span>
         </Button>
       ))}
     </div>
@@ -313,10 +330,12 @@ export function StateTabs({
 function PullRequestRow({
   awaitingFilter,
   pullRequest,
+  slow,
   state,
 }: {
   awaitingFilter: boolean;
   pullRequest: CodePullRequest;
+  slow: Slow;
   state: View["state"];
 }) {
   const { className: iconClassName, icon: Icon } =
@@ -346,16 +365,22 @@ function PullRequestRow({
         </div>
       </TableCell>
       <TableCell className="py-2 pl-0">
-        <ChecksIcon checks={pullRequest.checks} />
+        <SlowField className="size-4 rounded-full" slow={slow}>
+          <ChecksIcon checks={pullRequest.checks} />
+        </SlowField>
       </TableCell>
       <TableCell className="py-2 pl-0">
-        {reviewLabel(pullRequest, state, awaitingFilter, draft)}
+        <SlowField className="h-4 w-14" slow={slow}>
+          {reviewLabel(pullRequest, state, awaitingFilter, draft)}
+        </SlowField>
       </TableCell>
       <TableCell className="py-2 pl-0 text-muted-foreground tabular-nums">
-        <Changes
-          additions={pullRequest.additions}
-          deletions={pullRequest.deletions}
-        />
+        <SlowField className="h-4 w-20" slow={slow}>
+          <Changes
+            additions={pullRequest.additions}
+            deletions={pullRequest.deletions}
+          />
+        </SlowField>
       </TableCell>
       <TableCell
         className="py-2 pl-0 text-muted-foreground tabular-nums"
