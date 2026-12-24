@@ -6,6 +6,41 @@ import type { ReactElement, ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { PAGE_PATHS } from "@/lib/navigation";
 
+const LIST_PAGES = [
+  { label: "Issues", page: "issues" },
+  { label: "Pull requests", page: "pull-requests" },
+] as const;
+
+/** Moves between the two lists. Below `md` the toolbar needs the full width. */
+export function GithubPageTabs({
+  page,
+}: {
+  page: (typeof LIST_PAGES)[number]["page"];
+}) {
+  return (
+    <nav
+      aria-label="GitHub"
+      className="-mb-px hidden shrink-0 gap-5 self-stretch md:flex"
+    >
+      {LIST_PAGES.map((tab) => (
+        <Link
+          aria-current={tab.page === page ? "page" : undefined}
+          className={cn(
+            "flex items-center border-b-2 pt-0.5 text-[15px] tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+            tab.page === page
+              ? "border-primary font-semibold text-foreground"
+              : "border-transparent font-medium text-muted-foreground hover:text-foreground"
+          )}
+          key={tab.page}
+          to={PAGE_PATHS[tab.page]}
+        >
+          {tab.label}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
 export function KeyTip({
   children,
   keys,

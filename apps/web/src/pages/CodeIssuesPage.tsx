@@ -21,21 +21,21 @@ import { client, formatError } from "@/lib/client";
 import { useCodeModePage } from "@/lib/code-mode";
 import { PAGE_PATHS } from "@/lib/navigation";
 import { queryKeys } from "@/lib/query-keys";
+import { GithubPageTabs } from "@/pages/CodeGithubParts";
 import { IssueFilters, IssueSort, IssueTabs } from "@/pages/CodeIssuesControls";
 import { IssueList, ListLoading } from "@/pages/CodeIssuesList";
 import { NewIssueDialog } from "@/pages/CodeNewIssueDialog";
-import { Pager } from "@/pages/CodePullRequestsControls";
+import { PAGE_SIZE, Pager } from "@/pages/CodePullRequestsControls";
 import { Message } from "@/pages/CodePullRequestsList";
 import { RepositoryContext } from "@/pages/code-pull-request.shared";
 import { GithubCliSetup } from "@/pages/GithubCliSetup";
 
 export type IssuePosition = Pick<
   ListCodeIssuesParams,
-  "after" | "before" | "last" | "page"
+  "after" | "before" | "page"
 >;
 
 export interface IssueView {
-  pageSize: ListCodeIssuesParams["pageSize"];
   sort: ListCodeIssuesParams["sort"];
   state: ListCodeIssuesParams["state"];
 }
@@ -156,7 +156,6 @@ function Issues() {
   const [view, setView] = useState<IssueView>(
     () =>
       remembered?.view ?? {
-        pageSize: 25,
         sort: "newest",
         state: "open",
       }
@@ -201,7 +200,6 @@ function placeholderFor(
 
   return before.state === params.state &&
     before.sort === params.sort &&
-    before.pageSize === params.pageSize &&
     before.search === params.search &&
     before.assignee === params.assignee &&
     before.label === params.label &&
@@ -308,10 +306,10 @@ function IssuesToolbar({
   searchInput: string;
 }) {
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex min-w-0 items-center gap-2">
       <Button disabled={!ready} onClick={onNew} type="button" variant="outline">
         <PlusSignIcon aria-hidden />
-        <span className="max-sm:sr-only">New issue</span>
+        <span className="max-sm:sr-only md:max-lg:sr-only">New issue</span>
       </Button>
       <IssueFilters
         active={countFilters(filters)}
@@ -340,38 +338,23 @@ function IssuesPager({
   data,
   loading,
   onMove,
-  onPageSizeChange,
   page,
-  pageSize,
   total,
 }: {
   data: CodeIssuesResponse;
   loading: boolean;
   onMove: (position: IssuePosition) => void;
-  onPageSizeChange: (pageSize: ListCodeIssuesParams["pageSize"]) => void;
   page: number;
-  pageSize: ListCodeIssuesParams["pageSize"];
   total: number;
 }) {
-  const pages = Math.max(1, Math.ceil(total / pageSize));
-
   return (
     <Pager
-      hasNext={page * pageSize < total}
+      hasNext={page * PAGE_SIZE < total}
       hasPrevious={page === 2 || data.startCursor !== null}
       loading={loading}
-      noun="issues"
-      onFirst={() => onMove(FIRST_PAGE)}
-      onLast={() =>
-        onMove({
-          last: total - (pages - 1) * pageSize,
-          page: pages,
-        })
-      }
       onNext={() =>
         onMove({ after: data.endCursor ?? undefined, page: page + 1 })
       }
-      onPageSizeChange={onPageSizeChange}
       onPrevious={() =>
         onMove(
           page === 2
@@ -380,8 +363,7 @@ function IssuesPager({
         )
       }
       page={page}
-      pageSize={pageSize}
-      pages={pages}
+      pages={Math.max(1, Math.ceil(total / PAGE_SIZE))}
     />
   );
 }
@@ -418,7 +400,6 @@ function LoadedIssues({
   data,
   loading,
   onMove,
-  onPageSizeChange,
   page,
   path,
   view,
@@ -427,7 +408,6 @@ function LoadedIssues({
   data: CodeIssuesResponse;
   loading: boolean;
   onMove: (position: IssuePosition) => void;
-  onPageSizeChange: (pageSize: ListCodeIssuesParams["pageSize"]) => void;
   page: number;
   path: string;
   view: IssueView;
@@ -452,9 +432,7 @@ function LoadedIssues({
           data={data}
           loading={loading}
           onMove={onMove}
-          onPageSizeChange={onPageSizeChange}
           page={page}
-          pageSize={view.pageSize}
           total={cappedTotal(total, capped)}
         />
       ) : null}
@@ -566,6 +544,7 @@ function ProjectIssues({
     ...view,
     ...filters,
     ...position,
+    pageSize: PAGE_SIZE,
     path: project.absolutePath,
     search: search || undefined,
   };
@@ -672,7 +651,6 @@ function ProjectIssues({
           data={data}
           loading={query.isPlaceholderData}
           onMove={setPosition}
-          onPageSizeChange={(pageSize) => changeView({ pageSize })}
           page={page}
           path={project.absolutePath}
           view={view}
@@ -696,12 +674,11 @@ function PageFrame({
       <header
         className={cn(
           "app-shell-header justify-between gap-4 px-4 sm:px-6",
-          !search && "hidden sm:flex"
+          !search && "hidden md:flex"
         )}
       >
-        <h1 className="hidden min-w-0 truncate font-semibold text-[15px] text-foreground tracking-tight sm:block">
-          Issues
-        </h1>
+        <h1 className="sr-only">Issues</h1>
+        <GithubPageTabs page="issues" />
         {search}
       </header>
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4 sm:px-6">

@@ -20,8 +20,10 @@ import { useCodeModePage } from "@/lib/code-mode";
 import { PAGE_PATHS } from "@/lib/navigation";
 import { queryKeys } from "@/lib/query-keys";
 
+import { GithubPageTabs } from "@/pages/CodeGithubParts";
 import {
   type Filters,
+  PAGE_SIZE,
   Pager,
   PullRequestFilters,
   SortSelect,
@@ -35,10 +37,7 @@ import {
 } from "@/pages/CodePullRequestsList";
 import { GithubCliSetup } from "@/pages/GithubCliSetup";
 
-type Position = Pick<
-  ListCodePullRequestsParams,
-  "after" | "before" | "last" | "page"
->;
+type Position = Pick<ListCodePullRequestsParams, "after" | "before" | "page">;
 
 type Status = CodePullRequestsResponse["status"];
 
@@ -82,7 +81,6 @@ function placeholderFor(
 
   return before.state === params.state &&
     before.sort === params.sort &&
-    before.pageSize === params.pageSize &&
     before.search === params.search &&
     before.review === params.review &&
     before.show === params.show
@@ -116,7 +114,6 @@ function PullRequests() {
   const [view, setView] = useState<View>(
     () =>
       remembered?.view ?? {
-        pageSize: 25,
         sort: "updated",
         state: "open",
       }
@@ -200,21 +197,15 @@ function isEmptyLaterPage(
 function PagerBar({
   data,
   loading,
-  onPageSizeChange,
   onPosition,
   page,
-  pageSize,
   pages,
-  total,
 }: {
   data: CodePullRequestsResponse;
   loading: boolean;
-  onPageSizeChange: (pageSize: View["pageSize"]) => void;
   onPosition: (position: Position) => void;
   page: number;
-  pageSize: View["pageSize"];
   pages: number;
-  total: number;
 }) {
   if (data.total === 0) {
     return null;
@@ -225,14 +216,9 @@ function PagerBar({
       hasNext={data.endCursor !== null}
       hasPrevious={page === 2 || data.startCursor !== null}
       loading={loading}
-      onFirst={() => onPosition(FIRST_PAGE)}
-      onLast={() =>
-        onPosition({ last: total - (pages - 1) * pageSize, page: pages })
-      }
       onNext={() =>
         onPosition({ after: data.endCursor ?? undefined, page: page + 1 })
       }
-      onPageSizeChange={onPageSizeChange}
       onPrevious={() =>
         onPosition(
           page === 2
@@ -241,7 +227,6 @@ function PagerBar({
         )
       }
       page={page}
-      pageSize={pageSize}
       pages={pages}
     />
   );
@@ -316,6 +301,7 @@ function ProjectPullRequests({
     ...view,
     ...filters,
     ...position,
+    pageSize: PAGE_SIZE,
     path: project.absolutePath,
     search: search || undefined,
   };
@@ -348,7 +334,7 @@ function ProjectPullRequests({
     data
   );
 
-  const pages = Math.max(1, Math.ceil(total / view.pageSize));
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   if (isEmptyLaterPage(data, query.isPlaceholderData, page)) {
     setPosition(FIRST_PAGE);
@@ -407,7 +393,7 @@ function ProjectPullRequests({
   return (
     <PageFrame
       search={
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 items-center gap-2">
           <PullRequestFilters
             active={activeFilters}
             filters={filters}
@@ -455,12 +441,9 @@ function ProjectPullRequests({
         <PagerBar
           data={data}
           loading={query.isPlaceholderData}
-          onPageSizeChange={(pageSize) => changeView({ pageSize })}
           onPosition={setPosition}
           page={page}
-          pageSize={view.pageSize}
           pages={pages}
-          total={total}
         />
       ) : null}
     </PageFrame>
@@ -514,12 +497,11 @@ function PageFrame({
       <header
         className={cn(
           "app-shell-header justify-between gap-4 px-4 sm:px-6",
-          !search && "hidden sm:flex"
+          !search && "hidden md:flex"
         )}
       >
-        <h1 className="hidden min-w-0 truncate font-semibold text-[15px] text-foreground tracking-tight sm:block">
-          Pull requests
-        </h1>
+        <h1 className="sr-only">Pull requests</h1>
+        <GithubPageTabs page="pull-requests" />
         {search}
       </header>
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4 sm:px-6">
