@@ -221,6 +221,42 @@ describe("readStreamEvents", () => {
     await expect(pending).rejects.toMatchObject({ name: "AbortError" });
   });
 
+  test("leaves no unhandled rejection when the abort also errors the body", async () => {
+    const controller = new AbortController();
+    let unhandled = 0;
+
+    const onUnhandled = () => {
+      unhandled += 1;
+    };
+
+    // As fetch does: the abort errors the body, so cancel() rejects.
+    const stream = new ReadableStream<Uint8Array>({
+      start(streamController) {
+        controller.signal.addEventListener("abort", () => {
+          streamController.error(controller.signal.reason);
+        });
+      },
+    });
+
+    process.on("unhandledRejection", onUnhandled);
+
+    try {
+      const pending = readStreamEvents(
+        stream,
+        { onChunk: () => {} },
+        controller.signal
+      );
+
+      controller.abort();
+
+      await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+      await Bun.sleep(0);
+      expect(unhandled).toBe(0);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
   test("stops buffered events when a chunk callback aborts", async () => {
     const controller = new AbortController();
     const callbacks: string[] = [];
