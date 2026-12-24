@@ -20,10 +20,29 @@ afterEach(() => {
   }
 });
 
+let queryClient: QueryClient;
+
+let requestEvents = 0;
+
+/**
+ * Waits until no request runs and a whole wait passes with no request event. A
+ * listing's preview starts only once the listing has rendered, and a mocked one
+ * can start and finish inside a single wait.
+ */
 async function settle() {
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  });
+  for (let tries = 0; tries < 100; tries++) {
+    const before = requestEvents;
+    await act(() => Bun.sleep(20));
+
+    if (
+      requestEvents === before &&
+      queryClient.isFetching() + queryClient.isMutating() === 0
+    ) {
+      return;
+    }
+  }
+
+  throw new Error("Requests did not finish");
 }
 
 /** Waits for what a chain of queries renders, which a busy CI runner can take past one settle. */
@@ -130,6 +149,17 @@ async function mount(
     user: { id: "user-a", isPlatformAdmin },
   } as AuthContextValue;
 
+  queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  const countEvent = () => {
+    requestEvents += 1;
+  };
+
+  queryClient.getQueryCache().subscribe(countEvent);
+  queryClient.getMutationCache().subscribe(countEvent);
+
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -143,11 +173,7 @@ async function mount(
 
   await act(async () =>
     root.render(
-      <QueryClientProvider
-        client={
-          new QueryClient({ defaultOptions: { queries: { retry: false } } })
-        }
-      >
+      <QueryClientProvider client={queryClient}>
         <AuthContext.Provider value={auth}>
           <MemoryRouter initialEntries={[path]}>
             <Routes>
