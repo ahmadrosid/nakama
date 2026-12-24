@@ -14,30 +14,7 @@ import { onGlobalQueryError, queryClient } from "@/lib/query-client";
 const lazyPage = <Name extends string>(
   load: () => Promise<Record<Name, ComponentType>>,
   name: Name
-) => {
-  let loaded: ComponentType | null = null;
-
-  const loadPage = async () => {
-    const page: ComponentType = (await load())[name];
-    loaded = page;
-
-    return { default: page };
-  };
-
-  const LazyPage = lazy(loadPage);
-
-  function Page() {
-    // lazy() shows the loading screen once, even for a page that is already
-    // here. React then holds the next page for 300 ms.
-    const [Ready] = useState(() => loaded);
-
-    return Ready ? <Ready /> : <LazyPage />;
-  }
-
-  Page.preload = loadPage;
-
-  return Page;
-};
+) => lazy(async () => ({ default: (await load())[name] }));
 
 /**
  * A lazy page that can load before it renders. A page that is ready renders at
@@ -82,12 +59,6 @@ const [ChatPage, preloadChatPage] = preloadablePage(
 if (/^\/(chat(\/|$)|$)/.test(window.location.pathname)) {
   void preloadLayout();
   void preloadChatPage();
-}
-
-// A reload on a chat loads the shell and the chat page together, during sign-in.
-// A failed download is tried again, and reported, when the route renders.
-if (window.location.pathname.startsWith(PAGE_PATHS.chat)) {
-  void Promise.allSettled([Layout.preload(), ChatPage.preload()]);
 }
 
 const CodeIssueDetailPage = lazyPage(
