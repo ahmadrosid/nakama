@@ -2,6 +2,7 @@ import path from "node:path";
 import { createRoute, z } from "@hono/zod-openapi";
 import type {
   AcpSessionSettingsResponse,
+  BackgroundJobOutput,
   BranchSessionResponse,
   CompactionResponse,
   CompactSessionRequest,
@@ -10,6 +11,7 @@ import type {
   ListSessionsResponse,
   SendMessageResponse,
   SessionBrowserResponse,
+  SessionJobsResponse,
   SessionMessagesResponse,
   SessionStatusResponse,
   SessionSummary,
@@ -48,7 +50,7 @@ import {
   streamTurnSubscribe,
 } from "../shared";
 import type { HonoApp } from "../types";
-import { findSavedCodeProject } from "./code-projects";
+import { isCodeProjectSaved } from "./code-projects";
 import { pushTurnEnded } from "./web-push";
 
 const MAX_SESSION_PAGE_SIZE = 100;
@@ -79,8 +81,7 @@ export function registerSessionRoutes(
 
     // A code chat works only in a project that is still saved and on disk.
     if (usesCodeProject) {
-      access.codeProjectSaved = async (root) =>
-        (await findSavedCodeProject(root)) !== null;
+      access.codeProjectSaved = isCodeProjectSaved;
     }
 
     await agent.assertSessionProfileAccess(sessionId, orgId, auth, access);
@@ -885,6 +886,7 @@ export function registerSessionRoutes(
     }
 
     options.codeTerminals?.closeSession(sessionId);
+    agent.backgroundJobs?.closeSession(sessionId);
 
     return new Response(null, { status: 204 });
   });
@@ -1187,6 +1189,70 @@ export function registerSessionRoutes(
     });
   });
 
+  app.get("/v1/sessions/:sessionId/jobs", async (c) => {
+    const { orgId, sessionId } = await requireSessionAccess(c, {
+      runsTools: true,
+    });
+
+    if (!(await agent.getSessionSummary(sessionId, orgId))) {
+      return errorResponse("Session not found", 404);
+    }
+
+    return json<SessionJobsResponse>(
+      agent.backgroundJobs?.status(sessionId) ?? {
+        jobs: [],
+        pending: false,
+        wakeups: 0,
+      }
+    );
+  });
+
+  app.delete("/v1/sessions/:sessionId/jobs", async (c) => {
+    requireOrgMemberFromContext(c);
+
+    const { orgId, sessionId } = await requireSessionAccess(c, {
+      runsTools: true,
+    });
+
+    if (!(await agent.getSessionSummary(sessionId, orgId))) {
+      return errorResponse("Session not found", 404);
+    }
+
+    agent.backgroundJobs?.closeSession(sessionId);
+
+    return new Response(null, { status: 204 });
+  });
+
+  app.get("/v1/sessions/:sessionId/jobs/:jobId", async (c) => {
+    const { orgId, sessionId } = await requireSessionAccess(c, {
+      runsTools: true,
+    });
+
+    const job =
+      (await agent.getSessionSummary(sessionId, orgId)) &&
+      agent.backgroundJobs?.peek(sessionId, c.req.param("jobId"));
+
+    return job
+      ? json<BackgroundJobOutput>(job)
+      : errorResponse("Background job not found", 404);
+  });
+
+  app.delete("/v1/sessions/:sessionId/jobs/:jobId", async (c) => {
+    requireOrgMemberFromContext(c);
+
+    const { orgId, sessionId } = await requireSessionAccess(c, {
+      runsTools: true,
+    });
+
+    const stopped =
+      (await agent.getSessionSummary(sessionId, orgId)) &&
+      (await agent.backgroundJobs?.stopByUser(sessionId, c.req.param("jobId")));
+
+    return stopped
+      ? new Response(null, { status: 204 })
+      : errorResponse("Background job not found", 404);
+  });
+
   app.post("/v1/sessions/:sessionId/stop", async (c) => {
     requireOrgMemberFromContext(c);
 
@@ -1299,6 +1365,8 @@ export function registerSessionRoutes(
     // still stop by hanging up. A JSON turn always runs to the end, so a
     // client or proxy timeout does not lose a reply saved to history.
     const fromBrowser = turnStream !== null && mode === "browser-session";
+
+    agent.backgroundJobs?.userSpoke(sessionId);
 
     const turn = await agent.turns.start(sessionId, orgId, input, {
       approvePlan:

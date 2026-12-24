@@ -18,6 +18,14 @@ export const RESOURCES_AUDIT_ROUTES: ReadonlyArray<
     ["profile.acp_settings", "profile", ":configId"],
   ],
   [
+    "DELETE /v1/sessions/:sessionId/jobs",
+    ["session.jobs_stop", "session", ":sessionId"],
+  ],
+  [
+    "DELETE /v1/sessions/:sessionId/jobs/:jobId",
+    ["session.job_stop", "session", ":sessionId"],
+  ],
+  [
     "DELETE /v1/sessions/:sessionId/browser",
     ["session.browser_disconnect", "session", ":sessionId"],
   ],

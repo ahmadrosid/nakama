@@ -8,7 +8,7 @@ import {
 } from "./styled-text";
 import { visibleLength, wrapText } from "./text-measure";
 
-export type MessageKind = "user" | "output" | "assistant" | "tool";
+export type MessageKind = "user" | "output" | "assistant" | "tool" | "stopped";
 
 export interface VirtualMessage {
   kind: MessageKind;
@@ -297,7 +297,10 @@ export class VirtualMessageList {
         : kind === "assistant"
           ? renderMarkdownLines(text, width)
           : this.wrapMessageText(text, width).map((line) =>
-              styledLine(this.padLine(line))
+              styledLine(
+                this.padLine(line),
+                kind === "stopped" ? { color: "red" } : {}
+              )
             );
 
     if (!withLeadingGap) {

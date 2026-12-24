@@ -38,6 +38,7 @@ import { CodeRunProvider } from "@/components/CodeModeRunBlock";
 import { CodeTerminalButton } from "@/components/CodeModeTerminal";
 import { AgentTodoPanel } from "@/components/chat/AgentTodoPanel";
 import { ArtifactStreamingPanelBridge } from "@/components/chat/artifact-streaming-panel-bridge";
+import { BackgroundJobsButton } from "@/components/chat/background-jobs-panel";
 import { BrowserLiveViewPanelBridge } from "@/components/chat/browser-live-view-panel-bridge";
 import { ChatCognitoControl } from "@/components/chat/chat-cognito-control";
 import { ChatComposer } from "@/components/chat/chat-composer";
@@ -783,6 +784,7 @@ function ChatSessionActions({
         modelLabel={modelLabel}
         profileId={profileId}
       />
+      <BackgroundJobsButton channel={sessionChannel} sessionId={sessionId} />
       <CodeTerminalButton channel={sessionChannel} sessionId={sessionId} />
       <CodeSimulatorButton channel={sessionChannel} sessionId={sessionId} />
       <ChatStatusButton />
