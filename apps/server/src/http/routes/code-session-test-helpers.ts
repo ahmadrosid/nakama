@@ -16,6 +16,7 @@ import { CodeTerminalService } from "../../services/code-terminals";
 import { createSubAgentTool } from "../../tools/sub-agent-tool";
 import { createMinimalHonoApp } from "../test-app-helpers";
 import { loginUserSession, seedOrgAdmin } from "../test-session-helpers";
+import { isCodeProjectSaved } from "./code-projects";
 
 export const BASE = "http://localhost:4310";
 
@@ -101,7 +102,11 @@ export async function createScenario({ platformAdmin = false } = {}) {
 
   let pendingToolCall: ToolCall | null = null;
 
+  /** The messages of each model call, as the model gets them. */
+  const seenMessages: GenerateChatInput["messages"][] = [];
+
   const reply = (input: GenerateChatInput) => {
+    seenMessages.push(input.messages);
     seenTools.push((input.tools ?? []).map((tool) => tool.name).sort());
 
     const toolCall = pendingToolCall;
@@ -134,6 +139,7 @@ export async function createScenario({ platformAdmin = false } = {}) {
 
   const codeTerminals = new CodeTerminalService();
   terminalServices.push(codeTerminals);
+  agent.enableBackgroundJobs(codeTerminals, isCodeProjectSaved);
 
   const { app } = createMinimalHonoApp({
     agent,
@@ -231,6 +237,7 @@ export async function createScenario({ platformAdmin = false } = {}) {
     codeTerminals,
     createCodeSession,
     databaseAdapter,
+    seenMessages,
     seenTools,
     session,
   };

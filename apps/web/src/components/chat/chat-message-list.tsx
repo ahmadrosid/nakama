@@ -6,6 +6,7 @@ import type {
   ChatUsage,
   ListComposioToolkitsResponse,
 } from "@nakama/core/contract";
+import { JOB_ENDED_PREFIX } from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
 import {
   DropdownMenu,
@@ -1300,6 +1301,15 @@ function ChatMessageRow({
           </div>
         </div>
       </Message>
+    );
+  }
+
+  // The server sent this one, not the user.
+  if (message.content.startsWith(JOB_ENDED_PREFIX)) {
+    return (
+      <p className="w-full truncate text-13 text-muted-foreground">
+        {message.content.split("\n", 1)[0]}
+      </p>
     );
   }
 

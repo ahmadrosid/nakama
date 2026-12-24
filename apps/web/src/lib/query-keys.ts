@@ -83,6 +83,7 @@ export const queryKeys = {
   codeSuggestions: (params: ListCodeSuggestionsParams) =>
     ["codeSuggestions", params] as const,
   codeTerminals: (sessionId: string) => ["codeTerminals", sessionId] as const,
+  sessionJobs: (sessionId: string) => ["sessionJobs", sessionId] as const,
   composio: {
     profileToolkits: (profileId: string) =>
       ["composio", "profiles", profileId] as const,

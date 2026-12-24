@@ -349,10 +349,11 @@ import {
   resolveXaiOAuthCredentials,
 } from "../providers/xai-oauth/oauth";
 import { createAskUserQuestionTools } from "../tools/ask-user-question-tool";
-import { isDesktopCodeMode } from "../tools/bash";
+import { bashTool, isDesktopCodeMode, runsLocally } from "../tools/bash";
 import { formatImageMentionContext } from "../tools/generate-image-tool";
 import { resolveVideoGenerationSelection } from "../tools/generate-video-tool";
 import { groupMemoryTool } from "../tools/group-memory-tool";
+import { jobTool } from "../tools/job-tool";
 import {
   createOrgMemoryTools,
   PROPOSE_ORG_MEMORY_TOOL_NAME,
@@ -399,6 +400,8 @@ import {
   TRANSCRIPTION_MODEL_REQUIRED_MESSAGE,
 } from "./audio-transcription";
 import type { AutomationRunner } from "./automation-runner";
+import { BackgroundJobs, withJobsNote } from "./background-jobs";
+import type { CodeTerminalService } from "./code-terminals";
 import type { ComposioService } from "./composio-service";
 import {
   buildComposioConnectTools,
@@ -934,6 +937,7 @@ export class AgentService {
   private readonly orgUsageQuotaService: OrgUsageQuotaService;
   private skillPostTurnReviewService: SkillPostTurnReviewService;
   private serverTools: ServerToolOverrides = {};
+  backgroundJobs: BackgroundJobs | null = null;
   private _providerConfigured: boolean;
   private visionSettingsPromise: Promise<void> | null = null;
   private transcriptionSettingsPromise: Promise<void> | null = null;
@@ -1095,6 +1099,51 @@ export class AgentService {
 
   setServerTools(tools: ServerToolOverrides): void {
     this.serverTools = tools;
+  }
+
+  /** Lets chats on this computer leave commands running. */
+  enableBackgroundJobs(
+    terminals: CodeTerminalService,
+    codeProjectSaved: (root: string) => Promise<boolean>
+  ): void {
+    this.backgroundJobs = new BackgroundJobs(terminals, {
+      canWake: async (sessionId, orgId) => {
+        const record = await this.getSessionRecordForOrg(sessionId, orgId);
+
+        if (!record) {
+          return false;
+        }
+
+        // The same checks as a message from the user who owns the chat.
+        try {
+          await this.assertSessionProfileAccess(
+            sessionId,
+            orgId,
+            {
+              ...(await this.resolveSessionAccess(orgId, record.userId)),
+              user: record.userId ? { id: record.userId } : undefined,
+            },
+            { codeProjectSaved, localClient: record.channel === "cli" }
+          );
+        } catch (error) {
+          if (error instanceof NakamaApiError && error.status < 500) {
+            return false;
+          }
+
+          throw error;
+        }
+
+        // A new message clears an open question and un-readies a plan.
+        const plan = await this.getSessionPlanReview(sessionId, orgId);
+
+        return !(
+          plan?.mode === "plan" ||
+          (await this.agentQuestionnaireState.get(sessionId))
+        );
+      },
+      startTurn: (sessionId, orgId, message) =>
+        this.turns.start(sessionId, orgId, { message }),
+    });
   }
 
   setAutomationRunHistoryTools(tools: ToolDefinition[]): void {
@@ -4487,6 +4536,8 @@ export class AgentService {
     }
 
     sessionTurnRegistry.stopTurn(sessionId);
+    // A job that ends would start a turn in the closed chat.
+    this.backgroundJobs?.closeSession(sessionId);
 
     // Chats sub_agent started here go with it, or Recents keeps them without
     // their parent. A branch has a parent too but stays: it is its own chat.
@@ -6645,6 +6696,9 @@ export class AgentService {
 
   async deleteProfile(orgId: string, profileId: string): Promise<void> {
     await this.profileService.deleteProfile(orgId, profileId);
+    await this.backgroundJobs?.closeWhere(
+      (chat) => chat.profileId === profileId
+    );
 
     await this.sessions.invalidateProfile(profileId, { clear: true });
   }
@@ -8442,6 +8496,22 @@ export class AgentService {
       );
     }
 
+    // A coding agent and a sub-agent chat have nobody to wake.
+    const backgroundJobs =
+      this.backgroundJobs &&
+      kind !== "child" &&
+      !profile.acpAgent &&
+      runsLocally({ channel }) &&
+      tools.some((tool) => tool.name === bashTool.name)
+        ? this.backgroundJobs
+        : null;
+
+    let jobsNote = "";
+
+    if (backgroundJobs) {
+      tools = [...tools, jobTool];
+    }
+
     if (channel === "discord" && withPlatformGroups) {
       tools = [...tools, ...createSendDiscordArtifactTools()];
     }
@@ -8554,6 +8624,13 @@ export class AgentService {
     const toolContext = buildToolExecutionContext({
       agentDepth: policy.agentDepth,
       assertCanStartLlmTurn: this.llmTurnQuotaCheckerFor(orgId),
+      backgroundJobs: backgroundJobs?.access({
+        channel,
+        orgId,
+        profileId,
+        projectRoot: channel === "code" ? codingRoot : undefined,
+        sessionId,
+      }),
       channel,
       // Team members can read a shared chat's history.
       ...this.knowledgeToolContext(orgId, profileId, isPrivate ? userId : null),
@@ -8747,13 +8824,15 @@ export class AgentService {
 
         // Expand /learn only for the provider. History stays raw so skill
         // matching, the web UI, and later turns keep the short command.
-        if (policy.tools?.skillManage && hasSkillManage) {
-          return expandLearnInLastUserMessage(rehydrated);
-        }
+        const expanded =
+          policy.tools?.skillManage && hasSkillManage
+            ? expandLearnInLastUserMessage(rehydrated)
+            : rehydrated;
 
-        return rehydrated;
+        return withJobsNote(expanded, jobsNote);
       },
       resolvePromptContext: async (context) => {
+        jobsNote = backgroundJobs?.note(sessionId) ?? "";
         const parts: string[] = [];
 
         if (this.skillsService) {

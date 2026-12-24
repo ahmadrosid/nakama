@@ -62,6 +62,7 @@ import {
   seedDatabase,
 } from "@nakama/db";
 import { createHonoApp, MAX_HTTP_REQUEST_BODY_LIMIT_BYTES } from "./http/app";
+import { isCodeProjectSaved } from "./http/routes/code-projects";
 import {
   disableBunIdleTimeoutForLongHeldRequest,
   disableBunIdleTimeoutForSse,
@@ -565,8 +566,12 @@ const systemStatus = new SystemStatusService(
 
 const webDistDir = resolveWebDistDir(projectRoot);
 
-// Desktop Code mode only: other installs never start a shell.
-const codeTerminals = isDesktopCodeMode() ? new CodeTerminalService() : null;
+const terminals = new CodeTerminalService();
+
+agent.enableBackgroundJobs(terminals, isCodeProjectSaved);
+
+// Desktop Code mode only: other installs never open a shell for a viewer.
+const codeTerminals = isDesktopCodeMode() ? terminals : null;
 
 const app = createHonoApp({
   agent,
@@ -632,7 +637,7 @@ const shutdownRuntime = registerRuntimeCleanup(
   serverUrl,
   database,
   mcpClientManager,
-  codeTerminals
+  terminals
 );
 
 // Stop before recovering workers if Electron disappeared during initialization.
@@ -874,7 +879,7 @@ function registerRuntimeCleanup(
   serverUrl: string,
   database: Database,
   mcpClientManager: McpClientManager,
-  codeTerminals: CodeTerminalService | null
+  terminals: CodeTerminalService
 ): () => Promise<void> {
   let cleanedUp = false;
 
@@ -884,7 +889,7 @@ function registerRuntimeCleanup(
     }
 
     cleanedUp = true;
-    codeTerminals?.closeAll();
+    terminals.closeAll();
     void shutdownPluginRuntime(1500);
     void mcpClientManager.disconnectAll();
     clearRuntimeServerUrl(serverUrl);

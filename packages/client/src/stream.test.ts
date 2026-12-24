@@ -373,3 +373,47 @@ test("terminal done callback does not authorize partial EOF, abort, or error str
   );
   expect(done).toBe(1);
 });
+
+test("stopping a real response reports one abort and leaves no stray error", async () => {
+  let stray = 0;
+
+  const onStray = () => {
+    stray += 1;
+  };
+
+  process.on("unhandledRejection", onStray);
+
+  using server = Bun.serve({
+    fetch: () =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.enqueue('data: {"type":"chunk","delta":"hi"}\n\n');
+          },
+        })
+      ),
+    port: 0,
+  });
+
+  const controller = new AbortController();
+
+  try {
+    const response = await fetch(server.url, { signal: controller.signal });
+
+    if (!response.body) {
+      throw new Error("no body");
+    }
+
+    const reply = readStreamEvents(
+      response.body,
+      { onChunk: () => controller.abort() },
+      controller.signal
+    );
+
+    expect(reply).rejects.toMatchObject({ name: "AbortError" });
+    await Bun.sleep(50);
+    expect(stray).toBe(0);
+  } finally {
+    process.off("unhandledRejection", onStray);
+  }
+});
