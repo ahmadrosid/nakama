@@ -21,9 +21,10 @@ The connection is chosen by `--server`, then `NAKAMA_SERVER_URL`, then a saved s
 
 The CLI then:
 
-1. Resolves your saved or selected organization
-2. Selects the saved profile, Super Nakama, or prompts you when needed
-3. Opens an interactive chat session
+1. Finishes setup if the local server needs it (see [First run](#first-run))
+2. Resolves your saved or selected organization
+3. Selects the saved profile, Super Nakama, or prompts you when needed
+4. Opens an interactive chat session
 
 Use `--profile` to choose a profile by ID, exact name, unique partial name, or number from the sorted picker. If you don't pass one, the CLI reuses the saved profile, then Super Nakama, then prompts you to pick from the sorted list, where an empty answer selects the organization default. Use `--org` to choose an organization by ID or slug.
 
@@ -36,7 +37,21 @@ The chat header shows the folder the agent works in.
 
 When the CLI cannot ask, for example when its input comes from a pipe, it works in a folder only if you allowed that folder before. Remote server sessions always stay in the server's profile workspace.
 
-If the local server has no provider configured yet, chat runs in offline mode until you finish [First-time setup](/first-time-setup).
+## First run
+
+You can set up a new local server in the terminal, for example over SSH with no browser. The CLI asks for:
+
+1. The admin's name, email and password
+2. The organization's name and slug
+3. A provider, its API key and a model
+
+Chat opens when setup is done. If you stop after the admin step, run the CLI again and sign in as the admin to continue from the provider step. The CLI keeps this sign-in in memory only and signs out when setup ends.
+
+An admin with MFA or a passkey must add the provider in the dashboard. You can also do the whole setup there: see [First-time setup](/first-time-setup).
+
+Without an interactive terminal, for example in a script, the CLI does not ask. It prints how to finish setup and exits with an error. For an unattended install, use the [first-boot seed](/docker#first-boot-seed-optional).
+
+A remote server must be set up before you connect to it.
 
 ## Flags
 
