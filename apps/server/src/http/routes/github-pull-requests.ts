@@ -8,6 +8,7 @@ import { requireActiveOrgIdFromContext } from "../org-guards";
 import { json } from "../shared";
 import type { HonoApp } from "../types";
 import { readStoredProjects } from "./code-projects";
+import { lightSchema } from "./github-pull-request-detail-schemas";
 import {
   findGh,
   parseGhJson,
@@ -16,7 +17,7 @@ import {
 } from "./github-repositories";
 
 const PULL_REQUESTS_QUERY = `
-query($owner: String!, $name: String!, $states: [PullRequestState!], $order: IssueOrder!, $search: String!, $open: String!, $merged: String!, $closed: String!, $find: Boolean!, $first: Int, $last: Int, $after: String, $before: String) {
+query($owner: String!, $name: String!, $states: [PullRequestState!], $order: IssueOrder!, $search: String!, $open: String!, $merged: String!, $closed: String!, $find: Boolean!, $full: Boolean!, $first: Int, $last: Int, $after: String, $before: String) {
   repository(owner: $owner, name: $name) {
     list: pullRequests(states: $states, first: $first, last: $last, after: $after, before: $before, orderBy: $order) @skip(if: $find) {
       totalCount
@@ -37,9 +38,10 @@ query($owner: String!, $name: String!, $states: [PullRequestState!], $order: Iss
   closedSearch: search(query: $closed, type: ISSUE, first: 0) @include(if: $find) { issueCount }
 }
 fragment row on PullRequest {
-  id state number title url isDraft headRefName updatedAt additions deletions reviewDecision author { login }
-  latestOpinionatedReviews(first: 20, writersOnly: true) { nodes { state } }
-  commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 1) { checkRunCountsByState { state count } } } } } }
+  id state number title url isDraft headRefName updatedAt author { login }
+  additions @include(if: $full) deletions @include(if: $full) reviewDecision @include(if: $full)
+  latestOpinionatedReviews(first: 20, writersOnly: true) @include(if: $full) { nodes { state } }
+  commits(last: 1) @include(if: $full) { nodes { commit { statusCheckRollup { state contexts(first: 1) { checkRunCountsByState { state count } } } } } }
 }`;
 
 const PULL_REQUEST_STATES = {
@@ -79,6 +81,7 @@ const pullRequestsQuerySchema = z
       .max(500)
       .regex(/^[A-Za-z0-9+/=_-]*$/)
       .default(""),
+    light: lightSchema,
     last: z.coerce.number().int().min(1).max(50).optional(),
     page: z.coerce.number().int().min(1).default(1),
     pageSize: z.enum(["10", "25", "50"]).default("25"),
@@ -149,28 +152,50 @@ const pullRequestSchema = z.object({
   url: z.string().startsWith("https://"),
 });
 
-const pullRequestPageSchema = z.object({
-  nodes: z.array(pullRequestSchema),
-  pageInfo: z.object({
-    endCursor: z.string().nullable(),
-    startCursor: z.string().nullable(),
-  }),
-});
+type PullRequestRow = z.infer<typeof pullRequestSchema>;
 
-const pullRequestsSchema = z.object({
-  data: z.object({
-    closedSearch: issueCountSchema.optional(),
-    found: pullRequestPageSchema.extend({ issueCount: z.number() }).optional(),
-    mergedSearch: issueCountSchema.optional(),
-    openSearch: issueCountSchema.optional(),
-    repository: z.object({
-      closedCount: countSchema.optional(),
-      list: pullRequestPageSchema.extend(countSchema.shape).optional(),
-      mergedCount: countSchema.optional(),
-      openCount: countSchema.optional(),
+/** A row with the slow fields empty. The page shows them as loading. */
+const lightPullRequestSchema = pullRequestSchema
+  .omit({
+    additions: true,
+    commits: true,
+    deletions: true,
+    latestOpinionatedReviews: true,
+    reviewDecision: true,
+  })
+  .transform((row): PullRequestRow => ({
+    ...row,
+    additions: 0,
+    commits: { nodes: [] },
+    deletions: 0,
+    latestOpinionatedReviews: null,
+    reviewDecision: null,
+  }));
+
+const pageSchema = (row: z.ZodType<PullRequestRow>) =>
+  z.object({
+    nodes: z.array(row),
+    pageInfo: z.object({
+      endCursor: z.string().nullable(),
+      startCursor: z.string().nullable(),
     }),
-  }),
-});
+  });
+
+const pullRequestsSchema = (row: z.ZodType<PullRequestRow>) =>
+  z.object({
+    data: z.object({
+      closedSearch: issueCountSchema.optional(),
+      found: pageSchema(row).extend({ issueCount: z.number() }).optional(),
+      mergedSearch: issueCountSchema.optional(),
+      openSearch: issueCountSchema.optional(),
+      repository: z.object({
+        closedCount: countSchema.optional(),
+        list: pageSchema(row).extend(countSchema.shape).optional(),
+        mergedCount: countSchema.optional(),
+        openCount: countSchema.optional(),
+      }),
+    }),
+  });
 
 export const noAccessSchema = z.object({
   errors: z
@@ -185,9 +210,7 @@ export const noAccessSchema = z.object({
     ),
 });
 
-function toPullRequest(
-  row: z.infer<typeof pullRequestSchema>
-): CodePullRequest {
+function toPullRequest(row: PullRequestRow): CodePullRequest {
   const rollup = row.commits.nodes[0]?.commit.statusCheckRollup;
   let checks: CodePullRequest["checks"] = null;
 
@@ -354,6 +377,8 @@ export function registerGithubPullRequestRoutes(app: HonoApp): void {
         `closed=${searchQuery("is:closed is:unmerged", terms)}`,
         "-F",
         `find=${find}`,
+        "-F",
+        `full=${query.light === "0"}`,
         ...pageArguments,
       ],
       "GitHub CLI could not list pull requests.",
@@ -376,7 +401,12 @@ export function registerGithubPullRequestRoutes(app: HonoApp): void {
       return withoutRows(result.kind);
     }
 
-    const data = parseGhJson(result.stdout, pullRequestsSchema)?.data;
+    const data = parseGhJson(
+      result.stdout,
+      pullRequestsSchema(
+        query.light === "1" ? lightPullRequestSchema : pullRequestSchema
+      )
+    )?.data;
 
     if (!data) {
       throw new NakamaApiError("GitHub CLI sent a reply we cannot read.", 502);

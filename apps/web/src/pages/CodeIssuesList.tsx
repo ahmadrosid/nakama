@@ -24,7 +24,7 @@ import { Avatar, PullRequestPill } from "@/pages/CodeGithubParts";
 import type { IssueView } from "@/pages/CodeIssuesPage";
 import { StartSessionButton } from "@/pages/CodePullRequestActions";
 import { PickerList, useToggles } from "@/pages/CodePullRequestSidePanel";
-import { Message } from "@/pages/CodePullRequestsList";
+import { Message, type Slow, SlowField } from "@/pages/CodePullRequestsList";
 import { applyToggles } from "@/pages/code-issue.shared";
 import { updatedLabel } from "@/pages/code-pull-request.shared";
 
@@ -112,6 +112,7 @@ export function IssueList({
   path,
   repository,
   searching,
+  slow,
   state,
 }: {
   canTriage: boolean;
@@ -121,6 +122,7 @@ export function IssueList({
   path: string;
   repository: string | null;
   searching: boolean;
+  slow: Slow;
   state: IssueView["state"];
 }) {
   if (issues.length === 0) {
@@ -147,6 +149,7 @@ export function IssueList({
               onToggleAssignee={onToggleAssignee}
               path={path}
               repository={repository}
+              slow={slow}
             />
           ))}
         </TableBody>
@@ -161,12 +164,14 @@ function IssueRow({
   onToggleAssignee,
   path,
   repository,
+  slow,
 }: {
   canTriage: boolean;
   issue: CodeIssue;
   onToggleAssignee: ToggleAssignee;
   path: string;
   repository: string | null;
+  slow: Slow;
 }) {
   const Icon = issue.state === "open" ? RecordIcon : CheckmarkCircle02Icon;
   const hidden = Math.max(0, issue.labelCount - LABELS_SHOWN);
@@ -235,10 +240,12 @@ function IssueRow({
         />
       </TableCell>
       <TableCell className="py-2 pl-0 text-muted-foreground tabular-nums">
-        <span className="inline-flex items-center gap-1">
-          <Comment01Icon aria-hidden className="size-3.5" />
-          {issue.comments}
-        </span>
+        <SlowField className="h-4 w-6" slow={slow}>
+          <span className="inline-flex items-center gap-1">
+            <Comment01Icon aria-hidden className="size-3.5" />
+            {issue.comments}
+          </span>
+        </SlowField>
       </TableCell>
       <TableCell
         className="py-2 pl-0 text-muted-foreground tabular-nums"

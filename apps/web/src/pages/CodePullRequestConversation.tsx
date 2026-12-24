@@ -116,7 +116,7 @@ export function PullRequestConversation({
       <Description act={act} pullRequest={pullRequest} />
       {items.length > 0 ? (
         <Virtuoso
-          components={{ ScrollSeekPlaceholder: Placeholder }}
+          components={{ ScrollSeekPlaceholder }}
           computeItemKey={(_index, item) =>
             item.kind === "event" ? item.event.id : item.thread.id
           }
@@ -137,10 +137,7 @@ export function PullRequestConversation({
               )}
             </div>
           )}
-          scrollSeekConfiguration={{
-            enter: (velocity) => Math.abs(velocity) > 3000,
-            exit: (velocity) => Math.abs(velocity) < 200,
-          }}
+          scrollSeekConfiguration={SCROLL_SEEK}
         />
       ) : null}
       {cut ? (
@@ -188,7 +185,18 @@ export function PullRequestConversation({
   );
 }
 
-function Placeholder({ height, index }: { height: number; index: number }) {
+export const SCROLL_SEEK = {
+  enter: (velocity: number) => Math.abs(velocity) > 3000,
+  exit: (velocity: number) => Math.abs(velocity) < 200,
+};
+
+export function ScrollSeekPlaceholder({
+  height,
+  index,
+}: {
+  height: number;
+  index: number;
+}) {
   return (
     <div className={cn(index > 0 && "pt-5")} style={{ height }}>
       <div className="skeleton-shimmer h-full rounded-xl" />

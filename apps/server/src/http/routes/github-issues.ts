@@ -36,6 +36,8 @@ import {
   REFERENCES_QUERY,
   SAVED_REPLIES_QUERY,
   TIMELINE_FILTER,
+  TIMELINE_FIRST_PAGE,
+  TIMELINE_PAGE,
   TIMELINE_QUERY,
 } from "./github-issue-queries";
 import {
@@ -49,6 +51,8 @@ import {
   ISSUE_SORTS,
   ISSUE_STATES,
   issueActionSchema,
+  issueRowSchema,
+  lightIssueRowSchema,
   listQuerySchema,
   listSchema,
   missingScopeSchema,
@@ -340,6 +344,8 @@ export function registerGithubIssueRoutes(app: HonoApp): void {
         `closed=${searchQuery("is:closed")}`,
         "-F",
         `find=${find}`,
+        "-F",
+        `full=${query.light === "0"}`,
         ...pageArguments,
       ],
       "GitHub CLI could not list issues.",
@@ -362,7 +368,10 @@ export function registerGithubIssueRoutes(app: HonoApp): void {
       return withoutRows(result.kind);
     }
 
-    const data = parseGhJson(result.stdout, listSchema)?.data;
+    const data = parseGhJson(
+      result.stdout,
+      listSchema(query.light === "1" ? lightIssueRowSchema : issueRowSchema)
+    )?.data;
 
     if (!data) {
       throw new NakamaApiError(UNREADABLE, 502);
@@ -512,6 +521,8 @@ export function registerGithubIssueRoutes(app: HonoApp): void {
         ...graphqlArgs(TIMELINE_QUERY, repository),
         "-F",
         `number=${number}`,
+        "-F",
+        `first=${after.data ? TIMELINE_PAGE : TIMELINE_FIRST_PAGE}`,
         ...(after.data ? ["-f", `after=${after.data}`] : ["-F", "after=null"]),
         "--jq",
         TIMELINE_FILTER,

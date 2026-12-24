@@ -18,12 +18,17 @@ import {
   UserMinus01Icon,
 } from "hugeicons-react";
 import { useEffect, useState } from "react";
+import { Virtuoso } from "react-virtuoso";
 import { formatSessionRelativeTime } from "@/lib/chat-history";
 import { formatError } from "@/lib/client";
 import { queryKeys } from "@/lib/query-keys";
 import { CommentBox } from "@/pages/CodeGithubForms";
 import { Avatar, GithubLink, PullRequestPill } from "@/pages/CodeGithubParts";
 import { Markdown } from "@/pages/CodeMarkdown";
+import {
+  SCROLL_SEEK,
+  ScrollSeekPlaceholder,
+} from "@/pages/CodePullRequestConversation";
 import { TextForm, useKeptText } from "@/pages/CodePullRequestThread";
 import { type Act, REASONS, type useTimeline } from "@/pages/code-issue.shared";
 
@@ -52,11 +57,13 @@ export function Conversation({
   act,
   issue,
   path,
+  scroller,
   timeline,
 }: {
   act: Act;
   issue: CodeIssueDetail;
   path: string;
+  scroller: HTMLElement | null;
   timeline: ReturnType<typeof useTimeline>;
 }) {
   const { fetchNextPage, hasNextPage, isFetching } = timeline;
@@ -81,13 +88,22 @@ export function Conversation({
   return (
     <div className="space-y-5">
       <Description act={act} issue={issue} />
-      {items.map((item) => (
-        <TimelineItem
-          item={item}
-          key={itemKey(item)}
-          repository={issue.repository}
+      {items.length > 0 && scroller ? (
+        <Virtuoso
+          components={{ ScrollSeekPlaceholder }}
+          computeItemKey={(_index, item) => itemKey(item)}
+          customScrollParent={scroller}
+          data={items}
+          defaultItemHeight={120}
+          increaseViewportBy={800}
+          itemContent={(index, item) => (
+            <div className={cn(index > 0 && "pt-5")}>
+              <TimelineItem item={item} repository={issue.repository} />
+            </div>
+          )}
+          scrollSeekConfiguration={SCROLL_SEEK}
         />
-      ))}
+      ) : null}
       {cut ? <GithubLink href={issue.url}>More on GitHub</GithubLink> : null}
       {failed ? (
         <div className="flex items-center gap-3 text-sm" role="alert">
@@ -125,7 +141,7 @@ function itemKey(item: CodeIssueTimelineItem) {
   return item.kind === "comment" ? item.comment.id : item.id;
 }
 
-export function TimelineLoading() {
+function TimelineLoading() {
   return (
     <div className="space-y-3" role="status">
       <span className="sr-only">Loading the timeline…</span>
