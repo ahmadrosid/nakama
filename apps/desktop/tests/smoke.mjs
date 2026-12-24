@@ -326,8 +326,23 @@ async function run() {
 
       assert.equal(sent.status, 200, await sent.text());
 
+      const bun = join(
+        runtime,
+        "bin",
+        process.platform === "win32" ? "bun.exe" : "bun"
+      );
+
+      // The server bundle loads this native package only to read a document.
+      await promisify(execFile)(
+        bun,
+        ["-e", "await import('@firecrawl/anydoc')"],
+        {
+          cwd: join(runtime, "apps/server/dist"),
+        }
+      );
+
       const worker = await promisify(execFile)(
-        join(runtime, "bin", process.platform === "win32" ? "bun.exe" : "bun"),
+        bun,
         [
           "-e",
           `

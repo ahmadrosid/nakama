@@ -28,12 +28,6 @@ import type {
   RegistrationResponseJSON,
   VerifiedRegistrationResponse,
 } from "@simplewebauthn/server";
-import {
-  generateAuthenticationOptions,
-  generateRegistrationOptions,
-  verifyAuthenticationResponse,
-  verifyRegistrationResponse,
-} from "@simplewebauthn/server";
 import { resolveRequestClientOrigin } from "../../services/composio-callback-url";
 import {
   ensureMfaEncryptionKey,
@@ -66,6 +60,9 @@ import {
   readJson,
 } from "../shared";
 import type { HonoApp } from "../types";
+
+/** Loads on the first passkey request, not at server start. */
+const webauthn = () => import("@simplewebauthn/server");
 
 /**
  * A real bcrypt hash at the cost the app uses, kept only so a login for an
@@ -664,7 +661,9 @@ export function registerAuthRoutes(app: HonoApp, options: ServerOptions): void {
       let validPasskey = false;
 
       try {
-        const verification = await verifyAuthenticationResponse({
+        const verification = await (
+          await webauthn()
+        ).verifyAuthenticationResponse({
           credential: {
             counter: stored.counter,
             id: stored.credentialId,
@@ -807,7 +806,9 @@ export function registerAuthRoutes(app: HonoApp, options: ServerOptions): void {
         try {
           const { origin, rpID } = resolveWebAuthnContext(c.req.raw);
 
-          const verification = await verifyAuthenticationResponse({
+          const verification = await (
+            await webauthn()
+          ).verifyAuthenticationResponse({
             credential: {
               counter: stored.counter,
               id: stored.credentialId,
@@ -910,7 +911,9 @@ export function registerAuthRoutes(app: HonoApp, options: ServerOptions): void {
 
       const { rpID } = resolveWebAuthnContext(c.req.raw);
 
-      const options = await generateAuthenticationOptions({
+      const options = await (
+        await webauthn()
+      ).generateAuthenticationOptions({
         allowCredentials: passkeys.map((passkey) => ({
           id: passkey.credentialId,
           transports: passkey.transports,
@@ -932,7 +935,9 @@ export function registerAuthRoutes(app: HonoApp, options: ServerOptions): void {
 
     const { rpID } = resolveWebAuthnContext(c.req.raw);
 
-    const options = await generateAuthenticationOptions({
+    const options = await (
+      await webauthn()
+    ).generateAuthenticationOptions({
       rpID,
       userVerification: "preferred",
     });
@@ -969,7 +974,9 @@ export function registerAuthRoutes(app: HonoApp, options: ServerOptions): void {
 
     const { rpID } = resolveWebAuthnContext(c.req.raw);
 
-    const options = await generateRegistrationOptions({
+    const options = await (
+      await webauthn()
+    ).generateRegistrationOptions({
       attestationType: "none",
       authenticatorSelection: {
         residentKey: "required",
@@ -1027,7 +1034,9 @@ export function registerAuthRoutes(app: HonoApp, options: ServerOptions): void {
     let verification: VerifiedRegistrationResponse;
 
     try {
-      verification = await verifyRegistrationResponse({
+      verification = await (
+        await webauthn()
+      ).verifyRegistrationResponse({
         expectedChallenge: body.challenge,
         expectedOrigin: origin,
         expectedRPID: rpID,
@@ -1124,7 +1133,9 @@ export function registerAuthRoutes(app: HonoApp, options: ServerOptions): void {
         const { origin, rpID } = resolveWebAuthnContext(c.req.raw);
 
         try {
-          const verification = await verifyAuthenticationResponse({
+          const verification = await (
+            await webauthn()
+          ).verifyAuthenticationResponse({
             credential: {
               counter: stored.counter,
               id: stored.credentialId,

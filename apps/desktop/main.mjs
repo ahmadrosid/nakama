@@ -16,6 +16,7 @@ import {
   createLocalSignIn,
   isCodeModeRuntime,
   prepareFirstLaunch,
+  readDesktopConfig,
   runFirstRun,
   signWindowInToThisComputer,
   watchCloudSignIn,
@@ -200,7 +201,8 @@ export function configureUpdates(
   return () => clearInterval(timer);
 }
 
-export async function startLocalServer(runtime, dataDir) {
+/** `onSpawn` runs while the server starts, before it is ready. */
+export async function startLocalServer(runtime, dataDir, onSpawn = () => {}) {
   await mkdir(dataDir, { mode: 0o700, recursive: true });
   const secretsKey = await loadDesktopSecretsKey();
   const log = await open(join(dataDir, "server.log"), "w", 0o600);
@@ -249,7 +251,7 @@ export async function startLocalServer(runtime, dataDir) {
 
   const child = spawn(
     join(runtime, "bin", process.platform === "win32" ? "bun.exe" : "bun"),
-    ["run", "apps/server/src/index.ts"],
+    ["run", "apps/server/dist/index.js"],
     {
       cwd: runtime,
       env: {
@@ -303,6 +305,8 @@ export async function startLocalServer(runtime, dataDir) {
   };
 
   try {
+    onSpawn({ codeBrowser: privateBrowser, simulator });
+
     const url = await new Promise((resolve, reject) => {
       const timeout = setTimeout(
         () => finish(new Error("Local server startup timed out")),
@@ -395,15 +399,12 @@ export const windowIcon = app.isPackaged
   ? undefined
   : join(import.meta.dirname, "../web/public/icons/icon-512-v2.png");
 
-export async function createWindow(
-  url,
-  { show = true, codeBrowser, simulator } = {}
-) {
-  const origin = new URL(serverUrl(url)).origin;
-
+/** The main window, still empty: it can open before the server is ready. */
+function openWindow({ codeBrowser, show = true, simulator }) {
   const window = new BrowserWindow({
     ...(windowIcon && { icon: windowIcon }),
-    backgroundColor: "#09090b",
+    // The page's own background, so the empty window does not flash.
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#09090b" : "#ffffff",
     height: 800,
     minHeight: 540,
     minWidth: 720,
@@ -422,6 +423,20 @@ export async function createWindow(
     },
     width: 1200,
   });
+
+  return window;
+}
+
+export async function createWindow(
+  url,
+  {
+    show = true,
+    codeBrowser,
+    simulator,
+    window = openWindow({ codeBrowser, show, simulator }),
+  } = {}
+) {
+  const origin = new URL(serverUrl(url)).origin;
 
   window.webContents.ipc.on("nakama:theme", (event, theme) => {
     if (
@@ -646,7 +661,25 @@ if (!process.argv.includes("--smoke-test")) {
             ? join(process.resourcesPath, "runtime")
             : join(app.getAppPath(), "dist/runtime"),
         };
-        localServer = await startLocalServer(recovery.runtime, dataDir);
+        const userDataDir = app.getPath("userData");
+        let window;
+
+        // Not when the first launch page may open: that page is its own window.
+        const opensEarly =
+          (await isCodeModeRuntime(recovery.runtime)) ||
+          (await readDesktopConfig(userDataDir));
+
+        localServer = await startLocalServer(
+          recovery.runtime,
+          dataDir,
+          (tools) => {
+            if (opensEarly) {
+              window = openWindow(tools);
+              // Closing it before the server is ready quits the app.
+              started = true;
+            }
+          }
+        );
 
         if (quitting) {
           await localServer.stop();
@@ -664,8 +697,6 @@ if (!process.argv.includes("--smoke-test")) {
             app.quit();
           }
         });
-
-        const userDataDir = app.getPath("userData");
 
         const chatUrl = `${localServer.url}/chat`;
 
@@ -693,9 +724,15 @@ if (!process.argv.includes("--smoke-test")) {
           userDataDir,
         });
 
-        const window = await createWindow(chatUrl, {
+        // The person closed the window while the server started.
+        if (quitting) {
+          return;
+        }
+
+        window = await createWindow(chatUrl, {
           codeBrowser: localServer.codeBrowser,
           simulator: localServer.simulator,
+          window,
         });
 
         const askAgain = createAskAgain({
