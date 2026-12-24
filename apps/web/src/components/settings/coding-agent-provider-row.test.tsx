@@ -98,6 +98,81 @@ test("Manage adds an older model to the picker", async () => {
   update.mockRestore();
 });
 
+test("Refresh models shows new models and keeps unsaved changes", async () => {
+  const refreshed = {
+    ...provider,
+    models: [
+      { efforts: [], id: "opus-5-5", name: "Opus 5.5" },
+      ...provider.models,
+    ],
+  };
+
+  const refresh = spyOn(client, "refreshCodingAgentProvider").mockResolvedValue(
+    refreshed
+  );
+
+  const update = spyOn(client, "updateCodingAgentProvider").mockResolvedValue(
+    refreshed
+  );
+
+  const render = (current: CodingAgentProviderSummary) =>
+    act(async () =>
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <CodingAgentProviderRow
+            busy={false}
+            compact
+            onRemove={async () => undefined}
+            provider={current}
+          />
+        </QueryClientProvider>
+      )
+    );
+
+  const click = (find: (button: HTMLButtonElement) => boolean) =>
+    act(async () => {
+      const button = [...document.body.querySelectorAll("button")].find(find);
+      expect(button).toBeDefined();
+      button?.click();
+    });
+
+  const queryClient = new QueryClient();
+
+  try {
+    document.body.append(container);
+    await render(provider);
+    await click(
+      (button) => button.getAttribute("aria-label") === "Claude Code actions"
+    );
+    await act(async () =>
+      [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+        .find((item) => item.textContent === "Manage")
+        ?.click()
+    );
+    await click(
+      (button) => button.getAttribute("aria-label") === "Add Opus 4.8"
+    );
+    await click((button) => button.textContent === "Refresh models");
+    expect(refresh).toHaveBeenCalledWith("claude");
+
+    // The providers query brings the saved list.
+    await render(refreshed);
+    await click(
+      (button) => button.getAttribute("aria-label") === "Add Opus 5.5"
+    );
+    await click((button) => button.textContent === "Save");
+
+    expect(update).toHaveBeenCalledWith("claude", {
+      enabledModelIds: ["opus-5", "opus-4-8", "opus-5-5"],
+      modelEfforts: { "opus-5": "high" },
+    });
+  } finally {
+    refresh.mockRestore();
+    update.mockRestore();
+    container.remove();
+  }
+});
+
 test("more chips than two rows hide behind Show more and a search", async () => {
   // No layout in tests: report a third row of chips. The real sizes live on
   // Element.prototype, so deleting these own properties restores them.
