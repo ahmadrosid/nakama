@@ -13,6 +13,7 @@ import {
   Plug01Icon,
   PlusSignSquareIcon,
   PuzzleIcon,
+  RecordIcon,
   Settings01Icon,
   SharedWifiIcon,
   SlidersHorizontalIcon,
@@ -46,7 +47,8 @@ export type PageId =
   | "plugins"
   | "plugin-management"
   | "marketplace"
-  | "pull-requests";
+  | "pull-requests"
+  | "issues";
 
 export interface NavItem {
   description: string;
@@ -222,6 +224,13 @@ const PULL_REQUESTS_ITEM = navItem(
   GitPullRequestIcon
 );
 
+const ISSUES_ITEM = navItem(
+  "issues",
+  "Issues",
+  "Issues of the selected project",
+  RecordIcon
+);
+
 export const SETUP_PATH = "/setup";
 
 const PLATFORM_ADMIN_PAGE_IDS: ReadonlySet<PageId> = new Set([
@@ -260,6 +269,16 @@ export const canUseToolPlayground = canAccessSystemPage;
 interface PageAccess {
   isPlatformAdmin: boolean;
   orgRole: string | undefined;
+}
+
+/** An agent goes into the workspace, so only its members add one; a plugin needs a platform admin. */
+export function canInstallListing(
+  kind: "agent" | "plugin",
+  access: PageAccess
+): boolean {
+  return kind === "plugin"
+    ? canManagePluginReleases(access.isPlatformAdmin)
+    : canAccessIntegrationsPage(access.orgRole);
 }
 
 /** Whether this user can open the page, so it is not redirected away. */
@@ -322,6 +341,11 @@ export const pluginManagementPath = (): string =>
   PAGE_PATHS["plugin-management"];
 
 const PLUGIN_PAGE_PREFIX = "/plugins";
+
+/** `listSearch` carries the list's filters, so the listing's Back link keeps them. */
+export function marketplaceListingPath(slug: string, listSearch = ""): string {
+  return `${PAGE_PATHS.marketplace}/${encodeURIComponent(slug)}${listSearch}`;
+}
 
 export function pluginPagePath(pluginId: string): string {
   return `${PLUGIN_PAGE_PREFIX}/${encodeURIComponent(pluginId)}`;
@@ -528,6 +552,7 @@ export const PAGE_PATHS: Record<PageId, string> = {
   plugins: PLUGIN_PAGE_PREFIX,
   profiles: "/profiles",
   providers: "/settings/providers",
+  issues: "/issues",
   "pull-requests": "/pull-requests",
   settings: "/settings/preferences",
   skills: "/settings/skills",
@@ -542,6 +567,7 @@ const PREFIX_PAGE_IDS: readonly [string, PageId][] = [
   ["/settings/connections", "customize"],
   [PAGE_PATHS["plugin-management"], "plugin-management"],
   [PAGE_PATHS["pull-requests"], "pull-requests"],
+  [PAGE_PATHS.issues, "issues"],
   [PAGE_PATHS.chat, "chat"],
   [PAGE_PATHS.groups, "groups"],
   [PAGE_PATHS.organization, "organization"],
@@ -549,6 +575,7 @@ const PREFIX_PAGE_IDS: readonly [string, PageId][] = [
   [PAGE_PATHS.profiles, "profiles"],
   [PAGE_PATHS.files, "files"],
   [PAGE_PATHS.plugins, "plugins"],
+  [PAGE_PATHS.marketplace, "marketplace"],
 ];
 
 export function pathForPage(pageId: PageId): string {
@@ -575,6 +602,10 @@ export function navHrefForPage(
 export function findNavItem(pageId: PageId): NavItem | undefined {
   if (pageId === PULL_REQUESTS_ITEM.id) {
     return PULL_REQUESTS_ITEM;
+  }
+
+  if (pageId === ISSUES_ITEM.id) {
+    return ISSUES_ITEM;
   }
 
   return (
