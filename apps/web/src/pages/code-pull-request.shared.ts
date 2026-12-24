@@ -3,6 +3,7 @@ import type {
   CodePullRequestDetail,
   CodePullRequestMergeMethod,
 } from "@nakama/core/contract";
+import { useQuery } from "@tanstack/react-query";
 import {
   CancelCircleIcon,
   CheckmarkCircle02Icon,
@@ -10,6 +11,9 @@ import {
   MinusSignCircleIcon,
 } from "hugeicons-react";
 import type { KeyboardEvent } from "react";
+import { createContext } from "react";
+import { formatSessionRelativeTime } from "@/lib/chat-history";
+import { client } from "@/lib/client";
 import { isMacPlatform, isPrimaryKey } from "@/lib/code-mode";
 import { queryClient } from "@/lib/query-client";
 import { queryKeys } from "@/lib/query-keys";
@@ -110,8 +114,7 @@ export function plural(count: number, text: string) {
 }
 
 export function requireReady(
-  path: string,
-  number: number,
+  queryKey: readonly unknown[],
   status: string,
   failure: string
 ) {
@@ -119,9 +122,7 @@ export function requireReady(
     return;
   }
 
-  void queryClient.invalidateQueries({
-    queryKey: queryKeys.codePullRequest(path, number),
-  });
+  void queryClient.invalidateQueries({ queryKey });
 
   throw new Error(failure);
 }
@@ -148,4 +149,29 @@ export function onFormKeys(onCancel?: () => void) {
       onCancel();
     }
   };
+}
+
+export const RepositoryContext = createContext<string | null>(null);
+
+export const PreviewContext = createContext(false);
+
+export function useEmojis(enabled = true) {
+  return useQuery({
+    enabled,
+    queryFn: ({ signal }) => client.listCodeEmojis(signal),
+    queryKey: queryKeys.codeEmojis,
+    staleTime: (query) =>
+      query.state.data?.status === "ready" ? Number.POSITIVE_INFINITY : 0,
+  });
+}
+
+/** From here on `formatSessionRelativeTime` gives a date and time, too long for the column. */
+const DATE_AFTER_MS = 6.5 * 24 * 60 * 60 * 1000;
+
+export function updatedLabel(value: string) {
+  const date = new Date(value);
+
+  return Date.now() - date.getTime() < DATE_AFTER_MS
+    ? formatSessionRelativeTime(value)
+    : date.toLocaleDateString(undefined, { day: "numeric", month: "short" });
 }

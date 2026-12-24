@@ -414,7 +414,7 @@ function ProjectPullRequests({
             onChange={changeFilter}
             onClear={() => changeFilter(DEFAULT_FILTERS)}
           />
-          <InputGroup className="sm:max-w-60">
+          <InputGroup className="sm:w-60">
             <InputGroupInput
               aria-label="Search pull requests"
               maxLength={SEARCH_MAX_LENGTH}

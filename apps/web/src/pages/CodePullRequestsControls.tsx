@@ -12,6 +12,11 @@ import {
   DropdownMenuTrigger,
 } from "@nakama/ui/dropdown-menu";
 import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from "@nakama/ui/input-group";
+import {
   Select,
   SelectContent,
   SelectItem,
@@ -23,9 +28,11 @@ import {
   ArrowLeftDoubleIcon,
   ArrowRight01Icon,
   ArrowRightDoubleIcon,
-  FilterHorizontalIcon,
+  Search01Icon,
+  SlidersHorizontalIcon,
   Tick02Icon,
 } from "hugeicons-react";
+import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
 
 export type View = Pick<
   ListCodePullRequestsParams,
@@ -77,17 +84,45 @@ export function PullRequestFilters({
   )?.label;
 
   return (
+    <FilterMenu active={active} onClear={onClear}>
+      <FilterSubmenu
+        label="Review"
+        onChange={(review) => onChange({ review })}
+        options={REVIEW_FILTERS}
+        value={filters.review}
+        valueLabel={reviewLabel}
+      />
+      <FilterSubmenu
+        label="Show"
+        onChange={(show) => onChange({ show })}
+        options={SHOW_FILTERS}
+        value={filters.show}
+        valueLabel={showLabel}
+      />
+    </FilterMenu>
+  );
+}
+
+export function FilterMenu({
+  active,
+  children,
+  onClear,
+}: {
+  active: number;
+  children: ReactNode;
+  onClear: () => void;
+}) {
+  return (
     <DropdownMenu>
       <DropdownMenuTrigger
         render={
           <Button
             aria-label={active > 0 ? "Filters, applied" : undefined}
             className="relative"
-            size="sm"
             type="button"
             variant="outline"
           >
-            <FilterHorizontalIcon aria-hidden className="size-4" />
+            <SlidersHorizontalIcon aria-hidden className="size-4" />
             Filters
             {active > 0 ? (
               <span
@@ -99,20 +134,7 @@ export function PullRequestFilters({
         }
       />
       <DropdownMenuContent align="end" className="min-w-56">
-        <FilterSubmenu
-          label="Review"
-          onChange={(review) => onChange({ review })}
-          options={REVIEW_FILTERS}
-          value={filters.review}
-          valueLabel={reviewLabel}
-        />
-        <FilterSubmenu
-          label="Show"
-          onChange={(show) => onChange({ show })}
-          options={SHOW_FILTERS}
-          value={filters.show}
-          valueLabel={showLabel}
-        />
+        {children}
         {active > 0 ? (
           <>
             <DropdownMenuSeparator />
@@ -124,43 +146,117 @@ export function PullRequestFilters({
   );
 }
 
-function FilterSubmenu<T extends string>({
+export function FilterSubmenu<T extends string>({
   label,
+  note,
   onChange,
   options,
+  searchLabel,
   value,
   valueLabel,
 }: {
   label: string;
+  note?: string;
   onChange: (value: T) => void;
-  options: readonly { label: string; value: T }[];
+  options: readonly { label: ReactNode; searchText?: string; value: T }[];
+  searchLabel?: string;
   value: T;
   valueLabel: string | undefined;
 }) {
+  const [search, setSearch] = useState("");
+  const searchField = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const text = search.trim().toLowerCase();
+
+  const shown = text
+    ? options.filter((option) =>
+        (option.searchText ?? option.value).toLowerCase().includes(text)
+      )
+    : options;
+
+  function onSearchKey(event: KeyboardEvent) {
+    if (event.key === "Escape" || event.key === "Tab") {
+      return;
+    }
+
+    // The menu jumps to an item when a letter reaches it.
+    event.stopPropagation();
+
+    const first = list.current?.querySelector<HTMLElement>(
+      "[role=menuitemcheckbox]"
+    );
+
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      first?.focus();
+    } else if (event.key === "Enter" && text) {
+      first?.click();
+    }
+  }
+
   return (
-    <DropdownMenuSub>
+    <DropdownMenuSub
+      highlightItemOnHover={!searchLabel}
+      onOpenChange={(open) => {
+        if (open) {
+          setSearch("");
+        }
+      }}
+      // The menu puts the focus on its first item, so take it back after that.
+      onOpenChangeComplete={(open) => {
+        if (open) {
+          searchField.current?.focus();
+        }
+      }}
+    >
       <DropdownMenuSubTrigger>
         <span className="flex-1">{label}</span>
-        <span className="pr-1 text-muted-foreground">{valueLabel}</span>
+        <span className="max-w-32 truncate pr-1 text-muted-foreground">
+          {valueLabel}
+        </span>
       </DropdownMenuSubTrigger>
-      <DropdownMenuSubContent className="min-w-48">
-        {options.map((option) => (
-          <DropdownMenuCheckboxItem
-            checked={option.value === value}
-            closeOnClick
-            key={option.value}
-            onCheckedChange={() => {
-              if (option.value !== value) {
-                onChange(option.value);
-              }
-            }}
-          >
-            <span className="flex-1">{option.label}</span>
-            {option.value === value ? (
-              <Tick02Icon aria-hidden className="text-primary" />
-            ) : null}
-          </DropdownMenuCheckboxItem>
-        ))}
+      <DropdownMenuSubContent className={searchLabel ? "w-60" : "min-w-48"}>
+        {searchLabel ? (
+          <InputGroup className="mb-1">
+            <InputGroupInput
+              aria-label={searchLabel}
+              onChange={(event) => setSearch(event.target.value)}
+              onKeyDown={onSearchKey}
+              placeholder={searchLabel}
+              ref={searchField}
+              value={search}
+            />
+            <InputGroupAddon align="inline-end">
+              <Search01Icon aria-hidden strokeWidth={1.75} />
+            </InputGroupAddon>
+          </InputGroup>
+        ) : null}
+        <div className={searchLabel && "max-h-72 overflow-y-auto"} ref={list}>
+          {shown.map((option) => (
+            <DropdownMenuCheckboxItem
+              checked={option.value === value}
+              className={searchLabel && "hover:bg-accent"}
+              closeOnClick
+              key={option.value}
+              onCheckedChange={() => {
+                if (option.value !== value) {
+                  onChange(option.value);
+                }
+              }}
+            >
+              <span className="min-w-0 flex-1">{option.label}</span>
+              {option.value === value ? (
+                <Tick02Icon aria-hidden className="text-primary" />
+              ) : null}
+            </DropdownMenuCheckboxItem>
+          ))}
+          {shown.length === 0 ? (
+            <p className="py-6 text-center text-sm">Nothing found</p>
+          ) : null}
+        </div>
+        {note ? (
+          <p className="px-1.5 py-1 text-muted-foreground text-xs">{note}</p>
+        ) : null}
       </DropdownMenuSubContent>
     </DropdownMenuSub>
   );
@@ -170,6 +266,7 @@ export function Pager({
   hasNext,
   hasPrevious,
   loading,
+  noun = "pull requests",
   onFirst,
   onLast,
   onNext,
@@ -182,6 +279,7 @@ export function Pager({
   hasNext: boolean;
   hasPrevious: boolean;
   loading: boolean;
+  noun?: string;
   onFirst: () => void;
   onLast: () => void;
   onNext: () => void;
@@ -206,7 +304,7 @@ export function Pager({
         }}
         value={String(pageSize)}
       >
-        <SelectTrigger aria-label="Pull requests per page" className="w-20">
+        <SelectTrigger aria-label={`${noun} per page`} className="w-18">
           <SelectValue>{String(pageSize)}</SelectValue>
         </SelectTrigger>
         <SelectContent>
@@ -240,7 +338,7 @@ export function Pager({
         >
           <ArrowLeft01Icon aria-hidden className="size-4" />
         </Button>
-        <span className="text-muted-foreground text-xs tabular-nums">
+        <span className="text-muted-foreground text-13 tabular-nums">
           Page {page} of {pages}
         </span>
         <Button

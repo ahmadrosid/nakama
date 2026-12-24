@@ -113,10 +113,12 @@ export function Layout() {
               hideBack={
                 codePage === "settings" ||
                 codeUsage ||
-                shell.page === "pull-requests"
+                shell.page === "pull-requests" ||
+                shell.page === "issues"
               }
               hideDesktop={
                 shell.page === "pull-requests" ||
+                shell.page === "issues" ||
                 shell.pathname.startsWith(`${PAGE_PATHS.profiles}/skills/`) ||
                 // A group chat takes the full desktop column, like agent chat.
                 groupRouteFromPath(shell.pathname) !== null
@@ -304,6 +306,7 @@ function isFlushContentPage(page: PageId, pathname: string): boolean {
     page === "files" ||
     page === "plugins" ||
     page === "pull-requests" ||
+    page === "issues" ||
     pathname.startsWith(`${PAGE_PATHS.groups}/`) ||
     pathname.startsWith(`${PAGE_PATHS.profiles}/skills/`) ||
     pathname.startsWith(`${PAGE_PATHS.soul}/playground/`)
