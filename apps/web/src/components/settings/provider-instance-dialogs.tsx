@@ -424,6 +424,7 @@ function ProviderModelsDialogShell({
   dialogError,
   dirty = false,
   saveSummary,
+  footerAction,
   title,
   onOpenChange,
   onSave,
@@ -434,6 +435,7 @@ function ProviderModelsDialogShell({
   dialogError: string | null;
   dirty?: boolean;
   saveSummary?: string | null;
+  footerAction?: ReactNode;
   title: string;
   onOpenChange: (open: boolean) => void;
   onSave: () => void;
@@ -500,6 +502,7 @@ function ProviderModelsDialogShell({
                   {saveSummary}
                 </p>
               ) : null}
+              {footerAction}
               <Button
                 disabled={busy}
                 onClick={requestClose}
@@ -688,6 +691,7 @@ export function ProviderManageModelsDialog({
   dialogError,
   dirty,
   saveSummary,
+  footerAction,
   onOpenChange,
   onSave,
   children,
@@ -698,6 +702,7 @@ export function ProviderManageModelsDialog({
   dialogError: string | null;
   dirty?: boolean;
   saveSummary?: string | null;
+  footerAction?: ReactNode;
   onOpenChange: (open: boolean) => void;
   onSave: () => void;
   children: ReactNode;
@@ -708,6 +713,7 @@ export function ProviderManageModelsDialog({
       busy={busy}
       dialogError={dialogError}
       dirty={dirty}
+      footerAction={footerAction}
       onOpenChange={onOpenChange}
       onSave={onSave}
       open={open}

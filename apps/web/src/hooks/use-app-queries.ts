@@ -963,6 +963,18 @@ export function useUpdateCodingAgentProviderMutation() {
   });
 }
 
+export function useRefreshCodingAgentProviderMutation() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (agent: CodingAgentId) =>
+      client.refreshCodingAgentProvider(agent),
+    onSuccess: async () => {
+      await invalidateQueries(queryClient, queryKeys.codingAgentProviders);
+    },
+  });
+}
+
 export function useDeleteCodingAgentProviderMutation() {
   const queryClient = useQueryClient();
 
