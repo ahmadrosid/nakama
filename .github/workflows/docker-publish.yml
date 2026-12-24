@@ -9,9 +9,10 @@ on:
     tags:
       - "v*"
 
+# Default to read-only. Only the jobs that push to GHCR hold packages: write, so
+# the asset build never runs with a registry-capable token.
 permissions:
   contents: read
-  packages: write
 
 jobs:
   build-assets:
@@ -60,6 +61,9 @@ jobs:
             suffix: "-full"
             coding_agents: "true"
     runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -125,6 +129,8 @@ jobs:
           - suffix: ""
           - suffix: "-full"
     runs-on: ubuntu-24.04
+    permissions:
+      packages: write
     steps:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@594f3bf4285d9ea8dc53c9a0c9c4092420091003 # v4.4.0
