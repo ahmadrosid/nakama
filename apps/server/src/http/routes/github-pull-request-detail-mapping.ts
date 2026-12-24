@@ -331,9 +331,23 @@ function toClosedIssue({
   };
 }
 
+const NO_ACTIONS: CodePullRequestDetail["can"] = {
+  close: false,
+  comment: false,
+  draft: false,
+  edit: false,
+  merge: false,
+  reopen: false,
+  rerun: false,
+  review: false,
+  triage: false,
+};
+
+/** A light reply does not hold the current state, so it allows no action. */
 export function toDetail(
   repository: string,
-  data: DetailRepository
+  data: DetailRepository,
+  light: boolean
 ): CodePullRequestDetail {
   const row = data.pullRequest;
   const contexts = row.commits.nodes[0]?.commit.statusCheckRollup?.contexts;
@@ -347,17 +361,19 @@ export function toDetail(
     author: row.author?.login ?? "ghost",
     base: row.baseRefName,
     body: row.body,
-    can: {
-      close: row.state === "OPEN" && row.viewerCanClose,
-      comment: !row.locked || write,
-      draft: row.state === "OPEN" && (write || row.viewerDidAuthor),
-      edit: row.viewerCanUpdate,
-      merge: row.state === "OPEN" && write,
-      reopen: row.state === "CLOSED" && row.viewerCanReopen,
-      rerun: write,
-      review: row.state === "OPEN" && !row.viewerDidAuthor,
-      triage: write || permission === "TRIAGE",
-    },
+    can: light
+      ? NO_ACTIONS
+      : {
+          close: row.state === "OPEN" && row.viewerCanClose,
+          comment: !row.locked || write,
+          draft: row.state === "OPEN" && (write || row.viewerDidAuthor),
+          edit: row.viewerCanUpdate,
+          merge: row.state === "OPEN" && write,
+          reopen: row.state === "CLOSED" && row.viewerCanReopen,
+          rerun: write,
+          review: row.state === "OPEN" && !row.viewerDidAuthor,
+          triage: write || permission === "TRIAGE",
+        },
     changedFiles: row.changedFiles,
     checks,
     closedAt: row.closedAt,
