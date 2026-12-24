@@ -274,8 +274,9 @@ async function consumeSseEvents<TEvent extends { type: string }, TResult>(
   let buffer = "";
   let lastDataAt = Date.now();
 
+  // cancel() rejects with the error read() already reports.
   const abortReader = () => {
-    void reader.cancel();
+    void reader.cancel().catch(() => {});
   };
 
   signal?.addEventListener("abort", abortReader, { once: true });
@@ -300,7 +301,7 @@ async function consumeSseEvents<TEvent extends { type: string }, TResult>(
         const remainingIdleMs = Math.max(0, idleMs - (Date.now() - lastDataAt));
 
         const idleTimeout = setTimeout(() => {
-          void reader.cancel();
+          void reader.cancel().catch(() => {});
           reject(
             new Error(
               `Chat stream timed out after ${Math.round(idleMs / 1000)}s waiting for the model. The provider may be rate-limited, misconfigured, or unavailable — try another model or check Settings.`
