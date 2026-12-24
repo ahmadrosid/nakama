@@ -1,9 +1,18 @@
 import type {
+  CodePullRequest,
   CodePullRequestCheck,
   CodePullRequestDetail,
   CodePullRequestMergeMethod,
+  CodePullRequestsResponse,
+  ListCodePullRequestsParams,
 } from "@nakama/core/contract";
-import { useQuery } from "@tanstack/react-query";
+import {
+  type QueryClient,
+  type QueryKey,
+  type UseQueryResult,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import {
   CancelCircleIcon,
   CheckmarkCircle02Icon,
@@ -11,7 +20,7 @@ import {
   MinusSignCircleIcon,
 } from "hugeicons-react";
 import type { KeyboardEvent } from "react";
-import { createContext } from "react";
+import { createContext, useState } from "react";
 import { formatSessionRelativeTime } from "@/lib/chat-history";
 import { client } from "@/lib/client";
 import { isMacPlatform, isPrimaryKey } from "@/lib/code-mode";
@@ -125,6 +134,110 @@ export function requireReady(
   void queryClient.invalidateQueries({ queryKey });
 
   throw new Error(failure);
+}
+
+/**
+ * The newest list replies of this project that hold a value for `pick`. A list
+ * that an action made old is left out.
+ */
+export function findInLists<Params extends { path: string }, Reply, Found>(
+  cache: QueryClient,
+  list: "codeIssues" | "codePullRequests",
+  path: string,
+  pick: (reply: Reply, params: Params) => Found | undefined
+) {
+  const lists = cache
+    .getQueryCache()
+    .findAll({ queryKey: [list] })
+    .filter(({ state }) => state.data !== undefined && !state.isInvalidated)
+    .sort((a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt);
+
+  for (const { queryKey, state } of lists) {
+    // SAFETY: only the list pages write under this key, as [list, params].
+    const params = queryKey[1] as Params;
+
+    const found =
+      // SAFETY: the list pages store the reply of the same list here.
+      params.path === path ? pick(state.data as Reply, params) : undefined;
+
+    if (found) {
+      return found;
+    }
+  }
+}
+
+export const SCROLL_SEEK = {
+  enter: (velocity: number) => Math.abs(velocity) > 3000,
+  exit: (velocity: number) => Math.abs(velocity) < 200,
+};
+
+/** The fields that come after the rows. A failed read leaves them blank. */
+export type Slow = "failed" | "loading" | "ready";
+
+export function slowFields(failed: boolean): Slow {
+  return failed ? "failed" : "loading";
+}
+
+// A light reply only fills the wait for the full one, so it is not kept long.
+const LIGHT_KEEP_MS = 10_000;
+
+/**
+ * Shows a light reply, without the fields GitHub is slow to give, until the
+ * full one arrives. Its key sits under the full one, so an action resets both.
+ */
+export function useLightFirst<T>(
+  full: UseQueryResult<T>,
+  queryKey: QueryKey,
+  read: (signal: AbortSignal) => Promise<T>
+) {
+  const waiting = full.data === undefined || full.isPlaceholderData;
+
+  // A failure here needs no message: the full read reports its own.
+  const light = useQuery({
+    enabled: waiting && !full.isError,
+    gcTime: LIGHT_KEEP_MS,
+    queryFn: ({ signal }) => read(signal),
+    queryKey: [...queryKey, "light"],
+    retry: false,
+    staleTime: LIGHT_KEEP_MS,
+  });
+
+  const early = waiting ? light.data : undefined;
+
+  return {
+    data: early ?? full.data,
+    isLight: early !== undefined,
+    isPlaceholderData: full.isPlaceholderData && early === undefined,
+  };
+}
+
+export type ListedPullRequest = Pick<
+  CodePullRequest,
+  "author" | "isDraft" | "title"
+> &
+  Pick<CodePullRequestDetail, "state">;
+
+/** What the list shows of this pull request, for the time its detail loads. */
+export function useListedPullRequest(path: string, number: number) {
+  const cache = useQueryClient();
+
+  const [listed] = useState(() =>
+    findInLists(
+      cache,
+      "codePullRequests",
+      path,
+      (
+        reply: CodePullRequestsResponse,
+        { state }: ListCodePullRequestsParams
+      ): ListedPullRequest | undefined => {
+        const row = reply.pullRequests.find((item) => item.number === number);
+
+        return row && { ...row, state };
+      }
+    )
+  );
+
+  return listed;
 }
 
 export function sendKeys() {

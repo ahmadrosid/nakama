@@ -29,21 +29,21 @@ const THREAD_FIELDS =
   "id isResolved isOutdated viewerCanReply viewerCanResolve viewerCanUnresolve path line diffSide subjectType root: comments(first: 1) { nodes { id state diffHunk author { login } body createdAt url } } comments(last: 5) { totalCount nodes { id state author { login } body createdAt url } }";
 
 export const DETAIL_QUERY = `
-query($owner: String!, $name: String!, $number: Int!) {
+query($owner: String!, $name: String!, $number: Int!, $full: Boolean!) {
   repository(owner: $owner, name: $name) {
     viewerPermission mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed
     pullRequest(number: $number) {
       number title url state isDraft locked body createdAt lastEditedAt updatedAt mergedAt closedAt
       additions deletions changedFiles baseRefName headRefName headRefOid isCrossRepository
       headRepositoryOwner { login } author { login }
-      mergeStateStatus reviewDecision viewerDidAuthor viewerCanUpdate viewerCanClose viewerCanReopen
+      mergeStateStatus @include(if: $full) reviewDecision @include(if: $full) viewerDidAuthor viewerCanUpdate viewerCanClose viewerCanReopen
       labels(first: 30) { nodes { name color } }
       assignees(first: 20) { nodes { login } }
-      closingIssuesReferences(first: 10) { totalCount nodes { number title state stateReason url repository { nameWithOwner } } }
-      reviewRequests(first: 30) { nodes { requestedReviewer { ... on User { login } ... on Bot { login } ... on Mannequin { login } ... on Team { name } } } }
-      latestReviews(first: 30) { nodes { author { login } state } }
-      pendingReviews: reviews(first: 1, states: [PENDING]) { totalCount }
-      commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { totalCount checkRunCountsByState { state count } statusContextCountsByState { state count } nodes {
+      closingIssuesReferences(first: 10) @include(if: $full) { totalCount nodes { number title state stateReason url repository { nameWithOwner } } }
+      reviewRequests(first: 30) @include(if: $full) { nodes { requestedReviewer { ... on User { login } ... on Bot { login } ... on Mannequin { login } ... on Team { name } } } }
+      latestReviews(first: 30) @include(if: $full) { nodes { author { login } state } }
+      pendingReviews: reviews(first: 1, states: [PENDING]) @include(if: $full) { totalCount }
+      commits(last: 1) @include(if: $full) { nodes { commit { statusCheckRollup { contexts(first: 100) { totalCount checkRunCountsByState { state count } statusContextCountsByState { state count } nodes {
         __typename
         ... on CheckRun { id name status conclusion detailsUrl checkSuite { workflowRun { databaseId workflow { name } } } }
         ... on StatusContext { id context state targetUrl }
