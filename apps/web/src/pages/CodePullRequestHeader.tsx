@@ -6,6 +6,7 @@ import {
   GitPullRequestDraftIcon,
   GitPullRequestIcon,
 } from "hugeicons-react";
+import type { ReactNode } from "react";
 import { formatSessionRelativeTime } from "@/lib/chat-history";
 import { EditableTitle, Title } from "@/pages/CodeGithubForms";
 import { Avatar } from "@/pages/CodeGithubParts";
@@ -13,18 +14,31 @@ import type { Act } from "@/pages/CodePullRequestActions";
 import { Changes } from "@/pages/CodePullRequestsList";
 import type { ListedPullRequest } from "@/pages/code-pull-request.shared";
 
+const QUIET = "bg-muted text-muted-foreground";
+
 const STATES = {
-  closed: { icon: GitPullRequestClosedIcon, label: "Closed" },
-  draft: { icon: GitPullRequestDraftIcon, label: "Draft" },
-  merged: { icon: GitMergeIcon, label: "Merged" },
-  open: { icon: GitPullRequestIcon, label: "Open" },
+  closed: { className: QUIET, icon: GitPullRequestClosedIcon, label: "Closed" },
+  draft: { className: QUIET, icon: GitPullRequestDraftIcon, label: "Draft" },
+  merged: {
+    className: "bg-violet-600/10 text-violet-600 dark:text-violet-400",
+    icon: GitMergeIcon,
+    label: "Merged",
+  },
+  open: {
+    className: "bg-emerald-600/10 text-emerald-700 dark:text-emerald-400",
+    icon: GitPullRequestIcon,
+    label: "Open",
+  },
 } as const;
 
 export function Summary({
   act,
+  action,
   pullRequest,
 }: {
   act: Act;
+  /** Shown at the right of the title. */
+  action?: ReactNode;
   pullRequest: CodePullRequestDetail;
 }) {
   const time =
@@ -32,11 +46,16 @@ export function Summary({
 
   return (
     <div className="space-y-2">
-      <EditableTitle
-        canEdit={pullRequest.can.edit}
-        onSave={(title) => act({ action: "edit", title })}
-        title={pullRequest.title}
-      />
+      <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
+        <div className="min-w-0 flex-1 basis-60">
+          <EditableTitle
+            canEdit={pullRequest.can.edit}
+            onSave={(title) => act({ action: "edit", title })}
+            title={pullRequest.title}
+          />
+        </div>
+        {action}
+      </div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-muted-foreground text-sm">
         <StateAndAuthor pullRequest={pullRequest} />
         <span className="inline-flex min-w-0 items-center gap-1.5">
@@ -84,16 +103,14 @@ function StateAndAuthor({
   pullRequest: ListedPullRequest;
 }) {
   const draft = isDraft && state === "open";
-  const { icon: Icon, label } = STATES[draft ? "draft" : state];
+  const { className, icon: Icon, label } = STATES[draft ? "draft" : state];
 
   return (
     <>
       <span
         className={cn(
           "inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium text-xs",
-          draft || state === "closed"
-            ? "bg-muted text-muted-foreground"
-            : "bg-primary/10 text-primary"
+          className
         )}
       >
         <Icon aria-hidden className="size-3.5" />

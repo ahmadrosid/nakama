@@ -11,12 +11,24 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { AppContext } from "@/context/app-context-shared";
+import {
+  AuthContext,
+  type AuthContextValue,
+} from "@/context/auth-context-shared";
 import { ThemeProvider } from "@/context/theme-context";
 import { client } from "@/lib/client";
+import { takeCodeTask } from "@/lib/code-mode";
 import { CodeIssueDetailPage } from "./CodeIssueDetailPage";
 import { CodeIssuesPage } from "./CodeIssuesPage";
 import { CodePullRequestDetailPage } from "./CodePullRequestDetailPage";
 import { CodePullRequestsPage } from "./CodePullRequestsPage";
+
+// SAFETY: the model picker reads only activeOrg and user from the auth context.
+const auth = {
+  activeOrg: { role: "member" },
+  user: { isPlatformAdmin: false },
+} as AuthContextValue;
 
 const cleanups: Array<() => void> = [];
 
@@ -223,6 +235,11 @@ async function renderPage() {
         { absolutePath: "/repo", branch: "main", name: "app", path: "/repo" },
       ],
     }),
+    spyOn(client, "listProfiles").mockResolvedValue({ profiles: [] }),
+    spyOn(client, "getThinkingSettings").mockResolvedValue({
+      effort: "high",
+      enabled: true,
+    }),
     spyOn(client, "getCodePullRequestOptions").mockResolvedValue({
       hiddenLabels: 0,
       hiddenPeople: 0,
@@ -283,17 +300,36 @@ async function renderPage() {
     root.render(
       <ThemeProvider>
         <QueryClientProvider client={queryClient}>
-          <MemoryRouter initialEntries={["/pull-requests"]}>
-            <Routes>
-              <Route element={<CodePullRequestsPage />} path="/pull-requests" />
-              <Route
-                element={<CodePullRequestDetailPage />}
-                path="/pull-requests/:number"
-              />
-              <Route element={<CodeIssuesPage />} path="/issues" />
-              <Route element={<CodeIssueDetailPage />} path="/issues/:number" />
-            </Routes>
-          </MemoryRouter>
+          <AppContext.Provider
+            value={
+              /* SAFETY: The composer reads only models from the app context. */
+              { models: null } as never
+            }
+          >
+            <AuthContext.Provider value={auth}>
+              <MemoryRouter initialEntries={["/pull-requests"]}>
+                <Routes>
+                  <Route
+                    element={<CodePullRequestsPage />}
+                    path="/pull-requests"
+                  />
+                  <Route
+                    element={<CodePullRequestDetailPage />}
+                    path="/pull-requests/:number"
+                  />
+                  <Route element={<CodeIssuesPage />} path="/issues" />
+                  <Route
+                    element={<CodeIssueDetailPage />}
+                    path="/issues/:number"
+                  />
+                  <Route
+                    element={<p data-testid="chat">opened</p>}
+                    path="/chat/:profileId/:sessionId"
+                  />
+                </Routes>
+              </MemoryRouter>
+            </AuthContext.Provider>
+          </AppContext.Provider>
         </QueryClientProvider>
       </ThemeProvider>
     )
@@ -573,6 +609,56 @@ test("the pull request text shows first, with no checks, merge state or actions"
 
   expect(checksTab()?.textContent).toBe("1");
   expect(container.querySelector("textarea")).not.toBeNull();
+});
+
+test("a task sent from a pull request starts a session in its project, with the pull request named", async () => {
+  const { container } = await renderPage();
+
+  spyOn(client, "getCodePullRequest").mockResolvedValue({
+    pullRequest: PULL_REQUEST,
+    status: "ready",
+  });
+
+  const create = spyOn(client, "createCodeSession").mockResolvedValue({
+    profileId: "p1",
+    sessionId: "s1",
+  });
+
+  cleanups.push(() => create.mockRestore());
+  await openRow(container, "Change 1");
+
+  const task = await waitFor(() =>
+    container.querySelector<HTMLTextAreaElement>("textarea[aria-label=Task]")
+  );
+
+  await act(async () => {
+    const setValue = Object.getOwnPropertyDescriptor(
+      Object.getPrototypeOf(task),
+      "value"
+    )?.set;
+
+    setValue?.call(task, "Find risky files");
+    const view = task.ownerDocument.defaultView;
+
+    if (view) {
+      task.dispatchEvent(new view.Event("input", { bubbles: true }));
+    }
+  });
+
+  await act(async () =>
+    container
+      .querySelector<HTMLButtonElement>('button[aria-label="Start session"]')
+      ?.click()
+  );
+
+  await waitFor(() => container.querySelector('[data-testid="chat"]'));
+
+  expect(create.mock.calls[0]?.[0]).toBe("/repo");
+
+  const queued = takeCodeTask("s1");
+
+  expect(queued).toStartWith("Find risky files");
+  expect(queued).toContain(PULL_REQUEST.url);
 });
 
 test("the issue text shows before its timeline", async () => {
