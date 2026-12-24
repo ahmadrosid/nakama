@@ -22,15 +22,26 @@ import { useOrgPlugins } from "@/hooks/use-plugins";
 import { useSelectProfile } from "@/hooks/use-select-profile";
 import { buildNewChatPath } from "@/lib/chat-history";
 import { client } from "@/lib/client";
+import { isCodeModeAvailable } from "@/lib/code-mode";
 import {
   enabledPluginNavEntries,
+  findNavItem,
   groupPath,
   type NavGroup,
   type NavItem,
   navHrefForPage,
+  type PageId,
   STANDALONE_PAGES,
   visibleNavGroups,
 } from "@/lib/navigation";
+
+const CODE_PAGES: PageId[] = ["pull-requests", "issues"];
+
+const CODE_GROUP: NavGroup = {
+  id: "code",
+  items: CODE_PAGES.flatMap((pageId) => findNavItem(pageId) ?? []),
+  label: "Code",
+};
 
 const paletteSearch = new uFuzzy({
   compare: () => 0,
@@ -253,10 +264,11 @@ function GroupResults({
  * Cmd+K jumps to any page the sidebar would offer this user, or straight to
  * one of their agents or groups. The destination list comes from visibleNavGroups, the
  * same gate the sidebar uses, so the palette cannot route someone to a page
- * their role hides.
+ * their role hides. The Code mode pages are open to every role.
  */
 export function CommandPalette() {
   const [open, setOpen] = useState(false);
+  const focusedBeforeOpenRef = useRef<Element | null>(null);
   const [query, setQuery] = useState("");
   const [selectionError, setSelectionError] = useState<string | null>(null);
   const switchingRef = useRef(false);
@@ -308,11 +320,13 @@ export function CommandPalette() {
   );
 
   const groups = useMemo(
-    () =>
-      visibleNavGroups({
+    () => [
+      ...visibleNavGroups({
         isPlatformAdmin: user?.isPlatformAdmin === true,
         orgRole: activeOrg?.role,
       }),
+      ...(isCodeModeAvailable() ? [CODE_GROUP] : []),
+    ],
     [activeOrg?.role, user?.isPlatformAdmin]
   );
 
@@ -390,13 +404,37 @@ export function CommandPalette() {
       }
 
       event.preventDefault();
+
+      if (!open) {
+        focusedBeforeOpenRef.current = document.activeElement;
+      }
+
       setOpen((current) => !current);
     };
 
     window.addEventListener("keydown", onKeyDown);
 
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [open]);
+
+  function restoreFocus() {
+    const focused = document.activeElement;
+
+    if (focused !== document.body && !focused?.closest('[role="dialog"]')) {
+      return false;
+    }
+
+    const main = document.getElementById("main-content");
+    const before = focusedBeforeOpenRef.current;
+
+    if (before?.isConnected && before !== main && before !== document.body) {
+      return true;
+    }
+
+    main?.focus({ preventScroll: true });
+
+    return false;
+  }
 
   const go = useCallback(
     (href: string) => {
@@ -449,6 +487,7 @@ export function CommandPalette() {
     <CommandDialog
       className="sm:max-w-2xl"
       description="Jump to a page, agent or group"
+      finalFocus={restoreFocus}
       onOpenChange={(nextOpen) => {
         setOpen(nextOpen);
 
