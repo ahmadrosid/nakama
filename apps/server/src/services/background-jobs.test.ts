@@ -393,11 +393,18 @@ describe("background job limits", () => {
       startWaitMs: 200,
     });
 
+    // Git Bash has its own PIDs. On Windows, `$$` can be the PID of another
+    // process, so read the Windows PID.
+    const printPid =
+      process.platform === "win32"
+        ? "read -r pid < /proc/$$/winpid; echo pid=$pid"
+        : "echo pid=$$";
+
     const startCli = (sessionId: string) =>
       jobs
         .access({ channel: "cli", orgId: "o", profileId: "p", sessionId })
         .start({
-          argv: ["bash", "-c", "echo pid=$$; sleep 60"],
+          argv: ["bash", "-c", `${printPid}; sleep 60; true`],
           command: "sleep",
           cwd: process.cwd(),
           env: process.env,

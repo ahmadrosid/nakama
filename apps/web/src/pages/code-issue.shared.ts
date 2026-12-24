@@ -107,3 +107,28 @@ export function useTimelineReload(path: string, number: number) {
 }
 
 export type Act = (...actions: CodeIssueAction[]) => Promise<void>;
+
+export type Field = "assignee" | "label" | "reviewer";
+
+export interface Toggle {
+  color?: string;
+  field: Field;
+  name: string;
+  on: boolean;
+}
+
+export function applyToggles(names: string[], toggles: Toggle[], field: Field) {
+  let next = names;
+
+  for (const { field: changed, name, on } of toggles) {
+    if (changed === field) {
+      const others = next.filter((item) => item !== name);
+
+      const present = others.length < next.length;
+
+      next = on ? (present ? next : [...next, name]) : others;
+    }
+  }
+
+  return next;
+}

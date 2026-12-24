@@ -6019,6 +6019,55 @@ export class AgentService {
     };
   }
 
+  /**
+   * Reads the agent's models again and saves them. The models that are on keep
+   * their order and efforts; new ones start off.
+   */
+  async refreshCodingAgentProvider(
+    agent: CodingAgentId
+  ): Promise<CodingAgentProviderSummary> {
+    const findRecord = async () => {
+      const record = (await loadCodingAgentProviders()).find(
+        (entry) => entry.agent === agent
+      );
+
+      if (!record) {
+        throw new NakamaApiError("Coding agent not found.", 404);
+      }
+
+      return record;
+    };
+
+    await findRecord();
+    const read = await this.readCodingAgentModels(agent);
+
+    // The read takes seconds: an admin may have changed or removed it since.
+    const record = await findRecord();
+
+    const enabled = orderedCodingAgentModelIds(
+      read.models,
+      record.enabledModelIds
+    );
+
+    const updated = {
+      ...record,
+      enabledModelIds: enabled.length > 0 ? enabled : read.enabledModelIds,
+      modelEfforts: sanitizeCodingAgentModelEfforts(
+        read.models,
+        record.modelEfforts
+      ),
+      models: read.models,
+    };
+
+    await saveCodingAgentProvider(agent, updated);
+
+    return {
+      ...updated,
+      acpAgent: read.acpAgent,
+      label: CODING_AGENT_LABELS[agent],
+    };
+  }
+
   /** Profiles that run this agent keep running it; only the provider entry goes. */
   async deleteCodingAgentProvider(agent: CodingAgentId): Promise<void> {
     await saveCodingAgentProvider(agent, null);

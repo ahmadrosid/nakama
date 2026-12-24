@@ -121,6 +121,10 @@ export const INSTALLATION_AUDIT_ROUTES: ReadonlyArray<
     ["provider.create", "provider", null, null],
   ],
   [
+    "POST /v1/coding-agent-providers/:agent/refresh",
+    ["provider.update", "provider", ":agent", null],
+  ],
+  [
     "PATCH /v1/coding-agent-providers/:agent",
     ["provider.update", "provider", ":agent", null],
   ],
