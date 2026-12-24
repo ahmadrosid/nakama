@@ -441,7 +441,7 @@ describe("background job limits", () => {
     await Promise.all(
       Array.from({ length: 8 }, () => start(jobs, "many", "sleep 60"))
     );
-    expect(start(jobs, "many", "sleep 60")).rejects.toThrow("Too many");
+    await expect(start(jobs, "many", "sleep 60")).rejects.toThrow("Too many");
   }, 15_000);
 
   test("ended jobs of other chats and failed starts do not use up the 8 places", async () => {
@@ -467,7 +467,7 @@ describe("background job limits", () => {
         });
 
     for (let index = 0; index < 8; index += 1) {
-      expect(badFolder()).rejects.toThrow();
+      await expect(badFolder()).rejects.toThrow();
     }
 
     const ended = await Promise.all(
