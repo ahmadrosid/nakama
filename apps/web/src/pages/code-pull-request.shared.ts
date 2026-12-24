@@ -166,6 +166,18 @@ export function findInLists<Params extends { path: string }, Reply, Found>(
   }
 }
 
+export const SCROLL_SEEK = {
+  enter: (velocity: number) => Math.abs(velocity) > 3000,
+  exit: (velocity: number) => Math.abs(velocity) < 200,
+};
+
+/** The fields that come after the rows. A failed read leaves them blank. */
+export type Slow = "failed" | "loading" | "ready";
+
+export function slowFields(failed: boolean): Slow {
+  return failed ? "failed" : "loading";
+}
+
 // A light reply only fills the wait for the full one, so it is not kept long.
 const LIGHT_KEEP_MS = 10_000;
 

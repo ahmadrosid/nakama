@@ -33,9 +33,8 @@ import {
   Message,
   PullRequestList,
   StateTabs,
-  slowFields,
 } from "@/pages/CodePullRequestsList";
-import { useLightFirst } from "@/pages/code-pull-request.shared";
+import { slowFields, useLightFirst } from "@/pages/code-pull-request.shared";
 import { GithubCliSetup } from "@/pages/GithubCliSetup";
 
 type Position = Pick<ListCodePullRequestsParams, "after" | "before" | "page">;

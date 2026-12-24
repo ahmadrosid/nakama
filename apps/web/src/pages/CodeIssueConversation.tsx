@@ -25,12 +25,10 @@ import { queryKeys } from "@/lib/query-keys";
 import { CommentBox } from "@/pages/CodeGithubForms";
 import { Avatar, GithubLink, PullRequestPill } from "@/pages/CodeGithubParts";
 import { Markdown } from "@/pages/CodeMarkdown";
-import {
-  SCROLL_SEEK,
-  ScrollSeekPlaceholder,
-} from "@/pages/CodePullRequestConversation";
+import { ScrollSeekPlaceholder } from "@/pages/CodePullRequestConversation";
 import { TextForm, useKeptText } from "@/pages/CodePullRequestThread";
 import { type Act, REASONS, type useTimeline } from "@/pages/code-issue.shared";
+import { SCROLL_SEEK } from "@/pages/code-pull-request.shared";
 
 const TIMELINE_EVENTS = {
   assigned: { icon: UserAdd01Icon, note: "assigned", tip: "Assigned" },

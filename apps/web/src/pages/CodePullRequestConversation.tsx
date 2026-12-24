@@ -28,7 +28,7 @@ import {
   ThreadBadge,
   useKeptFlag,
 } from "@/pages/CodePullRequestThread";
-import { requireReady } from "@/pages/code-pull-request.shared";
+import { requireReady, SCROLL_SEEK } from "@/pages/code-pull-request.shared";
 
 const FIRST_PAGE: string | null = null;
 
@@ -184,11 +184,6 @@ export function PullRequestConversation({
     </div>
   );
 }
-
-export const SCROLL_SEEK = {
-  enter: (velocity: number) => Math.abs(velocity) > 3000,
-  exit: (velocity: number) => Math.abs(velocity) < 200,
-};
 
 export function ScrollSeekPlaceholder({
   height,

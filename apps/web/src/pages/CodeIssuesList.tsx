@@ -24,9 +24,9 @@ import { Avatar, PullRequestPill } from "@/pages/CodeGithubParts";
 import type { IssueView } from "@/pages/CodeIssuesPage";
 import { StartSessionButton } from "@/pages/CodePullRequestActions";
 import { PickerList, useToggles } from "@/pages/CodePullRequestSidePanel";
-import { Message, type Slow, SlowField } from "@/pages/CodePullRequestsList";
+import { Message, SlowField } from "@/pages/CodePullRequestsList";
 import { applyToggles } from "@/pages/code-issue.shared";
-import { updatedLabel } from "@/pages/code-pull-request.shared";
+import { type Slow, updatedLabel } from "@/pages/code-pull-request.shared";
 
 const LABELS_SHOWN = 2;
 

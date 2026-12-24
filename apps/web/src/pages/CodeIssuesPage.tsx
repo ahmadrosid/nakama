@@ -25,9 +25,11 @@ import { IssueFilters, IssueSort, IssueTabs } from "@/pages/CodeIssuesControls";
 import { IssueList, ListLoading } from "@/pages/CodeIssuesList";
 import { NewIssueDialog } from "@/pages/CodeNewIssueDialog";
 import { PAGE_SIZE, Pager } from "@/pages/CodePullRequestsControls";
-import { Message, type Slow, slowFields } from "@/pages/CodePullRequestsList";
+import { Message } from "@/pages/CodePullRequestsList";
 import {
   RepositoryContext,
+  type Slow,
+  slowFields,
   useLightFirst,
 } from "@/pages/code-pull-request.shared";
 import { GithubCliSetup } from "@/pages/GithubCliSetup";

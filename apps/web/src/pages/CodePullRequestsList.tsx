@@ -24,7 +24,7 @@ import { Link } from "react-router-dom";
 import { PAGE_PATHS } from "@/lib/navigation";
 import { StartSessionButton } from "@/pages/CodePullRequestActions";
 import type { View } from "@/pages/CodePullRequestsControls";
-import { updatedLabel } from "@/pages/code-pull-request.shared";
+import { type Slow, updatedLabel } from "@/pages/code-pull-request.shared";
 
 const TABS = [
   {
@@ -168,13 +168,6 @@ export function Message({
       ) : null}
     </div>
   );
-}
-
-/** The fields that come after the rows. A failed read leaves them blank. */
-export type Slow = "failed" | "loading" | "ready";
-
-export function slowFields(failed: boolean): Slow {
-  return failed ? "failed" : "loading";
 }
 
 export function SlowField({
