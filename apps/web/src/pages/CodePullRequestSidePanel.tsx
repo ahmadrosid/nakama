@@ -34,6 +34,11 @@ import { client, formatError } from "@/lib/client";
 import { PAGE_PATHS } from "@/lib/navigation";
 import { queryKeys } from "@/lib/query-keys";
 import { Avatar } from "@/pages/CodeGithubParts";
+import {
+  applyToggles,
+  type Field,
+  type Toggle,
+} from "@/pages/code-issue.shared";
 
 const REVIEWER_STATES = {
   approved: {
@@ -63,20 +68,11 @@ const REVIEWER_STATES = {
   },
 } as const;
 
-type Field = "assignee" | "label" | "reviewer";
-
 export type PeopleToggle = (change: {
   field: Field;
   name: string;
   on: boolean;
 }) => Promise<void>;
-
-interface Toggle {
-  color?: string;
-  field: Field;
-  name: string;
-  on: boolean;
-}
 
 function isToggle(value: unknown): value is Toggle {
   return value instanceof Object && "field" in value;
@@ -99,22 +95,6 @@ export function useToggles(target: string, onToggle: PeopleToggle) {
   }).filter(isToggle);
 
   return { toggle: mutate, toggles };
-}
-
-export function applyToggles(names: string[], toggles: Toggle[], field: Field) {
-  let next = names;
-
-  for (const { field: changed, name, on } of toggles) {
-    if (changed === field) {
-      const others = next.filter((item) => item !== name);
-
-      const present = others.length < next.length;
-
-      next = on ? (present ? next : [...next, name]) : others;
-    }
-  }
-
-  return next;
 }
 
 export interface StatusOption {
