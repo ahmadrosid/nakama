@@ -695,9 +695,13 @@ async function runStickyChat(
         return "handled";
       }
 
-      await session.clear();
-      lastUserMessage = null;
-      renderer.clear();
+      try {
+        await session.clear();
+        lastUserMessage = null;
+        renderer.clear();
+      } catch (error) {
+        writeError(error);
+      }
 
       return "handled";
     }
