@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { type ComponentType, lazy, useEffect } from "react";
+import { type ComponentType, lazy, useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { AuthGuard } from "@/components/AuthGuard";
 import { PlatformAdminGuard } from "@/components/PlatformAdminGuard";
@@ -14,7 +14,30 @@ import { onGlobalQueryError, queryClient } from "@/lib/query-client";
 const lazyPage = <Name extends string>(
   load: () => Promise<Record<Name, ComponentType>>,
   name: Name
-) => lazy(async () => ({ default: (await load())[name] }));
+) => {
+  let loaded: ComponentType | null = null;
+
+  const loadPage = async () => {
+    const page: ComponentType = (await load())[name];
+    loaded = page;
+
+    return { default: page };
+  };
+
+  const LazyPage = lazy(loadPage);
+
+  function Page() {
+    // lazy() shows the loading screen once, even for a page that is already
+    // here. React then holds the next page for 300 ms.
+    const [Ready] = useState(() => loaded);
+
+    return Ready ? <Ready /> : <LazyPage />;
+  }
+
+  Page.preload = loadPage;
+
+  return Page;
+};
 
 const Layout = lazyPage(() => import("@/components/Layout"), "Layout");
 
@@ -24,6 +47,12 @@ const AutomationsPage = lazyPage(
 );
 
 const ChatPage = lazyPage(() => import("@/pages/ChatPage"), "ChatPage");
+
+// A reload on a chat loads the shell and the chat page together, during sign-in.
+// A failed download is tried again, and reported, when the route renders.
+if (window.location.pathname.startsWith(PAGE_PATHS.chat)) {
+  void Promise.allSettled([Layout.preload(), ChatPage.preload()]);
+}
 
 const CodeIssueDetailPage = lazyPage(
   () => import("@/pages/CodeIssueDetailPage"),
