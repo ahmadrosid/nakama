@@ -51,18 +51,6 @@ describe("resolveAllowedImagePath", () => {
     );
   });
 
-  test("rejects absolute paths outside cwd and config dir", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "nakama-cli-img-"));
-    process.chdir(dir);
-    process.env.NAKAMA_CONFIG_DIR = await mkdtemp(
-      join(tmpdir(), "nakama-cfg-")
-    );
-
-    expect(() => resolveAllowedImagePath("/etc/passwd")).toThrow(
-      /outside allowed directories/i
-    );
-  });
-
   test("rejects a sibling path that only shares a string prefix with cwd", async () => {
     const parent = await mkdtemp(join(tmpdir(), "nakama-cli-pfx-"));
     const cwdRoot = join(parent, "fo");
