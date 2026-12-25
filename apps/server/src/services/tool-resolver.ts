@@ -1,7 +1,8 @@
-import { randomUUID } from "node:crypto";
 import { z } from "@hono/zod-openapi";
 import {
   builtinTools,
+  CODING_AGENT_LABELS,
+  type CodingAgentId,
   type JsonSchema,
   type ListToolsResponse,
   NakamaApiError,
@@ -19,8 +20,13 @@ import { emailTool } from "@nakama/core/tools/email";
 import { BROWSER_TOOL_IDS } from "@nakama/core/tools/protected";
 import { loadWebSearchConfig } from "@nakama/core/web-search-config";
 import type { DatabaseAdapter, StoredToolRecord } from "@nakama/db";
+import { askDesktop } from "../tools/ask-desktop";
 import { bashTool, isDesktopCodeMode } from "../tools/bash";
 import { createBrowserTools } from "../tools/browser-tools";
+import {
+  createCodeSimulatorTool,
+  isDesktopSimulatorAvailable,
+} from "../tools/code-simulator-tool";
 import { isCloudBrowserRuntime } from "./agent-browser-service";
 import { getCustomToolHandler } from "./custom-tool-handlers";
 import type { CustomToolRecord } from "./custom-tool-shared";
@@ -223,8 +229,8 @@ const CODE_SESSION_BUILTIN_TOOLS = new Set([
 ]);
 
 // Code mode chats always get the same tools, whatever the profile holds.
-// A sub-agent chat gets neither sub_agent (one level deep) nor the browser,
-// whose panel belongs to the chat that started it.
+// A sub-agent chat gets neither sub_agent (one level deep) nor the browser and
+// the simulator, whose panels belong to the chat that started it.
 export function resolveCodeSessionTools(
   options: { child?: boolean; subAgent?: ToolDefinition | null } = {}
 ): ToolDefinition[] {
@@ -238,9 +244,33 @@ export function resolveCodeSessionTools(
     process.env.NAKAMA_DESKTOP_PRIVATE_BROWSER === "1"
       ? [codeBrowserTool]
       : []),
+    ...(options.child ? [] : resolveSimulatorTools()),
     bashTool,
     ...(subAgent ? [subAgent] : []),
   ];
+}
+
+function resolveSimulatorTools(codingAgent?: string): ToolDefinition[] {
+  return isDesktopCodeMode() && isDesktopSimulatorAvailable()
+    ? [createCodeSimulatorTool(codingAgent)]
+    : [];
+}
+
+// Agents whose approval requests name the tool, so isNakamaToolPermission can
+// tell a Nakama tool from any other.
+const SIMULATOR_CODING_AGENTS = new Set<CodingAgentId>(["claude"]);
+
+/**
+ * A coding agent in a Code chat brings its own tools. It gets only the
+ * simulator, which it cannot reach by itself.
+ */
+export function resolveCodingAgentTools(
+  agent: CodingAgentId,
+  options: { child: boolean }
+): ToolDefinition[] {
+  return !options.child && SIMULATOR_CODING_AGENTS.has(agent)
+    ? resolveSimulatorTools(CODING_AGENT_LABELS[agent])
+    : [];
 }
 
 const browserCommand = z.object({
@@ -252,13 +282,6 @@ const browserCommand = z.object({
   text: z.string().max(1024).optional(),
   x: z.number().min(0).max(4096).optional(),
   y: z.number().min(0).max(4096).optional(),
-});
-
-const browserResponse = z.object({
-  error: z.string().optional(),
-  id: z.string(),
-  result: z.string().optional(),
-  type: z.literal("code-browser-result"),
 });
 
 const codeBrowserTool: ToolDefinition = {
@@ -277,85 +300,16 @@ const codeBrowserTool: ToolDefinition = {
     },
     required: ["action"],
   },
-  run(input, context) {
-    if (
-      context.channel !== "code" ||
-      !context.sessionId ||
-      !process.send ||
-      !process.connected ||
-      context.signal?.aborted
-    ) {
-      return Promise.reject(new Error("The Desktop browser is unavailable."));
-    }
+  async run(input, context) {
+    // Longer than Electron's worst case: a frame capture, then a command.
+    const { result } = await askDesktop(
+      "browser",
+      browserCommand.parse(input),
+      context,
+      30_000
+    );
 
-    const id = randomUUID();
-    const sessionId = context.sessionId;
-    const fields = browserCommand.parse(input);
-
-    return new Promise<string>((resolve, reject) => {
-      const cleanup = () => {
-        clearTimeout(timeout);
-        process.off("message", onMessage);
-        process.off("disconnect", onAbort);
-        context.signal?.removeEventListener("abort", onAbort);
-      };
-
-      const onAbort = () => {
-        cleanup();
-        reject(new Error("The browser command was cancelled."));
-      };
-
-      const onMessage = (message: z.input<typeof browserResponse>) => {
-        const parsed = browserResponse.safeParse(message);
-
-        if (!parsed.success || parsed.data.id !== id) {
-          return;
-        }
-
-        cleanup();
-        const { error, result } = parsed.data;
-
-        if (result === undefined) {
-          reject(new Error(error ?? "The browser command failed."));
-        } else {
-          resolve(result);
-        }
-      };
-
-      // Longer than Electron's worst case: a frame capture, then a command.
-      const timeout = setTimeout(() => {
-        cleanup();
-        reject(new Error("The browser did not respond in time."));
-      }, 30_000);
-
-      process.on("message", onMessage);
-      process.once("disconnect", onAbort);
-      context.signal?.addEventListener("abort", onAbort, { once: true });
-
-      try {
-        process.send?.(
-          {
-            action: fields.action,
-            id,
-            ref: fields.ref,
-            sessionId,
-            text: fields.text,
-            type: "code-browser-command",
-            x: fields.x,
-            y: fields.y,
-          },
-          (error) => {
-            if (error) {
-              cleanup();
-              reject(error);
-            }
-          }
-        );
-      } catch (error) {
-        cleanup();
-        reject(error);
-      }
-    });
+    return result;
   },
 };
 

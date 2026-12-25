@@ -16,7 +16,11 @@ import {
   startAcpAgentProcess,
 } from "./acp-agent-process";
 import { isEditInsideFolder } from "./acp-edit-policy";
-import { isNakamaToolPermission, moveAcpToolAccess } from "./acp-mcp-tools";
+import {
+  isNakamaToolPermission,
+  moveAcpToolAccess,
+  setAcpTurnSignal,
+} from "./acp-mcp-tools";
 import { createAcpUpdateMapper } from "./acp-session-events";
 import { toAcpSessionSettings } from "./acp-session-settings";
 
@@ -105,6 +109,7 @@ export function createAcpProvider(options: AcpProviderOptions): ProviderClient {
     };
 
     input.signal?.addEventListener("abort", onAbort, { once: true });
+    setAcpTurnSignal(live.key, input.signal);
 
     try {
       await live.process.connection.request(acp.methods.agent.session.prompt, {
@@ -113,6 +118,7 @@ export function createAcpProvider(options: AcpProviderOptions): ProviderClient {
       });
     } finally {
       input.signal?.removeEventListener("abort", onAbort);
+      setAcpTurnSignal(live.key, undefined);
       live.route.mapper = null;
       scheduleIdleStop(live);
     }

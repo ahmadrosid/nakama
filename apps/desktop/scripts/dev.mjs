@@ -150,6 +150,8 @@ if (!remoteUrl) {
             resolve(message.url);
           } else if (
             message?.type === "code-browser-command" ||
+            message?.type === "code-simulator-command" ||
+            message?.type === "code-simulator-turn-ended" ||
             message?.type === "nakama:simulator-grant"
           ) {
             electron?.send(message);
@@ -260,10 +262,13 @@ electron = Bun.spawn(
   {
     cwd: desktopRoot,
     env: electronEnv,
-    // Browser results go back to the server that asked.
+    // Browser and simulator results go back to the server that asked.
     ...(channel && {
       ipc(message) {
-        if (message?.type === "code-browser-result") {
+        if (
+          message?.type === "code-browser-result" ||
+          message?.type === "code-simulator-result"
+        ) {
           server?.send(message);
         }
       },

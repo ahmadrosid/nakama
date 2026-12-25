@@ -117,6 +117,19 @@ export function setAcpToolAccess(
   });
 }
 
+/** Ties the agent's MCP calls to the turn that runs, so a stop ends them. */
+export function setAcpTurnSignal(
+  sessionKey: string,
+  signal: AbortSignal | undefined
+): void {
+  const token = tokenBySessionKey.get(sessionKey);
+  const access = token ? accessByToken.get(token) : undefined;
+
+  if (access) {
+    access.context = { ...access.context, signal };
+  }
+}
+
 /** True when the key has tools registered for the agent's MCP calls. */
 export function hasAcpToolAccess(sessionKey: string): boolean {
   const token = tokenBySessionKey.get(sessionKey);
@@ -174,7 +187,10 @@ type McpResult =
       }>;
     }
   | {
-      content: Array<{ text: string; type: "text" }>;
+      content: Array<
+        | { text: string; type: "text" }
+        | { data: string; mimeType: string; type: "image" }
+      >;
       isError: boolean;
     };
 
@@ -193,6 +209,11 @@ export type AcpMcpReply =
 const toolCallParamsSchema = z.object({
   arguments: z.record(z.string(), z.json()).optional(),
   name: z.string(),
+});
+
+/** A tool result with pictures, such as a screenshot. */
+const imageResultSchema = z.looseObject({
+  images: z.array(z.object({ data: z.string(), mediaType: z.string() })).min(1),
 });
 
 /** Answers one MCP request from the agent for the chat that owns `token`. */
@@ -269,16 +290,37 @@ async function callTool(
     return rpcError(id, -32_602, `Unknown tool: ${name}`);
   }
 
+  const { signal } = access.context;
+
   const result = await executeToolCall(
     access.tools,
     { arguments: args, id: String(id), name },
     access.context
-  );
+  ).catch((error) => {
+    // A stopped turn is no server fault. The agent still gets an answer.
+    if (signal?.aborted) {
+      return { error: "The turn was stopped." };
+    }
+
+    throw error;
+  });
 
   const failed = readRecord(result).error !== undefined;
+  const visual = imageResultSchema.safeParse(result);
+  const { images, ...rest } = visual.success ? visual.data : { images: [] };
 
   return rpcResult(id, {
-    content: [{ text: JSON.stringify(result), type: "text" }],
+    content: [
+      {
+        text: JSON.stringify(visual.success ? rest : result),
+        type: "text",
+      },
+      ...images.map(({ data, mediaType }) => ({
+        data,
+        mimeType: mediaType,
+        type: "image" as const,
+      })),
+    ],
     isError: failed,
   });
 }
