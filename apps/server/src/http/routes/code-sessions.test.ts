@@ -869,6 +869,110 @@ exit 1
       ]);
     });
 
+    test("one large file does not hide the diffs of the others", async () => {
+      const { addProject, call, callToolNext, createCodeSession } =
+        await createScenario();
+
+      const folder = tempRepo();
+      await addProject(folder);
+      const sessionId = await createCodeSession(folder);
+
+      callToolNext({
+        arguments: {
+          command:
+            "yes 0123456789 | head -n 120000 > a.lock; for i in 1 2 3 4 5; do echo $i > z$i.txt; done",
+        },
+        id: "call-1",
+        name: "bash",
+      });
+      await call(`/v1/sessions/${sessionId}/messages`, "POST", {
+        message: "write",
+      });
+
+      const files = await readTurnFiles(call, sessionId);
+
+      expect(files?.map((file) => [file.path, file.added])).toEqual([
+        ["a.lock", 120_000],
+        ...[1, 2, 3, 4, 5].map((i) => [`z${i}.txt`, 1]),
+      ]);
+      expect(files?.[0]?.diff).toBeNull();
+
+      for (const i of [1, 2, 3, 4, 5]) {
+        expect(files?.[i]?.diff).toContain(`b/z${i}.txt`);
+        expect(files?.[i]?.diff).toContain(`\n+${i}\n`);
+      }
+    });
+
+    test("count the files of a commit made in a nested repository", async () => {
+      const { addProject, call, callToolNext, createCodeSession } =
+        await createScenario();
+
+      const folder = tempRepo();
+
+      const commit =
+        "git add . && git -c user.name=t -c user.email=t@example.com commit -qm x";
+
+      const shell = (command: string) =>
+        execFileSync("bash", ["-c", command], { cwd: folder, stdio: "pipe" });
+
+      shell(
+        `git init -q lib && cd lib && echo a > a && echo b > b && ${commit}`
+      );
+      shell(commit);
+      await addProject(folder);
+      const sessionId = await createCodeSession(folder);
+
+      callToolNext({
+        arguments: {
+          command: `cd lib && echo x >> a && echo x >> b && echo c > c && ${commit}`,
+        },
+        id: "call-1",
+        name: "bash",
+      });
+      await call(`/v1/sessions/${sessionId}/messages`, "POST", {
+        message: "commit",
+      });
+
+      expect(await readTurn(call, sessionId)).toEqual({
+        added: 3,
+        files: 3,
+        removed: 0,
+      });
+      expect(
+        (await readTurnFiles(call, sessionId))?.map((file) => file.path)
+      ).toEqual(["lib/a", "lib/b", "lib/c"]);
+    });
+
+    test("count new files outside a sparse checkout", async () => {
+      const { addProject, call, callToolNext, createCodeSession } =
+        await createScenario();
+
+      const folder = tempRepo();
+
+      const shell = (command: string) =>
+        execFileSync("bash", ["-c", command], { cwd: folder, stdio: "pipe" });
+
+      shell(
+        "mkdir in out && echo 1 > in/x && echo 1 > out/x && git add . && git -c user.name=t -c user.email=t@example.com commit -qm x && git sparse-checkout set in"
+      );
+      await addProject(folder);
+      const sessionId = await createCodeSession(folder);
+
+      callToolNext({
+        arguments: { command: "mkdir -p out && echo n > out/new" },
+        id: "call-1",
+        name: "bash",
+      });
+      await call(`/v1/sessions/${sessionId}/messages`, "POST", {
+        message: "write",
+      });
+
+      // `out/x` is not on disk, and that is not a change.
+      expect(
+        (await readTurnFiles(call, sessionId))?.map((file) => file.path)
+      ).toEqual(["out/new"]);
+    });
+
     test("are stored with the chat", async () => {
       const {
         addProject,

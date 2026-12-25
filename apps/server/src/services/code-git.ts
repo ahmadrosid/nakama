@@ -115,6 +115,16 @@ interface Snapshot {
 
 type FileChange = Omit<CodeSessionTurnFile, "diff">;
 
+/** What changed between two trees of one repository. */
+interface DiffPart {
+  after: string;
+  before: string;
+  changes: FileChange[];
+  /** Where the repository is in the project. */
+  prefix: string;
+  snapshots: FolderSnapshots;
+}
+
 function parseNumstat(numstat: string): FileChange[] {
   return numstat
     .split("\0")
@@ -163,11 +173,13 @@ class FolderSnapshots {
 
   private constructor(
     private readonly root: string,
-    private readonly dir: string
+    private readonly dir: string,
+    /** Git leaves out new files outside a sparse checkout unless told. */
+    private readonly sparse: boolean
   ) {}
 
   static async open(root: string): Promise<FolderSnapshots> {
-    const [index = "", objects = ""] = (
+    const [index = "", objects = "", sparse = ""] = (
       await git(root, [
         "rev-parse",
         "--path-format=absolute",
@@ -175,6 +187,8 @@ class FolderSnapshots {
         "index",
         "--git-path",
         "objects",
+        "--git-path",
+        "info/sparse-checkout",
       ])
     )
       .trimEnd()
@@ -205,7 +219,7 @@ class FolderSnapshots {
       throw error;
     }
 
-    return new FolderSnapshots(root, dir);
+    return new FolderSnapshots(root, dir, existsSync(sparse));
   }
 
   async close(): Promise<void> {
@@ -242,78 +256,157 @@ class FolderSnapshots {
     before: Snapshot,
     after: Snapshot
   ): Promise<CodeSessionTurnFile[]> {
-    const files: CodeSessionTurnFile[] = [];
+    const changes = await this.numstat(before.tree, after.tree);
+    const parts: DiffPart[] = [];
     const counted = new Set<string>();
 
-    for (const repo of new Set([
+    const repos = new Set([
       ...before.nested.keys(),
       ...after.nested.keys(),
-    ])) {
+      // Clean at both ends, but on another commit.
+      ...changes
+        .map((change) => change.path)
+        .filter((file) => this.isRepo(file))
+        .slice(0, MAX_NESTED_REPOS),
+    ]);
+
+    for (const repo of repos) {
       if (!this.isRepo(repo)) {
         continue;
       }
 
-      // Clean when the turn started: its commit is what the tree holds. Empty
-      // for a repository made in the turn, which counts as one new file.
+      const child = await this.child(repo);
+
+      // Empty for a repository made in the turn, which counts as one new file.
       const base =
-        before.nested.get(repo) ??
-        (
-          await this.run(
-            ["rev-parse", "-q", "--verify", `${before.tree}:./${repo}`],
-            true
-          )
-        ).trim();
+        before.nested.get(repo) ?? (await this.commitOf(before.tree, repo));
 
       if (base) {
-        const child = await this.child(repo);
         const end = after.nested.get(repo) ?? (await child.takeTree());
 
-        for (const file of await child.diff(base, end)) {
-          files.push({ ...file, path: `${repo}/${file.path}` });
-        }
-
+        parts.push({
+          after: end,
+          before: base,
+          changes: await child.numstat(base, end),
+          prefix: `${repo}/`,
+          snapshots: child,
+        });
         counted.add(repo);
       }
     }
 
-    for (const file of await this.diff(before.tree, after.tree)) {
-      if (!counted.has(file.path)) {
-        files.push(file);
+    parts.push({
+      after: after.tree,
+      before: before.tree,
+      changes: changes.filter((change) => !counted.has(change.path)),
+      prefix: "",
+      snapshots: this,
+    });
+
+    // Last, so slow diffs cannot cost the list of files.
+    const files: CodeSessionTurnFile[] = [];
+    let left = GIT_MAX_OUTPUT_BYTES;
+
+    for (const part of parts) {
+      const diffs = await part.snapshots.readDiffs(part, left);
+
+      for (const change of part.changes) {
+        const diff = diffs.get(change.path) ?? null;
+        left -= diff?.length ?? 0;
+        files.push({ ...change, diff, path: `${part.prefix}${change.path}` });
       }
     }
 
     return files;
   }
 
-  private async diff(
-    before: string,
-    after: string
-  ): Promise<CodeSessionTurnFile[]> {
-    const changes = await this.numstat(before, after);
-    let diffs: string[] = [];
+  /** The commit of a nested repository in a tree, or "" when it has none. */
+  private async commitOf(tree: string, repo: string): Promise<string> {
+    const commit = (
+      await this.run(["rev-parse", "-q", "--verify", `${tree}:./${repo}`], true)
+    ).trim();
 
-    try {
-      diffs = splitPatch(
-        await this.runDiff("--no-color", "--submodule=short", before, after)
+    if (!commit) {
+      return "";
+    }
+
+    // Missing when the folder was made again, or was not a repository before.
+    return (
+      await (
+        await this.child(repo)
+      ).run(["rev-parse", "-q", "--verify", `${commit}^{commit}`], true)
+    ).trim();
+  }
+
+  /** Diffs by path, at most `limit` long in all. The smallest go first. */
+  async readDiffs(
+    { after, before, changes }: Pick<DiffPart, "after" | "before" | "changes">,
+    limit: number
+  ): Promise<Map<string, string>> {
+    const diffs = new Map<string, string>();
+    const order = new Map(changes.map((change, index) => [change, index]));
+    let left = limit;
+
+    // A binary file has no line counts, and its diff is short.
+    const lines = (change: FileChange) =>
+      (change.added ?? 0) + (change.removed ?? 0);
+
+    const waiting =
+      changes.length > 0
+        ? [changes.toSorted((a, b) => lines(a) - lines(b))]
+        : [];
+
+    while (waiting.length > 0 && left > 0) {
+      const batch = waiting.pop() ?? [];
+      let patch: string;
+
+      try {
+        patch = await this.runDiff(
+          ["--no-color", "--submodule=short", before, after],
+          batch.length === changes.length
+            ? undefined
+            : batch.map((change) => change.path)
+        );
+      } catch (error) {
+        if (!(error instanceof NakamaApiError)) {
+          throw error;
+        }
+
+        if (error.status !== 413) {
+          // Too slow, or `git` logged it: the list of files still helps.
+          break;
+        }
+
+        if (batch.length > 1) {
+          const middle = Math.ceil(batch.length / 2);
+          waiting.push(batch.slice(middle), batch.slice(0, middle));
+        }
+
+        continue;
+      }
+
+      const sections = splitPatch(patch);
+
+      // Git lists the files in its own order.
+      const listed = batch.toSorted(
+        (a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0)
       );
-    } catch (error) {
-      // Too large or too slow: the list of files still helps.
-      if (
-        !(
-          error instanceof NakamaApiError &&
-          (error.status === 413 || error.status === 504)
-        )
-      ) {
-        throw error;
+
+      if (sections.length !== listed.length) {
+        continue;
+      }
+
+      for (const [index, change] of listed.entries()) {
+        const diff = sections[index] ?? "";
+
+        if (diff.length <= left) {
+          left -= diff.length;
+          diffs.set(change.path, diff);
+        }
       }
     }
 
-    const matched = diffs.length === changes.length;
-
-    return changes.map((change, index) => ({
-      ...change,
-      diff: matched ? (diffs[index] ?? null) : null,
-    }));
+    return diffs;
   }
 
   private isRepo(repo: string): boolean {
@@ -334,16 +427,32 @@ class FolderSnapshots {
   private async takeTree(): Promise<string> {
     // Exit code 1: some paths were left out, such as an empty nested
     // repository or a file that cannot be read. The rest is in the index.
-    await this.run(["add", "-A", "--ignore-errors", "--", "."], true);
+    const add = (...options: string[]) =>
+      this.run(["add", "-A", "--ignore-errors", ...options, "--", "."], true);
+
+    if (this.sparse) {
+      try {
+        await add("--sparse");
+      } catch (error) {
+        if (error instanceof NakamaApiError && error.status === 504) {
+          throw error;
+        }
+
+        // Git before 2.34 does not know the option.
+        await add();
+      }
+    } else {
+      await add();
+    }
 
     return (await this.run(["write-tree"])).trim();
   }
 
   private async numstat(...range: string[]): Promise<FileChange[]> {
-    return parseNumstat(await this.runDiff("--numstat", "-z", ...range));
+    return parseNumstat(await this.runDiff(["--numstat", "-z", ...range]));
   }
 
-  private runDiff(...args: string[]): Promise<string> {
+  private runDiff(args: string[], paths = ["."]): Promise<string> {
     return this.run([
       "diff",
       "--no-renames",
@@ -352,7 +461,7 @@ class FolderSnapshots {
       "--relative",
       ...args,
       "--",
-      ".",
+      ...paths,
     ]);
   }
 
@@ -378,17 +487,6 @@ class FolderSnapshots {
       }
     );
   }
-}
-
-/** Nested repositories add up, so the total has its own limit. */
-function capDiffs(files: CodeSessionTurnFile[]): CodeSessionTurnFile[] {
-  let left = GIT_MAX_OUTPUT_BYTES;
-
-  return files.map((file) => {
-    left -= file.diff?.length ?? 0;
-
-    return left < 0 ? { ...file, diff: null } : file;
-  });
 }
 
 /** Measures what changes in a Code chat's folder during a turn. */
@@ -466,7 +564,7 @@ export class CodeTurnChanges {
             files: files.length,
             removed: files.reduce((sum, file) => sum + (file.removed ?? 0), 0),
           },
-          capDiffs(files)
+          files
         );
       } catch (error) {
         if (error instanceof NakamaApiError && error.status === 504) {
