@@ -333,6 +333,7 @@ function ThinkingReasoningBody({
         styles.collapsible,
         !expanded && styles.collapsibleCollapsed
       )}
+      inert={!expanded}
     >
       <div className={styles.inner}>
         {showTimeline ? (
