@@ -535,6 +535,22 @@ describe("WhatsApp socket reconnect", () => {
 
       await sending.decryptMessage({ jid: destination, ...ack });
 
+      // With no session at the new address, the original still works.
+      const unmigrated = config.makeSignalRepository!(receiver, logger);
+
+      const early = await sending.encryptMessage({
+        data: Buffer.from("before migration"),
+        jid: destination,
+      });
+
+      const earlyText = await unmigrated.decryptMessage({
+        jid: migratedJid,
+        ...early,
+      });
+
+      unmigrated.close?.();
+      expect(Buffer.from(earlyText).toString()).toBe("before migration");
+
       // A stale session at the new address fails MAC verification; the original still works.
       const stale = await sender.keys.get("session", [
         sending.jidToSignalProtocolAddress(destination),
