@@ -16,6 +16,9 @@ const PUBLIC_ROUTES = new Set([
   "/v1/auth/password-reset/request",
   "/v1/auth/password-reset/complete",
   "/v1/composio/oauth/callback",
+  // Read by the OAuth provider, and its redirect back: no Nakama session.
+  "/v1/mcp/oauth/client",
+  "/v1/mcp/oauth/client/callback",
   // Nakama Desktop: each route checks its own device signature or pass.
   "/v1/llm/token",
   "/v1/llm/models",

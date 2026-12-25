@@ -171,12 +171,24 @@ async function readBranch(folder: string) {
   }
 }
 
+/** True when the folder, or one above it, has a `.git` folder or file. */
+async function isInGitRepository(folder: string): Promise<boolean> {
+  if (await stat(path.join(folder, ".git")).catch(() => null)) {
+    return true;
+  }
+
+  const parent = path.dirname(folder);
+
+  return parent !== folder && (await isInGitRepository(parent));
+}
+
 export async function toCodeProject(
   project: StoredProject
 ): Promise<CodeProject> {
   return {
     absolutePath: project.path,
     branch: await readBranch(project.path),
+    isGit: await isInGitRepository(project.path),
     name: project.name,
     path: shownPath(project.path),
   };

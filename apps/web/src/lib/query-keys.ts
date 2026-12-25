@@ -6,6 +6,7 @@ import type {
 
 export const queryKeys = {
   acpAgentPresets: ["acpAgentPresets"] as const,
+  acpCommands: (sessionId: string) => ["acpCommands", sessionId] as const,
   acpSettings: {
     profile: (profileId: string, agentKey: string) =>
       ["acpSettings", "profile", profileId, agentKey] as const,
@@ -58,6 +59,8 @@ export const queryKeys = {
     ["codeIssueTimeline", path, number] as const,
   codeIssueTimelineReload: (path: string, number: number) =>
     ["codeIssueTimelineReload", path, number] as const,
+  codeAgentCommands: (agent: string, projectPath: string | null) =>
+    ["codeAgentCommands", agent, projectPath] as const,
   codeProjects: ["codeProjects"] as const,
   codePullRequest: (path: string, number: number) =>
     ["codePullRequest", path, number] as const,
@@ -87,6 +90,8 @@ export const queryKeys = {
     ["codeSessionDiff", sessionId, path] as const,
   codeSessionPullRequests: (projectPath: string, urls: string[]) =>
     ["codeSessionPullRequests", projectPath, urls] as const,
+  codeSessionTurnFiles: (sessionId: string) =>
+    ["codeSessionTurnFiles", sessionId] as const,
   codeSessions: (projectPath: string) => ["codeSessions", projectPath] as const,
   codeSuggestions: (params: ListCodeSuggestionsParams) =>
     ["codeSuggestions", params] as const,

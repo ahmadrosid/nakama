@@ -93,6 +93,7 @@ async function renderApp(path: string, ui: ReactElement, desktop = true) {
         {
           absolutePath: "/repo/one",
           branch: "main",
+          isGit: true,
           name: "one",
           path: "~/repo/one",
         },

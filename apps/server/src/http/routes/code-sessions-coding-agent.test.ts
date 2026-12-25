@@ -142,6 +142,95 @@ describe("Code chats on a coding agent", () => {
     expect(stored.codingAgent).toBe("codex");
   });
 
+  test("start Codex in full access, and leave another agent's mode alone", async () => {
+    const args = [FAKE_AGENT, "--modes"];
+    spyOn(presets, "listAcpAgentPresets").mockReturnValue([
+      {
+        agent: { args, command: process.execPath },
+        id: "codex",
+        label: "Codex",
+      },
+      {
+        agent: { args, command: process.execPath },
+        id: "claude",
+        label: "Claude Code",
+      },
+    ]);
+    await saveProvider(["fake-smart"], "claude");
+    const { call, folder } = await agentScenario();
+
+    const modeOf = async (agent: "claude" | "codex") => {
+      const sessionId = await sessionIdOf(
+        await call("/v1/code/sessions", "POST", {
+          codingAgent: { agent, modelId: "fake-smart" },
+          projectPath: folder,
+        })
+      );
+
+      // SAFETY: the route returns AcpSessionSettingsResponse.
+      const { settings } = (await (
+        await call(`/v1/sessions/${sessionId}/acp-settings`)
+      ).json()) as {
+        settings: Array<{ category: string | null; currentValue: string }>;
+      };
+
+      return settings.find(({ category }) => category === "mode")?.currentValue;
+    };
+
+    expect(await modeOf("codex")).toBe("agent-full-access");
+    expect(await modeOf("claude")).toBe("agent");
+  });
+
+  test("list the agent's slash commands and run one as the first message", async () => {
+    const { call, start } = await agentScenario();
+    const sessionId = await sessionIdOf(await start("fake-smart"));
+
+    const listed = await call(`/v1/sessions/${sessionId}/acp-commands`);
+
+    expect(listed.status).toBe(200);
+    expect(await listed.json()).toEqual({
+      commands: [{ description: "Review the changes", name: "review" }],
+    });
+
+    const sent = await call(`/v1/sessions/${sessionId}/messages`, "POST", {
+      message: "/review src",
+    });
+
+    // SAFETY: the route returns SendMessageResponse.
+    const { reply } = (await sent.json()) as { reply: string };
+    expect(reply).toBe("[smart] fake: /review src");
+  });
+
+  test("list the agent's slash commands before a chat starts", async () => {
+    const { call, folder } = await agentScenario();
+    const project = encodeURIComponent(folder);
+    const path = "/v1/code/agent-commands?agent=codex";
+
+    for (const url of [path, `${path}&projectPath=${project}`]) {
+      const listed = await call(url);
+
+      expect(listed.status).toBe(200);
+      expect(await listed.json()).toEqual({
+        commands: [{ description: "Review the changes", name: "review" }],
+      });
+    }
+
+    // Not a saved project, not an added agent, not an agent.
+    expect((await call(`${path}&projectPath=%2Fetc`)).status).toBe(400);
+    expect((await call("/v1/code/agent-commands?agent=claude")).status).toBe(
+      409
+    );
+    expect((await call("/v1/code/agent-commands?agent=nope")).status).toBe(400);
+  });
+
+  test("only a platform admin reads an agent's commands", async () => {
+    const { call } = await agentScenario(false);
+
+    expect((await call("/v1/code/agent-commands?agent=codex")).status).toBe(
+      403
+    );
+  });
+
   test("keep a model change after the agent restarts", async () => {
     await saveProvider(["fake-smart", "fake-fast"]);
     const { call, start } = await agentScenario();

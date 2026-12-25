@@ -1143,7 +1143,11 @@ export async function createNakamaOrgDataExport(
     profileIds.has(session.profileId)
   );
 
-  for (const { codingWorkspaceRoot: _hostPath, ...session } of orgSessions) {
+  for (const {
+    codingProjectRoot: _hostProject,
+    codingWorkspaceRoot: _hostPath,
+    ...session
+  } of orgSessions) {
     const attachments = await exportSessionAttachments(
       databaseAdapter,
       session.id,

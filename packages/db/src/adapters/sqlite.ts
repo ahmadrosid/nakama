@@ -6,6 +6,7 @@ import type {
   AcpAgentConfig,
   AgentQuestionnaire,
   ChatMessage,
+  CodeSessionTurnFile,
 } from "@nakama/core";
 import {
   CODING_AGENT_IDS,
@@ -231,6 +232,9 @@ interface ToolRow {
   updated_at: string;
 }
 
+/** Each can hold about 1 MB of diffs, so only the newest chats keep them. */
+const MAX_SESSIONS_WITH_TURN_FILES = 100;
+
 interface SessionRow {
   agent_questionnaire: string | null;
   agent_todos: string;
@@ -238,6 +242,7 @@ interface SessionRow {
   channel: string;
   closed_at?: string | null;
   coding_agent?: string | null;
+  coding_project_root?: string | null;
   coding_workspace_root?: string | null;
   created_at: string;
   id: string;
@@ -248,6 +253,7 @@ interface SessionRow {
   profile_id: string;
   thinking_effort?: string | null;
   title: string | null;
+  turn_changes?: string | null;
   updated_at?: string | null;
   user_id?: string | null;
 }
@@ -1667,8 +1673,8 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
 
   // org_id follows the profile's org. The profile move path keeps it in sync.
   const upsertSessionStmt = db.prepare(`
-    INSERT INTO sessions (id, profile_id, channel, created_at, updated_at, app_user_id, user_id, model, org_id, pinned, parent_session_id, branch_message_index, thinking_effort, coding_workspace_root, coding_agent, permission_mode, title)
-    VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO sessions (id, profile_id, channel, created_at, updated_at, app_user_id, user_id, model, org_id, pinned, parent_session_id, branch_message_index, thinking_effort, coding_workspace_root, coding_project_root, coding_agent, permission_mode, title)
+    VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       profile_id = excluded.profile_id,
       channel = excluded.channel,
@@ -1678,6 +1684,11 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
       org_id = excluded.org_id
     WHERE sessions.app_user_id IS NULL
   `);
+
+  const codingWorkspaceInUseStmt = db.prepare<
+    { id: string },
+    SQLQueryBindings[]
+  >("SELECT id FROM sessions WHERE coding_workspace_root = ? LIMIT 1");
 
   const updateSessionUpdatedAtStmt = db.prepare(
     "UPDATE sessions SET updated_at = ? WHERE id = ? AND app_user_id IS NULL"
@@ -1734,6 +1745,52 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
 
   const updateSessionTodosStmt = db.prepare(
     "UPDATE sessions SET agent_todos = ? WHERE id = ? AND app_user_id IS NULL"
+  );
+
+  const updateSessionTurnChangesStmt = db.prepare(
+    "UPDATE sessions SET turn_changes = ? WHERE id = ? AND app_user_id IS NULL"
+  );
+
+  const getSessionTurnFilesStmt = db.prepare<
+    { files: string },
+    SQLQueryBindings[]
+  >("SELECT files FROM session_turn_files WHERE session_id = ?");
+
+  const deleteSessionTurnFilesStmt = db.prepare(
+    "DELETE FROM session_turn_files WHERE session_id = ?"
+  );
+
+  const insertSessionTurnFilesStmt = db.prepare(
+    "INSERT INTO session_turn_files (session_id, files, saved_at) VALUES (?, ?, ?)"
+  );
+
+  const pruneSessionTurnFilesStmt = db.prepare(
+    "DELETE FROM session_turn_files WHERE session_id NOT IN (SELECT session_id FROM session_turn_files ORDER BY saved_at DESC LIMIT ?)"
+  );
+
+  const saveSessionTurn = db.transaction(
+    (
+      sessionId: string,
+      changes: StoredSessionRecord["turnChanges"],
+      files: CodeSessionTurnFile[]
+    ) => {
+      const { changes: updated } = updateSessionTurnChangesStmt.run(
+        changes ? JSON.stringify(changes) : null,
+        sessionId
+      );
+
+      deleteSessionTurnFilesStmt.run(sessionId);
+
+      // The chat can be deleted while its turn ends.
+      if (updated > 0 && files.length > 0) {
+        insertSessionTurnFilesStmt.run(
+          sessionId,
+          JSON.stringify(files),
+          new Date().toISOString()
+        );
+        pruneSessionTurnFilesStmt.run(MAX_SESSIONS_WITH_TURN_FILES);
+      }
+    }
   );
 
   const getSessionQuestionnaireStmt = db.prepare<
@@ -1923,7 +1980,10 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
       WHERE s.profile_id IN (SELECT value FROM json_each(?1))
         AND s.channel IN (SELECT value FROM json_each(?2))
         AND (?8 IS NULL OR s.id = ?8)
-        AND (?13 IS NULL OR s.coding_workspace_root = ?13)
+        AND (
+          ?13 IS NULL
+          OR COALESCE(s.coding_project_root, s.coding_workspace_root) = ?13
+        )
         -- A Code mode sub-agent chat shows in its parent's Agents panel.
         AND (
           ?13 IS NULL
@@ -7091,6 +7151,10 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
       return rows.map(toBrowserSessionRecord);
     },
 
+    async isCodingWorkspaceInUse(root) {
+      return codingWorkspaceInUseStmt.get(root) !== null;
+    },
+
     async listChildSessions(parentSessionId) {
       return listChildSessionsStmt
         .all(parentSessionId)
@@ -7357,7 +7421,7 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
     async listSessionSummaries(profileIds, channels, options = {}) {
       const {
         after,
-        codingWorkspaceRoot,
+        codingProjectRoot,
         limit,
         query,
         sessionId,
@@ -7380,7 +7444,7 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
           userId ?? null,
           JSON.stringify(sharedChannels ?? []),
           userId ?? null,
-          codingWorkspaceRoot ?? null
+          codingProjectRoot ?? null
         )
         .map((row) => toSessionSummaryRecord(row));
     },
@@ -7933,6 +7997,17 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
       updateSessionTodosStmt.run(JSON.stringify(todos), sessionId);
     },
 
+    async updateSessionTurnChanges(sessionId, changes, files) {
+      saveSessionTurn(sessionId, changes, files);
+    },
+
+    async getSessionTurnFiles(sessionId) {
+      const row = getSessionTurnFilesStmt.get(sessionId);
+
+      // SAFETY: only saveSessionTurn writes this column.
+      return row ? (JSON.parse(row.files) as CodeSessionTurnFile[]) : null;
+    },
+
     async updateSkillProposalStatus(orgId, id, update) {
       const result = updateSkillProposalStatusStmt.run(
         update.status,
@@ -8114,6 +8189,7 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
         record.branchMessageIndex ?? null,
         record.thinkingEffort ?? null,
         record.codingWorkspaceRoot ?? null,
+        record.codingProjectRoot ?? null,
         record.codingAgent ? JSON.stringify(record.codingAgent) : null,
         record.permissionMode ?? null,
         record.title ?? null
@@ -8664,6 +8740,32 @@ function parseCodingAgent(
   }
 }
 
+function parseTurnChanges(
+  raw: string | null | undefined
+): StoredSessionRecord["turnChanges"] {
+  if (!raw) {
+    return null;
+  }
+
+  try {
+    const parsed: unknown = JSON.parse(raw);
+
+    if (!isJsonRecord(parsed)) {
+      return null;
+    }
+
+    const changes = {
+      added: Number(parsed.added),
+      files: Number(parsed.files),
+      removed: Number(parsed.removed),
+    };
+
+    return Object.values(changes).every(Number.isSafeInteger) ? changes : null;
+  } catch {
+    return null;
+  }
+}
+
 function toSessionRecord(row: SessionRow): StoredSessionRecord {
   return {
     agentQuestionnaire: parseAgentQuestionnaire(row.agent_questionnaire),
@@ -8672,6 +8774,7 @@ function toSessionRecord(row: SessionRow): StoredSessionRecord {
     channel: row.channel,
     closedAt: row.closed_at ?? null,
     codingAgent: parseCodingAgent(row.coding_agent),
+    codingProjectRoot: row.coding_project_root ?? null,
     codingWorkspaceRoot: row.coding_workspace_root ?? null,
     createdAt: row.created_at,
     id: row.id,
@@ -8682,6 +8785,7 @@ function toSessionRecord(row: SessionRow): StoredSessionRecord {
     profileId: row.profile_id,
     thinkingEffort: parseThinkingEffort(row.thinking_effort),
     title: row.title ?? null,
+    turnChanges: parseTurnChanges(row.turn_changes),
     userId: row.user_id ?? null,
   };
 }

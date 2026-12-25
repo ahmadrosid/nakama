@@ -310,6 +310,130 @@ describe("ACP tool steps", () => {
     ]);
   });
 
+  // The updates codex-acp 2.5.0 sends for a shell step.
+  function runCodexShell(
+    command: string,
+    chunks: string[],
+    status: "completed" | "failed",
+    exitCode: number | null
+  ) {
+    const { ends, handlers, starts } = recorder();
+    const mapper = createAcpUpdateMapper(handlers);
+
+    mapper.handle(
+      notify({
+        _meta: { terminal_info: { cwd: "/w", terminal_id: "c1" } },
+        content: [{ terminalId: "c1", type: "terminal" }],
+        kind: "execute",
+        rawInput: { command, cwd: "/w" },
+        sessionUpdate: "tool_call",
+        status: "in_progress",
+        title: command,
+        toolCallId: "c1",
+      })
+    );
+
+    for (const data of chunks) {
+      mapper.handle(
+        notify({
+          _meta: { terminal_output_delta: { data, terminal_id: "c1" } },
+          sessionUpdate: "tool_call_update",
+          toolCallId: "c1",
+        })
+      );
+    }
+
+    mapper.handle(
+      notify({
+        _meta: {
+          terminal_exit: {
+            exit_code: exitCode,
+            signal: null,
+            terminal_id: "c1",
+          },
+        },
+        sessionUpdate: "tool_call_update",
+        status,
+        toolCallId: "c1",
+      })
+    );
+
+    return { completed: mapper.completedToolCalls(), ends, starts };
+  }
+
+  test("a Codex shell step is saved as bash with its command, output and exit code", () => {
+    const command = "git commit -m x\ngit push";
+
+    const { completed, ends, starts } = runCodexShell(
+      command,
+      ["[main 1a2b] x\n", "main -> main\n"],
+      "completed",
+      0
+    );
+
+    const result = { exitCode: 0, stdout: "[main 1a2b] x\nmain -> main\n" };
+
+    expect(starts).toEqual([
+      { input: { command, cwd: "/w" }, tool: "bash", toolCallId: "c1" },
+    ]);
+    expect(ends).toEqual([{ result, tool: "bash", toolCallId: "c1" }]);
+    expect(completed).toMatchObject([
+      { call: { arguments: { command }, name: "bash" }, result },
+    ]);
+  });
+
+  test("Codex output that arrives only with the last update is saved", () => {
+    const { ends, handlers } = recorder();
+    const mapper = createAcpUpdateMapper(handlers);
+
+    mapper.handle(
+      notify({
+        _meta: { terminal_info: { cwd: "/w", terminal_id: "c1" } },
+        rawInput: { command: "make", cwd: "/w" },
+        sessionUpdate: "tool_call",
+        title: "make",
+        toolCallId: "c1",
+      })
+    );
+    mapper.handle(
+      notify({
+        _meta: {
+          terminal_exit: { exit_code: 2, signal: null, terminal_id: "c1" },
+          terminal_output_delta: { data: "no rule", terminal_id: "c1" },
+        },
+        sessionUpdate: "tool_call_update",
+        status: "failed",
+        toolCallId: "c1",
+      })
+    );
+
+    expect(ends).toMatchObject([
+      { result: { exitCode: 2, stdout: "no rule" }, tool: "bash" },
+    ]);
+  });
+
+  test("a Codex shell step that never ran is saved as an error", () => {
+    const { ends } = runCodexShell("git push", [], "failed", null);
+
+    expect(ends).toMatchObject([
+      { result: { error: expect.stringMatching(/./) }, tool: "bash" },
+    ]);
+  });
+
+  test("a Codex shell step with huge output keeps a bounded end of it", () => {
+    const { ends } = runCodexShell(
+      "make",
+      [...Array.from({ length: 50 }, () => "x".repeat(4000)), "last line"],
+      "completed",
+      0
+    );
+
+    expect(JSON.stringify(ends).length).toBeLessThan(33_000);
+    expect(ends).toMatchObject([
+      { result: { exitCode: 0, stdout: expect.stringMatching(/last line$/) } },
+    ]);
+  });
+
   test("a failed Codex MCP call keeps its error", () => {
     const { ends, handlers } = recorder();
     const mapper = createAcpUpdateMapper(handlers);

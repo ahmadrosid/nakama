@@ -16,6 +16,10 @@ describe("isPublicRouteRequest", () => {
   });
 
   test("allows the MCP OAuth callback without auth, GET only", () => {
+    expect(isPublicRouteRequest("GET", "/v1/mcp/oauth/client")).toBe(true);
+    expect(isPublicRouteRequest("GET", "/v1/mcp/oauth/client/callback")).toBe(
+      true
+    );
     expect(isPublicRouteRequest("GET", "/v1/mcp/oauth/callback/mcp_123")).toBe(
       true
     );

@@ -16,6 +16,7 @@ import {
   suggestToolParamsFromPrompt,
 } from "@nakama/agent";
 import type {
+  AcpSessionCommandsResponse,
   AcpSessionSetting,
   AcpSessionSettingsResponse,
   AgentBrowserStatusResponse,
@@ -34,6 +35,8 @@ import type {
   CheckProviderResponse,
   CloneProfileRequest,
   CodePermissionMode,
+  CodeSessionTurnChanges,
+  CodeSessionTurnFile,
   CodingAgentId,
   CodingAgentProviderSummary,
   CompactionResponse,
@@ -319,6 +322,10 @@ import {
   listAcpAgentPresets,
 } from "../providers/acp/acp-agent-presets";
 import {
+  readAcpAgentCommands,
+  readAcpAgentModels,
+} from "../providers/acp/acp-agent-reads";
+import {
   acpMcpServerFor,
   clearAcpToolAccess,
   hasAcpToolAccess,
@@ -329,8 +336,8 @@ import {
   type AcpProviderOptions,
   adoptAcpDraftSession,
   createAcpProvider,
+  getAcpCommands,
   getAcpConfigOptions,
-  readAcpAgentModels,
   setAcpConfigOption,
   stopAcpSession,
 } from "../providers/acp/acp-provider";
@@ -406,6 +413,7 @@ import {
 import { automationRefusal } from "./automation-profile-access";
 import type { AutomationRunner } from "./automation-runner";
 import { BackgroundJobs, withJobsNote } from "./background-jobs";
+import { CodeTurnChanges } from "./code-git";
 import { CodePermissions } from "./code-permissions";
 import type { CodeTerminalService } from "./code-terminals";
 import type { ComposioService } from "./composio-service";
@@ -507,6 +515,8 @@ export type { SubAgentRunInput, SubAgentRunResult };
 export interface CreateSessionOptions {
   /** A Code chat runs on this coding agent and model, not on a Nakama model. */
   codingAgent?: { agent: CodingAgentId; effort?: string; modelId: string };
+  /** The project of a chat whose `codingWorkspaceRoot` is a Git worktree. */
+  codingProjectRoot?: string;
   codingWorkspaceRoot?: string;
   cognito?: boolean;
   excludeSuperNakama?: boolean;
@@ -522,6 +532,8 @@ export interface CreateSessionOptions {
 
 /** Per-session settings a chat is built with. Branches copy them. */
 type SessionRunSettings = Pick<StoredSessionRecord, "model" | "thinkingEffort">;
+
+export const WORKTREE_GONE = "This session's worktree is gone.";
 
 const QUESTIONNAIRE_ANSWERS_CONTEXT =
   "The user answered questions from ask_user_question. Continue using those answers. A skipped blocking question still needs an answer.";
@@ -694,6 +706,11 @@ export class AgentService {
 
     return { id: owner.id, mode: owner.permissionMode ?? "full" };
   });
+  private readonly codeTurnChanges = new CodeTurnChanges(
+    (sessionId, changes, files) =>
+      this.db.updateSessionTurnChanges(sessionId, changes, files)
+  );
+
   readonly turns = new TurnRunner({
     claimApprovedBuild: async (sessionId, promptId) => {
       const state = await this.db.getSessionPlanReview(sessionId);
@@ -951,6 +968,10 @@ export class AgentService {
         await this.sessionTitleService.saveFirstTitle(record.id, message);
       }
     },
+    trackChanges: async (record) =>
+      record.channel === "code" && record.codingWorkspaceRoot
+        ? this.codeTurnChanges.start(record.id, record.codingWorkspaceRoot)
+        : async () => undefined,
   });
   private readonly nakamaCloud: NakamaCloudSignIn | null;
   private nakamaCloudModelsCheckedAt = 0;
@@ -3472,6 +3493,7 @@ export class AgentService {
       agentTodos: [],
       channel,
       codingAgent: await codingAgentForNewChat(channel, options),
+      codingProjectRoot: options?.codingProjectRoot ?? null,
       codingWorkspaceRoot: options?.codingWorkspaceRoot ?? null,
       createdAt: new Date().toISOString(),
       id: sessionId,
@@ -3556,6 +3578,7 @@ export class AgentService {
         inherited.userId,
         {
           ...access,
+          codingProjectRoot: inherited.codingProjectRoot ?? undefined,
           codingWorkspaceRoot: inherited.codingWorkspaceRoot ?? undefined,
           model: inherited.model,
           parentSessionId,
@@ -3769,7 +3792,9 @@ export class AgentService {
         options.codeProjectSaved &&
         !(
           record.codingWorkspaceRoot &&
-          (await options.codeProjectSaved(record.codingWorkspaceRoot))
+          (await options.codeProjectSaved(
+            record.codingProjectRoot ?? record.codingWorkspaceRoot
+          ))
         )
       ) {
         throw new NakamaApiError(
@@ -4311,11 +4336,11 @@ export class AgentService {
     access: ChatProfileAccess,
     page?: { cursor?: string; limit: number },
     query?: string,
-    filter: { codingWorkspaceRoot?: string } = {}
+    filter: { codingProjectRoot?: string } = {}
   ): Promise<ListSessionsResponse> {
     // A project's code chats keep the profile they started on, which may no
     // longer be the default: list them on every profile the caller can use.
-    const profileIds = filter.codingWorkspaceRoot
+    const profileIds = filter.codingProjectRoot
       ? (await this.db.listProfilesForOrg(orgId))
           .filter((profile) => {
             try {
@@ -4334,7 +4359,7 @@ export class AgentService {
           .map((profile) => profile.id)
       : [profileIdOrDefault ?? (await this.resolveSessionProfile(orgId))];
 
-    if (!filter.codingWorkspaceRoot) {
+    if (!filter.codingProjectRoot) {
       this.assertChatProfileAccess(
         await this.requireProfile(orgId, profileIds[0] ?? ""),
         access
@@ -4355,7 +4380,7 @@ export class AgentService {
         // Everyone, admins included, lists only their own chats. A caller
         // with no user has none.
         userId: access.user?.id ?? "",
-        codingWorkspaceRoot: filter.codingWorkspaceRoot,
+        codingProjectRoot: filter.codingProjectRoot,
       }
     );
 
@@ -4763,6 +4788,24 @@ export class AgentService {
     }
 
     return true;
+  }
+
+  /** The slash commands an ACP agent runs itself in this chat. */
+  async getAcpSessionCommands(
+    sessionId: string,
+    orgId: string
+  ): Promise<AcpSessionCommandsResponse | null> {
+    const agentOptions = await this.resolveAcpSession(sessionId, orgId);
+
+    if (!agentOptions) {
+      return null;
+    }
+
+    return {
+      commands: (await getAcpCommands(agentOptions)).map(
+        ({ description, name }) => ({ description, name })
+      ),
+    };
   }
 
   /** The model and effort settings an ACP agent offers for this chat. */
@@ -5960,32 +6003,10 @@ export class AgentService {
     }
 
     const label = CODING_AGENT_LABELS[agent];
-    let models: CodingAgentProviderSummary["models"];
-    let currentModelId: string | null;
 
-    // A private, empty folder: an agent reads project config (such as hooks)
-    // from its folder, and anyone on the host can write to the shared tmpdir.
-    const cwd = await mkdtemp(join(tmpdir(), "nakama-agent-models-"));
-
-    try {
-      ({ currentModelId, models } = await readAcpAgentModels(
-        preset.agent,
-        cwd
-      ));
-    } catch (error) {
-      throw new NakamaApiError(
-        `${label} did not start on this computer: ${error instanceof Error ? error.message : String(error)}`,
-        400
-      );
-    } finally {
-      // A folder left behind must not fail a read that worked.
-      await removeDir(cwd).catch((error: Error) =>
-        log("warn", "coding_agent.model_folder_not_removed", {
-          agent,
-          error: error.message,
-        })
-      );
-    }
+    const { currentModelId, models } = await readInEmptyFolder(agent, (cwd) =>
+      readAcpAgentModels(preset.agent, cwd)
+    );
 
     if (models.length === 0) {
       throw new NakamaApiError(`${label} did not list any models.`, 400);
@@ -5996,6 +6017,44 @@ export class AgentService {
       enabledModelIds: defaultCodingAgentModelIds(models, currentModelId),
       modelEfforts: defaultCodingAgentModelEfforts(models),
       models,
+    };
+  }
+
+  /**
+   * The slash commands a new Code chat will have. It starts the agent once, so
+   * call it only when the user asks for the list. With no project yet, the
+   * agent runs in an empty folder and lists the commands every project has.
+   */
+  async readCodingAgentCommands(
+    agent: CodingAgentId,
+    projectRoot: string | null
+  ): Promise<AcpSessionCommandsResponse> {
+    const added = (await loadCodingAgentProviders()).some(
+      (entry) => entry.agent === agent
+    );
+
+    const preset = listAcpAgentPresets().find((entry) => entry.id === agent);
+
+    if (!(added && preset && isAcpAgentInstalled(preset.agent))) {
+      throw new NakamaApiError(
+        `${CODING_AGENT_LABELS[agent]} is not available on this computer.`,
+        409
+      );
+    }
+
+    const read = (cwd: string) => readAcpAgentCommands(preset.agent, cwd);
+
+    const commands = projectRoot
+      ? await read(projectRoot).catch((error: Error) => {
+          throw agentStartError(agent, error);
+        })
+      : await readInEmptyFolder(agent, read);
+
+    return {
+      commands: commands.map(({ description, name }) => ({
+        description,
+        name,
+      })),
     };
   }
 
@@ -7934,20 +7993,41 @@ export class AgentService {
   }
 
   /**
-   * A code chat's project folder and profile, after the same access check as
-   * any chat. Null for a missing session or one that is not a code chat.
+   * A code chat's working folder, project and profile, after the same access
+   * check as any chat. Null for a missing session or one that is not a code
+   * chat.
    */
   async getCodeSession(
     sessionId: string,
     orgId: string,
     access: ChatProfileAccess
-  ): Promise<{ profileId: string; root: string } | null> {
+  ): Promise<{
+    profileId: string;
+    project: string;
+    root: string;
+    turnChanges: CodeSessionTurnChanges | null;
+  } | null> {
     await this.assertSessionProfileAccess(sessionId, orgId, access);
     const record = await this.getSessionRecordForOrg(sessionId, orgId);
 
     return record?.channel === "code" && record.codingWorkspaceRoot
-      ? { profileId: record.profileId, root: record.codingWorkspaceRoot }
+      ? {
+          profileId: record.profileId,
+          project: record.codingProjectRoot ?? record.codingWorkspaceRoot,
+          root: record.codingWorkspaceRoot,
+          turnChanges: record.turnChanges ?? null,
+        }
       : null;
+  }
+
+  /** Check access with `getCodeSession` first. */
+  getCodeTurnFiles(sessionId: string): Promise<CodeSessionTurnFile[] | null> {
+    return this.db.getSessionTurnFiles(sessionId);
+  }
+
+  /** True while any chat works in this folder. */
+  isCodingWorkspaceInUse(root: string): Promise<boolean> {
+    return this.db.isCodingWorkspaceInUse(root);
   }
 
   /** The chat whose permission mode counts. A sub-agent chat uses its parent's. */
@@ -8559,7 +8639,9 @@ export class AgentService {
     // A code chat must never fall back to the profile folder.
     if (channel === "code" && !codingRoot) {
       throw new NakamaApiError(
-        "This project folder is gone. Add it to Code mode again.",
+        record.codingProjectRoot
+          ? WORKTREE_GONE
+          : "This project folder is gone. Add it to Code mode again.",
         409
       );
     }
@@ -8779,7 +8861,10 @@ export class AgentService {
         channel,
         orgId,
         profileId,
-        projectRoot: channel === "code" ? codingRoot : undefined,
+        projectRoot:
+          channel === "code"
+            ? (record.codingProjectRoot ?? codingRoot)
+            : undefined,
         sessionId,
       }),
       channel,
@@ -9519,6 +9604,14 @@ function acpOptionsForProfile(
 }
 
 /**
+ * Code mode shows a coding agent's chat as "Full access". Codex starts in its
+ * own sandbox instead, which refuses Git writes and the network.
+ */
+const CODE_CHAT_AGENT_SETTINGS: Partial<
+  Record<CodingAgentId, Record<string, string>>
+> = { codex: { mode: "agent-full-access" } };
+
+/**
  * A Code chat runs in its project folder, on its own coding agent or on a
  * Nakama model: never on the profile's ACP agent.
  */
@@ -9545,11 +9638,50 @@ function codeChatProfile(
   return {
     codingAgent: agent,
     cwd,
-    profile: { ...profile, acpAgent: preset.agent, acpSettings: settings },
+    profile: {
+      ...profile,
+      acpAgent: preset.agent,
+      acpSettings: { ...CODE_CHAT_AGENT_SETTINGS[agent], ...settings },
+    },
     tools: resolveCodingAgentTools(agent, {
       child: sessionKind(record) === "child",
     }),
   };
+}
+
+function agentStartError(agent: CodingAgentId, error: Error) {
+  return new NakamaApiError(
+    `${CODING_AGENT_LABELS[agent]} did not start on this computer: ${error.message}`,
+    400
+  );
+}
+
+/**
+ * A private, empty folder: an agent reads project config (such as hooks) from
+ * its folder, and anyone on the host can write to the shared tmpdir.
+ */
+async function readInEmptyFolder<T>(
+  agent: CodingAgentId,
+  read: (cwd: string) => Promise<T>
+): Promise<T> {
+  const cwd = await mkdtemp(join(tmpdir(), "nakama-agent-models-"));
+
+  try {
+    return await read(cwd);
+  } catch (error) {
+    throw agentStartError(
+      agent,
+      error instanceof Error ? error : new Error(String(error))
+    );
+  } finally {
+    // A folder left behind must not fail a read that worked.
+    await removeDir(cwd).catch((error: Error) =>
+      log("warn", "coding_agent.model_folder_not_removed", {
+        agent,
+        error: error.message,
+      })
+    );
+  }
 }
 
 /** Checks a new Code chat's coding agent and model against AI providers. */

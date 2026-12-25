@@ -1,9 +1,15 @@
-import type { CodePermissionMode } from "@nakama/core/contract";
+import type { CodePermissionMode, CodingAgentId } from "@nakama/core/contract";
 import { isThinkingEffort } from "@nakama/core/thinking-effort";
 import { Button } from "@nakama/ui/button";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUp02Icon } from "hugeicons-react";
-import { type ReactNode, useEffect, useState } from "react";
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { useNavigate } from "react-router-dom";
 import {
   AttachMenu,
@@ -12,6 +18,13 @@ import {
 } from "@/components/CodeModeComposerMenus";
 import { ModelPicker, useModelOptions } from "@/components/CodeModeModelPicker";
 import { useCodeProjects } from "@/components/CodeModeSidebar";
+import { ChatSkillPicker } from "@/components/chat/chat-skill-picker";
+import {
+  type ComposerSuggestion,
+  filterReservedSlashCommands,
+  findActiveSkillSlashRange,
+  replaceSlashRangeWithReservedCommand,
+} from "@/lib/chat-composer-skills";
 import { buildChatPath } from "@/lib/chat-history";
 import { client, formatError } from "@/lib/client";
 import {
@@ -21,6 +34,7 @@ import {
   nextOf,
   queueCodeTask,
   selectCodeProject,
+  useCodeWorktree,
 } from "@/lib/code-mode";
 import { queryKeys } from "@/lib/query-keys";
 
@@ -101,15 +115,23 @@ function createSession(
   model: string | null,
   thinkingEffort: string | undefined,
   planMode = false,
-  permissionMode: CodePermissionMode = "full"
+  permissionMode: CodePermissionMode = "full",
+  worktree = false
 ) {
   const codingAgent = codingAgentChoice(model);
 
   // A coding agent has neither setting. No value is build and full access.
-  const settings: [planMode?: boolean, permissionMode?: CodePermissionMode] =
-    codingAgent || (!planMode && permissionMode === "full")
-      ? []
-      : [planMode, permissionMode];
+  const isDefault = !!codingAgent || (!planMode && permissionMode === "full");
+
+  const settings: [
+    planMode?: boolean,
+    permissionMode?: CodePermissionMode,
+    worktree?: boolean,
+  ] = isDefault ? [] : [planMode, permissionMode];
+
+  if (worktree) {
+    settings[2] = true;
+  }
 
   return client.createCodeSession(
     projectPath,
@@ -122,10 +144,140 @@ function createSession(
   );
 }
 
+interface CommandSource {
+  agent: CodingAgentId;
+  /** Null for a session from scratch. */
+  projectPath: string | null;
+}
+
+function commandSource(
+  model: string | null,
+  projectPath: string | null
+): CommandSource | null {
+  const choice = codingAgentChoice(model);
+
+  return choice ? { agent: choice.agent, projectPath } : null;
+}
+
+/** The coding agent's slash commands, for a task that starts with `/`. */
+function useCommandPicker(
+  source: CommandSource | null,
+  value: string,
+  onChange: (value: string) => void
+) {
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const [cursor, setCursor] = useState(0);
+  const [closed, setClosed] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
+
+  const range = closed ? null : findActiveSkillSlashRange(value, cursor);
+
+  // The agent reads a command only at the start of the task.
+  const slash =
+    source && range && !value.slice(0, range.start).trim() ? range : null;
+
+  // The read starts the agent, so it waits for the first slash.
+  const { data, error } = useQuery({
+    enabled: Boolean(slash),
+    queryFn: () =>
+      source
+        ? client.readCodeAgentCommands(source.agent, source.projectPath)
+        : { commands: [] },
+    queryKey: queryKeys.codeAgentCommands(
+      source?.agent ?? "",
+      source?.projectPath ?? null
+    ),
+    retry: false,
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+
+  const suggestions: ComposerSuggestion[] =
+    slash && data
+      ? filterReservedSlashCommands(slash.query, data.commands).map(
+          (command) => ({ command, kind: "command" })
+        )
+      : [];
+
+  const select = (suggestion: ComposerSuggestion | undefined) => {
+    if (!(slash && suggestion?.kind === "command")) {
+      return;
+    }
+
+    const next = replaceSlashRangeWithReservedCommand(
+      value,
+      slash,
+      suggestion.command
+    );
+
+    onChange(next.value);
+    setCursor(next.cursorIndex);
+    requestAnimationFrame(() => {
+      textareaRef.current?.focus();
+      textareaRef.current?.setSelectionRange(
+        next.cursorIndex,
+        next.cursorIndex
+      );
+    });
+  };
+
+  /** True when the open list used the key. */
+  const onKey = (event: KeyboardEvent<HTMLTextAreaElement>): boolean => {
+    if (!slash || event.nativeEvent.isComposing) {
+      return false;
+    }
+
+    if (event.key === "Escape") {
+      setClosed(true);
+    } else if (suggestions.length === 0) {
+      return false;
+    } else if (event.key === "ArrowDown") {
+      setActiveIndex((activeIndex + 1) % suggestions.length);
+    } else if (event.key === "ArrowUp") {
+      setActiveIndex(
+        (activeIndex - 1 + suggestions.length) % suggestions.length
+      );
+    } else if (
+      (event.key === "Enter" || event.key === "Tab") &&
+      !event.shiftKey
+    ) {
+      select(suggestions[activeIndex]);
+    } else {
+      return false;
+    }
+
+    event.preventDefault();
+
+    return true;
+  };
+
+  return {
+    onKey,
+    onType: (cursorIndex: number) => {
+      setActiveIndex(0);
+      setClosed(false);
+      setCursor(cursorIndex);
+    },
+    picker:
+      slash && (suggestions.length > 0 || !data) ? (
+        <ChatSkillPicker
+          activeIndex={activeIndex}
+          emptyMessage={error ? formatError(error) : "Loading commands…"}
+          // The box is in the middle of the page: half of it, less the page
+          // header, the menu's footer and the box itself.
+          listClassName="max-h-[min(22rem,calc(50dvh-11.5rem))]"
+          onSelect={select}
+          suggestions={suggestions}
+        />
+      ) : null,
+    textareaRef,
+  };
+}
+
 /** The box a task is typed in. Enter starts the session. */
 function TaskBox({
   canStart,
   children,
+  commands,
   onChange,
   onSubmit,
   placeholder,
@@ -134,18 +286,30 @@ function TaskBox({
   canStart: boolean;
   /** The controls at the left of the send button. */
   children: ReactNode;
+  /** Whose slash commands to offer. Null offers none. */
+  commands: CommandSource | null;
   onChange: (value: string) => void;
   onSubmit: () => void;
   placeholder: string;
   value: string;
 }) {
+  const picker = useCommandPicker(commands, value, onChange);
+
   return (
-    <div className="flex w-full flex-col gap-2 rounded-[14px] border border-border bg-card px-3 pt-2.5 pb-2 shadow-xs">
+    <div className="relative flex w-full flex-col gap-2 rounded-[14px] border border-border bg-card px-3 pt-2.5 pb-2 shadow-xs">
+      {picker.picker}
       <textarea
         aria-label="Task"
         className="field-sizing-content max-h-60 min-h-10 w-full resize-none bg-transparent text-foreground text-sm leading-normal outline-none placeholder:text-muted-foreground"
-        onChange={(event) => onChange(event.target.value)}
+        onChange={(event) => {
+          picker.onType(event.target.selectionStart);
+          onChange(event.target.value);
+        }}
         onKeyDown={(event) => {
+          if (picker.onKey(event)) {
+            return;
+          }
+
           if (
             event.key === "Enter" &&
             !event.shiftKey &&
@@ -156,6 +320,7 @@ function TaskBox({
           }
         }}
         placeholder={placeholder}
+        ref={picker.textareaRef}
         value={value}
       />
       <div className="flex items-center gap-1.5">
@@ -257,6 +422,7 @@ export function SessionComposer({
       </div>
       <TaskBox
         canStart={canStart}
+        commands={commandSource(model, projectPath)}
         onChange={setTask}
         onSubmit={() => {
           if (canStart) {
@@ -321,6 +487,7 @@ export function CodeModeNewSession() {
       model: sessionModel,
       projectPath: pickedPath,
       thinkingEffort,
+      worktree: useWorktree,
     }: {
       model: string | null;
       /** Null starts from scratch, in a new empty folder. */
@@ -328,6 +495,7 @@ export function CodeModeNewSession() {
       task: string;
       previewUrl?: string;
       thinkingEffort?: string;
+      worktree: boolean;
     }) => {
       let projectPath = pickedPath;
 
@@ -348,7 +516,8 @@ export function CodeModeNewSession() {
         sessionModel,
         thinkingEffort,
         planMode,
-        permissionMode
+        permissionMode,
+        useWorktree
       );
 
       return { projectPath, session };
@@ -364,6 +533,8 @@ export function CodeModeNewSession() {
   });
 
   const project = scratch ? null : active;
+  const canUseWorktree = project?.isGit === true;
+  const worktree = useCodeWorktree() && canUseWorktree;
 
   // The default model is unknown while the coding agents load. A session
   // with no pick would then start as a native chat with no provider.
@@ -380,6 +551,7 @@ export function CodeModeNewSession() {
         task: task.trim(),
         // With no pick the session follows the profile's effort, so none is sent.
         thinkingEffort: pickedEffort && effort ? effort : undefined,
+        worktree,
       });
     }
   };
@@ -398,6 +570,7 @@ export function CodeModeNewSession() {
         <div className="flex w-full max-w-160 flex-col gap-1.5">
           <TaskBox
             canStart={canStart}
+            commands={commandSource(model, project?.absolutePath ?? null)}
             onChange={setTask}
             onSubmit={submit}
             placeholder={
@@ -418,7 +591,7 @@ export function CodeModeNewSession() {
               projects={projects}
               scratch={scratch}
             />
-            <RunsOnPicker />
+            <RunsOnPicker canUseWorktree={canUseWorktree} worktree={worktree} />
             <ModelPicker
               effort={effort}
               onChange={setPickedModel}

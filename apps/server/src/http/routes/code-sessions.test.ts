@@ -1,15 +1,23 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { ChatMessage, ListSessionsResponse } from "@nakama/core";
+import type {
+  ChatMessage,
+  CodeSessionChangesResponse,
+  CodeSessionTurnFilesResponse,
+  ListSessionsResponse,
+} from "@nakama/core";
+import { CodeTurnChanges } from "../../services/code-git";
 import { setupTestConfigDir } from "../../test-config-dir";
 import { loginUserSession, seedOrgAdmin } from "../test-session-helpers";
 import {
@@ -23,6 +31,9 @@ import {
   tempRepo,
   useCodeModeTestEnv,
 } from "./code-session-test-helpers";
+
+// Each test starts many Git processes, which are slow on Windows.
+setDefaultTimeout(20_000);
 
 setupTestConfigDir("nakama-code-sessions-test-");
 
@@ -618,6 +629,440 @@ exit 1
     expect(diff.status).toBe(200);
     // SAFETY: the route returns CodeSessionDiffResponse.
     expect(((await diff.json()) as { diff: string }).diff).toContain("+c");
+  });
+
+  describe("the last turn's changes", () => {
+    const readTurn = async (
+      call: Awaited<ReturnType<typeof createScenario>>["call"],
+      sessionId: string
+    ) => {
+      const response = await call(`/v1/code/sessions/${sessionId}/changes`);
+
+      // SAFETY: the route returns CodeSessionChangesResponse.
+      return ((await response.json()) as CodeSessionChangesResponse).turn;
+    };
+
+    const readTurnFiles = async (
+      call: Awaited<ReturnType<typeof createScenario>>["call"],
+      sessionId: string
+    ) => {
+      const response = await call(
+        `/v1/code/sessions/${sessionId}/changes/turn`
+      );
+
+      // SAFETY: the route returns CodeSessionTurnFilesResponse.
+      return ((await response.json()) as CodeSessionTurnFilesResponse).files;
+    };
+
+    test("leave out edits made before the turn, and the repository is not written", async () => {
+      const { addProject, call, callToolNext, createCodeSession } =
+        await createScenario();
+
+      const folder = tempRepo();
+      await addProject(folder);
+      const sessionId = await createCodeSession(folder);
+      writeFileSync(path.join(folder, "f.txt"), "mine\n");
+      writeFileSync(path.join(folder, "mine.txt"), "mine\n");
+
+      const objects = () =>
+        readdirSync(path.join(folder, ".git", "objects"), {
+          recursive: true,
+        }).length;
+
+      const before = {
+        index: readFileSync(path.join(folder, ".git", "index")),
+        objects: objects(),
+      };
+
+      expect(await readTurn(call, sessionId)).toBeNull();
+
+      callToolNext({
+        arguments: { content: "a\nb\n", path: "agent.txt" },
+        id: "call-1",
+        name: "write_file",
+      });
+      await call(`/v1/sessions/${sessionId}/messages`, "POST", {
+        message: "write agent.txt",
+      });
+
+      expect(await readTurn(call, sessionId)).toEqual({
+        added: 2,
+        files: 1,
+        removed: 0,
+      });
+      expect(objects()).toBe(before.objects);
+      expect(
+        readFileSync(path.join(folder, ".git", "index")).equals(before.index)
+      ).toBe(true);
+
+      await call(`/v1/sessions/${sessionId}/messages`, "POST", {
+        message: "only a question",
+      });
+
+      expect(await readTurn(call, sessionId)).toEqual({
+        added: 0,
+        files: 0,
+        removed: 0,
+      });
+    });
+
+    test("stay when the agent commits them", async () => {
+      const { addProject, call, callToolNext, createCodeSession } =
+        await createScenario();
+
+      const folder = tempRepo();
+      await addProject(folder);
+      const sessionId = await createCodeSession(folder);
+
+      callToolNext({
+        arguments: {
+          command:
+            "echo c >> f.txt && git -c user.email=t@t -c user.name=t commit -qam work",
+        },
+        id: "call-1",
+        name: "bash",
+      });
+      await call(`/v1/sessions/${sessionId}/messages`, "POST", {
+        message: "commit",
+      });
+
+      expect(
+        execFileSync("git", ["status", "--porcelain"], { cwd: folder }).length
+      ).toBe(0);
+      expect(await readTurn(call, sessionId)).toEqual({
+        added: 1,
+        files: 1,
+        removed: 0,
+      });
+    });
+
+    test("count edits inside a nested repository, and skip one with no commit", async () => {
+      const { addProject, call, callToolNext, createCodeSession } =
+        await createScenario();
+
+      const folder = tempRepo();
+      const commit = ["-c", "user.email=t@t", "-c", "user.name=t", "commit"];
+
+      for (const name of ["clean", "dirty", "empty"]) {
+        const cwd = path.join(folder, name);
+        mkdirSync(cwd);
+        execFileSync("git", ["init", "-q"], { cwd });
+
+        if (name !== "empty") {
+          writeFileSync(path.join(cwd, "x.txt"), "1\n");
+          execFileSync("git", ["add", "."], { cwd });
+          execFileSync("git", [...commit, "-qm", "x"], { cwd });
+        }
+      }
+
+      writeFileSync(path.join(folder, "dirty", "x.txt"), "mine\nmine\n");
+      await addProject(folder);
+      const sessionId = await createCodeSession(folder);
+
+      callToolNext({
+        arguments: {
+          command:
+            "echo 2 >> clean/x.txt && echo 2 >> dirty/x.txt && echo c >> f.txt",
+        },
+        id: "call-1",
+        name: "bash",
+      });
+      await call(`/v1/sessions/${sessionId}/messages`, "POST", {
+        message: "edit",
+      });
+
+      expect(await readTurn(call, sessionId)).toEqual({
+        added: 3,
+        files: 3,
+        removed: 0,
+      });
+
+      const files = await readTurnFiles(call, sessionId);
+      expect(files?.map((file) => file.path).sort()).toEqual([
+        "clean/x.txt",
+        "dirty/x.txt",
+        "f.txt",
+      ]);
+      expect(files?.find((file) => file.path === "f.txt")?.diff).toContain(
+        "+c"
+      );
+      expect(
+        files?.find((file) => file.path === "dirty/x.txt")?.diff
+      ).toContain("+2");
+
+      await call(`/v1/sessions/${sessionId}/messages`, "POST", {
+        message: "only a question",
+      });
+
+      expect((await readTurn(call, sessionId))?.files).toBe(0);
+      expect(await readTurnFiles(call, sessionId)).toBeNull();
+    });
+
+    test("each file keeps its own diff, whatever its kind", async () => {
+      const { addProject, call, callToolNext, createCodeSession } =
+        await createScenario();
+
+      const folder = tempRepo();
+      writeFileSync(path.join(folder, "link"), "text\n");
+      execFileSync("git", ["config", "color.ui", "always"], { cwd: folder });
+      execFileSync("git", ["add", "."], { cwd: folder });
+      await addProject(folder);
+      const sessionId = await createCodeSession(folder);
+
+      callToolNext({
+        arguments: {
+          command:
+            "printf 'a\\000b' > 'a b.bin'; echo 'diff --git a/x b/x' > f.txt; rm link; ln -s f.txt link; touch zero",
+        },
+        id: "call-1",
+        name: "bash",
+      });
+      await call(`/v1/sessions/${sessionId}/messages`, "POST", {
+        message: "edit",
+      });
+
+      const files = await readTurnFiles(call, sessionId);
+
+      // Without symlinks, as on Windows, `ln -s` makes a copy of the file.
+      const linkDiff = lstatSync(path.join(folder, "link")).isSymbolicLink()
+        ? "+f.txt"
+        : "+diff --git a/x b/x";
+
+      expect(files).toEqual([
+        {
+          added: null,
+          diff: expect.stringContaining("Binary files"),
+          path: "a b.bin",
+          removed: null,
+        },
+        {
+          added: 1,
+          diff: expect.stringContaining("+diff --git a/x b/x"),
+          path: "f.txt",
+          removed: 2,
+        },
+        {
+          added: 1,
+          diff: expect.stringContaining(linkDiff),
+          path: "link",
+          removed: 1,
+        },
+        {
+          added: 0,
+          diff: expect.stringContaining("new file"),
+          path: "zero",
+          removed: 0,
+        },
+      ]);
+    });
+
+    test("a turn with too much text keeps its list of files", async () => {
+      const { addProject, call, callToolNext, createCodeSession } =
+        await createScenario();
+
+      const folder = tempRepo();
+      await addProject(folder);
+      const sessionId = await createCodeSession(folder);
+
+      callToolNext({
+        arguments: { command: "yes 0123456789 | head -n 120000 > big.txt" },
+        id: "call-1",
+        name: "bash",
+      });
+      await call(`/v1/sessions/${sessionId}/messages`, "POST", {
+        message: "write",
+      });
+
+      expect(await readTurnFiles(call, sessionId)).toEqual([
+        { added: 120_000, diff: null, path: "big.txt", removed: 0 },
+      ]);
+    });
+
+    test("one large file does not hide the diffs of the others", async () => {
+      const { addProject, call, callToolNext, createCodeSession } =
+        await createScenario();
+
+      const folder = tempRepo();
+      await addProject(folder);
+      const sessionId = await createCodeSession(folder);
+
+      callToolNext({
+        arguments: {
+          command:
+            "yes 0123456789 | head -n 120000 > a.lock; for i in 1 2 3 4 5; do echo $i > z$i.txt; done",
+        },
+        id: "call-1",
+        name: "bash",
+      });
+      await call(`/v1/sessions/${sessionId}/messages`, "POST", {
+        message: "write",
+      });
+
+      const files = await readTurnFiles(call, sessionId);
+
+      expect(files?.map((file) => [file.path, file.added])).toEqual([
+        ["a.lock", 120_000],
+        ...[1, 2, 3, 4, 5].map((i) => [`z${i}.txt`, 1]),
+      ]);
+      expect(files?.[0]?.diff).toBeNull();
+
+      for (const i of [1, 2, 3, 4, 5]) {
+        expect(files?.[i]?.diff).toContain(`b/z${i}.txt`);
+        expect(files?.[i]?.diff).toContain(`\n+${i}\n`);
+      }
+    });
+
+    test("count the files of a commit made in a nested repository", async () => {
+      const { addProject, call, callToolNext, createCodeSession } =
+        await createScenario();
+
+      const folder = tempRepo();
+
+      const commit =
+        "git add . && git -c user.name=t -c user.email=t@example.com commit -qm x";
+
+      const shell = (command: string) =>
+        execFileSync("bash", ["-c", command], { cwd: folder, stdio: "pipe" });
+
+      shell(
+        `git init -q lib && cd lib && echo a > a && echo b > b && ${commit}`
+      );
+      shell(commit);
+      await addProject(folder);
+      const sessionId = await createCodeSession(folder);
+
+      callToolNext({
+        arguments: {
+          command: `cd lib && echo x >> a && echo x >> b && echo c > c && ${commit}`,
+        },
+        id: "call-1",
+        name: "bash",
+      });
+      await call(`/v1/sessions/${sessionId}/messages`, "POST", {
+        message: "commit",
+      });
+
+      expect(await readTurn(call, sessionId)).toEqual({
+        added: 3,
+        files: 3,
+        removed: 0,
+      });
+      expect(
+        (await readTurnFiles(call, sessionId))?.map((file) => file.path)
+      ).toEqual(["lib/a", "lib/b", "lib/c"]);
+    });
+
+    test("count new files outside a sparse checkout", async () => {
+      const { addProject, call, callToolNext, createCodeSession } =
+        await createScenario();
+
+      const folder = tempRepo();
+
+      const shell = (command: string) =>
+        execFileSync("bash", ["-c", command], { cwd: folder, stdio: "pipe" });
+
+      shell(
+        "mkdir in out && echo 1 > in/x && echo 1 > out/x && git add . && git -c user.name=t -c user.email=t@example.com commit -qm x && git sparse-checkout set in"
+      );
+      await addProject(folder);
+      const sessionId = await createCodeSession(folder);
+
+      callToolNext({
+        arguments: { command: "mkdir -p out && echo n > out/new" },
+        id: "call-1",
+        name: "bash",
+      });
+      await call(`/v1/sessions/${sessionId}/messages`, "POST", {
+        message: "write",
+      });
+
+      // `out/x` is not on disk, and that is not a change.
+      expect(
+        (await readTurnFiles(call, sessionId))?.map((file) => file.path)
+      ).toEqual(["out/new"]);
+    });
+
+    test("are stored with the chat", async () => {
+      const {
+        addProject,
+        call,
+        callToolNext,
+        createCodeSession,
+        databaseAdapter,
+      } = await createScenario();
+
+      const folder = tempRepo();
+      await addProject(folder);
+      const sessionId = await createCodeSession(folder);
+
+      callToolNext({
+        arguments: { content: "a\n", path: "agent.txt" },
+        id: "call-1",
+        name: "write_file",
+      });
+      await call(`/v1/sessions/${sessionId}/messages`, "POST", {
+        message: "write",
+      });
+
+      expect(
+        (await databaseAdapter.getSession(sessionId))?.turnChanges
+      ).toEqual({ added: 1, files: 1, removed: 0 });
+    });
+
+    test.skipIf(process.platform === "win32")(
+      "a folder that is too slow delays only one turn",
+      async () => {
+        const folder = tempRepo();
+        const binDir = tempFolder();
+        const log = path.join(binDir, "calls");
+
+        writeFileSync(
+          path.join(binDir, "git"),
+          `#!/bin/sh\necho call >> '${log}'\ncase " $* " in *" add "*) exec sleep 10 ;; esac\nexec '${Bun.which("git")}' "$@"\n`,
+          { mode: 0o755 }
+        );
+
+        const saved = {
+          fixPath: process.env.NAKAMA_DISABLE_FIX_PATH,
+          path: process.env.PATH,
+        };
+
+        process.env.NAKAMA_DISABLE_FIX_PATH = "1";
+        process.env.PATH = `${binDir}${path.delimiter}${saved.path}`;
+
+        try {
+          const turns = new CodeTurnChanges(async () => undefined);
+          await (
+            await turns.start("s", folder)
+          )();
+          const calls = readFileSync(log, "utf8");
+          expect(calls).not.toBe("");
+
+          await (
+            await turns.start("s", folder)
+          )();
+          expect(readFileSync(log, "utf8")).toBe(calls);
+        } finally {
+          restore("NAKAMA_DISABLE_FIX_PATH", saved.fixPath);
+          restore("PATH", saved.path);
+        }
+      }
+    );
+
+    test("a folder without Git still gets a reply", async () => {
+      const { addProject, call, createCodeSession } = await createScenario();
+      const folder = tempFolder();
+      await addProject(folder);
+      const sessionId = await createCodeSession(folder);
+
+      const response = await call(
+        `/v1/sessions/${sessionId}/messages`,
+        "POST",
+        { message: "hello" }
+      );
+
+      expect(response.status).toBe(200);
+    });
   });
 
   test("refuses a diff path outside the project", async () => {

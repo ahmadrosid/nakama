@@ -144,6 +144,40 @@ export function selectCodeProject(path: string) {
   notify();
 }
 
+const CODE_WORKTREE_KEY = "nakama-code-worktree";
+
+// Keeps the choice for this visit when storage is unavailable.
+let chosenWorktree: boolean | null = null;
+
+function readCodeWorktree(): boolean {
+  if (chosenWorktree !== null) {
+    return chosenWorktree;
+  }
+
+  try {
+    return localStorage.getItem(CODE_WORKTREE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function setCodeWorktree(on: boolean) {
+  chosenWorktree = on;
+
+  try {
+    localStorage.setItem(CODE_WORKTREE_KEY, on ? "1" : "0");
+  } catch {
+    // Private mode or a full quota: `chosenWorktree` keeps it for this visit.
+  }
+
+  notify();
+}
+
+/** Whether a new session gets its own Git worktree. Off until turned on. */
+export function useCodeWorktree() {
+  return useSyncExternalStore(subscribe, readCodeWorktree);
+}
+
 export function isMacPlatform(): boolean {
   return navigator.userAgent.includes("Mac");
 }

@@ -1,6 +1,6 @@
 import type { LookupAddress } from "node:dns";
 import { lookup } from "node:dns/promises";
-import { isIP } from "node:net";
+import { BlockList, isIP } from "node:net";
 import { NakamaApiError } from "@nakama/core";
 
 const DNS_TIMEOUT_MS = 5000;
@@ -10,14 +10,27 @@ const DNS_TIMEOUT_MS = 5000;
  * server lives on. Loopback and private ranges stay reachable: local MCP
  * servers and mesh addresses are normal setups.
  */
-function isLinkLocal(address: string): boolean {
-  const v4 = address.replace(/^::ffff:/i, "");
+const LINK_LOCAL_IPV4_IN_IPV6 = new BlockList();
 
-  if (isIP(v4) === 4) {
-    return v4.startsWith("169.254.");
+// URL parsing rewrites [::ffff:169.254.169.254] to [::ffff:a9fe:a9fe].
+for (const network of [
+  "::ffff:a9fe:0", // IPv4-mapped.
+  "::a9fe:0", // IPv4-compatible (deprecated).
+  "64:ff9b::a9fe:0", // Well-known NAT64 prefix.
+]) {
+  LINK_LOCAL_IPV4_IN_IPV6.addSubnet(network, 112, "ipv6");
+}
+
+function isLinkLocal(address: string): boolean {
+  if (isIP(address) === 4) {
+    return address.startsWith("169.254.");
   }
 
-  return /^fe[89ab][0-9a-f]:/i.test(address);
+  // The regex also matches scoped addresses (fe80::1%en0), which BlockList misses.
+  return (
+    /^fe[89ab][0-9a-f]:/i.test(address) ||
+    LINK_LOCAL_IPV4_IN_IPV6.check(address, "ipv6")
+  );
 }
 
 export async function assertNotLinkLocal(

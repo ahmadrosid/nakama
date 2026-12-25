@@ -12,6 +12,9 @@ import type { ComposerSuggestion } from "@/lib/chat-composer-skills";
 
 interface ChatSkillPickerProps {
   activeIndex: number;
+  /** Shown with no suggestions. */
+  emptyMessage?: string;
+  listClassName?: string;
   onSelect: (suggestion: ComposerSuggestion) => void;
   suggestions: ComposerSuggestion[];
 }
@@ -104,6 +107,8 @@ function suggestionDescription(suggestion: ComposerSuggestion): string | null {
 export function ChatSkillPicker({
   suggestions,
   activeIndex,
+  emptyMessage = "No matching commands",
+  listClassName,
   onSelect,
 }: ChatSkillPickerProps) {
   const activeOptionRef = useRef<HTMLButtonElement>(null);
@@ -116,12 +121,15 @@ export function ChatSkillPicker({
     <div className="absolute bottom-full left-0 z-30 mb-2 w-full overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-lg">
       <div
         aria-label="Available commands, skills and tools"
-        className="max-h-[min(22rem,40dvh)] overflow-y-auto overscroll-contain p-1.5"
+        className={cn(
+          "max-h-[min(22rem,40dvh)] overflow-y-auto overscroll-contain p-1.5",
+          listClassName
+        )}
         role="listbox"
       >
         {suggestions.length === 0 ? (
           <div className="px-2.5 py-2 text-muted-foreground text-sm">
-            No matching commands
+            {emptyMessage}
           </div>
         ) : (
           suggestions.map((suggestion, index) => {

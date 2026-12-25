@@ -2851,6 +2851,54 @@ test("a reply resumed after a reload can be stopped", async () => {
   }
 });
 
+test("a stopped turn's changes are read again once the server ended it", async () => {
+  const subscribe = spyOn(client, "subscribeSessionStream").mockImplementation(
+    (_id, _handlers, options) =>
+      new Promise((_resolve, reject) => {
+        options?.signal?.addEventListener("abort", () =>
+          reject(new DOMException("Aborted", "AbortError"))
+        );
+      })
+  );
+
+  const stopTurn = spyOn(client, "stopSessionTurn").mockResolvedValue();
+
+  const chat = await renderChatPage({
+    activeTurn: true,
+    initialEntry: "/chat/default/source",
+    messagesFor: () => ({ channel: "code", messages: [] }),
+  });
+
+  const status =
+    Promise.withResolvers<
+      Awaited<ReturnType<typeof client.getSessionStatus>>
+    >();
+
+  const key = queryKeys.codeSessionChanges("source");
+
+  try {
+    await flush();
+    // SAFETY: renderChatPage has already replaced getSessionStatus with a spy.
+    (
+      client.getSessionStatus as Mock<typeof client.getSessionStatus>
+    ).mockImplementation(() => status.promise);
+    chat.queryClient.setQueryData(key, { turn: null });
+
+    await act(async () => chat.page.stopStreaming());
+    await flush();
+    expect(chat.page.busy).toBe(false);
+    expect(chat.queryClient.getQueryState(key)?.isInvalidated).toBe(false);
+
+    await act(async () => status.resolve({ active: false }));
+    await flush();
+    expect(chat.queryClient.getQueryState(key)?.isInvalidated).toBe(true);
+  } finally {
+    await chat.restore();
+    subscribe.mockRestore();
+    stopTurn.mockRestore();
+  }
+});
+
 test("a code chat's first task waits until the chat is idle, then sends", async () => {
   const sessions = createRetrySessions();
 
@@ -2940,6 +2988,9 @@ function spyOnCodexAgent() {
         },
       ],
     }),
+    spyOn(client, "getSessionAcpCommands").mockResolvedValue({
+      commands: [{ description: "Review the changes", name: "review" }],
+    }),
   ];
 }
 
@@ -2965,6 +3016,7 @@ test("a code chat on a coding agent takes its models from the agent", async () =
         group.models.map((model) => model.id),
       ])
     ).toEqual([["Codex", ["gpt-5"]]]);
+    expect(chat.page.agentCommands.map(({ name }) => name)).toEqual(["review"]);
   } finally {
     await chat.restore();
 

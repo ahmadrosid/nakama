@@ -192,9 +192,11 @@ revoked or expires.
 Two things this needs:
 
 - **A reachable public URL.** The provider redirects your browser back to
-  `{your Nakama URL}/v1/mcp/oauth/callback/{serverId}`, so set the public URL under
+  `{your Nakama URL}/v1/mcp/oauth/...`, so set the public URL under
   **Settings → Workspace → Preferences → Public web URL** (or `NAKAMA_WEB_PUBLIC_URL`) for anything other than a local install
-- **Dynamic client registration**, which Nakama uses to register itself with the provider.
+- **A provider that accepts new clients**, through dynamic client registration or, like
+  Luma, a client ID metadata document. For the second kind, open Nakama on `localhost` or
+  on a public `https` URL that the provider can reach.
   Servers that instead hand you a `client_id` and `client_secret` to paste in are not
   supported yet
 

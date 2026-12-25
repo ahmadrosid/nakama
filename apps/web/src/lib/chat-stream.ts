@@ -503,8 +503,10 @@ function basename(value: string): string {
 // the project, so the label starts at the command that does the work.
 const LEADING_CD = /^cd\s+(?:"[^"]*"|'[^']*'|\S+)\s*(?:&&|;)\s*/;
 
-// `cat > file <<'EOF'` writes a file through the shell.
-const HEREDOC_WRITE = /^cat\s+>\s*(?:"([^"]+)"|'([^']+)'|(\S+))\s*<</;
+// `cat > file <<'EOF'` writes a file through the shell. The rest of its line can
+// hold more commands.
+const HEREDOC_WRITE =
+  /^cat\s+>\s*(?:"([^"]+)"|'([^']+)'|(\S+))\s*<<(-?)\s*\\?(["']?)([^\s"';&|<>()]+)\5(.*)$/;
 
 function commandLabel(command: string): string {
   let rest = command.trim();
@@ -513,14 +515,31 @@ function commandLabel(command: string): string {
     rest = rest.replace(LEADING_CD, "");
   }
 
-  const write = HEREDOC_WRITE.exec(rest);
+  const [firstLine = "", ...lines] = (rest || command).split(/\r?\n/);
+  const write = HEREDOC_WRITE.exec(firstLine);
   const written = write?.[1] ?? write?.[2] ?? write?.[3];
 
-  if (written) {
-    return `Wrote ${basename(written)}`;
+  if (write && written) {
+    const [, , , , dash, , delimiter = "", sameLine = ""] = write;
+
+    const end = lines.findIndex(
+      // `<<-` allows tabs before the closing word.
+      (line) => (dash ? line.replace(/^\t+/, "") : line) === delimiter
+    );
+
+    const more = [
+      sameLine.replace(/^\s*(?:&&|\|\|?|;)/, ""),
+      ...(end === -1 ? [] : lines.slice(end + 1)),
+    ]
+      .flatMap((line) => line.trim() || [])
+      .join("; ");
+
+    const label = `Wrote ${basename(written)}`;
+
+    return more ? `${label}, then ${truncateDisplay(more, 96)}` : label;
   }
 
-  return `Ran ${truncateDisplay(rest || command, 96)}`;
+  return `Ran ${truncateDisplay(firstLine, 96)}`;
 }
 
 function simulatorLabel(
@@ -571,9 +590,7 @@ export function formatToolActionLabel(
   }
 
   if (tool === "bash") {
-    const command = summary?.split("\n")[0];
-
-    return command ? commandLabel(command) : "Ran command";
+    return summary ? commandLabel(summary) : "Ran command";
   }
 
   if (tool === "code_simulator") {
@@ -627,7 +644,7 @@ export function formatToolActionLabel(
         firstLine
       )
     ) {
-      return commandLabel(firstLine);
+      return commandLabel(summary);
     }
 
     if (path !== null) {

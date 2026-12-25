@@ -2278,8 +2278,18 @@ function migrateSessionsTable(db: Database): void {
   addNullableTextColumnIfMissing(db, "sessions", "thinking_effort");
   addNullableTextColumnIfMissing(db, "sessions", "closed_at");
   addNullableTextColumnIfMissing(db, "sessions", "coding_workspace_root");
+  addNullableTextColumnIfMissing(db, "sessions", "coding_project_root");
   addNullableTextColumnIfMissing(db, "sessions", "coding_agent");
   addNullableTextColumnIfMissing(db, "sessions", "permission_mode");
+  addNullableTextColumnIfMissing(db, "sessions", "turn_changes");
+  // Its own table, because a session row is read often and diffs are large.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS session_turn_files (
+      session_id TEXT PRIMARY KEY NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
+      files TEXT NOT NULL,
+      saved_at TEXT NOT NULL
+    );
+  `);
 }
 
 function migrateSessionTree(db: Database): void {
