@@ -131,6 +131,34 @@ describe("TurnRunner", () => {
     expect(registry.isActive(SESSION_ID)).toBe(false);
   });
 
+  test("changes are measured around the chat, before the last event", async () => {
+    const order: string[] = [];
+
+    const { fake } = chat(async () => {
+      order.push("chat");
+
+      return "ok";
+    });
+
+    const { run } = setup(fake, {
+      trackChanges: async () => {
+        order.push("start");
+
+        return async () => {
+          order.push("end");
+        };
+      },
+    });
+
+    await run({ onEvent: (event) => order.push(event.type) });
+    expect(order).toEqual(["start", "chat", "end", "done"]);
+
+    // A turn stopped before the chat is sent still cleans up.
+    order.length = 0;
+    await run({ signal: AbortSignal.abort() });
+    expect(order).toEqual(["start", "end"]);
+  });
+
   test("answers busy while another turn holds the session", async () => {
     const { fake } = chat(async () => "ok");
     const { registry, runner } = setup(fake);

@@ -239,10 +239,17 @@ export async function renderPage() {
     ),
     spyOn(client, "listCodeProjects").mockResolvedValue({
       projects: [
-        { absolutePath: "/repo", branch: "main", name: "app", path: "/repo" },
+        {
+          absolutePath: "/repo",
+          branch: "main",
+          isGit: true,
+          name: "app",
+          path: "/repo",
+        },
         {
           absolutePath: "/home/ana/personal/app",
           branch: "main",
+          isGit: true,
           name: "app",
           path: "~/personal/app",
         },

@@ -11,6 +11,7 @@ import {
 } from "@nakama/ui/command";
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
@@ -40,7 +41,11 @@ import {
 } from "hugeicons-react";
 import { type ReactNode, useState } from "react";
 import { useAddProject } from "@/components/CodeModeAddProject";
-import { ADD_PROJECT_CHOICES, selectCodeProject } from "@/lib/code-mode";
+import {
+  ADD_PROJECT_CHOICES,
+  selectCodeProject,
+  setCodeWorktree,
+} from "@/lib/code-mode";
 
 export const PICKER_CLASS =
   "flex h-7 min-w-0 items-center gap-1.5 rounded-md px-2 text-[13px] text-foreground transition-colors hover:bg-muted disabled:opacity-50 aria-expanded:bg-muted data-popup-open:bg-muted";
@@ -448,23 +453,33 @@ export function ProjectPicker({
 }
 
 /**
- * Where the session runs. Only this computer is ready: cloud runs, branches
- * and worktrees need server support, so they show and stay off.
+ * Where the session runs: in the project's folder, or in a new Git worktree of
+ * it. Cloud runs and branches need server support, so they show and stay off.
  */
-export function RunsOnPicker() {
+export function RunsOnPicker({
+  canUseWorktree,
+  worktree,
+}: {
+  /** False for a folder with no Git repository, and for a new folder. */
+  canUseWorktree: boolean;
+  worktree: boolean;
+}) {
+  const label = worktree ? "Worktree" : "Local";
+  const Icon = worktree ? GitForkIcon : LaptopIcon;
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
         render={
           <button
-            aria-label="Runs on: Local"
+            aria-label={`Runs on: ${label}`}
             className={PICKER_CLASS}
             type="button"
           />
         }
       >
-        <LaptopIcon aria-hidden className="size-3.5 shrink-0" />
-        Local
+        <Icon aria-hidden className="size-3.5 shrink-0" />
+        {label}
         <ArrowDown01Icon
           aria-hidden
           className="size-3.5 shrink-0 text-muted-foreground"
@@ -493,17 +508,24 @@ export function RunsOnPicker() {
           <GitBranchIcon aria-hidden strokeWidth={1.75} />
           Branch
         </DropdownMenuItem>
-        <DropdownMenuItem className={MENU_ITEM_CLASS} disabled>
+        <DropdownMenuCheckboxItem
+          checked={worktree}
+          className={MENU_ITEM_CLASS}
+          closeOnClick={false}
+          disabled={!canUseWorktree}
+          onCheckedChange={setCodeWorktree}
+        >
           <GitForkIcon aria-hidden />
           <span className="flex-1">Worktree</span>
-          <Switch
-            aria-label="Worktree"
-            checked={false}
-            disabled
-            onCheckedChange={() => undefined}
-            size="sm"
-          />
-        </DropdownMenuItem>
+          {/* Only shows the state: the row itself is the control. */}
+          <span aria-hidden className="flex" inert>
+            <Switch
+              checked={worktree}
+              onCheckedChange={setCodeWorktree}
+              size="sm"
+            />
+          </span>
+        </DropdownMenuCheckboxItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );

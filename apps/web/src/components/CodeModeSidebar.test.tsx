@@ -50,6 +50,7 @@ function project(name: string) {
   return {
     absolutePath: `/repo/${name}`,
     branch: "main",
+    isGit: true,
     name,
     path: `~/repo/${name}`,
   };
@@ -232,7 +233,7 @@ test("each project has a section of its chats", async () => {
 });
 
 test("Delete in a chat's menu removes the chat and leaves it when it is open", async () => {
-  const remove = spyOn(client, "deleteSession").mockResolvedValue();
+  const remove = spyOn(client, "deleteSession").mockResolvedValue(undefined);
   cleanups.push(async () => remove.mockRestore());
 
   const { container, path } = await renderAt("/chat/p1/s2");

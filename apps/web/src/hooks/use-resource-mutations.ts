@@ -14,6 +14,7 @@ import type {
   UserContextStatusResponse,
   WorkspaceEntry,
 } from "@nakama/core/contract";
+import { toast } from "@nakama/ui/toast";
 import {
   type InfiniteData,
   useInfiniteQuery,
@@ -218,8 +219,12 @@ export function useDeleteSessionMutation() {
 
   return useMutation({
     mutationFn: (sessionId: string) => client.deleteSession(sessionId),
-    onSuccess: (_data, sessionId) => {
+    onSuccess: (data, sessionId) => {
       forgetChat(queryClient, sessionId);
+
+      if (data?.keptWorktree) {
+        toast(`Worktree kept in ${data.keptWorktree}`);
+      }
 
       return invalidateQueries(queryClient, ["sessions"], ["codeSessions"]);
     },

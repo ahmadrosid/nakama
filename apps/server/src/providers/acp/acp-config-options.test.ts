@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
+import { readAcpAgentModels } from "./acp-agent-reads";
 import {
   type AcpProviderOptions,
   createAcpProvider,
   getAcpConfigOptions,
-  readAcpAgentModels,
   setAcpConfigOption,
   stopAcpSession,
 } from "./acp-provider";

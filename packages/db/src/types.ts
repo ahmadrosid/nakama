@@ -6,6 +6,8 @@ import type {
   AuditEvent,
   ChatMessage,
   CodePermissionMode,
+  CodeSessionTurnChanges,
+  CodeSessionTurnFile,
   CodingAgentId,
   JsonSchema,
   OrgPluginLifecycleState,
@@ -197,6 +199,11 @@ export interface StoredSessionRecord {
     agent: CodingAgentId;
     settings: Record<string, string>;
   } | null;
+  /**
+   * The Code mode project of a chat that works in its own Git worktree, which
+   * is then `codingWorkspaceRoot`. Null when the chat works in the project.
+   */
+  codingProjectRoot?: string | null;
   /** Local CLI launch folder for bash and coding agents. Never sent to clients. */
   codingWorkspaceRoot?: string | null;
   createdAt: string;
@@ -211,6 +218,8 @@ export interface StoredSessionRecord {
   /** Null uses the install thinking effort. */
   thinkingEffort?: ThinkingEffort | null;
   title: string | null;
+  /** Code chats only. Null when the last turn was not measured. */
+  turnChanges?: CodeSessionTurnChanges | null;
   userId?: string | null;
 }
 
@@ -1301,6 +1310,8 @@ export interface DatabaseAdapter {
     sessionId: string
   ): Promise<AgentQuestionnaire | null>;
   getSessionTodos(sessionId: string): Promise<AgentTodo[]>;
+  /** Null when none are saved. */
+  getSessionTurnFiles(sessionId: string): Promise<CodeSessionTurnFile[] | null>;
   getSharedAgentInstance(
     teamOrgId: string,
     profileId: string
@@ -1393,6 +1404,8 @@ export interface DatabaseAdapter {
   insertWorkflowRun(record: StoredWorkflowRunRecord): Promise<void>;
   insertWorkflowRunStep(record: StoredWorkflowRunStepRecord): Promise<void>;
 
+  /** True while any chat, of any user, works in this folder. */
+  isCodingWorkspaceInUse(root: string): Promise<boolean>;
   listArtifactRecords(
     orgId: string,
     profileId: string
@@ -1561,7 +1574,8 @@ export interface DatabaseAdapter {
       query?: string;
       sessionId?: string;
       sharedChannels?: readonly string[];
-      codingWorkspaceRoot?: string;
+      /** Keeps the chats of this Code mode project, worktree chats too. */
+      codingProjectRoot?: string;
       userId?: string;
     }
   ): Promise<StoredSessionSummaryRecord[]>;
@@ -1846,6 +1860,11 @@ export interface DatabaseAdapter {
     currentTitle?: string | null
   ): Promise<boolean>;
   updateSessionTodos(sessionId: string, todos: AgentTodo[]): Promise<void>;
+  updateSessionTurnChanges(
+    sessionId: string,
+    changes: CodeSessionTurnChanges | null,
+    files: CodeSessionTurnFile[]
+  ): Promise<void>;
   updateSkillProposalStatus(
     orgId: string,
     id: string,

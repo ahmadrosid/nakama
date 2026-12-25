@@ -285,6 +285,8 @@ export function filterComposerSlashSuggestions(
   skills: SkillSummary[],
   query: string,
   options: {
+    /** The coding agent's own commands. */
+    agentCommands?: ReservedSlashCommand[];
     enableAddCommands?: boolean;
     enableBtw?: boolean;
     openPlugins?: ComposerOpenPlugin[];
@@ -295,6 +297,21 @@ export function filterComposerSlashSuggestions(
         (command) => ({ command, kind: "command" as const })
       )
     : [];
+
+  // A command Nakama handles itself wins over the agent's one of that name.
+  const agentCommands = filterReservedSlashCommands(
+    query,
+    (options.agentCommands ?? []).filter(
+      ({ name }) =>
+        !(
+          (options.enableBtw && name === BTW_SLASH_COMMAND.name) ||
+          (options.enableAddCommands &&
+            COMPOSER_ADD_SLASH_COMMANDS.some(
+              (command) => command.name === name
+            ))
+        )
+    )
+  ).map((command) => ({ command, kind: "command" as const }));
 
   const addCommands = options.enableAddCommands
     ? filterReservedSlashCommands(query, COMPOSER_ADD_SLASH_COMMANDS).map(
@@ -326,6 +343,7 @@ export function filterComposerSlashSuggestions(
 
   return [
     ...btwCommands,
+    ...agentCommands,
     ...learnCommands,
     ...addCommands,
     ...pluginSuggestions,

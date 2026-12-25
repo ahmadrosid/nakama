@@ -69,6 +69,7 @@ const changes: CodeSessionChangesResponse = {
     { added: null, path: "logo.png", removed: null, untracked: false },
   ],
   removed: 4,
+  turn: { added: 7, files: 2, removed: 1 },
 };
 
 const DIFFS = new Map([
@@ -91,12 +92,28 @@ function mockClient() {
     async (_sessionId, path) => ({ diff: DIFFS.get(path) ?? "" })
   );
 
+  const getTurnFiles = spyOn(
+    client,
+    "getCodeSessionTurnFiles"
+  ).mockResolvedValue({
+    files: [
+      {
+        added: 1,
+        diff: "diff --git a/turn.ts b/turn.ts\n@@ -0,0 +1 @@\n+const turn = 1;\n",
+        path: "turn.ts",
+        removed: 0,
+      },
+      { added: 6, diff: null, path: "big.ts", removed: 1 },
+    ],
+  });
+
   cleanups.push(() => {
     getChanges.mockRestore();
     getDiff.mockRestore();
+    getTurnFiles.mockRestore();
   });
 
-  return { getChanges, getDiff };
+  return { getChanges, getDiff, getTurnFiles };
 }
 
 async function mount() {
@@ -145,7 +162,7 @@ function button(container: HTMLElement, text: string) {
   );
 }
 
-test("the card opens the panel on the first file, and a click shows another file", async () => {
+test("the panel lists uncommitted files, and a click shows another file", async () => {
   codeMode();
   const { getDiff } = mockClient();
   const { container, render } = await mount();
@@ -156,6 +173,8 @@ test("the card opens the panel on the first file, and a click shows another file
   expect(container.querySelector('[title="fix/login"]')).not.toBeNull();
 
   await act(async () => view.click());
+  const all = await waitFor(() => button(container, "Uncommitted"));
+  await act(async () => all.click());
   await waitFor(() => container.textContent?.includes("const after = 2;"));
 
   // The diff route refuses a folder, so the panel never asks for one.
@@ -229,6 +248,71 @@ test("the card is hidden while the agent works", async () => {
 
   await render(chat(true));
   expect(button(container, "View changes")).toBeUndefined();
+});
+
+test("the card counts the last turn, not every uncommitted change", async () => {
+  codeMode();
+  const { getChanges } = mockClient();
+  const { container, queryClient, render } = await mount();
+
+  await render(chat(false));
+  await waitFor(() => button(container, "View changes"));
+  expect(container.textContent).toContain("+7 −1");
+  expect(container.textContent).not.toContain("+18");
+
+  for (const turn of [null, { added: 0, files: 0, removed: 0 }]) {
+    getChanges.mockResolvedValue({ ...changes, turn });
+    await act(() =>
+      queryClient.refetchQueries({ queryKey: ["codeSessionChanges"] })
+    );
+    await waitFor(() => !button(container, "View changes"));
+  }
+});
+
+test("a failed read does not leave the turn before on the card", async () => {
+  codeMode();
+  const { getChanges } = mockClient();
+  const { container, render } = await mount();
+
+  await render(chat(false));
+  await waitFor(() => button(container, "View changes"));
+
+  await render(chat(true));
+  getChanges.mockRejectedValue(new NakamaApiError("Timed out", 504));
+  const reads = getChanges.mock.calls.length;
+  await render(chat(false));
+  await waitFor(() => getChanges.mock.calls.length > reads);
+  await act(() => Bun.sleep(10));
+
+  expect(container.textContent).not.toContain("+7");
+});
+
+test("the card opens the last turn's files, also when they are committed", async () => {
+  codeMode();
+  const { getChanges, getDiff } = mockClient();
+  getChanges.mockResolvedValue({ ...changes, added: 0, files: [], removed: 0 });
+  const { container, render } = await mount();
+
+  await render(chat(false));
+
+  const view = await waitFor(() => button(container, "View changes"));
+  await act(async () => view.click());
+  await waitFor(() => container.textContent?.includes("const turn = 1;"));
+  expect(getDiff).not.toHaveBeenCalled();
+
+  await act(async () => button(container, "big.ts")?.click());
+  expect(container.textContent).not.toContain("const turn = 1;");
+
+  await act(async () => button(container, "Uncommitted")?.click());
+  expect(button(container, "turn.ts")).toBeUndefined();
+
+  // The card asks for the last turn again.
+  await act(async () => button(container, "View changes")?.click());
+  await waitFor(() => button(container, "turn.ts"));
+
+  // The next turn has other files.
+  await render(chat(true));
+  await waitFor(() => !button(container, "turn.ts"));
 });
 
 test("the open panel keeps its files after a timeout, but not after a refusal", async () => {

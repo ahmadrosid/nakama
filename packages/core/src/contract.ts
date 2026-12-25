@@ -900,8 +900,15 @@ export interface CodeProject {
   absolutePath: string;
   /** The checked-out branch, or null when HEAD is detached or unreadable. */
   branch: string | null;
+  /** The folder is in a Git repository, so a session can use a worktree. */
+  isGit: boolean;
   name: string;
   path: string;
+}
+
+/** A deleted chat whose Git worktree stays, as it holds unsaved work. */
+export interface DeleteSessionResponse {
+  keptWorktree: string;
 }
 
 export interface CodeSessionChangedFile {
@@ -924,11 +931,34 @@ export interface CodeSessionPullRequestsResponse {
   states: Record<string, CodeSessionPullRequestState>;
 }
 
+/** What changed in the project folder during a chat's last turn. */
+export interface CodeSessionTurnChanges {
+  added: number;
+  files: number;
+  removed: number;
+}
+
+export interface CodeSessionTurnFile {
+  /** Null for a binary file, as is `removed`. */
+  added: number | null;
+  /** Null when the turn's diffs are too large to keep. */
+  diff: string | null;
+  path: string;
+  removed: number | null;
+}
+
+export interface CodeSessionTurnFilesResponse {
+  /** Null when they are not saved: only the newest chats keep them. */
+  files: CodeSessionTurnFile[] | null;
+}
+
 export interface CodeSessionChangesResponse {
   added: number;
   branch: string;
   files: CodeSessionChangedFile[];
   removed: number;
+  /** Null when the last turn was not measured, such as in a folder without Git. */
+  turn: CodeSessionTurnChanges | null;
 }
 
 export interface CodeSessionDiffResponse {
@@ -3277,6 +3307,17 @@ export interface AcpSessionSetting {
   id: string;
   name: string;
   options: Array<{ name: string; value: string }>;
+}
+
+/** A slash command the ACP agent runs itself, such as Claude Code's `/review`. */
+export interface AcpSessionCommand {
+  description: string;
+  /** Without the leading slash. */
+  name: string;
+}
+
+export interface AcpSessionCommandsResponse {
+  commands: AcpSessionCommand[];
 }
 
 export interface AcpSessionSettingsResponse {

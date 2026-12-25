@@ -17,6 +17,7 @@ import type {
   PermissionRequest,
   SessionMessagesResponse,
   SessionPlanReview,
+  SkillSummary,
   ThinkingEffort,
 } from "@nakama/core/contract";
 import { isThinkingEffort } from "@nakama/core/thinking-effort";
@@ -43,6 +44,7 @@ import { useRunningTurnsStore } from "@/context/running-turns-store";
 import { useActiveChatProfile } from "@/context/use-active-chat-profile";
 import { useAppContext } from "@/context/use-app-context";
 import { useAuth } from "@/context/use-auth";
+import { useAcpCommands } from "@/hooks/use-acp-settings";
 import {
   buildThinkingSettingsPayload,
   useCodingAgentProvidersQuery,
@@ -286,6 +288,24 @@ function refreshProfilesAfterCreate(queryClient: QueryClient, tool: string) {
   if (tool === "create_profile") {
     void invalidateQueries(queryClient, queryKeys.profiles.all);
   }
+}
+
+const NO_SKILLS: SkillSummary[] = [];
+
+/** A coding agent runs its own slash commands, not the profile's skills. */
+function useSlashSources(
+  codingAgent: CodingAgentId | null,
+  session: { id: string } | null,
+  profile: { skills: SkillSummary[] } | null | undefined
+) {
+  const agentCommands = useAcpCommands(
+    codingAgent ? (session?.id ?? null) : null
+  );
+
+  return {
+    agentCommands,
+    availableSkills: codingAgent ? NO_SKILLS : (profile?.skills ?? NO_SKILLS),
+  };
 }
 
 /** A Code chat never runs on the profile's agent, only on its own. */
@@ -602,49 +622,62 @@ export function useChatPage() {
    * The server saves a stopped turn a moment after Stop, and only the saved
    * rows have a history index. Edit, Try again and Branch need that index.
    */
-  const reloadStoppedTurn = useCallback(async (sessionId: string) => {
-    const stillShown = () =>
-      mountedRef.current &&
-      activeSessionIdRef.current === sessionId &&
-      turnRef.current.kind === "idle";
+  const reloadStoppedTurn = useCallback(
+    async (sessionId: string) => {
+      const stillShown = () =>
+        mountedRef.current &&
+        activeSessionIdRef.current === sessionId &&
+        turnRef.current.kind === "idle";
 
-    const deadline = Date.now() + STOPPED_TURN_WAIT_MS;
+      const deadline = Date.now() + STOPPED_TURN_WAIT_MS;
 
-    try {
-      while ((await client.getSessionStatus(sessionId)).active) {
-        // The stop did not end the turn in time, or the page moved on.
-        if (Date.now() >= deadline || !stillShown()) {
+      try {
+        while ((await client.getSessionStatus(sessionId)).active) {
+          // The stop did not end the turn in time, or the page moved on.
+          if (Date.now() >= deadline || !stillShown()) {
+            return;
+          }
+
+          await new Promise((resolve) =>
+            setTimeout(resolve, STOPPED_TURN_POLL_MS)
+          );
+        }
+
+        // The page went idle at Stop, before the server measured the turn.
+        void invalidateQueries(
+          queryClient,
+          queryKeys.codeSessionChanges(sessionId)
+        );
+
+        if (!stillShown()) {
           return;
         }
 
-        await new Promise((resolve) =>
-          setTimeout(resolve, STOPPED_TURN_POLL_MS)
+        const stored = await client.getSessionMessages(sessionId);
+
+        if (!stillShown()) {
+          return;
+        }
+
+        setMessages(
+          chatMessagesToListItems(stored.messages, stored.messageMeta)
         );
+        setAgentTodos(stored.todos);
+        setAgentQuestionnaire(stored.questionnaire);
+        setAgentPlan(stored.plan ?? null);
+        applyPlanReview(stored.planReview);
+        setPermissionMode(stored.permissionMode);
+        setContextUsage(stored.contextUsage ?? null);
+      } catch (err) {
+        if (stillShown()) {
+          setError(
+            `The stopped reply could not be loaded: ${formatError(err)}`
+          );
+        }
       }
-
-      if (!stillShown()) {
-        return;
-      }
-
-      const stored = await client.getSessionMessages(sessionId);
-
-      if (!stillShown()) {
-        return;
-      }
-
-      setMessages(chatMessagesToListItems(stored.messages, stored.messageMeta));
-      setAgentTodos(stored.todos);
-      setAgentQuestionnaire(stored.questionnaire);
-      setAgentPlan(stored.plan ?? null);
-      applyPlanReview(stored.planReview);
-      setPermissionMode(stored.permissionMode);
-      setContextUsage(stored.contextUsage ?? null);
-    } catch (err) {
-      if (stillShown()) {
-        setError(`The stopped reply could not be loaded: ${formatError(err)}`);
-      }
-    }
-  }, []);
+    },
+    [queryClient]
+  );
 
   /**
    * Hand the current stream back before the page moves to another chat.
@@ -747,7 +780,11 @@ export function useChatPage() {
     [navigate]
   );
 
-  const availableSkills = activeProfileQuery.data?.skills ?? [];
+  const { agentCommands, availableSkills } = useSlashSources(
+    sessionCodingAgent,
+    session,
+    activeProfileQuery.data
+  );
 
   const readOnlySession = isReadOnlySessionChannel(sessionChannel);
 
@@ -2952,6 +2989,7 @@ export function useChatPage() {
     ...permissionActions,
     activeModelSupportsVision,
     activeProfile,
+    agentCommands,
     agentPlan,
     agentPlanWrites,
     approveAgentPlan,

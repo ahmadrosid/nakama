@@ -1,4 +1,5 @@
 import type {
+  AcpSessionCommand,
   ChatUsage,
   CheckProviderResponse,
   ProviderModelOption,
@@ -198,6 +199,8 @@ interface ChatComposerMinimalProps extends ChatComposerBaseProps {
 }
 
 interface ChatComposerFullProps extends ChatComposerBaseProps {
+  /** Slash commands the chat's coding agent runs itself. */
+  agentCommands?: AcpSessionCommand[];
   availableSkills?: SkillSummary[];
   contextUsage?: ChatContextUsage | null;
   currentModelSelection: string | null;
@@ -242,6 +245,8 @@ export type ChatComposerProps =
 const EMPTY_QUEUED_MESSAGES: QueuedComposerMessage[] = [];
 
 const EMPTY_SKILLS: SkillSummary[] = [];
+
+const NO_AGENT_COMMANDS: AcpSessionCommand[] = [];
 
 function ChatComposerNotice({
   error,
@@ -618,6 +623,8 @@ const ConnectorsContext = createContext<{
 /** True when `/btw` is offered: only the composer that can open a side chat. */
 const BtwCommandContext = createContext(false);
 
+const AgentCommandsContext = createContext(NO_AGENT_COMMANDS);
+
 const PromptHistoryContext = createContext<{
   promptHistoryRef: RefObject<string[]>;
   historyPointer: number | null;
@@ -769,6 +776,12 @@ function useOpenPluginContext(profileId: string | null) {
     }),
     [openPlugins, panel]
   );
+}
+
+function composerAgentCommands(props: ChatComposerProps): AcpSessionCommand[] {
+  return isFullComposer(props)
+    ? (props.agentCommands ?? NO_AGENT_COMMANDS)
+    : NO_AGENT_COMMANDS;
 }
 
 export function ChatComposer(props: ChatComposerProps) {
@@ -942,54 +955,56 @@ export function ChatComposer(props: ChatComposerProps) {
 
   return (
     <CommandPrefixContext.Provider value={commandContext}>
-      <BtwCommandContext.Provider value={Boolean(onBtw)}>
-        <OpenPluginContext.Provider value={pluginsMenuContext}>
-          <ConnectorsContext.Provider value={connectorsContext}>
-            <PromptHistoryContext.Provider value={promptHistoryContext}>
-              <div className={cn("w-full shrink-0", props.className)}>
-                {layout.showOfflineHint && isFullComposer(props) ? (
-                  <ChatComposerOfflineHint
-                    onConnectProvider={props.onConnectProvider}
+      <AgentCommandsContext.Provider value={composerAgentCommands(props)}>
+        <BtwCommandContext.Provider value={Boolean(onBtw)}>
+          <OpenPluginContext.Provider value={pluginsMenuContext}>
+            <ConnectorsContext.Provider value={connectorsContext}>
+              <PromptHistoryContext.Provider value={promptHistoryContext}>
+                <div className={cn("w-full shrink-0", props.className)}>
+                  {layout.showOfflineHint && isFullComposer(props) ? (
+                    <ChatComposerOfflineHint
+                      onConnectProvider={props.onConnectProvider}
+                    />
+                  ) : null}
+                  <ChatComposerMain
+                    displayError={displayError}
+                    layout={layout}
+                    onAddCommand={openAddCommand}
+                    props={composerProps}
+                    setAttachmentError={setAttachmentError}
                   />
-                ) : null}
-                <ChatComposerMain
-                  displayError={displayError}
-                  layout={layout}
-                  onAddCommand={openAddCommand}
-                  props={composerProps}
-                  setAttachmentError={setAttachmentError}
-                />
-                {addProfileId ? (
-                  <ChatAddCapabilitiesDialogs
-                    mcpOpen={addDialog === "add-mcp"}
-                    mcpPrefill={mcpPrefill}
-                    onMcpOpenChange={(open) => {
-                      setAddDialog(open ? "add-mcp" : null);
+                  {addProfileId ? (
+                    <ChatAddCapabilitiesDialogs
+                      mcpOpen={addDialog === "add-mcp"}
+                      mcpPrefill={mcpPrefill}
+                      onMcpOpenChange={(open) => {
+                        setAddDialog(open ? "add-mcp" : null);
 
-                      if (!open) {
-                        setMcpPrefill(null);
+                        if (!open) {
+                          setMcpPrefill(null);
+                        }
+                      }}
+                      onPluginOpenChange={(open) =>
+                        setAddDialog(open ? "add-plugin" : null)
                       }
-                    }}
-                    onPluginOpenChange={(open) =>
-                      setAddDialog(open ? "add-plugin" : null)
-                    }
-                    onSkillOpenChange={(open) => {
-                      setAddDialog(open ? "add-skill" : null);
-                    }}
-                    onToolOpenChange={(open) => {
-                      setAddDialog(open ? "add-tool" : null);
-                    }}
-                    pluginOpen={addDialog === "add-plugin"}
-                    profileId={addProfileId}
-                    skillOpen={addDialog === "add-skill"}
-                    toolOpen={addDialog === "add-tool"}
-                  />
-                ) : null}
-              </div>
-            </PromptHistoryContext.Provider>
-          </ConnectorsContext.Provider>
-        </OpenPluginContext.Provider>
-      </BtwCommandContext.Provider>
+                      onSkillOpenChange={(open) => {
+                        setAddDialog(open ? "add-skill" : null);
+                      }}
+                      onToolOpenChange={(open) => {
+                        setAddDialog(open ? "add-tool" : null);
+                      }}
+                      pluginOpen={addDialog === "add-plugin"}
+                      profileId={addProfileId}
+                      skillOpen={addDialog === "add-skill"}
+                      toolOpen={addDialog === "add-tool"}
+                    />
+                  ) : null}
+                </div>
+              </PromptHistoryContext.Provider>
+            </ConnectorsContext.Provider>
+          </OpenPluginContext.Provider>
+        </BtwCommandContext.Provider>
+      </AgentCommandsContext.Provider>
     </CommandPrefixContext.Provider>
   );
 }
@@ -1025,6 +1040,53 @@ function useKeepComposerFocus(
   }, [textareaRef]);
 }
 
+/** What the open `/` or `@` list shows. */
+function useComposerSuggestions({
+  availableSkills,
+  onAddCommand,
+  slashRange,
+  value,
+}: {
+  availableSkills: SkillSummary[];
+  onAddCommand?: (action: ComposerAddCommandAction) => void;
+  slashRange: SkillSlashRange | null;
+  value: string;
+}): ComposerSuggestion[] {
+  const { plugins: openPlugins } = useContext(OpenPluginContext);
+  const enableBtw = useContext(BtwCommandContext);
+  const agentCommands = useContext(AgentCommandsContext);
+
+  // The agent reads a command only at the start of the message.
+  const atStart =
+    slashRange !== null && !value.slice(0, slashRange.start).trim();
+
+  const mentionOpen = slashRange !== null && value[slashRange.start] === "@";
+
+  return useMemo(() => {
+    if (!slashRange) {
+      return [];
+    }
+
+    return mentionOpen
+      ? filterComposerMentionSuggestions(slashRange.query)
+      : filterComposerSlashSuggestions(availableSkills, slashRange.query, {
+          agentCommands: atStart ? agentCommands : undefined,
+          enableAddCommands: onAddCommand != null,
+          enableBtw,
+          openPlugins,
+        });
+  }, [
+    agentCommands,
+    atStart,
+    availableSkills,
+    enableBtw,
+    mentionOpen,
+    onAddCommand,
+    openPlugins,
+    slashRange,
+  ]);
+}
+
 function ChatComposerTextarea({
   availableSkills,
   disabled,
@@ -1049,31 +1111,13 @@ function ChatComposerTextarea({
   const [activeIndex, setActiveIndex] = useState(0);
   const [scrollTop, setScrollTop] = useState(0);
   const openPlugin = useContext(OpenPluginContext);
-  const enableBtw = useContext(BtwCommandContext);
 
-  const mentionOpen =
-    slashRange !== null && controller.textInput.value[slashRange.start] === "@";
-
-  const suggestions = useMemo(() => {
-    if (!slashRange) {
-      return [];
-    }
-
-    return mentionOpen
-      ? filterComposerMentionSuggestions(slashRange.query)
-      : filterComposerSlashSuggestions(availableSkills, slashRange.query, {
-          enableAddCommands: onAddCommand != null,
-          enableBtw,
-          openPlugins: openPlugin.plugins,
-        });
-  }, [
+  const suggestions = useComposerSuggestions({
     availableSkills,
-    enableBtw,
-    mentionOpen,
     onAddCommand,
-    openPlugin.plugins,
     slashRange,
-  ]);
+    value: controller.textInput.value,
+  });
 
   const pickerOpen = Boolean(slashRange && !disabled && suggestions.length > 0);
 

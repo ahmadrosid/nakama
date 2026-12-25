@@ -92,6 +92,11 @@ export interface TurnRunnerDeps {
     record: StoredSessionRecord,
     message: string
   ): Promise<void>;
+  /**
+   * Runs before the chat is sent; what it returns runs before the last event.
+   * Neither may throw.
+   */
+  trackChanges?(record: StoredSessionRecord): Promise<() => Promise<void>>;
   /** Reports the tool call the chat waits for the user on. Returns its stop. */
   watchPermissions?(
     sessionId: string,
@@ -324,8 +329,19 @@ export class TurnRunner {
       return { status: "not_found" };
     }
 
+    // Last, so nothing can fail between it and `run`, which ends it.
+    const endChanges = await this.deps.trackChanges?.(record);
+
     return {
-      done: this.run(record, chat, input, sentMessage, options, abort),
+      done: this.run(
+        record,
+        chat,
+        input,
+        sentMessage,
+        options,
+        abort,
+        endChanges
+      ),
       status: "started",
     };
   }
@@ -336,7 +352,8 @@ export class TurnRunner {
     input: SendMessageInput,
     sentMessage: string,
     options: TurnOptions,
-    abort: AbortController
+    abort: AbortController,
+    endChanges?: () => Promise<void>
   ): Promise<TurnEnd> {
     const sessionId = record.id;
 
@@ -365,6 +382,7 @@ export class TurnRunner {
     if (signal.aborted) {
       const cancelled = cancelledEnd();
 
+      await endChanges?.();
       this.finish(sessionId, cancelled, send);
 
       return cancelled;
@@ -518,6 +536,8 @@ export class TurnRunner {
       }
     }
 
+    // Clients read the changes when they get the last event.
+    await endChanges?.();
     this.finish(sessionId, end, send);
 
     // The turn is over and its lock is free; a failing hook must not turn a

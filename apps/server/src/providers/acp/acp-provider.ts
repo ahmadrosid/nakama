@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import * as acp from "@agentclientprotocol/sdk";
 import type {
   AcpAgentConfig,
@@ -24,7 +23,6 @@ import {
   trackCodexMcpCall,
 } from "./acp-mcp-tools";
 import { createAcpUpdateMapper } from "./acp-session-events";
-import { toAcpSessionSettings } from "./acp-session-settings";
 
 const IDLE_TIMEOUT_MS = 10 * 60 * 1000;
 
@@ -43,7 +41,7 @@ export interface AcpProviderOptions {
 
 type UpdateMapper = ReturnType<typeof createAcpUpdateMapper>;
 
-interface LiveSession {
+export interface LiveSession {
   agent: AcpAgentConfig;
   configOptions: acp.SessionConfigOption[];
   cwd: string;
@@ -53,6 +51,9 @@ interface LiveSession {
   /** Read by the agent's callbacks, which keep working after a key move. */
   route: {
     codexCalls: CodexMcpCalls;
+    commands: acp.AvailableCommand[];
+    /** Settles when the agent first lists its slash commands, just after its session starts. */
+    commandsListed: PromiseWithResolvers<void>;
     key: string;
     mapper: UpdateMapper | null;
   };
@@ -78,6 +79,9 @@ interface StartToken {
 /** The latest start per chat key. A call for the same agent waits for it, so parallel calls share one agent. */
 const startsInFlight = new Map<string, StartInFlight>();
 
+/** An agent without slash commands never lists any, so nothing waits longer than this. */
+const COMMANDS_TIMEOUT_MS = 3000;
+
 const STOPPED_BEFORE_START = "The agent was stopped before it started.";
 
 /**
@@ -100,12 +104,16 @@ export function createAcpProvider(options: AcpProviderOptions): ProviderClient {
     // SAFETY: ensureSession sets sessionId before it returns the live session.
     const sessionId = live.sessionId as string;
 
-    const text =
-      !live.systemSent && input.system.trim()
-        ? `${input.system.trim()}\n\n${prompt}`
-        : prompt;
+    const system = live.systemSent ? "" : input.system.trim();
 
-    live.systemSent = true;
+    // An agent runs a slash command only at the start of a prompt, so the
+    // system prompt waits for the next turn.
+    const isCommand =
+      Boolean(system) && (await startsWithCommand(live, prompt));
+
+    const text = system && !isCommand ? `${system}\n\n${prompt}` : prompt;
+
+    live.systemSent ||= !isCommand;
 
     const mapper = createAcpUpdateMapper(handlers);
     live.route.mapper = mapper;
@@ -169,152 +177,30 @@ export async function getAcpConfigOptions(
   return live.configOptions;
 }
 
-const MODEL_READ_TIMEOUT_MS = 60_000;
-
-const MODEL_SWITCH_TIMEOUT_MS = 20_000;
-
-/** How long a stopped agent gets to exit. It normally takes milliseconds. */
-const MODEL_STOP_TIMEOUT_MS = 3000;
-
-/**
- * Starts the agent once to read the models it offers, then stops it. A coding
- * agent provider keeps this list, so the model picker does not start an agent.
- */
-interface AcpAgentModel {
-  /** The reasoning effort levels the agent offers with this model; empty when none. */
-  efforts: Array<{ id: string; name: string }>;
-  id: string;
-  name: string;
+/** The agent's own slash commands, such as Claude Code's `/review`. */
+export async function getAcpCommands(
+  options: AcpProviderOptions
+): Promise<acp.AvailableCommand[]> {
+  return listedCommands(await ensureSession(options));
 }
 
-export interface AcpAgentModelList {
-  /** The model the agent starts on by itself, when it names one. */
-  currentModelId: string | null;
-  models: AcpAgentModel[];
+export async function listedCommands(
+  live: LiveSession
+): Promise<acp.AvailableCommand[]> {
+  await settlesWithin(live.route.commandsListed.promise, COMMANDS_TIMEOUT_MS);
+
+  return live.route.commands;
 }
 
-export async function readAcpAgentModels(
-  agent: AcpAgentConfig,
-  cwd: string,
-  /** Tests pass short deadlines. */
-  deadlines: { startMs: number; switchMs: number } = {
-    startMs: MODEL_READ_TIMEOUT_MS,
-    switchMs: MODEL_SWITCH_TIMEOUT_MS,
-  }
-): Promise<AcpAgentModelList> {
-  const options = { agent, cwd, sessionKey: `models:${randomUUID()}` };
+async function startsWithCommand(
+  live: LiveSession,
+  prompt: string
+): Promise<boolean> {
+  const name = /^\/(\S+)/.exec(prompt)?.[1];
 
-  const start = ensureSession(options);
-
-  try {
-    return await listModelsWithEfforts(options, start, deadlines);
-  } finally {
-    stopAcpSession(options.sessionKey);
-
-    // The caller removes `cwd` next, and Windows keeps a running agent's folder.
-    await settlesWithin(
-      start.then(
-        (live) => live.process.exited,
-        () => undefined
-      ),
-      MODEL_STOP_TIMEOUT_MS
-    );
-  }
-}
-
-/**
- * Each step gets its own deadline: an agent with many models takes many
- * steps. A step that ends after its deadline stops the agent it started.
- */
-async function withStepDeadline<T>(
-  step: Promise<T>,
-  ms: number,
-  message: string,
-  sessionKey: string
-): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-
-  try {
-    return await Promise.race([
-      step,
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => {
-          const stop = () => stopAcpSession(sessionKey);
-          void step.then(stop, stop);
-          reject(new Error(message));
-        }, ms);
-      }),
-    ]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-/** JSON-RPC invalid params and internal error: how an agent refuses a model. */
-const REFUSED_SWITCH_CODES = new Set([-32_602, -32_603]);
-
-/** Each model's effort levels: the agent may offer other levels per model. */
-async function listModelsWithEfforts(
-  options: AcpProviderOptions,
-  start: Promise<LiveSession>,
-  deadlines: { startMs: number; switchMs: number }
-): Promise<AcpAgentModelList> {
-  const { configOptions } = await withStepDeadline(
-    start,
-    deadlines.startMs,
-    `The agent did not start in ${deadlines.startMs / 1000} seconds.`,
-    options.sessionKey
-  );
-
-  const model = toAcpSessionSettings(configOptions).find(
-    (setting) => setting.category === "model"
-  );
-
-  const models: AcpAgentModel[] = [];
-
-  for (const option of model?.options ?? []) {
-    let current = configOptions;
-
-    if (model && option.value !== model.currentValue) {
-      try {
-        current = await withStepDeadline(
-          setAcpConfigOption(options, model.id, option.value),
-          deadlines.switchMs,
-          `The agent did not switch to ${option.name} in ${deadlines.switchMs / 1000} seconds.`,
-          options.sessionKey
-        );
-      } catch (error) {
-        // The agent refused this model (Claude Code: a plan without it), so
-        // the account cannot use it. A missed deadline, a lost session, an
-        // auth error or a cancel still fails the read.
-        if (
-          error instanceof acp.RequestError &&
-          REFUSED_SWITCH_CODES.has(error.code)
-        ) {
-          console.warn(`The agent refused to switch to ${option.name}:`, error);
-          continue;
-        }
-
-        throw error;
-      }
-    }
-
-    const effort = toAcpSessionSettings(current).find(
-      (setting) => setting.category === "thought_level"
-    );
-
-    models.push({
-      efforts:
-        effort?.options.map((entry) => ({
-          id: entry.value,
-          name: entry.name,
-        })) ?? [],
-      id: option.value,
-      name: option.name,
-    });
-  }
-
-  return { currentModelId: model?.currentValue ?? null, models };
+  return name
+    ? (await listedCommands(live)).some((command) => command.name === name)
+    : false;
 }
 
 /** Changes one agent setting, such as the model, for the rest of this chat. */
@@ -389,7 +275,9 @@ function stopLive(live: LiveSession): void {
 }
 
 /** Returns a live agent session with an ACP session id, starting either if needed. */
-function ensureSession(options: AcpProviderOptions): Promise<LiveSession> {
+export function ensureSession(
+  options: AcpProviderOptions
+): Promise<LiveSession> {
   const key = options.sessionKey;
   const previous = startsInFlight.get(key);
 
@@ -524,6 +412,8 @@ async function getOrStartProcess(
 
   const route: LiveSession["route"] = {
     codexCalls: new Map(),
+    commands: [],
+    commandsListed: Promise.withResolvers(),
     key: options.sessionKey,
     mapper: null,
   };
@@ -556,6 +446,13 @@ async function getOrStartProcess(
           : { outcome: { outcome: "cancelled" } };
       })
       .onNotification(acp.methods.client.session.update, ({ params }) => {
+        if (params.update.sessionUpdate === "available_commands_update") {
+          route.commands = params.update.availableCommands;
+          route.commandsListed.resolve();
+
+          return;
+        }
+
         trackCodexMcpCall(route.codexCalls, params.update);
         route.mapper?.handle(params);
       })
