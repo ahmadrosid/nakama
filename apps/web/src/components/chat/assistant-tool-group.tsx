@@ -738,6 +738,7 @@ function SingleToolLabel({ message }: { message: ChatListItem }) {
   const split = label.indexOf(" ");
   const failed = toolItemFailed(message);
   const ToolIcon = toolIcon(message.tool);
+  const ran = message.tool === "bash" && label.startsWith("Ran ");
 
   return (
     <>
@@ -752,7 +753,16 @@ function SingleToolLabel({ message }: { message: ChatListItem }) {
       >
         {split > 0 ? label.slice(0, split) : label}
       </span>
-      {split > 0 ? label.slice(split) : null}
+      {ran ? (
+        <>
+          {" "}
+          <span className="font-mono text-[13px]">
+            {label.slice(split + 1)}
+          </span>
+        </>
+      ) : split > 0 ? (
+        label.slice(split)
+      ) : null}
     </>
   );
 }

@@ -190,6 +190,17 @@ export function isNakamaToolPermission(
   );
 }
 
+/** True when Claude asks to run a tool of any MCP server, Nakama's or the user's own. */
+export function isClaudeMcpToolPermission(
+  request: Pick<acp.RequestPermissionRequest, "toolCall">
+): boolean {
+  const claude = claudePermissionSchema.safeParse(request.toolCall);
+
+  return (
+    claude.success && claude.data._meta.claudeCode.toolName.startsWith("mcp__")
+  );
+}
+
 // The ACP agent brings its own file, shell and search tools. Web tools stay:
 // the permission handler in acp-provider.ts refuses the agent's own WebFetch
 // and WebSearch, so Nakama's are the only web access the agent has.

@@ -180,6 +180,78 @@ describe("ACP provider", () => {
     );
   });
 
+  describe("the user's own MCP servers", () => {
+    const { connected, send } = process;
+    const sent: { type: string; url: string }[] = [];
+
+    const ask = async (request: string, hostMcpServers = true) =>
+      (
+        await createAcpProvider({
+          agent: { args: [FAKE_AGENT], command: "bun" },
+          cwd,
+          hostMcpServers,
+          sessionKey: nextSessionKey(),
+        }).generateChat(chatInput(request))
+      ).content;
+
+    const setDesktop = (isConnected: boolean) => {
+      process.send = (message: { type: string; url: string }) => {
+        sent.push(message);
+
+        return true;
+      };
+
+      Object.defineProperty(process, "connected", {
+        configurable: true,
+        value: isConnected,
+      });
+    };
+
+    afterEach(() => {
+      sent.length = 0;
+      process.send = send;
+      Object.defineProperty(process, "connected", {
+        configurable: true,
+        value: connected,
+      });
+    });
+
+    test("their tools run only in a chat that loads them", async () => {
+      expect(await ask("claude-approve mcp__wonder__get_skills")).toBe(
+        "allow_once"
+      );
+      expect(await ask("claude-approve WebFetch")).toBe("reject");
+      expect(await ask("claude-approve mcp__wonder__get_skills", false)).toBe(
+        "reject"
+      );
+    });
+
+    test("their sign-in page opens through the desktop app", async () => {
+      setDesktop(true);
+      const url = "https://auth.example.com/authorize?state=1";
+
+      expect(await ask(`sign-in mcp-oauth-1 ${url}`)).toBe("accept");
+      expect(sent).toEqual([{ type: "nakama:open-url", url }]);
+    });
+
+    test("no other page opens", async () => {
+      setDesktop(true);
+
+      expect(await ask("sign-in mcp-oauth-1 file:///etc/passwd")).toBe(
+        "decline"
+      );
+      expect(await ask("sign-in other https://example.com")).toBe("decline");
+      expect(await ask("sign-in mcp-oauth-1 https://a.example", false)).toBe(
+        "unsupported"
+      );
+      setDesktop(false);
+      expect(await ask("sign-in mcp-oauth-1 https://a.example")).toBe(
+        "unsupported"
+      );
+      expect(sent).toEqual([]);
+    });
+  });
+
   test("keeps Nakama secrets out of the agent process env", async () => {
     process.env.NAKAMA_SECRETS_KEY = "test-master-key";
     process.env.NAKAMA_PROVIDER_API_KEY_OPENAI = "test-provider-key";
