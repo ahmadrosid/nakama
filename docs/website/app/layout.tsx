@@ -2,6 +2,7 @@ import { RootProvider } from "fumadocs-ui/provider/next";
 import type { Metadata } from "next";
 import { JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import type { ReactNode } from "react";
+import StaticSearchDialog from "@/components/search-dialog";
 import { withBasePath } from "@/lib/base-path";
 import {
   OG_IMAGE_URL,
@@ -54,14 +55,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       suppressHydrationWarning
     >
       <body className="flex min-h-screen flex-col font-sans">
-        <RootProvider
-          search={{
-            options: {
-              api: withBasePath("/api/search"),
-              type: "static",
-            },
-          }}
-        >
+        <RootProvider search={{ SearchDialog: StaticSearchDialog }}>
           {children}
         </RootProvider>
       </body>

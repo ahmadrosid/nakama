@@ -172,6 +172,18 @@ Select **Simulator**, choose an iPhone and connect. Use Terminal to build for th
 same Simulator destination, install the simulator build and launch it. Switching
 panels stops capture. Disconnecting leaves the device and app running.
 
+The Nakama agent has the `code_simulator` tool in this build. Ask it to run the app
+on an iPhone: it builds with `bash`, then installs and launches the app, opens the
+panel, and reads and uses the screen. It launches only an app built from the chat's
+project. **Take control** stops its input until you hand the simulator back. The
+agent lets the simulator go when its turn ends.
+
+Claude Code and Codex have the same tool, with a `build` action that runs
+`xcodebuild`. The app asks once per chat before one of them builds or launches. After
+you allow it, the agent can run any code in the project's build scripts for that chat.
+To allow it after a refusal, use **Allow** in the Simulator panel. OpenCode does not
+have the tool.
+
 The temporary spike baseline is 125 MiB additional peak RSS in a 60-second
 preview. The optimization target is 64 MiB. The 512 MB install ceiling needs a
 separate release-equivalent check.

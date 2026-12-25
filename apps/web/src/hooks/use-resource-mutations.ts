@@ -26,7 +26,7 @@ import { useCallback, useContext, useMemo } from "react";
 import { CodeArtifactSessionContext } from "@/context/chat-attachment-panel-context-shared";
 import { useRunningTurnsStore } from "@/context/running-turns-store";
 import { useAuth } from "@/context/use-auth";
-import { HISTORY_SESSION_CHANNELS } from "@/lib/chat-history";
+import { forgetChat, HISTORY_SESSION_CHANNELS } from "@/lib/chat-history";
 import { client } from "@/lib/client";
 import { useAppMode } from "@/lib/code-mode";
 import { invalidateQueries } from "@/lib/query-client";
@@ -218,8 +218,11 @@ export function useDeleteSessionMutation() {
 
   return useMutation({
     mutationFn: (sessionId: string) => client.deleteSession(sessionId),
-    onSuccess: () =>
-      invalidateQueries(queryClient, ["sessions"], ["codeSessions"]),
+    onSuccess: (_data, sessionId) => {
+      forgetChat(queryClient, sessionId);
+
+      return invalidateQueries(queryClient, ["sessions"], ["codeSessions"]);
+    },
   });
 }
 

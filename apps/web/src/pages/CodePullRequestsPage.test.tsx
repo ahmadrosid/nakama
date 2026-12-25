@@ -1,162 +1,22 @@
-import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import type {
   CodePullRequest,
-  ListCodePullRequestsParams,
+  CodePullRequestsResponse,
 } from "@nakama/core/contract";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
-import { createRoot } from "react-dom/client";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { client } from "@/lib/client";
-import { CodeIssuesPage } from "./CodeIssuesPage";
-import { CodePullRequestsPage } from "./CodePullRequestsPage";
+import { selectCodeProject } from "@/lib/code-mode";
+import {
+  cleanups,
+  ISSUE_DETAIL,
+  openRow,
+  pullRequest,
+  renderPage,
+  setUpCodeMode,
+  waitFor,
+} from "./code-pull-request-test-helpers";
 
-const cleanups: Array<() => void> = [];
-
-// Code mode is for the desktop app only.
-beforeEach(() => {
-  const userAgent = Object.getOwnPropertyDescriptor(navigator, "userAgent");
-  const codeMode = process.env.VITE_CODE_MODE;
-
-  process.env.VITE_CODE_MODE = "1";
-  Object.defineProperty(navigator, "userAgent", {
-    configurable: true,
-    value: "Mozilla/5.0 Electron/45.0.0",
-  });
-
-  cleanups.push(() => {
-    if (codeMode === undefined) {
-      delete process.env.VITE_CODE_MODE;
-    } else {
-      process.env.VITE_CODE_MODE = codeMode;
-    }
-
-    if (userAgent) {
-      Object.defineProperty(navigator, "userAgent", userAgent);
-    } else {
-      Reflect.deleteProperty(navigator, "userAgent");
-    }
-  });
-});
-
-afterEach(() => {
-  for (const cleanup of cleanups.splice(0).reverse()) {
-    cleanup();
-  }
-});
-
-async function waitFor<T>(find: () => T | null | undefined): Promise<T> {
-  for (let tries = 0; tries < 100; tries++) {
-    const found = find();
-
-    if (found) {
-      return found;
-    }
-
-    await act(() => Bun.sleep(10));
-  }
-
-  throw new Error("Element not found");
-}
-
-function pullRequest(
-  number: number,
-  checks: CodePullRequest["checks"]
-): CodePullRequest {
-  return {
-    additions: 1,
-    author: "ana",
-    branch: `change-${number}`,
-    checks,
-    deletions: 0,
-    isDraft: false,
-    number,
-    review: "awaiting",
-    title: `Change ${number}`,
-    updatedAt: "2026-01-01T00:00:00Z",
-    url: `https://github.com/acme/app/pull/${number}`,
-  };
-}
-
-async function renderPage() {
-  const requests: ListCodePullRequestsParams[] = [];
-
-  const spies = [
-    spyOn(client, "listCodeProjects").mockResolvedValue({
-      projects: [
-        { absolutePath: "/repo", branch: "main", name: "app", path: "/repo" },
-      ],
-    }),
-    spyOn(client, "getCodePullRequestOptions").mockResolvedValue({
-      hiddenLabels: 0,
-      hiddenPeople: 0,
-      labels: [],
-      people: [],
-      status: "ready",
-    }),
-    spyOn(client, "listCodeIssues").mockResolvedValue({
-      canTriage: false,
-      counts: { closed: 0, open: 0 },
-      endCursor: null,
-      issues: [],
-      page: 1,
-      pageSize: 25,
-      repository: "acme/app",
-      startCursor: null,
-      status: "ready",
-      total: 0,
-    }),
-    spyOn(client, "listCodePullRequests").mockImplementation(async (params) => {
-      requests.push(params);
-
-      return {
-        counts: { closed: 0, merged: 0, open: 30 },
-        endCursor: params.page === 1 ? "end-1" : null,
-        page: params.page,
-        pageSize: params.pageSize,
-        pullRequests: [
-          pullRequest(1, "failing"),
-          pullRequest(2, "passing"),
-          pullRequest(3, "running"),
-        ],
-        startCursor: params.page === 1 ? null : "start-2",
-        status: "ready",
-        total: 30,
-      };
-    }),
-  ];
-
-  const container = document.body.appendChild(document.createElement("div"));
-  const root = createRoot(container);
-  const queryClient = new QueryClient();
-
-  cleanups.push(() => {
-    act(() => root.unmount());
-    queryClient.clear();
-    container.remove();
-
-    for (const spy of spies) {
-      spy.mockRestore();
-    }
-  });
-
-  await act(async () =>
-    root.render(
-      <QueryClientProvider client={queryClient}>
-        <MemoryRouter initialEntries={["/pull-requests"]}>
-          <Routes>
-            <Route element={<CodePullRequestsPage />} path="/pull-requests" />
-            <Route element={<CodeIssuesPage />} path="/issues" />
-          </Routes>
-        </MemoryRouter>
-      </QueryClientProvider>
-    )
-  );
-
-  await waitFor(() => container.querySelector("tbody a[title='Change 1']"));
-
-  return { container, requests };
-}
+setUpCodeMode();
 
 function pagerButton(container: HTMLElement, name: string) {
   return waitFor(() =>
@@ -180,6 +40,7 @@ test("the pager moves through pages of 25 and back", async () => {
     page: 2,
     pageSize: 25,
   });
+
   expect(
     container.querySelector<HTMLButtonElement>('[aria-label="Next page"]')
       ?.disabled
@@ -192,6 +53,47 @@ test("the pager moves through pages of 25 and back", async () => {
     container.querySelector<HTMLButtonElement>('[aria-label="Previous page"]')
       ?.disabled
   ).toBe(true);
+});
+
+test("the project picker tells projects with the same name apart by path", async () => {
+  cleanups.push(() => selectCodeProject("/repo"));
+
+  const { container, requests } = await renderPage();
+
+  const trigger = () =>
+    container.querySelector<HTMLButtonElement>("button[title][id]");
+
+  expect(trigger()?.title).toBe("/repo");
+
+  await act(async () => trigger()?.click());
+
+  const search = await waitFor(() =>
+    document.querySelector<HTMLInputElement>("[data-slot=command-input]")
+  );
+
+  const items = () => [
+    ...document.querySelectorAll<HTMLElement>("[data-slot=command-item]"),
+  ];
+
+  expect(items().map(({ title }) => title)).toEqual([
+    "/repo",
+    "~/personal/app",
+  ]);
+
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      Object.getPrototypeOf(search),
+      "value"
+    )?.set?.call(search, "personal");
+    search.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+
+  expect(items().map(({ title }) => title)).toEqual(["~/personal/app"]);
+
+  await act(async () => items()[0]?.click());
+  await waitFor(() => trigger()?.title === "~/personal/app");
+
+  expect(requests.at(-1)?.path).toBe("/home/ana/personal/app");
 });
 
 test("each checks icon has its own name for a screen reader", async () => {
@@ -222,4 +124,185 @@ test("the tabs go from pull requests to issues and mark the open page", async ()
   );
 
   await waitFor(() => (current() === "/issues" ? true : null));
+});
+
+test("a clicked pull request shows its title and state before GitHub answers", async () => {
+  const { container } = await renderPage();
+
+  const merged = [
+    ...container.querySelectorAll<HTMLButtonElement>("[role=tab]"),
+  ].find((tab) => tab.textContent?.startsWith("Merged"));
+
+  await act(async () => merged?.click());
+  await waitFor(() =>
+    container.querySelector("[aria-busy=false] a[title='Change 1']")
+  );
+  await openRow(container, "Change 1");
+
+  expect(container.querySelector("h1")?.textContent).toBe("Change 1");
+  expect(
+    [...container.querySelectorAll("span")].some(
+      ({ textContent }) => textContent === "Merged"
+    )
+  ).toBe(true);
+  // Checks, merge state and actions wait for the current state.
+  expect(container.querySelector("[role=tab]")).toBeNull();
+  expect(container.querySelectorAll("button").length).toBeLessThanOrEqual(1);
+});
+
+test("a clicked issue shows its title and state before GitHub answers", async () => {
+  const { container } = await renderPage();
+
+  await act(async () =>
+    container.querySelector<HTMLAnchorElement>('nav a[href="/issues"]')?.click()
+  );
+  await waitFor(() => container.querySelector("tbody a[title='Issue 7']"));
+  await openRow(container, "Issue 7");
+
+  expect(container.querySelector("h1")?.textContent).toBe("Issue 7");
+  expect(
+    [...container.querySelectorAll("span")].some(
+      ({ textContent }) => textContent === "Open"
+    )
+  ).toBe(true);
+});
+
+test("a row that an action made old is not shown on the detail page", async () => {
+  const { container, queryClient } = await renderPage();
+
+  await act(() =>
+    queryClient.invalidateQueries({
+      queryKey: ["codePullRequests"],
+      refetchType: "none",
+    })
+  );
+  await openRow(container, "Change 1");
+
+  expect(container.querySelector("[role=status]")).not.toBeNull();
+  expect(container.querySelector("h1")).toBeNull();
+});
+
+test("a row of another project is not shown on the detail page", async () => {
+  const { container, queryClient, requests } = await renderPage();
+  const [params] = requests;
+
+  if (!params) {
+    throw new Error("The list was not read");
+  }
+
+  const queryKey = ["codePullRequests", params];
+
+  queryClient.setQueryData(
+    ["codePullRequests", { ...params, path: "/other" }],
+    queryClient.getQueryData(queryKey)
+  );
+  await act(() =>
+    queryClient.invalidateQueries({
+      queryKey,
+      refetchType: "none",
+    })
+  );
+  await openRow(container, "Change 1");
+
+  expect(container.querySelector("[role=status]")).not.toBeNull();
+  expect(container.querySelector("h1")).toBeNull();
+});
+
+/** The list remembers its tab between tests, so this opens one that is new. */
+function openOtherTab(container: HTMLElement) {
+  return act(async () =>
+    container
+      .querySelector<HTMLButtonElement>("[role=tab][aria-selected=false]")
+      ?.click()
+  );
+}
+
+test("rows show before their checks, and the checks come with the full reply", async () => {
+  const { container } = await renderPage();
+  const full = Promise.withResolvers<CodePullRequestsResponse>();
+
+  const reply = (
+    checks: CodePullRequest["checks"]
+  ): CodePullRequestsResponse => ({
+    counts: { closed: 0, merged: 1, open: 30 },
+    endCursor: null,
+    page: 1,
+    pageSize: 25,
+    pullRequests: [pullRequest(9, checks)],
+    startCursor: null,
+    status: "ready",
+    total: 1,
+  });
+
+  spyOn(client, "listCodePullRequests").mockImplementation(({ light }) =>
+    light ? Promise.resolve(reply(null)) : full.promise
+  );
+  await openOtherTab(container);
+
+  const row = await waitFor(() =>
+    container
+      .querySelector("[aria-busy=false] a[title='Change 9']")
+      ?.closest("tr")
+  );
+
+  const [, checks, , changes] = row.querySelectorAll("td");
+
+  expect(checks?.textContent).toBe("");
+  expect(changes?.textContent).toBe("");
+
+  await act(async () => full.resolve(reply("failing")));
+  await waitFor(() => checks?.querySelector("svg"));
+
+  expect(changes?.textContent).not.toBe("");
+});
+
+test("a failed full reply shows its error and does not guess the checks", async () => {
+  const { container } = await renderPage();
+
+  spyOn(client, "listCodePullRequests").mockImplementation(({ light }) =>
+    light
+      ? Promise.resolve({
+          counts: { closed: 0, merged: 1, open: 30 },
+          endCursor: null,
+          page: 1,
+          pageSize: 25,
+          pullRequests: [pullRequest(9, null)],
+          startCursor: null,
+          status: "ready",
+          total: 1,
+        })
+      : Promise.reject(new Error("GitHub is down"))
+  );
+  await openOtherTab(container);
+  await waitFor(() => container.querySelector("[role=alert]"));
+
+  const cells = container
+    .querySelector("a[title='Change 9']")
+    ?.closest("tr")
+    ?.querySelectorAll("td");
+
+  expect(cells?.[1]?.childElementCount).toBe(0);
+  expect(cells?.[3]?.childElementCount).toBe(0);
+});
+
+test("the issue text shows before its timeline", async () => {
+  const { container } = await renderPage();
+
+  spyOn(client, "getCodeIssue").mockResolvedValue({
+    issue: ISSUE_DETAIL,
+    repository: "acme/app",
+    status: "ready",
+  });
+  await act(async () =>
+    container.querySelector<HTMLAnchorElement>('nav a[href="/issues"]')?.click()
+  );
+  await waitFor(() => container.querySelector("tbody a[title='Issue 7']"));
+  await openRow(container, "Issue 7");
+
+  const description = await waitFor(() =>
+    container.querySelector("section[aria-label=Description]")
+  );
+
+  expect(description.textContent).toContain(ISSUE_DETAIL.body);
+  expect(container.querySelector("[role=status]")).not.toBeNull();
 });

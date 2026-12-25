@@ -138,7 +138,7 @@ export function createAcpUpdateMapper(handlers: StreamChatHandlers) {
           start(update.toolCallId, record);
 
           const result = toNakamaResult(
-            update.rawOutput ?? update.content ?? null
+            withoutImages(update.rawOutput ?? update.content ?? null)
           );
 
           handlers.onToolEnd?.({
@@ -196,6 +196,38 @@ function unwrapCodexMcpInput(
   return input.server === "nakama" && input.arguments !== undefined
     ? readRecord(input.arguments)
     : input;
+}
+
+const imagePartSchema = z.union([
+  z.object({ type: z.literal("image") }),
+  z.object({ content: z.object({ type: z.literal("image") }) }),
+]);
+
+// Codex wraps an MCP result as `{ result: { content }, error }`.
+const codexContentSchema = z.looseObject({
+  result: z.looseObject({ content: z.array(z.unknown()) }),
+});
+
+/** Drops pictures from a step's result: the chat's history must not hold them. */
+function withoutImages<Output>(output: Output) {
+  const keep = (parts: unknown[]) =>
+    parts.filter((part) => !imagePartSchema.safeParse(part).success);
+
+  if (Array.isArray(output)) {
+    return keep(output);
+  }
+
+  const codex = codexContentSchema.safeParse(output);
+
+  return codex.success
+    ? {
+        ...codex.data,
+        result: {
+          ...codex.data.result,
+          content: keep(codex.data.result.content),
+        },
+      }
+    : output;
 }
 
 /**

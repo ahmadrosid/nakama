@@ -29,6 +29,8 @@ interface TerminalJob {
   argv: string[];
   env: Record<string, string | undefined>;
   onExit(): void;
+  /** Sent first by a stop, before SIGKILL. Defaults to SIGTERM. */
+  stopSignal?: "SIGINT";
 }
 
 /** Set by the upgrade, so the shared socket handler can tell these apart. */
@@ -181,7 +183,7 @@ export class CodeTerminalService {
       return;
     }
 
-    await killProcessTree(proc, "SIGTERM");
+    await killProcessTree(proc, terminal.job?.stopSignal ?? "SIGTERM");
     await Promise.race([proc.exited, Bun.sleep(JOB_STOP_GRACE_MS)]);
     // Also a child that outlived the shell; the group is still its own.
     await killProcessTree(proc, "SIGKILL");

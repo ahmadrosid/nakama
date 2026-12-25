@@ -305,6 +305,40 @@ describe("TurnRunner", () => {
     expect(registry.isActive(SESSION_ID)).toBe(false);
   });
 
+  test("onTurnEnd runs once, under the lock, for a done, failed and stopped turn", async () => {
+    const replies: Array<() => Promise<string>> = [
+      async () => "ok",
+      async () => {
+        throw new Error("provider failed");
+      },
+    ];
+
+    for (const reply of replies) {
+      const ended: boolean[] = [];
+
+      const { registry, run } = setup(chat(reply).fake, {
+        onTurnEnd: () => ended.push(registry.isActive(SESSION_ID)),
+      });
+
+      await run();
+      expect(ended).toEqual([true]);
+      expect(registry.isActive(SESSION_ID)).toBe(false);
+    }
+
+    const ended: string[] = [];
+    const caller = new AbortController();
+
+    const stopped = setup(chat(untilAborted).fake, {
+      onTurnEnd: (sessionId) => ended.push(sessionId),
+    });
+
+    const done = stopped.run({ signal: caller.signal });
+    await Bun.sleep(5);
+    caller.abort();
+    await done;
+    expect(ended).toEqual([SESSION_ID]);
+  });
+
   test("a stop sent while the chat is prepared cancels the turn", async () => {
     const { fake, seen } = chat(async () => "never");
     let registry: SessionTurnRegistry | undefined;

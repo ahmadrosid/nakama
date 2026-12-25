@@ -14,6 +14,7 @@ import {
   waitForExit,
   waitForPidFile,
 } from "../../services/coding-agent-test-fixtures";
+import { acpMcpServerFor, setAcpToolAccess } from "./acp-mcp-tools";
 import {
   createAcpProvider,
   getAcpConfigOptions,
@@ -117,6 +118,31 @@ describe("ACP provider", () => {
         toolCallId: "call-1",
       },
     ]);
+  });
+
+  test("approves a Codex step only for one of the chat's own Nakama tools", async () => {
+    const key = nextSessionKey();
+    acpMcpServerFor(key);
+    setAcpToolAccess(
+      key,
+      [{ description: "Echo", name: "echo_tool", run: async () => ({}) }],
+      {}
+    );
+    const provider = createProvider(key);
+
+    const ask = async (request: string) =>
+      (
+        await provider.streamChat(
+          chatInput(`approve ${request}`),
+          collectHandlers().handlers
+        )
+      ).content;
+
+    expect(await ask("nakama echo_tool")).toBe("allow_once");
+    expect(await ask("nakama delete_all")).toBe("cancel");
+    expect(await ask("other echo_tool")).toBe("cancel");
+    // Its text looks like a Nakama step, but it is a shell command.
+    expect(await ask("command")).toBe("cancel");
   });
 
   test("streams thinking separately from the reply", async () => {

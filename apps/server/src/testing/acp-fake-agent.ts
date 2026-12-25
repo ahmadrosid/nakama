@@ -3,6 +3,8 @@
  *   bun apps/server/src/testing/acp-fake-agent.ts
  *
  * Prompt text picks the behavior:
+ *   - "approve <server> <tool>" asks to run an MCP tool as Codex does, and
+ *     "approve command" to run a shell command; the reply is the answer
  *   - "tool"  sends a tool_call and a completed tool_call_update first
  *   - "mcp-tools" asks the Nakama MCP endpoint for its tools and reports them
  *   - "mcp"   reports how many MCP servers the session was created with, and its _meta
@@ -155,6 +157,20 @@ class FakeAgent {
       });
     }
 
+    const [approve, server = "", tool] = text.split(" ");
+
+    if (approve === "approve") {
+      await this.send(params.sessionId, {
+        content: {
+          text: await this.askLikeCodex(params.sessionId, server, tool),
+          type: "text",
+        },
+        sessionUpdate: "agent_message_chunk",
+      });
+
+      return { stopReason: "end_turn" };
+    }
+
     if (text.includes("tool")) {
       await this.send(params.sessionId, {
         rawInput: { query: "notes" },
@@ -189,6 +205,42 @@ class FakeAgent {
     });
 
     return { stopReason: "end_turn" };
+  }
+
+  /** Codex's requests, as recorded from codex-acp 2.5.0. */
+  private async askLikeCodex(
+    sessionId: string,
+    server: string,
+    tool?: string
+  ): Promise<string> {
+    const toolCallId = `exec-${crypto.randomUUID()}`;
+    const command = { command: "mcp.nakama.echo_tool", cwd: this.cwd };
+
+    await this.send(sessionId, {
+      ...(tool && { _meta: { is_mcp_tool_call: true } }),
+      kind: "execute",
+      rawInput: tool ? { arguments: {}, server, tool } : command,
+      sessionUpdate: "tool_call",
+      status: "in_progress",
+      title: tool ? `mcp.${server}.${tool}` : command.command,
+      toolCallId,
+    });
+
+    const { outcome } = await this.connection.request(
+      acp.methods.client.session.requestPermission,
+      {
+        ...(tool && { _meta: { is_mcp_tool_approval: true } }),
+        options: [
+          { kind: "allow_once", name: "Allow", optionId: "allow_once" },
+          { kind: "allow_always", name: "Always", optionId: "allow_always" },
+          { kind: "reject_once", name: "Cancel", optionId: "cancel" },
+        ],
+        sessionId,
+        toolCall: { kind: "execute", status: "pending", toolCallId },
+      }
+    );
+
+    return outcome.outcome === "selected" ? outcome.optionId : outcome.outcome;
   }
 
   private async send(
