@@ -2,6 +2,7 @@ import type { CodePullRequestDetail } from "@nakama/core/contract";
 import { cn } from "@nakama/ui/utils";
 import { type ReactNode, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { SessionComposer } from "@/components/CodeModeNewSession";
 import type { Act, OpenAction } from "@/pages/CodePullRequestActions";
 import { PullRequestChecks } from "@/pages/CodePullRequestChecks";
 import { PullRequestConversation } from "@/pages/CodePullRequestConversation";
@@ -16,6 +17,13 @@ import {
 import { useKeptText } from "@/pages/CodePullRequestThread";
 
 const TABS = ["conversation", "checks", "files"] as const;
+
+const SESSION_PROMPTS = [
+  "Summarize the changes",
+  "Review the changes",
+  "Find risky files",
+  "Write a follow-up",
+] as const;
 
 type Tab = (typeof TABS)[number];
 
@@ -105,72 +113,94 @@ export function TabBody({
   const { tab } = useTab();
   const [draft, setDraft] = useKeptText("comment");
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
+  // Files takes the full width and has no side panel. It hides the task box.
+  const column = tab !== "files";
+  const full = column && !isLight;
 
   return (
-    <div
-      className="min-h-0 flex-1 overflow-y-auto px-4 pt-5 pb-4 [container-type:size] sm:px-6"
-      ref={setScroller}
-    >
+    <>
       <div
         className={cn(
-          "grid items-start gap-x-9 gap-y-6",
-          tab !== "files" && "@4xl:grid-cols-[minmax(0,1fr)_18.5rem]"
+          "min-h-0 flex-1 overflow-y-auto px-4 pt-5 pb-4 [container-type:size] sm:px-6",
+          // A gutter on each side keeps the column in line with the title.
+          column && "[scrollbar-gutter:stable_both-edges]"
         )}
+        ref={setScroller}
       >
-        <div className="min-w-0">
-          {tab === "conversation" && scroller ? (
-            <PullRequestConversation
-              act={act}
-              draft={draft}
-              onDraftChange={setDraft}
-              path={path}
-              pullRequest={pullRequest}
-              scroller={scroller}
-            />
-          ) : null}
-          {tab === "checks" && !isLight ? (
-            <PullRequestChecks
-              act={act}
-              busy={busy}
-              onRefresh={onRefresh}
-              pullRequest={pullRequest}
-            />
-          ) : null}
-          {tab === "files" && scroller ? (
-            <PullRequestFiles
-              act={act}
-              path={path}
-              pullRequest={pullRequest}
-              scroller={scroller}
-            />
+        <div
+          className={cn(
+            "grid items-start gap-y-6",
+            column && "mx-auto max-w-3xl"
+          )}
+        >
+          <div className="min-w-0">
+            {tab === "conversation" && scroller ? (
+              <PullRequestConversation
+                act={act}
+                draft={draft}
+                onDraftChange={setDraft}
+                path={path}
+                pullRequest={pullRequest}
+                scroller={scroller}
+              />
+            ) : null}
+            {tab === "checks" && !isLight ? (
+              <PullRequestChecks
+                act={act}
+                busy={busy}
+                onRefresh={onRefresh}
+                pullRequest={pullRequest}
+              />
+            ) : null}
+            {tab === "files" && scroller ? (
+              <PullRequestFiles
+                act={act}
+                path={path}
+                pullRequest={pullRequest}
+                scroller={scroller}
+              />
+            ) : null}
+          </div>
+          {column && isLight && !failed ? <StateLoading /> : null}
+          {full ? (
+            <aside className="flex min-w-0 flex-col gap-5">
+              <PullRequestStatus onOpen={onOpen} pullRequest={pullRequest} />
+              <PullRequestPeople
+                assignees={pullRequest.assignees}
+                author={pullRequest.author}
+                labels={pullRequest.labels}
+                number={pullRequest.number}
+                onToggle={(change) => act({ action: "toggle", ...change })}
+                path={path}
+                reviewers={pullRequest.reviewers}
+                triage={pullRequest.can.triage}
+              />
+              <PullRequestIssues
+                closingIssueCount={pullRequest.closingIssueCount}
+                closingIssues={pullRequest.closingIssues}
+                repository={pullRequest.repository}
+              />
+              <div className="order-first empty:hidden">
+                <MergeCard act={act} pullRequest={pullRequest} />
+              </div>
+            </aside>
           ) : null}
         </div>
-        {tab !== "files" && isLight && !failed ? <StateLoading /> : null}
-        {tab === "files" || isLight ? null : (
-          <aside className="flex min-w-0 flex-col gap-5 @4xl:sticky @4xl:top-0 @4xl:max-h-[calc(100cqh-2.25rem)] @4xl:overflow-y-auto">
-            <PullRequestStatus onOpen={onOpen} pullRequest={pullRequest} />
-            <PullRequestPeople
-              assignees={pullRequest.assignees}
-              author={pullRequest.author}
-              labels={pullRequest.labels}
-              number={pullRequest.number}
-              onToggle={(change) => act({ action: "toggle", ...change })}
-              path={path}
-              reviewers={pullRequest.reviewers}
-              triage={pullRequest.can.triage}
-            />
-            <PullRequestIssues
-              closingIssueCount={pullRequest.closingIssueCount}
-              closingIssues={pullRequest.closingIssues}
-              repository={pullRequest.repository}
-            />
-            <div className="order-first empty:hidden @4xl:order-none">
-              <MergeCard act={act} onOpen={onOpen} pullRequest={pullRequest} />
-            </div>
-          </aside>
-        )}
       </div>
-    </div>
+      {isLight ? null : (
+        <div className="shrink-0 px-4 pt-2 pb-4 sm:px-6" hidden={!column}>
+          <div className="mx-auto max-w-3xl">
+            <SessionComposer
+              context={`Pull request: ${pullRequest.url}`}
+              placeholder="Ask about this pull request…"
+              projectPath={path}
+              prompts={SESSION_PROMPTS}
+              shortcuts={column}
+            />
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 
