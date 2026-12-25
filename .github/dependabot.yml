@@ -6,6 +6,7 @@ updates:
       interval: "weekly"
     allow:
       - dependency-name: "oven/bun"
+      - dependency-name: "alpine"
 
   - package-ecosystem: "bun"
     directory: "/"

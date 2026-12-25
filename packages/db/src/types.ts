@@ -257,6 +257,8 @@ export interface StoredSessionSummaryRecord {
   preview: string | null;
   profileId: string;
   profileModel: string | null;
+  /** The last pull request that a tool call of a code chat made. */
+  pullRequestUrl: string | null;
   sortPosition: number | null;
   title: string | null;
   updatedAt: string;

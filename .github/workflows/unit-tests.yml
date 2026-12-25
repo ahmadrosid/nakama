@@ -41,16 +41,12 @@ jobs:
       # Budget: the job fails if its steps take longer, so a slowdown shows up
       # on the PR that causes it. Set from the slowest green run since the
       # shards landed (about 1.3x), and lowered as CI gets faster.
-      # The clock starts after checkout: a slow GitHub fetch is not a slowdown.
+      # The clock starts after the downloads: a slow network is not a slowdown.
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: 0
           filter: blob:none
-
-      - name: Start the time budget
-        shell: bash
-        run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
 
       - name: Check PR files
         id: scope
@@ -77,19 +73,7 @@ jobs:
           bun-version: 1.4.5
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile --ignore-scripts
-
-      - name: Build what the image builds
-        run: |
-          bun run --filter @nakama/web build
-          [[ "$WEB_ONLY" == true ]] && exit 0
-          bun run --filter @nakama/server build
-          bun run --filter @nakama/automation build
-          bun run --filter @nakama/telegram build
-          bun run --filter @nakama/whatsapp build
-          bun run --filter @nakama/discord build
-          bun run --filter @nakama/slack build
-          bun run --filter @nakama/teams build
+        run: .github/scripts/bun-install.sh
 
       # Electron's zip comes from GitHub releases, which sometimes return 504.
       # The cache skips the download on most runs; the loop retries the rest.
@@ -112,6 +96,22 @@ jobs:
           sudo chown root:root apps/desktop/node_modules/electron/dist/chrome-sandbox
           sudo chmod 4755 apps/desktop/node_modules/electron/dist/chrome-sandbox
 
+      - name: Start the time budget
+        shell: bash
+        run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+
+      - name: Build what the image builds
+        run: |
+          bun run --filter @nakama/web build
+          [[ "$WEB_ONLY" == true ]] && exit 0
+          bun run --filter @nakama/server build
+          bun run --filter @nakama/automation build
+          bun run --filter @nakama/telegram build
+          bun run --filter @nakama/whatsapp build
+          bun run --filter @nakama/discord build
+          bun run --filter @nakama/slack build
+          bun run --filter @nakama/teams build
+
       # The only check that starts the real desktop app. It ran in Quality's
       # coverage job before, which was a report, not a gate.
       - name: Electron smoke test
@@ -122,7 +122,7 @@ jobs:
       - name: Check the time budget
         shell: bash
         env:
-          BUDGET: 70
+          BUDGET: 65
         run: |
           took=$(( $(date +%s) - JOB_START ))
           echo "Took ${took}s of a ${BUDGET}s budget."
@@ -185,7 +185,7 @@ jobs:
       # Budget: the job fails if its steps take longer, so a slowdown shows up
       # on the PR that causes it. Set from the slowest green run since the
       # shards landed (about 1.3x), and lowered as CI gets faster.
-      # The clock starts after checkout: a slow GitHub fetch is not a slowdown.
+      # The clock starts after the downloads: a slow network is not a slowdown.
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -193,10 +193,6 @@ jobs:
           # trees, not file contents, so this costs about what a shallow clone does.
           fetch-depth: 0
           filter: blob:none
-
-      - name: Start the time budget
-        shell: bash
-        run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
 
       # Does this PR touch only apps/web? Each job checks for itself, so no job
       # waits for a separate one to start.
@@ -239,7 +235,7 @@ jobs:
           enableCrossOsArchive: true
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile --ignore-scripts
+        run: .github/scripts/bun-install.sh
 
       # From GitHub releases, so a slow Ubuntu mirror cannot stall the job.
       - name: Install FFmpeg
@@ -254,6 +250,10 @@ jobs:
           rm ffmpeg.tar.xz
           echo "$RUNNER_TEMP/$FFMPEG_LINUX/bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/$FFMPEG_LINUX/bin/ffmpeg" -version | head -1
+
+      - name: Start the time budget
+        shell: bash
+        run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
 
       # apps/web has its own bunfig preload, so it runs from its own folder.
       # bun reads main's times from the second --timings file and writes only
@@ -281,14 +281,6 @@ jobs:
             --coverage --coverage-reporter=lcov --coverage-dir=../../shard/coverage-web) || status=1
           exit "$status"
 
-      - name: Upload the files this shard ran
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: test-timings-${{ matrix.shard }}
-          path: shard
-          retention-days: 7
-
       - name: Check the time budget
         shell: bash
         env:
@@ -297,6 +289,14 @@ jobs:
           took=$(( $(date +%s) - JOB_START ))
           echo "Took ${took}s of a ${BUDGET}s budget."
           (( took <= BUDGET )) || { echo "::error::Over the time budget: ${took}s > ${BUDGET}s. Find what got slower."; exit 1; }
+
+      - name: Upload the files this shard ran
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-timings-${{ matrix.shard }}
+          path: shard
+          retention-days: 7
 
   # Proves the shards together ran every test file, and on main saves the times
   # the next PRs balance their shards with.
@@ -309,22 +309,22 @@ jobs:
       # Budget: the job fails if its steps take longer, so a slowdown shows up
       # on the PR that causes it. Set from the slowest green run since the
       # shards landed (about 1.3x), and lowered as CI gets faster.
-      # The clock starts after checkout: a slow GitHub fetch is not a slowdown.
+      # The clock starts after the downloads: a slow network is not a slowdown.
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: 0
           filter: blob:none
 
-      - name: Start the time budget
-        shell: bash
-        run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
-
       - name: Download shard results
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: test-timings-*
           path: shards
+
+      - name: Start the time budget
+        shell: bash
+        run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
 
       - name: Check every test file ran
         env:
@@ -418,6 +418,15 @@ jobs:
             ' | sort
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Check the time budget
+        shell: bash
+        env:
+          BUDGET: 15
+        run: |
+          took=$(( $(date +%s) - JOB_START ))
+          echo "Took ${took}s of a ${BUDGET}s budget."
+          (( took <= BUDGET )) || { echo "::error::Over the time budget: ${took}s > ${BUDGET}s. Find what got slower."; exit 1; }
+
       - name: Save test timings for PRs
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -427,15 +436,6 @@ jobs:
           path: .test-timings
           key: test-timings-${{ github.sha }}
           enableCrossOsArchive: true
-
-      - name: Check the time budget
-        shell: bash
-        env:
-          BUDGET: 30
-        run: |
-          took=$(( $(date +%s) - JOB_START ))
-          echo "Took ${took}s of a ${BUDGET}s budget."
-          (( took <= BUDGET )) || { echo "::error::Over the time budget: ${took}s > ${BUDGET}s. Find what got slower."; exit 1; }
 
   # Windows tests cover server and shared packages, not apps/web.
   test-windows:
@@ -453,7 +453,8 @@ jobs:
       # Budget: the job fails if its steps take longer, so a slowdown shows up
       # on the PR that causes it. Set from the slowest green run since the
       # shards landed (about 1.3x), and lowered as CI gets faster.
-      # The clock starts after checkout: a slow GitHub fetch is not a slowdown.
+      # The clock starts after the downloads: a slow network is not a slowdown.
+
       # C: (the default TEMP) syncs to disk about 14x slower than D: an SQLite
       # insert took 21 ms there and 1.5 ms on D:. Tests make their folders and
       # databases under TEMP, so it goes on D:. The Bun cache goes there too:
@@ -474,10 +475,6 @@ jobs:
           # trees, not file contents, so this costs about what a shallow clone does.
           fetch-depth: 0
           filter: blob:none
-
-      - name: Start the time budget
-        shell: bash
-        run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
 
       # Does this PR touch only apps/web? Each job checks for itself, so no job
       # waits for a separate one to start.
@@ -531,7 +528,8 @@ jobs:
 
       - name: Install dependencies
         if: env.WEB_ONLY != 'true'
-        run: bun install --frozen-lockfile --ignore-scripts --filter nakama --filter '@nakama/server...' --filter './packages/*' --filter './packages/plugins/*'
+        shell: bash
+        run: .github/scripts/bun-install.sh --filter nakama --filter '@nakama/server...' --filter './packages/*' --filter './packages/plugins/*'
 
       # From GitHub releases, so a Chocolatey outage cannot fail the Meet
       # import tests.
@@ -551,10 +549,17 @@ jobs:
 
       # The first Python start on a fresh runner reads python.exe and its
       # libraries from a cold C: drive: 730 ms in a test where the next start
-      # took 84 ms. One start here, so no test pays it inside its 5 s.
-      - name: Warm up Python
+      # took 84 ms. PowerShell is worse: its first prompt took more than 5 s.
+      # One start here, so no test pays it inside its 5 s.
+      - name: Warm up Python and PowerShell
         if: env.WEB_ONLY != 'true'
-        run: python -c "import json, os, sys"
+        run: |
+          python -c "import json, os, sys"
+          pwsh -NoLogo -Command "Import-Module PSReadLine; Get-Location"
+
+      - name: Start the time budget
+        shell: bash
+        run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
 
       # One run over the four suites, balanced by time like Linux, one worker
       # per core, default 5 s timeout. bun reads main's times from the second
@@ -571,6 +576,15 @@ jobs:
           bun test apps/server packages/core packages/db packages/agent \
             --shard="$SHARD/4" --parallel=4 \
             --timings=shard/windows.json --timings=.test-timings/windows.json --update-timings
+
+      - name: Check the time budget
+        shell: bash
+        env:
+          BUDGET: 90
+        run: |
+          took=$(( $(date +%s) - JOB_START ))
+          echo "Took ${took}s of a ${BUDGET}s budget."
+          (( took <= BUDGET )) || { echo "::error::Over the time budget: ${took}s > ${BUDGET}s. Find what got slower."; exit 1; }
 
       - name: Upload the files this shard ran
         if: ${{ !cancelled() && env.WEB_ONLY != 'true' }}
@@ -589,12 +603,3 @@ jobs:
         with:
           path: ${{ env.BUN_INSTALL_CACHE_DIR }}
           key: bun-cache-${{ runner.os }}-${{ hashFiles('bun.lock') }}
-
-      - name: Check the time budget
-        shell: bash
-        env:
-          BUDGET: 150
-        run: |
-          took=$(( $(date +%s) - JOB_START ))
-          echo "Took ${took}s of a ${BUDGET}s budget."
-          (( took <= BUDGET )) || { echo "::error::Over the time budget: ${took}s > ${BUDGET}s. Find what got slower."; exit 1; }

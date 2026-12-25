@@ -1,4 +1,11 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
 import path from "node:path";
 import { z } from "zod";
 import { setupTestConfigDir } from "../../test-config-dir";
@@ -12,6 +19,9 @@ import {
 setupTestConfigDir("nakama-code-terminals-test-");
 
 useCodeModeTestEnv();
+
+// Longer than one waitFor below, so a slow shell is named in the failure.
+setDefaultTimeout(30_000);
 
 /** What one test viewer of a terminal has received. */
 type ViewerState = {
@@ -104,10 +114,14 @@ describe("code terminals", () => {
     return { ...scenario, connect, createTerminal, folder, server, sessionId };
   }
 
-  async function waitFor(check: () => boolean, label: string) {
-    const deadline = Date.now() + 5000;
+  // The first PowerShell on a cold Windows runner takes more than 5 s to start.
+  async function waitFor(
+    check: () => boolean | Promise<boolean>,
+    label: string
+  ) {
+    const deadline = Date.now() + 15_000;
 
-    while (!check()) {
+    while (!(await check())) {
       if (Date.now() > deadline) {
         throw new Error(`Timed out waiting for ${label}`);
       }
@@ -220,16 +234,15 @@ describe("code terminals", () => {
       // No viewer connects: the command still starts and ends.
       const ended = await createTerminal("exit 0");
 
-      let exitCode: number | null = null;
+      const exitCode = async () =>
+        (await list()).find((terminal) => terminal.id === ended.id)?.exitCode ??
+        null;
 
-      for (let tries = 0; tries < 100 && exitCode === null; tries++) {
-        await Bun.sleep(20);
-        exitCode =
-          (await list()).find((terminal) => terminal.id === ended.id)
-            ?.exitCode ?? null;
-      }
-
-      expect(exitCode).toBe(0);
+      await waitFor(
+        async () => (await exitCode()) !== null,
+        "the command to end"
+      );
+      expect(await exitCode()).toBe(0);
 
       for (let index = 0; index < 8; index += 1) {
         await createTerminal();
@@ -265,13 +278,10 @@ describe("code terminals", () => {
           await (await call(`/v1/code/sessions/${otherId}/terminals`)).json()
         ).terminals;
 
-      for (let tries = 0; tries < 100; tries++) {
-        if ((await otherList())[0]?.exitCode !== null) {
-          break;
-        }
-
-        await Bun.sleep(20);
-      }
+      await waitFor(
+        async () => (await otherList())[0]?.exitCode !== null,
+        "the command to end"
+      );
 
       for (let index = 0; index < 7; index += 1) {
         await createTerminal();

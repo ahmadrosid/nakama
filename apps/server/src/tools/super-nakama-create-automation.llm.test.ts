@@ -193,7 +193,10 @@ test(
         expect(created.enabled).toBe(true);
         expect(created.nextRunAt).not.toBeNull();
 
-        const listed = await automationService.listForOrg(ORG_ID);
+        const listed = await automationService.listForOrg(ORG_ID, {
+          orgRole: "admin",
+        });
+
         expect(listed.automations).toHaveLength(1);
         expect(listed.automations[0]?.id).toBe(created.id);
         expect(listed.automations[0]?.profileId).toBe(SUPER_NAKAMA_PROFILE_ID);

@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 import { withTempHome } from "@nakama/core/channel-test-helpers";
 import {
@@ -7,6 +7,9 @@ import {
   saveTeamsInboundPort,
 } from "@nakama/core/teams-config";
 import { createTeamsWorkerHeartbeat } from "@nakama/core/teams-worker";
+
+// Each test starts a real worker, which loads the whole Teams SDK.
+setDefaultTimeout(30_000);
 
 const OWNER = { orgId: "org_test", profileId: "agent_teams" };
 

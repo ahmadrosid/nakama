@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { client } from "@/lib/client";
 
 const SERVICE_WORKER_URL = "/sw.js";
@@ -9,7 +16,7 @@ const UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 /** How long Reload waits for the new worker to take over before it reloads anyway. */
 const RELOAD_FALLBACK_MS = 3000;
 
-interface ServiceWorkerUpdate {
+export interface ServiceWorkerUpdate {
   applyUpdate: () => void;
   updateReady: boolean;
   /** Version the server now runs, read once a newer build is waiting. */
@@ -198,4 +205,18 @@ export function useServiceWorkerUpdate(): ServiceWorkerUpdate {
   }, [waiting]);
 
   return { applyUpdate, updateReady: waiting !== null, version };
+}
+
+const NO_UPDATE: ServiceWorkerUpdate = {
+  applyUpdate: () => undefined,
+  updateReady: false,
+  version: null,
+};
+
+/** One registration for the app: the root provides it, the rail and the prompt read it. */
+export const ServiceWorkerUpdateContext =
+  createContext<ServiceWorkerUpdate>(NO_UPDATE);
+
+export function useServiceWorkerUpdateState(): ServiceWorkerUpdate {
+  return useContext(ServiceWorkerUpdateContext);
 }

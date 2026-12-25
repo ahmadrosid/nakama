@@ -29,6 +29,13 @@ import type {
 } from "@nakama/core/contract";
 import { ChannelsClient } from "./client-channels";
 
+interface FactorProof {
+  backupCode?: string;
+  mfaCode?: string;
+  passkey?: PasskeyCredentialResponse;
+  passkeyChallenge?: string;
+}
+
 /** Sign-in, MFA, passkeys, the signed-in user, and browser sessions. */
 export class AuthClient extends ChannelsClient {
   async setupUser(request: SetupAuthRequest): Promise<AuthUserResponse> {
@@ -93,8 +100,10 @@ export class AuthClient extends ChannelsClient {
     });
   }
 
-  async startTotp(): Promise<MfaTotpStartResponse> {
+  /** An account that already has a passkey must prove a factor. */
+  async startTotp(factor: FactorProof = {}): Promise<MfaTotpStartResponse> {
     return this.request<MfaTotpStartResponse>("/v1/auth/mfa/totp/start", {
+      body: JSON.stringify(factor),
       method: "POST",
     });
   }
@@ -110,10 +119,13 @@ export class AuthClient extends ChannelsClient {
     });
   }
 
-  async startPasskey(): Promise<PasskeyRegistrationOptionsResponse> {
+  /** An account that already has a factor must prove one of them. */
+  async startPasskey(
+    factor: FactorProof = {}
+  ): Promise<PasskeyRegistrationOptionsResponse> {
     return this.request<PasskeyRegistrationOptionsResponse>(
       "/v1/auth/mfa/passkey/start",
-      { method: "POST" }
+      { body: JSON.stringify(factor), method: "POST" }
     );
   }
 
@@ -174,8 +186,11 @@ export class AuthClient extends ChannelsClient {
       }
     );
 
-    // A pending invite grants no access yet; keep any org this tab already uses
-    if (!response.pending && scopeRevision === this.orgScopeRevision) {
+    // No session yet (pending, or sign-in required): keep any org this tab already uses
+    if (
+      !(response.pending || response.signInRequired) &&
+      scopeRevision === this.orgScopeRevision
+    ) {
       this.setOrgId(response.orgId);
     }
 

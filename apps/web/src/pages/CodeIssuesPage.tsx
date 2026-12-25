@@ -291,7 +291,7 @@ function IssuesToolbar({
     <div className="flex min-w-0 items-center gap-2">
       <Button disabled={!ready} onClick={onNew} type="button" variant="outline">
         <PlusSignIcon aria-hidden />
-        <span className="max-sm:sr-only md:max-lg:sr-only">New issue</span>
+        <span className="max-sm:sr-only lg:max-xl:sr-only">New issue</span>
       </Button>
       <IssueFilters
         active={countFilters(filters)}
@@ -440,13 +440,19 @@ function useIssueList(params: ListCodeIssuesParams) {
 
 function useCheckAgain(query: ReturnType<typeof useIssueList>, path: string) {
   const queryClient = useQueryClient();
+  const { dataUpdatedAt } = query;
   const status = query.data?.status ?? "ready";
 
   async function check() {
     const result = await query.refetch();
     const unchanged = UNCHANGED_STATUS_TEXT[status];
 
-    if (unchanged && result.data?.status === status && !result.isError) {
+    if (
+      unchanged &&
+      result.dataUpdatedAt !== dataUpdatedAt &&
+      result.data?.status === status &&
+      !result.isError
+    ) {
       toast(unchanged);
     }
 

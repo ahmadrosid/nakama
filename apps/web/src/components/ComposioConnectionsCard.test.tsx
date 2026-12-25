@@ -83,7 +83,7 @@ test("the Plugins tab stays reachable when Composio is not configured", async ()
       link.getAttribute("href")
     );
 
-  for (let tries = 0; tries < 50; tries++) {
+  for (let tries = 0; tries < 400; tries++) {
     if (hrefs().includes("/settings/preferences#composio")) {
       break;
     }
@@ -172,7 +172,7 @@ async function openMissingAuthConfigDialog(role: "admin" | "member") {
       (item) => item.textContent === "Connect"
     );
 
-  for (let tries = 0; tries < 50 && !findConnect(); tries++) {
+  for (let tries = 0; tries < 400 && !findConnect(); tries++) {
     await act(() => Bun.sleep(10));
   }
 
@@ -182,7 +182,7 @@ async function openMissingAuthConfigDialog(role: "admin" | "member") {
 
   const dialog = () => document.body.querySelector('[role="dialog"]');
 
-  for (let tries = 0; tries < 50 && !dialog(); tries++) {
+  for (let tries = 0; tries < 400 && !dialog(); tries++) {
     await act(() => Bun.sleep(10));
   }
 

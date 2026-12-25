@@ -14,7 +14,7 @@ export function AcceptInvitePage() {
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [pending, setPending] = useState(false);
-  const { refreshSession } = useAuth();
+  const { isAuthenticated, refreshSession } = useAuth();
   const { resolvedTheme } = useTheme();
   const navigate = useNavigate();
 
@@ -33,6 +33,18 @@ export function AcceptInvitePage() {
       // No session yet: the org admin has to approve first
       if (accepted.pending) {
         setPending(true);
+
+        return;
+      }
+
+      // The membership exists, but this user's MFA is checked at login
+      if (accepted.signInRequired) {
+        // A signed-in tab skips the login form, so list the new org now
+        if (isAuthenticated) {
+          await refreshSession().catch(() => undefined);
+        }
+
+        navigate("/login", { replace: true });
 
         return;
       }

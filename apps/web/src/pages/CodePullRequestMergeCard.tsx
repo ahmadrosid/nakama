@@ -13,7 +13,7 @@ import {
 import { cn } from "@nakama/ui/utils";
 import { useMutation } from "@tanstack/react-query";
 import { ArrowDown01Icon, CircleIcon, Tick02Icon } from "hugeicons-react";
-import { type ReactNode, useId, useState } from "react";
+import { useId, useState } from "react";
 import { formatError } from "@/lib/client";
 import type { Act, OpenAction } from "@/pages/CodePullRequestActions";
 import {
@@ -205,11 +205,9 @@ function StateIcon({ state }: { state: State }) {
 
 export function MergeCard({
   act,
-  onOpen,
   pullRequest,
 }: {
   act: Act;
-  onOpen: (action: OpenAction) => void;
   pullRequest: CodePullRequestDetail;
 }) {
   const { ready = false, state, text } = verdict(pullRequest);
@@ -217,9 +215,6 @@ export function MergeCard({
   return pullRequest.state === "open" ? (
     <MergeAccordion
       act={act}
-      footer={
-        <Footer onOpen={onOpen} pullRequest={pullRequest} ready={ready} />
-      }
       key={ready ? "ready" : "attention"}
       pullRequest={pullRequest}
       ready={ready}
@@ -231,14 +226,12 @@ export function MergeCard({
 
 function MergeAccordion({
   act,
-  footer,
   pullRequest,
   ready,
   state,
   text,
 }: {
   act: Act;
-  footer: ReactNode;
   pullRequest: CodePullRequestDetail;
   ready: boolean;
   state: State;
@@ -318,49 +311,43 @@ function MergeAccordion({
           {formatError(rerun.error)}
         </p>
       ) : null}
-      {footer}
     </section>
   );
 }
 
-function Footer({
+/** The merge button, or Ready for review on a draft. It sits beside the title. */
+export function MergeAction({
   onOpen,
   pullRequest,
-  ready,
 }: {
   onOpen: (action: OpenAction) => void;
   pullRequest: CodePullRequestDetail;
-  ready: boolean;
 }) {
   const { can, headSha, isDraft, mergeMethods, mergeStatus } = pullRequest;
   const [method, setMethod] = useState(() => readMergeMethod(pullRequest));
   const allowed = mergeStatus === "clean" || mergeStatus === "unstable";
 
+  if (pullRequest.state !== "open") {
+    return null;
+  }
+
   if (isDraft && can.draft) {
     return (
-      <div className="p-4">
-        <Button
-          className="w-full"
-          onClick={() => onOpen({ kind: "ready" })}
-          type="button"
-        >
-          Ready for review
-        </Button>
-      </div>
+      <Button onClick={() => onOpen({ kind: "ready" })} type="button">
+        Ready for review
+      </Button>
     );
   }
 
   return can.merge ? (
-    <div className="p-4">
-      <MergeButton
-        disabled={isDraft || !allowed}
-        method={mergeMethods.includes(method) ? method : mergeMethods[0]}
-        methods={mergeMethods}
-        onMerge={(picked) => onOpen({ headSha, kind: "merge", method: picked })}
-        onPick={setMethod}
-        variant={allowed && !ready ? "outline" : "default"}
-      />
-    </div>
+    <MergeButton
+      disabled={isDraft || !allowed}
+      method={mergeMethods.includes(method) ? method : mergeMethods[0]}
+      methods={mergeMethods}
+      onMerge={(picked) => onOpen({ headSha, kind: "merge", method: picked })}
+      onPick={setMethod}
+      variant={allowed && !verdict(pullRequest).ready ? "outline" : "default"}
+    />
   ) : null;
 }
 
@@ -384,10 +371,10 @@ function MergeButton({
   }
 
   return (
-    <div className="flex">
+    <div className="flex shrink-0">
       <Button
         className={cn(
-          "flex-1 bg-clip-border",
+          "bg-clip-border",
           methods.length > 1 &&
             "rounded-r-none active:not-aria-[haspopup]:scale-100",
           methods.length > 1 && variant === "default" && "border-r-0"

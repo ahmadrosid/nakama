@@ -70,6 +70,8 @@ export interface TurnRunnerDeps {
     sessionId: string,
     orgId: string
   ): Promise<StoredSessionRecord | null>;
+  /** Runs when a turn is over: done, failed, timed out or stopped. */
+  onTurnEnd?(sessionId: string): void;
   /** Runs once the turn holds the lock, before the chat is fetched. */
   prepare(record: StoredSessionRecord, orgId: string): Promise<void>;
   preparePlanTurn?(
@@ -488,6 +490,9 @@ export class TurnRunner {
       for (const handle of deadlines) {
         clearTimeout(handle);
       }
+
+      // Before the lock is free, so it cannot end what the next turn starts.
+      this.deps.onTurnEnd?.(sessionId);
     }
 
     if (input.planMode && planWritten && end.kind === "done") {

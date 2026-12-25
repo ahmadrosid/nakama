@@ -27,6 +27,7 @@ type DisableMethod = "totp" | "backup";
 type MfaDialog =
   | { kind: "disable-confirm" }
   | { kind: "disable-verify"; method: DisableMethod; code: string }
+  | { kind: "add-passkey"; code: string }
   | { kind: "disable-passkey"; backupCode: string }
   | { kind: "backup-codes"; method: BackupCodeMethod; input: string };
 
@@ -38,6 +39,16 @@ type SetMfaDialog = (
 type TotpSetup = { uri: string; code: string };
 
 type MfaUser = ReturnType<typeof useAuth>["user"];
+
+/** Asks the browser for this account's passkey. */
+async function provePasskey() {
+  const result = await client.getPasskeyLoginOptions();
+
+  return {
+    passkey: await getPasskey(result.options),
+    passkeyChallenge: result.challenge,
+  };
+}
 
 function MfaSettingsContent({
   actions,
@@ -112,7 +123,15 @@ function MfaSettingsContent({
                 Disable passkey
               </Button>
             ) : (
-              <Button disabled={busy} onClick={startPasskey} type="button">
+              <Button
+                disabled={busy}
+                onClick={() =>
+                  user?.mfaEnabled
+                    ? openDialog({ code: "", kind: "add-passkey" })
+                    : startPasskey()
+                }
+                type="button"
+              >
                 Add passkey
               </Button>
             )}
@@ -524,6 +543,7 @@ function MfaActionDialogs({
     generateBackupCodes: () => Promise<void>;
     setDialog: SetMfaDialog;
     setError: (value: string | null) => void;
+    startPasskey: () => Promise<void>;
   };
   state: {
     busy: boolean;
@@ -540,11 +560,14 @@ function MfaActionDialogs({
     generateBackupCodes,
     setDialog,
     setError,
+    startPasskey,
   } = actions;
 
   const { busy, dialog, error, user } = state;
   const disablePasskey = dialog?.kind === "disable-passkey" ? dialog : null;
   const disablePasskeyBackupCode = disablePasskey?.backupCode ?? "";
+  const addPasskey = dialog?.kind === "add-passkey" ? dialog : null;
+  const addPasskeyCode = addPasskey?.code ?? "";
 
   const closeUnlessBusy = (open: boolean) => {
     if (!(open || busy)) {
@@ -563,6 +586,50 @@ function MfaActionDialogs({
         setDialog={setDialog}
         setError={setError}
       />
+      <Dialog onOpenChange={closeUnlessBusy} open={addPasskey !== null}>
+        <DialogContent showCloseButton={!busy}>
+          <DialogHeader>
+            <DialogTitle>Add passkey</DialogTitle>
+          </DialogHeader>
+          {error ? (
+            <p className="text-destructive text-sm" role="alert">
+              {error}
+            </p>
+          ) : null}
+          <label
+            className="block font-medium text-sm"
+            htmlFor="add-passkey-code"
+          >
+            Authenticator code
+          </label>
+          <MfaCodeInput
+            id="add-passkey-code"
+            onChange={(code) =>
+              setDialog((current) =>
+                current?.kind === "add-passkey" ? { ...current, code } : current
+              )
+            }
+            value={addPasskeyCode}
+          />
+          <DialogFooter>
+            <Button
+              disabled={busy}
+              onClick={closeDialog}
+              type="button"
+              variant="outline"
+            >
+              Cancel
+            </Button>
+            <Button
+              disabled={busy || addPasskeyCode.trim().length < 6}
+              onClick={() => void startPasskey()}
+              type="button"
+            >
+              Continue
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <Dialog onOpenChange={closeUnlessBusy} open={disablePasskey !== null}>
         <DialogContent showCloseButton={!busy}>
           <DialogHeader>
@@ -699,11 +766,7 @@ export function MfaSettingsCard() {
           return;
         }
 
-        const result = await client.getPasskeyLoginOptions();
-        input = {
-          passkey: await getPasskey(result.options),
-          passkeyChallenge: result.challenge,
-        };
+        input = await provePasskey();
       } else {
         input = { mfaCode: dialog.input.trim() };
       }
@@ -725,7 +788,10 @@ export function MfaSettingsCard() {
     setError(null);
 
     try {
-      const result = await client.startPasskey();
+      const result = await client.startPasskey(
+        dialog?.kind === "add-passkey" ? { mfaCode: dialog.code.trim() } : {}
+      );
+
       const credential = await createPasskey(result.options);
 
       const verification = await client.verifyPasskey(
@@ -737,6 +803,9 @@ export function MfaSettingsCard() {
         setBackupCodes(verification.backupCodes);
       }
 
+      // The server drops a pending authenticator when a passkey is added.
+      setTotpSetup(null);
+      setDialog(null);
       await refreshSession();
       toast(
         verification.backupCodes.length > 0
@@ -802,7 +871,10 @@ export function MfaSettingsCard() {
     setError(null);
 
     try {
-      const result = await client.startTotp();
+      const result = await client.startTotp(
+        user?.passkeyEnabled ? await provePasskey() : {}
+      );
+
       setTotpSetup({ code: "", uri: result.uri });
       setBackupCodes([]);
     } catch (err) {
@@ -891,6 +963,7 @@ export function MfaSettingsCard() {
           generateBackupCodes,
           setDialog,
           setError,
+          startPasskey,
         }}
         state={{ busy, dialog, error, user }}
       />

@@ -19,7 +19,14 @@ import type {
   PropsWithChildren,
   RefObject,
 } from "react";
-import { useCallback, useContext, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useContext,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   type AttachmentsContext,
   LocalAttachmentsContext,
@@ -72,6 +79,8 @@ export { usePromptInputController } from "@/components/ai-elements/prompt-input-
 
 export type PromptInputProviderProps = PropsWithChildren<{
   initialInput?: string;
+  /** A new value starts over from `initialInput` and keeps the children mounted. */
+  resetKey?: string;
 }>;
 
 /**
@@ -80,49 +89,91 @@ export type PromptInputProviderProps = PropsWithChildren<{
  */
 export const PromptInputProvider = ({
   initialInput: initialTextInput = "",
+  resetKey,
   children,
 }: PromptInputProviderProps) => {
   // ----- textInput state
   const [textInput, setTextInput] = useState(initialTextInput);
-  const clearInput = useCallback(() => setTextInput(""), []);
 
   // ----- attachments state (global when wrapped)
   const [attachmentFiles, setAttachmentFiles] = useState<
     (FileUIPart & { id: string })[]
   >([]);
 
+  const [appliedResetKey, setAppliedResetKey] = useState(resetKey);
+
+  if (appliedResetKey !== resetKey) {
+    setAppliedResetKey(resetKey);
+    setTextInput(initialTextInput);
+    setAttachmentFiles([]);
+  }
+
+  // A dictation, file read or submit can end after the reset. Its setters
+  // belong to the old key, so they must not write to the new input.
+  const resetKeyRef = useRef(resetKey);
+
+  useLayoutEffect(() => {
+    resetKeyRef.current = resetKey;
+  }, [resetKey]);
+
+  const setInput = useCallback(
+    (value: string) => {
+      if (resetKeyRef.current === resetKey) {
+        setTextInput(value);
+      }
+    },
+    [resetKey]
+  );
+
+  const clearInput = useCallback(() => setInput(""), [setInput]);
+
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const openRef = useRef<() => void>(() => {});
 
-  const add = useCallback((files: File[] | FileList) => {
-    const incoming = [...files];
+  const updateFiles = useCallback(
+    (
+      update: (
+        current: (FileUIPart & { id: string })[]
+      ) => (FileUIPart & { id: string })[]
+    ) => {
+      if (resetKeyRef.current === resetKey) {
+        setAttachmentFiles(update);
+      }
+    },
+    [resetKey]
+  );
 
-    if (incoming.length === 0) {
-      return;
-    }
+  const add = useCallback(
+    (files: File[] | FileList) => {
+      const incoming = [...files];
 
-    void (async () => {
-      const nextAttachments = await Promise.all(
-        incoming.map(async (file) => ({
-          filename: file.name,
-          id: createClientId(),
-          mediaType: file.type,
-          type: "file" as const,
-          url: await readFileAsDataUrl(file),
-        }))
-      );
+      if (incoming.length === 0) {
+        return;
+      }
 
-      setAttachmentFiles((prev) => [...prev, ...nextAttachments]);
-    })();
-  }, []);
+      void (async () => {
+        const nextAttachments = await Promise.all(
+          incoming.map(async (file) => ({
+            filename: file.name,
+            id: createClientId(),
+            mediaType: file.type,
+            type: "file" as const,
+            url: await readFileAsDataUrl(file),
+          }))
+        );
 
-  const remove = useCallback((id: string) => {
-    setAttachmentFiles((prev) => prev.filter((f) => f.id !== id));
-  }, []);
+        updateFiles((prev) => [...prev, ...nextAttachments]);
+      })();
+    },
+    [updateFiles]
+  );
 
-  const clear = useCallback(() => {
-    setAttachmentFiles([]);
-  }, []);
+  const remove = useCallback(
+    (id: string) => updateFiles((prev) => prev.filter((f) => f.id !== id)),
+    [updateFiles]
+  );
+
+  const clear = useCallback(() => updateFiles(() => []), [updateFiles]);
 
   const openFileDialog = useCallback(() => {
     openRef.current?.();
@@ -154,11 +205,11 @@ export const PromptInputProvider = ({
       attachments,
       textInput: {
         clear: clearInput,
-        setInput: setTextInput,
+        setInput,
         value: textInput,
       },
     }),
-    [textInput, clearInput, attachments, __registerFileInput]
+    [textInput, setInput, clearInput, attachments, __registerFileInput]
   );
 
   return (

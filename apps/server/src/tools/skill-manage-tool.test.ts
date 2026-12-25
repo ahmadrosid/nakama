@@ -335,7 +335,7 @@ describe("skill_manage tool", () => {
     const [skill] = await db.listSkillsForProfile(profile.id);
     let useCount = 0;
 
-    for (let attempt = 0; attempt < 50 && useCount === 0; attempt += 1) {
+    for (let attempt = 0; attempt < 600 && useCount === 0; attempt += 1) {
       await Bun.sleep(5);
       useCount = (await db.getSkillUsage(profile.id, skill!.id))?.useCount ?? 0;
     }

@@ -58,19 +58,16 @@ describe("createChatLock", () => {
 
     lock.seedForTests("chat:wedge", wedge);
 
-    const started: number[] = [];
+    let runs = 0;
+    // The clock starts before the wait does, or a slow machine measures less.
+    const began = performance.now();
 
-    const running = lock.withLock("chat:wedge", async () => {
-      started.push(Date.now());
-      await Bun.sleep(10);
+    await lock.withLock("chat:wedge", async () => {
+      runs += 1;
     });
 
-    const began = Date.now();
-    await running;
-    const waited = Date.now() - began;
-
-    expect(started).toHaveLength(1);
-    expect(waited).toBeGreaterThanOrEqual(20);
+    expect(runs).toBe(1);
+    expect(performance.now() - began).toBeGreaterThanOrEqual(20);
     releaseWedge();
   });
 });
