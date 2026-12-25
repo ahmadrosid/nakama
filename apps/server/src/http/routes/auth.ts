@@ -1030,10 +1030,6 @@ export function registerAuthRoutes(app: HonoApp, options: ServerOptions): void {
       return errorResponse("MFA is not enabled.", 400);
     }
 
-    if (!(await mayAddFactor(c.req.raw, user))) {
-      return errorResponse("Reauthentication required.", 401);
-    }
-
     const passkeys = await databaseAdapter.listPasskeys(user.id);
     const { rpID } = resolveWebAuthnContext(c.req.raw);
 
@@ -1055,6 +1051,13 @@ export function registerAuthRoutes(app: HonoApp, options: ServerOptions): void {
       userID: new TextEncoder().encode(user.id),
       userName: user.email,
     });
+
+    // Read again: a factor turned on while the options were built must be proved.
+    const current = await databaseAdapter.getUserById(user.id);
+
+    if (!(current && (await mayAddFactor(c.req.raw, current)))) {
+      return errorResponse("Reauthentication required.", 401);
+    }
 
     await databaseAdapter.createPasskeyChallenge({
       challenge: options.challenge,
