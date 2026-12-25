@@ -214,11 +214,14 @@ test("platform admin configures MFA and login requires the user's TOTP", async (
 
   expect(missingCode.status).toBe(401);
 
+  // One code for both logins: a new one is valid when the 30 s step changes.
+  const mfaCode = createTotpCode(secret);
+
   const validCode = await app.fetch(
     new Request("http://localhost:4310/v1/auth/login", {
       body: JSON.stringify({
         email: "admin@example.com",
-        mfaCode: createTotpCode(secret),
+        mfaCode,
         password: "password123",
       }),
       headers: { "Content-Type": "application/json" },
@@ -232,7 +235,7 @@ test("platform admin configures MFA and login requires the user's TOTP", async (
     new Request("http://localhost:4310/v1/auth/login", {
       body: JSON.stringify({
         email: "admin@example.com",
-        mfaCode: createTotpCode(secret),
+        mfaCode,
         password: "password123",
       }),
       headers: { "Content-Type": "application/json" },

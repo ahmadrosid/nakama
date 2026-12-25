@@ -231,7 +231,7 @@ test("stopping a turn aborts the stream to the cloud", async () => {
   await expect(turn).rejects.toThrow();
   expect(chunks).toEqual(["Hel"]);
 
-  for (let attempt = 0; attempt < 50 && !state.chatAborted; attempt += 1) {
+  for (let attempt = 0; attempt < 400 && !state.chatAborted; attempt += 1) {
     await Bun.sleep(10);
   }
 

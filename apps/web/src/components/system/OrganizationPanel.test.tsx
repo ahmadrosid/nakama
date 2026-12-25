@@ -1008,6 +1008,15 @@ async function addPersonOnTeamDetail(isCurrent: boolean) {
     await settle();
   });
 
+  // The dialog opens before its list of people is there.
+  for (
+    let tries = 0;
+    tries < 100 && !document.querySelector('input[name="team-person"]');
+    tries += 1
+  ) {
+    await act(settle);
+  }
+
   return { add, switchOrg };
 }
 
