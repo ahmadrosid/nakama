@@ -17,6 +17,7 @@ import type {
   PermissionRequest,
   SessionMessagesResponse,
   SessionPlanReview,
+  SkillSummary,
   ThinkingEffort,
 } from "@nakama/core/contract";
 import { isThinkingEffort } from "@nakama/core/thinking-effort";
@@ -43,6 +44,7 @@ import { useRunningTurnsStore } from "@/context/running-turns-store";
 import { useActiveChatProfile } from "@/context/use-active-chat-profile";
 import { useAppContext } from "@/context/use-app-context";
 import { useAuth } from "@/context/use-auth";
+import { useAcpCommands } from "@/hooks/use-acp-settings";
 import {
   buildThinkingSettingsPayload,
   useCodingAgentProvidersQuery,
@@ -286,6 +288,24 @@ function refreshProfilesAfterCreate(queryClient: QueryClient, tool: string) {
   if (tool === "create_profile") {
     void invalidateQueries(queryClient, queryKeys.profiles.all);
   }
+}
+
+const NO_SKILLS: SkillSummary[] = [];
+
+/** A coding agent runs its own slash commands, not the profile's skills. */
+function useSlashSources(
+  codingAgent: CodingAgentId | null,
+  session: { id: string } | null,
+  profile: { skills: SkillSummary[] } | null | undefined
+) {
+  const agentCommands = useAcpCommands(
+    codingAgent ? (session?.id ?? null) : null
+  );
+
+  return {
+    agentCommands,
+    availableSkills: codingAgent ? NO_SKILLS : (profile?.skills ?? NO_SKILLS),
+  };
 }
 
 /** A Code chat never runs on the profile's agent, only on its own. */
@@ -760,7 +780,11 @@ export function useChatPage() {
     [navigate]
   );
 
-  const availableSkills = activeProfileQuery.data?.skills ?? [];
+  const { agentCommands, availableSkills } = useSlashSources(
+    sessionCodingAgent,
+    session,
+    activeProfileQuery.data
+  );
 
   const readOnlySession = isReadOnlySessionChannel(sessionChannel);
 
@@ -2965,6 +2989,7 @@ export function useChatPage() {
     ...permissionActions,
     activeModelSupportsVision,
     activeProfile,
+    agentCommands,
     agentPlan,
     agentPlanWrites,
     approveAgentPlan,

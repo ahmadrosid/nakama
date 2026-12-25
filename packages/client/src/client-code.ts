@@ -1,4 +1,5 @@
 import type {
+  AcpSessionCommandsResponse,
   CodeEmojisResponse,
   CodeIssueAction,
   CodeIssueDetailResponse,
@@ -301,7 +302,9 @@ export class CodeClient extends NakamaClientCore {
     thinkingEffort?: ThinkingEffort,
     planMode?: boolean,
     /** Not with `codingAgent`. */
-    permissionMode?: CodePermissionMode
+    permissionMode?: CodePermissionMode,
+    /** Works in a new Git worktree of the project. */
+    worktree?: boolean
   ): Promise<CreateCodeSessionResponse> {
     return this.request<CreateCodeSessionResponse>("/v1/code/sessions", {
       body: JSON.stringify({
@@ -311,9 +314,27 @@ export class CodeClient extends NakamaClientCore {
         planMode,
         projectPath,
         thinkingEffort,
+        worktree,
       }),
       method: "POST",
     });
+  }
+
+  /** The slash commands of a coding agent before a chat starts. Starts the agent once. */
+  async readCodeAgentCommands(
+    agent: CodingAgentId,
+    /** Null for a session from scratch, which has no folder yet. */
+    projectPath: string | null
+  ): Promise<AcpSessionCommandsResponse> {
+    const params = new URLSearchParams({ agent });
+
+    if (projectPath) {
+      params.set("projectPath", projectPath);
+    }
+
+    return this.request<AcpSessionCommandsResponse>(
+      `/v1/code/agent-commands?${params}`
+    );
   }
 
   async listCodeSessions(

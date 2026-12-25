@@ -14,6 +14,9 @@
  *   - "cwd"   reports the folder the session was created in
  *   - anything else echoes the prompt back
  *
+ * It lists one slash command, "review", just after a session starts, as
+ * Claude Code does. With --no-commands it lists none.
+ *
  * With --hang-model-switch, a model change never answers.
  */
 import { Readable, Writable } from "node:stream";
@@ -87,6 +90,17 @@ class FakeAgent {
       "";
     const sessionId = `session-${this.sessionIds.length + 1}`;
     this.sessionIds.push(sessionId);
+
+    if (!process.argv.includes("--no-commands")) {
+      setTimeout(() => {
+        void this.send(sessionId, {
+          availableCommands: [
+            { description: "Review the changes", name: "review" },
+          ],
+          sessionUpdate: "available_commands_update",
+        });
+      }, 0);
+    }
 
     return { configOptions: this.configOptions, sessionId };
   }

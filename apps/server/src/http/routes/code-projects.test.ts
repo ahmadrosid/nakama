@@ -196,6 +196,7 @@ describe("code projects route", () => {
     const project = {
       absolutePath: folder,
       branch: "main",
+      isGit: true,
       name: "padalang",
       path: "~/work/padalang",
     };
@@ -233,6 +234,7 @@ describe("code projects route", () => {
         {
           absolutePath: folder,
           branch: null,
+          isGit: false,
           name: "padalang",
           path: "~/work/padalang",
         },
@@ -339,6 +341,7 @@ describe("scratch project route", () => {
     const project = {
       absolutePath: path.join(homeDir, "code", name),
       branch: null,
+      isGit: false,
       name,
       path: `~/code/${name}`,
     };

@@ -1,7 +1,8 @@
-import { lstat } from "node:fs/promises";
+import { lstat, stat } from "node:fs/promises";
 import path from "node:path";
 import { z } from "@hono/zod-openapi";
 import {
+  type AcpSessionCommandsResponse,
   CODE_PERMISSION_MODES,
   CODING_AGENT_IDS,
   type CodeSessionChangedFile,
@@ -19,6 +20,7 @@ import {
   readArtifactFile,
 } from "@nakama/core";
 import { THINKING_EFFORTS } from "@nakama/core/thinking-effort";
+import { WORKTREE_GONE } from "../../services/agent-service";
 import { git, repoHasHead } from "../../services/code-git";
 import { OrgUsageQuotaService } from "../../services/org-usage-quota-service";
 import { isDesktopCodeMode } from "../../tools/bash";
@@ -32,6 +34,7 @@ import {
 import { errorResponse, json, readJson } from "../shared";
 import type { HonoApp } from "../types";
 import { findSavedCodeProject } from "./code-projects";
+import { createWorktree } from "./code-worktrees";
 import { readCodingAgentPlan } from "./coding-agent-plans";
 import { readPullRequestStates } from "./github-pull-request-states";
 
@@ -52,6 +55,8 @@ const createCodeSessionSchema = z
     planMode: z.boolean().optional(),
     projectPath: z.string().min(1),
     thinkingEffort: z.enum(THINKING_EFFORTS).optional(),
+    /** Works in a new Git worktree of the project, on a new branch. */
+    worktree: z.boolean().optional(),
   })
   .refine((body) => !(body.codingAgent && body.model), {
     message: "Pick a model or a coding agent, not both.",
@@ -96,11 +101,18 @@ export function registerCodeSessionRoutes(
       throw new NakamaApiError("Session not found", 404);
     }
 
-    if (!(await findSavedCodeProject(session.root))) {
+    if (!(await findSavedCodeProject(session.project))) {
       throw new NakamaApiError(
         "This project is gone or no longer in Code mode.",
         409
       );
+    }
+
+    if (
+      session.root !== session.project &&
+      !(await stat(session.root).catch(() => null))?.isDirectory()
+    ) {
+      throw new NakamaApiError(WORKTREE_GONE, 409);
     }
 
     return { auth, orgId, ...session };
@@ -155,21 +167,33 @@ export function registerCodeSessionRoutes(
       return errorResponse("Add this folder to Code mode first.", 400);
     }
 
-    const sessionId = await agent.createSession(
-      orgId,
-      "code",
-      undefined,
-      auth.user.id,
-      {
-        codingAgent: body.codingAgent,
-        codingWorkspaceRoot: project.path,
-        isPlatformAdmin: auth.isPlatformAdmin,
-        model: body.model,
-        orgRole: auth.orgRole,
-        permissionMode: body.permissionMode,
-        thinkingEffort: body.thinkingEffort,
-      }
-    );
+    const worktree = body.worktree
+      ? await createWorktree(project.path, c.req.raw.signal)
+      : null;
+
+    let sessionId: string;
+
+    try {
+      sessionId = await agent.createSession(
+        orgId,
+        "code",
+        undefined,
+        auth.user.id,
+        {
+          codingAgent: body.codingAgent,
+          codingProjectRoot: worktree ? project.path : undefined,
+          codingWorkspaceRoot: worktree?.root ?? project.path,
+          isPlatformAdmin: auth.isPlatformAdmin,
+          model: body.model,
+          orgRole: auth.orgRole,
+          permissionMode: body.permissionMode,
+          thinkingEffort: body.thinkingEffort,
+        }
+      );
+    } catch (error) {
+      await worktree?.discard();
+      throw error;
+    }
 
     if (body.planMode) {
       await agent.enterSessionPlanMode(sessionId, orgId);
@@ -186,6 +210,43 @@ export function registerCodeSessionRoutes(
     return json<CreateCodeSessionResponse>(
       { profileId: created.profileId, sessionId },
       201
+    );
+  });
+
+  app.get("/v1/code/agent-commands", async (c) => {
+    const auth = requireOrgAdminFromContext(c);
+
+    if (!isDesktopCodeMode()) {
+      throw new NakamaApiError("Not found", 404);
+    }
+
+    if (!auth.isPlatformAdmin) {
+      return errorResponse("Only a platform admin can use coding agents.", 403);
+    }
+
+    const codingAgent = z
+      .enum(CODING_AGENT_IDS)
+      .safeParse(c.req.query("agent"));
+
+    if (!codingAgent.success) {
+      return errorResponse("Unknown coding agent.", 400);
+    }
+
+    const projectPath = c.req.query("projectPath");
+
+    const project = projectPath
+      ? await findSavedCodeProject(projectPath)
+      : null;
+
+    if (projectPath && !project) {
+      return errorResponse("Add this folder to Code mode first.", 400);
+    }
+
+    return json<AcpSessionCommandsResponse>(
+      await agent.readCodingAgentCommands(
+        codingAgent.data,
+        project?.path ?? null
+      )
     );
   });
 
@@ -222,7 +283,7 @@ export function registerCodeSessionRoutes(
         auth,
         { cursor: c.req.query("cursor"), limit: CODE_SESSION_PAGE_SIZE },
         query,
-        { codingWorkspaceRoot: project.path }
+        { codingProjectRoot: project.path }
       )
     );
   });
@@ -252,7 +313,7 @@ export function registerCodeSessionRoutes(
       auth,
       { limit: CODE_SESSION_PAGE_SIZE },
       undefined,
-      { codingWorkspaceRoot: project.path }
+      { codingProjectRoot: project.path }
     );
 
     const urls = new Set(

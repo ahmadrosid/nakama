@@ -2985,6 +2985,9 @@ function spyOnCodexAgent() {
         },
       ],
     }),
+    spyOn(client, "getSessionAcpCommands").mockResolvedValue({
+      commands: [{ description: "Review the changes", name: "review" }],
+    }),
   ];
 }
 
@@ -3010,6 +3013,7 @@ test("a code chat on a coding agent takes its models from the agent", async () =
         group.models.map((model) => model.id),
       ])
     ).toEqual([["Codex", ["gpt-5"]]]);
+    expect(chat.page.agentCommands.map(({ name }) => name)).toEqual(["review"]);
   } finally {
     await chat.restore();
 

@@ -10,7 +10,11 @@ import {
   type AuthContextValue,
 } from "@/context/auth-context-shared";
 import { client } from "@/lib/client";
-import { selectCodeProject, takeCodeTask } from "@/lib/code-mode";
+import {
+  selectCodeProject,
+  setCodeWorktree,
+  takeCodeTask,
+} from "@/lib/code-mode";
 
 // SAFETY: the model picker reads only activeOrg and user from the auth context.
 const auth = {
@@ -102,6 +106,7 @@ test("starting a session creates a code chat with the picked model, opens it and
         {
           absolutePath: "/repo/app",
           branch: "main",
+          isGit: true,
           name: "app",
           path: "~/repo/app",
         },
@@ -268,6 +273,7 @@ test("a platform admin can start a code chat on a coding agent model", async () 
         {
           absolutePath: "/repo/app",
           branch: "main",
+          isGit: true,
           name: "app",
           path: "~/repo/app",
         },
@@ -385,8 +391,20 @@ test("a platform admin can start a code chat on a coding agent model", async () 
 test("the project picker switches the project the session works in", async () => {
   const spy = spyOn(client, "listCodeProjects").mockResolvedValue({
     projects: [
-      { absolutePath: "/repo/app", branch: "main", name: "app", path: "~/app" },
-      { absolutePath: "/repo/api", branch: "main", name: "api", path: "~/api" },
+      {
+        absolutePath: "/repo/app",
+        branch: "main",
+        isGit: true,
+        name: "app",
+        path: "~/app",
+      },
+      {
+        absolutePath: "/repo/api",
+        branch: "main",
+        isGit: true,
+        name: "api",
+        path: "~/api",
+      },
     ],
   });
 
@@ -449,6 +467,7 @@ test("with no project the session starts from scratch in a new folder", async ()
   const scratchProject = {
     absolutePath: "/home/me/code/scratch-2026-12-21",
     branch: "main",
+    isGit: true,
     name: "scratch-2026-12-21",
     path: "~/code/scratch-2026-12-21",
   };
@@ -544,4 +563,124 @@ test("with no project the session starts from scratch in a new folder", async ()
     undefined
   );
   expect(takeCodeTask("s2")).toBe("Make a todo app");
+});
+
+test("Worktree stays on between projects and is off for a folder without Git", async () => {
+  const create = spyOn(client, "createCodeSession").mockResolvedValue({
+    profileId: "p1",
+    sessionId: "s3",
+  });
+
+  const list = spyOn(client, "listCodeProjects").mockResolvedValue({
+    projects: [
+      {
+        absolutePath: "/repo/app",
+        branch: "main",
+        isGit: true,
+        name: "app",
+        path: "~/app",
+      },
+      {
+        absolutePath: "/notes",
+        branch: null,
+        isGit: false,
+        name: "notes",
+        path: "~/notes",
+      },
+    ],
+  });
+
+  selectCodeProject("~/app");
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+
+  cleanups.push(async () => {
+    create.mockRestore();
+    list.mockRestore();
+    setCodeWorktree(false);
+    selectCodeProject("~/app");
+
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  await act(async () => {
+    root.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AppContext.Provider
+          value={
+            /* SAFETY: The composer reads only models from the app context. */
+            { models: null } as never
+          }
+        >
+          <AuthContext.Provider value={auth}>
+            <MemoryRouter>
+              <CodeModeNewSession />
+            </MemoryRouter>
+          </AuthContext.Provider>
+        </AppContext.Provider>
+      </QueryClientProvider>
+    );
+  });
+
+  const trigger = (label: string) =>
+    waitFor(() =>
+      container.querySelector<HTMLButtonElement>(
+        `button[aria-label="Runs on: ${label}"]`
+      )
+    );
+
+  const row = () =>
+    waitFor(() =>
+      [
+        ...document.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]'),
+      ].find((item) => item.textContent === "Worktree")
+    );
+
+  await waitFor(() =>
+    container.querySelector('button[aria-label="Project: app"]')
+  );
+
+  const local = await trigger("Local");
+  await act(async () => local.click());
+  const item = await row();
+  await act(async () => item.click());
+  await trigger("Worktree");
+
+  await act(async () => selectCodeProject("~/notes"));
+  await trigger("Local");
+  expect((await row()).getAttribute("aria-disabled")).toBe("true");
+
+  await act(async () => selectCodeProject("~/app"));
+  await trigger("Worktree");
+
+  const task = await waitFor(() =>
+    container.querySelector<HTMLTextAreaElement>('textarea[placeholder*="app"]')
+  );
+
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      Object.getPrototypeOf(task),
+      "value"
+    )?.set?.call(task, "Fix the build");
+    const view = task.ownerDocument.defaultView;
+
+    if (view) {
+      task.dispatchEvent(new view.Event("input", { bubbles: true }));
+    }
+  });
+
+  const send = await waitFor(() =>
+    container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Start session"]:not([disabled])'
+    )
+  );
+
+  await act(async () => send.click());
+  await waitFor(() => create.mock.calls[0]);
+
+  expect(create.mock.calls[0]?.[0]).toBe("/repo/app");
+  expect(create.mock.calls[0]?.[6]).toBe(true);
 });

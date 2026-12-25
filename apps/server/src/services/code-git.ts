@@ -34,12 +34,39 @@ const MAX_NESTED_REPOS = 20;
 
 const GIT_MAX_OUTPUT_BYTES = 1024 * 1024;
 
+/**
+ * The env of a git call that can reach a remote. A private repository with no
+ * saved login must fail, not wait for a password. BatchMode stops ssh from
+ * asking about a new host key or a key passphrase.
+ */
+export function gitEnv() {
+  const env = getToolExecutionEnv();
+
+  return {
+    ...env,
+    // Added to the user's own ssh command, if any, so its key and agent stay.
+    GIT_SSH_COMMAND: `${env.GIT_SSH_COMMAND || "ssh"} -o BatchMode=yes`,
+    GIT_TERMINAL_PROMPT: "0",
+  };
+}
+
 /** Runs git in the project. Exit code 1 is a result only when `allowExitOne`. */
 export async function git(
   cwd: string,
   args: string[],
   allowExitOne = false,
-  options: { env?: Record<string, string>; timeoutMs?: number } = {}
+  {
+    env,
+    failure,
+    signal,
+    timeoutMs = GIT_TIMEOUT_MS,
+  }: {
+    env?: Record<string, string>;
+    /** The answer for a failure with no text of its own. */
+    failure?: string;
+    signal?: AbortSignal;
+    timeoutMs?: number;
+  } = {}
 ): Promise<string> {
   try {
     const { stdout } = await execFileAsync(
@@ -47,13 +74,11 @@ export async function git(
       ["-c", "core.quotePath=false", ...args],
       {
         cwd,
-        env: {
-          ...getToolExecutionEnv(),
-          GIT_LITERAL_PATHSPECS: "1",
-          ...options.env,
-        },
+        env: { ...gitEnv(), GIT_LITERAL_PATHSPECS: "1", ...env },
         maxBuffer: GIT_MAX_OUTPUT_BYTES,
-        timeout: options.timeoutMs ?? GIT_TIMEOUT_MS,
+        signal,
+        // A signal brings its own deadline.
+        timeout: signal ? 0 : timeoutMs,
         windowsHide: true,
       }
     );
@@ -76,7 +101,7 @@ export async function git(
       throw new NakamaApiError("This change is too large to show.", 413);
     }
 
-    if (killed) {
+    if (killed || signal?.aborted) {
       throw new NakamaApiError("Git took too long to answer.", 504);
     }
 
@@ -94,7 +119,7 @@ export async function git(
     throw new NakamaApiError(
       /dubious ownership/i.test(stderr ?? "")
         ? "Git does not trust this folder's owner."
-        : "Git could not read this project.",
+        : (failure ?? "Git could not read this project."),
       409
     );
   }

@@ -240,6 +240,7 @@ interface SessionRow {
   channel: string;
   closed_at?: string | null;
   coding_agent?: string | null;
+  coding_project_root?: string | null;
   coding_workspace_root?: string | null;
   created_at: string;
   id: string;
@@ -1650,8 +1651,8 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
 
   // org_id follows the profile's org. The profile move path keeps it in sync.
   const upsertSessionStmt = db.prepare(`
-    INSERT INTO sessions (id, profile_id, channel, created_at, updated_at, app_user_id, user_id, model, org_id, pinned, parent_session_id, branch_message_index, thinking_effort, coding_workspace_root, coding_agent, permission_mode, title)
-    VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO sessions (id, profile_id, channel, created_at, updated_at, app_user_id, user_id, model, org_id, pinned, parent_session_id, branch_message_index, thinking_effort, coding_workspace_root, coding_project_root, coding_agent, permission_mode, title)
+    VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       profile_id = excluded.profile_id,
       channel = excluded.channel,
@@ -1661,6 +1662,11 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
       org_id = excluded.org_id
     WHERE sessions.app_user_id IS NULL
   `);
+
+  const codingWorkspaceInUseStmt = db.prepare<
+    { id: string },
+    SQLQueryBindings[]
+  >("SELECT id FROM sessions WHERE coding_workspace_root = ? LIMIT 1");
 
   const updateSessionUpdatedAtStmt = db.prepare(
     "UPDATE sessions SET updated_at = ? WHERE id = ? AND app_user_id IS NULL"
@@ -1952,7 +1958,10 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
       WHERE s.profile_id IN (SELECT value FROM json_each(?1))
         AND s.channel IN (SELECT value FROM json_each(?2))
         AND (?8 IS NULL OR s.id = ?8)
-        AND (?13 IS NULL OR s.coding_workspace_root = ?13)
+        AND (
+          ?13 IS NULL
+          OR COALESCE(s.coding_project_root, s.coding_workspace_root) = ?13
+        )
         -- A Code mode sub-agent chat shows in its parent's Agents panel.
         AND (
           ?13 IS NULL
@@ -6934,6 +6943,10 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
       return rows.map(toBrowserSessionRecord);
     },
 
+    async isCodingWorkspaceInUse(root) {
+      return codingWorkspaceInUseStmt.get(root) !== null;
+    },
+
     async listChildSessions(parentSessionId) {
       return listChildSessionsStmt
         .all(parentSessionId)
@@ -7194,7 +7207,7 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
     async listSessionSummaries(profileIds, channels, options = {}) {
       const {
         after,
-        codingWorkspaceRoot,
+        codingProjectRoot,
         limit,
         query,
         sessionId,
@@ -7217,7 +7230,7 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
           userId ?? null,
           JSON.stringify(sharedChannels ?? []),
           userId ?? null,
-          codingWorkspaceRoot ?? null
+          codingProjectRoot ?? null
         )
         .map((row) => toSessionSummaryRecord(row));
     },
@@ -7961,6 +7974,7 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
         record.branchMessageIndex ?? null,
         record.thinkingEffort ?? null,
         record.codingWorkspaceRoot ?? null,
+        record.codingProjectRoot ?? null,
         record.codingAgent ? JSON.stringify(record.codingAgent) : null,
         record.permissionMode ?? null,
         record.title ?? null
@@ -8541,6 +8555,7 @@ function toSessionRecord(row: SessionRow): StoredSessionRecord {
     channel: row.channel,
     closedAt: row.closed_at ?? null,
     codingAgent: parseCodingAgent(row.coding_agent),
+    codingProjectRoot: row.coding_project_root ?? null,
     codingWorkspaceRoot: row.coding_workspace_root ?? null,
     createdAt: row.created_at,
     id: row.id,
