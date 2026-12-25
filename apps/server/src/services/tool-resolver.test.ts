@@ -347,7 +347,8 @@ describe("resolveCodeSessionTools", () => {
         "code_simulator",
       ]);
       expect(agentTools("claude", { child: true })).toEqual([]);
-      expect(agentTools("codex", { child: false })).toEqual([]);
+      expect(agentTools("codex", { child: false })).toEqual(["code_simulator"]);
+      expect(agentTools("opencode", { child: false })).toEqual([]);
 
       process.env.NAKAMA_DESKTOP_SIMULATOR = "0";
       expect(agentTools("claude", { child: false })).toEqual([]);

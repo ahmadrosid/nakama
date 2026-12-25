@@ -69,27 +69,76 @@ const claudePermissionSchema = z.object({
   _meta: z.object({ claudeCode: z.object({ toolName: z.string() }) }),
 });
 
+// Codex names the tool only in the step before its request, for example
+// `{ server: "nakama", tool: "search_files" }`.
+const codexMcpCallSchema = z.object({
+  _meta: z.object({ is_mcp_tool_call: z.literal(true) }),
+  rawInput: z.object({
+    server: z.literal(NAKAMA_MCP_SERVER),
+    tool: z.string(),
+  }),
+});
+
+// The mark is on the request, and its tool call has only the step's ID.
+const codexApprovalSchema = z.object({
+  _meta: z.object({ is_mcp_tool_approval: z.literal(true) }),
+});
+
+/** The Nakama tools of Codex's open MCP steps, by tool call ID. */
+export type CodexMcpCalls = Map<string, string>;
+
+/** Keeps the Codex steps that a permission request can point to. */
+export function trackCodexMcpCall(
+  calls: CodexMcpCalls,
+  update: acp.SessionUpdate
+): void {
+  if (update.sessionUpdate === "tool_call") {
+    const parsed = codexMcpCallSchema.safeParse(update);
+
+    // The newest step owns the ID.
+    calls.delete(update.toolCallId);
+
+    if (parsed.success) {
+      calls.set(update.toolCallId, parsed.data.rawInput.tool);
+    }
+  } else if (
+    update.sessionUpdate === "tool_call_update" &&
+    (update.status === "completed" || update.status === "failed")
+  ) {
+    calls.delete(update.toolCallId);
+  }
+}
+
 /**
  * True when the agent asks to run one of this chat's Nakama tools over MCP.
  * Only those are approved; every other permission request is denied.
  */
 export function isNakamaToolPermission(
   sessionKey: string,
-  toolCall: acp.ToolCallUpdate
+  request: Pick<acp.RequestPermissionRequest, "_meta" | "toolCall">,
+  codexCalls: CodexMcpCalls
 ): boolean {
-  const parsed = claudePermissionSchema.safeParse(toolCall);
+  const claude = claudePermissionSchema.safeParse(request.toolCall);
   const token = tokenBySessionKey.get(sessionKey);
   const access = token ? accessByToken.get(token) : undefined;
 
-  if (!(parsed.success && access)) {
+  if (!access) {
     return false;
   }
 
-  const requested = parsed.data._meta.claudeCode.toolName;
+  if (claude.success) {
+    const requested = claude.data._meta.claudeCode.toolName;
 
-  return access.tools.some(
-    (tool) => requested === `mcp__${NAKAMA_MCP_SERVER}__${tool.name}`
-  );
+    return access.tools.some(
+      (tool) => requested === `mcp__${NAKAMA_MCP_SERVER}__${tool.name}`
+    );
+  }
+
+  const requested = codexApprovalSchema.safeParse(request).success
+    ? codexCalls.get(request.toolCall.toolCallId)
+    : undefined;
+
+  return access.tools.some((tool) => requested === tool.name);
 }
 
 // The ACP agent brings its own file, shell and search tools. Web tools stay:
