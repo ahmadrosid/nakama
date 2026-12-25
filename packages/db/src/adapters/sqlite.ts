@@ -19,6 +19,7 @@ import {
 import { LOCAL_CLIENT_USER_ID } from "@nakama/core/local-auth";
 import { isThinkingEffort } from "@nakama/core/thinking-effort";
 import { LLM_USAGE_STATS_ID, WORKSPACE_SETTINGS_ID } from "../constants";
+import { findCreatedPullRequestUrl } from "../created-pull-request";
 import { ensureDatabaseDirectory, resolveDatabasePath } from "../database-url";
 import {
   AUDIT_EVENT_MIN_RETENTION_DAYS,
@@ -285,6 +286,7 @@ interface SessionSummaryRow {
   position: number;
   profile_id: string;
   profile_model: string | null;
+  pull_request_url: string | null;
   sort_position: number | null;
   title: string | null;
   updated_at: string;
@@ -1742,6 +1744,10 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
     VALUES (?, ?, ?, ?, ?)
   `);
 
+  const updateSessionPullRequestUrlStmt = db.prepare(
+    "UPDATE sessions SET pull_request_url = ? WHERE id = ? AND channel = 'code'"
+  );
+
   const requireWritableSession = (sessionId: string): void => {
     const retired = db
       .query("SELECT 1 FROM sessions WHERE id = ? AND app_user_id IS NOT NULL")
@@ -1766,6 +1772,16 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
         JSON.stringify(message.payload),
         message.createdAt
       );
+    }
+
+    // Kept on the session, so it outlives a compaction of these messages.
+    const pullRequestUrl = findCreatedPullRequestUrl(
+      // SAFETY: the adapter stores canonical ChatMessage payloads.
+      messages.map(({ payload }) => payload as ChatMessage)
+    );
+
+    if (pullRequestUrl) {
+      updateSessionPullRequestUrlStmt.run(pullRequestUrl, sessionId);
     }
   };
 
@@ -1952,6 +1968,19 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
       page.*,
       s.coding_agent,
       s.model,
+      -- A sub-agent's chat is not in the list, so its parent shows the link.
+      COALESCE(
+        s.pull_request_url,
+        (
+          SELECT child.pull_request_url
+          FROM sessions child
+          WHERE child.parent_session_id = s.id
+            AND child.branch_message_index IS NULL
+            AND child.pull_request_url IS NOT NULL
+          ORDER BY child.created_at DESC
+          LIMIT 1
+        )
+      ) AS pull_request_url,
       p.model AS profile_model,
       (
         SELECT payload
@@ -8474,6 +8503,7 @@ function toSessionSummaryRecord(
     preview: previewFromFirstUserPayload(row.first_user_payload),
     profileId: row.profile_id,
     profileModel: row.profile_model,
+    pullRequestUrl: row.pull_request_url,
     sortPosition: row.sort_position,
     title: row.title ?? null,
     updatedAt: row.updated_at,

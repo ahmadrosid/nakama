@@ -200,6 +200,110 @@ describe("SQLite session model persistence", () => {
     }
   });
 
+  test("an upgrade marks the code chats that already made a pull request", async () => {
+    const root = mkdtempSync(join(tmpdir(), "session-pull-request-"));
+    const url = `file:${join(root, "nakama.sqlite")}`;
+    const now = new Date().toISOString();
+    let database = await createSqliteDatabase(url);
+
+    try {
+      await database.adapter.upsertOrganization({
+        createdAt: now,
+        id: "org_test",
+        name: "Test",
+        slug: "test",
+        updatedAt: now,
+      });
+      await database.adapter.upsertProfile({
+        createdAt: now,
+        id: "profile_test",
+        isDefault: true,
+        isSuper: false,
+        model: null,
+        name: "Test",
+        orgId: "org_test",
+        systemPrompt: "Test",
+        updatedAt: now,
+      });
+
+      const commands = { created: "gh pr create --fill", viewed: "gh pr view" };
+
+      for (const [id, command] of Object.entries(commands)) {
+        await database.adapter.upsertSession({
+          agentQuestionnaire: null,
+          agentTodos: [],
+          channel: "code",
+          createdAt: now,
+          id,
+          model: null,
+          profileId: "profile_test",
+          title: null,
+          userId: null,
+        });
+
+        const payloads = [
+          {
+            content: "",
+            role: "assistant",
+            toolCalls: [{ arguments: { command }, id: "call_1", name: "bash" }],
+          },
+          {
+            content: '{"stdout":"https://github.com/acme/app/pull/12"}',
+            name: "bash",
+            role: "tool",
+            toolCallId: "call_1",
+          },
+        ];
+
+        await database.adapter.appendMessagesForSession(
+          id,
+          payloads.map((payload, seq) => ({
+            createdAt: now,
+            id: `msg_${id}_${seq}`,
+            payload,
+            seq,
+            sessionId: id,
+          }))
+        );
+      }
+
+      database.close();
+
+      // A database from before the column, with one message that is not JSON.
+      const raw = new Database(join(root, "nakama.sqlite"));
+      raw.run("ALTER TABLE sessions DROP COLUMN pull_request_url");
+      raw.run(
+        "INSERT INTO session_messages (id, session_id, seq, payload, created_at) VALUES ('bad', 'viewed', 2, '{gh api', ?)",
+        [now]
+      );
+      raw.close();
+
+      database = await createSqliteDatabase(url);
+
+      const columns = await database.adapter.listSessionSummaries(
+        ["profile_test"],
+        ["code"],
+        { sessionId: "created" }
+      );
+
+      expect(columns[0]?.pullRequestUrl).toBe(
+        "https://github.com/acme/app/pull/12"
+      );
+
+      const check = new Database(join(root, "nakama.sqlite"));
+
+      expect(
+        check
+          .query("SELECT id FROM sessions WHERE pull_request_url IS NOT NULL")
+          .all()
+      ).toEqual([{ id: "created" }]);
+      check.close();
+    } finally {
+      database.close();
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
   test("writes the profile org on insert and follows a profile move on re-upsert", async () => {
     const root = mkdtempSync(join(tmpdir(), "session-org-"));
     const filename = join(root, "nakama.sqlite");
