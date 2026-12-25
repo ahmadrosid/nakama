@@ -24,7 +24,7 @@ import {
 import { queryKeys } from "@/lib/query-keys";
 
 /** The model and effort the session starts with, and the shortcuts that cycle them. */
-function useModelChoice() {
+function useModelChoice(shortcuts = true) {
   const {
     defaultModel,
     defaultPending,
@@ -53,6 +53,10 @@ function useModelChoice() {
   // Cmd+Shift+M (Ctrl+Shift+M off a Mac) cycles the models, and
   // Cmd+Shift+E cycles the effort of the one shown.
   useEffect(() => {
+    if (!shortcuts) {
+      return;
+    }
+
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       if (isCycleShortcut(event, "KeyM") && modelOptions.length > 1) {
         event.preventDefault();
@@ -76,7 +80,7 @@ function useModelChoice() {
     window.addEventListener("keydown", onKeyDown);
 
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [effort, modelOptions, shownModel, shownOption]);
+  }, [effort, modelOptions, shortcuts, shownModel, shownOption]);
 
   return {
     defaultPending,
@@ -172,13 +176,16 @@ export function SessionComposer({
   placeholder,
   projectPath,
   prompts,
+  shortcuts,
 }: {
   /** Names what the task is about, for the session. */
   context: string;
   placeholder: string;
   projectPath: string;
-  /** Tasks the user can pick. A pick fills the box and does not send. */
+  /** Tasks the user can pick. A pick goes in the box and does not send. */
   prompts: readonly string[];
+  /** False while the page hides the box. */
+  shortcuts: boolean;
 }) {
   const [task, setTask] = useState("");
   const navigate = useNavigate();
@@ -193,7 +200,7 @@ export function SessionComposer({
     setPickedEffort,
     setPickedModel,
     shownModel,
-  } = useModelChoice();
+  } = useModelChoice(shortcuts);
 
   const start = useMutation({
     mutationFn: (_task: string) =>
@@ -212,6 +219,14 @@ export function SessionComposer({
     },
   });
 
+  // A pick replaces another pick, and goes after what the user typed.
+  const pickPrompt = (prompt: string) =>
+    setTask((current) =>
+      !current.trim() || prompts.includes(current)
+        ? prompt
+        : `${current.trimEnd()}\n${prompt}`
+    );
+
   // The default model is unknown while the coding agents load.
   const canStart = Boolean(task.trim()) && !(start.isPending || defaultPending);
 
@@ -223,7 +238,7 @@ export function SessionComposer({
             className="rounded-full px-3 font-normal"
             disabled={start.isPending}
             key={prompt}
-            onClick={() => setTask(prompt)}
+            onClick={() => pickPrompt(prompt)}
             size="sm"
             type="button"
             variant="outline"

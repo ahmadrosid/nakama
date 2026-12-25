@@ -113,7 +113,7 @@ export function TabBody({
   const { tab } = useTab();
   const [draft, setDraft] = useKeptText("comment");
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
-  // Files takes the full width and has no side panel or task box.
+  // Files takes the full width and has no side panel. It hides the task box.
   const column = tab !== "files";
   const full = column && !isLight;
 
@@ -187,18 +187,19 @@ export function TabBody({
           ) : null}
         </div>
       </div>
-      {full ? (
-        <div className="shrink-0 px-4 pt-2 pb-4 sm:px-6">
+      {isLight ? null : (
+        <div className="shrink-0 px-4 pt-2 pb-4 sm:px-6" hidden={!column}>
           <div className="mx-auto max-w-3xl">
             <SessionComposer
               context={`Pull request: ${pullRequest.url}`}
               placeholder="Ask about this pull request…"
               projectPath={path}
               prompts={SESSION_PROMPTS}
+              shortcuts={column}
             />
           </div>
         </div>
-      ) : null}
+      )}
     </>
   );
 }
