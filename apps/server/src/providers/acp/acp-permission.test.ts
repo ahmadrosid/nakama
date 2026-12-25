@@ -1,9 +1,10 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import type * as acp from "@agentclientprotocol/sdk";
 import type { ToolContext, ToolDefinition } from "@nakama/core";
 import {
   type CodexMcpCalls,
   isNakamaToolPermission,
+  opencodeMcpEnv,
   setAcpToolAccess,
   trackCodexMcpCall,
 } from "./acp-mcp-tools";
@@ -101,5 +102,71 @@ describe("ACP permission requests", () => {
       toolCallId: "exec-1",
     });
     expect(allowed(key, request, calls)).toBe(false);
+  });
+
+  test("an OpenCode request counts by its tool name, never by its title", () => {
+    const key = `permission-${crypto.randomUUID()}`;
+    setAcpToolAccess(key, [echoTool], context);
+
+    // As recorded from OpenCode 2.5.1.
+    const ask = (name: string | undefined, title: string, rawInput = {}) =>
+      allowed(key, {
+        toolCall: {
+          kind: "other",
+          rawInput,
+          status: "pending",
+          title,
+          toolCallId: "call_1",
+          ...(name && { name }),
+        },
+      });
+
+    expect(ask("nakama_echo_tool", "nakama_echo_tool")).toBe(true);
+    expect(ask("nakama_delete_all", "nakama_delete_all")).toBe(false);
+    expect(ask("other_echo_tool", "other_echo_tool")).toBe(false);
+    expect(ask("shell", "nakama_echo_tool")).toBe(false);
+    expect(ask(undefined, "nakama_echo_tool")).toBe(false);
+    // Its code can call any server's tools.
+    expect(
+      ask("execute", "execute", {
+        code: "return await tools.nakama.echo_tool({})",
+      })
+    ).toBe(false);
+  });
+});
+
+describe("OpenCode MCP config", () => {
+  const saved = process.env.OPENCODE_CONFIG_CONTENT;
+
+  afterEach(() => {
+    if (saved === undefined) {
+      delete process.env.OPENCODE_CONFIG_CONTENT;
+    } else {
+      process.env.OPENCODE_CONFIG_CONTENT = saved;
+    }
+  });
+
+  const configWith = (inherited: string) => {
+    process.env.OPENCODE_CONFIG_CONTENT = inherited;
+
+    return JSON.parse(
+      opencodeMcpEnv(`config-${crypto.randomUUID()}`).OPENCODE_CONFIG_CONTENT ??
+        ""
+    );
+  };
+
+  test("keeps the config the server already has, in both forms", () => {
+    expect(
+      configWith('{ "model": "a/b", /* mine */ "mcp": { "docs": {} } }')
+    ).toMatchObject({
+      mcp: { docs: {}, nakama: { codemode: false } },
+      model: "a/b",
+    });
+
+    expect(
+      configWith('{ "mcp": { "servers": { "docs": {} } } }')
+    ).toMatchObject({
+      mcp: { servers: { docs: {}, nakama: { codemode: false } } },
+    });
   });
 });

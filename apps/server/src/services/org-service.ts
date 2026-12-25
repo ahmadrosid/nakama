@@ -2254,6 +2254,10 @@ export class OrgService {
       if (!valid) {
         throw new NakamaApiError("Invalid credentials", 401);
       }
+
+      if (user.disabledAt) {
+        throw new NakamaApiError("Account disabled", 403);
+      }
     } else {
       user = {
         createdAt: now,

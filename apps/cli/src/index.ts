@@ -12,6 +12,7 @@ import {
   setCliConfigScope,
 } from "./cli-config";
 import { formatCliDisplayPath, isCliVerbose } from "./display-path";
+import { runLocalSetup } from "./local-setup";
 import { parseCliOrgArgs, resolveCliOrgId } from "./org";
 import { parseCliProfileArgs } from "./profile";
 import { PromptCancelledError, promptChoice } from "./prompt";
@@ -22,8 +23,6 @@ import {
 } from "./rotate-token";
 import {
   createRemoteConnection,
-  ensureProviderConfiguredViaCli,
-  ensureUserConfiguredViaCli,
   isLocalServer,
   normalizeServerUrl,
   parseConnectionArgs,
@@ -203,25 +202,18 @@ try {
   }
 
   const cliOrg = parseCliOrgArgs();
-  await resolveCliOrgId(client, cliOrg);
-
   let health = await client.health();
 
-  if (!(remote || health.userConfigured)) {
-    const created = await ensureUserConfiguredViaCli(client);
-
-    if (created) {
-      health = await client.health();
-    }
+  if (!(remote || (health.userConfigured && health.providerConfigured))) {
+    await runLocalSetup(
+      serverUrl,
+      health.userConfigured,
+      abortController.signal
+    );
+    health = await client.health();
   }
 
-  if (!(remote || health.providerConfigured)) {
-    const configured = await ensureProviderConfiguredViaCli(client);
-
-    if (configured) {
-      health = await client.health();
-    }
-  }
+  await resolveCliOrgId(client, cliOrg);
 
   const cliProfile = parseCliProfileArgs();
 

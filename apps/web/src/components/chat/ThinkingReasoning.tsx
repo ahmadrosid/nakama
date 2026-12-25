@@ -171,20 +171,10 @@ function ThinkingReasoningViewport({
   );
 }
 
-function useThinkingCollapse(
-  isWorkActive: boolean,
-  hasBody: boolean,
-  hasTools: boolean
-) {
+function useThinkingCollapse(isWorkActive: boolean, hasBody: boolean) {
   const [done, setDone] = useState(!isWorkActive && hasBody);
-  const [thinkingOpen, setThinkingOpen] = useState(false);
-  const [toolsOpen, setToolsOpen] = useState(isWorkActive);
-  const [wasWorkActive, setWasWorkActive] = useState(isWorkActive);
-
-  if (wasWorkActive !== isWorkActive) {
-    setWasWorkActive(isWorkActive);
-    setToolsOpen(isWorkActive);
-  }
+  // Closed while it works too: the header names the current step.
+  const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
     if (isWorkActive) {
@@ -210,17 +200,9 @@ function useThinkingCollapse(
     return () => window.clearTimeout(timerId);
   }, [hasBody, isWorkActive]);
 
-  const toggle = () => {
-    if (hasTools) {
-      setToolsOpen((current) => !current);
+  const toggle = () => setExpanded((current) => !current);
 
-      return;
-    }
-
-    setThinkingOpen((current) => !current);
-  };
-
-  return { done, expanded: hasTools ? toolsOpen : thinkingOpen, toggle };
+  return { done, expanded, toggle };
 }
 
 function thinkingLiveLabel(
@@ -411,11 +393,7 @@ export function ThinkingReasoning({
   const stepCount = toolCount + (sentences.length > 0 ? 1 : 0);
   const elapsedSeconds = useThinkingElapsed(isWorkActive, startedAt);
 
-  const { done, expanded, toggle } = useThinkingCollapse(
-    isWorkActive,
-    hasBody,
-    toolCount > 0
-  );
+  const { done, expanded, toggle } = useThinkingCollapse(isWorkActive, hasBody);
 
   if (isWorkActive && isThinkingStreaming && !trimmed && toolCount === 0) {
     return <ThinkingState className={className} />;

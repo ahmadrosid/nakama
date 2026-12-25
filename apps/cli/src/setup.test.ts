@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { EventEmitter } from "node:events";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -8,9 +8,19 @@ import {
   loadLocalAuthToken,
   verifyLocalAuthToken,
 } from "@nakama/core/local-auth";
+import { createInMemoryDatabaseAdapter } from "@nakama/db";
 import { createMinimalHonoApp } from "../../server/src/http/test-app-helpers";
 import { setupFreshInstallSession } from "../../server/src/http/test-session-helpers";
-import { setupTestConfigDir } from "../../server/src/test-config-dir";
+import {
+  asTestFetch,
+  stubDnsLookup,
+} from "../../server/src/providers/test-helpers";
+import { AgentService } from "../../server/src/services/agent-service";
+import {
+  setupTestConfigDir,
+  setupTestManagedSecrets,
+  withTestEnv,
+} from "../../server/src/test-config-dir";
 import {
   createRemoteConnection,
   LoginForm,
@@ -116,8 +126,8 @@ describe("readPassword", () => {
 
     try {
       const promise = readPassword("Password: ");
-      stdin.emit("data", "hunter2\n");
-      await expect(promise).resolves.toBe("hunter2");
+      stdin.emit("data", "hünter🔑\u007f2\n");
+      await expect(promise).resolves.toBe("hünter2");
       expect(stdin.rawModeEnabled).toBe(false);
     } finally {
       Object.defineProperty(process, "stdin", {
@@ -271,4 +281,236 @@ test("local logout rotates the persisted token through the CLI entrypoint", asyn
   const rotatedToken = (await readFile(getLocalAuthTokenPath(), "utf8")).trim();
   expect(rotatedToken).not.toBe(originalToken);
   await expect(verifyLocalAuthToken(originalToken)).resolves.toBeNull();
+});
+
+describe("first-run setup through the CLI entrypoint", () => {
+  const secrets = setupTestManagedSecrets();
+
+  const GOOD_KEY = `sk-${"a".repeat(45)}`;
+  const REFUSED_KEY = `sk-${"b".repeat(45)}`;
+
+  const admin = {
+    email: "admin@example.com",
+    name: "Admin",
+    password: "password123",
+  };
+
+  function startServer() {
+    const databaseAdapter = createInMemoryDatabaseAdapter();
+
+    const agent = new AgentService(
+      null,
+      null,
+      databaseAdapter,
+      undefined,
+      secrets()
+    );
+
+    const { app } = createMinimalHonoApp({ agent, databaseAdapter });
+    // The server asks the provider about each key before it saves it.
+    const dns = stubDnsLookup();
+
+    const providerFetch = spyOn(globalThis, "fetch").mockImplementation(
+      asTestFetch(async (_input, init) =>
+        new Headers(init?.headers).get("Authorization") === `Bearer ${GOOD_KEY}`
+          ? Response.json({ data: [] })
+          : new Response(null, { status: 401 })
+      )
+    );
+
+    const server = Bun.serve({ fetch: app.fetch, port: 0 });
+    const url = `http://127.0.0.1:${server.port}`;
+
+    return {
+      agent,
+      app,
+      databaseAdapter,
+      url,
+      [Symbol.asyncDispose]: async () => {
+        providerFetch[Symbol.dispose]();
+        dns[Symbol.dispose]();
+        await server.stop(true);
+      },
+    };
+  }
+
+  function cliCommand(url: string) {
+    return [
+      process.execPath,
+      join(import.meta.dir, "index.ts"),
+      "--server",
+      url,
+      "--theme",
+      "dark",
+    ];
+  }
+
+  const cliEnv = () => ({
+    HOME: process.env.NAKAMA_CONFIG_DIR,
+    NAKAMA_CONFIG_DIR: process.env.NAKAMA_CONFIG_DIR,
+    PATH: process.env.PATH,
+    TERM: "xterm-256color",
+  });
+
+  function startCli(url: string) {
+    const decoder = new TextDecoder();
+    let output = "";
+    let read = 0;
+
+    const child = Bun.spawn(cliCommand(url), {
+      cwd: process.env.NAKAMA_CONFIG_DIR,
+      env: cliEnv(),
+      terminal: {
+        cols: 100,
+        data: (_terminal: Bun.Terminal, data: Uint8Array) => {
+          output += decoder.decode(data, { stream: true });
+        },
+        rows: 40,
+      },
+    });
+
+    return {
+      /** Waits for the prompt after the last one, then types the answer. */
+      async answer(prompt: string, text: string) {
+        const deadline = Date.now() + 15_000;
+
+        while (output.indexOf(prompt, read) === -1) {
+          if (Date.now() > deadline || child.exitCode !== null) {
+            throw new Error(`No "${prompt}" in:\n${output}`);
+          }
+
+          await Bun.sleep(10);
+        }
+
+        read = output.indexOf(prompt, read) + prompt.length;
+        child.terminal?.write(text);
+      },
+      child,
+      output: () => output,
+      [Symbol.asyncDispose]: async () => {
+        child.kill("SIGKILL");
+        await child.exited;
+        child.terminal?.close();
+      },
+    };
+  }
+
+  type Cli = ReturnType<typeof startCli>;
+
+  async function answerProvider(cli: Cli, apiKey = GOOD_KEY) {
+    await cli.answer("Provider: ", "openai\r");
+    await cli.answer("API key: ", `${apiKey}\r`);
+    await cli.answer("Model (optional): ", "\r");
+  }
+
+  /** The folder question comes after the org lookup. Esc there quits. */
+  async function quitAtFolderQuestion(cli: Cli) {
+    await cli.answer("esc to quit", "\x1b");
+    expect(await cli.child.exited, cli.output()).toBe(0);
+  }
+
+  test("a fresh install creates the admin, the organization and the provider", async () => {
+    await using server = startServer();
+    await using cli = startCli(server.url);
+    await cli.answer("Name: ", `${admin.name}\r`);
+    await cli.answer("Email: ", `${admin.email}\r`);
+    await cli.answer("Password: ", "short\r");
+    await cli.answer("Password: ", `${admin.password}\r`);
+    await cli.answer("Confirm password: ", `${admin.password}\r`);
+    await cli.answer("Organization name: ", "Acme Inc\r");
+    await cli.answer("Organization slug (acme-inc): ", "\r");
+    await answerProvider(cli, REFUSED_KEY);
+    await answerProvider(cli);
+    await quitAtFolderQuestion(cli);
+
+    expect(server.agent.providerConfigured).toBe(true);
+    expect((await server.agent.listProviders()).providers).toHaveLength(1);
+    const user = await server.databaseAdapter.getUserByEmail(admin.email);
+    expect(user).toMatchObject({ isPlatformAdmin: true, name: admin.name });
+    const orgs = await server.databaseAdapter.listUserOrganizations(user!.id);
+    expect(orgs.map(({ organization }) => organization.slug)).toEqual([
+      "acme-inc",
+    ]);
+    expect(
+      await server.databaseAdapter.listBrowserSessionsForUser(
+        user!.id,
+        new Date().toISOString()
+      )
+    ).toEqual([]);
+    expect(cli.output()).not.toContain(admin.password);
+  }, 30_000);
+
+  test("a restart signs the admin in and replaces a provider that has no key", async () => {
+    await using server = startServer();
+    await setupFreshInstallSession(
+      server.app,
+      server.databaseAdapter,
+      admin.email
+    );
+    await server.agent.createProvider({ type: "anthropic" });
+    expect(server.agent.providerConfigured).toBe(false);
+    const user = await server.databaseAdapter.getUserByEmail(admin.email);
+
+    const before = await server.databaseAdapter.listBrowserSessionsForUser(
+      user!.id,
+      new Date().toISOString()
+    );
+
+    await using cli = startCli(server.url);
+    await cli.answer("Email: ", `${admin.email}\r`);
+    await cli.answer("Password: ", "wrong-password\r");
+    await cli.answer("Email: ", `${admin.email}\r`);
+    await cli.answer("Password: ", `${admin.password}\r`);
+    await answerProvider(cli);
+    await quitAtFolderQuestion(cli);
+
+    expect(server.agent.providerConfigured).toBe(true);
+    expect(
+      await server.databaseAdapter.listBrowserSessionsForUser(
+        user!.id,
+        new Date().toISOString()
+      )
+    ).toEqual(before);
+  }, 30_000);
+
+  test("a provider whose key comes from the server environment is kept", async () => {
+    await withTestEnv({ OPENAI_API_KEY: GOOD_KEY }, async () => {
+      await using server = startServer();
+      await setupFreshInstallSession(
+        server.app,
+        server.databaseAdapter,
+        admin.email
+      );
+      await using cli = startCli(server.url);
+      await cli.answer("Email: ", `${admin.email}\r`);
+      await cli.answer("Password: ", `${admin.password}\r`);
+      await answerProvider(cli);
+      await quitAtFolderQuestion(cli);
+
+      expect(server.agent.providerConfigured).toBe(true);
+    });
+  }, 30_000);
+
+  test("without a terminal it exits with an error and creates nothing", async () => {
+    await using server = startServer();
+
+    const child = Bun.spawn(cliCommand(server.url), {
+      cwd: process.env.NAKAMA_CONFIG_DIR,
+      env: cliEnv(),
+      stderr: "pipe",
+      stdin: "ignore",
+      stdout: "pipe",
+    });
+
+    const [code, stdout, stderr] = await Promise.all([
+      child.exited,
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+    ]);
+
+    expect(code, stderr).toBe(1);
+    expect(stdout).toBe("");
+    expect(stderr).toContain("first-time-setup");
+    expect(await server.databaseAdapter.countHumanUsers()).toBe(0);
+  }, 30_000);
 });
