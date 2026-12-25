@@ -17,6 +17,7 @@ import {
 import { isEditInsideFolder } from "./acp-edit-policy";
 import {
   type CodexMcpCalls,
+  isClaudeMcpToolPermission,
   isNakamaToolPermission,
   moveAcpToolAccess,
   setAcpTurnSignal,
@@ -32,6 +33,12 @@ export interface AcpProviderOptions {
   cwd: string;
   /** Extra variables for the agent process. */
   env?: Record<string, string>;
+  /**
+   * Claude also loads the MCP servers of the user's own Claude Code config, and
+   * runs their tools. Only for a Code chat, where the agent works for the
+   * person at this computer.
+   */
+  hostMcpServers?: boolean;
   /** Settings applied once when the agent session starts, such as the model and effort. */
   initialSettings?: Record<string, string>;
   mcpServers?: acp.McpServer[];
@@ -327,10 +334,14 @@ async function openSession(
         acp.methods.agent.session.new,
         {
           // Claude's agent also loads every MCP server of the host's own Claude
-          // Code config (user settings, plugins, claude.ai connectors), so the
+          // Code config (user settings, plugins, claude.ai connectors), so a
           // profile could reach tools it never attached. Strict keeps it to the
           // servers below. Other agents ignore this `_meta`.
-          _meta: { claudeCode: { options: { strictMcpConfig: true } } },
+          _meta: {
+            claudeCode: {
+              options: { strictMcpConfig: !options.hostMcpServers },
+            },
+          },
           cwd: options.cwd,
           mcpServers: options.mcpServers ?? [],
         }
@@ -425,14 +436,17 @@ async function getOrStartProcess(
       ...launch,
       cwd: options.cwd,
       env: { ...launch.env, ...options.env },
+      urlElicitation: options.hostMcpServers && canOpenOnDesktop(),
     },
     acp
       .client()
       .onRequest(acp.methods.client.session.requestPermission, ({ params }) => {
         // Approved: the chat's own Nakama tools, and edits to files inside the
         // profile folder. Commands and edits outside the folder are denied.
+        // A Code chat also runs the tools of the user's own MCP servers.
         const approve =
           isNakamaToolPermission(route.key, params, route.codexCalls) ||
+          (options.hostMcpServers && isClaudeMcpToolPermission(params)) ||
           isEditInsideFolder(options.cwd, params.toolCall);
 
         const choice = params.options.find((option) =>
@@ -445,6 +459,12 @@ async function getOrStartProcess(
           ? { outcome: { optionId: choice.optionId, outcome: "selected" } }
           : { outcome: { outcome: "cancelled" } };
       })
+      .onRequest(acp.methods.client.elicitation.create, ({ params }) => ({
+        action:
+          options.hostMcpServers && openMcpSignIn(params)
+            ? ("accept" as const)
+            : ("decline" as const),
+      }))
       .onNotification(acp.methods.client.session.update, ({ params }) => {
         if (params.update.sessionUpdate === "available_commands_update") {
           route.commands = params.update.availableCommands;
@@ -484,6 +504,33 @@ async function getOrStartProcess(
   });
 
   return session;
+}
+
+function canOpenOnDesktop(): boolean {
+  return Boolean(process.send && process.connected);
+}
+
+/**
+ * Opens an MCP server's sign-in page in the user's browser. The agent keeps
+ * the callback listener on this computer, and connects the server after it.
+ */
+function openMcpSignIn(request: acp.CreateElicitationRequest): boolean {
+  // An MCP server can also ask to open a page of its own. Only the sign-in
+  // that claude-agent-acp starts after `/mcp reconnect` is accepted.
+  if (
+    !(
+      acp.CreateElicitationRequest.isUrl(request) &&
+      request.elicitationId.startsWith("mcp-oauth-") &&
+      /^https?:\/\//i.test(request.url) &&
+      canOpenOnDesktop()
+    )
+  ) {
+    return false;
+  }
+
+  process.send?.({ type: "nakama:open-url", url: request.url });
+
+  return true;
 }
 
 function scheduleIdleStop(live: LiveSession): void {
