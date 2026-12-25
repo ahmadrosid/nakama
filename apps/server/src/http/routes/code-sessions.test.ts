@@ -18,6 +18,7 @@ import {
   createScenario,
   ORG_ID,
   PASSWORD,
+  restore,
   tempFolder,
   tempRepo,
   useCodeModeTestEnv,
@@ -364,6 +365,117 @@ describe("code sessions", () => {
       store("created", { content: "summary", role: "user" }, 0),
     ]);
     expect(await links()).toEqual(expected);
+  });
+
+  test("reads the state of every chat's pull request in one GitHub request", async () => {
+    const { addProject, call, databaseAdapter } = await createScenario();
+    const folder = tempRepo();
+    const binDir = tempFolder();
+    const log = path.join(binDir, "calls");
+    await addProject(folder);
+    const createdAt = new Date().toISOString();
+
+    const url = (number: number) =>
+      `https://github.com/acme/app${number}/pull/${number}`;
+
+    for (const number of [1, 2, 3, 4, 5]) {
+      const id = `chat_${number}`;
+
+      await databaseAdapter.upsertSession({
+        agentQuestionnaire: null,
+        agentTodos: [],
+        channel: "code",
+        codingWorkspaceRoot: folder,
+        createdAt,
+        id,
+        model: null,
+        profileId: "profile_owner",
+        title: null,
+        userId: "user_owner",
+      });
+
+      const payloads: ChatMessage[] = [
+        {
+          content: "",
+          role: "assistant",
+          toolCalls: [
+            {
+              arguments: { command: "gh pr create --fill" },
+              id: "call_1",
+              name: "bash",
+            },
+          ],
+        },
+        {
+          content: JSON.stringify({ stdout: url(number) }),
+          name: "bash",
+          role: "tool",
+          toolCallId: "call_1",
+        },
+      ];
+
+      await databaseAdapter.appendMessagesForSession(
+        id,
+        payloads.map((payload, seq) => ({
+          createdAt,
+          id: `msg_${id}_${seq}`,
+          payload,
+          seq,
+          sessionId: id,
+        }))
+      );
+    }
+
+    // Answers each link by its number. It fails like `gh` does when GitHub
+    // refuses one link and still sends the others.
+    writeFileSync(
+      path.join(binDir, "gh"),
+      `#!/bin/sh
+echo call >> '${log}'
+row() { printf '"%s":{"state":"%s","commits":{"nodes":[{"commit":{"statusCheckRollup":%s}}]}},' "$1" "$2" "$3"; }
+printf '{"data":{'
+for arg in "$@"; do
+  key="p$(printf '%s' "$arg" | sed -n 's/^u\\([0-9]*\\)=.*/\\1/p')"
+  case "$arg" in
+    u*/pull/1) row "$key" OPEN '{"state":"SUCCESS"}' ;;
+    u*/pull/2) row "$key" OPEN '{"state":"FAILURE"}' ;;
+    u*/pull/3) row "$key" MERGED '{"state":"FAILURE"}' ;;
+    u*/pull/4) row "$key" CLOSED null ;;
+  esac
+done
+printf '"none":null}}'
+exit 1
+`,
+      { mode: 0o755 }
+    );
+
+    const saved = {
+      fixPath: process.env.NAKAMA_DISABLE_FIX_PATH,
+      path: process.env.PATH,
+    };
+
+    process.env.NAKAMA_DISABLE_FIX_PATH = "1";
+    process.env.PATH = `${binDir}${path.delimiter}${saved.path}`;
+
+    try {
+      const response = await call(
+        `/v1/code/session-pull-requests?projectPath=${encodeURIComponent(folder)}`
+      );
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        states: {
+          [url(1)]: "open",
+          [url(2)]: "failing",
+          [url(3)]: "merged",
+          [url(4)]: "closed",
+        },
+      });
+      expect(readFileSync(log, "utf8")).toBe("call\n");
+    } finally {
+      restore("NAKAMA_DISABLE_FIX_PATH", saved.fixPath);
+      restore("PATH", saved.path);
+    }
   });
 
   test("keeps a project's code chats listed after the default profile changes", async () => {

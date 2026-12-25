@@ -220,16 +220,42 @@ test("a provider with no logo of its own still gets an icon", async () => {
   ).not.toBeNull();
 });
 
-test("only a chat with a pull request shows the pull request icon", async () => {
-  const { container } = await renderAt("/chat", undefined, {
-    s2: { pullRequestUrl: "https://github.com/acme/app/pull/12" },
+test("a chat with a pull request shows its state, and the others show no icon", async () => {
+  const url = (number: number) => `https://github.com/acme/app/pull/${number}`;
+
+  const read = spyOn(client, "getCodeSessionPullRequests").mockResolvedValue({
+    states: {
+      [url(1)]: "open",
+      [url(2)]: "merged",
+      [url(3)]: "failing",
+      [url(4)]: "closed",
+    },
   });
 
-  const marked = [
-    ...container.querySelectorAll('li a [aria-label="Has a pull request"]'),
-  ].map((icon) => icon.closest("a")?.getAttribute("href"));
+  cleanups.push(async () => read.mockRestore());
 
-  expect(marked).toEqual(["/chat/p1/s2"]);
+  const ids = ["open", "merged", "failing", "closed", "unknown"];
+
+  const { container } = await renderAt(
+    "/chat",
+    { "/repo/one": [...ids, "none"], "/repo/two": ["t1"] },
+    Object.fromEntries(
+      ids.map((id, index) => [id, { pullRequestUrl: url(index + 1) }])
+    )
+  );
+
+  const icon = (id: string) =>
+    container.querySelector(`a[href$="/${id}"] [aria-label*="ull request"]`);
+
+  await waitFor(() => icon("open")?.classList.contains("text-emerald-600"));
+
+  expect(icon("merged")?.classList.contains("text-violet-600")).toBe(true);
+  expect(icon("failing")?.classList.contains("text-destructive")).toBe(true);
+  expect(icon("closed")?.classList.contains("text-destructive")).toBe(true);
+  expect(icon("unknown")?.getAttribute("class")).not.toContain("text-");
+  expect(icon("none")).toBeNull();
+  // The project with no pull request does not ask GitHub.
+  expect(read.mock.calls).toEqual([["/repo/one"]]);
 });
 
 test("each project has a section of its chats", async () => {
