@@ -90,6 +90,7 @@ describe("audit route table", () => {
     const { app } = createMinimalHonoApp({
       composioService: {} as NonNullable<ServerOptions["composioService"]>,
       computerAuth: {} as NonNullable<ServerOptions["computerAuth"]>,
+      oidcService: {} as NonNullable<ServerOptions["oidcService"]>,
     });
 
     const registered = new Set(

@@ -79,6 +79,7 @@ export const INSTALLATION_AUDIT_ROUTES: ReadonlyArray<
   ],
   ["POST /v1/auth/setup", ["auth.setup", "user"]],
   ["POST /v1/auth/login", ["auth.login", "user"]],
+  ["GET /v1/auth/oidc/callback", ["auth.oidc_login", "user"]],
   ["POST /v1/auth/mfa/backup-codes", ["auth.backup_codes_regenerate", "user"]],
   ["POST /v1/auth/mfa/passkey/verify", ["auth.passkey_register", "user"]],
   ["POST /v1/auth/mfa/passkey/disable", ["auth.passkey_disable", "user"]],

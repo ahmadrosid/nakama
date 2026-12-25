@@ -121,7 +121,7 @@ async function createApp(configOverrides: Partial<OidcConfig> = {}) {
 
 describe("OIDC routes", () => {
   test("start redirects to the provider and callback issues a session", async () => {
-    const { app, provider } = await createApp();
+    const { app, databaseAdapter, provider } = await createApp();
 
     const start = await app.fetch(
       new Request("http://localhost:4310/v1/auth/oidc/start", {
@@ -164,6 +164,25 @@ describe("OIDC routes", () => {
     const cookies = callback.headers.getAll("set-cookie").join(";");
     expect(cookies).toContain("nakama_session=");
     expect(cookies).toContain("nakama_csrf=");
+
+    const user = await databaseAdapter.getUserByEmail("sso@example.com");
+    const [membership] = await databaseAdapter.listUserOrganizations(user!.id);
+
+    const { events } = await databaseAdapter.listAuditEvents({
+      action: "auth.oidc_login",
+    });
+
+    expect(events).toEqual([
+      expect.objectContaining({
+        actorMode: "session",
+        actorUserId: user!.id,
+        orgId: membership!.organization.id,
+        outcome: "success",
+        resourceId: user!.id,
+        // The path only: the query holds the one-time code and state.
+        route: "/v1/auth/oidc/callback",
+      }),
+    ]);
   });
 
   test("a callback URL replayed in another browser does not sign it in", async () => {
@@ -221,7 +240,7 @@ describe("OIDC routes", () => {
   });
 
   test("callback with a bogus state shows the error page", async () => {
-    const { app } = await createApp();
+    const { app, databaseAdapter } = await createApp();
 
     const response = await app.fetch(
       new Request(
@@ -231,6 +250,17 @@ describe("OIDC routes", () => {
 
     expect(response.status).toBe(400);
     expect(await response.text()).toContain("Sign-in failed");
+    expect(
+      (await databaseAdapter.listAuditEvents({ action: "auth.oidc_login" }))
+        .events
+    ).toEqual([
+      expect.objectContaining({
+        actorMode: "anonymous",
+        actorUserId: null,
+        outcome: "failure",
+        status: 400,
+      }),
+    ]);
   });
 
   test("password login is refused for everyone but the first account when SSO-only", async () => {

@@ -1,4 +1,5 @@
 import { NakamaApiError, resolveWebPublicUrl } from "@nakama/core";
+import type { Context } from "hono";
 import {
   resolveRequestClientOrigin,
   resolveRequestSelfOrigin,
@@ -12,7 +13,7 @@ import {
   isSecureRequest,
   oauthResultPage,
 } from "../shared";
-import type { HonoApp } from "../types";
+import type { AppEnv, HonoApp } from "../types";
 
 /**
  * Binds the provider round trip to the browser that started it. Without it, a
@@ -119,7 +120,8 @@ export function registerOidcAuthRoutes(
     })
   );
 
-  const handleCallback = async (request: Request): Promise<Response> => {
+  const handleCallback = async (c: Context<AppEnv>): Promise<Response> => {
+    const request = c.req.raw;
     const query = new URL(request.url).searchParams;
     const providerError = query.get("error");
 
@@ -159,6 +161,8 @@ export function registerOidcAuthRoutes(
         { activeOrgId, request }
       );
 
+      c.set("auditSignIn", { orgId: activeOrgId ?? null, userId: user.id });
+
       const headers = new Headers(session.headers);
       headers.set("Location", `${webOrigin}/`);
 
@@ -167,7 +171,7 @@ export function registerOidcAuthRoutes(
   };
 
   app.get(OIDC_CALLBACK_PATH, async (c) => {
-    const response = await handleCallback(c.req.raw);
+    const response = await handleCallback(c);
     response.headers.append("Set-Cookie", stateCookie(c.req.raw, "", 0));
 
     return response;
