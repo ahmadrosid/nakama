@@ -3,6 +3,8 @@ import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+const openExternal = mock(async () => {});
+
 mock.module("electron", () => ({
   app: { getPath: () => join(root, "userData") },
   BrowserWindow: {},
@@ -17,7 +19,7 @@ mock.module("electron", () => ({
     isEncryptionAvailable: () => true,
   },
   session: {},
-  shell: {},
+  shell: { openExternal },
   systemPreferences: {},
 }));
 
@@ -49,6 +51,9 @@ test("stopping the local server disconnects IPC and waits for cleanup", async ()
       await Bun.write(join(process.env.NAKAMA_CONFIG_DIR, 'cleaned'), 'yes');
       process.exit(0);
     });
+    process.send({ type: 'nakama:open-url', url: 'file:///etc/passwd' });
+    process.send({ type: 'nakama:open-url', url: 'not a url' });
+    process.send({ type: 'nakama:open-url', url: 'https://auth.example.com/authorize' });
     process.send({ type: 'nakama-ready', url: 'http://127.0.0.1:12345' });
     setInterval(() => {}, 1000);
   `
@@ -63,6 +68,9 @@ test("stopping the local server disconnects IPC and waits for cleanup", async ()
   try {
     expect(order).toEqual(["spawn", "ready"]);
     expect(local.url).toBe("http://127.0.0.1:12345");
+    expect(openExternal.mock.calls).toEqual([
+      ["https://auth.example.com/authorize"],
+    ]);
     await local.stop();
     expect(await readFile(join(data, "cleaned"), "utf8")).toBe("yes");
     expect(local.child.exitCode).toBe(0);

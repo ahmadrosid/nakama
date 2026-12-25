@@ -304,6 +304,9 @@ describe("Code chats on a coding agent", () => {
       const count = reply.match(/mcp servers: (\d+)/)?.[1];
       const config = reply.match(/ config: (.*)$/)?.[1];
 
+      // The agent keeps the MCP servers of the user's own config.
+      expect(reply).toContain('"strictMcpConfig":false');
+
       return { config, count };
     };
 

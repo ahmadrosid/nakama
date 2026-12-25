@@ -9595,6 +9595,7 @@ function acpOptionsForProfile(
     agent: profile.acpAgent,
     cwd: code?.cwd ?? getProfileSoulDir(profile.orgId, profile.id),
     ...(inConfig && { env: opencodeMcpEnv(sessionKey) }),
+    hostMcpServers: Boolean(code?.codingAgent),
     initialSettings: profile.acpSettings ?? {},
     // Every ACP session gets the Nakama tools, including ones created by a
     // settings call.

@@ -284,6 +284,13 @@ export async function startLocalServer(runtime, dataDir, onSpawn = () => {}) {
 
   void log.close();
 
+  // An MCP server's sign-in page, for a Code chat's `/mcp reconnect`.
+  child.on("message", (message) => {
+    if (message?.type === "nakama:open-url" && URL.canParse(message.url)) {
+      openInBrowser(message.url);
+    }
+  });
+
   const stop = async () => {
     if (!child.pid || child.exitCode !== null || child.signalCode !== null) {
       return;
