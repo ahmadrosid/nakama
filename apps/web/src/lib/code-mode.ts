@@ -24,6 +24,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import type { FileUIPart } from "@/lib/ai-ui-types";
 import {
   CODING_AGENT_PROVIDER_PREFIX,
   decodeModelSelection,
@@ -349,22 +350,38 @@ const CODE_TASK_KEY_PREFIX = "nakama-code-task:";
 // Keeps tasks for this visit when storage is unavailable.
 const codeTasks = new Map<string, string>();
 
+// Images pasted into the new session box, by session id. Images are too big
+// for session storage, so a reload drops them.
+const codeFiles = new Map<string, FileUIPart[]>();
+
 // A preview belongs to the first turn in this window. A reload drops it.
 let codeBrowserPreview: { sessionId: string; url: string } | undefined;
 
 export function queueCodeTask(
   sessionId: string,
   task: string,
-  previewUrl?: string
+  previewUrl?: string,
+  files: FileUIPart[] = []
 ) {
   codeBrowserPreview = previewUrl ? { sessionId, url: previewUrl } : undefined;
   codeTasks.set(sessionId, task);
+
+  if (files.length > 0) {
+    codeFiles.set(sessionId, files);
+  }
 
   try {
     sessionStorage.setItem(`${CODE_TASK_KEY_PREFIX}${sessionId}`, task);
   } catch {
     // Private mode or a full quota: `codeTasks` keeps it for this visit.
   }
+}
+
+export function takeCodeFiles(sessionId: string): FileUIPart[] {
+  const files = codeFiles.get(sessionId) ?? [];
+  codeFiles.delete(sessionId);
+
+  return files;
 }
 
 export function takeCodeTask(sessionId: string): string | undefined {
