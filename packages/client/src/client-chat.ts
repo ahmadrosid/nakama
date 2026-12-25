@@ -14,6 +14,7 @@ import type {
   SendMessageRequest,
   SendMessageResponse,
   SessionBrowserResponse,
+  SessionContextUsageResponse,
   SessionJobsResponse,
   SessionMessagesResponse,
   SessionPlanAction,
@@ -116,6 +117,14 @@ export class ChatClient extends ProfileFilesClient {
   async getSession(sessionId: string): Promise<SessionSummary> {
     return this.request<SessionSummary>(
       `/v1/sessions/${encodeURIComponent(sessionId)}`
+    );
+  }
+
+  async getSessionContextUsage(
+    sessionId: string
+  ): Promise<SessionContextUsageResponse> {
+    return this.request<SessionContextUsageResponse>(
+      `/v1/sessions/${encodeURIComponent(sessionId)}/context-usage`
     );
   }
 

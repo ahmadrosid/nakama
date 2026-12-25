@@ -204,6 +204,10 @@ export function ChatPageContent({
     </p>
   ) : null;
 
+  // A new draft starts the composer over. The transcript stays mounted: a remount
+  // here would render the old chat again before the next one is even requested.
+  const composerKey = `${composerDraftKey}:${composerEntry.revision}`;
+
   const composer = (
     <>
       {readOnlyBanner}
@@ -223,6 +227,7 @@ export function ChatPageContent({
         draftStorageKey={composerDraftKey}
         error={error}
         headerNotice={skillReviewBanner}
+        key={composerKey}
         modelPickerTriggerRef={modelPickerTriggerRef}
         onBtw={onBtw}
         onConnectProvider={() => setProviderDialogOpen(true)}
@@ -308,7 +313,7 @@ export function ChatPageContent({
   return (
     <PromptInputProvider
       initialInput={composerEntry.initialInput}
-      key={`${composerDraftKey}:${composerEntry.revision}`}
+      resetKey={composerKey}
     >
       {content}
       <Dialog onOpenChange={setProviderDialogOpen} open={providerDialogOpen}>
@@ -632,9 +637,10 @@ function ChatConversation({
                   sessionId={session?.id}
                   showThinking={showThinking}
                   showUsage={showUsage}
-                  streamActive={busy}
+                  // Not `busy`: a chat that only loads keeps its reply buttons,
+                  // or every row grows when the load ends.
+                  streamActive={turnStartedAt !== null}
                   turnStartedAt={turnStartedAt}
-                  workStreamActive={turnStartedAt !== null}
                 />
               </CodeRunProvider>
             </div>

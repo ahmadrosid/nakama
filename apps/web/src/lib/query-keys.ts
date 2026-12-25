@@ -75,6 +75,12 @@ export const queryKeys = {
     ["codePullRequests", params] as const,
   codeEmojis: ["codeEmojis"] as const,
   codeSavedReplies: ["codeSavedReplies"] as const,
+  /** The session id stays last: `forgetChat` finds an entry by it. */
+  chatMessages: (
+    userId: string | undefined,
+    orgId: string | undefined,
+    sessionId: string
+  ) => ["chatMessages", userId, orgId, sessionId] as const,
   codeSessionChanges: (sessionId: string) =>
     ["codeSessionChanges", sessionId] as const,
   codeSessionDiff: (sessionId: string, path: string) =>

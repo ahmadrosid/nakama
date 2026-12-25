@@ -89,6 +89,7 @@ import type {
   SaveInlineAttachment,
   SendEmailTestResponse,
   SendErrorTrackingTestResponse,
+  SessionContextUsageResponse,
   SessionSummary,
   SetupChecklistResponse,
   SkillResponse,
@@ -4148,12 +4149,11 @@ export class AgentService {
     const storedMessages = await this.db.listMessagesForSession(sessionId);
     const cached = this.sessions.peek(sessionId);
 
+    // Null for a chat that is not built yet: the build is slow, and history does
+    // not need it. The page asks getSessionContextUsage after it shows the chat.
     const contextUsage = options?.persistedOnly
       ? null
-      : cached
-        ? cached.getContextUsage()
-        : ((await this.sessions.get(sessionId, orgId))?.getContextUsage() ??
-          null);
+      : (cached?.getContextUsage() ?? null);
 
     return {
       channel,
@@ -4170,6 +4170,16 @@ export class AgentService {
       profileId: record.profileId,
       thinkingEffort: record.thinkingEffort ?? null,
     };
+  }
+
+  /** Builds the chat when needed, so the first send after this finds it ready. */
+  async getSessionContextUsage(
+    sessionId: string,
+    orgId: string
+  ): Promise<SessionContextUsageResponse | null> {
+    const chat = await this.sessions.get(sessionId, orgId);
+
+    return chat ? { contextUsage: chat.getContextUsage() } : null;
   }
 
   /**
