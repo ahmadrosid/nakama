@@ -129,7 +129,15 @@ const BLOCKED_READ_BASENAMES = ["config.ini"];
 
 const ARTIFACT_META_SUFFIX = ".nakama-meta.json";
 
+/**
+ * Where a suffixed artifact went, so its metadata sidecar follows it. Keyed by
+ * session and workspace. Losing an entry only loses the sidecar remap: the
+ * listing then infers the type from the filename.
+ */
 const artifactRemap = new Map<string, string>();
+
+/** About 500 KB at most. The oldest entry goes first. */
+const MAX_ARTIFACT_REMAPS = 2000;
 
 function normalizeArtifactPath(relativePath: string): string {
   return relativePath.replace(/\\/g, "/").replace(/^\.\//, "");
@@ -162,8 +170,12 @@ function targetsArtifact(
   );
 }
 
-function artifactRemapKey(context: ToolContext, relativePath: string): string {
-  return `${context.sessionId ?? "default"}:${normalizeArtifactPath(relativePath)}`;
+function artifactRemapKey(
+  context: ToolContext,
+  workspaceRoot: string,
+  relativePath: string
+): string {
+  return `${context.sessionId ?? "default"}:${workspaceRoot}:${normalizeArtifactPath(relativePath)}`;
 }
 
 export function setDefaultFileGuardOptions(options: PathGuardOptions): void {
@@ -505,6 +517,7 @@ export async function runWriteFile(
     const remapped = artifactRemap.get(
       artifactRemapKey(
         context,
+        workspaceRoot,
         normalizedPath.slice(0, -ARTIFACT_META_SUFFIX.length)
       )
     );
@@ -517,10 +530,19 @@ export async function runWriteFile(
     }
   } else if (isArtifactPath(parsed.path)) {
     const uniquePath = await uniqueArtifactPath(filePath);
+    const remapKey = artifactRemapKey(context, workspaceRoot, parsed.path);
+
+    // A write that keeps its name ends an earlier remap for that name.
+    artifactRemap.delete(remapKey);
 
     if (uniquePath !== filePath) {
+      if (artifactRemap.size >= MAX_ARTIFACT_REMAPS) {
+        const [oldest] = artifactRemap.keys();
+        artifactRemap.delete(oldest);
+      }
+
       artifactRemap.set(
-        artifactRemapKey(context, parsed.path),
+        remapKey,
         normalizeArtifactPath(path.relative(workspaceRoot, uniquePath))
       );
       filePath = uniquePath;
