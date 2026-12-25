@@ -35,6 +35,17 @@ if (window.location.protocol !== "file:") {
         return () => ipcRenderer.off("nakama:code-simulator-open", listener);
       },
     }),
+    ...(process.platform === "darwin" && {
+      onScrollEnd: (listener) => {
+        const onEnd = () => listener();
+        ipcRenderer.on("nakama:scroll-end", onEnd);
+
+        return () => {
+          ipcRenderer.off("nakama:scroll-end", onEnd);
+        };
+      },
+      swipeEnabled: () => ipcRenderer.invoke("nakama:swipe-enabled"),
+    }),
     pickFolder: () => ipcRenderer.invoke("nakama:pick-folder"),
     showInFolder: (folder) =>
       ipcRenderer.invoke("nakama:show-in-folder", String(folder)),

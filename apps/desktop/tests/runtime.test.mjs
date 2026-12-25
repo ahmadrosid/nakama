@@ -18,6 +18,7 @@ mock.module("electron", () => ({
   },
   session: {},
   shell: {},
+  systemPreferences: {},
 }));
 
 process.argv.push("--smoke-test");
