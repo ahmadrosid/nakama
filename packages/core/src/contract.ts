@@ -963,6 +963,8 @@ export interface BackgroundJobAccess {
     command: string;
     cwd: string;
     env: Record<string, string | undefined>;
+    /** What `stop` sends first. Defaults to SIGTERM. */
+    stopSignal?: "SIGINT";
   }): Promise<BackgroundJobOutput>;
   stop(id: string): Promise<BackgroundJobOutput>;
 }

@@ -102,5 +102,26 @@ test("the panel joins the agent's iPhone, and input waits for Take control", asy
   expect(inputs()).toBe(1);
   expect(button("Hand back to agent")).toBeDefined();
 
+  // The window is hidden and comes back: the panel joins the iPhone again.
+  const setHidden = async (hidden: boolean) => {
+    Object.defineProperty(document, "hidden", {
+      configurable: true,
+      value: hidden,
+    });
+    await act(async () => {
+      document.dispatchEvent(new window.Event("visibilitychange"));
+      await Bun.sleep(100);
+    });
+  };
+
+  await setHidden(true);
+  await act(async () => button("Home")?.click());
+  expect(inputs()).toBe(1);
+
+  await setHidden(false);
+  await act(async () => button("Home")?.click());
+  expect(inputs()).toBe(2);
+  Reflect.deleteProperty(document, "hidden");
+
   await act(async () => root.unmount());
 });

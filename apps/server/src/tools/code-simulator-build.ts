@@ -118,6 +118,9 @@ async function runBuild(
     command: `xcodebuild ${path.basename(args[1] ?? "")}`,
     cwd,
     env: buildEnv(),
+    // Xcode runs build scripts in process groups of their own. Only a cancel,
+    // as with Ctrl-C, ends them too.
+    stopSignal: "SIGINT",
   });
 
   build.jobId = state.id;

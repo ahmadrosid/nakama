@@ -116,6 +116,7 @@ test("inspect lists visible elements only, and a label must name one of them", (
     element("Below", 0, 2000),
     element("Twice", 0, 300),
     element("Twice", 0, 400),
+    element(null, 0, 500, { AXValue: "Name", type: "TextField" }),
   ];
 
   const text = describeElements(elements, screen);
@@ -123,6 +124,8 @@ test("inspect lists visible elements only, and a label must name one of them", (
   expect(text).not.toContain("Below");
 
   expect(findByLabel(elements, "add one", screen)).toEqual([200, 160]);
+  // An empty text field has only its placeholder, as a value.
+  expect(findByLabel(elements, "Name", screen)).toEqual([50, 520]);
   expect(() => findByLabel(elements, "Below", screen)).toThrow();
   expect(() => findByLabel(elements, "Twice", screen)).toThrow();
 });

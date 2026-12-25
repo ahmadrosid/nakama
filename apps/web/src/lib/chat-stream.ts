@@ -531,13 +531,11 @@ function simulatorLabel(
   const label = readString(input?.label);
 
   if (action === "launch") {
-    return app
-      ? `Launched ${basename(app).replace(/\.app$/, "")} in the simulator`
-      : "Opened the simulator";
+    return `Simulator: launch ${app ? basename(app).replace(/\.app$/, "") : ""}`.trim();
   }
 
   if (action === "build") {
-    return `Built ${readString(input?.scheme) ?? "the app"} for the simulator`;
+    return `Simulator: build ${readString(input?.scheme) ?? ""}`.trim();
   }
 
   return label

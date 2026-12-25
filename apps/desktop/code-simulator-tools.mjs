@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 
 export const exec = promisify(execFile);
@@ -164,12 +165,20 @@ export function describeElements(elements, { width, height }) {
     : lines.join("\n");
 }
 
-/** The center of the one visible element with this label, or an error. */
+/**
+ * The center of the one visible element with this label, or an error. A text
+ * field often has only a value, such as its placeholder.
+ */
 export function findByLabel(elements, label, { width, height }) {
   const wanted = label.trim().toLowerCase();
 
   const centers = elements
-    .filter(({ AXLabel }) => AXLabel?.trim().toLowerCase() === wanted)
+    .filter(
+      ({ AXLabel, AXValue }) =>
+        String(AXLabel || AXValue || "")
+          .trim()
+          .toLowerCase() === wanted
+    )
     .map(({ frame }) => [frame.x + frame.width / 2, frame.y + frame.height / 2])
     .filter(([x, y]) => x >= 0 && y >= 0 && x <= width && y <= height);
 
@@ -207,4 +216,21 @@ export async function pickDevice(wanted, openId, signal) {
   }
 
   return found;
+}
+
+/** Waits until a launched app shows something, for 8 s at most. */
+export async function firstScreen(inspect, signal) {
+  const deadline = Date.now() + 8000;
+  let drawn = false;
+
+  while (!drawn && Date.now() < deadline) {
+    await sleep(700, undefined, { signal });
+    // A starting app may not answer yet. The picture shows what is there.
+    drawn = await inspect().then(
+      (elements) => elements.some((item) => item.type !== "Application"),
+      () => false
+    );
+  }
+
+  await sleep(300, undefined, { signal });
 }

@@ -338,7 +338,8 @@ export function CodeSimulatorPanel({
   const renewNow = useRef<() => void>(null);
   const inputQueue = useRef<SimulatorInput[]>([]);
 
-  async function refresh() {
+  /** `again`: the panel is back, so an old status stays unless it can join. */
+  async function refresh(again = false) {
     const list = await command("devices", sessionId);
 
     if (!list) {
@@ -361,11 +362,14 @@ export function CodeSimulatorPanel({
     setSelected((old) =>
       list.devices.some((item) => item.id === old) ? old : (list.selected ?? "")
     );
-    setStatus(
-      list.devices.length
-        ? "Choose an iPhone"
-        : "No available iPhone simulators"
-    );
+
+    if (!again) {
+      setStatus(
+        list.devices.length
+          ? "Choose an iPhone"
+          : "No available iPhone simulators"
+      );
+    }
   }
 
   const refreshOnOpen = useEffectEvent(refresh);
@@ -420,11 +424,13 @@ export function CodeSimulatorPanel({
           attempt++
         ) {
           if (await command("ready", sessionId)) {
+            const regained = !lease.current;
             lease.current = true;
 
-            if (!renewed) {
+            // The agent can still hold an iPhone after the window was hidden.
+            if (regained) {
+              await refreshOnOpen(renewed);
               renewed = true;
-              await refreshOnOpen();
             }
 
             return;

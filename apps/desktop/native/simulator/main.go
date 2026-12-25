@@ -171,7 +171,8 @@ func events(action string, payload json.RawMessage, width, height float64) ([]me
 }
 
 // rotate turns a portrait device left, and any other back to portrait. The
-// video turns with it. get_orientation counts portrait as 1; in
+// video turns with it. get_orientation counts portrait as 1, and answers 0
+// (unknown) for a new boot that never turned, which is portrait too; in
 // set_orientation's HID values portrait is 0 and landscape left 2.
 func rotate(ctx context.Context, conn *grpc.ClientConn) error {
 	limited, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -181,7 +182,7 @@ func rotate(ctx context.Context, conn *grpc.ClientConn) error {
 		return err
 	}
 	next := uint64(0)
-	if uintField(reply, 1) == 1 {
+	if uintField(reply, 1) <= 1 {
 		next = 2
 	}
 	request, done := intField(1, next), message{}

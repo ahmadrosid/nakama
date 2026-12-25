@@ -163,7 +163,13 @@ unix("a project outside the chat's folder is refused", async () => {
 });
 
 unix("the end of the turn stops its build and starts no new turn", async () => {
-  await fakeXcode("sleep 60");
+  // Like Xcode: the script has its own process group, and only a cancel ends it.
+  await fakeXcode(`set -m
+sleep 60 &
+script=$!
+echo $script > "${root}/script"
+trap 'kill $script; exit 130' INT
+wait`);
 
   const result = build().then(
     (value) => value,
@@ -172,12 +178,19 @@ unix("the end of the turn stops its build and starts no new turn", async () => {
 
   const deadline = Date.now() + 5000;
 
-  while (!(await started()) && Date.now() < deadline) {
+  // The fake writes this file last.
+  while (
+    !(await Bun.file(path.join(root, "script")).exists()) &&
+    Date.now() < deadline
+  ) {
     await Bun.sleep(20);
   }
 
   const pid = Number(await Bun.file(path.join(root, "pid")).text());
   expect(() => process.kill(pid, 0)).not.toThrow();
+
+  const script = Number(await Bun.file(path.join(root, "script")).text());
+  expect(() => process.kill(script, 0)).not.toThrow();
 
   // Past the start wait, so the job counts as left running.
   await Bun.sleep(150);
@@ -185,6 +198,7 @@ unix("the end of the turn stops its build and starts no new turn", async () => {
   await result;
 
   expect(() => process.kill(pid, 0)).toThrow();
+  expect(() => process.kill(script, 0)).toThrow();
   await Bun.sleep(200);
   expect(turns).toBe(0);
 });

@@ -14,6 +14,7 @@ import {
   devices,
   exec,
   findByLabel,
+  firstScreen,
   pickDevice,
   projectApp,
   simctl,
@@ -410,8 +411,7 @@ export function installCodeSimulator(
         ["launch", "--terminate-running-process", current.id, stdout.trim()],
         { signal, timeout: 60_000 }
       );
-      // Let the first screen draw before the picture.
-      await new Promise((done) => setTimeout(done, 1500));
+      await firstScreen(() => inspect(current), signal);
     }
 
     signal.throwIfAborted();
