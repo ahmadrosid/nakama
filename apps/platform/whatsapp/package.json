@@ -11,6 +11,6 @@
   "dependencies": {
     "@nakama/client": "workspace:*",
     "@nakama/core": "workspace:*",
-    "@whiskeysockets/baileys": "7.0.0-rc14"
+    "@whiskeysockets/baileys": "7.3.0"
   }
 }
