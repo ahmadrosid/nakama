@@ -300,7 +300,9 @@ export class CodeClient extends NakamaClientCore {
     thinkingEffort?: ThinkingEffort,
     planMode?: boolean,
     /** Not with `codingAgent`. */
-    permissionMode?: CodePermissionMode
+    permissionMode?: CodePermissionMode,
+    /** Works in a new Git worktree of the project. */
+    worktree?: boolean
   ): Promise<CreateCodeSessionResponse> {
     return this.request<CreateCodeSessionResponse>("/v1/code/sessions", {
       body: JSON.stringify({
@@ -310,6 +312,7 @@ export class CodeClient extends NakamaClientCore {
         planMode,
         projectPath,
         thinkingEffort,
+        worktree,
       }),
       method: "POST",
     });

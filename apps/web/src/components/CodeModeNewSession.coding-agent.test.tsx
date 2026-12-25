@@ -106,6 +106,7 @@ async function renderWithCodex({
         {
           absolutePath: "/repo/app",
           branch: "main",
+          isGit: true,
           name: "app",
           path: "~/repo/app",
         },

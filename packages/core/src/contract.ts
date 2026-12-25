@@ -900,8 +900,15 @@ export interface CodeProject {
   absolutePath: string;
   /** The checked-out branch, or null when HEAD is detached or unreadable. */
   branch: string | null;
+  /** The folder is in a Git repository, so a session can use a worktree. */
+  isGit: boolean;
   name: string;
   path: string;
+}
+
+/** A deleted chat whose Git worktree stays, as it holds unsaved work. */
+export interface DeleteSessionResponse {
+  keptWorktree: string;
 }
 
 export interface CodeSessionChangedFile {

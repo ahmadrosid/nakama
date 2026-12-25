@@ -507,6 +507,8 @@ export type { SubAgentRunInput, SubAgentRunResult };
 export interface CreateSessionOptions {
   /** A Code chat runs on this coding agent and model, not on a Nakama model. */
   codingAgent?: { agent: CodingAgentId; effort?: string; modelId: string };
+  /** The project of a chat whose `codingWorkspaceRoot` is a Git worktree. */
+  codingProjectRoot?: string;
   codingWorkspaceRoot?: string;
   cognito?: boolean;
   excludeSuperNakama?: boolean;
@@ -522,6 +524,8 @@ export interface CreateSessionOptions {
 
 /** Per-session settings a chat is built with. Branches copy them. */
 type SessionRunSettings = Pick<StoredSessionRecord, "model" | "thinkingEffort">;
+
+export const WORKTREE_GONE = "This session's worktree is gone.";
 
 const QUESTIONNAIRE_ANSWERS_CONTEXT =
   "The user answered questions from ask_user_question. Continue using those answers. A skipped blocking question still needs an answer.";
@@ -3472,6 +3476,7 @@ export class AgentService {
       agentTodos: [],
       channel,
       codingAgent: await codingAgentForNewChat(channel, options),
+      codingProjectRoot: options?.codingProjectRoot ?? null,
       codingWorkspaceRoot: options?.codingWorkspaceRoot ?? null,
       createdAt: new Date().toISOString(),
       id: sessionId,
@@ -3556,6 +3561,7 @@ export class AgentService {
         inherited.userId,
         {
           ...access,
+          codingProjectRoot: inherited.codingProjectRoot ?? undefined,
           codingWorkspaceRoot: inherited.codingWorkspaceRoot ?? undefined,
           model: inherited.model,
           parentSessionId,
@@ -3769,7 +3775,9 @@ export class AgentService {
         options.codeProjectSaved &&
         !(
           record.codingWorkspaceRoot &&
-          (await options.codeProjectSaved(record.codingWorkspaceRoot))
+          (await options.codeProjectSaved(
+            record.codingProjectRoot ?? record.codingWorkspaceRoot
+          ))
         )
       ) {
         throw new NakamaApiError(
@@ -4311,11 +4319,11 @@ export class AgentService {
     access: ChatProfileAccess,
     page?: { cursor?: string; limit: number },
     query?: string,
-    filter: { codingWorkspaceRoot?: string } = {}
+    filter: { codingProjectRoot?: string } = {}
   ): Promise<ListSessionsResponse> {
     // A project's code chats keep the profile they started on, which may no
     // longer be the default: list them on every profile the caller can use.
-    const profileIds = filter.codingWorkspaceRoot
+    const profileIds = filter.codingProjectRoot
       ? (await this.db.listProfilesForOrg(orgId))
           .filter((profile) => {
             try {
@@ -4334,7 +4342,7 @@ export class AgentService {
           .map((profile) => profile.id)
       : [profileIdOrDefault ?? (await this.resolveSessionProfile(orgId))];
 
-    if (!filter.codingWorkspaceRoot) {
+    if (!filter.codingProjectRoot) {
       this.assertChatProfileAccess(
         await this.requireProfile(orgId, profileIds[0] ?? ""),
         access
@@ -4355,7 +4363,7 @@ export class AgentService {
         // Everyone, admins included, lists only their own chats. A caller
         // with no user has none.
         userId: access.user?.id ?? "",
-        codingWorkspaceRoot: filter.codingWorkspaceRoot,
+        codingProjectRoot: filter.codingProjectRoot,
       }
     );
 
@@ -7934,20 +7942,30 @@ export class AgentService {
   }
 
   /**
-   * A code chat's project folder and profile, after the same access check as
-   * any chat. Null for a missing session or one that is not a code chat.
+   * A code chat's working folder, project and profile, after the same access
+   * check as any chat. Null for a missing session or one that is not a code
+   * chat.
    */
   async getCodeSession(
     sessionId: string,
     orgId: string,
     access: ChatProfileAccess
-  ): Promise<{ profileId: string; root: string } | null> {
+  ): Promise<{ profileId: string; project: string; root: string } | null> {
     await this.assertSessionProfileAccess(sessionId, orgId, access);
     const record = await this.getSessionRecordForOrg(sessionId, orgId);
 
     return record?.channel === "code" && record.codingWorkspaceRoot
-      ? { profileId: record.profileId, root: record.codingWorkspaceRoot }
+      ? {
+          profileId: record.profileId,
+          project: record.codingProjectRoot ?? record.codingWorkspaceRoot,
+          root: record.codingWorkspaceRoot,
+        }
       : null;
+  }
+
+  /** True while any chat works in this folder. */
+  isCodingWorkspaceInUse(root: string): Promise<boolean> {
+    return this.db.isCodingWorkspaceInUse(root);
   }
 
   /** The chat whose permission mode counts. A sub-agent chat uses its parent's. */
@@ -8559,7 +8577,9 @@ export class AgentService {
     // A code chat must never fall back to the profile folder.
     if (channel === "code" && !codingRoot) {
       throw new NakamaApiError(
-        "This project folder is gone. Add it to Code mode again.",
+        record.codingProjectRoot
+          ? WORKTREE_GONE
+          : "This project folder is gone. Add it to Code mode again.",
         409
       );
     }
@@ -8779,7 +8799,10 @@ export class AgentService {
         channel,
         orgId,
         profileId,
-        projectRoot: channel === "code" ? codingRoot : undefined,
+        projectRoot:
+          channel === "code"
+            ? (record.codingProjectRoot ?? codingRoot)
+            : undefined,
         sessionId,
       }),
       channel,

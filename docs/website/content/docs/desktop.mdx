@@ -38,6 +38,15 @@ Chat, select agents, upload files, and configure your organization using the sam
 
 On macOS, swipe sideways with two fingers to go back or forward. This follows the **Swipe between pages** setting in macOS.
 
+### Worktrees in Code mode
+
+Turn on **Worktree** in the menu that shows **Local** under the new session box. Each new session then works in its own copy of the project, on its own branch, so sessions do not change each other's files. The project must be a Git repository with at least one commit.
+
+- Nakama gets the latest default branch from `origin` and starts there. Uncommitted changes in your project folder are not included. With no `origin`, it starts from your current commit.
+- The copy is in `~/code/.nakama-worktrees`, on a branch named `nakama/` plus a short ID.
+- `.env` files in the project folder that Git ignores are copied. Other ignored files, such as `node_modules`, are not.
+- When you delete the session, Nakama removes the copy only if it has no uncommitted or untracked files. Ignored files in the copy, such as a changed `.env`, are deleted with it. The branch always stays.
+
 If the local server stops unexpectedly, reopen Nakama to restart it.
 
 ## Updates

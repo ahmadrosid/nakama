@@ -37,6 +37,7 @@ const url = (number: number) => `https://github.com/acme/app/pull/${number}`;
 const projects = ["one", "two"].map((name) => ({
   absolutePath: `/repo/${name}`,
   branch: "main",
+  isGit: true,
   name,
   path: `~/repo/${name}`,
 }));

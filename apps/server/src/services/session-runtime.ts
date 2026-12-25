@@ -33,6 +33,7 @@ type InheritedFields = Pick<
   StoredSessionRecord,
   | "channel"
   | "codingAgent"
+  | "codingProjectRoot"
   | "codingWorkspaceRoot"
   | "model"
   | "permissionMode"
@@ -54,6 +55,8 @@ export function inheritFrom(
     channel: parent.channel,
     // A branch goes on with the same coding agent; a child chat runs on Nakama.
     codingAgent: kind === "branch" ? (parent.codingAgent ?? null) : null,
+    // Both, so a chat from a worktree chat shares its worktree and project.
+    codingProjectRoot: parent.codingProjectRoot ?? null,
     codingWorkspaceRoot: parent.codingWorkspaceRoot ?? null,
     model: kind === "branch" ? parent.model : null,
     // Kept by a child too, for when it leaves its parent.

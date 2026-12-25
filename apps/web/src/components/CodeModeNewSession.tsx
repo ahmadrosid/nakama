@@ -21,6 +21,7 @@ import {
   nextOf,
   queueCodeTask,
   selectCodeProject,
+  useCodeWorktree,
 } from "@/lib/code-mode";
 import { queryKeys } from "@/lib/query-keys";
 
@@ -101,15 +102,23 @@ function createSession(
   model: string | null,
   thinkingEffort: string | undefined,
   planMode = false,
-  permissionMode: CodePermissionMode = "full"
+  permissionMode: CodePermissionMode = "full",
+  worktree = false
 ) {
   const codingAgent = codingAgentChoice(model);
 
   // A coding agent has neither setting. No value is build and full access.
-  const settings: [planMode?: boolean, permissionMode?: CodePermissionMode] =
-    codingAgent || (!planMode && permissionMode === "full")
-      ? []
-      : [planMode, permissionMode];
+  const isDefault = !!codingAgent || (!planMode && permissionMode === "full");
+
+  const settings: [
+    planMode?: boolean,
+    permissionMode?: CodePermissionMode,
+    worktree?: boolean,
+  ] = isDefault ? [] : [planMode, permissionMode];
+
+  if (worktree) {
+    settings[2] = true;
+  }
 
   return client.createCodeSession(
     projectPath,
@@ -321,6 +330,7 @@ export function CodeModeNewSession() {
       model: sessionModel,
       projectPath: pickedPath,
       thinkingEffort,
+      worktree: useWorktree,
     }: {
       model: string | null;
       /** Null starts from scratch, in a new empty folder. */
@@ -328,6 +338,7 @@ export function CodeModeNewSession() {
       task: string;
       previewUrl?: string;
       thinkingEffort?: string;
+      worktree: boolean;
     }) => {
       let projectPath = pickedPath;
 
@@ -348,7 +359,8 @@ export function CodeModeNewSession() {
         sessionModel,
         thinkingEffort,
         planMode,
-        permissionMode
+        permissionMode,
+        useWorktree
       );
 
       return { projectPath, session };
@@ -364,6 +376,8 @@ export function CodeModeNewSession() {
   });
 
   const project = scratch ? null : active;
+  const canUseWorktree = project?.isGit === true;
+  const worktree = useCodeWorktree() && canUseWorktree;
 
   // The default model is unknown while the coding agents load. A session
   // with no pick would then start as a native chat with no provider.
@@ -380,6 +394,7 @@ export function CodeModeNewSession() {
         task: task.trim(),
         // With no pick the session follows the profile's effort, so none is sent.
         thinkingEffort: pickedEffort && effort ? effort : undefined,
+        worktree,
       });
     }
   };
@@ -418,7 +433,7 @@ export function CodeModeNewSession() {
               projects={projects}
               scratch={scratch}
             />
-            <RunsOnPicker />
+            <RunsOnPicker canUseWorktree={canUseWorktree} worktree={worktree} />
             <ModelPicker
               effort={effort}
               onChange={setPickedModel}

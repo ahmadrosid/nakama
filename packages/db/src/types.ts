@@ -197,6 +197,11 @@ export interface StoredSessionRecord {
     agent: CodingAgentId;
     settings: Record<string, string>;
   } | null;
+  /**
+   * The Code mode project of a chat that works in its own Git worktree, which
+   * is then `codingWorkspaceRoot`. Null when the chat works in the project.
+   */
+  codingProjectRoot?: string | null;
   /** Local CLI launch folder for bash and coding agents. Never sent to clients. */
   codingWorkspaceRoot?: string | null;
   createdAt: string;
@@ -1393,6 +1398,8 @@ export interface DatabaseAdapter {
   insertWorkflowRun(record: StoredWorkflowRunRecord): Promise<void>;
   insertWorkflowRunStep(record: StoredWorkflowRunStepRecord): Promise<void>;
 
+  /** True while any chat, of any user, works in this folder. */
+  isCodingWorkspaceInUse(root: string): Promise<boolean>;
   listArtifactRecords(
     orgId: string,
     profileId: string
@@ -1561,7 +1568,8 @@ export interface DatabaseAdapter {
       query?: string;
       sessionId?: string;
       sharedChannels?: readonly string[];
-      codingWorkspaceRoot?: string;
+      /** Keeps the chats of this Code mode project, worktree chats too. */
+      codingProjectRoot?: string;
       userId?: string;
     }
   ): Promise<StoredSessionSummaryRecord[]>;

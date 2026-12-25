@@ -9,6 +9,7 @@ import type {
   CompactionResponse,
   CreateSessionRequest,
   CreateSessionResponse,
+  DeleteSessionResponse,
   DraftAutomationResponse,
   InitUserContextResponse,
   ListSessionsResponse,
@@ -298,8 +299,11 @@ export class ChatClient extends ProfileFilesClient {
       method: "PUT",
     });
   }
-  async deleteSession(sessionId: string): Promise<void> {
-    await this.request<void>(
+  /** Answers only when the chat's Git worktree stays on disk. */
+  async deleteSession(
+    sessionId: string
+  ): Promise<DeleteSessionResponse | undefined> {
+    return this.request<DeleteSessionResponse | undefined>(
       `/v1/sessions/${encodeURIComponent(sessionId)}?purge=true`,
       {
         method: "DELETE",
