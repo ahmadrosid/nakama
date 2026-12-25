@@ -1,4 +1,3 @@
-import * as readline from "node:readline/promises";
 import {
   type Component,
   CURSOR_MARKER,
@@ -16,12 +15,7 @@ import {
   browserSessionCookieNames,
   HOST_BOUND_BROWSER_SESSION_COOKIE_NAMES,
   PLAIN_BROWSER_SESSION_COOKIE_NAMES,
-  type ProviderModelOption,
-  promptForProviderConfig,
-  type UserProviderName,
 } from "@nakama/core";
-import { defaultDiscoveryBaseUrl } from "@nakama/core/discovery-providers";
-import { printLine } from "./terminal-safe";
 
 export class LoginForm implements Component, Focusable {
   focused = true;
@@ -288,11 +282,11 @@ export function readPassword(prompt: string): Promise<string> {
         if (char === "\u007f" || char === "\b") {
           // Backspace
           if (password.length > 0) {
-            password = password.slice(0, -1);
+            password = [...password].slice(0, -1).join("");
             stdout.write("\b \b");
           }
-        } else if (char >= " " && char <= "~") {
-          // Printable ASCII
+        } else if (char >= " ") {
+          // Printable
           password += char;
           stdout.write("*");
         }
@@ -310,152 +304,6 @@ export function readPassword(prompt: string): Promise<string> {
       reject(error instanceof Error ? error : new Error(String(error)));
     }
   });
-}
-
-export async function ensureUserConfiguredViaCli(
-  client: NakamaClient
-): Promise<boolean> {
-  if (!(process.stdin.isTTY && process.stdout.isTTY)) {
-    return false;
-  }
-
-  console.log("Nakama admin setup\n");
-  console.log("No admin user found. Let's create one.\n");
-
-  const rl = readline.createInterface({
-    input: process.stdin,
-    output: process.stdout,
-  });
-
-  let email: string;
-
-  try {
-    email = await rl.question("Email: ");
-  } finally {
-    rl.close();
-  }
-
-  const password = await readPassword("Password: ");
-  const confirmPassword = await readPassword("Confirm password: ");
-
-  if (password !== confirmPassword) {
-    console.log("Passwords do not match.");
-
-    return false;
-  }
-
-  if (password.length < 8) {
-    console.log("Password must be at least 8 characters.");
-
-    return false;
-  }
-
-  try {
-    const result = await client.setupUser(email, password);
-    client.setAuthToken(result.token);
-    console.log("Admin user created successfully.");
-
-    return true;
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    printLine(`Failed to create admin user: ${message}`);
-
-    return false;
-  }
-}
-
-export async function ensureProviderConfiguredViaCli(
-  client: NakamaClient
-): Promise<boolean> {
-  if (!(process.stdin.isTTY && process.stdout.isTTY)) {
-    return false;
-  }
-
-  const catalog = await client.getModels();
-  const modelHelpers = createModelHelpers(catalog.models);
-
-  console.log("Nakama setup\n");
-  console.log("No API key found. Let's configure one.\n");
-
-  const rl = readline.createInterface({
-    input: process.stdin,
-    output: process.stdout,
-  });
-
-  try {
-    const config = await promptForProviderConfig({
-      discoverModels: async (provider, apiKey) => {
-        if (provider === "netra") {
-          const response = await client.discoverModels({ apiKey, provider });
-
-          return response.models;
-        }
-
-        const baseUrl = defaultDiscoveryBaseUrl(provider);
-
-        // No fixed endpoint to list from: the prompt takes the ID as typed.
-        if (!baseUrl) {
-          return [];
-        }
-
-        const response = await client.discoverModels({ apiKey, baseUrl });
-
-        return response.models;
-      },
-      question: (prompt) => rl.question(prompt),
-      writeLine: (line) => printLine(line),
-      ...modelHelpers,
-    });
-
-    const instance = config.providers[0]!;
-
-    const model =
-      instance.customModels?.find((entry) => entry.default)?.id ??
-      instance.customModels?.[0]?.id ??
-      modelHelpers.getDefaultModel(instance.type);
-
-    const result = await client.createProvider({
-      baseUrl: instance.baseUrl,
-      customModels: instance.customModels,
-      hostMode: instance.hostMode,
-      label: instance.type === "openai_compatible" ? instance.label : undefined,
-      model,
-      type: instance.type,
-    });
-
-    if (instance.apiKey) {
-      await client.setProviderSecret(result.provider.id, instance.apiKey);
-    }
-
-    printLine(
-      `\nProvider configured (${result.provider.type}, ${result.initialModel}).`
-    );
-    console.log("Provider settings saved. The key is stored securely.\n");
-
-    return true;
-  } finally {
-    rl.close();
-  }
-}
-
-function createModelHelpers(models: ProviderModelOption[]) {
-  return {
-    getDefaultModel: (provider: UserProviderName) => {
-      const providerModels = models.filter(
-        (model) => model.provider === provider
-      );
-
-      return (
-        providerModels.find((model) => model.default)?.id ??
-        providerModels[0]?.id ??
-        "gpt-6-luna"
-      );
-    },
-    getModelById: (modelId: string) =>
-      models.find((model) => model.id === modelId),
-    getModelsForProvider: (provider: UserProviderName) =>
-      models.filter((model) => model.provider === provider),
-  };
 }
 
 export function isLocalServer(serverUrl: string): boolean {
@@ -632,7 +480,7 @@ export async function createRemoteConnection(
         );
       }
 
-      if (response.ok && url.pathname.endsWith("/v1/auth/login")) {
+      if (response.ok && /\/v1\/auth\/(login|setup)$/.test(url.pathname)) {
         const cookies = new Bun.CookieMap(
           response.headers
             .getSetCookie()

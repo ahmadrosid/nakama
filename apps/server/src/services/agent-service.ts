@@ -321,6 +321,7 @@ import {
   acpMcpServerFor,
   clearAcpToolAccess,
   hasAcpToolAccess,
+  opencodeMcpEnv,
   setAcpToolAccess,
 } from "../providers/acp/acp-mcp-tools";
 import {
@@ -401,6 +402,7 @@ import {
   resolveTranscriptionProviderSelection,
   TRANSCRIPTION_MODEL_REQUIRED_MESSAGE,
 } from "./audio-transcription";
+import { automationRefusal } from "./automation-profile-access";
 import type { AutomationRunner } from "./automation-runner";
 import { BackgroundJobs, withJobsNote } from "./background-jobs";
 import type { CodeTerminalService } from "./code-terminals";
@@ -2686,10 +2688,37 @@ export class AgentService {
     }
 
     // A person who left the org no longer lends their Composio sign-ins.
-    const userId =
-      run.runAsUserId && (await this.db.getOrgMember(orgId, run.runAsUserId))
-        ? run.runAsUserId
-        : undefined;
+    const member = run.runAsUserId
+      ? await this.db.getOrgMember(orgId, run.runAsUserId)
+      : null;
+
+    const userId = member?.userId;
+
+    // Schedules and webhooks run as this person, so check them as a run by hand would.
+    if (run.runAsUserId) {
+      const user = await this.db.getUserById(run.runAsUserId);
+
+      // A missing or disabled account, or one that left the org, is neither an org admin nor the agent's owner.
+      const refusal = await automationRefusal(
+        this.db,
+        profileId,
+        user && !user.disabledAt
+          ? {
+              isPlatformAdmin: user.isPlatformAdmin,
+              orgRole: member?.role,
+              userId,
+            }
+          : {}
+      );
+
+      // The reader may be an admin, so name the run-as person, not the reader.
+      if (refusal) {
+        throw new NakamaApiError(
+          "This automation runs as a person who may not automate this agent. A person who may automate it must change its prompt, agent or delivery to take it over.",
+          403
+        );
+      }
+    }
 
     const savedSteps = automationRunId
       ? await this.db.listAutomationRunSteps(automationRunId)
@@ -9368,7 +9397,11 @@ function orderedCodingAgentModelIds(
 }
 
 /** A Code chat's project folder, and the Nakama tools its coding agent gets. */
-type CodeChat = { cwd?: string; tools: ToolDefinition[] };
+type CodeChat = {
+  codingAgent?: CodingAgentId;
+  cwd?: string;
+  tools: ToolDefinition[];
+};
 
 /** In a Code chat the agent edits files only in the project folder. */
 function acpOptionsForProfile(
@@ -9384,14 +9417,18 @@ function acpOptionsForProfile(
     throw new NakamaApiError("Profile has no organization.", 400);
   }
 
+  // A Code chat without any tools starts no MCP server.
+  const hasTools = !code?.cwd || code.tools.length > 0;
+  const inConfig = hasTools && code?.codingAgent === "opencode";
+
   return {
     agent: profile.acpAgent,
     cwd: code?.cwd ?? getProfileSoulDir(profile.orgId, profile.id),
+    ...(inConfig && { env: opencodeMcpEnv(sessionKey) }),
     initialSettings: profile.acpSettings ?? {},
     // Every ACP session gets the Nakama tools, including ones created by a
-    // settings call. A Code chat without any starts no MCP server.
-    mcpServers:
-      code?.cwd && code.tools.length === 0 ? [] : [acpMcpServerFor(sessionKey)],
+    // settings call.
+    mcpServers: hasTools && !inConfig ? [acpMcpServerFor(sessionKey)] : [],
     sessionKey,
   };
 }
@@ -9421,6 +9458,7 @@ function codeChatProfile(
   }
 
   return {
+    codingAgent: agent,
     cwd,
     profile: { ...profile, acpAgent: preset.agent, acpSettings: settings },
     tools: resolveCodingAgentTools(agent, {

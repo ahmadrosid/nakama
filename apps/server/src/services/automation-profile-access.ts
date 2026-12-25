@@ -11,23 +11,58 @@ export type ProfileAccess = Parameters<
   typeof canAccessSuperNakamaProfile
 >[0] & { userId?: string | null };
 
-/** Automation turns may use the email tool, so only an admin may write, run or read one on a profile that has it. */
+/** Why this person may not automate the profile, or null when they may. */
+export async function automationRefusal(
+  db: DatabaseAdapter,
+  profileId: string,
+  access?: ProfileAccess
+): Promise<string | null> {
+  if (access?.isPlatformAdmin) {
+    return null;
+  }
+
+  const profile = await db.getProfile(profileId);
+
+  // As in chat, a private agent is closed to org admins too.
+  if (
+    profile?.sharedWithTeam === false &&
+    profile.ownerUserId !== access?.userId
+  ) {
+    return "This agent is private.";
+  }
+
+  if (access?.orgRole === "admin") {
+    return null;
+  }
+
+  if (profile?.isSuper) {
+    return "Super Nakama is only available to org admins.";
+  }
+
+  // A shared agent runs its source's tools, as in resolveProfileTools.
+  const instance = profile?.orgId
+    ? await db.getSharedAgentInstance(profile.orgId, profileId)
+    : null;
+
+  const tools = await db.listToolsForProfile(
+    instance?.sourceProfileId ?? profileId
+  );
+
+  return tools.some((tool) => tool.id === BUILTIN_TOOL_IDS.email)
+    ? "Only org admins can automate an agent that has the email tool."
+    : null;
+}
+
+/** Automation turns may use Super Nakama's tools or the email tool, so only an admin may write, run, read or delete one on such a profile. On a private agent only its owner may. */
 export async function assertCanAutomateMailbox(
   db: DatabaseAdapter,
   profileId: string,
   access?: ProfileAccess
 ): Promise<void> {
-  if (access?.isPlatformAdmin || access?.orgRole === "admin") {
-    return;
-  }
+  const refusal = await automationRefusal(db, profileId, access);
 
-  const tools = await db.listToolsForProfile(profileId);
-
-  if (tools.some((tool) => tool.id === BUILTIN_TOOL_IDS.email)) {
-    throw new NakamaApiError(
-      "Only org admins can automate an agent that has the email tool.",
-      403
-    );
+  if (refusal) {
+    throw new NakamaApiError(refusal, 403);
   }
 }
 
