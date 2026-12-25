@@ -220,6 +220,18 @@ test("a provider with no logo of its own still gets an icon", async () => {
   ).not.toBeNull();
 });
 
+test("only a chat with a pull request shows the pull request icon", async () => {
+  const { container } = await renderAt("/chat", undefined, {
+    s2: { hasPullRequest: true },
+  });
+
+  const marked = [
+    ...container.querySelectorAll('li a [aria-label="Has a pull request"]'),
+  ].map((icon) => icon.closest("a")?.getAttribute("href"));
+
+  expect(marked).toEqual(["/chat/p1/s2"]);
+});
+
 test("each project has a section of its chats", async () => {
   const { sectionLinks } = await renderAt("/chat");
 

@@ -16,7 +16,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   ArrowDown01Icon,
   Delete02Icon,
-  GitBranchIcon,
+  GitPullRequestIcon,
   MoreHorizontalIcon,
   PencilEdit02Icon,
 } from "hugeicons-react";
@@ -50,6 +50,10 @@ const NEW_SESSION_REFRESH_MS = 1000;
 const NEW_SESSION_WAIT_MS = 10_000;
 
 function SessionStatus({ session }: { session: SessionSummary }) {
+  if (!(session.active || session.hasPullRequest)) {
+    return null;
+  }
+
   return (
     <span className="flex size-3.5 shrink-0 items-center justify-center">
       {session.active ? (
@@ -57,7 +61,12 @@ function SessionStatus({ session }: { session: SessionSummary }) {
           <span className="sr-only">Running</span>
         </span>
       ) : (
-        <GitBranchIcon aria-hidden className="size-3.5" strokeWidth={1.75} />
+        <GitPullRequestIcon
+          aria-label="Has a pull request"
+          className="size-3.5"
+          role="img"
+          strokeWidth={1.75}
+        />
       )}
     </span>
   );

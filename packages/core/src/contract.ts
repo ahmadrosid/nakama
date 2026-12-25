@@ -2130,6 +2130,8 @@ export interface SessionSummary {
   channel: AgentChannel;
   codingAgent?: CodingAgentId | null;
   createdAt: string;
+  /** True once a tool call of a code chat has made a pull request. */
+  hasPullRequest?: boolean;
   id: string;
   messageCount: number;
   parentSessionId: string | null;

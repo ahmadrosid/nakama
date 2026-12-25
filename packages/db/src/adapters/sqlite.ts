@@ -23,6 +23,7 @@ import { ensureDatabaseDirectory, resolveDatabasePath } from "../database-url";
 import {
   AUDIT_EVENT_MIN_RETENTION_DAYS,
   AUDIT_EVENT_RETENTION_DAYS,
+  createsPullRequest,
   migrateDatabase,
 } from "../migrate";
 import type {
@@ -277,6 +278,7 @@ interface SessionSummaryRow {
   coding_agent: string | null;
   created_at: string;
   first_user_payload: string | null;
+  has_pull_request: number;
   id: string;
   message_count: number;
   model: string | null;
@@ -1742,6 +1744,10 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
     VALUES (?, ?, ?, ?, ?)
   `);
 
+  const markSessionPullRequestStmt = db.prepare(
+    "UPDATE sessions SET has_pull_request = 1 WHERE id = ? AND channel = 'code'"
+  );
+
   const requireWritableSession = (sessionId: string): void => {
     const retired = db
       .query("SELECT 1 FROM sessions WHERE id = ? AND app_user_id IS NOT NULL")
@@ -1766,6 +1772,11 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
         JSON.stringify(message.payload),
         message.createdAt
       );
+    }
+
+    // Kept on the session, so it outlives a compaction of these messages.
+    if (createsPullRequest(messages)) {
+      markSessionPullRequestStmt.run(sessionId);
     }
   };
 
@@ -1951,6 +1962,7 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
     SELECT
       page.*,
       s.coding_agent,
+      s.has_pull_request,
       s.model,
       p.model AS profile_model,
       (
@@ -8465,6 +8477,7 @@ function toSessionSummaryRecord(
     channel: row.channel,
     codingAgent: parseCodingAgent(row.coding_agent)?.agent ?? null,
     createdAt: row.created_at,
+    hasPullRequest: row.has_pull_request === 1,
     id: row.id,
     messageCount: row.message_count,
     model: row.model,

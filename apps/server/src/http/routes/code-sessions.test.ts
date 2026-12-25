@@ -9,7 +9,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { ListSessionsResponse } from "@nakama/core";
+import type { ChatMessage, ListSessionsResponse } from "@nakama/core";
 import { setupTestConfigDir } from "../../test-config-dir";
 import { loginUserSession, seedOrgAdmin } from "../test-session-helpers";
 import {
@@ -263,6 +263,94 @@ describe("code sessions", () => {
     ).toEqual({
       web: { codingAgent: null, provider: null },
     });
+  });
+
+  test("marks only the chats that made a pull request, also after compaction", async () => {
+    const { addProject, call, databaseAdapter } = await createScenario();
+    const folder = tempRepo();
+    await addProject(folder);
+    const createdAt = new Date().toISOString();
+    const url = "https://github.com/acme/app/pull/12";
+
+    const chats = {
+      api: {
+        command: "gh api repos/acme/app/pulls --input body.json",
+        stdout: url,
+      },
+      comment: {
+        command: "gh api repos/acme/app/pulls/12/comments --input b.json",
+        stdout: url,
+      },
+      created: { command: "git push && gh pr create --fill", stdout: url },
+      failed: { command: "gh pr create --fill", stdout: "must be on a branch" },
+      viewed: { command: "gh pr view 12", stdout: url },
+    };
+
+    const store = (id: string, payload: ChatMessage, seq: number) => ({
+      createdAt,
+      id: `msg_${id}_${seq}`,
+      payload,
+      seq,
+      sessionId: id,
+    });
+
+    for (const [id, { command, stdout }] of Object.entries(chats)) {
+      await databaseAdapter.upsertSession({
+        agentQuestionnaire: null,
+        agentTodos: [],
+        channel: "code",
+        codingWorkspaceRoot: folder,
+        createdAt,
+        id,
+        model: null,
+        profileId: "profile_owner",
+        title: null,
+        userId: "user_owner",
+      });
+      await databaseAdapter.appendMessagesForSession(id, [
+        store(id, { content: "ship it", role: "user" }, 0),
+        store(
+          id,
+          {
+            content: "",
+            role: "assistant",
+            toolCalls: [{ arguments: { command }, id: "call_1", name: "bash" }],
+          },
+          1
+        ),
+        store(
+          id,
+          {
+            content: JSON.stringify({ exitCode: 0, stdout }),
+            name: "bash",
+            role: "tool",
+            toolCallId: "call_1",
+          },
+          2
+        ),
+      ]);
+    }
+
+    const marked = async () => {
+      const response = await call(
+        `/v1/code/sessions?projectPath=${encodeURIComponent(folder)}`
+      );
+
+      // SAFETY: the route returns ListSessionsResponse.
+      const { sessions } = (await response.json()) as ListSessionsResponse;
+
+      return sessions
+        .filter((session) => session.hasPullRequest)
+        .map((session) => session.id)
+        .sort();
+    };
+
+    expect(await marked()).toEqual(["api", "created"]);
+
+    await databaseAdapter.replaceMessagesForSession("created", [
+      store("created", { content: "summary", role: "user" }, 0),
+    ]);
+    expect(await marked()).toEqual(["api", "created"]);
   });
 
   test("keeps a project's code chats listed after the default profile changes", async () => {

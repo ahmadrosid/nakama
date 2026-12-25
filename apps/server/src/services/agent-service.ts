@@ -9546,6 +9546,7 @@ function toSessionSummary(
     channel: parseAgentChannel(session.channel) ?? "web",
     codingAgent: session.codingAgent,
     createdAt: session.createdAt,
+    hasPullRequest: session.hasPullRequest,
     id: session.id,
     messageCount: session.messageCount,
     parentSessionId: session.parentSessionId,

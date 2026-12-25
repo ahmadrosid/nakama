@@ -246,6 +246,8 @@ export interface StoredSessionSummaryRecord {
   channel: string;
   codingAgent: CodingAgentId | null;
   createdAt: string;
+  /** True once a tool call of the chat has made a pull request. */
+  hasPullRequest: boolean;
   id: string;
   messageCount: number;
   model: string | null;
