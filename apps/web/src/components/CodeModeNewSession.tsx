@@ -1,7 +1,8 @@
 import { isThinkingEffort } from "@nakama/core/thinking-effort";
+import { Button } from "@nakama/ui/button";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowUp02Icon } from "hugeicons-react";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   AttachMenu,
@@ -23,7 +24,7 @@ import {
 import { queryKeys } from "@/lib/query-keys";
 
 /** The model and effort the session starts with, and the shortcuts that cycle them. */
-function useModelChoice() {
+function useModelChoice(shortcuts = true) {
   const {
     defaultModel,
     defaultPending,
@@ -52,6 +53,10 @@ function useModelChoice() {
   // Cmd+Shift+M (Ctrl+Shift+M off a Mac) cycles the models, and
   // Cmd+Shift+E cycles the effort of the one shown.
   useEffect(() => {
+    if (!shortcuts) {
+      return;
+    }
+
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       if (isCycleShortcut(event, "KeyM") && modelOptions.length > 1) {
         event.preventDefault();
@@ -75,7 +80,7 @@ function useModelChoice() {
     window.addEventListener("keydown", onKeyDown);
 
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [effort, modelOptions, shownModel, shownOption]);
+  }, [effort, modelOptions, shortcuts, shownModel, shownOption]);
 
   return {
     defaultPending,
@@ -87,6 +92,190 @@ function useModelChoice() {
     setPickedModel,
     shownModel,
   };
+}
+
+/** Creates the code chat. A coding agent takes its own model and effort. */
+function createSession(
+  projectPath: string,
+  model: string | null,
+  thinkingEffort: string | undefined,
+  planMode = false
+) {
+  const codingAgent = codingAgentChoice(model);
+
+  return client.createCodeSession(
+    projectPath,
+    codingAgent ? undefined : (model ?? undefined),
+    codingAgent ? { ...codingAgent, effort: thinkingEffort } : undefined,
+    codingAgent || !isThinkingEffort(thinkingEffort)
+      ? undefined
+      : thinkingEffort,
+    ...(planMode && !codingAgent ? ([true] as const) : [])
+  );
+}
+
+/** The box a task is typed in. Enter starts the session. */
+function TaskBox({
+  canStart,
+  children,
+  onChange,
+  onSubmit,
+  placeholder,
+  value,
+}: {
+  canStart: boolean;
+  /** The controls at the left of the send button. */
+  children: ReactNode;
+  onChange: (value: string) => void;
+  onSubmit: () => void;
+  placeholder: string;
+  value: string;
+}) {
+  return (
+    <div className="flex w-full flex-col gap-2 rounded-[14px] border border-border bg-card px-3 pt-2.5 pb-2 shadow-xs">
+      <textarea
+        aria-label="Task"
+        className="field-sizing-content max-h-60 min-h-10 w-full resize-none bg-transparent text-foreground text-sm leading-normal outline-none placeholder:text-muted-foreground"
+        onChange={(event) => onChange(event.target.value)}
+        onKeyDown={(event) => {
+          if (
+            event.key === "Enter" &&
+            !event.shiftKey &&
+            !event.nativeEvent.isComposing
+          ) {
+            event.preventDefault();
+            onSubmit();
+          }
+        }}
+        placeholder={placeholder}
+        value={value}
+      />
+      <div className="flex items-center gap-1.5">
+        {children}
+        <button
+          aria-label="Start session"
+          className="ml-auto flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground disabled:opacity-50"
+          disabled={!canStart}
+          onClick={onSubmit}
+          title="Start session"
+          type="button"
+        >
+          <ArrowUp02Icon aria-hidden className="size-3.5" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Starts a code session about what the page shows, such as a pull request.
+ * The chat page sends the task, with `context` after it.
+ */
+export function SessionComposer({
+  context,
+  placeholder,
+  projectPath,
+  prompts,
+  shortcuts,
+}: {
+  /** Names what the task is about, for the session. */
+  context: string;
+  placeholder: string;
+  projectPath: string;
+  /** Tasks the user can pick. A pick goes in the box and does not send. */
+  prompts: readonly string[];
+  /** False while the page hides the box. */
+  shortcuts: boolean;
+}) {
+  const [task, setTask] = useState("");
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+
+  const {
+    defaultPending,
+    effort,
+    model,
+    modelOptions,
+    pickedEffort,
+    setPickedEffort,
+    setPickedModel,
+    shownModel,
+  } = useModelChoice(shortcuts);
+
+  const start = useMutation({
+    mutationFn: (_task: string) =>
+      // With no pick the session follows the profile's effort, so none is sent.
+      createSession(
+        projectPath,
+        model,
+        pickedEffort && effort ? effort : undefined
+      ),
+    onSuccess: (session, sent) => {
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.codeSessions(projectPath),
+      });
+      queueCodeTask(session.sessionId, `${sent}\n\n${context}`);
+      navigate(buildChatPath(session.profileId, session.sessionId));
+    },
+  });
+
+  // A pick replaces another pick, and goes after what the user typed.
+  const pickPrompt = (prompt: string) =>
+    setTask((current) =>
+      !current.trim() || prompts.includes(current)
+        ? prompt
+        : `${current.trimEnd()}\n${prompt}`
+    );
+
+  // The default model is unknown while the coding agents load.
+  const canStart = Boolean(task.trim()) && !(start.isPending || defaultPending);
+
+  return (
+    <div className="flex flex-col gap-2.5">
+      <div className="flex flex-wrap gap-2">
+        {prompts.map((prompt) => (
+          <Button
+            className="rounded-full px-3 font-normal"
+            disabled={start.isPending}
+            key={prompt}
+            onClick={() => pickPrompt(prompt)}
+            size="sm"
+            type="button"
+            variant="outline"
+          >
+            {prompt}
+          </Button>
+        ))}
+      </div>
+      <TaskBox
+        canStart={canStart}
+        onChange={setTask}
+        onSubmit={() => {
+          if (canStart) {
+            start.mutate(task.trim());
+          }
+        }}
+        placeholder={placeholder}
+        value={task}
+      >
+        {/* Holds the picker at the left: its own margin would center it. */}
+        <div className="-ml-2 flex min-w-0">
+          <ModelPicker
+            effort={effort}
+            onChange={setPickedModel}
+            onEffortChange={setPickedEffort}
+            options={modelOptions}
+            value={shownModel}
+          />
+        </div>
+      </TaskBox>
+      {start.isError ? (
+        <p className="text-destructive text-sm" role="alert">
+          {formatError(start.error)}
+        </p>
+      ) : null}
+    </div>
+  );
 }
 
 /**
@@ -129,7 +318,6 @@ export function CodeModeNewSession() {
       previewUrl?: string;
       thinkingEffort?: string;
     }) => {
-      const codingAgent = codingAgentChoice(sessionModel);
       let projectPath = pickedPath;
 
       if (projectPath === null) {
@@ -144,14 +332,11 @@ export function CodeModeNewSession() {
         projectPath = project.absolutePath;
       }
 
-      const session = await client.createCodeSession(
+      const session = await createSession(
         projectPath,
-        codingAgent ? undefined : (sessionModel ?? undefined),
-        codingAgent ? { ...codingAgent, effort: thinkingEffort } : undefined,
-        codingAgent || !isThinkingEffort(thinkingEffort)
-          ? undefined
-          : thinkingEffort,
-        ...(planMode && !codingAgent ? ([true] as const) : [])
+        sessionModel,
+        thinkingEffort,
+        planMode
       );
 
       return { projectPath, session };
@@ -199,42 +384,17 @@ export function CodeModeNewSession() {
           What should we work on?
         </h2>
         <div className="flex w-full max-w-160 flex-col gap-1.5">
-          <div className="flex w-full flex-col gap-2 rounded-[14px] border border-border bg-card px-3 pt-2.5 pb-2 shadow-xs">
-            <textarea
-              aria-label="Task"
-              className="field-sizing-content max-h-60 min-h-10 w-full resize-none bg-transparent text-foreground text-sm leading-normal outline-none placeholder:text-muted-foreground"
-              onChange={(event) => setTask(event.target.value)}
-              onKeyDown={(event) => {
-                if (
-                  event.key === "Enter" &&
-                  !event.shiftKey &&
-                  !event.nativeEvent.isComposing
-                ) {
-                  event.preventDefault();
-                  submit();
-                }
-              }}
-              placeholder={
-                project
-                  ? `What should ${project.name} build?`
-                  : "Describe a task"
-              }
-              value={task}
-            />
-            <div className="flex items-center gap-1.5">
-              <AttachMenu />
-              <button
-                aria-label="Start session"
-                className="ml-auto flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground disabled:opacity-50"
-                disabled={!canStart}
-                onClick={submit}
-                title="Start session"
-                type="button"
-              >
-                <ArrowUp02Icon aria-hidden className="size-3.5" />
-              </button>
-            </div>
-          </div>
+          <TaskBox
+            canStart={canStart}
+            onChange={setTask}
+            onSubmit={submit}
+            placeholder={
+              project ? `What should ${project.name} build?` : "Describe a task"
+            }
+            value={task}
+          >
+            <AttachMenu />
+          </TaskBox>
           <div className="flex items-center gap-1 px-1">
             <ProjectPicker
               active={active}
