@@ -10,6 +10,7 @@ import {
   nativeTheme,
   session,
   shell,
+  systemPreferences,
 } from "electron";
 import {
   createAskAgain,
@@ -483,6 +484,22 @@ export async function createWindow(
   });
 
   syncFullScreen(window);
+
+  if (process.platform === "darwin") {
+    window.webContents.on("input-event", (_event, input) => {
+      if (input.type === "gestureScrollEnd") {
+        window.webContents.send("nakama:scroll-end");
+      }
+    });
+
+    window.webContents.ipc.handle("nakama:swipe-enabled", (event) => {
+      if (!fromThisPage(event)) {
+        throw new Error("Only the Nakama page can read the swipe setting.");
+      }
+
+      return systemPreferences.isSwipeTrackingFromScrollEventsEnabled();
+    });
+  }
 
   if (process.platform === "win32") {
     const syncOverlay = () => window.setTitleBarOverlay(titleBarOverlay());
