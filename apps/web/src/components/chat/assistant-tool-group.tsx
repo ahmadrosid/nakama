@@ -767,6 +767,68 @@ function isQuietTool(message: ChatListItem): boolean {
   );
 }
 
+const OUTPUT_PREVIEW_LINES = 3;
+
+/** The command is one line until the reader opens it. */
+function QuietToolCommand({ command }: { command: string }) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <pre className={cn("text-foreground", open && "max-h-32 overflow-auto")}>
+      <button
+        aria-expanded={open}
+        className={cn(
+          "block max-w-full text-left",
+          open ? "whitespace-pre-wrap break-words" : "truncate"
+        )}
+        onClick={() => setOpen((current) => !current)}
+        type="button"
+      >
+        {command}
+      </button>
+    </pre>
+  );
+}
+
+function QuietToolResult({
+  failed,
+  output,
+}: {
+  failed: boolean;
+  output: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const lines = output.split("\n");
+
+  // A failed step shows all of its output: the cause is often on the last line.
+  const hiddenLines = failed || open ? 0 : lines.length - OUTPUT_PREVIEW_LINES;
+
+  // One hidden line needs the same space as the link that shows it.
+  const cut = hiddenLines > 1;
+
+  return (
+    <div className="flex min-w-0 flex-col">
+      <pre
+        className={cn(
+          "max-h-32 overflow-auto whitespace-pre-wrap break-words",
+          failed ? "text-red-600 dark:text-red-400" : "text-muted-foreground"
+        )}
+      >
+        {cut ? lines.slice(0, OUTPUT_PREVIEW_LINES).join("\n") : output}
+      </pre>
+      {cut ? (
+        <button
+          className="w-fit font-sans text-muted-foreground underline decoration-border underline-offset-2 transition-colors hover:text-foreground"
+          onClick={() => setOpen(true)}
+          type="button"
+        >
+          {`+${hiddenLines} lines`}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
 function QuietToolOutput({ message }: { message: ChatListItem }) {
   const output =
     message.toolStatus === "done"
@@ -785,27 +847,20 @@ function QuietToolOutput({ message }: { message: ChatListItem }) {
       ? command
       : null;
 
-  const className =
-    "ml-5 max-h-32 overflow-auto whitespace-pre-wrap break-words font-mono text-muted-foreground text-xs leading-relaxed";
+  if (!(cutCommand || output)) {
+    return null;
+  }
 
   return (
-    <>
-      {cutCommand ? (
-        <pre className={cn(className, "mb-2 text-foreground")}>
-          {cutCommand}
-        </pre>
-      ) : null}
+    <div className="mt-0.5 ml-[6.5px] flex min-w-0 flex-col gap-1 border-border border-l pl-3 font-mono text-xs leading-[18px]">
+      {cutCommand ? <QuietToolCommand command={cutCommand} /> : null}
       {output ? (
-        <pre
-          className={cn(
-            className,
-            toolItemFailed(message, output) && "text-red-600 dark:text-red-400"
-          )}
-        >
-          {output}
-        </pre>
+        <QuietToolResult
+          failed={toolItemFailed(message, output)}
+          output={output}
+        />
       ) : null}
-    </>
+    </div>
   );
 }
 

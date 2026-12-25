@@ -364,16 +364,34 @@ test("shell steps read without their cd prefix, and the running step names its c
   }
 });
 
-test.each<{ command: string; shown: string[] }>([
+test.each<{
+  command: string;
+  more?: string[];
+  result?: { exitCode: number; stdout: string };
+  shown: string[];
+}>([
   {
     command: "git status\ngit push -u origin HEAD",
     shown: ["git status\ngit push -u origin HEAD", "ok"],
   },
   // The header already names all of this one.
   { command: "ls -la", shown: ["ok"] },
+  // A long output shows 3 lines, then all of it on request.
+  {
+    command: "seq 6",
+    more: ["1\n2\n3\n4\n5\n6"],
+    result: { exitCode: 0, stdout: "1\n2\n3\n4\n5\n6" },
+    shown: ["1\n2\n3"],
+  },
+  // A failed step keeps its last lines in view.
+  {
+    command: "seq 6",
+    result: { exitCode: 1, stdout: "1\n2\n3\n4\n5\n6" },
+    shown: ["1\n2\n3\n4\n5\n6\n\n[exit code 1]"],
+  },
 ])(
   "a finished lone shell step shows $shown when expanded",
-  async ({ command, shown }) => {
+  async ({ command, more, result = { exitCode: 0, stdout: "ok" }, shown }) => {
     const container = document.createElement("div");
     const root = createRoot(container);
 
@@ -393,7 +411,7 @@ test.each<{ command: string; shown: string[] }>([
                       role: "tool",
                       tool: "bash",
                       toolInput: { command },
-                      toolResult: { exitCode: 0, stdout: "ok" },
+                      toolResult: result,
                       toolStatus: "done",
                     },
                   ],
@@ -404,9 +422,28 @@ test.each<{ command: string; shown: string[] }>([
         )
       );
 
-      expect(
-        [...container.querySelectorAll("pre")].map((pre) => pre.textContent)
-      ).toEqual(shown);
+      const pres = () =>
+        [...container.querySelectorAll("pre")].map((pre) => pre.textContent);
+
+      expect(pres()).toEqual(shown);
+
+      if (more) {
+        clickButton(container, "+3 lines");
+        expect(pres()).toEqual(more);
+      }
+
+      // The command is one line until the reader opens it.
+      const hasCommand = command.includes("\n");
+      const commandButton = container.querySelector("pre button");
+
+      expect(commandButton?.getAttribute("aria-expanded")).toBe(
+        hasCommand ? "false" : undefined
+      );
+
+      if (hasCommand) {
+        clickButton(container, command);
+        expect(commandButton?.getAttribute("aria-expanded")).toBe("true");
+      }
     } finally {
       act(() => root.unmount());
     }
