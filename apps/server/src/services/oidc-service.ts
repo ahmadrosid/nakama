@@ -36,9 +36,21 @@ const DISCOVERY_TTL_MS = 10 * 60 * 1000;
 
 const JWKS_TTL_MS = 10 * 60 * 1000;
 
+const PROVIDER_TIMEOUT_MS = 10_000;
+
 const FIRST_USER_ID = "user_admin";
 
 type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>;
+
+interface ProviderTokens {
+  access_token?: string;
+  id_token: string;
+}
+
+/** RFC 6749 2.3.1: the id and secret are form-urlencoded before Basic auth. */
+function formEncode(value: string): string {
+  return new URLSearchParams({ v: value }).toString().slice(2);
+}
 
 export class OidcService {
   private discovery?: { expiresAt: number; value: OidcDiscovery };
@@ -54,8 +66,12 @@ export class OidcService {
     readonly config: OidcConfig
   ) {}
 
-  private get fetchImpl(): FetchLike {
-    return this.deps.fetch ?? fetch;
+  /** The deadline covers the response body too. */
+  private fetchProvider(url: string, init?: RequestInit): Promise<Response> {
+    return (this.deps.fetch ?? fetch)(url, {
+      ...init,
+      signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
+    });
   }
 
   /**
@@ -65,6 +81,16 @@ export class OidcService {
    * place the callback sends the browser once it is signed in.
    */
   async beginLogin(webOrigin: string): Promise<string> {
+    const redirectUri = this.resolveRedirectUri(webOrigin);
+
+    // The state and session cookies belong to the host the browser started on.
+    if (new URL(redirectUri).hostname !== new URL(webOrigin).hostname) {
+      throw new NakamaApiError(
+        "NAKAMA_OIDC_REDIRECT_URL must use the same host as the Nakama web address.",
+        500
+      );
+    }
+
     const now = Date.now();
     const state = base64url(randomBytes(32));
     const nonce = base64url(randomBytes(32));
@@ -83,7 +109,6 @@ export class OidcService {
     });
 
     const discovery = await this.getDiscovery();
-    const redirectUri = this.resolveRedirectUri(webOrigin);
 
     const url = new URL(discovery.authorization_endpoint);
     url.searchParams.set("client_id", this.config.clientId);
@@ -130,15 +155,22 @@ export class OidcService {
       tokenEndpoint: discovery.token_endpoint,
     });
 
-    const claims = await this.verifyIdToken(
-      tokens.id_token,
-      stored.nonce,
-      discovery
-    );
+    const claims = await this.verifyIdToken(tokens, stored.nonce, discovery);
 
-    const identity = await this.resolveUser(claims, now);
+    const user = await this.resolveUser(claims, now);
 
-    return { user: identity, webOrigin: stored.webOrigin };
+    if (claims.email && claims.emailVerified) {
+      await this.deps.orgService.acceptPendingInvites(user.id, claims.email);
+    }
+
+    if (await this.deps.orgService.isWaitingForApproval(user.id)) {
+      throw new NakamaApiError(
+        "Your account is waiting for an organization admin to approve it.",
+        403
+      );
+    }
+
+    return { user, webOrigin: stored.webOrigin };
   }
 
   resolveRedirectUri(webOrigin: string): string {
@@ -150,7 +182,7 @@ export class OidcService {
       return this.discovery.value;
     }
 
-    const response = await this.fetchImpl(
+    const response = await this.fetchProvider(
       `${this.config.issuerUrl}/.well-known/openid-configuration`
     );
 
@@ -185,7 +217,8 @@ export class OidcService {
         document.authorization_endpoint,
         document.jwks_uri,
         document.token_endpoint,
-      ].some((endpoint) => !endpoint.startsWith("https://"))
+        document.userinfo_endpoint,
+      ].some((endpoint) => endpoint && !endpoint.startsWith("https://"))
     ) {
       throw new Error(
         "OIDC discovery lists a non-https endpoint for an https issuer."
@@ -208,7 +241,7 @@ export class OidcService {
       return this.jwks.keys;
     }
 
-    const response = await this.fetchImpl(jwksUri);
+    const response = await this.fetchProvider(jwksUri);
 
     if (!response.ok) {
       throw new Error(`OIDC JWKS fetch failed (${response.status}).`);
@@ -230,7 +263,7 @@ export class OidcService {
     codeVerifier: string;
     redirectUri: string;
     tokenEndpoint: string;
-  }): Promise<{ id_token: string }> {
+  }): Promise<ProviderTokens> {
     const body = new URLSearchParams({
       client_id: this.config.clientId,
       code: input.code,
@@ -239,11 +272,11 @@ export class OidcService {
       redirect_uri: input.redirectUri,
     });
 
-    const response = await this.fetchImpl(input.tokenEndpoint, {
+    const response = await this.fetchProvider(input.tokenEndpoint, {
       body: body.toString(),
       headers: {
         Authorization: `Basic ${Buffer.from(
-          `${this.config.clientId}:${this.config.clientSecret}`
+          `${formEncode(this.config.clientId)}:${formEncode(this.config.clientSecret)}`
         ).toString("base64")}`,
         "Content-Type": "application/x-www-form-urlencoded",
       },
@@ -263,15 +296,18 @@ export class OidcService {
       throw new Error("OIDC token response has no id_token.");
     }
 
-    return { id_token: tokens.data.id_token };
+    return {
+      access_token: tokens.data.access_token,
+      id_token: tokens.data.id_token,
+    };
   }
 
   private async verifyIdToken(
-    idToken: string,
+    tokens: ProviderTokens,
     expectedNonce: string,
     discovery: OidcDiscovery
   ): Promise<OidcIdentityClaims> {
-    const parts = idToken.split(".");
+    const parts = tokens.id_token.split(".");
 
     if (parts.length !== 3) {
       throw new Error("OIDC id_token is malformed.");
@@ -338,10 +374,27 @@ export class OidcService {
       throw new Error("OIDC id_token has no subject.");
     }
 
+    let groups = GroupsClaimSchema.parse(payload[this.config.groupsClaim]);
+
+    if (
+      !payload.email ||
+      payload.email_verified === undefined ||
+      (this.config.adminGroups.length > 0 && groups === null)
+    ) {
+      const info = await this.fetchUserInfo(tokens, payload, discovery);
+
+      // Email and its verified flag come from one source, never mixed.
+      if (info?.email) {
+        payload.email = info.email;
+        payload.email_verified = info.email_verified;
+      }
+
+      payload.name ??= info?.name;
+      groups ??= GroupsClaimSchema.parse(info?.[this.config.groupsClaim]);
+    }
+
     const emailVerified =
       payload.email_verified === true || payload.email_verified === "true";
-
-    const groups = GroupsClaimSchema.parse(payload[this.config.groupsClaim]);
 
     return {
       email: payload.email?.trim().toLowerCase() || null,
@@ -350,6 +403,47 @@ export class OidcService {
       name: payload.name?.trim() || null,
       subject: payload.sub,
     };
+  }
+
+  /**
+   * OIDC Core 5.4: a provider may answer the email and profile scopes only
+   * here. Null when it has no such endpoint. A failure stops the sign-in only
+   * if the ID token has no email.
+   */
+  private async fetchUserInfo(
+    tokens: ProviderTokens,
+    idToken: z.infer<typeof IdTokenClaimsSchema>,
+    discovery: OidcDiscovery
+  ): Promise<z.infer<typeof IdTokenClaimsSchema> | null> {
+    if (!(discovery.userinfo_endpoint && tokens.access_token)) {
+      return null;
+    }
+
+    try {
+      const response = await this.fetchProvider(discovery.userinfo_endpoint, {
+        headers: { Authorization: `Bearer ${tokens.access_token}` },
+      });
+
+      if (!response.ok) {
+        throw new Error(`OIDC userinfo request failed (${response.status}).`);
+      }
+
+      const info = IdTokenClaimsSchema.parse(await response.json());
+
+      if (info.sub !== idToken.sub) {
+        throw new Error("OIDC userinfo subject mismatch.");
+      }
+
+      return info;
+    } catch (error) {
+      if (!idToken.email) {
+        throw error;
+      }
+
+      console.warn("[oidc] userinfo skipped:", error);
+
+      return null;
+    }
   }
 
   private async verifySignature(input: {
@@ -467,18 +561,20 @@ export class OidcService {
       return user;
     }
 
+    const identityRecord: Omit<StoredUserOidcIdentity, "userId"> = {
+      createdAt: nowIso,
+      email: claims.email,
+      id: randomUUID(),
+      issuer: this.config.issuerUrl,
+      subject: claims.subject,
+      updatedAt: nowIso,
+    };
+
     let user = await databaseAdapter.getUserByEmail(claims.email);
 
     if (user) {
       if (user.disabledAt) {
         throw new NakamaApiError("Account disabled", 403);
-      }
-
-      if (!this.config.linkExistingAccounts) {
-        throw new NakamaApiError(
-          "An account with this email already exists. Ask an admin to link it.",
-          409
-        );
       }
 
       // Linking hands over an existing account (maybe an admin), so it trusts
@@ -490,6 +586,20 @@ export class OidcService {
           403
         );
       }
+
+      // The holder typed this address in themselves, so it may be someone
+      // else's. A password reset sent to it proves who owns it.
+      if (user.emailUnproven) {
+        throw new NakamaApiError(
+          "The email of this Nakama account is not confirmed. Request a password reset for it at /reset-password, set a new password, then sign in here again. If this message stays, ask an admin.",
+          403
+        );
+      }
+
+      await databaseAdapter.upsertUserOidcIdentity({
+        ...identityRecord,
+        userId: user.id,
+      });
     } else {
       if (!this.config.autoProvision) {
         throw new NakamaApiError(
@@ -503,6 +613,7 @@ export class OidcService {
           defaultOrgSlug: this.config.defaultOrgSlug,
           email: claims.email,
           emailVerified: claims.emailVerified,
+          identity: identityRecord,
           isPlatformAdmin: this.isAdminGroupMember(claims.groups),
           name: claims.name,
           passwordHash: await this.deps.authService.hashPassword(
@@ -512,24 +623,14 @@ export class OidcService {
       ).user;
     }
 
-    const record: StoredUserOidcIdentity = {
-      createdAt: nowIso,
-      email: claims.email,
-      id: randomUUID(),
-      issuer: this.config.issuerUrl,
-      subject: claims.subject,
-      updatedAt: nowIso,
-      userId: user.id,
-    };
-
-    await databaseAdapter.upsertUserOidcIdentity(record);
     await this.applyAdminGroups(user, claims.groups, nowIso);
 
     return user;
   }
 
-  private isAdminGroupMember(groups: string[]): boolean {
+  private isAdminGroupMember(groups: string[] | null): boolean {
     return (
+      groups !== null &&
       this.config.adminGroups.length > 0 &&
       groups.some((group) => this.config.adminGroups.includes(group))
     );
@@ -542,10 +643,18 @@ export class OidcService {
    */
   private async applyAdminGroups(
     user: StoredUserRecord,
-    groups: string[],
+    groups: string[] | null,
     nowIso: string
   ): Promise<void> {
     if (this.config.adminGroups.length === 0 || user.id === FIRST_USER_ID) {
+      return;
+    }
+
+    if (groups === null) {
+      console.warn(
+        `[oidc] the provider sent no "${this.config.groupsClaim}" claim; platform admin role left unchanged. Check NAKAMA_OIDC_SCOPES.`
+      );
+
       return;
     }
 

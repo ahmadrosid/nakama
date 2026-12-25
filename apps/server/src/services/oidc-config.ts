@@ -8,7 +8,6 @@ export interface OidcConfig {
   disablePasswordLogin: boolean;
   groupsClaim: string;
   issuerUrl: string;
-  linkExistingAccounts: boolean;
   providerName: string;
   redirectUrl?: string;
   requireEmailVerified: boolean;
@@ -128,7 +127,6 @@ export function loadOidcConfig(
     disablePasswordLogin,
     groupsClaim: env.NAKAMA_OIDC_GROUPS_CLAIM?.trim() || "groups",
     issuerUrl,
-    linkExistingAccounts: flag(env.NAKAMA_OIDC_LINK_EXISTING_ACCOUNTS, true),
     providerName: env.NAKAMA_OIDC_PROVIDER_NAME?.trim() || "SSO",
     redirectUrl: redirectUrl || undefined,
     requireEmailVerified: flag(env.NAKAMA_OIDC_REQUIRE_EMAIL_VERIFIED, true),

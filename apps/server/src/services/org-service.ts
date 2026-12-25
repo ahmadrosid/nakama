@@ -68,6 +68,7 @@ import type {
   StoredPasswordResetTokenRecord,
   StoredProfileRecord,
   StoredToolRecord,
+  StoredUserOidcIdentity,
   StoredUserRecord,
 } from "@nakama/db";
 import {
@@ -1788,6 +1789,7 @@ export class OrgService {
     defaultOrgSlug?: string;
     email: string;
     emailVerified: boolean;
+    identity: Omit<StoredUserOidcIdentity, "userId">;
     isPlatformAdmin?: boolean;
     name?: string | null;
     passwordHash: string;
@@ -1812,30 +1814,33 @@ export class OrgService {
         organization: { name: "Personal", slug: "personal" },
       });
 
+      // A failure here heals itself: the next sign-in links by email.
+      await this.databaseAdapter.upsertUserOidcIdentity({
+        ...input.identity,
+        userId: user.id,
+      });
+
       return { orgId: organization.id, user };
     }
 
     // An invite is addressed to a mailbox, so only a provider-verified email
     // may claim it.
-    const invite = input.emailVerified
-      ? (
-          await this.databaseAdapter.listPendingOrgInvitesForEmail(email, now)
-        )[0]
-      : undefined;
+    const [usable] = input.emailVerified
+      ? await this.listUsableInvites(email, now)
+      : [];
 
-    let target: { inviteId?: string; orgId: string; role: OrgRole } | null =
-      null;
+    let target: {
+      inviteId?: string;
+      organization: StoredOrganizationRecord;
+      role: OrgRole;
+    } | null = null;
 
-    if (invite) {
-      const organization = await this.requireActiveOrganization(invite.orgId);
-
-      // Same domain rule as accepting the invite manually (#2075): a platform
-      // admin's invite may name an address outside the allowlist.
-      if (!(await this.isPlatformAdmin(invite.invitedByUserId))) {
-        await this.assertMemberDomainAllowed(email, organization);
-      }
-
-      target = { inviteId: invite.id, orgId: invite.orgId, role: invite.role };
+    if (usable) {
+      target = {
+        inviteId: usable.invite.id,
+        organization: usable.organization,
+        role: usable.invite.role,
+      };
     } else if (input.defaultOrgSlug) {
       const organization = await this.databaseAdapter.getOrganizationBySlug(
         input.defaultOrgSlug
@@ -1849,7 +1854,7 @@ export class OrgService {
       }
 
       await this.assertMemberDomainAllowed(email, organization);
-      target = { orgId: organization.id, role: "member" };
+      target = { organization, role: "member" };
     }
 
     if (!target) {
@@ -1862,6 +1867,7 @@ export class OrgService {
     const user: StoredUserRecord = {
       createdAt: now,
       email,
+      emailUnproven: !input.emailVerified,
       id: `user_${crypto.randomUUID().replace(/-/g, "")}`,
       isPlatformAdmin: input.isPlatformAdmin,
       name,
@@ -1869,19 +1875,128 @@ export class OrgService {
       updatedAt: now,
     };
 
-    await this.databaseAdapter.createUser(user);
-    await this.databaseAdapter.upsertOrgMember({
-      createdAt: now,
-      orgId: target.orgId,
-      role: target.role,
-      userId: user.id,
+    await this.databaseAdapter.createOidcUser({
+      identity: { ...input.identity, userId: user.id },
+      inviteId: target.inviteId,
+      member: {
+        createdAt: now,
+        orgId: target.organization.id,
+        role: target.role,
+        userId: user.id,
+      },
+      needsApproval: await this.needsMemberApproval(target.organization),
+      user,
     });
 
-    if (target.inviteId) {
-      await this.databaseAdapter.markOrgInviteAccepted(target.inviteId, now);
+    return { orgId: target.organization.id, user };
+  }
+
+  /**
+   * Join every org with a pending invite for this address. The caller proved
+   * the address through the provider, which an SSO user without a known
+   * password cannot do on the invite page.
+   */
+  async acceptPendingInvites(
+    userId: string,
+    requestedEmail: string
+  ): Promise<void> {
+    const now = new Date().toISOString();
+
+    for (const { invite, organization } of await this.listUsableInvites(
+      normalizeEmail(requestedEmail),
+      now,
+      userId
+    )) {
+      if (await this.databaseAdapter.getOrgMember(organization.id, userId)) {
+        continue;
+      }
+
+      const record = {
+        createdAt: now,
+        orgId: organization.id,
+        role: invite.role,
+        userId,
+      };
+
+      if (await this.needsMemberApproval(organization)) {
+        await this.databaseAdapter.createOrgJoinRequest(record);
+      } else {
+        await this.databaseAdapter.upsertOrgMember(record);
+      }
+
+      await this.databaseAdapter.markOrgInviteAccepted(invite.id, now);
+    }
+  }
+
+  /** True for a user whose only way into any org is an open join request. */
+  async isWaitingForApproval(userId: string): Promise<boolean> {
+    if (
+      (await this.isPlatformAdmin(userId)) ||
+      (await this.databaseAdapter.listUserOrganizations(userId)).length > 0
+    ) {
+      return false;
     }
 
-    return { orgId: target.orgId, user };
+    for (const org of await this.databaseAdapter.listOrganizations()) {
+      if (await this.databaseAdapter.getOrgJoinRequest(org.id, userId)) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  /** Pending invites that still work: the org is active and takes this address. */
+  private async listUsableInvites(
+    email: string,
+    now: string,
+    userId?: string
+  ): Promise<
+    { invite: StoredOrgInviteRecord; organization: StoredOrganizationRecord }[]
+  > {
+    const usable: {
+      invite: StoredOrgInviteRecord;
+      organization: StoredOrganizationRecord;
+    }[] = [];
+
+    for (const invite of await this.databaseAdapter.listPendingOrgInvitesForEmail(
+      email,
+      now
+    )) {
+      try {
+        const organization = await this.requireActiveOrganization(invite.orgId);
+
+        // Same domain rule as accepting the invite manually (#2075): a platform
+        // admin's invite may name an address outside the allowlist.
+        if (!(await this.isPlatformAdmin(invite.invitedByUserId))) {
+          await this.assertMemberDomainAllowed(email, organization, userId);
+        }
+
+        usable.push({ invite, organization });
+      } catch (error) {
+        if (!(error instanceof NakamaApiError)) {
+          throw error;
+        }
+
+        console.warn(`[oidc] invite ${invite.id} skipped: ${error.message}`);
+      }
+    }
+
+    return usable;
+  }
+
+  /** A team follows its parent's setting, as it does the domain allowlist. */
+  private async needsMemberApproval(
+    organization: StoredOrganizationRecord
+  ): Promise<boolean> {
+    const parent = organization.parentOrgId
+      ? await this.databaseAdapter.getOrganizationById(organization.parentOrgId)
+      : null;
+
+    return (
+      organization.memberApprovalRequired === true ||
+      parent?.memberApprovalRequired === true
+    );
   }
 
   async listParentMembers(teamId: string): Promise<ListOrgMembersResponse> {
@@ -2387,14 +2502,7 @@ export class OrgService {
       );
     }
 
-    // A team follows its parent's setting, as it does the domain allowlist
-    const parent = organization.parentOrgId
-      ? await this.databaseAdapter.getOrganizationById(organization.parentOrgId)
-      : null;
-
-    const pending =
-      organization.memberApprovalRequired === true ||
-      parent?.memberApprovalRequired === true;
+    const pending = await this.needsMemberApproval(organization);
 
     // Pending users stay out of org_members, so they count nowhere until approved
     if (pending) {

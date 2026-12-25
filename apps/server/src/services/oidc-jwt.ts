@@ -11,6 +11,7 @@ export const OidcDiscoverySchema = z.object({
   issuer: z.string().min(1),
   jwks_uri: z.string().min(1),
   token_endpoint: z.string().min(1),
+  userinfo_endpoint: z.string().min(1).optional(),
 });
 
 export type OidcDiscovery = z.infer<typeof OidcDiscoverySchema>;
@@ -34,6 +35,7 @@ export const JwksResponseSchema = z.object({
 });
 
 export const TokenResponseSchema = z.object({
+  access_token: z.string().optional(),
   id_token: z.string().optional(),
 });
 
@@ -56,10 +58,10 @@ export const IdTokenClaimsSchema = z
   })
   .passthrough();
 
-/** Providers that emit a single string use a comma list. Anything else means no groups. */
+/** Providers that emit a single string use a comma list. Null: the claim is absent or malformed. */
 export const GroupsClaimSchema = z
   .union([z.array(z.string()), z.string()])
-  .transform((value): string[] =>
+  .transform((value): string[] | null =>
     Array.isArray(value)
       ? value
       : value
@@ -67,12 +69,13 @@ export const GroupsClaimSchema = z
           .map((entry) => entry.trim())
           .filter(Boolean)
   )
-  .catch([]);
+  .catch(null);
 
 export interface OidcIdentityClaims {
   email: string | null;
   emailVerified: boolean;
-  groups: string[];
+  /** Null when the provider sent no usable groups claim. */
+  groups: string[] | null;
   name: string | null;
   subject: string;
 }

@@ -1720,8 +1720,11 @@ export function registerAuthRoutes(app: HonoApp, options: ServerOptions): void {
       );
     }
 
-    // Login asks this user for a second factor, so a password alone must not create a session
+    // Login asks this user for a second factor, or for SSO on an SSO-only
+    // install, so a password alone must not create a session
     if (
+      (oidcService?.config.disablePasswordLogin &&
+        accepted.user.id !== "user_admin") ||
       accepted.user.mfaEnabled ||
       (await databaseAdapter.listPasskeys(accepted.user.id)).length > 0
     ) {

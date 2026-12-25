@@ -411,6 +411,8 @@ CREATE TABLE IF NOT EXISTS users (
   name TEXT,
   phone TEXT,
   is_platform_admin INTEGER DEFAULT 0 NOT NULL,
+  -- The holder typed the email in; a reset sent to the address clears it.
+  email_unproven INTEGER DEFAULT 0 NOT NULL,
   mfa_enabled INTEGER DEFAULT 0 NOT NULL,
   mfa_totp_secret_enc TEXT,
   -- Legacy: pre-org USER.md; migrateLegacyUserContextToOrgMembers copies into org_members (#550).

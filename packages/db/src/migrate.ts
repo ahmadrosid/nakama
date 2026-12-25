@@ -93,6 +93,7 @@ export function migrateDatabase(db: Database): void {
   atomic(migrateComposioUserConnections);
   atomic(migrateAuditEventsTable);
   atomic(migrateAuditEventsChainColumns);
+  atomic(migrateUserEmailUnproven);
   atomic(migrateProfileChangeEventsTable);
   atomic(migrateSkillVersionsTable);
   atomic(migratePluginTables);
@@ -1817,6 +1818,30 @@ function migratePasswordResetTokensTable(db: Database): void {
     );
     CREATE UNIQUE INDEX IF NOT EXISTS password_reset_tokens_token_hash_unique
       ON password_reset_tokens (token_hash);
+  `);
+}
+
+/**
+ * SSO links by email, so an email the holder typed in must not count as
+ * proof. Older profile edits did not record whether the email changed: the
+ * audit log only names who edited, so each of those users counts as unproven.
+ */
+function migrateUserEmailUnproven(db: Database): void {
+  const columns = db
+    .prepare<{ name: string }, SQLQueryBindings[]>("PRAGMA table_info(users)")
+    .all();
+
+  if (columns.some((column) => column.name === "email_unproven")) {
+    return;
+  }
+
+  db.exec(`
+    ALTER TABLE users ADD COLUMN email_unproven INTEGER DEFAULT 0 NOT NULL;
+    UPDATE users SET email_unproven = 1
+    WHERE id IN (
+      SELECT actor_user_id FROM audit_events
+      WHERE action = 'account.update' AND outcome = 'success'
+    );
   `);
 }
 

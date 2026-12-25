@@ -1,203 +1,16 @@
 import { describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import {
-  createHash,
-  sign as cryptoSign,
-  generateKeyPairSync,
-} from "node:crypto";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import {
-  createInMemoryDatabaseAdapter,
-  type DatabaseAdapter,
-} from "@nakama/db";
-import { AuthService } from "./auth-service";
-import { type OidcConfig, OidcService } from "./oidc-service";
-import { OrgService } from "./org-service";
-
-const ISSUER = "https://pocketid.example.com";
-
-const CLIENT_ID = "nakama-web";
-
-const WEB_ORIGIN = "http://localhost:4310";
-
-function baseConfig(overrides: Partial<OidcConfig> = {}): OidcConfig {
-  return {
-    adminGroups: [],
-    allowedDomains: [],
-    autoProvision: true,
-    clientId: CLIENT_ID,
-    clientSecret: "secret-value",
-    disablePasswordLogin: false,
-    groupsClaim: "groups",
-    issuerUrl: ISSUER,
-    linkExistingAccounts: true,
-    providerName: "Pocket ID",
-    requireEmailVerified: true,
-    scopes: "openid email profile",
-    ...overrides,
-  };
-}
-
-interface TestClaims {
-  aud?: string | string[];
-  azp?: string;
-  email?: string;
-  email_verified?: boolean | string;
-  exp?: number;
-  groups?: string[];
-  iss?: string;
-  name?: string;
-  nonce?: string;
-  sub?: string;
-}
-
-/**
- * A minimal OIDC provider: serves discovery + JWKS, signs id_tokens with a
- * throwaway RSA key, and records every token exchange so a test can assert
- * the PKCE verifier reached the provider.
- */
-function fakeProvider(issuer = ISSUER) {
-  const { privateKey, publicKey } = generateKeyPairSync("rsa", {
-    modulusLength: 2048,
-  });
-
-  const jwk = { ...publicKey.export({ format: "jwk" }), kid: "test-key" };
-  const tokenRequests: URLSearchParams[] = [];
-
-  const fetchImpl = async (
-    input: string | URL,
-    init?: RequestInit
-  ): Promise<Response> => {
-    const url = String(input);
-
-    if (url === `${issuer}/.well-known/openid-configuration`) {
-      return Response.json({
-        authorization_endpoint: `${issuer}/authorize`,
-        issuer,
-        jwks_uri: `${issuer}/jwks`,
-        token_endpoint: `${issuer}/token`,
-      });
-    }
-
-    if (url === `${issuer}/jwks`) {
-      return Response.json({ keys: [jwk] });
-    }
-
-    if (url === `${issuer}/token`) {
-      tokenRequests.push(new URLSearchParams(String(init?.body ?? "")));
-
-      return Response.json({ access_token: "at", id_token: currentIdToken });
-    }
-
-    return new Response("not found", { status: 404 });
-  };
-
-  let currentIdToken = "";
-
-  const signIdToken = (claims: TestClaims): string => {
-    const header = Buffer.from(
-      JSON.stringify({ alg: "RS256", kid: "test-key", typ: "JWT" })
-    ).toString("base64url");
-
-    const payload = Buffer.from(JSON.stringify(claims)).toString("base64url");
-
-    const signature = cryptoSign(
-      "RSA-SHA256",
-      Buffer.from(`${header}.${payload}`),
-      privateKey
-    ).toString("base64url");
-
-    currentIdToken = `${header}.${payload}.${signature}`;
-
-    return currentIdToken;
-  };
-
-  return { fetchImpl, signIdToken, tokenRequests };
-}
-
-function validClaims(
-  subject: string,
-  nonce: string,
-  overrides: TestClaims = {}
-) {
-  return {
-    aud: CLIENT_ID,
-    email: `${subject}@example.com`,
-    email_verified: true,
-    exp: Math.floor(Date.now() / 1000) + 300,
-    iss: ISSUER,
-    name: `User ${subject}`,
-    nonce,
-    sub: subject,
-    ...overrides,
-  };
-}
-
-async function seedUser(
-  databaseAdapter: DatabaseAdapter,
-  id: string,
-  email: string,
-  isPlatformAdmin = false
-): Promise<void> {
-  const now = new Date().toISOString();
-  await databaseAdapter.createUser({
-    createdAt: now,
-    email,
-    id,
-    isPlatformAdmin,
-    name: email,
-    passwordHash: "x",
-    updatedAt: now,
-  });
-}
-
-async function createService(
-  configOverrides: Partial<OidcConfig> = {},
-  provider = fakeProvider()
-) {
-  process.env.NAKAMA_CONFIG_DIR = await mkdtemp(
-    join(tmpdir(), "nakama-oidc-service-")
-  );
-
-  const databaseAdapter = createInMemoryDatabaseAdapter();
-  const authService = new AuthService();
-  const orgService = new OrgService(databaseAdapter, authService);
-  const config = baseConfig(configOverrides);
-
-  const service = new OidcService(
-    { authService, databaseAdapter, fetch: provider.fetchImpl, orgService },
-    config
-  );
-
-  return { authService, databaseAdapter, orgService, provider, service };
-}
-
-/**
- * Drive one authorize → callback round-trip: the service parks the state, the
- * fake provider signs an id_token carrying that state's nonce, and
- * completeLogin does the exchange and verification.
- */
-async function loginOnce(
-  service: OidcService,
-  provider: ReturnType<typeof fakeProvider>,
-  databaseAdapter: DatabaseAdapter,
-  overrides: {
-    claims?: TestClaims;
-    subject?: string;
-  } = {}
-) {
-  const subject = overrides.subject ?? "subject-1";
-  const authorizeUrl = new URL(await service.beginLogin(WEB_ORIGIN));
-  const state = authorizeUrl.searchParams.get("state")!;
-  const nonce = authorizeUrl.searchParams.get("nonce")!;
-
-  provider.signIdToken(validClaims(subject, nonce, overrides.claims ?? {}));
-
-  const result = await service.completeLogin({ code: "auth-code", state });
-
-  return { ...result, authorizeUrl, nonce, subject };
-}
+  CLIENT_ID,
+  createService,
+  fakeProvider,
+  ISSUER,
+  loginOnce,
+  seedOrg,
+  seedUser,
+  validClaims,
+  WEB_ORIGIN,
+} from "./oidc-test-helpers";
 
 describe("OidcService.beginLogin", () => {
   test("builds the authorize URL and parks state, nonce and verifier", async () => {
@@ -364,21 +177,6 @@ describe("OidcService.completeLogin", () => {
     expect(
       (await databaseAdapter.getOrgMember("org_home", user.id))?.role
     ).toBe("member");
-  });
-
-  test("refuses to link an existing account when linking is off", async () => {
-    const { databaseAdapter, provider, service } = await createService({
-      linkExistingAccounts: false,
-    });
-
-    await seedUser(databaseAdapter, "user_nolink", "nolink@example.com");
-
-    await expect(
-      loginOnce(service, provider, databaseAdapter, {
-        claims: { email: "nolink@example.com" },
-        subject: "sub-nolink",
-      })
-    ).rejects.toMatchObject({ status: 409 });
   });
 
   test("refuses provisioning when auto-provision is off", async () => {
@@ -587,5 +385,91 @@ describe("OidcService.completeLogin", () => {
         .digest("base64url")
     ).toBe(challenge);
     void databaseAdapter;
+  });
+
+  test("form-encodes the client credentials and puts a deadline on each request", async () => {
+    const { databaseAdapter, provider, service } = await createService({
+      clientId: CLIENT_ID,
+      clientSecret: "a+b%c:d",
+    });
+
+    await loginOnce(service, provider, databaseAdapter);
+
+    expect(
+      Buffer.from(
+        provider.authorizations[0]!.replace("Basic ", ""),
+        "base64"
+      ).toString()
+    ).toBe(`${CLIENT_ID}:a%2Bb%25c%3Ad`);
+    expect(provider.signals).toHaveLength(3);
+    expect(provider.signals.every((signal) => signal)).toBe(true);
+  });
+
+  test("reads email and groups from userinfo when the ID token has none", async () => {
+    const provider = fakeProvider(ISSUER, {
+      email: "info@example.com",
+      email_verified: true,
+      groups: ["ops"],
+      sub: "subject-1",
+    });
+
+    const { databaseAdapter, service } = await createService(
+      { adminGroups: ["ops"], defaultOrgSlug: "acme" },
+      provider
+    );
+
+    await seedUser(databaseAdapter, "user_founder", "founder@example.com");
+    await seedOrg(databaseAdapter, "acme");
+
+    const { user } = await loginOnce(service, provider, databaseAdapter, {
+      claims: { email: undefined, email_verified: undefined },
+    });
+
+    expect(user.email).toBe("info@example.com");
+    expect(user.isPlatformAdmin).toBe(true);
+  });
+
+  test("rejects userinfo for another subject", async () => {
+    const provider = fakeProvider(ISSUER, {
+      email: "other@example.com",
+      email_verified: true,
+      sub: "someone-else",
+    });
+
+    const { databaseAdapter, service } = await createService({}, provider);
+
+    await expect(
+      loginOnce(service, provider, databaseAdapter, {
+        claims: { email: undefined, email_verified: undefined },
+      })
+    ).rejects.toThrow("subject mismatch");
+    expect(await databaseAdapter.countHumanUsers()).toBe(0);
+  });
+
+  test("a missing groups claim leaves the platform admin role alone", async () => {
+    const { databaseAdapter, provider, service } = await createService({
+      adminGroups: ["ops"],
+    });
+
+    await seedUser(databaseAdapter, "user_a", "a@example.com", true);
+    await seedUser(databaseAdapter, "user_b", "b@example.com", true);
+
+    await loginOnce(service, provider, databaseAdapter, {
+      claims: { email: "b@example.com" },
+    });
+
+    expect((await databaseAdapter.getUserById("user_b"))?.isPlatformAdmin).toBe(
+      true
+    );
+  });
+
+  test("refuses a callback override on another host", async () => {
+    const { service } = await createService({
+      redirectUrl: "https://api.example.com/v1/auth/oidc/callback",
+    });
+
+    await expect(service.beginLogin(WEB_ORIGIN)).rejects.toMatchObject({
+      status: 500,
+    });
   });
 });

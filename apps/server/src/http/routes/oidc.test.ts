@@ -24,7 +24,6 @@ function config(overrides: Partial<OidcConfig> = {}): OidcConfig {
     disablePasswordLogin: false,
     groupsClaim: "groups",
     issuerUrl: ISSUER,
-    linkExistingAccounts: true,
     providerName: "Pocket ID",
     requireEmailVerified: true,
     scopes: "openid email profile",
@@ -331,6 +330,55 @@ describe("OIDC routes", () => {
     );
 
     expect(breakGlass.status).toBe(200);
+  });
+
+  test("an SSO-only install gives no session for an accepted invite", async () => {
+    const { app, databaseAdapter } = await createApp({
+      disablePasswordLogin: true,
+    });
+
+    const now = new Date().toISOString();
+    await databaseAdapter.createUser({
+      createdAt: now,
+      email: "founder@example.com",
+      id: "user_admin",
+      isPlatformAdmin: true,
+      passwordHash: "x",
+      updatedAt: now,
+    });
+    await databaseAdapter.upsertOrganization({
+      createdAt: now,
+      id: "org_acme",
+      name: "Acme",
+      slug: "acme",
+      updatedAt: now,
+    });
+    await databaseAdapter.createOrgInvite({
+      acceptedAt: null,
+      createdAt: now,
+      email: "new@example.com",
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      id: "invite_1",
+      invitedByUserId: "user_admin",
+      orgId: "org_acme",
+      revokedAt: null,
+      role: "member",
+      tokenHash: new AuthService().hashToken("invite-token"),
+    });
+
+    const response = await app.fetch(
+      new Request("http://localhost:4310/v1/auth/accept-invite", {
+        body: JSON.stringify({
+          password: "password123",
+          token: "invite-token",
+        }),
+        headers: { "Content-Type": "application/json" },
+        method: "POST",
+      })
+    );
+
+    expect(await response.json()).toMatchObject({ signInRequired: true });
+    expect(response.headers.getSetCookie()).toEqual([]);
   });
 
   test("health advertises the provider and the password gate", async () => {

@@ -486,6 +486,8 @@ export interface StoredUserRecord {
   createdAt: string;
   disabledAt?: string | null;
   email: string;
+  /** The holder typed the email in and nothing has shown that they own it. */
+  emailUnproven?: boolean;
   id: string;
   isPlatformAdmin?: boolean;
   mfaEnabled?: boolean;
@@ -1056,6 +1058,14 @@ export interface DatabaseAdapter {
   createMfaBackupCode(record: StoredMfaBackupCode): Promise<void>;
 
   createOidcAuthState(record: StoredOidcAuthState): Promise<void>;
+  /** User, identity and membership (or join request) in one transaction. */
+  createOidcUser(input: {
+    identity: StoredUserOidcIdentity;
+    inviteId?: string;
+    member: StoredOrgMemberRecord;
+    needsApproval: boolean;
+    user: StoredUserRecord;
+  }): Promise<void>;
 
   createOrgInvite(record: StoredOrgInviteRecord): Promise<void>;
   /** False when the user already has a request for this org. */
@@ -1913,6 +1923,7 @@ export interface DatabaseAdapter {
     isPlatformAdmin: boolean,
     updatedAt: string
   ): Promise<boolean>;
+  /** A new email is unproven, and open password reset tokens stop working. */
   updateUserProfile(
     id: string,
     profile: { name: string | null; phone: string | null; email?: string },
