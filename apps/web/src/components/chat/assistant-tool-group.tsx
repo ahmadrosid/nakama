@@ -738,6 +738,7 @@ function SingleToolLabel({ message }: { message: ChatListItem }) {
   const split = label.indexOf(" ");
   const failed = toolItemFailed(message);
   const ToolIcon = toolIcon(message.tool);
+  const ran = message.tool === "bash" && label.startsWith("Ran ");
 
   return (
     <>
@@ -752,7 +753,16 @@ function SingleToolLabel({ message }: { message: ChatListItem }) {
       >
         {split > 0 ? label.slice(0, split) : label}
       </span>
-      {split > 0 ? label.slice(split) : null}
+      {ran ? (
+        <>
+          {" "}
+          <span className="font-mono text-[13px]">
+            {label.slice(split + 1)}
+          </span>
+        </>
+      ) : split > 0 ? (
+        label.slice(split)
+      ) : null}
     </>
   );
 }
@@ -767,7 +777,11 @@ function isQuietTool(message: ChatListItem): boolean {
   );
 }
 
+const QUIET_OUTPUT_LINES = 3;
+
 function QuietToolOutput({ message }: { message: ChatListItem }) {
+  const [showAll, setShowAll] = useState(false);
+
   const output =
     message.toolStatus === "done"
       ? formatToolResult(message.tool, toolItemImages(message).rest)
@@ -779,25 +793,40 @@ function QuietToolOutput({ message }: { message: ChatListItem }) {
       ? formatToolCommand(message.tool, message.toolInput)
       : null;
 
-  const className =
-    "ml-5 max-h-32 overflow-auto whitespace-pre-wrap break-words font-mono text-muted-foreground text-xs leading-relaxed";
+  if (!(command || output)) {
+    return null;
+  }
+
+  const lines = output?.split("\n") ?? [];
+  const hidden = showAll ? 0 : Math.max(0, lines.length - QUIET_OUTPUT_LINES);
 
   return (
-    <>
+    <div className="ml-[6.5px] flex min-w-0 flex-col gap-1 border-border border-l pl-3 font-mono text-xs leading-normal">
       {command ? (
-        <pre className={cn(className, "mb-2 text-foreground")}>{command}</pre>
+        <pre className="truncate text-foreground" title={command}>
+          {command}
+        </pre>
       ) : null}
       {output ? (
         <pre
           className={cn(
-            className,
+            "max-h-32 overflow-auto whitespace-pre-wrap break-words text-muted-foreground",
             toolItemFailed(message, output) && "text-red-600 dark:text-red-400"
           )}
         >
-          {output}
+          {hidden ? lines.slice(0, QUIET_OUTPUT_LINES).join("\n") : output}
         </pre>
       ) : null}
-    </>
+      {hidden ? (
+        <button
+          className="self-start font-sans text-muted-foreground underline decoration-border underline-offset-2 hover:text-foreground"
+          onClick={() => setShowAll(true)}
+          type="button"
+        >
+          {`+${hidden} ${hidden === 1 ? "line" : "lines"}`}
+        </button>
+      ) : null}
+    </div>
   );
 }
 

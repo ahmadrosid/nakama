@@ -413,6 +413,50 @@ test.each<{ command: string; shown: string[] }>([
   }
 );
 
+test("a lone shell step shows three output lines until its rest is opened", async () => {
+  const container = document.createElement("div");
+  const root = createRoot(container);
+
+  try {
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={new QueryClient()}>
+          <MemoryRouter>
+            <AssistantTurnSegmentView
+              segment={{
+                active: false,
+                kind: "work",
+                tools: [
+                  {
+                    content: "",
+                    id: "b1",
+                    role: "tool",
+                    tool: "bash",
+                    toolInput: { command: "git log" },
+                    toolResult: { exitCode: 0, stdout: "a\nb\nc\nd\ne" },
+                    toolStatus: "done",
+                  },
+                ],
+              }}
+            />
+          </MemoryRouter>
+        </QueryClientProvider>
+      )
+    );
+
+    const outputs = () =>
+      [...container.querySelectorAll("pre")].map((pre) => pre.textContent);
+
+    expect(outputs()).toEqual(["git log", "a\nb\nc"]);
+
+    clickButton(container, "+2");
+
+    expect(outputs()).toEqual(["git log", "a\nb\nc\nd\ne"]);
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
 test("a failed reply shows its error without opening Details", async () => {
   const container = document.createElement("div");
   const root = createRoot(container);
