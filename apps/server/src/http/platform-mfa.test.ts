@@ -1,4 +1,10 @@
 import { expect, test } from "bun:test";
+import {
+  createHash,
+  generateKeyPairSync,
+  randomBytes,
+  sign,
+} from "node:crypto";
 import { DEMO_LOGIN_HOST } from "@nakama/core/demo-login";
 import { getMfaEncryptionKey } from "../services/mfa-config";
 import {
@@ -214,11 +220,14 @@ test("platform admin configures MFA and login requires the user's TOTP", async (
 
   expect(missingCode.status).toBe(401);
 
+  // One code for both logins: a new one is valid when the 30 s step changes.
+  const mfaCode = createTotpCode(secret);
+
   const validCode = await app.fetch(
     new Request("http://localhost:4310/v1/auth/login", {
       body: JSON.stringify({
         email: "admin@example.com",
-        mfaCode: createTotpCode(secret),
+        mfaCode,
         password: "password123",
       }),
       headers: { "Content-Type": "application/json" },
@@ -232,7 +241,7 @@ test("platform admin configures MFA and login requires the user's TOTP", async (
     new Request("http://localhost:4310/v1/auth/login", {
       body: JSON.stringify({
         email: "admin@example.com",
-        mfaCode: createTotpCode(secret),
+        mfaCode,
         password: "password123",
       }),
       headers: { "Content-Type": "application/json" },
@@ -689,4 +698,316 @@ test("malformed passkey credentials cannot change authentication factors", async
   );
 
   expect(unknownCredential.status).toBe(401);
+});
+
+test("an enrolled TOTP is not replaced without disabling it first", async () => {
+  const { app, databaseAdapter } = createMinimalHonoApp();
+  const current = await setupFreshInstallSession(app, databaseAdapter);
+
+  const post = (
+    path: string,
+    body?: { code?: string; enabled?: boolean },
+    method = "POST"
+  ) =>
+    app.fetch(
+      new Request(`http://localhost:4310${path}`, {
+        body: body === undefined ? undefined : JSON.stringify(body),
+        headers: current.headers({
+          "Content-Type": "application/json",
+          "X-CSRF-Token": current.csrfToken,
+        }),
+        method,
+      })
+    );
+
+  expect(
+    (await post("/v1/settings/mfa", { enabled: true }, "PUT")).status
+  ).toBe(200);
+
+  const start = await post("/v1/auth/mfa/totp/start");
+  expect(start.status).toBe(200);
+  // SAFETY: The test checks this response against the endpoint contract asserted below.
+  const { secret } = (await start.json()) as { secret: string };
+  expect(
+    (await post("/v1/auth/mfa/totp/verify", { code: createTotpCode(secret) }))
+      .status
+  ).toBe(200);
+
+  const user = await databaseAdapter.getUserByEmail("admin@example.com");
+  expect(user?.mfaEnabled).toBe(true);
+
+  expect((await post("/v1/auth/mfa/totp/start")).status).toBe(409);
+
+  // A pending secret left on an enrolled user still cannot be activated.
+  const now = new Date().toISOString();
+  const other = encryptTotpSecret(generateTotpSecret());
+  await databaseAdapter.setPendingMfaSecret(user!.id, other, now);
+  expect(await databaseAdapter.activateUserMfa(user!.id, other, 1, now)).toBe(
+    false
+  );
+  expect((await databaseAdapter.getUserById(user!.id))?.mfaTotpSecretEnc).toBe(
+    user?.mfaTotpSecretEnc
+  );
+});
+
+/** A passkey made in software: attestation "none", P-256. */
+function createSoftwarePasskey(origin: string) {
+  const { privateKey, publicKey } = generateKeyPairSync("ec", {
+    namedCurve: "P-256",
+  });
+
+  const jwk = publicKey.export({ format: "jwk" });
+  const rawId = randomBytes(32);
+  const id = rawId.toString("base64url");
+
+  const sha256 = (data: Buffer | string) =>
+    createHash("sha256").update(data).digest();
+
+  const rpIdHash = sha256(new URL(origin).hostname);
+
+  const clientData = (type: string, challenge: string) =>
+    Buffer.from(JSON.stringify({ challenge, origin, type }));
+
+  const credential = (response: Record<string, Buffer>) => ({
+    clientExtensionResults: {},
+    id,
+    rawId: id,
+    response: Object.fromEntries(
+      Object.entries(response).map(([key, value]) => [
+        key,
+        value.toString("base64url"),
+      ])
+    ),
+    type: "public-key",
+  });
+
+  return {
+    authenticate: (challenge: string, counter: number) => {
+      const clientDataJSON = clientData("webauthn.get", challenge);
+
+      const authenticatorData = Buffer.concat([
+        rpIdHash,
+        Buffer.from([0x05, 0, 0, 0, counter]),
+      ]);
+
+      return credential({
+        authenticatorData,
+        clientDataJSON,
+        signature: sign(
+          "sha256",
+          Buffer.concat([authenticatorData, sha256(clientDataJSON)]),
+          privateKey
+        ),
+      });
+    },
+    register: (challenge: string) => {
+      const authData = Buffer.concat([
+        rpIdHash,
+        Buffer.from([0x45, 0, 0, 0, 0]),
+        Buffer.alloc(16),
+        Buffer.from([0, rawId.length]),
+        rawId,
+        // COSE key: EC2, ES256, P-256, x, y
+        Buffer.from("a5010203262001215820", "hex"),
+        Buffer.from(jwk.x ?? "", "base64url"),
+        Buffer.from("225820", "hex"),
+        Buffer.from(jwk.y ?? "", "base64url"),
+      ]);
+
+      return credential({
+        attestationObject: Buffer.concat([
+          Buffer.from("\u00a3cfmtdnonegattStmt\u00a0hauthData", "latin1"),
+          Buffer.from([0x58, authData.length]),
+          authData,
+        ]),
+        clientDataJSON: clientData("webauthn.create", challenge),
+      });
+    },
+  };
+}
+
+type SoftwareCredential = ReturnType<
+  ReturnType<typeof createSoftwarePasskey>["register"]
+>;
+
+type MfaRequestBody = {
+  backupCode?: string;
+  challenge?: string;
+  code?: string;
+  credential?: SoftwareCredential;
+  enabled?: boolean;
+  mfaCode?: string;
+  passkey?: SoftwareCredential;
+  passkeyChallenge?: string;
+};
+
+test("adding a passkey to an enrolled account needs an existing factor", async () => {
+  const origin = "http://localhost:4310";
+  const { app, databaseAdapter } = createMinimalHonoApp();
+  const current = await setupFreshInstallSession(app, databaseAdapter);
+
+  const send = (path: string, body?: MfaRequestBody, method = "POST") =>
+    app.fetch(
+      new Request(`${origin}${path}`, {
+        body: body && JSON.stringify(body),
+        headers: current.headers({
+          "Content-Type": "application/json",
+          "X-CSRF-Token": current.csrfToken,
+        }),
+        method,
+      })
+    );
+
+  const startPasskey = (body?: MfaRequestBody) =>
+    send("/v1/auth/mfa/passkey/start", body);
+
+  await send("/v1/settings/mfa", { enabled: true }, "PUT");
+
+  // No factor yet: nothing to prove, and an old client sends no body.
+  const early = await startPasskey();
+  expect(early.status).toBe(200);
+  // SAFETY: The test checks this response against the endpoint contract asserted below.
+  const earlySetup = (await early.json()) as { challenge: string };
+
+  const start = await send("/v1/auth/mfa/totp/start");
+  // SAFETY: The test checks this response against the endpoint contract asserted below.
+  const { secret } = (await start.json()) as { secret: string };
+
+  const enrolled = await send("/v1/auth/mfa/totp/verify", {
+    code: createTotpCode(secret),
+  });
+
+  expect(enrolled.status).toBe(200);
+  // SAFETY: The test checks this response against the endpoint contract asserted below.
+  const { backupCodes } = (await enrolled.json()) as { backupCodes: string[] };
+
+  // The passkey setup from before the TOTP is void.
+  expect(
+    (
+      await send("/v1/auth/mfa/passkey/verify", {
+        challenge: earlySetup.challenge,
+        credential: createSoftwarePasskey(origin).register(
+          earlySetup.challenge
+        ),
+      })
+    ).status
+  ).toBe(400);
+
+  expect((await startPasskey({})).status).toBe(401);
+  expect((await startPasskey({ mfaCode: "000000" })).status).toBe(401);
+  expect((await startPasskey({ backupCode: "wrong" })).status).toBe(401);
+
+  const withBackupCode = { backupCode: backupCodes[0] };
+  expect((await startPasskey(withBackupCode)).status).toBe(200);
+  expect((await startPasskey(withBackupCode)).status).toBe(401);
+
+  // The next step, because enrollment used the current one.
+  const withTotp = await startPasskey({
+    mfaCode: createTotpCode(secret, Date.now() + 30_000),
+  });
+
+  expect(withTotp.status).toBe(200);
+
+  const passkey = createSoftwarePasskey(origin);
+  // SAFETY: The test checks this response against the endpoint contract asserted below.
+  const registration = (await withTotp.json()) as { challenge: string };
+  expect(
+    (
+      await send("/v1/auth/mfa/passkey/verify", {
+        challenge: registration.challenge,
+        credential: passkey.register(registration.challenge),
+      })
+    ).status
+  ).toBe(200);
+
+  // With the passkey as the only factor, a new one still needs it.
+  expect(
+    (await send("/v1/auth/mfa/disable", { backupCode: backupCodes[1] })).status
+  ).toBe(200);
+  expect((await startPasskey({})).status).toBe(401);
+
+  const options = await send("/v1/auth/passkey/login/options", {});
+  // SAFETY: The test checks this response against the endpoint contract asserted below.
+  const { challenge } = (await options.json()) as { challenge: string };
+  expect(
+    (
+      await startPasskey({
+        passkey: passkey.authenticate(challenge, 1),
+        passkeyChallenge: challenge,
+      })
+    ).status
+  ).toBe(200);
+
+  // Adding a TOTP asks for the passkey or a backup code too.
+  const startTotp = (body: MfaRequestBody) =>
+    send("/v1/auth/mfa/totp/start", body);
+
+  expect((await startTotp({})).status).toBe(401);
+  expect((await startTotp({ backupCode: "wrong" })).status).toBe(401);
+  expect((await startTotp({ backupCode: backupCodes[2] })).status).toBe(200);
+
+  const totpOptions = await send("/v1/auth/passkey/login/options", {});
+  // SAFETY: The test checks this response against the endpoint contract asserted below.
+  const totpProof = (await totpOptions.json()) as { challenge: string };
+  expect(
+    (
+      await startTotp({
+        passkey: passkey.authenticate(totpProof.challenge, 2),
+        passkeyChallenge: totpProof.challenge,
+      })
+    ).status
+  ).toBe(200);
+});
+
+test("other setups from before the first passkey are void", async () => {
+  const origin = "http://localhost:4310";
+  const { app, databaseAdapter } = createMinimalHonoApp();
+  const current = await setupFreshInstallSession(app, databaseAdapter);
+
+  const send = (path: string, body: MfaRequestBody, method = "POST") =>
+    app.fetch(
+      new Request(`${origin}${path}`, {
+        body: JSON.stringify(body),
+        headers: current.headers({
+          "Content-Type": "application/json",
+          "X-CSRF-Token": current.csrfToken,
+        }),
+        method,
+      })
+    );
+
+  await send("/v1/settings/mfa", { enabled: true }, "PUT");
+
+  const totp = await send("/v1/auth/mfa/totp/start", {});
+  // SAFETY: The test checks this response against the endpoint contract asserted below.
+  const { secret } = (await totp.json()) as { secret: string };
+  const other = await send("/v1/auth/mfa/passkey/start", {});
+  // SAFETY: The test checks this response against the endpoint contract asserted below.
+  const otherSetup = (await other.json()) as { challenge: string };
+  const start = await send("/v1/auth/mfa/passkey/start", {});
+  // SAFETY: The test checks this response against the endpoint contract asserted below.
+  const { challenge } = (await start.json()) as { challenge: string };
+  expect(
+    (
+      await send("/v1/auth/mfa/passkey/verify", {
+        challenge,
+        credential: createSoftwarePasskey(origin).register(challenge),
+      })
+    ).status
+  ).toBe(200);
+
+  expect(
+    (await send("/v1/auth/mfa/totp/verify", { code: createTotpCode(secret) }))
+      .status
+  ).toBe(400);
+  expect(
+    (
+      await send("/v1/auth/mfa/passkey/verify", {
+        challenge: otherSetup.challenge,
+        credential: createSoftwarePasskey(origin).register(
+          otherSetup.challenge
+        ),
+      })
+    ).status
+  ).toBe(400);
 });

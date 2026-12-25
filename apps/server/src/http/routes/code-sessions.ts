@@ -8,6 +8,7 @@ import {
   type CodeSessionChangedFile,
   type CodeSessionChangesResponse,
   type CodeSessionDiffResponse,
+  type CodeSessionPullRequestsResponse,
   type CodeTerminal,
   type CodeTerminalsResponse,
   type CodingAgentUsageResponse,
@@ -32,6 +33,7 @@ import { errorResponse, json, readJson } from "../shared";
 import type { HonoApp } from "../types";
 import { findSavedCodeProject } from "./code-projects";
 import { readCodingAgentPlan } from "./coding-agent-plans";
+import { readPullRequestStates } from "./github-pull-request-states";
 
 const execFileAsync = promisify(execFile);
 
@@ -289,6 +291,47 @@ export function registerCodeSessionRoutes(
         { codingWorkspaceRoot: project.path }
       )
     );
+  });
+
+  // The state of the pull requests that the listed chats made. Only links the
+  // server saved are read, never one from the request.
+  app.get("/v1/code/session-pull-requests", async (c) => {
+    const auth = requireOrgMemberFromContext(c);
+    const orgId = requireActiveOrgIdFromContext(c);
+
+    if (!isDesktopCodeMode()) {
+      throw new NakamaApiError("Not found", 404);
+    }
+
+    const project = await findSavedCodeProject(
+      c.req.query("projectPath") ?? ""
+    );
+
+    if (!project) {
+      return errorResponse("Add this folder to Code mode first.", 400);
+    }
+
+    const { sessions } = await agent.listSessions(
+      orgId,
+      undefined,
+      "code",
+      auth,
+      { limit: CODE_SESSION_PAGE_SIZE },
+      undefined,
+      { codingWorkspaceRoot: project.path }
+    );
+
+    const urls = new Set(
+      sessions.flatMap(({ pullRequestUrl }) =>
+        pullRequestUrl?.startsWith("https://github.com/")
+          ? [pullRequestUrl]
+          : []
+      )
+    );
+
+    return json<CodeSessionPullRequestsResponse>({
+      states: await readPullRequestStates([...urls], c.req.raw.signal),
+    });
   });
 
   // Only the parts with a source on this server are filled; the rest stay null.

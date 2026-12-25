@@ -115,6 +115,7 @@ export function registerSessionRoutes(
       channel: agentChannelSchema,
       codingAgent: z.enum(CODING_AGENT_IDS).nullable().optional(),
       createdAt: z.string().optional(),
+      pullRequestUrl: z.string().nullable().optional(),
       id: z.string(),
       messageCount: z.number().optional(),
       pinned: z.boolean().optional(),

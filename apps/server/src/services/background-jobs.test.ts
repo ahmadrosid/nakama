@@ -98,7 +98,6 @@ describe("background jobs in a Code chat", () => {
     });
 
     expect(started).toMatchObject({ exitCode: null });
-    expect(started.output).toContain("ready");
     // It started after the message, so the message must not list it.
     expect(
       seenMessages.at(-1)?.findLast((message) => message.role === "user")
@@ -108,6 +107,18 @@ describe("background jobs in a Code chat", () => {
       jobs: [{ command: FOREVER, exitCode: null, id: started.id }],
       pending: true,
     });
+
+    // A slow shell prints after the start has returned.
+    let { output } = started;
+
+    await waitFor(async () => {
+      if (!output.includes("ready")) {
+        output += (await useTool("job", { action: "output", id: started.id }))
+          .output;
+      }
+
+      return output.includes("ready");
+    }, "the first output");
 
     // Only new output comes back.
     const read = await useTool("job", { action: "output", id: started.id });
@@ -410,15 +421,31 @@ describe("background job limits", () => {
           env: process.env,
         });
 
-    const killed = await startCli("killed");
-    const open = await startCli("open");
-    const pid = Number(/pid=(\d+)/.exec(killed.output)?.[1]);
-    expect(pid).toBeGreaterThan(0);
-
     // An open CLI keeps asking for its jobs; a killed one does not.
-    const asking = setInterval(() => jobs.status("open"), 30);
+    let killedAsks = true;
+
+    const asking = setInterval(() => {
+      jobs.status("open");
+
+      if (killedAsks) {
+        jobs.status("killed");
+      }
+    }, 30);
 
     try {
+      const killed = await startCli("killed");
+      const open = await startCli("open");
+      let pid = 0;
+
+      // The shell can take longer to start than the start waits.
+      await waitFor(() => {
+        const text = terminals.read("killed", killed.id, 0)?.text;
+        pid = Number(/pid=(\d+)/.exec(text ?? "")?.[1] ?? 0);
+
+        return pid > 0;
+      }, "the PID");
+      killedAsks = false;
+
       await waitFor(
         () => terminals.get("killed", killed.id) === null,
         "the cleanup"

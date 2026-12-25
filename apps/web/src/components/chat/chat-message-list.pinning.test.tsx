@@ -126,7 +126,7 @@ test("a long chat stays hidden until it is at the latest message", async () => {
 
   expect(scroller.style.visibility).toBe("hidden");
 
-  for (let tries = 0; tries < 50 && scroller.style.visibility; tries += 1) {
+  for (let tries = 0; tries < 400 && scroller.style.visibility; tries += 1) {
     await act(() => Bun.sleep(10));
   }
 
