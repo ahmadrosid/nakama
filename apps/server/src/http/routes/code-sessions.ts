@@ -4,6 +4,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { z } from "@hono/zod-openapi";
 import {
+  type AcpSessionCommandsResponse,
   CODE_PERMISSION_MODES,
   CODING_AGENT_IDS,
   type CodeSessionChangedFile,
@@ -259,6 +260,43 @@ export function registerCodeSessionRoutes(
     return json<CreateCodeSessionResponse>(
       { profileId: created.profileId, sessionId },
       201
+    );
+  });
+
+  app.get("/v1/code/agent-commands", async (c) => {
+    const auth = requireOrgAdminFromContext(c);
+
+    if (!isDesktopCodeMode()) {
+      throw new NakamaApiError("Not found", 404);
+    }
+
+    if (!auth.isPlatformAdmin) {
+      return errorResponse("Only a platform admin can use coding agents.", 403);
+    }
+
+    const codingAgent = z
+      .enum(CODING_AGENT_IDS)
+      .safeParse(c.req.query("agent"));
+
+    if (!codingAgent.success) {
+      return errorResponse("Unknown coding agent.", 400);
+    }
+
+    const projectPath = c.req.query("projectPath");
+
+    const project = projectPath
+      ? await findSavedCodeProject(projectPath)
+      : null;
+
+    if (projectPath && !project) {
+      return errorResponse("Add this folder to Code mode first.", 400);
+    }
+
+    return json<AcpSessionCommandsResponse>(
+      await agent.readCodingAgentCommands(
+        codingAgent.data,
+        project?.path ?? null
+      )
     );
   });
 

@@ -1,6 +1,7 @@
 import path from "node:path";
 import { createRoute, z } from "@hono/zod-openapi";
 import type {
+  AcpSessionCommandsResponse,
   AcpSessionSettingsResponse,
   BackgroundJobOutput,
   BranchSessionResponse,
@@ -988,6 +989,21 @@ export function registerSessionRoutes(
     );
 
     return new Response(null, { status: 204 });
+  });
+
+  app.get("/v1/sessions/:sessionId/acp-commands", async (c) => {
+    const { orgId, sessionId } = await requireSessionAccess(c, {
+      runsTools: true,
+      usesCodeProject: true,
+    });
+
+    const response = await agent.getAcpSessionCommands(sessionId, orgId);
+
+    if (!response) {
+      return errorResponse("Session not found", 404);
+    }
+
+    return json<AcpSessionCommandsResponse>(response);
   });
 
   app.get("/v1/sessions/:sessionId/acp-settings", async (c) => {

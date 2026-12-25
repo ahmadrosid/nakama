@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import type { SkillSummary } from "@nakama/core/contract";
+import type { AcpSessionCommand, SkillSummary } from "@nakama/core/contract";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, type RefObject } from "react";
 import { createRoot } from "react-dom/client";
@@ -47,7 +47,8 @@ const codeReviewSkill = {
 async function renderComposer(
   onSubmit: (text: string) => void,
   promptHistoryRef?: RefObject<string[]>,
-  availableSkills?: SkillSummary[]
+  availableSkills?: SkillSummary[],
+  agentCommands?: AcpSessionCommand[]
 ) {
   const container = document.createElement("div");
   document.body.append(container);
@@ -65,6 +66,7 @@ async function renderComposer(
           <AuthContext.Provider value={auth}>
             <PromptInputProvider>
               <ChatComposer
+                agentCommands={agentCommands}
                 availableSkills={availableSkills}
                 busy={false}
                 canStop={false}
@@ -282,4 +284,41 @@ test("Backspace at the start removes the selected command", async () => {
 
   await submit(container, textarea);
   expect(sent).toEqual(["the auth change"]);
+});
+
+test("a coding agent's slash command is offered at the start and sent as typed", async () => {
+  const sent: string[] = [];
+
+  const { container, textarea } = await renderComposer(
+    (text) => sent.push(text),
+    undefined,
+    undefined,
+    [{ description: "Review the changes", name: "review" }]
+  );
+
+  const options = () =>
+    [...container.querySelectorAll('[role="option"]')].filter((option) =>
+      option.textContent?.includes("/review")
+    );
+
+  await typeText(textarea, "please /rev");
+  expect(options()).toHaveLength(0);
+
+  await typeText(textarea, "/rev");
+  expect(options()).toHaveLength(1);
+
+  await act(async () => {
+    textarea.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        bubbles: true,
+        cancelable: true,
+        key: "Enter",
+      })
+    );
+  });
+  expect(textarea.value).toBe("/review ");
+
+  await typeText(textarea, "/review src");
+  await submit(container, textarea);
+  expect(sent).toEqual(["/review src"]);
 });

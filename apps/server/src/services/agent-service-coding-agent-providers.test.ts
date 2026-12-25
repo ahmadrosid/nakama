@@ -11,7 +11,7 @@ import {
   tempFolder,
   useCodeModeTestEnv,
 } from "../http/routes/code-session-test-helpers";
-import * as acpProvider from "../providers/acp/acp-provider";
+import * as agentReads from "../providers/acp/acp-agent-reads";
 import { setupTestConfigDir } from "../test-config-dir";
 import { AgentService } from "./agent-service";
 
@@ -38,7 +38,7 @@ describe("coding agent providers", () => {
     const folders: Array<{ entries: string[]; path: string }> = [];
 
     spies.push(
-      spyOn(acpProvider, "readAcpAgentModels").mockImplementation(
+      spyOn(agentReads, "readAcpAgentModels").mockImplementation(
         async (_agent, cwd) => {
           folders.push({ entries: readdirSync(cwd), path: cwd });
 
@@ -101,7 +101,7 @@ describe("coding agent providers", () => {
   });
 
   test("a second add of the same agent is refused and keeps the saved one", async () => {
-    const read = spyOn(acpProvider, "readAcpAgentModels").mockResolvedValue({
+    const read = spyOn(agentReads, "readAcpAgentModels").mockResolvedValue({
       currentModelId: "sonnet-5",
       models,
     });
@@ -146,7 +146,7 @@ describe("coding agent refresh", () => {
   });
 
   test("a refresh saves the new list and keeps the order and efforts", async () => {
-    const readModels = spyOn(acpProvider, "readAcpAgentModels");
+    const readModels = spyOn(agentReads, "readAcpAgentModels");
 
     try {
       const { call } = await createScenario({ platformAdmin: true });

@@ -3279,6 +3279,17 @@ export interface AcpSessionSetting {
   options: Array<{ name: string; value: string }>;
 }
 
+/** A slash command the ACP agent runs itself, such as Claude Code's `/review`. */
+export interface AcpSessionCommand {
+  description: string;
+  /** Without the leading slash. */
+  name: string;
+}
+
+export interface AcpSessionCommandsResponse {
+  commands: AcpSessionCommand[];
+}
+
 export interface AcpSessionSettingsResponse {
   settings: AcpSessionSetting[];
 }
