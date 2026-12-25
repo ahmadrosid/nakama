@@ -35,6 +35,8 @@ import type {
   CheckProviderResponse,
   CloneProfileRequest,
   CodePermissionMode,
+  CodeSessionTurnChanges,
+  CodeSessionTurnFile,
   CodingAgentId,
   CodingAgentProviderSummary,
   CompactionResponse,
@@ -411,6 +413,7 @@ import {
 import { automationRefusal } from "./automation-profile-access";
 import type { AutomationRunner } from "./automation-runner";
 import { BackgroundJobs, withJobsNote } from "./background-jobs";
+import { CodeTurnChanges } from "./code-git";
 import { CodePermissions } from "./code-permissions";
 import type { CodeTerminalService } from "./code-terminals";
 import type { ComposioService } from "./composio-service";
@@ -703,6 +706,11 @@ export class AgentService {
 
     return { id: owner.id, mode: owner.permissionMode ?? "full" };
   });
+  private readonly codeTurnChanges = new CodeTurnChanges(
+    (sessionId, changes, files) =>
+      this.db.updateSessionTurnChanges(sessionId, changes, files)
+  );
+
   readonly turns = new TurnRunner({
     claimApprovedBuild: async (sessionId, promptId) => {
       const state = await this.db.getSessionPlanReview(sessionId);
@@ -960,6 +968,10 @@ export class AgentService {
         await this.sessionTitleService.saveFirstTitle(record.id, message);
       }
     },
+    trackChanges: async (record) =>
+      record.channel === "code" && record.codingWorkspaceRoot
+        ? this.codeTurnChanges.start(record.id, record.codingWorkspaceRoot)
+        : async () => undefined,
   });
   private readonly nakamaCloud: NakamaCloudSignIn | null;
   private nakamaCloudModelsCheckedAt = 0;
@@ -7989,7 +8001,12 @@ export class AgentService {
     sessionId: string,
     orgId: string,
     access: ChatProfileAccess
-  ): Promise<{ profileId: string; project: string; root: string } | null> {
+  ): Promise<{
+    profileId: string;
+    project: string;
+    root: string;
+    turnChanges: CodeSessionTurnChanges | null;
+  } | null> {
     await this.assertSessionProfileAccess(sessionId, orgId, access);
     const record = await this.getSessionRecordForOrg(sessionId, orgId);
 
@@ -7998,8 +8015,14 @@ export class AgentService {
           profileId: record.profileId,
           project: record.codingProjectRoot ?? record.codingWorkspaceRoot,
           root: record.codingWorkspaceRoot,
+          turnChanges: record.turnChanges ?? null,
         }
       : null;
+  }
+
+  /** Check access with `getCodeSession` first. */
+  getCodeTurnFiles(sessionId: string): Promise<CodeSessionTurnFile[] | null> {
+    return this.db.getSessionTurnFiles(sessionId);
   }
 
   /** True while any chat works in this folder. */
