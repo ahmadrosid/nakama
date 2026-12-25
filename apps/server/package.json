@@ -16,7 +16,7 @@
     "@composio/core": "^0.29.0",
     "@google/genai": "^3.4.0",
     "@hono/zod-openapi": "^1.6.3",
-    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@nakama/agent": "workspace:*",
     "@nakama/core": "workspace:*",
     "@nakama/db": "workspace:*",
