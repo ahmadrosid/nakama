@@ -33,6 +33,7 @@ import { MobileNavDrawer } from "@/components/MobileNavDrawer";
 import { WebPushPrompt } from "@/components/notifications/web-push-prompt";
 import { ProfileRail } from "@/components/ProfileRail";
 import { RouteBoundary } from "@/components/RouteBoundary";
+import { SwipeNavigation } from "@/components/SwipeNavigation";
 import { useBtwChatStore } from "@/context/btw-chat-store";
 import { useAppContext } from "@/context/use-app-context";
 import { useAgentGroupQuery } from "@/hooks/use-agent-groups";
@@ -140,6 +141,7 @@ export function Layout() {
                 {switchingOrg ? null : CodePage ? <CodePage /> : <Outlet />}
               </RouteBoundary>
             </main>
+            {window.nakamaDesktop?.onScrollEnd ? <SwipeNavigation /> : null}
           </div>
         </div>
       </div>
