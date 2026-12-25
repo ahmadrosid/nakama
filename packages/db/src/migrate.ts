@@ -2101,13 +2101,30 @@ function isCreatePullRequestCommand(command: string): boolean {
   );
 }
 
-const PULL_REQUEST_URL = /https:\/\/[^\s"\\]+\/pull\/\d/;
+const PULL_REQUEST_URL =
+  /https:\/\/[\w.-]+(?::\d+)?\/[\w.-]+\/[\w.-]+\/pull\/\d+/g;
 
-/** A shell call that makes a pull request, with the new link in its result. */
-export function createsPullRequest(
+/**
+ * The new link in the output of a command that makes a pull request. The API's
+ * own `html_url` comes first, since its reply also holds the description, which
+ * can link to others. `gh pr create` prints the new link last.
+ */
+function readPullRequestUrl(output: string): string | null {
+  const urls = [...output.matchAll(PULL_REQUEST_URL)];
+
+  const own = urls.find(({ index }) =>
+    /\bhtml_url\W+$/.test(output.slice(Math.max(0, index - 20), index))
+  );
+
+  return (own ?? urls.at(-1))?.[0] ?? null;
+}
+
+/** The link of the last pull request that a shell call in `messages` made. */
+export function findCreatedPullRequestUrl(
   messages: Pick<StoredSessionMessageRecord, "payload">[]
-): boolean {
+): string | null {
   const callIds = new Set<string>();
+  let url: string | null = null;
 
   for (const { payload } of messages) {
     // SAFETY: the adapter stores canonical ChatMessage payloads.
@@ -2119,23 +2136,19 @@ export function createsPullRequest(
           callIds.add(call.id);
         }
       }
-    } else if (
-      message.role === "tool" &&
-      callIds.has(message.toolCallId) &&
-      PULL_REQUEST_URL.test(message.content)
-    ) {
-      return true;
+    } else if (message.role === "tool" && callIds.has(message.toolCallId)) {
+      url = readPullRequestUrl(message.content) ?? url;
     }
   }
 
-  return false;
+  return url;
 }
 
 /**
- * Marks the code chats that made a pull request before the column existed.
+ * Fills in the link for code chats that made a pull request before the column.
  * It holds one chat's matching messages in memory at a time.
  */
-function markPullRequestSessions(db: Database): void {
+function fillPullRequestUrls(db: Database): void {
   const sessions = db
     .prepare<{ id: string }, SQLQueryBindings[]>(
       "SELECT id FROM sessions WHERE channel = 'code'"
@@ -2155,8 +2168,8 @@ function markPullRequestSessions(db: Database): void {
     ORDER BY seq
   `);
 
-  const mark = db.prepare(
-    "UPDATE sessions SET has_pull_request = 1 WHERE id = ?"
+  const setUrl = db.prepare(
+    "UPDATE sessions SET pull_request_url = ? WHERE id = ?"
   );
 
   for (const { id } of sessions) {
@@ -2164,8 +2177,10 @@ function markPullRequestSessions(db: Database): void {
       .all(id)
       .map(({ payload }) => ({ payload: JSON.parse(payload) }));
 
-    if (createsPullRequest(messages)) {
-      mark.run(id);
+    const url = findCreatedPullRequestUrl(messages);
+
+    if (url) {
+      setUrl.run(url, id);
     }
   }
 }
@@ -2255,11 +2270,11 @@ function migrateSessionsTable(db: Database): void {
     `);
   }
 
-  if (!columnNames.has("has_pull_request")) {
+  if (!columnNames.has("pull_request_url")) {
     db.exec(`
-      ALTER TABLE sessions ADD COLUMN has_pull_request INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE sessions ADD COLUMN pull_request_url TEXT;
     `);
-    markPullRequestSessions(db);
+    fillPullRequestUrls(db);
   }
 
   addNullableTextColumnIfMissing(db, "sessions", "thinking_effort");

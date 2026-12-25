@@ -23,7 +23,7 @@ import { ensureDatabaseDirectory, resolveDatabasePath } from "../database-url";
 import {
   AUDIT_EVENT_MIN_RETENTION_DAYS,
   AUDIT_EVENT_RETENTION_DAYS,
-  createsPullRequest,
+  findCreatedPullRequestUrl,
   migrateDatabase,
 } from "../migrate";
 import type {
@@ -278,7 +278,6 @@ interface SessionSummaryRow {
   coding_agent: string | null;
   created_at: string;
   first_user_payload: string | null;
-  has_pull_request: number;
   id: string;
   message_count: number;
   model: string | null;
@@ -287,6 +286,7 @@ interface SessionSummaryRow {
   position: number;
   profile_id: string;
   profile_model: string | null;
+  pull_request_url: string | null;
   sort_position: number | null;
   title: string | null;
   updated_at: string;
@@ -1744,8 +1744,8 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
     VALUES (?, ?, ?, ?, ?)
   `);
 
-  const markSessionPullRequestStmt = db.prepare(
-    "UPDATE sessions SET has_pull_request = 1 WHERE id = ? AND channel = 'code'"
+  const updateSessionPullRequestUrlStmt = db.prepare(
+    "UPDATE sessions SET pull_request_url = ? WHERE id = ? AND channel = 'code'"
   );
 
   const requireWritableSession = (sessionId: string): void => {
@@ -1775,8 +1775,10 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
     }
 
     // Kept on the session, so it outlives a compaction of these messages.
-    if (createsPullRequest(messages)) {
-      markSessionPullRequestStmt.run(sessionId);
+    const pullRequestUrl = findCreatedPullRequestUrl(messages);
+
+    if (pullRequestUrl) {
+      updateSessionPullRequestUrlStmt.run(pullRequestUrl, sessionId);
     }
   };
 
@@ -1962,8 +1964,8 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
     SELECT
       page.*,
       s.coding_agent,
-      s.has_pull_request,
       s.model,
+      s.pull_request_url,
       p.model AS profile_model,
       (
         SELECT payload
@@ -8477,7 +8479,6 @@ function toSessionSummaryRecord(
     channel: row.channel,
     codingAgent: parseCodingAgent(row.coding_agent)?.agent ?? null,
     createdAt: row.created_at,
-    hasPullRequest: row.has_pull_request === 1,
     id: row.id,
     messageCount: row.message_count,
     model: row.model,
@@ -8487,6 +8488,7 @@ function toSessionSummaryRecord(
     preview: previewFromFirstUserPayload(row.first_user_payload),
     profileId: row.profile_id,
     profileModel: row.profile_model,
+    pullRequestUrl: row.pull_request_url,
     sortPosition: row.sort_position,
     title: row.title ?? null,
     updatedAt: row.updated_at,

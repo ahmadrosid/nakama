@@ -271,7 +271,7 @@ describe("SQLite session model persistence", () => {
 
       // A database from before the column, with one message that is not JSON.
       const raw = new Database(join(root, "nakama.sqlite"));
-      raw.run("ALTER TABLE sessions DROP COLUMN has_pull_request");
+      raw.run("ALTER TABLE sessions DROP COLUMN pull_request_url");
       raw.run(
         "INSERT INTO session_messages (id, session_id, seq, payload, created_at) VALUES ('bad', 'viewed', 2, '{gh api', ?)",
         [now]
@@ -286,12 +286,16 @@ describe("SQLite session model persistence", () => {
         { sessionId: "created" }
       );
 
-      expect(columns[0]?.hasPullRequest).toBe(true);
+      expect(columns[0]?.pullRequestUrl).toBe(
+        "https://github.com/acme/app/pull/12"
+      );
 
       const check = new Database(join(root, "nakama.sqlite"));
 
       expect(
-        check.query("SELECT id FROM sessions WHERE has_pull_request = 1").all()
+        check
+          .query("SELECT id FROM sessions WHERE pull_request_url IS NOT NULL")
+          .all()
       ).toEqual([{ id: "created" }]);
       check.close();
     } finally {

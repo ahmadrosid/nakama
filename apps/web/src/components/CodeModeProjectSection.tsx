@@ -50,7 +50,7 @@ const NEW_SESSION_REFRESH_MS = 1000;
 const NEW_SESSION_WAIT_MS = 10_000;
 
 function SessionStatus({ session }: { session: SessionSummary }) {
-  if (!(session.active || session.hasPullRequest)) {
+  if (!(session.active || session.pullRequestUrl)) {
     return null;
   }
 

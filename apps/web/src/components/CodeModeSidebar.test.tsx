@@ -222,7 +222,7 @@ test("a provider with no logo of its own still gets an icon", async () => {
 
 test("only a chat with a pull request shows the pull request icon", async () => {
   const { container } = await renderAt("/chat", undefined, {
-    s2: { hasPullRequest: true },
+    s2: { pullRequestUrl: "https://github.com/acme/app/pull/12" },
   });
 
   const marked = [

@@ -265,7 +265,7 @@ describe("code sessions", () => {
     });
   });
 
-  test("marks only the chats that made a pull request, also after compaction", async () => {
+  test("keeps the link of a pull request the chat made, also after compaction", async () => {
     const { addProject, call, databaseAdapter } = await createScenario();
     const folder = tempRepo();
     await addProject(folder);
@@ -275,13 +275,19 @@ describe("code sessions", () => {
     const chats = {
       api: {
         command: "gh api repos/acme/app/pulls --input body.json",
-        stdout: url,
+        stdout: JSON.stringify({
+          html_url: url,
+          body: "Follows https://github.com/acme/app/pull/9",
+        }),
       },
       comment: {
         command: "gh api repos/acme/app/pulls/12/comments --input b.json",
         stdout: url,
       },
-      created: { command: "git push && gh pr create --fill", stdout: url },
+      created: {
+        command: "git push && gh pr create --fill",
+        stdout: `Follows https://github.com/acme/app/pull/9\n${url}\n`,
+      },
       failed: { command: "gh pr create --fill", stdout: "must be on a branch" },
       viewed: { command: "gh pr view 12", stdout: url },
     };
@@ -331,7 +337,15 @@ describe("code sessions", () => {
       ]);
     }
 
-    const marked = async () => {
+    const expected = {
+      api: url,
+      comment: null,
+      created: url,
+      failed: null,
+      viewed: null,
+    };
+
+    const links = async () => {
       const response = await call(
         `/v1/code/sessions?projectPath=${encodeURIComponent(folder)}`
       );
@@ -339,18 +353,17 @@ describe("code sessions", () => {
       // SAFETY: the route returns ListSessionsResponse.
       const { sessions } = (await response.json()) as ListSessionsResponse;
 
-      return sessions
-        .filter((session) => session.hasPullRequest)
-        .map((session) => session.id)
-        .sort();
+      return Object.fromEntries(
+        sessions.map((session) => [session.id, session.pullRequestUrl])
+      );
     };
 
-    expect(await marked()).toEqual(["api", "created"]);
+    expect(await links()).toEqual(expected);
 
     await databaseAdapter.replaceMessagesForSession("created", [
       store("created", { content: "summary", role: "user" }, 0),
     ]);
-    expect(await marked()).toEqual(["api", "created"]);
+    expect(await links()).toEqual(expected);
   });
 
   test("keeps a project's code chats listed after the default profile changes", async () => {

@@ -246,8 +246,6 @@ export interface StoredSessionSummaryRecord {
   channel: string;
   codingAgent: CodingAgentId | null;
   createdAt: string;
-  /** True once a tool call of the chat has made a pull request. */
-  hasPullRequest: boolean;
   id: string;
   messageCount: number;
   model: string | null;
@@ -259,6 +257,8 @@ export interface StoredSessionSummaryRecord {
   preview: string | null;
   profileId: string;
   profileModel: string | null;
+  /** The last pull request that a tool call of a code chat made. */
+  pullRequestUrl: string | null;
   sortPosition: number | null;
   title: string | null;
   updatedAt: string;

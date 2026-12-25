@@ -2135,8 +2135,6 @@ export interface SessionSummary {
   channel: AgentChannel;
   codingAgent?: CodingAgentId | null;
   createdAt: string;
-  /** True once a tool call of a code chat has made a pull request. */
-  hasPullRequest?: boolean;
   id: string;
   messageCount: number;
   parentSessionId: string | null;
@@ -2144,6 +2142,8 @@ export interface SessionSummary {
   preview: string | null;
   profileId: string;
   provider?: { label: string; type: ProviderName } | null;
+  /** The last pull request that a tool call of a code chat made. */
+  pullRequestUrl?: string | null;
   sortPosition: number | null;
   title: string | null;
   updatedAt: string;
