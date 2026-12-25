@@ -1,10 +1,27 @@
-import type { AcpSessionSetting } from "@nakama/core/contract";
+import type {
+  AcpSessionCommand,
+  AcpSessionSetting,
+} from "@nakama/core/contract";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import { ACP_PROVIDER_ID, acpModelGroups } from "@/lib/acp-settings";
 import { client } from "@/lib/client";
 import { decodeModelSelection, encodeModelSelection } from "@/lib/models";
 import { queryKeys } from "@/lib/query-keys";
+
+const NO_COMMANDS: AcpSessionCommand[] = [];
+
+/** The slash commands of a chat's coding agent. A null session has none. */
+export function useAcpCommands(sessionId: string | null): AcpSessionCommand[] {
+  const { data } = useQuery({
+    enabled: Boolean(sessionId),
+    queryFn: () => client.getSessionAcpCommands(sessionId ?? ""),
+    queryKey: queryKeys.acpCommands(sessionId ?? ""),
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+
+  return data?.commands ?? NO_COMMANDS;
+}
 
 interface UseAcpSettingsOptions {
   /** Only profiles that use an ACP agent have settings. */

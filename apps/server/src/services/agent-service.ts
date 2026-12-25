@@ -16,6 +16,7 @@ import {
   suggestToolParamsFromPrompt,
 } from "@nakama/agent";
 import type {
+  AcpSessionCommandsResponse,
   AcpSessionSetting,
   AcpSessionSettingsResponse,
   AgentBrowserStatusResponse,
@@ -319,6 +320,10 @@ import {
   listAcpAgentPresets,
 } from "../providers/acp/acp-agent-presets";
 import {
+  readAcpAgentCommands,
+  readAcpAgentModels,
+} from "../providers/acp/acp-agent-reads";
+import {
   acpMcpServerFor,
   clearAcpToolAccess,
   hasAcpToolAccess,
@@ -329,8 +334,8 @@ import {
   type AcpProviderOptions,
   adoptAcpDraftSession,
   createAcpProvider,
+  getAcpCommands,
   getAcpConfigOptions,
-  readAcpAgentModels,
   setAcpConfigOption,
   stopAcpSession,
 } from "../providers/acp/acp-provider";
@@ -4773,6 +4778,24 @@ export class AgentService {
     return true;
   }
 
+  /** The slash commands an ACP agent runs itself in this chat. */
+  async getAcpSessionCommands(
+    sessionId: string,
+    orgId: string
+  ): Promise<AcpSessionCommandsResponse | null> {
+    const agentOptions = await this.resolveAcpSession(sessionId, orgId);
+
+    if (!agentOptions) {
+      return null;
+    }
+
+    return {
+      commands: (await getAcpCommands(agentOptions)).map(
+        ({ description, name }) => ({ description, name })
+      ),
+    };
+  }
+
   /** The model and effort settings an ACP agent offers for this chat. */
   async getAcpSessionSettings(
     sessionId: string,
@@ -5968,32 +5991,10 @@ export class AgentService {
     }
 
     const label = CODING_AGENT_LABELS[agent];
-    let models: CodingAgentProviderSummary["models"];
-    let currentModelId: string | null;
 
-    // A private, empty folder: an agent reads project config (such as hooks)
-    // from its folder, and anyone on the host can write to the shared tmpdir.
-    const cwd = await mkdtemp(join(tmpdir(), "nakama-agent-models-"));
-
-    try {
-      ({ currentModelId, models } = await readAcpAgentModels(
-        preset.agent,
-        cwd
-      ));
-    } catch (error) {
-      throw new NakamaApiError(
-        `${label} did not start on this computer: ${error instanceof Error ? error.message : String(error)}`,
-        400
-      );
-    } finally {
-      // A folder left behind must not fail a read that worked.
-      await removeDir(cwd).catch((error: Error) =>
-        log("warn", "coding_agent.model_folder_not_removed", {
-          agent,
-          error: error.message,
-        })
-      );
-    }
+    const { currentModelId, models } = await readInEmptyFolder(agent, (cwd) =>
+      readAcpAgentModels(preset.agent, cwd)
+    );
 
     if (models.length === 0) {
       throw new NakamaApiError(`${label} did not list any models.`, 400);
@@ -6004,6 +6005,44 @@ export class AgentService {
       enabledModelIds: defaultCodingAgentModelIds(models, currentModelId),
       modelEfforts: defaultCodingAgentModelEfforts(models),
       models,
+    };
+  }
+
+  /**
+   * The slash commands a new Code chat will have. It starts the agent once, so
+   * call it only when the user asks for the list. With no project yet, the
+   * agent runs in an empty folder and lists the commands every project has.
+   */
+  async readCodingAgentCommands(
+    agent: CodingAgentId,
+    projectRoot: string | null
+  ): Promise<AcpSessionCommandsResponse> {
+    const added = (await loadCodingAgentProviders()).some(
+      (entry) => entry.agent === agent
+    );
+
+    const preset = listAcpAgentPresets().find((entry) => entry.id === agent);
+
+    if (!(added && preset && isAcpAgentInstalled(preset.agent))) {
+      throw new NakamaApiError(
+        `${CODING_AGENT_LABELS[agent]} is not available on this computer.`,
+        409
+      );
+    }
+
+    const read = (cwd: string) => readAcpAgentCommands(preset.agent, cwd);
+
+    const commands = projectRoot
+      ? await read(projectRoot).catch((error: Error) => {
+          throw agentStartError(agent, error);
+        })
+      : await readInEmptyFolder(agent, read);
+
+    return {
+      commands: commands.map(({ description, name }) => ({
+        description,
+        name,
+      })),
     };
   }
 
@@ -9573,6 +9612,41 @@ function codeChatProfile(
       child: sessionKind(record) === "child",
     }),
   };
+}
+
+function agentStartError(agent: CodingAgentId, error: Error) {
+  return new NakamaApiError(
+    `${CODING_AGENT_LABELS[agent]} did not start on this computer: ${error.message}`,
+    400
+  );
+}
+
+/**
+ * A private, empty folder: an agent reads project config (such as hooks) from
+ * its folder, and anyone on the host can write to the shared tmpdir.
+ */
+async function readInEmptyFolder<T>(
+  agent: CodingAgentId,
+  read: (cwd: string) => Promise<T>
+): Promise<T> {
+  const cwd = await mkdtemp(join(tmpdir(), "nakama-agent-models-"));
+
+  try {
+    return await read(cwd);
+  } catch (error) {
+    throw agentStartError(
+      agent,
+      error instanceof Error ? error : new Error(String(error))
+    );
+  } finally {
+    // A folder left behind must not fail a read that worked.
+    await removeDir(cwd).catch((error: Error) =>
+      log("warn", "coding_agent.model_folder_not_removed", {
+        agent,
+        error: error.message,
+      })
+    );
+  }
 }
 
 /** Checks a new Code chat's coding agent and model against AI providers. */

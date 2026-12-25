@@ -1,5 +1,6 @@
 import type {
   AcpAgentPresetsResponse,
+  AcpSessionCommandsResponse,
   AcpSessionSettingsResponse,
   AgentChannel,
   AnswerPermissionRequest,
@@ -236,6 +237,14 @@ export class ChatClient extends ProfileFilesClient {
     await this.request<void>(
       `/v1/sessions/${encodeURIComponent(sessionId)}/browser/${control}`,
       { method: "POST" }
+    );
+  }
+
+  async getSessionAcpCommands(
+    sessionId: string
+  ): Promise<AcpSessionCommandsResponse> {
+    return this.request<AcpSessionCommandsResponse>(
+      `/v1/sessions/${encodeURIComponent(sessionId)}/acp-commands`
     );
   }
 

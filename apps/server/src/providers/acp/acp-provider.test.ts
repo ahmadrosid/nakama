@@ -17,6 +17,7 @@ import {
 import { acpMcpServerFor, setAcpToolAccess } from "./acp-mcp-tools";
 import {
   createAcpProvider,
+  getAcpCommands,
   getAcpConfigOptions,
   stopAcpSession,
 } from "./acp-provider";
@@ -208,6 +209,41 @@ describe("ACP provider", () => {
 
     expect(first.content).toBe("fake: Be brief.\n\nfirst");
     expect(second.content).toBe("fake: second");
+  });
+
+  test("sends a slash command alone, and the system prompt with the next turn", async () => {
+    const provider = createProvider(nextSessionKey());
+    const { handlers } = collectHandlers();
+
+    const reply = async (text: string) =>
+      (await provider.streamChat(chatInput(text, "Be brief."), handlers))
+        .content;
+
+    expect(await reply("/review src")).toBe("fake: /review src");
+    expect(await reply("hi")).toBe("fake: Be brief.\n\nhi");
+    expect(await reply("bye")).toBe("fake: bye");
+  });
+
+  test("a path at the start of a message is not a slash command", async () => {
+    const provider = createProvider(nextSessionKey());
+    const { handlers } = collectHandlers();
+
+    const result = await provider.streamChat(
+      chatInput("/srv/app is broken", "Be brief."),
+      handlers
+    );
+
+    expect(result.content).toBe("fake: Be brief.\n\n/srv/app is broken");
+  });
+
+  test("lists no commands for an agent that never announces any", async () => {
+    const commands = await getAcpCommands({
+      agent: { args: [FAKE_AGENT, "--no-commands"], command: "bun" },
+      cwd,
+      sessionKey: nextSessionKey(),
+    });
+
+    expect(commands).toEqual([]);
   });
 
   test("sends a text file to the agent with its name and names other files", async () => {

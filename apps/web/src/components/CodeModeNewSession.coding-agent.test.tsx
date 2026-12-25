@@ -364,3 +364,55 @@ test("a session started in Ask mode asks", async () => {
     "ask"
   );
 });
+
+test("a slash at the start of a task lists the coding agent's commands", async () => {
+  const read = spyOn(client, "readCodeAgentCommands").mockResolvedValue({
+    commands: [
+      { description: "Review the changes", name: "review" },
+      { description: "Shorten the chat", name: "compact" },
+    ],
+  });
+
+  cleanups.push(async () => read.mockRestore());
+
+  const { container, createCodeSession } = await renderWithCodex();
+
+  await waitFor(() =>
+    container.querySelector('button[aria-label^="Model"]')?.textContent ===
+    "GPT-5"
+      ? true
+      : null
+  );
+
+  // The read starts the agent, so plain text and a later slash do not ask.
+  await typeTask(container, "Fix it");
+  await typeTask(container, "Fix /rev");
+  expect(read).not.toHaveBeenCalled();
+
+  await typeTask(container, "/rev");
+
+  const option = await waitFor(() =>
+    container.querySelector('[role="option"]')
+  );
+
+  expect(read).toHaveBeenCalledWith("codex", "/repo/app");
+  expect(option.textContent).toContain("/review");
+  expect(container.querySelectorAll('[role="option"]')).toHaveLength(1);
+
+  const task = container.querySelector("textarea");
+
+  await act(async () => {
+    task?.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        bubbles: true,
+        cancelable: true,
+        key: "Enter",
+      })
+    );
+  });
+
+  // Enter picks the command. It does not start the session.
+  expect(task?.value).toBe("/review ");
+  expect(createCodeSession).not.toHaveBeenCalled();
+  expect(container.querySelector('[role="option"]')).toBeNull();
+});

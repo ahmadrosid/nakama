@@ -134,6 +134,18 @@ describe("filterComposerSlashSuggestions", () => {
   });
 });
 
+test("a command Nakama handles hides the agent's one of the same name", () => {
+  const names = filterComposerSlashSuggestions([], "", {
+    agentCommands: [
+      { description: "", name: "btw" },
+      { description: "", name: "review" },
+    ],
+    enableBtw: true,
+  }).map((item) => item.kind === "command" && item.command.name);
+
+  expect(names).toEqual(["btw", "review"]);
+});
+
 describe("/btw side chat command", () => {
   test("returns the question, or empty for a bare command", () => {
     expect(matchComposerBtwCommand("/btw what is RAG?")).toBe("what is RAG?");

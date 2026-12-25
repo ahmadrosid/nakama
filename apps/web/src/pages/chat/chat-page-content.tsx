@@ -106,6 +106,7 @@ export function ChatPageContent({
     profileId,
     profiles,
     activeProfile,
+    agentCommands,
     availableSkills,
     chatStatus,
     busy,
@@ -216,6 +217,7 @@ export function ChatPageContent({
         request={permissionRequest}
       />
       <ChatComposer
+        agentCommands={agentCommands}
         availableSkills={availableSkills}
         busy={busy}
         canStop={canStop}
