@@ -6,6 +6,7 @@ import {
   acpMcpServerFor,
   handleAcpMcpRequest,
   setAcpToolAccess,
+  setAcpTurnSignal,
 } from "./acp-mcp-tools";
 
 const echoParameters: JsonSchema = {
@@ -123,6 +124,69 @@ describe("ACP MCP tools", () => {
       },
       kind: "reply",
     });
+  });
+
+  test("sends a tool's pictures as MCP images, not as text", async () => {
+    const session = freshSession();
+
+    const shot = {
+      content: "a screen",
+      images: [{ data: "anBlZw==", mediaType: "image/jpeg" }],
+    };
+
+    setAcpToolAccess(
+      session.key,
+      [{ ...echoTool, run: async () => shot }],
+      context
+    );
+
+    const reply = await handleAcpMcpRequest(session.token, {
+      id: 1,
+      jsonrpc: "2.0",
+      method: "tools/call",
+      params: { arguments: { text: "" }, name: "echo_tool" },
+    });
+
+    expect(reply).toMatchObject({
+      body: {
+        result: {
+          content: [
+            { text: '{"content":"a screen"}', type: "text" },
+            { data: "anBlZw==", mimeType: "image/jpeg", type: "image" },
+          ],
+        },
+      },
+    });
+  });
+
+  test("a stopped turn aborts the tool call that runs in it", async () => {
+    const session = freshSession();
+    const turn = new AbortController();
+    const running = Promise.withResolvers<void>();
+
+    const waitTool: ToolDefinition = {
+      ...echoTool,
+      run: (_input, { signal }) =>
+        new Promise((_resolve, reject) => {
+          signal?.addEventListener("abort", () => reject(new Error("stopped")));
+          running.resolve();
+        }),
+    };
+
+    setAcpToolAccess(session.key, [waitTool], context);
+    setAcpTurnSignal(session.key, turn.signal);
+
+    const call = handleAcpMcpRequest(session.token, {
+      id: 1,
+      jsonrpc: "2.0",
+      method: "tools/call",
+      params: { arguments: { text: "" }, name: "echo_tool" },
+    });
+
+    await running.promise;
+    turn.abort();
+
+    expect(await call).toMatchObject({ body: { result: { isError: true } } });
   });
 
   test("refuses a token that no chat owns", async () => {

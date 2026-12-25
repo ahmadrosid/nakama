@@ -538,7 +538,21 @@ export async function createWindow(
 
   if (simulator) {
     const { installCodeSimulator } = await import("./code-simulator.mjs");
-    installCodeSimulator(window, origin, simulator);
+    installCodeSimulator(window, origin, {
+      ...simulator,
+      ask: async ({ label, root }) => {
+        const { response } = await dialog.showMessageBox(window, {
+          buttons: ["Allow", "Don't Allow"],
+          cancelId: 1,
+          defaultId: 1,
+          detail: `${root}\n\nIn this chat, it can then run any code in the project's build scripts on this computer.`,
+          message: `Let ${label} build and run this project?`,
+          type: "question",
+        });
+
+        return response === 0;
+      },
+    });
   }
 
   while (!window.isDestroyed()) {
