@@ -11,6 +11,12 @@ import {
   resolveCallbackBaseUrlFromRedirect,
   resolveComposioCallbackBaseUrl,
 } from "../../services/composio-callback-url";
+import {
+  MCP_OAUTH_CLIENT_METADATA_PATH,
+  MCP_OAUTH_SHARED_CALLBACK_PATH,
+  mcpOAuthClientMetadataDocument,
+  serverIdFromOAuthState,
+} from "../../services/mcp-oauth";
 import { searchMcpRegistry } from "../../services/mcp-registry";
 import type { ServerOptions } from "../context";
 import { errorResponses, errorSchema } from "../openapi";
@@ -33,52 +39,72 @@ export function registerMcpOAuthRoutes(
 ): void {
   const { mcpService } = options;
 
-  app.get("/v1/mcp/oauth/callback/:serverId", async (c) => {
-    const providerError =
-      c.req.query("error_description") || c.req.query("error");
+  app.get(MCP_OAUTH_CLIENT_METADATA_PATH, (c) => {
+    const document = mcpOAuthClientMetadataDocument(
+      resolveCallbackBaseUrlFromRedirect(c.req.raw)
+    );
 
-    if (providerError) {
-      const failedState = c.req.query("state");
-
-      if (failedState) {
-        await mcpService.abandonOAuth(
-          decodeURIComponent(c.req.param("serverId")),
-          failedState
-        );
-      }
-
-      return mcpOAuthPage("Authorization failed", providerError, 400);
-    }
-
-    const code = c.req.query("code");
-    const state = c.req.query("state");
-
-    if (!(code && state)) {
-      return errorResponse("Missing OAuth code or state.", 400);
-    }
-
-    try {
-      const { server } = await mcpService.completeOAuth(
-        decodeURIComponent(c.req.param("serverId")),
-        {
-          callbackBaseUrl: resolveCallbackBaseUrlFromRedirect(c.req.raw),
-          code,
-          state,
-        }
-      );
-
-      return mcpOAuthPage(
-        `${server.name} connected`,
-        `${server.toolCount} tool${server.toolCount === 1 ? "" : "s"} cached. You can close this tab.`
-      );
-    } catch (error) {
-      return mcpOAuthPage(
-        "Authorization failed",
-        error instanceof Error ? error.message : String(error),
-        error instanceof NakamaApiError ? error.status : 400
-      );
-    }
+    return document ? json(document) : errorResponse("Not found.", 404);
   });
+
+  app.get(MCP_OAUTH_SHARED_CALLBACK_PATH, (c) =>
+    finishMcpOAuth(
+      mcpService,
+      c.req.raw,
+      serverIdFromOAuthState(c.req.query("state") ?? "")
+    )
+  );
+
+  app.get("/v1/mcp/oauth/callback/:serverId", (c) =>
+    finishMcpOAuth(
+      mcpService,
+      c.req.raw,
+      decodeURIComponent(c.req.param("serverId"))
+    )
+  );
+}
+
+async function finishMcpOAuth(
+  mcpService: ServerOptions["mcpService"],
+  request: Request,
+  serverId: string | undefined
+): Promise<Response> {
+  const query = new URL(request.url).searchParams;
+  const state = query.get("state");
+  const providerError = query.get("error_description") || query.get("error");
+
+  if (providerError) {
+    if (serverId && state) {
+      await mcpService.abandonOAuth(serverId, state);
+    }
+
+    return mcpOAuthPage("Authorization failed", providerError, 400);
+  }
+
+  const code = query.get("code");
+
+  if (!(serverId && code && state)) {
+    return errorResponse("Missing OAuth code or state.", 400);
+  }
+
+  try {
+    const { server } = await mcpService.completeOAuth(serverId, {
+      callbackBaseUrl: resolveCallbackBaseUrlFromRedirect(request),
+      code,
+      state,
+    });
+
+    return mcpOAuthPage(
+      `${server.name} connected`,
+      `${server.toolCount} tool${server.toolCount === 1 ? "" : "s"} cached. You can close this tab.`
+    );
+  } catch (error) {
+    return mcpOAuthPage(
+      "Authorization failed",
+      error instanceof Error ? error.message : String(error),
+      error instanceof NakamaApiError ? error.status : 400
+    );
+  }
 }
 
 function mcpOAuthPage(title: string, detail: string, status = 200): Response {

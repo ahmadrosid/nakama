@@ -1,0 +1,19 @@
+{
+  "client_id": "https://ahmadrosid.github.io/nakama/oauth/client-metadata.json",
+  "client_name": "Nakama",
+  "client_uri": "https://ahmadrosid.github.io/nakama",
+  "grant_types": ["authorization_code", "refresh_token"],
+  "redirect_uris": [
+    "http://localhost/v1/mcp/oauth/client/callback",
+    "http://localhost:3003/v1/mcp/oauth/client/callback",
+    "http://localhost:4310/v1/mcp/oauth/client/callback",
+    "http://127.0.0.1/v1/mcp/oauth/client/callback",
+    "http://127.0.0.1:3003/v1/mcp/oauth/client/callback",
+    "http://127.0.0.1:4310/v1/mcp/oauth/client/callback",
+    "http://[::1]/v1/mcp/oauth/client/callback",
+    "http://[::1]:3003/v1/mcp/oauth/client/callback",
+    "http://[::1]:4310/v1/mcp/oauth/client/callback"
+  ],
+  "response_types": ["code"],
+  "token_endpoint_auth_method": "none"
+}

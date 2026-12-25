@@ -59,6 +59,76 @@ export function readMcpOAuthGrant(
   return parsed.success ? parsed.data.oauth : undefined;
 }
 
+/** Serves the client metadata document of an install with a public HTTPS URL. */
+export const MCP_OAUTH_CLIENT_METADATA_PATH = "/v1/mcp/oauth/client";
+
+/** One callback for every server, so one metadata document can list it. */
+export const MCP_OAUTH_SHARED_CALLBACK_PATH = "/v1/mcp/oauth/client/callback";
+
+/**
+ * A provider cannot fetch a document from a local install, so those share the
+ * one published from `docs/website/public/oauth/client-metadata.json`.
+ */
+const LOCAL_CLIENT_METADATA_URL =
+  "https://ahmadrosid.github.io/nakama/oauth/client-metadata.json";
+
+/** Hosts the published document lists. */
+const LOCAL_CLIENT_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/**
+ * The URL that is Nakama's `client_id` at a provider which reads client
+ * metadata documents instead of registering clients. Undefined when no
+ * document covers this origin.
+ */
+function clientMetadataUrlFor(callbackBaseUrl: string): string | undefined {
+  const { hostname, protocol } = new URL(callbackBaseUrl);
+
+  if (LOCAL_CLIENT_HOSTS.has(hostname)) {
+    return protocol === "http:" ? LOCAL_CLIENT_METADATA_URL : undefined;
+  }
+
+  return protocol === "https:"
+    ? joinBaseUrl(callbackBaseUrl, MCP_OAUTH_CLIENT_METADATA_PATH)
+    : undefined;
+}
+
+/** The document this install serves, if it is the one its `client_id` names. */
+export function mcpOAuthClientMetadataDocument(
+  callbackBaseUrl: string
+): (OAuthClientMetadata & { client_id: string }) | undefined {
+  const clientId = clientMetadataUrlFor(callbackBaseUrl);
+
+  if (!clientId || clientId === LOCAL_CLIENT_METADATA_URL) {
+    return;
+  }
+
+  return {
+    ...clientMetadataFor(
+      joinBaseUrl(callbackBaseUrl, MCP_OAUTH_SHARED_CALLBACK_PATH)
+    ),
+    client_id: clientId,
+    token_endpoint_auth_method: "none",
+  };
+}
+
+function clientMetadataFor(redirectUrl: string): OAuthClientMetadata {
+  return {
+    client_name: "Nakama",
+    grant_types: ["authorization_code", "refresh_token"],
+    redirect_uris: [redirectUrl],
+    response_types: ["code"],
+  };
+}
+
+function joinBaseUrl(baseUrl: string, path: string): string {
+  return `${baseUrl.replace(/\/$/, "")}${path}`;
+}
+
+/** The shared callback has no server id in its path, so the state carries it. */
+export function serverIdFromOAuthState(state: string): string | undefined {
+  return state.slice(0, Math.max(0, state.lastIndexOf("."))) || undefined;
+}
+
 /** A stalled well-known endpoint must not hold a Test connection open (#326). */
 const OAUTH_PROBE_TIMEOUT_MS = 5000;
 
@@ -114,17 +184,28 @@ export class McpServerOAuthProvider implements OAuthClientProvider {
     this.grant = { ...grant };
   }
 
+  get clientMetadataUrl(): string | undefined {
+    return clientMetadataUrlFor(this.callbackBaseUrl);
+  }
+
+  /** Follows the stored client: only a metadata document uses the shared one. */
   get redirectUrl(): string {
-    return `${this.callbackBaseUrl.replace(/\/$/, "")}/v1/mcp/oauth/callback/${encodeURIComponent(this.serverId)}`;
+    const clientId = this.grant.clientInformation?.client_id;
+
+    return clientId !== undefined && clientId === this.clientMetadataUrl
+      ? this.sharedRedirectUrl
+      : joinBaseUrl(
+          this.callbackBaseUrl,
+          `/v1/mcp/oauth/callback/${encodeURIComponent(this.serverId)}`
+        );
+  }
+
+  private get sharedRedirectUrl(): string {
+    return joinBaseUrl(this.callbackBaseUrl, MCP_OAUTH_SHARED_CALLBACK_PATH);
   }
 
   get clientMetadata(): OAuthClientMetadata {
-    return {
-      client_name: "Nakama",
-      grant_types: ["authorization_code", "refresh_token"],
-      redirect_uris: [this.redirectUrl],
-      response_types: ["code"],
-    };
+    return clientMetadataFor(this.redirectUrl);
   }
 
   /**
@@ -150,9 +231,13 @@ export class McpServerOAuthProvider implements OAuthClientProvider {
   async saveClientInformation(
     clientInformation: OAuthClientInformationMixed
   ): Promise<void> {
-    // SAFETY: The SDK supplies the mixed client record that it persists as full client information.
+    // A metadata document client comes without `redirect_uris`, and a grant
+    // stored without them does not parse when it is read back.
     await this.update({
-      clientInformation: clientInformation as OAuthClientInformationFull,
+      clientInformation: {
+        redirect_uris: [this.sharedRedirectUrl],
+        ...clientInformation,
+      },
     });
   }
 
@@ -172,7 +257,7 @@ export class McpServerOAuthProvider implements OAuthClientProvider {
   }
 
   async state(): Promise<string> {
-    const state = nanoid(32);
+    const state = `${this.serverId}.${nanoid(32)}`;
     await this.update({
       authorizationStartedAt: Date.now(),
       authorizationUrl: undefined,
