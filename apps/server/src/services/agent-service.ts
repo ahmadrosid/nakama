@@ -321,6 +321,7 @@ import {
   acpMcpServerFor,
   clearAcpToolAccess,
   hasAcpToolAccess,
+  opencodeMcpEnv,
   setAcpToolAccess,
 } from "../providers/acp/acp-mcp-tools";
 import {
@@ -9368,7 +9369,11 @@ function orderedCodingAgentModelIds(
 }
 
 /** A Code chat's project folder, and the Nakama tools its coding agent gets. */
-type CodeChat = { cwd?: string; tools: ToolDefinition[] };
+type CodeChat = {
+  codingAgent?: CodingAgentId;
+  cwd?: string;
+  tools: ToolDefinition[];
+};
 
 /** In a Code chat the agent edits files only in the project folder. */
 function acpOptionsForProfile(
@@ -9384,14 +9389,18 @@ function acpOptionsForProfile(
     throw new NakamaApiError("Profile has no organization.", 400);
   }
 
+  // A Code chat without any tools starts no MCP server.
+  const hasTools = !code?.cwd || code.tools.length > 0;
+  const inConfig = hasTools && code?.codingAgent === "opencode";
+
   return {
     agent: profile.acpAgent,
     cwd: code?.cwd ?? getProfileSoulDir(profile.orgId, profile.id),
+    ...(inConfig && { env: opencodeMcpEnv(sessionKey) }),
     initialSettings: profile.acpSettings ?? {},
     // Every ACP session gets the Nakama tools, including ones created by a
-    // settings call. A Code chat without any starts no MCP server.
-    mcpServers:
-      code?.cwd && code.tools.length === 0 ? [] : [acpMcpServerFor(sessionKey)],
+    // settings call.
+    mcpServers: hasTools && !inConfig ? [acpMcpServerFor(sessionKey)] : [],
     sessionKey,
   };
 }
@@ -9421,6 +9430,7 @@ function codeChatProfile(
   }
 
   return {
+    codingAgent: agent,
     cwd,
     profile: { ...profile, acpAgent: preset.agent, acpSettings: settings },
     tools: resolveCodingAgentTools(agent, {

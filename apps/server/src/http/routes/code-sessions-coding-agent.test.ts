@@ -184,7 +184,7 @@ describe("Code chats on a coding agent", () => {
     ).toBe("low");
   });
 
-  test("Claude Code and Codex get an MCP server for the simulator, OpenCode does not", async () => {
+  test("each coding agent gets the simulator server, OpenCode through its config", async () => {
     spyOn(simulatorTool, "isDesktopSimulatorAvailable").mockReturnValue(true);
     spyOn(presets, "listAcpAgentPresets").mockReturnValue(
       (["claude", "codex", "opencode"] as const).map((id) => ({
@@ -197,7 +197,7 @@ describe("Code chats on a coding agent", () => {
     await saveProvider(["fake-smart"], "opencode");
     const { call, folder } = await agentScenario();
 
-    const serversOf = async (agent: string) => {
+    const mcpOf = async (agent: string) => {
       const sessionId = await sessionIdOf(
         await call("/v1/code/sessions", "POST", {
           codingAgent: { agent, modelId: "fake-smart" },
@@ -212,12 +212,26 @@ describe("Code chats on a coding agent", () => {
       // SAFETY: the route returns SendMessageResponse.
       const { reply } = (await sent.json()) as { reply: string };
 
-      return reply.match(/mcp servers: (\d+)/)?.[1];
+      const count = reply.match(/mcp servers: (\d+)/)?.[1];
+      const config = reply.match(/ config: (.*)$/)?.[1];
+
+      return { config, count };
     };
 
-    expect(await serversOf("claude")).toBe("1");
-    expect(await serversOf("codex")).toBe("1");
-    expect(await serversOf("opencode")).toBe("0");
+    expect(await mcpOf("claude")).toEqual({
+      config: undefined,
+      count: "1",
+    });
+    expect(await mcpOf("codex")).toEqual({
+      config: undefined,
+      count: "1",
+    });
+
+    const opencode = await mcpOf("opencode");
+    expect(opencode.count).toBe("0");
+    expect(JSON.parse(opencode.config ?? "")).toMatchObject({
+      mcp: { nakama: { codemode: false, type: "local" } },
+    });
   });
 
   test("refuse an effort the model does not offer", async () => {
