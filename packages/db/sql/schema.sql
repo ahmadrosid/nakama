@@ -77,6 +77,7 @@ CREATE TABLE IF NOT EXISTS sessions (
   agent_plan_approved_by TEXT,
   agent_plan_dispatched INTEGER NOT NULL DEFAULT 0,
   closed_at TEXT,
+  pull_request_url TEXT,
   FOREIGN KEY (profile_id) REFERENCES profiles (id) ON DELETE CASCADE,
   FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE SET NULL
 );

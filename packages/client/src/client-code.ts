@@ -16,6 +16,7 @@ import type {
   CodeSavedRepliesResponse,
   CodeSessionChangesResponse,
   CodeSessionDiffResponse,
+  CodeSessionPullRequestsResponse,
   CodeSuggestionsResponse,
   CodeTerminal,
   CodeTerminalsResponse,
@@ -325,6 +326,14 @@ export class CodeClient extends NakamaClientCore {
     }
 
     return this.request<ListSessionsResponse>(`/v1/code/sessions?${params}`);
+  }
+
+  async getCodeSessionPullRequests(
+    projectPath: string
+  ): Promise<CodeSessionPullRequestsResponse> {
+    return this.request<CodeSessionPullRequestsResponse>(
+      `/v1/code/session-pull-requests?${new URLSearchParams({ projectPath })}`
+    );
   }
 
   async getCodeSessionChanges(

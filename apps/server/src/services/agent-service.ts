@@ -9563,6 +9563,7 @@ function toSessionSummary(
     preview: session.preview,
     profileId: session.profileId,
     provider: instance ? { label: instance.label, type: instance.type } : null,
+    pullRequestUrl: session.pullRequestUrl,
     sortPosition: session.sortPosition,
     title: session.title,
     updatedAt: session.updatedAt,
