@@ -69,6 +69,7 @@ const changes: CodeSessionChangesResponse = {
     { added: null, path: "logo.png", removed: null, untracked: false },
   ],
   removed: 4,
+  turn: { added: 7, files: 2, removed: 1 },
 };
 
 const DIFFS = new Map([
@@ -229,6 +230,25 @@ test("the card is hidden while the agent works", async () => {
 
   await render(chat(true));
   expect(button(container, "View changes")).toBeUndefined();
+});
+
+test("the card counts the last turn, not every uncommitted change", async () => {
+  codeMode();
+  const { getChanges } = mockClient();
+  const { container, queryClient, render } = await mount();
+
+  await render(chat(false));
+  await waitFor(() => button(container, "View changes"));
+  expect(container.textContent).toContain("+7 −1");
+  expect(container.textContent).not.toContain("+18");
+
+  for (const turn of [null, { added: 0, files: 0, removed: 0 }]) {
+    getChanges.mockResolvedValue({ ...changes, turn });
+    await act(() =>
+      queryClient.refetchQueries({ queryKey: ["codeSessionChanges"] })
+    );
+    await waitFor(() => !button(container, "View changes"));
+  }
 });
 
 test("the open panel keeps its files after a timeout, but not after a refusal", async () => {

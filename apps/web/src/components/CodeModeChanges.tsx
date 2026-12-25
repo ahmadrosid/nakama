@@ -313,7 +313,7 @@ export function CodeChangesControl({
   );
 }
 
-/** The changes summary under the last reply of a desktop code chat. */
+/** What the last turn changed, under the last reply of a desktop code chat. */
 export function CodeChangesCard({
   busy,
   channel,
@@ -332,28 +332,19 @@ export function CodeChangesCard({
   const query = useCodeChanges(sessionId, { enabled });
   const { data } = query;
 
-  if (!(enabled && data) || showsError(query) || data.files.length === 0) {
+  const turn = data?.turn;
+
+  if (!(enabled && turn) || showsError(query) || turn.files === 0) {
     return null;
   }
 
-  const paths = new Set(data.files.map((file) => file.path));
-  const folders = [...paths].filter((path) => path.endsWith("/")).length;
-  const count = paths.size - folders;
-
-  const summary = [
-    count > 0 ? `${count} ${count === 1 ? "file" : "files"} changed` : null,
-    folders > 0
-      ? `${folders} new ${folders === 1 ? "folder" : "folders"}`
-      : null,
-  ]
-    .filter(Boolean)
-    .join(", ");
-
   return (
     <div className="flex w-full items-center gap-2 rounded-lg bg-muted/60 py-1.5 pr-1.5 pl-3 text-sm">
-      <span className="font-medium">{summary}</span>
-      {data.added + data.removed > 0 ? (
-        <LineCounts added={data.added} removed={data.removed} />
+      <span className="font-medium">
+        {turn.files} {turn.files === 1 ? "file" : "files"} changed
+      </span>
+      {turn.added + turn.removed > 0 ? (
+        <LineCounts added={turn.added} removed={turn.removed} />
       ) : null}
       <Button className="ml-auto" onClick={showPanel} size="sm" variant="ghost">
         View changes

@@ -924,11 +924,20 @@ export interface CodeSessionPullRequestsResponse {
   states: Record<string, CodeSessionPullRequestState>;
 }
 
+/** What changed in the project folder during a chat's last turn. */
+export interface CodeSessionTurnChanges {
+  added: number;
+  files: number;
+  removed: number;
+}
+
 export interface CodeSessionChangesResponse {
   added: number;
   branch: string;
   files: CodeSessionChangedFile[];
   removed: number;
+  /** Null when the last turn was not measured, such as after a restart. */
+  turn: CodeSessionTurnChanges | null;
 }
 
 export interface CodeSessionDiffResponse {

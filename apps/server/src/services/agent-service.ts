@@ -34,6 +34,7 @@ import type {
   CheckProviderResponse,
   CloneProfileRequest,
   CodePermissionMode,
+  CodeSessionTurnChanges,
   CodingAgentId,
   CodingAgentProviderSummary,
   CompactionResponse,
@@ -406,6 +407,7 @@ import {
 import { automationRefusal } from "./automation-profile-access";
 import type { AutomationRunner } from "./automation-runner";
 import { BackgroundJobs, withJobsNote } from "./background-jobs";
+import { CodeTurnChanges } from "./code-git";
 import { CodePermissions } from "./code-permissions";
 import type { CodeTerminalService } from "./code-terminals";
 import type { ComposioService } from "./composio-service";
@@ -694,6 +696,8 @@ export class AgentService {
 
     return { id: owner.id, mode: owner.permissionMode ?? "full" };
   });
+  private readonly codeTurnChanges = new CodeTurnChanges();
+
   readonly turns = new TurnRunner({
     claimApprovedBuild: async (sessionId, promptId) => {
       const state = await this.db.getSessionPlanReview(sessionId);
@@ -951,6 +955,10 @@ export class AgentService {
         await this.sessionTitleService.saveFirstTitle(record.id, message);
       }
     },
+    trackChanges: async (record) =>
+      record.channel === "code" && record.codingWorkspaceRoot
+        ? this.codeTurnChanges.start(record.id, record.codingWorkspaceRoot)
+        : async () => undefined,
   });
   private readonly nakamaCloud: NakamaCloudSignIn | null;
   private nakamaCloudModelsCheckedAt = 0;
@@ -4455,6 +4463,7 @@ export class AgentService {
     this.agentQuestionnaireState.clearSession(sessionId);
     this.agentPlanState.clearSession(sessionId);
     this.codePermissions.clearSession(sessionId);
+    this.codeTurnChanges.clearSession(sessionId);
     await deleteSessionHistoryArchive(orgId, sessionId);
     // A branch copies its source's messages, attachment ids included. Those
     // files change owner here; what is still listed below is this session's
@@ -7931,6 +7940,11 @@ export class AgentService {
     }
 
     return profile;
+  }
+
+  /** Check access with `getCodeSession` first. */
+  getCodeTurnChanges(sessionId: string): CodeSessionTurnChanges | null {
+    return this.codeTurnChanges.get(sessionId);
   }
 
   /**

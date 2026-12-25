@@ -3,13 +3,18 @@ import { execFileSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { ChatMessage, ListSessionsResponse } from "@nakama/core";
+import type {
+  ChatMessage,
+  CodeSessionChangesResponse,
+  ListSessionsResponse,
+} from "@nakama/core";
 import { setupTestConfigDir } from "../../test-config-dir";
 import { loginUserSession, seedOrgAdmin } from "../test-session-helpers";
 import {
@@ -618,6 +623,115 @@ exit 1
     expect(diff.status).toBe(200);
     // SAFETY: the route returns CodeSessionDiffResponse.
     expect(((await diff.json()) as { diff: string }).diff).toContain("+c");
+  });
+
+  describe("the last turn's changes", () => {
+    const readTurn = async (
+      call: Awaited<ReturnType<typeof createScenario>>["call"],
+      sessionId: string
+    ) => {
+      const response = await call(`/v1/code/sessions/${sessionId}/changes`);
+
+      // SAFETY: the route returns CodeSessionChangesResponse.
+      return ((await response.json()) as CodeSessionChangesResponse).turn;
+    };
+
+    test("leave out edits made before the turn, and the repository is not written", async () => {
+      const { addProject, call, callToolNext, createCodeSession } =
+        await createScenario();
+
+      const folder = tempRepo();
+      await addProject(folder);
+      const sessionId = await createCodeSession(folder);
+      writeFileSync(path.join(folder, "f.txt"), "mine\n");
+      writeFileSync(path.join(folder, "mine.txt"), "mine\n");
+
+      const objects = () =>
+        readdirSync(path.join(folder, ".git", "objects"), {
+          recursive: true,
+        }).length;
+
+      const before = {
+        index: readFileSync(path.join(folder, ".git", "index")),
+        objects: objects(),
+      };
+
+      expect(await readTurn(call, sessionId)).toBeNull();
+
+      callToolNext({
+        arguments: { content: "a\nb\n", path: "agent.txt" },
+        id: "call-1",
+        name: "write_file",
+      });
+      await call(`/v1/sessions/${sessionId}/messages`, "POST", {
+        message: "write agent.txt",
+      });
+
+      expect(await readTurn(call, sessionId)).toEqual({
+        added: 2,
+        files: 1,
+        removed: 0,
+      });
+      expect(objects()).toBe(before.objects);
+      expect(
+        readFileSync(path.join(folder, ".git", "index")).equals(before.index)
+      ).toBe(true);
+
+      await call(`/v1/sessions/${sessionId}/messages`, "POST", {
+        message: "only a question",
+      });
+
+      expect(await readTurn(call, sessionId)).toEqual({
+        added: 0,
+        files: 0,
+        removed: 0,
+      });
+    });
+
+    test("stay when the agent commits them", async () => {
+      const { addProject, call, callToolNext, createCodeSession } =
+        await createScenario();
+
+      const folder = tempRepo();
+      await addProject(folder);
+      const sessionId = await createCodeSession(folder);
+
+      callToolNext({
+        arguments: {
+          command:
+            "echo c >> f.txt && git -c user.email=t@t -c user.name=t commit -qam work",
+        },
+        id: "call-1",
+        name: "bash",
+      });
+      await call(`/v1/sessions/${sessionId}/messages`, "POST", {
+        message: "commit",
+      });
+
+      expect(
+        execFileSync("git", ["status", "--porcelain"], { cwd: folder }).length
+      ).toBe(0);
+      expect(await readTurn(call, sessionId)).toEqual({
+        added: 1,
+        files: 1,
+        removed: 0,
+      });
+    });
+
+    test("a folder without Git still gets a reply", async () => {
+      const { addProject, call, createCodeSession } = await createScenario();
+      const folder = tempFolder();
+      await addProject(folder);
+      const sessionId = await createCodeSession(folder);
+
+      const response = await call(
+        `/v1/sessions/${sessionId}/messages`,
+        "POST",
+        { message: "hello" }
+      );
+
+      expect(response.status).toBe(200);
+    });
   });
 
   test("refuses a diff path outside the project", async () => {
