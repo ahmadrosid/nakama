@@ -9,6 +9,7 @@ import {
   type CodeSessionChangesResponse,
   type CodeSessionDiffResponse,
   type CodeSessionPullRequestsResponse,
+  type CodeSessionTurnFilesResponse,
   type CodeTerminal,
   type CodeTerminalsResponse,
   type CodingAgentUsageResponse,
@@ -20,6 +21,7 @@ import {
 } from "@nakama/core";
 import { THINKING_EFFORTS } from "@nakama/core/thinking-effort";
 import { WORKTREE_GONE } from "../../services/agent-service";
+import { git, repoHasHead } from "../../services/code-git";
 import { OrgUsageQuotaService } from "../../services/org-usage-quota-service";
 import { isDesktopCodeMode } from "../../tools/bash";
 import { isDesktopSimulatorAvailable } from "../../tools/code-simulator-tool";
@@ -32,7 +34,7 @@ import {
 import { errorResponse, json, readJson } from "../shared";
 import type { HonoApp } from "../types";
 import { findSavedCodeProject } from "./code-projects";
-import { createWorktree, git, repoHasHead } from "./code-worktrees";
+import { createWorktree } from "./code-worktrees";
 import { readCodingAgentPlan } from "./coding-agent-plans";
 import { readPullRequestStates } from "./github-pull-request-states";
 
@@ -371,7 +373,7 @@ export function registerCodeSessionRoutes(
   });
 
   app.get("/v1/code/sessions/:sessionId/changes", async (c) => {
-    const { root } = await requireCodeSessionRoot(c);
+    const { root, turnChanges } = await requireCodeSessionRoot(c);
 
     // A new repository has no commit yet: then every file is new.
     const hasHead = await repoHasHead(root);
@@ -433,6 +435,15 @@ export function registerCodeSessionRoutes(
       branch,
       files,
       removed: files.reduce((sum, file) => sum + (file.removed ?? 0), 0),
+      turn: turnChanges,
+    });
+  });
+
+  app.get("/v1/code/sessions/:sessionId/changes/turn", async (c) => {
+    await requireCodeSessionRoot(c);
+
+    return json<CodeSessionTurnFilesResponse>({
+      files: await agent.getCodeTurnFiles(c.req.param("sessionId")),
     });
   });
 

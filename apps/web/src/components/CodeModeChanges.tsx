@@ -1,11 +1,21 @@
 import type { AgentChannel } from "@nakama/core";
 import { NakamaApiError } from "@nakama/core/api-error";
-import type { CodeSessionChangedFile } from "@nakama/core/contract";
+import type {
+  CodeSessionChangedFile,
+  CodeSessionChangesResponse,
+} from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
 import { cn } from "@nakama/ui/utils";
-import { type Query, useQuery } from "@tanstack/react-query";
+import { type Query, useQuery, useQueryClient } from "@tanstack/react-query";
 import { GitBranchIcon, GitCompareIcon } from "hugeicons-react";
-import { useMemo, useState } from "react";
+import {
+  Fragment,
+  type ReactNode,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { FileDiff } from "@/components/file-diff";
 import { parseGitDiffRows } from "@/components/file-diff.shared";
 import { useChatAttachmentPanel } from "@/context/use-chat-attachment-panel";
@@ -98,31 +108,8 @@ function LoadError({ error, onRetry }: { error: Error; onRetry: () => void }) {
   );
 }
 
-function ChangedFileDiff({
-  path,
-  sessionId,
-}: {
-  path: string;
-  sessionId: string;
-}) {
-  const query = useQuery({
-    queryFn: () => client.getCodeSessionDiff(sessionId, path),
-    queryKey: queryKeys.codeSessionDiff(sessionId, path),
-    refetchInterval: refreshUnlessRefused,
-  });
-
-  const diff = query.data?.diff;
-  const rows = useMemo(() => parseGitDiffRows(diff ?? ""), [diff]);
-
-  if (query.isError && showsError(query)) {
-    return (
-      <LoadError error={query.error} onRetry={() => void query.refetch()} />
-    );
-  }
-
-  if (diff === undefined) {
-    return <p className="p-4 text-muted-foreground text-sm">Loading…</p>;
-  }
+function DiffText({ diff }: { diff: string }) {
+  const rows = useMemo(() => parseGitDiffRows(diff), [diff]);
 
   if (rows.length === 0 && BINARY_DIFF.test(diff)) {
     return <p className="p-4 text-muted-foreground text-sm">Binary file</p>;
@@ -143,10 +130,16 @@ function ChangedFileDiff({
   );
 }
 
-function CodeChangesPanel({ sessionId }: { sessionId: string }) {
-  const [picked, setPicked] = useState<string | null>(null);
-
-  const query = useCodeChanges(sessionId, {
+function ChangedFileDiff({
+  path,
+  sessionId,
+}: {
+  path: string;
+  sessionId: string;
+}) {
+  const query = useQuery({
+    queryFn: () => client.getCodeSessionDiff(sessionId, path),
+    queryKey: queryKeys.codeSessionDiff(sessionId, path),
     refetchInterval: refreshUnlessRefused,
   });
 
@@ -160,7 +153,18 @@ function CodeChangesPanel({ sessionId }: { sessionId: string }) {
     return <p className="p-4 text-muted-foreground text-sm">Loading…</p>;
   }
 
-  const { files } = query.data;
+  return <DiffText diff={query.data.diff} />;
+}
+
+/** The files, and the diff of the picked one below them. */
+function ChangedFiles<File extends CodeSessionChangedFile>({
+  files,
+  renderDiff,
+}: {
+  files: File[];
+  renderDiff: (file: File) => ReactNode;
+}) {
+  const [picked, setPicked] = useState<string | null>(null);
 
   if (files.length === 0) {
     return <p className="p-4 text-muted-foreground text-sm">No changes</p>;
@@ -223,27 +227,161 @@ function CodeChangesPanel({ sessionId }: { sessionId: string }) {
           <p className="shrink-0 truncate border-border/50 border-b px-4 py-2 font-mono text-xs">
             {active.path}
           </p>
-          <ChangedFileDiff
-            key={fileKey(active)}
-            path={active.path}
-            sessionId={sessionId}
-          />
+          <Fragment key={fileKey(active)}>{renderDiff(active)}</Fragment>
         </>
       ) : null}
     </>
   );
 }
 
-function useShowChangesPanel(sessionId: string) {
-  const { show } = useChatAttachmentPanel();
+/** What the last turn changed, also when it is committed since. */
+function TurnFiles({ sessionId }: { sessionId: string }) {
+  const query = useQuery({
+    // The next turn has other files, so none are kept after this closes.
+    gcTime: 0,
+    queryFn: () => client.getCodeSessionTurnFiles(sessionId),
+    queryKey: queryKeys.codeSessionTurnFiles(sessionId),
+  });
 
-  return () =>
+  const saved = query.data?.files;
+
+  const files = useMemo(
+    () => saved?.map((file) => ({ ...file, untracked: false })),
+    [saved]
+  );
+
+  if (query.isError) {
+    return (
+      <LoadError error={query.error} onRetry={() => void query.refetch()} />
+    );
+  }
+
+  if (!query.data) {
+    return <p className="p-4 text-muted-foreground text-sm">Loading…</p>;
+  }
+
+  if (!files) {
+    return (
+      <p className="p-4 text-muted-foreground text-sm">
+        These changes are no longer saved
+      </p>
+    );
+  }
+
+  return (
+    <ChangedFiles
+      files={files}
+      renderDiff={(file) =>
+        file.diff === null ? (
+          <p className="p-4 text-muted-foreground text-sm">Too large to show</p>
+        ) : (
+          <DiffText diff={file.diff} />
+        )
+      }
+    />
+  );
+}
+
+type ChangesView = "turn" | "uncommitted";
+
+const CHANGES_VIEWS: { label: string; view: ChangesView }[] = [
+  { label: "Last turn", view: "turn" },
+  { label: "Uncommitted", view: "uncommitted" },
+];
+
+function CodeChangesPanel({
+  initialView,
+  sessionId,
+}: {
+  initialView: ChangesView;
+  sessionId: string;
+}) {
+  const [view, setView] = useState(initialView);
+
+  const query = useCodeChanges(sessionId, {
+    refetchInterval: refreshUnlessRefused,
+  });
+
+  if (query.isError && showsError(query)) {
+    return (
+      <LoadError error={query.error} onRetry={() => void query.refetch()} />
+    );
+  }
+
+  if (!query.data) {
+    return <p className="p-4 text-muted-foreground text-sm">Loading…</p>;
+  }
+
+  // None while a turn runs, or when it changed nothing.
+  const hasTurn = Boolean(query.data.turn?.files);
+
+  return (
+    <>
+      {hasTurn ? (
+        <div className="flex shrink-0 gap-1 border-border/50 border-b p-2">
+          {CHANGES_VIEWS.map((option) => (
+            <Button
+              aria-pressed={view === option.view}
+              className={cn(view === option.view && "bg-muted")}
+              key={option.view}
+              onClick={() => setView(option.view)}
+              size="sm"
+              variant="ghost"
+            >
+              {option.label}
+            </Button>
+          ))}
+        </div>
+      ) : null}
+      {hasTurn && view === "turn" ? (
+        <TurnFiles sessionId={sessionId} />
+      ) : (
+        <ChangedFiles
+          files={query.data.files}
+          renderDiff={(file) => (
+            <ChangedFileDiff path={file.path} sessionId={sessionId} />
+          )}
+        />
+      )}
+    </>
+  );
+}
+
+function useShowChangesPanel(sessionId: string, initialView: ChangesView) {
+  const { show } = useChatAttachmentPanel();
+  const clicks = useRef(0);
+
+  return () => {
+    clicks.current += 1;
+
     show({
       bodyClassName: "flex min-h-0 flex-col overflow-hidden p-0",
-      content: <CodeChangesPanel sessionId={sessionId} />,
+      content: (
+        <CodeChangesPanel
+          initialView={initialView}
+          // A new one for each click, so it opens on the view asked for.
+          key={`${initialView}-${clicks.current}`}
+          sessionId={sessionId}
+        />
+      ),
       id: PANEL_ID,
       title: "Changes",
     });
+  };
+}
+
+/** The saved answer is about the turn before, and a failed read would keep it. */
+function useDropLastTurn(sessionId: string, busy: boolean) {
+  const queryClient = useQueryClient();
+
+  useEffect(() => {
+    if (busy) {
+      queryClient.setQueryData<CodeSessionChangesResponse>(
+        queryKeys.codeSessionChanges(sessionId),
+        (last) => last && { ...last, turn: null }
+      );
+    }
+  }, [busy, queryClient, sessionId]);
 }
 
 /**
@@ -262,7 +400,8 @@ export function CodeChangesControl({
   inPanel?: boolean;
 }) {
   const panel = useChatAttachmentPanel();
-  const showPanel = useShowChangesPanel(sessionId);
+  const showPanel = useShowChangesPanel(sessionId, "uncommitted");
+  useDropLastTurn(sessionId, busy);
   const enabled = channel === "code" && isCodeModeAvailable();
 
   const branch = useCodeChanges(sessionId, { enabled: enabled && !busy }).data
@@ -313,7 +452,7 @@ export function CodeChangesControl({
   );
 }
 
-/** The changes summary under the last reply of a desktop code chat. */
+/** What the last turn changed, under the last reply of a desktop code chat. */
 export function CodeChangesCard({
   busy,
   channel,
@@ -324,36 +463,28 @@ export function CodeChangesCard({
   session: { id: string } | null | undefined;
 }) {
   const sessionId = session?.id ?? "";
-  const showPanel = useShowChangesPanel(sessionId);
+  const showPanel = useShowChangesPanel(sessionId, "turn");
 
   const enabled =
     Boolean(session) && channel === "code" && isCodeModeAvailable() && !busy;
 
   const query = useCodeChanges(sessionId, { enabled });
   const { data } = query;
+  useDropLastTurn(sessionId, busy);
 
-  if (!(enabled && data) || showsError(query) || data.files.length === 0) {
+  const turn = data?.turn;
+
+  if (!(enabled && turn) || showsError(query) || turn.files === 0) {
     return null;
   }
 
-  const paths = new Set(data.files.map((file) => file.path));
-  const folders = [...paths].filter((path) => path.endsWith("/")).length;
-  const count = paths.size - folders;
-
-  const summary = [
-    count > 0 ? `${count} ${count === 1 ? "file" : "files"} changed` : null,
-    folders > 0
-      ? `${folders} new ${folders === 1 ? "folder" : "folders"}`
-      : null,
-  ]
-    .filter(Boolean)
-    .join(", ");
-
   return (
     <div className="flex w-full items-center gap-2 rounded-lg bg-muted/60 py-1.5 pr-1.5 pl-3 text-sm">
-      <span className="font-medium">{summary}</span>
-      {data.added + data.removed > 0 ? (
-        <LineCounts added={data.added} removed={data.removed} />
+      <span className="font-medium">
+        {turn.files} {turn.files === 1 ? "file" : "files"} changed
+      </span>
+      {turn.added + turn.removed > 0 ? (
+        <LineCounts added={turn.added} removed={turn.removed} />
       ) : null}
       <Button className="ml-auto" onClick={showPanel} size="sm" variant="ghost">
         View changes

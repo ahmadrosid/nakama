@@ -1,4 +1,3 @@
-import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import {
   chmod,
@@ -11,16 +10,9 @@ import {
   stat,
 } from "node:fs/promises";
 import path from "node:path";
-import { promisify } from "node:util";
 import { NakamaApiError } from "@nakama/core";
+import { git, repoHasHead } from "../../services/code-git";
 import { homeDir, PROJECTS_DIR_NAME, shownPath } from "./code-projects";
-import { gitEnv } from "./github-repositories";
-
-const execFileAsync = promisify(execFile);
-
-const GIT_TIMEOUT_MS = 10_000;
-
-const GIT_MAX_OUTPUT_BYTES = 1024 * 1024;
 
 // Covers the fetch and the checkout, and ends before the server drops an idle
 // connection.
@@ -32,75 +24,6 @@ const WORKTREES_DIR_NAME = ".nakama-worktrees";
 const MAX_ENV_FILES = 20;
 
 const MAX_ENV_FILE_BYTES = 1024 * 1024;
-
-/** Runs git in the project. Exit code 1 is a result only when `allowExitOne`. */
-export async function git(
-  cwd: string,
-  args: string[],
-  allowExitOne = false,
-  { failure, signal }: { failure?: string; signal?: AbortSignal } = {}
-): Promise<string> {
-  try {
-    const { stdout } = await execFileAsync(
-      "git",
-      ["-c", "core.quotePath=false", ...args],
-      {
-        cwd,
-        env: { ...gitEnv(), GIT_LITERAL_PATHSPECS: "1" },
-        maxBuffer: GIT_MAX_OUTPUT_BYTES,
-        signal,
-        // A signal brings its own deadline.
-        timeout: signal ? 0 : GIT_TIMEOUT_MS,
-        windowsHide: true,
-      }
-    );
-
-    return stdout;
-  } catch (error) {
-    // SAFETY: execFile errors carry the exit code (or errno name) and output.
-    const { code, killed, stderr, stdout } = error as {
-      code?: number | string;
-      killed?: boolean;
-      stderr?: string;
-      stdout?: string;
-    };
-
-    if (allowExitOne && code === 1 && stdout !== undefined) {
-      return stdout;
-    }
-
-    if (code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") {
-      throw new NakamaApiError("This change is too large to show.", 413);
-    }
-
-    if (killed || signal?.aborted) {
-      throw new NakamaApiError("Git took too long to answer.", 504);
-    }
-
-    if (code === "ENOENT") {
-      throw new NakamaApiError("Git is not installed on this computer.", 409);
-    }
-
-    // Raw git text can hold host paths: log it, answer with fixed copy.
-    console.error("[code-sessions] git failed", { args, code, stderr });
-
-    throw new NakamaApiError(
-      /not a git repository/i.test(stderr ?? "")
-        ? "This project is not a Git repository."
-        : /dubious ownership/i.test(stderr ?? "")
-          ? "Git does not trust this folder's owner."
-          : (failure ?? "Git could not read this project."),
-      409
-    );
-  }
-}
-
-export async function repoHasHead(root: string): Promise<boolean> {
-  return (
-    (await git(root, ["rev-parse", "--verify", "-q", "HEAD"], true)).trim() !==
-    ""
-  );
-}
 
 /** The commit a new worktree starts from: the latest default branch. */
 async function worktreeBase(top: string, signal: AbortSignal) {
