@@ -57,8 +57,11 @@ const simulatorSessions = new Set<string>();
 /** `codingAgent` names an agent that must ask before it builds or launches. */
 export function createCodeSimulatorTool(codingAgent?: string): ToolDefinition {
   return {
-    description:
-      "Run and control an iOS app in the iPhone Simulator panel of this Code session. build runs xcodebuild for a scheme of the .xcodeproj or .xcworkspace in project, and returns the .app path for launch. launch boots the iPhone, opens the panel, installs and starts the built .app, and returns a screenshot; without app it only opens the iPhone. When a call answers running or waiting, call it again with the same input to wait. inspect lists the elements on the screen with x,y,width,height frames; screenshot shows it. tap takes a label from inspect, or x and y; swipe goes from x,y to toX,toY. Both use the pixels of the last screenshot. type enters text in the focused field. The person can take control at any time.",
+    description: `Run and control an iOS app in the iPhone Simulator panel of this Code session. build runs xcodebuild for a scheme of the .xcodeproj or .xcworkspace in project, and returns the .app path for launch. launch boots the iPhone, opens the panel, installs and starts the built .app, and returns a screenshot; without app it only opens the iPhone. When a call answers running or waiting, call it again with the same input to wait. inspect lists the elements on the screen with x,y,width,height frames; screenshot shows it. tap takes a label from inspect, or x and y; swipe goes from x,y to toX,toY. Both use the pixels of the last screenshot. type enters text in the focused field. The person can take control at any time.${
+      codingAgent
+        ? " For devices, builds and launches use only this tool: xcodebuild and simctl in your own shell cannot reach the simulator."
+        : ""
+    }`,
     name: "code_simulator",
     parameters: {
       additionalProperties: false,
