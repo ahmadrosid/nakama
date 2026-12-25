@@ -4,6 +4,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { PromptInputProvider } from "@/components/ai-elements/prompt-input";
+import type { PermissionControl } from "@/components/CodeModeComposerMenus";
 import { ChatComposer } from "@/components/chat/chat-composer";
 import {
   AuthContext,
@@ -51,12 +52,14 @@ async function openPicker({
   onModelChange = () => undefined,
   onThinkingEffortChange,
   optionsBelow,
+  permission,
   thinkingEffort = "high",
 }: {
   isPlatformAdmin: boolean;
   onModelChange?: (selection: string) => void;
   onThinkingEffortChange: (effort: string) => void;
   optionsBelow?: boolean;
+  permission?: PermissionControl;
   thinkingEffort?: string;
 }) {
   const container = document.createElement("div");
@@ -84,6 +87,7 @@ async function openPicker({
                 onSubmit={() => undefined}
                 onThinkingEffortChange={onThinkingEffortChange}
                 optionsBelow={optionsBelow}
+                permission={permission}
                 profileId="agent-a"
                 providerConfigured
                 providerModelGroups={[
@@ -197,6 +201,7 @@ test("a code chat puts the permission mode and the model under the box, with the
     isPlatformAdmin: false,
     onThinkingEffortChange: () => undefined,
     optionsBelow: true,
+    permission: { canAsk: true, mode: "full", onChange: () => undefined },
     thinkingEffort: "medium",
   });
 
@@ -218,11 +223,17 @@ test("a code chat puts the permission mode and the model under the box, with the
   expect(box?.querySelector('[aria-label="Attachments"]')).not.toBeNull();
 });
 
-test("the code chat permission mode offers only Full access, since code chats do not ask yet", async () => {
+test.each([
+  ["a native code chat can ask, but nothing reviews for the user", true],
+  ["a coding agent chat has only Full access", false],
+])("%s", async (_name, canAsk) => {
+  const onChange = mock((_mode: string) => undefined);
+
   const container = await openPicker({
     isPlatformAdmin: false,
     onThinkingEffortChange: () => undefined,
     optionsBelow: true,
+    permission: { canAsk, mode: "full", onChange },
   });
 
   await act(async () =>
@@ -237,10 +248,13 @@ test("the code chat permission mode offers only Full access, since code chats do
   ];
 
   expect(modes.map((mode) => mode.getAttribute("aria-disabled"))).toEqual([
-    "true",
+    canAsk ? null : "true",
     "true",
     null,
   ]);
+
+  await act(async () => modes[0]?.click());
+  expect(onChange.mock.calls).toEqual(canAsk ? [["ask"]] : []);
 });
 
 test("an agent chat has no permission mode", async () => {

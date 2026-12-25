@@ -1978,6 +1978,40 @@ export interface CreateSessionRequest {
   thinkingEffort?: ThinkingEffort;
 }
 
+/** What a native Code chat may do without asking. */
+export const CODE_PERMISSION_MODES = ["ask", "full"] as const;
+
+export type CodePermissionMode = (typeof CODE_PERMISSION_MODES)[number];
+
+/** A tool call of a Code chat that waits for the user's answer. */
+export type PermissionRequest = {
+  /** What "always" allows for the rest of the chat. Null when it is not offered. */
+  always: string | null;
+  id: string;
+} & (
+  | { command: string; kind: "command" }
+  | {
+      action: "create" | "delete" | "edit";
+      /** The file before and after. Null when it is too large to show. */
+      change: { after: string; before: string } | null;
+      kind: "file";
+      path: string;
+    }
+  | { input: string; kind: "tool"; tool: string }
+);
+
+export type PermissionDecision = "allow" | "always" | "deny";
+
+/** Longest text a user can send with a refusal, in characters. */
+export const MAX_PERMISSION_MESSAGE_LENGTH = 8000;
+
+export interface AnswerPermissionRequest {
+  decision: PermissionDecision;
+  /** What to do instead. Only with "deny". */
+  message?: string;
+  requestId: string;
+}
+
 /** Longest plan.md a chat keeps, in characters. */
 export const MAX_SESSION_PLAN_LENGTH = 32_000;
 
@@ -1993,6 +2027,7 @@ export interface CreateSessionResponse {
 export interface UpdateSessionRequest {
   model?: string | null;
   parentSessionId?: null;
+  permissionMode?: CodePermissionMode;
   pinned?: boolean;
   /** Null goes back to the install thinking effort. */
   thinkingEffort?: ThinkingEffort | null;
@@ -2126,6 +2161,8 @@ export interface SessionMessagesResponse {
   messageMeta: SessionMessageMeta[];
   messages: ChatMessage[];
   model: string | null;
+  /** Set for a native Code chat only. */
+  permissionMode?: CodePermissionMode;
   /** The chat's plan.md, written by write_plan or saved by the user. */
   plan?: string | null;
   planReview?: SessionPlanReview;
@@ -2281,6 +2318,8 @@ export type StreamEvent =
   | { type: "todos_updated"; todos: AgentTodo[] }
   | { type: "questionnaire_updated"; questionnaire: AgentQuestionnaire | null }
   | { type: "plan_updated"; plan: string }
+  /** The call that waits for an answer now, or null when none does. */
+  | { type: "permission_updated"; request: PermissionRequest | null }
   | {
       type: "sub_agent_activity";
       parentToolCallId: string;

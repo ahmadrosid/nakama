@@ -2226,6 +2226,7 @@ function migrateSessionsTable(db: Database): void {
   addNullableTextColumnIfMissing(db, "sessions", "closed_at");
   addNullableTextColumnIfMissing(db, "sessions", "coding_workspace_root");
   addNullableTextColumnIfMissing(db, "sessions", "coding_agent");
+  addNullableTextColumnIfMissing(db, "sessions", "permission_mode");
 }
 
 function migrateSessionTree(db: Database): void {

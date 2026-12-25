@@ -4,6 +4,7 @@ import type {
   CodeIssueDetailResponse,
   CodeIssuesResponse,
   CodeIssueTimelineResponse,
+  CodePermissionMode,
   CodeProjectResponse,
   CodeProjectsResponse,
   CodePullRequestAction,
@@ -297,12 +298,15 @@ export class CodeClient extends NakamaClientCore {
     codingAgent?: { agent: CodingAgentId; effort?: string; modelId: string },
     /** Overrides the install thinking effort. Not with `codingAgent`. */
     thinkingEffort?: ThinkingEffort,
-    planMode?: boolean
+    planMode?: boolean,
+    /** Not with `codingAgent`. */
+    permissionMode?: CodePermissionMode
   ): Promise<CreateCodeSessionResponse> {
     return this.request<CreateCodeSessionResponse>("/v1/code/sessions", {
       body: JSON.stringify({
         codingAgent,
         model,
+        permissionMode,
         planMode,
         projectPath,
         thinkingEffort,

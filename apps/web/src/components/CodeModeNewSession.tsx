@@ -1,3 +1,4 @@
+import type { CodePermissionMode } from "@nakama/core/contract";
 import { isThinkingEffort } from "@nakama/core/thinking-effort";
 import { Button } from "@nakama/ui/button";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -99,9 +100,16 @@ function createSession(
   projectPath: string,
   model: string | null,
   thinkingEffort: string | undefined,
-  planMode = false
+  planMode = false,
+  permissionMode: CodePermissionMode = "full"
 ) {
   const codingAgent = codingAgentChoice(model);
+
+  // A coding agent has neither setting. No value is build and full access.
+  const settings: [planMode?: boolean, permissionMode?: CodePermissionMode] =
+    codingAgent || (!planMode && permissionMode === "full")
+      ? []
+      : [planMode, permissionMode];
 
   return client.createCodeSession(
     projectPath,
@@ -110,7 +118,7 @@ function createSession(
     codingAgent || !isThinkingEffort(thinkingEffort)
       ? undefined
       : thinkingEffort,
-    ...(planMode && !codingAgent ? ([true] as const) : [])
+    ...settings
   );
 }
 
@@ -294,6 +302,9 @@ export function CodeModeNewSession() {
   const queryClient = useQueryClient();
   const [planMode, setPlanMode] = useState(false);
 
+  const [permissionMode, setPermissionMode] =
+    useState<CodePermissionMode>("full");
+
   const {
     defaultPending,
     effort,
@@ -336,7 +347,8 @@ export function CodeModeNewSession() {
         projectPath,
         sessionModel,
         thinkingEffort,
-        planMode
+        planMode,
+        permissionMode
       );
 
       return { projectPath, session };
@@ -393,7 +405,11 @@ export function CodeModeNewSession() {
             }
             value={task}
           >
-            <AttachMenu />
+            <AttachMenu
+              canAsk={!codingAgentChoice(model)}
+              mode={codingAgentChoice(model) ? "full" : permissionMode}
+              onChange={setPermissionMode}
+            />
           </TaskBox>
           <div className="flex items-center gap-1 px-1">
             <ProjectPicker

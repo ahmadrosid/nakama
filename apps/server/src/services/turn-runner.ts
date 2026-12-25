@@ -92,6 +92,11 @@ export interface TurnRunnerDeps {
     record: StoredSessionRecord,
     message: string
   ): Promise<void>;
+  /** Reports the tool call the chat waits for the user on. Returns its stop. */
+  watchPermissions?(
+    sessionId: string,
+    watcher: (event: StreamEvent) => void
+  ): () => void;
 }
 
 const agentTodoResultSchema = z.object({
@@ -396,6 +401,8 @@ export class TurnRunner {
 
     let end: TurnEnd;
 
+    const stopWatching = this.deps.watchPermissions?.(sessionId, send);
+
     try {
       if (options.approvePlan && input.promptId) {
         signal.throwIfAborted();
@@ -490,6 +497,8 @@ export class TurnRunner {
       for (const handle of deadlines) {
         clearTimeout(handle);
       }
+
+      stopWatching?.();
 
       // Before the lock is free, so it cannot end what the next turn starts.
       this.deps.onTurnEnd?.(sessionId);

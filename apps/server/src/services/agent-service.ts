@@ -33,6 +33,7 @@ import type {
   ChatMessage,
   CheckProviderResponse,
   CloneProfileRequest,
+  CodePermissionMode,
   CodingAgentId,
   CodingAgentProviderSummary,
   CompactionResponse,
@@ -405,6 +406,7 @@ import {
 import { automationRefusal } from "./automation-profile-access";
 import type { AutomationRunner } from "./automation-runner";
 import { BackgroundJobs, withJobsNote } from "./background-jobs";
+import { CodePermissions } from "./code-permissions";
 import type { CodeTerminalService } from "./code-terminals";
 import type { ComposioService } from "./composio-service";
 import {
@@ -512,6 +514,8 @@ export interface CreateSessionOptions {
   model?: string | null;
   orgRole?: OrgRole | null;
   parentSessionId?: string;
+  /** Native Code chats only. Null is full access. */
+  permissionMode?: CodePermissionMode | null;
   thinkingEffort?: ThinkingEffort | null;
   title?: string;
 }
@@ -681,6 +685,15 @@ export class AgentService {
         this.composioService?.revisionFor(orgId) ?? "",
       ]),
   });
+  readonly codePermissions = new CodePermissions(async (sessionId) => {
+    const owner = await this.codePermissionOwner(sessionId);
+
+    if (!owner) {
+      throw new NakamaApiError("Session not found", 404);
+    }
+
+    return { id: owner.id, mode: owner.permissionMode ?? "full" };
+  });
   readonly turns = new TurnRunner({
     claimApprovedBuild: async (sessionId, promptId) => {
       const state = await this.db.getSessionPlanReview(sessionId);
@@ -719,6 +732,8 @@ export class AgentService {
       }
     },
     onTurnEnd: endCodeSimulatorTurn,
+    watchPermissions: (sessionId, watcher) =>
+      this.codePermissions.watch(sessionId, watcher),
     preparePlanTurn: async (record, input, approval) => {
       const state =
         record.channel === "code"
@@ -3462,6 +3477,7 @@ export class AgentService {
       id: sessionId,
       model: modelOverride,
       parentSessionId: options?.parentSessionId ?? null,
+      permissionMode: options?.permissionMode ?? null,
       profileId: resolvedProfileId,
       thinkingEffort: options?.thinkingEffort ?? null,
       title: options?.title ?? null,
@@ -3543,6 +3559,7 @@ export class AgentService {
           codingWorkspaceRoot: inherited.codingWorkspaceRoot ?? undefined,
           model: inherited.model,
           parentSessionId,
+          permissionMode: inherited.permissionMode,
           thinkingEffort: inherited.thinkingEffort,
           title,
         }
@@ -4437,6 +4454,7 @@ export class AgentService {
     this.agentTodoState.clearSession(sessionId);
     this.agentQuestionnaireState.clearSession(sessionId);
     this.agentPlanState.clearSession(sessionId);
+    this.codePermissions.clearSession(sessionId);
     await deleteSessionHistoryArchive(orgId, sessionId);
     // A branch copies its source's messages, attachment ids included. Those
     // files change owner here; what is still listed below is this session's
@@ -7932,6 +7950,61 @@ export class AgentService {
       : null;
   }
 
+  /** The chat whose permission mode counts. A sub-agent chat uses its parent's. */
+  private async codePermissionOwner(
+    sessionId: string
+  ): Promise<StoredSessionRecord | null> {
+    const record = await this.db.getSession(sessionId);
+
+    if (!record?.parentSessionId || sessionKind(record) !== "child") {
+      return record;
+    }
+
+    return (await this.db.getSession(record.parentSessionId)) ?? record;
+  }
+
+  /** Undefined for a chat without the setting: only native Code chats have it. */
+  async getCodePermissionMode(
+    sessionId: string,
+    orgId: string
+  ): Promise<CodePermissionMode | undefined> {
+    const record = await this.getSessionRecordForOrg(sessionId, orgId);
+
+    if (record?.channel !== "code" || record.codingAgent) {
+      return undefined;
+    }
+
+    return (
+      (await this.codePermissionOwner(sessionId))?.permissionMode ?? "full"
+    );
+  }
+
+  /** Works during a turn too: each tool call reads the mode again. */
+  async updateCodePermissionMode(
+    sessionId: string,
+    orgId: string,
+    mode: CodePermissionMode
+  ): Promise<void> {
+    if (!(await this.getCodePermissionMode(sessionId, orgId))) {
+      throw new NakamaApiError(
+        "Permission mode requires a native Code chat.",
+        400
+      );
+    }
+
+    const owner = await this.codePermissionOwner(sessionId);
+
+    if (
+      !(owner && (await this.db.updateSessionPermissionMode(owner.id, mode)))
+    ) {
+      throw new NakamaApiError("Session not found", 404);
+    }
+
+    if (mode === "full") {
+      this.codePermissions.allowPending(owner.id);
+    }
+  }
+
   private async resolveSessionProfile(
     orgId: string,
     profileId?: string
@@ -8555,6 +8628,18 @@ export class AgentService {
             this.codeQuestionTools.includes(tool) ||
             READ_ONLY_TOOL_NAMES.has(tool.name)
         )
+      );
+    }
+
+    // After planModeTools, which holds the tools themselves. sub_agent only
+    // starts a chat, whose own calls ask; the rest of the set reads.
+    const readsOnly = planModeTools;
+
+    if (readsOnly) {
+      tools = tools.map((tool) =>
+        readsOnly.has(tool) || tool.name === SUB_AGENT_TOOL_NAME
+          ? tool
+          : this.codePermissions.guard(tool, sessionId)
       );
     }
 

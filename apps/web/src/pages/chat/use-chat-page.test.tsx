@@ -8,6 +8,7 @@ import {
 import {
   type AgentChannel,
   type ChatMessage,
+  type CodePermissionMode,
   type CodingAgentId,
   type DocumentAttachment,
   type HealthResponse,
@@ -321,6 +322,7 @@ async function renderChatPage({
     channel: AgentChannel;
     codingAgent?: CodingAgentId;
     messages: ChatMessage[];
+    permissionMode?: CodePermissionMode;
   };
 }) {
   const queryClient = new QueryClient({
@@ -3834,3 +3836,98 @@ test.each([
     }
   }
 );
+
+test("text sent at a waiting call answers it, and goes in the queue when the answer fails", async () => {
+  const sessions = createHeldSessions();
+
+  const answer = spyOn(client, "answerPermission").mockResolvedValue();
+
+  const chat = await renderChatPage({
+    initialEntry: "/chat/default/source",
+    messagesFor: () => ({ channel: "code", messages: [] }),
+  });
+
+  try {
+    let send!: Promise<void>;
+    await act(async () => {
+      send = chat.page.submitComposer("fix it", []);
+    });
+    await flush();
+
+    const waitForUser = (id: string) =>
+      act(async () => {
+        sessions.sends[0]!.handlers?.onPermissionUpdated?.({
+          always: "git push",
+          command: "git push",
+          id,
+          kind: "command",
+        });
+      });
+
+    await waitForUser("req-1");
+    expect(chat.page.permissionRequest?.id).toBe("req-1");
+
+    await act(async () => chat.page.submitComposer("run the tests first", []));
+    expect(answer.mock.calls).toEqual([
+      [
+        "source",
+        {
+          decision: "deny",
+          message: "run the tests first",
+          requestId: "req-1",
+        },
+      ],
+    ]);
+    expect(chat.page.queuedMessages).toEqual([]);
+
+    await waitForUser("req-2");
+    answer.mockRejectedValue(new Error("offline"));
+    await act(async () => chat.page.submitComposer("stop there", []));
+
+    expect(chat.page.queuedMessages.map((item) => item.text)).toEqual([
+      "stop there",
+    ]);
+    expect(chat.page.error).toBe("offline");
+
+    // The turn ends with no word that the wait is over, as after a stop.
+    await act(async () => {
+      chat.page.removeQueuedMessage(chat.page.queuedMessages[0]!.id);
+      sessions.sends[0]!.reply.resolve("reply");
+      await send;
+    });
+    expect(chat.page.permissionRequest).toBeNull();
+  } finally {
+    answer.mockRestore();
+    await chat.restore();
+    sessions.restore();
+  }
+});
+
+test("a permission mode the server refuses goes back to the last one", async () => {
+  const update = spyOn(client, "updateSession").mockRejectedValue(
+    new Error("refused")
+  );
+
+  const chat = await renderChatPage({
+    initialEntry: "/chat/default/source",
+    messagesFor: () => ({
+      channel: "code",
+      messages: [],
+      permissionMode: "ask",
+    }),
+  });
+
+  try {
+    await flush();
+    expect(chat.page.permission.mode).toBe("ask");
+
+    await act(async () => chat.page.permission.onChange("full"));
+
+    expect(update).toHaveBeenCalledWith("source", { permissionMode: "full" });
+    expect(chat.page.permission.mode).toBe("ask");
+    expect(chat.page.error).toBe("refused");
+  } finally {
+    update.mockRestore();
+    await chat.restore();
+  }
+});

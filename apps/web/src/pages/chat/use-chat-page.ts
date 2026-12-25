@@ -10,8 +10,11 @@ import type {
   AgentQuestionnaire,
   AgentTodo,
   ChatContextUsage,
+  CodePermissionMode,
   CodingAgentId,
   CodingAgentProviderSummary,
+  PermissionDecision,
+  PermissionRequest,
   SessionMessagesResponse,
   SessionPlanReview,
   ThinkingEffort,
@@ -20,6 +23,7 @@ import { isThinkingEffort } from "@nakama/core/thinking-effort";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import {
   createContext,
+  type RefObject,
   useCallback,
   useContext,
   useEffect,
@@ -312,6 +316,115 @@ function chatAcpAgent(
   };
 }
 
+/** What the user can do about the calls of a Code chat in Ask mode. */
+function usePermissionActions({
+  activeSessionIdRef,
+  busy,
+  permissionMode,
+  permissionRequest,
+  readOnly,
+  sendMessage,
+  session,
+  setError,
+  setPermissionMode,
+}: {
+  activeSessionIdRef: RefObject<string | null>;
+  busy: boolean;
+  permissionMode: CodePermissionMode | undefined;
+  permissionRequest: PermissionRequest | null;
+  readOnly: boolean;
+  sendMessage: (text: string, files: FileUIPart[]) => Promise<void>;
+  session: RemoteChatSession | null;
+  setError: (error: string | null) => void;
+  setPermissionMode: (mode: CodePermissionMode | undefined) => void;
+}) {
+  /** False when the answer did not reach the call; the error is shown. */
+  const answerPermission = useCallback(
+    async (decision: PermissionDecision, message?: string) => {
+      if (!(session && permissionRequest)) {
+        return false;
+      }
+
+      try {
+        await client.answerPermission(session.id, {
+          decision,
+          message,
+          requestId: permissionRequest.id,
+        });
+
+        return true;
+      } catch (err) {
+        if (activeSessionIdRef.current === session.id) {
+          setError(formatError(err));
+        }
+
+        return false;
+      }
+    },
+    [activeSessionIdRef, permissionRequest, session, setError]
+  );
+
+  /**
+   * Text typed at a waiting call is the user's answer to it. When that does
+   * not arrive, it goes out as a message, so it is not lost.
+   */
+  const submitComposer = useCallback(
+    async (text: string, files: FileUIPart[]) => {
+      if (
+        busy &&
+        permissionRequest &&
+        text &&
+        files.length === 0 &&
+        (await answerPermission("deny", text))
+      ) {
+        return;
+      }
+
+      await sendMessage(text, files);
+    },
+    [answerPermission, busy, permissionRequest, sendMessage]
+  );
+
+  const changePermissionMode = useCallback(
+    async (mode: CodePermissionMode) => {
+      if (!session || readOnly) {
+        return;
+      }
+
+      setPermissionMode(mode);
+
+      try {
+        await client.updateSession(session.id, { permissionMode: mode });
+      } catch (err) {
+        if (activeSessionIdRef.current === session.id) {
+          setPermissionMode(permissionMode);
+          setError(formatError(err));
+        }
+      }
+    },
+    [
+      activeSessionIdRef,
+      permissionMode,
+      readOnly,
+      session,
+      setError,
+      setPermissionMode,
+    ]
+  );
+
+  return {
+    answerPermission,
+    permission: {
+      canAsk: Boolean(permissionMode) && !readOnly,
+      mode: permissionMode ?? "full",
+      onChange: changePermissionMode,
+    },
+    // A stopped turn can end before the server says the wait is over.
+    permissionRequest: busy && !readOnly ? permissionRequest : null,
+    submitComposer,
+  };
+}
+
 export function useChatPage() {
   const queryClient = useQueryClient();
   const host = useChatHost();
@@ -374,6 +487,13 @@ export function useChatPage() {
 
   const [agentPlan, setAgentPlan] = useState<string | null>(null);
   const [planReview, applyPlanReview] = useState<SessionPlanReview>();
+
+  // The tool call the running turn waits for the user on.
+  const [permissionRequest, setPermissionRequest] =
+    useState<PermissionRequest | null>(null);
+
+  // Undefined for a chat without the setting: only native Code chats have it.
+  const [permissionMode, setPermissionMode] = useState<CodePermissionMode>();
 
   // Bumped by each plan_updated event, so only a written plan opens the panel.
   const [agentPlanWrites, setAgentPlanWrites] = useState(0);
@@ -462,6 +582,7 @@ export function useChatPage() {
     drainAfterLoadRef.current = false;
     setBranchingMessageId(null);
     setQueuedMessages([]);
+    setPermissionRequest(null);
     setTurn(IDLE_TURN);
   }, [setTurn]);
 
@@ -516,6 +637,7 @@ export function useChatPage() {
       setAgentQuestionnaire(stored.questionnaire);
       setAgentPlan(stored.plan ?? null);
       applyPlanReview(stored.planReview);
+      setPermissionMode(stored.permissionMode);
       setContextUsage(stored.contextUsage ?? null);
     } catch (err) {
       if (stillShown()) {
@@ -825,6 +947,7 @@ export function useChatPage() {
       setAgentQuestionnaire(null);
       setAgentPlan(null);
       applyPlanReview(undefined);
+      setPermissionMode(undefined);
       setContextUsage(null);
       // oxlint-enable react-doctor/no-adjust-state-on-prop-change
 
@@ -873,6 +996,7 @@ export function useChatPage() {
     setAgentQuestionnaire(null);
     setAgentPlan(null);
     applyPlanReview(undefined);
+    setPermissionMode(undefined);
     setContextUsage(null);
     setSessionModel(null);
     setSessionThinkingEffort(null);
@@ -1088,6 +1212,7 @@ export function useChatPage() {
           setAgentQuestionnaire(stored.questionnaire);
           setAgentPlan(stored.plan ?? null);
           applyPlanReview(stored.planReview);
+          setPermissionMode(stored.permissionMode);
           setContextUsage(stored.contextUsage ?? null);
           syncChatUrl(nextProfileId, sessionId);
         };
@@ -1185,6 +1310,7 @@ export function useChatPage() {
                   onError: () => {
                     failedOnServer = true;
                   },
+                  onPermissionUpdated: whileAttached(setPermissionRequest),
                   onPlanUpdated: whileAttached(onAgentPlanWritten),
                   onQuestionnaireUpdated: whileAttached(setAgentQuestionnaire),
                   onTodosUpdated: whileAttached(setAgentTodos),
@@ -1265,6 +1391,7 @@ export function useChatPage() {
             setAgentQuestionnaire(refreshed.questionnaire);
             setAgentPlan(refreshed.plan ?? null);
             applyPlanReview(refreshed.planReview);
+            setPermissionMode(refreshed.permissionMode);
             setContextUsage(refreshed.contextUsage ?? null);
             setSessionModel(refreshed.model);
             setSessionThinkingEffort(refreshed.thinkingEffort ?? null);
@@ -1737,6 +1864,7 @@ export function useChatPage() {
       const startedAt = new Date().toISOString();
       setTurn({ kind: "sending", startedAt });
       setError(null);
+      setPermissionRequest(null);
 
       const images = filePartsToImageAttachments(files);
       const documents = filePartsToDocumentAttachments(files);
@@ -1945,6 +2073,7 @@ export function useChatPage() {
             onError: () => {
               failedOnServer = true;
             },
+            onPermissionUpdated: whileAttached(setPermissionRequest),
             onPlanUpdated: whileAttached(onAgentPlanWritten),
             onQuestionnaireUpdated: whileAttached(setAgentQuestionnaire),
             onTodosUpdated: whileAttached(setAgentTodos),
@@ -2026,6 +2155,7 @@ export function useChatPage() {
         setAgentQuestionnaire(questionnaire);
         setAgentPlan(plan ?? null);
         applyPlanReview(storedReview);
+        setPermissionMode(stored.permissionMode);
         setContextUsage(nextContextUsage ?? null);
         setSessionModel(nextSessionModel);
         setSessionThinkingEffort(nextThinkingEffort ?? null);
@@ -2806,7 +2936,20 @@ export function useChatPage() {
     [busy, readOnlySession, sendMessage, sessionCodingAgent]
   );
 
+  const permissionActions = usePermissionActions({
+    activeSessionIdRef,
+    busy,
+    permissionMode,
+    permissionRequest,
+    readOnly: readOnlySession,
+    sendMessage,
+    session,
+    setError,
+    setPermissionMode,
+  });
+
   return {
+    ...permissionActions,
     activeModelSupportsVision,
     activeProfile,
     agentPlan,
