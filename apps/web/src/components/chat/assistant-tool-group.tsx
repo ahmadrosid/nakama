@@ -769,24 +769,41 @@ function isQuietTool(message: ChatListItem): boolean {
 
 const OUTPUT_PREVIEW_LINES = 3;
 
-/** The command is one line until the reader opens it. */
+/**
+ * The command is one line until the reader opens it. It stays outside the
+ * button, so the reader can select it.
+ */
 function QuietToolCommand({ command }: { command: string }) {
   const [open, setOpen] = useState(false);
 
   return (
-    <pre className={cn("text-foreground", open && "max-h-32 overflow-auto")}>
+    <div className="flex min-w-0 items-start gap-1.5 text-foreground">
+      <pre
+        className={cn(
+          "min-w-0",
+          open
+            ? "max-h-32 overflow-auto whitespace-pre-wrap break-words"
+            : "truncate"
+        )}
+      >
+        {command}
+      </pre>
       <button
         aria-expanded={open}
-        className={cn(
-          "block max-w-full text-left",
-          open ? "whitespace-pre-wrap break-words" : "truncate"
-        )}
+        aria-label="Toggle command"
+        className="flex h-[18px] shrink-0 items-center text-muted-foreground transition-colors hover:text-foreground"
         onClick={() => setOpen((current) => !current)}
         type="button"
       >
-        {command}
+        <ArrowDown01Icon
+          aria-hidden
+          className={cn(
+            "size-3.5 transition-transform duration-200",
+            !open && "-rotate-90"
+          )}
+        />
       </button>
-    </pre>
+    </div>
   );
 }
 
@@ -991,6 +1008,7 @@ function ToolOnlyWorkGroup({
           thinkingStyles.collapsible,
           !expanded && thinkingStyles.collapsibleCollapsed
         )}
+        inert={!expanded}
       >
         <div className={thinkingStyles.inner}>
           <div
