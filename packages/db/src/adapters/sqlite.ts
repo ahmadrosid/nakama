@@ -2839,7 +2839,7 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
         mfa_totp_pending_secret_enc = NULL,
         mfa_totp_last_step = ?,
         updated_at = ?
-    WHERE id = ? AND mfa_totp_pending_secret_enc IS NOT NULL
+    WHERE id = ? AND mfa_enabled = 0 AND mfa_totp_pending_secret_enc IS NOT NULL
   `);
 
   const setPendingMfaSecretStmt = db.prepare(`
@@ -2907,6 +2907,10 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
     WHERE challenge = ? AND type = ? AND expires_at > ?
       AND (user_id = ? OR user_id IS NULL)
   `);
+
+  const deleteRegistrationChallengesStmt = db.prepare(
+    "DELETE FROM user_passkey_challenges WHERE user_id = ? AND type = 'registration'"
+  );
 
   const deletePasskeysStmt = db.prepare(
     "DELETE FROM user_passkeys WHERE user_id = ?"
@@ -5218,14 +5222,18 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
       activateComputerStmt.run(id);
     },
     async activateUserMfa(id, totpSecretEnc, lastStep, updatedAt) {
-      const result = activateUserMfaStmt.run(
-        totpSecretEnc,
-        lastStep,
-        updatedAt,
-        id
-      );
+      return db.transaction(() => {
+        const activated =
+          activateUserMfaStmt.run(totpSecretEnc, lastStep, updatedAt, id)
+            .changes > 0;
 
-      return result.changes > 0;
+        // A passkey setup from before this factor did not have to prove it.
+        if (activated) {
+          deleteRegistrationChallengesStmt.run(id);
+        }
+
+        return activated;
+      })();
     },
     async appendMessagesForSession(sessionId, messages) {
       appendMessagesTransaction(sessionId, messages);
@@ -5544,16 +5552,21 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
       );
     },
     async createPasskey(record) {
-      createPasskeyStmt.run(
-        record.id,
-        record.userId,
-        record.credentialId,
-        record.publicKey,
-        record.counter,
-        JSON.stringify(record.transports),
-        record.name,
-        record.createdAt
-      );
+      db.transaction(() => {
+        createPasskeyStmt.run(
+          record.id,
+          record.userId,
+          record.credentialId,
+          record.publicKey,
+          record.counter,
+          JSON.stringify(record.transports),
+          record.name,
+          record.createdAt
+        );
+        // Setups from before this passkey did not have to prove it.
+        deleteRegistrationChallengesStmt.run(record.userId);
+        setPendingMfaSecretStmt.run(null, record.createdAt, record.userId);
+      })();
     },
     async createPasskeyChallenge(record) {
       deleteExpiredPasskeyChallengesStmt.run(record.createdAt);

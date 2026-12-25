@@ -41,7 +41,10 @@ const AUTH_PATHS = new Set([
   "/v1/auth/password-reset/complete",
   "/v1/auth/setup",
   "/v1/auth/passkey/login/options",
+  "/v1/auth/mfa/backup-codes",
+  "/v1/auth/mfa/disable",
   "/v1/auth/mfa/totp/verify",
+  "/v1/auth/mfa/passkey/start",
   "/v1/auth/mfa/passkey/verify",
 ]);
 
