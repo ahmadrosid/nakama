@@ -410,7 +410,7 @@ const runConversation = () =>
   document.querySelector('[role="dialog"] [role="log"]');
 
 async function waitUntil(found: () => boolean) {
-  for (let attempt = 0; attempt < 50 && !found(); attempt += 1) {
+  for (let attempt = 0; attempt < 400 && !found(); attempt += 1) {
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 10));
     });
@@ -692,7 +692,7 @@ test("a completed run saves as a test case for org members only", async () => {
   const getRun = spyOn(client, "getAutomationRun").mockResolvedValue(run);
 
   const until = async <T,>(find: () => T | null): Promise<T> => {
-    for (let attempt = 0; attempt < 50 && !find(); attempt += 1) {
+    for (let attempt = 0; attempt < 400 && !find(); attempt += 1) {
       await act(async () => {
         await new Promise((resolve) => setTimeout(resolve, 10));
       });

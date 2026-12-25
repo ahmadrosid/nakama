@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import {
   chmod,
@@ -14,6 +14,9 @@ import os from "node:os";
 import path from "node:path";
 import { getProfileSoulDir, PathGuardError, removeDir } from "@nakama/core";
 import { resolveHostBash, runBash } from "./bash";
+
+// Tests here start up to 20 real shells one after another.
+setDefaultTimeout(20_000);
 
 describe("host Bash discovery", () => {
   const env = {

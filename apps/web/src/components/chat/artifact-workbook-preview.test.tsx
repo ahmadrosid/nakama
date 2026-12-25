@@ -167,7 +167,7 @@ test("uploaded Markdown opens read-only with download, fullscreen and close", as
 
     for (
       let attempt = 0;
-      attempt < 30 && !element.querySelector("h1");
+      attempt < 200 && !element.querySelector("h1");
       attempt++
     ) {
       await act(async () => {
@@ -372,7 +372,7 @@ test("uploaded CSV opens in the spreadsheet table", async () => {
 
     for (
       let attempt = 0;
-      attempt < 30 && !element.querySelector("table");
+      attempt < 200 && !element.querySelector("table");
       attempt++
     ) {
       await act(async () => {

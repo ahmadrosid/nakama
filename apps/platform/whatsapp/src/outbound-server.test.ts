@@ -28,9 +28,22 @@ afterEach(async () => {
   }
 });
 
-// Each server gets its own port: two on the default would leave the second
-// request answered by the first, already-stopped, server.
-async function startPairedServer(port: number) {
+// The config takes no port 0, so ask the system for a free port. A fixed one
+// can be in use: Linux gives out these numbers for other connections.
+function freePort() {
+  const probe = Bun.serve({
+    fetch: () => new Response(),
+    hostname: "127.0.0.1",
+    port: 0,
+  });
+
+  const { port } = probe;
+  probe.stop(true);
+
+  return port;
+}
+
+async function startPairedServer() {
   configDir = await mkdtemp(join(tmpdir(), "nakama-whatsapp-outbound-"));
   process.env.NAKAMA_CONFIG_DIR = configDir;
   await mkdir(join(configDir, "whatsapp"), { recursive: true });
@@ -39,7 +52,7 @@ async function startPairedServer(port: number) {
     [
       "profile_id=default",
       "paired_jid=628100000000@s.whatsapp.net",
-      `outbound_port=${port}`,
+      `outbound_port=${freePort()}`,
       "",
     ].join("\n"),
     "utf8"
@@ -152,7 +165,7 @@ describe("whatsapp outbound server", () => {
   });
 
   test("rejects a local caller that does not know the token", async () => {
-    const { sent, server } = await startPairedServer(43_121);
+    const { sent, server } = await startPairedServer();
 
     try {
       const anonymous = await post(server.port, {});
@@ -170,7 +183,7 @@ describe("whatsapp outbound server", () => {
   });
 
   test("sends when the caller presents the minted token", async () => {
-    const { sent, server } = await startPairedServer(43_122);
+    const { sent, server } = await startPairedServer();
 
     try {
       const { loadWhatsAppConfigFile } = await import("@nakama/core");
