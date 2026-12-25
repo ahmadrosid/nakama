@@ -18,7 +18,11 @@ import { ThemeProvider } from "@/context/theme-context";
 import { client } from "@/lib/client";
 import { queryKeys } from "@/lib/query-keys";
 import { AutomationDetailPanel } from "./automation-detail-panel";
-import { AutomationEditorForm, RunHistoryList } from "./automations-components";
+import {
+  AutomationEditorForm,
+  AutomationExample,
+  RunHistoryList,
+} from "./automations-components";
 import {
   type AutomationsPageState,
   useAutomationsPage,
@@ -1654,5 +1658,73 @@ test("copy button shows copied, or a failure when the clipboard is missing", asy
     await act(async () => root.unmount());
     container.remove();
     queryClient.clear();
+  }
+});
+
+test("code mode offers its own automation ideas", async () => {
+  async function firstIdeaDraft() {
+    const drafts: string[] = [];
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () =>
+        root.render(<AutomationExample onUse={(draft) => drafts.push(draft)} />)
+      );
+      await act(async () =>
+        container
+          .querySelector<HTMLButtonElement>('button[type="button"]')!
+          .click()
+      );
+      await act(async () =>
+        container
+          .querySelector<HTMLButtonElement>('button[type="submit"]')!
+          .click()
+      );
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+
+    return drafts;
+  }
+
+  const agentDrafts = await firstIdeaDraft();
+
+  // The desktop app with nothing stored starts in code mode.
+  const desktop = {
+    localStorage: { getItem: () => null, setItem: () => {} },
+    navigator: { ...navigator, userAgent: "Mozilla/5.0 Electron/45.0.0" },
+  };
+
+  const saved = Object.keys(desktop).map(
+    (name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const
+  );
+
+  process.env.VITE_CODE_MODE = "1";
+
+  for (const [name, value] of Object.entries(desktop)) {
+    Object.defineProperty(globalThis, name, { configurable: true, value });
+  }
+
+  try {
+    const codeDrafts = await firstIdeaDraft();
+
+    expect(agentDrafts).toHaveLength(1);
+    expect(codeDrafts).toHaveLength(1);
+    expect(agentDrafts[0]).toStartWith("Create an automation. ");
+    expect(codeDrafts[0]).toStartWith("Create an automation. ");
+    expect(codeDrafts[0]).not.toBe(agentDrafts[0]);
+  } finally {
+    delete process.env.VITE_CODE_MODE;
+
+    for (const [name, descriptor] of saved) {
+      if (descriptor) {
+        Object.defineProperty(globalThis, name, descriptor);
+      } else {
+        Reflect.deleteProperty(globalThis, name);
+      }
+    }
   }
 });
