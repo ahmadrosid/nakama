@@ -401,6 +401,7 @@ import {
   resolveTranscriptionProviderSelection,
   TRANSCRIPTION_MODEL_REQUIRED_MESSAGE,
 } from "./audio-transcription";
+import { automationRefusal } from "./automation-profile-access";
 import type { AutomationRunner } from "./automation-runner";
 import { BackgroundJobs, withJobsNote } from "./background-jobs";
 import type { CodeTerminalService } from "./code-terminals";
@@ -2686,10 +2687,37 @@ export class AgentService {
     }
 
     // A person who left the org no longer lends their Composio sign-ins.
-    const userId =
-      run.runAsUserId && (await this.db.getOrgMember(orgId, run.runAsUserId))
-        ? run.runAsUserId
-        : undefined;
+    const member = run.runAsUserId
+      ? await this.db.getOrgMember(orgId, run.runAsUserId)
+      : null;
+
+    const userId = member?.userId;
+
+    // Schedules and webhooks run as this person, so check them as a run by hand would.
+    if (run.runAsUserId) {
+      const user = await this.db.getUserById(run.runAsUserId);
+
+      // A missing or disabled account, or one that left the org, is neither an org admin nor the agent's owner.
+      const refusal = await automationRefusal(
+        this.db,
+        profileId,
+        user && !user.disabledAt
+          ? {
+              isPlatformAdmin: user.isPlatformAdmin,
+              orgRole: member?.role,
+              userId,
+            }
+          : {}
+      );
+
+      // The reader may be an admin, so name the run-as person, not the reader.
+      if (refusal) {
+        throw new NakamaApiError(
+          "This automation runs as a person who may not automate this agent. A person who may automate it must change its prompt, agent or delivery to take it over.",
+          403
+        );
+      }
+    }
 
     const savedSteps = automationRunId
       ? await this.db.listAutomationRunSteps(automationRunId)
