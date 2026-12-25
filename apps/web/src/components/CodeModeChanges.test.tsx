@@ -92,12 +92,28 @@ function mockClient() {
     async (_sessionId, path) => ({ diff: DIFFS.get(path) ?? "" })
   );
 
+  const getTurnFiles = spyOn(
+    client,
+    "getCodeSessionTurnFiles"
+  ).mockResolvedValue({
+    files: [
+      {
+        added: 1,
+        diff: "diff --git a/turn.ts b/turn.ts\n@@ -0,0 +1 @@\n+const turn = 1;\n",
+        path: "turn.ts",
+        removed: 0,
+      },
+      { added: 6, diff: null, path: "big.ts", removed: 1 },
+    ],
+  });
+
   cleanups.push(() => {
     getChanges.mockRestore();
     getDiff.mockRestore();
+    getTurnFiles.mockRestore();
   });
 
-  return { getChanges, getDiff };
+  return { getChanges, getDiff, getTurnFiles };
 }
 
 async function mount() {
@@ -146,7 +162,7 @@ function button(container: HTMLElement, text: string) {
   );
 }
 
-test("the card opens the panel on the first file, and a click shows another file", async () => {
+test("the panel lists uncommitted files, and a click shows another file", async () => {
   codeMode();
   const { getDiff } = mockClient();
   const { container, render } = await mount();
@@ -157,6 +173,8 @@ test("the card opens the panel on the first file, and a click shows another file
   expect(container.querySelector('[title="fix/login"]')).not.toBeNull();
 
   await act(async () => view.click());
+  const all = await waitFor(() => button(container, "Uncommitted"));
+  await act(async () => all.click());
   await waitFor(() => container.textContent?.includes("const after = 2;"));
 
   // The diff route refuses a folder, so the panel never asks for one.
@@ -269,15 +287,32 @@ test("a failed read does not leave the turn before on the card", async () => {
   expect(container.textContent).not.toContain("+7");
 });
 
-test("a turn that is all committed has a card with nothing to open", async () => {
+test("the card opens the last turn's files, also when they are committed", async () => {
   codeMode();
-  const { getChanges } = mockClient();
+  const { getChanges, getDiff } = mockClient();
   getChanges.mockResolvedValue({ ...changes, added: 0, files: [], removed: 0 });
   const { container, render } = await mount();
 
   await render(chat(false));
-  await waitFor(() => container.textContent?.includes("+7 −1"));
-  expect(button(container, "View changes")).toBeUndefined();
+
+  const view = await waitFor(() => button(container, "View changes"));
+  await act(async () => view.click());
+  await waitFor(() => container.textContent?.includes("const turn = 1;"));
+  expect(getDiff).not.toHaveBeenCalled();
+
+  await act(async () => button(container, "big.ts")?.click());
+  expect(container.textContent).not.toContain("const turn = 1;");
+
+  await act(async () => button(container, "Uncommitted")?.click());
+  expect(button(container, "turn.ts")).toBeUndefined();
+
+  // The card asks for the last turn again.
+  await act(async () => button(container, "View changes")?.click());
+  await waitFor(() => button(container, "turn.ts"));
+
+  // The next turn has other files.
+  await render(chat(true));
+  await waitFor(() => !button(container, "turn.ts"));
 });
 
 test("the open panel keeps its files after a timeout, but not after a refusal", async () => {

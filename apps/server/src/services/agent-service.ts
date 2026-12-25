@@ -35,6 +35,7 @@ import type {
   CloneProfileRequest,
   CodePermissionMode,
   CodeSessionTurnChanges,
+  CodeSessionTurnFile,
   CodingAgentId,
   CodingAgentProviderSummary,
   CompactionResponse,
@@ -696,8 +697,9 @@ export class AgentService {
 
     return { id: owner.id, mode: owner.permissionMode ?? "full" };
   });
-  private readonly codeTurnChanges = new CodeTurnChanges((sessionId, changes) =>
-    this.db.updateSessionTurnChanges(sessionId, changes)
+  private readonly codeTurnChanges = new CodeTurnChanges(
+    (sessionId, changes, files) =>
+      this.db.updateSessionTurnChanges(sessionId, changes, files)
   );
 
   readonly turns = new TurnRunner({
@@ -7966,6 +7968,11 @@ export class AgentService {
           turnChanges: record.turnChanges ?? null,
         }
       : null;
+  }
+
+  /** Check access with `getCodeSession` first. */
+  getCodeTurnFiles(sessionId: string): Promise<CodeSessionTurnFile[] | null> {
+    return this.db.getSessionTurnFiles(sessionId);
   }
 
   /** The chat whose permission mode counts. A sub-agent chat uses its parent's. */

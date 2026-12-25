@@ -18,6 +18,7 @@ import type {
   CodeSessionChangesResponse,
   CodeSessionDiffResponse,
   CodeSessionPullRequestsResponse,
+  CodeSessionTurnFilesResponse,
   CodeSuggestionsResponse,
   CodeTerminal,
   CodeTerminalsResponse,
@@ -345,6 +346,14 @@ export class CodeClient extends NakamaClientCore {
   ): Promise<CodeSessionChangesResponse> {
     return this.request<CodeSessionChangesResponse>(
       `/v1/code/sessions/${encodeURIComponent(sessionId)}/changes`
+    );
+  }
+
+  async getCodeSessionTurnFiles(
+    sessionId: string
+  ): Promise<CodeSessionTurnFilesResponse> {
+    return this.request<CodeSessionTurnFilesResponse>(
+      `/v1/code/sessions/${encodeURIComponent(sessionId)}/changes/turn`
     );
   }
 

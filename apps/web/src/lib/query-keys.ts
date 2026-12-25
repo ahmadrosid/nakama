@@ -87,6 +87,8 @@ export const queryKeys = {
     ["codeSessionDiff", sessionId, path] as const,
   codeSessionPullRequests: (projectPath: string, urls: string[]) =>
     ["codeSessionPullRequests", projectPath, urls] as const,
+  codeSessionTurnFiles: (sessionId: string) =>
+    ["codeSessionTurnFiles", sessionId] as const,
   codeSessions: (projectPath: string) => ["codeSessions", projectPath] as const,
   codeSuggestions: (params: ListCodeSuggestionsParams) =>
     ["codeSuggestions", params] as const,

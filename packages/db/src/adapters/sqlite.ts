@@ -6,6 +6,7 @@ import type {
   AcpAgentConfig,
   AgentQuestionnaire,
   ChatMessage,
+  CodeSessionTurnFile,
 } from "@nakama/core";
 import {
   CODING_AGENT_IDS,
@@ -228,6 +229,9 @@ interface ToolRow {
   plugin_key?: string | null;
   updated_at: string;
 }
+
+/** Each can hold about 1 MB of diffs, so only the newest chats keep them. */
+const MAX_SESSIONS_WITH_TURN_FILES = 100;
 
 interface SessionRow {
   agent_questionnaire: string | null;
@@ -1717,6 +1721,48 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
 
   const updateSessionTurnChangesStmt = db.prepare(
     "UPDATE sessions SET turn_changes = ? WHERE id = ? AND app_user_id IS NULL"
+  );
+
+  const getSessionTurnFilesStmt = db.prepare<
+    { files: string },
+    SQLQueryBindings[]
+  >("SELECT files FROM session_turn_files WHERE session_id = ?");
+
+  const deleteSessionTurnFilesStmt = db.prepare(
+    "DELETE FROM session_turn_files WHERE session_id = ?"
+  );
+
+  const insertSessionTurnFilesStmt = db.prepare(
+    "INSERT INTO session_turn_files (session_id, files, saved_at) VALUES (?, ?, ?)"
+  );
+
+  const pruneSessionTurnFilesStmt = db.prepare(
+    "DELETE FROM session_turn_files WHERE session_id NOT IN (SELECT session_id FROM session_turn_files ORDER BY saved_at DESC LIMIT ?)"
+  );
+
+  const saveSessionTurn = db.transaction(
+    (
+      sessionId: string,
+      changes: StoredSessionRecord["turnChanges"],
+      files: CodeSessionTurnFile[]
+    ) => {
+      const { changes: updated } = updateSessionTurnChangesStmt.run(
+        changes ? JSON.stringify(changes) : null,
+        sessionId
+      );
+
+      deleteSessionTurnFilesStmt.run(sessionId);
+
+      // The chat can be deleted while its turn ends.
+      if (updated > 0 && files.length > 0) {
+        insertSessionTurnFilesStmt.run(
+          sessionId,
+          JSON.stringify(files),
+          new Date().toISOString()
+        );
+        pruneSessionTurnFilesStmt.run(MAX_SESSIONS_WITH_TURN_FILES);
+      }
+    }
   );
 
   const getSessionQuestionnaireStmt = db.prepare<
@@ -7724,11 +7770,15 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
       updateSessionTodosStmt.run(JSON.stringify(todos), sessionId);
     },
 
-    async updateSessionTurnChanges(sessionId, changes) {
-      updateSessionTurnChangesStmt.run(
-        changes ? JSON.stringify(changes) : null,
-        sessionId
-      );
+    async updateSessionTurnChanges(sessionId, changes, files) {
+      saveSessionTurn(sessionId, changes, files);
+    },
+
+    async getSessionTurnFiles(sessionId) {
+      const row = getSessionTurnFilesStmt.get(sessionId);
+
+      // SAFETY: only saveSessionTurn writes this column.
+      return row ? (JSON.parse(row.files) as CodeSessionTurnFile[]) : null;
     },
 
     async updateSkillProposalStatus(orgId, id, update) {

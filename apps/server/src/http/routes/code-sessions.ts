@@ -8,6 +8,7 @@ import {
   type CodeSessionChangesResponse,
   type CodeSessionDiffResponse,
   type CodeSessionPullRequestsResponse,
+  type CodeSessionTurnFilesResponse,
   type CodeTerminal,
   type CodeTerminalsResponse,
   type CodingAgentUsageResponse,
@@ -374,6 +375,14 @@ export function registerCodeSessionRoutes(
       files,
       removed: files.reduce((sum, file) => sum + (file.removed ?? 0), 0),
       turn: turnChanges,
+    });
+  });
+
+  app.get("/v1/code/sessions/:sessionId/changes/turn", async (c) => {
+    await requireCodeSessionRoot(c);
+
+    return json<CodeSessionTurnFilesResponse>({
+      files: await agent.getCodeTurnFiles(c.req.param("sessionId")),
     });
   });
 

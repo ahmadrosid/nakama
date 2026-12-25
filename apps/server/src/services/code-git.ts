@@ -13,6 +13,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import {
   type CodeSessionTurnChanges,
+  type CodeSessionTurnFile,
   NakamaApiError,
   removeDir,
 } from "@nakama/core";
@@ -112,11 +113,7 @@ interface Snapshot {
   tree: string;
 }
 
-interface FileChange {
-  added: number;
-  path: string;
-  removed: number;
-}
+type FileChange = Omit<CodeSessionTurnFile, "diff">;
 
 function parseNumstat(numstat: string): FileChange[] {
   return numstat
@@ -127,11 +124,33 @@ function parseNumstat(numstat: string): FileChange[] {
 
       return {
         // Binary files show "-".
-        added: Number(added) || 0,
+        added: added === "-" ? null : Number(added),
         path: record.slice(added.length + removed.length + 2),
-        removed: Number(removed) || 0,
+        removed: removed === "-" ? null : Number(removed),
       };
     });
+}
+
+/** One text per file, in the order Git lists them. */
+function splitPatch(patch: string): string[] {
+  const files: string[] = [];
+  let header = "";
+
+  // Lines of a file start with "+", "-" or a space, so only a header matches.
+  for (const section of patch.split(/^(?=diff --git )/m).filter(Boolean)) {
+    const [line = ""] = section.split("\n", 1);
+
+    // A file that became a symlink has two sections.
+    if (line === header) {
+      files.push(`${files.pop()}${section}`);
+    } else {
+      files.push(section);
+    }
+
+    header = line;
+  }
+
+  return files;
 }
 
 /**
@@ -219,11 +238,11 @@ class FolderSnapshots {
     return { nested, tree };
   }
 
-  async count(
+  async compare(
     before: Snapshot,
     after: Snapshot
-  ): Promise<CodeSessionTurnChanges> {
-    const changes: FileChange[] = [];
+  ): Promise<CodeSessionTurnFile[]> {
+    const files: CodeSessionTurnFile[] = [];
     const counted = new Set<string>();
 
     for (const repo of new Set([
@@ -248,22 +267,53 @@ class FolderSnapshots {
       if (base) {
         const child = await this.child(repo);
         const end = after.nested.get(repo) ?? (await child.takeTree());
-        changes.push(...(await child.numstat(base, end)));
+
+        for (const file of await child.diff(base, end)) {
+          files.push({ ...file, path: `${repo}/${file.path}` });
+        }
+
         counted.add(repo);
       }
     }
 
-    for (const change of await this.numstat(before.tree, after.tree)) {
-      if (!counted.has(change.path)) {
-        changes.push(change);
+    for (const file of await this.diff(before.tree, after.tree)) {
+      if (!counted.has(file.path)) {
+        files.push(file);
       }
     }
 
-    return {
-      added: changes.reduce((sum, change) => sum + change.added, 0),
-      files: changes.length,
-      removed: changes.reduce((sum, change) => sum + change.removed, 0),
-    };
+    return files;
+  }
+
+  private async diff(
+    before: string,
+    after: string
+  ): Promise<CodeSessionTurnFile[]> {
+    const changes = await this.numstat(before, after);
+    let diffs: string[] = [];
+
+    try {
+      diffs = splitPatch(
+        await this.runDiff("--no-color", "--submodule=short", before, after)
+      );
+    } catch (error) {
+      // Too large or too slow: the list of files still helps.
+      if (
+        !(
+          error instanceof NakamaApiError &&
+          (error.status === 413 || error.status === 504)
+        )
+      ) {
+        throw error;
+      }
+    }
+
+    const matched = diffs.length === changes.length;
+
+    return changes.map((change, index) => ({
+      ...change,
+      diff: matched ? (diffs[index] ?? null) : null,
+    }));
   }
 
   private isRepo(repo: string): boolean {
@@ -290,20 +340,20 @@ class FolderSnapshots {
   }
 
   private async numstat(...range: string[]): Promise<FileChange[]> {
-    return parseNumstat(
-      await this.run([
-        "diff",
-        "--numstat",
-        "-z",
-        "--no-renames",
-        "--no-ext-diff",
-        "--no-textconv",
-        "--relative",
-        ...range,
-        "--",
-        ".",
-      ])
-    );
+    return parseNumstat(await this.runDiff("--numstat", "-z", ...range));
+  }
+
+  private runDiff(...args: string[]): Promise<string> {
+    return this.run([
+      "diff",
+      "--no-renames",
+      "--no-ext-diff",
+      "--no-textconv",
+      "--relative",
+      ...args,
+      "--",
+      ".",
+    ]);
   }
 
   private run(args: string[], allowExitOne = false): Promise<string> {
@@ -330,6 +380,17 @@ class FolderSnapshots {
   }
 }
 
+/** Nested repositories add up, so the total has its own limit. */
+function capDiffs(files: CodeSessionTurnFile[]): CodeSessionTurnFile[] {
+  let left = GIT_MAX_OUTPUT_BYTES;
+
+  return files.map((file) => {
+    left -= file.diff?.length ?? 0;
+
+    return left < 0 ? { ...file, diff: null } : file;
+  });
+}
+
 /** Measures what changes in a Code chat's folder during a turn. */
 export class CodeTurnChanges {
   /** Folders too slow to measure, and when to try again. */
@@ -338,7 +399,8 @@ export class CodeTurnChanges {
   constructor(
     private readonly save: (
       sessionId: string,
-      changes: CodeSessionTurnChanges | null
+      changes: CodeSessionTurnChanges | null,
+      files: CodeSessionTurnFile[]
     ) => Promise<void>
   ) {}
 
@@ -350,7 +412,7 @@ export class CodeTurnChanges {
     const nothing = async () => undefined;
 
     try {
-      await this.save(sessionId, null);
+      await this.save(sessionId, null, []);
     } catch (error) {
       console.error("[code-git] turn changes not cleared", error);
 
@@ -395,9 +457,16 @@ export class CodeTurnChanges {
     return async () => {
       try {
         snapshots.startClock();
+        const files = await snapshots.compare(before, await snapshots.take());
+
         await this.save(
           sessionId,
-          await snapshots.count(before, await snapshots.take())
+          {
+            added: files.reduce((sum, file) => sum + (file.added ?? 0), 0),
+            files: files.length,
+            removed: files.reduce((sum, file) => sum + (file.removed ?? 0), 0),
+          },
+          capDiffs(files)
         );
       } catch (error) {
         if (error instanceof NakamaApiError && error.status === 504) {

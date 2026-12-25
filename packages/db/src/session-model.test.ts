@@ -108,11 +108,19 @@ describe("SQLite session model persistence", () => {
       ).toBe("full");
 
       const changes = { added: 3, files: 2, removed: 1 };
-      await database.adapter.updateSessionTurnChanges("session_test", changes);
+      await database.adapter.updateSessionTurnChanges("session_test", changes, [
+        { added: 3, diff: "diff", path: "a.txt", removed: 1 },
+      ]);
+      expect(
+        await database.adapter.getSessionTurnFiles("session_test")
+      ).toEqual([{ added: 3, diff: "diff", path: "a.txt", removed: 1 }]);
       expect(
         (await database.adapter.getSession("session_test"))?.turnChanges
       ).toEqual(changes);
-      await database.adapter.updateSessionTurnChanges("session_test", null);
+      await database.adapter.updateSessionTurnChanges("session_test", null, []);
+      expect(
+        await database.adapter.getSessionTurnFiles("session_test")
+      ).toBeNull();
       expect(
         (await database.adapter.getSession("session_test"))?.turnChanges
       ).toBeNull();

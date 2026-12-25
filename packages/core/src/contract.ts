@@ -931,6 +931,20 @@ export interface CodeSessionTurnChanges {
   removed: number;
 }
 
+export interface CodeSessionTurnFile {
+  /** Null for a binary file, as is `removed`. */
+  added: number | null;
+  /** Null when the turn's diffs are too large to keep. */
+  diff: string | null;
+  path: string;
+  removed: number | null;
+}
+
+export interface CodeSessionTurnFilesResponse {
+  /** Null when they are not saved: only the newest chats keep them. */
+  files: CodeSessionTurnFile[] | null;
+}
+
 export interface CodeSessionChangesResponse {
   added: number;
   branch: string;
