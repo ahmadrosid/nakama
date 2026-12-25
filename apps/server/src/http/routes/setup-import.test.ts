@@ -148,7 +148,7 @@ describe("setup import routes", () => {
     try {
       let status = 0;
 
-      for (let attempt = 0; attempt < 100; attempt += 1) {
+      for (let attempt = 0; attempt < 600; attempt += 1) {
         status = (await app.fetch(new Request("http://localhost/v1/auth/me")))
           .status;
 

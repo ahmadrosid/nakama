@@ -691,8 +691,11 @@ export function openPrivateDatabase(databasePath: string): Database {
     // WAL lets readers run beside the writer. FULL syncs the log on every commit,
     // so an acknowledged write still survives power loss; EXTRA only added a
     // directory sync for the DELETE journal, which WAL never unlinks.
+    // Tests throw the file away, and on a CI disk the syncs of parallel workers
+    // stall each other past the test timeout, so they skip the sync.
+    const synchronous = process.env.NODE_ENV === "test" ? "OFF" : "FULL";
     db.exec(
-      "PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA busy_timeout = 5000;"
+      `PRAGMA journal_mode = WAL; PRAGMA synchronous = ${synchronous}; PRAGMA busy_timeout = 5000;`
     );
   }
 

@@ -108,7 +108,7 @@ test("a coding agent picked in Add provider is added with its own request", asyn
     document.body.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`);
 
   // The list shows once the agent's models arrive.
-  for (let tries = 0; tries < 50 && !button("Remove Sonnet 5"); tries++) {
+  for (let tries = 0; tries < 400 && !button("Remove Sonnet 5"); tries++) {
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 10));
     });

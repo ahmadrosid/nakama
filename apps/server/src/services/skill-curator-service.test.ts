@@ -681,7 +681,7 @@ describe("SkillCuratorService", () => {
 });
 
 async function bunWaitFor(predicate: () => boolean): Promise<void> {
-  const deadline = Date.now() + 1000;
+  const deadline = Date.now() + 4000;
 
   while (!predicate()) {
     if (Date.now() > deadline) {

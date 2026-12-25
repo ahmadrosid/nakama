@@ -23,13 +23,6 @@ const globals = {
   window: dom,
 };
 
-const originals = new Map(
-  Object.keys(globals).map((key) => [
-    key,
-    Object.getOwnPropertyDescriptor(globalThis, key),
-  ])
-);
-
 for (const [key, value] of Object.entries(globals)) {
   Object.defineProperty(globalThis, key, {
     configurable: true,
@@ -38,14 +31,9 @@ for (const [key, value] of Object.entries(globals)) {
   });
 }
 
+// Keep the globals: React can still have work queued when a file's last test
+// ends, and it reads `window`. Taking them away failed the run with "window is
+// not defined", but only when the shuffled order put such a test last.
 afterAll(() => {
   dom.happyDOM.abort();
-
-  for (const [key, descriptor] of originals) {
-    if (descriptor) {
-      Object.defineProperty(globalThis, key, descriptor);
-    } else {
-      Reflect.deleteProperty(globalThis, key);
-    }
-  }
 });

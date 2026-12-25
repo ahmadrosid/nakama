@@ -375,7 +375,9 @@ describe("tool playground routes", () => {
       expect(await loadToolApiKey(orgId, "published_parent_tool")).toBe(
         "team-key"
       );
-    }
+    },
+    // The Python case starts Python twice.
+    20_000
   );
   test("setup approval validates org and target, keeps keys private, and is idempotent", async () => {
     let visibleOrg = "";

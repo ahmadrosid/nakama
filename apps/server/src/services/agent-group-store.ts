@@ -118,6 +118,12 @@ export function withGroupDb<T>(orgId: string, run: (db: Database) => T): T {
 
     try {
       chmodSync(path, 0o600);
+
+      // As in openPrivateDatabase: a sync per commit stalls on a CI disk.
+      if (process.env.NODE_ENV === "test") {
+        db.exec("PRAGMA synchronous = OFF");
+      }
+
       db.exec(SCHEMA);
       migrateGroupDatabase(db);
     } catch (error) {

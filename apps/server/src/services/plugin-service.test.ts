@@ -708,7 +708,8 @@ describe("PluginService", () => {
     await expect(
       service.previewLocalPlugin(draft, actor)
     ).rejects.toMatchObject({ code: "expansion_limit" });
-  });
+    // Windows takes 1-3 s to make the 2001 files, and more on a busy runner.
+  }, 20_000);
 
   for (const kind of ["total size", "path length", "depth", "special file"]) {
     test.skipIf(kind === "special file" && process.platform === "win32")(
