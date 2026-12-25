@@ -41,7 +41,7 @@ import {
   VideoAiIcon,
 } from "hugeicons-react";
 import type { MouseEvent, ReactNode } from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   Message,
@@ -777,11 +777,109 @@ function isQuietTool(message: ChatListItem): boolean {
   );
 }
 
-const QUIET_OUTPUT_LINES = 3;
+const OUTPUT_PREVIEW_LINES = 3;
+
+/**
+ * The command is one line until the reader opens it. It stays outside the
+ * button, so the reader can select it.
+ */
+function QuietToolCommand({ command }: { command: string }) {
+  const [open, setOpen] = useState(false);
+  const [cut, setCut] = useState(false);
+  const ref = useRef<HTMLPreElement>(null);
+  const canOpen = open || cut || command.includes("\n");
+
+  useLayoutEffect(() => {
+    const node = ref.current;
+
+    // An open command wraps, so its width does not tell if one line fits.
+    if (!node || open) {
+      return;
+    }
+
+    const measure = () => setCut(node.scrollWidth > node.clientWidth);
+    const observer = new ResizeObserver(measure);
+
+    measure();
+    observer.observe(node);
+
+    return () => observer.disconnect();
+  }, [command, open]);
+
+  return (
+    <div className="flex min-w-0 items-start gap-1.5 text-foreground">
+      <pre
+        className={cn(
+          "min-w-0",
+          open
+            ? "max-h-32 overflow-auto whitespace-pre-wrap break-words"
+            : "truncate"
+        )}
+        ref={ref}
+      >
+        {command}
+      </pre>
+      {canOpen ? (
+        <button
+          aria-expanded={open}
+          aria-label="Toggle command"
+          className="flex h-[18px] shrink-0 items-center text-muted-foreground transition-colors hover:text-foreground"
+          onClick={() => setOpen((current) => !current)}
+          type="button"
+        >
+          <ArrowDown01Icon
+            aria-hidden
+            className={cn(
+              "size-3.5 transition-transform duration-200",
+              !open && "-rotate-90"
+            )}
+          />
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+function QuietToolResult({
+  failed,
+  output,
+}: {
+  failed: boolean;
+  output: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const lines = output.split("\n");
+
+  // A failed step shows all of its output: the cause is often on the last line.
+  const hiddenLines = failed || open ? 0 : lines.length - OUTPUT_PREVIEW_LINES;
+
+  // One hidden line needs the same space as the link that shows it.
+  const cut = hiddenLines > 1;
+
+  return (
+    <div className="flex min-w-0 flex-col">
+      <pre
+        className={cn(
+          "max-h-32 overflow-auto whitespace-pre-wrap break-words",
+          failed ? "text-red-600 dark:text-red-400" : "text-muted-foreground"
+        )}
+      >
+        {cut ? lines.slice(0, OUTPUT_PREVIEW_LINES).join("\n") : output}
+      </pre>
+      {cut ? (
+        <button
+          className="w-fit font-sans text-muted-foreground underline decoration-border underline-offset-2 transition-colors hover:text-foreground"
+          onClick={() => setOpen(true)}
+          type="button"
+        >
+          {`+${hiddenLines} lines`}
+        </button>
+      ) : null}
+    </div>
+  );
+}
 
 function QuietToolOutput({ message }: { message: ChatListItem }) {
-  const [showAll, setShowAll] = useState(false);
-
   const output =
     message.toolStatus === "done"
       ? formatToolResult(message.tool, toolItemImages(message).rest)
@@ -797,34 +895,14 @@ function QuietToolOutput({ message }: { message: ChatListItem }) {
     return null;
   }
 
-  const lines = output?.split("\n") ?? [];
-  const hidden = showAll ? 0 : Math.max(0, lines.length - QUIET_OUTPUT_LINES);
-
   return (
-    <div className="ml-[6.5px] flex min-w-0 flex-col gap-1 border-border border-l pl-3 font-mono text-xs leading-normal">
-      {command ? (
-        <pre className="truncate text-foreground" title={command}>
-          {command}
-        </pre>
-      ) : null}
+    <div className="mt-0.5 ml-[6.5px] flex min-w-0 flex-col gap-1 border-border border-l pl-3 font-mono text-xs leading-[18px]">
+      {command ? <QuietToolCommand command={command} /> : null}
       {output ? (
-        <pre
-          className={cn(
-            "max-h-32 overflow-auto whitespace-pre-wrap break-words text-muted-foreground",
-            toolItemFailed(message, output) && "text-red-600 dark:text-red-400"
-          )}
-        >
-          {hidden ? lines.slice(0, QUIET_OUTPUT_LINES).join("\n") : output}
-        </pre>
-      ) : null}
-      {hidden ? (
-        <button
-          className="self-start font-sans text-muted-foreground underline decoration-border underline-offset-2 hover:text-foreground"
-          onClick={() => setShowAll(true)}
-          type="button"
-        >
-          {`+${hidden} ${hidden === 1 ? "line" : "lines"}`}
-        </button>
+        <QuietToolResult
+          failed={toolItemFailed(message, output)}
+          output={output}
+        />
       ) : null}
     </div>
   );
@@ -957,6 +1035,7 @@ function ToolOnlyWorkGroup({
           thinkingStyles.collapsible,
           !expanded && thinkingStyles.collapsibleCollapsed
         )}
+        inert={!expanded}
       >
         <div className={thinkingStyles.inner}>
           <div

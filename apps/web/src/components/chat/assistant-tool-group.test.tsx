@@ -1,5 +1,4 @@
-import { afterEach, expect, mock, spyOn, test } from "bun:test";
-import { CHATGPT_SIGN_IN_EXPIRED_CODE } from "@nakama/core/api-error";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -364,16 +363,34 @@ test("shell steps read without their cd prefix, and the running step names its c
   }
 });
 
-test.each<{ command: string; shown: string[] }>([
+test.each<{
+  command: string;
+  more?: string[];
+  result?: { exitCode: number; stdout: string };
+  shown: string[];
+}>([
   {
     command: "git status\ngit push -u origin HEAD",
     shown: ["git status\ngit push -u origin HEAD", "ok"],
   },
   // A narrow window can cut any command in the header.
   { command: "ls -la", shown: ["ls -la", "ok"] },
+  // A long output shows 3 lines, then all of it on request.
+  {
+    command: "seq 6",
+    more: ["seq 6", "1\n2\n3\n4\n5\n6"],
+    result: { exitCode: 0, stdout: "1\n2\n3\n4\n5\n6" },
+    shown: ["seq 6", "1\n2\n3"],
+  },
+  // A failed step keeps its last lines in view.
+  {
+    command: "seq 6",
+    result: { exitCode: 1, stdout: "1\n2\n3\n4\n5\n6" },
+    shown: ["seq 6", "1\n2\n3\n4\n5\n6\n\n[exit code 1]"],
+  },
 ])(
   "a finished lone shell step shows $shown when expanded",
-  async ({ command, shown }) => {
+  async ({ command, more, result = { exitCode: 0, stdout: "ok" }, shown }) => {
     const container = document.createElement("div");
     const root = createRoot(container);
 
@@ -393,7 +410,7 @@ test.each<{ command: string; shown: string[] }>([
                       role: "tool",
                       tool: "bash",
                       toolInput: { command },
-                      toolResult: { exitCode: 0, stdout: "ok" },
+                      toolResult: result,
                       toolStatus: "done",
                     },
                   ],
@@ -404,54 +421,106 @@ test.each<{ command: string; shown: string[] }>([
         )
       );
 
-      expect(
-        [...container.querySelectorAll("pre")].map((pre) => pre.textContent)
-      ).toEqual(shown);
+      const pres = () =>
+        [...container.querySelectorAll("pre")].map((pre) => pre.textContent);
+
+      expect(pres()).toEqual(shown);
+
+      if (more) {
+        clickButton(container, "+3 lines");
+        expect(pres()).toEqual(more);
+      }
+
+      // The command is one line until the reader opens it.
+      const commandButton = container.querySelector<HTMLElement>(
+        '[aria-label="Toggle command"]'
+      );
+
+      // Without a layout, only a second line keeps a command from fitting.
+      expect(commandButton?.getAttribute("aria-expanded")).toBe(
+        command.includes("\n") ? "false" : undefined
+      );
+
+      if (commandButton) {
+        act(() => commandButton.click());
+        expect(commandButton.getAttribute("aria-expanded")).toBe("true");
+      }
+
+      // Text inside a button cannot be selected.
+      expect(container.querySelector("button pre, pre button")).toBeNull();
+
+      // Tab must not reach the controls of a closed step.
+      const header = container.querySelector<HTMLElement>(
+        '[aria-label="Toggle activity"]'
+      );
+
+      const detail = container.querySelector("pre");
+
+      expect(detail?.closest("[inert]")).not.toBeNull();
+      act(() => header?.click());
+      expect(detail?.closest("[inert]")).toBeNull();
     } finally {
       act(() => root.unmount());
     }
   }
 );
 
-test("a lone shell step shows three output lines until its rest is opened", async () => {
+test("a one-line command gets a toggle only when the row cuts it", async () => {
   const container = document.createElement("div");
   const root = createRoot(container);
+  const prePrototype = Object.getPrototypeOf(document.createElement("pre"));
+  let scrollWidth = 0;
 
-  try {
-    await act(async () =>
+  // Shadows the inherited getter, so a delete restores it.
+  Object.defineProperty(prePrototype, "scrollWidth", {
+    configurable: true,
+    get: () => scrollWidth,
+  });
+
+  spies.push({
+    mockRestore: () => {
+      Reflect.deleteProperty(prePrototype, "scrollWidth");
+    },
+  });
+
+  const toggle = () =>
+    container.querySelector<HTMLElement>('[aria-label="Toggle command"]');
+
+  const render = (command: string) =>
+    act(async () =>
       root.render(
-        <QueryClientProvider client={new QueryClient()}>
-          <MemoryRouter>
-            <AssistantTurnSegmentView
-              segment={{
-                active: false,
-                kind: "work",
-                tools: [
-                  {
-                    content: "",
-                    id: "b1",
-                    role: "tool",
-                    tool: "bash",
-                    toolInput: { command: "git log" },
-                    toolResult: { exitCode: 0, stdout: "a\nb\nc\nd\ne" },
-                    toolStatus: "done",
-                  },
-                ],
-              }}
-            />
-          </MemoryRouter>
-        </QueryClientProvider>
+        <AssistantTurnSegmentView
+          segment={{
+            active: false,
+            kind: "work",
+            tools: [
+              {
+                content: "",
+                id: "b1",
+                role: "tool",
+                tool: "bash",
+                toolInput: { command },
+                toolResult: { exitCode: 0, stdout: "ok" },
+                toolStatus: "done",
+              },
+            ],
+          }}
+        />
       )
     );
 
-    const outputs = () =>
-      [...container.querySelectorAll("pre")].map((pre) => pre.textContent);
+  try {
+    await render("ls -la");
+    expect(toggle()).toBeNull();
 
-    expect(outputs()).toEqual(["git log", "a\nb\nc"]);
+    scrollWidth = 500;
+    await render("ls -la apps/web/src/components/chat");
+    expect(toggle()?.getAttribute("aria-expanded")).toBe("false");
 
-    clickButton(container, "+2");
-
-    expect(outputs()).toEqual(["git log", "a\nb\nc\nd\ne"]);
+    // An open command wraps, so it must keep the control that closes it.
+    scrollWidth = 0;
+    act(() => toggle()?.click());
+    expect(toggle()?.getAttribute("aria-expanded")).toBe("true");
   } finally {
     act(() => root.unmount());
   }
@@ -495,192 +564,5 @@ test("a failed reply shows its error without opening Details", async () => {
     expect(container.querySelector("dl")).not.toBeNull();
   } finally {
     act(() => root.unmount());
-  }
-});
-
-async function renderExpiredSignIn(
-  isPlatformAdmin: boolean,
-  onRetryMessage: () => void,
-  retryDisabled = false
-) {
-  const container = document.createElement("div");
-  const root = createRoot(container);
-
-  // SAFETY: the failed-reply card reads only `user` from auth.
-  const auth = { user: { isPlatformAdmin } } as AuthContextValue;
-
-  await act(async () =>
-    root.render(
-      <QueryClientProvider
-        client={
-          new QueryClient({ defaultOptions: { queries: { retry: false } } })
-        }
-      >
-        <AuthContext.Provider value={auth}>
-          <MemoryRouter>
-            <AssistantTurnSegmentView
-              onRetryMessage={onRetryMessage}
-              retryDisabled={retryDisabled}
-              segment={{
-                kind: "text",
-                message: {
-                  content: "ChatGPT sign-in expired.",
-                  failed: true,
-                  failedCode: CHATGPT_SIGN_IN_EXPIRED_CODE,
-                  id: "failed",
-                  role: "assistant",
-                },
-              }}
-            />
-          </MemoryRouter>
-        </AuthContext.Provider>
-      </QueryClientProvider>
-    )
-  );
-
-  return { container, root };
-}
-
-function findButton(scope: ParentNode, label: string) {
-  return [...scope.querySelectorAll("button")].find(
-    (button) => button.textContent?.trim() === label
-  );
-}
-
-async function waitFor(done: () => boolean) {
-  for (let i = 0; i < 400 && !done(); i++) {
-    await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
-  }
-}
-
-const oauth = {
-  accessToken: "access",
-  accountId: "account",
-  expiresAt: "2030-01-01T00:00:00.000Z",
-  refreshToken: "refresh",
-};
-
-function chatgptProviders(ids: string[]) {
-  // SAFETY: the reconnect button reads only `id`, `type` and `hasApiKey`.
-  return {
-    defaultProviderId: ids[0] ?? null,
-    providers: ids.map((id) => ({ hasApiKey: true, id, type: "chatgpt" })),
-  } as Awaited<ReturnType<typeof client.listProviders>>;
-}
-
-/** Signs in through the dialog; resolves when the provider update is sent. */
-async function reconnectFromChat(retryDisabled: boolean) {
-  // SAFETY: the mutation does not read the update response.
-  const updated = {} as Awaited<ReturnType<typeof client.updateProvider>>;
-  const updateSpy = spyOn(client, "updateProvider").mockResolvedValue(updated);
-
-  spies.push(
-    spyOn(client, "listProviders").mockResolvedValue(
-      chatgptProviders(["prov_1"])
-    ),
-    spyOn(client, "startChatgptOAuthDevice").mockResolvedValue({
-      intervalSeconds: 1,
-      sessionId: "device_1",
-      userCode: "ABCD-1234",
-      verificationUri: "https://auth.openai.com/codex/device",
-    }),
-    spyOn(client, "completeChatgptOAuthDevice").mockResolvedValue({
-      chatgptOAuth: oauth,
-      models: [],
-    }),
-    updateSpy,
-    spyOn(window, "open").mockReturnValue(null)
-  );
-
-  const onRetry = mock(() => undefined);
-
-  const { container, root } = await renderExpiredSignIn(
-    true,
-    onRetry,
-    retryDisabled
-  );
-
-  const enabledReconnect = () => {
-    const button = findButton(container, "Reconnect ChatGPT");
-
-    return button && !button.disabled ? button : undefined;
-  };
-
-  await waitFor(() => Boolean(enabledReconnect()));
-  await act(async () => enabledReconnect()?.click());
-  await act(async () => findButton(document.body, "Reconnect")?.click());
-  // The dialog closes in the same step that starts the retry, if any.
-  await waitFor(() => !findButton(document.body, "Cancel"));
-
-  return { onRetry, root, updateSpy };
-}
-
-test.each([
-  ["then retries the turn", false, 1],
-  ["and does not retry while retry is disabled", true, 0],
-])(
-  "a platform admin reconnects ChatGPT from an expired sign-in, %s",
-  async (_name, retryDisabled, retries) => {
-    const { onRetry, root, updateSpy } = await reconnectFromChat(retryDisabled);
-
-    try {
-      expect(updateSpy).toHaveBeenCalledWith("prov_1", { chatgptOAuth: oauth });
-      expect(onRetry).toHaveBeenCalledTimes(retries);
-    } finally {
-      await act(async () => root.unmount());
-    }
-  }
-);
-
-test.each([
-  [
-    "two ChatGPT providers",
-    () => Promise.resolve(chatgptProviders(["a", "b"])),
-  ],
-  ["a provider list that fails", () => Promise.reject(new Error("offline"))],
-])(
-  "with %s, reconnect sends the admin to provider settings",
-  async (_name, list) => {
-    const startSpy = spyOn(client, "startChatgptOAuthDevice");
-
-    spies.push(
-      spyOn(client, "listProviders").mockImplementation(list),
-      startSpy
-    );
-
-    const { container, root } = await renderExpiredSignIn(
-      true,
-      () => undefined
-    );
-
-    const settingsLink = () =>
-      container.querySelector<HTMLAnchorElement>(
-        'a[href="/settings/providers"]'
-      );
-
-    try {
-      await waitFor(() => Boolean(settingsLink()));
-
-      expect(settingsLink()?.textContent).toContain("Reconnect ChatGPT");
-      expect(startSpy).not.toHaveBeenCalled();
-    } finally {
-      await act(async () => root.unmount());
-    }
-  }
-);
-
-test("a member gets no reconnect button on an expired sign-in", async () => {
-  const listSpy = spyOn(client, "listProviders");
-
-  spies.push(listSpy);
-
-  const { container, root } = await renderExpiredSignIn(false, () => undefined);
-
-  try {
-    expect(findButton(container, "Retry")).toBeDefined();
-    expect(findButton(container, "Reconnect ChatGPT")).toBeUndefined();
-    expect(listSpy).not.toHaveBeenCalled();
-  } finally {
-    await act(async () => root.unmount());
   }
 });

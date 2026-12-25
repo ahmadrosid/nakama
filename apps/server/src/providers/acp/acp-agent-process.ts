@@ -11,6 +11,8 @@ export interface AcpAgentLaunch {
   env?: NodeJS.ProcessEnv;
   /** Run through the system shell, for Windows `.cmd` / `.bat` shims. */
   shell?: boolean;
+  /** The client opens URLs that the agent asks for, such as an MCP sign-in page. */
+  urlElicitation?: boolean;
 }
 
 export interface AcpAgentProcess {
@@ -97,6 +99,7 @@ export async function startAcpAgentProcess(
     await Promise.race([
       connection.request(acp.methods.agent.initialize, {
         clientCapabilities: {
+          ...(launch.urlElicitation && { elicitation: { url: {} } }),
           fs: { readTextFile: false, writeTextFile: false },
           terminal: false,
         },

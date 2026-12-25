@@ -5,6 +5,9 @@
  * Prompt text picks the behavior:
  *   - "approve <server> <tool>" asks to run an MCP tool as Codex does, and
  *     "approve command" to run a shell command; the reply is the answer
+ *   - "claude-approve <tool>" asks to run a tool as Claude does
+ *   - "sign-in <id> <url>" asks the client to open a page, as claude-agent-acp
+ *     does after `/mcp reconnect`; the reply is the client's action
  *   - "tool"  sends a tool_call and a completed tool_call_update first
  *   - "mcp-tools" asks the Nakama MCP endpoint for its tools and reports them
  *   - "mcp"   reports how many MCP servers the session was created with, its _meta,
@@ -77,6 +80,7 @@ const ENV_PROBE = [
 ];
 
 class FakeAgent {
+  private clientOpensUrls = false;
   private cwd = "";
   private mcpServerCount = 0;
   private sessionMeta = "";
@@ -86,7 +90,11 @@ class FakeAgent {
 
   constructor(private readonly connection: acp.AgentContext) {}
 
-  async initialize(): Promise<acp.InitializeResponse> {
+  async initialize(
+    params: acp.InitializeRequest
+  ): Promise<acp.InitializeResponse> {
+    this.clientOpensUrls = Boolean(params.clientCapabilities?.elicitation?.url);
+
     return {
       agentCapabilities: {},
       authMethods: [],
@@ -203,6 +211,21 @@ class FakeAgent {
       return { stopReason: "end_turn" };
     }
 
+    if (approve === "claude-approve" || approve === "sign-in") {
+      await this.send(params.sessionId, {
+        content: {
+          text:
+            approve === "sign-in"
+              ? await this.askToSignIn(params.sessionId, server, tool ?? "")
+              : await this.askLikeClaude(params.sessionId, server),
+          type: "text",
+        },
+        sessionUpdate: "agent_message_chunk",
+      });
+
+      return { stopReason: "end_turn" };
+    }
+
     if (text.includes("tool")) {
       await this.send(params.sessionId, {
         rawInput: { query: "notes" },
@@ -239,6 +262,45 @@ class FakeAgent {
     });
 
     return { stopReason: "end_turn" };
+  }
+
+  private async askToSignIn(
+    sessionId: string,
+    elicitationId: string,
+    url: string
+  ): Promise<string> {
+    if (!this.clientOpensUrls) {
+      return "unsupported";
+    }
+
+    const { action } = await this.connection.request(
+      acp.methods.client.elicitation.create,
+      { elicitationId, message: "Sign in", mode: "url", sessionId, url }
+    );
+
+    return action;
+  }
+
+  private async askLikeClaude(
+    sessionId: string,
+    toolName: string
+  ): Promise<string> {
+    const { outcome } = await this.connection.request(
+      acp.methods.client.session.requestPermission,
+      {
+        options: [
+          { kind: "allow_once", name: "Allow", optionId: "allow_once" },
+          { kind: "reject_once", name: "Reject", optionId: "reject" },
+        ],
+        sessionId,
+        toolCall: {
+          _meta: { claudeCode: { toolName } },
+          toolCallId: `toolu-${crypto.randomUUID()}`,
+        },
+      }
+    );
+
+    return outcome.outcome === "selected" ? outcome.optionId : outcome.outcome;
   }
 
   /** Codex's requests, as recorded from codex-acp 2.5.0. */
@@ -299,7 +361,9 @@ const stream = acp.ndJsonStream(Writable.toWeb(process.stdout), stdin);
 // Nothing handles session/cancel: the fake agent answers each prompt before returning.
 const app = acp
   .agent()
-  .onRequest(acp.methods.agent.initialize, () => fake.initialize())
+  .onRequest(acp.methods.agent.initialize, ({ params }) =>
+    fake.initialize(params)
+  )
   .onRequest(acp.methods.agent.session.new, ({ params }) =>
     fake.newSession(params)
   )
