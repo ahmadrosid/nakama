@@ -60,10 +60,14 @@ export function setUpCodeMode() {
     });
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     for (const cleanup of cleanups.splice(0).reverse()) {
       cleanup();
     }
+
+    // React can still have a task queued, and it reads `window`. Let it run
+    // before the test setup removes the window after the last test.
+    await Bun.sleep(10);
   });
 }
 
