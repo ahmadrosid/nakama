@@ -1,14 +1,22 @@
 import type { CodePermissionMode } from "@nakama/core/contract";
+import { MAX_ATTACHMENTS_PER_MESSAGE } from "@nakama/core/message-content";
 import { isThinkingEffort } from "@nakama/core/thinking-effort";
-import { useEffect, useState } from "react";
+import { type Dispatch, type SetStateAction, useEffect, useState } from "react";
 import { useModelOptions } from "@/components/CodeModeModelPicker";
+import type { FileUIPart } from "@/lib/ai-ui-types";
 import { client } from "@/lib/client";
+import { createClientId } from "@/lib/client-id";
 import {
   codingAgentChoice,
   effortFor,
   isCycleShortcut,
   nextOf,
 } from "@/lib/code-mode";
+import { prepareChatUploadFiles } from "@/lib/compress-image";
+import { readFileAsDataUrl } from "@/lib/read-file-as-data-url";
+
+/** A pasted image, with the id its thumbnail uses for remove. */
+export type PastedImage = FileUIPart & { id: string };
 
 /** The model and effort the session starts with, and the shortcuts that cycle them. */
 export function useModelChoice(shortcuts = true) {
@@ -114,4 +122,70 @@ export function createSession(
       : thinkingEffort,
     ...settings
   );
+}
+
+/** Image files from a clipboard event. Text pastes return an empty list. */
+export function pastedImageFiles(event: {
+  clipboardData: { items: DataTransferItemList };
+}): File[] {
+  const images: File[] = [];
+
+  for (const item of event.clipboardData.items) {
+    const file = item.kind === "file" ? item.getAsFile() : null;
+
+    if (file?.type.startsWith("image/")) {
+      images.push(file);
+    }
+  }
+
+  return images;
+}
+
+/** Reads pasted images into data URLs, under the per-message limit. */
+export async function addPastedImages({
+  files,
+  images,
+  onChange,
+  onError,
+}: {
+  files: PastedImage[];
+  images: File[];
+  onChange: Dispatch<SetStateAction<PastedImage[]>>;
+  onError: (message: string | null) => void;
+}): Promise<void> {
+  const room = MAX_ATTACHMENTS_PER_MESSAGE - files.length;
+
+  if (room <= 0) {
+    onError(`At most ${MAX_ATTACHMENTS_PER_MESSAGE} images per task.`);
+
+    return;
+  }
+
+  const kept = images.slice(0, room);
+
+  onError(
+    kept.length < images.length
+      ? `At most ${MAX_ATTACHMENTS_PER_MESSAGE} images per task.`
+      : null
+  );
+
+  try {
+    const prepared = await prepareChatUploadFiles(kept);
+
+    const parts: PastedImage[] = await Promise.all(
+      prepared.map(async (file) => ({
+        filename: file.name,
+        id: createClientId(),
+        mediaType: file.type,
+        type: "file" as const,
+        url: await readFileAsDataUrl(file),
+      }))
+    );
+
+    onChange((current) => [...current, ...parts]);
+  } catch (error) {
+    onError(
+      error instanceof Error ? error.message : "Could not read the image."
+    );
+  }
 }

@@ -17,14 +17,12 @@ import {
   RunsOnPicker,
 } from "@/components/CodeModeComposerMenus";
 import { ModelPicker } from "@/components/CodeModeModelPicker";
+import { PastedImages } from "@/components/CodeModeNewSessionImages";
 import {
   addPastedImages,
-  type PastedImage,
-  PastedImages,
-  pastedImageFiles,
-} from "@/components/CodeModeNewSessionImages";
-import {
   createSession,
+  type PastedImage,
+  pastedImageFiles,
   useModelChoice,
 } from "@/components/CodeModeNewSessionModel";
 import { useCodeProjects } from "@/components/CodeModeSidebar";
