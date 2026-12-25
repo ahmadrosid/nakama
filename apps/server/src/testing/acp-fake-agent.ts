@@ -7,7 +7,8 @@
  *     "approve command" to run a shell command; the reply is the answer
  *   - "tool"  sends a tool_call and a completed tool_call_update first
  *   - "mcp-tools" asks the Nakama MCP endpoint for its tools and reports them
- *   - "mcp"   reports how many MCP servers the session was created with, and its _meta
+ *   - "mcp"   reports how many MCP servers the session was created with, its _meta,
+ *     and the servers in its OpenCode config
  *   - "thought" sends a thought chunk before the reply
  *   - "env"   lists which secret-shaped env vars the agent process can see
  *   - "cwd"   reports the folder the session was created in
@@ -189,6 +190,8 @@ class FakeAgent {
 
     const modelTag = this.currentModel() === "fake-smart" ? "[smart] " : "";
 
+    const opencodeConfig = process.env.OPENCODE_CONFIG_CONTENT;
+
     const reply = text.includes("cwd")
       ? `${modelTag}cwd: ${this.cwd}`
       : text.includes("env")
@@ -196,7 +199,7 @@ class FakeAgent {
         : text.includes("mcp-tools")
           ? await this.listMcpTools()
           : text.includes("mcp")
-            ? `mcp servers: ${this.mcpServerCount} meta: ${this.sessionMeta}`
+            ? `mcp servers: ${this.mcpServerCount} meta: ${this.sessionMeta}${opencodeConfig ? ` config: ${opencodeConfig}` : ""}`
             : `${modelTag}fake: ${text}`;
 
     await this.send(params.sessionId, {
