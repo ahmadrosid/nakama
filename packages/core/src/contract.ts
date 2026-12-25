@@ -1934,6 +1934,8 @@ export interface AcceptOrgInviteResponse {
   /** True when the org requires approval: no session is created until an admin approves. */
   pending: boolean;
   role: OrgRole;
+  /** True when the user has MFA: the invite adds the membership, and login creates the session. */
+  signInRequired?: boolean;
 }
 
 export interface ChangePasswordRequest {

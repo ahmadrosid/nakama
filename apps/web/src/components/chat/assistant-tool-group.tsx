@@ -683,7 +683,6 @@ function OtherWorkGroup({
   profileId?: string | null;
 }) {
   const isThinkingStreaming = active && Boolean(thinking?.thinkingStreaming);
-  const runningTool = tools.findLast((tool) => tool.toolStatus === "running");
 
   if (!thinking) {
     return (
@@ -698,7 +697,7 @@ function OtherWorkGroup({
 
   return (
     <ThinkingReasoning
-      activityLabel={runningTool ? runningToolLabel(runningTool) : undefined}
+      activityLabel={currentStepLabel(tools, isThinkingStreaming)}
       className="w-full max-w-full"
       isThinkingStreaming={isThinkingStreaming}
       isWorkActive={active}
@@ -799,6 +798,21 @@ const PRESENT_VERBS = new Map([
   ["Wrote", "Writing"],
 ]);
 
+/**
+ * The one line a working group shows. Between two steps it keeps the last one,
+ * so the line does not flicker.
+ */
+function currentStepLabel(
+  tools: ChatListItem[],
+  isThinking = false
+): string | undefined {
+  const step =
+    tools.findLast((tool) => tool.toolStatus === "running") ??
+    (isThinking ? undefined : tools.at(-1));
+
+  return step && runningToolLabel(step);
+}
+
 /** The running step as its action, e.g. "Writing App.swift". */
 function runningToolLabel(message: ChatListItem): string {
   const label = formatToolActionLabel(
@@ -812,10 +826,10 @@ function runningToolLabel(message: ChatListItem): string {
 
   return present
     ? `${present}${label.slice(split)}`
-    : toolActivityLabel(message.tool);
+    : (toolActivityLabel(toolGroupKey(message.tool) ?? message.tool) ?? label);
 }
 
-function toolActivityLabel(tool: string | undefined): string {
+function toolActivityLabel(tool: string | undefined): string | undefined {
   switch (tool) {
     case "web_search":
       return "Searching the web…";
@@ -830,7 +844,6 @@ function toolActivityLabel(tool: string | undefined): string {
     case "bash":
       return "Running command…";
     default:
-      return "Using tool…";
   }
 }
 
@@ -845,21 +858,12 @@ function ToolOnlyWorkGroup({
   modelLabel?: string | null;
   profileId?: string | null;
 }) {
-  const [open, setOpen] = useState(isWorkActive);
-  const [wasWorkActive, setWasWorkActive] = useState(isWorkActive);
+  const [expanded, setExpanded] = useState(false);
   const elapsedSeconds = useWorkDuration(isWorkActive, tools);
-
-  if (wasWorkActive !== isWorkActive) {
-    setWasWorkActive(isWorkActive);
-    setOpen(isWorkActive);
-  }
-
   const done = !isWorkActive;
-  const expanded = open;
   const toolLabel = `${tools.length} ${tools.length === 1 ? "step" : "steps"}`;
   const [only] = tools;
   const quietOnly = done && tools.length === 1 && only && isQuietTool(only);
-  const runningTool = tools.findLast((tool) => tool.toolStatus === "running");
   const single = singleToolLabel(tools);
 
   return (
@@ -872,7 +876,7 @@ function ToolOnlyWorkGroup({
           thinkingStyles.headerClickable,
           expanded && thinkingStyles.headerExpanded
         )}
-        onClick={() => setOpen((current) => !current)}
+        onClick={() => setExpanded((current) => !current)}
         type="button"
       >
         {done ? (
@@ -893,7 +897,7 @@ function ToolOnlyWorkGroup({
         ) : (
           <>
             <span className={cn(thinkingStyles.label, thinkingStyles.shimmer)}>
-              {runningTool ? runningToolLabel(runningTool) : "Working…"}
+              {currentStepLabel(tools) ?? "Working…"}
             </span>
             <span className={thinkingStyles.duration}>
               {`· ${toolLabel}`}

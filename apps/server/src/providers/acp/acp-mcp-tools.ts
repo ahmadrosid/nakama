@@ -46,7 +46,7 @@ function tokenFor(sessionKey: string): string {
 const NAKAMA_MCP_SERVER = "nakama";
 
 /** The MCP server entry a new ACP session is created with. */
-export function acpMcpServerFor(sessionKey: string): acp.McpServer {
+export function acpMcpServerFor(sessionKey: string): acp.McpServerStdio {
   const baseUrl =
     readRuntimeServerUrl() ?? `http://127.0.0.1:${DEFAULT_SERVER_PORT}`;
 
@@ -61,6 +61,45 @@ export function acpMcpServerFor(sessionKey: string): acp.McpServer {
     ],
     name: NAKAMA_MCP_SERVER,
   };
+}
+
+const opencodeConfigSchema = z.looseObject({
+  mcp: z
+    .looseObject({ servers: z.record(z.string(), z.unknown()).optional() })
+    .optional(),
+});
+
+/**
+ * The same server for OpenCode, as config in its environment. OpenCode 2 runs
+ * the tools of an ACP server from code in its `execute` tool, and a permission
+ * request for `execute` does not say which tool the code calls. Only its config
+ * can turn that off (`codemode`), so its requests name the tool.
+ */
+export function opencodeMcpEnv(sessionKey: string) {
+  const server = acpMcpServerFor(sessionKey);
+  const inherited = process.env.OPENCODE_CONFIG_CONTENT;
+
+  const config = opencodeConfigSchema.parse(
+    inherited ? Bun.JSONC.parse(inherited) : {}
+  );
+
+  const entry = {
+    [NAKAMA_MCP_SERVER]: {
+      codemode: false,
+      command: [server.command, ...server.args],
+      environment: Object.fromEntries(
+        server.env.map(({ name, value }) => [name, value])
+      ),
+      type: "local",
+    },
+  };
+
+  // OpenCode 2 also reads the older form, without `servers`.
+  const mcp = config.mcp?.servers
+    ? { ...config.mcp, servers: { ...config.mcp.servers, ...entry } }
+    : { ...config.mcp, ...entry };
+
+  return { OPENCODE_CONFIG_CONTENT: JSON.stringify({ ...config, mcp }) };
 }
 
 // Claude names the tool in the permission request's `_meta`, for example
@@ -83,6 +122,10 @@ const codexMcpCallSchema = z.object({
 const codexApprovalSchema = z.object({
   _meta: z.object({ is_mcp_tool_approval: z.literal(true) }),
 });
+
+// OpenCode names the tool `nakama_<tool>` in `name`. Its title does not count:
+// a shell step shows its command there.
+const opencodePermissionSchema = z.object({ name: z.string() });
 
 /** The Nakama tools of Codex's open MCP steps, by tool call ID. */
 export type CodexMcpCalls = Map<string, string>;
@@ -134,11 +177,17 @@ export function isNakamaToolPermission(
     );
   }
 
-  const requested = codexApprovalSchema.safeParse(request).success
-    ? codexCalls.get(request.toolCall.toolCallId)
-    : undefined;
+  if (codexApprovalSchema.safeParse(request).success) {
+    const requested = codexCalls.get(request.toolCall.toolCallId);
 
-  return access.tools.some((tool) => requested === tool.name);
+    return access.tools.some((tool) => requested === tool.name);
+  }
+
+  const opencode = opencodePermissionSchema.safeParse(request.toolCall);
+
+  return access.tools.some(
+    (tool) => opencode.data?.name === `${NAKAMA_MCP_SERVER}_${tool.name}`
+  );
 }
 
 // The ACP agent brings its own file, shell and search tools. Web tools stay:

@@ -13,8 +13,6 @@ apps/cli/src/persistent-prompt.test.ts: TS2322
 apps/cli/src/persistent-prompt.test.ts: TS2322
 apps/cli/src/setup.test.ts: TS2322
 apps/cli/src/setup.test.ts: TS2345
-apps/cli/src/setup.ts: TS2339
-apps/cli/src/setup.ts: TS2554
 apps/cli/src/terminal-layout.ts: TS18048
 apps/cli/src/terminal-layout.ts: TS2322
 apps/cli/src/terminal-layout.ts: TS2445

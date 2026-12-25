@@ -365,7 +365,12 @@ export function registerAutomationRoutes(
   app.get("/v1/automations", async (c) => {
     const orgId = requireActiveOrgIdFromContext(c);
     const auth = getRequestAuth(c);
-    const result = await automationService.listForOrg(orgId, auth.user.id);
+
+    const result = await automationService.listForOrg(orgId, {
+      isPlatformAdmin: auth.isPlatformAdmin,
+      orgRole: auth.orgRole,
+      userId: auth.user.id,
+    });
 
     return json<ListAutomationsResponse>(result);
   });
@@ -391,6 +396,7 @@ export function registerAutomationRoutes(
 
   app.get("/v1/automations/:automationId", async (c) => {
     const orgId = requireActiveOrgIdFromContext(c);
+    const auth = getRequestAuth(c);
 
     const automation = await automationService.get(
       decodeURIComponent(c.req.param("automationId")),
@@ -400,6 +406,12 @@ export function registerAutomationRoutes(
     if (!automation) {
       return errorResponse("Automation not found", 404);
     }
+
+    await automationService.assertCanAutomateMailbox(automation.profileId, {
+      isPlatformAdmin: auth.isPlatformAdmin,
+      orgRole: auth.orgRole,
+      userId: auth.user.id,
+    });
 
     return json<AutomationResponse>({
       automation: await automationService.hideDepartedRunAs(automation, orgId),
@@ -456,12 +468,17 @@ export function registerAutomationRoutes(
   });
 
   app.delete("/v1/automations/:automationId", async (c) => {
-    requireOrgMemberFromContext(c);
+    const auth = requireOrgMemberFromContext(c);
     const orgId = requireActiveOrgIdFromContext(c);
 
     const deleted = await automationService.delete(
       decodeURIComponent(c.req.param("automationId")),
-      orgId
+      orgId,
+      {
+        isPlatformAdmin: auth.isPlatformAdmin,
+        orgRole: auth.orgRole,
+        userId: auth.user.id,
+      }
     );
 
     if (!deleted) {
@@ -485,6 +502,7 @@ export function registerAutomationRoutes(
     await automationService.assertCanAutomateMailbox(automation.profileId, {
       isPlatformAdmin: auth.isPlatformAdmin,
       orgRole: auth.orgRole,
+      userId: auth.user.id,
     });
 
     const result = await agent.runAutomation(automationId);
@@ -527,6 +545,7 @@ export function registerAutomationRoutes(
     await automationService.assertCanAutomateMailbox(automation.profileId, {
       isPlatformAdmin: auth.isPlatformAdmin,
       orgRole: auth.orgRole,
+      userId: auth.user.id,
     });
 
     try {
@@ -561,6 +580,7 @@ export function registerAutomationRoutes(
     await automationService.assertCanAutomateMailbox(automation.profileId, {
       isPlatformAdmin: auth.isPlatformAdmin,
       orgRole: auth.orgRole,
+      userId: auth.user.id,
     });
 
     const run = await automationService.getRun(automationId, orgId, runId);
