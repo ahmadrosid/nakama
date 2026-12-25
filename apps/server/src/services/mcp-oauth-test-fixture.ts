@@ -9,12 +9,12 @@ const ACCESS_TOKEN = "fake-access-token";
  * A remote MCP server that answers 401 until it sees a Bearer token, fronted by
  * the OAuth endpoints the MCP authorization spec discovers: protected resource
  * metadata, authorization server metadata, dynamic registration, token.
- * With `clientMetadataDocuments` it reads clients from their metadata URL and
- * registers none; a test puts the client it should know in `clients`.
+ * With `clientMetadataDocuments` it also reads clients from their metadata URL,
+ * and with "only" it registers none; a test puts such a client in `clients`.
  */
 export function startOAuthProtectedMcpServer({
-  clientMetadataDocuments = false,
-} = {}) {
+  clientMetadataDocuments,
+}: { clientMetadataDocuments?: "also" | "only" } = {}) {
   // Stateless mode refuses a reused transport, so every MCP request gets its own.
   async function handleMcpRequest(request: Request): Promise<Response> {
     const mcp = new McpServer({ name: "fake-remote", version: "1.0.0" });
@@ -57,9 +57,12 @@ export function startOAuthProtectedMcpServer({
           code_challenge_methods_supported: ["S256"],
           grant_types_supported: ["authorization_code", "refresh_token"],
           issuer: url.origin,
-          ...(clientMetadataDocuments
-            ? { client_id_metadata_document_supported: true }
-            : { registration_endpoint: `${url.origin}/register` }),
+          ...(clientMetadataDocuments && {
+            client_id_metadata_document_supported: true,
+          }),
+          ...(clientMetadataDocuments !== "only" && {
+            registration_endpoint: `${url.origin}/register`,
+          }),
           response_types_supported: ["code"],
           token_endpoint: `${url.origin}/token`,
         });

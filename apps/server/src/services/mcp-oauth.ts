@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import {
   discoverOAuthProtectedResourceMetadata,
   type OAuthClientProvider,
+  type OAuthDiscoveryState,
 } from "@modelcontextprotocol/sdk/client/auth.js";
 import type {
   OAuthClientInformationFull,
@@ -96,15 +97,18 @@ function clientMetadataUrlFor(callbackBaseUrl: string): string | undefined {
 export function mcpOAuthClientMetadataDocument(
   callbackBaseUrl: string
 ): (OAuthClientMetadata & { client_id: string }) | undefined {
-  const clientId = clientMetadataUrlFor(callbackBaseUrl);
+  // A client_id is always https, but a proxy that ends TLS without sending
+  // X-Forwarded-Proto makes the request that reads it look like http.
+  const publicBaseUrl = callbackBaseUrl.replace(/^http:/i, "https:");
+  const clientId = clientMetadataUrlFor(publicBaseUrl);
 
-  if (!clientId || clientId === LOCAL_CLIENT_METADATA_URL) {
+  if (!clientId) {
     return;
   }
 
   return {
     ...clientMetadataFor(
-      joinBaseUrl(callbackBaseUrl, MCP_OAUTH_SHARED_CALLBACK_PATH)
+      joinBaseUrl(publicBaseUrl, MCP_OAUTH_SHARED_CALLBACK_PATH)
     ),
     client_id: clientId,
     token_endpoint_auth_method: "none",
@@ -175,6 +179,8 @@ export class McpServerOAuthProvider implements OAuthClientProvider {
 
   private grant: McpOAuthGrant;
 
+  private canRegister = false;
+
   constructor(
     private readonly serverId: string,
     private readonly callbackBaseUrl: string,
@@ -184,15 +190,29 @@ export class McpServerOAuthProvider implements OAuthClientProvider {
     this.grant = { ...grant };
   }
 
+  /** The SDK reports what it discovered before it picks a client. */
+  saveDiscoveryState(state: OAuthDiscoveryState): void {
+    this.canRegister = Boolean(
+      state.authorizationServerMetadata?.registration_endpoint
+    );
+  }
+
+  /**
+   * The SDK prefers this over registration, but registration also works for an
+   * install the provider cannot reach and for any local port.
+   */
   get clientMetadataUrl(): string | undefined {
-    return clientMetadataUrlFor(this.callbackBaseUrl);
+    return this.canRegister
+      ? undefined
+      : clientMetadataUrlFor(this.callbackBaseUrl);
   }
 
   /** Follows the stored client: only a metadata document uses the shared one. */
   get redirectUrl(): string {
     const clientId = this.grant.clientInformation?.client_id;
 
-    return clientId !== undefined && clientId === this.clientMetadataUrl
+    return clientId !== undefined &&
+      clientId === clientMetadataUrlFor(this.callbackBaseUrl)
       ? this.sharedRedirectUrl
       : joinBaseUrl(
           this.callbackBaseUrl,

@@ -18,7 +18,9 @@ const publishedDocument = z
     ).json()
   );
 
-const remote = startOAuthProtectedMcpServer({ clientMetadataDocuments: true });
+const remote = startOAuthProtectedMcpServer({
+  clientMetadataDocuments: "only",
+});
 
 afterAll(async () => {
   await remote.stop();
@@ -120,6 +122,67 @@ describe("MCP sign-in with a client metadata document", () => {
       }
 
       await manager.disconnectAll();
+    }
+  });
+
+  test("a provider that also registers clients still registers this one", async () => {
+    const both = startOAuthProtectedMcpServer({
+      clientMetadataDocuments: "also",
+    });
+
+    const { manager, service } = setup();
+
+    try {
+      const created = await service.createServer(
+        { config: { url: both.url }, name: "both", transport: "http" },
+        { callbackBaseUrl: "https://nakama.internal" }
+      );
+
+      const url = z.string().parse(created.authorizationUrl);
+      const params = new URL(url).searchParams;
+      const clientId = z.string().parse(params.get("client_id"));
+      expect(both.clients.get(clientId)).toEqual([
+        z.string().parse(params.get("redirect_uri")),
+      ]);
+
+      const completed = await service.completeOAuth(created.server.id, {
+        callbackBaseUrl: "https://nakama.internal",
+        code: both.issueCode(url),
+        state: z.string().parse(params.get("state")),
+      });
+
+      expect(completed.server.status).toBe("connected");
+    } finally {
+      await manager.disconnectAll();
+      await both.stop();
+    }
+  });
+
+  test("a proxy that omits X-Forwarded-Proto still gets the https document", async () => {
+    const { app } = setup();
+    const previous = process.env.NAKAMA_TRUST_PROXY;
+    process.env.NAKAMA_TRUST_PROXY = "true";
+
+    try {
+      const response = await app.fetch(
+        new Request("http://127.0.0.1:4310/v1/mcp/oauth/client", {
+          headers: { "x-forwarded-host": "nakama.example.com" },
+        })
+      );
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        client_id: "https://nakama.example.com/v1/mcp/oauth/client",
+        redirect_uris: [
+          "https://nakama.example.com/v1/mcp/oauth/client/callback",
+        ],
+      });
+    } finally {
+      if (previous === undefined) {
+        delete process.env.NAKAMA_TRUST_PROXY;
+      } else {
+        process.env.NAKAMA_TRUST_PROXY = previous;
+      }
     }
   });
 
