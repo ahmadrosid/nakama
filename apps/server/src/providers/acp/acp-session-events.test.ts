@@ -197,6 +197,119 @@ describe("ACP tool steps", () => {
     ]);
   });
 
+  test("an OpenCode screenshot step shows the tool's result without the picture", () => {
+    const { ends, handlers, starts } = recorder();
+    const mapper = createAcpUpdateMapper(handlers);
+
+    const first = {
+      kind: "other" as const,
+      name: "nakama_code_simulator",
+      rawInput: {},
+      sessionUpdate: "tool_call" as const,
+      status: "pending" as const,
+      title: "nakama_code_simulator",
+      toolCallId: "c1",
+    };
+
+    mapper.handle(notify(first));
+    mapper.handle(
+      notify({
+        rawInput: { action: "screenshot" },
+        sessionUpdate: "tool_call_update",
+        status: "in_progress",
+        title: "nakama_code_simulator",
+        toolCallId: "c1",
+      })
+    );
+    mapper.handle(
+      notify({
+        content: [
+          {
+            content: { text: '{"content":"a screen"}', type: "text" },
+            type: "content",
+          },
+          {
+            content: {
+              data: "anBlZw==",
+              mimeType: "image/jpeg",
+              type: "image",
+            },
+            type: "content",
+          },
+        ],
+        rawOutput: { metadata: { truncated: false } },
+        sessionUpdate: "tool_call_update",
+        status: "completed",
+        toolCallId: "c1",
+      })
+    );
+
+    expect(starts).toEqual([
+      {
+        input: { action: "screenshot" },
+        tool: "code_simulator",
+        toolCallId: "c1",
+      },
+    ]);
+    expect(ends).toEqual([
+      {
+        result: { content: "a screen" },
+        tool: "code_simulator",
+        toolCallId: "c1",
+      },
+    ]);
+  });
+
+  test("an OpenCode shell step starts with its command, not with its folder", () => {
+    const { ends, handlers, starts } = recorder();
+    const mapper = createAcpUpdateMapper(handlers);
+
+    const first = {
+      kind: "execute" as const,
+      name: "shell",
+      rawInput: { cwd: "/w" },
+      sessionUpdate: "tool_call" as const,
+      status: "pending" as const,
+      title: "shell",
+      toolCallId: "c1",
+    };
+
+    mapper.handle(notify(first));
+    expect(starts).toEqual([]);
+
+    mapper.handle(
+      notify({
+        rawInput: { command: "ls", cwd: "/w" },
+        sessionUpdate: "tool_call_update",
+        status: "in_progress",
+        title: "ls",
+        toolCallId: "c1",
+      })
+    );
+    mapper.handle(
+      notify({
+        content: [
+          { content: { text: "no such file", type: "text" }, type: "content" },
+        ],
+        rawOutput: { metadata: { exit: 2, status: "completed" } },
+        sessionUpdate: "tool_call_update",
+        status: "completed",
+        toolCallId: "c1",
+      })
+    );
+
+    expect(starts).toEqual([
+      { input: { command: "ls", cwd: "/w" }, tool: "bash", toolCallId: "c1" },
+    ]);
+    expect(ends).toEqual([
+      {
+        result: { exitCode: 2, stdout: "no such file" },
+        tool: "bash",
+        toolCallId: "c1",
+      },
+    ]);
+  });
+
   test("a failed Codex MCP call keeps its error", () => {
     const { ends, handlers } = recorder();
     const mapper = createAcpUpdateMapper(handlers);

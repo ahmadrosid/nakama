@@ -32,6 +32,8 @@ export interface AcpProviderOptions {
   agent: AcpAgentConfig;
   /** Absolute path. The agent works here; Nakama never runs its own tools in it. */
   cwd: string;
+  /** Extra variables for the agent process. */
+  env?: Record<string, string>;
   /** Settings applied once when the agent session starts, such as the model and effort. */
   initialSettings?: Record<string, string>;
   mcpServers?: acp.McpServer[];
@@ -526,10 +528,13 @@ async function getOrStartProcess(
     mapper: null,
   };
 
+  const launch = resolveAcpAgentLaunch(options.agent);
+
   const process = await startAcpAgentProcess(
     {
-      ...resolveAcpAgentLaunch(options.agent),
+      ...launch,
       cwd: options.cwd,
+      env: { ...launch.env, ...options.env },
     },
     acp
       .client()

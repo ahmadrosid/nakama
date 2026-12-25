@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { GenerateChatInput, ToolDefinition } from "@nakama/core";
+import { BUILTIN_TOOL_IDS } from "@nakama/core/tools/protected";
 import { createInMemoryDatabaseAdapter } from "@nakama/db";
 import { setupTestConfigDir } from "../test-config-dir";
 import { AgentService } from "./agent-service";
@@ -345,7 +346,7 @@ describe("AgentService automation tool limit", () => {
       return offered.at(-1) ?? [];
     };
 
-    return { composioUsers, run };
+    return { composioUsers, db, offered, run };
   }
 
   const names = (tools: string[]) => tools.map((tool) => tool.split(" ")[0]);
@@ -397,5 +398,126 @@ describe("AgentService automation tool limit", () => {
 
     expect(names(tools)).not.toContain("composio__search_actions");
     expect(composioUsers).toEqual([]);
+  });
+
+  test("refuses a run as a member on an admin-only agent", async () => {
+    for (const kind of ["super", "mailbox"]) {
+      const { db, offered, run } = await setup();
+      const now = new Date().toISOString();
+
+      if (kind === "super") {
+        await db.upsertProfile({ ...createDefaultProfile(), isSuper: true });
+      } else {
+        await db.upsertTool({
+          createdAt: now,
+          description: "email",
+          handlerConfig: {},
+          handlerType: "builtin",
+          id: BUILTIN_TOOL_IDS.email,
+          name: "email",
+          updatedAt: now,
+        });
+        await db.assignToolToProfile("profile_default", BUILTIN_TOOL_IDS.email);
+      }
+
+      const people = [
+        ["user_saver", "member", {}],
+        ["user_admin", "admin", {}],
+        ["user_root", "member", { isPlatformAdmin: true }],
+        ["user_off", "admin", {}],
+        ["user_ghost", "admin", null],
+        ["user_gone", null, {}],
+      ] as const;
+
+      for (const [userId, role, user] of people) {
+        if (role) {
+          await db.upsertOrgMember({
+            createdAt: now,
+            orgId: ORG_ID,
+            role,
+            userId,
+          });
+        }
+
+        if (user) {
+          await db.createUser({
+            ...user,
+            createdAt: now,
+            email: `${userId}@example.com`,
+            id: userId,
+            passwordHash: "test",
+            updatedAt: now,
+          });
+        }
+      }
+
+      expect(await db.disableUserUnlessLastAdmin("user_off", now)).toBe(true);
+
+      for (const runAsUserId of [
+        "user_saver",
+        "user_off",
+        "user_ghost",
+        "user_gone",
+      ]) {
+        await expect(run({ runAsUserId })).rejects.toMatchObject({
+          status: 403,
+        });
+      }
+
+      expect(offered).toEqual([]);
+
+      for (const runAsUserId of ["user_admin", "user_root", null]) {
+        expect((await run({ runAsUserId })).length).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  test("runs a private agent for its owner in the org and a platform admin only", async () => {
+    const { db, offered, run } = await setup();
+    const now = new Date().toISOString();
+
+    await db.upsertProfile({
+      ...createDefaultProfile(),
+      ownerUserId: "user_owner",
+      sharedWithTeam: false,
+    });
+
+    for (const [userId, role, isPlatformAdmin] of [
+      ["user_owner", "member", false],
+      ["user_other", "member", false],
+      ["user_admin", "admin", false],
+      ["user_root", "member", true],
+    ] as const) {
+      await db.upsertOrgMember({
+        createdAt: now,
+        orgId: ORG_ID,
+        role,
+        userId,
+      });
+      await db.createUser({
+        createdAt: now,
+        email: `${userId}@example.com`,
+        id: userId,
+        isPlatformAdmin,
+        passwordHash: "test",
+        updatedAt: now,
+      });
+    }
+
+    for (const runAsUserId of ["user_other", "user_admin"]) {
+      await expect(run({ runAsUserId })).rejects.toMatchObject({ status: 403 });
+    }
+
+    expect(offered).toEqual([]);
+
+    for (const runAsUserId of ["user_owner", "user_root"]) {
+      expect((await run({ runAsUserId })).length).toBeGreaterThan(0);
+    }
+
+    // The owner keeps the profile after they leave, but not the right to run it.
+    expect(await db.deleteOrgMember(ORG_ID, "user_owner")).toBe(true);
+    await expect(run({ runAsUserId: "user_owner" })).rejects.toMatchObject({
+      status: 403,
+    });
   });
 });
