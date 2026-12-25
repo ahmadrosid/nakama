@@ -1,8 +1,8 @@
 # Nakama — one container: API, web dashboard, automation + task workers
 # Build & run: ./scripts/docker-build-run.sh
 
-# Keep image references literal so Dependabot can update all three pins.
-# Use patch-version tags so new Bun patches produce version updates.
+# Keep image references literal so Dependabot can update every pin.
+# Use patch-version tags so new patches produce version updates.
 # Verify each proposed multi-arch digest with: docker buildx imagetools inspect <image>
 
 # --- Build architecture-independent web and JavaScript bundles once ---
@@ -57,7 +57,7 @@ RUN bun install --frozen-lockfile --production --ignore-scripts \
 
 # Keep FFmpeg's video libraries out of the runtime image. These pinned static
 # binaries cover both published architectures without Debian's GUI dependencies.
-FROM --platform=$BUILDPLATFORM alpine:3.22 AS ffmpeg-binaries
+FROM --platform=$BUILDPLATFORM alpine:3.22.8@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f AS ffmpeg-binaries
 ARG TARGETARCH
 RUN set -eu; \
   case "$TARGETARCH" in \
