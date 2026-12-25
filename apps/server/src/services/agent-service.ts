@@ -9604,6 +9604,14 @@ function acpOptionsForProfile(
 }
 
 /**
+ * Code mode shows a coding agent's chat as "Full access". Codex starts in its
+ * own sandbox instead, which refuses Git writes and the network.
+ */
+const CODE_CHAT_AGENT_SETTINGS: Partial<
+  Record<CodingAgentId, Record<string, string>>
+> = { codex: { mode: "agent-full-access" } };
+
+/**
  * A Code chat runs in its project folder, on its own coding agent or on a
  * Nakama model: never on the profile's ACP agent.
  */
@@ -9630,7 +9638,11 @@ function codeChatProfile(
   return {
     codingAgent: agent,
     cwd,
-    profile: { ...profile, acpAgent: preset.agent, acpSettings: settings },
+    profile: {
+      ...profile,
+      acpAgent: preset.agent,
+      acpSettings: { ...CODE_CHAT_AGENT_SETTINGS[agent], ...settings },
+    },
     tools: resolveCodingAgentTools(agent, {
       child: sessionKind(record) === "child",
     }),
