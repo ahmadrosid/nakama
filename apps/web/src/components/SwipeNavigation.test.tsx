@@ -143,6 +143,10 @@ const FINGERS_DOWN: { deltas: number[]; every?: number; name: string }[] = [
   },
   { deltas: [60, 50, 45, 42, 38], name: "a short fade" },
   {
+    deltas: [20, 20, 20, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10],
+    name: "an even slowdown",
+  },
+  {
     deltas: [...STEADY, 40, ...STEADY],
     name: "one merged event in steady movement",
   },
@@ -174,22 +178,24 @@ test("one event that comes 1 ms late does not release the swipe", async () => {
   expect(app.route()).toBe("/one");
 });
 
-for (const { name, scaled } of [
-  { name: "even distances", scaled: false },
-  { name: "even speed", scaled: true },
+for (const { deltaX, name, wheelDeltaX } of [
+  { deltaX: -4, name: "slow", wheelDeltaX: 120 },
+  { deltaX: -40, name: "even", wheelDeltaX: 120 },
+  { deltaX: -140, name: "fast", wheelDeltaX: 240 },
 ]) {
-  test(`inertia with uneven gaps and ${name} releases the swipe`, async () => {
+  test(`${name} steps of a sideways mouse wheel do nothing`, async () => {
     const app = await renderPage();
 
-    await app.drag(-160);
-
-    for (let index = 0; index < 14; index += 1) {
-      const after = index % 2 === 0 ? 12 : 20;
-      const delta = 20 * 0.95 ** index;
-
-      await app.wheel(scaled ? (-delta * after) / 16 : -delta, { after });
+    for (let index = 0; index < 40; index += 1) {
+      await app.wheel(deltaX, { wheelDeltaX });
     }
 
+    await app.lift();
+    expect(app.shown()).toBe(0);
+    expect(app.route()).toBe("/two");
+
+    await app.drag(-140);
+    await app.lift();
     expect(app.route()).toBe("/one");
   });
 }

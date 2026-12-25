@@ -190,8 +190,10 @@ export async function renderPage({
       buttons?: number;
       ctrlKey?: boolean;
       deltaY?: number;
+      momentum?: boolean;
       shiftKey?: boolean;
       target?: Element;
+      wheelDeltaX?: number;
     } = {}
   ) => {
     clock += after;
@@ -206,8 +208,10 @@ export async function renderPage({
     for (const [name, value] of Object.entries({
       buttons: 0,
       ctrlKey: false,
+      momentum: false,
       shiftKey: false,
       timeStamp: clock,
+      wheelDeltaX: Math.round(deltaX * -3),
       ...held,
     })) {
       Object.defineProperty(event, name, { value });
@@ -240,7 +244,7 @@ export async function renderPage({
 
   const inertia = async (direction: number, count = 40) => {
     for (let index = 0; index < count; index += 1) {
-      await wheel(direction * 20 * 0.95 ** index);
+      await wheel(direction * 20 * 0.95 ** index, { momentum: true });
     }
   };
 

@@ -9,6 +9,12 @@ declare global {
     readonly canGoForward: boolean;
   }
 
+  interface WheelEvent {
+    /** True once the fingers are up and macOS keeps the scroll moving. */
+    readonly momentum?: boolean;
+    readonly wheelDeltaX: number;
+  }
+
   interface Window {
     readonly navigation: Navigation;
   }
@@ -20,21 +26,24 @@ const SWIPE_DISTANCE = 120;
 
 const VERTICAL_SLOP = 20;
 
-const INERTIA_WINDOW_MS = 130;
-
-const INERTIA_MIN_MS = 90;
-
 interface Gesture {
   direction: number;
-  samples: { distance: number; speed: number; time: number }[];
   settled: boolean;
+  smooth: boolean;
   step: -1 | 1 | null;
   x: number;
   y: number;
 }
 
 function newGesture(): Gesture {
-  return { direction: 0, samples: [], settled: false, step: null, x: 0, y: 0 };
+  return {
+    direction: 0,
+    settled: false,
+    smooth: false,
+    step: null,
+    x: 0,
+    y: 0,
+  };
 }
 
 function canScrollSideways(event: WheelEvent) {
@@ -68,36 +77,12 @@ function isBlocked(event: WheelEvent, { x, y }: Gesture) {
   );
 }
 
-function fadesSmoothly(values: number[]) {
-  const first = values[0] ?? 0;
-  const middle = values[Math.floor(values.length / 2)] ?? 0;
-  const last = values.at(-1) ?? 0;
-
-  return (
-    middle <= ((first + last) / 2) * 1.02 &&
-    last >= first * 0.5 &&
-    last < first * 0.85 &&
-    values.every((value, index) => {
-      const previous = values[index - 1] ?? value;
-
-      return value <= previous * 1.02 && value >= previous * 0.7;
-    })
-  );
-}
-
-function isInertia(samples: Gesture["samples"]) {
-  const first = samples[0];
-  const last = samples.at(-1);
-
-  return (
-    samples.length >= 5 &&
-    first !== undefined &&
-    last !== undefined &&
-    last.time - first.time >= INERTIA_MIN_MS &&
-    last.speed >= 0.5 &&
-    (fadesSmoothly(samples.map(({ distance }) => distance)) ||
-      fadesSmoothly(samples.map(({ speed }) => speed)))
-  );
+/**
+ * A mouse wheel moves in steps of 120, which macOS speeds up in `deltaX` only.
+ * On a trackpad `wheelDeltaX` is always `deltaX` times -3, rounded.
+ */
+function isMouseWheel(event: WheelEvent) {
+  return Math.abs(event.wheelDeltaX + event.deltaX * 3) > 1.5;
 }
 
 function SwipeArrow({ progress, step }: { progress: number; step: -1 | 1 }) {
@@ -193,6 +178,28 @@ export function SwipeNavigation() {
       }
     };
 
+    const settle = () => {
+      gesture.settled = true;
+      show();
+    };
+
+    // The compositor can scroll before `onWheel` reads `scrollLeft`, so a
+    // scroller near its edge shows that it took the gesture only here.
+    const scrolled = new WeakMap<Element, number>();
+
+    const onScroll = ({ target }: Event) => {
+      if (!(target instanceof Element)) {
+        return;
+      }
+
+      const moved = target.scrollLeft !== (scrolled.get(target) ?? 0);
+      scrolled.set(target, target.scrollLeft);
+
+      if (moved && gesture.x !== 0) {
+        settle();
+      }
+    };
+
     const stopScrollEnd = onScrollEnd(() => {
       release();
       requestAnimationFrame(() => {
@@ -214,31 +221,22 @@ export function SwipeNavigation() {
         ignored ||
         event.shiftKey ||
         event.buttons !== 0 ||
+        isMouseWheel(event) ||
         (Math.abs(gesture.y) > VERTICAL_SLOP &&
           Math.abs(gesture.y) > Math.abs(gesture.x)) ||
         (gesture.direction === 0 && isBlocked(event, gesture))
       ) {
-        gesture.settled = true;
-        show();
+        settle();
 
         return;
       }
 
-      const previous = gesture.samples.at(-1);
-      gesture.samples = gesture.samples.filter(
-        ({ time }) => event.timeStamp - time <= INERTIA_WINDOW_MS
-      );
-      const distance = Math.sign(gesture.x) * event.deltaX;
-      const elapsed = event.timeStamp - (previous?.time ?? 0);
-
-      gesture.samples.push({
-        distance,
-        speed: distance / Math.max(elapsed, 1),
-        time: event.timeStamp,
-      });
+      // A wheel step without speed-up looks like a trackpad moving 40 px.
+      gesture.smooth ||= event.wheelDeltaX % 120 !== 0;
 
       if (gesture.direction === 0) {
         if (
+          gesture.smooth &&
           Math.abs(gesture.x) >= START_DISTANCE &&
           Math.abs(gesture.x) > Math.abs(gesture.y) * 2
         ) {
@@ -249,7 +247,7 @@ export function SwipeNavigation() {
         return;
       }
 
-      if (gesture.step && progress() === 1 && isInertia(gesture.samples)) {
+      if (gesture.step && progress() === 1 && event.momentum) {
         release();
       } else {
         show();
@@ -257,10 +255,15 @@ export function SwipeNavigation() {
     };
 
     content.addEventListener("wheel", onWheel, { passive: true });
+    content.addEventListener("scroll", onScroll, {
+      capture: true,
+      passive: true,
+    });
 
     return () => {
       stopScrollEnd();
       content.removeEventListener("wheel", onWheel);
+      content.removeEventListener("scroll", onScroll, { capture: true });
     };
   }, []);
 

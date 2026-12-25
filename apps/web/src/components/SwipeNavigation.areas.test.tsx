@@ -209,6 +209,29 @@ test("a gesture that began as a scroll does not navigate at the edge", async () 
   expect(app.route()).toBe("/one");
 });
 
+test("a flick that scrolls a table to its edge before the wheel event does not navigate", async () => {
+  const app = await renderScroller(TABLE, 20);
+
+  const scroll = () =>
+    act(async () => {
+      app.scroller.dispatchEvent(new window.Event("scroll"));
+    });
+
+  await scroll();
+  app.scroller.scrollLeft = 0;
+  await app.wheel(-40, { target: app.target });
+  await scroll();
+  await app.drag(-200, { target: app.target });
+  await app.lift();
+  expect(app.shown()).toBe(0);
+  expect(app.route()).toBe("/two");
+
+  await app.drag(-140, { target: app.target });
+  await scroll();
+  await app.lift();
+  expect(app.route()).toBe("/one");
+});
+
 for (const { name, page, without } of [
   { name: "the macOS app", page: "/one", without: undefined },
   { name: "a browser", page: "/two", without: "nakamaDesktop" },
