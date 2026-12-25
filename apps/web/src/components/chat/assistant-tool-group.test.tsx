@@ -369,8 +369,8 @@ test.each<{ command: string; shown: string[] }>([
     command: "git status\ngit push -u origin HEAD",
     shown: ["git status\ngit push -u origin HEAD", "ok"],
   },
-  // The header already names all of this one.
-  { command: "ls -la", shown: ["ok"] },
+  // A narrow window can cut any command in the header.
+  { command: "ls -la", shown: ["ls -la", "ok"] },
 ])(
   "a finished lone shell step shows $shown when expanded",
   async ({ command, shown }) => {

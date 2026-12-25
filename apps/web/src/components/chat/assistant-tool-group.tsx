@@ -773,16 +773,10 @@ function QuietToolOutput({ message }: { message: ChatListItem }) {
       ? formatToolResult(message.tool, toolItemImages(message).rest)
       : null;
 
+  // The header can cut a command short, or leave a part of it out.
   const command =
     message.tool === "bash"
       ? formatToolCommand(message.tool, message.toolInput)
-      : null;
-
-  // The header can cut a command short, or leave a part of it out.
-  const cutCommand =
-    command &&
-    !formatToolActionLabel(message.tool, message.toolInput).endsWith(command)
-      ? command
       : null;
 
   const className =
@@ -790,10 +784,8 @@ function QuietToolOutput({ message }: { message: ChatListItem }) {
 
   return (
     <>
-      {cutCommand ? (
-        <pre className={cn(className, "mb-2 text-foreground")}>
-          {cutCommand}
-        </pre>
+      {command ? (
+        <pre className={cn(className, "mb-2 text-foreground")}>{command}</pre>
       ) : null}
       {output ? (
         <pre
