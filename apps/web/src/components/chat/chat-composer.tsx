@@ -42,7 +42,6 @@ import {
   ArrowShrink02Icon,
   ArrowUp02Icon,
   Cancel01Icon,
-  CheckListIcon,
   CommandIcon,
   CommandLineIcon,
   DashboardSpeed01Icon,
@@ -83,6 +82,7 @@ import {
   usePromptInputAttachments,
   usePromptInputController,
 } from "@/components/ai-elements/prompt-input";
+import { PermissionPicker } from "@/components/CodeModeComposerMenus";
 import {
   ChatMessageQueuePanel,
   type QueuedComposerMessage,
@@ -203,15 +203,12 @@ interface ChatComposerFullProps extends ChatComposerBaseProps {
   onBtw?: (question: string) => void;
   onConnectProvider?: () => void;
   onModelChange: (selection: string) => void;
-  /** Shows the Plan toggle. Code chats only. */
-  onPlanModeChange?: (on: boolean) => void;
   onThinkingEffortChange?: (effort: string) => void;
   /**
-   * Puts Plan and the model picker in a bar under the box, as Code mode's new
-   * session does. The box keeps the + and send buttons.
+   * Puts the permission mode and the model picker in a bar under the box, as
+   * Code mode's new session does. The box keeps the + and send buttons.
    */
   optionsBelow?: boolean;
-  planMode?: boolean;
   primarySupportsVision?: boolean;
   profileId?: string | null;
   profileModelId?: string | null;
@@ -1917,34 +1914,6 @@ function ChatModelPicker({
   );
 }
 
-function ChatPlanModeToggle({
-  disabled,
-  on,
-  onChange,
-}: {
-  disabled: boolean;
-  on: boolean;
-  onChange: (on: boolean) => void;
-}) {
-  return (
-    <button
-      aria-pressed={on}
-      className={cn(
-        "flex h-7 shrink-0 items-center gap-1.5 rounded-lg px-2 font-medium text-xs transition-colors focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50",
-        on
-          ? "bg-sidebar-accent text-sidebar-accent-foreground"
-          : "text-muted-foreground hover:bg-muted hover:text-foreground"
-      )}
-      disabled={disabled}
-      onClick={() => onChange(!on)}
-      type="button"
-    >
-      <CheckListIcon aria-hidden className="size-3.5 shrink-0" />
-      Plan
-    </button>
-  );
-}
-
 function ChatComposerFullFooter({
   props,
   chatStatus,
@@ -2037,7 +2006,7 @@ function ChatComposerOptionsBar({
   );
 }
 
-/** The model picker and Plan: in the box, or with `optionsBelow` in the bar under it. */
+/** The model picker: in the box, or with `optionsBelow` in the bar under it, after the permission mode. */
 function ChatComposerOptions({
   busy,
   disabled,
@@ -2047,14 +2016,6 @@ function ChatComposerOptions({
   disabled: boolean;
   props: ChatComposerFullProps;
 }) {
-  const plan = props.onPlanModeChange ? (
-    <ChatPlanModeToggle
-      disabled={disabled || busy}
-      on={Boolean(props.planMode)}
-      onChange={props.onPlanModeChange}
-    />
-  ) : null;
-
   const model = props.providerConfigured ? (
     <ChatModelPicker busy={busy} disabled={disabled} props={props} />
   ) : (
@@ -2067,14 +2028,11 @@ function ChatComposerOptions({
   // Under the box the model sits at the right, as on the new session screen.
   return props.optionsBelow ? (
     <>
-      {plan}
+      <PermissionPicker />
       <div className="ml-auto flex min-w-0 justify-end">{model}</div>
     </>
   ) : (
-    <>
-      {model}
-      {plan}
-    </>
+    model
   );
 }
 

@@ -78,6 +78,100 @@ const PERMISSIONS = [
 type PermissionMode = (typeof PERMISSIONS)[number]["mode"];
 
 /**
+ * The rows of the permission menu. Code chats do not ask yet, so the modes
+ * other than Full access show and stay off.
+ */
+function PermissionOptions({
+  mode,
+  onSelect,
+}: {
+  mode: PermissionMode;
+  onSelect: (mode: PermissionMode) => void;
+}) {
+  return PERMISSIONS.map((option) => {
+    const selected = option.mode === mode;
+
+    return (
+      <DropdownMenuItem
+        className={cn("items-start gap-3 px-2.5 py-2", selected && "bg-muted")}
+        disabled={option.mode !== "full"}
+        key={option.mode}
+        onClick={() => onSelect(option.mode)}
+      >
+        <span
+          className={cn(
+            "mt-px flex size-7 shrink-0 items-center justify-center rounded-md",
+            option.mode === "full"
+              ? "bg-destructive/10 text-destructive"
+              : "bg-muted text-foreground"
+          )}
+        >
+          <option.icon aria-hidden className="size-4" strokeWidth={1.75} />
+        </span>
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="font-medium text-[13px] text-foreground leading-5">
+            {option.title}
+          </span>
+          <span className="text-muted-foreground text-xs leading-4">
+            {option.description}
+          </span>
+        </span>
+        {selected ? (
+          <Tick02Icon
+            aria-hidden
+            className="mt-[3px] size-3.5 text-foreground"
+            strokeWidth={1.75}
+          />
+        ) : null}
+      </DropdownMenuItem>
+    );
+  });
+}
+
+/**
+ * How much a code chat may do without asking, in the bar under its box. It
+ * shows Full access until the server takes the other modes.
+ */
+export function PermissionPicker() {
+  const [mode, setMode] = useState<PermissionMode>("full");
+
+  const current =
+    PERMISSIONS.find((option) => option.mode === mode) ?? PERMISSIONS[0];
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <button
+            aria-label={`Permissions: ${current.title}`}
+            className={cn(
+              PICKER_CLASS,
+              "shrink-0 font-medium",
+              mode === "full" ? "text-destructive" : "text-muted-foreground"
+            )}
+            type="button"
+          />
+        }
+      >
+        <current.icon
+          aria-hidden
+          className="size-3.5 shrink-0"
+          strokeWidth={1.75}
+        />
+        {current.label}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="start"
+        className="flex w-85 flex-col gap-1"
+        side="top"
+      >
+        <PermissionOptions mode={mode} onSelect={setMode} />
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/**
  * The composer's add menu: files, and how much the session may do without
  * asking. Code chats take no files and do not ask yet, so both stay off and
  * the mode shows Full access until the server takes them.
@@ -122,50 +216,7 @@ export function AttachMenu() {
             </span>
           </DropdownMenuSubTrigger>
           <DropdownMenuSubContent className="flex w-85 flex-col gap-1">
-            {PERMISSIONS.map((option) => {
-              const selected = option.mode === mode;
-
-              return (
-                <DropdownMenuItem
-                  className={cn(
-                    "items-start gap-3 px-2.5 py-2",
-                    selected && "bg-muted"
-                  )}
-                  key={option.mode}
-                  onClick={() => setMode(option.mode)}
-                >
-                  <span
-                    className={cn(
-                      "mt-px flex size-7 shrink-0 items-center justify-center rounded-md",
-                      option.mode === "full"
-                        ? "bg-destructive/10 text-destructive"
-                        : "bg-muted text-foreground"
-                    )}
-                  >
-                    <option.icon
-                      aria-hidden
-                      className="size-4"
-                      strokeWidth={1.75}
-                    />
-                  </span>
-                  <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="font-medium text-[13px] text-foreground leading-5">
-                      {option.title}
-                    </span>
-                    <span className="text-muted-foreground text-xs leading-4">
-                      {option.description}
-                    </span>
-                  </span>
-                  {selected ? (
-                    <Tick02Icon
-                      aria-hidden
-                      className="mt-[3px] size-3.5 text-foreground"
-                      strokeWidth={1.75}
-                    />
-                  ) : null}
-                </DropdownMenuItem>
-              );
-            })}
+            <PermissionOptions mode={mode} onSelect={setMode} />
           </DropdownMenuSubContent>
         </DropdownMenuSub>
       </DropdownMenuContent>
