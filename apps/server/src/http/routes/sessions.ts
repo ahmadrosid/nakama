@@ -8,6 +8,7 @@ import type {
   CompactSessionRequest,
   CreateSessionRequest,
   CreateSessionResponse,
+  DeleteSessionResponse,
   ListSessionsResponse,
   SendMessageResponse,
   SessionBrowserResponse,
@@ -54,6 +55,7 @@ import {
 } from "../shared";
 import type { HonoApp } from "../types";
 import { isCodeProjectSaved } from "./code-projects";
+import { removeSessionWorktree } from "./code-worktrees";
 import { pushTurnEnded } from "./web-push";
 
 const MAX_SESSION_PAGE_SIZE = 100;
@@ -576,6 +578,14 @@ export function registerSessionRoutes(
       path: "/v1/sessions/{sessionId}",
       request: { params: sessionIdParamSchema },
       responses: {
+        200: {
+          content: {
+            "application/json": {
+              schema: z.object({ keptWorktree: z.string() }),
+            },
+          },
+          description: "Deleted, but its Git worktree holds unsaved work",
+        },
         204: { description: "Deleted" },
         ...errorResponses(404),
       },
@@ -890,6 +900,11 @@ export function registerSessionRoutes(
     const { orgId, sessionId } = await requireSessionAccess(c);
     const purge = c.req.query("purge") === "true";
 
+    // Read before the purge takes the record away.
+    const code = purge
+      ? await agent.getCodeSession(sessionId, orgId, getRequestAuth(c))
+      : null;
+
     const cleared = purge
       ? await agent.purgeSession(sessionId, orgId)
       : await agent.clearSession(sessionId, orgId);
@@ -901,7 +916,17 @@ export function registerSessionRoutes(
     options.codeTerminals?.closeSession(sessionId);
     agent.backgroundJobs?.closeSession(sessionId);
 
-    return new Response(null, { status: 204 });
+    // A branch of the chat can still work in the same worktree.
+    const keptWorktree =
+      code &&
+      code.root !== code.project &&
+      !(await agent.isCodingWorkspaceInUse(code.root))
+        ? await removeSessionWorktree(code)
+        : null;
+
+    return keptWorktree
+      ? json<DeleteSessionResponse>({ keptWorktree })
+      : new Response(null, { status: 204 });
   });
 
   app.patch("/v1/sessions/:sessionId", async (c) => {

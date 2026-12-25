@@ -10,6 +10,7 @@ import { Link } from "react-router-dom";
 import { ProviderSettingsCard } from "@/components/settings/ProviderSettingsCard";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { client } from "@/lib/client";
+import { setCodeWorktree, useCodeWorktree } from "@/lib/code-mode";
 import { PAGE_PATHS } from "@/lib/navigation";
 import { queryKeys } from "@/lib/query-keys";
 
@@ -111,12 +112,12 @@ function GithubCliStatus() {
 }
 
 /**
- * Code mode settings. Sessions are not built yet, so the rows that only they
- * would read stay disabled.
+ * Code mode settings. The session rows that nothing reads yet stay disabled.
  */
 export function CodeModeSettings() {
   const [formError, setFormError] = useState<string | null>(null);
   const [addProviderOpen, setAddProviderOpen] = useState(false);
+  const worktree = useCodeWorktree();
 
   return (
     <div className="mx-auto max-w-150 space-y-6 py-1">
@@ -165,9 +166,8 @@ export function CodeModeSettings() {
         <SettingRow label="Worktree for each session">
           <Switch
             aria-label="Worktree for each session"
-            checked
-            disabled
-            onCheckedChange={() => undefined}
+            checked={worktree}
+            onCheckedChange={setCodeWorktree}
           />
         </SettingRow>
       </SettingsGroup>

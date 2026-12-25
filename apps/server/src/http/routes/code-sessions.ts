@@ -1,7 +1,5 @@
-import { execFile } from "node:child_process";
-import { lstat } from "node:fs/promises";
+import { lstat, stat } from "node:fs/promises";
 import path from "node:path";
-import { promisify } from "node:util";
 import { z } from "@hono/zod-openapi";
 import {
   CODE_PERMISSION_MODES,
@@ -20,7 +18,7 @@ import {
   readArtifactFile,
 } from "@nakama/core";
 import { THINKING_EFFORTS } from "@nakama/core/thinking-effort";
-import { getToolExecutionEnv } from "../../lib/ensure-process-path";
+import { WORKTREE_GONE } from "../../services/agent-service";
 import { OrgUsageQuotaService } from "../../services/org-usage-quota-service";
 import { isDesktopCodeMode } from "../../tools/bash";
 import { isDesktopSimulatorAvailable } from "../../tools/code-simulator-tool";
@@ -33,14 +31,9 @@ import {
 import { errorResponse, json, readJson } from "../shared";
 import type { HonoApp } from "../types";
 import { findSavedCodeProject } from "./code-projects";
+import { createWorktree, git, repoHasHead } from "./code-worktrees";
 import { readCodingAgentPlan } from "./coding-agent-plans";
 import { readPullRequestStates } from "./github-pull-request-states";
-
-const execFileAsync = promisify(execFile);
-
-const GIT_TIMEOUT_MS = 10_000;
-
-const GIT_MAX_OUTPUT_BYTES = 1024 * 1024;
 
 const CODE_SESSION_PAGE_SIZE = 50;
 
@@ -59,6 +52,8 @@ const createCodeSessionSchema = z
     planMode: z.boolean().optional(),
     projectPath: z.string().min(1),
     thinkingEffort: z.enum(THINKING_EFFORTS).optional(),
+    /** Works in a new Git worktree of the project, on a new branch. */
+    worktree: z.boolean().optional(),
   })
   .refine((body) => !(body.codingAgent && body.model), {
     message: "Pick a model or a coding agent, not both.",
@@ -75,72 +70,6 @@ const createCodeTerminalSchema = z.object({
   command: z.string().trim().min(1).max(16_000).optional(),
   rows: z.number().int().optional(),
 });
-
-/** Runs git in the project. Exit code 1 is a result only when `allowExitOne`. */
-async function git(
-  cwd: string,
-  args: string[],
-  allowExitOne = false
-): Promise<string> {
-  try {
-    const { stdout } = await execFileAsync(
-      "git",
-      ["-c", "core.quotePath=false", ...args],
-      {
-        cwd,
-        env: { ...getToolExecutionEnv(), GIT_LITERAL_PATHSPECS: "1" },
-        maxBuffer: GIT_MAX_OUTPUT_BYTES,
-        timeout: GIT_TIMEOUT_MS,
-        windowsHide: true,
-      }
-    );
-
-    return stdout;
-  } catch (error) {
-    // SAFETY: execFile errors carry the exit code (or errno name) and output.
-    const { code, killed, stderr, stdout } = error as {
-      code?: number | string;
-      killed?: boolean;
-      stderr?: string;
-      stdout?: string;
-    };
-
-    if (allowExitOne && code === 1 && stdout !== undefined) {
-      return stdout;
-    }
-
-    if (code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") {
-      throw new NakamaApiError("This change is too large to show.", 413);
-    }
-
-    if (killed) {
-      throw new NakamaApiError("Git took too long to answer.", 504);
-    }
-
-    if (code === "ENOENT") {
-      throw new NakamaApiError("Git is not installed on this computer.", 409);
-    }
-
-    // Raw git text can hold host paths: log it, answer with fixed copy.
-    console.error("[code-sessions] git failed", { args, code, stderr });
-
-    throw new NakamaApiError(
-      /not a git repository/i.test(stderr ?? "")
-        ? "This project is not a Git repository."
-        : /dubious ownership/i.test(stderr ?? "")
-          ? "Git does not trust this folder's owner."
-          : "Git could not read this project.",
-      409
-    );
-  }
-}
-
-async function repoHasHead(root: string): Promise<boolean> {
-  return (
-    (await git(root, ["rev-parse", "--verify", "-q", "HEAD"], true)).trim() !==
-    ""
-  );
-}
 
 export function registerCodeSessionRoutes(
   app: HonoApp,
@@ -169,11 +98,18 @@ export function registerCodeSessionRoutes(
       throw new NakamaApiError("Session not found", 404);
     }
 
-    if (!(await findSavedCodeProject(session.root))) {
+    if (!(await findSavedCodeProject(session.project))) {
       throw new NakamaApiError(
         "This project is gone or no longer in Code mode.",
         409
       );
+    }
+
+    if (
+      session.root !== session.project &&
+      !(await stat(session.root).catch(() => null))?.isDirectory()
+    ) {
+      throw new NakamaApiError(WORKTREE_GONE, 409);
     }
 
     return { auth, orgId, ...session };
@@ -228,21 +164,33 @@ export function registerCodeSessionRoutes(
       return errorResponse("Add this folder to Code mode first.", 400);
     }
 
-    const sessionId = await agent.createSession(
-      orgId,
-      "code",
-      undefined,
-      auth.user.id,
-      {
-        codingAgent: body.codingAgent,
-        codingWorkspaceRoot: project.path,
-        isPlatformAdmin: auth.isPlatformAdmin,
-        model: body.model,
-        orgRole: auth.orgRole,
-        permissionMode: body.permissionMode,
-        thinkingEffort: body.thinkingEffort,
-      }
-    );
+    const worktree = body.worktree
+      ? await createWorktree(project.path, c.req.raw.signal)
+      : null;
+
+    let sessionId: string;
+
+    try {
+      sessionId = await agent.createSession(
+        orgId,
+        "code",
+        undefined,
+        auth.user.id,
+        {
+          codingAgent: body.codingAgent,
+          codingProjectRoot: worktree ? project.path : undefined,
+          codingWorkspaceRoot: worktree?.root ?? project.path,
+          isPlatformAdmin: auth.isPlatformAdmin,
+          model: body.model,
+          orgRole: auth.orgRole,
+          permissionMode: body.permissionMode,
+          thinkingEffort: body.thinkingEffort,
+        }
+      );
+    } catch (error) {
+      await worktree?.discard();
+      throw error;
+    }
 
     if (body.planMode) {
       await agent.enterSessionPlanMode(sessionId, orgId);
@@ -295,7 +243,7 @@ export function registerCodeSessionRoutes(
         auth,
         { cursor: c.req.query("cursor"), limit: CODE_SESSION_PAGE_SIZE },
         query,
-        { codingWorkspaceRoot: project.path }
+        { codingProjectRoot: project.path }
       )
     );
   });
@@ -325,7 +273,7 @@ export function registerCodeSessionRoutes(
       auth,
       { limit: CODE_SESSION_PAGE_SIZE },
       undefined,
-      { codingWorkspaceRoot: project.path }
+      { codingProjectRoot: project.path }
     );
 
     const urls = new Set(

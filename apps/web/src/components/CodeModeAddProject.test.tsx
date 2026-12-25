@@ -115,6 +115,7 @@ test("Start from scratch adds today's scratch folder and picks it", async () => 
   const project = {
     absolutePath: "/home/ada/code/scratch-2026-12-21",
     branch: null,
+    isGit: true,
     name: "scratch-2026-12-21",
     path: "~/code/scratch-2026-12-21",
   };

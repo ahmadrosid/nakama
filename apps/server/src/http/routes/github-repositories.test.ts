@@ -358,6 +358,7 @@ describe("github clone route", () => {
       const project = {
         absolutePath: path.join(homeDir, "code", "billing-api"),
         branch: "main",
+        isGit: true,
         name: "billing-api",
         path: "~/code/billing-api",
       };
@@ -416,6 +417,7 @@ describe("github clone route", () => {
     const project = {
       absolutePath: target,
       branch: "dev",
+      isGit: true,
       name: "billing-api",
       path: "~/code/billing-api",
     };
