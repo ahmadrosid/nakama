@@ -89,6 +89,7 @@ import type {
   SaveInlineAttachment,
   SendEmailTestResponse,
   SendErrorTrackingTestResponse,
+  SessionContextUsageResponse,
   SessionSummary,
   SetupChecklistResponse,
   SkillResponse,
@@ -349,10 +350,12 @@ import {
   resolveXaiOAuthCredentials,
 } from "../providers/xai-oauth/oauth";
 import { createAskUserQuestionTools } from "../tools/ask-user-question-tool";
-import { isDesktopCodeMode } from "../tools/bash";
+import { bashTool, isDesktopCodeMode, runsLocally } from "../tools/bash";
+import { endCodeSimulatorTurn } from "../tools/code-simulator-tool";
 import { formatImageMentionContext } from "../tools/generate-image-tool";
 import { resolveVideoGenerationSelection } from "../tools/generate-video-tool";
 import { groupMemoryTool } from "../tools/group-memory-tool";
+import { jobTool } from "../tools/job-tool";
 import {
   createOrgMemoryTools,
   PROPOSE_ORG_MEMORY_TOOL_NAME,
@@ -399,6 +402,8 @@ import {
   TRANSCRIPTION_MODEL_REQUIRED_MESSAGE,
 } from "./audio-transcription";
 import type { AutomationRunner } from "./automation-runner";
+import { BackgroundJobs, withJobsNote } from "./background-jobs";
+import type { CodeTerminalService } from "./code-terminals";
 import type { ComposioService } from "./composio-service";
 import {
   buildComposioConnectTools,
@@ -477,6 +482,7 @@ import { SuperNakamaSessionState } from "./super-nakama-session-state";
 import { telegramManagedBotPairing } from "./telegram-managed-bot-pairing";
 import {
   resolveCodeSessionTools,
+  resolveCodingAgentTools,
   resolveProfileStoredTools,
   type ServerToolOverrides,
 } from "./tool-resolver";
@@ -710,6 +716,7 @@ export class AgentService {
         });
       }
     },
+    onTurnEnd: endCodeSimulatorTurn,
     preparePlanTurn: async (record, input, approval) => {
       const state =
         record.channel === "code"
@@ -934,6 +941,7 @@ export class AgentService {
   private readonly orgUsageQuotaService: OrgUsageQuotaService;
   private skillPostTurnReviewService: SkillPostTurnReviewService;
   private serverTools: ServerToolOverrides = {};
+  backgroundJobs: BackgroundJobs | null = null;
   private _providerConfigured: boolean;
   private visionSettingsPromise: Promise<void> | null = null;
   private transcriptionSettingsPromise: Promise<void> | null = null;
@@ -1095,6 +1103,51 @@ export class AgentService {
 
   setServerTools(tools: ServerToolOverrides): void {
     this.serverTools = tools;
+  }
+
+  /** Lets chats on this computer leave commands running. */
+  enableBackgroundJobs(
+    terminals: CodeTerminalService,
+    codeProjectSaved: (root: string) => Promise<boolean>
+  ): void {
+    this.backgroundJobs = new BackgroundJobs(terminals, {
+      canWake: async (sessionId, orgId) => {
+        const record = await this.getSessionRecordForOrg(sessionId, orgId);
+
+        if (!record) {
+          return false;
+        }
+
+        // The same checks as a message from the user who owns the chat.
+        try {
+          await this.assertSessionProfileAccess(
+            sessionId,
+            orgId,
+            {
+              ...(await this.resolveSessionAccess(orgId, record.userId)),
+              user: record.userId ? { id: record.userId } : undefined,
+            },
+            { codeProjectSaved, localClient: record.channel === "cli" }
+          );
+        } catch (error) {
+          if (error instanceof NakamaApiError && error.status < 500) {
+            return false;
+          }
+
+          throw error;
+        }
+
+        // A new message clears an open question and un-readies a plan.
+        const plan = await this.getSessionPlanReview(sessionId, orgId);
+
+        return !(
+          plan?.mode === "plan" ||
+          (await this.agentQuestionnaireState.get(sessionId))
+        );
+      },
+      startTurn: (sessionId, orgId, message) =>
+        this.turns.start(sessionId, orgId, { message }),
+    });
   }
 
   setAutomationRunHistoryTools(tools: ToolDefinition[]): void {
@@ -4099,12 +4152,11 @@ export class AgentService {
     const storedMessages = await this.db.listMessagesForSession(sessionId);
     const cached = this.sessions.peek(sessionId);
 
+    // Null for a chat that is not built yet: the build is slow, and history does
+    // not need it. The page asks getSessionContextUsage after it shows the chat.
     const contextUsage = options?.persistedOnly
       ? null
-      : cached
-        ? cached.getContextUsage()
-        : ((await this.sessions.get(sessionId, orgId))?.getContextUsage() ??
-          null);
+      : (cached?.getContextUsage() ?? null);
 
     return {
       channel,
@@ -4121,6 +4173,16 @@ export class AgentService {
       profileId: record.profileId,
       thinkingEffort: record.thinkingEffort ?? null,
     };
+  }
+
+  /** Builds the chat when needed, so the first send after this finds it ready. */
+  async getSessionContextUsage(
+    sessionId: string,
+    orgId: string
+  ): Promise<SessionContextUsageResponse | null> {
+    const chat = await this.sessions.get(sessionId, orgId);
+
+    return chat ? { contextUsage: chat.getContextUsage() } : null;
   }
 
   /**
@@ -4487,6 +4549,8 @@ export class AgentService {
     }
 
     sessionTurnRegistry.stopTurn(sessionId);
+    // A job that ends would start a turn in the closed chat.
+    this.backgroundJobs?.closeSession(sessionId);
 
     // Chats sub_agent started here go with it, or Recents keeps them without
     // their parent. A branch has a parent too but stays: it is its own chat.
@@ -4846,9 +4910,26 @@ export class AgentService {
     if (record.channel === "code") {
       const code = codeChatProfile(profile, record);
 
-      return code.profile.acpAgent
-        ? acpOptionsForProfile(code.profile, sessionKey, code.cwd)
-        : null;
+      if (!code.profile.acpAgent) {
+        return null;
+      }
+
+      // The agent reads its tool list as its session starts, here or in a turn.
+      if (code.tools.length > 0 && !hasAcpToolAccess(sessionKey)) {
+        setAcpToolAccess(
+          sessionKey,
+          code.tools,
+          buildToolExecutionContext({
+            channel: "code",
+            codingWorkspaceRoot: code.cwd,
+            orgId,
+            profileId: profile.id,
+            sessionId,
+          })
+        );
+      }
+
+      return acpOptionsForProfile(code.profile, sessionKey, code);
     }
 
     await this.registerAcpProfileTools(orgId, profile, sessionKey, {
@@ -5968,6 +6049,55 @@ export class AgentService {
     };
   }
 
+  /**
+   * Reads the agent's models again and saves them. The models that are on keep
+   * their order and efforts; new ones start off.
+   */
+  async refreshCodingAgentProvider(
+    agent: CodingAgentId
+  ): Promise<CodingAgentProviderSummary> {
+    const findRecord = async () => {
+      const record = (await loadCodingAgentProviders()).find(
+        (entry) => entry.agent === agent
+      );
+
+      if (!record) {
+        throw new NakamaApiError("Coding agent not found.", 404);
+      }
+
+      return record;
+    };
+
+    await findRecord();
+    const read = await this.readCodingAgentModels(agent);
+
+    // The read takes seconds: an admin may have changed or removed it since.
+    const record = await findRecord();
+
+    const enabled = orderedCodingAgentModelIds(
+      read.models,
+      record.enabledModelIds
+    );
+
+    const updated = {
+      ...record,
+      enabledModelIds: enabled.length > 0 ? enabled : read.enabledModelIds,
+      modelEfforts: sanitizeCodingAgentModelEfforts(
+        read.models,
+        record.modelEfforts
+      ),
+      models: read.models,
+    };
+
+    await saveCodingAgentProvider(agent, updated);
+
+    return {
+      ...updated,
+      acpAgent: read.acpAgent,
+      label: CODING_AGENT_LABELS[agent],
+    };
+  }
+
   /** Profiles that run this agent keep running it; only the provider entry goes. */
   async deleteCodingAgentProvider(agent: CodingAgentId): Promise<void> {
     await saveCodingAgentProvider(agent, null);
@@ -6596,6 +6726,9 @@ export class AgentService {
 
   async deleteProfile(orgId: string, profileId: string): Promise<void> {
     await this.profileService.deleteProfile(orgId, profileId);
+    await this.backgroundJobs?.closeWhere(
+      (chat) => chat.profileId === profileId
+    );
 
     await this.sessions.invalidateProfile(profileId, { clear: true });
   }
@@ -8342,10 +8475,12 @@ export class AgentService {
         ? "member"
         : orgRole;
 
-    // A coding agent brings its own tools and gets no Nakama tools.
+    // A coding agent brings its own tools and gets only the simulator.
+    const codingAgent = Boolean(profile.acpAgent && code);
+
     let tools =
-      profile.acpAgent && code
-        ? []
+      code && codingAgent
+        ? code.tools
         : channel === "code"
           ? resolveCodeSessionTools({
               child: kind === "child",
@@ -8366,7 +8501,8 @@ export class AgentService {
     // helpers are also platform groups, so a profile that resolved to zero
     // tools, or turned platform tools off, must not receive them either.
     const platformOff = platformToolsOff(profile, policy.tools);
-    const withPlatformGroups = tools.length > 0 && !platformOff;
+
+    const withPlatformGroups = tools.length > 0 && !platformOff && !codingAgent;
 
     // A Code chat can plan first: plan mode runs only these tools. The code
     // tools are platform builtins, so their names are trusted.
@@ -8391,6 +8527,22 @@ export class AgentService {
             READ_ONLY_TOOL_NAMES.has(tool.name)
         )
       );
+    }
+
+    // A coding agent and a sub-agent chat have nobody to wake.
+    const backgroundJobs =
+      this.backgroundJobs &&
+      kind !== "child" &&
+      !profile.acpAgent &&
+      runsLocally({ channel }) &&
+      tools.some((tool) => tool.name === bashTool.name)
+        ? this.backgroundJobs
+        : null;
+
+    let jobsNote = "";
+
+    if (backgroundJobs) {
+      tools = [...tools, jobTool];
     }
 
     if (channel === "discord" && withPlatformGroups) {
@@ -8455,7 +8607,7 @@ export class AgentService {
           workspaceThinking.effort,
       },
       sessionId,
-      code?.cwd
+      code ?? undefined
     );
 
     if (withPlatformGroups) {
@@ -8505,6 +8657,17 @@ export class AgentService {
     const toolContext = buildToolExecutionContext({
       agentDepth: policy.agentDepth,
       assertCanStartLlmTurn: this.llmTurnQuotaCheckerFor(orgId),
+      // A coding agent's simulator tool runs its builds as jobs of the turn.
+      backgroundJobs: (
+        backgroundJobs ??
+        (codingAgent && tools.length > 0 ? this.backgroundJobs : null)
+      )?.access({
+        channel,
+        orgId,
+        profileId,
+        projectRoot: channel === "code" ? codingRoot : undefined,
+        sessionId,
+      }),
       channel,
       // Team members can read a shared chat's history.
       ...this.knowledgeToolContext(orgId, profileId, isPrivate ? userId : null),
@@ -8698,13 +8861,15 @@ export class AgentService {
 
         // Expand /learn only for the provider. History stays raw so skill
         // matching, the web UI, and later turns keep the short command.
-        if (policy.tools?.skillManage && hasSkillManage) {
-          return expandLearnInLastUserMessage(rehydrated);
-        }
+        const expanded =
+          policy.tools?.skillManage && hasSkillManage
+            ? expandLearnInLastUserMessage(rehydrated)
+            : rehydrated;
 
-        return rehydrated;
+        return withJobsNote(expanded, jobsNote);
       },
       resolvePromptContext: async (context) => {
+        jobsNote = backgroundJobs?.note(sessionId) ?? "";
         const parts: string[] = [];
 
         if (this.skillsService) {
@@ -8990,7 +9155,7 @@ export class AgentService {
     acpTools?: { context: ToolContext; tools: ToolDefinition[] },
     thinking: ThinkingSettings = this.resolveWorkspaceThinkingDefaults(),
     sessionId?: string,
-    acpCwd?: string
+    codeChat?: CodeChat
   ): AgentDependencies {
     if (profile.acpAgent && profile.orgId) {
       const sessionKey = acpSessionKey ?? `${profile.id}:${randomUUID()}`;
@@ -9004,7 +9169,7 @@ export class AgentService {
 
       // ACP agents run their own model loop, so the profile's LLM provider is unused.
       const provider = createAcpProvider(
-        acpOptionsForProfile(profile, sessionKey, acpCwd)
+        acpOptionsForProfile(profile, sessionKey, codeChat)
       );
 
       return this.createHarness({
@@ -9202,14 +9367,14 @@ function orderedCodingAgentModelIds(
   );
 }
 
-/**
- * `cwd` is a Code chat's project folder. The agent edits files only there and
- * gets no Nakama tools.
- */
+/** A Code chat's project folder, and the Nakama tools its coding agent gets. */
+type CodeChat = { cwd?: string; tools: ToolDefinition[] };
+
+/** In a Code chat the agent edits files only in the project folder. */
 function acpOptionsForProfile(
   profile: StoredProfileRecord,
   sessionKey: string,
-  cwd?: string
+  code?: CodeChat
 ): AcpProviderOptions {
   if (!profile.acpAgent) {
     throw new NakamaApiError("This profile does not use an ACP agent.", 400);
@@ -9221,10 +9386,12 @@ function acpOptionsForProfile(
 
   return {
     agent: profile.acpAgent,
-    cwd: cwd ?? getProfileSoulDir(profile.orgId, profile.id),
+    cwd: code?.cwd ?? getProfileSoulDir(profile.orgId, profile.id),
     initialSettings: profile.acpSettings ?? {},
-    // Every ACP session gets the Nakama tools, including ones created by a settings call.
-    mcpServers: cwd ? [] : [acpMcpServerFor(sessionKey)],
+    // Every ACP session gets the Nakama tools, including ones created by a
+    // settings call. A Code chat without any starts no MCP server.
+    mcpServers:
+      code?.cwd && code.tools.length === 0 ? [] : [acpMcpServerFor(sessionKey)],
     sessionKey,
   };
 }
@@ -9240,7 +9407,7 @@ function codeChatProfile(
   const cwd = record.codingWorkspaceRoot ?? undefined;
 
   if (!record.codingAgent) {
-    return { cwd, profile: { ...profile, acpAgent: null } };
+    return { cwd, profile: { ...profile, acpAgent: null }, tools: [] };
   }
 
   const { agent, settings } = record.codingAgent;
@@ -9256,6 +9423,9 @@ function codeChatProfile(
   return {
     cwd,
     profile: { ...profile, acpAgent: preset.agent, acpSettings: settings },
+    tools: resolveCodingAgentTools(agent, {
+      child: sessionKind(record) === "child",
+    }),
   };
 }
 
@@ -9425,6 +9595,7 @@ function toSessionSummary(
     preview: session.preview,
     profileId: session.profileId,
     provider: instance ? { label: instance.label, type: instance.type } : null,
+    pullRequestUrl: session.pullRequestUrl,
     sortPosition: session.sortPosition,
     title: session.title,
     updatedAt: session.updatedAt,

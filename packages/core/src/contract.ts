@@ -912,6 +912,18 @@ export interface CodeSessionChangedFile {
   untracked: boolean;
 }
 
+/** `failing` is an open pull request whose checks failed. */
+export type CodeSessionPullRequestState =
+  | "closed"
+  | "failing"
+  | "merged"
+  | "open";
+
+export interface CodeSessionPullRequestsResponse {
+  /** By link. A pull request that `gh` cannot read is left out. */
+  states: Record<string, CodeSessionPullRequestState>;
+}
+
 export interface CodeSessionChangesResponse {
   added: number;
   branch: string;
@@ -934,6 +946,47 @@ export interface CodeTerminal {
   rows: number;
   /** The shell's name, such as `zsh`. */
   title: string;
+}
+
+/** Starts the message the server sends the agent when a job ends by itself. */
+export const JOB_ENDED_PREFIX = "Background job ended: ";
+
+/** A command the agent left running in its chat. */
+export interface BackgroundJob {
+  command: string;
+  /** Null while it runs. */
+  exitCode: number | null;
+  id: string;
+  /** The user ended it, so it did not crash. */
+  stoppedByUser?: boolean;
+}
+
+export interface BackgroundJobOutput extends BackgroundJob {
+  /** Output since the last read. */
+  output: string;
+}
+
+/** The background jobs of one chat, for its tools. */
+export interface BackgroundJobAccess {
+  list(): BackgroundJob[];
+  output(id: string): BackgroundJobOutput;
+  start(input: {
+    argv: string[];
+    command: string;
+    cwd: string;
+    env: Record<string, string | undefined>;
+    /** What `stop` sends first. Defaults to SIGTERM. */
+    stopSignal?: "SIGINT";
+  }): Promise<BackgroundJobOutput>;
+  stop(id: string): Promise<BackgroundJobOutput>;
+}
+
+export interface SessionJobsResponse {
+  jobs: BackgroundJob[];
+  /** A job runs, or a reply about an ended job is about to start. */
+  pending: boolean;
+  /** Replies the server started because a job ended. */
+  wakeups: number;
 }
 
 export interface CodeTerminalsResponse {
@@ -2066,6 +2119,7 @@ export interface SessionMessagesResponse {
   channel: AgentChannel;
   /** Set when a Code chat runs on a coding agent: its model list comes from the agent. */
   codingAgent?: CodingAgentId | null;
+  /** Null when the server has not built the chat yet: read it on its own route. */
   contextUsage?: ChatContextUsage | null;
   messageMeta: SessionMessageMeta[];
   messages: ChatMessage[];
@@ -2077,6 +2131,10 @@ export interface SessionMessagesResponse {
   /** Null or absent follows the install thinking effort. */
   thinkingEffort?: ThinkingEffort | null;
   todos: AgentTodo[];
+}
+
+export interface SessionContextUsageResponse {
+  contextUsage: ChatContextUsage | null;
 }
 
 export interface SessionStatusResponse {
@@ -2098,6 +2156,8 @@ export interface SessionSummary {
   preview: string | null;
   profileId: string;
   provider?: { label: string; type: ProviderName } | null;
+  /** The last pull request that a tool call of a code chat made. */
+  pullRequestUrl?: string | null;
   sortPosition: number | null;
   title: string | null;
   updatedAt: string;
@@ -4404,6 +4464,8 @@ export interface ToolContext {
   ) => Promise<() => Promise<void>>;
   automationId?: string;
   automationRunId?: string;
+  /** Present only in chats that run on this computer. */
+  backgroundJobs?: BackgroundJobAccess;
   /**
    * The plugin action whose host call started this run. A plugin tool run with
    * it gets this actor, and cannot start further plugin tools.

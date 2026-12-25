@@ -326,8 +326,8 @@ export function filterComposerSlashSuggestions(
 
   return [
     ...btwCommands,
-    ...addCommands,
     ...learnCommands,
+    ...addCommands,
     ...pluginSuggestions,
     ...skillSuggestions,
   ];

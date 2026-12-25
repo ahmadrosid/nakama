@@ -75,14 +75,23 @@ export const queryKeys = {
     ["codePullRequests", params] as const,
   codeEmojis: ["codeEmojis"] as const,
   codeSavedReplies: ["codeSavedReplies"] as const,
+  /** The session id stays last: `forgetChat` finds an entry by it. */
+  chatMessages: (
+    userId: string | undefined,
+    orgId: string | undefined,
+    sessionId: string
+  ) => ["chatMessages", userId, orgId, sessionId] as const,
   codeSessionChanges: (sessionId: string) =>
     ["codeSessionChanges", sessionId] as const,
   codeSessionDiff: (sessionId: string, path: string) =>
     ["codeSessionDiff", sessionId, path] as const,
+  codeSessionPullRequests: (projectPath: string, urls: string[]) =>
+    ["codeSessionPullRequests", projectPath, urls] as const,
   codeSessions: (projectPath: string) => ["codeSessions", projectPath] as const,
   codeSuggestions: (params: ListCodeSuggestionsParams) =>
     ["codeSuggestions", params] as const,
   codeTerminals: (sessionId: string) => ["codeTerminals", sessionId] as const,
+  sessionJobs: (sessionId: string) => ["sessionJobs", sessionId] as const,
   composio: {
     profileToolkits: (profileId: string) =>
       ["composio", "profiles", profileId] as const,

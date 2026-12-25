@@ -1,7 +1,4 @@
-import type {
-  CodePullRequest,
-  CodePullRequestsResponse,
-} from "@nakama/core/contract";
+import type { CodePullRequest } from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
 import { buttonVariants } from "@nakama/ui/button-variants";
 import {
@@ -14,16 +11,20 @@ import {
 } from "@nakama/ui/table";
 import { cn } from "@nakama/ui/utils";
 import {
+  Cancel01Icon,
   GitMergeIcon,
   GitPullRequestClosedIcon,
   GitPullRequestIcon,
   LinkSquare02Icon,
+  Loading03Icon,
+  Tick02Icon,
 } from "hugeicons-react";
+import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { PAGE_PATHS } from "@/lib/navigation";
 import { StartSessionButton } from "@/pages/CodePullRequestActions";
 import type { View } from "@/pages/CodePullRequestsControls";
-import { updatedLabel } from "@/pages/code-pull-request.shared";
+import { type Slow, updatedLabel } from "@/pages/code-pull-request.shared";
 
 const TABS = [
   {
@@ -48,26 +49,30 @@ const TABS = [
 
 const CHECKS = {
   failing: {
-    className: "bg-destructive/10 text-destructive",
+    className: "text-destructive",
+    icon: Cancel01Icon,
     label: "Failing",
   },
   passing: {
-    className: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
+    className: "text-emerald-600 dark:text-emerald-400",
+    icon: Tick02Icon,
     label: "Passing",
   },
   pending: {
-    className: "bg-muted text-muted-foreground",
+    className: "text-muted-foreground",
+    icon: Loading03Icon,
     label: "Pending",
   },
   running: {
-    className: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
+    className: "text-amber-600 dark:text-amber-400",
+    icon: Loading03Icon,
     label: "Running",
   },
 } as const;
 
 const REVIEWS = {
   approved: "Approved",
-  awaiting: "Awaiting review",
+  awaiting: "Pending",
   "changes-requested": "Changes requested",
 } as const;
 
@@ -106,10 +111,10 @@ export function Loading() {
                 </div>
               </TableCell>
               <TableCell className="py-2 pl-0">
-                <div className="skeleton-shimmer h-5 w-16 rounded-full" />
+                <div className="skeleton-shimmer size-4 rounded-full" />
               </TableCell>
               <TableCell className="py-2 pl-0">
-                <div className="skeleton-shimmer h-4 w-24 rounded" />
+                <div className="skeleton-shimmer h-4 w-14 rounded" />
               </TableCell>
               <TableCell className="py-2 pl-0">
                 <div className="skeleton-shimmer h-4 w-20 rounded" />
@@ -165,17 +170,40 @@ export function Message({
   );
 }
 
+export function SlowField({
+  children,
+  className,
+  slow,
+}: {
+  children: ReactNode;
+  className: string;
+  slow: Slow;
+}) {
+  if (slow === "ready") {
+    return children;
+  }
+
+  return slow === "loading" ? (
+    <span
+      aria-hidden
+      className={cn("skeleton-shimmer block rounded", className)}
+    />
+  ) : null;
+}
+
 export function PullRequestList({
   awaitingFilter,
   loading,
   pullRequests,
   searching,
+  slow,
   state,
 }: {
   awaitingFilter: boolean;
   loading: boolean;
   pullRequests: CodePullRequest[];
   searching: boolean;
+  slow: Slow;
   state: View["state"];
 }) {
   if (pullRequests.length === 0) {
@@ -203,6 +231,7 @@ export function PullRequestList({
               awaitingFilter={awaitingFilter}
               key={pullRequest.number}
               pullRequest={pullRequest}
+              slow={slow}
               state={state}
             />
           ))}
@@ -231,21 +260,17 @@ function reviewLabel(
     : REVIEWS[pullRequest.review];
 }
 
-function ChecksBadge({ checks }: { checks: CodePullRequest["checks"] }) {
+function ChecksIcon({ checks }: { checks: CodePullRequest["checks"] }) {
   if (!checks) {
     return "—";
   }
 
-  const { className, label } = CHECKS[checks];
+  const { className, icon: Icon, label } = CHECKS[checks];
 
   return (
-    <span
-      className={cn(
-        "inline-flex items-center rounded-full px-2 py-0.5 font-medium text-xs",
-        className
-      )}
-    >
-      {label}
+    <span className="relative z-10 inline-flex align-middle" title={label}>
+      <Icon aria-hidden className={cn("size-4", className)} strokeWidth={2} />
+      <span className="sr-only">{label}</span>
     </span>
   );
 }
@@ -276,11 +301,9 @@ export function Changes({
 }
 
 export function StateTabs({
-  counts,
   onChange,
   state,
 }: {
-  counts: CodePullRequestsResponse["counts"] | null;
   onChange: (state: View["state"]) => void;
   state: View["state"];
 }) {
@@ -298,9 +321,6 @@ export function StateTabs({
           variant={state === tab.state ? "secondary" : "ghost"}
         >
           {tab.label}
-          <span className="text-muted-foreground tabular-nums">
-            {counts ? counts[tab.state] : "–"}
-          </span>
         </Button>
       ))}
     </div>
@@ -310,10 +330,12 @@ export function StateTabs({
 function PullRequestRow({
   awaitingFilter,
   pullRequest,
+  slow,
   state,
 }: {
   awaitingFilter: boolean;
   pullRequest: CodePullRequest;
+  slow: Slow;
   state: View["state"];
 }) {
   const { className: iconClassName, icon: Icon } =
@@ -343,16 +365,22 @@ function PullRequestRow({
         </div>
       </TableCell>
       <TableCell className="py-2 pl-0">
-        <ChecksBadge checks={pullRequest.checks} />
+        <SlowField className="size-4 rounded-full" slow={slow}>
+          <ChecksIcon checks={pullRequest.checks} />
+        </SlowField>
       </TableCell>
       <TableCell className="py-2 pl-0">
-        {reviewLabel(pullRequest, state, awaitingFilter, draft)}
+        <SlowField className="h-4 w-14" slow={slow}>
+          {reviewLabel(pullRequest, state, awaitingFilter, draft)}
+        </SlowField>
       </TableCell>
       <TableCell className="py-2 pl-0 text-muted-foreground tabular-nums">
-        <Changes
-          additions={pullRequest.additions}
-          deletions={pullRequest.deletions}
-        />
+        <SlowField className="h-4 w-20" slow={slow}>
+          <Changes
+            additions={pullRequest.additions}
+            deletions={pullRequest.deletions}
+          />
+        </SlowField>
       </TableCell>
       <TableCell
         className="py-2 pl-0 text-muted-foreground tabular-nums"

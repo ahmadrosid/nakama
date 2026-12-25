@@ -27,6 +27,13 @@ if (window.location.protocol !== "file:") {
     ...(process.argv.includes("--nakama-code-simulator") && {
       codeSimulator: (action, sessionId, value) =>
         ipcRenderer.invoke("nakama:code-simulator", action, sessionId, value),
+      // The agent of a chat launched an app; returns how to stop listening.
+      onCodeSimulatorOpen: (show) => {
+        const listener = (_event, sessionId) => show(String(sessionId));
+        ipcRenderer.on("nakama:code-simulator-open", listener);
+
+        return () => ipcRenderer.off("nakama:code-simulator-open", listener);
+      },
     }),
     ...(process.platform === "darwin" && {
       onScrollEnd: (listener) => {

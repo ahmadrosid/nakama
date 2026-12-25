@@ -12,6 +12,7 @@ import type {
   ChatContextUsage,
   CodingAgentId,
   CodingAgentProviderSummary,
+  SessionMessagesResponse,
   SessionPlanReview,
   ThinkingEffort,
 } from "@nakama/core/contract";
@@ -58,13 +59,16 @@ import {
   buildChatPath,
   buildNewChatPath,
   type ChatListItem,
+  cacheChat,
   chatComposerDraftKey,
   chatMessagesToListItems,
   clearFailedChatTurn,
   consumeStoredChatDraft,
+  forgetChat,
   isEditableUserMessage,
   isReadOnlySessionChannel,
   parseChatRouteParams,
+  readCachedChat,
   readComposerDraft,
   readFailedChatTurn,
   readInitialDraftChatProfileId,
@@ -125,6 +129,7 @@ import {
   releaseChatStream,
 } from "@/pages/chat/chat-page.shared";
 import { useChatComposerControls } from "@/pages/chat/use-chat-composer-controls";
+import { jobsSessionId, useChatJobs } from "@/pages/chat/use-chat-jobs";
 
 interface SendMessageOptions {
   approvePlanRevision?: number;
@@ -1053,52 +1058,81 @@ export function useChatPage() {
         localStorage.setItem(sessionStorageKey(nextProfileId), sessionId);
         skipNextProfileSessionRef.current = nextProfileId !== profileId;
 
-        const {
-          channel,
-          codingAgent,
-          messages: storedMessages,
-          messageMeta,
-          model,
-          thinkingEffort: storedThinkingEffort,
-          todos,
-          questionnaire,
-          plan,
-          contextUsage: nextContextUsage,
-          planReview: storedReview,
-        } = await client.getSessionMessages(sessionId);
+        const readListItems = (stored: SessionMessagesResponse) => {
+          const items = chatMessagesToListItems(
+            stored.messages,
+            stored.messageMeta
+          );
+
+          // This page stores a failed turn for any chat it can send in, and a
+          // retry branch keeps cli or task, so read it whatever the channel.
+          const storedFailedTurn = readFailedChatTurn(sessionId);
+
+          return storedFailedTurn
+            ? appendFailedTurnIfNeeded(items, storedFailedTurn)
+            : items;
+        };
+
+        const showStored = (
+          stored: SessionMessagesResponse,
+          items: ChatListItem[]
+        ) => {
+          setProfileId(nextProfileId);
+          setSessionChannel(stored.channel);
+          setSessionCodingAgent(stored.codingAgent ?? null);
+          setSession(client.createChatSession(sessionId, stored.channel));
+          setSessionModel(stored.model);
+          setSessionThinkingEffort(stored.thinkingEffort ?? null);
+          setMessages(items);
+          setAgentTodos(stored.todos);
+          setAgentQuestionnaire(stored.questionnaire);
+          setAgentPlan(stored.plan ?? null);
+          applyPlanReview(stored.planReview);
+          setContextUsage(stored.contextUsage ?? null);
+          syncChatUrl(nextProfileId, sessionId);
+        };
+
+        const cacheKey = queryKeys.chatMessages(
+          user?.id,
+          activeOrg?.id,
+          sessionId
+        );
+
+        // The turn stays "loading" until the server confirms this copy.
+        const cached = readCachedChat(queryClient, cacheKey);
+        let listItems = cached ? readListItems(cached) : [];
+
+        if (cached) {
+          showStored(cached, listItems);
+        }
+
+        const loaded = await client.getSessionMessages(sessionId);
 
         if (!isCurrentLoad()) {
           return;
         }
 
-        const nextSession = client.createChatSession(sessionId, channel);
-        let listItems = chatMessagesToListItems(storedMessages, messageMeta);
+        const stored = cacheChat(queryClient, cacheKey, loaded);
 
-        // This page stores a failed turn for any chat it can send in, and a
-        // retry branch keeps cli or task, so read it whatever the channel.
-        const storedFailedTurn = readFailedChatTurn(sessionId);
+        const { channel } = stored;
 
-        if (storedFailedTurn) {
-          listItems = appendFailedTurnIfNeeded(listItems, storedFailedTurn);
+        // The same messages came back: do not render every one again.
+        if (
+          stored.messages !== cached?.messages ||
+          stored.messageMeta !== cached.messageMeta
+        ) {
+          listItems = readListItems(stored);
         }
 
-        setProfileId(nextProfileId);
-        setSessionChannel(channel);
-        setSessionCodingAgent(codingAgent ?? null);
-        setSession(nextSession);
-        setSessionModel(model);
-        setSessionThinkingEffort(storedThinkingEffort ?? null);
-        setMessages(listItems);
-        setAgentTodos(todos);
-        setAgentQuestionnaire(questionnaire);
-        setAgentPlan(plan ?? null);
-        applyPlanReview(storedReview);
-        setContextUsage(nextContextUsage ?? null);
+        if (stored !== cached) {
+          showStored(stored, listItems);
+        }
+
         setError(null);
-        syncChatUrl(nextProfileId, sessionId);
         drainAfterLoadRef.current = true;
 
-        if (channel === "web") {
+        // A Code chat can be answering by itself, after a background job ended.
+        if (channel === "web" || channel === "code") {
           const status = await client.getSessionStatus(sessionId);
 
           if (!isCurrentLoad()) {
@@ -1106,6 +1140,8 @@ export function useChatPage() {
           }
 
           if (status.active) {
+            // This copy stops in the middle of a turn.
+            forgetChat(queryClient, sessionId);
             setTurn({
               kind: "reconnecting",
               startedAt: status.startedAt ?? new Date().toISOString(),
@@ -1240,6 +1276,22 @@ export function useChatPage() {
             }
           }
         }
+
+        if (stored.contextUsage === null) {
+          void client
+            .getSessionContextUsage(sessionId)
+            .then(({ contextUsage: usage }) => {
+              if (isCurrentLoad()) {
+                // A send may have reported a newer value meanwhile.
+                setContextUsage((current) => current ?? usage);
+              }
+            })
+            .catch((err) => {
+              if (isCurrentLoad()) {
+                setError(formatError(err));
+              }
+            });
+        }
       } catch (err) {
         if (!isCurrentLoad()) {
           return;
@@ -1250,6 +1302,14 @@ export function useChatPage() {
           void reloadStoppedTurn(sessionId);
 
           return;
+        }
+
+        if (
+          err instanceof NakamaApiError &&
+          (err.status === 403 || err.status === 404)
+        ) {
+          forgetChat(queryClient, sessionId);
+          setMessages([]);
         }
 
         // The chat was deleted: open a new chat instead of an error.
@@ -1286,10 +1346,13 @@ export function useChatPage() {
           }
 
           setTurn(IDLE_TURN);
+          // The reply it showed may have started a background job.
+          void invalidateQueries(queryClient, ["sessionJobs"]);
         }
       }
     },
     [
+      activeOrg?.id,
       composerDraftKey,
       navigate,
       notifyTurnDone,
@@ -1302,6 +1365,7 @@ export function useChatPage() {
       setProfileId,
       setTurn,
       syncChatUrl,
+      user?.id,
     ]
   );
 
@@ -1485,6 +1549,34 @@ export function useChatPage() {
     activeOrg?.id,
     authLoading,
   ]);
+
+  /** Loads the open chat again. `first` and the queue go out after the load. */
+  const resumeWithQueue = useCallback(
+    (nextProfileId: string, sessionId: string, first?: QueuedSend) => {
+      // Read before the load starts, as that clears the queue.
+      const waiting = first
+        ? [first, ...messageQueueRef.current]
+        : messageQueueRef.current;
+
+      void resumeSession(nextProfileId, sessionId);
+      messageQueueRef.current = waiting;
+      setQueuedMessages(
+        waiting.map((item) => ({
+          attachmentCount: item.files.length,
+          id: item.id,
+          text: item.text,
+        }))
+      );
+    },
+    [resumeSession]
+  );
+
+  useChatJobs({
+    idle: turn.kind === "idle",
+    onWake: resumeWithQueue,
+    profileId,
+    sessionId: jobsSessionId(sessionChannel, session),
+  });
 
   useEffect(() => {
     if (!routeSession) {
@@ -1768,6 +1860,7 @@ export function useChatPage() {
         // because the error paths below can move `activeSession` to a new one.
         turnSessionId = activeSession.id;
         useRunningTurnsStore.getState().startTurn(turnSessionId);
+        forgetChat(queryClient, turnSessionId);
 
         if (
           options.codeBrowserPreview &&
@@ -1888,6 +1981,21 @@ export function useChatPage() {
           return;
         }
 
+        const stored = await client.getSessionMessages(activeSession.id);
+
+        if (detached) {
+          return;
+        }
+
+        // A private chat leaves no copy behind.
+        if (!cognitoRef.current) {
+          cacheChat(
+            queryClient,
+            queryKeys.chatMessages(user?.id, activeOrg?.id, activeSession.id),
+            stored
+          );
+        }
+
         const {
           messages: storedMessages,
           messageMeta,
@@ -1898,11 +2006,7 @@ export function useChatPage() {
           planReview: storedReview,
           model: nextSessionModel,
           thinkingEffort: nextThinkingEffort,
-        } = await client.getSessionMessages(activeSession.id);
-
-        if (detached) {
-          return;
-        }
+        } = stored;
 
         const storedItems = chatMessagesToListItems(
           storedMessages,
@@ -1993,6 +2097,27 @@ export function useChatPage() {
           return;
         }
 
+        // The agent answers by itself, after a background job ended. Show
+        // that reply, then send this message and the ones behind it.
+        if (
+          isActiveTurnConflictError(message) &&
+          sessionChannel === "code" &&
+          options.approvePlanRevision === undefined
+        ) {
+          resumeWithQueue(
+            profileId,
+            activeSession.id,
+            queueItem ?? {
+              files,
+              id: createClientId(),
+              options,
+              text,
+            }
+          );
+
+          return;
+        }
+
         if (isActiveTurnConflictError(message) && activeSession) {
           setError("The agent is still responding to your last message.");
 
@@ -2075,9 +2200,13 @@ export function useChatPage() {
         // else here belongs to a detached turn: the page has moved on and
         // releaseActiveStream already cleared the flags and the queue.
         // Code chats have their own list, in the Code mode sidebar.
-        void invalidateQueries(queryClient, queryKeys.sessions(profileId), [
-          "codeSessions",
-        ]);
+        // A turn can also start or stop a background job.
+        void invalidateQueries(
+          queryClient,
+          queryKeys.sessions(profileId),
+          ["codeSessions"],
+          ["sessionJobs"]
+        );
         // A turn can remove an artifact owned by any profile.
         void invalidateQueries(queryClient, ["artifacts"]);
         // A turn's first automation turns the profile's automations on.
@@ -2135,6 +2264,7 @@ export function useChatPage() {
       planReview?.mode,
       setTurn,
       reloadStoppedTurn,
+      resumeWithQueue,
     ]
   );
 

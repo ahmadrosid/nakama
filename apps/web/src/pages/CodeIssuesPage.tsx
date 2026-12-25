@@ -11,31 +11,35 @@ import {
   InputGroupInput,
 } from "@nakama/ui/input-group";
 import { toast } from "@nakama/ui/toast";
-import { cn } from "@nakama/ui/utils";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { LinkSquare02Icon, PlusSignIcon, Search01Icon } from "hugeicons-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Navigate } from "react-router-dom";
 import { useCodeProjects } from "@/components/CodeModeSidebar";
 import { client, formatError } from "@/lib/client";
 import { useCodeModePage } from "@/lib/code-mode";
 import { PAGE_PATHS } from "@/lib/navigation";
 import { queryKeys } from "@/lib/query-keys";
+import { GithubPageFrame } from "@/pages/CodeGithubParts";
 import { IssueFilters, IssueSort, IssueTabs } from "@/pages/CodeIssuesControls";
 import { IssueList, ListLoading } from "@/pages/CodeIssuesList";
 import { NewIssueDialog } from "@/pages/CodeNewIssueDialog";
-import { Pager } from "@/pages/CodePullRequestsControls";
+import { PAGE_SIZE, Pager } from "@/pages/CodePullRequestsControls";
 import { Message } from "@/pages/CodePullRequestsList";
-import { RepositoryContext } from "@/pages/code-pull-request.shared";
+import {
+  RepositoryContext,
+  type Slow,
+  slowFields,
+  useLightFirst,
+} from "@/pages/code-pull-request.shared";
 import { GithubCliSetup } from "@/pages/GithubCliSetup";
 
 export type IssuePosition = Pick<
   ListCodeIssuesParams,
-  "after" | "before" | "last" | "page"
+  "after" | "before" | "page"
 >;
 
 export interface IssueView {
-  pageSize: ListCodeIssuesParams["pageSize"];
   sort: ListCodeIssuesParams["sort"];
   state: ListCodeIssuesParams["state"];
 }
@@ -156,7 +160,6 @@ function Issues() {
   const [view, setView] = useState<IssueView>(
     () =>
       remembered?.view ?? {
-        pageSize: 25,
         sort: "newest",
         state: "open",
       }
@@ -187,7 +190,7 @@ function Issues() {
     );
   }
 
-  return <PageFrame>{body}</PageFrame>;
+  return <GithubPageFrame page="issues">{body}</GithubPageFrame>;
 }
 
 function placeholderFor(
@@ -201,7 +204,6 @@ function placeholderFor(
 
   return before.state === params.state &&
     before.sort === params.sort &&
-    before.pageSize === params.pageSize &&
     before.search === params.search &&
     before.assignee === params.assignee &&
     before.label === params.label &&
@@ -262,28 +264,6 @@ function useSavedList(path: string) {
   };
 }
 
-function useCountsStale(
-  current: IssueFilterValues & { search: string },
-  placeholder: boolean,
-  data: CodeIssuesResponse | undefined
-) {
-  const settled = useRef(current);
-
-  useEffect(() => {
-    if (data && !placeholder) {
-      settled.current = current;
-    }
-  });
-
-  return (
-    placeholder &&
-    (settled.current.assignee !== current.assignee ||
-      settled.current.label !== current.label ||
-      settled.current.show !== current.show ||
-      settled.current.search !== current.search)
-  );
-}
-
 function countFilters(filters: IssueFilterValues) {
   return (["assignee", "label", "show"] as const).filter(
     (key) => filters[key] !== DEFAULT_FILTERS[key]
@@ -308,10 +288,10 @@ function IssuesToolbar({
   searchInput: string;
 }) {
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex min-w-0 items-center gap-2">
       <Button disabled={!ready} onClick={onNew} type="button" variant="outline">
         <PlusSignIcon aria-hidden />
-        <span className="max-sm:sr-only">New issue</span>
+        <span className="max-sm:sr-only lg:max-xl:sr-only">New issue</span>
       </Button>
       <IssueFilters
         active={countFilters(filters)}
@@ -340,38 +320,23 @@ function IssuesPager({
   data,
   loading,
   onMove,
-  onPageSizeChange,
   page,
-  pageSize,
   total,
 }: {
   data: CodeIssuesResponse;
   loading: boolean;
   onMove: (position: IssuePosition) => void;
-  onPageSizeChange: (pageSize: ListCodeIssuesParams["pageSize"]) => void;
   page: number;
-  pageSize: ListCodeIssuesParams["pageSize"];
   total: number;
 }) {
-  const pages = Math.max(1, Math.ceil(total / pageSize));
-
   return (
     <Pager
-      hasNext={page * pageSize < total}
+      hasNext={page * PAGE_SIZE < total}
       hasPrevious={page === 2 || data.startCursor !== null}
       loading={loading}
-      noun="issues"
-      onFirst={() => onMove(FIRST_PAGE)}
-      onLast={() =>
-        onMove({
-          last: total - (pages - 1) * pageSize,
-          page: pages,
-        })
-      }
       onNext={() =>
         onMove({ after: data.endCursor ?? undefined, page: page + 1 })
       }
-      onPageSizeChange={onPageSizeChange}
       onPrevious={() =>
         onMove(
           page === 2
@@ -380,8 +345,7 @@ function IssuesPager({
         )
       }
       page={page}
-      pageSize={pageSize}
-      pages={pages}
+      pages={Math.max(1, Math.ceil(total / PAGE_SIZE))}
     />
   );
 }
@@ -418,18 +382,18 @@ function LoadedIssues({
   data,
   loading,
   onMove,
-  onPageSizeChange,
   page,
   path,
+  slow,
   view,
 }: {
   capped: boolean;
   data: CodeIssuesResponse;
   loading: boolean;
   onMove: (position: IssuePosition) => void;
-  onPageSizeChange: (pageSize: ListCodeIssuesParams["pageSize"]) => void;
   page: number;
   path: string;
+  slow: Slow;
   view: IssueView;
 }) {
   const { canTriage, issues, repository, total } = data;
@@ -445,6 +409,7 @@ function LoadedIssues({
         path={path}
         repository={repository}
         searching={capped}
+        slow={slow}
         state={view.state}
       />
       {total > 0 ? (
@@ -452,9 +417,7 @@ function LoadedIssues({
           data={data}
           loading={loading}
           onMove={onMove}
-          onPageSizeChange={onPageSizeChange}
           page={page}
-          pageSize={view.pageSize}
           total={cappedTotal(total, capped)}
         />
       ) : null}
@@ -477,13 +440,19 @@ function useIssueList(params: ListCodeIssuesParams) {
 
 function useCheckAgain(query: ReturnType<typeof useIssueList>, path: string) {
   const queryClient = useQueryClient();
+  const { dataUpdatedAt } = query;
   const status = query.data?.status ?? "ready";
 
   async function check() {
     const result = await query.refetch();
     const unchanged = UNCHANGED_STATUS_TEXT[status];
 
-    if (unchanged && result.data?.status === status && !result.isError) {
+    if (
+      unchanged &&
+      result.dataUpdatedAt !== dataUpdatedAt &&
+      result.data?.status === status &&
+      !result.isError
+    ) {
       toast(unchanged);
     }
 
@@ -497,10 +466,10 @@ function useCheckAgain(query: ReturnType<typeof useIssueList>, path: string) {
   return () => void check();
 }
 
-function isEmptyPage({
-  data,
-  isPlaceholderData,
-}: ReturnType<typeof useIssueList>) {
+function isEmptyPage(
+  data: CodeIssuesResponse | undefined,
+  isPlaceholderData: boolean
+) {
   return (
     data?.status === "ready" && !isPlaceholderData && data.issues.length === 0
   );
@@ -566,6 +535,7 @@ function ProjectIssues({
     ...view,
     ...filters,
     ...position,
+    pageSize: PAGE_SIZE,
     path: project.absolutePath,
     search: search || undefined,
   };
@@ -573,18 +543,17 @@ function ProjectIssues({
   const query = useIssueList(params);
   const checkAgain = useCheckAgain(query, project.absolutePath);
 
-  const { data } = query;
+  const { data, isLight, isPlaceholderData } = useLightFirst(
+    query,
+    queryKeys.codeIssues(params),
+    (signal) => client.listCodeIssues({ ...params, light: 1 }, signal)
+  );
+
   const status = data?.status ?? "ready";
 
   const capped = search !== "" || countFilters(filters) > 0;
 
-  const countsStale = useCountsStale(
-    { ...filters, search },
-    query.isPlaceholderData,
-    data
-  );
-
-  if (page > 1 && isEmptyPage(query)) {
+  if (page > 1 && isEmptyPage(data, isPlaceholderData)) {
     setPosition(FIRST_PAGE);
   }
 
@@ -629,7 +598,7 @@ function ProjectIssues({
 
   if (status !== "ready") {
     return (
-      <PageFrame>
+      <GithubPageFrame page="issues">
         {error}
         <IssueStatusBody
           busy={query.isFetching}
@@ -639,13 +608,14 @@ function ProjectIssues({
           status={status}
         />
         {dialog}
-      </PageFrame>
+      </GithubPageFrame>
     );
   }
 
   return (
-    <PageFrame
-      search={
+    <GithubPageFrame
+      page="issues"
+      toolbar={
         <IssuesToolbar
           filters={filters}
           onFilter={changeFilter}
@@ -659,7 +629,6 @@ function ProjectIssues({
     >
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <IssueTabs
-          counts={data && !countsStale ? data.counts : null}
           onChange={(state) => changeView({ state })}
           state={view.state}
         />
@@ -670,43 +639,16 @@ function ProjectIssues({
         <LoadedIssues
           capped={capped}
           data={data}
-          loading={query.isPlaceholderData}
+          loading={isPlaceholderData}
           onMove={setPosition}
-          onPageSizeChange={(pageSize) => changeView({ pageSize })}
           page={page}
           path={project.absolutePath}
+          slow={isLight ? slowFields(query.isError) : "ready"}
           view={view}
         />
       ) : null}
       {data || error ? null : <ListLoading />}
       {dialog}
-    </PageFrame>
-  );
-}
-
-function PageFrame({
-  children,
-  search,
-}: {
-  children: ReactNode;
-  search?: ReactNode;
-}) {
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <header
-        className={cn(
-          "app-shell-header justify-between gap-4 px-4 sm:px-6",
-          !search && "hidden sm:flex"
-        )}
-      >
-        <h1 className="hidden min-w-0 truncate font-semibold text-[15px] text-foreground tracking-tight sm:block">
-          Issues
-        </h1>
-        {search}
-      </header>
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4 sm:px-6">
-        {children}
-      </div>
-    </div>
+    </GithubPageFrame>
   );
 }

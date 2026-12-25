@@ -14,20 +14,22 @@ import {
   SmartPhone01Icon,
 } from "hugeicons-react";
 import {
-  type PointerEvent,
   type RefObject,
   useEffect,
   useEffectEvent,
   useRef,
   useState,
 } from "react";
-import { SimulatorDock } from "@/components/chat/code-simulator-dock";
 import {
   type SimulatorDevice,
   SimulatorDeviceItems,
   SimulatorEmptyState,
   type SimulatorPicker,
 } from "@/components/chat/code-simulator-empty";
+import {
+  type SimulatorInput,
+  SimulatorScreen,
+} from "@/components/chat/code-simulator-screen";
 import { useChatAttachmentPanel } from "@/context/use-chat-attachment-panel";
 import { client } from "@/lib/client";
 import { isCodeModeAvailable, useAppMode } from "@/lib/code-mode";
@@ -35,40 +37,41 @@ import { createH264Player, h264Supported } from "@/lib/h264-player";
 
 const PANEL_ID = "code-simulator";
 
-const EDITING_KEYS = new Set([
-  "Backspace",
-  "Delete",
-  "Enter",
-  "ArrowLeft",
-  "ArrowRight",
-  "ArrowUp",
-  "ArrowDown",
-]);
+type Control = "agent" | "user" | null;
 
 /** H.264 bytes since the last pull. `reset`: wait for the next key frame. */
 type Frame = {
   bytes: Uint8Array<ArrayBuffer>;
+  /** Set while the agent uses the phone, or the person took it over. */
+  control: Control;
   height: number;
   reset: boolean;
   width: number;
 };
 
-type Input = {
-  action: "tap" | "swipe" | "text" | "key" | "home" | "rotate";
-  /** The screen shows landscape, so touch points scale by its turned size. */
-  landscape?: true;
-  payload?: number[] | string;
-};
-
 type Commands = {
+  agent: [undefined, boolean];
+  allow: [undefined, boolean];
   challenge: [undefined, string];
-  devices: [undefined, { devices: SimulatorDevice[]; selected: string | null }];
+  devices: [
+    undefined,
+    {
+      /** The iPhone this chat already streams, for example for its agent. */
+      attached: string | null;
+      devices: SimulatorDevice[];
+      /** The coding agent that the person did not let build and launch. */
+      refused: string | null;
+      selected: string | null;
+    },
+  ];
   connect: [string, boolean];
   disconnect: [undefined, boolean];
+  "hand-back": [undefined, boolean];
   hide: [undefined, boolean];
   frame: [undefined, Frame];
   ready: [undefined, boolean];
-  input: [Input, boolean];
+  input: [SimulatorInput, boolean];
+  take: [undefined, boolean];
 };
 
 /** Draws a decoded frame at its own size; CSS fits the canvas to the panel. */
@@ -126,6 +129,45 @@ export function CodeSimulatorButton({
     }
   }, [open, panel, supported]);
 
+  function showPanel() {
+    if (command && !open) {
+      panel.show({
+        bodyClassName: "flex min-h-0 flex-col p-0",
+        content: <CodeSimulatorPanel command={command} sessionId={sessionId} />,
+        id: PANEL_ID,
+        title: "Simulator",
+      });
+    }
+  }
+
+  const showForAgent = useEffectEvent(showPanel);
+
+  // The agent's launch opens the panel, also when this chat opens during it.
+  useEffect(() => {
+    if (!(command && supported)) {
+      return;
+    }
+
+    let live = true;
+
+    const stop = window.nakamaDesktop?.onCodeSimulatorOpen?.((id) => {
+      if (id === sessionId) {
+        showForAgent();
+      }
+    });
+
+    void command("agent", sessionId).then((running) => {
+      if (live && running) {
+        showForAgent();
+      }
+    });
+
+    return () => {
+      live = false;
+      stop?.();
+    };
+  }, [command, sessionId, supported]);
+
   if (!(command && supported)) {
     return null;
   }
@@ -142,14 +184,7 @@ export function CodeSimulatorButton({
         if (open) {
           panel.hide(PANEL_ID);
         } else {
-          panel.show({
-            bodyClassName: "flex min-h-0 flex-col p-0",
-            content: (
-              <CodeSimulatorPanel command={command} sessionId={sessionId} />
-            ),
-            id: PANEL_ID,
-            title: "Simulator",
-          });
+          showPanel();
         }
       }}
       size="icon-sm"
@@ -161,7 +196,131 @@ export function CodeSimulatorButton({
   );
 }
 
-function CodeSimulatorPanel({
+/** Plays the connected iPhone's video on the canvas. */
+function useSimulatorVideo({
+  command,
+  connected,
+  onFailed,
+  onLost,
+  sessionId,
+}: {
+  command: CodeSimulatorCommand;
+  connected: boolean;
+  onFailed: (status: string) => void;
+  onLost: () => void;
+  sessionId: string;
+}) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+
+  // The screen in points, set once video plays.
+  const [frame, setFrame] = useState<{ width: number; height: number }>();
+  const [control, setControl] = useState<Control>(null);
+  const failed = useEffectEvent(onFailed);
+  const lost = useEffectEvent(onLost);
+
+  useEffect(() => {
+    if (!connected) {
+      return;
+    }
+
+    if (!h264Supported()) {
+      failed("This app cannot play the simulator video");
+
+      return;
+    }
+
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    let lastFrame = Date.now();
+
+    const player = createH264Player(
+      (video) => draw(canvas.current, video),
+      () => failed("Simulator video failed")
+    );
+
+    async function pull() {
+      const next = await command("frame", sessionId).catch(() => null);
+
+      if (stopped) {
+        return;
+      }
+
+      if (next) {
+        lastFrame = Date.now();
+        player.push(next.bytes, next.reset);
+        setFrame((old) => sameSize(old, next));
+        setControl(next.control);
+      } else if (Date.now() - lastFrame > 10_000) {
+        lost();
+
+        return;
+      }
+
+      timer = setTimeout(pull, 33);
+    }
+
+    void pull();
+
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      player.close();
+      setFrame(undefined);
+      setControl(null);
+    };
+  }, [command, connected, sessionId]);
+
+  return { canvas, control, frame };
+}
+
+/** Sends the person's input one at a time, in order. */
+function useSimulatorInput({
+  command,
+  enabled,
+  inputQueue,
+  lease,
+  onFailed,
+  sessionId,
+}: {
+  command: CodeSimulatorCommand;
+  enabled: boolean;
+  inputQueue: RefObject<SimulatorInput[]>;
+  lease: RefObject<boolean>;
+  onFailed: (status: string) => void;
+  sessionId: string;
+}) {
+  const sendingInput = useRef(false);
+
+  return async function sendInput(value: SimulatorInput) {
+    if (!(enabled && lease.current) || inputQueue.current.length >= 16) {
+      return;
+    }
+
+    inputQueue.current.push(value);
+
+    if (sendingInput.current) {
+      return;
+    }
+
+    sendingInput.current = true;
+
+    try {
+      while (lease.current && inputQueue.current.length) {
+        const next = inputQueue.current.shift();
+
+        if (!(await command("input", sessionId, next).catch(() => false))) {
+          inputQueue.current = [];
+          onFailed("Simulator input unavailable");
+          break;
+        }
+      }
+    } finally {
+      sendingInput.current = false;
+    }
+  };
+}
+
+export function CodeSimulatorPanel({
   command,
   sessionId,
 }: {
@@ -173,18 +332,14 @@ function CodeSimulatorPanel({
   const [status, setStatus] = useState("Checking Xcode");
   const [connected, setConnected] = useState(false);
   const [connecting, setConnecting] = useState(false);
-
-  // The screen in points, set once video plays.
-  const [frame, setFrame] = useState<{ width: number; height: number }>();
-  const canvas = useRef<HTMLCanvasElement>(null);
+  const [refused, setRefused] = useState<string | null>(null);
 
   const lease = useRef(false);
   const renewNow = useRef<() => void>(null);
-  const lastFrame = useRef(0);
-  const inputQueue = useRef<Input[]>([]);
-  const sendingInput = useRef(false);
+  const inputQueue = useRef<SimulatorInput[]>([]);
 
-  async function refresh() {
+  /** `again`: the panel is back, so an old status stays unless it can join. */
+  async function refresh(again = false) {
     const list = await command("devices", sessionId);
 
     if (!list) {
@@ -194,17 +349,41 @@ function CodeSimulatorPanel({
     }
 
     setInventory(list.devices);
+    setRefused(list.refused);
+
+    if (list.attached) {
+      setSelected(list.attached);
+      setConnected(true);
+      setStatus("Connected");
+
+      return;
+    }
+
     setSelected((old) =>
       list.devices.some((item) => item.id === old) ? old : (list.selected ?? "")
     );
-    setStatus(
-      list.devices.length
-        ? "Choose an iPhone"
-        : "No available iPhone simulators"
-    );
+
+    if (!again) {
+      setStatus(
+        list.devices.length
+          ? "Choose an iPhone"
+          : "No available iPhone simulators"
+      );
+    }
   }
 
   const refreshOnOpen = useEffectEvent(refresh);
+
+  // The agent connected an iPhone while this panel is open.
+  useEffect(
+    () =>
+      window.nakamaDesktop?.onCodeSimulatorOpen?.((id) => {
+        if (id === sessionId && lease.current) {
+          void refreshOnOpen();
+        }
+      }),
+    [sessionId]
+  );
 
   useEffect(() => {
     let live = true;
@@ -245,11 +424,13 @@ function CodeSimulatorPanel({
           attempt++
         ) {
           if (await command("ready", sessionId)) {
+            const regained = !lease.current;
             lease.current = true;
 
-            if (!renewed) {
+            // The agent can still hold an iPhone after the window was hidden.
+            if (regained) {
+              await refreshOnOpen(renewed);
               renewed = true;
-              await refreshOnOpen();
             }
 
             return;
@@ -289,7 +470,6 @@ function CodeSimulatorPanel({
         inputQueue.current = [];
         setConnected(false);
         setConnecting(false);
-        setFrame(undefined);
         setStatus("Simulator disconnected");
         void command("hide", sessionId);
       } else {
@@ -311,62 +491,21 @@ function CodeSimulatorPanel({
     };
   }, [command, sessionId]);
 
-  useEffect(() => {
-    if (!connected) {
-      return;
-    }
-
-    if (!h264Supported()) {
-      setStatus("This app cannot play the simulator video");
-
-      return;
-    }
-
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout>;
-    lastFrame.current = Date.now();
-
-    const player = createH264Player(
-      (video) => draw(canvas.current, video),
-      () => setStatus("Simulator video failed")
-    );
-
-    async function pull() {
-      const next = await command("frame", sessionId).catch(() => null);
-
-      if (stopped) {
-        return;
-      }
-
-      if (next) {
-        lastFrame.current = Date.now();
-        player.push(next.bytes, next.reset);
-        setFrame((old) => sameSize(old, next));
-      } else if (Date.now() - lastFrame.current > 10_000) {
-        setStatus("Simulator connection lost");
-        setConnected(false);
-        setFrame(undefined);
-        void command("hide", sessionId).then(() => renewNow.current?.());
-
-        return;
-      }
-
-      timer = setTimeout(pull, 33);
-    }
-
-    void pull();
-
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-      player.close();
-    };
-  }, [command, connected, sessionId]);
+  const { canvas, control, frame } = useSimulatorVideo({
+    command,
+    connected,
+    onFailed: setStatus,
+    onLost: () => {
+      setStatus("Simulator connection lost");
+      setConnected(false);
+      void command("hide", sessionId).then(() => renewNow.current?.());
+    },
+    sessionId,
+  });
 
   async function disconnect() {
     inputQueue.current = [];
     setConnected(false);
-    setFrame(undefined);
     setStatus("Simulator disconnected");
     await command("disconnect", sessionId);
     renewNow.current?.();
@@ -399,33 +538,28 @@ function CodeSimulatorPanel({
     );
   }
 
-  async function sendInput(value: Input) {
-    if (!(connected && lease.current) || inputQueue.current.length >= 16) {
-      return;
-    }
-
-    inputQueue.current.push(value);
-
-    if (sendingInput.current) {
-      return;
-    }
-
-    sendingInput.current = true;
-
-    try {
-      while (lease.current && inputQueue.current.length) {
-        const next = inputQueue.current.shift();
-
-        if (!(await command("input", sessionId, next).catch(() => false))) {
-          inputQueue.current = [];
-          setStatus("Simulator input unavailable");
-          break;
-        }
-      }
-    } finally {
-      sendingInput.current = false;
+  async function allowAgent() {
+    if (await command("allow", sessionId).catch(() => null)) {
+      setRefused(null);
     }
   }
+
+  async function changeControl(action: "take" | "hand-back") {
+    const changed = await command(action, sessionId).catch(() => null);
+
+    if (!changed) {
+      setStatus("Could not change who controls the simulator");
+    }
+  }
+
+  const sendInput = useSimulatorInput({
+    command,
+    enabled: connected && control !== "agent",
+    inputQueue,
+    lease,
+    onFailed: setStatus,
+    sessionId,
+  });
 
   const picker = { connected, connecting, inventory, selected };
   const onPick = (id: string) => void connect(id);
@@ -444,6 +578,27 @@ function CodeSimulatorPanel({
         onRefresh={() => void refresh()}
         status={status}
       />
+      {refused && (
+        <SimulatorBar
+          action="Allow"
+          onAction={() => void allowAgent()}
+          text={`${refused} cannot build and run this project`}
+        />
+      )}
+      {frame && control && (
+        <SimulatorBar
+          action={control === "user" ? "Hand back to agent" : "Take control"}
+          live={control === "agent"}
+          onAction={() =>
+            void changeControl(control === "user" ? "hand-back" : "take")
+          }
+          text={
+            control === "user"
+              ? "You have control"
+              : "Agent is using the simulator"
+          }
+        />
+      )}
       {frame ? (
         <SimulatorScreen
           canvas={canvas}
@@ -458,6 +613,34 @@ function CodeSimulatorPanel({
       ) : (
         <SimulatorEmptyState {...picker} onPick={onPick} status={status} />
       )}
+    </div>
+  );
+}
+
+/** What the agent may do with the phone, and the button that changes it. */
+function SimulatorBar({
+  action,
+  live,
+  onAction,
+  text,
+}: {
+  action: string;
+  live?: boolean;
+  onAction: () => void;
+  text: string;
+}) {
+  return (
+    <div className="flex h-11 shrink-0 items-center gap-2 border-y bg-sidebar px-3">
+      {live && (
+        <span
+          aria-hidden
+          className="size-2 shrink-0 rounded-full bg-primary ring-3 ring-primary/20"
+        />
+      )}
+      <p className="min-w-0 flex-1 truncate font-medium text-sm">{text}</p>
+      <Button onClick={onAction} size="sm" variant="outline">
+        {action}
+      </Button>
     </div>
   );
 }
@@ -558,157 +741,6 @@ function SimulatorToolbar({
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
-    </div>
-  );
-}
-
-/** The live phone: taps, swipes, scrolls and typing go to the simulator. */
-function SimulatorScreen({
-  canvas: screen,
-  frame,
-  name,
-  onHome,
-  onInput,
-  onReset,
-}: {
-  canvas: RefObject<HTMLCanvasElement | null>;
-  frame: { width: number; height: number };
-  name?: string;
-  onHome: () => void;
-  onInput: (value: Input) => void;
-  onReset: () => void;
-}) {
-  const pointer = useRef<{ point: number[]; turned: boolean }>(null);
-  const lastScroll = useRef(0);
-
-  function point(event: PointerEvent<HTMLButtonElement>) {
-    const rect = screen.current?.getBoundingClientRect();
-
-    if (!(rect?.width && rect.height)) {
-      return null;
-    }
-
-    // The phone frame is the canvas's border, so measure its screen only.
-    const image = screen.current;
-    const width = image?.clientWidth || rect.width;
-    const height = image?.clientHeight || rect.height;
-    const x = (event.clientX - rect.left - (image?.clientLeft ?? 0)) / width;
-    const y = (event.clientY - rect.top - (image?.clientTop ?? 0)) / height;
-
-    return x >= 0 && x <= 1 && y >= 0 && y <= 1 ? [x, y] : null;
-  }
-
-  function isLandscape() {
-    const image = screen.current;
-
-    return Boolean(image && image.width > image.height);
-  }
-
-  return (
-    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-hidden p-6">
-      <button
-        aria-label="Simulator viewport"
-        className="relative min-h-0 w-full flex-1 touch-none select-none outline-none"
-        onBlur={() => {
-          pointer.current = null;
-          onReset();
-        }}
-        onKeyDown={(event) => {
-          if (
-            event.metaKey ||
-            event.ctrlKey ||
-            event.altKey ||
-            event.nativeEvent.isComposing
-          ) {
-            return;
-          }
-
-          const key = event.key;
-
-          if (!(EDITING_KEYS.has(key) || key.length === 1)) {
-            return;
-          }
-
-          event.preventDefault();
-          event.stopPropagation();
-          onInput({
-            action: EDITING_KEYS.has(key) ? "key" : "text",
-            payload: key,
-          });
-        }}
-        onPointerCancel={() => {
-          pointer.current = null;
-        }}
-        onPointerDown={(event) => {
-          if (event.button !== 0 || frame.width > frame.height) {
-            return;
-          }
-
-          const start = point(event);
-
-          if (!start) {
-            return;
-          }
-
-          event.currentTarget.focus();
-          event.currentTarget.setPointerCapture(event.pointerId);
-          pointer.current = { point: start, turned: isLandscape() };
-        }}
-        onPointerUp={(event) => {
-          const start = pointer.current;
-          pointer.current = null;
-          const end = point(event);
-
-          // The screen turned during the drag: its points no longer match.
-          if (!(start && end) || start.turned !== isLandscape()) {
-            return;
-          }
-
-          const swipe =
-            Math.hypot(start.point[0] - end[0], start.point[1] - end[1]) >
-            0.025;
-
-          onInput({
-            action: swipe ? "swipe" : "tap",
-            payload: swipe ? [...start.point, ...end] : end,
-            ...(start.turned && { landscape: true }),
-          });
-        }}
-        onWheel={(event) => {
-          const view = event.currentTarget;
-
-          if (
-            view !== document.activeElement ||
-            event.deltaY === 0 ||
-            Date.now() - lastScroll.current < 300
-          ) {
-            return;
-          }
-
-          lastScroll.current = Date.now();
-          const down = event.deltaY > 0;
-
-          onInput({
-            action: "swipe",
-            payload: [0.5, down ? 0.7 : 0.3, 0.5, down ? 0.3 : 0.7],
-            ...(isLandscape() && { landscape: true }),
-          });
-        }}
-        type="button"
-      >
-        <canvas
-          aria-label="Live iPhone simulator"
-          className="absolute inset-0 m-auto box-border max-h-full max-w-full rounded-[3rem] border-[10px] border-neutral-900 bg-black shadow-lg"
-          ref={screen}
-          role="img"
-        />
-      </button>
-      <SimulatorDock
-        canvas={screen}
-        name={name}
-        onHome={onHome}
-        onRotate={() => onInput({ action: "rotate" })}
-      />
     </div>
   );
 }

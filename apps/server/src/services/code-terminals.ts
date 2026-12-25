@@ -4,6 +4,7 @@ import type { CodeTerminal } from "@nakama/core";
 import type { ServerWebSocket, Subprocess, WebSocketHandler } from "bun";
 import { z } from "zod";
 import { getToolExecutionEnv } from "../lib/ensure-process-path";
+import { killProcessTree } from "./custom-tool-subprocess";
 
 /** Live shells on this computer, across all Code mode chats. */
 const MAX_TERMINALS = 8;
@@ -19,6 +20,18 @@ const MAX_SOCKETS_PER_TERMINAL = 4;
 const MAX_COLS = 500;
 
 const MAX_ROWS = 200;
+
+/** Time a stopped job gets to end by itself. */
+const JOB_STOP_GRACE_MS = 2000;
+
+/** How the agent's background command starts, and who hears that it ended. */
+interface TerminalJob {
+  argv: string[];
+  env: Record<string, string | undefined>;
+  onExit(): void;
+  /** Sent first by a stop, before SIGKILL. Defaults to SIGTERM. */
+  stopSignal?: "SIGINT";
+}
 
 /** Set by the upgrade, so the shared socket handler can tell these apart. */
 export type CodeTerminalSocketData = {
@@ -46,6 +59,7 @@ interface LiveTerminal {
   end: number;
   exitCode: number | null;
   id: string;
+  job: TerminalJob | null;
   /** Null until the first viewer sends its size. */
   proc: Subprocess | null;
   rows: number;
@@ -126,37 +140,99 @@ export class CodeTerminalService {
     return terminal?.sessionId === sessionId ? terminal : null;
   }
 
+  get(sessionId: string, id: string): CodeTerminal | null {
+    const terminal = this.owned(sessionId, id);
+
+    return terminal ? toInfo(terminal) : null;
+  }
+
+  /** The kept output from byte `cursor` on. */
+  read(
+    sessionId: string,
+    id: string,
+    cursor: number
+  ): {
+    end: number;
+    exitCode: number | null;
+    /** Output after `cursor` was dropped to stay under the limit. */
+    skipped: boolean;
+    text: string;
+  } | null {
+    const terminal = this.owned(sessionId, id);
+
+    if (!terminal) {
+      return null;
+    }
+
+    return {
+      end: terminal.end,
+      exitCode: terminal.exitCode,
+      skipped: cursor < terminal.start,
+      text: Buffer.concat(terminal.chunks)
+        .subarray(Math.max(0, cursor - terminal.start))
+        .toString("utf8"),
+    };
+  }
+
+  /** Ends a job and what it started. Its output stays readable. */
+  async stopJob(sessionId: string, id: string): Promise<void> {
+    const terminal = this.owned(sessionId, id);
+    const proc = terminal?.proc;
+
+    if (!proc || terminal.exitCode !== null) {
+      return;
+    }
+
+    await killProcessTree(proc, terminal.job?.stopSignal ?? "SIGTERM");
+    await Promise.race([proc.exited, Bun.sleep(JOB_STOP_GRACE_MS)]);
+    // Also a child that outlived the shell; the group is still its own.
+    await killProcessTree(proc, "SIGKILL");
+    terminal.exitCode = await proc.exited;
+  }
+
+  /** The shells the user opened. The agent's jobs have their own panel. */
   list(sessionId: string): CodeTerminal[] {
     return [...this.terminals.values()].flatMap((terminal) =>
-      terminal.sessionId === sessionId ? [toInfo(terminal)] : []
+      terminal.sessionId === sessionId && !terminal.job
+        ? [toInfo(terminal)]
+        : []
     );
   }
 
   /**
    * A shell, or with `run` a shell that runs that one command. At the cap, the
-   * oldest terminal of this chat that already ended makes room. Null when
-   * there is none: another chat keeps the output of its ended terminals.
+   * oldest terminal of this chat that already ended makes room, or else the
+   * oldest ended job of any chat, as nobody may be left to close that one.
+   * Null when there is none: another chat keeps its ended shells.
    */
   create(
     sessionId: string,
     cwd: string,
-    options: { cols?: number; rows?: number; run?: string }
+    options: {
+      cols?: number;
+      job?: TerminalJob;
+      rows?: number;
+      run?: string;
+    }
   ): CodeTerminal | null {
     if (this.terminals.size >= MAX_TERMINALS) {
-      const ended = [...this.terminals.values()].find(
-        (terminal) =>
-          terminal.sessionId === sessionId && terminal.exitCode !== null
+      const allEnded = [...this.terminals.values()].filter(
+        (terminal) => terminal.exitCode !== null
       );
+
+      const ended =
+        allEnded.find((terminal) => terminal.sessionId === sessionId) ??
+        allEnded.find((terminal) => terminal.job);
 
       if (!ended) {
         return null;
       }
 
-      this.close(sessionId, ended.id);
+      this.close(ended.sessionId, ended.id);
     }
 
     const run = options.run ?? null;
-    const command = shellCommand(run);
+    const command = options.job?.argv ?? shellCommand(run);
 
     const terminal: LiveTerminal = {
       chunks: [],
@@ -166,6 +242,7 @@ export class CodeTerminalService {
       end: 0,
       exitCode: null,
       id: crypto.randomUUID(),
+      job: options.job ?? null,
       proc: null,
       rows: clampSize(options.rows, MAX_ROWS, 24),
       run,
@@ -180,7 +257,13 @@ export class CodeTerminalService {
     // A command starts now, at the size it asked for. If it waited for a
     // viewer that never comes, it would hold a slot that it never frees.
     if (run) {
-      this.spawn(terminal);
+      try {
+        this.spawn(terminal);
+      } catch (error) {
+        // Such as a folder that does not exist. It must not keep its slot.
+        this.terminals.delete(terminal.id);
+        throw error;
+      }
     }
 
     return toInfo(terminal);
@@ -194,7 +277,7 @@ export class CodeTerminalService {
     const proc = Bun.spawn(terminal.command, {
       cwd: terminal.cwd,
       env: {
-        ...getToolExecutionEnv(),
+        ...(terminal.job?.env ?? getToolExecutionEnv()),
         COLORTERM: "truecolor",
         NAKAMA_TERMINAL: "1",
         TERM: "xterm-256color",
@@ -209,7 +292,7 @@ export class CodeTerminalService {
 
     terminal.proc = proc;
 
-    if (terminal.run && process.platform === "win32") {
+    if (terminal.run && !terminal.job && process.platform === "win32") {
       proc.terminal?.write(windowsRunKeys(terminal.run));
     }
 
@@ -219,6 +302,8 @@ export class CodeTerminalService {
       for (const ws of terminal.sockets) {
         sendControl(ws, { exit: exitCode });
       }
+
+      terminal.job?.onExit();
     });
   }
 
@@ -238,7 +323,10 @@ export class CodeTerminalService {
 
     terminal.sockets.clear();
 
-    if (terminal.exitCode === null) {
+    if (terminal.exitCode === null && terminal.job && terminal.proc) {
+      // At once: the server may be about to exit.
+      void killProcessTree(terminal.proc, "SIGKILL");
+    } else if (terminal.exitCode === null) {
       // POSIX: a hangup ends the shell and the jobs it started. ConPTY before
       // Windows 11 24H2 may keep the child after close(), so kill it too.
       terminal.proc?.kill(process.platform === "win32" ? undefined : "SIGHUP");

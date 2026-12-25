@@ -62,6 +62,7 @@ import {
   seedDatabase,
 } from "@nakama/db";
 import { createHonoApp, MAX_HTTP_REQUEST_BODY_LIMIT_BYTES } from "./http/app";
+import { isCodeProjectSaved } from "./http/routes/code-projects";
 import {
   disableBunIdleTimeoutForLongHeldRequest,
   disableBunIdleTimeoutForSse,
@@ -405,10 +406,20 @@ workerManager.channelOwnerAvailable = async ({ orgId, profileId }) => {
   );
 };
 
-try {
-  await workerManager.migrateAgentChannels(database.adapter);
-} catch (error) {
-  console.warn("Channel migration requires attention:", error);
+const migrateAgentChannels = async () => {
+  try {
+    await workerManager.migrateAgentChannels(database.adapter);
+  } catch (error) {
+    console.warn("Channel migration requires attention:", error);
+  }
+};
+
+const isDesktop = process.env.NAKAMA_DESKTOP === "1";
+
+// This starts the PM2 daemon, so desktop does it after the window can load.
+// Its daemon stops with the app, so a normal quit leaves no old worker.
+if (!isDesktop) {
+  await migrateAgentChannels();
 }
 
 agent.setChannelOwnerCleanup((orgId, profileId) =>
@@ -565,8 +576,18 @@ const systemStatus = new SystemStatusService(
 
 const webDistDir = resolveWebDistDir(projectRoot);
 
-// Desktop Code mode only: other installs never start a shell.
-const codeTerminals = isDesktopCodeMode() ? new CodeTerminalService() : null;
+if (isDesktop) {
+  // The desktop window signs in with this token, so it must exist before the
+  // window opens. Workers made it later, after the first sign-in failed.
+  await resolveLocalAuthToken();
+}
+
+const terminals = new CodeTerminalService();
+
+agent.enableBackgroundJobs(terminals, isCodeProjectSaved);
+
+// Desktop Code mode only: other installs never open a shell for a viewer.
+const codeTerminals = isDesktopCodeMode() ? terminals : null;
 
 const app = createHonoApp({
   agent,
@@ -632,7 +653,7 @@ const shutdownRuntime = registerRuntimeCleanup(
   serverUrl,
   database,
   mcpClientManager,
-  codeTerminals
+  terminals
 );
 
 // Stop before recovering workers if Electron disappeared during initialization.
@@ -688,8 +709,17 @@ void initializeOptionalServices({
   skillsService,
 });
 
+if (isDesktop) {
+  process.send?.({ type: "nakama-ready", url: serverUrl });
+}
+
 try {
+  // No await between "nakama-ready" and this: a quit waits for this promise.
   workerRecovery = (async () => {
+    if (isDesktop) {
+      await migrateAgentChannels();
+    }
+
     await workerManager.recoverDesiredWorkers();
     // After recovery restarted workers that read the token only from config.ini.
     await migrateChannelBotTokens();
@@ -712,13 +742,6 @@ if (humanUserCount > 0 && !agent.providerConfigured) {
   console.warn(
     `Provider not configured — complete the setup wizard at ${serverUrl}/setup to enable chat and automations.`
   );
-}
-
-if (process.env.NAKAMA_DESKTOP === "1") {
-  // The desktop window signs in with this token, so it must exist before the
-  // window opens. Workers made it later, after the first sign-in failed.
-  await resolveLocalAuthToken();
-  process.send?.({ type: "nakama-ready", url: serverUrl });
 }
 
 function parsePort(value: string | undefined): number {
@@ -874,7 +897,7 @@ function registerRuntimeCleanup(
   serverUrl: string,
   database: Database,
   mcpClientManager: McpClientManager,
-  codeTerminals: CodeTerminalService | null
+  terminals: CodeTerminalService
 ): () => Promise<void> {
   let cleanedUp = false;
 
@@ -884,7 +907,7 @@ function registerRuntimeCleanup(
     }
 
     cleanedUp = true;
-    codeTerminals?.closeAll();
+    terminals.closeAll();
     void shutdownPluginRuntime(1500);
     void mcpClientManager.disconnectAll();
     clearRuntimeServerUrl(serverUrl);

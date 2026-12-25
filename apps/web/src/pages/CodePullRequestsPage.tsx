@@ -9,10 +9,9 @@ import {
   InputGroupInput,
 } from "@nakama/ui/input-group";
 import { toast } from "@nakama/ui/toast";
-import { cn } from "@nakama/ui/utils";
 import { useQuery } from "@tanstack/react-query";
 import { Search01Icon } from "hugeicons-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Navigate } from "react-router-dom";
 import { useCodeProjects } from "@/components/CodeModeSidebar";
 import { client, formatError } from "@/lib/client";
@@ -20,8 +19,10 @@ import { useCodeModePage } from "@/lib/code-mode";
 import { PAGE_PATHS } from "@/lib/navigation";
 import { queryKeys } from "@/lib/query-keys";
 
+import { GithubPageFrame } from "@/pages/CodeGithubParts";
 import {
   type Filters,
+  PAGE_SIZE,
   Pager,
   PullRequestFilters,
   SortSelect,
@@ -33,12 +34,10 @@ import {
   PullRequestList,
   StateTabs,
 } from "@/pages/CodePullRequestsList";
+import { slowFields, useLightFirst } from "@/pages/code-pull-request.shared";
 import { GithubCliSetup } from "@/pages/GithubCliSetup";
 
-type Position = Pick<
-  ListCodePullRequestsParams,
-  "after" | "before" | "last" | "page"
->;
+type Position = Pick<ListCodePullRequestsParams, "after" | "before" | "page">;
 
 type Status = CodePullRequestsResponse["status"];
 
@@ -82,7 +81,6 @@ function placeholderFor(
 
   return before.state === params.state &&
     before.sort === params.sort &&
-    before.pageSize === params.pageSize &&
     before.search === params.search &&
     before.review === params.review &&
     before.show === params.show
@@ -116,7 +114,6 @@ function PullRequests() {
   const [view, setView] = useState<View>(
     () =>
       remembered?.view ?? {
-        pageSize: 25,
         sort: "updated",
         state: "open",
       }
@@ -147,7 +144,7 @@ function PullRequests() {
     );
   }
 
-  return <PageFrame>{body}</PageFrame>;
+  return <GithubPageFrame page="pull-requests">{body}</GithubPageFrame>;
 }
 
 function useSearch(initial: string, onApply: () => void) {
@@ -200,21 +197,15 @@ function isEmptyLaterPage(
 function PagerBar({
   data,
   loading,
-  onPageSizeChange,
   onPosition,
   page,
-  pageSize,
   pages,
-  total,
 }: {
   data: CodePullRequestsResponse;
   loading: boolean;
-  onPageSizeChange: (pageSize: View["pageSize"]) => void;
   onPosition: (position: Position) => void;
   page: number;
-  pageSize: View["pageSize"];
   pages: number;
-  total: number;
 }) {
   if (data.total === 0) {
     return null;
@@ -225,14 +216,9 @@ function PagerBar({
       hasNext={data.endCursor !== null}
       hasPrevious={page === 2 || data.startCursor !== null}
       loading={loading}
-      onFirst={() => onPosition(FIRST_PAGE)}
-      onLast={() =>
-        onPosition({ last: total - (pages - 1) * pageSize, page: pages })
-      }
       onNext={() =>
         onPosition({ after: data.endCursor ?? undefined, page: page + 1 })
       }
-      onPageSizeChange={onPageSizeChange}
       onPrevious={() =>
         onPosition(
           page === 2
@@ -241,31 +227,8 @@ function PagerBar({
         )
       }
       page={page}
-      pageSize={pageSize}
       pages={pages}
     />
-  );
-}
-
-/** True while a placeholder shows counts for other filters or search text. */
-function useCountsStale(
-  current: Filters & { search: string },
-  placeholder: boolean,
-  data: CodePullRequestsResponse | undefined
-) {
-  const settled = useRef(current);
-
-  useEffect(() => {
-    if (data && !placeholder) {
-      settled.current = current;
-    }
-  });
-
-  return (
-    placeholder &&
-    (settled.current.review !== current.review ||
-      settled.current.show !== current.show ||
-      settled.current.search !== current.search)
   );
 }
 
@@ -316,6 +279,7 @@ function ProjectPullRequests({
     ...view,
     ...filters,
     ...position,
+    pageSize: PAGE_SIZE,
     path: project.absolutePath,
     search: search || undefined,
   };
@@ -331,7 +295,14 @@ function ProjectPullRequests({
     staleTime: 30_000,
   });
 
-  const { data } = query;
+  const { dataUpdatedAt } = query;
+
+  const { data, isLight, isPlaceholderData } = useLightFirst(
+    query,
+    queryKeys.codePullRequests(params),
+    (signal) => client.listCodePullRequests({ ...params, light: 1 }, signal)
+  );
+
   const status = data?.status ?? "ready";
 
   const activeFilters = (["review", "show"] as const).filter(
@@ -342,15 +313,9 @@ function ProjectPullRequests({
 
   const total = data ? cappedTotal(data.total, capped) : 0;
 
-  const countsStale = useCountsStale(
-    { ...filters, search },
-    query.isPlaceholderData,
-    data
-  );
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
-  const pages = Math.max(1, Math.ceil(total / view.pageSize));
-
-  if (isEmptyLaterPage(data, query.isPlaceholderData, page)) {
+  if (isEmptyLaterPage(data, isPlaceholderData, page)) {
     setPosition(FIRST_PAGE);
   }
 
@@ -368,7 +333,12 @@ function ProjectPullRequests({
     const result = await query.refetch();
     const unchanged = UNCHANGED_STATUS_TEXT[status];
 
-    if (unchanged && result.data?.status === status && !result.isError) {
+    if (
+      unchanged &&
+      result.dataUpdatedAt !== dataUpdatedAt &&
+      result.data?.status === status &&
+      !result.isError
+    ) {
       toast(unchanged);
     }
   }
@@ -392,7 +362,7 @@ function ProjectPullRequests({
 
   if (status !== "ready") {
     return (
-      <PageFrame>
+      <GithubPageFrame page="pull-requests">
         {error}
         <StatusBody
           busy={query.isFetching}
@@ -400,14 +370,15 @@ function ProjectPullRequests({
           onCheckAgain={() => void checkAgain()}
           status={status}
         />
-      </PageFrame>
+      </GithubPageFrame>
     );
   }
 
   return (
-    <PageFrame
-      search={
-        <div className="flex items-center gap-2">
+    <GithubPageFrame
+      page="pull-requests"
+      toolbar={
+        <div className="flex min-w-0 items-center gap-2">
           <PullRequestFilters
             active={activeFilters}
             filters={filters}
@@ -431,7 +402,6 @@ function ProjectPullRequests({
     >
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <StateTabs
-          counts={data && !countsStale ? data.counts : null}
           onChange={(state) => changeView({ state })}
           state={view.state}
         />
@@ -444,9 +414,10 @@ function ProjectPullRequests({
       {data ? (
         <PullRequestList
           awaitingFilter={filters.review === "awaiting"}
-          loading={query.isPlaceholderData}
+          loading={isPlaceholderData}
           pullRequests={data.pullRequests}
           searching={search !== "" || activeFilters > 0}
+          slow={isLight ? slowFields(query.isError) : "ready"}
           state={view.state}
         />
       ) : null}
@@ -454,16 +425,13 @@ function ProjectPullRequests({
       {data ? (
         <PagerBar
           data={data}
-          loading={query.isPlaceholderData}
-          onPageSizeChange={(pageSize) => changeView({ pageSize })}
+          loading={isPlaceholderData}
           onPosition={setPosition}
           page={page}
-          pageSize={view.pageSize}
           pages={pages}
-          total={total}
         />
       ) : null}
-    </PageFrame>
+    </GithubPageFrame>
   );
 }
 
@@ -499,32 +467,5 @@ export function StatusBody({
       onCheckAgain={onCheckAgain}
       status={status}
     />
-  );
-}
-
-function PageFrame({
-  children,
-  search,
-}: {
-  children: ReactNode;
-  search?: ReactNode;
-}) {
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <header
-        className={cn(
-          "app-shell-header justify-between gap-4 px-4 sm:px-6",
-          !search && "hidden sm:flex"
-        )}
-      >
-        <h1 className="hidden min-w-0 truncate font-semibold text-[15px] text-foreground tracking-tight sm:block">
-          Pull requests
-        </h1>
-        {search}
-      </header>
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4 sm:px-6">
-        {children}
-      </div>
-    </div>
   );
 }

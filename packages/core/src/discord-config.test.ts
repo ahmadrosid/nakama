@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -22,6 +22,16 @@ import {
   withTempHomedir,
   writeChannelIniConfig,
 } from "./testing/channel-config-fixtures";
+
+// Each save asks Discord for the bot's ID, so answer here: with the real one,
+// these tests wait for the network.
+const realFetch = globalThis.fetch;
+
+globalThis.fetch = asTestFetch(async () => new Response(null, { status: 401 }));
+
+afterAll(() => {
+  globalThis.fetch = realFetch;
+});
 
 describe("resolveDiscordApplicationId", () => {
   const originalFetch = globalThis.fetch;

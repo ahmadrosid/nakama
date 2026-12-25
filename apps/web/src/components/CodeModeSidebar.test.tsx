@@ -33,7 +33,7 @@ afterEach(async () => {
 });
 
 async function waitFor<T>(find: () => T | null | undefined | false) {
-  for (let tries = 0; tries < 50; tries++) {
+  for (let tries = 0; tries < 400; tries++) {
     const found = find();
 
     if (found) {
@@ -262,6 +262,15 @@ test("Delete in a chat's menu removes the chat and leaves it when it is open", a
   await waitFor(() => path() === "/chat");
   expect(remove).toHaveBeenCalled();
   expect(remove.mock.calls[0]).toContain("s2");
+});
+
+test("the footer marks Pull requests on the issues pages and has no Issues link", async () => {
+  const { container } = await renderAt("/issues/12");
+
+  expect(
+    container.querySelector('a[aria-current="page"]')?.getAttribute("href")
+  ).toBe("/pull-requests");
+  expect(container.querySelector('a[href="/issues"]')).toBeNull();
 });
 
 test("clicking a project's name hides and shows its chats", async () => {

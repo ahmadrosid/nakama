@@ -17,7 +17,6 @@ import {
   getMailboxIdentity,
   verifyAttachmentReference,
 } from "../mail/attachment-reference";
-import { createImapReader } from "../mail/imap-reader";
 import { sanitizeMailError } from "../mail/sanitize";
 import type { MailReader } from "../mail/types";
 import { MAX_EMAIL_BODY_BYTES, truncateMailBody } from "../mail/types";
@@ -157,7 +156,11 @@ export async function runExtractDocumentText(
         };
       }
 
-      reader = (dependencies.createReader ?? createImapReader)(mailboxConfig);
+      const readerFactory =
+        dependencies.createReader ??
+        (await import("../mail/imap-reader")).createImapReader;
+
+      reader = readerFactory(mailboxConfig);
       await reader.connect();
 
       const attachment = await reader.readAttachment(

@@ -38,6 +38,7 @@ import { CodeRunProvider } from "@/components/CodeModeRunBlock";
 import { CodeTerminalButton } from "@/components/CodeModeTerminal";
 import { AgentTodoPanel } from "@/components/chat/AgentTodoPanel";
 import { ArtifactStreamingPanelBridge } from "@/components/chat/artifact-streaming-panel-bridge";
+import { BackgroundJobsButton } from "@/components/chat/background-jobs-panel";
 import { BrowserLiveViewPanelBridge } from "@/components/chat/browser-live-view-panel-bridge";
 import { ChatCognitoControl } from "@/components/chat/chat-cognito-control";
 import { ChatComposer } from "@/components/chat/chat-composer";
@@ -203,6 +204,10 @@ export function ChatPageContent({
     </p>
   ) : null;
 
+  // A new draft starts the composer over. The transcript stays mounted: a remount
+  // here would render the old chat again before the next one is even requested.
+  const composerKey = `${composerDraftKey}:${composerEntry.revision}`;
+
   const composer = (
     <>
       {readOnlyBanner}
@@ -222,6 +227,7 @@ export function ChatPageContent({
         draftStorageKey={composerDraftKey}
         error={error}
         headerNotice={skillReviewBanner}
+        key={composerKey}
         modelPickerTriggerRef={modelPickerTriggerRef}
         onBtw={onBtw}
         onConnectProvider={() => setProviderDialogOpen(true)}
@@ -307,7 +313,7 @@ export function ChatPageContent({
   return (
     <PromptInputProvider
       initialInput={composerEntry.initialInput}
-      key={`${composerDraftKey}:${composerEntry.revision}`}
+      resetKey={composerKey}
     >
       {content}
       <Dialog onOpenChange={setProviderDialogOpen} open={providerDialogOpen}>
@@ -631,9 +637,10 @@ function ChatConversation({
                   sessionId={session?.id}
                   showThinking={showThinking}
                   showUsage={showUsage}
-                  streamActive={busy}
+                  // Not `busy`: a chat that only loads keeps its reply buttons,
+                  // or every row grows when the load ends.
+                  streamActive={turnStartedAt !== null}
                   turnStartedAt={turnStartedAt}
-                  workStreamActive={turnStartedAt !== null}
                 />
               </CodeRunProvider>
             </div>
@@ -783,6 +790,7 @@ function ChatSessionActions({
         modelLabel={modelLabel}
         profileId={profileId}
       />
+      <BackgroundJobsButton channel={sessionChannel} sessionId={sessionId} />
       <CodeTerminalButton channel={sessionChannel} sessionId={sessionId} />
       <CodeSimulatorButton channel={sessionChannel} sessionId={sessionId} />
       <ChatStatusButton />

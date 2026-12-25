@@ -34,7 +34,8 @@ function formatBashToolResult(result: unknown): string | null {
     return null;
   }
 
-  const stdout = readRawString(record.stdout);
+  // A background run has one `output` in place of stdout and stderr.
+  const stdout = readRawString(record.stdout) ?? readRawString(record.output);
   const stderr = readRawString(record.stderr);
   const parts: string[] = [];
 
@@ -521,6 +522,27 @@ function commandLabel(command: string): string {
   return `Ran ${truncateDisplay(rest || command, 96)}`;
 }
 
+function simulatorLabel(
+  // oxlint-disable-next-line anti-slop/no-unsafe-dictionary-type -- This dictionary holds external JSON keys until the boundary parser validates each value.
+  input?: Record<string, unknown>
+): string {
+  const action = readString(input?.action);
+  const app = readString(input?.app);
+  const label = readString(input?.label);
+
+  if (action === "launch") {
+    return `Simulator: launch ${app ? basename(app).replace(/\.app$/, "") : ""}`.trim();
+  }
+
+  if (action === "build") {
+    return `Simulator: build ${readString(input?.scheme) ?? ""}`.trim();
+  }
+
+  return label
+    ? `Simulator: ${action} ${truncateDisplay(label, 60)}`
+    : `Simulator: ${action ?? "used"}`;
+}
+
 export function formatToolActionLabel(
   tool: string | undefined,
   // oxlint-disable-next-line anti-slop/no-unsafe-dictionary-type -- This dictionary holds external JSON keys until the boundary parser validates each value.
@@ -551,6 +573,10 @@ export function formatToolActionLabel(
     const command = summary?.split("\n")[0];
 
     return command ? commandLabel(command) : "Ran command";
+  }
+
+  if (tool === "code_simulator") {
+    return simulatorLabel(input);
   }
 
   if (

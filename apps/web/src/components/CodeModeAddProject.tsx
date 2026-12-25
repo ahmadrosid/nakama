@@ -57,6 +57,8 @@ declare global {
       ) => Promise<string | null | undefined>;
       codeSimulator?: CodeSimulatorCommand;
       onScrollEnd?: (listener: () => void) => () => void;
+      /** Runs when a chat's agent opens the simulator. Returns the undo. */
+      onCodeSimulatorOpen?: (show: (sessionId: string) => void) => () => void;
       pickFolder: () => Promise<string | null>;
       showInFolder: (folder: string) => Promise<void>;
       swipeEnabled?: () => Promise<boolean>;

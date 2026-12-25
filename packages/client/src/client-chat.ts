@@ -2,6 +2,7 @@ import type {
   AcpAgentPresetsResponse,
   AcpSessionSettingsResponse,
   AgentChannel,
+  BackgroundJobOutput,
   BranchSessionRequest,
   BranchSessionResponse,
   CompactionResponse,
@@ -13,6 +14,8 @@ import type {
   SendMessageRequest,
   SendMessageResponse,
   SessionBrowserResponse,
+  SessionContextUsageResponse,
+  SessionJobsResponse,
   SessionMessagesResponse,
   SessionPlanAction,
   SessionStatusResponse,
@@ -117,6 +120,14 @@ export class ChatClient extends ProfileFilesClient {
     );
   }
 
+  async getSessionContextUsage(
+    sessionId: string
+  ): Promise<SessionContextUsageResponse> {
+    return this.request<SessionContextUsageResponse>(
+      `/v1/sessions/${encodeURIComponent(sessionId)}/context-usage`
+    );
+  }
+
   async getSessionStatus(sessionId: string): Promise<SessionStatusResponse> {
     return this.request<SessionStatusResponse>(
       `/v1/sessions/${encodeURIComponent(sessionId)}/status`
@@ -128,6 +139,40 @@ export class ChatClient extends ProfileFilesClient {
     await this.request<void>(
       `/v1/sessions/${encodeURIComponent(sessionId)}/stop`,
       { method: "POST" }
+    );
+  }
+
+  async getSessionJobs(sessionId: string): Promise<SessionJobsResponse> {
+    return this.request<SessionJobsResponse>(
+      `/v1/sessions/${encodeURIComponent(sessionId)}/jobs`
+    );
+  }
+
+  /** One background job with its last output. */
+  async getSessionJob(
+    sessionId: string,
+    jobId: string
+  ): Promise<BackgroundJobOutput> {
+    return this.request<BackgroundJobOutput>(
+      `/v1/sessions/${encodeURIComponent(sessionId)}/jobs/${encodeURIComponent(jobId)}`
+    );
+  }
+
+  async stopSessionJob(sessionId: string, jobId: string): Promise<void> {
+    await this.request<void>(
+      `/v1/sessions/${encodeURIComponent(sessionId)}/jobs/${encodeURIComponent(jobId)}`,
+      { method: "DELETE" }
+    );
+  }
+
+  /** Stops every background job of the chat. */
+  async stopSessionJobs(
+    sessionId: string,
+    options: { signal?: AbortSignal } = {}
+  ): Promise<void> {
+    await this.request<void>(
+      `/v1/sessions/${encodeURIComponent(sessionId)}/jobs`,
+      { method: "DELETE", signal: options.signal }
     );
   }
 

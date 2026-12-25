@@ -28,7 +28,7 @@ import {
   ThreadBadge,
   useKeptFlag,
 } from "@/pages/CodePullRequestThread";
-import { requireReady } from "@/pages/code-pull-request.shared";
+import { requireReady, SCROLL_SEEK } from "@/pages/code-pull-request.shared";
 
 const FIRST_PAGE: string | null = null;
 
@@ -116,7 +116,7 @@ export function PullRequestConversation({
       <Description act={act} pullRequest={pullRequest} />
       {items.length > 0 ? (
         <Virtuoso
-          components={{ ScrollSeekPlaceholder: Placeholder }}
+          components={{ ScrollSeekPlaceholder }}
           computeItemKey={(_index, item) =>
             item.kind === "event" ? item.event.id : item.thread.id
           }
@@ -137,10 +137,7 @@ export function PullRequestConversation({
               )}
             </div>
           )}
-          scrollSeekConfiguration={{
-            enter: (velocity) => Math.abs(velocity) > 3000,
-            exit: (velocity) => Math.abs(velocity) < 200,
-          }}
+          scrollSeekConfiguration={SCROLL_SEEK}
         />
       ) : null}
       {cut ? (
@@ -188,7 +185,13 @@ export function PullRequestConversation({
   );
 }
 
-function Placeholder({ height, index }: { height: number; index: number }) {
+export function ScrollSeekPlaceholder({
+  height,
+  index,
+}: {
+  height: number;
+  index: number;
+}) {
   return (
     <div className={cn(index > 0 && "pt-5")} style={{ height }}>
       <div className="skeleton-shimmer h-full rounded-xl" />
@@ -208,11 +211,8 @@ function Description({
   const time = lastEditedAt ?? createdAt;
 
   return (
-    <section
-      aria-label="Description"
-      className="overflow-hidden rounded-xl border bg-card"
-    >
-      <header className="flex min-h-11 items-center gap-2 border-b py-1.5 pr-2 pl-4 text-sm">
+    <section aria-label="Description">
+      <header className="flex min-h-7 items-center gap-2 text-sm">
         <span className="truncate font-semibold">{author}</span>
         <time
           className="min-w-0 flex-1 truncate text-muted-foreground"
@@ -234,7 +234,7 @@ function Description({
           </Button>
         ) : null}
       </header>
-      <div className="px-4 py-3">
+      <div className="pt-2">
         {editing ? (
           <TextForm
             className="max-h-[60dvh] min-h-40"

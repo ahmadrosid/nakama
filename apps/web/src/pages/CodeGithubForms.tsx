@@ -16,6 +16,14 @@ const TITLE_MAX_LENGTH = 256;
 
 const COMMENT_MAX_LENGTH = 65_536;
 
+export function Title({ children }: { children: string }) {
+  return (
+    <h1 className="min-w-0 flex-1 break-words font-semibold text-foreground text-xl tracking-tight">
+      {children}
+    </h1>
+  );
+}
+
 export function EditableTitle({
   canEdit,
   onSave,
@@ -36,9 +44,7 @@ export function EditableTitle({
   if (draft === null) {
     return (
       <div className="flex items-start gap-3">
-        <h1 className="min-w-0 flex-1 break-words font-semibold text-foreground text-xl tracking-tight">
-          {title}
-        </h1>
+        <Title>{title}</Title>
         {canEdit ? (
           <Button
             aria-label="Edit title"

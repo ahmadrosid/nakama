@@ -5,9 +5,11 @@ import type {
   ChatMessage,
   ChatUsage,
   SessionMessageMeta,
+  SessionMessagesResponse,
 } from "@nakama/core/contract";
 import { AGENT_CHANNELS } from "@nakama/core/contract";
 import { extractThinkingFromAssistantMessage } from "@nakama/core/thinking-content";
+import { type QueryClient, replaceEqualDeep } from "@tanstack/react-query";
 import {
   stripImageDescriptionsFromDisplayText,
   userContentToDisplayDocuments,
@@ -22,6 +24,7 @@ import { addChatUsage } from "@/lib/chat-usage";
 import { createClientId } from "@/lib/client-id";
 import { readRawString } from "@/lib/json-readers";
 import type { DisplayDocument } from "@/lib/pasted-text";
+import type { queryKeys } from "@/lib/query-keys";
 
 export interface RequestedChatSession {
   profileId: string;
@@ -940,4 +943,71 @@ export function describeDevice(userAgent: string | null): string {
   }
 
   return browser ?? os ?? "Unknown browser";
+}
+
+/** A chat opened again shows from memory first. Never written to disk. */
+const CHAT_CACHE_MAX_CHATS = 10;
+
+const CHAT_CACHE_MAX_CHARS = 16_000_000;
+
+const CHAT_CACHE_TTL_MS = 5 * 60 * 1000;
+
+export function readCachedChat(
+  queryClient: QueryClient,
+  queryKey: ReturnType<typeof queryKeys.chatMessages>
+): SessionMessagesResponse | undefined {
+  const cached = queryClient.getQueryState<SessionMessagesResponse>(queryKey);
+
+  return cached && Date.now() - cached.dataUpdatedAt < CHAT_CACHE_TTL_MS
+    ? cached.data
+    : undefined;
+}
+
+/** Returns the cached object itself when the server sent the same chat again. */
+export function cacheChat(
+  queryClient: QueryClient,
+  queryKey: ReturnType<typeof queryKeys.chatMessages>,
+  stored: SessionMessagesResponse
+): SessionMessagesResponse {
+  const cache = queryClient.getQueryCache();
+  const previous = cache.find<SessionMessagesResponse>({ queryKey });
+  const chat = replaceEqualDeep(previous?.state.data, stored);
+
+  const chars =
+    previous && chat === previous.state.data
+      ? previous.meta?.chars
+      : JSON.stringify(chat).length;
+
+  // A new entry starts its expiry again and goes to the end of the list.
+  queryClient.removeQueries({ exact: true, queryKey });
+  cache
+    .build(queryClient, {
+      gcTime: CHAT_CACHE_TTL_MS,
+      meta: { chars },
+      queryKey,
+    })
+    .setData(chat);
+
+  let count = 0;
+  let total = 0;
+
+  for (const query of cache.findAll({ queryKey: [queryKey[0]] }).reverse()) {
+    const size = Number(query.meta?.chars);
+
+    if (count < CHAT_CACHE_MAX_CHATS && total + size <= CHAT_CACHE_MAX_CHARS) {
+      count += 1;
+      total += size;
+    } else {
+      cache.remove(query);
+    }
+  }
+
+  return chat;
+}
+
+export function forgetChat(queryClient: QueryClient, sessionId: string): void {
+  queryClient.removeQueries({
+    predicate: ({ queryKey }) =>
+      queryKey[0] === "chatMessages" && queryKey.at(-1) === sessionId,
+  });
 }

@@ -14,7 +14,10 @@ import {
   Settings02Icon,
 } from "hugeicons-react";
 import { useState } from "react";
-import { useUpdateCodingAgentProviderMutation } from "@/hooks/use-app-queries";
+import {
+  useRefreshCodingAgentProviderMutation,
+  useUpdateCodingAgentProviderMutation,
+} from "@/hooks/use-app-queries";
 import { formatError } from "@/lib/client";
 import {
   type CodingAgentModelChoice,
@@ -23,6 +26,31 @@ import {
 import { ProviderConnectedBadge } from "./provider-instance-card";
 import { ProviderManageModelsDialog } from "./provider-instance-dialogs";
 import { providerModelCountLabel } from "./provider-instance-labels";
+
+/** The unsaved choice after a refresh, without what the agent no longer offers. */
+function choiceAfterRefresh(
+  choice: CodingAgentModelChoice,
+  refreshed: CodingAgentProviderSummary
+): CodingAgentModelChoice {
+  const enabledModelIds = choice.enabledModelIds.filter((id) =>
+    refreshed.models.some((model) => model.id === id)
+  );
+
+  return {
+    enabledModelIds:
+      enabledModelIds.length > 0 ? enabledModelIds : refreshed.enabledModelIds,
+    modelEfforts: Object.fromEntries(
+      refreshed.models.flatMap((model) => {
+        const effort = [
+          choice.modelEfforts[model.id],
+          refreshed.modelEfforts[model.id],
+        ].find((id) => model.efforts.some((entry) => entry.id === id));
+
+        return effort ? [[model.id, effort]] : [];
+      })
+    ),
+  };
+}
 
 /**
  * A coding agent in the providers table, or on one line with its actions in a
@@ -48,6 +76,8 @@ export function CodingAgentProviderRow({
 
   const [dialogError, setDialogError] = useState<string | null>(null);
   const updateMutation = useUpdateCodingAgentProviderMutation();
+  const refreshMutation = useRefreshCodingAgentProviderMutation();
+  const dialogBusy = updateMutation.isPending || refreshMutation.isPending;
 
   const dirty =
     draft.enabledModelIds.join("\u0000") !==
@@ -64,9 +94,18 @@ export function CodingAgentProviderRow({
     setManageOpen(true);
   };
 
+  const refreshModels = () => {
+    setDialogError(null);
+    refreshMutation.mutate(provider.agent, {
+      onError: (error) => setDialogError(formatError(error)),
+      onSuccess: (refreshed) =>
+        setDraft((current) => choiceAfterRefresh(current, refreshed)),
+    });
+  };
+
   const manageDialog = (
     <ProviderManageModelsDialog
-      busy={updateMutation.isPending}
+      busy={dialogBusy}
       dialogError={dialogError}
       dirty={dirty}
       onOpenChange={setManageOpen}
@@ -85,13 +124,15 @@ export function CodingAgentProviderRow({
       }}
       open={manageOpen}
       saveSummary={`${draft.enabledModelIds.length} of ${provider.models.length} models on`}
-      title={`${provider.label} models`}
+      title={provider.label}
     >
       <CodingAgentModelPicker
         agentLabel={provider.label}
-        disabled={updateMutation.isPending}
+        disabled={dialogBusy}
         models={provider.models}
         onChange={setDraft}
+        onRefresh={refreshModels}
+        refreshing={refreshMutation.isPending}
         value={draft}
       />
     </ProviderManageModelsDialog>

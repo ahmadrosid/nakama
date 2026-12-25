@@ -48,7 +48,7 @@ function getVisiblePinnedInputRows(
   return Math.min(rows, maxVisibleRows);
 }
 
-function getTerminalRows(): number {
+export function getTerminalRows(): number {
   return process.stdout.rows ?? 24;
 }
 
@@ -66,6 +66,8 @@ export class TerminalLayout {
   private streamBuffer = "";
   private statusLine: StyledLine | null = null;
   private inputLines: StyledLine[] = [plainLine("")];
+  /** The line of `inputLines` that the user types on. */
+  private cursorIndex = -1;
   previousFrame: FrameModel | null = null;
   private readonly frameComponent = new FrameComponent();
   private readonly tui = new TuiMainScreen(new ProcessTerminal());
@@ -185,11 +187,10 @@ export class TerminalLayout {
     return this.debugOverlay;
   }
 
-  setReservedRows(rows: number, lines: Array<StyledLine | string>): void {
-    this.reservedRows = Math.max(1, rows);
-    this.inputLines = (lines.length > 0 ? lines : [plainLine("")]).map((line) =>
-      normalizeStyledLine(line)
-    );
+  setInputLines(lines: StyledLine[], cursorIndex: number): void {
+    this.cursorIndex = cursorIndex;
+    this.reservedRows = lines.length;
+    this.inputLines = lines;
     this.render();
   }
 
@@ -306,6 +307,10 @@ export class TerminalLayout {
     this.historyOffset += deltaLines;
     this.followOutput = false;
     this.render();
+  }
+
+  isAtLatest(): boolean {
+    return this.historyOffset === 0;
   }
 
   scrollToLatest(): void {
@@ -477,9 +482,13 @@ export class TerminalLayout {
 
     this.previousFrame = frame;
     const renderedLines = lines.map(serializeStyledLine);
-    const cursorLine = inputStart + visibleInput.length - 2;
 
-    if (cursorLine >= 0 && cursorLine < renderedLines.length) {
+    const cursorLine =
+      inputStart +
+      this.cursorIndex -
+      (this.inputLines.length - visibleInput.length);
+
+    if (cursorLine >= inputStart && cursorLine < renderedLines.length) {
       const cursorText = styledLineText(lines[cursorLine]).trimEnd();
       const cursorTextStart = renderedLines[cursorLine]?.indexOf(cursorText);
 

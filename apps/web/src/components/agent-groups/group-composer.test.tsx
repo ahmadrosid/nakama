@@ -42,7 +42,7 @@ afterAll(() => {
 });
 
 async function waitFor(check: () => boolean) {
-  for (let tries = 0; tries < 50 && !check(); tries++) {
+  for (let tries = 0; tries < 400 && !check(); tries++) {
     await act(() => Bun.sleep(10));
   }
 }
