@@ -1,5 +1,9 @@
 import { expect, test } from "bun:test";
-import { formatToolActionLabel, formatToolResult } from "./chat-stream";
+import {
+  formatToolActionLabel,
+  formatToolResult,
+  isToolResultError,
+} from "./chat-stream";
 
 test("a background bash run shows its output", () => {
   expect(
@@ -10,6 +14,30 @@ test("a background bash run shows its output", () => {
       output: "EADDRINUSE\r\n",
     })
   ).toBe("EADDRINUSE\n\n[exit code 1]");
+});
+
+test("a bash run with an error and no output shows the error", () => {
+  expect(
+    formatToolResult("bash", { error: "It did not finish.", stdout: "" })
+  ).toBe("It did not finish.");
+  // OpenCode sends the same text in both.
+  expect(formatToolResult("bash", { error: "denied", stdout: "denied" })).toBe(
+    "denied"
+  );
+});
+
+test("a failed command under another tool name reads as a failed bash run", () => {
+  const result = { exitCode: 1, stdout: "No such file\n" };
+  const output = formatToolResult("List files in 'nope'", result);
+
+  expect(output).toBe("No such file\n\n[exit code 1]");
+  expect(isToolResultError(result, output)).toBe(true);
+});
+
+test("a tool result with more than a command's output keeps all its fields", () => {
+  expect(
+    formatToolResult("plugin_x", { exitCode: 0, files: ["a.md"], stdout: "ok" })
+  ).toContain("a.md");
 });
 
 // Codex sends the whole command as the tool name.

@@ -420,6 +420,67 @@ describe("ACP tool steps", () => {
     ]);
   });
 
+  // Codex sends a lone read, search or list command with a title and no input.
+  test.each([
+    {
+      chunks: ["ls: /nope: No such file", " or directory\n"],
+      exitCode: 1,
+      result: { exitCode: 1, stdout: "ls: /nope: No such file or directory\n" },
+      status: "failed" as const,
+    },
+    {
+      chunks: [],
+      exitCode: 0,
+      result: { exitCode: 0, stdout: "" },
+      status: "completed" as const,
+    },
+    {
+      chunks: [],
+      exitCode: null,
+      result: { error: expect.stringMatching(/./) },
+      status: "failed" as const,
+    },
+  ])(
+    "a Codex list step that exits with $exitCode keeps its title, output and exit code",
+    ({ chunks, exitCode, result, status }) => {
+      const { ends, handlers } = recorder();
+      const mapper = createAcpUpdateMapper(handlers);
+
+      mapper.handle(
+        notify({
+          kind: "read",
+          sessionUpdate: "tool_call",
+          status: "in_progress",
+          title: "List files in 'nope'",
+          toolCallId: "c1",
+        })
+      );
+
+      for (const data of chunks) {
+        mapper.handle(
+          notify({
+            _meta: { terminal_output_delta: { data, terminal_id: "c1" } },
+            sessionUpdate: "tool_call_update",
+            toolCallId: "c1",
+          })
+        );
+      }
+
+      mapper.handle(
+        notify({
+          rawOutput: { exit_code: exitCode },
+          sessionUpdate: "tool_call_update",
+          status,
+          toolCallId: "c1",
+        })
+      );
+
+      // The saved step holds the same result as the live one.
+      expect(mapper.completedToolCalls()[0]?.result).toBe(ends[0]?.result);
+      expect(ends).toMatchObject([{ result, tool: "List files in 'nope'" }]);
+    }
+  );
+
   test("a Codex shell step with huge output keeps a bounded end of it", () => {
     const { ends } = runCodexShell(
       "make",

@@ -56,7 +56,7 @@ function formatBashToolResult(result: unknown): string | null {
     parts.push(`[exit code ${record.exitCode}]`);
   }
 
-  return parts.length > 0 ? parts.join("\n\n") : null;
+  return parts.length > 0 ? parts.join("\n\n") : readString(record.error);
 }
 
 // oxlint-disable-next-line anti-slop/no-unknown-parameters -- This parser accepts untrusted provider or tool output and decodes it at this boundary.
@@ -76,6 +76,14 @@ function formatDefaultToolResult(result: unknown): string | null {
   const record = readRecord(result);
 
   if (record) {
+    // A command can run under another name: Codex names a lone `ls` "List files".
+    if (
+      "stdout" in record &&
+      Object.keys(record).every((key) => key === "stdout" || key === "exitCode")
+    ) {
+      return formatBashToolResult(result);
+    }
+
     const error = readString(record.error);
 
     return error ?? JSON.stringify(result, null, 2);
