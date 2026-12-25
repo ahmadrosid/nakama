@@ -449,13 +449,17 @@ async function listRollbacks(
     }
   }
 
-  return [...newest].map(([version, stamp]) => ({
-    at: stamp.replace(
-      /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/,
-      "$1-$2-$3T$4:$5:$6Z"
-    ),
-    version,
-  }));
+  // Newest first by archive time. The name sort above compares versions as
+  // text, which puts 0.4.99 before 0.4.100.
+  return [...newest]
+    .sort(([, a], [, b]) => b.localeCompare(a))
+    .map(([version, stamp]) => ({
+      at: stamp.replace(
+        /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/,
+        "$1-$2-$3T$4:$5:$6Z"
+      ),
+      version,
+    }));
 }
 
 /** The updater touches its heartbeat every two seconds while it waits. */

@@ -773,19 +773,39 @@ function QuietToolOutput({ message }: { message: ChatListItem }) {
       ? formatToolResult(message.tool, toolItemImages(message).rest)
       : null;
 
-  if (!output) {
-    return null;
-  }
+  const command =
+    message.tool === "bash"
+      ? formatToolCommand(message.tool, message.toolInput)
+      : null;
+
+  // The header can cut a command short, or leave a part of it out.
+  const cutCommand =
+    command &&
+    !formatToolActionLabel(message.tool, message.toolInput).endsWith(command)
+      ? command
+      : null;
+
+  const className =
+    "ml-5 max-h-32 overflow-auto whitespace-pre-wrap break-words font-mono text-muted-foreground text-xs leading-relaxed";
 
   return (
-    <pre
-      className={cn(
-        "ml-5 max-h-32 overflow-auto whitespace-pre-wrap break-words font-mono text-muted-foreground text-xs leading-relaxed",
-        toolItemFailed(message, output) && "text-red-600 dark:text-red-400"
-      )}
-    >
-      {output}
-    </pre>
+    <>
+      {cutCommand ? (
+        <pre className={cn(className, "mb-2 text-foreground")}>
+          {cutCommand}
+        </pre>
+      ) : null}
+      {output ? (
+        <pre
+          className={cn(
+            className,
+            toolItemFailed(message, output) && "text-red-600 dark:text-red-400"
+          )}
+        >
+          {output}
+        </pre>
+      ) : null}
+    </>
   );
 }
 

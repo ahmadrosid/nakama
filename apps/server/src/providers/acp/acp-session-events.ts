@@ -27,7 +27,26 @@ const opencodeNakamaStepSchema = z.object({
 // Its shell step has the command as its title.
 const opencodeShellStepSchema = z.object({ name: z.enum(["bash", "shell"]) });
 
+// Codex sends a shell step's output and exit code only in `_meta`. A step with
+// `terminal_info` is a shell step; its title is the command, not a tool name.
+const codexShellStepSchema = z.object({
+  _meta: z.object({ terminal_info: z.looseObject({}) }),
+});
+
+const codexOutputSchema = z.object({
+  _meta: z.object({ terminal_output_delta: z.object({ data: z.string() }) }),
+});
+
+const codexExitSchema = z.object({
+  _meta: z.object({ terminal_exit: z.object({ exit_code: z.number() }) }),
+});
+
+/** Same size as Nakama's own `bash` keeps. */
+const MAX_OUTPUT_CHARS = 32_000;
+
 interface ToolRecord {
+  /** A Codex shell step: the end of the output it sent so far. */
+  codexShell?: { stdout: string; truncated: boolean };
   input: Record<string, JsonValue>;
   /** An OpenCode step: its result is in `content`, not in `rawOutput`. */
   opencode?: boolean;
@@ -87,9 +106,26 @@ export function createAcpUpdateMapper(handlers: StreamChatHandlers) {
     } else if (opencodeShellStepSchema.safeParse(update).success) {
       record.opencode = true;
       record.tool = "bash";
-    } else if (!record.opencode) {
+    } else if (codexShellStepSchema.safeParse(update).success) {
+      record.codexShell ??= { stdout: "", truncated: false };
+      record.tool = "bash";
+    } else if (!(record.opencode || record.codexShell)) {
       const acpName = claudeToolName(update) ?? update.title ?? record.tool;
       record.tool = toNakamaToolName(acpName);
+    }
+
+    const output = codexOutputSchema.safeParse(update);
+
+    if (record.codexShell && output.success) {
+      const stdout =
+        record.codexShell.stdout + output.data._meta.terminal_output_delta.data;
+
+      // Keep the end: it holds the error, or the result of the last command.
+      record.codexShell = {
+        stdout: stdout.slice(-MAX_OUTPUT_CHARS),
+        truncated:
+          record.codexShell.truncated || stdout.length > MAX_OUTPUT_CHARS,
+      };
     }
 
     const input = unwrapCodexMcpInput(readRecord(update.rawInput));
@@ -157,16 +193,21 @@ export function createAcpUpdateMapper(handlers: StreamChatHandlers) {
 
           start(update.toolCallId, record);
 
-          const result =
-            record.opencode && record.tool === "bash"
-              ? opencodeShellResult(update)
-              : toNakamaResult(
-                  withoutImages(
-                    record.opencode
-                      ? innerContent(update.content)
-                      : (update.rawOutput ?? update.content ?? null)
-                  )
-                );
+          let result: unknown;
+
+          if (record.codexShell) {
+            result = codexShellResult(update, record.codexShell);
+          } else if (record.opencode && record.tool === "bash") {
+            result = opencodeShellResult(update);
+          } else {
+            result = toNakamaResult(
+              withoutImages(
+                record.opencode
+                  ? innerContent(update.content)
+                  : (update.rawOutput ?? update.content ?? null)
+              )
+            );
+          }
 
           handlers.onToolEnd?.({
             result,
@@ -258,6 +299,23 @@ function opencodeShellResult(update: acp.ToolCallUpdate) {
   return exit.success
     ? { exitCode: exit.data.metadata.exit, stdout }
     : { error: stdout, stdout };
+}
+
+/** A Codex shell step's result, as Nakama's own `bash` returns it. */
+function codexShellResult(
+  update: acp.ToolCallUpdate,
+  output: NonNullable<ToolRecord["codexShell"]>
+) {
+  const stdout = output.truncated
+    ? `[truncated]...\n${output.stdout}`
+    : output.stdout;
+
+  const exit = codexExitSchema.safeParse(update);
+
+  // Without an exit code, it did not run to its end: refused, for example.
+  return exit.success
+    ? { exitCode: exit.data._meta.terminal_exit.exit_code, stdout }
+    : { error: stdout || "The command did not finish.", stdout };
 }
 
 // Codex wraps an MCP result as `{ result: { content }, error }`.

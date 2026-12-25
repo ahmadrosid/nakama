@@ -364,6 +364,55 @@ test("shell steps read without their cd prefix, and the running step names its c
   }
 });
 
+test.each<{ command: string; shown: string[] }>([
+  {
+    command: "git status\ngit push -u origin HEAD",
+    shown: ["git status\ngit push -u origin HEAD", "ok"],
+  },
+  // The header already names all of this one.
+  { command: "ls -la", shown: ["ok"] },
+])(
+  "a finished lone shell step shows $shown when expanded",
+  async ({ command, shown }) => {
+    const container = document.createElement("div");
+    const root = createRoot(container);
+
+    try {
+      await act(async () =>
+        root.render(
+          <QueryClientProvider client={new QueryClient()}>
+            <MemoryRouter>
+              <AssistantTurnSegmentView
+                segment={{
+                  active: false,
+                  kind: "work",
+                  tools: [
+                    {
+                      content: "",
+                      id: "b1",
+                      role: "tool",
+                      tool: "bash",
+                      toolInput: { command },
+                      toolResult: { exitCode: 0, stdout: "ok" },
+                      toolStatus: "done",
+                    },
+                  ],
+                }}
+              />
+            </MemoryRouter>
+          </QueryClientProvider>
+        )
+      );
+
+      expect(
+        [...container.querySelectorAll("pre")].map((pre) => pre.textContent)
+      ).toEqual(shown);
+    } finally {
+      act(() => root.unmount());
+    }
+  }
+);
+
 test("a failed reply shows its error without opening Details", async () => {
   const container = document.createElement("div");
   const root = createRoot(container);
