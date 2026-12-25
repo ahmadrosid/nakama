@@ -1,7 +1,7 @@
 import { nativeTheme } from "electron";
 
-// The web app draws its own 40px title bar. Overlay colors follow its
-// --sidebar and --muted-foreground tokens so the native buttons blend in.
+// On Windows the web app draws its own 40px title bar. Overlay colors follow
+// its --sidebar and --muted-foreground tokens so the native buttons blend in.
 export const titleBarOverlay = () =>
   nativeTheme.shouldUseDarkColors
     ? { color: "#111113", height: 40, symbolColor: "#a1a1aa" }
@@ -11,7 +11,8 @@ export const titleBarOverlay = () =>
 export const windowFrame = () => ({
   ...(process.platform === "darwin" && {
     titleBarStyle: "hiddenInset",
-    trafficLightPosition: { x: 14, y: 14 },
+    // Centered in the web app's 48px macOS title bar.
+    trafficLightPosition: { x: 14, y: 18 },
   }),
   ...(process.platform === "win32" && {
     titleBarOverlay: titleBarOverlay(),

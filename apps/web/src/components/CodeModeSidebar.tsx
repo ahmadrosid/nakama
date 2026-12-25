@@ -22,6 +22,7 @@ import { useTheme } from "@/context/use-theme";
 import { useSidebarCollapsed } from "@/hooks/use-sidebar-collapsed";
 import { client } from "@/lib/client";
 import {
+  isMacDesktopApp,
   isMacPlatform,
   MODE_SHORTCUT_KEYS,
   useAppMode,
@@ -106,14 +107,21 @@ function ModeShortcutKeys({ mode }: { mode: "agent" | "code" }) {
  * Switches the sidebar between agent and code mode. `vertical` is for the
  * collapsed sidebar, which is too narrow for both buttons in a row.
  */
-export function ModeSwitch({ vertical = false }: { vertical?: boolean }) {
+export function ModeSwitch({
+  className,
+  vertical = false,
+}: {
+  className?: string;
+  vertical?: boolean;
+}) {
   const { mode, setMode } = useAppMode();
 
   return (
     <div
       className={cn(
         "flex shrink-0 gap-0.5 rounded-lg bg-muted p-0.5",
-        vertical && "flex-col"
+        vertical && "flex-col",
+        className
       )}
     >
       {MODES.map((option) => {
@@ -293,17 +301,20 @@ export function CodeModeSidebar({
       )}
     >
       {switcher}
-      <div className="app-shell-header">
-        <img
-          alt="Nakama"
-          className="ml-1 size-5 shrink-0 object-contain"
-          src={markLogoSrc(resolvedTheme)}
-        />
-        <span className="-ml-1 min-w-0 flex-1 truncate px-1.5 font-medium text-foreground text-sm">
-          nakama
-        </span>
-        <ModeSwitch />
-      </div>
+      {/* On macOS the title bar on top of the sidebar holds the mode switch. */}
+      {variant === "shell" && isMacDesktopApp() ? null : (
+        <div className="app-shell-header">
+          <img
+            alt="Nakama"
+            className="ml-1 size-5 shrink-0 object-contain"
+            src={markLogoSrc(resolvedTheme)}
+          />
+          <span className="-ml-1 min-w-0 flex-1 truncate px-1.5 font-medium text-foreground text-sm">
+            nakama
+          </span>
+          <ModeSwitch />
+        </div>
+      )}
       <nav className="flex min-h-0 flex-1 flex-col">
         {/* Search and filter are not built yet, so they stay off. */}
         <div className="flex shrink-0 items-center gap-1.5 px-2 pb-1">
