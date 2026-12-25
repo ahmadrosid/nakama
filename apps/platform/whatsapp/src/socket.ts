@@ -185,9 +185,11 @@ export async function createWhatsAppSocket(
             try {
               return await decrypt({ ...message, jid: primary });
             } catch (error) {
+              // libsignal's codes for a missing session and a failed MAC check.
               if (
-                !(error instanceof Error) ||
-                (error.name !== "SessionError" && error.message !== "Bad MAC")
+                !(error instanceof Error && "code" in error) ||
+                (error.code !== "NO_SESSION" &&
+                  error.code !== "INVALID_MESSAGE")
               ) {
                 throw error;
               }
