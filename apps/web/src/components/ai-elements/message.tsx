@@ -172,7 +172,10 @@ export function MessageResponse({
     props.shikiTheme ??
     (resolvedTheme === "dark"
       ? (["github-dark", "github-dark"] as const)
-      : (["github-light", "github-light"] as const));
+      : ([
+          "github-light-high-contrast",
+          "github-light-high-contrast",
+        ] as const));
 
   return (
     <MessageResponseBody
