@@ -43,7 +43,7 @@ useCodeModeTestEnv();
 
 function saveProvider(
   enabledModelIds: string[],
-  agent: "claude" | "codex" = "codex"
+  agent: "claude" | "codex" | "opencode" = "codex"
 ) {
   return saveCodingAgentProvider(agent, {
     agent,
@@ -184,16 +184,17 @@ describe("Code chats on a coding agent", () => {
     ).toBe("low");
   });
 
-  test("only Claude Code gets an MCP server, for the simulator", async () => {
+  test("Claude Code and Codex get an MCP server for the simulator, OpenCode does not", async () => {
     spyOn(simulatorTool, "isDesktopSimulatorAvailable").mockReturnValue(true);
     spyOn(presets, "listAcpAgentPresets").mockReturnValue(
-      (["claude", "codex"] as const).map((id) => ({
+      (["claude", "codex", "opencode"] as const).map((id) => ({
         agent: { args: [FAKE_AGENT], command: process.execPath },
         id,
         label: id,
       }))
     );
     await saveProvider(["fake-smart"], "claude");
+    await saveProvider(["fake-smart"], "opencode");
     const { call, folder } = await agentScenario();
 
     const serversOf = async (agent: string) => {
@@ -215,7 +216,8 @@ describe("Code chats on a coding agent", () => {
     };
 
     expect(await serversOf("claude")).toBe("1");
-    expect(await serversOf("codex")).toBe("0");
+    expect(await serversOf("codex")).toBe("1");
+    expect(await serversOf("opencode")).toBe("0");
   });
 
   test("refuse an effort the model does not offer", async () => {

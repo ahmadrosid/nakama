@@ -203,10 +203,30 @@ const imagePartSchema = z.union([
   z.object({ content: z.object({ type: z.literal("image") }) }),
 ]);
 
+// Codex wraps an MCP result as `{ result: { content }, error }`.
+const codexContentSchema = z.looseObject({
+  result: z.looseObject({ content: z.array(z.unknown()) }),
+});
+
 /** Drops pictures from a step's result: the chat's history must not hold them. */
 function withoutImages<Output>(output: Output) {
-  return Array.isArray(output)
-    ? output.filter((part) => !imagePartSchema.safeParse(part).success)
+  const keep = (parts: unknown[]) =>
+    parts.filter((part) => !imagePartSchema.safeParse(part).success);
+
+  if (Array.isArray(output)) {
+    return keep(output);
+  }
+
+  const codex = codexContentSchema.safeParse(output);
+
+  return codex.success
+    ? {
+        ...codex.data,
+        result: {
+          ...codex.data.result,
+          content: keep(codex.data.result.content),
+        },
+      }
     : output;
 }
 

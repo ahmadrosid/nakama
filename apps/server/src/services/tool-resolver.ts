@@ -256,9 +256,9 @@ function resolveSimulatorTools(codingAgent?: string): ToolDefinition[] {
     : [];
 }
 
-// Agents whose approval requests name the tool, so isNakamaToolPermission can
-// tell a Nakama tool from any other.
-const SIMULATOR_CODING_AGENTS = new Set<CodingAgentId>(["claude"]);
+// Agents whose approval requests lead to the tool, so isNakamaToolPermission
+// can tell a Nakama tool from any other.
+const SIMULATOR_CODING_AGENTS = new Set<CodingAgentId>(["claude", "codex"]);
 
 /**
  * A coding agent in a Code chat brings its own tools. It gets only the
