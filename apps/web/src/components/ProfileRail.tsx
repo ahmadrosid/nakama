@@ -31,6 +31,7 @@ import { useOrgSwitcher } from "@/components/OrgSwitcher";
 import { ProfileAdminPlusButton } from "@/components/ProfileAdminPlusButton";
 import { ProfileAvatar } from "@/components/ProfileAvatar";
 import { ProfileCreateDialog } from "@/components/ProfileCreateDialog";
+import { ServiceWorkerUpdateRailButton } from "@/components/ServiceWorkerUpdatePrompt";
 import { SidebarUserMenu } from "@/components/SidebarUserMenu";
 import { useActiveChatProfile } from "@/context/use-active-chat-profile";
 import { useAuth } from "@/context/use-auth";
@@ -458,7 +459,8 @@ export function ProfileRail({ onNavigate }: { onNavigate?: () => void } = {}) {
         />
       )}
 
-      <div className="flex shrink-0 flex-col items-center gap-1">
+      <div className="flex shrink-0 flex-col items-center gap-2">
+        <ServiceWorkerUpdateRailButton />
         <SidebarUserMenu />
       </div>
 
