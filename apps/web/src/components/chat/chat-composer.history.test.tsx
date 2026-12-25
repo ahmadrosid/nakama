@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import type { SkillSummary } from "@nakama/core/contract";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, type RefObject } from "react";
 import { createRoot } from "react-dom/client";
@@ -36,9 +37,17 @@ const setTextareaValue = Object.getOwnPropertyDescriptor(
   "value"
 )?.set;
 
+// SAFETY: the composer reads only the id, name and description of a skill.
+const codeReviewSkill = {
+  description: "Review the current diff",
+  id: "skill-code-review",
+  name: "code-review",
+} as SkillSummary;
+
 async function renderComposer(
   onSubmit: (text: string) => void,
-  promptHistoryRef?: RefObject<string[]>
+  promptHistoryRef?: RefObject<string[]>,
+  availableSkills?: SkillSummary[]
 ) {
   const container = document.createElement("div");
   document.body.append(container);
@@ -56,6 +65,7 @@ async function renderComposer(
           <AuthContext.Provider value={auth}>
             <PromptInputProvider>
               <ChatComposer
+                availableSkills={availableSkills}
                 busy={false}
                 canStop={false}
                 chatStatus="ready"
@@ -242,4 +252,34 @@ test("history survives the composer remounting, when the caller owns the ref", a
 
   expect(event?.defaultPrevented).toBe(true);
   expect(second.textarea.value).toBe("hello from the first chat");
+});
+
+test("Backspace at the start removes the selected command", async () => {
+  const sent: string[] = [];
+
+  const { container, textarea } = await renderComposer(
+    (text) => sent.push(text),
+    undefined,
+    [codeReviewSkill]
+  );
+
+  await typeText(textarea, "/skill code-review the auth change");
+  expect(textarea.value).toBe("the auth change");
+  expect(container.textContent).toContain("code-review");
+
+  await act(async () => {
+    textarea.setSelectionRange(0, 0);
+    textarea.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        bubbles: true,
+        cancelable: true,
+        key: "Backspace",
+      })
+    );
+  });
+
+  expect(container.textContent).not.toContain("code-review");
+
+  await submit(container, textarea);
+  expect(sent).toEqual(["the auth change"]);
 });

@@ -6,6 +6,7 @@ import { maskTrailingSecret, REDACTED_SECRET_VALUE } from "./secret-mask";
 import {
   getUserConfigPath,
   parseIniWithSections,
+  withUserConfigSaveLock,
   writeParsedConfigIni,
 } from "./user-config";
 
@@ -17,6 +18,7 @@ export const WEB_SEARCH_PROVIDERS = [
   "firecrawl",
   "serply",
   "keenable",
+  "youcom",
 ] as const satisfies readonly WebSearchProvider[];
 
 export const WEB_SEARCH_PROVIDER_ENDPOINTS: Record<WebSearchProvider, string> =
@@ -25,6 +27,7 @@ export const WEB_SEARCH_PROVIDER_ENDPOINTS: Record<WebSearchProvider, string> =
     firecrawl: "https://api.firecrawl.dev/v2/search",
     keenable: "https://api.keenable.ai/v1/search",
     serply: "https://api.serply.io/v1/search",
+    youcom: "https://ydc-index.io/v1/search",
   };
 
 export const WEB_SEARCH_PROVIDER_ENV_NAMES: Record<WebSearchProvider, string> =
@@ -33,6 +36,7 @@ export const WEB_SEARCH_PROVIDER_ENV_NAMES: Record<WebSearchProvider, string> =
     firecrawl: "FIRECRAWL_API_KEY",
     keenable: "KEENABLE_API_KEY",
     serply: "SERPLY_API_KEY",
+    youcom: "YDC_API_KEY",
   };
 
 export const WEB_SEARCH_PROVIDER_LABELS: Record<WebSearchProvider, string> = {
@@ -40,6 +44,7 @@ export const WEB_SEARCH_PROVIDER_LABELS: Record<WebSearchProvider, string> = {
   firecrawl: "Firecrawl",
   keenable: "Keenable",
   serply: "Serply",
+  youcom: "You.com",
 };
 
 export interface WebSearchConfigFile {
@@ -187,6 +192,33 @@ export function resolveWebSearchApiKey(
   return trimmed;
 }
 
+/** Checks that need only the request, so a bad request fails before the lock wait. */
+function assertWebSearchInput(input: UpdateWebSearchSettingsInput): void {
+  const { endpoint, provider } = input;
+
+  if (provider === null) {
+    return;
+  }
+
+  if (provider !== undefined && !isWebSearchProvider(provider)) {
+    throw new Error(`Unsupported web search provider: ${provider}.`);
+  }
+
+  if (endpoint === undefined) {
+    return;
+  }
+
+  // An endpoint with no provider would go to the provider that is in the
+  // file at lock time, which a concurrent save can change.
+  if (provider === undefined) {
+    throw new Error("Select a web search provider.");
+  }
+
+  if (!isValidBaseUrl(resolveWebSearchEndpoint(provider, endpoint))) {
+    throw new Error("Endpoint must be a valid http or https URL.");
+  }
+}
+
 function buildSavedWebSearchConfig(
   input: UpdateWebSearchSettingsInput,
   existing: WebSearchConfigFile | null
@@ -198,10 +230,6 @@ function buildSavedWebSearchConfig(
 
   if (!provider) {
     throw new Error("Select a web search provider.");
-  }
-
-  if (!isWebSearchProvider(provider)) {
-    throw new Error(`Unsupported web search provider: ${provider}.`);
   }
 
   // Switching vendors must not inherit the previous vendor's endpoint.
@@ -236,22 +264,28 @@ export async function saveWebSearchConfig(
     throw new Error("Save the web search key through the secret settings API.");
   }
 
-  const raw = await readTextOrNull(getUserConfigPath());
+  assertWebSearchInput(input);
 
-  const parsed =
-    raw === null ? { global: {}, sections: {} } : parseIniWithSections(raw);
+  await withUserConfigSaveLock(async () => {
+    const raw = await readTextOrNull(getUserConfigPath());
 
-  if (input.provider === null) {
-    delete parsed.sections[WEB_SEARCH_SECTION];
+    const parsed =
+      raw === null ? { global: {}, sections: {} } : parseIniWithSections(raw);
+
+    if (input.provider === null) {
+      delete parsed.sections[WEB_SEARCH_SECTION];
+    } else {
+      const section = parsed.sections[WEB_SEARCH_SECTION];
+      const existing = section ? parseWebSearchSection(section) : null;
+      // INI values hold no secrets, so merging inside the lock avoids secret-store I/O.
+      const next = buildSavedWebSearchConfig(input, existing);
+      parsed.sections[WEB_SEARCH_SECTION] = buildWebSearchSectionValues(next);
+    }
+
     await writeParsedConfigIni(parsed.global, parsed.sections);
+  });
 
-    return toWebSearchSettingsPublic(null);
-  }
-
-  const next = buildSavedWebSearchConfig(input, await loadWebSearchConfig());
-
-  parsed.sections[WEB_SEARCH_SECTION] = buildWebSearchSectionValues(next);
-  await writeParsedConfigIni(parsed.global, parsed.sections);
-
-  return toWebSearchSettingsPublic(await loadWebSearchConfig());
+  return toWebSearchSettingsPublic(
+    input.provider === null ? null : await loadWebSearchConfig()
+  );
 }

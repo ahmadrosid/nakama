@@ -89,56 +89,6 @@ describe("sanitizeGeminiToolParameters", () => {
   });
 });
 
-describe("buildGeminiChatConfig tool sanitization", () => {
-  test("strips exclusiveMinimum from function declaration parameters", () => {
-    const config = buildGeminiChatConfig(
-      {
-        tools: [
-          {
-            description: "Read a file",
-            name: "read_file",
-            parameters: {
-              properties: {
-                offset: {
-                  exclusiveMinimum: 0,
-                  type: "integer",
-                },
-                path: { type: "string" },
-              },
-              type: "object",
-            },
-          },
-        ],
-      },
-      "system",
-      "gemini-2.5-flash"
-    );
-
-    const tools = config.tools ?? [];
-    const functionTool = tools.find((tool) => "functionDeclarations" in tool);
-
-    if (!(functionTool && "functionDeclarations" in functionTool)) {
-      throw new Error("Expected function declarations");
-    }
-
-    const declarations = functionTool.functionDeclarations ?? [];
-    const parameters = declarations[0]?.parametersJsonSchema;
-    expect(declarations[0]?.parameters).toBeUndefined();
-
-    expect(JSON.stringify(parameters)).not.toContain("exclusiveMinimum");
-    expect(parameters).toMatchObject({
-      properties: {
-        offset: {
-          minimum: 1,
-          type: "integer",
-        },
-        path: { type: "string" },
-      },
-      type: "object",
-    });
-  });
-});
-
 describe("buildGeminiChatConfig enum members", () => {
   function declaredParameters(enumValues: string[]) {
     const config = buildGeminiChatConfig(

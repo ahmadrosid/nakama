@@ -1497,39 +1497,6 @@ describe("createChatHandler guild thread routing", () => {
     });
   });
 
-  test("thread message without mention is answered in a bot-owned thread", async () => {
-    await withTempHome(async (homeDir) => {
-      const streamedInputs: unknown[] = [];
-
-      const { handleMessage, threadStore } = await createPairedHandler(
-        homeDir,
-        {
-          onSendStream: async (input) => {
-            streamedInputs.push(input);
-
-            return "In-thread answer";
-          },
-        }
-      );
-
-      threadStore.add("thread_42");
-      await threadStore.save();
-
-      const guild = createGuildChatMessage({
-        content: "keep going",
-        inThread: true,
-        parentId: "guild_channel_1",
-        threadId: "thread_42",
-      });
-
-      await handleMessage(guild.message);
-
-      expect(guild.startThreadCalls).toBe(0);
-      expect(guild.threadSentMessages).toContain("In-thread answer");
-      expect(streamedInputs[0]).toEqual({ message: "keep going" });
-    });
-  });
-
   test("ignores unmentioned messages in threads the agent did not start", async () => {
     await withTempHome(async (homeDir) => {
       const streamedInputs: unknown[] = [];
@@ -1594,6 +1561,48 @@ describe("createChatHandler guild thread routing", () => {
       await handleMessage(followUp.message);
 
       expect(followUp.threadSentMessages.length).toBeGreaterThan(0);
+    });
+  });
+
+  test("an unauthorized mention does not claim a foreign thread", async () => {
+    await withTempHome(async (homeDir) => {
+      const streamedInputs: unknown[] = [];
+
+      const { handleMessage, threadStore } = await createPairedHandler(
+        homeDir,
+        {
+          onSendStream: async (input) => {
+            streamedInputs.push(input);
+
+            return "Should not reply";
+          },
+        }
+      );
+
+      const outsider = createGuildChatMessage({
+        content: "<@bot_id> hi",
+        inThread: true,
+        mentionsBot: true,
+        parentId: "guild_channel_1",
+        threadId: "user_thread_9",
+        userId: "555555555555555555",
+      });
+
+      await handleMessage(outsider.message);
+
+      expect(threadStore.hasThreadId("user_thread_9")).toBe(false);
+
+      const followUp = createGuildChatMessage({
+        content: "a note for my team",
+        inThread: true,
+        parentId: "guild_channel_1",
+        threadId: "user_thread_9",
+      });
+
+      await handleMessage(followUp.message);
+
+      expect(followUp.threadSentMessages).toHaveLength(0);
+      expect(streamedInputs).toHaveLength(0);
     });
   });
 
@@ -1825,51 +1834,6 @@ describe("createChatHandler guild thread routing", () => {
           "Session: session_",
         ].join("\n")
       );
-    });
-  });
-
-  test("slash commands in threads still clear and start new sessions", async () => {
-    await withTempHome(async (homeDir) => {
-      const { handleSlashCommand, sessionStore } =
-        await createPairedHandler(homeDir);
-
-      const conversationKey = "g:guild_channel_1:t:thread_1";
-      sessionStore.set(conversationKey, {
-        profileId: "default",
-        sessionId: "session_test",
-        updatedAt: new Date().toISOString(),
-      });
-      await sessionStore.save();
-
-      const clearCmd = createSlashInteraction({
-        commandName: "clear",
-        inThread: true,
-        parentId: "guild_channel_1",
-        threadId: "thread_1",
-      });
-
-      await handleSlashCommand(clearCmd.interaction);
-      expect(clearCmd.replies).toContain("History cleared.");
-
-      const newCmd = createSlashInteraction({
-        commandName: "new",
-        inThread: true,
-        parentId: "guild_channel_1",
-        threadId: "thread_1",
-      });
-
-      await handleSlashCommand(newCmd.interaction);
-      expect(newCmd.replies).toContain("Started a new conversation.");
-
-      const stopCmd = createSlashInteraction({
-        commandName: "stop",
-        inThread: true,
-        parentId: "guild_channel_1",
-        threadId: "thread_1",
-      });
-
-      await handleSlashCommand(stopCmd.interaction);
-      expect(stopCmd.replies).toContain("Nothing to stop.");
     });
   });
 

@@ -1,0 +1,347 @@
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import * as fsPromises from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { createInMemoryDatabaseAdapter } from "@nakama/db";
+import {
+  createScenario,
+  restore,
+  tempFolder,
+  useCodeModeTestEnv,
+} from "../http/routes/code-session-test-helpers";
+import * as acpProvider from "../providers/acp/acp-provider";
+import { setupTestConfigDir } from "../test-config-dir";
+import { AgentService } from "./agent-service";
+
+const models = [
+  {
+    efforts: [{ id: "high", name: "High" }],
+    id: "sonnet-5",
+    name: "Sonnet 5",
+  },
+];
+
+describe("coding agent providers", () => {
+  setupTestConfigDir("nakama-coding-agent-providers-");
+
+  const spies: Array<{ mockRestore(): void }> = [];
+
+  afterEach(() => {
+    for (const spy of spies.splice(0)) {
+      spy.mockRestore();
+    }
+  });
+
+  test("reads the models in a private, empty folder that it then removes", async () => {
+    const folders: Array<{ entries: string[]; path: string }> = [];
+
+    spies.push(
+      spyOn(acpProvider, "readAcpAgentModels").mockImplementation(
+        async (_agent, cwd) => {
+          folders.push({ entries: readdirSync(cwd), path: cwd });
+
+          return { currentModelId: "sonnet-5", models };
+        }
+      )
+    );
+
+    const service = new AgentService(
+      null,
+      null,
+      createInMemoryDatabaseAdapter()
+    );
+
+    await service.readCodingAgentModels("claude");
+
+    expect(folders).toHaveLength(1);
+    expect(folders[0]?.path).not.toBe(tmpdir());
+    expect(folders[0]?.entries).toEqual([]);
+    expect(existsSync(folders[0]?.path ?? "")).toBe(false);
+  });
+
+  test("the list offers only the agents this server can start", async () => {
+    const saved = {
+      HOME: process.env.HOME,
+      OPENCODE_PATH: process.env.OPENCODE_PATH,
+      PATH: process.env.PATH,
+    };
+
+    try {
+      // No OpenCode binary in reach: an empty PATH and home folder.
+      process.env.HOME = tmpdir();
+      process.env.PATH = "";
+      delete process.env.OPENCODE_PATH;
+
+      const service = new AgentService(
+        null,
+        null,
+        createInMemoryDatabaseAdapter()
+      );
+
+      expect(
+        (await service.listCodingAgentProviders()).installedAgents
+      ).not.toContain("opencode");
+
+      process.env.OPENCODE_PATH = "/opt/opencode/bin/opencode";
+
+      expect(
+        (await service.listCodingAgentProviders()).installedAgents
+      ).toContain("opencode");
+    } finally {
+      for (const [name, value] of Object.entries(saved)) {
+        if (value === undefined) {
+          delete process.env[name];
+        } else {
+          process.env[name] = value;
+        }
+      }
+    }
+  });
+
+  test("a second add of the same agent is refused and keeps the saved one", async () => {
+    const read = spyOn(acpProvider, "readAcpAgentModels").mockResolvedValue({
+      currentModelId: "sonnet-5",
+      models,
+    });
+
+    spies.push(read);
+
+    const service = new AgentService(
+      null,
+      null,
+      createInMemoryDatabaseAdapter()
+    );
+
+    const first = await service.createCodingAgentProvider("claude");
+
+    await expect(
+      service.createCodingAgentProvider("claude", { enabledModelIds: [] })
+    ).rejects.toMatchObject({ status: 409 });
+    // Refused before the agent starts again.
+    expect(read).toHaveBeenCalledTimes(1);
+    expect((await service.listCodingAgentProviders()).providers).toEqual([
+      expect.objectContaining({
+        createdAt: first.createdAt,
+        enabledModelIds: ["sonnet-5"],
+      }),
+    ]);
+  });
+});
+
+describe("coding agent refresh", () => {
+  setupTestConfigDir("nakama-coding-agent-refresh-");
+  useCodeModeTestEnv();
+
+  const model = (id: string) => ({
+    efforts: ["high", "max"].map((effort) => ({ id: effort, name: effort })),
+    id,
+    name: id,
+  });
+
+  const read = (...ids: string[]) => ({
+    currentModelId: ids[0] ?? null,
+    models: ids.map(model),
+  });
+
+  test("a refresh saves the new list and keeps the order and efforts", async () => {
+    const readModels = spyOn(acpProvider, "readAcpAgentModels");
+
+    try {
+      const { call } = await createScenario({ platformAdmin: true });
+      const url = "/v1/coding-agent-providers";
+
+      expect((await call(`${url}/claude/refresh`, "POST")).status).toBe(404);
+      expect(readModels).not.toHaveBeenCalled();
+
+      readModels.mockResolvedValue(read("a", "b", "gone"));
+      await call(url, "POST", {
+        agent: "claude",
+        enabledModelIds: ["gone", "b", "a"],
+        modelEfforts: { b: "max" },
+      });
+
+      readModels.mockResolvedValue(read("new", "a", "b"));
+      const response = await call(`${url}/claude/refresh`, "POST");
+      expect(response.status).toBe(200);
+
+      const expected = {
+        enabledModelIds: ["b", "a"],
+        modelEfforts: { a: "high", b: "max", new: "high" },
+        models: read("new", "a", "b").models,
+      };
+
+      expect(await response.json()).toMatchObject(expected);
+      expect(await (await call(url, "GET")).json()).toMatchObject({
+        providers: [expected],
+      });
+
+      // A failed read keeps the saved list.
+      readModels.mockRejectedValue(new Error("no login"));
+      expect((await call(`${url}/claude/refresh`, "POST")).status).toBe(400);
+      expect(await (await call(url, "GET")).json()).toMatchObject({
+        providers: [expected],
+      });
+
+      // Removed while the agent starts: the refresh must not add it back.
+      readModels.mockImplementation(async () => {
+        await call(`${url}/claude`, "DELETE");
+
+        return read("a");
+      });
+      expect((await call(`${url}/claude/refresh`, "POST")).status).toBe(404);
+      expect(await (await call(url, "GET")).json()).toMatchObject({
+        providers: [],
+      });
+    } finally {
+      readModels.mockRestore();
+    }
+  });
+});
+
+describe("coding agent folder cleanup", () => {
+  setupTestConfigDir("nakama-coding-agent-cleanup-");
+  useCodeModeTestEnv();
+
+  const savedPath = process.env.OPENCODE_PATH;
+  const removeFolder = fsPromises.rm;
+  let pidFile = "";
+  const spies: Array<{ mockRestore(): void }> = [];
+
+  afterEach(() => {
+    restore("OPENCODE_PATH", savedPath);
+
+    for (const spy of spies.splice(0)) {
+      spy.mockRestore();
+    }
+  });
+
+  /** An OpenCode launcher that writes its agent's pid, then runs `body`. */
+  function installOpencode(body: string): void {
+    const folder = tempFolder();
+    const script = path.join(folder, "agent.ts");
+    const windows = process.platform === "win32";
+    const launcher = path.join(folder, windows ? "opencode.cmd" : "opencode");
+
+    pidFile = path.join(folder, "agent.pid");
+    writeFileSync(
+      script,
+      `await Bun.write(${JSON.stringify(pidFile)}, String(process.pid));\n${body}\n`
+    );
+    writeFileSync(
+      launcher,
+      windows
+        ? `@"${process.execPath}" "${script}" %*\r\n`
+        : `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`,
+      { mode: 0o755 }
+    );
+    process.env.OPENCODE_PATH = launcher;
+  }
+
+  const fakeAgent = `await import(${JSON.stringify(
+    fileURLToPath(new URL("../testing/acp-fake-agent.ts", import.meta.url))
+  )});`;
+
+  function agentIsRunning(): boolean {
+    try {
+      process.kill(Number(readFileSync(pidFile, "utf8")), 0);
+
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Windows behavior on every system: rm fails while `isBusy` says so. */
+  function holdAgentFolder(isBusy: () => boolean): string[] {
+    const folders: string[] = [];
+
+    spies.push(
+      spyOn(fsPromises, "rm").mockImplementation(async (target, options) => {
+        const folder = String(target);
+
+        if (path.basename(folder).startsWith("nakama-agent-models-")) {
+          folders.push(folder);
+
+          if (isBusy()) {
+            throw Object.assign(new Error(`EBUSY: rm '${folder}'`), {
+              code: "EBUSY",
+            });
+          }
+        }
+
+        return removeFolder(target, options);
+      })
+    );
+
+    return folders;
+  }
+
+  async function addOpencode(): Promise<Response> {
+    const { call } = await createScenario({ platformAdmin: true });
+
+    return call("/v1/coding-agent-providers", "POST", { agent: "opencode" });
+  }
+
+  test("the agent exits before its folder is removed", async () => {
+    installOpencode(fakeAgent);
+    const running: boolean[] = [];
+
+    const folders = holdAgentFolder(() => {
+      running.push(agentIsRunning());
+
+      return running.at(-1) === true;
+    });
+
+    expect((await addOpencode()).status).toBe(200);
+    expect(running).toEqual([false]);
+    expect(existsSync(folders[0] ?? "")).toBe(false);
+  });
+
+  // removeDir tries again only on Windows.
+  test.skipIf(process.platform !== "win32")(
+    "a folder that stays busy for a moment is removed on a later try",
+    async () => {
+      installOpencode(fakeAgent);
+      let tries = 0;
+      const folders = holdAgentFolder(() => ++tries < 3);
+
+      expect((await addOpencode()).status).toBe(200);
+      expect(folders).toHaveLength(3);
+      expect(existsSync(folders[0] ?? "")).toBe(false);
+    }
+  );
+
+  test.each([
+    { body: fakeAgent, name: "the models", status: 200 },
+    {
+      body: 'console.error("no login"); process.exit(1);',
+      name: "the agent's error",
+      status: 400,
+    },
+  ])(
+    "a folder that cannot be removed is logged and keeps $name",
+    async ({ body, status }) => {
+      installOpencode(body);
+      const folders = holdAgentFolder(() => true);
+      const output = spyOn(console, "log").mockImplementation(() => undefined);
+      spies.push(output);
+
+      const response = await addOpencode();
+
+      expect(response.status).toBe(status);
+      expect(await response.text()).toContain(
+        status === 200 ? "fake-fast" : "no login"
+      );
+      expect(
+        output.mock.calls.some(([line]) =>
+          String(line).includes("coding_agent.model_folder_not_removed")
+        )
+      ).toBe(true);
+
+      await removeFolder(folders[0] ?? "", { force: true, recursive: true });
+    },
+    15_000
+  );
+});

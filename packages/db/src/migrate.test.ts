@@ -1,6 +1,6 @@
 import { Database, type SQLQueryBindings } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,6 +15,7 @@ import {
 } from "./migrate";
 
 interface PluginCleanupRow {
+  id?: string;
   plugin_id?: string;
   skill_id?: string;
   tool_id?: string;
@@ -43,8 +44,8 @@ test.each(["fresh", "upgrade"])(
                  ('team', 'Team', 'team', 'now', 'now');
         INSERT INTO profiles (id, name, org_id, created_at, updated_at)
           VALUES ('team-profile', 'Team agent', 'team', 'now', 'now');
-        INSERT INTO users (id, email, name, created_at, updated_at)
-          VALUES ('team-user', 'team@example.com', 'Team user', 'now', 'now');
+        INSERT INTO users (id, email, password_hash, name, created_at, updated_at)
+          VALUES ('team-user', 'team@example.com', 'x', 'Team user', 'now', 'now');
         INSERT INTO org_members (org_id, user_id, role, created_at)
           VALUES ('team', 'team-user', 'admin', 'now');
       `);
@@ -262,7 +263,7 @@ function closeDatabase(db: Database): void {
 }
 
 test.each(["normal upgrade", "retry after failed cleanup"])(
-  "removes legacy Google Meet plugin records: %s",
+  "removes legacy Google Meet plugin and tool records: %s",
   (scenario) => {
     const db = new Database(":memory:");
 
@@ -305,6 +306,9 @@ test.each(["normal upgrade", "retry after failed cleanup"])(
         UPDATE profiles SET is_default = 1 WHERE id = 'org-a';
         INSERT INTO tools (id, name, description, handler_type, org_id, created_at, updated_at)
           VALUES ('builtin-meet', 'google_meet_status', '', 'builtin', 'org-a', 'now', 'now');
+        INSERT INTO tools (id, name, description, handler_type, org_id, created_at, updated_at)
+          VALUES ('builtin-other', 'googleXmeetXstatus', '', 'builtin', 'org-a', 'now', 'now');
+        INSERT INTO profile_tools VALUES ('org-a', 'builtin-other');
         INSERT INTO skills (id, name, description, source_path, org_id, created_at, updated_at)
           VALUES ('bundled-meet', 'google-meet', '', 'bundled/google-meet/SKILL.md', 'org-a', 'now', 'now');
         INSERT INTO profile_tools VALUES ('org-a', 'builtin-meet');
@@ -354,7 +358,11 @@ test.each(["normal upgrade", "retry after failed cleanup"])(
         const retained = before[index].filter(
           (row) =>
             row.plugin_id !== "google-meet" &&
-            !String(row.tool_id ?? row.skill_id ?? "").endsWith("-google-meet")
+            !String(row.tool_id ?? row.skill_id ?? "").endsWith(
+              "-google-meet"
+            ) &&
+            row.tool_id !== "builtin-meet" &&
+            row.id !== "builtin-meet"
         );
 
         expect(db.query(`SELECT * FROM ${table}`).all()).toEqual(retained);
@@ -385,6 +393,59 @@ test("adds automation transcripts to existing databases idempotently", () => {
     expect(columns.filter((column) => column.name === "progress")).toHaveLength(
       1
     );
+  } finally {
+    db.close();
+  }
+});
+
+test("adds delivery attempts to existing automation runs as 0", () => {
+  const db = new Database(":memory:");
+
+  try {
+    migrateDatabase(db);
+    db.exec(`
+      INSERT INTO profiles (id, name, system_prompt, created_at, updated_at)
+      VALUES ('profile_old', 'Old', '', '2026-01-01', '2026-01-01');
+      INSERT INTO automations (id, name, version, definition, profile_id, enabled, created_at, updated_at)
+      VALUES ('auto_old', 'Old', 1, '{}', 'profile_old', 1, '2026-01-01', '2026-01-01');
+      ALTER TABLE automation_runs DROP COLUMN delivery_attempts;
+      INSERT INTO automation_runs (id, automation_id, status, started_at, delivery_status)
+      VALUES ('run_old', 'auto_old', 'completed', '2026-01-01', 'sent');
+    `);
+    migrateDatabase(db);
+
+    const row = db
+      .query<{ delivery_attempts: number }, SQLQueryBindings[]>(
+        "SELECT delivery_attempts FROM automation_runs WHERE id = 'run_old'"
+      )
+      .get();
+
+    expect(row?.delivery_attempts).toBe(0);
+  } finally {
+    db.close();
+  }
+});
+
+test("drops the coding harness columns from workspace settings", () => {
+  const db = new Database(":memory:");
+
+  try {
+    migrateDatabase(db);
+    db.exec(`
+      ALTER TABLE workspace_settings ADD COLUMN coding_agent_harnesses TEXT NOT NULL DEFAULT '[]';
+      ALTER TABLE workspace_settings ADD COLUMN selected_coding_agent_harness TEXT;
+      ALTER TABLE workspace_settings ADD COLUMN coding_agent_provider_passthrough INTEGER NOT NULL DEFAULT 1;
+    `);
+    migrateDatabase(db);
+
+    const columns = db
+      .query<{ name: string }, SQLQueryBindings[]>(
+        "PRAGMA table_info(workspace_settings)"
+      )
+      .all()
+      .map((column) => column.name);
+
+    expect(columns.filter((name) => name.includes("coding_agent"))).toEqual([]);
   } finally {
     db.close();
   }
@@ -1029,11 +1090,17 @@ describe("install-wide name uniqueness", () => {
     try {
       migrateDatabase(db);
       db.exec("DROP INDEX IF EXISTS tools_global_name_unique");
+      db.exec("DROP INDEX IF EXISTS mcp_servers_global_name_unique");
       insertTool(db, "tool_1", "bash");
       insertTool(db, "tool_2", "bash");
+      insertServer(db, "mcp_1", "github");
+      insertServer(db, "mcp_2", "github");
 
       expect(() => migrateDatabase(db)).not.toThrow();
       expect(db.query("SELECT count(*) c FROM tools").get()).toEqual({ c: 2 });
+      expect(db.query("SELECT count(*) c FROM mcp_servers").get()).toEqual({
+        c: 2,
+      });
     } finally {
       db.close();
     }
@@ -1118,6 +1185,134 @@ describe("skill org id backfill", () => {
       } else {
         process.env.NAKAMA_CONFIG_DIR = originalConfigDir;
       }
+    }
+  });
+
+  test("reopens a database that holds one source_path per org", () => {
+    const db = new Database(":memory:");
+
+    try {
+      migrateDatabase(db);
+
+      const insertSkill = db.prepare(
+        `INSERT INTO skills (
+          id, name, description, source_path, has_tool,
+          disable_model_invocation, enabled, org_id, created_at, updated_at
+        ) VALUES (?, 'weather', '', '/srv/nakama/agent/skills/weather', 0, 0, 1, ?, '2026-12-17T00:00:00.000Z', '2026-12-17T00:00:00.000Z')`
+      );
+
+      // The org-scoped indexes allow the same path once globally and once per
+      // org, so a running install can collect these rows.
+      insertSkill.run("skill_global", null);
+      insertSkill.run("skill_org_a", "org_a");
+
+      expect(() => migrateDatabase(db)).not.toThrow();
+      expect(db.query("SELECT count(*) c FROM skills").get()).toEqual({
+        c: 2,
+      });
+    } finally {
+      db.close();
+    }
+  });
+
+  function skillIndexNames(db: Database): string[] {
+    return db
+      .query<{ name: string }, SQLQueryBindings[]>(
+        "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'skills' AND name NOT LIKE 'sqlite_autoindex_%' ORDER BY name"
+      )
+      .all()
+      .map((row) => row.name);
+  }
+
+  function expectOrgScopedSkillIndexes(db: Database): void {
+    const names = skillIndexNames(db);
+    expect(names).toContain("skills_org_source_path_unique");
+    expect(names).toContain("skills_global_source_path_unique");
+    expect(names).not.toContain("skills_source_path_unique");
+  }
+
+  function insertPluginSkillInTwoOrgs(db: Database): void {
+    const insertSkill = db.prepare(
+      `INSERT INTO skills (
+        id, name, description, source_path, has_tool,
+        disable_model_invocation, enabled, org_id, created_at, updated_at
+      ) VALUES (?, 'supermemory', '', 'plugins/supermemory/supermemory', 0, 0, 1, ?, 'now', 'now')`
+    );
+
+    insertSkill.run("skill_org_a", "org_a");
+    insertSkill.run("skill_org_b", "org_b");
+  }
+
+  test("boots again after two orgs install the same plugin skill", () => {
+    const db = new Database(":memory:");
+
+    try {
+      migrateDatabase(db);
+      expectOrgScopedSkillIndexes(db);
+
+      insertPluginSkillInTwoOrgs(db);
+
+      expect(() => migrateDatabase(db)).not.toThrow();
+      expectOrgScopedSkillIndexes(db);
+      expect(db.query("SELECT count(*) c FROM skills").get()).toEqual({
+        c: 2,
+      });
+    } finally {
+      db.close();
+    }
+  });
+
+  test("schema.sql applied again keeps names and paths scoped per org", () => {
+    const db = new Database(":memory:");
+
+    try {
+      migrateDatabase(db);
+      // What a BOOTSTRAP_SCHEMA_VERSION bump does to every existing install.
+      db.exec(readFileSync(resolveSchemaPath(), "utf8"));
+
+      expectOrgScopedSkillIndexes(db);
+      insertPluginSkillInTwoOrgs(db);
+
+      for (const orgId of ["org_a", "org_b"]) {
+        db.prepare(
+          `INSERT INTO tools (id, name, description, handler_type, handler_config, org_id, created_at, updated_at)
+           VALUES (?, 'bash', '', 'bash', '{}', ?, 'now', 'now')`
+        ).run(`tool_${orgId}`, orgId);
+        db.prepare(
+          `INSERT INTO mcp_servers (id, name, transport, config, enabled, status, last_error, cached_tools, org_id, created_at, updated_at)
+           VALUES (?, 'github', 'stdio', '{}', 1, 'disconnected', NULL, '[]', ?, 'now', 'now')`
+        ).run(`mcp_${orgId}`, orgId);
+      }
+
+      expect(db.query("SELECT count(*) c FROM skills").get()).toEqual({
+        c: 2,
+      });
+      expect(db.query("SELECT count(*) c FROM tools").get()).toEqual({ c: 2 });
+      expect(db.query("SELECT count(*) c FROM mcp_servers").get()).toEqual({
+        c: 2,
+      });
+    } finally {
+      db.close();
+    }
+  });
+
+  test("drops a stray non-unique skills_source_path_unique index", () => {
+    const db = new Database(":memory:");
+
+    try {
+      migrateDatabase(db);
+      insertPluginSkillInTwoOrgs(db);
+      // The production stopgap: a plain index under the old name, so an older
+      // image skips its CREATE UNIQUE INDEX IF NOT EXISTS.
+      db.exec("CREATE INDEX skills_source_path_unique ON skills (source_path)");
+
+      expect(() => migrateDatabase(db)).not.toThrow();
+      expectOrgScopedSkillIndexes(db);
+      expect(db.query("SELECT count(*) c FROM skills").get()).toEqual({
+        c: 2,
+      });
+    } finally {
+      db.close();
     }
   });
 });
@@ -2243,6 +2438,90 @@ test("an existing database gets the computers tables", () => {
       .map((column) => column.name);
 
     expect(orgColumns).toContain("desktop_models_enabled");
+  } finally {
+    db.close();
+  }
+});
+
+test("rows an older profile move left in the old org follow the profile on open", () => {
+  const db = new Database(":memory:");
+
+  try {
+    migrateDatabase(db);
+    db.exec(`
+      INSERT INTO organizations (id, name, slug, created_at, updated_at) VALUES
+        ('old-org', 'Old', 'old', 'now', 'now'),
+        ('new-org', 'New', 'new', 'now', 'now');
+      INSERT INTO users (id, email, password_hash, created_at, updated_at) VALUES ('ana', 'ana@example.com', 'unused', 'now', 'now');
+      INSERT INTO profiles (id, name, org_id, created_at, updated_at) VALUES ('moved', 'Moved', 'new-org', 'now', 'now');
+      INSERT INTO artifacts (org_id, profile_id, filename, user_id, created_at) VALUES
+        ('old-org', 'moved', 'report.html', 'ana', 'old'),
+        ('old-org', 'moved', 'plan.html', 'ana', 'old'),
+        ('new-org', 'moved', 'plan.html', 'ana', 'new');
+      INSERT INTO file_pins VALUES ('old-org', 'ana', 'moved', 'notes.md');
+      INSERT INTO regression_cases (id, org_id, profile_id, source_type, source_id, input, expected_result, created_at)
+        VALUES ('case_1', 'old-org', 'moved', 'session', 'session_1', 'in', 'out', 'now');
+      INSERT INTO regression_case_runs (id, org_id, case_id, status, created_at) VALUES ('run_1', 'old-org', 'case_1', 'completed', 'now');
+      DELETE FROM applied_data_migrations WHERE id = 'moved_profile_rows';
+    `);
+
+    migrateDatabase(db);
+
+    expect(
+      db
+        .query(
+          "SELECT org_id, filename, created_at FROM artifacts ORDER BY org_id, filename"
+        )
+        .all()
+    ).toEqual([
+      { created_at: "new", filename: "plan.html", org_id: "new-org" },
+      { created_at: "old", filename: "report.html", org_id: "new-org" },
+    ]);
+    expect(db.query("SELECT org_id FROM file_pins").all()).toEqual([
+      { org_id: "new-org" },
+    ]);
+    expect(db.query("SELECT org_id FROM regression_cases").all()).toEqual([
+      { org_id: "new-org" },
+    ]);
+    expect(db.query("SELECT org_id FROM regression_case_runs").all()).toEqual([
+      { org_id: "new-org" },
+    ]);
+
+    // It runs once: a later open leaves rows alone.
+    db.exec(
+      "INSERT INTO artifacts (org_id, profile_id, filename, created_at) VALUES ('old-org', 'moved', 'later.html', 'now')"
+    );
+    migrateDatabase(db);
+    expect(
+      db
+        .query("SELECT org_id FROM artifacts WHERE filename = 'later.html'")
+        .all()
+    ).toEqual([{ org_id: "old-org" }]);
+  } finally {
+    db.close();
+  }
+});
+
+test("rows of a profile whose org is gone stay put and the database still opens", () => {
+  const db = new Database(":memory:");
+
+  try {
+    migrateDatabase(db);
+    // Old databases added profiles.org_id without a foreign key.
+    db.exec(`
+      PRAGMA foreign_keys = OFF;
+      INSERT INTO organizations (id, name, slug, created_at, updated_at) VALUES ('old-org', 'Old', 'old', 'now', 'now');
+      INSERT INTO profiles (id, name, org_id, created_at, updated_at) VALUES ('orphan', 'Orphan', 'deleted-org', 'now', 'now');
+      INSERT INTO artifacts (org_id, profile_id, filename, created_at) VALUES ('old-org', 'orphan', 'report.html', 'now');
+      DELETE FROM applied_data_migrations WHERE id = 'moved_profile_rows';
+      PRAGMA foreign_keys = ON;
+    `);
+
+    migrateDatabase(db);
+
+    expect(db.query("SELECT org_id FROM artifacts").all()).toEqual([
+      { org_id: "old-org" },
+    ]);
   } finally {
     db.close();
   }

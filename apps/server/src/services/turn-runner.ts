@@ -1,5 +1,6 @@
 import type { AgentChatSession } from "@nakama/agent";
 import {
+  CHATGPT_SIGN_IN_EXPIRED_CODE,
   type ChatContextUsage,
   type ChatTurnUsage,
   formatServerError,
@@ -13,6 +14,7 @@ import {
 } from "@nakama/core";
 import type { StoredSessionRecord } from "@nakama/db";
 import { z } from "zod";
+import { WRITE_PLAN_TOOL_NAME } from "../tools/plan-tool";
 import { sessionKind } from "./session-runtime";
 import {
   type SessionTurnRegistry,
@@ -28,6 +30,8 @@ export type TurnEnd =
       usage?: ChatTurnUsage;
     }
   | {
+      /** The `NakamaApiError` code, so a client can offer a fix for it. */
+      code?: string;
       kind: "error";
       message: string;
       /** `stalled`: the provider sent nothing before the first-token deadline. */
@@ -48,6 +52,7 @@ export type TurnStart =
   | { done: Promise<TurnEnd>; status: "started" };
 
 export interface TurnOptions {
+  approvePlan?: { revision: number; userId: string };
   /** Every event of the turn, in order, ending with `done` or `error`. */
   onEvent?(event: StreamEvent): void;
   /** Aborting it stops the turn, as a closed tab or a stopped parent does. */
@@ -57,14 +62,23 @@ export interface TurnOptions {
 }
 
 export interface TurnRunnerDeps {
+  claimApprovedBuild?(sessionId: string, promptId: string): Promise<void>;
+  completePlanTurn?(sessionId: string): Promise<void>;
   firstTokenTimeoutMs?: number;
   /** Null when the session is missing or belongs to another org. */
   loadRecord(
     sessionId: string,
     orgId: string
   ): Promise<StoredSessionRecord | null>;
+  /** Runs when a turn is over: done, failed, timed out or stopped. */
+  onTurnEnd?(sessionId: string): void;
   /** Runs once the turn holds the lock, before the chat is fetched. */
   prepare(record: StoredSessionRecord, orgId: string): Promise<void>;
+  preparePlanTurn?(
+    record: StoredSessionRecord,
+    input: SendMessageInput,
+    approval: TurnOptions["approvePlan"]
+  ): Promise<SendMessageInput>;
   registry?: SessionTurnRegistry;
   reportError?: typeof reportError;
   scheduleSkillReview(sessionId: string): void;
@@ -73,6 +87,16 @@ export interface TurnRunnerDeps {
     get(sessionId: string, orgId: string): Promise<TurnChat | null>;
   };
   timeoutMs?: number;
+  /** Runs once the user's message is stored. */
+  titleFirstMessage?(
+    record: StoredSessionRecord,
+    message: string
+  ): Promise<void>;
+  /** Reports the tool call the chat waits for the user on. Returns its stop. */
+  watchPermissions?(
+    sessionId: string,
+    watcher: (event: StreamEvent) => void
+  ): () => void;
 }
 
 const agentTodoResultSchema = z.object({
@@ -85,12 +109,15 @@ const agentTodoResultSchema = z.object({
   ),
 });
 
+const planResultSchema = z.object({ plan: z.string() });
+
 const questionnaireResultSchema = z.object({
   questionnaire: z.object({
     id: z.string(),
     questions: z.array(
       z.object({
         allowCustomAnswer: z.boolean(),
+        blocking: z.boolean().optional(),
         choices: z.array(
           z.object({
             id: z.string(),
@@ -117,6 +144,7 @@ function agentHandlers(
       send({
         label: event.label,
         parentToolCallId: event.parentToolCallId,
+        sessionId: event.sessionId,
         type: "sub_agent_activity",
       }),
     onThinking: (delta) => send({ delta, type: "thinking" }),
@@ -135,6 +163,14 @@ function agentHandlers(
 
         if (parsed.success) {
           send({ todos: parsed.data.todos, type: "todos_updated" });
+        }
+      }
+
+      if (event.tool === WRITE_PLAN_TOOL_NAME) {
+        const parsed = planResultSchema.safeParse(event.result);
+
+        if (parsed.success) {
+          send({ plan: parsed.data.plan, type: "plan_updated" });
         }
       }
 
@@ -197,6 +233,11 @@ export function terminalEvent(end: TurnEnd): StreamEvent {
     type: "error",
   };
 
+  if (end.code) {
+    event.code = end.code;
+    event.status = end.status;
+  }
+
   if (end.usage) {
     event.usage = end.usage;
   }
@@ -257,11 +298,21 @@ export class TurnRunner {
     const abort = new AbortController();
     this.registry.attachAbort(sessionId, abort);
 
+    const sentMessage = input.message;
     let chat: TurnChat | null;
 
     try {
       await this.deps.prepare(record, orgId);
       chat = await this.deps.sessions.get(sessionId, orgId);
+
+      if (chat && this.deps.preparePlanTurn) {
+        abort.signal.throwIfAborted();
+        input = await this.deps.preparePlanTurn(
+          record,
+          input,
+          options.approvePlan
+        );
+      }
     } catch (error) {
       this.registry.cancelTurn(sessionId);
       throw error;
@@ -274,7 +325,7 @@ export class TurnRunner {
     }
 
     return {
-      done: this.run(record, chat, input, options, abort),
+      done: this.run(record, chat, input, sentMessage, options, abort),
       status: "started",
     };
   }
@@ -283,6 +334,7 @@ export class TurnRunner {
     record: StoredSessionRecord,
     chat: TurnChat,
     input: SendMessageInput,
+    sentMessage: string,
     options: TurnOptions,
     abort: AbortController
   ): Promise<TurnEnd> {
@@ -292,7 +344,13 @@ export class TurnRunner {
       ? AbortSignal.any([abort.signal, options.signal])
       : abort.signal;
 
+    let planWritten = false;
+
     const send = (event: StreamEvent) => {
+      if (event.type === "plan_updated") {
+        planWritten = true;
+      }
+
       this.registry.publish(sessionId, event);
 
       try {
@@ -343,7 +401,14 @@ export class TurnRunner {
 
     let end: TurnEnd;
 
+    const stopWatching = this.deps.watchPermissions?.(sessionId, send);
+
     try {
+      if (options.approvePlan && input.promptId) {
+        signal.throwIfAborted();
+        await this.deps.claimApprovedBuild?.(sessionId, input.promptId);
+      }
+
       const timeoutMs = options.timeoutMs ?? this.timeoutMs;
 
       const raced: Promise<string>[] = [
@@ -353,7 +418,17 @@ export class TurnRunner {
             sawOutput = true;
             send(event);
           }),
-          { signal, whatsappMessage: options.whatsappMessage }
+          {
+            onUserMessage: async () => {
+              try {
+                await this.deps.titleFirstMessage?.(record, sentMessage);
+              } catch (error) {
+                void this.report(error, { kind: "turn", source: "server" });
+              }
+            },
+            signal,
+            whatsappMessage: options.whatsappMessage,
+          }
         ),
         failAfter(
           timeoutMs,
@@ -385,9 +460,15 @@ export class TurnRunner {
       const cancelled = signal.aborted && timedOut === null;
 
       // A 504 timeout is exactly what an operator needs, so only a 4xx
-      // refusal and a cancel go unreported.
+      // refusal and a cancel go unreported. A dead provider sign-in is a 4xx
+      // the member cannot fix, so it is reported too.
       if (
-        !(cancelled || (error instanceof NakamaApiError && error.status < 500))
+        !(
+          cancelled ||
+          (error instanceof NakamaApiError &&
+            error.status < 500 &&
+            error.code !== CHATGPT_SIGN_IN_EXPIRED_CODE)
+        )
       ) {
         void this.report(error, { kind: "turn", source: "server" });
       }
@@ -405,6 +486,7 @@ export class TurnRunner {
       end = cancelled
         ? cancelledEnd(usage)
         : {
+            code: error instanceof NakamaApiError ? error.code : undefined,
             kind: "error",
             message: formatServerError(error),
             reason: timedOut ?? "failed",
@@ -415,6 +497,25 @@ export class TurnRunner {
       for (const handle of deadlines) {
         clearTimeout(handle);
       }
+
+      stopWatching?.();
+
+      // Before the lock is free, so it cannot end what the next turn starts.
+      this.deps.onTurnEnd?.(sessionId);
+    }
+
+    if (input.planMode && planWritten && end.kind === "done") {
+      try {
+        await this.deps.completePlanTurn?.(sessionId);
+      } catch (error) {
+        void this.report(error, { kind: "turn", source: "server" });
+        end = {
+          kind: "error",
+          message: formatServerError(error),
+          reason: "failed",
+          status: 500,
+        };
+      }
     }
 
     this.finish(sessionId, end, send);
@@ -424,7 +525,11 @@ export class TurnRunner {
     try {
       this.deps.scheduleTitle(sessionId);
 
-      if (end.kind === "done" && sessionKind(record) !== "child") {
+      if (
+        !input.planMode &&
+        end.kind === "done" &&
+        sessionKind(record) !== "child"
+      ) {
         this.deps.scheduleSkillReview(sessionId);
       }
     } catch (error) {

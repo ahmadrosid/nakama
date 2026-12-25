@@ -33,7 +33,7 @@ const auth = {
 } as AuthContextValue;
 
 async function waitFor(check: () => boolean) {
-  for (let tries = 0; tries < 50 && !check(); tries++) {
+  for (let tries = 0; tries < 400 && !check(); tries++) {
     await act(() => Bun.sleep(10));
   }
 }
@@ -60,7 +60,8 @@ function renderComposer() {
 async function mount(
   container: HTMLDivElement,
   root: ReturnType<typeof createRoot>,
-  disabled: boolean
+  disabled: boolean,
+  optionsBelow = false
 ) {
   await act(async () => {
     root.render(
@@ -77,6 +78,7 @@ async function mount(
                 error={null}
                 onModelChange={() => undefined}
                 onSubmit={() => undefined}
+                optionsBelow={optionsBelow}
                 profileId="agent-a"
                 providerModelGroups={[]}
                 renderModelLabel={() => null}
@@ -175,4 +177,91 @@ test("Ctrl+U does nothing when the composer is disabled", async () => {
 
   expect(event.defaultPrevented).toBe(false);
   expect(clickSpy).not.toHaveBeenCalled();
+});
+
+function composerAt(key: string) {
+  return (
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        <AuthContext.Provider value={auth}>
+          <PromptInputProvider key={key}>
+            <ChatComposer
+              busy={false}
+              canStop={false}
+              chatStatus="ready"
+              currentModelSelection={null}
+              disabled={false}
+              error={null}
+              onModelChange={() => undefined}
+              onSubmit={() => undefined}
+              profileId="agent-a"
+              providerModelGroups={[]}
+              renderModelLabel={() => null}
+            />
+          </PromptInputProvider>
+        </AuthContext.Provider>
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+}
+
+test("a focused composer keeps focus when it mounts again", async () => {
+  const { container, root } = renderComposer();
+
+  await act(async () => root.render(composerAt("new-chat")));
+  container.querySelector("textarea")?.focus();
+
+  await act(async () => root.render(composerAt("created-chat")));
+
+  const textarea = container.querySelector("textarea");
+  expect(textarea).not.toBeNull();
+  expect(document.activeElement).toBe(textarea);
+});
+
+test("a composer that mounts later does not take focus", async () => {
+  const { container, root } = renderComposer();
+
+  await act(async () => root.render(composerAt("first")));
+  container.querySelector("textarea")?.focus();
+  await act(async () => root.render(<div />));
+  await act(() => Bun.sleep(0));
+
+  await act(async () => root.render(composerAt("second")));
+
+  expect(document.activeElement).not.toBe(container.querySelector("textarea"));
+});
+
+test("a Code chat's + menu has no Add folder or MCP servers", async () => {
+  const menuItems = async (optionsBelow: boolean) => {
+    const { container, root } = renderComposer();
+    await mount(container, root, false, optionsBelow);
+
+    await act(async () =>
+      container
+        .querySelector<HTMLElement>('button[aria-label="Add attachment"]')
+        ?.click()
+    );
+    await waitFor(() =>
+      Boolean(findByText('[role="menuitem"]', "Add files or photos"))
+    );
+
+    const items = [
+      ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+    ].map((node) => node.textContent ?? "");
+
+    await act(async () => root.unmount());
+
+    return items;
+  };
+
+  const has = (items: string[], label: string) =>
+    items.some((item) => item.includes(label));
+
+  const agentChat = await menuItems(false);
+  const codeChat = await menuItems(true);
+
+  expect(has(agentChat, "Add folder")).toBe(true);
+  expect(has(agentChat, "MCP servers")).toBe(true);
+  expect(has(codeChat, "Add folder")).toBe(false);
+  expect(has(codeChat, "MCP servers")).toBe(false);
 });

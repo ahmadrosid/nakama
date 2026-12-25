@@ -1,11 +1,11 @@
 import { Button } from "@nakama/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nakama/ui/tooltip";
 import { cn } from "@nakama/ui/utils";
-import { ArrowLeft01Icon, ArrowRight01Icon } from "hugeicons-react";
+import { ArrowRight01Icon, LayoutAlignLeftIcon } from "hugeicons-react";
 import type { ElementType } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { GroupRecents } from "@/components/agent-groups/group-recents";
-import { OrgSwitcher } from "@/components/OrgSwitcher";
+import { ModeSwitch } from "@/components/CodeModeSidebar";
 import { SidebarNotifications } from "@/components/SidebarNotifications";
 import { RecentChats } from "@/components/SidebarRecentChats";
 import { useAuth } from "@/context/use-auth";
@@ -17,6 +17,7 @@ import {
   useSidebarCollapsed,
 } from "@/hooks/use-sidebar-collapsed";
 import { chatProfileIdFromPath } from "@/lib/chat-history";
+import { isCodeModeAvailable, isDesktopApp } from "@/lib/code-mode";
 import {
   enabledPluginNavEntries,
   groupPath,
@@ -52,6 +53,10 @@ export function AppSidebar({
 
   const collapsed = variant === "shell" && shellCollapsed;
 
+  // The desktop title bar holds the toggle, so there a collapsed sidebar
+  // hides in full. The web keeps the narrow strip and its own toggle.
+  const titleBarToggle = variant === "shell" && isDesktopApp();
+
   const items = visibleNavGroups({
     isPlatformAdmin: user?.isPlatformAdmin === true,
     orgRole: activeOrg?.role,
@@ -74,6 +79,10 @@ export function AppSidebar({
     (entry) => entry.pluginId === activePluginId
   );
 
+  if (collapsed && titleBarToggle) {
+    return null;
+  }
+
   return (
     <aside
       aria-label="Main navigation"
@@ -85,10 +94,11 @@ export function AppSidebar({
     >
       <SidebarHeader
         collapsed={collapsed}
-        collapsible={variant === "shell"}
+        collapsible={variant === "shell" && !titleBarToggle}
         onToggle={toggle}
       />
       <nav className="flex min-h-0 flex-1 flex-col">
+        {collapsed && isCodeModeAvailable() ? <ModeSwitch vertical /> : null}
         <div className="sidebar-nav-group-items shrink-0">
           {items.map((item) => (
             <SidebarNavButton
@@ -161,30 +171,43 @@ function SidebarHeader({
   collapsible: boolean;
   onToggle: () => void;
 }) {
+  const { activeOrg } = useAuth();
+  const orgName = activeOrg?.name ?? "";
+
   if (collapsed) {
     return (
       <div className="app-shell-header">
-        <CollapsedOrgExpandControl onExpand={onToggle} />
+        <CollapsedOrgExpandControl onExpand={onToggle} orgName={orgName} />
       </div>
     );
   }
 
   return (
     <div className="app-shell-header">
-      <div className="flex min-w-0 flex-1">
-        <OrgSwitcher collapsed={false} />
-      </div>
+      <span className="min-w-0 flex-1 truncate pl-[3px] text-sm">
+        {orgName}
+      </span>
+      {isCodeModeAvailable() ? <ModeSwitch /> : null}
       {collapsible ? <SidebarCollapseButton onToggle={onToggle} /> : null}
     </div>
   );
 }
 
-function CollapsedOrgExpandControl({ onExpand }: { onExpand: () => void }) {
+function CollapsedOrgExpandControl({
+  onExpand,
+  orgName,
+}: {
+  onExpand: () => void;
+  orgName: string;
+}) {
   return (
     <div className="group relative flex size-9 shrink-0 items-center justify-center self-center">
-      <div className="transition-opacity duration-150 group-focus-within:pointer-events-none group-focus-within:opacity-0 group-hover:pointer-events-none group-hover:opacity-0">
-        <OrgSwitcher collapsed />
-      </div>
+      <span
+        className="flex size-8 items-center justify-center rounded-md bg-muted font-semibold text-foreground text-xs transition-opacity duration-150 group-focus-within:opacity-0 group-hover:opacity-0"
+        title={orgName}
+      >
+        {orgName.charAt(0).toUpperCase()}
+      </span>
       <Button
         aria-label="Expand sidebar"
         className="absolute inset-0 size-9 rounded-md p-0 text-muted-foreground opacity-0 transition-opacity duration-150 hover:bg-sidebar-accent/55 hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
@@ -202,16 +225,15 @@ function CollapsedOrgExpandControl({ onExpand }: { onExpand: () => void }) {
 function SidebarCollapseButton({ onToggle }: { onToggle: () => void }) {
   return (
     <Button
-      aria-expanded
       aria-label="Collapse sidebar"
-      className="shrink-0 self-center text-muted-foreground hover:text-foreground"
+      className="shrink-0 self-center bg-muted text-muted-foreground hover:text-foreground"
       onClick={onToggle}
       size="icon-sm"
       title="Collapse sidebar"
       type="button"
       variant="ghost"
     >
-      <ArrowLeft01Icon className="size-4" strokeWidth={1.75} />
+      <LayoutAlignLeftIcon aria-hidden className="size-4" strokeWidth={1.75} />
     </Button>
   );
 }

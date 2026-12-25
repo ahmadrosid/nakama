@@ -71,7 +71,7 @@ function tokenize(text: string): Set<string> {
   return new Set(tokens);
 }
 
-export function skillTokenSet(skill: ConsolidateCandidateSkill): Set<string> {
+function skillTokenSet(skill: ConsolidateCandidateSkill): Set<string> {
   return tokenize(`${skill.name} ${skill.description}`);
 }
 

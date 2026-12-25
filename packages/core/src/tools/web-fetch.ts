@@ -5,6 +5,7 @@ import { NodeHtmlMarkdown } from "node-html-markdown";
 import robotsParser from "robots-parser";
 import { z } from "zod";
 import { NakamaApiError } from "../api-error";
+import { cutIndex } from "../channels/message-format";
 import type { ImageAttachment, JsonSchema, ToolDefinition } from "../contract";
 import { type BunFetchInit, withDisabledFetchIdle } from "../fetch-idle";
 import { MAX_IMAGE_BYTES } from "../message-content";
@@ -637,7 +638,9 @@ export const webFetchTool: ToolDefinition<WebFetchInput, WebFetchOutput> = {
   name: WEB_FETCH_TOOL_NAME,
   parallelSafe: true,
   parameters: webFetchParameters(),
-  async run(input) {
+  async run(input, context) {
+    context?.signal?.throwIfAborted();
+
     let parsed: WebFetchInput;
 
     try {
@@ -666,6 +669,12 @@ export const webFetchTool: ToolDefinition<WebFetchInput, WebFetchOutput> = {
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    const stop = context?.signal;
+
+    // A stopped turn waits for its running tools, so the fetch must end too.
+    using _stopListener = stop
+      ? addAbortListener(stop, () => controller.abort(stop.reason))
+      : undefined;
 
     try {
       const addresses = await resolvePublicAddresses(
@@ -837,7 +846,11 @@ export const webFetchTool: ToolDefinition<WebFetchInput, WebFetchOutput> = {
       const truncated = content.length > MAX_CONTENT_CHARS;
 
       if (truncated) {
-        const keep = Math.max(0, MAX_CONTENT_CHARS - TRUNCATION_MARKER.length);
+        const keep = cutIndex(
+          content,
+          Math.max(0, MAX_CONTENT_CHARS - TRUNCATION_MARKER.length)
+        );
+
         content = `${content.slice(0, keep)}${TRUNCATION_MARKER}`;
       }
 
@@ -861,6 +874,10 @@ export const webFetchTool: ToolDefinition<WebFetchInput, WebFetchOutput> = {
 
       return result;
     } catch (err) {
+      if (stop?.aborted) {
+        throw stop.reason;
+      }
+
       if (err instanceof Error && err.name === "AbortError") {
         throw new Error(`web_fetch timed out after ${REQUEST_TIMEOUT_MS}ms.`);
       }

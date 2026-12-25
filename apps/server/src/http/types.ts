@@ -1,7 +1,10 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import type { RequestIdVariables } from "hono/request-id";
-import type { CaptureSocketData } from "../services/google-meet/service";
+import type { CodeTerminalSocketData } from "../services/code-terminals";
 import type { RequestAuthContext } from "./shared";
+
+/** Data on each socket of the main server: a Code mode shell. */
+export type ServerSocketData = CodeTerminalSocketData;
 
 /**
  * What the rate limiter needs from Bun's `Server`, kept structural so the HTTP
@@ -9,7 +12,7 @@ import type { RequestAuthContext } from "./shared";
  */
 type RequestAddressSource = {
   requestIP?: (request: Request) => { address: string } | null;
-  upgrade?: (request: Request, options: { data: CaptureSocketData }) => boolean;
+  upgrade?: (request: Request, options: { data: ServerSocketData }) => boolean;
 };
 
 export type AppEnv = {

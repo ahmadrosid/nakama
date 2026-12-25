@@ -248,7 +248,7 @@ npm publish --access public
 4. As a platform admin, open **Agent**, select a profile, and assign the Greeting tool.
 5. Chat with that profile: “Use the Greeting plugin to greet Ada.” The result should use your `GreetingCard`.
 
-Assigned plugin tools are discovered through the agent's `find_tools` capability. Installing a package alone does not assign its tools to every profile.
+Assigned plugin tools are discovered through the agent's `find_tools` capability. An operator can [load them up front](/plugins#load-plugin-tools-up-front) instead. Installing a package alone does not assign its tools to every profile.
 
 Custom packages install from npm using exact versions. The npm installer does not accept local paths, Git URLs, other registries, or uploaded archives. To install a restricted package, the operator sets `NAKAMA_PLUGIN_NPM_TOKEN` to a read-only npm token that can read it.
 
@@ -264,7 +264,7 @@ A plugin adds actions, a page, skills, workers, and its own data. It does not ch
 
 - **Two access levels only.** Each action is `member` or `admin`. A plugin cannot add new roles to Nakama, change org members, or change org settings.
 - **Roles inside a plugin stay inside the plugin.** You can build your own levels, such as Viewer, Editor, and Manager, in the plugin's database. Your actions check `context.actor.id` against that table before they run. These levels do not control who can open Nakama pages or settings.
-- **Limited host calls.** An action can list profiles, list and run a profile's assigned tools, and ask for a summary. It cannot call other plugin tools.
+- **Limited host calls.** An action can list profiles, list and run a profile's assigned tools, and ask for a summary. It can run a tool from another plugin when that tool is assigned to the profile, but only one level deep: the tool it runs cannot run more plugin tools or sub-agents.
 - **No secret store.** To use an outside API key, add an admin-only action with `exposeAsTool: false` that saves the key under `context.dataDir`.
 - **No runtime dependencies.** Bundle every library into the built files.
 - **Up to eight workers.**

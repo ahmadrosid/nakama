@@ -1,6 +1,8 @@
+import path from "node:path";
 import { createRoute, z } from "@hono/zod-openapi";
 import type {
   AcpSessionSettingsResponse,
+  BackgroundJobOutput,
   BranchSessionResponse,
   CompactionResponse,
   CompactSessionRequest,
@@ -9,6 +11,8 @@ import type {
   ListSessionsResponse,
   SendMessageResponse,
   SessionBrowserResponse,
+  SessionContextUsageResponse,
+  SessionJobsResponse,
   SessionMessagesResponse,
   SessionStatusResponse,
   SessionSummary,
@@ -16,7 +20,11 @@ import type {
 } from "@nakama/core";
 import {
   AGENT_CHANNELS,
+  CODE_PERMISSION_MODES,
+  CODING_AGENT_IDS,
   fetchRemoteImage,
+  MAX_PERMISSION_MESSAGE_LENGTH,
+  MAX_SESSION_PLAN_LENGTH,
   MAX_SESSION_SEARCH_LENGTH,
   NakamaApiError,
 } from "@nakama/core";
@@ -29,6 +37,7 @@ import { resolveRequestClientOrigin } from "../../services/composio-callback-url
 import { sessionTurnRegistry } from "../../services/session-turn-registry";
 import { terminalEvent } from "../../services/turn-runner";
 import type { ServerOptions } from "../context";
+import { errorResponses, errorSchema } from "../openapi";
 import {
   requireActiveOrgIdFromContext,
   requireOrgMemberFromContext,
@@ -44,6 +53,7 @@ import {
   streamTurnSubscribe,
 } from "../shared";
 import type { HonoApp } from "../types";
+import { isCodeProjectSaved } from "./code-projects";
 import { pushTurnEnded } from "./web-push";
 
 const MAX_SESSION_PAGE_SIZE = 100;
@@ -58,24 +68,29 @@ export function registerSessionRoutes(
   // existing session repeats the check, or holding the ID would be enough.
   const requireSessionAccess = async (
     c: Parameters<typeof requireActiveOrgIdFromContext>[0],
-    { runsTools = false }: { runsTools?: boolean } = {}
+    {
+      runsTools = false,
+      usesCodeProject = false,
+    }: { runsTools?: boolean; usesCodeProject?: boolean } = {}
   ) => {
     const auth = getRequestAuth(c);
     const orgId = requireActiveOrgIdFromContext(c);
     const sessionId = decodeURIComponent(c.req.param("sessionId") ?? "");
-    await agent.assertSessionProfileAccess(
-      sessionId,
-      orgId,
-      auth,
-      runsTools ? { localClient: auth.mode === "local-token" } : {}
-    );
+    const access: Parameters<typeof agent.assertSessionProfileAccess>[3] = {};
+
+    if (runsTools) {
+      access.localClient = auth.mode === "local-token";
+    }
+
+    // A code chat works only in a project that is still saved and on disk.
+    if (usesCodeProject) {
+      access.codeProjectSaved = isCodeProjectSaved;
+    }
+
+    await agent.assertSessionProfileAccess(sessionId, orgId, auth, access);
 
     return { orgId, sessionId };
   };
-
-  const errorSchema = z
-    .object({ error: z.string() })
-    .openapi("ApiErrorResponse");
 
   const agentChannelSchema = z.enum(AGENT_CHANNELS).openapi("AgentChannel");
   const thinkingEffortSchema = z.enum(THINKING_EFFORTS);
@@ -83,6 +98,7 @@ export function registerSessionRoutes(
   const createSessionRequestSchema = z
     .object({
       channel: agentChannelSchema,
+      codingWorkspaceAllowed: z.literal(true).optional(),
       cognito: z.boolean().optional(),
       codingWorkspaceRoot: z.string().optional(),
       model: z.string().trim().min(1).optional(),
@@ -99,7 +115,9 @@ export function registerSessionRoutes(
     .object({
       active: z.boolean().optional(),
       channel: agentChannelSchema,
+      codingAgent: z.enum(CODING_AGENT_IDS).nullable().optional(),
       createdAt: z.string().optional(),
+      pullRequestUrl: z.string().nullable().optional(),
       id: z.string(),
       messageCount: z.number().optional(),
       pinned: z.boolean().optional(),
@@ -108,6 +126,10 @@ export function registerSessionRoutes(
       sortPosition: z.number().int().nullable().optional(),
       preview: z.string().nullable().optional(),
       profileId: z.string(),
+      provider: z
+        .object({ label: z.string(), type: z.string() })
+        .nullable()
+        .optional(),
       title: z.string().nullable().optional(),
       updatedAt: z.string().optional(),
     })
@@ -162,6 +184,7 @@ export function registerSessionRoutes(
   const agentQuestionItemSchema = z
     .object({
       allowCustomAnswer: z.boolean(),
+      blocking: z.boolean().optional(),
       choices: z.array(agentQuestionChoiceSchema),
       id: z.string(),
       placeholder: z.string().optional(),
@@ -180,14 +203,30 @@ export function registerSessionRoutes(
   const sessionMessagesResponseSchema = z
     .object({
       channel: agentChannelSchema,
+      codingAgent: z.enum(CODING_AGENT_IDS).nullable().optional(),
       messageMeta: z.array(sessionMessageMetaSchema),
       messages: z.array(z.object({}).passthrough()),
       model: z.string().nullable(),
+      permissionMode: z.enum(CODE_PERMISSION_MODES).optional(),
+      plan: z.string().nullable().optional(),
       questionnaire: agentQuestionnaireSchema.nullable(),
       thinkingEffort: thinkingEffortSchema.nullable(),
       todos: z.array(agentTodoSchema),
     })
     .openapi("SessionMessagesResponse");
+
+  const updateSessionPlanRequestSchema = z
+    .object({
+      plan: z.string().trim().min(1).max(MAX_SESSION_PLAN_LENGTH),
+      revision: z.number().int().nonnegative().optional(),
+    })
+    .openapi("UpdateSessionPlanRequest");
+
+  const answerPermissionRequestSchema = z.object({
+    decision: z.enum(["allow", "always", "deny"]),
+    message: z.string().max(MAX_PERMISSION_MESSAGE_LENGTH).optional(),
+    requestId: z.string().min(1).max(64),
+  });
 
   const branchSessionRequestSchema = z
     .object({ messageIndex: z.number() })
@@ -204,6 +243,7 @@ export function registerSessionRoutes(
   const updateSessionRequestSchema = z
     .object({
       model: z.string().trim().min(1).nullable().optional(),
+      permissionMode: z.enum(CODE_PERMISSION_MODES).optional(),
       pinned: z.boolean().optional(),
       parentSessionId: z.null().optional(),
       thinkingEffort: thinkingEffortSchema.nullable().optional(),
@@ -212,6 +252,7 @@ export function registerSessionRoutes(
     .refine(
       (body) =>
         body.model !== undefined ||
+        body.permissionMode !== undefined ||
         body.pinned !== undefined ||
         body.parentSessionId !== undefined ||
         body.thinkingEffort !== undefined ||
@@ -222,6 +263,7 @@ export function registerSessionRoutes(
 
   const sendMessageRequestSchema = z
     .object({
+      approvePlanRevision: z.number().int().nonnegative().optional(),
       clientOrigin: z.string().optional(),
       documents: z
         .array(
@@ -240,6 +282,24 @@ export function registerSessionRoutes(
         )
         .optional(),
       message: z.string(),
+      planMode: z.boolean().optional(),
+      planQuestionnaireReply: z
+        .object({
+          id: z.string().min(1).max(128),
+          answers: z
+            .array(
+              z.object({
+                questionId: z.string().min(1).max(128),
+                answer: z.string().trim().max(2000),
+                choiceId: z.string().min(1).max(128).optional(),
+              })
+            )
+            .max(5)
+            .optional(),
+        })
+        .optional(),
+      promptId: z.string().min(1).max(128).optional(),
+      retryPromptId: z.string().min(1).max(128).optional(),
       stream: z.boolean().optional(),
       whatsappMessage: z
         .object({
@@ -456,10 +516,7 @@ export function registerSessionRoutes(
           },
           description: "Sessions",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400),
       },
       summary: "List chat sessions",
       tags: ["Chat"],
@@ -476,10 +533,7 @@ export function registerSessionRoutes(
           content: { "application/json": { schema: sessionSummarySchema } },
           description: "Session",
         },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(404),
       },
       summary: "Get one chat session",
       tags: ["Chat"],
@@ -505,10 +559,7 @@ export function registerSessionRoutes(
           content: { "application/json": { schema: errorSchema } },
           description: "Invalid model",
         },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(404),
         409: {
           content: { "application/json": { schema: errorSchema } },
           description: "Response in progress",
@@ -526,10 +577,7 @@ export function registerSessionRoutes(
       request: { params: sessionIdParamSchema },
       responses: {
         204: { description: "Deleted" },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(404),
       },
       summary: "Delete or purge a session",
       tags: ["Chat"],
@@ -554,10 +602,7 @@ export function registerSessionRoutes(
           content: { "application/json": { schema: compactionResponseSchema } },
           description: "Compaction result",
         },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(404),
       },
       summary: "Compact a session",
       tags: ["Chat"],
@@ -576,12 +621,31 @@ export function registerSessionRoutes(
           },
           description: "Messages",
         },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(404),
       },
       summary: "Get session messages",
+      tags: ["Chat"],
+    })
+  );
+  app.openAPIRegistry.registerPath(
+    createRoute({
+      method: "put",
+      operationId: "updateSessionPlan",
+      path: "/v1/sessions/{sessionId}/plan",
+      request: {
+        body: {
+          content: {
+            "application/json": { schema: updateSessionPlanRequestSchema },
+          },
+          required: true,
+        },
+        params: sessionIdParamSchema,
+      },
+      responses: {
+        204: { description: "Plan saved" },
+        ...errorResponses(404),
+      },
+      summary: "Save a Code chat's plan",
       tags: ["Chat"],
     })
   );
@@ -606,14 +670,7 @@ export function registerSessionRoutes(
           },
           description: "Branched session",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400, 404),
       },
       summary: "Branch a session from a message index",
       tags: ["Chat"],
@@ -644,10 +701,7 @@ export function registerSessionRoutes(
           },
           description: "Assistant reply",
         },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(404),
       },
       summary: "Send a message to a session",
       tags: ["Chat"],
@@ -726,6 +780,10 @@ export function registerSessionRoutes(
     const body: CreateSessionRequest = parsedBody.data;
     const channel = parseChannel(body.channel);
 
+    if (channel === "code") {
+      return errorResponse("Start Code mode chats from Code mode.", 400);
+    }
+
     if (
       body.codingWorkspaceRoot !== undefined &&
       (channel !== "cli" || auth.mode !== "local-token")
@@ -736,6 +794,13 @@ export function registerSessionRoutes(
       );
     }
 
+    if (
+      body.codingWorkspaceRoot !== undefined &&
+      !path.isAbsolute(body.codingWorkspaceRoot)
+    ) {
+      return errorResponse("Coding workspace must be an absolute path.", 400);
+    }
+
     const sessionId = await agent.createSession(
       orgId,
       channel,
@@ -743,7 +808,11 @@ export function registerSessionRoutes(
       auth.user.id,
       {
         cognito: body.cognito,
-        codingWorkspaceRoot: body.codingWorkspaceRoot,
+        // A CLI that did not ask the user sends no consent: its chat stays in
+        // the profile workspace.
+        codingWorkspaceRoot: body.codingWorkspaceAllowed
+          ? body.codingWorkspaceRoot
+          : undefined,
         excludeSuperNakama: auth.mode === "local-token" && channel !== "cli",
         isPlatformAdmin: auth.isPlatformAdmin,
         model: body.model,
@@ -829,6 +898,9 @@ export function registerSessionRoutes(
       return errorResponse("Session not found", 404);
     }
 
+    options.codeTerminals?.closeSession(sessionId);
+    agent.backgroundJobs?.closeSession(sessionId);
+
     return new Response(null, { status: 204 });
   });
 
@@ -855,6 +927,16 @@ export function registerSessionRoutes(
       if (!updated) {
         return errorResponse("Session not found", 404);
       }
+    }
+
+    if (body.permissionMode !== undefined) {
+      // The setting decides which tools run, so it needs what a message needs.
+      await requireSessionAccess(c, { runsTools: true, usesCodeProject: true });
+      await agent.updateCodePermissionMode(
+        sessionId,
+        orgId,
+        body.permissionMode
+      );
     }
 
     if (body.title !== undefined) {
@@ -909,7 +991,11 @@ export function registerSessionRoutes(
   });
 
   app.get("/v1/sessions/:sessionId/acp-settings", async (c) => {
-    const { orgId, sessionId } = await requireSessionAccess(c);
+    const { orgId, sessionId } = await requireSessionAccess(c, {
+      runsTools: true,
+      usesCodeProject: true,
+    });
+
     const response = await agent.getAcpSessionSettings(sessionId, orgId);
 
     if (!response) {
@@ -921,7 +1007,12 @@ export function registerSessionRoutes(
 
   app.put("/v1/sessions/:sessionId/acp-settings/:configId", async (c) => {
     requireOrgMemberFromContext(c);
-    const { orgId, sessionId } = await requireSessionAccess(c);
+
+    const { orgId, sessionId } = await requireSessionAccess(c, {
+      runsTools: true,
+      usesCodeProject: true,
+    });
+
     const configId = decodeURIComponent(c.req.param("configId"));
     const body = await readJson(c.req.raw, acpSettingRequestSchema);
 
@@ -1029,16 +1120,95 @@ export function registerSessionRoutes(
     const questionnaire =
       (await agent.getSessionQuestionnaire(sessionId, orgId)) ?? null;
 
+    const plan = await agent.getSessionPlan(sessionId, orgId);
+
+    const planReview =
+      plan === null && result.channel !== "code"
+        ? undefined
+        : await agent.getSessionPlanReview(sessionId, orgId);
+
     return json<SessionMessagesResponse>({
       channel: result.channel,
+      codingAgent: result.codingAgent,
       contextUsage: result.contextUsage,
       messageMeta: result.messageMeta,
       messages: result.messages,
       model: result.model,
+      permissionMode:
+        result.channel === "code"
+          ? await agent.getCodePermissionMode(sessionId, orgId)
+          : undefined,
+      plan,
+      planReview,
       questionnaire,
       thinkingEffort: result.thinkingEffort,
       todos,
     });
+  });
+
+  app.post("/v1/sessions/:sessionId/plan", async (c) => {
+    requireOrgMemberFromContext(c);
+
+    const { orgId, sessionId } = await requireSessionAccess(c, {
+      runsTools: true,
+      usesCodeProject: true,
+    });
+
+    const action = await readOptionalJson(c.req.raw, {
+      action: "enter",
+    } as const);
+
+    const parsed = z
+      .discriminatedUnion("action", [
+        z.object({ action: z.literal("enter") }),
+        z.object({
+          action: z.literal("cancel"),
+          revision: z.number().int().nonnegative(),
+        }),
+        z.object({
+          action: z.literal("review"),
+          revision: z.number().int().nonnegative(),
+        }),
+      ])
+      .safeParse(action);
+
+    if (!parsed.success) {
+      return errorResponse("Invalid plan action.", 400);
+    }
+
+    return json(
+      await agent.enterSessionPlanMode(sessionId, orgId, parsed.data)
+    );
+  });
+
+  app.put("/v1/sessions/:sessionId/plan", async (c) => {
+    requireOrgMemberFromContext(c);
+
+    const { orgId, sessionId } = await requireSessionAccess(c, {
+      runsTools: true,
+      usesCodeProject: true,
+    });
+
+    const body = await readJson(c.req.raw, updateSessionPlanRequestSchema);
+
+    if (
+      !(await agent.saveSessionPlan(sessionId, orgId, body.plan, body.revision))
+    ) {
+      return errorResponse("Session not found", 404);
+    }
+
+    return new Response(null, { status: 204 });
+  });
+
+  app.get("/v1/sessions/:sessionId/context-usage", async (c) => {
+    const { orgId, sessionId } = await requireSessionAccess(c);
+    const result = await agent.getSessionContextUsage(sessionId, orgId);
+
+    if (!result) {
+      return errorResponse("Session not found", 404);
+    }
+
+    return json<SessionContextUsageResponse>(result);
   });
 
   app.get("/v1/sessions/:sessionId/status", async (c) => {
@@ -1057,6 +1227,70 @@ export function registerSessionRoutes(
     });
   });
 
+  app.get("/v1/sessions/:sessionId/jobs", async (c) => {
+    const { orgId, sessionId } = await requireSessionAccess(c, {
+      runsTools: true,
+    });
+
+    if (!(await agent.getSessionSummary(sessionId, orgId))) {
+      return errorResponse("Session not found", 404);
+    }
+
+    return json<SessionJobsResponse>(
+      agent.backgroundJobs?.status(sessionId) ?? {
+        jobs: [],
+        pending: false,
+        wakeups: 0,
+      }
+    );
+  });
+
+  app.delete("/v1/sessions/:sessionId/jobs", async (c) => {
+    requireOrgMemberFromContext(c);
+
+    const { orgId, sessionId } = await requireSessionAccess(c, {
+      runsTools: true,
+    });
+
+    if (!(await agent.getSessionSummary(sessionId, orgId))) {
+      return errorResponse("Session not found", 404);
+    }
+
+    agent.backgroundJobs?.closeSession(sessionId);
+
+    return new Response(null, { status: 204 });
+  });
+
+  app.get("/v1/sessions/:sessionId/jobs/:jobId", async (c) => {
+    const { orgId, sessionId } = await requireSessionAccess(c, {
+      runsTools: true,
+    });
+
+    const job =
+      (await agent.getSessionSummary(sessionId, orgId)) &&
+      agent.backgroundJobs?.peek(sessionId, c.req.param("jobId"));
+
+    return job
+      ? json<BackgroundJobOutput>(job)
+      : errorResponse("Background job not found", 404);
+  });
+
+  app.delete("/v1/sessions/:sessionId/jobs/:jobId", async (c) => {
+    requireOrgMemberFromContext(c);
+
+    const { orgId, sessionId } = await requireSessionAccess(c, {
+      runsTools: true,
+    });
+
+    const stopped =
+      (await agent.getSessionSummary(sessionId, orgId)) &&
+      (await agent.backgroundJobs?.stopByUser(sessionId, c.req.param("jobId")));
+
+    return stopped
+      ? new Response(null, { status: 204 })
+      : errorResponse("Background job not found", 404);
+  });
+
   app.post("/v1/sessions/:sessionId/stop", async (c) => {
     requireOrgMemberFromContext(c);
 
@@ -1071,6 +1305,27 @@ export function registerSessionRoutes(
 
     // The turn still ends through its own stream, which reports the cancel.
     sessionTurnRegistry.stopTurn(sessionId);
+
+    return new Response(null, { status: 204 });
+  });
+
+  app.post("/v1/sessions/:sessionId/permission", async (c) => {
+    requireOrgMemberFromContext(c);
+
+    const { orgId, sessionId } = await requireSessionAccess(c, {
+      runsTools: true,
+      usesCodeProject: true,
+    });
+
+    const answer = await readJson(c.req.raw, answerPermissionRequestSchema);
+
+    if (!(await agent.getCodePermissionMode(sessionId, orgId))) {
+      return errorResponse("Session not found", 404);
+    }
+
+    if (!agent.codePermissions.answer(sessionId, answer)) {
+      return errorResponse("This request no longer waits for an answer.", 409);
+    }
 
     return new Response(null, { status: 204 });
   });
@@ -1097,6 +1352,7 @@ export function registerSessionRoutes(
 
     const { orgId, sessionId } = await requireSessionAccess(c, {
       runsTools: true,
+      usesCodeProject: true,
     });
 
     const body = await readJson(c.req.raw, branchSessionRequestSchema);
@@ -1120,6 +1376,7 @@ export function registerSessionRoutes(
 
     const { orgId, sessionId } = await requireSessionAccess(c, {
       runsTools: true,
+      usesCodeProject: true,
     });
 
     const body = await readJson(c.req.raw, sendMessageRequestSchema);
@@ -1145,10 +1402,14 @@ export function registerSessionRoutes(
     );
 
     const input = {
+      clientOrigin,
       documents: body.documents,
       images: body.images,
       message: body.message ?? "",
-      clientOrigin,
+      planMode: body.planMode,
+      planQuestionnaireReply: body.planQuestionnaireReply,
+      promptId: body.promptId,
+      retryPromptId: body.retryPromptId,
     };
 
     const wantsStream =
@@ -1164,7 +1425,13 @@ export function registerSessionRoutes(
     // client or proxy timeout does not lose a reply saved to history.
     const fromBrowser = turnStream !== null && mode === "browser-session";
 
+    agent.backgroundJobs?.userSpoke(sessionId);
+
     const turn = await agent.turns.start(sessionId, orgId, input, {
+      approvePlan:
+        body.approvePlanRevision === undefined
+          ? undefined
+          : { revision: body.approvePlanRevision, userId: user.id },
       onEvent: turnStream?.onEvent,
       signal:
         turnStream && !fromBrowser
@@ -1208,10 +1475,9 @@ export function registerSessionRoutes(
       });
     }
 
-    return errorResponse(
-      end.message,
-      end.status,
-      end.usage ? { usage: end.usage } : undefined
-    );
+    return errorResponse(end.message, end.status, {
+      code: end.code,
+      usage: end.usage,
+    });
   });
 }

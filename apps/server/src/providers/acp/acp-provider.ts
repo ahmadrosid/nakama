@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import * as acp from "@agentclientprotocol/sdk";
 import type {
   AcpAgentConfig,
@@ -11,11 +12,19 @@ import type {
 import { resolveAcpAgentLaunch } from "./acp-agent-presets";
 import {
   type AcpAgentProcess,
+  settlesWithin,
   startAcpAgentProcess,
 } from "./acp-agent-process";
 import { isEditInsideFolder } from "./acp-edit-policy";
-import { isNakamaToolPermission, moveAcpToolAccess } from "./acp-mcp-tools";
+import {
+  type CodexMcpCalls,
+  isNakamaToolPermission,
+  moveAcpToolAccess,
+  setAcpTurnSignal,
+  trackCodexMcpCall,
+} from "./acp-mcp-tools";
 import { createAcpUpdateMapper } from "./acp-session-events";
+import { toAcpSessionSettings } from "./acp-session-settings";
 
 const IDLE_TIMEOUT_MS = 10 * 60 * 1000;
 
@@ -23,6 +32,8 @@ export interface AcpProviderOptions {
   agent: AcpAgentConfig;
   /** Absolute path. The agent works here; Nakama never runs its own tools in it. */
   cwd: string;
+  /** Extra variables for the agent process. */
+  env?: Record<string, string>;
   /** Settings applied once when the agent session starts, such as the model and effort. */
   initialSettings?: Record<string, string>;
   mcpServers?: acp.McpServer[];
@@ -40,13 +51,34 @@ interface LiveSession {
   key: string;
   process: AcpAgentProcess;
   /** Read by the agent's callbacks, which keep working after a key move. */
-  route: { key: string; mapper: UpdateMapper | null };
+  route: {
+    codexCalls: CodexMcpCalls;
+    key: string;
+    mapper: UpdateMapper | null;
+  };
   sessionId: string | null;
   /** The system prompt goes out with the first turn only; the agent keeps it after that. */
   systemSent: boolean;
 }
 
 const liveSessions = new Map<string, LiveSession>();
+
+interface StartInFlight {
+  agent: AcpAgentConfig;
+  cwd: string;
+  started: Promise<LiveSession>;
+  /** Shared by the calls that wait on each other. A stop or a start for another agent sets it. */
+  token: StartToken;
+}
+
+interface StartToken {
+  cancelled: boolean;
+}
+
+/** The latest start per chat key. A call for the same agent waits for it, so parallel calls share one agent. */
+const startsInFlight = new Map<string, StartInFlight>();
+
+const STOPPED_BEFORE_START = "The agent was stopped before it started.";
 
 /**
  * Chat provider backed by an ACP agent. The agent runs its own model loop and
@@ -85,6 +117,7 @@ export function createAcpProvider(options: AcpProviderOptions): ProviderClient {
     };
 
     input.signal?.addEventListener("abort", onAbort, { once: true });
+    setAcpTurnSignal(live.key, input.signal);
 
     try {
       await live.process.connection.request(acp.methods.agent.session.prompt, {
@@ -93,7 +126,9 @@ export function createAcpProvider(options: AcpProviderOptions): ProviderClient {
       });
     } finally {
       input.signal?.removeEventListener("abort", onAbort);
+      setAcpTurnSignal(live.key, undefined);
       live.route.mapper = null;
+      live.route.codexCalls.clear();
       scheduleIdleStop(live);
     }
 
@@ -132,6 +167,154 @@ export async function getAcpConfigOptions(
   const live = await ensureSession(options);
 
   return live.configOptions;
+}
+
+const MODEL_READ_TIMEOUT_MS = 60_000;
+
+const MODEL_SWITCH_TIMEOUT_MS = 20_000;
+
+/** How long a stopped agent gets to exit. It normally takes milliseconds. */
+const MODEL_STOP_TIMEOUT_MS = 3000;
+
+/**
+ * Starts the agent once to read the models it offers, then stops it. A coding
+ * agent provider keeps this list, so the model picker does not start an agent.
+ */
+interface AcpAgentModel {
+  /** The reasoning effort levels the agent offers with this model; empty when none. */
+  efforts: Array<{ id: string; name: string }>;
+  id: string;
+  name: string;
+}
+
+export interface AcpAgentModelList {
+  /** The model the agent starts on by itself, when it names one. */
+  currentModelId: string | null;
+  models: AcpAgentModel[];
+}
+
+export async function readAcpAgentModels(
+  agent: AcpAgentConfig,
+  cwd: string,
+  /** Tests pass short deadlines. */
+  deadlines: { startMs: number; switchMs: number } = {
+    startMs: MODEL_READ_TIMEOUT_MS,
+    switchMs: MODEL_SWITCH_TIMEOUT_MS,
+  }
+): Promise<AcpAgentModelList> {
+  const options = { agent, cwd, sessionKey: `models:${randomUUID()}` };
+
+  const start = ensureSession(options);
+
+  try {
+    return await listModelsWithEfforts(options, start, deadlines);
+  } finally {
+    stopAcpSession(options.sessionKey);
+
+    // The caller removes `cwd` next, and Windows keeps a running agent's folder.
+    await settlesWithin(
+      start.then(
+        (live) => live.process.exited,
+        () => undefined
+      ),
+      MODEL_STOP_TIMEOUT_MS
+    );
+  }
+}
+
+/**
+ * Each step gets its own deadline: an agent with many models takes many
+ * steps. A step that ends after its deadline stops the agent it started.
+ */
+async function withStepDeadline<T>(
+  step: Promise<T>,
+  ms: number,
+  message: string,
+  sessionKey: string
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  try {
+    return await Promise.race([
+      step,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          const stop = () => stopAcpSession(sessionKey);
+          void step.then(stop, stop);
+          reject(new Error(message));
+        }, ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** JSON-RPC invalid params and internal error: how an agent refuses a model. */
+const REFUSED_SWITCH_CODES = new Set([-32_602, -32_603]);
+
+/** Each model's effort levels: the agent may offer other levels per model. */
+async function listModelsWithEfforts(
+  options: AcpProviderOptions,
+  start: Promise<LiveSession>,
+  deadlines: { startMs: number; switchMs: number }
+): Promise<AcpAgentModelList> {
+  const { configOptions } = await withStepDeadline(
+    start,
+    deadlines.startMs,
+    `The agent did not start in ${deadlines.startMs / 1000} seconds.`,
+    options.sessionKey
+  );
+
+  const model = toAcpSessionSettings(configOptions).find(
+    (setting) => setting.category === "model"
+  );
+
+  const models: AcpAgentModel[] = [];
+
+  for (const option of model?.options ?? []) {
+    let current = configOptions;
+
+    if (model && option.value !== model.currentValue) {
+      try {
+        current = await withStepDeadline(
+          setAcpConfigOption(options, model.id, option.value),
+          deadlines.switchMs,
+          `The agent did not switch to ${option.name} in ${deadlines.switchMs / 1000} seconds.`,
+          options.sessionKey
+        );
+      } catch (error) {
+        // The agent refused this model (Claude Code: a plan without it), so
+        // the account cannot use it. A missed deadline, a lost session, an
+        // auth error or a cancel still fails the read.
+        if (
+          error instanceof acp.RequestError &&
+          REFUSED_SWITCH_CODES.has(error.code)
+        ) {
+          console.warn(`The agent refused to switch to ${option.name}:`, error);
+          continue;
+        }
+
+        throw error;
+      }
+    }
+
+    const effort = toAcpSessionSettings(current).find(
+      (setting) => setting.category === "thought_level"
+    );
+
+    models.push({
+      efforts:
+        effort?.options.map((entry) => ({
+          id: entry.value,
+          name: entry.name,
+        })) ?? [],
+      id: option.value,
+      name: option.name,
+    });
+  }
+
+  return { currentModelId: model?.currentValue ?? null, models };
 }
 
 /** Changes one agent setting, such as the model, for the rest of this chat. */
@@ -180,25 +363,75 @@ export function adoptAcpDraftSession(
 
 /** Stops the agent for one chat session. Call when the chat is closed. */
 export function stopAcpSession(sessionKey: string): void {
-  const live = liveSessions.get(sessionKey);
+  // A start still in flight kills its agent when it ends, and the calls
+  // waiting behind it do not start another.
+  const starting = startsInFlight.get(sessionKey);
 
-  if (!live) {
-    return;
+  if (starting) {
+    starting.token.cancelled = true;
+    startsInFlight.delete(sessionKey);
   }
 
+  const live = liveSessions.get(sessionKey);
+
+  if (live) {
+    stopLive(live);
+  }
+}
+
+function stopLive(live: LiveSession): void {
   if (live.idleTimer) {
     clearTimeout(live.idleTimer);
   }
 
   live.process.kill();
-  liveSessions.delete(sessionKey);
+  liveSessions.delete(live.key);
 }
 
 /** Returns a live agent session with an ACP session id, starting either if needed. */
-async function ensureSession(
-  options: AcpProviderOptions
+function ensureSession(options: AcpProviderOptions): Promise<LiveSession> {
+  const key = options.sessionKey;
+  const previous = startsInFlight.get(key);
+
+  const shared =
+    previous && sameAgent(previous, options) ? previous : undefined;
+
+  // A start for another agent is not waited for: it may never answer. It is
+  // cancelled, so it kills its agent when it ends and does not store it.
+  if (previous && !shared) {
+    previous.token.cancelled = true;
+  }
+
+  const token = shared?.token ?? { cancelled: false };
+  const start = () => openSession(options, token);
+
+  // A failed start already gave its caller the error, so this call tries again.
+  const started = shared ? shared.started.then(start, start) : start();
+
+  const entry = { agent: options.agent, cwd: options.cwd, started, token };
+
+  startsInFlight.set(key, entry);
+
+  const forget = () => {
+    if (startsInFlight.get(key) === entry) {
+      startsInFlight.delete(key);
+    }
+  };
+
+  started.then(forget, forget);
+
+  return started;
+}
+
+async function openSession(
+  options: AcpProviderOptions,
+  token: StartToken
 ): Promise<LiveSession> {
-  const live = await getOrStartProcess(options);
+  if (token.cancelled) {
+    throw new Error(STOPPED_BEFORE_START);
+  }
+
+  const live = await getOrStartProcess(options, token);
 
   try {
     if (live.sessionId === null) {
@@ -236,8 +469,11 @@ async function applyInitialSettings(
   live: LiveSession,
   settings: Record<string, string>
 ): Promise<void> {
-  for (const [configId, value] of Object.entries(settings)) {
-    const option = live.configOptions.find((item) => item.id === configId);
+  for (const [key, value] of Object.entries(settings)) {
+    // A Code chat saves its choice by category: each agent names its own ids.
+    const option =
+      live.configOptions.find((item) => item.id === key) ??
+      live.configOptions.find((item) => item.category === key);
 
     if (
       option?.type !== "select" ||
@@ -249,7 +485,7 @@ async function applyInitialSettings(
     const response = await live.process.connection.request(
       acp.methods.agent.session.setConfigOption,
       {
-        configId,
+        configId: option.id,
         // SAFETY: ensureSession sets sessionId before this runs.
         sessionId: live.sessionId as string,
         value,
@@ -272,7 +508,8 @@ function optionAccepts(
 }
 
 async function getOrStartProcess(
-  options: AcpProviderOptions
+  options: AcpProviderOptions,
+  token: StartToken
 ): Promise<LiveSession> {
   const existing = liveSessions.get(options.sessionKey);
 
@@ -281,15 +518,23 @@ async function getOrStartProcess(
   }
 
   if (existing) {
-    stopAcpSession(options.sessionKey);
+    // Not stopAcpSession: that would cancel this start too.
+    stopLive(existing);
   }
 
-  const route: LiveSession["route"] = { key: options.sessionKey, mapper: null };
+  const route: LiveSession["route"] = {
+    codexCalls: new Map(),
+    key: options.sessionKey,
+    mapper: null,
+  };
+
+  const launch = resolveAcpAgentLaunch(options.agent);
 
   const process = await startAcpAgentProcess(
     {
-      ...resolveAcpAgentLaunch(options.agent),
+      ...launch,
       cwd: options.cwd,
+      env: { ...launch.env, ...options.env },
     },
     acp
       .client()
@@ -297,7 +542,7 @@ async function getOrStartProcess(
         // Approved: the chat's own Nakama tools, and edits to files inside the
         // profile folder. Commands and edits outside the folder are denied.
         const approve =
-          isNakamaToolPermission(route.key, params.toolCall) ||
+          isNakamaToolPermission(route.key, params, route.codexCalls) ||
           isEditInsideFolder(options.cwd, params.toolCall);
 
         const choice = params.options.find((option) =>
@@ -311,9 +556,16 @@ async function getOrStartProcess(
           : { outcome: { outcome: "cancelled" } };
       })
       .onNotification(acp.methods.client.session.update, ({ params }) => {
+        trackCodexMcpCall(route.codexCalls, params.update);
         route.mapper?.handle(params);
       })
   );
+
+  // Stopped, or another agent started for this chat, while this one started.
+  if (token.cancelled) {
+    process.kill();
+    throw new Error(STOPPED_BEFORE_START);
+  }
 
   const session: LiveSession = {
     agent: options.agent,
@@ -345,13 +597,16 @@ function scheduleIdleStop(live: LiveSession): void {
   live.idleTimer = setTimeout(() => {
     // A mapper means a turn is running. Its end arms the timer again.
     if (liveSessions.get(live.key) === live && !live.route.mapper) {
-      stopAcpSession(live.key);
+      stopLive(live);
     }
   }, IDLE_TIMEOUT_MS);
   live.idleTimer.unref?.();
 }
 
-function sameAgent(live: LiveSession, options: AcpProviderOptions): boolean {
+function sameAgent(
+  live: Pick<LiveSession, "agent" | "cwd">,
+  options: AcpProviderOptions
+): boolean {
   return (
     live.cwd === options.cwd &&
     live.agent.command === options.agent.command &&

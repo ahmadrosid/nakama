@@ -2,6 +2,8 @@ import type {
   AcpAgentPresetsResponse,
   AcpSessionSettingsResponse,
   AgentChannel,
+  AnswerPermissionRequest,
+  BackgroundJobOutput,
   BranchSessionRequest,
   BranchSessionResponse,
   CompactionResponse,
@@ -13,17 +15,20 @@ import type {
   SendMessageRequest,
   SendMessageResponse,
   SessionBrowserResponse,
+  SessionContextUsageResponse,
+  SessionJobsResponse,
   SessionMessagesResponse,
+  SessionPlanAction,
   SessionStatusResponse,
   SessionSummary,
   SetupChecklistRequest,
   SetupChecklistResponse,
+  UpdateSessionPlanRequest,
   UpdateSessionRequest,
   UpdateUserContextRequest,
   UserContextStatusResponse,
 } from "@nakama/core/contract";
-import { withDisabledFetchIdle } from "@nakama/core/fetch-idle";
-import { createApiError, readBoundedFile } from "./client-helpers";
+import { readBoundedFile } from "./client-helpers";
 import { ProfileFilesClient } from "./client-profile-files";
 import {
   normalizeStreamHandlers,
@@ -48,6 +53,7 @@ export class ChatClient extends ProfileFilesClient {
     const response = await this.request<CreateSessionResponse>("/v1/sessions", {
       body: JSON.stringify({
         channel,
+        codingWorkspaceAllowed: options.codingWorkspaceRoot ? true : undefined,
         codingWorkspaceRoot: options.codingWorkspaceRoot,
         cognito: options.cognito,
         model: options.model,
@@ -115,6 +121,14 @@ export class ChatClient extends ProfileFilesClient {
     );
   }
 
+  async getSessionContextUsage(
+    sessionId: string
+  ): Promise<SessionContextUsageResponse> {
+    return this.request<SessionContextUsageResponse>(
+      `/v1/sessions/${encodeURIComponent(sessionId)}/context-usage`
+    );
+  }
+
   async getSessionStatus(sessionId: string): Promise<SessionStatusResponse> {
     return this.request<SessionStatusResponse>(
       `/v1/sessions/${encodeURIComponent(sessionId)}/status`
@@ -126,6 +140,78 @@ export class ChatClient extends ProfileFilesClient {
     await this.request<void>(
       `/v1/sessions/${encodeURIComponent(sessionId)}/stop`,
       { method: "POST" }
+    );
+  }
+
+  /** Answers the tool call a Code chat waits on. */
+  async answerPermission(
+    sessionId: string,
+    answer: AnswerPermissionRequest
+  ): Promise<void> {
+    await this.request<void>(
+      `/v1/sessions/${encodeURIComponent(sessionId)}/permission`,
+      { body: JSON.stringify(answer), method: "POST" }
+    );
+  }
+
+  async getSessionJobs(sessionId: string): Promise<SessionJobsResponse> {
+    return this.request<SessionJobsResponse>(
+      `/v1/sessions/${encodeURIComponent(sessionId)}/jobs`
+    );
+  }
+
+  /** One background job with its last output. */
+  async getSessionJob(
+    sessionId: string,
+    jobId: string
+  ): Promise<BackgroundJobOutput> {
+    return this.request<BackgroundJobOutput>(
+      `/v1/sessions/${encodeURIComponent(sessionId)}/jobs/${encodeURIComponent(jobId)}`
+    );
+  }
+
+  async stopSessionJob(sessionId: string, jobId: string): Promise<void> {
+    await this.request<void>(
+      `/v1/sessions/${encodeURIComponent(sessionId)}/jobs/${encodeURIComponent(jobId)}`,
+      { method: "DELETE" }
+    );
+  }
+
+  /** Stops every background job of the chat. */
+  async stopSessionJobs(
+    sessionId: string,
+    options: { signal?: AbortSignal } = {}
+  ): Promise<void> {
+    await this.request<void>(
+      `/v1/sessions/${encodeURIComponent(sessionId)}/jobs`,
+      { method: "DELETE", signal: options.signal }
+    );
+  }
+
+  async enterSessionPlanMode(
+    sessionId: string,
+    action?: SessionPlanAction
+  ): Promise<NonNullable<SessionMessagesResponse["planReview"]>> {
+    return this.request(`/v1/sessions/${encodeURIComponent(sessionId)}/plan`, {
+      body: action ? JSON.stringify(action) : undefined,
+      method: "POST",
+    });
+  }
+
+  async updateSessionPlan(
+    sessionId: string,
+    plan: string,
+    revision?: number
+  ): Promise<void> {
+    await this.request<void>(
+      `/v1/sessions/${encodeURIComponent(sessionId)}/plan`,
+      {
+        body: JSON.stringify({
+          plan,
+          revision,
+        } satisfies UpdateSessionPlanRequest),
+        method: "PUT",
+      }
     );
   }
 
@@ -228,26 +314,17 @@ export class ChatClient extends ProfileFilesClient {
   ): Promise<{ reconnected: boolean; reply?: string }> {
     const handlers = normalizeStreamHandlers(handler);
 
-    const headers = this.buildHeaders("GET", {
-      Accept: "text/event-stream",
-    });
-
-    const response = await this.fetchImpl(
-      `${this.baseUrl}/v1/sessions/${encodeURIComponent(sessionId)}/stream`,
-      withDisabledFetchIdle({
-        credentials: this.credentials,
-        headers,
+    const response = await this.fetchStream(
+      `/v1/sessions/${encodeURIComponent(sessionId)}/stream`,
+      {
+        headers: { Accept: "text/event-stream" },
         method: "GET",
         signal: options?.signal,
-      })
+      }
     );
 
     if (response.status === 204) {
       return { reconnected: false };
-    }
-
-    if (!response.ok) {
-      throw await createApiError(response, `/v1/sessions/${sessionId}/stream`);
     }
 
     if (!response.body) {
@@ -406,12 +483,10 @@ export class ChatClient extends ProfileFilesClient {
           body.whatsappMessage = options.whatsappMessage;
         }
 
-        const headers = new Headers(
-          this.buildHeaders("POST", {
-            Accept: "text/event-stream",
-            "Content-Type": "application/json",
-          })
-        );
+        const headers = new Headers({
+          Accept: "text/event-stream",
+          "Content-Type": "application/json",
+        });
 
         if (options?.whatsappContextToken) {
           headers.set(
@@ -420,27 +495,26 @@ export class ChatClient extends ProfileFilesClient {
           );
         }
 
-        const response = await retryWhileTurnIsStopping(
-          async () => {
-            const attempt = await this.fetchImpl(
-              `${this.baseUrl}/v1/sessions/${sessionId}/messages?stream=true`,
-              withDisabledFetchIdle({
-                body: JSON.stringify(body),
-                credentials: this.credentials,
-                headers,
-                method: "POST",
-                signal: options?.signal,
-              })
-            );
+        const orgId = this.orgId;
 
-            if (!attempt.ok) {
-              throw await createApiError(
-                attempt,
-                `/v1/sessions/${sessionId}/messages`
+        const response = await retryWhileTurnIsStopping(
+          () => {
+            if (this.orgId !== orgId) {
+              throw new DOMException(
+                "The active organization changed.",
+                "AbortError"
               );
             }
 
-            return attempt;
+            return this.fetchStream(
+              `/v1/sessions/${sessionId}/messages?stream=true`,
+              {
+                body: JSON.stringify(body),
+                headers,
+                method: "POST",
+                signal: options?.signal,
+              }
+            );
           },
           { signal: options?.signal }
         );

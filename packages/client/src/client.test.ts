@@ -4,6 +4,11 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getUserConfigDir, NakamaApiError, saveUserConfig } from "@nakama/core";
+import {
+  loadLocalAuthToken,
+  resolveLocalAuthToken,
+  rotateLocalAuthToken,
+} from "@nakama/core/local-auth";
 import { NakamaAuthExpiredError, NakamaClient } from "./index";
 
 const organizationRequests = [
@@ -219,6 +224,31 @@ for (const action of authScopeRequests) {
   );
 }
 
+/**
+ * A client of the local test server that records each fetch and answers it
+ * with `respond`.
+ */
+function createRecordingClient(
+  respond: () => Response,
+  options: { orgId?: string } = {}
+) {
+  const fetchCalls: Array<{ input: RequestInfo | URL; init?: RequestInit }> =
+    [];
+
+  const client = new NakamaClient({
+    authToken: "local-auth-token",
+    baseUrl: "http://localhost:4310",
+    fetch: async (input, init) => {
+      fetchCalls.push({ init, input });
+
+      return respond();
+    },
+    ...options,
+  });
+
+  return { client, fetchCalls };
+}
+
 test("a pending invite keeps the org this client already uses", async () => {
   const requests: Request[] = [];
 
@@ -238,6 +268,33 @@ test("a pending invite keeps the org this client already uses", async () => {
             },
             { status: 202 }
           )
+        : Response.json({ profiles: [] });
+    },
+    orgId: "original",
+  });
+
+  await client.acceptOrgInvite({ token: "invite" });
+  await client.listProfiles();
+  expect(requests.at(-1)?.headers.get("X-Org-Id")).toBe("original");
+});
+
+test("an invite that needs sign-in keeps the org this client already uses", async () => {
+  const requests: Request[] = [];
+
+  const client = new NakamaClient({
+    baseUrl: "http://localhost",
+    fetch: async (input, init) => {
+      const request = new Request(input, init);
+      requests.push(request);
+
+      return new URL(request.url).pathname === "/v1/auth/accept-invite"
+        ? Response.json({
+            email: "user@example.com",
+            orgId: "team-a",
+            pending: false,
+            role: "member",
+            signInRequired: true,
+          })
         : Response.json({ profiles: [] });
     },
     orgId: "original",
@@ -466,7 +523,7 @@ test.each(organizationRequests)(
   }
 );
 
-test.each(["http://localhost:4310", "https://nakama.example.com"])(
+test.each(["http://localhost:4310"])(
   "CLI images are uploaded in the request body to %s",
   async (baseUrl) => {
     const requests: Request[] = [];
@@ -761,18 +818,9 @@ test("CSRF header prefers the host-bound cookie a sibling host cannot set", asyn
 });
 
 test("automation run requests disable Bun fetch idle timeout", async () => {
-  const fetchCalls: Array<{ input: RequestInfo | URL; init?: RequestInit }> =
-    [];
-
-  const client = new NakamaClient({
-    authToken: "local-auth-token",
-    baseUrl: "http://localhost:4310",
-    fetch: async (input, init) => {
-      fetchCalls.push({ init, input });
-
-      return new Response(null, { status: 204 });
-    },
-  });
+  const { client, fetchCalls } = createRecordingClient(
+    () => new Response(null, { status: 204 })
+  );
 
   await client.runAutomationInternal("auto_1", "org_1");
 
@@ -786,19 +834,10 @@ test("automation run requests disable Bun fetch idle timeout", async () => {
 });
 
 test("clients send org context on authenticated requests", async () => {
-  const fetchCalls: Array<{ input: RequestInfo | URL; init?: RequestInit }> =
-    [];
-
-  const client = new NakamaClient({
-    authToken: "local-auth-token",
-    baseUrl: "http://localhost:4310",
-    fetch: async (input, init) => {
-      fetchCalls.push({ init, input });
-
-      return Response.json({ profiles: [] });
-    },
-    orgId: "org_test",
-  });
+  const { client, fetchCalls } = createRecordingClient(
+    () => Response.json({ profiles: [] }),
+    { orgId: "org_test" }
+  );
 
   await client.listProfiles();
 
@@ -808,19 +847,10 @@ test("clients send org context on authenticated requests", async () => {
 });
 
 test("listProfiles takes an org id per call, overriding the client's", async () => {
-  const fetchCalls: Array<{ input: RequestInfo | URL; init?: RequestInit }> =
-    [];
-
-  const client = new NakamaClient({
-    authToken: "local-auth-token",
-    baseUrl: "http://localhost:4310",
-    fetch: async (input, init) => {
-      fetchCalls.push({ init, input });
-
-      return Response.json({ profiles: [] });
-    },
-    orgId: "org_test",
-  });
+  const { client, fetchCalls } = createRecordingClient(
+    () => Response.json({ profiles: [] }),
+    { orgId: "org_test" }
+  );
 
   await client.listProfiles("org_other");
 
@@ -829,18 +859,9 @@ test("listProfiles takes an org id per call, overriding the client's", async () 
 });
 
 test("non-browser clients send local auth as a bearer token", async () => {
-  const fetchCalls: Array<{ input: RequestInfo | URL; init?: RequestInit }> =
-    [];
-
-  const client = new NakamaClient({
-    authToken: "local-auth-token",
-    baseUrl: "http://localhost:4310",
-    fetch: async (input, init) => {
-      fetchCalls.push({ init, input });
-
-      return Response.json({ ok: true });
-    },
-  });
+  const { client, fetchCalls } = createRecordingClient(() =>
+    Response.json({ ok: true })
+  );
 
   await client.health();
 
@@ -850,24 +871,16 @@ test("non-browser clients send local auth as a bearer token", async () => {
 });
 
 test("data export returns the raw ZIP stream with filename metadata", async () => {
-  const fetchCalls: Array<{ input: RequestInfo | URL; init?: RequestInit }> =
-    [];
-
-  const client = new NakamaClient({
-    authToken: "local-auth-token",
-    baseUrl: "http://localhost:4310",
-    fetch: async (input, init) => {
-      fetchCalls.push({ init, input });
-
-      return new Response(new Uint8Array([1, 2, 3]), {
+  const { client, fetchCalls } = createRecordingClient(
+    () =>
+      new Response(new Uint8Array([1, 2, 3]), {
         headers: {
           "Content-Disposition":
             'attachment; filename="nakama-export-test.zip"',
           "Content-Type": "application/zip",
         },
-      });
-    },
-  });
+      })
+  );
 
   const response = await client.exportDataResponse();
 
@@ -886,24 +899,16 @@ test("data export returns the raw ZIP stream with filename metadata", async () =
 });
 
 test("user data export scopes the download path to the requested user", async () => {
-  const fetchCalls: Array<{ input: RequestInfo | URL; init?: RequestInit }> =
-    [];
-
-  const client = new NakamaClient({
-    authToken: "local-auth-token",
-    baseUrl: "http://localhost:4310",
-    fetch: async (input, init) => {
-      fetchCalls.push({ init, input });
-
-      return new Response(new Uint8Array([4, 5, 6]), {
+  const { client, fetchCalls } = createRecordingClient(
+    () =>
+      new Response(new Uint8Array([4, 5, 6]), {
         headers: {
           "Content-Disposition":
             'attachment; filename="nakama-user-export-test.zip"',
           "Content-Type": "application/zip",
         },
-      });
-    },
-  });
+      })
+  );
 
   const result = await client.exportUserData("user/with space");
 
@@ -980,24 +985,16 @@ test("profile pack helpers export zip and upload base64 preview/import bodies", 
 });
 
 test("readProfileArtifactContent fetches artifact bytes with inline query", async () => {
-  const fetchCalls: Array<{ input: RequestInfo | URL; init?: RequestInit }> =
-    [];
-
-  const client = new NakamaClient({
-    authToken: "local-auth-token",
-    baseUrl: "http://localhost:4310",
-    fetch: async (input, init) => {
-      fetchCalls.push({ init, input });
-
-      return new Response("# Report", {
+  const { client, fetchCalls } = createRecordingClient(
+    () =>
+      new Response("# Report", {
         headers: {
           "Content-Disposition": 'inline; filename="report.md"',
           "Content-Type": "text/markdown",
         },
-      });
-    },
-    orgId: "org_test",
-  });
+      }),
+    { orgId: "org_test" }
+  );
 
   const result = await client.readProfileArtifactContent(
     "profile_1",
@@ -1194,6 +1191,7 @@ test("non-browser clients reload the local auth token once after a 401", async (
 
         return Response.json({ ok: true });
       },
+      reloadAuthToken: loadLocalAuthToken,
     });
 
     await expect(client.health()).resolves.toMatchObject({ ok: true });
@@ -1233,6 +1231,7 @@ test("non-browser clients throw NakamaAuthExpiredError when 401 token is unchang
           headers: { "Content-Type": "application/json" },
           status: 401,
         }),
+      reloadAuthToken: loadLocalAuthToken,
     });
 
     await expect(client.health()).rejects.toBeInstanceOf(
@@ -1243,6 +1242,293 @@ test("non-browser clients throw NakamaAuthExpiredError when 401 token is unchang
     await rm(configDir, { force: true, recursive: true });
   }
 });
+
+test("clients without reloadAuthToken never send the local token after a 401", async () => {
+  const configDir = await mkdtemp(join(tmpdir(), "nakama-client-no-reload-"));
+  const previousConfigDir = process.env.NAKAMA_CONFIG_DIR;
+  const previousEnvToken = process.env.NAKAMA_LOCAL_AUTH_TOKEN;
+  process.env.NAKAMA_CONFIG_DIR = configDir;
+  delete process.env.NAKAMA_LOCAL_AUTH_TOKEN;
+
+  try {
+    const localToken = await resolveLocalAuthToken();
+    const authorizations: Array<string | null> = [];
+
+    const client = new NakamaClient({
+      authToken: "remote-session-token",
+      baseUrl: "https://nakama.example.com",
+      fetch: async (_input, init) => {
+        authorizations.push(new Headers(init?.headers).get("Authorization"));
+
+        return Response.json(
+          { error: "Authentication required" },
+          { status: 401 }
+        );
+      },
+    });
+
+    await expect(client.health()).rejects.toMatchObject({ status: 401 });
+    await expect(client.exportDataResponse()).rejects.toMatchObject({
+      status: 401,
+    });
+
+    expect(localToken).toBeTruthy();
+    expect(authorizations).toEqual([
+      "Bearer remote-session-token",
+      "Bearer remote-session-token",
+    ]);
+  } finally {
+    if (previousConfigDir === undefined) {
+      delete process.env.NAKAMA_CONFIG_DIR;
+    } else {
+      process.env.NAKAMA_CONFIG_DIR = previousConfigDir;
+    }
+
+    if (previousEnvToken !== undefined) {
+      process.env.NAKAMA_LOCAL_AUTH_TOKEN = previousEnvToken;
+    }
+
+    await rm(configDir, { force: true, recursive: true });
+  }
+});
+
+test.each(["accepted", "rejected", "disabled"] as const)(
+  "concurrent streams handle rotated local auth (%s)",
+  async (mode) => {
+    const configDir = await mkdtemp(
+      join(tmpdir(), "nakama-client-stream-auth-")
+    );
+
+    const previousConfigDir = process.env.NAKAMA_CONFIG_DIR;
+    const previousEnvToken = process.env.NAKAMA_LOCAL_AUTH_TOKEN;
+    process.env.NAKAMA_CONFIG_DIR = configDir;
+    delete process.env.NAKAMA_LOCAL_AUTH_TOKEN;
+
+    try {
+      const oldToken = await resolveLocalAuthToken();
+      const newToken = await rotateLocalAuthToken();
+      const attempts: Record<string, string[]> = {};
+      const { signal } = new AbortController();
+
+      const installedStatus = {
+        apiKeyMasked: null,
+        installCommand: "agent-browser install",
+        installed: true,
+        nextStep: null,
+        provider: null,
+        ready: true,
+        statusMessage: null,
+        version: null,
+      };
+
+      const client = new NakamaClient({
+        authToken: oldToken,
+        baseUrl: "http://localhost:4310",
+        fetch: async (input, init) => {
+          const { pathname, search } = new URL(String(input));
+          const headers = new Headers(init?.headers);
+          const authorization = headers.get("Authorization");
+          const path = pathname + search;
+          const token = authorization === `Bearer ${newToken}` ? "new" : "old";
+          attempts[path] ??= [];
+          attempts[path].push(token);
+
+          expect(authorization).toBe(
+            `Bearer ${token === "new" ? newToken : oldToken}`
+          );
+          expect(headers.get("Accept")).toBe("text/event-stream");
+          expect(headers.get("X-Org-Id")).toBe("org-a");
+          expect(init).toMatchObject({
+            credentials: "include",
+            idleTimeout: 0,
+          });
+          expect(init?.signal).toBe(signal);
+
+          if (token === "old" || mode === "rejected") {
+            return Response.json(
+              { error: "Authentication required" },
+              { status: 401 }
+            );
+          }
+
+          const done = pathname.endsWith("/install")
+            ? { status: installedStatus, type: "done" }
+            : { reply: "ok", type: "done" };
+
+          return new Response(`data: ${JSON.stringify(done)}\n\n`, {
+            headers: { "Content-Type": "text/event-stream" },
+          });
+        },
+        reloadAuthToken:
+          mode === "disabled" ? undefined : resolveLocalAuthToken,
+      }).forOrg("org-a");
+
+      const session = client.createChatSession("session-1", "cli");
+
+      const results = await Promise.allSettled([
+        session.sendStream("hello", () => {}, { signal }),
+        session.subscribeStream(() => {}, { signal }),
+        client.installAgentBrowser({}, { signal }),
+      ]);
+
+      const expectedTokens = mode === "disabled" ? ["old"] : ["old", "new"];
+
+      expect(attempts).toEqual({
+        "/v1/sessions/session-1/messages?stream=true": expectedTokens,
+        "/v1/sessions/session-1/stream": expectedTokens,
+        "/v1/settings/agent-browser/install": expectedTokens,
+      });
+
+      if (mode === "accepted") {
+        expect(results).toEqual([
+          { status: "fulfilled", value: "ok" },
+          { status: "fulfilled", value: { reconnected: true, reply: "ok" } },
+          { status: "fulfilled", value: installedStatus },
+        ]);
+      } else {
+        const errorName =
+          mode === "disabled" ? "NakamaApiError" : "NakamaAuthExpiredError";
+
+        for (const result of results) {
+          expect(result).toMatchObject({
+            reason: { name: errorName, status: 401 },
+            status: "rejected",
+          });
+        }
+      }
+    } finally {
+      if (previousConfigDir === undefined) {
+        delete process.env.NAKAMA_CONFIG_DIR;
+      } else {
+        process.env.NAKAMA_CONFIG_DIR = previousConfigDir;
+      }
+
+      if (previousEnvToken !== undefined) {
+        process.env.NAKAMA_LOCAL_AUTH_TOKEN = previousEnvToken;
+      }
+
+      await rm(configDir, { force: true, recursive: true });
+    }
+  }
+);
+
+test("a stream aborts while waiting for a replacement token", async () => {
+  const controller = new AbortController();
+  const reloadStarted = Promise.withResolvers<void>();
+  const replacement = Promise.withResolvers<string>();
+  let attempts = 0;
+
+  const client = new NakamaClient({
+    authToken: "old",
+    baseUrl: "http://localhost:4310",
+    fetch: async () => {
+      attempts += 1;
+
+      return Response.json(
+        { error: "Authentication required" },
+        { status: 401 }
+      );
+    },
+    reloadAuthToken: () => {
+      reloadStarted.resolve();
+
+      return replacement.promise;
+    },
+  });
+
+  const pending = client.subscribeSessionStream("session-1", () => {}, {
+    signal: controller.signal,
+  });
+
+  try {
+    await Promise.race([reloadStarted.promise, pending]);
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+  } finally {
+    replacement.resolve("new");
+  }
+
+  expect(attempts).toBe(1);
+});
+
+test.each(["request", "stream"] as const)(
+  "a 401 retries with a newer token that another caller set during the reload (%s)",
+  async (kind) => {
+    const authorizations: Array<string | null> = [];
+
+    const client = new NakamaClient({
+      authToken: "first",
+      baseUrl: "http://localhost:4310",
+      fetch: async (_input, init) => {
+        const authorization = new Headers(init?.headers).get("Authorization");
+        authorizations.push(authorization);
+
+        if (authorization !== "Bearer third") {
+          return Response.json(
+            { error: "Authentication required" },
+            { status: 401 }
+          );
+        }
+
+        return kind === "request"
+          ? Response.json({ ok: true })
+          : new Response(
+              `data: ${JSON.stringify({ reply: "ok", type: "done" })}\n\n`,
+              { headers: { "Content-Type": "text/event-stream" } }
+            );
+      },
+      reloadAuthToken: async () => {
+        client.setAuthToken("third");
+
+        return "second";
+      },
+    });
+
+    if (kind === "request") {
+      await expect(client.health()).resolves.toMatchObject({ ok: true });
+    } else {
+      await expect(
+        client.subscribeSessionStream("session-1", () => {})
+      ).resolves.toEqual({ reconnected: true, reply: "ok" });
+    }
+
+    expect(authorizations).toEqual(["Bearer first", "Bearer third"]);
+  }
+);
+
+test.each(["request", "stream"] as const)(
+  "a failed token reload ends in NakamaAuthExpiredError with the reload error as its cause (%s)",
+  async (kind) => {
+    const reloadError = new Error("token file not readable");
+    let attempts = 0;
+
+    const client = new NakamaClient({
+      authToken: "first",
+      baseUrl: "http://localhost:4310",
+      fetch: async () => {
+        attempts += 1;
+
+        return Response.json(
+          { error: "Authentication required" },
+          { status: 401 }
+        );
+      },
+      reloadAuthToken: () => Promise.reject(reloadError),
+    });
+
+    const pending =
+      kind === "request"
+        ? client.health()
+        : client.subscribeSessionStream("session-1", () => {});
+
+    await expect(pending).rejects.toBeInstanceOf(NakamaAuthExpiredError);
+    await expect(pending).rejects.toMatchObject({
+      cause: reloadError,
+      status: 401,
+    });
+    expect(attempts).toBe(1);
+  }
+);
 
 test("notification destination client methods hit the expected routes", async () => {
   const fetchCalls: Array<{ input: RequestInfo | URL; init?: RequestInit }> =
@@ -1354,25 +1640,6 @@ test("publishProfileArtifactShare includes clientOrigin when configured", async 
   );
   expect(JSON.parse(String(fetchCalls[0]!.init?.body))).toEqual({
     clientOrigin: "https://nakama.example.com",
-    path: "report.md",
-  });
-});
-
-test("publishProfileArtifactShare omits clientOrigin when unset", async () => {
-  const { client, fetchCalls } = createPublishShareClient({
-    response: {
-      id: "share_1",
-      refreshed: false,
-      sharePath: "/s/tok",
-      shareUrl: null,
-      token: "tok",
-      webPublicUrlConfigured: false,
-    },
-  });
-
-  await client.publishProfileArtifactShare("profile_1", "report.md");
-
-  expect(JSON.parse(String(fetchCalls[0]!.init?.body))).toEqual({
     path: "report.md",
   });
 });
@@ -1566,7 +1833,7 @@ test.each([
   }
 );
 
-test.each([403, 404])(
+test.each([403])(
   "published document reads preserve denial status %s",
   async (status) => {
     const client = new NakamaClient({

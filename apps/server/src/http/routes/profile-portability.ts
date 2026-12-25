@@ -12,6 +12,7 @@ import {
   previewProfilePackImport,
 } from "../../services/profile-portability";
 import type { ServerOptions } from "../context";
+import { errorResponses, errorSchema } from "../openapi";
 import {
   requireActiveOrgIdFromContext,
   requireOrgMemberFromContext,
@@ -24,10 +25,6 @@ export function registerProfilePortabilityRoutes(
   app: HonoApp,
   options: ServerOptions
 ): void {
-  const errorSchema = z
-    .object({ error: z.string() })
-    .openapi("ApiErrorResponse");
-
   const importRequestSchema = z
     .object({
       data: z.string(),
@@ -62,6 +59,12 @@ export function registerProfilePortabilityRoutes(
         params: z.object({
           profileId: z.string(),
         }),
+        query: z.object({
+          marketplace: z.literal("1").optional().openapi({
+            description:
+              "Export for the marketplace: leaves out MEMORY.md, the knowledge base and custom tools.",
+          }),
+        }),
       },
       responses: {
         200: {
@@ -72,22 +75,7 @@ export function registerProfilePortabilityRoutes(
           },
           description: "Profile pack ZIP",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400, 403, 404, 500),
       },
       summary: "Export a single profile as a pack ZIP",
       tags: ["Profiles"],
@@ -110,22 +98,12 @@ export function registerProfilePortabilityRoutes(
           content: { "application/json": { schema: previewResponseSchema } },
           description: "Profile pack import preview",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400, 403),
         413: {
           content: { "application/json": { schema: errorSchema } },
           description: "Profile pack exceeds a decompression limit",
         },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(500),
       },
       summary: "Preview a profile pack import",
       tags: ["Profiles"],
@@ -148,22 +126,12 @@ export function registerProfilePortabilityRoutes(
           content: { "application/json": { schema: importResponseSchema } },
           description: "Profile pack imported",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400, 403),
         413: {
           content: { "application/json": { schema: errorSchema } },
           description: "Profile pack exceeds a decompression limit",
         },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(500),
       },
       summary: "Import a profile pack as a new profile",
       tags: ["Profiles"],
@@ -181,6 +149,7 @@ export function registerProfilePortabilityRoutes(
 
     try {
       const result = await createProfilePackExport(db, orgId, profileId, {
+        forMarketplace: c.req.query("marketplace") === "1",
         includeCustomTools: auth.isPlatformAdmin,
       });
 

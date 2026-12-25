@@ -1,4 +1,4 @@
-import type { AcpAgentPresetSummary } from "@nakama/core/contract";
+import { isThinkingEffort } from "@nakama/core/thinking-effort";
 import {
   Command,
   CommandEmpty,
@@ -22,8 +22,11 @@ import { ArrowDown01Icon } from "hugeicons-react";
 import { useState } from "react";
 import { useAuth } from "@/context/use-auth";
 import { useUpdateProfileMutation } from "@/hooks/use-resource-mutations";
+import { ACP_PROVIDER_ID } from "@/lib/acp-settings";
 import { formatError } from "@/lib/client";
 import {
+  CODING_AGENT_PROVIDER_PREFIX,
+  decodeModelSelection,
   encodeModelSelection,
   extractModelId,
   profileModelLabel,
@@ -58,9 +61,10 @@ type IdentityState = Pick<
   | "handleAvatarPreset"
   | "handleAvatarSelected"
   | "handleAvatarRemove"
-  | "acpAgentId"
-  | "acpAgentPresets"
-  | "handleEditAcpAgent"
+  | "activeAcpAgentKey"
+  | "codingAgentModelGroups"
+  | "handleLeaveAcpAgent"
+  | "handleSelectCodingAgentModel"
   | "acpCurrentModelSelection"
   | "acpEffortOptions"
   | "acpEffortValue"
@@ -68,6 +72,10 @@ type IdentityState = Pick<
   | "acpModelGroups"
   | "setAcpEffort"
   | "setAcpModel"
+  | "handleEditThinkingEffort"
+  | "thinkingEffortOptions"
+  | "thinkingEffortValue"
+  | "thinkingEffortVisible"
 >;
 
 export function ProfileConfigIdentitySection({
@@ -240,7 +248,6 @@ function ProfileAgentPicker({
   state: IdentityState;
 }) {
   const {
-    acpAgentId,
     acpCurrentModelSelection,
     acpEffortOptions,
     acpEffortValue,
@@ -248,52 +255,117 @@ function ProfileAgentPicker({
     acpModelGroups,
   } = state;
 
-  // An ACP agent brings its own model list; the built-in chat uses the
-  // configured providers.
+  // A running coding agent lists its live models first. Picking a model of
+  // another coding agent switches to it; picking an LLM model leaves it.
+  const codingAgentGroups = state.codingAgentModelGroups.filter(
+    (group) => !(hasAcpAgent && group.acpAgentKey === state.activeAcpAgentKey)
+  );
+
+  // The running agent lists every model. Show the ones turned on in AI
+  // providers, and the current one.
+  const activeCodingAgent = state.codingAgentModelGroups.find(
+    (group) => group.acpAgentKey === state.activeAcpAgentKey
+  );
+
+  const liveModelGroups = activeCodingAgent
+    ? acpModelGroups.map((group) => ({
+        ...group,
+        models: group.models.filter(
+          (option) =>
+            activeCodingAgent.enabledModelIds.has(option.id) ||
+            encodeModelSelection(group.providerId, option.id) ===
+              acpCurrentModelSelection
+        ),
+      }))
+    : acpModelGroups;
+
+  // Only a platform admin may take a profile off its agent: the server
+  // refuses an `acpAgent` change from anyone else.
+  const { user } = useAuth();
+  const canLeaveAcpAgent = user?.isPlatformAdmin === true;
+
+  const providerModelGroups = [
+    ...(hasAcpAgent ? liveModelGroups : []),
+    ...(hasAcpAgent && !canLeaveAcpAgent ? [] : state.providerModelGroups),
+    ...codingAgentGroups,
+  ];
+
+  const onModelChange = (value: string) => {
+    const providerId = decodeModelSelection(value)?.providerId ?? "";
+
+    if (providerId === ACP_PROVIDER_ID) {
+      state.setAcpModel(value);
+    } else if (providerId.startsWith(CODING_AGENT_PROVIDER_PREFIX)) {
+      void state.handleSelectCodingAgentModel(
+        providerId,
+        decodeModelSelection(value)?.modelId ?? ""
+      );
+    } else if (hasAcpAgent) {
+      if (canLeaveAcpAgent) {
+        void state.handleLeaveAcpAgent(value);
+      }
+    } else {
+      state.handleEditModelChange(value);
+    }
+  };
+
   const model = hasAcpAgent
     ? {
         editModel: acpCurrentModelSelection,
         modelInCatalog: true,
         modelSelectionValue: acpCurrentModelSelection,
-        onChange: state.setAcpModel,
-        providerModelGroups: acpModelGroups,
+        onChange: onModelChange,
+        providerModelGroups,
       }
     : {
         editModel: state.editModel,
         modelInCatalog: state.modelInCatalog,
         modelSelectionValue: state.modelSelectionValue,
-        onChange: state.handleEditModelChange,
-        providerModelGroups: state.providerModelGroups,
+        onChange: onModelChange,
+        providerModelGroups,
+      };
+
+  // The same goes for effort: the agent's levels, or the workspace's.
+  const effort = hasAcpAgent
+    ? {
+        onChange: state.setAcpEffort,
+        options: acpEffortOptions ?? [],
+        value: acpEffortValue,
+        visible: Boolean(acpEffortOptions?.length),
+      }
+    : {
+        onChange: (value: string) => {
+          if (isThinkingEffort(value)) {
+            void state.handleEditThinkingEffort(value);
+          }
+        },
+        options: state.thinkingEffortOptions,
+        value: state.thinkingEffortValue,
+        visible: state.thinkingEffortVisible,
       };
 
   return (
     <div className="flex h-9 min-w-0 max-w-full items-center rounded-full bg-muted text-muted-foreground text-sm">
-      <ProfileChatAgentField
-        disabled={disabled}
-        hasCustomAgent={hasAcpAgent && !acpAgentId}
-        onChange={state.handleEditAcpAgent}
-        presets={state.acpAgentPresets}
-        selectedPresetId={acpAgentId}
-      />
       <ProfileModelField disabled={disabled || acpIsSaving} {...model} />
-      {hasAcpAgent && acpEffortOptions?.length ? (
+      {effort.visible ? (
         <Select
           disabled={disabled || acpIsSaving}
+          items={effort.options}
           onValueChange={(value) => {
             if (value) {
-              state.setAcpEffort(value);
+              effort.onChange(value);
             }
           }}
-          value={acpEffortValue}
+          value={effort.value}
         >
           <SelectTrigger
             aria-label="Reasoning effort"
-            className="h-full w-auto rounded-none border-0 dark:bg-transparent"
+            className="-ml-2 h-full w-auto gap-1.5 rounded-full border-0 bg-transparent pr-4 pl-1 font-medium text-foreground/80 text-sm shadow-none before:mr-1 before:text-muted-foreground/60 before:content-['/'] hover:text-foreground dark:bg-transparent"
           >
             <SelectValue placeholder="Effort" />
           </SelectTrigger>
           <SelectContent>
-            {acpEffortOptions.map((option) => (
+            {effort.options.map((option) => (
               <SelectItem key={option.value} value={option.value}>
                 {option.label}
               </SelectItem>
@@ -327,7 +399,7 @@ function ProfileModelField({
     <Popover onOpenChange={setModelPickerOpen} open={modelPickerOpen}>
       <PopoverTrigger
         aria-label="Select model"
-        className="flex h-full min-w-0 cursor-pointer items-center gap-1.5 rounded-full pr-4 pl-1 font-medium text-foreground/80 text-sm outline-none before:mr-1 before:text-muted-foreground/60 before:content-['/'] hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50"
+        className="flex h-full min-w-0 cursor-pointer items-center gap-1.5 rounded-full px-4 font-medium text-foreground/80 text-sm outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50"
         disabled={disabled || providerModelGroups.length === 0}
         id="profile-model"
       >
@@ -391,58 +463,5 @@ function ProfileModelField({
         </Command>
       </PopoverContent>
     </Popover>
-  );
-}
-
-function ProfileChatAgentField({
-  disabled,
-  hasCustomAgent,
-  onChange,
-  presets,
-  selectedPresetId,
-}: {
-  disabled: boolean;
-  hasCustomAgent: boolean;
-  onChange: (presetId: string) => Promise<void>;
-  presets: AcpAgentPresetSummary[];
-  selectedPresetId: string | null;
-}) {
-  // Radix select items cannot be empty strings, so the built-in chat uses a
-  // sentinel that maps back to "no agent" on save.
-  const builtInValue = "builtin";
-  const value = selectedPresetId ?? (hasCustomAgent ? "custom" : builtInValue);
-
-  return (
-    <Select
-      disabled={disabled}
-      onValueChange={(next) =>
-        void onChange(next === builtInValue ? "" : (next ?? ""))
-      }
-      value={value}
-    >
-      <SelectTrigger
-        aria-label="Chat agent"
-        className="h-full w-auto gap-1.5 rounded-full border-0 bg-transparent pr-1 pl-4 font-medium text-muted-foreground text-sm shadow-none hover:text-foreground dark:bg-transparent"
-        id="profile-chat-agent"
-      >
-        <SelectValue placeholder="Nakama">
-          {presets.find((preset) => preset.id === selectedPresetId)?.label ??
-            (hasCustomAgent ? "Custom command" : "Nakama")}
-        </SelectValue>
-      </SelectTrigger>
-      <SelectContent>
-        <SelectItem value={builtInValue}>Nakama</SelectItem>
-        {presets.map((preset) => (
-          <SelectItem key={preset.id} value={preset.id}>
-            {preset.label}
-          </SelectItem>
-        ))}
-        {hasCustomAgent ? (
-          <SelectItem disabled value="custom">
-            Custom command
-          </SelectItem>
-        ) : null}
-      </SelectContent>
-    </Select>
   );
 }

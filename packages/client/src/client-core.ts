@@ -7,7 +7,7 @@ import {
   PLAIN_BROWSER_SESSION_COOKIE_NAMES,
 } from "@nakama/core/browser-session-cookies";
 import type { AuthUserResponse } from "@nakama/core/contract";
-import { loadLocalAuthToken } from "@nakama/core/local-auth";
+import { withDisabledFetchIdle } from "@nakama/core/fetch-idle";
 import { resolveServerUrl } from "@nakama/core/runtime";
 import { readCookie } from "./browser";
 import { createApiError, isMutatingMethod } from "./client-helpers";
@@ -19,6 +19,7 @@ export class NakamaClientCore {
   protected readonly fetchImpl: NonNullable<NakamaClientOptions["fetch"]>;
   protected readonly credentials: RequestCredentials;
   protected readonly clientOrigin: string | null;
+  protected readonly reloadAuthToken: NakamaClientOptions["reloadAuthToken"];
   protected authToken: string | null;
   protected orgId: string | null;
   protected orgScopeRevision = 0;
@@ -32,6 +33,7 @@ export class NakamaClientCore {
     this.clientOrigin = options.clientOrigin?.trim().replace(/\/$/, "") || null;
     this.authToken = options.authToken ?? null;
     this.orgId = options.orgId ?? null;
+    this.reloadAuthToken = options.reloadAuthToken;
   }
 
   setAuthToken(token: string | null): void {
@@ -58,6 +60,7 @@ export class NakamaClientCore {
     retried = false,
     fetchImpl: NakamaClientOptions["fetch"] = this.fetchImpl
   ): Promise<T> {
+    const sentToken = this.authToken;
     const method = (init?.method ?? "GET").toUpperCase();
 
     const headers = this.buildHeaders(method, init?.headers, {
@@ -76,20 +79,30 @@ export class NakamaClientCore {
         this.authToken &&
         (retried || path !== "/v1/auth/local-token/rotate")
       ) {
-        if (!retried) {
-          const freshToken = await loadLocalAuthToken();
+        let reloadError: Error | undefined;
 
-          if (freshToken && freshToken !== this.authToken) {
-            this.authToken = freshToken;
+        if (!retried && this.reloadAuthToken) {
+          try {
+            const freshToken = await this.reloadAuthToken();
 
+            if (
+              freshToken &&
+              freshToken !== sentToken &&
+              this.authToken === sentToken
+            ) {
+              this.authToken = freshToken;
+            }
+          } catch (error) {
+            reloadError =
+              error instanceof Error ? error : new Error(String(error));
+          }
+
+          if (this.authToken && this.authToken !== sentToken) {
             return this.request(path, init, true, fetchImpl);
           }
         }
 
-        throw new NakamaAuthExpiredError(
-          await readApiErrorMessage(response),
-          path
-        );
+        throw await createAuthExpiredError(response, path, reloadError);
       }
 
       throw await createApiError(response, path);
@@ -104,45 +117,82 @@ export class NakamaClientCore {
     return (await response.json()) as T;
   }
 
+  protected fetchStream(path: string, init: RequestInit): Promise<Response> {
+    return this.fetchRaw(path, withDisabledFetchIdle(init));
+  }
+
   protected async fetchRaw(
     path: string,
-    init?: RequestInit,
-    retried = false
+    init?: RequestInit
   ): Promise<Response> {
+    const { reloadAuthToken } = this;
+    const sentToken = this.authToken;
     const method = (init?.method ?? "GET").toUpperCase();
 
     const headers = this.buildHeaders(method, init?.headers, {
       hasBody: false,
     });
 
-    const response = await this.fetchImpl(`${this.baseUrl}${path}`, {
-      ...init,
-      credentials: this.credentials,
-      headers,
-    });
+    const fetchResponse = (requestHeaders: HeadersInit) =>
+      this.fetchImpl(`${this.baseUrl}${path}`, {
+        ...init,
+        credentials: this.credentials,
+        headers: requestHeaders,
+      });
 
-    if (!response.ok) {
-      if (
-        response.status === 401 &&
-        this.authToken &&
-        (retried || path !== "/v1/auth/local-token/rotate")
-      ) {
-        if (!retried) {
-          const freshToken = await loadLocalAuthToken();
+    let response = await fetchResponse(headers);
 
-          if (freshToken && freshToken !== this.authToken) {
-            this.authToken = freshToken;
+    if (
+      response.status === 401 &&
+      sentToken &&
+      this.authToken &&
+      reloadAuthToken &&
+      path !== "/v1/auth/local-token/rotate"
+    ) {
+      const signal = init?.signal;
+      const aborted = Promise.withResolvers<never>();
+      const onAbort = () => aborted.reject(signal?.reason);
+      let freshToken: string | null = null;
+      let reloadError: Error | undefined;
 
-            return this.fetchRaw(path, init, true);
-          }
-        }
+      signal?.throwIfAborted();
+      signal?.addEventListener("abort", onAbort, { once: true });
 
-        throw new NakamaAuthExpiredError(
-          await readApiErrorMessage(response),
-          path
-        );
+      try {
+        freshToken = await Promise.race([reloadAuthToken(), aborted.promise]);
+      } catch (error) {
+        signal?.throwIfAborted();
+        reloadError = error instanceof Error ? error : new Error(String(error));
+      } finally {
+        signal?.removeEventListener("abort", onAbort);
       }
 
+      signal?.throwIfAborted();
+
+      if (
+        freshToken &&
+        freshToken !== sentToken &&
+        this.authToken === sentToken
+      ) {
+        this.authToken = freshToken;
+      }
+
+      // Another request may already hold a newer token; retry with it.
+      const retryToken = this.authToken;
+
+      if (retryToken && retryToken !== sentToken) {
+        response = await fetchResponse({
+          ...headers,
+          authorization: `Bearer ${retryToken}`,
+        });
+      }
+
+      if (response.status === 401) {
+        throw await createAuthExpiredError(response, path, reloadError);
+      }
+    }
+
+    if (!response.ok) {
       throw await createApiError(response, path);
     }
 
@@ -183,4 +233,22 @@ export class NakamaClientCore {
 
     return Object.fromEntries(merged.entries());
   }
+}
+
+async function createAuthExpiredError(
+  response: Response,
+  path: string,
+  reloadError: Error | undefined
+): Promise<NakamaAuthExpiredError> {
+  const error = new NakamaAuthExpiredError(
+    await readApiErrorMessage(response),
+    path
+  );
+
+  if (reloadError !== undefined) {
+    // Keep why the token could not be reloaded for whoever logs the 401.
+    error.cause = reloadError;
+  }
+
+  return error;
 }

@@ -169,6 +169,7 @@ export async function loginUserSession(
 export type SeedOrgAdminOptions = {
   authService?: AuthService;
   email?: string;
+  isPlatformAdmin?: boolean;
   orgId?: string;
   password?: string;
   /** When set, also upserts a default profile with this id. */
@@ -193,6 +194,7 @@ export async function seedOrgAdmin(
     createdAt: now,
     email,
     id: userId,
+    isPlatformAdmin: opts.isPlatformAdmin,
     passwordHash: await authService.hashPassword(password),
     updatedAt: now,
   });
@@ -287,4 +289,35 @@ export async function createOrgAdminSession(
     orgId: created.organization.id,
     platformSession,
   };
+}
+
+export type PlatformOrgInput = {
+  admin: { email: string; name: string; phone: string };
+  name: string;
+  slug: string;
+};
+
+/** Creates an org and its first admin through the platform org route. */
+export async function createPlatformOrg(
+  app: AppFetch,
+  platformSession: TestBrowserSession,
+  org: PlatformOrgInput
+) {
+  const response = await app.fetch(
+    new Request("http://localhost:4310/v1/platform/orgs", {
+      body: JSON.stringify(org),
+      headers: platformSession.headers({
+        "X-CSRF-Token": platformSession.csrfToken,
+      }),
+      method: "POST",
+    })
+  );
+
+  // SAFETY: The test checks this response against the endpoint contract asserted below.
+  const created = (await response.json()) as {
+    organization: { id: string };
+    adminMember: { temporaryPassword: string };
+  };
+
+  return { created, response };
 }

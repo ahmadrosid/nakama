@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { type ComponentType, lazy, useEffect } from "react";
+import { type ComponentType, lazy, useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { AuthGuard } from "@/components/AuthGuard";
 import { PlatformAdminGuard } from "@/components/PlatformAdminGuard";
@@ -16,14 +16,70 @@ const lazyPage = <Name extends string>(
   name: Name
 ) => lazy(async () => ({ default: (await load())[name] }));
 
-const Layout = lazyPage(() => import("@/components/Layout"), "Layout");
+/**
+ * A lazy page that can load before it renders. A page that is ready renders at
+ * once: a Suspense fallback holds the next one back for 300 ms.
+ */
+function preloadablePage(load: () => Promise<ComponentType>) {
+  const LazyPage = lazy(async () => ({ default: await load() }));
+  let loaded: ComponentType | null = null;
+
+  function Page() {
+    // Kept for the life of the page, so a late load does not remount it.
+    const [content] = useState(() => ({ Page: loaded ?? LazyPage }));
+
+    return <content.Page />;
+  }
+
+  const preload = async () => {
+    try {
+      loaded = await load();
+    } catch {
+      // LazyPage loads it again and RouteBoundary shows the error.
+    }
+  };
+
+  return [Page, preload] as const;
+}
+
+const [Layout, preloadLayout] = preloadablePage(
+  async () => (await import("@/components/Layout")).Layout
+);
 
 const AutomationsPage = lazyPage(
   () => import("@/pages/AutomationsPage"),
   "AutomationsPage"
 );
 
-const ChatPage = lazyPage(() => import("@/pages/ChatPage"), "ChatPage");
+const [ChatPage, preloadChatPage] = preloadablePage(
+  async () => (await import("@/pages/ChatPage")).ChatPage
+);
+
+// Most visits open here, so load both now, not after the guards' API calls.
+if (/^\/(chat(\/|$)|$)/.test(window.location.pathname)) {
+  void preloadLayout();
+  void preloadChatPage();
+}
+
+const CodeIssueDetailPage = lazyPage(
+  () => import("@/pages/CodeIssueDetailPage"),
+  "CodeIssueDetailPage"
+);
+
+const CodeIssuesPage = lazyPage(
+  () => import("@/pages/CodeIssuesPage"),
+  "CodeIssuesPage"
+);
+
+const CodePullRequestDetailPage = lazyPage(
+  () => import("@/pages/CodePullRequestDetailPage"),
+  "CodePullRequestDetailPage"
+);
+
+const CodePullRequestsPage = lazyPage(
+  () => import("@/pages/CodePullRequestsPage"),
+  "CodePullRequestsPage"
+);
 
 const CustomizePage = lazyPage(
   () => import("@/pages/CustomizePage"),
@@ -74,6 +130,8 @@ const OrganizationPage = lazyPage(
   "OrganizationPage"
 );
 
+const EventsPage = lazyPage(() => import("@/pages/EventsPage"), "EventsPage");
+
 const ProfileChannelSettingsPage = lazyPage(
   () => import("@/pages/profiles/profile-config-tab"),
   "ProfileChannelSettingsPage"
@@ -123,12 +181,17 @@ const AgentGroupChatPage = lazyPage(
   "AgentGroupChatPage"
 );
 
-const GoogleMeetPage = lazyPage(
-  () => import("@/pages/GoogleMeetPage"),
-  "GoogleMeetPage"
+const PluginPage = lazyPage(() => import("@/pages/PluginPage"), "PluginPage");
+
+const MarketplacePage = lazyPage(
+  () => import("@/pages/MarketplacePage"),
+  "MarketplacePage"
 );
 
-const PluginPage = lazyPage(() => import("@/pages/PluginPage"), "PluginPage");
+const MarketplaceListingPage = lazyPage(
+  () => import("@/pages/marketplace/marketplace-listing-page"),
+  "MarketplaceListingPage"
+);
 
 const PluginsPage = lazyPage(
   () => import("@/pages/PluginsPage"),
@@ -252,6 +315,22 @@ function AppShell() {
                     path="/chat/:profileId/:sessionId"
                   />
                   <Route
+                    element={<CodeIssuesPage />}
+                    path={PAGE_PATHS.issues}
+                  />
+                  <Route
+                    element={<CodeIssueDetailPage />}
+                    path={`${PAGE_PATHS.issues}/:number`}
+                  />
+                  <Route
+                    element={<CodePullRequestsPage />}
+                    path={PAGE_PATHS["pull-requests"]}
+                  />
+                  <Route
+                    element={<CodePullRequestDetailPage />}
+                    path={`${PAGE_PATHS["pull-requests"]}/:number`}
+                  />
+                  <Route
                     element={<CustomizePage />}
                     path={PAGE_PATHS.customize}
                   />
@@ -291,10 +370,6 @@ function AppShell() {
                     />
                   </Route>
                   <Route
-                    element={<GoogleMeetPage />}
-                    path={PAGE_PATHS["google-meet"]}
-                  />
-                  <Route
                     element={<AgentGroupsPage />}
                     path={PAGE_PATHS.groups}
                   />
@@ -305,12 +380,6 @@ function AppShell() {
                   <Route
                     element={<AgentGroupChatPage />}
                     path={`${PAGE_PATHS.groups}/:groupId/:sessionId`}
-                  />
-                  <Route
-                    element={
-                      <Navigate replace to={PAGE_PATHS["google-meet"]} />
-                    }
-                    path="/plugins/google-meet"
                   />
                   <Route element={<PluginPage />} path="/plugins/:pluginId" />
                   <Route element={<ProfilesPage />} path="/profiles" />
@@ -331,11 +400,17 @@ function AppShell() {
                   />
                   <Route element={<IntegrationsPage />} path="/integrations" />
                   <Route element={<IntegrationsPage />} path="/connectors" />
+                  <Route element={<MarketplacePage />} path="/marketplace" />
+                  <Route
+                    element={<MarketplaceListingPage />}
+                    path="/marketplace/:slug"
+                  />
                   <Route
                     element={<IntegrationsPage />}
                     path="/settings/connections/:section"
                   />
                   <Route element={<OrganizationPage />} path="/organization" />
+                  <Route element={<EventsPage />} path="/events" />
                   <Route
                     element={<TeamDetailPage />}
                     path="/organization/teams/:teamId"

@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ThinkingState } from "@/components/chat/ThinkingState";
 import { useRafCoalescedValue } from "@/hooks/use-raf-coalesced-value";
-import { formatElapsedSeconds } from "@/lib/elapsed-time";
+import { formatElapsedSeconds, workedLabel } from "@/lib/elapsed-time";
 import { splitThinkingLines } from "@/lib/thinking-text";
 import styles from "./ThinkingReasoning.module.css";
 
@@ -171,20 +171,10 @@ function ThinkingReasoningViewport({
   );
 }
 
-function useThinkingCollapse(
-  isWorkActive: boolean,
-  hasBody: boolean,
-  hasTools: boolean
-) {
+function useThinkingCollapse(isWorkActive: boolean, hasBody: boolean) {
   const [done, setDone] = useState(!isWorkActive && hasBody);
-  const [thinkingOpen, setThinkingOpen] = useState(false);
-  const [toolsOpen, setToolsOpen] = useState(isWorkActive);
-  const [wasWorkActive, setWasWorkActive] = useState(isWorkActive);
-
-  if (wasWorkActive !== isWorkActive) {
-    setWasWorkActive(isWorkActive);
-    setToolsOpen(isWorkActive);
-  }
+  // Closed while it works too: the header names the current step.
+  const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
     if (isWorkActive) {
@@ -210,17 +200,9 @@ function useThinkingCollapse(
     return () => window.clearTimeout(timerId);
   }, [hasBody, isWorkActive]);
 
-  const toggle = () => {
-    if (hasTools) {
-      setToolsOpen((current) => !current);
+  const toggle = () => setExpanded((current) => !current);
 
-      return;
-    }
-
-    setThinkingOpen((current) => !current);
-  };
-
-  return { done, expanded: hasTools ? toolsOpen : thinkingOpen, toggle };
+  return { done, expanded, toggle };
 }
 
 function thinkingLiveLabel(
@@ -260,14 +242,14 @@ function ThinkingReasoningHeader({
 
   const doneLabel = stepLabelOverride ?? (
     <span className={styles.verb}>
-      {stepCount > 0 ? stepLabel : "Activity"}
+      {workedLabel(elapsedSeconds, stepCount > 0 ? stepLabel : "Activity")}
     </span>
   );
 
   const durationLabel =
-    elapsedSeconds === null
+    elapsedSeconds === null || !stepLabelOverride
       ? ""
-      : `${stepLabelOverride ? " · " : " for "}${formatElapsedSeconds(elapsedSeconds)}`;
+      : `· ${formatElapsedSeconds(elapsedSeconds)}`;
 
   const liveLabel =
     activityLabel ??
@@ -287,35 +269,45 @@ function ThinkingReasoningHeader({
       onClick={onToggle}
       type="button"
     >
-      <span className={cn(styles.label, !done && styles.shimmer)}>
-        {done ? (
-          <>
-            {doneLabel}
-            <span className={cn(stepLabelOverride ? styles.verb : undefined)}>
-              {durationLabel}
-            </span>
-          </>
-        ) : (
-          `${liveLabel}${liveStepLabel}`
-        )}
-      </span>
-      <svg
-        aria-hidden="true"
-        className={styles.chevron}
-        height="12"
-        viewBox="0 0 24 24"
-        width="12"
-      >
-        <path
-          d="m4.5 15.75 7.5-7.5 7.5 7.5"
-          fill="none"
-          stroke="currentColor"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          strokeWidth="1.8"
-        />
-      </svg>
+      {done ? (
+        <>
+          <span className={styles.label}>{doneLabel}</span>
+          {durationLabel ? (
+            <span className={styles.duration}>{durationLabel}</span>
+          ) : null}
+        </>
+      ) : (
+        <>
+          <span className={cn(styles.label, styles.shimmer)}>{liveLabel}</span>
+          {liveStepLabel ? (
+            <span className={styles.duration}>{liveStepLabel.slice(1)}</span>
+          ) : null}
+        </>
+      )}
+      <WorkChevron />
     </button>
+  );
+}
+
+/** Points right when the work list is closed and down when it is open. */
+export function WorkChevron() {
+  return (
+    <svg
+      aria-hidden="true"
+      className={styles.chevron}
+      height="14"
+      viewBox="0 0 24 24"
+      width="14"
+    >
+      <path
+        d="m9 18 6-6-6-6"
+        fill="none"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="1.5"
+      />
+    </svg>
   );
 }
 
@@ -401,11 +393,7 @@ export function ThinkingReasoning({
   const stepCount = toolCount + (sentences.length > 0 ? 1 : 0);
   const elapsedSeconds = useThinkingElapsed(isWorkActive, startedAt);
 
-  const { done, expanded, toggle } = useThinkingCollapse(
-    isWorkActive,
-    hasBody,
-    toolCount > 0
-  );
+  const { done, expanded, toggle } = useThinkingCollapse(isWorkActive, hasBody);
 
   if (isWorkActive && isThinkingStreaming && !trimmed && toolCount === 0) {
     return <ThinkingState className={className} />;

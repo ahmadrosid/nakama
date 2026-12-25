@@ -32,15 +32,24 @@ import { Switch } from "@nakama/ui/switch";
 import { Textarea } from "@nakama/ui/textarea";
 import { cn } from "@nakama/ui/utils";
 import {
+  Alert02Icon,
   ArrowDown01Icon,
+  ArrowRight01Icon,
   Cancel01Icon,
   CancelCircleIcon,
   CheckmarkCircle01Icon,
   Copy01Icon,
   Delete02Icon,
+  FilterMailIcon,
+  GitCommitIcon,
+  GitPullRequestIcon,
+  Globe02Icon,
   Loading03Icon,
+  Notification01Icon,
+  RefreshIcon,
   Search01Icon,
   TestTube01Icon,
+  UserGroupIcon,
 } from "hugeicons-react";
 import { type ReactNode, useContext, useMemo, useState } from "react";
 import { ChatMessageList } from "@/components/chat/chat-message-list";
@@ -58,6 +67,7 @@ import {
   formatSessionTimestamp,
 } from "@/lib/chat-history";
 import { formatError } from "@/lib/client";
+import { useAppMode } from "@/lib/code-mode";
 import { canAccessIntegrationsPage } from "@/lib/navigation";
 import {
   automationRunMessages,
@@ -835,11 +845,56 @@ export function AutomationDetailSkeleton() {
   );
 }
 
-const AUTOMATION_IDEAS = [
-  "Every weekday at 8:30, read my email and calendar. Tell me what is important today.",
-  "Every hour, check my new email. Show me only the emails I need to answer.",
-  "Every Friday at 16:00, write a short report of what my team did this week.",
-  "Every Monday at 9:00, search the web for news about our competitors. Tell me what changed.",
+type AutomationIdea = {
+  icon: typeof Alert02Icon;
+  task: string;
+  when: string;
+};
+
+const AGENT_AUTOMATION_IDEAS: AutomationIdea[] = [
+  {
+    icon: Notification01Icon,
+    task: "Read my email and calendar. Tell me what is important today.",
+    when: "Every weekday at 8:30",
+  },
+  {
+    icon: FilterMailIcon,
+    task: "Check my new email. Show me only the emails I need to answer.",
+    when: "Every hour",
+  },
+  {
+    icon: UserGroupIcon,
+    task: "Write a short report of what my team did this week.",
+    when: "Every Friday at 16:00",
+  },
+  {
+    icon: Globe02Icon,
+    task: "Search the web for news about our competitors. Tell me what changed.",
+    when: "Every Monday at 9:00",
+  },
+];
+
+const CODE_AUTOMATION_IDEAS: AutomationIdea[] = [
+  {
+    icon: GitPullRequestIcon,
+    task: "Review the open pull requests. Tell me which ones need my review.",
+    when: "Every weekday at 8:30",
+  },
+  {
+    icon: Alert02Icon,
+    task: "Check the CI runs on main. Tell me when a build fails.",
+    when: "Every hour",
+  },
+  {
+    icon: GitCommitIcon,
+    task: "Write a short report of what the team merged this week.",
+    when: "Every Friday at 16:00",
+  },
+  {
+    icon: RefreshIcon,
+    task: "Find outdated dependencies. Open a pull request that updates them.",
+    when: "Every Monday at 9:00",
+  },
 ];
 
 export function AutomationExample({
@@ -848,11 +903,14 @@ export function AutomationExample({
   onUse: (draft: string) => void;
 }) {
   const [text, setText] = useState("");
+  const { mode } = useAppMode();
   const task = text.trim();
+  const codeMode = mode === "code";
+  const ideas = codeMode ? CODE_AUTOMATION_IDEAS : AGENT_AUTOMATION_IDEAS;
 
   return (
     <form
-      className="flex w-full max-w-3xl flex-col gap-5 text-left"
+      className="flex w-full max-w-xl flex-col gap-4 text-left"
       onSubmit={(event) => {
         event.preventDefault();
 
@@ -862,36 +920,57 @@ export function AutomationExample({
       }}
     >
       <label
-        className="text-center font-semibold text-2xl text-foreground"
+        className="text-center font-semibold text-foreground text-xl tracking-tight"
         htmlFor="automation-idea"
       >
         What do you need help with?
       </label>
-      <Textarea
-        className="min-h-28 px-4 py-3 text-base"
-        id="automation-idea"
-        onChange={(event) => setText(event.target.value)}
-        placeholder="For example: Every morning, tell me which emails I need to answer."
-        value={text}
-      />
-      <div className="flex flex-col gap-2">
-        <p className="font-medium text-muted-foreground text-sm">
-          Or tap an idea:
-        </p>
-        {AUTOMATION_IDEAS.map((idea) => (
-          <button
-            className="rounded-lg border border-border bg-muted/30 px-4 py-3 text-left text-foreground text-sm transition-colors hover:bg-muted"
-            key={idea}
-            onClick={() => setText(idea)}
-            type="button"
-          >
-            {idea}
-          </button>
-        ))}
+      <div className="flex flex-col gap-2 rounded-xl border border-border bg-background p-3 transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50">
+        <Textarea
+          className="min-h-11 resize-none rounded-none border-0 px-1 py-0.5 text-base focus-visible:ring-0 md:text-[15px] dark:bg-transparent"
+          id="automation-idea"
+          onChange={(event) => setText(event.target.value)}
+          placeholder={
+            codeMode
+              ? "For example: Every morning, tell me which pull requests I need to review."
+              : "For example: Every morning, tell me which emails I need to answer."
+          }
+          value={text}
+        />
+        <Button className="self-end" disabled={!task} size="sm" type="submit">
+          Continue
+          <ArrowRight01Icon aria-hidden data-icon="inline-end" />
+        </Button>
       </div>
-      <Button disabled={!task} size="lg" type="submit">
-        Continue
-      </Button>
+      <div className="flex flex-col gap-2">
+        <p className="font-medium text-[13px] text-muted-foreground">
+          Or tap an idea
+        </p>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {ideas.map(({ icon: Icon, task: ideaTask, when }) => (
+            <button
+              className="flex flex-col gap-2 rounded-lg border border-border bg-background p-3 text-left transition-colors hover:bg-muted"
+              key={when}
+              onClick={() =>
+                setText(
+                  `${when}, ${ideaTask.charAt(0).toLowerCase()}${ideaTask.slice(1)}`
+                )
+              }
+              type="button"
+            >
+              <span className="flex items-center gap-2 font-medium text-[13px] text-sidebar-accent-foreground">
+                <span className="flex size-6 shrink-0 items-center justify-center rounded-sm bg-sidebar-accent text-primary">
+                  <Icon aria-hidden className="size-3.5" />
+                </span>
+                {when}
+              </span>
+              <span className="text-[13px] text-foreground leading-relaxed">
+                {ideaTask}
+              </span>
+            </button>
+          ))}
+        </div>
+      </div>
     </form>
   );
 }
@@ -948,6 +1027,7 @@ function RunHistoryRow({
         >
           {runPreviewText(run) || runStatusLabel(run.status)}
           {run.deliveryStatus === "failed" ? " · Delivery failed" : ""}
+          {run.deliveryStatus === "retrying" ? " · Retrying delivery" : ""}
         </span>
         <span className="hidden w-16 shrink-0 text-muted-foreground text-xs sm:block">
           {formatSessionRelativeTime(run.startedAt)}
@@ -1141,11 +1221,20 @@ function RunDetailBody({
     needsTranscript
   );
 
+  const deliveryAttempts = run.deliveryAttempts ?? 0;
+
   return (
     <>
+      {run.deliveryStatus === "sent" && deliveryAttempts > 1 ? (
+        <p className="px-4 py-2 text-muted-foreground text-sm">
+          Delivered after {deliveryAttempts - 1}{" "}
+          {deliveryAttempts === 2 ? "retry" : "retries"}
+        </p>
+      ) : null}
       {run.deliveryError ? (
         <p className="px-4 py-2 text-destructive text-sm" role="alert">
           {run.deliveryError}
+          {deliveryAttempts > 1 ? ` (${deliveryAttempts} attempts)` : ""}
         </p>
       ) : null}
       {needsTranscript && transcript.error ? (

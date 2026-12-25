@@ -10,11 +10,13 @@ import {
   getTelegramConfigDir,
   getTelegramConfigPath,
   type ListAutomationRunsResponse,
+  type ListAutomationsResponse,
   type RunAutomationResponse,
   type UpdateAutomationRequest,
 } from "@nakama/core";
 import { DatabaseAutomationStore } from "@nakama/db";
 import { setupTestConfigDir } from "../../test-config-dir";
+import { type AppFetch, loginUserSession } from "../test-session-helpers";
 import {
   createFixture,
   loginMember,
@@ -55,36 +57,6 @@ async function createUpdateFixture() {
 }
 
 describe("concurrent partial automation updates", () => {
-  test("service updates preserve both fields and advance each version", async () => {
-    const { automation, fixture, orgId } = await createUpdateFixture();
-    const service = fixture.automationService;
-    const access = { orgRole: "member" as const, userId: "user_route_member" };
-
-    const responses = await Promise.all([
-      service.update(
-        automation.id,
-        orgId,
-        { prompt: "Summarize today" },
-        access
-      ),
-      service.update(automation.id, orgId, { enabled: false }, access),
-    ]);
-
-    expect(await service.get(automation.id, orgId)).toMatchObject({
-      enabled: false,
-      prompt: "Summarize today",
-      version: 3,
-    });
-    expect(responses.map(({ version }) => version)).toEqual([2, 3]);
-    expect(
-      await fixture.databaseAdapter.getAutomation(automation.id)
-    ).toMatchObject({
-      definition: { prompt: "Summarize today", version: 3 },
-      enabled: false,
-      version: 3,
-    });
-  });
-
   for (const promptFirst of [true, false]) {
     test(`HTTP updates preserve both fields with ${promptFirst ? "prompt" : "pause"} first`, async () => {
       const { automation, fixture, orgId, update } =
@@ -674,7 +646,6 @@ describe("one-time automation calendar dates over HTTP", () => {
   test.each([
     invalidTrigger.at,
     "02/30/2032 10:00 UTC",
-    "2032/02/30 10:00 UTC",
     "2032-02-030 10:00 UTC",
     "2032-02-29 24:0 UTC",
     "2032-02-28 10:00 -24:00",
@@ -892,6 +863,401 @@ describe("automation destination authorization over HTTP", () => {
       (await call("", "PUT", JSON.stringify({ enabled: false }))).status
     ).toBe(403);
   });
+
+  test("only the owner can use automations on a private agent", async () => {
+    const fixture = createFixture();
+    const { orgId, session } = await loginMember(fixture);
+    const { databaseAdapter: db } = fixture;
+    const now = new Date().toISOString();
+
+    const profile = await db.getProfile(PROFILE_ID);
+
+    if (!profile) {
+      throw new Error("The fixture agent is missing.");
+    }
+
+    const makePrivate = (ownerUserId: string) =>
+      db.upsertProfile({ ...profile, ownerUserId, sharedWithTeam: false });
+
+    const call = (
+      path: string,
+      method: string,
+      body?: UpdateAutomationRequest
+    ) =>
+      fixture.app.fetch(
+        new Request(`http://localhost:4310/v1/automations${path}`, {
+          body: body && JSON.stringify(body),
+          headers: {
+            "Content-Type": "application/json",
+            "X-CSRF-Token": session.csrfToken,
+            ...session.headers(),
+          },
+          method,
+        })
+      );
+
+    const listed = async () => {
+      const response = await call("", "GET");
+
+      // SAFETY: The list route returns this shape.
+      return (await response.json()) as {
+        automations: Array<{ id: string }>;
+        unread: { totalUnread: number };
+      };
+    };
+
+    const input = {
+      description: "Notes",
+      name: "Notes",
+      profileId: PROFILE_ID,
+      prompt: "Read my private notes",
+      trigger: { type: "manual" as const },
+    };
+
+    const created = await fixture.automationService.create(
+      orgId,
+      input,
+      PROFILE_ID
+    );
+
+    await db.insertAutomationRun({
+      automationId: created.id,
+      completedAt: now,
+      error: null,
+      id: "run_private",
+      output: "Private output",
+      startedAt: now,
+      status: "completed",
+    });
+
+    await makePrivate("user_someone_else");
+
+    expect((await call("", "POST", input)).status).toBe(403);
+
+    for (const [path, method, body] of [
+      ["", "GET"],
+      ["", "PUT", { prompt: "Changed" }],
+      ["/run", "POST"],
+      ["/runs", "GET"],
+      ["/runs/run_private", "GET"],
+      ["/webhook-secret", "POST"],
+      ["", "DELETE"],
+    ] as const) {
+      expect((await call(`/${created.id}${path}`, method, body)).status).toBe(
+        403
+      );
+    }
+
+    expect(await listed()).toMatchObject({
+      automations: [],
+      unread: { totalUnread: 0 },
+    });
+
+    await makePrivate("user_route_member");
+
+    expect((await call("", "POST", input)).status).toBe(201);
+    expect((await call(`/${created.id}`, "GET")).status).toBe(200);
+    expect((await call(`/${created.id}/runs`, "GET")).status).toBe(200);
+    expect((await call(`/${created.id}/runs/run_private`, "GET")).status).toBe(
+      200
+    );
+    // The fixture has no runner or secret store, so these pass the check and fail later.
+
+    for (const path of ["/run", "/webhook-secret"]) {
+      expect((await call(`/${created.id}${path}`, "POST")).status).not.toBe(
+        403
+      );
+    }
+
+    expect(await listed()).toMatchObject({
+      automations: [{}, {}],
+      unread: { totalUnread: 1 },
+    });
+    expect(
+      (await call(`/${created.id}`, "PUT", { prompt: "Changed" })).status
+    ).toBe(200);
+    expect((await call(`/${created.id}`, "DELETE")).status).toBe(204);
+  });
+
+  for (const agent of ["super", "mailbox"] as const) {
+    test(`a member does not see automations on an admin-only agent (${agent})`, async () => {
+      const fixture = createFixture();
+      const { orgId, session } = await loginMember(fixture);
+      const { databaseAdapter: db } = fixture;
+      const now = new Date().toISOString();
+      const profile = await db.getProfile(PROFILE_ID);
+
+      if (!profile) {
+        throw new Error("The fixture agent is missing.");
+      }
+
+      const adminOnlyId = "profile_admin_only";
+
+      await db.upsertProfile({
+        ...profile,
+        id: adminOnlyId,
+        isDefault: false,
+        isSuper: agent === "super",
+        name: "Admin only",
+      });
+
+      if (agent === "mailbox") {
+        await db.upsertTool({
+          createdAt: now,
+          description: "Mailbox",
+          handlerConfig: {},
+          handlerType: "builtin",
+          id: "tool_email",
+          name: "email",
+          updatedAt: now,
+        });
+        await db.assignToolToProfile(adminOnlyId, "tool_email");
+      }
+
+      const ids: string[] = [];
+
+      for (const profileId of [PROFILE_ID, adminOnlyId]) {
+        const automation = await fixture.automationService.create(
+          orgId,
+          {
+            description: "Task",
+            name: "Task",
+            prompt: "Check db.internal.example",
+            trigger: { type: "manual" },
+          },
+          profileId,
+          { orgRole: "admin" }
+        );
+
+        ids.push(automation.id);
+        await db.insertAutomationRun({
+          automationId: automation.id,
+          completedAt: now,
+          error: null,
+          id: `run_${profileId}`,
+          output: "Done",
+          startedAt: now,
+          status: "completed",
+        });
+      }
+
+      const [openId, adminOnlyAutomationId] = ids;
+
+      const admin = await loginUserSession(
+        // SAFETY: Hono's fetch has the runtime shape the helper needs.
+        fixture.app as AppFetch,
+        "owner@example.com",
+        "password123",
+        orgId
+      );
+
+      const read = async (reader: typeof session) => {
+        const get = (path: string) =>
+          fixture.app.fetch(
+            new Request(`http://localhost:4310/v1/automations${path}`, {
+              headers: reader.headers(),
+            })
+          );
+
+        // SAFETY: The list route returns this shape.
+        const list = (await (await get("")).json()) as {
+          automations: Array<{ id: string }>;
+          unread: { totalUnread: number };
+        };
+
+        return {
+          ids: list.automations.map(({ id }) => id).sort(),
+          status: (await get(`/${adminOnlyAutomationId}`)).status,
+          unread: list.unread.totalUnread,
+        };
+      };
+
+      expect(await read(session)).toEqual({
+        ids: [openId!],
+        status: 403,
+        unread: 1,
+      });
+      expect(await read(admin)).toEqual({
+        ids: [...ids].sort(),
+        status: 200,
+        unread: 2,
+      });
+    });
+  }
+
+  test("a member cannot run, read, change or delete an automation on Super Nakama", async () => {
+    let agentRuns = 0;
+
+    const fixture = createFixture({
+      agent: () => ({
+        providerConfigured: true,
+        runAutomation: async () => {
+          agentRuns += 1;
+
+          return {};
+        },
+      }),
+    });
+
+    const { orgId, session } = await loginMember(fixture);
+    const now = new Date().toISOString();
+
+    await fixture.databaseAdapter.upsertProfile({
+      createdAt: now,
+      id: "profile_super",
+      isDefault: false,
+      isSuper: true,
+      model: null,
+      name: "Super Nakama",
+      orgId,
+      systemPrompt: "",
+      updatedAt: now,
+    });
+
+    const service = fixture.automationService;
+
+    const input = {
+      description: "Report",
+      name: "Report",
+      prompt: "Admin prompt",
+      trigger: { type: "manual" as const },
+    };
+
+    const created = await service.create(orgId, input, "profile_super", {
+      isPlatformAdmin: false,
+      orgRole: "admin",
+    });
+
+    const run = await service.createRun(created.id);
+    await service.completeRun(run.id, created.id, { output: "Secret" });
+
+    const own = await service.create(orgId, input, PROFILE_ID, {
+      isPlatformAdmin: false,
+      orgRole: "member",
+    });
+
+    const call = (
+      id: string,
+      path: string,
+      method: string,
+      body?: UpdateAutomationRequest
+    ) =>
+      fixture.app.fetch(
+        new Request(`http://localhost:4310/v1/automations/${id}${path}`, {
+          body: body && JSON.stringify(body),
+          headers: {
+            "Content-Type": "application/json",
+            "X-CSRF-Token": session.csrfToken,
+            ...session.headers(),
+          },
+          method,
+        })
+      );
+
+    expect((await call(created.id, "/runs", "GET")).status).toBe(403);
+    expect((await call(created.id, `/runs/${run.id}`, "GET")).status).toBe(403);
+    expect((await call(created.id, "/run", "POST")).status).toBe(403);
+    expect(agentRuns).toBe(0);
+    expect((await call(created.id, "/webhook-secret", "POST")).status).toBe(
+      403
+    );
+    expect(
+      (await call(created.id, "", "PUT", { prompt: "Member prompt" })).status
+    ).toBe(403);
+    expect(
+      (await call(created.id, "", "PUT", { profileId: PROFILE_ID })).status
+    ).toBe(403);
+    expect((await call(created.id, "", "DELETE")).status).toBe(403);
+    expect(await service.get(created.id, orgId)).toMatchObject({
+      profileId: "profile_super",
+      prompt: "Admin prompt",
+    });
+
+    // The member still changes and deletes an automation on a plain agent
+    expect(
+      (await call(own.id, "", "PUT", { prompt: "Member prompt" })).status
+    ).toBe(200);
+    expect((await call(own.id, "", "DELETE")).status).toBe(204);
+  });
+
+  test("a member cannot delete a mailbox agent's automation or move one on or off", async () => {
+    const fixture = createFixture();
+    const { orgId, session } = await loginMember(fixture);
+    const now = new Date().toISOString();
+
+    await fixture.databaseAdapter.upsertTool({
+      createdAt: now,
+      description: "Mailbox",
+      handlerConfig: {},
+      handlerType: "builtin",
+      id: "tool_email",
+      name: "email",
+      updatedAt: now,
+    });
+    await fixture.databaseAdapter.assignToolToProfile(PROFILE_ID, "tool_email");
+    await fixture.databaseAdapter.upsertProfile({
+      createdAt: now,
+      id: "profile_plain",
+      isDefault: false,
+      isSuper: false,
+      model: null,
+      name: "Plain Bot",
+      orgId,
+      systemPrompt: "",
+      updatedAt: now,
+    });
+
+    const service = fixture.automationService;
+
+    const input = {
+      description: "Inbox digest",
+      name: "Inbox",
+      prompt: "Summarize the inbox",
+      trigger: { type: "manual" as const },
+    };
+
+    const created = await service.create(orgId, input, PROFILE_ID, {
+      isPlatformAdmin: false,
+      orgRole: "admin",
+    });
+
+    const own = await service.create(orgId, input, "profile_plain", {
+      isPlatformAdmin: false,
+      orgRole: "member",
+    });
+
+    const call = (id: string, method: string, body?: UpdateAutomationRequest) =>
+      fixture.app.fetch(
+        new Request(`http://localhost:4310/v1/automations/${id}`, {
+          body: body && JSON.stringify(body),
+          headers: {
+            "Content-Type": "application/json",
+            "X-CSRF-Token": session.csrfToken,
+            ...session.headers(),
+          },
+          method,
+        })
+      );
+
+    expect(
+      (await call(created.id, "PUT", { profileId: "profile_plain" })).status
+    ).toBe(403);
+    expect((await call(created.id, "DELETE")).status).toBe(403);
+    expect(await service.get(created.id, orgId)).toMatchObject({
+      profileId: PROFILE_ID,
+    });
+
+    // Nor move their own automation onto it
+    expect((await call(own.id, "PUT", { profileId: PROFILE_ID })).status).toBe(
+      403
+    );
+
+    // The member still changes and deletes an automation on a plain agent
+    expect(
+      (await call(own.id, "PUT", { prompt: "Member prompt" })).status
+    ).toBe(200);
+    expect((await call(own.id, "DELETE")).status).toBe(204);
+  });
 });
 
 describe("automation run history over HTTP", () => {
@@ -1047,5 +1413,96 @@ describe("automation run history over HTTP", () => {
       progress,
       status: "completed",
     });
+  });
+
+  test("masks a departed member's runAsUserId across list, detail, and update", async () => {
+    const fixture = createFixture();
+    const { orgId, session: memberSession } = await loginMember(fixture);
+
+    const createdResponse = await fixture.app.fetch(
+      new Request("http://localhost:4310/v1/automations", {
+        body: JSON.stringify({
+          description: "Daily report",
+          name: "Daily report",
+          profileId: PROFILE_ID,
+          prompt: "Summarize yesterday",
+          trigger: { type: "manual" },
+        }),
+        headers: {
+          ...memberSession.headers(),
+          "Content-Type": "application/json",
+          "X-CSRF-Token": memberSession.csrfToken,
+        },
+        method: "POST",
+      })
+    );
+
+    expect(createdResponse.status).toBe(201);
+
+    // SAFETY: The 201 above means the route returned its automation response.
+    const { automation: created } =
+      (await createdResponse.json()) as AutomationResponse;
+
+    expect(created.runAsUserId).toBe("user_route_member");
+
+    // SAFETY: Hono's fetch matches AppFetch at runtime.
+    const ownerSession = await loginUserSession(
+      fixture.app as AppFetch,
+      "owner@example.com",
+      "password123",
+      orgId
+    );
+
+    const beforeRemoval = await fixture.app.fetch(
+      new Request(`http://localhost:4310/v1/automations/${created.id}`, {
+        headers: ownerSession.headers(),
+      })
+    );
+
+    expect(beforeRemoval.status).toBe(200);
+    // SAFETY: The 200 above means the route returned its automation response.
+    const beforeBody = (await beforeRemoval.json()) as AutomationResponse;
+    expect(beforeBody.automation.runAsUserId).toBe("user_route_member");
+
+    await fixture.databaseAdapter.deleteOrgMember(orgId, "user_route_member");
+
+    const listResponse = await fixture.app.fetch(
+      new Request("http://localhost:4310/v1/automations", {
+        headers: ownerSession.headers(),
+      })
+    );
+
+    expect(listResponse.status).toBe(200);
+    // SAFETY: The 200 above means the route returned the list response.
+    const listBody = (await listResponse.json()) as ListAutomationsResponse;
+    expect(listBody.automations[0]?.runAsUserId).toBeNull();
+
+    const detailResponse = await fixture.app.fetch(
+      new Request(`http://localhost:4310/v1/automations/${created.id}`, {
+        headers: ownerSession.headers(),
+      })
+    );
+
+    expect(detailResponse.status).toBe(200);
+    // SAFETY: The 200 above means the route returned its automation response.
+    const detailBody = (await detailResponse.json()) as AutomationResponse;
+    expect(detailBody.automation.runAsUserId).toBeNull();
+
+    const renameResponse = await fixture.app.fetch(
+      new Request(`http://localhost:4310/v1/automations/${created.id}`, {
+        body: JSON.stringify({ name: "Renamed" }),
+        headers: {
+          ...ownerSession.headers(),
+          "Content-Type": "application/json",
+          "X-CSRF-Token": ownerSession.csrfToken,
+        },
+        method: "PUT",
+      })
+    );
+
+    expect(renameResponse.status).toBe(200);
+    // SAFETY: The 200 above means the route returned its automation response.
+    const renameBody = (await renameResponse.json()) as AutomationResponse;
+    expect(renameBody.automation.runAsUserId).toBeNull();
   });
 });

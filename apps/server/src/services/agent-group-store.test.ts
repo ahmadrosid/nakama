@@ -166,9 +166,9 @@ describe("agent group store", () => {
     expect(
       listAgentGroupMessages(ORG_ID, first.id).map((m) => m.content)
     ).toEqual(["one", "reply"]);
-    expect(listAgentGroupMessages(ORG_ID, second.id, 1)[0]?.content).toBe(
-      "two"
-    );
+    expect(
+      listAgentGroupMessages(ORG_ID, second.id, { limit: 1 })[0]?.content
+    ).toBe("two");
     expect(listGroupSessions(ORG_ID, "u1", group.id).map((s) => s.id)).toEqual([
       first.id,
       second.id,

@@ -1,6 +1,9 @@
 import { lazy, Suspense, useEffect } from "react";
+import { CodeBrowserPanel } from "@/components/chat/code-browser-panel";
 import { useActiveChatProfileStore } from "@/context/active-chat-profile-store";
 import { useBtwChatStore } from "@/context/btw-chat-store";
+import { CodeArtifactSessionContext } from "@/context/chat-attachment-panel-context-shared";
+import { codeChatSessionId } from "@/lib/code-mode";
 import { ChatPageContent } from "@/pages/chat/chat-page-content";
 import { useChatPage } from "@/pages/chat/use-chat-page";
 
@@ -45,23 +48,46 @@ export function ChatPage() {
     return () => document.removeEventListener("keydown", focusComposer);
   }, []);
 
+  // A code chat's artifacts are read from its project first.
+  const content = (
+    <CodeArtifactSessionContext.Provider
+      value={codeChatSessionId(state.session, state.sessionChannel)}
+    >
+      <ChatPageContent
+        {...state}
+        below={
+          btwOpen ? (
+            <Suspense fallback={null}>
+              <BtwChatPanel />
+            </Suspense>
+          ) : null
+        }
+        onBtw={(question) =>
+          openBtw({
+            orgId: useActiveChatProfileStore.getState().orgId,
+            profileId: state.profileId || null,
+            question,
+          })
+        }
+      />
+    </CodeArtifactSessionContext.Provider>
+  );
+
+  const browserId = state.codeBrowserSessionId;
+
+  if (!browserId || browserId !== state.session?.id) {
+    return content;
+  }
+
   return (
-    <ChatPageContent
-      {...state}
-      below={
-        btwOpen ? (
-          <Suspense fallback={null}>
-            <BtwChatPanel />
-          </Suspense>
-        ) : null
-      }
-      onBtw={(question) =>
-        openBtw({
-          orgId: useActiveChatProfileStore.getState().orgId,
-          profileId: state.profileId || null,
-          question,
-        })
-      }
-    />
+    <div className="flex min-h-0 min-w-0 flex-1">
+      {content}
+      <CodeBrowserPanel
+        key={browserId}
+        openError={state.codeBrowserError}
+        previewUrl={state.codeBrowserUrl}
+        sessionId={browserId}
+      />
+    </div>
   );
 }

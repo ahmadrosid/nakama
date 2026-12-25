@@ -8,6 +8,9 @@ const root = fileURLToPath(new URL(".", import.meta.url));
 
 const serverUrl = process.env.NAKAMA_SERVER_URL ?? "http://127.0.0.1:4310";
 
+// The desktop dev run sets this so it never opens another checkout's server.
+const webPort = Number(process.env.NAKAMA_WEB_PORT) || undefined;
+
 const publicWebUrl =
   process.env.NAKAMA_WEB_PUBLIC_URL?.trim() ||
   process.env.NAKAMA_PUBLIC_URL?.trim();
@@ -74,11 +77,12 @@ export default defineConfig({
   },
   server: {
     allowedHosts,
-    port: 3003,
+    port: webPort ?? 3003,
+    strictPort: webPort !== undefined,
     proxy: {
       "/artifact-frame": serverUrl,
       "/health": serverUrl,
-      // ws: the Meet extension's capture socket is /v1/meet/capture.
+      // ws: Code mode terminal sockets live under /v1.
       "/v1": { target: serverUrl, ws: true },
     },
   },

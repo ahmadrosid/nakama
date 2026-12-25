@@ -213,7 +213,7 @@ describe("seedOrgSuperNakamaProfile", () => {
     const db = createInMemoryDatabaseAdapter();
     await upsertSkill(db, "create-automation");
     await upsertSkill(db, "create-profile");
-    await upsertSkill(db, "coding-agent");
+    await upsertSkill(db, "create-skill");
     await upsertSkill(db, "agent-browser");
 
     const profile = await seedOrgSuperNakamaProfile(db, "org_a");
@@ -224,7 +224,7 @@ describe("seedOrgSuperNakamaProfile", () => {
 
     expect(skillNames).toContain("create-automation");
     expect(skillNames).toContain("create-profile");
-    expect(skillNames).toContain("coding-agent");
+    expect(skillNames).toContain("create-skill");
     expect(skillNames).not.toContain("agent-browser");
   });
 

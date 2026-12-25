@@ -9,8 +9,8 @@ import {
 } from "@nakama/ui/dropdown-menu";
 import { cn } from "@nakama/ui/utils";
 import {
-  ArrowDown01Icon,
   Delete02Icon,
+  MoreHorizontalIcon,
   PencilEdit02Icon,
   PinIcon,
   PinOffIcon,
@@ -30,16 +30,9 @@ import {
   useDeleteSessionMutation,
   useUpdateSessionMutation,
 } from "@/hooks/use-resource-mutations";
+import { useAppMode } from "@/lib/code-mode";
 import { navHrefForPage } from "@/lib/navigation";
 import { welcomeAnimationKey } from "@/pages/chat/chat-page.shared";
-
-/**
- * Applied straight to the column rather than as an overlay child, so nothing
- * has to be lifted out of the way with z-index. It follows the app theme: a
- * pale indigo glow in light mode, the near-black one in dark mode.
- */
-const COGNITO_SURFACE =
-  "bg-[radial-gradient(125%_125%_at_50%_100%,#ffffff_40%,#dfe3ff_100%)] dark:bg-[radial-gradient(125%_125%_at_50%_100%,#000000_40%,#010133_100%)]";
 
 /** Size of one dither pixel, in CSS pixels. */
 const DITHER_CELL_PX = 4;
@@ -295,18 +288,15 @@ export function ChatDitherBackground() {
 export function ChatPageColumn({
   children,
   centered = false,
-  cognito = false,
 }: {
   children: React.ReactNode;
   centered?: boolean;
-  cognito?: boolean;
 }) {
   const attachmentPanel = useChatAttachmentPanel();
 
   return (
     <div
       className={cn(
-        cognito && COGNITO_SURFACE,
         // `relative` so a page-level control can pin itself to this column's
         // top-right corner, which is the top-right of the screen area.
         "relative isolate flex min-h-0 min-w-0 flex-col transition-[width,opacity,padding] duration-200 ease-out motion-reduce:transition-none",
@@ -319,7 +309,7 @@ export function ChatPageColumn({
         centered && "justify-center"
       )}
     >
-      {centered && !cognito && <ChatDitherBackground />}
+      {centered && <ChatDitherBackground />}
       {children}
     </div>
   );
@@ -330,25 +320,6 @@ function greeting(): string {
   const partOfDay = hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening";
 
   return `Hi, good ${partOfDay}!`;
-}
-
-/**
- * In cognito the pleasantry is the least useful thing on screen, so the slot
- * says what the mode actually does instead.
- */
-function CognitoWelcome() {
-  return (
-    <>
-      <h2 className="type-section-title text-2xl tracking-tight">
-        Cognito chat
-      </h2>
-      <p className="type-body text-muted-foreground text-sm">
-        Not saved, never in History, never written to memory. Reloading the page
-        ends it. It still uses memory, plugins, skills and this agent's
-        instructions.
-      </p>
-    </>
-  );
 }
 
 export function ChatWelcome({
@@ -369,21 +340,15 @@ export function ChatWelcome({
   return (
     <div className="flex flex-col gap-2 px-4 pb-2">
       {/*
-        Keyed so React remounts the block on every switch, which replays the
-        entrance animation.
+        Keyed so React remounts the heading on every switch, which replays the
+        entrance animation. Both headings are one line, so nothing moves.
       */}
-      <div
-        className="fade-in-0 slide-in-from-top-1 flex animate-in flex-col gap-2 duration-300 motion-reduce:animate-none"
+      <h2
+        className="fade-in-0 slide-in-from-top-1 type-section-title animate-in text-2xl tracking-tight duration-300 motion-reduce:animate-none"
         key={welcomeAnimationKey(cognito)}
       >
-        {cognito ? (
-          <CognitoWelcome />
-        ) : (
-          <h2 className="type-section-title text-2xl tracking-tight">
-            {greeting()}
-          </h2>
-        )}
-      </div>
+        {cognito ? "Cognito chat" : greeting()}
+      </h2>
       <div className="flex items-center gap-2 self-start">
         <span className="type-body text-muted-foreground text-sm">
           Select agent
@@ -422,6 +387,7 @@ export function ChatSessionBar({
   sessionId: string;
 }) {
   const navigate = useNavigate();
+  const { mode } = useAppMode();
   const summary = useChatSessionSummary(profileId, sessionId);
   const updateSession = useUpdateSessionMutation();
   const deleteSession = useDeleteSessionMutation();
@@ -431,9 +397,9 @@ export function ChatSessionBar({
   const pinned = Boolean(summary?.pinned);
 
   return (
-    <div className="-mx-6 flex h-12 shrink-0 items-center gap-2 border-border border-b px-4 max-sm:hidden">
+    <div className="-mx-6 flex h-12 shrink-0 items-center gap-2 border-border/50 border-b px-4 max-sm:hidden">
       <div className="flex h-7 min-w-0 flex-1 items-center gap-2">
-        {profile ? (
+        {profile && mode !== "code" ? (
           <ProfileAvatar
             active
             activity={activity}
@@ -458,9 +424,9 @@ export function ChatSessionBar({
               <h1 className="truncate font-semibold text-[15px] tracking-tight">
                 {title}
               </h1>
-              <ArrowDown01Icon
+              <MoreHorizontalIcon
                 aria-hidden="true"
-                className="size-3.5 text-muted-foreground"
+                className="size-4 text-muted-foreground"
               />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start">
@@ -532,6 +498,18 @@ export function ChatSessionBar({
         setDeleteTarget={setDeleteTarget}
         setRenameTarget={setRenameTarget}
       />
+    </div>
+  );
+}
+
+/** The title row of a chat with no messages yet. */
+export function NewChatTopBar({ toggle }: { toggle: ReactNode }) {
+  return (
+    <div className="flex h-12 shrink-0 items-center border-border/50 border-b bg-background px-4 max-sm:hidden">
+      <h1 className="truncate px-2 font-semibold text-[15px] tracking-tight">
+        New chat
+      </h1>
+      {toggle ? <div className="ml-auto">{toggle}</div> : null}
     </div>
   );
 }

@@ -47,6 +47,7 @@ function WhatsAppSettingsCardForOrg({
   const content = (
     <WhatsAppSettingsCardContent
       actionLabel={card.actionLabel}
+      allowAnyone={card.allowAnyone}
       allowedPhoneSummary={card.allowedPhoneSummary}
       allowUnpairedGroupMembers={card.allowUnpairedGroupMembers}
       awaitingQr={card.awaitingQr}
@@ -60,6 +61,7 @@ function WhatsAppSettingsCardForOrg({
       linkingAfterScan={card.linkingAfterScan}
       linkOwner={card.linkOwner}
       loadError={card.loadError}
+      onAllowAnyoneChange={card.onAllowAnyoneChange}
       onAllowUnpairedGroupMembersChange={card.onAllowUnpairedGroupMembersChange}
       onCopyPairingCode={card.onCopyPairingCode}
       onManageAllowedPhones={card.onManageAllowedPhones}

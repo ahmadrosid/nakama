@@ -1,6 +1,7 @@
 import {
   dedupeSources,
   normalizeSourceUrl,
+  parseMcpTextContent,
   type WebFetchToolState,
   type WebSearchSource,
 } from "@/components/chat/web-search.shared";
@@ -78,26 +79,6 @@ export function parseWebFetchUrls(input: unknown): string[] {
   }
 
   return next;
-}
-
-// oxlint-disable-next-line anti-slop/no-unknown-parameters -- This parser accepts untrusted provider or tool output and decodes it at this boundary.
-function parseMcpTextContent(content: unknown): string | null {
-  if (!Array.isArray(content)) {
-    return null;
-  }
-
-  const parts: string[] = [];
-
-  for (const entry of content) {
-    const record = readRecord(entry);
-    const text = readString(record?.text);
-
-    if (record?.type === "text" && text) {
-      parts.push(text);
-    }
-  }
-
-  return parts.length > 0 ? parts.join("\n\n") : null;
 }
 
 /** Parse Exa MCP `web_fetch_exa` markdown blocks (`# title` + `URL:` lines). */

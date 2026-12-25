@@ -1,5 +1,5 @@
 import type { Message, TextBasedChannel } from "discord.js";
-import { splitDiscordMessage } from "./format";
+import { cutDiscordMessage, splitDiscordMessage } from "./format";
 
 export interface DiscordMessenger {
   edit(messageId: string, text: string): Promise<void>;
@@ -13,7 +13,7 @@ export function createDiscordMessenger(
   return {
     async edit(messageId: string, text: string) {
       const message = await channel.messages.fetch(messageId);
-      await message.edit(text.slice(0, 2000));
+      await message.edit(cutDiscordMessage(text));
     },
     async send(text: string) {
       const chunks = splitDiscordMessage(text);
@@ -42,7 +42,7 @@ export function createInteractionMessenger(
 
   return {
     async edit(_messageId: string, text: string) {
-      await editReply(text.slice(0, 2000));
+      await editReply(cutDiscordMessage(text));
     },
     async send(text: string) {
       const chunks = splitDiscordMessage(text);

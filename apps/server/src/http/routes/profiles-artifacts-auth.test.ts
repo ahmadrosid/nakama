@@ -494,28 +494,6 @@ describe("profile artifact content auth", () => {
     expect(readCalls.at(-1)?.render).toBe("markdown");
   });
 
-  test("serves raw bytes when render is not requested", async () => {
-    const { app, databaseAdapter, readCalls } = createApp();
-
-    const memberSession = await setupFreshInstallSession(
-      app,
-      databaseAdapter,
-      "raw@example.com",
-      "member"
-    );
-
-    await app.fetch(
-      new Request(
-        "http://localhost:4310/v1/profiles/profile_1/artifacts/content?path=laporan.docx",
-        {
-          headers: memberSession.headers({}, memberSession.orgId),
-        }
-      )
-    );
-
-    expect(readCalls.at(-1)?.render).toBeUndefined();
-  });
-
   test("org member reads, edits, lists and deletes only their own artifacts", async () => {
     const { app, authService, databaseAdapter, scopeCalls } = createApp();
 

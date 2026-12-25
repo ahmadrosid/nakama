@@ -1,14 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { loadLocalAuthToken } from "@nakama/core";
-import { createInMemoryDatabaseAdapter } from "@nakama/db";
-import { AuthService } from "../services/auth-service";
-import { OrgService } from "../services/org-service";
+import { type CreateSessionRequest, loadLocalAuthToken } from "@nakama/core";
+import type { AgentService } from "../services/agent-service";
 import { setupTestConfigDir } from "../test-config-dir";
 import { createHonoApp } from "./app";
+import { createServerOptions as createSharedServerOptions } from "./test-app-helpers";
 import {
   buildSetupAuthBody,
   createPlatformAdminUser,
+  LOCAL_CLIENT_EMAIL,
   seedLocalClientUser,
+  seedOrgForUser,
   withOrgId,
 } from "./test-org-helpers";
 import {
@@ -21,67 +22,13 @@ import {
 setupTestConfigDir("nakama-http-app-test-");
 
 function createServerOptions() {
-  const databaseAdapter = createInMemoryDatabaseAdapter();
-  const authService = new AuthService();
+  const options = createSharedServerOptions();
+  options.agent.getProfileAccess = async () => ({
+    isSuper: false,
+    ownerUserId: null,
+  });
 
-  // SAFETY: The test checks this response against the endpoint contract asserted below.
-  return {
-    agent: {
-      assertSessionProfileAccess: async () => {},
-      createSession: async () => "session_1",
-      getProfile: async () => ({ profile: { id: "default" } }),
-      getProfileAccess: async () => ({ isSuper: false, ownerUserId: null }),
-      getSessionMessages: async () => ({
-        channel: "web",
-        contextUsage: null,
-        messageMeta: [],
-        messages: [],
-        model: null,
-        questionnaire: null,
-        todos: [],
-      }),
-      getSessionQuestionnaire: async () => null,
-      getSessionTodos: async () => [],
-      getWhatsAppSettings: async () => ({ enabled: false }),
-      listProfiles: async () => ({ profiles: [{ id: "default" }] }),
-      listSessions: async (
-        _orgId: string,
-        profileId: string,
-        channel: string
-      ) => ({
-        sessions: [{ id: `${profileId}-${channel}` }],
-      }),
-      listSkills: async () => ({ skills: [] }),
-      providerConfigured: true,
-      turns: {
-        start: async (
-          _sessionId: string,
-          _orgId: string,
-          input: { message: string }
-        ) => ({
-          done: Promise.resolve({
-            kind: "done",
-            reply: `reply:${input.message}`,
-          }),
-          status: "started",
-        }),
-      },
-    } as any,
-    authService,
-    automationService: {} as any,
-    databaseAdapter,
-    mcpService: {} as any,
-    orgService: new OrgService(databaseAdapter, authService),
-    systemStatus: {
-      getStatus: async () => ({ ok: true }),
-    } as any,
-    webDistDir: null,
-    workerManager: {
-      isValidWorker: () => true,
-      startWorker: async () => {},
-      stopWorker: async () => {},
-    } as any,
-  };
+  return options;
 }
 
 describe("createHonoApp", () => {
@@ -244,26 +191,6 @@ describe("createHonoApp", () => {
               email: "admin@example.com",
               name: true,
               password: "password123",
-            },
-            organization: { name: "Acme", slug: "acme" },
-          }),
-          headers: { "Content-Type": "application/json" },
-          method: "POST",
-        })
-      );
-
-      expect(response.status).toBe(400);
-    });
-
-    test("rejects missing required setup fields", async () => {
-      const app = createHonoApp(createServerOptions());
-
-      const response = await app.fetch(
-        new Request("http://localhost:4310/v1/auth/setup", {
-          body: JSON.stringify({
-            admin: {
-              email: "admin@example.com",
-              name: "Admin",
             },
             organization: { name: "Acme", slug: "acme" },
           }),
@@ -446,7 +373,7 @@ test("Nakama Desktop starts its Cloud sign-in before it has an org", async () =>
 
   // It changes the default provider, so it is audited like other changes.
   expect(
-    (await options.databaseAdapter.listAuditEvents()).map(
+    (await options.databaseAdapter.listAuditEvents()).events.map(
       (event) => event.action
     )
   ).toContain("provider.nakama_cloud_sign_out");
@@ -495,4 +422,250 @@ test("the desktop's Cloud status works for a local token in two or more orgs", a
 
   expect(status.status).toBe(200);
   expect(await status.json()).toMatchObject({ otherProviders: 1 });
+});
+
+test("Nakama Desktop makes the first person from the Cloud sign-in", async () => {
+  const options = createServerOptions();
+  const cloud = { hasAccount: true };
+
+  options.agent.nakamaCloudStatus = () => ({
+    account: cloud.hasAccount ? "ada@example.com" : null,
+    cloudUrl: "https://withnakama.com",
+    needsSignIn: false,
+    orgName: "Ada & Co",
+    otherProviders: 0,
+    signedIn: true,
+  });
+
+  await seedLocalClientUser(options.databaseAdapter);
+
+  const app = createHonoApp(options);
+  const headers = { Authorization: `Bearer ${await loadLocalAuthToken()}` };
+
+  const ask = () =>
+    app.fetch(
+      new Request("http://localhost:4310/v1/nakama-cloud/session", {
+        headers,
+        method: "POST",
+      })
+    );
+
+  const desktop = process.env.NAKAMA_DESKTOP;
+
+  try {
+    process.env.NAKAMA_DESKTOP = "1";
+
+    cloud.hasAccount = false;
+    expect((await ask()).status).toBe(409);
+    expect(await options.databaseAdapter.countHumanUsers()).toBe(0);
+    cloud.hasAccount = true;
+
+    const response = await ask();
+
+    const cookie = response.headers
+      .getSetCookie()
+      .map((value) => value.split(";")[0])
+      .join("; ");
+
+    const me = await app.fetch(
+      new Request("http://localhost:4310/v1/auth/me", { headers: { cookie } })
+    );
+
+    expect(response.status).toBe(204);
+    expect(await me.json()).toMatchObject({ email: "ada@example.com" });
+    expect(await options.databaseAdapter.countHumanUsers()).toBe(1);
+    expect(
+      await options.databaseAdapter.getOrganizationBySlug("ada-co")
+    ).toMatchObject({ name: "Ada & Co" });
+
+    // The second call signs the same person in and makes nobody new.
+    expect((await ask()).status).toBe(204);
+    expect(await options.databaseAdapter.countHumanUsers()).toBe(1);
+  } finally {
+    if (desktop === undefined) {
+      delete process.env.NAKAMA_DESKTOP;
+    } else {
+      process.env.NAKAMA_DESKTOP = desktop;
+    }
+  }
+});
+
+test("Nakama Desktop names the org Personal when the Cloud account has no org name", async () => {
+  const options = createServerOptions();
+
+  options.agent.nakamaCloudStatus = () => ({
+    account: "ada@example.com",
+    cloudUrl: "https://withnakama.com",
+    needsSignIn: false,
+    orgName: "  ",
+    otherProviders: 0,
+    signedIn: true,
+  });
+
+  await seedLocalClientUser(options.databaseAdapter);
+
+  const app = createHonoApp(options);
+  const desktop = process.env.NAKAMA_DESKTOP;
+
+  try {
+    process.env.NAKAMA_DESKTOP = "1";
+
+    const response = await app.fetch(
+      new Request("http://localhost:4310/v1/nakama-cloud/session", {
+        headers: { Authorization: `Bearer ${await loadLocalAuthToken()}` },
+        method: "POST",
+      })
+    );
+
+    expect(response.status).toBe(204);
+    expect(
+      await options.databaseAdapter.getOrganizationBySlug("personal")
+    ).toMatchObject({ name: "Personal" });
+  } finally {
+    if (desktop === undefined) {
+      delete process.env.NAKAMA_DESKTOP;
+    } else {
+      process.env.NAKAMA_DESKTOP = desktop;
+    }
+  }
+});
+
+test("Nakama Desktop signs its window in only for one password-only person signed in to Cloud", async () => {
+  const options = createServerOptions();
+  const cloud = { needsSignIn: false, signedIn: true };
+
+  options.agent.nakamaCloudStatus = () => ({
+    account: "ada@example.com",
+    cloudUrl: "https://withnakama.com",
+    orgName: null,
+    otherProviders: 0,
+    ...cloud,
+  });
+
+  await seedLocalClientUser(options.databaseAdapter);
+  await createPlatformAdminUser(
+    options.databaseAdapter,
+    options.authService,
+    "ada@example.com"
+  );
+
+  const app = createHonoApp(options);
+  const headers = { Authorization: `Bearer ${await loadLocalAuthToken()}` };
+
+  const ask = () =>
+    app.fetch(
+      new Request("http://localhost:4310/v1/nakama-cloud/session", {
+        headers,
+        method: "POST",
+      })
+    );
+
+  const ada = await options.databaseAdapter.getUserByEmail("ada@example.com");
+
+  const setMfa = (enabled: boolean) =>
+    options.databaseAdapter.updateUserMfa(
+      ada?.id ?? "",
+      {
+        enabled,
+        mfaTotpLastStep: null,
+        pendingTotpSecretEnc: null,
+        totpSecretEnc: enabled ? "secret" : null,
+      },
+      new Date().toISOString()
+    );
+
+  const desktop = process.env.NAKAMA_DESKTOP;
+
+  try {
+    delete process.env.NAKAMA_DESKTOP;
+    expect((await ask()).status).toBe(404);
+    process.env.NAKAMA_DESKTOP = "1";
+
+    cloud.signedIn = false;
+    expect((await ask()).status).toBe(409);
+    cloud.signedIn = true;
+
+    cloud.needsSignIn = true;
+    expect((await ask()).status).toBe(409);
+    cloud.needsSignIn = false;
+
+    await setMfa(true);
+    expect((await ask()).status).toBe(409);
+    await setMfa(false);
+
+    const response = await ask();
+
+    const cookie = response.headers
+      .getSetCookie()
+      .map((value) => value.split(";")[0])
+      .join("; ");
+
+    const me = await app.fetch(
+      new Request("http://localhost:4310/v1/auth/me", { headers: { cookie } })
+    );
+
+    expect(response.status).toBe(204);
+    expect(await me.json()).toMatchObject({ email: "ada@example.com" });
+
+    await createPlatformAdminUser(
+      options.databaseAdapter,
+      options.authService,
+      "grace@example.com"
+    );
+    expect((await ask()).status).toBe(409);
+  } finally {
+    if (desktop === undefined) {
+      delete process.env.NAKAMA_DESKTOP;
+    } else {
+      process.env.NAKAMA_DESKTOP = desktop;
+    }
+  }
+});
+
+test("a local CLI chat gets its folder only with the user's consent", async () => {
+  const options = createServerOptions();
+  const roots: (string | undefined)[] = [];
+
+  options.agent.createSession = async (
+    ...[, , , , session]: Parameters<AgentService["createSession"]>
+  ) => {
+    roots.push(session?.codingWorkspaceRoot);
+
+    return "session_1";
+  };
+
+  await seedLocalClientUser(options.databaseAdapter);
+  await seedOrgForUser(options.databaseAdapter, LOCAL_CLIENT_EMAIL);
+  const app = createHonoApp(options);
+
+  const token = await loadLocalAuthToken();
+
+  const create = (body: Omit<CreateSessionRequest, "channel">) =>
+    app.fetch(
+      new Request("http://localhost:4310/v1/sessions", {
+        body: JSON.stringify({ channel: "cli", ...body }),
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        method: "POST",
+      })
+    );
+
+  // A CLI that never asked the user sends the folder without consent.
+  expect((await create({ codingWorkspaceRoot: "/work/app" })).status).toBe(201);
+  expect(
+    (
+      await create({
+        codingWorkspaceAllowed: true,
+        codingWorkspaceRoot: "/work/app",
+      })
+    ).status
+  ).toBe(201);
+  expect(roots).toEqual([undefined, "/work/app"]);
+
+  expect(
+    (await create({ codingWorkspaceAllowed: true, codingWorkspaceRoot: "app" }))
+      .status
+  ).toBe(400);
 });

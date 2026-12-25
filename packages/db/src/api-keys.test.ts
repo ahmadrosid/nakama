@@ -84,12 +84,12 @@ test("retired sessions cannot be read, paged, mutated or resurrected, including 
       "normal",
     ]);
     expect(
-      (await db.listSessionSummaries("p", ["web"], { limit: 1 })).map(
+      (await db.listSessionSummaries(["p"], ["web"], { limit: 1 })).map(
         (s) => s.id
       )
     ).toEqual(["normal"]);
     expect(
-      await db.listSessionSummaries("p", ["web"], {
+      await db.listSessionSummaries(["p"], ["web"], {
         query: "private",
       })
     ).toEqual([]);

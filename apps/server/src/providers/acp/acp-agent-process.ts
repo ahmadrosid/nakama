@@ -25,9 +25,12 @@ const STDERR_TAIL_CHARS = 2000;
 /** How long a failed agent gets to stop before SIGKILL, and SIGKILL to land. */
 const STOP_TIMEOUT_MS = 2000;
 
+/** How long a new agent gets to answer `initialize`. */
+const INITIALIZE_TIMEOUT_MS = 60_000;
+
 // The agent logs in with its own keys (ANTHROPIC_API_KEY, OPENAI_API_KEY), so only
 // Nakama's own secrets are cut, not every key-shaped variable.
-function agentEnv(): NodeJS.ProcessEnv {
+export function agentEnv(): NodeJS.ProcessEnv {
   return Object.fromEntries(
     Object.entries(process.env).filter(
       ([key]) => !(key.startsWith("NAKAMA_") && isSecretEnvKey(key))
@@ -86,14 +89,31 @@ export async function startAcpAgentProcess(
 
   const connection = app.connect(stream).agent;
 
+  let initializeTimer: ReturnType<typeof setTimeout> | undefined;
+
   try {
-    await connection.request(acp.methods.agent.initialize, {
-      clientCapabilities: {
-        fs: { readTextFile: false, writeTextFile: false },
-        terminal: false,
-      },
-      protocolVersion: acp.PROTOCOL_VERSION,
-    });
+    // An agent that never answers, such as one waiting on a login prompt,
+    // must not hold the chat and the calls queued behind it forever.
+    await Promise.race([
+      connection.request(acp.methods.agent.initialize, {
+        clientCapabilities: {
+          fs: { readTextFile: false, writeTextFile: false },
+          terminal: false,
+        },
+        protocolVersion: acp.PROTOCOL_VERSION,
+      }),
+      new Promise<never>((_, reject) => {
+        initializeTimer = setTimeout(
+          () =>
+            reject(
+              new Error(
+                `The agent did not answer in ${INITIALIZE_TIMEOUT_MS / 1000} seconds.`
+              )
+            ),
+          INITIALIZE_TIMEOUT_MS
+        );
+      }),
+    ]);
   } catch (error) {
     killAgent(child);
 
@@ -106,6 +126,8 @@ export async function startAcpAgentProcess(
       `${[launch.command, ...launch.args].join(" ")} did not start an ACP agent. ${Bun.stripANSI(stderrTail).trim() || String(error)}`,
       { cause: error }
     );
+  } finally {
+    clearTimeout(initializeTimer);
   }
 
   // The tail is only for start errors. Keep draining stderr, stop keeping it.
@@ -121,7 +143,7 @@ export async function startAcpAgentProcess(
   };
 }
 
-async function settlesWithin(
+export async function settlesWithin(
   promise: Promise<void>,
   ms: number
 ): Promise<boolean> {

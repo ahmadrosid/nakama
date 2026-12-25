@@ -18,8 +18,11 @@ import { useEffect, useRef, useState } from "react";
 import {
   KnowledgeTabPanel,
   KnowledgeZipImportResult,
-  SharedKnowledgeDocuments,
 } from "@/components/soul-tools/knowledge-tab-panel";
+import {
+  type KnowledgeScope,
+  knowledgeRows,
+} from "@/components/soul-tools/knowledge-tab-panel.shared";
 import { useAuth } from "@/context/use-auth";
 import { useProfilesQuery } from "@/hooks/use-app-queries";
 import {
@@ -57,8 +60,13 @@ export function KnowledgeTab({ profileId }: { profileId: string | null }) {
     error: knowledgeError,
   } = useKnowledgeBaseQuery(profileId);
 
-  const { data: organizationKnowledgeBase = null } =
-    useOrganizationKnowledgeBaseQuery(activeOrg?.id ?? null);
+  const {
+    data: organizationKnowledgeBase = null,
+    error: organizationKnowledgeError,
+  } = useOrganizationKnowledgeBaseQuery(activeOrg?.id ?? null);
+
+  const [scope, setScope] = useState<KnowledgeScope>("all");
+  const [search, setSearch] = useState("");
 
   const uploadMutation = useUploadKnowledgeBaseDocumentMutation();
   const importZipMutation = useImportKnowledgeBaseZipMutation();
@@ -82,9 +90,10 @@ export function KnowledgeTab({ profileId }: { profileId: string | null }) {
 
   const documents = knowledgeBase?.documents ?? [];
 
-  const readyCount = documents.filter(
-    (document) => document.status === "ready"
-  ).length;
+  const rows = knowledgeRows(
+    documents,
+    organizationKnowledgeBase?.documents ?? []
+  );
 
   const loading = knowledgeLoading && !knowledgeBase;
 
@@ -103,12 +112,13 @@ export function KnowledgeTab({ profileId }: { profileId: string | null }) {
   ].some(Boolean);
 
   useEffect(() => {
-    const queryError = profilesError ?? knowledgeError;
+    const queryError =
+      profilesError ?? knowledgeError ?? organizationKnowledgeError;
 
     if (queryError) {
       setError(formatError(queryError));
     }
-  }, [profilesError, knowledgeError]);
+  }, [profilesError, knowledgeError, organizationKnowledgeError]);
 
   function askDuplicateDecision(filename: string): Promise<DuplicateDecision> {
     return new Promise((resolve) => {
@@ -271,7 +281,7 @@ export function KnowledgeTab({ profileId }: { profileId: string | null }) {
 
   if (!profileId) {
     return (
-      <p className="text-muted-foreground text-sm">
+      <p className="p-5 text-muted-foreground text-sm">
         Select a profile to manage knowledge base documents.
       </p>
     );
@@ -279,7 +289,7 @@ export function KnowledgeTab({ profileId }: { profileId: string | null }) {
 
   if (loading && !knowledgeBase) {
     return (
-      <div className="flex min-h-48 flex-col items-center justify-center gap-3 text-muted-foreground text-sm">
+      <div className="flex min-h-48 flex-1 flex-col items-center justify-center gap-3 text-muted-foreground text-sm">
         <Spinner className="size-5" />
         Loading knowledge base…
       </div>
@@ -288,35 +298,21 @@ export function KnowledgeTab({ profileId }: { profileId: string | null }) {
 
   return (
     <>
-      <div className="min-w-0">
-        {error ? (
-          <p className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-destructive text-sm">
-            {error}
-          </p>
-        ) : null}
-
-        {importResult ? (
-          <KnowledgeZipImportResult result={importResult} />
-        ) : null}
-
-        <SharedKnowledgeDocuments
-          availableDocuments={organizationKnowledgeBase?.documents}
-          busy={busy}
-          documents={documents}
-          onAttach={handleAttachSharedDocument}
-        />
-
-        <KnowledgeTabPanel
-          busy={busy}
-          documents={documents}
-          fileInputRef={fileInputRef}
-          onDeleteDocument={setDeleteTarget}
-          onUpload={(files) => void handleUpload(files)}
-          profileId={profileId}
-          readyCount={readyCount}
-          uploadPending={uploadPending}
-        />
-      </div>
+      <KnowledgeTabPanel
+        busy={busy}
+        fileInputRef={fileInputRef}
+        notices={<KnowledgeNotices error={error} importResult={importResult} />}
+        onAttach={(documentId) => void handleAttachSharedDocument(documentId)}
+        onRemove={setDeleteTarget}
+        onScopeChange={setScope}
+        onSearchChange={setSearch}
+        onUpload={(files) => void handleUpload(files)}
+        profileId={profileId}
+        rows={rows}
+        scope={scope}
+        search={search}
+        uploadPending={uploadPending}
+      />
 
       <DeleteKnowledgeDocumentDialog
         busy={deleteMutation.isPending || detachSharedMutation.isPending}
@@ -331,6 +327,32 @@ export function KnowledgeTab({ profileId }: { profileId: string | null }) {
         prompt={duplicatePrompt}
       />
     </>
+  );
+}
+
+function KnowledgeNotices({
+  error,
+  importResult,
+}: {
+  error: string | null;
+  importResult: ImportKnowledgeBaseZipResponse | null;
+}) {
+  if (!(error || importResult)) {
+    return null;
+  }
+
+  return (
+    <div className="space-y-3 border-border border-b px-5 py-3">
+      {error ? (
+        <p
+          className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-destructive text-sm"
+          role="alert"
+        >
+          {error}
+        </p>
+      ) : null}
+      {importResult ? <KnowledgeZipImportResult result={importResult} /> : null}
+    </div>
   );
 }
 

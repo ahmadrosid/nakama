@@ -3,149 +3,24 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { loadLocalAuthToken, verifyLocalAuthToken } from "@nakama/core";
-import {
-  createInMemoryDatabaseAdapter,
-  createSqliteDatabase,
-} from "@nakama/db";
-import { AuthService } from "../services/auth-service";
-import { GoogleMeetService } from "../services/google-meet/service";
-import { OrgService } from "../services/org-service";
+import { createSqliteDatabase } from "@nakama/db";
 import { setupTestConfigDir } from "../test-config-dir";
 import {
   createHonoApp,
   DEFAULT_HTTP_REQUEST_BODY_LIMIT_BYTES,
   MAX_HTTP_REQUEST_BODY_LIMIT_BYTES,
 } from "./app";
-import { createMinimalHonoApp } from "./test-app-helpers";
+import { createMinimalHonoApp, createServerOptions } from "./test-app-helpers";
 import {
   LOCAL_CLIENT_EMAIL,
   seedLocalClientUser,
   seedOrgForUser,
   TEST_ORG_ID,
 } from "./test-org-helpers";
-import { setupFreshInstallSession } from "./test-session-helpers";
 
 setupTestConfigDir("nakama-http-app-test-");
 
-function createServerOptions() {
-  const databaseAdapter = createInMemoryDatabaseAdapter();
-  const authService = new AuthService();
-
-  // SAFETY: The test checks this response against the endpoint contract asserted below.
-  return {
-    agent: {
-      assertSessionProfileAccess: async () => {},
-      createSession: async () => "session_1",
-      getProfile: async () => ({ profile: { id: "default" } }),
-      getSessionMessages: async () => ({
-        channel: "web",
-        contextUsage: null,
-        messageMeta: [],
-        messages: [],
-        model: null,
-        questionnaire: null,
-        todos: [],
-      }),
-      getSessionQuestionnaire: async () => null,
-      getSessionTodos: async () => [],
-      getWhatsAppSettings: async () => ({ enabled: false }),
-      listProfiles: async () => ({ profiles: [{ id: "default" }] }),
-      listSessions: async (
-        _orgId: string,
-        profileId: string,
-        channel: string
-      ) => ({
-        sessions: [{ id: `${profileId}-${channel}` }],
-      }),
-      listSkills: async () => ({ skills: [] }),
-      providerConfigured: true,
-      turns: {
-        start: async (
-          _sessionId: string,
-          _orgId: string,
-          input: { message: string }
-        ) => ({
-          done: Promise.resolve({
-            kind: "done",
-            reply: `reply:${input.message}`,
-          }),
-          status: "started",
-        }),
-      },
-    } as any,
-    authService,
-    automationService: {} as any,
-    databaseAdapter,
-    mcpService: {} as any,
-    orgService: new OrgService(databaseAdapter, authService),
-    systemStatus: {
-      getStatus: async () => ({ ok: true }),
-    } as any,
-    webDistDir: null,
-    workerManager: {
-      isValidWorker: () => true,
-      startWorker: async () => {},
-      stopWorker: async () => {},
-    } as any,
-  };
-}
-
 describe("createHonoApp", () => {
-  test("built-in Meet routes use current org roles and reject spoofed actor fields", async () => {
-    const options = createServerOptions();
-    const root = await mkdtemp(join(tmpdir(), "meet-http-"));
-
-    const googleMeetService = new GoogleMeetService(
-      options.databaseAdapter,
-      root,
-      async () => ({ text: "Speech" }),
-      () => null
-    );
-
-    try {
-      const app = createHonoApp({ ...options, googleMeetService });
-
-      const session = await setupFreshInstallSession(
-        app,
-        options.databaseAdapter
-      );
-
-      const user =
-        await options.databaseAdapter.getUserByEmail("admin@example.com");
-
-      const request = (action: string, input = {}) =>
-        app.fetch(
-          new Request(`http://localhost:4310/v1/meet/actions/${action}`, {
-            body: JSON.stringify(input),
-            headers: session.headers({ "X-CSRF-Token": session.csrfToken }),
-            method: "POST",
-          })
-        );
-
-      expect((await request("meetings")).status).toBe(200);
-      expect(
-        (await request("meetings", { actorId: "someone-else" })).status
-      ).toBe(400);
-      expect((await request("toString")).status).toBe(404);
-      await options.databaseAdapter.upsertOrgMember({
-        createdAt: new Date().toISOString(),
-        orgId: session.orgId,
-        role: "member",
-        userId: user!.id,
-      });
-      expect((await request("meetings")).status).toBe(200);
-      expect((await request("configure", { enabled: false })).status).toBe(403);
-      await options.databaseAdapter.deleteOrgMember(session.orgId, user!.id);
-      expect((await request("meetings")).status).toBe(403);
-      expect(
-        (await request("upload", { content: "YQ==", filename: "notes.md" }))
-          .status
-      ).toBe(403);
-    } finally {
-      await googleMeetService.close();
-      await rm(root, { force: true, recursive: true });
-    }
-  });
   test("rejects oversized request bodies before public route handlers", async () => {
     const app = createHonoApp(createServerOptions());
 

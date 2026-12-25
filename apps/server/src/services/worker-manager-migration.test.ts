@@ -1,77 +1,43 @@
-import { afterEach, beforeEach, expect, jest, mock, test } from "bun:test";
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { expect, jest, mock, test } from "bun:test";
+import { mkdir, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { readWorkerDesiredState, setWorkerDesiredRunning } from "@nakama/core";
 import { claimChannelIdentity } from "@nakama/core/channel-config-shared";
 import { saveWhatsAppConfig } from "@nakama/core/whatsapp-config";
 import { WorkerManagerService } from "./worker-manager-service";
+import {
+  createMockPm2,
+  type Pm2Client,
+  projectRoot,
+  setupWorkerManagerConfigDir,
+} from "./worker-manager-test-helpers";
 
-type Pm2Client = NonNullable<
-  ConstructorParameters<typeof WorkerManagerService>[1]
->;
-
-function createMockPm2() {
-  const mockPm2 = {
-    connect: mock((cb: (err: Error | null) => void) => cb(null)),
-    delete: mock((_name: string, cb: (err: Error | null) => void) => cb(null)),
-    describe: mock((_name: string, cb: Parameters<Pm2Client["list"]>[0]) =>
-      cb(null, [])
-    ),
-    disconnect: mock(() => {}),
-    flush: mock((_name: string, cb: (err: Error | null) => void) => cb(null)),
-    list: mock((cb: Parameters<Pm2Client["list"]>[0]) => cb(null, [])),
-    restart: mock((_name: string, cb: (err: Error | null) => void) => cb(null)),
-    start: mock(
-      (
-        _opts: Parameters<Pm2Client["start"]>[0],
-        cb: (err: Error | null) => void
-      ) => cb(null)
-    ),
-    stop: mock((_name: string, cb: (err: Error | null) => void) => cb(null)),
-  };
-
-  return mockPm2;
-}
-
-const projectRoot = "/tmp/test-project";
-
-let configDir: string | null = null;
-
-beforeEach(async () => {
-  configDir = await mkdtemp(join(tmpdir(), "nakama-worker-manager-"));
-  process.env.NAKAMA_CONFIG_DIR = configDir;
-});
-
-afterEach(async () => {
-  if (configDir) {
-    await rm(configDir, { force: true, recursive: true });
-    configDir = null;
-  }
-
-  delete process.env.NAKAMA_CONFIG_DIR;
-});
+const getConfigDir = setupWorkerManagerConfigDir();
 
 test("plugin workers are isolated, recover desired state, and unregister without deleting data", async () => {
   const pm2 = createMockPm2();
   const service = new WorkerManagerService(projectRoot, pm2);
 
   const registration = {
-    dataDir: join(configDir!, "notes-a"),
+    dataDir: join(getConfigDir()!, "notes-a"),
     orgId: "org-a",
     pluginId: "notes",
-    releaseDir: configDir!,
+    releaseDir: getConfigDir()!,
     version: "1.0.0",
     workers: [{ entry: "worker.js", key: "indexer", name: "Notes indexer" }],
   };
 
-  await writeFile(join(configDir!, "worker.js"), "");
+  await writeFile(join(getConfigDir()!, "worker.js"), "");
   await service.registerPluginWorkers(registration, true);
   const [a] = await service.listPluginWorkers("org-a");
   expect(a!.name).toMatch(/^plugin-/);
   expect(service.isPluginWorkerForOrg(a!.name, "org-b")).toBe(false);
   await service.registerPluginWorkers(
-    { ...registration, dataDir: join(configDir!, "notes-b"), orgId: "org-b" },
+    {
+      ...registration,
+      dataDir: join(getConfigDir()!, "notes-b"),
+      orgId: "org-b",
+    },
     true
   );
   const [b] = await service.listPluginWorkers("org-b");
@@ -121,14 +87,14 @@ test("Supermemory receives only the requested OpenAI configuration on each start
   );
 
   const service = new WorkerManagerService(projectRoot, createMockPm2(), llm);
-  await writeFile(join(configDir!, "worker.js"), "");
-  const dataDir = join(configDir!, "supermemory");
+  await writeFile(join(getConfigDir()!, "worker.js"), "");
+  const dataDir = join(getConfigDir()!, "supermemory");
   await service.registerPluginWorkers(
     {
       dataDir,
       orgId: "org",
       pluginId: "supermemory",
-      releaseDir: configDir!,
+      releaseDir: getConfigDir()!,
       version: "0.1.0",
       workers: [{ entry: "worker.js", key: "server", name: "Supermemory" }],
     },
@@ -299,11 +265,11 @@ test("migration archives duplicate legacy WhatsApp credentials when the claimed 
     });
   }
 
-  const legacyDir = join(configDir!, "orgs", "org_a", "whatsapp");
+  const legacyDir = join(getConfigDir()!, "orgs", "org_a", "whatsapp");
   const active = { orgId: "org_b", profileId: "agent_b" };
 
   const activeDir = join(
-    configDir!,
+    getConfigDir()!,
     "orgs",
     "org_b",
     "channels",
@@ -343,14 +309,14 @@ test("migration archives duplicate legacy WhatsApp credentials when the claimed 
 
   expect(await service.legacyChannels("org_a", false)).toEqual([]);
 
-  const archived = (await readdir(join(configDir!, "orgs", "org_a"))).find(
+  const archived = (await readdir(join(getConfigDir()!, "orgs", "org_a"))).find(
     (name) => name.startsWith("whatsapp.duplicate-")
   );
 
   expect(archived).toBeDefined();
   expect(
     await Bun.file(
-      join(configDir!, "orgs", "org_a", archived!, "auth", "creds.json")
+      join(getConfigDir()!, "orgs", "org_a", archived!, "auth", "creds.json")
     ).exists()
   ).toBe(true);
   expect(await Bun.file(join(activeDir, "config.ini")).exists()).toBe(true);

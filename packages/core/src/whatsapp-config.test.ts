@@ -71,6 +71,28 @@ describe("getWhatsAppWorkerStatus", () => {
       ).toBeUndefined();
     });
   });
+
+  test("reports a refused connection only while the worker runs", async () => {
+    await withTempHomedir("nakama-wa-refused-", async () => {
+      await saveWhatsAppConfig({ profileId: "finance" }, "org_a");
+      const heartbeat = createWhatsAppWorkerHeartbeat("org_a");
+
+      for (const [updatedAt, expected] of [
+        [new Date(), true],
+        [new Date(0), undefined],
+      ] as const) {
+        await heartbeat.write({
+          connected: false,
+          connectionRefused: true,
+          pid: process.pid,
+          updatedAt: updatedAt.toISOString(),
+        });
+        expect((await getWhatsAppWorkerStatus("org_a")).connectionRefused).toBe(
+          expected
+        );
+      }
+    });
+  });
 });
 
 describe("maskPhoneNumber", () => {
@@ -298,6 +320,27 @@ describe("saveWhatsAppConfig", () => {
 
       const mentionOn = await saveWhatsAppConfig({ requireGroupMention: true });
       expect(mentionOn.allowUnpairedGroupMembers).toBe(true);
+    });
+  });
+
+  test("allowAnyone is off for an old config and survives other saves", async () => {
+    await withTempHomedir("nakama-core-wa-home-", async (tempHome) => {
+      const dir = path.join(tempHome, ".nakama", "whatsapp");
+      await mkdir(dir, { recursive: true });
+      await writeFile(
+        path.join(dir, "config.ini"),
+        "phone_number=1234567890\nrequire_group_mention=false\n"
+      );
+      expect((await loadWhatsAppConfigFile())?.allowAnyone).toBe(false);
+
+      const opened = await saveWhatsAppConfig({ allowAnyone: true });
+      expect(opened.allowAnyone).toBe(true);
+
+      await saveWhatsAppConfig({ requireGroupMention: true });
+      expect((await loadWhatsAppConfigFile())?.allowAnyone).toBe(true);
+
+      await saveWhatsAppConfig({ allowAnyone: false });
+      expect((await loadWhatsAppConfigFile())?.allowAnyone).toBe(false);
     });
   });
 

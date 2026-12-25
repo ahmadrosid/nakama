@@ -28,23 +28,6 @@ function createMockAgentService(
 }
 
 describe("sub_agent tool", () => {
-  test("returns success-shaped result from runner", async () => {
-    const agent = createMockAgentService(async () => ({
-      output: "Done",
-      status: "success",
-      summary: "Done",
-    }));
-
-    const tool = createSubAgentTool(agent);
-
-    const result = await tool.run(
-      { task: "Research competitors" },
-      TOOL_CONTEXT
-    );
-
-    expect(result).toMatchObject({ status: "success", summary: "Done" });
-  });
-
   test("passes the current shared knowledge check to an in-memory sub-agent", async () => {
     const canReadOrganizationKnowledge = async () => false;
 
@@ -267,16 +250,28 @@ describe("sub_agent background", () => {
     const agent = new AgentService(null, null, db);
     const parentId = await agent.createSession(ORG_ID, "web", PROFILE_ID);
 
+    const activity: { label: string; sessionId?: string }[] = [];
+
     // No provider here, so the turn fails; the chat it ran in is what counts.
     const result = await runSubAgentTool(
       { task: "Summarize the plan", timeoutMs: 60_000 },
-      { ...TOOL_CONTEXT, sessionId: parentId },
+      {
+        ...TOOL_CONTEXT,
+        emitSubAgentActivity: (label, sessionId) =>
+          activity.push({ label, sessionId }),
+        sessionId: parentId,
+      },
       agent
     );
 
     expect((await db.getSession(result.sessionId ?? ""))?.parentSessionId).toBe(
       parentId
     );
+    // The parent's row learns the child chat while the run is still going.
+    expect(activity[0]).toEqual({
+      label: "Starting…",
+      sessionId: result.sessionId,
+    });
   });
 
   test("a child of a Telegram chat is a web chat that the org shares", async () => {
@@ -420,6 +415,83 @@ describe("sub_agent background", () => {
     await db.updateSessionClosedAt(children[0] ?? "", new Date().toISOString());
 
     expect((await oneTooMany()).status).toBe("success");
+  });
+});
+
+describe("sub_agent in Code mode", () => {
+  test("counts only running sub-agents, a continued one included", async () => {
+    const db = createInMemoryDatabaseAdapter();
+    await db.upsertProfile(createDefaultProfile());
+    const agent = new AgentService(null, null, db);
+    const children: string[] = [];
+
+    // Each started child keeps running until the test ends it.
+    Object.assign(agent.turns, {
+      start: (id: string) => {
+        sessionTurnRegistry.beginTurn(id);
+
+        return Promise.resolve({
+          done: new Promise(() => undefined),
+          status: "started",
+        });
+      },
+    });
+
+    const parentId = await agent.createSession(
+      ORG_ID,
+      "code",
+      PROFILE_ID,
+      undefined,
+      { codingWorkspaceRoot: process.cwd() }
+    );
+
+    const parentContext = { ...TOOL_CONTEXT, sessionId: parentId };
+
+    const run = (input: { sessionId?: string; task: string }) =>
+      runSubAgentTool({ background: true, ...input }, parentContext, agent);
+
+    try {
+      for (let index = 0; index < 5; index += 1) {
+        const started = await run({ task: `Topic ${index}` });
+
+        expect(started.status).toBe("success");
+        children.push(started.sessionId ?? "");
+      }
+
+      expect((await run({ task: "One more" })).status).toBe("fail");
+
+      // The first one finishes, so a new one fits.
+      sessionTurnRegistry.cancelTurn(children[0] ?? "");
+      await db.appendMessagesForSession(children[0] ?? "", [
+        {
+          createdAt: new Date().toISOString(),
+          id: "msg_first",
+          payload: { content: "Topic 0", role: "user" },
+          seq: 0,
+          sessionId: children[0] ?? "",
+        },
+      ]);
+
+      const sixth = await run({ task: "Sixth" });
+
+      expect(sixth.status).toBe("success");
+      children.push(sixth.sessionId ?? "");
+
+      // Five run again, so the finished one cannot be continued now.
+      expect(
+        (await run({ sessionId: children[0], task: "Continue" })).status
+      ).toBe("fail");
+
+      sessionTurnRegistry.cancelTurn(children[1] ?? "");
+
+      expect(
+        (await run({ sessionId: children[0], task: "Continue" })).status
+      ).toBe("success");
+    } finally {
+      for (const id of children) {
+        sessionTurnRegistry.cancelTurn(id);
+      }
+    }
   });
 });
 

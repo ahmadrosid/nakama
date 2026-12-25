@@ -6,12 +6,11 @@ import {
   validateCustomModels,
   validateDisplayName,
 } from "./compatible-provider-config";
-import type {
-  CustomModelEntry,
-  ProviderModelOption,
-  ProviderName,
-} from "./contract";
-import { NETRA_AGENT_MODEL_ID } from "./discovery-providers";
+import type { CustomModelEntry, ProviderModelOption } from "./contract";
+import {
+  isDiscoveryModelProvider,
+  NETRA_AGENT_MODEL_ID,
+} from "./discovery-providers";
 import {
   defaultOllamaBaseUrl,
   defaultOllamaLabel,
@@ -28,7 +27,7 @@ import {
 
 export interface ProviderSetupPromptOptions {
   discoverModels?: (
-    provider: "netra",
+    provider: UserProviderName,
     apiKey: string
   ) => Promise<ProviderModelOption[]>;
   getDefaultModel: (provider: UserProviderName) => string;
@@ -71,6 +70,7 @@ const PROVIDER_CHOICES: Array<{ id: UserProviderName; label: string }> = [
   { id: "zhipu", label: "GLM (Z.ai)" },
   { id: "zhipu_cn", label: "GLM (CN)" },
   { id: "openai_compatible", label: "Custom (OpenAI-compatible)" },
+  { id: "api_route", label: "API Route" },
 ];
 
 export async function promptForProviderConfig(
@@ -122,6 +122,53 @@ export async function promptForProviderConfig(
     if (!apiKey) {
       writeLine("API key is required.\n");
       continue;
+    }
+
+    if (provider !== "netra" && isDiscoveryModelProvider(provider)) {
+      let models: ProviderModelOption[] = [];
+
+      try {
+        models = (await options.discoverModels?.(provider, apiKey)) ?? [];
+      } catch {
+        writeLine(
+          "Model discovery failed. Check the API key. The model ID is not checked.\n"
+        );
+      }
+
+      if (models.length > 0) {
+        writeLine("\nAvailable models:");
+
+        for (const model of models) {
+          writeLine(`  ${model.id}`);
+        }
+      }
+
+      let modelId = "";
+
+      // Ask again here so the provider and API key are kept.
+      while (!modelId) {
+        const input = (await question("Model ID: ")).trim();
+
+        if (!input) {
+          writeLine("Enter a model ID.\n");
+        } else if (
+          models.length > 0 &&
+          !models.some((model) => model.id === input)
+        ) {
+          writeLine("Enter a model ID from the list.\n");
+        } else {
+          modelId = input;
+        }
+      }
+
+      return buildUserConfigFromInstance({
+        apiKey,
+        createdAt: new Date().toISOString(),
+        customModels: [{ default: true, id: modelId }],
+        id: createProviderInstanceId(),
+        label: defaultProviderLabel(provider, []),
+        type: provider,
+      });
     }
 
     if (provider === "netra") {
@@ -194,7 +241,6 @@ export async function promptForProviderConfig(
 
     const selectedModel = resolveModelChoice(modelInput, provider, {
       getDefaultModel,
-      getModelById,
       getModelsForProvider,
     });
 
@@ -222,19 +268,25 @@ export async function promptForProviderConfig(
       }
 
       customModels = [model];
+    } else if (selectedModel !== getDefaultModel(provider)) {
+      // The server reads the default from this list. It holds the whole catalog
+      // because a saved list replaces the catalog.
+      customModels = validateCustomModels(
+        models.some((model) => model.id === selectedModel)
+          ? models.map((model) => ({
+              ...model,
+              default: model.id === selectedModel,
+            }))
+          : [{ default: true, id: selectedModel }]
+      );
     }
-
-    // SAFETY: Catalog models come from the static provider list, which never includes "acp".
-    const catalogProvider = getModelById(selectedModel)?.provider as
-      | ProviderName
-      | undefined;
 
     const instance: ProviderInstance = {
       apiKey,
       createdAt: new Date().toISOString(),
       id: createProviderInstanceId(),
       label: defaultProviderLabel(provider, []),
-      type: catalogProvider ?? provider,
+      type: provider,
     };
 
     if (cloudflareBaseUrl) {
@@ -286,6 +338,7 @@ function resolveProviderChoice(input: string): UserProviderName | null {
     normalized === "groq" ||
     normalized === "cheaper_inference" ||
     normalized === "standardcompute" ||
+    normalized === "api_route" ||
     normalized === "together" ||
     normalized === "xiaomi" ||
     normalized === "meta" ||
@@ -317,17 +370,17 @@ function resolveModelChoice(
   provider: UserProviderName,
   options: Pick<
     ProviderSetupPromptOptions,
-    "getDefaultModel" | "getModelById" | "getModelsForProvider"
+    "getDefaultModel" | "getModelsForProvider"
   >
 ): string {
   if (!input) {
     return options.getDefaultModel(provider);
   }
 
-  const match = options.getModelById(input);
+  const models = options.getModelsForProvider(provider);
 
-  if (match && match.provider === provider) {
-    return match.id;
+  if (models.some((model) => model.id === input)) {
+    return input;
   }
 
   if (provider === "openrouter" && /^[\w.-]+\/[\w.:-]+$/.test(input)) {
@@ -335,7 +388,6 @@ function resolveModelChoice(
   }
 
   const numeric = Number(input);
-  const models = options.getModelsForProvider(provider);
 
   const choice =
     Number.isInteger(numeric) && numeric >= 1 && numeric <= models.length

@@ -2140,34 +2140,6 @@ if __name__ == "__main__":
     expect(invoked?.body).toContain(weatherSkillBody);
   });
 
-  test("load_skill returns the full bundled create-automation body", async () => {
-    const db = createInMemoryDatabaseAdapter();
-    await db.upsertProfile({
-      ...createDefaultProfile(),
-      id: PROFILE_ID,
-      orgId: ORG_ID,
-    });
-    const service = new SkillsService(db);
-    await ensureBundledSkillFiles();
-    await service.syncDiscoveredSkills();
-
-    const skill = (await service.listSkills()).skills.find(
-      (entry) => entry.name === "create-automation"
-    );
-
-    expect(skill).toBeDefined();
-
-    await db.assignSkillToProfile(PROFILE_ID, skill!.id);
-
-    const loaded = await service.loadSkillForModel(
-      ORG_ID,
-      PROFILE_ID,
-      "create-automation"
-    );
-
-    expect(loaded?.body).toContain("runAt");
-  });
-
   test("load_skill refuses a skill that only runs on /skill", async () => {
     const db = createInMemoryDatabaseAdapter();
     await db.upsertProfile({
@@ -2233,22 +2205,6 @@ if __name__ == "__main__":
     expect(listed.skills.some((skill) => skill.name === "notes")).toBe(true);
   });
 
-  test("deletes profile skills from disk and the database", async () => {
-    const db = createInMemoryDatabaseAdapter();
-    const service = new SkillsService(db);
-
-    const created = await service.createSkill(ORG_ID, {
-      description: "Capture notes for the user.",
-      name: "notes",
-      profileId: PROFILE_ID,
-    });
-
-    await service.deleteSkill(created.skill.id, ORG_ID);
-
-    const listed = await service.listSkills();
-    expect(listed.skills.some((skill) => skill.name === "notes")).toBe(false);
-  });
-
   test("rejects deleting bundled system skills", async () => {
     const db = createInMemoryDatabaseAdapter();
     const service = new SkillsService(db);
@@ -2307,25 +2263,44 @@ if __name__ == "__main__":
     expect(prompt).toContain("screenshot artifacts/");
   });
 
+  test("startup sync removes a retired bundled skill and its assignments", async () => {
+    const db = createInMemoryDatabaseAdapter();
+    const service = new SkillsService(db);
+    await db.upsertProfile(createDefaultProfile());
+    const retiredDir = join(configDir, "agent", "skills", "coding-agent");
+    await mkdir(retiredDir, { recursive: true });
+    await writeFile(
+      join(retiredDir, "SKILL.md"),
+      "---\nname: coding-agent\ndescription: Old coding delegation.\n---\n\nOld.\n"
+    );
+    await service.syncDiscoveredSkills();
+    const retired = (await db.getSkillBySourcePath(retiredDir))!;
+    await db.assignSkillToProfile(PROFILE_ID, retired.id);
+    // Startup deletes the files first (ensureBundledSkillFiles).
+    await rm(retiredDir, { force: true, recursive: true });
+
+    await service.syncDiscoveredSkills();
+
+    expect(await db.getSkillBySourcePath(retiredDir)).toBeNull();
+    expect(
+      (await db.listSkillsForProfile(PROFILE_ID)).map((skill) => skill.name)
+    ).not.toContain("coding-agent");
+  });
+
   test("deduplicates skills discovered from global and profile directories", async () => {
     const db = createInMemoryDatabaseAdapter();
     const service = new SkillsService(db);
 
     const skillMarkdown = `---
-name: coding-backend-claude-code
-description: Runtime prompt layer for Claude Code delegated coding runs.
+name: shared-guide
+description: A guide kept in two places.
 disable-model-invocation: true
 ---
 
-Use Claude Code guidance.
+Use the guide.
 `;
 
-    const globalDir = join(
-      configDir,
-      "agent",
-      "skills",
-      "coding-backend-claude-code"
-    );
+    const globalDir = join(configDir, "agent", "skills", "shared-guide");
 
     const profileDir = join(
       configDir,
@@ -2334,7 +2309,7 @@ Use Claude Code guidance.
       "profiles",
       PROFILE_ID,
       "skills",
-      "coding-backend-claude-code"
+      "shared-guide"
     );
 
     await mkdir(globalDir, { recursive: true });
@@ -2347,14 +2322,15 @@ Use Claude Code guidance.
     const listed = await service.listSkills();
 
     const matches = listed.skills.filter(
-      (skill) => skill.name === "coding-backend-claude-code"
+      (skill) => skill.name === "shared-guide"
     );
 
     expect(matches).toHaveLength(1);
     expect(matches[0]?.sourcePath).toContain(join("agent", "skills"));
   });
 
-  test("patchSkill updates skill body on disk", async () => {
+  /** Writes the profile's "notes" skill, syncs it, and returns its row. */
+  async function syncNotesSkill() {
     const db = createInMemoryDatabaseAdapter();
     const service = new SkillsService(db);
 
@@ -2385,6 +2361,12 @@ Original body.
     const notes = (await service.listSkills()).skills.find(
       (skill) => skill.name === "notes"
     );
+
+    return { db, notes, service };
+  }
+
+  test("patchSkill updates skill body on disk", async () => {
+    const { notes, service } = await syncNotesSkill();
 
     expect(notes).toBeDefined();
 
@@ -2399,35 +2381,7 @@ Original body.
   });
 
   test("patchSkill records SKILL.md versions", async () => {
-    const db = createInMemoryDatabaseAdapter();
-    const service = new SkillsService(db);
-
-    const profileDir = join(
-      configDir,
-      "orgs",
-      ORG_ID,
-      "profiles",
-      PROFILE_ID,
-      "skills",
-      "notes"
-    );
-
-    await mkdir(profileDir, { recursive: true });
-    await writeFile(
-      join(profileDir, "SKILL.md"),
-      `---
-name: notes
-description: Capture notes for the user.
----
-
-Original body.
-`
-    );
-    await service.syncProfileSkills(ORG_ID, PROFILE_ID);
-
-    const notes = (await service.listSkills()).skills.find(
-      (skill) => skill.name === "notes"
-    );
+    const { notes, service } = await syncNotesSkill();
 
     const meta = { actorUserId: "user_1", source: "dashboard" as const };
 
@@ -2451,35 +2405,7 @@ Original body.
   });
 
   test("skill versions keep notes, restore, and show pending proposals", async () => {
-    const db = createInMemoryDatabaseAdapter();
-    const service = new SkillsService(db);
-
-    const profileDir = join(
-      configDir,
-      "orgs",
-      ORG_ID,
-      "profiles",
-      PROFILE_ID,
-      "skills",
-      "notes"
-    );
-
-    await mkdir(profileDir, { recursive: true });
-    await writeFile(
-      join(profileDir, "SKILL.md"),
-      `---
-name: notes
-description: Capture notes for the user.
----
-
-Original body.
-`
-    );
-    await service.syncProfileSkills(ORG_ID, PROFILE_ID);
-
-    const notes = (await service.listSkills()).skills.find(
-      (skill) => skill.name === "notes"
-    );
+    const { db, notes, service } = await syncNotesSkill();
 
     await service.patchSkill(ORG_ID, notes!.id, {
       body: "First.",

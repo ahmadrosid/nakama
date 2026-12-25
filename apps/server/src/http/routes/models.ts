@@ -2,6 +2,9 @@ import { createRoute, z } from "@hono/zod-openapi";
 import {
   type AgentBrowserStatusResponse,
   type CheckProviderResponse,
+  CODING_AGENT_IDS,
+  type CodingAgentModelsResponse,
+  type CodingAgentProviderSummary,
   type ComposioSettingsResponse,
   type ConfigureProviderResponse,
   type CreateProviderResponse,
@@ -12,8 +15,10 @@ import {
   formatServerError,
   type GenerateImageResponse,
   type ImageGenerationSettingsResponse,
+  type ListCodingAgentProvidersResponse,
   type ListProvidersResponse,
   type ListTimezonesResponse,
+  type ListWhatsAppConversationsResponse,
   type ModelsResponse,
   NakamaApiError,
   type ProviderInstanceSummary,
@@ -51,6 +56,7 @@ import {
   saveSlackConfig,
   validateSlackTokens,
 } from "@nakama/core/slack-config";
+import { TELEGRAM_AGENT_GROUP_GONE } from "@nakama/core/telegram-config";
 import { THINKING_EFFORTS } from "@nakama/core/thinking-effort";
 import type { Context, MiddlewareHandler } from "hono";
 import {
@@ -64,6 +70,7 @@ import {
   startXaiOAuthDeviceSession,
 } from "../../providers/xai-oauth/oauth";
 import { installAgentBrowser } from "../../services/agent-browser-service";
+import { getGroupSession } from "../../services/agent-group-store";
 import {
   getExternalModelCatalog,
   isExternalModelCatalogId,
@@ -72,6 +79,7 @@ import { getTimezoneCatalog } from "../../services/timezone-catalog-service";
 import { resolveChannelOwner } from "../channel-owner";
 import { streamAgentBrowserInstall } from "../coding-harness-install-stream";
 import type { ServerOptions } from "../context";
+import { errorResponses, errorSchema } from "../openapi";
 import {
   requireActiveOrgIdFromContext,
   requireOrgAdminFromContext,
@@ -87,6 +95,7 @@ import {
   readOptionalJson,
 } from "../shared";
 import type { AppEnv, HonoApp } from "../types";
+import { GROUP_MESSAGE_CHARS } from "./agent-groups";
 
 function providerIdentity(provider: ProviderInstanceSummary) {
   return {
@@ -98,15 +107,14 @@ function providerIdentity(provider: ProviderInstanceSummary) {
   };
 }
 
+/** Longest time one Telegram message may keep a group run going. */
+const TELEGRAM_GROUP_RUN_MS = 15 * 60_000;
+
 export function registerModelRoutes(
   app: HonoApp,
   options: ServerOptions
 ): void {
   const { agent, workerManager } = options;
-
-  const errorSchema = z
-    .object({ error: z.string() })
-    .openapi("ApiErrorResponse");
 
   const xaiOAuthSchema = z.object({
     accessToken: z.string(),
@@ -457,6 +465,21 @@ export function registerModelRoutes(
     .passthrough()
     .openapi("CreateProviderRequest");
 
+  const createCodingAgentProviderRequestSchema = z
+    .object({
+      agent: z.enum(CODING_AGENT_IDS),
+      enabledModelIds: z.array(z.string().min(1)).max(500).optional(),
+      modelEfforts: z.record(z.string(), z.string().min(1)).optional(),
+    })
+    .openapi("CreateCodingAgentProviderRequest");
+
+  const updateCodingAgentProviderRequestSchema = z
+    .object({
+      enabledModelIds: z.array(z.string().min(1)).max(500),
+      modelEfforts: z.record(z.string(), z.string().min(1)).optional(),
+    })
+    .openapi("UpdateCodingAgentProviderRequest");
+
   const checkProviderKeyRequestSchema = z
     .object({
       apiKey: z.string().max(4096),
@@ -540,10 +563,7 @@ export function registerModelRoutes(
           },
           description: "Upstream model catalog payload",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400),
         410: {
           content: { "application/json": { schema: errorSchema } },
           description: "Removed catalog",
@@ -631,10 +651,7 @@ export function registerModelRoutes(
           },
           description: "Provider created",
         },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(500),
       },
       summary: "Add a provider instance",
       tags: ["Models"],
@@ -661,10 +678,7 @@ export function registerModelRoutes(
           },
           description: "Provider updated",
         },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(500),
       },
       summary: "Update a provider instance",
       tags: ["Models"],
@@ -758,10 +772,7 @@ export function registerModelRoutes(
           },
           description: "Provider removed",
         },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(500),
       },
       summary: "Remove a provider instance",
       tags: ["Models"],
@@ -837,10 +848,7 @@ export function registerModelRoutes(
           },
           description: "Provider configured",
         },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(500),
       },
       summary: "Configure the LLM provider and API key",
       tags: ["Models"],
@@ -856,10 +864,7 @@ export function registerModelRoutes(
           content: { "application/json": { schema: timezonesResponseSchema } },
           description: "Timezone catalog",
         },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(500),
       },
       summary: "List available timezones",
       tags: ["Models"],
@@ -875,10 +880,7 @@ export function registerModelRoutes(
           content: { "application/json": { schema: timezoneSettingsSchema } },
           description: "Timezone settings",
         },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(500),
       },
       summary: "Get the user timezone",
       tags: ["Models"],
@@ -902,10 +904,7 @@ export function registerModelRoutes(
           content: { "application/json": { schema: timezoneSettingsSchema } },
           description: "Timezone settings",
         },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(500),
       },
       summary: "Update the user timezone",
       tags: ["Models"],
@@ -982,10 +981,7 @@ export function registerModelRoutes(
           content: { "application/json": { schema: visionSettingsSchema } },
           description: "Vision settings",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400),
       },
       summary: "Update vision settings",
       tags: ["Models"],
@@ -1033,10 +1029,7 @@ export function registerModelRoutes(
           },
           description: "Transcription settings",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400),
       },
       summary: "Update transcription settings",
       tags: ["Models"],
@@ -1062,10 +1055,7 @@ export function registerModelRoutes(
           },
           description: "Transcription result",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400),
         502: {
           content: { "application/json": { schema: errorSchema } },
           description: "Upstream error",
@@ -1117,10 +1107,7 @@ export function registerModelRoutes(
           },
           description: "Video generation settings",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400),
       },
       summary: "Update video generation settings",
       tags: ["Models"],
@@ -1168,10 +1155,7 @@ export function registerModelRoutes(
           },
           description: "Image generation settings",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400),
       },
       summary: "Update image generation settings",
       tags: ["Models"],
@@ -1197,10 +1181,7 @@ export function registerModelRoutes(
           },
           description: "Generated image",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400),
         502: {
           content: { "application/json": { schema: errorSchema } },
           description: "Upstream error",
@@ -1245,10 +1226,7 @@ export function registerModelRoutes(
           content: { "application/json": { schema: telegramSettingsSchema } },
           description: "Telegram settings",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400),
       },
       summary: "Update Telegram settings",
       tags: ["Models"],
@@ -1265,10 +1243,7 @@ export function registerModelRoutes(
           content: { "application/json": { schema: telegramSettingsSchema } },
           description: "Telegram settings",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400),
       },
       summary: "Regenerate Telegram handshake",
       tags: ["Models"],
@@ -1364,10 +1339,7 @@ export function registerModelRoutes(
           },
           description: "Telegram pairing status",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400),
       },
       summary: "Apply Telegram QR pairing",
       tags: ["Models"],
@@ -1408,10 +1380,7 @@ export function registerModelRoutes(
           content: { "application/json": { schema: discordSettingsSchema } },
           description: "Discord settings",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400),
       },
       summary: "Update Discord settings",
       tags: ["Models"],
@@ -1428,10 +1397,7 @@ export function registerModelRoutes(
           content: { "application/json": { schema: discordSettingsSchema } },
           description: "Discord settings",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400),
       },
       summary: "Regenerate Discord handshake",
       tags: ["Models"],
@@ -1585,10 +1551,7 @@ export function registerModelRoutes(
           content: { "application/json": { schema: composioSettingsSchema } },
           description: "Composio settings",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400),
       },
       summary: "Update Composio settings",
       tags: ["Models"],
@@ -1661,10 +1624,7 @@ export function registerModelRoutes(
           content: { "application/json": { schema: emailSettingsSchema } },
           description: "Email settings",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400),
         403: {
           content: { "application/json": { schema: errorSchema } },
           description: "Forbidden",
@@ -1694,10 +1654,7 @@ export function registerModelRoutes(
           },
           description: "Test email sent",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400),
         403: {
           content: { "application/json": { schema: errorSchema } },
           description: "Forbidden",
@@ -1744,10 +1701,7 @@ export function registerModelRoutes(
           content: { "application/json": { schema: webSearchSettingsSchema } },
           description: "Web search settings",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400),
         403: {
           content: { "application/json": { schema: errorSchema } },
           description: "Forbidden",
@@ -1794,10 +1748,7 @@ export function registerModelRoutes(
           content: { "application/json": { schema: agentBrowserStatusSchema } },
           description: "Agent-browser status",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400),
         403: {
           content: { "application/json": { schema: errorSchema } },
           description: "Forbidden",
@@ -1819,10 +1770,7 @@ export function registerModelRoutes(
           },
           description: "Agent-browser install stream",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400),
         403: {
           content: { "application/json": { schema: errorSchema } },
           description: "Forbidden",
@@ -1867,10 +1815,7 @@ export function registerModelRoutes(
           content: { "application/json": { schema: whatsappSettingsSchema } },
           description: "WhatsApp settings",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400),
       },
       summary: "Update WhatsApp settings",
       tags: ["Models"],
@@ -1887,10 +1832,7 @@ export function registerModelRoutes(
           content: { "application/json": { schema: whatsappSettingsSchema } },
           description: "WhatsApp settings",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400),
       },
       summary: "Regenerate WhatsApp pairing code",
       tags: ["Models"],
@@ -1907,10 +1849,7 @@ export function registerModelRoutes(
           content: { "application/json": { schema: whatsappSettingsSchema } },
           description: "WhatsApp settings",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400),
       },
       summary: "Reconnect WhatsApp session",
       tags: ["Models"],
@@ -2088,6 +2027,131 @@ export function registerModelRoutes(
     );
   });
 
+  // Coding agents run on the server's computer, so only a platform admin
+  // sees or changes them.
+  app.get("/v1/coding-agent-providers", async (c) => {
+    requirePlatformAdminFromContext(c);
+
+    return json<ListCodingAgentProvidersResponse>(
+      await agent.listCodingAgentProviders()
+    );
+  });
+
+  app.post("/v1/coding-agent-providers", async (c) => {
+    requirePlatformAdminFromContext(c);
+
+    const body = await readJson(
+      c.req.raw,
+      createCodingAgentProviderRequestSchema
+    );
+
+    try {
+      return json<CodingAgentProviderSummary>(
+        await agent.createCodingAgentProvider(body.agent, {
+          enabledModelIds: body.enabledModelIds,
+          modelEfforts: body.modelEfforts,
+        })
+      );
+    } catch (error) {
+      if (error instanceof NakamaApiError) {
+        return errorResponse(error.message, error.status);
+      }
+
+      throw error;
+    }
+  });
+
+  // Starts the agent to list its models for the Add provider form. Saves nothing.
+  app.post("/v1/coding-agent-providers/:agent/models", async (c) => {
+    requirePlatformAdminFromContext(c);
+    const parsed = z.enum(CODING_AGENT_IDS).safeParse(c.req.param("agent"));
+
+    if (!parsed.success) {
+      return errorResponse("Unknown coding agent.", 404);
+    }
+
+    try {
+      const { enabledModelIds, modelEfforts, models } =
+        await agent.readCodingAgentModels(parsed.data);
+
+      return json<CodingAgentModelsResponse>({
+        enabledModelIds,
+        modelEfforts,
+        models,
+      });
+    } catch (error) {
+      if (error instanceof NakamaApiError) {
+        return errorResponse(error.message, error.status);
+      }
+
+      throw error;
+    }
+  });
+
+  // Starts the agent to read its models again, and saves them.
+  app.post("/v1/coding-agent-providers/:agent/refresh", async (c) => {
+    requirePlatformAdminFromContext(c);
+    const parsed = z.enum(CODING_AGENT_IDS).safeParse(c.req.param("agent"));
+
+    if (!parsed.success) {
+      return errorResponse("Unknown coding agent.", 404);
+    }
+
+    try {
+      return json<CodingAgentProviderSummary>(
+        await agent.refreshCodingAgentProvider(parsed.data)
+      );
+    } catch (error) {
+      if (error instanceof NakamaApiError) {
+        return errorResponse(error.message, error.status);
+      }
+
+      throw error;
+    }
+  });
+
+  app.patch("/v1/coding-agent-providers/:agent", async (c) => {
+    requirePlatformAdminFromContext(c);
+    const parsed = z.enum(CODING_AGENT_IDS).safeParse(c.req.param("agent"));
+
+    if (!parsed.success) {
+      return errorResponse("Unknown coding agent.", 404);
+    }
+
+    const body = await readJson(
+      c.req.raw,
+      updateCodingAgentProviderRequestSchema
+    );
+
+    try {
+      return json<CodingAgentProviderSummary>(
+        await agent.updateCodingAgentProvider(parsed.data, {
+          enabledModelIds: body.enabledModelIds,
+          modelEfforts: body.modelEfforts,
+        })
+      );
+    } catch (error) {
+      if (error instanceof NakamaApiError) {
+        return errorResponse(error.message, error.status);
+      }
+
+      throw error;
+    }
+  });
+
+  app.delete("/v1/coding-agent-providers/:agent", async (c) => {
+    requirePlatformAdminFromContext(c);
+    const parsed = z.enum(CODING_AGENT_IDS).safeParse(c.req.param("agent"));
+
+    if (!parsed.success) {
+      return errorResponse("Unknown coding agent.", 404);
+    }
+
+    await agent.deleteCodingAgentProvider(parsed.data);
+
+    return new Response(null, { status: 204 });
+  });
+
   app.put("/v1/providers/:providerId/secret", async (c) => {
     requirePlatformAdminFromContext(c);
     const body = await readJson<{ apiKey: string }>(c.req.raw);
@@ -2255,14 +2319,6 @@ export function registerModelRoutes(
     return json<ListTimezonesResponse>(await getTimezoneCatalog());
   });
 
-  app.get("/v1/settings/timezone", async (c) => {
-    getRequestAuth(c);
-
-    return json<TimezoneSettingsResponse>({
-      timezone: await agent.getUserTimezone(),
-    });
-  });
-
   app.put("/v1/settings/timezone", async (c) => {
     requirePlatformAdminFromContext(c);
     const body = await readJson(c.req.raw, updateTimezoneRequestSchema);
@@ -2343,17 +2399,7 @@ export function registerModelRoutes(
     try {
       return json<TranscribeAudioResponse>(await agent.transcribeAudio(body));
     } catch (error) {
-      if (error instanceof NakamaApiError) {
-        if (error.status >= 500) {
-          void reportError(error, { kind: "http", source: "server" });
-        }
-
-        return errorResponse(error.message, error.status);
-      }
-
-      const message = error instanceof Error ? error.message : String(error);
-
-      return errorResponse(message, 400);
+      return mediaErrorResponse(error instanceof Error ? error : String(error));
     }
   });
 
@@ -2420,17 +2466,7 @@ export function registerModelRoutes(
         await agent.generateImage(body, auth.activeOrgId ?? null, auth.user.id)
       );
     } catch (error) {
-      if (error instanceof NakamaApiError) {
-        if (error.status >= 500) {
-          void reportError(error, { kind: "http", source: "server" });
-        }
-
-        return errorResponse(error.message, error.status);
-      }
-
-      const message = error instanceof Error ? error.message : String(error);
-
-      return errorResponse(message, 400);
+      return mediaErrorResponse(error instanceof Error ? error : String(error));
     }
   });
 
@@ -2724,6 +2760,10 @@ export function registerModelRoutes(
         await agent.setTelegramSettings(orgId, body)
       );
     } catch (error) {
+      if (error instanceof ChannelConfigBusyError) {
+        return errorResponse("Telegram settings are busy. Try again.", 503);
+      }
+
       if (error instanceof NakamaApiError) {
         return errorResponse(error.message, error.status);
       }
@@ -2742,11 +2782,141 @@ export function registerModelRoutes(
         await agent.regenerateTelegramHandshake(orgId)
       );
     } catch (error) {
+      if (error instanceof ChannelConfigBusyError) {
+        return errorResponse("Telegram settings are busy. Try again.", 503);
+      }
+
       const message = error instanceof Error ? error.message : String(error);
 
       return errorResponse(message, 400);
     }
   });
+  app.get("/v1/settings/telegram/agent-group", async (c) =>
+    json({
+      groupId:
+        (await agent.telegramAgentGroupTarget(await channelOwner(c)))
+          ?.groupId ?? null,
+    })
+  );
+
+  app.put("/v1/settings/telegram/agent-group", async (c) => {
+    const owner = await channelOwner(c);
+
+    const { groupId } = await readJson(
+      c.req.raw,
+      z.object({ groupId: z.string().min(1).nullable() })
+    );
+
+    return json(
+      await agent.setTelegramAgentGroup(
+        owner,
+        getRequestAuth(c).user.id,
+        groupId
+      )
+    );
+  });
+
+  // A Telegram bot that answers for an Agent Group (#2509) posts to the two
+  // routes below. The group and the user it runs as come from the saved
+  // target, never from the request, so the worker cannot pick another group.
+  const telegramGroupBotSchema = z.object({
+    orgId: z.string().min(1),
+    profileId: z.string().min(1),
+  });
+
+  /** The body and the bot's target, or the response that refuses the worker. */
+  const readTelegramGroupPost = async <
+    T extends z.infer<typeof telegramGroupBotSchema>,
+  >(
+    c: Context<AppEnv>,
+    schema: z.ZodType<T>
+  ) => {
+    const auth = c.get("auth");
+
+    if (!auth || auth.mode !== "local-token") {
+      return errorResponse("Authentication required", 401);
+    }
+
+    const body = await readJson(c.req.raw, schema);
+    const target = await agent.telegramAgentGroupTarget(body);
+
+    return target
+      ? { body, target }
+      : errorResponse("This bot does not answer for an Agent Group.", 409, {
+          code: TELEGRAM_AGENT_GROUP_GONE,
+        });
+  };
+
+  // The worker keeps the session id before the run, so a restart or a failed
+  // turn continues the same group chat.
+  app.post("/v1/internal/telegram/agent-group-sessions", async (c) => {
+    const post = await readTelegramGroupPost(
+      c,
+      telegramGroupBotSchema.extend({
+        sessionId: z.string().min(1).nullable(),
+        title: z.string().max(GROUP_MESSAGE_CHARS),
+      })
+    );
+
+    if (post instanceof Response) {
+      return post;
+    }
+
+    const { orgId, sessionId, title } = post.body;
+    const { groupId, ownerUserId } = post.target;
+
+    const known = sessionId
+      ? getGroupSession(orgId, ownerUserId, groupId, sessionId)
+      : null;
+
+    const session =
+      known ?? agent.groups.open(orgId, ownerUserId, groupId, title);
+
+    return json({ sessionId: session.id });
+  });
+
+  app.post("/v1/internal/telegram/agent-group-messages", async (c) => {
+    const post = await readTelegramGroupPost(
+      c,
+      telegramGroupBotSchema.extend({
+        content: z.string().trim().min(1).max(GROUP_MESSAGE_CHARS),
+        sessionId: z.string().min(1),
+      })
+    );
+
+    if (post instanceof Response) {
+      return post;
+    }
+
+    const { content, orgId, sessionId } = post.body;
+    const { groupId, ownerUserId } = post.target;
+
+    // A disconnect (the worker's /stop, its deadline or a restart) and the
+    // deadline here both stop the run.
+    const { failed, replies } = await agent.groups.converse(
+      orgId,
+      ownerUserId,
+      groupId,
+      sessionId,
+      content,
+      AbortSignal.any([
+        c.req.raw.signal,
+        AbortSignal.timeout(TELEGRAM_GROUP_RUN_MS),
+      ])
+    );
+
+    // The handle, since that is also how the chat addresses a member.
+    const { handles } = agent.groups.get(orgId, ownerUserId, groupId);
+
+    return json({
+      failed,
+      replies: replies.map((reply) => ({
+        author: `@${handles[reply.profileId] ?? "agent"}`,
+        content: reply.content,
+      })),
+    });
+  });
+
   app.get("/v1/settings/telegram/requests", async (c) =>
     json<TelegramAccessRequestsResponse>(
       await agent.getTelegramAccessRequests(await channelOwner(c))
@@ -2765,6 +2935,10 @@ export function registerModelRoutes(
         await agent.approveTelegramAccessRequest(await channelOwner(c), userId)
       );
     } catch (error) {
+      if (error instanceof ChannelConfigBusyError) {
+        return errorResponse("Telegram settings are busy. Try again.", 503);
+      }
+
       const message = error instanceof Error ? error.message : String(error);
 
       return errorResponse(message, 400);
@@ -2849,6 +3023,10 @@ export function registerModelRoutes(
         )
       );
     } catch (error) {
+      if (error instanceof ChannelConfigBusyError) {
+        return errorResponse("Telegram settings are busy. Try again.", 503);
+      }
+
       const message = error instanceof Error ? error.message : String(error);
 
       return errorResponse(message, 400);
@@ -2871,6 +3049,10 @@ export function registerModelRoutes(
         await agent.setDiscordSettings(body, await channelOwner(c))
       );
     } catch (error) {
+      if (error instanceof ChannelConfigBusyError) {
+        return errorResponse("Discord settings are busy. Try again.", 503);
+      }
+
       if (error instanceof NakamaApiError) {
         return errorResponse(error.message, error.status);
       }
@@ -2887,6 +3069,10 @@ export function registerModelRoutes(
         await agent.regenerateDiscordHandshake(await channelOwner(c))
       );
     } catch (error) {
+      if (error instanceof ChannelConfigBusyError) {
+        return errorResponse("Discord settings are busy. Try again.", 503);
+      }
+
       const message = error instanceof Error ? error.message : String(error);
 
       return errorResponse(message, 400);
@@ -2940,6 +3126,10 @@ export function registerModelRoutes(
         await saveSlackConfig(owner, { ...body, appToken, botToken })
       );
     } catch (error) {
+      if (error instanceof ChannelConfigBusyError) {
+        return errorResponse("Slack settings are busy. Try again.", 503);
+      }
+
       const message = error instanceof Error ? error.message : String(error);
 
       return errorResponse(message, 400);
@@ -2952,6 +3142,10 @@ export function registerModelRoutes(
     try {
       return json<SlackSettingsResponse>(await regenerateSlackHandshake(owner));
     } catch (error) {
+      if (error instanceof ChannelConfigBusyError) {
+        return errorResponse("Slack settings are busy. Try again.", 503);
+      }
+
       const message = error instanceof Error ? error.message : String(error);
 
       return errorResponse(message, 400);
@@ -3079,6 +3273,14 @@ export function registerModelRoutes(
     );
   });
 
+  app.get("/v1/settings/whatsapp/conversations", async (c) => {
+    const auth = getRequestAuth(c);
+
+    return json<ListWhatsAppConversationsResponse>(
+      await agent.listWhatsAppConversations(await channelOwner(c), auth)
+    );
+  });
+
   app.put("/v1/settings/whatsapp", async (c) => {
     const body = await readJson(c.req.raw, updateWhatsappRequestSchema);
 
@@ -3139,4 +3341,17 @@ export function registerModelRoutes(
       return errorResponse(message, 400);
     }
   });
+}
+
+/** API errors keep their status (5xx reported); any other failure is a 400. */
+function mediaErrorResponse(error: Error | string): Response {
+  if (error instanceof NakamaApiError) {
+    if (error.status >= 500) {
+      void reportError(error, { kind: "http", source: "server" });
+    }
+
+    return errorResponse(error.message, error.status);
+  }
+
+  return errorResponse(error instanceof Error ? error.message : error, 400);
 }

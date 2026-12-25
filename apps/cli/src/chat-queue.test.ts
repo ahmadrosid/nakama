@@ -555,3 +555,81 @@ test("switches models without updating the profile", async () => {
     }
   }
 });
+
+test("a failed /clear shows the error and keeps the chat", async () => {
+  // SAFETY: These fields cover every profile value read by this test.
+  const selected = {
+    id: "test",
+    model: null,
+    name: "Test",
+  } as ProfileSummary;
+
+  const client = new NakamaClient();
+  const session = client.createChatSession("test", "cli");
+  const ready = Promise.withResolvers<(chunk: string) => void>();
+  const exit = new AbortController();
+  const output: string[] = [];
+  let unhandled = 0;
+
+  const onUnhandled = () => {
+    unhandled += 1;
+  };
+
+  const clearScreen = spyOn(TerminalRenderer.prototype, "clear");
+
+  const spies = [
+    clearScreen,
+    spyOn(session, "clear").mockRejectedValue(new Error("Server is down")),
+    spyOn(client, "createSession").mockResolvedValue(session),
+    spyOn(client, "listProfiles").mockResolvedValue({ profiles: [selected] }),
+    spyOn(profile, "resolveStartupProfile").mockResolvedValue({
+      profile: selected,
+      profileId: selected.id,
+    }),
+    spyOn(TerminalRenderer.prototype, "apply").mockReturnValue(true),
+    spyOn(TerminalRenderer.prototype, "anchorFromCursor").mockResolvedValue(),
+    spyOn(TerminalRenderer.prototype, "appendOutputLine").mockImplementation(
+      (line) => {
+        output.push(
+          line instanceof Object ? styledLineText(line) : String(line)
+        );
+      }
+    ),
+    spyOn(TerminalInput.prototype, "start").mockImplementation(() => {}),
+    spyOn(TerminalInput.prototype, "stop").mockImplementation(() => {}),
+    spyOn(TerminalInput.prototype, "onInput").mockImplementation((listener) => {
+      ready.resolve(listener);
+
+      return () => {};
+    }),
+    spyOn(process.stdout, "write").mockReturnValue(true),
+  ];
+
+  process.on("unhandledRejection", onUnhandled);
+
+  const chat = runChat({
+    channel: "cli",
+    client,
+    offline: true,
+    signal: exit.signal,
+  });
+
+  try {
+    const emit = await ready.promise;
+    emit("/clear");
+    emit("\r");
+    await Bun.sleep(5);
+
+    expect(unhandled).toBe(0);
+    expect(output.some((line) => line !== "")).toBe(true);
+    expect(clearScreen).not.toHaveBeenCalled();
+  } finally {
+    exit.abort();
+    await chat;
+    process.off("unhandledRejection", onUnhandled);
+
+    for (const spy of spies) {
+      spy.mockRestore();
+    }
+  }
+});

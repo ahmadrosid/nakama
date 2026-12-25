@@ -21,6 +21,8 @@ export interface ChatSessionRecord {
   artifactShareUrls?: Record<string, string>;
   deliverableArtifacts?: DeliverableChannelArtifact[];
   openQuestions?: ChannelOpenQuestions;
+  /** WhatsApp only: digits of the sender's number, when WhatsApp gave it. */
+  phone?: string;
   profileId: string;
   sessionId: string;
   /** Sessions this chat has been bound to. The API lists every session on the channel, so pickers filter to these. */
@@ -73,6 +75,7 @@ const ChatSessionRecordSchema = z.object({
     .optional(),
   // A bad saved question drops only that question, not the chat's session.
   openQuestions: OpenQuestionsSchema.optional().catch(undefined),
+  phone: z.string().optional(),
   profileId: z.string(),
   sessionId: z.string(),
   sessionIds: z.array(z.string()).optional(),
@@ -109,6 +112,10 @@ export class ChannelSessionStore {
 
   get(chatId: string): ChatSessionRecord | undefined {
     return this.map[chatId];
+  }
+
+  entries(): [string, ChatSessionRecord][] {
+    return Object.entries(this.map);
   }
 
   set(chatId: string, record: ChatSessionRecord): void {
@@ -156,6 +163,40 @@ export class ChannelSessionStore {
 
   setHotSession<T extends object>(chatId: string, session: T): void {
     this.hotSessions.set(chatId, session);
+  }
+
+  /**
+   * The chat's saved session: the one in memory, or `open(sessionId)` when the
+   * server still has it. Undefined when there is no record or the server lost
+   * the session, so the caller starts a new one.
+   */
+  async reopen<T extends { getMessages(): Promise<object> }>(
+    chatId: string,
+    open: (sessionId: string) => T
+  ): Promise<T | undefined> {
+    const existing = this.get(chatId);
+
+    if (!existing) {
+      return undefined;
+    }
+
+    const hot = this.getHotSession<T>(chatId);
+
+    if (hot) {
+      return hot;
+    }
+
+    const session = open(existing.sessionId);
+
+    try {
+      await session.getMessages();
+      this.setHotSession(chatId, session);
+
+      return session;
+    } catch {
+      // Session missing on server; the caller creates a new one.
+      return undefined;
+    }
   }
 
   getArtifactShareUrls(chatId: string) {

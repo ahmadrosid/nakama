@@ -1,4 +1,14 @@
-import { cp, mkdir, readdir, realpath, rename, rm } from "node:fs/promises";
+import {
+  cp,
+  mkdir,
+  readdir,
+  realpath,
+  rename,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,13 +26,41 @@ if (
   throw new Error("Build the desktop runtime on macOS ARM64 or Windows x64.");
 }
 
+// The temporary browser package opts into Code mode by staging a pinned driver.
+const privateBrowser = process.env.NAKAMA_DESKTOP_PRIVATE_BROWSER;
+
+const simulatorCompanion = process.env.NAKAMA_DESKTOP_SIMULATOR_COMPANION;
+
+if (simulatorCompanion && process.platform !== "darwin") {
+  throw new Error("The simulator runtime requires macOS.");
+}
+
+const codeMode =
+  process.argv.includes("--code-mode") ||
+  Boolean(privateBrowser || simulatorCompanion);
+
 const web = Bun.spawn(
   [process.execPath, "run", "--filter", "@nakama/web", "build"],
-  { cwd: root, stderr: "inherit", stdout: "inherit" }
+  {
+    cwd: root,
+    env: codeMode ? { ...process.env, VITE_CODE_MODE: "1" } : process.env,
+    stderr: "inherit",
+    stdout: "inherit",
+  }
 );
 
 if ((await web.exited) !== 0) {
   throw new Error("Web build failed");
+}
+
+// One file starts faster than thousands of modules; Docker runs the same build.
+const serverBundle = Bun.spawn(
+  [process.execPath, "run", "--filter", "@nakama/server", "build"],
+  { cwd: root, stderr: "inherit", stdout: "inherit" }
+);
+
+if ((await serverBundle.exited) !== 0) {
+  throw new Error("Server build failed");
 }
 
 await rm(output, { force: true, recursive: true });
@@ -82,9 +120,92 @@ for (const name of await readdir(join(root, "apps"))) {
   }
 }
 
-await cp(join(root, "apps/web/dist"), join(output, "apps/web/dist"), {
-  recursive: true,
-});
+// The app reads this to skip the setup wizard; release builds do not have it.
+if (codeMode) {
+  await writeFile(join(output, "code-mode"), "");
+}
+
+if (privateBrowser) {
+  await cp(
+    resolve(privateBrowser),
+    join(
+      output,
+      "bin",
+      process.platform === "win32" ? "agent-browser.exe" : "agent-browser"
+    )
+  );
+}
+
+if (simulatorCompanion) {
+  const native = join(root, "apps/desktop/native/simulator");
+
+  const build = Bun.spawn(
+    [
+      "go",
+      "build",
+      "-mod=readonly",
+      "-trimpath",
+      "-ldflags",
+      "-s -w",
+      "-o",
+      join(output, "bin/nakama-simulator"),
+      ".",
+    ],
+    {
+      cwd: native,
+      env: { ...process.env, CGO_ENABLED: "0" },
+      stdout: "inherit",
+      stderr: "inherit",
+    }
+  );
+
+  if ((await build.exited) !== 0) {
+    throw new Error("Simulator helper build failed.");
+  }
+
+  const companion = resolve(simulatorCompanion);
+  const companionDir = dirname(companion);
+  await cp(companion, join(output, "bin/idb_companion"));
+
+  // idb v1.8.0 keeps its Swift libraries in Resources/ and its SwiftPM
+  // resources in *.bundle folders beside idb_companion. The idb-repl and
+  // sim-video tools beside it are not used.
+  for (const entry of await readdir(companionDir, { withFileTypes: true })) {
+    if (
+      entry.isDirectory() &&
+      (entry.name === "Resources" || entry.name.endsWith(".bundle"))
+    ) {
+      await cp(
+        join(companionDir, entry.name),
+        join(output, "bin", entry.name),
+        {
+          recursive: true,
+          verbatimSymlinks: true,
+        }
+      );
+    }
+  }
+
+  // Older releases keep the frameworks in @executable_path/../Frameworks.
+  const frameworks = join(companionDir, "../Frameworks");
+
+  if (await stat(frameworks).catch(() => null)) {
+    await cp(frameworks, join(output, "Frameworks"), {
+      recursive: true,
+      verbatimSymlinks: true,
+    });
+  }
+
+  await cp(join(native, "idb-LICENSE"), join(output, "bin/idb-LICENSE"));
+}
+
+for (const name of ["server", "web"]) {
+  await cp(
+    join(root, "apps", name, "dist"),
+    join(output, "apps", name, "dist"),
+    { recursive: true }
+  );
+}
 
 const install = Bun.spawn(
   [
@@ -110,6 +231,17 @@ const install = Bun.spawn(
 
 if ((await install.exited) !== 0) {
   throw new Error("Runtime dependency installation failed");
+}
+
+if (process.platform !== "win32") {
+  // The server bundle keeps this native package external, but only core has it.
+  // Windows hoists it, so the bundle finds it there.
+  const scope = join(output, "apps/server/node_modules/@firecrawl");
+  await mkdir(scope, { recursive: true });
+  await symlink(
+    "../../../../packages/core/node_modules/@firecrawl/anydoc",
+    join(scope, "anydoc")
+  );
 }
 
 // The Codex and Claude Code binaries are more than half of the installer.

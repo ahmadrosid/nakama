@@ -1,5 +1,9 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { NakamaApiError, type StreamEvent } from "@nakama/core";
+import {
+  CHATGPT_SIGN_IN_EXPIRED_CODE,
+  NakamaApiError,
+  type StreamEvent,
+} from "@nakama/core";
 import type { StoredSessionRecord } from "@nakama/db";
 import { createOpenAICompatibleProvider } from "../providers/openai-compatible";
 import { asTestFetch, streamFromChunks } from "../providers/test-helpers";
@@ -9,6 +13,7 @@ import {
   type TurnEnd,
   TurnRunner,
   type TurnRunnerDeps,
+  terminalEvent,
 } from "./turn-runner";
 
 const ORG_ID = "org_test";
@@ -234,6 +239,30 @@ describe("TurnRunner", () => {
     expect(reported).toHaveLength(0);
   });
 
+  test("an expired provider sign-in is reported and keeps its status", async () => {
+    const { fake } = chat(async () => {
+      throw new NakamaApiError("Sign-in expired", 400, undefined, undefined, {
+        code: CHATGPT_SIGN_IN_EXPIRED_CODE,
+      });
+    });
+
+    const { reported, run } = setup(fake);
+
+    const end = await run();
+
+    expect(end).toMatchObject({
+      code: CHATGPT_SIGN_IN_EXPIRED_CODE,
+      reason: "failed",
+      status: 400,
+    });
+    expect(terminalEvent(end)).toMatchObject({
+      code: CHATGPT_SIGN_IN_EXPIRED_CODE,
+      status: 400,
+      type: "error",
+    });
+    expect(reported).toHaveLength(1);
+  });
+
   test("a prepare failure rejects the start and frees the lock", async () => {
     const { fake, seen } = chat(async () => "never");
 
@@ -274,6 +303,40 @@ describe("TurnRunner", () => {
 
     expect(await done).toMatchObject({ reason: "cancelled" });
     expect(registry.isActive(SESSION_ID)).toBe(false);
+  });
+
+  test("onTurnEnd runs once, under the lock, for a done, failed and stopped turn", async () => {
+    const replies: Array<() => Promise<string>> = [
+      async () => "ok",
+      async () => {
+        throw new Error("provider failed");
+      },
+    ];
+
+    for (const reply of replies) {
+      const ended: boolean[] = [];
+
+      const { registry, run } = setup(chat(reply).fake, {
+        onTurnEnd: () => ended.push(registry.isActive(SESSION_ID)),
+      });
+
+      await run();
+      expect(ended).toEqual([true]);
+      expect(registry.isActive(SESSION_ID)).toBe(false);
+    }
+
+    const ended: string[] = [];
+    const caller = new AbortController();
+
+    const stopped = setup(chat(untilAborted).fake, {
+      onTurnEnd: (sessionId) => ended.push(sessionId),
+    });
+
+    const done = stopped.run({ signal: caller.signal });
+    await Bun.sleep(5);
+    caller.abort();
+    await done;
+    expect(ended).toEqual([SESSION_ID]);
   });
 
   test("a stop sent while the chat is prepared cancels the turn", async () => {

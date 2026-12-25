@@ -56,6 +56,7 @@ import {
   createSqliteDatabase,
   type DatabaseAdapter,
   resolveDatabasePath,
+  type StoredAttachmentRecord,
 } from "@nakama/db";
 import { Zip, ZipDeflate, ZipPassThrough, zipSync } from "fflate";
 import * as yauzl from "yauzl";
@@ -71,6 +72,7 @@ import {
   decryptBackupFile,
   isEncryptedBackup,
 } from "./scheduled-backup";
+import { getNodeErrorCode, isString } from "./type-guards";
 
 export const NAKAMA_EXPORT_MANIFEST = "nakama-export.json";
 
@@ -583,6 +585,42 @@ export async function createNakamaDataExport(
   }
 }
 
+/** Lists a session's attachments for an archive and adds the bytes that `readBytes` returns. */
+async function exportSessionAttachments(
+  databaseAdapter: DatabaseAdapter,
+  sessionId: string,
+  entries: Record<string, Uint8Array>,
+  readBytes: (attachment: StoredAttachmentRecord) => Promise<Uint8Array | null>
+) {
+  const attachments = [];
+
+  for (const attachment of await databaseAdapter.listAttachmentsForSession(
+    sessionId
+  )) {
+    const attachmentPath = `attachments/${attachment.id}`;
+    validateArchivePath(attachmentPath);
+
+    const bytes = await readBytes(attachment);
+
+    if (bytes) {
+      entries[attachmentPath] = bytes;
+    }
+
+    attachments.push({
+      channel: attachment.channel,
+      createdAt: attachment.createdAt,
+      filename: attachment.filename,
+      id: attachment.id,
+      kind: attachment.kind,
+      mediaType: attachment.mediaType,
+      path: bytes ? attachmentPath : null,
+      sizeBytes: attachment.sizeBytes,
+    });
+  }
+
+  return attachments;
+}
+
 async function writeExportArchive(options: {
   archivePath: string;
   createdAt: string;
@@ -925,37 +963,19 @@ export async function createNakamaUserDataExport(
   const userSessions = await databaseAdapter.listSessionsForUser(userId);
 
   for (const session of userSessions) {
-    const attachments = [];
-
-    for (const attachment of await databaseAdapter.listAttachmentsForSession(
-      session.id
-    )) {
-      const attachmentPath = `attachments/${attachment.id}`;
-      validateArchivePath(attachmentPath);
-
-      const bytes = attachment.orgId
-        ? await readAttachmentBytes(
-            attachment.orgId,
-            attachment.profileId,
-            attachment.id
-          )
-        : null;
-
-      if (bytes) {
-        entries[attachmentPath] = bytes;
-      }
-
-      attachments.push({
-        channel: attachment.channel,
-        createdAt: attachment.createdAt,
-        filename: attachment.filename,
-        id: attachment.id,
-        kind: attachment.kind,
-        mediaType: attachment.mediaType,
-        path: bytes ? attachmentPath : null,
-        sizeBytes: attachment.sizeBytes,
-      });
-    }
+    const attachments = await exportSessionAttachments(
+      databaseAdapter,
+      session.id,
+      entries,
+      (attachment) =>
+        attachment.orgId
+          ? readAttachmentBytes(
+              attachment.orgId,
+              attachment.profileId,
+              attachment.id
+            )
+          : Promise.resolve(null)
+    );
 
     sessions.push({
       agentQuestionnaire: session.agentQuestionnaire,
@@ -1124,44 +1144,23 @@ export async function createNakamaOrgDataExport(
   );
 
   for (const { codingWorkspaceRoot: _hostPath, ...session } of orgSessions) {
-    const attachments = [];
+    const attachments = await exportSessionAttachments(
+      databaseAdapter,
+      session.id,
+      entries,
+      async (attachment) => {
+        const sourcePath = getAttachmentFilePath(
+          orgId,
+          attachment.profileId,
+          attachment.id
+        );
 
-    for (const attachment of await databaseAdapter.listAttachmentsForSession(
-      session.id
-    )) {
-      const attachmentPath = `attachments/${attachment.id}`;
-      validateArchivePath(attachmentPath);
-
-      const sourcePath = getAttachmentFilePath(
-        orgId,
-        attachment.profileId,
-        attachment.id
-      );
-
-      const bytes =
-        (await pathExists(sourcePath)) && (await isDirectExportPath(sourcePath))
-          ? await readAttachmentBytes(
-              orgId,
-              attachment.profileId,
-              attachment.id
-            )
+        return (await pathExists(sourcePath)) &&
+          (await isDirectExportPath(sourcePath))
+          ? readAttachmentBytes(orgId, attachment.profileId, attachment.id)
           : null;
-
-      if (bytes) {
-        entries[attachmentPath] = bytes;
       }
-
-      attachments.push({
-        channel: attachment.channel,
-        createdAt: attachment.createdAt,
-        filename: attachment.filename,
-        id: attachment.id,
-        kind: attachment.kind,
-        mediaType: attachment.mediaType,
-        path: bytes ? attachmentPath : null,
-        sizeBytes: attachment.sizeBytes,
-      });
-    }
+    );
 
     sessions.push({
       ...session,
@@ -1287,7 +1286,15 @@ async function validateArchiveEntries(
   zipfile: yauzl.ZipFile,
   limits: ImportLimits
 ): Promise<ArchiveValidation> {
-  let entryCount = 0;
+  // The ZIP's own count, which yauzl never reads past. Counting the entries as
+  // they arrive took two disk reads for each one before the refusal.
+  if (zipfile.entryCount > limits.entries) {
+    throw new NakamaApiError(
+      `Archive exceeds the ${limits.entries} entry limit.`,
+      400
+    );
+  }
+
   let uncompressedTotal = 0;
   let archiveFileCount = 0;
   let archiveTotalBytes = 0;
@@ -1300,13 +1307,11 @@ async function validateArchiveEntries(
   zipfile.on("end", () => done.resolve());
   zipfile.on("entry", (entry: ZipEntryInfo) => {
     try {
-      entryCount += 1;
       uncompressedTotal += entry.uncompressedSize;
       validateArchivePath(entry.fileName);
       validateArchiveEntryLimits(
         entry.fileName,
         entry.uncompressedSize,
-        entryCount,
         uncompressedTotal,
         limits
       );
@@ -2318,17 +2323,9 @@ function resolveRestoredTarget(rootDir: string, name: string): string {
 function validateArchiveEntryLimits(
   name: string,
   size: number,
-  entryCount: number,
   uncompressedTotal: number,
   limits: ImportLimits
 ): void {
-  if (entryCount > limits.entries) {
-    throw new NakamaApiError(
-      `Archive exceeds the ${limits.entries} entry limit.`,
-      400
-    );
-  }
-
   if (size > limits.entryBytes) {
     throw new NakamaApiError(
       `Archive entry ${name} exceeds the ${megabytes(limits.entryBytes)} limit.`,
@@ -2412,7 +2409,6 @@ function skipRelativePathReason(
 
   if (
     first === NAKAMA_EXPORT_MANIFEST ||
-    (parts[0] === "orgs" && parts[2] === "meet" && parts[3] === "audio") ||
     first.startsWith(RESTORE_PREFIX) ||
     first.startsWith(BACKUP_PREFIX) ||
     first.startsWith(EXPORT_PREFIX) ||
@@ -2474,16 +2470,6 @@ async function snapshotOrgPluginDatabases(
   for (const org of await readDirentsIfPresent(rootDir, orgsDir)) {
     if (!org.isDirectory()) {
       continue;
-    }
-
-    const meetDirectory = join(orgsDir, org.name, "meet");
-    const meetDatabase = join(meetDirectory, "meetings.sqlite");
-
-    if (await pathExists(meetDatabase)) {
-      const relativePath = toZipPath(relative(rootDir, meetDatabase));
-      const target = join(snapshotParent, relativePath);
-      await snapshotDatabaseInto(rootDir, meetDatabase, target);
-      snapshots.set(relativePath, target);
     }
 
     const pluginsDir = join(orgsDir, org.name, "plugins");
@@ -2714,20 +2700,6 @@ async function readDirentsIfPresent(
 
     throw error;
   }
-}
-
-function getNodeErrorCode<T>(error: T): string | undefined {
-  if (!(error instanceof Error && "code" in error)) {
-    return;
-  }
-
-  const code = error.code;
-
-  return isString(code) ? code : undefined;
-}
-
-function isString<T>(value: T): value is T & string {
-  return Object.prototype.toString.call(value) === "[object String]";
 }
 
 function toBuffer(value: Buffer | Uint8Array | ArrayBuffer): Buffer {

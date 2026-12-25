@@ -5,9 +5,10 @@ import {
   ArrowLeft01Icon,
   ArrowLeft02Icon,
   ArrowRight01Icon,
+  LayoutAlignLeftIcon,
   Search01Icon,
 } from "hugeicons-react";
-import { lazy, Suspense, useMemo } from "react";
+import { lazy, type ReactNode, Suspense, useMemo } from "react";
 import {
   Link,
   Outlet,
@@ -16,17 +17,36 @@ import {
   useNavigate,
 } from "react-router-dom";
 import { AppSidebar } from "@/components/AppSidebar";
+import { CodeModeNewSession } from "@/components/CodeModeNewSession";
+import { CodeModeSettings } from "@/components/CodeModeSettings";
+import {
+  CodeModeSidebar,
+  ModeSwitch,
+  useLeaveChatOnModeChange,
+} from "@/components/CodeModeSidebar";
+import {
+  CodeModeUsage,
+  CodeModeUsageRefresh,
+} from "@/components/CodeModeUsage";
 import { CommandPalette } from "@/components/CommandPalette";
 import { MobileNavDrawer } from "@/components/MobileNavDrawer";
 import { WebPushPrompt } from "@/components/notifications/web-push-prompt";
 import { ProfileRail } from "@/components/ProfileRail";
 import { RouteBoundary } from "@/components/RouteBoundary";
+import { SwipeNavigation } from "@/components/SwipeNavigation";
 import { useBtwChatStore } from "@/context/btw-chat-store";
 import { useAppContext } from "@/context/use-app-context";
 import { useAgentGroupQuery } from "@/hooks/use-agent-groups";
 import { useOrgPlugins } from "@/hooks/use-plugins";
 import { useChatSessionSummary } from "@/hooks/use-resource-mutations";
+import { useSidebarCollapsed } from "@/hooks/use-sidebar-collapsed";
 import { useOrgFromNotification, usePushPresence } from "@/hooks/use-web-push";
+import {
+  isCodeModeAvailable,
+  useAppMode,
+  useModeShortcut,
+  useSettingsShortcut,
+} from "@/lib/code-mode";
 import {
   enabledPluginNavEntries,
   findNavItem,
@@ -35,6 +55,7 @@ import {
   type PageId,
   pageIdFromPath,
   pluginIdFromPath,
+  profilePath,
   SIDEBAR_PAGE_IDS,
   sidebarPageId,
 } from "@/lib/navigation";
@@ -47,9 +68,17 @@ const BtwChatHost = lazy(() =>
 
 export function Layout() {
   const shell = useAppShell();
+  const { mode } = useAppMode();
+  useModeShortcut();
+  useSettingsShortcut();
+  useLeaveChatOnModeChange();
   usePushPresence();
   const switchingOrg = useOrgFromNotification();
   const btwOpen = useBtwChatStore((store) => store.chat !== null);
+
+  const codePage = codeModePage(mode, shell.pathname);
+  const CodePage = codePage ? CODE_MODE_PAGES[codePage] : null;
+  const codeUsage = codePage === "usage";
 
   return (
     <TooltipProvider delay={0}>
@@ -66,21 +95,41 @@ export function Layout() {
           {/* The rail and sidebar cost a fixed 296px, so on a phone they live
             in MobileNavDrawer instead of the layout. */}
           <div className="hidden h-full sm:flex">
-            <ProfileRail />
-            <AppSidebar />
+            {mode === "code" ? (
+              <CodeModeSidebar />
+            ) : (
+              <>
+                <ProfileRail />
+                <AppSidebar />
+              </>
+            )}
           </div>
           <div
             className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden pr-[env(safe-area-inset-right)]"
             data-app-shell-content=""
           >
             <AppShellHeader
+              actions={codeUsage ? <CodeModeUsageRefresh /> : null}
+              hideBack={
+                codePage === "settings" ||
+                codeUsage ||
+                shell.page === "pull-requests" ||
+                shell.page === "issues"
+              }
               hideDesktop={
+                shell.page === "pull-requests" ||
+                shell.page === "issues" ||
                 shell.pathname.startsWith(`${PAGE_PATHS.profiles}/skills/`) ||
                 // A group chat takes the full desktop column, like agent chat.
                 groupRouteFromPath(shell.pathname) !== null
               }
-              label={shell.headerLabel}
+              label={codeUsage ? "Coding agent usage" : shell.headerLabel}
               page={shell.page}
+              parent={
+                codeUsage
+                  ? { label: "Settings", to: PAGE_PATHS.customize }
+                  : undefined
+              }
             />
             <AppShellError error={shell.error} />
             <main
@@ -89,9 +138,10 @@ export function Layout() {
               tabIndex={-1}
             >
               <RouteBoundary resetKey={shell.pathname}>
-                {switchingOrg ? null : <Outlet />}
+                {switchingOrg ? null : CodePage ? <CodePage /> : <Outlet />}
               </RouteBoundary>
             </main>
+            {window.nakamaDesktop?.onScrollEnd ? <SwipeNavigation /> : null}
           </div>
         </div>
       </div>
@@ -106,16 +156,64 @@ export function Layout() {
   );
 }
 
+const CODE_MODE_PAGES = {
+  "new-session": CodeModeNewSession,
+  settings: CodeModeSettings,
+  usage: CodeModeUsage,
+} as const;
+
+/** The Code mode page that takes the place of the route's own, if any. */
+function codeModePage(
+  mode: string,
+  pathname: string
+): keyof typeof CODE_MODE_PAGES | null {
+  if (mode !== "code") {
+    return null;
+  }
+
+  if (pathname === PAGE_PATHS.chat) {
+    return "new-session";
+  }
+
+  // The Settings item opens the Code mode settings, and their Usage row
+  // opens coding agent usage.
+  if (pathname === PAGE_PATHS.customize) {
+    return "settings";
+  }
+
+  return pathname === PAGE_PATHS.usage ? "usage" : null;
+}
+
 /**
  * The desktop app's window title bar. CSS shows it only under
  * `html[data-desktop]`, which the Electron preload sets.
  */
-function DesktopTitleBar() {
+/** The desktop window title bar. */
+export function DesktopTitleBar() {
   const navigate = useNavigate();
-  const shortcut = navigator.userAgent.includes("Mac") ? "⌘K" : "Ctrl K";
+  const mac = navigator.userAgent.includes("Mac");
+  const shortcut = mac ? "⌘K" : "Ctrl K";
+  const { collapsed, toggle } = useSidebarCollapsed();
 
   return (
     <div className="desktop-title-bar">
+      {/* The sidebar toggle sits by the window controls, in both modes. */}
+      <Button
+        aria-expanded={!collapsed}
+        aria-keyshortcuts={mac ? "Meta+B" : "Control+B"}
+        aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+        className="text-muted-foreground hover:text-foreground"
+        onClick={toggle}
+        size="icon-sm"
+        title={`${collapsed ? "Expand" : "Collapse"} sidebar (${mac ? "⌘B" : "Ctrl+B"})`}
+        variant="ghost"
+      >
+        <LayoutAlignLeftIcon
+          aria-hidden="true"
+          className="size-4"
+          strokeWidth={1.75}
+        />
+      </Button>
       <Button
         aria-label="Back"
         className="text-muted-foreground hover:text-foreground"
@@ -136,6 +234,8 @@ function DesktopTitleBar() {
       >
         <ArrowRight01Icon aria-hidden="true" className="size-4" />
       </Button>
+      {/* The collapsed sidebar hides in full, so its mode switch moves here. */}
+      {collapsed && isCodeModeAvailable() ? <ModeSwitch /> : null}
       <button
         className="desktop-title-bar-search"
         // CommandPalette owns its open state and listens for this shortcut.
@@ -205,6 +305,8 @@ function isFlushContentPage(page: PageId, pathname: string): boolean {
     page === "automations" ||
     page === "files" ||
     page === "plugins" ||
+    page === "pull-requests" ||
+    page === "issues" ||
     pathname.startsWith(`${PAGE_PATHS.groups}/`) ||
     pathname.startsWith(`${PAGE_PATHS.profiles}/skills/`) ||
     pathname.startsWith(`${PAGE_PATHS.soul}/playground/`)
@@ -217,40 +319,57 @@ function appShellMainClassName(page: PageId, pathname: string): string {
 
   return cn(
     "min-h-0 flex-1",
+    // A flush page scrolls inside itself. A scrollbar gutter here would only
+    // leave an empty strip on the right that full-width rules stop short of.
     flush
-      ? "flex flex-col overflow-hidden sm:[scrollbar-gutter:stable]"
+      ? "flex flex-col overflow-hidden"
       : "overflow-y-auto overflow-x-hidden sm:[scrollbar-gutter:stable]",
     flush || skillDetail ? null : "p-4 sm:p-6"
   );
 }
 
 function AppShellHeader({
+  actions,
+  hideBack,
   hideDesktop,
   label,
   page,
+  parent,
 }: {
+  actions?: ReactNode;
+  hideBack: boolean;
   hideDesktop: boolean;
   label: string | undefined;
   page: PageId;
+  /** Shown before the title as a breadcrumb link. */
+  parent?: { label: string; to: string };
 }) {
   const hideTitle = page === "soul";
 
+  const channelProfileId = useMatch(
+    `${PAGE_PATHS.profiles}/:profileId/channels/:channel`
+  )?.params.profileId;
+
   const showCustomizeBack =
-    page !== "notifications" && !SIDEBAR_PAGE_IDS.includes(sidebarPageId(page));
+    channelProfileId !== undefined ||
+    (page !== "notifications" &&
+      !SIDEBAR_PAGE_IDS.includes(sidebarPageId(page)));
 
   // SAFETY: PageId is a string union; the lookup falls back when the key is absent.
-  const backLabel =
-    {
-      customize: "Back to Chat",
-      plugins: "Back to Plugins",
-    }[page as string] ?? "Back to Settings";
+  const backLabel = channelProfileId
+    ? "Back to agent"
+    : ({
+        customize: "Back to Chat",
+        plugins: "Back to Plugins",
+      }[page as string] ?? "Back to Settings");
 
   // SAFETY: PageId is a string union; the lookup falls back when the key is absent.
-  const backPath =
-    {
-      customize: PAGE_PATHS.chat,
-      plugins: PAGE_PATHS["plugin-management"],
-    }[page as string] ?? PAGE_PATHS.customize;
+  const backPath = channelProfileId
+    ? `${profilePath(channelProfileId)}#profile-connections`
+    : ({
+        customize: PAGE_PATHS.chat,
+        plugins: PAGE_PATHS["plugin-management"],
+      }[page as string] ?? PAGE_PATHS.customize);
 
   return (
     <header
@@ -265,7 +384,7 @@ function AppShellHeader({
       )}
     >
       <MobileNavDrawer className="sm:hidden" />
-      {(showCustomizeBack || page === "customize") && (
+      {!hideBack && (showCustomizeBack || page === "customize") && (
         <Button
           aria-label={backLabel}
           className="shrink-0 text-muted-foreground hover:text-foreground"
@@ -283,9 +402,26 @@ function AppShellHeader({
         </Button>
       )}
       {hideTitle ? null : (
-        <h1 className="min-w-0 truncate font-semibold text-[15px] text-foreground tracking-tight">
-          {label}
-        </h1>
+        <div className="flex min-w-0 items-center gap-1.5">
+          {parent ? (
+            <>
+              <Link
+                className="shrink-0 font-medium text-[15px] text-muted-foreground tracking-tight hover:text-foreground"
+                to={parent.to}
+              >
+                {parent.label}
+              </Link>
+              <ArrowRight01Icon
+                aria-hidden
+                className="size-3.5 shrink-0 text-muted-foreground"
+                strokeWidth={1.75}
+              />
+            </>
+          ) : null}
+          <h1 className="min-w-0 truncate font-semibold text-[15px] text-foreground tracking-tight">
+            {label}
+          </h1>
+        </div>
       )}
       <div
         className={cn(
@@ -295,7 +431,9 @@ function AppShellHeader({
           !hideTitle && "ml-auto"
         )}
         data-page-header-actions
-      />
+      >
+        {actions}
+      </div>
     </header>
   );
 }

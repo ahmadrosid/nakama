@@ -1,173 +1,64 @@
 import { hasActiveAgentTodos } from "@nakama/core/agent-todo";
 import type { AgentTodo } from "@nakama/core/contract";
-import { Matrix } from "@nakama/ui/matrix";
-import { type Frame, snake3x2 } from "@nakama/ui/matrix-frames";
 import { cn } from "@nakama/ui/utils";
-import { ArrowDown01Icon, ListViewIcon } from "hugeicons-react";
-import { useState } from "react";
-import {
-  type ComposerStackEdge,
-  composerShelfPanelClass,
-} from "@/lib/chat-stream";
+import { Tick02Icon } from "hugeicons-react";
 
-interface AgentTodoPanelProps {
-  embedded?: boolean;
-  stack?: boolean;
-  stackEdge?: ComposerStackEdge;
-  todos: AgentTodo[];
-}
-
-const TODO_MATRIX_ROWS = 3;
-
-const TODO_MATRIX_COLS = 2;
-
-const TODO_MATRIX_SIZE = 3;
-
-const TODO_MATRIX_GAP = 1;
-
-const pendingPattern: Frame = [
-  [0, 0],
-  [0, 0],
-  [0, 0],
-];
-
-const completedPattern: Frame = [
-  [1, 1],
-  [1, 1],
-  [1, 1],
-];
-
-const cancelledPattern: Frame = [
-  [0, 0],
-  [0, 0],
-  [0, 0],
-];
-
-const todoMatrixStaticProps = {
-  className: "inline-flex h-4 w-auto shrink-0 items-center justify-center",
-  cols: TODO_MATRIX_COLS,
-  gap: TODO_MATRIX_GAP,
-  rows: TODO_MATRIX_ROWS,
-  size: TODO_MATRIX_SIZE,
-};
-
-export function AgentTodoPanel({
-  todos,
-  embedded = false,
-  stack = false,
-  stackEdge = "start",
-}: AgentTodoPanelProps) {
-  const [expanded, setExpanded] = useState(true);
-
+/** The run's task plan as a timeline inside the agent's turn. */
+export function AgentTodoPanel({ todos }: { todos: AgentTodo[] }) {
   if (!hasActiveAgentTodos(todos)) {
     return null;
   }
 
-  const completedCount = todos.filter(
-    (todo) => todo.status === "completed"
-  ).length;
-
-  const runningTodo =
-    todos.find((todo) => todo.status === "in_progress") ??
-    todos.find((todo) => todo.status === "pending");
-
-  const headerLabel = expanded
-    ? `Tasks ${completedCount}/${todos.length}`
-    : (runningTodo?.content ?? `Tasks ${completedCount}/${todos.length}`);
-
-  const list = (
-    <ul className={cn("space-y-1.5", stack ? "pr-3 pb-2.5 pl-7" : "mt-1")}>
-      {todos.map((todo, index) => (
-        <TodoRow index={index} key={todo.id} todo={todo} />
-      ))}
-    </ul>
-  );
-
-  const header = (
-    <button
-      aria-expanded={expanded}
-      className={cn(
-        "flex w-full items-center gap-1.5 text-left text-muted-foreground text-xs transition-colors hover:text-foreground",
-        stack ? "px-3 py-1.5" : "mb-0.5"
-      )}
-      onClick={() => setExpanded((current) => !current)}
-      type="button"
-    >
-      <ArrowDown01Icon
-        aria-hidden="true"
-        className={cn(
-          "size-3.5 shrink-0 transition-transform duration-200",
-          !expanded && "-rotate-90"
-        )}
-      />
-      {!expanded && runningTodo?.status === "in_progress" ? (
-        <TodoStatusIcon status="in_progress" />
-      ) : (
-        <ListViewIcon aria-hidden="true" className="size-3.5 shrink-0" />
-      )}
-      <span
-        className={cn(
-          "min-w-0 flex-1 truncate transition-opacity duration-200",
-          expanded && "tabular-nums"
-        )}
-      >
-        {headerLabel}
-      </span>
-    </button>
-  );
-
-  const expandableList = (
-    <div className="todo-panel-expand" data-expanded={expanded}>
-      <div className="todo-panel-expand-inner overflow-hidden pb-1.5">
-        {list}
-      </div>
-    </div>
-  );
-
-  if (stack) {
-    return (
-      <div className="px-3">
-        <aside
-          aria-label="Agent task plan"
-          className={composerShelfPanelClass(stackEdge)}
-        >
-          {header}
-          {expandableList}
-        </aside>
-      </div>
-    );
-  }
-
   return (
-    <aside
-      aria-label="Agent task plan"
-      className={cn(
-        embedded
-          ? "border-border/80 border-b px-1 pt-0.5 pb-3"
-          : "mb-3 rounded-xl border border-border/80 bg-card px-4 py-3 shadow-sm"
-      )}
-    >
-      {header}
-      {expandableList}
-    </aside>
+    <ol aria-label="Agent task plan" className="flex w-full flex-col pt-1">
+      {todos.map((todo, index) => (
+        <TodoRow
+          index={index}
+          key={todo.id}
+          last={index === todos.length - 1}
+          todo={todo}
+        />
+      ))}
+    </ol>
   );
 }
 
-function TodoRow({ todo, index }: { todo: AgentTodo; index: number }) {
+function TodoRow({
+  index,
+  last,
+  todo,
+}: {
+  index: number;
+  last: boolean;
+  todo: AgentTodo;
+}) {
   return (
     <li
-      className="todo-item-enter flex min-w-0 items-center gap-2 pl-1 text-xs leading-none"
+      className="todo-item-enter flex w-full gap-3"
       style={{ animationDelay: `${index * 100}ms` }}
     >
-      <TodoStatusIcon key={todo.status} status={todo.status} />
+      <div className="flex w-4 shrink-0 flex-col items-center">
+        <TodoStatusDot status={todo.status} />
+        {last ? null : (
+          <span
+            aria-hidden="true"
+            className={cn(
+              "my-1 w-px flex-1",
+              todo.status === "completed" ? "bg-foreground" : "bg-border"
+            )}
+          />
+        )}
+      </div>
       <span
         className={cn(
-          "min-w-0 truncate transition-colors duration-300",
-          todo.status === "completed" || todo.status === "cancelled"
-            ? "text-muted-foreground"
-            : todo.status === "in_progress"
-              ? "todo-shimmer-text text-foreground"
-              : "text-muted-foreground"
+          "min-w-0 flex-1 text-sm leading-5 transition-colors duration-300",
+          !last && "pb-4",
+          todo.status === "in_progress" &&
+            "todo-shimmer-text font-medium text-foreground",
+          todo.status === "completed" && "text-foreground",
+          (todo.status === "pending" || todo.status === "cancelled") &&
+            "text-muted-foreground",
+          todo.status === "cancelled" && "line-through"
         )}
       >
         {todo.content}
@@ -176,53 +67,39 @@ function TodoRow({ todo, index }: { todo: AgentTodo; index: number }) {
   );
 }
 
-function TodoStatusIcon({ status }: { status: AgentTodo["status"] }) {
-  switch (status) {
-    case "in_progress":
-      return (
-        <Matrix
-          {...todoMatrixStaticProps}
-          ariaLabel="In progress"
-          fps={4}
-          frames={snake3x2}
-        />
-      );
-    case "completed":
-      return (
-        <Matrix
-          {...todoMatrixStaticProps}
-          ariaLabel="Completed"
-          palette={{
-            off: "hsl(142 76% 10%)",
-            on: "hsl(142 76% 36%)",
-          }}
-          pattern={completedPattern}
-        />
-      );
-    case "cancelled":
-      return (
-        <Matrix
-          {...todoMatrixStaticProps}
-          ariaLabel="Cancelled"
-          palette={{
-            off: "var(--muted-foreground)",
-            on: "var(--muted-foreground)",
-          }}
-          pattern={cancelledPattern}
-        />
-      );
-    default:
-      return (
-        <Matrix
-          {...todoMatrixStaticProps}
-          ariaLabel="Pending"
-          brightness={0.55}
-          palette={{
-            off: "var(--muted-foreground)",
-            on: "var(--muted-foreground)",
-          }}
-          pattern={pendingPattern}
-        />
-      );
+function TodoStatusDot({ status }: { status: AgentTodo["status"] }) {
+  if (status === "completed") {
+    return (
+      <span
+        aria-label="Completed"
+        className="mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full bg-foreground text-background"
+        role="img"
+      >
+        <Tick02Icon aria-hidden="true" className="size-2.5" strokeWidth={3} />
+      </span>
+    );
   }
+
+  if (status === "in_progress") {
+    return (
+      <span
+        aria-label="In progress"
+        className="relative mt-0.5 size-4 shrink-0 rounded-full border-[1.5px] border-dashed border-neutral-300 bg-background dark:border-border"
+        role="img"
+      >
+        <span
+          aria-hidden="true"
+          className="-inset-[1.5px] absolute rounded-full border-[1.5px] border-transparent border-b-primary motion-safe:animate-spin"
+        />
+      </span>
+    );
+  }
+
+  return (
+    <span
+      aria-label={status === "cancelled" ? "Cancelled" : "Pending"}
+      className="mt-0.5 size-4 shrink-0 rounded-full border-[1.5px] border-dashed border-neutral-300 bg-background dark:border-border"
+      role="img"
+    />
+  );
 }

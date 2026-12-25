@@ -92,6 +92,7 @@ import {
   providerPublicationLock,
   resolveConfiguredModelInstance,
 } from "./provider-instance-helpers";
+import { isString } from "./type-guards";
 
 const teamCreationLock = createChatLock();
 
@@ -1151,7 +1152,7 @@ export class OrgService {
         ? (org.monthlyLlmWarningPercent ?? 80)
         : request.monthlyLlmWarningPercent;
 
-    assertMonthlyLlmTurnLimit(monthlyLlmTokenLimit);
+    assertMonthlyLlmTokenLimit(monthlyLlmTokenLimit);
     assertMonthlyLlmTurnLimit(monthlyLlmTurnLimit);
 
     if (
@@ -2359,6 +2360,10 @@ export class OrgService {
       if (!valid) {
         throw new NakamaApiError("Invalid credentials", 401);
       }
+
+      if (user.disabledAt) {
+        throw new NakamaApiError("Account disabled", 403);
+      }
     } else {
       user = {
         createdAt: now,
@@ -2873,6 +2878,15 @@ function assertSkillCuratorFreshnessClocks(
   }
 }
 
+function assertMonthlyLlmTokenLimit(limit: number): void {
+  if (!(Number.isInteger(limit) && limit >= 0 && limit <= 1_000_000_000_000)) {
+    throw new NakamaApiError(
+      "Monthly LLM token limit must be an integer from 0 to 1000000000000.",
+      400
+    );
+  }
+}
+
 function assertMonthlyLlmTurnLimit(limit: number): void {
   if (!(Number.isInteger(limit) && limit >= 0 && limit <= 1_000_000)) {
     throw new NakamaApiError(
@@ -2939,8 +2953,4 @@ function toOrgMemberSummary(
     role,
     userId: user.id,
   };
-}
-
-function isString<T>(value: T): value is T & string {
-  return Object.prototype.toString.call(value) === "[object String]";
 }

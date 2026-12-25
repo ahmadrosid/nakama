@@ -40,6 +40,9 @@ export function PluginConfirmDialog({
   const title = dialogTitle(dialog);
   const { blocked, inUse } = useRemovalBlockers(dialog);
 
+  const tooLittleMemory =
+    dialog?.type === "official-install" && dialog.memory?.enough === false;
+
   return (
     <Dialog
       onOpenChange={(open) => {
@@ -86,7 +89,7 @@ export function PluginConfirmDialog({
                 Cancel
               </Button>
               <Button
-                disabled={busy || blocked}
+                disabled={busy || blocked || tooLittleMemory}
                 onClick={onConfirm}
                 type="button"
               >
@@ -170,7 +173,14 @@ function DialogBody({
   dialog: Exclude<PluginDialog, { type: "package-entry" }>;
 }) {
   if (dialog.type === "official-install") {
-    return <p className="text-sm">{dialog.description}</p>;
+    return (
+      <div className="min-w-0 space-y-3">
+        <p className="text-sm">{dialog.description}</p>
+        {dialog.memory ? (
+          <MemoryRequirement {...dialog.memory} name={dialog.name} />
+        ) : null}
+      </div>
+    );
   }
 
   if (dialog.type === "package") {
@@ -207,6 +217,54 @@ function DialogBody({
   }
 
   return <RemovalDialogBody dialog={dialog} />;
+}
+
+/** "2 GB", "3.8 GB": MiB as people name machine sizes. */
+function formatMemoryGb(mib: number) {
+  return `${Math.round((mib / 1024) * 10) / 10} GB`;
+}
+
+function MemoryRequirement({
+  availableMib,
+  enough,
+  name,
+  requiredMib,
+}: {
+  availableMib?: number;
+  enough: boolean;
+  name: string;
+  requiredMib: number;
+}) {
+  const required = formatMemoryGb(requiredMib);
+
+  // Only platform admins get the machine's size.
+  const available =
+    availableMib === undefined ? null : formatMemoryGb(availableMib);
+
+  if (enough) {
+    return (
+      <p className="text-muted-foreground text-sm">
+        {name} runs its own server and needs at least {required} of memory.
+        {available ? ` This server has ${available}.` : null}
+      </p>
+    );
+  }
+
+  return (
+    <div
+      className="space-y-1 rounded-lg bg-amber-500/10 px-3 py-2 text-amber-900 text-sm dark:text-amber-200"
+      role="alert"
+    >
+      <p className="font-medium">
+        {name} needs at least {required} of memory
+      </p>
+      <p>
+        This server has {available ?? "less"}, so {name} would be stopped each
+        time it starts. Move Nakama to a machine with at least {required}, then
+        add it.
+      </p>
+    </div>
+  );
 }
 
 function RemovalDialogBody({

@@ -24,7 +24,7 @@ Teams sends messages to your server. Unlike Slack's outbound connection, a priva
 
 1. Put Nakama behind an HTTPS reverse proxy. For Docker, forward the public HTTPS address to Nakama on port `4310`. See [Deployment hardening](/deployment-hardening) or [Coolify](/coolify).
 2. Set `NAKAMA_WEB_PUBLIC_URL` in the server environment to that address, for example `https://nakama.example.com`, and restart Nakama. For Docker Compose, set it on the Nakama service and recreate the container.
-3. Sign in to Nakama and open **Agent → your agent → Channels → Microsoft Teams**.
+3. Sign in to Nakama and open **Agent → your agent → General → Channels → Microsoft Teams**.
 4. Copy the **Messaging endpoint** shown there. It includes this agent's identifier; use the complete value in Azure.
 
 The example address above is a placeholder. Do not use the dashboard address alone, a localhost address, or the generic `/api/messages` endpoint from Microsoft's samples. The endpoint shown by Nakama is the one for this connection.
@@ -56,7 +56,7 @@ Nakama runs the bot on your server; the Azure Bot resource connects it to Teams.
 
 ## Step 4: Save and start the connection
 
-As a Nakama organization admin or platform admin, open **Agent → your agent → Channels → Microsoft Teams**:
+As a Nakama organization admin or platform admin, open **Agent → your agent → General → Channels → Microsoft Teams**:
 
 1. Paste **Tenant ID**, **Client ID**, and **Client secret** from Step 2.
 2. Leave **Allowed users** empty if you plan to use pairing.

@@ -1,3 +1,5 @@
+import { apiPricingPerMillion } from "@/lib/openrouter-models";
+
 interface CerebrasApiPricing {
   completion?: string;
   prompt?: string;
@@ -88,30 +90,6 @@ export const CEREBRAS_FALLBACK_MODELS: CerebrasModelRow[] = [
   },
 ];
 
-function cerebrasPricingPerMillion(
-  pricing: CerebrasApiPricing | undefined
-):
-  | Pick<CerebrasModelRow, "inputPerMillionUsd" | "outputPerMillionUsd">
-  | undefined {
-  if (!(pricing?.prompt && pricing?.completion)) {
-    return;
-  }
-
-  const inputPerMillionUsd = Number.parseFloat(pricing.prompt) * 1_000_000;
-  const outputPerMillionUsd = Number.parseFloat(pricing.completion) * 1_000_000;
-
-  if (
-    !(
-      Number.isFinite(inputPerMillionUsd) &&
-      Number.isFinite(outputPerMillionUsd)
-    )
-  ) {
-    return;
-  }
-
-  return { inputPerMillionUsd, outputPerMillionUsd };
-}
-
 function truncateDescription(value: string): string {
   const trimmed = value.trim();
 
@@ -126,7 +104,7 @@ export function normalizeCerebrasModel(
   entry: CerebrasApiModel
 ): CerebrasModelRow {
   const capabilities = entry.capabilities ?? {};
-  const perMillion = cerebrasPricingPerMillion(entry.pricing);
+  const perMillion = apiPricingPerMillion(entry.pricing);
 
   return {
     contextLength: entry.limits?.max_context_length ?? 0,

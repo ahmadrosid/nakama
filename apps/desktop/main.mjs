@@ -1,14 +1,6 @@
 import { spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
-import {
-  access,
-  mkdir,
-  open,
-  readFile,
-  rename,
-  writeFile,
-} from "node:fs/promises";
-import { delimiter, join } from "node:path";
+import { access, mkdir, open, rename, stat } from "node:fs/promises";
+import { delimiter, isAbsolute, join } from "node:path";
 import {
   app,
   BrowserWindow,
@@ -16,130 +8,30 @@ import {
   ipcMain,
   Menu,
   nativeTheme,
-  safeStorage,
+  session,
   shell,
+  systemPreferences,
 } from "electron";
 import {
-  clearDesktopConfig,
+  createAskAgain,
   createLocalSignIn,
-  ensureDesktopChoice,
+  isCodeModeRuntime,
+  prepareFirstLaunch,
+  readDesktopConfig,
   runFirstRun,
-  watchCloudSignOut,
+  signWindowInToThisComputer,
+  watchCloudSignIn,
 } from "./first-run.mjs";
-
-async function loadDesktopSecretsKey() {
-  if (
-    !safeStorage.isEncryptionAvailable() ||
-    safeStorage.getSelectedStorageBackend?.() === "basic_text"
-  ) {
-    throw new Error(
-      "Unlock the operating-system credential store before starting Nakama."
-    );
-  }
-
-  const keyDir = app.getPath("userData");
-  const keyPath = join(keyDir, "secrets-key.enc");
-  await mkdir(keyDir, { mode: 0o700, recursive: true });
-
-  try {
-    return safeStorage.decryptString(await readFile(keyPath));
-  } catch (error) {
-    if (error.code !== "ENOENT") {
-      throw new Error("Cannot unlock the saved Nakama secrets key.");
-    }
-  }
-
-  const key = randomBytes(32).toString("base64");
-  await writeFile(keyPath, safeStorage.encryptString(key), {
-    flag: "wx",
-    mode: 0o600,
-  });
-
-  return key;
-}
-
-async function exportRecoveryKey() {
-  const key = await loadDesktopSecretsKey();
-
-  const { canceled, filePath } = await dialog.showSaveDialog({
-    defaultPath: "nakama-recovery-key.txt",
-    title: "Save Nakama recovery key",
-  });
-
-  if (canceled || !filePath) {
-    return;
-  }
-
-  await writeFile(filePath, `${key}\n`, { flag: "wx", mode: 0o600 });
-  await dialog.showMessageBox({
-    detail: "Keep this file separate from your Nakama backup.",
-    message: "Recovery key saved",
-    type: "info",
-  });
-}
-
-async function importRecoveryKey(runtime, dataDir) {
-  const { canceled, filePaths } = await dialog.showOpenDialog({
-    properties: ["openFile"],
-    title: "Open Nakama recovery key",
-  });
-
-  if (canceled || !filePaths[0]) {
-    return;
-  }
-
-  const key = (await readFile(filePaths[0], "utf8")).trim();
-
-  if (
-    Buffer.from(key, "base64").length !== 32 ||
-    Buffer.from(key, "base64").toString("base64") !== key
-  ) {
-    throw new Error("The recovery key file is invalid.");
-  }
-
-  const env = Object.fromEntries(
-    Object.entries(process.env).filter(([name]) => !name.startsWith("NAKAMA_"))
-  );
-
-  const child = spawn(
-    join(runtime, "bin", process.platform === "win32" ? "bun.exe" : "bun"),
-    ["run", "apps/server/src/index.ts"],
-    {
-      cwd: runtime,
-      env: {
-        ...env,
-        DATABASE_URL: `file:${join(dataDir, "sqlite/nakama.sqlite")}`,
-        NAKAMA_CHECK_SECRETS_KEY: "1",
-        NAKAMA_CONFIG_DIR: dataDir,
-        NAKAMA_HOST: "127.0.0.1",
-        NAKAMA_PORT: "0",
-        NAKAMA_SECRETS_KEY: key,
-        PATH: `${join(runtime, "bin")}${delimiter}${process.env.PATH ?? ""}`,
-      },
-      stdio: "ignore",
-      windowsHide: true,
-    }
-  );
-
-  const code = await new Promise((resolve, reject) => {
-    child.once("error", reject);
-    child.once("exit", resolve);
-  });
-
-  if (code !== 0) {
-    throw new Error("This recovery key cannot unlock the saved Nakama data.");
-  }
-
-  const keyPath = join(app.getPath("userData"), "secrets-key.enc");
-  const nextPath = `${keyPath}.next`;
-  await writeFile(nextPath, safeStorage.encryptString(key), {
-    flag: "wx",
-    mode: 0o600,
-  });
-  await rename(nextPath, keyPath);
-  app.relaunch();
-  app.quit();
-}
+import {
+  exportRecoveryKey,
+  importRecoveryKey,
+  loadDesktopSecretsKey,
+} from "./secrets-key.mjs";
+import {
+  syncFullScreen,
+  titleBarOverlay,
+  windowFrame,
+} from "./window-frame.mjs";
 
 function installDesktopMenu(updateItem = null, recovery = null) {
   const recoveryItems = recovery
@@ -310,10 +202,43 @@ export function configureUpdates(
   return () => clearInterval(timer);
 }
 
-export async function startLocalServer(runtime, dataDir) {
+/** `onSpawn` runs while the server starts, before it is ready. */
+export async function startLocalServer(runtime, dataDir, onSpawn = () => {}) {
   await mkdir(dataDir, { mode: 0o700, recursive: true });
   const secretsKey = await loadDesktopSecretsKey();
   const log = await open(join(dataDir, "server.log"), "w", 0o600);
+  const codeMode = await isCodeModeRuntime(runtime);
+
+  const executable = join(
+    runtime,
+    "bin",
+    process.platform === "win32" ? "agent-browser.exe" : "agent-browser"
+  );
+
+  const privateBrowser =
+    codeMode &&
+    (
+      await stat(executable).catch((error) => {
+        if (error.code !== "ENOENT") {
+          throw error;
+        }
+
+        return null;
+      })
+    )?.isFile();
+
+  const simulatorTools = ["nakama-simulator", "idb_companion"].map((name) =>
+    join(runtime, "bin", name)
+  );
+
+  const simulator =
+    codeMode &&
+    process.platform === "darwin" &&
+    (
+      await Promise.all(
+        simulatorTools.map((file) => stat(file).catch(() => null))
+      )
+    ).every((file) => file?.isFile());
 
   // NAKAMA_PYTHON_BIN survives on Windows so users whose Python is not on PATH
   // can point the server at it; the server still checks it against its allowlist.
@@ -327,7 +252,7 @@ export async function startLocalServer(runtime, dataDir) {
 
   const child = spawn(
     join(runtime, "bin", process.platform === "win32" ? "bun.exe" : "bun"),
-    ["run", "apps/server/src/index.ts"],
+    ["run", "apps/server/dist/index.js"],
     {
       cwd: runtime,
       env: {
@@ -337,6 +262,10 @@ export async function startLocalServer(runtime, dataDir) {
         DATABASE_URL: `file:${join(dataDir, "sqlite/nakama.sqlite")}`,
         NAKAMA_CONFIG_DIR: dataDir,
         NAKAMA_DESKTOP: "1",
+        // The server signs the window in with no password only in Code mode.
+        NAKAMA_DESKTOP_CODE_MODE: codeMode ? "1" : "0",
+        NAKAMA_DESKTOP_PRIVATE_BROWSER: privateBrowser ? "1" : "0",
+        NAKAMA_DESKTOP_SIMULATOR: simulator ? "1" : "0",
         NAKAMA_DISABLE_FIX_PATH: "1",
         NAKAMA_HOST: "127.0.0.1",
         NAKAMA_PORT: "0",
@@ -377,6 +306,8 @@ export async function startLocalServer(runtime, dataDir) {
   };
 
   try {
+    onSpawn({ codeBrowser: privateBrowser, simulator });
+
     const url = await new Promise((resolve, reject) => {
       const timeout = setTimeout(
         () => finish(new Error("Local server startup timed out")),
@@ -416,7 +347,15 @@ export async function startLocalServer(runtime, dataDir) {
       child.on("message", onMessage);
     });
 
-    return { child, stop, url: url.replace(/\/$/, "") };
+    return {
+      child,
+      codeBrowser: privateBrowser ? { child, executable } : undefined,
+      simulator: simulator
+        ? { child, helper: simulatorTools[0], companion: simulatorTools[1] }
+        : undefined,
+      stop,
+      url: url.replace(/\/$/, ""),
+    };
   } catch (error) {
     await stop();
     throw new Error(`${error.message}. See ${join(dataDir, "server.log")}`);
@@ -461,33 +400,23 @@ export const windowIcon = app.isPackaged
   ? undefined
   : join(import.meta.dirname, "../web/public/icons/icon-512-v2.png");
 
-// The web app draws its own 40px title bar. Overlay colors follow its
-// --sidebar and --muted-foreground tokens so the native buttons blend in.
-const titleBarOverlay = () =>
-  nativeTheme.shouldUseDarkColors
-    ? { color: "#111113", height: 40, symbolColor: "#a1a1aa" }
-    : { color: "#fafafa", height: 40, symbolColor: "#737373" };
-
-export async function createWindow(url, { show = true } = {}) {
-  const origin = new URL(serverUrl(url)).origin;
-
+/** The main window, still empty: it can open before the server is ready. */
+function openWindow({ codeBrowser, show = true, simulator }) {
   const window = new BrowserWindow({
     ...(windowIcon && { icon: windowIcon }),
-    backgroundColor: "#09090b",
+    // The page's own background, so the empty window does not flash.
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#09090b" : "#ffffff",
     height: 800,
     minHeight: 540,
     minWidth: 720,
     show,
     title: "Nakama",
-    ...(process.platform === "darwin" && {
-      titleBarStyle: "hiddenInset",
-      trafficLightPosition: { x: 14, y: 14 },
-    }),
-    ...(process.platform === "win32" && {
-      titleBarOverlay: titleBarOverlay(),
-      titleBarStyle: "hidden",
-    }),
+    ...windowFrame(),
     webPreferences: {
+      additionalArguments: [
+        ...(codeBrowser ? ["--nakama-code-browser"] : []),
+        ...(simulator ? ["--nakama-code-simulator"] : []),
+      ],
       contextIsolation: true,
       nodeIntegration: false,
       preload: join(import.meta.dirname, "preload.cjs"),
@@ -495,6 +424,20 @@ export async function createWindow(url, { show = true } = {}) {
     },
     width: 1200,
   });
+
+  return window;
+}
+
+export async function createWindow(
+  url,
+  {
+    show = true,
+    codeBrowser,
+    simulator,
+    window = openWindow({ codeBrowser, show, simulator }),
+  } = {}
+) {
+  const origin = new URL(serverUrl(url)).origin;
 
   window.webContents.ipc.on("nakama:theme", (event, theme) => {
     if (
@@ -505,6 +448,58 @@ export async function createWindow(url, { show = true } = {}) {
       nativeTheme.themeSource = theme;
     }
   });
+
+  const fromThisPage = (event) =>
+    event.senderFrame === window.webContents.mainFrame &&
+    new URL(event.senderFrame.url).origin === origin;
+
+  // Code mode's "Start from local folder": the page gets only the folder the
+  // person picks in the native dialog.
+  window.webContents.ipc.handle("nakama:pick-folder", async (event) => {
+    if (!fromThisPage(event)) {
+      throw new Error("Only the Nakama page can open the folder picker.");
+    }
+
+    const { canceled, filePaths } = await dialog.showOpenDialog(window, {
+      properties: ["openDirectory", "createDirectory"],
+    });
+
+    return canceled ? null : (filePaths[0] ?? null);
+  });
+
+  // Code mode's "Show in Finder". It only reveals the item, never opens or
+  // runs it, so a page cannot launch an app through it.
+  window.webContents.ipc.handle("nakama:show-in-folder", (event, folder) => {
+    if (!fromThisPage(event)) {
+      throw new Error("Only the Nakama page can show a folder.");
+    }
+
+    const target = String(folder);
+
+    if (!isAbsolute(target)) {
+      throw new Error("Show in folder needs an absolute path.");
+    }
+
+    shell.showItemInFolder(target);
+  });
+
+  syncFullScreen(window);
+
+  if (process.platform === "darwin") {
+    window.webContents.on("input-event", (_event, input) => {
+      if (input.type === "gestureScrollEnd") {
+        window.webContents.send("nakama:scroll-end");
+      }
+    });
+
+    window.webContents.ipc.handle("nakama:swipe-enabled", (event) => {
+      if (!fromThisPage(event)) {
+        throw new Error("Only the Nakama page can read the swipe setting.");
+      }
+
+      return systemPreferences.isSwipeTrackingFromScrollEventsEnabled();
+    });
+  }
 
   if (process.platform === "win32") {
     const syncOverlay = () => window.setTitleBarOverlay(titleBarOverlay());
@@ -547,6 +542,36 @@ export async function createWindow(url, { show = true } = {}) {
     }
   );
 
+  if (codeBrowser) {
+    const { installCodeBrowserPanel } = await import("./code-browser.mjs");
+
+    installCodeBrowserPanel(
+      window,
+      codeBrowser.child,
+      origin,
+      codeBrowser.executable
+    );
+  }
+
+  if (simulator) {
+    const { installCodeSimulator } = await import("./code-simulator.mjs");
+    installCodeSimulator(window, origin, {
+      ...simulator,
+      ask: async ({ label, root }) => {
+        const { response } = await dialog.showMessageBox(window, {
+          buttons: ["Allow", "Don't Allow"],
+          cancelId: 1,
+          defaultId: 1,
+          detail: `${root}\n\nIn this chat, it can then run any code in the project's build scripts on this computer.`,
+          message: `Let ${label} build and run this project?`,
+          type: "question",
+        });
+
+        return response === 0;
+      },
+    });
+  }
+
   while (!window.isDestroyed()) {
     try {
       await window.loadURL(url);
@@ -575,16 +600,25 @@ export async function createWindow(url, { show = true } = {}) {
   return window;
 }
 
+// A run from source never uses the key or data of an installed app.
+export function desktopIdentity(isPackaged) {
+  const dev = isPackaged ? "" : " Dev";
+
+  return {
+    dataDirName: isPackaged ? ".nakama-desktop" : ".nakama-desktop-dev",
+    name: `Nakama${dev}`,
+    userDataName: `Nakama Desktop Electron${dev}`,
+  };
+}
+
 if (!process.argv.includes("--smoke-test")) {
   let localServer;
   let quitting = false;
   let recovery = null;
   let started = false;
-  app.setName("Nakama");
-  app.setPath(
-    "userData",
-    join(app.getPath("appData"), "Nakama Desktop Electron")
-  );
+  const identity = desktopIdentity(app.isPackaged);
+  app.setName(identity.name);
+  app.setPath("userData", join(app.getPath("appData"), identity.userDataName));
 
   if (app.requestSingleInstanceLock()) {
     app.on("second-instance", () => {
@@ -601,10 +635,43 @@ if (!process.argv.includes("--smoke-test")) {
       .whenReady()
       .then(async () => {
         if (process.env.NAKAMA_DESKTOP_URL) {
-          return createWindow(serverUrl(process.env.NAKAMA_DESKTOP_URL));
+          // `bun run desktop` names its server's data folder.
+          const url = serverUrl(process.env.NAKAMA_DESKTOP_URL);
+
+          if (process.env.NAKAMA_DEV_DATA_DIR) {
+            await signWindowInToThisComputer({
+              dataDir: process.env.NAKAMA_DEV_DATA_DIR,
+              serverUrl: new URL(url).origin,
+              session: session.defaultSession,
+            });
+          }
+
+          // `bun run desktop` with a driver: its launcher passes the
+          // server's browser commands through this process.
+          const executable = process.env.NAKAMA_DESKTOP_PRIVATE_BROWSER;
+          const companion = process.env.NAKAMA_DESKTOP_SIMULATOR_COMPANION;
+          const helper = process.env.NAKAMA_DESKTOP_SIMULATOR_HELPER;
+
+          return createWindow(url, {
+            codeBrowser:
+              executable && isAbsolute(executable) && process.send
+                ? { child: process, executable }
+                : undefined,
+            // `bun run desktop` with idb_companion: its launcher passes the
+            // server's simulator grants through this process.
+            simulator:
+              process.platform === "darwin" &&
+              companion &&
+              helper &&
+              isAbsolute(companion) &&
+              isAbsolute(helper) &&
+              process.send
+                ? { child: process, companion, helper }
+                : undefined,
+          });
         }
 
-        const dataDir = join(app.getPath("home"), ".nakama-desktop");
+        const dataDir = join(app.getPath("home"), identity.dataDirName);
         const legacyDataDir = join(app.getPath("userData"), "server");
 
         try {
@@ -625,7 +692,25 @@ if (!process.argv.includes("--smoke-test")) {
             ? join(process.resourcesPath, "runtime")
             : join(app.getAppPath(), "dist/runtime"),
         };
-        localServer = await startLocalServer(recovery.runtime, dataDir);
+        const userDataDir = app.getPath("userData");
+        let window;
+
+        // Not when the first launch page may open: that page is its own window.
+        const opensEarly =
+          (await isCodeModeRuntime(recovery.runtime)) ||
+          (await readDesktopConfig(userDataDir));
+
+        localServer = await startLocalServer(
+          recovery.runtime,
+          dataDir,
+          (tools) => {
+            if (opensEarly) {
+              window = openWindow(tools);
+              // Closing it before the server is ready quits the app.
+              started = true;
+            }
+          }
+        );
 
         if (quitting) {
           await localServer.stop();
@@ -644,60 +729,59 @@ if (!process.argv.includes("--smoke-test")) {
           }
         });
 
-        const userDataDir = app.getPath("userData");
-
         const chatUrl = `${localServer.url}/chat`;
 
         const firstRun = () =>
           runFirstRun({
             BrowserWindow,
+            frame: windowFrame(),
             ipcMain,
             openExternal: (url) => shell.openExternal(url),
             preload: join(import.meta.dirname, "preload.cjs"),
             signIn: createLocalSignIn({
               dataDir,
               serverUrl: localServer.url,
+              session: session.defaultSession,
             }),
             userDataDir,
           });
 
-        await ensureDesktopChoice({
+        await prepareFirstLaunch({
           dataDir,
           firstRun,
+          runtime: recovery.runtime,
           serverUrl: localServer.url,
+          session: session.defaultSession,
           userDataDir,
         });
 
-        const window = await createWindow(chatUrl);
-        let asking = false;
+        // The person closed the window while the server started.
+        if (quitting) {
+          return;
+        }
 
-        const askAgain = async () => {
-          if (asking || window.isDestroyed()) {
-            return;
-          }
+        window = await createWindow(chatUrl, {
+          codeBrowser: localServer.codeBrowser,
+          simulator: localServer.simulator,
+          window,
+        });
 
-          asking = true;
-          window.hide();
-
-          try {
-            await clearDesktopConfig(userDataDir);
-            await firstRun();
-            await window.loadURL(chatUrl);
-            window.show();
-          } catch (error) {
+        const askAgain = createAskAgain({
+          chatUrl,
+          firstRun,
+          onFail: (error) => {
             if (error.message !== "first-run-closed") {
               dialog.showErrorBox("Cannot open Nakama", error.message);
             }
 
             app.quit();
-          } finally {
-            asking = false;
-          }
-        };
+          },
+          userDataDir,
+          window,
+        });
 
-        // After Sign out, ask again on the first launch page.
-        watchCloudSignOut(window.webContents.session, localServer.url, () => {
-          void askAgain();
+        watchCloudSignIn(window.webContents, localServer.url, (signIn) => {
+          void askAgain(signIn);
         });
 
         return window;

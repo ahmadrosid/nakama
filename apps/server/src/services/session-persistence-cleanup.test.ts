@@ -5,20 +5,16 @@ import { createAgentChatSession } from "@nakama/agent";
 import {
   type ChatMessage,
   getUserConfigDir,
-  type ProviderClient,
+  readAttachmentBytes,
   saveAttachmentBytes,
 } from "@nakama/core";
 import {
   createInMemoryDatabaseAdapter,
   createSqliteDatabase,
-  type DatabaseAdapter,
 } from "@nakama/db";
 import { setupTestConfigDir } from "../test-config-dir";
 import { AgentService } from "./agent-service";
-import {
-  createAttachmentLoader,
-  createAttachmentSaver,
-} from "./attachment-service";
+import { createAttachmentSaver } from "./attachment-service";
 import { ProfileService } from "./profile-service";
 import {
   archiveSessionHistory,
@@ -29,68 +25,11 @@ import {
   sessionHistoryArchivePath,
   wrapPersistedSession,
 } from "./session-persistence";
-
-const summaryProvider: ProviderClient = {
-  async generateChat() {
-    return {
-      assistantMessage: { content: "Summary", role: "assistant" },
-      content: "Summary",
-      toolCalls: [],
-    };
-  },
-  async generateText() {
-    return { content: "Summary" };
-  },
-  name: "openai",
-  streamChat(input, handlers) {
-    handlers.onChunk("Summary");
-
-    return this.generateChat(input);
-  },
-};
-
-function historyWithTool(): ChatMessage[] {
-  return [
-    { content: "Read the document", role: "user" },
-    {
-      content: "",
-      role: "assistant",
-      toolCalls: [
-        { arguments: { path: "notes.txt" }, id: "call", name: "read_file" },
-      ],
-    },
-    {
-      content: "Original result: 日本語 🐱",
-      name: "read_file",
-      role: "tool",
-      toolCallId: "call",
-    },
-    { content: "Read it", role: "assistant" },
-    { content: "Next", role: "user" },
-    { content: "Done", role: "assistant" },
-    { content: "Continue", role: "user" },
-    { content: "Done again", role: "assistant" },
-  ];
-}
-
-async function seedSession(
-  db: DatabaseAdapter,
-  id: string,
-  profileId = "profile",
-  orgId = "org_1"
-) {
-  await db.upsertSession({
-    agentQuestionnaire: null,
-    agentTodos: [],
-    channel: "web",
-    createdAt: new Date().toISOString(),
-    id,
-    model: null,
-    orgId,
-    profileId,
-    title: null,
-  });
-}
+import {
+  historyWithTool,
+  seedSession,
+  summaryProvider,
+} from "./session-persistence-test-helpers";
 
 /** Foreign keys on, as in production: the in-memory adapter turns them off. */
 async function openDatabaseWithProfiles(
@@ -289,17 +228,18 @@ describe("session persistence", () => {
 
       await replaceSessionHistory(db, foreignId, history);
 
-      const load = createAttachmentLoader(db, {
-        orgId: "org_1",
-        profileId: "profile",
-      });
-
       const branch = await service.branchSession(sourceId, 0, "org_1");
       expect(await service.purgeSession(sourceId, "org_1")).toBe(true);
-      expect((await load(attachmentId))?.bytes.toString()).toBe("shared");
+      expect(
+        (
+          await readAttachmentBytes("org_1", "profile", attachmentId)
+        )?.toString()
+      ).toBe("shared");
 
       expect(await service.purgeSession(branch!.sessionId, "org_1")).toBe(true);
-      expect(await load(attachmentId)).toBeNull();
+      expect(
+        await readAttachmentBytes("org_1", "profile", attachmentId)
+      ).toBeNull();
       expect(await db.getAttachment(attachmentId)).toBeNull();
     } finally {
       database.close();

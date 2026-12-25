@@ -1,78 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { createInMemoryDatabaseAdapter } from "@nakama/db";
-import { AuthService } from "../services/auth-service";
-import { OrgService } from "../services/org-service";
 import { setupTestConfigDir } from "../test-config-dir";
 import { createHonoApp } from "./app";
+import { createServerOptions } from "./test-app-helpers";
 import {
   loginUserSession,
   setupFreshInstallSession,
 } from "./test-session-helpers";
 
 setupTestConfigDir("nakama-http-app-test-");
-
-function createServerOptions() {
-  const databaseAdapter = createInMemoryDatabaseAdapter();
-  const authService = new AuthService();
-
-  // SAFETY: The test checks this response against the endpoint contract asserted below.
-  return {
-    agent: {
-      assertSessionProfileAccess: async () => {},
-      createSession: async () => "session_1",
-      getProfile: async () => ({ profile: { id: "default" } }),
-      getSessionMessages: async () => ({
-        channel: "web",
-        contextUsage: null,
-        messageMeta: [],
-        messages: [],
-        model: null,
-        questionnaire: null,
-        todos: [],
-      }),
-      getSessionQuestionnaire: async () => null,
-      getSessionTodos: async () => [],
-      getWhatsAppSettings: async () => ({ enabled: false }),
-      listProfiles: async () => ({ profiles: [{ id: "default" }] }),
-      listSessions: async (
-        _orgId: string,
-        profileId: string,
-        channel: string
-      ) => ({
-        sessions: [{ id: `${profileId}-${channel}` }],
-      }),
-      listSkills: async () => ({ skills: [] }),
-      providerConfigured: true,
-      turns: {
-        start: async (
-          _sessionId: string,
-          _orgId: string,
-          input: { message: string }
-        ) => ({
-          done: Promise.resolve({
-            kind: "done",
-            reply: `reply:${input.message}`,
-          }),
-          status: "started",
-        }),
-      },
-    } as any,
-    authService,
-    automationService: {} as any,
-    databaseAdapter,
-    mcpService: {} as any,
-    orgService: new OrgService(databaseAdapter, authService),
-    systemStatus: {
-      getStatus: async () => ({ ok: true }),
-    } as any,
-    webDistDir: null,
-    workerManager: {
-      isValidWorker: () => true,
-      startWorker: async () => {},
-      stopWorker: async () => {},
-    } as any,
-  };
-}
 
 describe("createHonoApp", () => {
   test("allows org admins to control their WhatsApp worker", async () => {

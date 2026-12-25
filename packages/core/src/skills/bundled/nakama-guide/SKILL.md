@@ -1,6 +1,6 @@
 ---
 name: nakama-guide
-description: Map of the Nakama web app — each page, its path, what it controls, and who can open it. Use when the user asks where or how to find, set, or change something in Nakama itself (models, providers, image generation, tools, skills, members, channels, settings).
+description: Map of the Nakama web app — each page, its path, what it controls, and who can open it. Use when the user asks where or how to find, set, or change something in Nakama itself (models, providers, image generation, tools, skills, members, channels, settings), or to connect or set up an MCP server.
 ---
 
 # Nakama guide
@@ -14,6 +14,13 @@ Use this map when the user asks where something is in Nakama. Do not guess from 
 3. Give one or two steps, not a generic walkthrough.
 4. If the setting is not on this map, read the docs with `web_fetch` on `https://ahmadrosid.github.io/nakama/llms.txt` before you answer.
 
+## Connect an MCP server
+
+When the user wants to connect an MCP server, or a setup guide gives an MCP server URL:
+
+- Call `propose_mcp_server`, then end the turn. Do not write manual steps.
+- Without the tool, or outside web chat, name Settings → MCP (`/settings/mcp`). Platform admin only.
+
 ## Layout
 
 - **Left rail** (far left): profile avatars to switch agent. At the bottom: the notifications bell and the account avatar.
@@ -25,7 +32,7 @@ Use this map when the user asks where something is in Nakama. Do not guess from 
 
 - **Platform admin**: runs the Nakama install. Only role that can open AI Providers, Skills, and MCP.
 - **Org admin**: manages one organization.
-- **Member** and **viewer**: org roles with less access. Viewers cannot use Groups, Google Meet, Organization, or Browse Files.
+- **Member** and **viewer**: org roles with less access. Viewers cannot use Groups, Organization, or Browse Files.
 
 ## Pages
 
@@ -47,14 +54,13 @@ Use this map when the user asks where something is in Nakama. Do not guess from 
 | Browse Files | `/files` | Agent artifacts and workspace files | Platform admin, org admin, member |
 | Usage | `/settings/usage` | Token usage and cost | Platform admin, org admin |
 | Workers | `/workers` | Automation and channel workers, worker logs | Platform admin, org admin |
-| Google Meet | `/google-meet` | Meeting capture and transcripts | Org admin, member |
 | Preferences | `/settings/preferences` | Appearance, user context, token usage in chat, version, browser sessions, MFA. Org admin: local API token. Platform admin: Web public URL, Composio, data export | Everyone (sections by role) |
 
 ### Settings → Agent tools
 
 | Page | Path | What it controls | Who |
 |---|---|---|---|
-| AI Providers | `/settings/providers` | Provider API keys and models. Cards: **Image parsing model**, **Audio transcription model**, **Image generation**, web search, browser runtime | Platform admin only |
+| AI Providers | `/settings/providers` | Provider API keys and models, and coding agents (Claude Code, Codex, OpenCode) from **Add provider**. Cards: **Image parsing model**, **Audio transcription model**, **Image generation**, web search, browser runtime | Platform admin only |
 | Tools | `/settings/tools` | Built-in and custom tools, tool playground, email mailbox setup | Platform admin, org admin |
 | Skills | `/settings/skills` | Organization skill catalog | Platform admin only |
 | MCP | `/settings/mcp` | MCP servers | Platform admin only |
@@ -66,7 +72,6 @@ Use this map when the user asks where something is in Nakama. Do not guess from 
 |---|---|---|---|
 | Notifications | `/settings/connections/notifications` | Notification delivery | Platform admin, org admin |
 | Composio | `/connectors` | Composio toolkits | Platform admin, org admin, member |
-| Coding agents | `/settings/connections/coding-agents` | Codex, Claude Code, OpenCode, pi, Cursor Agent setup | Platform admin, org admin |
 | Error tracking | `/settings/connections/error-tracking` | Error tracking | Platform admin only |
 
 ## Common questions

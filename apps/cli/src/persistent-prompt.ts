@@ -22,6 +22,8 @@ export interface PersistentPromptOptions {
   getSuggestions?: (input: string) => PromptSuggestion[];
   onAbortStream?: () => void;
   onCancel: () => void;
+  /** Sees each key first. True means it used the key. */
+  onKey?: (key: string, promptEmpty: boolean) => boolean;
   onScrollHistory?: (
     event: "line_up" | "line_down" | "page_up" | "page_down" | "home" | "end"
   ) => void;
@@ -39,6 +41,7 @@ export class PersistentPrompt {
   private readonly onSubmit: (result: PromptLineResult) => void | Promise<void>;
   private readonly onCancel: () => void;
   private readonly onAbortStream?: () => void;
+  private readonly onKey?: PersistentPromptOptions["onKey"];
   private readonly onScrollHistory?: (
     event: "line_up" | "line_down" | "page_up" | "page_down" | "home" | "end"
   ) => void;
@@ -64,6 +67,7 @@ export class PersistentPrompt {
     this.onSubmit = options.onSubmit;
     this.onCancel = options.onCancel;
     this.onAbortStream = options.onAbortStream;
+    this.onKey = options.onKey;
     this.onScrollHistory = options.onScrollHistory;
   }
 
@@ -317,7 +321,17 @@ export class PersistentPrompt {
       return;
     }
 
-    if (key === "\u001b" && this.onAbortStream) {
+    if (
+      !this.inBracketedPaste &&
+      this.onKey?.(
+        key,
+        this.value.length === 0 && this.attachedImages.length === 0
+      )
+    ) {
+      return;
+    }
+
+    if (matchesKey(key, Key.escape) && this.onAbortStream) {
       this.onAbortStream();
 
       return;

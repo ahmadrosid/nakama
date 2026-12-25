@@ -3,6 +3,7 @@ import { setupTestConfigDir } from "../test-config-dir";
 import { createMinimalHonoApp } from "./test-app-helpers";
 import {
   browserSessionFromResponse,
+  createPlatformOrg,
   loginPlatformAdminSession,
   setupFreshInstallSession,
 } from "./test-session-helpers";
@@ -83,25 +84,11 @@ describe("direct org member provisioning", () => {
       databaseAdapter
     );
 
-    const createResponse = await app.fetch(
-      new Request("http://localhost:4310/v1/platform/orgs", {
-        body: JSON.stringify({
-          admin: { email: "admin@acme.com", name: "Acme Admin", phone: "" },
-          name: "Acme",
-          slug: "acme",
-        }),
-        headers: platformSession.headers({
-          "X-CSRF-Token": platformSession.csrfToken,
-        }),
-        method: "POST",
-      })
-    );
-
-    // SAFETY: The test checks this response against the endpoint contract asserted below.
-    const created = (await createResponse.json()) as {
-      organization: { id: string };
-      adminMember: { temporaryPassword: string };
-    };
+    const { created } = await createPlatformOrg(app, platformSession, {
+      admin: { email: "admin@acme.com", name: "Acme Admin", phone: "" },
+      name: "Acme",
+      slug: "acme",
+    });
 
     const orgId = created.organization.id;
 
@@ -173,31 +160,21 @@ describe("direct org member provisioning", () => {
       databaseAdapter
     );
 
-    const createResponse = await app.fetch(
-      new Request("http://localhost:4310/v1/platform/orgs", {
-        body: JSON.stringify({
-          admin: {
-            email: "admin@acme.com",
-            name: "Acme Admin",
-            phone: "+628123456789",
-          },
-          name: "Acme",
-          slug: "acme",
-        }),
-        headers: platformSession.headers({
-          "X-CSRF-Token": platformSession.csrfToken,
-        }),
-        method: "POST",
-      })
+    const { created, response: createResponse } = await createPlatformOrg(
+      app,
+      platformSession,
+      {
+        admin: {
+          email: "admin@acme.com",
+          name: "Acme Admin",
+          phone: "+628123456789",
+        },
+        name: "Acme",
+        slug: "acme",
+      }
     );
 
     expect(createResponse.status).toBe(201);
-
-    // SAFETY: The test checks this response against the endpoint contract asserted below.
-    const created = (await createResponse.json()) as {
-      organization: { id: string };
-      adminMember: { temporaryPassword: string };
-    };
 
     const platformUser = await databaseAdapter.getUserByEmail(
       "platform@example.com"
@@ -274,29 +251,15 @@ describe("direct org member provisioning", () => {
       databaseAdapter
     );
 
-    const createResponse = await app.fetch(
-      new Request("http://localhost:4310/v1/platform/orgs", {
-        body: JSON.stringify({
-          admin: {
-            email: "admin@acme.com",
-            name: "Acme Admin",
-            phone: "+628123456789",
-          },
-          name: "Acme",
-          slug: "acme",
-        }),
-        headers: platformSession.headers({
-          "X-CSRF-Token": platformSession.csrfToken,
-        }),
-        method: "POST",
-      })
-    );
-
-    // SAFETY: The test checks this response against the endpoint contract asserted below.
-    const created = (await createResponse.json()) as {
-      organization: { id: string };
-      adminMember: { temporaryPassword: string };
-    };
+    const { created } = await createPlatformOrg(app, platformSession, {
+      admin: {
+        email: "admin@acme.com",
+        name: "Acme Admin",
+        phone: "+628123456789",
+      },
+      name: "Acme",
+      slug: "acme",
+    });
 
     const adminLogin = await app.fetch(
       new Request("http://localhost:4310/v1/auth/login", {
@@ -448,13 +411,17 @@ describe("direct org member provisioning", () => {
     // successful one.
     const admin = await databaseAdapter.getUserByEmail("admin@acme.com");
     expect(
-      await databaseAdapter.listAuditEvents({
-        action: "auth.password_reset_request",
-      })
+      (
+        await databaseAdapter.listAuditEvents({
+          action: "auth.password_reset_request",
+        })
+      ).events
     ).toContainEqual(
       expect.objectContaining({
         actorUserId: admin?.id,
-        metadata: { outcome: "failure", status: 403 },
+        metadata: {},
+        outcome: "failure",
+        status: 403,
       })
     );
 

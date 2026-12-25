@@ -135,6 +135,64 @@ describe("sqlite tool", () => {
     }
   });
 
+  test.each([
+    "SELECT 'a;b' AS value",
+    "SELECT 'attach' AS value",
+    "SELECT 'it''s; attach' AS value",
+    'SELECT 42 AS "attach;value"',
+    "SELECT 42 AS [attach;value]",
+    "SELECT 42 AS `attach;value`",
+    "-- ATTACH; ignored\nSELECT 42 AS value",
+    "/* ATTACH; ignored */ SELECT 42 AS value; -- trailing ;",
+  ])("accepts SQL with quoted text and comments: %s", async (sql) => {
+    const result = await runSqliteTool(
+      { sql },
+      {},
+      { databasePath: ":memory:" }
+    );
+
+    expect("rows" in result && result.rows).toHaveLength(1);
+  });
+
+  test.each([
+    "SELECT 'safe'; SELECT 2",
+    "SELECT 1; -- comment\nSELECT 2",
+    "/* comment */ ATTACH DATABASE ':memory:' AS other",
+    "ATTACH /* comment */ DATABASE ':memory:' AS other",
+    "SELECT 'safe'; ATTACH DATABASE ':memory:' AS other",
+  ])(
+    "rejects prohibited SQL after quoted text and comments: %s",
+    async (sql) => {
+      await expect(
+        runSqliteTool({ sql }, {}, { databasePath: ":memory:" })
+      ).rejects.toThrow();
+    }
+  );
+
+  test("checks SQL with many unclosed brackets quickly", async () => {
+    const started = performance.now();
+
+    await expect(
+      runSqliteTool(
+        { sql: `SELECT 1 ${"[".repeat(200_000)}` },
+        {},
+        { databasePath: ":memory:" }
+      )
+    ).rejects.toThrow();
+
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
+  test("rejects a second statement before an unclosed quote", async () => {
+    await expect(
+      runSqliteTool(
+        { sql: "SELECT 1; ATTACH DATABASE ':memory:' AS other [" },
+        {},
+        { databasePath: ":memory:" }
+      )
+    ).rejects.toThrow("ATTACH");
+  });
+
   test("rejects ATTACH and multiple statements", async () => {
     await expect(
       runSqliteTool(

@@ -64,7 +64,7 @@ Nakama includes these builtins:
 | `read_profile_session` | Super Nakama only | No | Opt-in: read another profile's stored transcript (see below) |
 | `close_session` | No | No | Opt-in: close one of the user's chats from the chat (see [Tool reference](/tool-reference#close_session)) |
 
-**New custom profiles** receive `read_file`, `write_file`, `save_artifact`, `edit_file`, `search_files`, `knowledge_base_search`, and `web_fetch` until a platform admin assigns additional tools. Memory writes, archives, and artifact saves use bundled skills with those file tools — see [Skills](/skills#bundled-system-skills). Word documents use `write_docx` (system profiles only by default). Coding-agent workflows use `bash` with the `coding-agent` skill — see [Coding agent](/coding-agent). Interactive browser automation (login walls, forms, clicks) uses `bash` with the opt-in `agent-browser` skill — see [Agent browser](/agent-browser). The `sub_agent` tool is seeded but **not** auto-assigned — platform admins opt in per profile. System profiles (`default`, `super_nakama`) get the full seeded builtin set; Super Nakama also receives `bash`, `list_profile_sessions`, and `read_profile_session`. The two session readers are seeded like `sub_agent` and assigned per profile; Super Nakama receives them at seed time, and that assignment is re-applied on every boot.
+**New custom profiles** receive `read_file`, `write_file`, `save_artifact`, `edit_file`, `search_files`, `knowledge_base_search`, and `web_fetch` until a platform admin assigns additional tools. Memory writes, archives, and artifact saves use bundled skills with those file tools — see [Skills](/skills#bundled-system-skills). Word documents use `write_docx` (system profiles only by default). Interactive browser automation (login walls, forms, clicks) uses `bash` with the opt-in `agent-browser` skill — see [Agent browser](/agent-browser). The `sub_agent` tool is seeded but **not** auto-assigned — platform admins opt in per profile. System profiles (`default`, `super_nakama`) get the full seeded builtin set; Super Nakama also receives `bash`, `list_profile_sessions`, and `read_profile_session`. The two session readers are seeded like `sub_agent` and assigned per profile; Super Nakama receives them at seed time, and that assignment is re-applied on every boot.
 
 ## Choosing tools for a profile
 
@@ -75,7 +75,6 @@ Good starting patterns:
 - **Knowledge bot**: `knowledge_base_search`, file tools, bundled system skills
 - **Ops bot**: file tools, bundled `artifact-design` skill, `email`
 - **Delegation bot**: `sub_agent` for in-process research/review/planning subtasks
-- **Coding agent (Super Nakama or custom)**: `bash` + `coding-agent` skill
 
 ### Only the assigned tools
 
@@ -118,10 +117,6 @@ On **Telegram**, **Discord**, and **WhatsApp**, the same saves post a Publish sh
 
 Legacy `.doc` (Word 97–2003) is not supported for generation or preview. Binary formats outside these paths show a download-only message.
 
-## Coding agent
-
-Repo coding work is not a separate builtin. Profiles with the `coding-agent` skill invoke Codex, Claude Code, OpenCode, pi, or Cursor Agent through `bash`. See [Coding agent](/coding-agent) for skill-driven install, multi-CLI choice, provider passthrough, and runtime behavior.
-
 ## Tool reference
 
 Parameters and return values for each tool are on [Tool reference](/tool-reference).
@@ -141,9 +136,9 @@ Org admins configure these from **Settings → Agent tools → Tools**.
 
 ### Web search
 
-Requires an OpenAI or Anthropic provider with a configured API key, or an Exa, Firecrawl, Serply or Keenable search back-end.
+Requires an OpenAI or Anthropic provider with a configured API key, or an Exa, Firecrawl, Serply, Keenable or You.com search back-end.
 
-Org admins can point `web_search` at an external search API from **Settings → Agent tools → AI Providers → Web search**: pick **Exa**, **Firecrawl**, **Serply** or **Keenable**, then supply the API key. Keenable also runs without a key on a shared per-IP rate limit; a key lifts that limit. The key is stored in the `[web_search]` section of `~/.nakama/config.ini` and is only ever returned masked.
+Org admins can point `web_search` at an external search API from **Settings → Agent tools → AI Providers → Web search**: pick **Exa**, **Firecrawl**, **Serply**, **Keenable** or **You.com**, then supply the API key. Keenable also runs without a key on a shared per-IP rate limit that all organizations on the install use; a key lifts that limit. The key is stored as a secret and is only ever returned masked.
 
 Leave the provider on **Built-in** to keep using the model provider's own hosted search.
 
@@ -262,7 +257,7 @@ All builtin tool IDs are protected and cannot be deleted from the dashboard.
 
 - [Org memory](/org-memory) — shared facts, admin UI, and API
 - [Skills](/skills) — bundled system skills and reusable profile procedures
-- [Coding agent](/coding-agent) — hand repo work to Codex, Claude Code, OpenCode, pi, or Cursor Agent via `bash`
+- [ACP agents](/acp-agents) — use Claude Code, Codex, or OpenCode as the agent's model
 - [Agent browser](/agent-browser) — interactive browsing via `bash` and the `agent-browser` skill
 - [Agent prompts](/agent-prompt) — how bundled system skills appear in the chat wrapper
 - [MCP servers](/mcp) — extend a profile with external tools via the Model Context Protocol

@@ -1,8 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { createInMemoryDatabaseAdapter } from "@nakama/db";
+import { loadLocalAuthToken } from "@nakama/core";
+import {
+  createInMemoryDatabaseAdapter,
+  mergeWorkspaceSettings,
+} from "@nakama/db";
 import { AgentService } from "../services/agent-service";
 import { setupTestConfigDir } from "../test-config-dir";
 import { createMinimalHonoApp } from "./test-app-helpers";
+import { seedLocalClientUser } from "./test-org-helpers";
 import {
   loginUserSession,
   setupFreshInstallSession,
@@ -14,10 +19,9 @@ setupTestConfigDir("nakama-automation-worker-settings-test-");
 function createApp() {
   const databaseAdapter = createInMemoryDatabaseAdapter();
 
-  return createMinimalHonoApp({
-    agent: new AgentService(null, null, databaseAdapter),
-    databaseAdapter,
-  });
+  const agent = new AgentService(null, null, databaseAdapter);
+
+  return { ...createMinimalHonoApp({ agent, databaseAdapter }), agent };
 }
 
 describe("automation worker settings routes", () => {
@@ -93,6 +97,54 @@ describe("automation worker settings routes", () => {
     for (const minutes of [undefined, 0, 1441, 1.5, Number.NaN]) {
       expect((await update(admin, minutes)).status).toBe(400);
       expect(await databaseAdapter.getWorkspaceSettings()).toEqual(stored);
+    }
+  });
+
+  test("the worker's local token reads both settings with two orgs and no org header", async () => {
+    const { agent, app, databaseAdapter } = createApp();
+    const now = new Date().toISOString();
+
+    await seedLocalClientUser(databaseAdapter);
+
+    for (const id of ["org_one", "org_two"]) {
+      await databaseAdapter.upsertOrganization({
+        allowedInviteDomains: [],
+        createdAt: now,
+        id,
+        name: id,
+        slug: id,
+        updatedAt: now,
+      });
+      await databaseAdapter.upsertOrgMember({
+        createdAt: now,
+        orgId: id,
+        role: "admin",
+        userId: "user_local_client",
+      });
+    }
+
+    const Authorization = `Bearer ${await loadLocalAuthToken()}`;
+
+    const call = (path: string, init?: RequestInit) =>
+      app.fetch(new Request(`http://localhost:4310/v1/settings/${path}`, init));
+
+    await databaseAdapter.upsertWorkspaceSettings(
+      mergeWorkspaceSettings(null, {
+        automationWorkerPollIntervalMs: 10 * 60 * 1000,
+        updatedAt: now,
+      })
+    );
+    await agent.setUserTimezone("Asia/Jakarta");
+
+    for (const [path, value] of [
+      ["automation-worker", { pollIntervalMinutes: 10 }],
+      ["timezone", { timezone: "Asia/Jakarta" }],
+    ] as const) {
+      const read = await call(path, { headers: { Authorization } });
+
+      expect(read.status).toBe(200);
+      expect(await read.json()).toEqual(value);
+      expect((await call(path)).status).toBe(401);
     }
   });
 });

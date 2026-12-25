@@ -46,25 +46,36 @@ export function disableBunIdleTimeoutForLongHeldRequest(
   request: Request,
   server: { timeout(request: Request, seconds: number): void }
 ): void {
+  const { pathname } = new URL(request.url);
+
   const pluginRequest =
     request.method === "POST" &&
     /^\/v1\/plugins\/(?:[^/]+\/actions\/[^/]+|official\/[^/]+\/install)\/?$/.test(
-      new URL(request.url).pathname
+      pathname
     );
 
   const acpMcpRequest =
-    request.method === "POST" &&
-    /^\/v1\/acp-mcp\/[^/]+\/?$/.test(new URL(request.url).pathname);
+    request.method === "POST" && /^\/v1\/acp-mcp\/[^/]+\/?$/.test(pathname);
 
   // A rerun answers in its POST, after the whole tool loop.
   const regressionRerunRequest =
     request.method === "POST" &&
-    /^\/v1\/profiles\/[^/]+\/regression-cases\/[^/]+\/runs\/?$/.test(
-      new URL(request.url).pathname
-    );
+    /^\/v1\/profiles\/[^/]+\/regression-cases\/[^/]+\/runs\/?$/.test(pathname);
+
+  // A Telegram Agent Group message answers after every agent has replied.
+  const telegramGroupRequest =
+    request.method === "POST" &&
+    pathname === "/v1/internal/telegram/agent-group-messages";
+
+  // A Code mode clone answers after `git clone` ends, which can take minutes.
+  const codeCloneRequest =
+    request.method === "POST" &&
+    /^\/v1\/code\/github\/clone\/?$/.test(pathname);
 
   if (
     isLongHeldAutomationRunRequest(request) ||
+    codeCloneRequest ||
+    telegramGroupRequest ||
     pluginRequest ||
     acpMcpRequest ||
     regressionRerunRequest

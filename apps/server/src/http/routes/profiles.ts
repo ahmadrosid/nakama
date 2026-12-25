@@ -35,10 +35,12 @@ import {
   canChatWithProfile,
   filterProfilesForChatAccess,
 } from "@nakama/core/profiles";
+import { THINKING_EFFORTS } from "@nakama/core/thinking-effort";
 import type { Context } from "hono";
 import { listAcpAgentPresets } from "../../providers/acp/acp-agent-presets";
 import { ArtifactShareService } from "../../services/artifact-share-service";
 import type { ServerOptions } from "../context";
+import { errorResponses, errorSchema } from "../openapi";
 import {
   artifactCreatorScopeFromContext,
   profileResponseFor,
@@ -51,7 +53,13 @@ import {
   requireProfileManageFromContext,
   requireRootOrgSharedSetAccess,
 } from "../org-guards";
-import { getRequestAuth, json, readJson, readOptionalJson } from "../shared";
+import {
+  contentDisposition,
+  getRequestAuth,
+  json,
+  readJson,
+  readOptionalJson,
+} from "../shared";
 import type { AppEnv, HonoApp } from "../types";
 
 const ORG_ADMIN_PROFILE_SETTING_KEYS = new Set([
@@ -132,16 +140,21 @@ export function registerProfileRoutes(
       ? new ArtifactShareService(options.databaseAdapter, options.authService)
       : null;
 
-  const errorSchema = z
-    .object({ error: z.string() })
-    .openapi("ApiErrorResponse");
-
   const renameWorkspaceSchema = z
     .object({
       path: z.string().min(1).max(4096),
       newName: z.string().min(1).max(255),
     })
     .strict();
+
+  const workspaceEntrySchema = z.object({
+    filename: z.string(),
+    path: z.string(),
+    kind: z.enum(["file", "directory"]),
+    mimeType: z.string(),
+    sizeBytes: z.number(),
+    updatedAt: z.string(),
+  });
 
   const profileIdParam = z.object({
     profileId: z.string().openapi({ param: { in: "path", name: "profileId" } }),
@@ -173,14 +186,7 @@ export function registerProfileRoutes(
           description: "Renamed entry",
           content: {
             "application/json": {
-              schema: z.object({
-                filename: z.string(),
-                path: z.string(),
-                kind: z.enum(["file", "directory"]),
-                mimeType: z.string(),
-                sizeBytes: z.number(),
-                updatedAt: z.string(),
-              }),
+              schema: workspaceEntrySchema,
             },
           },
         },
@@ -274,7 +280,10 @@ export function registerProfileRoutes(
     .openapi("CreateProfileRequest");
 
   const updateProfileSchema = z
-    .object({ platformToolsEnabled: z.boolean().optional() })
+    .object({
+      platformToolsEnabled: z.boolean().optional(),
+      thinkingEffort: z.enum(THINKING_EFFORTS).nullable().optional(),
+    })
     .passthrough()
     .openapi("UpdateProfileRequest");
 
@@ -449,16 +458,7 @@ export function registerProfileRoutes(
                   content: {
                     "application/json": {
                       schema: z.object({
-                        entries: z.array(
-                          z.object({
-                            filename: z.string(),
-                            path: z.string(),
-                            kind: z.enum(["file", "directory"]),
-                            mimeType: z.string(),
-                            sizeBytes: z.number(),
-                            updatedAt: z.string(),
-                          })
-                        ),
+                        entries: z.array(workspaceEntrySchema),
                       }),
                     },
                   },
@@ -512,10 +512,7 @@ export function registerProfileRoutes(
           content: { "application/json": { schema: profileSchema } },
           description: "Profile created",
         },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(500),
       },
       summary: "Create a bot profile",
       tags: ["Profiles"],
@@ -532,10 +529,7 @@ export function registerProfileRoutes(
           content: { "application/json": { schema: profileSchema } },
           description: "Profile detail",
         },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(500),
       },
       summary: "Get a bot profile",
       tags: ["Profiles"],
@@ -558,10 +552,7 @@ export function registerProfileRoutes(
           content: { "application/json": { schema: profileSchema } },
           description: "Profile updated",
         },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(500),
       },
       summary: "Update a bot profile",
       tags: ["Profiles"],
@@ -643,10 +634,7 @@ export function registerProfileRoutes(
       request: { params: profileIdParam },
       responses: {
         204: { description: "Profile deleted" },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(500),
       },
       summary: "Delete a bot profile",
       tags: ["Profiles"],
@@ -663,10 +651,7 @@ export function registerProfileRoutes(
           content: { "application/json": { schema: soulStatusSchema } },
           description: "Soul status",
         },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(500),
       },
       summary: "Get soul status for a profile",
       tags: ["Soul", "Profiles"],
@@ -683,10 +668,7 @@ export function registerProfileRoutes(
           content: { "application/json": { schema: soulStackSchema } },
           description: "Soul stack",
         },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(500),
       },
       summary: "Get soul stack contents for a profile",
       tags: ["Soul", "Profiles"],
@@ -703,10 +685,7 @@ export function registerProfileRoutes(
           content: { "application/json": { schema: initSoulSchema } },
           description: "Soul initialized",
         },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(500),
       },
       summary: "Initialize soul templates for a profile",
       tags: ["Soul", "Profiles"],
@@ -726,10 +705,7 @@ export function registerProfileRoutes(
       },
       responses: {
         204: { description: "File saved" },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(500),
       },
       summary: "Write a profile soul file",
       tags: ["Soul", "Profiles"],
@@ -750,16 +726,7 @@ export function registerProfileRoutes(
           content: {
             "application/json": {
               schema: z.object({
-                entries: z.array(
-                  z.object({
-                    filename: z.string(),
-                    path: z.string(),
-                    kind: z.enum(["file", "directory"]),
-                    mimeType: z.string(),
-                    sizeBytes: z.number(),
-                    updatedAt: z.string(),
-                  })
-                ),
+                entries: z.array(workspaceEntrySchema),
               }),
             },
           },
@@ -816,10 +783,7 @@ export function registerProfileRoutes(
           content: { "application/json": { schema: errorSchema } },
           description: "Invalid pagination",
         },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(500),
       },
       summary: "List artifacts for a profile",
       tags: ["Profiles"],
@@ -836,10 +800,7 @@ export function registerProfileRoutes(
           content: { "*/*": { schema: z.string() } },
           description: "Artifact bytes",
         },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(500),
       },
       summary:
         "Read artifact bytes for a profile (org members; list/delete remain platform-admin)",
@@ -866,10 +827,7 @@ export function registerProfileRoutes(
           },
           description: "Saved artifact",
         },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(500),
       },
       summary: "Save markdown artifact content (org members)",
       tags: ["Profiles"],
@@ -886,10 +844,7 @@ export function registerProfileRoutes(
           content: { "application/json": { schema: deleteArtifactSchema } },
           description: "Deleted artifact",
         },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(500),
       },
       summary: "Delete an artifact for a profile",
       tags: ["Profiles"],
@@ -906,14 +861,7 @@ export function registerProfileRoutes(
           content: { "application/json": { schema: listKnowledgeBaseSchema } },
           description: "Knowledge base documents",
         },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(404, 500),
       },
       summary: "List knowledge base documents for a profile",
       tags: ["Profiles"],
@@ -940,18 +888,7 @@ export function registerProfileRoutes(
           },
           description: "Uploaded knowledge base document",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400, 404, 500),
       },
       summary: "Upload a knowledge base document",
       tags: ["Profiles"],
@@ -1014,14 +951,7 @@ export function registerProfileRoutes(
           },
           description: "Deleted knowledge base document",
         },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(404, 500),
       },
       summary: "Delete a knowledge base document",
       tags: ["Profiles"],
@@ -1044,14 +974,7 @@ export function registerProfileRoutes(
           content: { "*/*": { schema: z.string() } },
           description: "Knowledge base document bytes",
         },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(404, 500),
       },
       summary:
         "Read knowledge base document bytes (render=text returns extracted text for preview)",
@@ -1069,14 +992,7 @@ export function registerProfileRoutes(
           content: { "application/json": { schema: listKnowledgeBaseSchema } },
           description: "Shared organization knowledge base documents",
         },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(403, 404),
       },
       summary:
         "List shared organization knowledge base documents (platform admins)",
@@ -1110,22 +1026,7 @@ export function registerProfileRoutes(
           },
           description: "Shared organization knowledge base document created",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        409: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400, 403, 404, 409),
       },
       summary:
         "Upload a shared organization knowledge base document (platform admins)",
@@ -1145,14 +1046,7 @@ export function registerProfileRoutes(
           },
           description: "Deleted shared organization knowledge base document",
         },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(403, 404),
         409: {
           content: {
             "application/json": { schema: knowledgeBaseDocumentInUseSchema },
@@ -1182,14 +1076,7 @@ export function registerProfileRoutes(
           content: { "*/*": { schema: z.string() } },
           description: "Shared organization document bytes",
         },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(403, 404),
       },
       summary:
         "Read shared organization document bytes (render=text returns extracted text for preview)",
@@ -1239,14 +1126,7 @@ export function registerProfileRoutes(
           },
           description: "Shared document attached to the profile",
         },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(403, 404),
       },
       summary:
         "Attach a shared organization document to a profile (platform admins)",
@@ -1266,14 +1146,7 @@ export function registerProfileRoutes(
           },
           description: "Shared document detached from the profile",
         },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(403, 404),
       },
       summary:
         "Detach a shared organization document from a profile (platform admins)",
@@ -1291,14 +1164,7 @@ export function registerProfileRoutes(
           content: { "image/*": { schema: z.string() } },
           description: "Profile avatar image",
         },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(404, 500),
       },
       summary: "Get a profile avatar image",
       tags: ["Profiles"],
@@ -1321,14 +1187,7 @@ export function registerProfileRoutes(
           content: { "application/json": { schema: profileSchema } },
           description: "Profile with updated avatar",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400, 500),
       },
       summary: "Upload a profile avatar",
       tags: ["Profiles"],
@@ -1342,14 +1201,7 @@ export function registerProfileRoutes(
       request: { params: profileIdParam },
       responses: {
         204: { description: "Avatar deleted" },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(404, 500),
       },
       summary: "Delete a profile avatar",
       tags: ["Profiles"],
@@ -1949,7 +1801,10 @@ export function registerProfileRoutes(
 
     return new Response(new Uint8Array(document.bytes), {
       headers: {
-        "Content-Disposition": `${c.req.query("inline") === "1" ? "inline" : "attachment"}; filename="${document.filename.replace(/["\\]/g, "_")}"`,
+        "Content-Disposition": contentDisposition(
+          c.req.query("inline") === "1" ? "inline" : "attachment",
+          document.filename
+        ),
         "Content-Type": document.contentType,
       },
     });
@@ -1980,7 +1835,10 @@ export function registerProfileRoutes(
 
       return new Response(new Uint8Array(document.bytes), {
         headers: {
-          "Content-Disposition": `${c.req.query("inline") === "1" ? "inline" : "attachment"}; filename="${document.filename.replace(/["\\]/g, "_")}"`,
+          "Content-Disposition": contentDisposition(
+            c.req.query("inline") === "1" ? "inline" : "attachment",
+            document.filename
+          ),
           "Content-Type": document.contentType,
         },
       });
@@ -2141,7 +1999,11 @@ export function registerProfileRoutes(
   );
 
   // Settings for the next chat of this profile, before the chat has a session.
+  // The composer reads and writes them for agents the caller can chat with
+  // (#2315). Members follow the chat-access rule; admins read every agent.
+  // A write here becomes the agent's default for all its future chats.
   app.get("/v1/profiles/:profileId/acp-settings", async (c) => {
+    await requireProfileRead(c);
     const orgId = requireActiveOrgIdFromContext(c);
     const profileId = decodeURIComponent(c.req.param("profileId"));
 
@@ -2151,7 +2013,7 @@ export function registerProfileRoutes(
   });
 
   app.put("/v1/profiles/:profileId/acp-settings/:configId", async (c) => {
-    requireOrgMemberFromContext(c);
+    await requireProfileRead(c);
     const orgId = requireActiveOrgIdFromContext(c);
     const profileId = decodeURIComponent(c.req.param("profileId"));
     const configId = decodeURIComponent(c.req.param("configId"));
@@ -2238,18 +2100,7 @@ export function registerProfileRoutes(
           content: { "application/json": { schema: profileSchema } },
           description: "Profile cloned",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400, 403, 404),
       },
       summary: "Clone a bot profile",
       tags: ["Profiles"],

@@ -337,30 +337,79 @@ function ProposalReviewDialog({
           </div>
         </div>
 
-        <DialogFooter className="mx-0 mb-0 gap-2 border-t-0 bg-transparent p-0 pt-2 sm:justify-end">
-          <Button
-            disabled={busy}
-            onClick={() => void handleReject()}
-            size="sm"
-            type="button"
-            variant="outline"
-          >
-            {rejectMutation.isPending ? <Spinner className="mr-2" /> : null}
-            Reject
-          </Button>
-          <Button
-            disabled={busy}
-            onClick={() => void handleApprove()}
-            size="sm"
-            type="button"
-          >
-            {approveMutation.isPending ? <Spinner className="mr-2" /> : null}
-            Approve
-          </Button>
-        </DialogFooter>
+        <ProposalReviewFooter
+          approving={approveMutation.isPending}
+          busy={busy}
+          onApprove={() => void handleApprove()}
+          onReject={() => void handleReject()}
+          rejecting={rejectMutation.isPending}
+        />
       </DialogContent>
     </Dialog>
   );
+}
+
+/** Reject and Approve at the foot of a proposal review dialog. */
+export function ProposalReviewFooter({
+  approving,
+  busy,
+  onApprove,
+  onReject,
+  rejecting,
+}: {
+  approving: boolean;
+  busy: boolean;
+  onApprove: () => void;
+  onReject: () => void;
+  rejecting: boolean;
+}) {
+  return (
+    <DialogFooter className="mx-0 mb-0 gap-2 border-t-0 bg-transparent p-0 pt-2 sm:justify-end">
+      <Button
+        disabled={busy}
+        onClick={onReject}
+        size="sm"
+        type="button"
+        variant="outline"
+      >
+        {rejecting ? <Spinner className="mr-2" /> : null}
+        Reject
+      </Button>
+      <Button disabled={busy} onClick={onApprove} size="sm" type="button">
+        {approving ? <Spinner className="mr-2" /> : null}
+        Approve
+      </Button>
+    </DialogFooter>
+  );
+}
+
+/** The loading, error or empty note of a proposals list. */
+export function ProposalsPanelStatus({
+  emptyText,
+  error,
+  isLoading,
+}: {
+  emptyText: string;
+  error: unknown;
+  isLoading: boolean;
+}) {
+  if (isLoading) {
+    return (
+      <p className="px-4 py-2 text-muted-foreground text-xs">
+        Loading proposals…
+      </p>
+    );
+  }
+
+  if (error) {
+    return (
+      <p className="px-4 py-2 text-destructive text-sm" role="alert">
+        {formatError(error)}
+      </p>
+    );
+  }
+
+  return <p className="px-4 py-2 text-muted-foreground text-xs">{emptyText}</p>;
 }
 
 function ProposalRow({
@@ -426,27 +475,13 @@ export function OrgMemoryProposalsPanel({ orgId }: { orgId: string }) {
   const proposals = data?.proposals ?? [];
   const members = membersData?.members ?? [];
 
-  if (isLoading) {
+  if (isLoading || error || proposals.length === 0) {
     return (
-      <p className="px-4 py-2 text-muted-foreground text-xs">
-        Loading proposals…
-      </p>
-    );
-  }
-
-  if (error) {
-    return (
-      <p className="px-4 py-2 text-destructive text-sm" role="alert">
-        {formatError(error)}
-      </p>
-    );
-  }
-
-  if (proposals.length === 0) {
-    return (
-      <p className="px-4 py-2 text-muted-foreground text-xs">
-        No pending proposals.
-      </p>
+      <ProposalsPanelStatus
+        emptyText="No pending proposals."
+        error={error}
+        isLoading={isLoading}
+      />
     );
   }
 

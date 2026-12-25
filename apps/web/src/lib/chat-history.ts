@@ -5,9 +5,11 @@ import type {
   ChatMessage,
   ChatUsage,
   SessionMessageMeta,
+  SessionMessagesResponse,
 } from "@nakama/core/contract";
 import { AGENT_CHANNELS } from "@nakama/core/contract";
 import { extractThinkingFromAssistantMessage } from "@nakama/core/thinking-content";
+import { type QueryClient, replaceEqualDeep } from "@tanstack/react-query";
 import {
   stripImageDescriptionsFromDisplayText,
   userContentToDisplayDocuments,
@@ -20,7 +22,9 @@ import {
 } from "@/lib/chat-stream-web-search";
 import { addChatUsage } from "@/lib/chat-usage";
 import { createClientId } from "@/lib/client-id";
+import { readRawString } from "@/lib/json-readers";
 import type { DisplayDocument } from "@/lib/pasted-text";
+import type { queryKeys } from "@/lib/query-keys";
 
 export interface RequestedChatSession {
   profileId: string;
@@ -396,6 +400,10 @@ export interface ChatListItem {
   documents?: DisplayDocument[];
   /** Client-only: turn failed (e.g. upstream 429); not part of server history. */
   failed?: boolean;
+  /** Client-only: the failed turn's error code, when the page can offer a fix. */
+  failedCode?: string;
+  /** Client-only: the server ended the turn, so text saved after the prompt is cut off. */
+  failedOnServer?: boolean;
   historyIndex?: number;
   id: string;
   imageAttachments?: Array<{
@@ -404,11 +412,14 @@ export interface ChatListItem {
     description?: string | null;
   }>;
   images?: Array<{ url: string; mediaType: string }>;
+  promptId?: string;
   questionnaireAnswers?: AgentQuestionAnswer[];
   role: "user" | "assistant" | "tool";
   streaming?: boolean;
   /** Live status from a running sub-agent child loop (e.g. "Reading SOUL.md"). */
   subAgentActivity?: string;
+  /** The child chat a running sub_agent call goes to, before its result names it. */
+  subAgentSessionId?: string;
   thinking?: string;
   thinkingDurationMs?: number;
   thinkingStreaming?: boolean;
@@ -430,7 +441,10 @@ export interface ChatListItem {
 
 /** Survives reload so a failed web turn keeps a Retry affordance. */
 export interface FailedChatTurn {
+  code?: string;
   error: string;
+  failedOnServer?: boolean;
+  promptId?: string;
   text: string;
 }
 
@@ -470,12 +484,27 @@ export function readFailedChatTurn(sessionId: string): FailedChatTurn | null {
     const text = typeof parsed.text === "string" ? parsed.text : "";
     // oxlint-disable-next-line anti-slop/no-runtime-typeof -- This guard validates decoded external data before the caller uses the domain value.
     const error = typeof parsed.error === "string" ? parsed.error.trim() : "";
+    const promptId = readRawString(parsed.promptId);
 
-    if (!(text.trim() && error)) {
+    if (!((text.trim() || promptId) && error)) {
       return null;
     }
 
-    return { error, text };
+    const turn: FailedChatTurn = {
+      code: readRawString(parsed.code) ?? undefined,
+      error,
+      text,
+    };
+
+    if (promptId) {
+      turn.promptId = promptId;
+    }
+
+    if (parsed.failedOnServer === true) {
+      turn.failedOnServer = true;
+    }
+
+    return turn;
   } catch {
     return null;
   }
@@ -537,6 +566,7 @@ export function writeLastChatModel(
 const HISTORY_SESSION_CHANNEL = {
   automation: false,
   cli: false,
+  code: false,
   discord: true,
   slack: true,
   subagent: false,
@@ -557,6 +587,7 @@ export const HISTORY_SESSION_CHANNELS: readonly AgentChannel[] =
 const READ_ONLY_SESSION_CHANNEL = {
   automation: false,
   cli: false,
+  code: false,
   discord: true,
   slack: true,
   subagent: false,
@@ -696,6 +727,10 @@ export function chatMessagesToListItems(
         item.documents = documents;
       }
 
+      if (message.promptId) {
+        item.promptId = message.promptId;
+      }
+
       if (questionnaireAnswers) {
         item.questionnaireAnswers = questionnaireAnswers;
       }
@@ -705,11 +740,6 @@ export function chatMessagesToListItems(
     }
 
     if (message.role === "assistant") {
-      if (!message.content.trim() && message.toolCalls?.length) {
-        carriedUsage = addChatUsage(carriedUsage, message.usage);
-        continue;
-      }
-
       for (const block of extractWebSearchBlocksFromProviderContent(
         message.providerContent
       )) {
@@ -733,6 +763,11 @@ export function chatMessagesToListItems(
           toolResult: block.result,
           toolStatus: "done",
         });
+      }
+
+      if (!message.content.trim() && message.toolCalls?.length) {
+        carriedUsage = addChatUsage(carriedUsage, message.usage);
+        continue;
       }
 
       const thinking = extractThinkingFromAssistantMessage(message);
@@ -908,4 +943,71 @@ export function describeDevice(userAgent: string | null): string {
   }
 
   return browser ?? os ?? "Unknown browser";
+}
+
+/** A chat opened again shows from memory first. Never written to disk. */
+const CHAT_CACHE_MAX_CHATS = 10;
+
+const CHAT_CACHE_MAX_CHARS = 16_000_000;
+
+const CHAT_CACHE_TTL_MS = 5 * 60 * 1000;
+
+export function readCachedChat(
+  queryClient: QueryClient,
+  queryKey: ReturnType<typeof queryKeys.chatMessages>
+): SessionMessagesResponse | undefined {
+  const cached = queryClient.getQueryState<SessionMessagesResponse>(queryKey);
+
+  return cached && Date.now() - cached.dataUpdatedAt < CHAT_CACHE_TTL_MS
+    ? cached.data
+    : undefined;
+}
+
+/** Returns the cached object itself when the server sent the same chat again. */
+export function cacheChat(
+  queryClient: QueryClient,
+  queryKey: ReturnType<typeof queryKeys.chatMessages>,
+  stored: SessionMessagesResponse
+): SessionMessagesResponse {
+  const cache = queryClient.getQueryCache();
+  const previous = cache.find<SessionMessagesResponse>({ queryKey });
+  const chat = replaceEqualDeep(previous?.state.data, stored);
+
+  const chars =
+    previous && chat === previous.state.data
+      ? previous.meta?.chars
+      : JSON.stringify(chat).length;
+
+  // A new entry starts its expiry again and goes to the end of the list.
+  queryClient.removeQueries({ exact: true, queryKey });
+  cache
+    .build(queryClient, {
+      gcTime: CHAT_CACHE_TTL_MS,
+      meta: { chars },
+      queryKey,
+    })
+    .setData(chat);
+
+  let count = 0;
+  let total = 0;
+
+  for (const query of cache.findAll({ queryKey: [queryKey[0]] }).reverse()) {
+    const size = Number(query.meta?.chars);
+
+    if (count < CHAT_CACHE_MAX_CHATS && total + size <= CHAT_CACHE_MAX_CHARS) {
+      count += 1;
+      total += size;
+    } else {
+      cache.remove(query);
+    }
+  }
+
+  return chat;
+}
+
+export function forgetChat(queryClient: QueryClient, sessionId: string): void {
+  queryClient.removeQueries({
+    predicate: ({ queryKey }) =>
+      queryKey[0] === "chatMessages" && queryKey.at(-1) === sessionId,
+  });
 }

@@ -1,6 +1,10 @@
 import type { ArtifactFile, WorkspaceEntry } from "@nakama/core/contract";
-import { useQuery } from "@tanstack/react-query";
+import { Button } from "@nakama/ui/button";
+import { Spinner } from "@nakama/ui/spinner";
+import { useQueryClient } from "@tanstack/react-query";
+import { Refresh01Icon } from "hugeicons-react";
 import { useCallback, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { Navigate, useSearchParams } from "react-router-dom";
 import { WorkspaceFilePreview } from "@/components/chat/workspace-file-preview";
 import {
@@ -18,18 +22,23 @@ import {
   useArtifactsQuery,
   useDeleteArtifactMutation,
   useFilePins,
+  useKnowledgeBaseQuery,
+  useOrganizationKnowledgeBaseQuery,
 } from "@/hooks/use-resource-mutations";
-import { client, formatError } from "@/lib/client";
+import { formatError } from "@/lib/client";
 import {
   type FilesViewMode,
   getStoredFilesViewMode,
   resolveFilesProfileId,
   setStoredFilesViewMode,
 } from "@/lib/files-page.shared";
+import { formatBytes } from "@/lib/knowledge-base-files";
 import { canAccessOrganizationPage } from "@/lib/navigation";
+import { queryKeys } from "@/lib/query-keys";
 import { ArtifactFolderBreadcrumb } from "@/pages/files/files-artifact-folder-breadcrumb";
 import {
   artifactBasename,
+  filterWorkspaceEntries,
   listArtifactsInFolder,
   normalizeArtifactFolderPrefix,
 } from "@/pages/files/files-artifact-folders";
@@ -42,9 +51,22 @@ import {
   FilesDeleteDialog,
   FilesRename,
 } from "@/pages/files/files-delete-dialog";
-import { FilesSearchRow } from "@/pages/files/files-search-row";
-import { FilePinsContext } from "@/pages/files/files-shared";
-import { FilesToolbar } from "@/pages/files/files-toolbar";
+import {
+  FilesSearchRow,
+  WorkspaceFilesToolbar,
+} from "@/pages/files/files-search-row";
+import {
+  FILES_VIEW_LABELS,
+  FilePinsContext,
+  type FilesView,
+  getWorkspaceDownloadUrl,
+} from "@/pages/files/files-shared";
+import {
+  FilesSidebar,
+  FilesSourceTabs,
+  useWorkspaceFolderQuery,
+} from "@/pages/files/files-sidebar";
+import { FilesPane, FilesToolbar } from "@/pages/files/files-toolbar";
 
 const EMPTY_ARTIFACTS: ArtifactFile[] = [];
 
@@ -58,9 +80,10 @@ export function FilesPage() {
   const canViewOwnArtifacts = canAccessOrganizationPage(false, activeOrg?.role);
   const pins = useFilePins(profileId, canViewFiles);
   const [searchParams, setSearchParams] = useSearchParams();
-  const view = searchParams.get("view") ?? "workspace";
+  const view = parseFilesView(searchParams.get("view"));
+  const folder = searchParams.get("folder") ?? "";
 
-  function navigate(view: string, folder = "") {
+  function navigate(view: FilesView, folder = "") {
     setSearchParams((current) => {
       const next = new URLSearchParams(current);
       next.set("view", view);
@@ -82,7 +105,6 @@ export function FilesPage() {
     <FilesRename
       key={`${activeOrg?.id}:${profileId}`}
       onRenamed={(oldPath, newPath) => {
-        const folder = searchParams.get("folder") ?? "";
         const prefix = view === "artifacts" ? "artifacts/" : "";
         const currentPath = `${prefix}${folder}`.replace(/\/$/, "");
 
@@ -102,56 +124,50 @@ export function FilesPage() {
         presentation="overlay"
       >
         <FilePinsContext.Provider value={pins.controls}>
-          <div className="min-h-0 flex-1 overflow-y-auto bg-muted/20 p-4 sm:p-6">
+          <FilesHeaderRefresh profileId={profileId} />
+          <div className="flex min-h-0 flex-1 bg-background">
             {canViewFiles ? (
-              <div className="mx-auto max-w-3xl space-y-4">
-                <nav
-                  aria-label="File locations"
-                  className="flex gap-6 border-border border-b"
-                >
-                  {(["workspace", "artifacts", "knowledge"] as const).map(
-                    (location) => (
-                      <button
-                        aria-current={view === location ? "page" : undefined}
-                        className={`-mb-px border-b-2 py-3 text-sm ${view === location ? "border-foreground font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
-                        key={location}
-                        onClick={() => navigate(location)}
-                        type="button"
-                      >
-                        {location === "workspace"
-                          ? "All files"
-                          : location === "artifacts"
-                            ? "Artifacts"
-                            : "Knowledge"}
-                      </button>
-                    )
-                  )}
-                </nav>
-                {view === "knowledge" ? null : (
-                  <PinnedFilesSection
-                    entries={pins.entries}
-                    error={pins.error}
-                    key={`${activeOrg?.id}:${profileId}`}
-                    onOpenFolder={(folder) => navigate("workspace", folder)}
-                    profileId={profileId}
-                  />
-                )}
-                {view === "knowledge" ? (
-                  <KnowledgeTab key={profileId} profileId={profileId} />
-                ) : view === "artifacts" ? (
-                  <FilesArtifactsPage key={profileId} profileId={profileId} />
-                ) : (
-                  <WorkspaceFilesPage
-                    folder={searchParams.get("folder") ?? ""}
-                    key={`${profileId}:${searchParams.get("folder") ?? ""}`}
-                    onNavigate={(folder) => navigate("workspace", folder)}
-                    profileId={profileId}
-                  />
-                )}
-              </div>
-            ) : (
-              <FilesArtifactsPage key={profileId} profileId={profileId} />
-            )}
+              <FilesSidebarWithCounts
+                folder={folder}
+                onNavigate={navigate}
+                pinned={pins.entries}
+                pinsError={pins.error}
+                profileId={profileId}
+                view={view}
+              />
+            ) : null}
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+              {canViewFiles ? (
+                <FilesSourceTabs
+                  folder={folder}
+                  onNavigate={navigate}
+                  pinned={pins.entries}
+                  pinsError={pins.error}
+                  profileId={profileId}
+                  view={view}
+                />
+              ) : null}
+              {!canViewFiles || view === "artifacts" ? (
+                <FilesArtifactsPage
+                  key={profileId}
+                  pinnedCount={
+                    pins.entries.filter((entry) =>
+                      entry.path.startsWith("artifacts/")
+                    ).length
+                  }
+                  profileId={profileId}
+                />
+              ) : view === "knowledge" ? (
+                <KnowledgeTab key={profileId} profileId={profileId} />
+              ) : (
+                <WorkspaceFilesPage
+                  folder={folder}
+                  key={`${profileId}:${folder}`}
+                  onNavigate={(next) => navigate("workspace", next)}
+                  profileId={profileId}
+                />
+              )}
+            </div>
           </div>
         </FilePinsContext.Provider>
       </ChatAttachmentPanelProvider>
@@ -159,70 +175,89 @@ export function FilesPage() {
   );
 }
 
-function PinnedFilesSection({
-  entries,
-  profileId,
-  error,
-  onOpenFolder,
-}: {
-  entries: WorkspaceEntry[];
-  profileId: string | null;
-  error: unknown;
-  onOpenFolder: (folder: string) => void;
-}) {
-  const [selected, setSelected] = useState<WorkspaceEntry | null>(null);
-  const closePreview = useCallback(() => setSelected(null), []);
+function parseFilesView(value: string | null): FilesView {
+  return value === "artifacts" || value === "knowledge" ? value : "workspace";
+}
 
-  if (!profileId) {
-    return null;
-  }
+/** The sidebar with each source's count, from queries the lists share. */
+function FilesSidebarWithCounts(
+  props: Omit<Parameters<typeof FilesSidebar>[0], "counts">
+) {
+  const { activeOrg } = useAuth();
+  const artifacts = useArtifactsQuery(props.profileId);
+  const knowledge = useKnowledgeBaseQuery(props.profileId);
+  const organization = useOrganizationKnowledgeBaseQuery(activeOrg?.id ?? null);
+
+  const knowledgeIds = new Set([
+    ...(knowledge.data?.documents ?? []).map((document) => document.id),
+    ...(organization.data?.documents ?? []).map((document) => document.id),
+  ]);
 
   return (
-    <>
-      {error ? (
-        <p className="text-destructive text-sm" role="alert">
-          {formatError(error)}
-        </p>
-      ) : null}
-      {entries.length > 0 ? (
-        <section aria-label="Pinned files" className="space-y-3">
-          <h2 className="font-medium text-sm">Pinned</h2>
-          <FileEntriesLayout viewMode="grid">
-            {entries.map((entry) => (
-              <FileEntry
-                {...entry}
-                directory={entry.kind === "directory"}
-                key={entry.path}
-                onOpen={() => {
-                  setSelected(null);
-
-                  if (entry.kind === "directory") {
-                    onOpenFolder(entry.path);
-                  } else {
-                    setSelected(entry);
-                  }
-                }}
-                pinPath={entry.path}
-                viewMode="grid"
-              />
-            ))}
-          </FileEntriesLayout>
-          {selected ? (
-            <WorkspaceFilePreview
-              entry={selected}
-              id={`pinned:${profileId}:${selected.path}`}
-              key={selected.path}
-              onClose={closePreview}
-              profileId={profileId}
-            />
-          ) : null}
-        </section>
-      ) : null}
-    </>
+    <FilesSidebar
+      {...props}
+      counts={{
+        artifacts: artifacts.data?.artifacts.length,
+        knowledge: knowledge.data ? knowledgeIds.size : undefined,
+      }}
+    />
   );
 }
 
-function FilesArtifactsPage({ profileId }: { profileId: string | null }) {
+/** Refreshes every Files query from the app header. */
+function FilesHeaderRefresh({ profileId }: { profileId: string | null }) {
+  const queryClient = useQueryClient();
+  const [refreshing, setRefreshing] = useState(false);
+  // The shell header renders before the lazy page, so it is in the DOM here.
+  const target = document.querySelector("[data-page-header-actions]");
+
+  async function refresh() {
+    setRefreshing(true);
+
+    try {
+      await Promise.all(
+        [
+          ["workspace-files"],
+          ["file-pins"],
+          queryKeys.artifacts.profile(profileId ?? ""),
+          ["knowledgeBase"],
+        ].map((queryKey) => queryClient.invalidateQueries({ queryKey }))
+      );
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
+  return target
+    ? createPortal(
+        <Button
+          aria-label="Refresh files"
+          className="my-auto text-muted-foreground hover:text-foreground"
+          disabled={refreshing}
+          onClick={() => void refresh()}
+          size="icon-sm"
+          title="Refresh"
+          type="button"
+          variant="ghost"
+        >
+          {refreshing ? (
+            <Spinner className="size-3.5" />
+          ) : (
+            <Refresh01Icon aria-hidden className="size-3.5" />
+          )}
+        </Button>,
+        target
+      )
+    : null;
+}
+
+function FilesArtifactsPage({
+  pinnedCount,
+  profileId,
+}: {
+  pinnedCount: number;
+  profileId: string | null;
+}) {
   const [searchParams, setSearchParams] = useSearchParams();
 
   const folderPrefix = normalizeArtifactFolderPrefix(
@@ -237,7 +272,7 @@ function FilesArtifactsPage({ profileId }: { profileId: string | null }) {
     getStoredFilesViewMode()
   );
 
-  const { data, isLoading, isFetching, error, refetch } = useArtifactsQuery(
+  const { data, isLoading, isFetching, error } = useArtifactsQuery(
     profileId,
     searchQuery.trim() ? "" : folderPrefix
   );
@@ -357,13 +392,26 @@ function FilesArtifactsPage({ profileId }: { profileId: string | null }) {
     return `No artifacts match ${parts.join(" · ")}.`;
   })();
 
+  const totalBytes = artifacts.reduce(
+    (sum, artifact) => sum + artifact.sizeBytes,
+    0
+  );
+
   return (
     <>
-      <div className="min-w-0">
-        <div className="space-y-4">
+      <FilesPane
+        statusEnd={`${plural(totalCount, "artifact")}${totalCount > 0 ? ` · ${formatBytes(totalBytes)}` : ""}`}
+        statusStart={
+          <>
+            <span>
+              {folderPrefix ? `artifacts/${folderPrefix}` : "Artifacts"}
+            </span>
+            {pinnedCount > 0 ? <span>{pinnedCount} pinned</span> : null}
+          </>
+        }
+        toolbar={
           <FilesToolbar
             isFetching={isFetching}
-            onRefresh={() => void refetch()}
             onViewModeChange={handleViewModeChange}
             showViewModeToggle={totalCount > 0}
             viewMode={viewMode}
@@ -371,36 +419,40 @@ function FilesArtifactsPage({ profileId }: { profileId: string | null }) {
             <FilesSearchRow
               onSearchQueryChange={setSearchQuery}
               onTypeFilterChange={setTypeFilter}
+              placeholder="Search artifacts…"
+              searchLabel="Search artifacts"
               searchQuery={searchQuery}
               typeFilter={effectiveTypeFilter}
               typeOptions={typeOptions}
             />
           </FilesToolbar>
-
-          {folderPrefix && !isSearching ? (
+        }
+      >
+        {folderPrefix && !isSearching ? (
+          <div className="border-border border-b px-4 py-1.5">
             <ArtifactFolderBreadcrumb
               onNavigate={handleFolderChange}
               prefix={folderPrefix}
             />
-          ) : null}
+          </div>
+        ) : null}
 
-          <FilesArtifactViews
-            artifacts={artifacts}
-            deletePending={deleteMutation.isPending}
-            emptyFilterMessage={emptyFilterMessage}
-            error={error}
-            folders={listing.folders}
-            isLoading={isLoading}
-            key={`${folderPrefix}:${searchQuery}:${effectiveTypeFilter}`}
-            listingFiles={listing.files}
-            onDelete={setDeleteTarget}
-            onOpenFolder={handleFolderChange}
-            profileId={profileId}
-            showFullPath={isSearching}
-            viewMode={viewMode}
-          />
-        </div>
-      </div>
+        <FilesArtifactViews
+          artifacts={artifacts}
+          deletePending={deleteMutation.isPending}
+          emptyFilterMessage={emptyFilterMessage}
+          error={error}
+          folders={listing.folders}
+          isLoading={isLoading}
+          key={`${folderPrefix}:${searchQuery}:${effectiveTypeFilter}`}
+          listingFiles={listing.files}
+          onDelete={setDeleteTarget}
+          onOpenFolder={handleFolderChange}
+          profileId={profileId}
+          showFullPath={isSearching}
+          viewMode={viewMode}
+        />
+      </FilesPane>
 
       <FilesDeleteDialog
         deletePending={deleteMutation.isPending}
@@ -421,7 +473,6 @@ function WorkspaceFilesPage({
   folder: string;
   onNavigate: (folder: string) => void;
 }) {
-  const { activeOrg } = useAuth();
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState<ArtifactTypeFilter>("all");
   const [selected, setSelected] = useState<WorkspaceEntry | null>(null);
@@ -431,23 +482,15 @@ function WorkspaceFilesPage({
     getStoredFilesViewMode
   );
 
-  const { data, isLoading, isFetching, error, refetch } = useQuery({
-    enabled: Boolean(profileId),
-    queryFn: () => client.listProfileWorkspaceFiles(profileId!, folder),
-    queryKey: ["workspace-files", activeOrg?.id, profileId, folder],
-  });
-
-  const typeOptions = availableArtifactTypeFilters(
-    (data?.entries ?? []).filter((entry) => entry.kind !== "directory")
+  const { data, isLoading, isFetching, error } = useWorkspaceFolderQuery(
+    profileId,
+    folder
   );
 
-  const entries = (data?.entries ?? []).filter(
-    (entry) =>
-      artifactBasename(entry.filename)
-        .toLowerCase()
-        .includes(search.trim().toLowerCase()) &&
-      (entry.kind === "directory" ||
-        artifactMatchesTypeFilter(entry, typeFilter))
+  const { entries, typeOptions } = filterWorkspaceEntries(
+    data?.entries ?? [],
+    search,
+    typeFilter
   );
 
   function openFolder(next: string) {
@@ -458,53 +501,54 @@ function WorkspaceFilesPage({
 
   if (!profileId) {
     return (
-      <p className="text-muted-foreground text-sm">No profiles available.</p>
+      <p className="p-5 text-muted-foreground text-sm">
+        No profiles available.
+      </p>
     );
   }
 
   return (
-    <div className="space-y-4">
-      <FilesToolbar
-        isFetching={isFetching}
-        onRefresh={() => void refetch()}
-        onViewModeChange={(mode) => {
-          setViewMode(mode);
-          setStoredFilesViewMode(mode);
-        }}
-        showViewModeToggle
-        viewMode={viewMode}
-      >
-        <FilesSearchRow
-          onSearchQueryChange={setSearch}
+    <FilesPane
+      statusEnd={workspaceTotals(entries)}
+      statusStart={
+        <>
+          <span className="truncate">
+            {folder || FILES_VIEW_LABELS.workspace}
+          </span>
+          {selected ? (
+            <span>1 selected · {formatBytes(selected.sizeBytes)}</span>
+          ) : null}
+        </>
+      }
+      toolbar={
+        <WorkspaceFilesToolbar
+          isFetching={isFetching}
+          onSearchChange={setSearch}
           onTypeFilterChange={setTypeFilter}
-          searchLabel="Search current folder"
-          searchQuery={search}
+          onViewModeChange={setViewMode}
+          search={search}
           typeFilter={typeFilter}
           typeOptions={typeOptions}
+          viewMode={viewMode}
         />
-      </FilesToolbar>
-      <ArtifactFolderBreadcrumb onNavigate={openFolder} prefix={folder} />
-      {isLoading ? (
-        <p className="text-muted-foreground text-sm">Loading files…</p>
-      ) : error ? (
-        <p className="text-destructive text-sm">{formatError(error)}</p>
-      ) : entries.length === 0 ? (
-        <p className="text-muted-foreground text-sm">
-          {search ? "No matching files." : "This folder is empty."}
-        </p>
-      ) : (
-        <FileEntriesLayout viewMode={viewMode}>
-          {entries.map((entry) => (
-            <WorkspaceEntryRow
-              entry={entry}
-              key={entry.path}
-              onOpenFolder={openFolder}
-              onSelect={setSelected}
-              viewMode={viewMode}
-            />
-          ))}
-        </FileEntriesLayout>
-      )}
+      }
+    >
+      {folder ? (
+        <div className="border-border border-b px-4 py-1.5">
+          <ArtifactFolderBreadcrumb onNavigate={openFolder} prefix={folder} />
+        </div>
+      ) : null}
+      <WorkspaceListing
+        emptyMessage={search ? "No matching files." : "This folder is empty."}
+        entries={entries}
+        error={error}
+        isLoading={isLoading}
+        onOpenFolder={openFolder}
+        onSelect={setSelected}
+        profileId={profileId}
+        selectedPath={selected?.path ?? null}
+        viewMode={viewMode}
+      />
       {selected ? (
         <WorkspaceFilePreview
           entry={selected}
@@ -513,17 +557,92 @@ function WorkspaceFilesPage({
           profileId={profileId}
         />
       ) : null}
-    </div>
+    </FilesPane>
+  );
+}
+
+function plural(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? "" : "s"}`;
+}
+
+/** "4 folders · 4 files · 5.6 KB" for the status bar. */
+function workspaceTotals(entries: WorkspaceEntry[]): string {
+  const files = entries.filter((entry) => entry.kind !== "directory");
+  const fileBytes = files.reduce((sum, entry) => sum + entry.sizeBytes, 0);
+  const totals = `${plural(entries.length - files.length, "folder")} · ${plural(files.length, "file")}`;
+
+  return files.length > 0 ? `${totals} · ${formatBytes(fileBytes)}` : totals;
+}
+
+function WorkspaceListing({
+  emptyMessage,
+  entries,
+  error,
+  isLoading,
+  onOpenFolder,
+  onSelect,
+  profileId,
+  selectedPath,
+  viewMode,
+}: {
+  emptyMessage: string;
+  entries: WorkspaceEntry[];
+  error: unknown;
+  isLoading: boolean;
+  onOpenFolder: (folder: string) => void;
+  onSelect: (entry: WorkspaceEntry) => void;
+  profileId: string;
+  selectedPath: string | null;
+  viewMode: FilesViewMode;
+}) {
+  if (isLoading) {
+    return (
+      <p className="px-5 py-6 text-muted-foreground text-sm">Loading files…</p>
+    );
+  }
+
+  if (error) {
+    return (
+      <p className="px-5 py-6 text-destructive text-sm" role="alert">
+        {formatError(error)}
+      </p>
+    );
+  }
+
+  if (entries.length === 0) {
+    return (
+      <p className="px-5 py-6 text-muted-foreground text-sm">{emptyMessage}</p>
+    );
+  }
+
+  return (
+    <FileEntriesLayout sortedBy="name" viewMode={viewMode}>
+      {entries.map((entry) => (
+        <WorkspaceEntryRow
+          entry={entry}
+          key={entry.path}
+          onOpenFolder={onOpenFolder}
+          onSelect={onSelect}
+          profileId={profileId}
+          selected={selectedPath === entry.path}
+          viewMode={viewMode}
+        />
+      ))}
+    </FileEntriesLayout>
   );
 }
 
 function WorkspaceEntryRow({
   entry,
+  profileId,
+  selected,
   viewMode,
   onOpenFolder,
   onSelect,
 }: {
   entry: WorkspaceEntry;
+  profileId: string;
+  selected: boolean;
   viewMode: FilesViewMode;
   onOpenFolder: (folder: string) => void;
   onSelect: (entry: WorkspaceEntry) => void;
@@ -534,9 +653,13 @@ function WorkspaceEntryRow({
     <FileEntry
       {...entry}
       directory={directory}
+      downloadUrl={
+        directory ? undefined : getWorkspaceDownloadUrl(profileId, entry.path)
+      }
       filename={artifactBasename(entry.filename)}
       onOpen={() => (directory ? onOpenFolder(entry.path) : onSelect(entry))}
       pinPath={entry.path}
+      selected={selected}
       viewMode={viewMode}
     />
   );

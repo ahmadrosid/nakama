@@ -4,13 +4,14 @@ import {
   installErrorHandlers,
   installErrorTrackingSink,
   log,
-  splitTelegramChunks,
+  splitMessageChunks,
 } from "@nakama/core";
 import { hasActiveStreams } from "@nakama/core/channel-active-stream";
 import { channelOwnerFromEnv } from "@nakama/core/channel-config-shared";
 import { ChannelSessionStore } from "@nakama/core/channel-session-store";
 import {
   ensureServerRunning,
+  onWorkerStop,
   stopSpawnedServer,
 } from "@nakama/core/ensure-server";
 import { loadLocalAuthToken } from "@nakama/core/local-auth";
@@ -67,18 +68,7 @@ async function shutdown(code: number): Promise<never> {
   process.exit(code);
 }
 
-for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
-  process.on(signal, () => void shutdown(0));
-}
-
-// pm2 stops Windows workers with a "shutdown" message instead of a signal.
-if (process.platform === "win32") {
-  process.on("message", (message) => {
-    if (message === "shutdown") {
-      void shutdown(0);
-    }
-  });
-}
+onWorkerStop(() => void shutdown(0));
 
 function isSlackBlockRejection(error: Error): boolean {
   return error instanceof Error && /failed: invalid_blocks/.test(error.message);
@@ -101,7 +91,7 @@ function createSlackApi(botToken: string): SlackApi {
       ).user,
     postMessage: async (channel, text, threadTs) => {
       // A payload's markdown blocks share a 12,000 character budget.
-      for (const chunk of splitTelegramChunks(text, 11_000)) {
+      for (const chunk of splitMessageChunks(text, 11_000)) {
         const message = { channel, text: chunk, thread_ts: threadTs };
         // The markdown block renders the model's Markdown as-is. Plain text is
         // retried only when Slack rejects the block itself: after a timeout the
@@ -146,6 +136,7 @@ try {
     authToken: (await loadLocalAuthToken("slack@nakama.internal")) ?? undefined,
     baseUrl: serverUrl,
     clientOrigin: resolveWebPublicUrl(),
+    reloadAuthToken: loadLocalAuthToken,
   });
 
   await client.listUserOrgs();

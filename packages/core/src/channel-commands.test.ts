@@ -1,9 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { formatClientError } from "./api-error";
 import {
-  type ChannelCommand,
   type ChannelCommandHandlers,
-  channelCommandHelp,
   channelCommandWord,
   createWaitingTurns,
   describeChannelStatus,
@@ -33,18 +31,6 @@ test("channelCommandWord gives a channel its own words with the same rules", () 
   expect(channelCommandWord("!Org beta")).toBe("org");
   expect(channelCommandWord("!")).toBeNull();
   expect(channelCommandWord("org")).toBeNull();
-});
-
-test("channelCommandHelp lists the five commands", () => {
-  expect(channelCommandHelp()).toBe(
-    [
-      "!new: start a fresh conversation",
-      "!clear: clear this conversation's history",
-      "!stop: stop the current reply",
-      "!status: server and model status",
-      "!help: this message",
-    ].join("\n")
-  );
 });
 
 function createHandlers(overrides: Partial<ChannelCommandHandlers> = {}) {
@@ -134,22 +120,6 @@ describe("runChannelCommand", () => {
 
     const answered = ["stop", "lock", `reply:${formatClientError(failure)}`];
     expect(events).toEqual([...answered, "unlock", ...answered, "unlock"]);
-  });
-
-  test("covers every command", async () => {
-    const commands: ChannelCommand[] = [
-      "clear",
-      "help",
-      "new",
-      "status",
-      "stop",
-    ];
-
-    for (const command of commands) {
-      const { events, handlers } = createHandlers();
-      await runChannelCommand(command, handlers);
-      expect(events.some((event) => event.startsWith("reply:"))).toBe(true);
-    }
   });
 });
 

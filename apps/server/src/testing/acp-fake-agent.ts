@@ -3,12 +3,18 @@
  *   bun apps/server/src/testing/acp-fake-agent.ts
  *
  * Prompt text picks the behavior:
+ *   - "approve <server> <tool>" asks to run an MCP tool as Codex does, and
+ *     "approve command" to run a shell command; the reply is the answer
  *   - "tool"  sends a tool_call and a completed tool_call_update first
  *   - "mcp-tools" asks the Nakama MCP endpoint for its tools and reports them
- *   - "mcp"   reports how many MCP servers the session was created with, and its _meta
+ *   - "mcp"   reports how many MCP servers the session was created with, its _meta,
+ *     and the servers in its OpenCode config
  *   - "thought" sends a thought chunk before the reply
  *   - "env"   lists which secret-shaped env vars the agent process can see
+ *   - "cwd"   reports the folder the session was created in
  *   - anything else echoes the prompt back
+ *
+ * With --hang-model-switch, a model change never answers.
  */
 import { Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
@@ -24,6 +30,9 @@ function initialConfigOptions(): acp.SessionConfigOption[] {
       options: [
         { name: "Fast", value: "fake-fast" },
         { name: "Smart", value: "fake-smart" },
+        ...(process.argv.includes("--refuse-smart-model")
+          ? [{ name: "Mini", value: "fake-mini" }]
+          : []),
       ],
       type: "select",
     },
@@ -48,6 +57,7 @@ const ENV_PROBE = [
 ];
 
 class FakeAgent {
+  private cwd = "";
   private mcpServerCount = 0;
   private sessionMeta = "";
   private mcpUrl = "";
@@ -67,6 +77,7 @@ class FakeAgent {
   async newSession(
     params: acp.NewSessionRequest
   ): Promise<acp.NewSessionResponse> {
+    this.cwd = params.cwd;
     this.mcpServerCount = params.mcpServers.length;
     this.sessionMeta = JSON.stringify(params._meta ?? null);
     this.mcpUrl =
@@ -83,6 +94,23 @@ class FakeAgent {
   async setSessionConfigOption(
     params: acp.SetSessionConfigOptionRequest
   ): Promise<acp.SetSessionConfigOptionResponse> {
+    if (
+      process.argv.includes("--hang-model-switch") &&
+      params.configId === "model"
+    ) {
+      return new Promise(() => undefined);
+    }
+
+    // Like Claude Code on a plan without the model: the switch is refused.
+    if (
+      (process.argv.includes("--refuse-smart-model") &&
+        params.value === "fake-smart") ||
+      (process.argv.includes("--refuse-model-switch") &&
+        params.configId === "model")
+    ) {
+      throw acp.RequestError.internalError({ details: "model not changed" });
+    }
+
     this.configOptions = this.configOptions.map((option) =>
       option.id === params.configId && option.type === "select"
         ? { ...option, currentValue: String(params.value) }
@@ -130,6 +158,20 @@ class FakeAgent {
       });
     }
 
+    const [approve, server = "", tool] = text.split(" ");
+
+    if (approve === "approve") {
+      await this.send(params.sessionId, {
+        content: {
+          text: await this.askLikeCodex(params.sessionId, server, tool),
+          type: "text",
+        },
+        sessionUpdate: "agent_message_chunk",
+      });
+
+      return { stopReason: "end_turn" };
+    }
+
     if (text.includes("tool")) {
       await this.send(params.sessionId, {
         rawInput: { query: "notes" },
@@ -148,13 +190,17 @@ class FakeAgent {
 
     const modelTag = this.currentModel() === "fake-smart" ? "[smart] " : "";
 
-    const reply = text.includes("env")
-      ? `env: ${ENV_PROBE.filter((key) => process.env[key]).join(",")}`
-      : text.includes("mcp-tools")
-        ? await this.listMcpTools()
-        : text.includes("mcp")
-          ? `mcp servers: ${this.mcpServerCount} meta: ${this.sessionMeta}`
-          : `${modelTag}fake: ${text}`;
+    const opencodeConfig = process.env.OPENCODE_CONFIG_CONTENT;
+
+    const reply = text.includes("cwd")
+      ? `${modelTag}cwd: ${this.cwd}`
+      : text.includes("env")
+        ? `env: ${ENV_PROBE.filter((key) => process.env[key]).join(",")}`
+        : text.includes("mcp-tools")
+          ? await this.listMcpTools()
+          : text.includes("mcp")
+            ? `mcp servers: ${this.mcpServerCount} meta: ${this.sessionMeta}${opencodeConfig ? ` config: ${opencodeConfig}` : ""}`
+            : `${modelTag}fake: ${text}`;
 
     await this.send(params.sessionId, {
       content: { text: reply, type: "text" },
@@ -162,6 +208,42 @@ class FakeAgent {
     });
 
     return { stopReason: "end_turn" };
+  }
+
+  /** Codex's requests, as recorded from codex-acp 2.5.0. */
+  private async askLikeCodex(
+    sessionId: string,
+    server: string,
+    tool?: string
+  ): Promise<string> {
+    const toolCallId = `exec-${crypto.randomUUID()}`;
+    const command = { command: "mcp.nakama.echo_tool", cwd: this.cwd };
+
+    await this.send(sessionId, {
+      ...(tool && { _meta: { is_mcp_tool_call: true } }),
+      kind: "execute",
+      rawInput: tool ? { arguments: {}, server, tool } : command,
+      sessionUpdate: "tool_call",
+      status: "in_progress",
+      title: tool ? `mcp.${server}.${tool}` : command.command,
+      toolCallId,
+    });
+
+    const { outcome } = await this.connection.request(
+      acp.methods.client.session.requestPermission,
+      {
+        ...(tool && { _meta: { is_mcp_tool_approval: true } }),
+        options: [
+          { kind: "allow_once", name: "Allow", optionId: "allow_once" },
+          { kind: "allow_always", name: "Always", optionId: "allow_always" },
+          { kind: "reject_once", name: "Cancel", optionId: "cancel" },
+        ],
+        sessionId,
+        toolCall: { kind: "execute", status: "pending", toolCallId },
+      }
+    );
+
+    return outcome.outcome === "selected" ? outcome.optionId : outcome.outcome;
   }
 
   private async send(

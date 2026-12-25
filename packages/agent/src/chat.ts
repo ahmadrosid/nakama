@@ -18,7 +18,9 @@ import type {
   ToolDefinition,
 } from "@nakama/core";
 import {
+  CHAT_RETRY_PROMPT_UNAVAILABLE_CODE,
   createId,
+  isValidTimezone,
   MODEL_CONNECTION_CLOSED_MESSAGE,
   NakamaApiError,
   ProviderStreamInterruptedError,
@@ -150,6 +152,7 @@ interface StreamHandlers {
   onSubAgentActivity?: (event: {
     parentToolCallId: string;
     label: string;
+    sessionId?: string;
   }) => void;
   onThinking?: (delta: string) => void;
   onToolEnd?: (event: {
@@ -204,6 +207,7 @@ interface SendStreamOptions {
 }
 
 interface ResolvePromptContextInput {
+  planMode?: boolean;
   userMessage?: string;
 }
 
@@ -214,6 +218,11 @@ export interface AgentChatSessionOptions {
   deliveryChannel?: AutomationDeliveryChannel;
   enableToolLoop?: boolean;
   initialHistory?: ChatMessage[];
+  /**
+   * Tools that still run in a plan mode turn. The others stay listed but
+   * refuse. Without it, the chat refuses a plan mode turn.
+   */
+  planModeTools?: ReadonlySet<ToolDefinition>;
   preprocessUserContent?: (
     content: string | MessageContentPart[]
   ) => Promise<string | MessageContentPart[]>;
@@ -277,6 +286,9 @@ export function createAgentChatSession(
     userTimezone: options.userTimezone,
   });
 
+  const userTimezone = options.userTimezone?.trim() || "UTC";
+  const timeZone = isValidTimezone(userTimezone) ? userTimezone : "UTC";
+
   const history: ChatMessage[] = options.initialHistory
     ? [...options.initialHistory]
     : [];
@@ -300,7 +312,7 @@ export function createAgentChatSession(
   }
 
   function currentTokenBreakdown(): HistoryTokenBreakdown {
-    const dateLine = `Today is ${formatCurrentDate()}.`;
+    const dateLine = `Today is ${formatCurrentDate(timeZone)}.`;
 
     return estimateHistoryTokenBreakdown(
       history,
@@ -514,11 +526,13 @@ export function createAgentChatSession(
           onContextUsage: rememberContextUsage,
           onTurnUsage: (usage) => turnUsageCalls.push(usage),
           onUserMessage: sendOptions?.onUserMessage,
+          planModeTools: options.planModeTools,
           preprocessUserContent: options.preprocessUserContent,
           rehydrateMessagesForProvider: options.rehydrateMessagesForProvider,
           resolvePromptContext: options.resolvePromptContext,
           runCompaction,
           signal: sendOptions?.signal,
+          timeZone,
           toolContext: options.toolContext,
           whatsappMessage: sendOptions?.whatsappMessage,
         }
@@ -541,11 +555,13 @@ export function createAgentChatSession(
           onContextUsage: rememberContextUsage,
           onTurnUsage: (usage) => turnUsageCalls.push(usage),
           onUserMessage: streamOptions?.onUserMessage,
+          planModeTools: options.planModeTools,
           preprocessUserContent: options.preprocessUserContent,
           rehydrateMessagesForProvider: options.rehydrateMessagesForProvider,
           resolvePromptContext: options.resolvePromptContext,
           runCompaction,
           signal: streamOptions?.signal,
+          timeZone,
           toolContext: options.toolContext,
           whatsappMessage: streamOptions?.whatsappMessage,
         }
@@ -560,7 +576,7 @@ function resolveSendInput(input: SendMessageArg): SendMessageInput {
 
 async function sendMessage(
   dependencies: AgentDependencies,
-  tools: ToolDefinition[],
+  assignedTools: ToolDefinition[],
   systemPrompt: string,
   history: ChatMessage[],
   input: SendMessageInput,
@@ -569,6 +585,7 @@ async function sendMessage(
     enableToolLoop: boolean;
     handlers?: StreamHandlers;
     onUserMessage?: () => Promise<void>;
+    planModeTools?: ReadonlySet<ToolDefinition>;
     toolContext?: ToolContext;
     runCompaction?: (force: boolean) => Promise<CompactionResponse>;
     onContextUsage?: (
@@ -587,32 +604,103 @@ async function sendMessage(
       options: RehydrateMessagesOptions
     ) => Promise<ChatMessage[]>;
     signal?: AbortSignal;
+    timeZone?: string;
     whatsappMessage?: ToolContext["whatsappMessage"];
   }
 ): Promise<string> {
-  let userContent = normalizeUserContent(
-    input.message,
-    input.images,
-    input.documents
-  );
+  options.signal?.throwIfAborted();
 
-  if (options.preprocessUserContent) {
-    userContent = await options.preprocessUserContent(userContent);
+  const planModeTools = options.planModeTools;
+
+  if (input.planMode && !planModeTools) {
+    throw new NakamaApiError("Plan mode is only available in Code chats.", 400);
+  }
+
+  // The model still sees every tool, so the history and cache stay the same.
+  const tools =
+    planModeTools && input.planMode
+      ? assignedTools.map((tool) =>
+          planModeTools.has(tool)
+            ? { ...tool, parallelSafe: false }
+            : {
+                ...tool,
+                // A hosted tool runs at the provider, past `run`.
+                hosted: false,
+                async run() {
+                  return {
+                    error: `Refused: plan mode is on, so ${tool.name} does not run. Read what you need, then write the plan.`,
+                  };
+                },
+              }
+        )
+      : assignedTools;
+
+  const last = history.at(-1);
+  const unanswered = last?.role === "user" ? last : undefined;
+  const promptId = input.retryPromptId ?? input.promptId;
+
+  const saved =
+    promptId && unanswered?.promptId === promptId ? unanswered : undefined;
+
+  if (
+    promptId &&
+    !saved &&
+    (input.retryPromptId ||
+      history.some(
+        (message) => message.role === "user" && message.promptId === promptId
+      ))
+  ) {
+    throw new NakamaApiError(
+      "This message is no longer waiting for a reply.",
+      409,
+      undefined,
+      undefined,
+      { code: CHAT_RETRY_PROMPT_UNAVAILABLE_CODE }
+    );
+  }
+
+  let userContent = saved?.content;
+
+  if (userContent === undefined) {
+    userContent = normalizeUserContent(
+      input.message,
+      input.images,
+      input.documents
+    );
+
+    if (options.preprocessUserContent) {
+      userContent = await options.preprocessUserContent(userContent);
+      options.signal?.throwIfAborted();
+    }
+
+    // Older clients retry saved prompts by resending the text. Read the last
+    // message again: another send may have answered it during preprocessing.
+    const waiting = history.at(-1);
+
+    const legacyResend =
+      waiting?.role === "user" &&
+      !promptId &&
+      !waiting.promptId &&
+      (waiting.content === userContent ||
+        (Array.isArray(waiting.content) &&
+          !Array.isArray(userContent) &&
+          userContent.trim() !== "" &&
+          getUserMessageText(waiting.content) === userContent.trim()));
+
+    if (legacyResend) {
+      userContent = waiting.content;
+    } else {
+      const message: ChatMessage = { content: userContent, role: "user" };
+
+      if (promptId) {
+        message.promptId = promptId;
+      }
+
+      history.push(message);
+    }
   }
 
   const userMessage = getUserMessageText(userContent);
-  const unanswered = history.at(-1);
-
-  // A failed turn leaves its prompt saved with no reply. Sending the same
-  // text again (Retry) answers that prompt instead of saving a second copy.
-  // Only a text prompt can match: a parts array is a new array every send.
-  const isResendOfUnanswered =
-    unanswered?.role === "user" && unanswered.content === userContent;
-
-  if (!isResendOfUnanswered) {
-    history.push({ content: userContent, role: "user" });
-  }
-
   await options.onUserMessage?.();
 
   const multimodalTurn =
@@ -664,7 +752,10 @@ async function sendMessage(
   }
 
   const promptContext = options.resolvePromptContext
-    ? await options.resolvePromptContext({ userMessage })
+    ? await options.resolvePromptContext({
+        planMode: input.planMode,
+        userMessage,
+      })
     : "";
 
   let effectiveSystemPrompt = promptContext.trim()
@@ -702,6 +793,7 @@ async function sendMessage(
             : []
         )
       : [],
+    planMode: input.planMode,
     whatsappMessage: options.whatsappMessage,
   };
 
@@ -724,7 +816,8 @@ async function sendMessage(
       options.onContextUsage,
       options.signal,
       options.preprocessUserContent,
-      options.onTurnUsage
+      options.onTurnUsage,
+      options.timeZone
     );
 
     return reply;
@@ -806,7 +899,8 @@ async function runConversation(
   ) => void,
   signal?: AbortSignal,
   preprocessUserContent?: AgentChatSessionOptions["preprocessUserContent"],
-  onTurnUsage?: (usage: ChatUsage) => void
+  onTurnUsage?: (usage: ChatUsage) => void,
+  timeZone?: string
 ): Promise<string> {
   let producedTokens = 0;
   let stoppedReply = "";
@@ -849,7 +943,7 @@ async function runConversation(
     const reservedTokens =
       estimateHistoryTokens(
         history,
-        `${iterationPrompt}\n\nToday is ${formatCurrentDate()}.`,
+        `${iterationPrompt}\n\nToday is ${formatCurrentDate(timeZone)}.`,
         llmTools,
         providerReplaysThinking(provider.name)
       ) + Math.max(0, MAX_TURN_OUTPUT_TOKENS - producedTokens);
@@ -876,14 +970,15 @@ async function runConversation(
         handlers,
         rehydrateMessagesForProvider,
         signal,
-        toolGroupId
+        toolGroupId,
+        timeZone
       );
 
       const usedTokens =
         result.usage?.inputTokens ??
         estimateHistoryTokens(
           history,
-          `${iterationPrompt}\n\nToday is ${formatCurrentDate()}.`,
+          `${iterationPrompt}\n\nToday is ${formatCurrentDate(timeZone)}.`,
           llmTools,
           providerReplaysThinking(provider.name)
         );
@@ -1134,86 +1229,17 @@ async function executeToolCalls(
 
     return {
       ...toolContext,
-      emitSubAgentActivity: (label) =>
+      emitSubAgentActivity: (label, sessionId) =>
         handlers.onSubAgentActivity?.({
           label,
           parentToolCallId: call.id,
+          // oxlint-disable-next-line anti-slop/no-conditional-empty-object-spread -- An in-memory run has no chat, so the field stays absent.
+          ...(sessionId ? { sessionId } : {}),
         }),
     };
   };
 
-  if (canRunToolCallsInParallel(tools, toolCalls)) {
-    const results = await Promise.allSettled(
-      toolCalls.map(async (call) => {
-        const toolStartedAt = Date.now();
-        handlers?.onToolStart?.({
-          input: call.arguments,
-          tool: call.name,
-          toolCallId: call.id,
-          toolGroupId,
-        });
-
-        const { result, attachments, images } = await prepareVisualToolResult(
-          await executeToolCall(tools, call, contextForCall(call)),
-          preprocessUserContent
-        );
-
-        const toolCompletedAt = Date.now();
-
-        handlers?.onToolEnd?.({
-          images,
-          result,
-          tool: call.name,
-          toolCallId: call.id,
-          toolGroupId,
-        });
-
-        return { attachments, call, result, toolCompletedAt, toolStartedAt };
-      })
-    );
-
-    for (const result of results) {
-      if (result.status === "rejected") {
-        continue;
-      }
-
-      const entry = result.value;
-
-      const message: ChatMessage = {
-        content: JSON.stringify(entry.result),
-        name: entry.call.name,
-        role: "tool",
-        toolCallId: entry.call.id,
-        toolCompletedAt: entry.toolCompletedAt,
-        toolGroupId,
-        toolStartedAt: entry.toolStartedAt,
-      };
-
-      if (entry.attachments) {
-        message.attachments = entry.attachments;
-      }
-
-      history.push(message);
-    }
-
-    const failed = results.find((result) => result.status === "rejected");
-
-    if (failed?.status === "rejected") {
-      throw failed.reason;
-    }
-
-    return results.some(
-      (entry) =>
-        entry.status === "fulfilled" &&
-        entry.value.call.name === "ask_user_question" &&
-        QuestionnaireToolResultSchema.safeParse(entry.value.result).success
-    );
-  }
-
-  let waitingForAnswers = false;
-
-  for (const call of toolCalls) {
-    toolContext.signal?.throwIfAborted();
+  const runCall = async (call: ToolCall) => {
     const toolStartedAt = Date.now();
     handlers?.onToolStart?.({
       input: call.arguments,
@@ -1251,12 +1277,41 @@ async function executeToolCalls(
       message.attachments = attachments;
     }
 
+    const waitsForAnswers =
+      call.name === "ask_user_question" &&
+      QuestionnaireToolResultSchema.safeParse(result).success;
+
+    return { message, waitsForAnswers };
+  };
+
+  if (canRunToolCallsInParallel(tools, toolCalls)) {
+    const results = await Promise.allSettled(toolCalls.map(runCall));
+
+    for (const result of results) {
+      if (result.status === "fulfilled") {
+        history.push(result.value.message);
+      }
+    }
+
+    const failed = results.find((result) => result.status === "rejected");
+
+    if (failed?.status === "rejected") {
+      throw failed.reason;
+    }
+
+    return results.some(
+      (entry) => entry.status === "fulfilled" && entry.value.waitsForAnswers
+    );
+  }
+
+  let waitingForAnswers = false;
+
+  for (const call of toolCalls) {
+    toolContext.signal?.throwIfAborted();
+    const { message, waitsForAnswers } = await runCall(call);
     history.push(message);
 
-    if (
-      call.name === "ask_user_question" &&
-      QuestionnaireToolResultSchema.safeParse(result).success
-    ) {
+    if (waitsForAnswers) {
       waitingForAnswers = true;
     }
   }
@@ -1323,10 +1378,12 @@ async function prepareVisualToolResult(
   }
 }
 
-function formatCurrentDate(): string {
+// The prompt names the user's timezone, so today's date must be in it too.
+function formatCurrentDate(timeZone = "UTC"): string {
   return new Date().toLocaleDateString("en-US", {
     day: "numeric",
     month: "long",
+    timeZone,
     weekday: "long",
     year: "numeric",
   });
@@ -1345,9 +1402,10 @@ async function generateReply(
     options: RehydrateMessagesOptions
   ) => Promise<ChatMessage[]>,
   signal?: AbortSignal,
-  toolGroupId?: string
+  toolGroupId?: string,
+  timeZone?: string
 ) {
-  const dateLine = `Today is ${formatCurrentDate()}.`;
+  const dateLine = `Today is ${formatCurrentDate(timeZone)}.`;
   // All tool replies must precede the visual content, including parallel calls.
   // Expand only for the provider so these don't become fabricated user turns.
   const expanded: ChatMessage[] = [];

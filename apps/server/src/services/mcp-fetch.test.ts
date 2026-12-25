@@ -1,9 +1,11 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import type { LookupAddress, LookupAllOptions } from "node:dns";
 import * as dnsModule from "node:dns/promises";
+import { NakamaApiError } from "@nakama/core";
+import { fetchOllamaModels } from "../providers/ollama/models";
 import { asTestFetch } from "../providers/test-helpers";
 import { McpClientManager } from "./mcp-client-manager";
-import { assertNotLinkLocal, fetchMcpRemote } from "./mcp-fetch";
+import { assertNotLinkLocal, fetchNotLinkLocal } from "./mcp-fetch";
 
 const dns: {
   lookup(hostname: string, options: LookupAllOptions): Promise<LookupAddress[]>;
@@ -37,8 +39,8 @@ describe("MCP remote fetch", () => {
 
       const pending = (
         source === "request"
-          ? fetchMcpRemote(new Request(url, { signal: controller.signal }))
-          : fetchMcpRemote(
+          ? fetchNotLinkLocal(new Request(url, { signal: controller.signal }))
+          : fetchNotLinkLocal(
               url,
               source === "deadline" ? undefined : { signal: controller.signal }
             )
@@ -85,7 +87,7 @@ describe("MCP remote fetch", () => {
         asTestFetch(async () => new Response("ok"))
       );
 
-      const pending = fetchMcpRemote("https://resolved.invalid/mcp");
+      const pending = fetchNotLinkLocal("https://resolved.invalid/mcp");
 
       if (linkLocal) {
         await expect(pending).rejects.toThrow();
@@ -113,6 +115,79 @@ describe("MCP remote fetch", () => {
     for (const host of ["127.0.0.1", "10.0.0.5", "192.168.1.20", "[::1]"]) {
       await expect(assertNotLinkLocal(host)).resolves.toBeUndefined();
     }
+  });
+
+  test("a redirect to the metadata address is refused before it is followed", async () => {
+    const seen: string[] = [];
+
+    using fetchSpy = spyOn(globalThis, "fetch").mockImplementation(
+      asTestFetch(async (input) => {
+        const url = input instanceof Request ? input.url : String(input);
+        seen.push(url);
+
+        return new Response(null, {
+          headers: { location: "http://169.254.169.254/latest/meta-data/" },
+          status: 302,
+        });
+      })
+    );
+
+    await expect(
+      fetchNotLinkLocal("http://127.0.0.1:9/models")
+    ).rejects.toThrow("link-local");
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(seen).toEqual(["http://127.0.0.1:9/models"]);
+  });
+
+  test("follows a safe redirect, keeps the POST body on 307 and drops credentials cross-origin", async () => {
+    const calls: { auth: string | null; body: string; url: string }[] = [];
+
+    using _fetchSpy = spyOn(globalThis, "fetch").mockImplementation(
+      asTestFetch(async (input, init) => {
+        const request = new Request(input, init);
+        calls.push({
+          auth: request.headers.get("authorization"),
+          body: await request.text(),
+          url: request.url,
+        });
+
+        return calls.length === 1
+          ? new Response(null, {
+              headers: { location: "http://10.0.0.5/v1/images" },
+              status: 307,
+            })
+          : new Response("ok");
+      })
+    );
+
+    const response = await fetchNotLinkLocal("http://127.0.0.1:9/v1/images", {
+      body: "{}",
+      headers: { Authorization: "Bearer secret" },
+      method: "POST",
+    });
+
+    expect(response.status).toBe(200);
+    expect(calls).toEqual([
+      {
+        auth: "Bearer secret",
+        body: "{}",
+        url: "http://127.0.0.1:9/v1/images",
+      },
+      { auth: null, body: "{}", url: "http://10.0.0.5/v1/images" },
+    ]);
+  });
+
+  test("an Ollama base URL on the metadata address is refused before any request", async () => {
+    using fetchSpy = spyOn(globalThis, "fetch").mockImplementation(
+      asTestFetch(async () => new Response("{}"))
+    );
+
+    const pending = fetchOllamaModels("http://169.254.169.254/v1");
+
+    // A 400 from the guard, not the 502 "cannot reach" of a dead host.
+    await expect(pending).rejects.toBeInstanceOf(NakamaApiError);
+    await expect(pending).rejects.toMatchObject({ status: 400 });
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   test("an HTTP MCP server on the metadata address is refused before any request", async () => {

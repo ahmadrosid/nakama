@@ -1,10 +1,12 @@
 import type { ProviderName } from "./contract";
 
-const BUILTIN_LABELS: Record<
+/** Display name of each built-in provider type. */
+export const BUILTIN_PROVIDER_LABELS: Record<
   Exclude<ProviderName, "openai_compatible">,
   string
 > = {
   anthropic: "Anthropic",
+  api_route: "API Route",
   cerebras: "Cerebras",
   chatgpt: "ChatGPT (Plus/Pro)",
   cheaper_inference: "Cheaper Inference",
@@ -54,5 +56,5 @@ export function formatConfiguredProviderLabel(
     return trimmed || "Custom provider";
   }
 
-  return BUILTIN_LABELS[provider];
+  return BUILTIN_PROVIDER_LABELS[provider];
 }

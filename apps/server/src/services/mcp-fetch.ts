@@ -1,6 +1,7 @@
 import type { LookupAddress } from "node:dns";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
+import { NakamaApiError } from "@nakama/core";
 
 const DNS_TIMEOUT_MS = 5000;
 
@@ -54,26 +55,103 @@ export async function assertNotLinkLocal(
   }
 
   if (addresses.some(isLinkLocal)) {
-    throw new Error(
-      `MCP server ${hostname} resolves to a link-local address, which is not allowed.`
+    throw new NakamaApiError(
+      `${hostname} resolves to a link-local address, which is not allowed.`,
+      400
     );
   }
 }
 
-/** `fetch` for MCP HTTP transports and OAuth discovery. */
-export async function fetchMcpRemote(
+const MAX_REDIRECTS = 5;
+
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
+/**
+ * `fetch` for URLs an admin sets: MCP HTTP transports, OAuth discovery,
+ * provider base URLs. Each redirect hop is checked again, so a public host
+ * cannot bounce the request to the metadata address.
+ */
+export async function fetchNotLinkLocal(
   input: string | URL | Request,
   init?: RequestInit
 ): Promise<Response> {
-  const url = new URL(input instanceof Request ? input.url : input);
-
   const signal =
     init?.signal === undefined && input instanceof Request
       ? input.signal
       : (init?.signal ?? undefined);
 
-  await assertNotLinkLocal(url.hostname, signal);
-  signal?.throwIfAborted();
+  // A caller that handles redirects itself gets only the first hop checked.
+  if (init?.redirect !== undefined && init.redirect !== "follow") {
+    const url = new URL(input instanceof Request ? input.url : input);
+    await assertNotLinkLocal(url.hostname, signal);
+    signal?.throwIfAborted();
 
-  return fetch(input, init);
+    return fetch(input, init);
+  }
+
+  let url = input instanceof Request ? input.url : input.toString();
+  let options: RequestInit = { ...init };
+
+  if (input instanceof Request) {
+    // Buffer the body once so a 307/308 can send it again.
+    options = {
+      body: input.body ? await input.arrayBuffer() : undefined,
+      headers: input.headers,
+      method: input.method,
+      ...init,
+    };
+  }
+
+  for (let hop = 0; ; hop += 1) {
+    await assertNotLinkLocal(new URL(url).hostname, signal);
+    signal?.throwIfAborted();
+
+    const response = await fetch(url, {
+      ...options,
+      redirect: "manual",
+      signal,
+    });
+
+    const location = response.headers.get("location");
+
+    if (!(REDIRECT_STATUSES.has(response.status) && location)) {
+      return response;
+    }
+
+    await response.body?.cancel();
+
+    if (hop >= MAX_REDIRECTS) {
+      throw new Error(`Too many redirects from ${new URL(url).host}.`);
+    }
+
+    const next = new URL(location, url);
+    const method = (options.method ?? "GET").toUpperCase();
+    const headers = new Headers(options.headers);
+
+    // Same as fetch: credentials do not follow a cross-origin redirect.
+    if (next.origin !== new URL(url).origin) {
+      headers.delete("authorization");
+      headers.delete("cookie");
+    }
+
+    const toGet =
+      (response.status === 303 && method !== "HEAD") ||
+      ((response.status === 301 || response.status === 302) &&
+        method === "POST");
+
+    if (toGet) {
+      headers.delete("content-type");
+      headers.delete("content-length");
+    } else if (options.body instanceof ReadableStream) {
+      throw new Error(`Cannot resend a streamed body to ${next.host}.`);
+    }
+
+    url = next.toString();
+    options = {
+      ...options,
+      body: toGet ? undefined : options.body,
+      headers,
+      method: toGet ? "GET" : method,
+    };
+  }
 }

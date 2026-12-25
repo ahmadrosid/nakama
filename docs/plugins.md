@@ -6,10 +6,9 @@ Nakama plugins are trusted npm packages. A platform admin installs the bytes. An
 
 The **Official plugins** catalog is an allowlist shipped with Nakama. Organization admins can install these packages with one click; no npm lookup or separate platform approval is required. Third-party package installation still requires platform approval.
 
-The shipped official catalog contains **Workflows**, **Supermemory**, and
-**Google Meet**. Workflows lives in `packages/plugins/workflows`; Supermemory
-lives in `packages/plugins/supermemory`; and Google Meet lives in
-`packages/plugins/google-meet`. Their manifests, bundled actions, UI, skills,
+The shipped official catalog contains **Workflows** and **Supermemory**.
+Workflows lives in `packages/plugins/workflows`; Supermemory lives in
+`packages/plugins/supermemory`. Their manifests, bundled actions, UI, skills,
 and migrations are copied into the same immutable release store used for npm
 plugins. A package's `author` or id never makes it official.
 
@@ -20,17 +19,6 @@ This follows the declared-dependency and reversible-effect ideas described in [D
 Run `bun run --cwd packages/plugins/workflows build` after source edits and include the updated action and UI bundles in the change. Runtime images include the packages under `packages/plugins`; source development and built server entrypoints use the same catalog.
 
 For local development, rebuild the plugin, then choose **System → Plugins → Official plugins → Reinstall**. Organization admins can reload the bundled files without manually bumping the package version. Reinstall preserves workflows, run history, and the enabled/disabled state. It creates an immutable development release for changed content and switches only the active organization; other organizations keep their selected code. Unchanged content reuses its development release. If an update or migration fails, the plugin remains disabled with its previous data available for recovery.
-
-### Google Meet
-
-`packages/plugins/google-meet` is the official Google Meet capture and
-transcription plugin. Its Chrome extension captures meeting audio, and the
-plugin worker transcribes recordings with the organization's configured
-transcription provider. Install the plugin from **System → Plugins**, then
-enable it for the active organization. See [Google Meet](/google-meet) for the
-Chrome extension and capture workflow. Rebuild it with
-`bun run --cwd packages/plugins/google-meet build` and include the action, UI,
-worker, and extension files in a source change.
 
 ### Supermemory
 
@@ -43,6 +31,29 @@ The plugin derives distinct memory/knowledge container tags from its persisted n
 Each save requires a stable `submissionKey`. Receipts reserve it under a SQLite uniqueness constraint before HTTP; changing content under the same key fails. Documents use a deterministic `customId`; unresolved memories reconcile with a scoped metadata-filtered list. No ambiguous write is automatically replayed. A process interrupted during submission becomes unknown after 30 seconds.
 
 Connection settings live in an atomic, owner-only `connection.json` under the plugin data directory. Redacted reads never return tokens. Settings updates and receipt reservations share the database write lock, without holding it during HTTP. The host restores files with owner-only permissions, which the plugin rechecks on use. Same-org backups preserve the namespace; a different-org dataset fails closed. Full backups contain credentials and need appropriate protection. External Supermemory data needs its own backup. Managed server data lives under the organization’s plugin data directory. Nakama stops plugin workers during export and resumes them afterwards; restored plugins stay disabled. Re-downloadable worker caches are excluded, and normal export/import size limits still apply.
+
+## Marketplace
+
+The Marketplace page lists agents and plugins that other Nakama users shared.
+The catalog lives on Nakama Cloud (`withnakama.com`; set
+`NAKAMA_MARKETPLACE_URL` to read another catalog). Every listing is reviewed
+before it appears, and everything is free to install.
+
+- A plugin listing names an npm package at one exact version with its
+  integrity hash. Installing it is the same as installing that package from
+  npm, pinned to the reviewed tarball, so it needs a platform admin. The
+  plugin is added turned off.
+- An agent listing is a profile pack. Any org member can install one; it
+  becomes their own agent. Nakama installs the pack only when its SHA-256
+  matches the listing, and refuses a pack that carries `MEMORY.md` or custom
+  tool code. Tools, skills, MCP servers, and connectors are matched by name,
+  and the install preview lists the ones the workspace lacks.
+
+To publish a plugin, release it on npm (see [Build and publish](#build-and-publish))
+and submit the package name and version at `withnakama.com/marketplace/submit`.
+To publish an agent, open it, choose Export, then **Publish to marketplace**:
+this downloads a pack without memory, knowledge base files or custom tools and
+opens the submit page.
 
 ## Plugin workers
 
@@ -58,7 +69,7 @@ Declare supervised Bun entrypoints in the manifest:
 
 Bundle each entry and include `workers/` in the npm package’s `files`. Up to eight workers can be declared per plugin. Entries must be relative JavaScript paths within the approved release; installation verifies that they exist.
 
-Enabling starts each worker through PM2. Disabling stops and unregisters it before completing. Updating a disabled plugin selects the next release’s entries on enable. Uninstall retains worker data; deleting retained plugin data removes it. Startup restores registrations from enabled installations and honors a manually stopped worker’s saved desired state. Stale processes from disabled or removed installations are removed.
+Enabling starts each worker through PM2. Disabling stops and unregisters it before completing. If a step of disabling fails, the plugin stays in `disabling` with the error, admission stays closed, and turning it off again finishes the cleanup; a restart also finishes it. Updating a disabled plugin selects the next release’s entries on enable. Uninstall retains worker data; deleting retained plugin data removes it. Startup restores registrations from enabled installations and honors a manually stopped worker’s saved desired state. Stale processes from disabled or removed installations are removed.
 
 Workers receive `NAKAMA_ORG_ID`, `NAKAMA_PLUGIN_ID`, `NAKAMA_PLUGIN_VERSION`, `NAKAMA_PLUGIN_DATA_DIR`, and `NAKAMA_WORKER_DATA_DIR`. The working directory is the organization’s plugin data directory. Keep durable state there, never under the immutable release directory. Reserve `workers/<key>/cache/` for disposable downloads; exports exclude it.
 
@@ -169,12 +180,13 @@ Installing the same id/version/digest is idempotent. Different bytes for an exis
 - `dataDir` — organization plugin files
 - `databasePath` — selected generation, when the plugin declares migrations
 - `profileId`, `sessionId`, `workspaceRoot` — tool calls only
+- `callerPluginId` — the plugin whose host call started this action; absent otherwise
 
 Spoofed org, role, or path fields in input are stripped. Use `bun:sqlite` against `context.databasePath`. Write extra files under `context.dataDir`.
 
 ## Host calls
 
-Actions can call `await context.host(request)` sequentially through the invocation's IPC channel. The host supplies organization and actor identity, checks profile access, and only executes tools assigned to the requested profile. Host work is cancelled when the action ends, times out, or is disabled. Calls to other plugin tools are excluded to prevent recursive subprocess chains.
+Actions can call `await context.host(request)` sequentially through the invocation's IPC channel. The host supplies organization and actor identity, checks profile access, and only executes tools assigned to the requested profile. Host work is cancelled when the action ends, times out, or is disabled. An action can run another plugin's assigned tool, one level deep: an action started by a host call cannot run plugin tools or sub-agents, and Data View does not use the person's Google account for it. The Workflows tools are never available to host calls.
 
 Supported operations: `profiles`; `tools` with `agentId`; `execute_tool` with `agentId`, `name`, and `input`; and `summarize` with `agentId`, `prompt`, and a `bag` of step results. A summary has no tools. Requests cannot choose the organization or actor. Viewers and cross-organization profiles are rejected; Super Nakama requires an admin.
 
@@ -308,3 +320,5 @@ The profile Tools list groups actions by plugin. Adding a plugin assigns its cur
 Chat keeps ordinary tools available immediately. Assigned plugin actions contribute only a compact name catalog to `find_tools` initially. The agent searches by plugin or action name, then receives up to five matching definitions on the next model call. Repeating a broad search loads the remaining matches. Loaded definitions stay available for the current user request and reset on the next request, in both streaming and non-streaming chat. Prior tool calls and results remain in conversation history.
 
 Discovery cannot add unassigned actions. Execution still checks the current organization, profile assignment, actor role, and plugin lifecycle state. Discovery does not execute an action, and a newly discovered action cannot execute until the next model call. This reduces initial schema size; a turn using every action still pays for those definitions after discovery.
+
+Operators can set `NAKAMA_PLUGIN_TOOLS_UPFRONT=1` in the server environment, then restart Nakama. Chat then sends every assigned plugin action with the first model call, and `find_tools` does not list plugin actions. Use this when profiles have few plugin actions and use several of them in one turn, or when the model calls actions before it loads them. Keep the default when tool lists are large; a profile with more than 50 plugin actions (`MAX_UPFRONT_PLUGIN_TOOLS`) stays deferred with the switch on. Assignment and execution checks do not change.

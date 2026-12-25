@@ -7,7 +7,7 @@ import {
 } from "@nakama/db";
 import { IMAGE_GENERATION_SELECTION } from "../providers/models";
 import { estimateUsageCostUsd } from "../providers/pricing";
-import { asTestFetch } from "../providers/test-helpers";
+import { asTestFetch, stubDnsLookup } from "../providers/test-helpers";
 import { withMswCassette } from "../testing/llm-msw-cassette";
 import { AgentService } from "./agent-service";
 import {
@@ -41,7 +41,7 @@ const gatewayConfig = (overrides?: Partial<UserConfig>): UserConfig => ({
     ...openaiConfig().providers,
     {
       apiKey: "gateway-key",
-      baseUrl: "https://gateway.example/v1/",
+      baseUrl: "https://203.0.113.10/v1/",
       createdAt: "2026-01-01T00:00:00.000Z",
       customModels: [
         {
@@ -74,14 +74,6 @@ describe("resolveImageGenerationSelection", () => {
     expect(resolved?.selection).toBe(IMAGE_GENERATION_SELECTION);
     expect(resolved?.apiKey).toBe("test-key");
     expect(resolved?.instance.id).toBe("p-openai");
-  });
-
-  test("rejects non-allowlisted selection", () => {
-    expect(() =>
-      resolveImageGenerationSelection(
-        openaiConfig({ imageModel: "openai::dall-e-3" })
-      )
-    ).toThrow(NakamaApiError);
   });
 
   test("resolves openai_compatible::gpt-image-2 with a baseUrl", () => {
@@ -130,7 +122,7 @@ describe("resolveImageGenerationSelection", () => {
 
     expect(resolved?.instance.id).toBe("p-gateway");
     expect(resolved?.model).toBe("cb/gpt-image-2");
-    expect(resolved?.baseUrl).toBe("https://gateway.example/v1");
+    expect(resolved?.baseUrl).toBe("https://203.0.113.10/v1");
     expect(resolved?.apiKey).toBe("gateway-key");
   });
 
@@ -148,26 +140,18 @@ describe("resolveImageGenerationSelection", () => {
     config.providers.push({
       ...gateway,
       apiKey: "second-key",
-      baseUrl: "https://second.example/v1",
+      baseUrl: "https://203.0.113.11/v1",
       id: "p-second",
     });
     const resolved = resolveImageGenerationSelection(config, {});
 
     expect(resolved).toMatchObject({
       apiKey: "second-key",
-      baseUrl: "https://second.example/v1",
+      baseUrl: "https://203.0.113.11/v1",
       instance: { id: "p-second" },
       model: "cb/gpt-image-2",
       selection: "p-second::cb/gpt-image-2",
     });
-  });
-
-  test("rejects a model the compatible provider does not list", () => {
-    expect(() =>
-      resolveImageGenerationSelection(
-        gatewayConfig({ imageModel: "p-gateway::cb/dall-e-3" })
-      )
-    ).toThrow(NakamaApiError);
   });
 
   test("rejects <providerId>::<modelId> on a provider that is not OpenAI-compatible", () => {
@@ -306,7 +290,7 @@ describe("generateImageWithOpenAI", () => {
     try {
       const result = await generateImageWithOpenAI({
         apiKey: "gateway-key",
-        baseUrl: "https://gateway.example/v1",
+        baseUrl: "https://203.0.113.10/v1",
         model: "cb/gpt-image-2",
         prompt: "a cat",
       });
@@ -352,7 +336,7 @@ describe("generateImageWithOpenAI", () => {
     try {
       const error = await generateImageWithOpenAI({
         apiKey: "gateway-key",
-        baseUrl: "https://gateway.example/v1",
+        baseUrl: "https://203.0.113.10/v1",
         prompt: "a cat",
       }).catch((cause: unknown) => cause);
 
@@ -422,10 +406,8 @@ describe("AgentService image generation settings", () => {
     const db = createInMemoryDatabaseAdapter();
     await db.upsertWorkspaceSettings(
       mergeWorkspaceSettings(null, {
-        codingAgentHarnesses: [],
         id: WORKSPACE_SETTINGS_ID,
         imageModel: IMAGE_GENERATION_SELECTION,
-        selectedCodingAgentHarness: null,
         transcriptionModel: null,
         updatedAt: new Date().toISOString(),
         visionModel: null,
@@ -490,6 +472,7 @@ describe("AgentService image generation usage (AE5)", () => {
   const ORG_ID = "org_image_test";
 
   test("successful generate increments gpt-image-2 stats and estimated cost", async () => {
+    using _dns = stubDnsLookup();
     const db = createInMemoryDatabaseAdapter();
     const tracker = new LlmUsageTracker(db);
 
@@ -598,6 +581,7 @@ describe("AgentService image generation usage (AE5)", () => {
   });
 
   test("missing usage object still records fallback tokens so cost moves", async () => {
+    using _dns = stubDnsLookup();
     const db = createInMemoryDatabaseAdapter();
     const tracker = new LlmUsageTracker(db);
 

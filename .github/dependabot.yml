@@ -6,11 +6,15 @@ updates:
       interval: "weekly"
     allow:
       - dependency-name: "oven/bun"
+      - dependency-name: "alpine"
 
   - package-ecosystem: "bun"
     directory: "/"
     schedule:
       interval: "weekly"
+    # Pinned to a canary: stable Bun has no `bun lint`. Move all five by hand.
+    ignore:
+      - dependency-name: "@oven/bun-*"
 
   - package-ecosystem: "bun"
     directory: "/docs/website"

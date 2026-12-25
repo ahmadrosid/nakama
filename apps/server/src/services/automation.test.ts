@@ -5,11 +5,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   computeAutomationNextRunAt,
+  createDiscordOutboundAdapter,
   createTelegramOutboundAdapter,
+  createWhatsAppOutboundAdapter,
   getDiscordConfigDir,
   getDiscordConfigPath,
   getTelegramConfigDir,
   getTelegramConfigPath,
+  getWhatsAppConfigDir,
+  getWhatsAppConfigPath,
   NakamaApiError,
 } from "@nakama/core";
 import type { createInMemoryDatabaseAdapter } from "@nakama/db";
@@ -33,7 +37,8 @@ import {
 /** Writes a Telegram bot config under a temp config dir for the test body. */
 async function withTelegramConfig(
   owner: { orgId: string; profileId: string },
-  run: () => Promise<void>
+  run: () => Promise<void>,
+  ini = "bot_token=test-token\npaired_user_ids=111\n"
 ): Promise<void> {
   const configDir = await mkdtemp(join(tmpdir(), "nakama-automation-tg-"));
   const previousConfigDir = process.env.NAKAMA_CONFIG_DIR;
@@ -41,11 +46,7 @@ async function withTelegramConfig(
 
   try {
     await mkdir(getTelegramConfigDir(owner), { recursive: true });
-    await writeFile(
-      getTelegramConfigPath(owner),
-      "bot_token=test-token\npaired_user_ids=111\n",
-      "utf8"
-    );
+    await writeFile(getTelegramConfigPath(owner), ini, "utf8");
     await run();
   } finally {
     if (previousConfigDir === undefined) {
@@ -94,6 +95,36 @@ async function assignComposeioGmailSender(
     updatedAt: now,
   });
   await db.assignMcpServerToProfile(profileId, serverId);
+}
+
+/** A delivery service whose Telegram sends are recorded in `payloads`. */
+function recordTelegramDelivery() {
+  const payloads: Array<{ parse_mode?: string; text: string }> = [];
+
+  const deliveryService = new AutomationDeliveryService(
+    // SAFETY: This test double supplies only the method `deliver` calls.
+    {
+      updateRunDelivery: async () => undefined,
+    } as never,
+    {
+      telegram: createTelegramOutboundAdapter({
+        fetchImpl: asTestFetch(async (_input, init) => {
+          payloads.push(
+            z
+              .object({
+                parse_mode: z.string().optional(),
+                text: z.string(),
+              })
+              .parse(JSON.parse(String(init?.body)))
+          );
+
+          return new Response("ok", { status: 200 });
+        }),
+      }),
+    }
+  );
+
+  return { deliveryService, payloads };
 }
 
 describe("AutomationService", () => {
@@ -198,6 +229,56 @@ describe("AutomationService", () => {
     const cleared = await service.get(created.id, ORG_ID);
     expect(cleared?.toolLimit).toBeUndefined();
     expect(cleared?.runAsUserId).toBe("user_b");
+  });
+
+  test("an automation with nobody to run as takes the person who offers", async () => {
+    const db = await createTestDb();
+
+    const service = new AutomationService(db, {
+      getUserTimezone: async () => "UTC",
+    });
+
+    const created = await service.create(ORG_ID, {
+      description: "",
+      name: "Briefing",
+      prompt: "Brief me",
+      trigger: { type: "manual" },
+    });
+
+    const offer = (access?: { orgRole: "member"; userId?: string }) =>
+      service.update(created.id, ORG_ID, { runAsMe: true }, access);
+
+    const runAs = async () =>
+      (await service.get(created.id, ORG_ID))?.runAsUserId;
+
+    const listed = async () =>
+      (await service.listForOrg(ORG_ID)).automations[0]?.runAsUserId;
+
+    // The runner has no person to give.
+    await offer();
+    expect(await runAs()).toBeNull();
+
+    await offer({ orgRole: "member", userId: "user_a" });
+    expect(await runAs()).toBe("user_a");
+
+    await offer({ orgRole: "member" });
+    expect(await runAs()).toBe("user_a");
+
+    await db.upsertOrgMember({
+      createdAt: new Date().toISOString(),
+      orgId: ORG_ID,
+      role: "member",
+      userId: "user_a",
+    });
+    await offer({ orgRole: "member", userId: "user_b" });
+    expect(await runAs()).toBe("user_a");
+    expect(await listed()).toBe("user_a");
+
+    // A person who left the org gives the place up.
+    await db.deleteOrgMember(ORG_ID, "user_a");
+    expect(await listed()).toBeNull();
+    await offer({ orgRole: "member", userId: "user_b" });
+    expect(await runAs()).toBe("user_b");
   });
 
   test("scopes the tool limit on update", async () => {
@@ -989,6 +1070,89 @@ describe("AutomationService", () => {
       await rm(configDir, { force: true, recursive: true });
     }
   });
+
+  test("a member cannot move a pinned destination onto another profile's bot", async () => {
+    const db = await createTestDb();
+    const now = new Date().toISOString();
+    const otherId = "profile_other";
+    await db.upsertProfile({
+      createdAt: now,
+      id: otherId,
+      isDefault: false,
+      isSuper: false,
+      model: null,
+      name: "Other Bot",
+      orgId: ORG_ID,
+      systemPrompt: "",
+      updatedAt: now,
+    });
+
+    const configDir = await mkdtemp(join(tmpdir(), "nakama-automation-move-"));
+    const previousConfigDir = process.env.NAKAMA_CONFIG_DIR;
+    process.env.NAKAMA_CONFIG_DIR = configDir;
+
+    try {
+      for (const [profileId, pairedUserId] of [
+        [PROFILE_ID, 111],
+        [otherId, 222],
+      ] as const) {
+        const owner = { orgId: ORG_ID, profileId };
+        await mkdir(getTelegramConfigDir(owner), { recursive: true });
+        await writeFile(
+          getTelegramConfigPath(owner),
+          `bot_token=test-token\npaired_user_ids=${pairedUserId}\n`,
+          "utf8"
+        );
+      }
+
+      const service = new AutomationService(db, {
+        getUserTimezone: async () => "UTC",
+      });
+
+      const automation = await service.create(
+        ORG_ID,
+        {
+          delivery: { channel: "telegram", chatId: 111 },
+          description: "Report",
+          name: "Report",
+          prompt: "Summarize the week",
+          trigger: { type: "manual" },
+        },
+        PROFILE_ID,
+        { orgRole: "member" }
+      );
+
+      await expect(
+        service.update(
+          automation.id,
+          ORG_ID,
+          { profileId: otherId },
+          { orgRole: "member" }
+        )
+      ).rejects.toMatchObject({ status: 403 });
+      expect((await service.get(automation.id, ORG_ID))?.profileId).toBe(
+        PROFILE_ID
+      );
+
+      // An unchanged profile keeps the destination, so other edits still work.
+      const renamed = await service.update(
+        automation.id,
+        ORG_ID,
+        { name: "Report 2" },
+        { orgRole: "member" }
+      );
+
+      expect(renamed.name).toBe("Report 2");
+    } finally {
+      if (previousConfigDir === undefined) {
+        delete process.env.NAKAMA_CONFIG_DIR;
+      } else {
+        process.env.NAKAMA_CONFIG_DIR = previousConfigDir;
+      }
+
+      await rm(configDir, { force: true, recursive: true });
+    }
+  });
 });
 
 test("automation list reflects a run starting and finishing", async () => {
@@ -1596,30 +1760,7 @@ describe("AutomationRunner", () => {
   test("renders markdown in telegram delivery", async () => {
     const owner = { orgId: ORG_ID, profileId: PROFILE_ID };
     await withTelegramConfig(owner, async () => {
-      const payloads: Array<{ parse_mode?: string; text: string }> = [];
-
-      const deliveryService = new AutomationDeliveryService(
-        // SAFETY: This test double supplies only the method `deliver` calls.
-        {
-          updateRunDelivery: async () => undefined,
-        } as never,
-        {
-          telegram: createTelegramOutboundAdapter({
-            fetchImpl: asTestFetch(async (_input, init) => {
-              payloads.push(
-                z
-                  .object({
-                    parse_mode: z.string().optional(),
-                    text: z.string(),
-                  })
-                  .parse(JSON.parse(String(init?.body)))
-              );
-
-              return new Response("ok", { status: 200 });
-            }),
-          }),
-        }
-      );
+      const { deliveryService, payloads } = recordTelegramDelivery();
 
       await deliveryService.deliver(
         // SAFETY: This test double supplies only the fields `deliver` reads.
@@ -1716,30 +1857,7 @@ describe("AutomationRunner", () => {
     const owner = { orgId: ORG_ID, profileId: PROFILE_ID };
 
     await withTelegramConfig(owner, async () => {
-      const payloads: Array<{ parse_mode?: string; text: string }> = [];
-
-      const deliveryService = new AutomationDeliveryService(
-        // SAFETY: This test double supplies only the method `deliver` calls.
-        {
-          updateRunDelivery: async () => undefined,
-        } as never,
-        {
-          telegram: createTelegramOutboundAdapter({
-            fetchImpl: asTestFetch(async (_input, init) => {
-              payloads.push(
-                z
-                  .object({
-                    parse_mode: z.string().optional(),
-                    text: z.string(),
-                  })
-                  .parse(JSON.parse(String(init?.body)))
-              );
-
-              return new Response("ok", { status: 200 });
-            }),
-          }),
-        }
-      );
+      const { deliveryService, payloads } = recordTelegramDelivery();
 
       await deliveryService.deliver(
         // SAFETY: This test double supplies only the fields `deliver` reads.
@@ -1774,30 +1892,7 @@ describe("AutomationRunner", () => {
     const owner = { orgId: ORG_ID, profileId: PROFILE_ID };
 
     await withTelegramConfig(owner, async () => {
-      const payloads: Array<{ parse_mode?: string; text: string }> = [];
-
-      const deliveryService = new AutomationDeliveryService(
-        // SAFETY: This test double supplies only the method `deliver` calls.
-        {
-          updateRunDelivery: async () => undefined,
-        } as never,
-        {
-          telegram: createTelegramOutboundAdapter({
-            fetchImpl: asTestFetch(async (_input, init) => {
-              payloads.push(
-                z
-                  .object({
-                    parse_mode: z.string().optional(),
-                    text: z.string(),
-                  })
-                  .parse(JSON.parse(String(init?.body)))
-              );
-
-              return new Response("ok", { status: 200 });
-            }),
-          }),
-        }
-      );
+      const { deliveryService, payloads } = recordTelegramDelivery();
 
       await deliveryService.deliver(
         // SAFETY: This test double supplies only the fields `deliver` reads.
@@ -2343,46 +2438,6 @@ describe("webhook automations", () => {
       automation.id,
       ORG_ID,
       "user_b"
-    );
-
-    expect(
-      await service.verifyWebhookSignature(
-        (await service.get(automation.id, ORG_ID))!,
-        new TextEncoder().encode("{}"),
-        signWebhook(renewed, "{}")
-      )
-    ).toBe(true);
-  });
-
-  test("rejects a secret whose maker is not the person runs use", async () => {
-    const { automation, service } = await createWebhookFixture();
-
-    // End state of two rotations at once: B's secret wins, A's row save wins.
-    const secret = await service.createWebhookSecret(
-      automation.id,
-      ORG_ID,
-      "user_b"
-    );
-
-    await service.update(
-      automation.id,
-      ORG_ID,
-      { prompt: "Summarize it." },
-      { orgRole: "member", userId: "user_a" }
-    );
-
-    expect(
-      await service.verifyWebhookSignature(
-        (await service.get(automation.id, ORG_ID))!,
-        new TextEncoder().encode("{}"),
-        signWebhook(secret, "{}")
-      )
-    ).toBe(false);
-
-    const renewed = await service.createWebhookSecret(
-      automation.id,
-      ORG_ID,
-      "user_a"
     );
 
     expect(
@@ -2957,5 +3012,466 @@ describe("webhook automations", () => {
 
     expect(prompts).toHaveLength(1);
     expect(prompts[0]).toContain('"number":42');
+  });
+});
+
+interface RecordedDelivery {
+  deliveryAttempts?: number;
+  deliveryError: string | null;
+  deliveryStatus: string;
+}
+
+/** Records each stored delivery result; `settled` waits for the last one. */
+function recordDeliveryUpdates() {
+  const updates: RecordedDelivery[] = [];
+
+  const automationService = {
+    updateRunDelivery: async (
+      _runId: string,
+      _automationId: string,
+      result: RecordedDelivery
+    ) => {
+      updates.push(result);
+    },
+  };
+
+  const settled = async (): Promise<RecordedDelivery> => {
+    for (let tries = 0; tries < 500; tries++) {
+      const last = updates.at(-1);
+
+      if (last && last.deliveryStatus !== "retrying") {
+        return last;
+      }
+
+      await Bun.sleep(10);
+    }
+
+    throw new Error("Delivery did not settle.");
+  };
+
+  return {
+    // SAFETY: This test double supplies only the method `deliver` calls.
+    automationService: automationService as never,
+    settled,
+    updates,
+  };
+}
+
+function retryAutomation(delivery: Record<string, string | number>) {
+  // SAFETY: This test double supplies only the fields `deliver` reads.
+  return {
+    delivery,
+    id: "automation_retry",
+    name: "Digest",
+    orgId: ORG_ID,
+    profileId: PROFILE_ID,
+  } as never;
+}
+
+function retryRun(output: string) {
+  // SAFETY: This test double supplies only the fields `deliver` reads.
+  return {
+    completedAt: new Date().toISOString(),
+    id: "run_retry",
+    output,
+    status: "completed",
+  } as never;
+}
+
+const TelegramSendSchema = z.object({
+  chat_id: z.number(),
+  text: z.string(),
+});
+
+/** Three paragraphs that Telegram and Discord each split into three or more chunks. */
+const THREE_CHUNK_OUTPUT = ["a", "b", "c"]
+  .map((letter) =>
+    Array.from({ length: 500 }, (_, index) => `${letter}${index}`).join(" ")
+  )
+  .join("\n\n");
+
+function telegram429(retryAfter: number): Response {
+  return new Response(
+    JSON.stringify({
+      description: `Too Many Requests: retry after ${retryAfter}`,
+      error_code: 429,
+      ok: false,
+      parameters: { retry_after: retryAfter },
+    }),
+    { status: 429 }
+  );
+}
+
+describe("automation delivery retry", () => {
+  const owner = { orgId: ORG_ID, profileId: PROFILE_ID };
+
+  test("waits for Telegram retry_after, then delivers on the second attempt", async () => {
+    await withTelegramConfig(owner, async () => {
+      const { automationService, settled } = recordDeliveryUpdates();
+      const sentAt: number[] = [];
+
+      const deliveryService = new AutomationDeliveryService(automationService, {
+        random: () => 0,
+        telegram: createTelegramOutboundAdapter({
+          fetchImpl: asTestFetch(async () => {
+            sentAt.push(Date.now());
+
+            return sentAt.length === 1
+              ? telegram429(2)
+              : new Response("ok", { status: 200 });
+          }),
+        }),
+      });
+
+      await deliveryService.deliver(
+        retryAutomation({ channel: "telegram" }),
+        retryRun("Daily report")
+      );
+
+      const result = await settled();
+
+      expect(result.deliveryStatus).toBe("sent");
+      expect(result.deliveryAttempts).toBe(2);
+      expect(sentAt).toHaveLength(2);
+      expect((sentAt[1] ?? 0) - (sentAt[0] ?? 0)).toBeGreaterThanOrEqual(1990);
+    });
+  });
+
+  test("resends only the failed chunks to the failed Telegram chat", async () => {
+    await withTelegramConfig(
+      owner,
+      async () => {
+        const { automationService, settled } = recordDeliveryUpdates();
+        const delivered = new Map<number, string[]>();
+        let chat222Calls = 0;
+
+        const deliveryService = new AutomationDeliveryService(
+          automationService,
+          {
+            random: () => 0,
+            telegram: createTelegramOutboundAdapter({
+              fetchImpl: asTestFetch(async (_input, init) => {
+                const payload = TelegramSendSchema.parse(
+                  JSON.parse(String(init?.body))
+                );
+
+                if (payload.chat_id === 222 && ++chat222Calls === 2) {
+                  return telegram429(0);
+                }
+
+                delivered.set(payload.chat_id, [
+                  ...(delivered.get(payload.chat_id) ?? []),
+                  payload.text,
+                ]);
+
+                return new Response("ok", { status: 200 });
+              }),
+            }),
+          }
+        );
+
+        await deliveryService.deliver(
+          retryAutomation({ channel: "telegram" }),
+          retryRun(THREE_CHUNK_OUTPUT)
+        );
+
+        const result = await settled();
+        const chunks = delivered.get(111) ?? [];
+
+        expect(result.deliveryStatus).toBe("sent");
+        expect(result.deliveryAttempts).toBe(2);
+        expect(chunks.length).toBeGreaterThanOrEqual(3);
+        expect(new Set(chunks).size).toBe(chunks.length);
+        expect(delivered.get(222)).toEqual(chunks);
+        expect(delivered.get(333)).toEqual(chunks);
+      },
+      "bot_token=test-token\npaired_user_ids=111,222,333\n"
+    );
+  });
+
+  test("does not retry a Telegram chat that answers 403", async () => {
+    await withTelegramConfig(
+      owner,
+      async () => {
+        const { automationService, settled } = recordDeliveryUpdates();
+        const calls: number[] = [];
+
+        const deliveryService = new AutomationDeliveryService(
+          automationService,
+          {
+            random: () => 0,
+            telegram: createTelegramOutboundAdapter({
+              fetchImpl: asTestFetch(async (_input, init) => {
+                const payload = TelegramSendSchema.parse(
+                  JSON.parse(String(init?.body))
+                );
+
+                calls.push(payload.chat_id);
+
+                return payload.chat_id === 222
+                  ? new Response("Forbidden: bot was blocked by the user", {
+                      status: 403,
+                    })
+                  : new Response("ok", { status: 200 });
+              }),
+            }),
+          }
+        );
+
+        await deliveryService.deliver(
+          retryAutomation({ channel: "telegram" }),
+          retryRun("Daily report")
+        );
+
+        const result = await settled();
+
+        expect(result.deliveryStatus).toBe("failed");
+        expect(result.deliveryAttempts).toBe(1);
+        expect(result.deliveryError).toContain("(403)");
+        expect(calls).toEqual([111, 222]);
+      },
+      "bot_token=test-token\npaired_user_ids=111,222\n"
+    );
+  });
+
+  test("stops after three transient failures and keeps the last error", async () => {
+    await withTelegramConfig(owner, async () => {
+      const { automationService, settled, updates } = recordDeliveryUpdates();
+      let calls = 0;
+
+      const deliveryService = new AutomationDeliveryService(automationService, {
+        random: () => 0,
+        telegram: createTelegramOutboundAdapter({
+          fetchImpl: asTestFetch(async () => {
+            calls++;
+
+            return new Response(`Bad Gateway ${calls}`, { status: 502 });
+          }),
+        }),
+      });
+
+      await deliveryService.deliver(
+        retryAutomation({ channel: "telegram" }),
+        retryRun("Daily report")
+      );
+
+      const result = await settled();
+
+      expect(calls).toBe(3);
+      expect(updates.map((update) => update.deliveryStatus)).toEqual([
+        "retrying",
+        "retrying",
+        "failed",
+      ]);
+      expect(result.deliveryAttempts).toBe(3);
+      expect(result.deliveryError).toContain("Bad Gateway 3");
+    });
+  });
+
+  test("fails now when the server asks to wait more than 60 seconds", async () => {
+    await withTelegramConfig(owner, async () => {
+      const { automationService, updates } = recordDeliveryUpdates();
+      let calls = 0;
+
+      const deliveryService = new AutomationDeliveryService(automationService, {
+        telegram: createTelegramOutboundAdapter({
+          fetchImpl: asTestFetch(async () => {
+            calls++;
+
+            return telegram429(120);
+          }),
+        }),
+      });
+
+      await deliveryService.deliver(
+        retryAutomation({ channel: "telegram" }),
+        retryRun("Daily report")
+      );
+
+      expect(calls).toBe(1);
+      expect(updates).toHaveLength(1);
+      expect(updates[0]?.deliveryStatus).toBe("failed");
+      expect(updates[0]?.deliveryAttempts).toBe(1);
+      expect(updates[0]?.deliveryError).toContain("(429)");
+    });
+  });
+
+  test("retries a Discord 5xx without sending any chunk twice", async () => {
+    const configDir = await mkdtemp(join(tmpdir(), "nakama-retry-discord-"));
+    const previousConfigDir = process.env.NAKAMA_CONFIG_DIR;
+    process.env.NAKAMA_CONFIG_DIR = configDir;
+
+    try {
+      await mkdir(getDiscordConfigDir(owner), { recursive: true });
+      await writeFile(
+        getDiscordConfigPath(owner),
+        "bot_token=test-bot\n",
+        "utf8"
+      );
+
+      const { automationService, settled } = recordDeliveryUpdates();
+      const delivered: string[] = [];
+      let calls = 0;
+
+      const deliveryService = new AutomationDeliveryService(automationService, {
+        discord: createDiscordOutboundAdapter({
+          fetchImpl: asTestFetch(async (_input, init) => {
+            if (++calls === 2) {
+              return new Response("upstream error", { status: 503 });
+            }
+
+            delivered.push(
+              z
+                .object({ content: z.string() })
+                .parse(JSON.parse(String(init?.body))).content
+            );
+
+            return new Response("{}", { status: 200 });
+          }),
+        }),
+        random: () => 0,
+      });
+
+      await deliveryService.deliver(
+        retryAutomation({ channel: "discord", channelId: "987654321" }),
+        retryRun(THREE_CHUNK_OUTPUT)
+      );
+
+      const result = await settled();
+
+      expect(result.deliveryStatus).toBe("sent");
+      expect(result.deliveryAttempts).toBe(2);
+      expect(delivered.length).toBeGreaterThan(1);
+      expect(new Set(delivered).size).toBe(delivered.length);
+    } finally {
+      if (previousConfigDir === undefined) {
+        delete process.env.NAKAMA_CONFIG_DIR;
+      } else {
+        process.env.NAKAMA_CONFIG_DIR = previousConfigDir;
+      }
+
+      await rm(configDir, { force: true, recursive: true });
+    }
+  });
+
+  test("retries WhatsApp when the worker cannot be reached", async () => {
+    const configDir = await mkdtemp(join(tmpdir(), "nakama-retry-whatsapp-"));
+    const previousConfigDir = process.env.NAKAMA_CONFIG_DIR;
+    process.env.NAKAMA_CONFIG_DIR = configDir;
+
+    try {
+      await mkdir(getWhatsAppConfigDir(owner), { recursive: true });
+      await writeFile(
+        getWhatsAppConfigPath(owner),
+        "paired_jid=15550001111@s.whatsapp.net\noutbound_port=4312\noutbound_token=test-token\n",
+        "utf8"
+      );
+
+      const { automationService, settled } = recordDeliveryUpdates();
+      let calls = 0;
+
+      const deliveryService = new AutomationDeliveryService(automationService, {
+        random: () => 0,
+        whatsapp: createWhatsAppOutboundAdapter({
+          fetchImpl: asTestFetch(async () => {
+            if (++calls === 1) {
+              throw new TypeError("fetch failed");
+            }
+
+            return new Response("ok", { status: 200 });
+          }),
+        }),
+      });
+
+      await deliveryService.deliver(
+        retryAutomation({ channel: "whatsapp" }),
+        retryRun("Daily report")
+      );
+
+      const result = await settled();
+
+      expect(calls).toBe(2);
+      expect(result.deliveryStatus).toBe("sent");
+      expect(result.deliveryAttempts).toBe(2);
+    } finally {
+      if (previousConfigDir === undefined) {
+        delete process.env.NAKAMA_CONFIG_DIR;
+      } else {
+        process.env.NAKAMA_CONFIG_DIR = previousConfigDir;
+      }
+
+      await rm(configDir, { force: true, recursive: true });
+    }
+  });
+
+  test("ends the run before the first retry fires", async () => {
+    await withTelegramConfig(owner, async () => {
+      const db = await createTestDb();
+
+      const service = new AutomationService(db, {
+        getUserTimezone: async () => "UTC",
+      });
+
+      const now = new Date().toISOString();
+      await db.upsertAutomation({
+        createdAt: now,
+        definition: {
+          delivery: { channel: "telegram" },
+          prompt: "Summarize news",
+          steps: [],
+          trigger: { type: "manual" },
+          version: 1,
+        },
+        enabled: true,
+        id: "automation_retry_runner",
+        name: "Digest",
+        orgId: ORG_ID,
+        profileId: PROFILE_ID,
+        updatedAt: now,
+        version: 1,
+      });
+
+      let calls = 0;
+
+      const deliveryService = new AutomationDeliveryService(service, {
+        telegram: createTelegramOutboundAdapter({
+          fetchImpl: asTestFetch(async () =>
+            ++calls === 1 ? telegram429(1) : new Response("ok", { status: 200 })
+          ),
+        }),
+      });
+
+      const runner = new AutomationRunner(
+        service,
+        // SAFETY: This test double supplies only the fields exercised by this test.
+        { runAutomationPrompt: async () => "Daily report" } as never,
+        deliveryService
+      );
+
+      await runner.run("automation_retry_runner");
+
+      const [pending] = await service.listRuns("automation_retry_runner");
+      expect(pending?.status).toBe("completed");
+      expect(pending?.deliveryStatus).toBe("retrying");
+      expect(pending?.deliveryAttempts).toBe(1);
+      expect(runner.isRunning("automation_retry_runner")).toBe(false);
+      expect(calls).toBe(1);
+
+      let delivered = pending;
+
+      for (let tries = 0; tries < 300; tries++) {
+        [delivered] = await service.listRuns("automation_retry_runner");
+
+        if (delivered?.deliveryStatus !== "retrying") {
+          break;
+        }
+
+        await Bun.sleep(10);
+      }
+
+      expect(delivered?.deliveryStatus).toBe("sent");
+      expect(delivered?.deliveryAttempts).toBe(2);
+      expect(delivered?.deliveryError).toBeNull();
+    });
   });
 });

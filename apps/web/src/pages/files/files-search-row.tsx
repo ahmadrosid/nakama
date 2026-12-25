@@ -11,9 +11,15 @@ import {
   ARTIFACT_TYPE_FILTER_LABELS,
   type ArtifactTypeFilter,
 } from "@/components/soul-tools/artifacts-tab-filters";
+import {
+  type FilesViewMode,
+  setStoredFilesViewMode,
+} from "@/lib/files-page.shared";
+import { FilesToolbar } from "@/pages/files/files-toolbar";
 
 export function FilesSearchRow({
   searchLabel = "Search files",
+  placeholder = "Search files…",
   searchQuery,
   onSearchQueryChange,
   typeOptions,
@@ -21,6 +27,7 @@ export function FilesSearchRow({
   onTypeFilterChange,
 }: {
   searchLabel?: string;
+  placeholder?: string;
   searchQuery: string;
   onSearchQueryChange: (value: string) => void;
   typeOptions: ArtifactTypeFilter[];
@@ -38,38 +45,85 @@ export function FilesSearchRow({
           aria-label={searchLabel}
           className="h-9 border-border bg-card pl-8 text-sm shadow-none focus-visible:border-foreground/20 focus-visible:bg-background focus-visible:ring-1 focus-visible:ring-foreground/10 dark:bg-muted/15 dark:focus-visible:bg-background/60"
           onChange={(event) => onSearchQueryChange(event.target.value)}
-          placeholder="Search files…"
+          placeholder={placeholder}
           value={searchQuery}
         />
       </div>
-      <Select
-        onValueChange={(value) => {
-          if (value != null) {
-            const selectedFilter = typeOptions.find(
-              (option) => option === value
-            );
+      {typeOptions.length > 1 ? (
+        <Select
+          onValueChange={(value) => {
+            if (value != null) {
+              const selectedFilter = typeOptions.find(
+                (option) => option === value
+              );
 
-            if (selectedFilter) {
-              onTypeFilterChange(selectedFilter);
+              if (selectedFilter) {
+                onTypeFilterChange(selectedFilter);
+              }
             }
-          }
-        }}
-        value={typeFilter}
-      >
-        <SelectTrigger
-          aria-label="Filter by file type"
-          className="h-9 w-full shrink-0 border-border bg-card shadow-none sm:w-40 dark:bg-muted/15"
+          }}
+          value={typeFilter}
         >
-          <SelectValue>{ARTIFACT_TYPE_FILTER_LABELS[typeFilter]}</SelectValue>
-        </SelectTrigger>
-        <SelectContent>
-          {typeOptions.map((option) => (
-            <SelectItem key={option} value={option}>
-              {ARTIFACT_TYPE_FILTER_LABELS[option]}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+          <SelectTrigger
+            aria-label="Filter by file type"
+            className="h-9 w-full shrink-0 border-border bg-card shadow-none sm:w-40 dark:bg-muted/15"
+          >
+            <SelectValue>{ARTIFACT_TYPE_FILTER_LABELS[typeFilter]}</SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            {typeOptions.map((option) => (
+              <SelectItem key={option} value={option}>
+                {ARTIFACT_TYPE_FILTER_LABELS[option]}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      ) : null}
     </div>
+  );
+}
+
+/** Search, type filter, view mode and refresh for one workspace folder. */
+export function WorkspaceFilesToolbar({
+  isFetching,
+  onRefresh,
+  onSearchChange,
+  onTypeFilterChange,
+  onViewModeChange,
+  search,
+  typeFilter,
+  typeOptions,
+  viewMode,
+}: {
+  isFetching: boolean;
+  onRefresh?: () => void;
+  onSearchChange: (value: string) => void;
+  onTypeFilterChange: (value: ArtifactTypeFilter) => void;
+  onViewModeChange: (mode: FilesViewMode) => void;
+  search: string;
+  typeFilter: ArtifactTypeFilter;
+  typeOptions: ArtifactTypeFilter[];
+  viewMode: FilesViewMode;
+}) {
+  return (
+    <FilesToolbar
+      isFetching={isFetching}
+      onRefresh={onRefresh}
+      onViewModeChange={(mode) => {
+        onViewModeChange(mode);
+        setStoredFilesViewMode(mode);
+      }}
+      showViewModeToggle
+      viewMode={viewMode}
+    >
+      <FilesSearchRow
+        onSearchQueryChange={onSearchChange}
+        onTypeFilterChange={onTypeFilterChange}
+        searchLabel="Search current folder"
+        searchQuery={search}
+        typeFilter={typeFilter}
+        typeOptions={typeOptions}
+      />
+    </FilesToolbar>
   );
 }

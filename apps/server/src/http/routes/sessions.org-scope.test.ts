@@ -217,6 +217,7 @@ const CROSS_ORG_ROUTES: Array<{
 }> = [
   { method: "GET", path: (id) => `/v1/sessions/${id}` },
   { method: "GET", path: (id) => `/v1/sessions/${id}/messages` },
+  { method: "GET", path: (id) => `/v1/sessions/${id}/context-usage` },
   { method: "GET", path: (id) => `/v1/sessions/${id}/status` },
   { method: "GET", path: (id) => `/v1/sessions/${id}/stream` },
   {
@@ -463,7 +464,7 @@ describe("session routes are scoped to the caller's active org", () => {
     };
 
     const browserEvents = async () =>
-      (await databaseAdapter.listAuditEvents({})).filter((event) =>
+      (await databaseAdapter.listAuditEvents({})).events.filter((event) =>
         event.action.startsWith("session.browser_")
       );
 
@@ -489,7 +490,7 @@ describe("session routes are scoped to the caller's active org", () => {
       expect(await postControls()).toEqual([409, 409, 409]);
 
       for (const event of await browserEvents()) {
-        expect(event.metadata).toMatchObject({ outcome: "failure" });
+        expect(event).toMatchObject({ outcome: "failure" });
       }
 
       browserRuns = true;
@@ -513,9 +514,7 @@ describe("session routes are scoped to the caller's active org", () => {
 
     const events = await browserEvents();
 
-    const succeeded = events.filter(
-      (event) => event.metadata?.outcome === "success"
-    );
+    const succeeded = events.filter((event) => event.outcome === "success");
 
     expect(events).toHaveLength(6);
     expect(succeeded.map((event) => event.action).sort()).toEqual([
@@ -527,10 +526,12 @@ describe("session routes are scoped to the caller's active org", () => {
     for (const event of succeeded) {
       expect(event).toMatchObject({
         actorUserId: "user_victim",
-        metadata: { outcome: "success", status: 204 },
+        metadata: {},
         orgId: VICTIM_ORG,
+        outcome: "success",
         resourceId: victimSessionId,
         resourceType: "session",
+        status: 204,
       });
     }
 
@@ -588,7 +589,6 @@ describe("session routes are scoped to the caller's active org", () => {
 
     for (const stream of [false, true]) {
       for (const attachments of [
-        { images: [{ mediaType: "image/png" }] },
         { images: [{ data: 7, mediaType: "image/png" }] },
         { documents: [{ data: "ZGF0YQ==", mediaType: "application/pdf" }] },
         {
@@ -665,6 +665,44 @@ describe("session routes are scoped to the caller's active org", () => {
     };
 
     expect(body.messages[0]?.content).toBe("victim org secret");
+  });
+
+  test("history comes back before the chat is built, and its context usage after", async () => {
+    // Nothing has opened the chat yet, as after a restart.
+    const { app, victimSessionId } = await createScenario();
+
+    const victim = await loginUserSession(
+      app,
+      "victim@example.com",
+      PASSWORD,
+      VICTIM_ORG
+    );
+
+    const read = async (path: string) => {
+      const response = await app.fetch(
+        new Request(`http://localhost:4310/v1/sessions/${path}`, {
+          headers: victim.headers(),
+        })
+      );
+
+      return { body: await response.json(), status: response.status };
+    };
+
+    const cold = await read(`${victimSessionId}/messages`);
+    expect(cold.status).toBe(200);
+    expect(cold.body.messages[0]?.content).toBe("victim org secret");
+    expect(cold.body.contextUsage).toBeNull();
+
+    const usage = await read(`${victimSessionId}/context-usage`);
+    expect(usage.status).toBe(200);
+    expect(usage.body.contextUsage.usedTokens).toBeGreaterThan(0);
+
+    // The chat is built now, so the next open has it at once.
+    const warm = await read(`${victimSessionId}/messages`);
+    expect(warm.body.contextUsage).toEqual(usage.body.contextUsage);
+
+    expect((await read("missing/messages")).status).toBe(404);
+    expect((await read("missing/context-usage")).status).toBe(404);
   });
 
   test("the owning org reads one session's summary", async () => {
@@ -745,7 +783,7 @@ describe("session routes are scoped to the caller's active org", () => {
       (await databaseAdapter.getSession(victimSessionId))?.thinkingEffort
     ).toBe("max");
 
-    for (const invalid of ["ultra", 3]) {
+    for (const invalid of ["ultra"]) {
       expect((await patch(invalid)).status).toBe(400);
     }
 

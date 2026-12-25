@@ -79,12 +79,13 @@ function readerWith(
 
 describe("extract_document_text tool", () => {
   test("extracts a mail PDF and prefixes the untrusted-document notice", async () => {
-    const documentRef = createAttachmentReference(context, {
-      attachmentId: "0",
-      folder: "INBOX",
-      mailboxId,
-      uid: 42,
-    });
+    const documentRef =
+      createAttachmentReference(context, {
+        attachmentId: "0",
+        folder: "INBOX",
+        mailboxId,
+        uid: 42,
+      }) ?? "";
 
     const result = await runExtractDocumentText({ documentRef }, context, {
       createReader: () => readerWith(SAMPLE_PDF),
@@ -205,12 +206,13 @@ describe("extract_document_text tool", () => {
   });
 
   test("rejects unsupported document bytes", async () => {
-    const documentRef = createAttachmentReference(context, {
-      attachmentId: "0",
-      folder: "INBOX",
-      mailboxId,
-      uid: 42,
-    });
+    const documentRef =
+      createAttachmentReference(context, {
+        attachmentId: "0",
+        folder: "INBOX",
+        mailboxId,
+        uid: 42,
+      }) ?? "";
 
     const result = await runExtractDocumentText({ documentRef }, context, {
       createReader: () =>
@@ -228,12 +230,13 @@ describe("extract_document_text tool", () => {
   });
 
   test("rejects a reference from another session", async () => {
-    const documentRef = createAttachmentReference(context, {
-      attachmentId: "0",
-      folder: "INBOX",
-      mailboxId,
-      uid: 42,
-    });
+    const documentRef =
+      createAttachmentReference(context, {
+        attachmentId: "0",
+        folder: "INBOX",
+        mailboxId,
+        uid: 42,
+      }) ?? "";
 
     const result = await runExtractDocumentText(
       { documentRef },

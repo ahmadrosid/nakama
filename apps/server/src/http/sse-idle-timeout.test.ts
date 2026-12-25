@@ -113,19 +113,26 @@ describe("disableBunIdleTimeoutForLongHeldRequest", () => {
 
     expect(calls).toEqual([{ request, seconds: 0 }]);
   });
+});
 
-  test("leaves non-run requests on the default idle timeout", () => {
-    const request = new Request("http://127.0.0.1:4310/health");
-    let called = false;
+test("a Code mode clone stays open until git ends", () => {
+  for (const [path, method, expected] of [
+    ["/v1/code/github/clone", "POST", [0]],
+    ["/v1/code/github/repositories", "GET", []],
+  ] as const) {
+    const calls: number[] = [];
 
-    disableBunIdleTimeoutForLongHeldRequest(request, {
-      timeout() {
-        called = true;
-      },
-    });
+    disableBunIdleTimeoutForLongHeldRequest(
+      new Request(`http://127.0.0.1:4310${path}`, { method }),
+      {
+        timeout(_request, seconds) {
+          calls.push(seconds);
+        },
+      }
+    );
 
-    expect(called).toBe(false);
-  });
+    expect(calls).toEqual([...expected]);
+  }
 });
 
 test("a regression case rerun stays open until the run ends", () => {

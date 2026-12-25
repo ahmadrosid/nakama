@@ -24,8 +24,8 @@ Super Nakama rules: `SUPER_NAKAMA_SYSTEM_PROMPT` in `packages/db/src/constants.t
 | `knowledge_base_search` / `web_search` / `email` | KB, web, mailbox |
 | `search_files` / `ripgrep` | File/content search |
 | `bash` | Profile workspace shell — assign per profile; Super Nakama by default |
+| `job` | Reads and stops what `bash` started with `background: true`. CLI and desktop Code chats only, added with `bash`, never assigned — `apps/server/src/tools/job-tool.ts`, `apps/server/src/services/background-jobs.ts` |
 | `sub_agent` | Opt-in same-profile delegate (not repo coding) |
-| `coding-agent` | Repo coding via Codex / Claude Code / OpenCode / pi / Cursor Agent (`agent`) through `bash` — use instead of `sub_agent` for coding |
 | `agent-browser` | Opt-in browser CLI; needs host install — `docs/website/content/docs/agent-browser.mdx` |
 | `create-profile` | Super Nakama only, confirm-first — `apps/server/src/tools/super-nakama-tools.ts` |
 | `skill_manage` | Web/cli skill CRUD + auto-assign — `apps/server/src/tools/skill-manage-tool.ts` (approval, curator, post-turn review live there) |
@@ -54,6 +54,6 @@ Path bugs (a tool resolves under the repo instead of `~/.nakama`) → start here
 | Playground | `POST /v1/tools/:toolId/run` → `runToolPlayground()` |
 | Param suggest | `POST /v1/tools/:toolId/params/suggest` |
 
-**Parallel tool calls:** `parallelSafe: true` on read/search/fetch builtins (`read_file`, `search_files`, `knowledge_base_search`, `web_search`, `web_fetch`). Mutating / shell stay sequential; `sub_agent` is the exception and runs in parallel. Custom JS opts in via `handlerConfig.parallelSafe`; Python always sequential. Mixed turn → whole turn sequential.
+**Parallel tool calls:** `parallelSafe: true` marks read-only builtins (for example `read_file`, `web_fetch`, `list_artifacts`, `load_skill`); search for the flag to get the current set. Mutating / shell stay sequential; `sub_agent` is the exception and runs in parallel. Custom JS opts in via `handlerConfig.parallelSafe`; Python always sequential. Mixed turn → whole turn sequential.
 
 **Playground UI:** `/system/playground/:toolId` — `apps/web/src/pages/ToolPlaygroundPage.tsx`, `apps/web/src/components/tools/ToolPlaygroundPanel.tsx`; admin-only via `canUseToolPlayground()`.

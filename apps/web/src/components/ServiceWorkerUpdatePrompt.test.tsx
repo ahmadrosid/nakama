@@ -1,88 +1,69 @@
-import { afterEach, beforeEach, expect, mock, test } from "bun:test";
+import { afterEach, expect, mock, test } from "bun:test";
+import { TooltipProvider } from "@nakama/ui/tooltip";
 import { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import { createRoot } from "react-dom/client";
+import { ServiceWorkerUpdateRailButton } from "@/components/ServiceWorkerUpdatePrompt";
+import {
+  type ServiceWorkerUpdate,
+  ServiceWorkerUpdateContext,
+} from "@/hooks/use-service-worker-update";
 
-const applyUpdate = mock(() => undefined);
-
-mock.module("@/hooks/use-service-worker-update", () => ({
-  useServiceWorkerUpdate: () => ({
-    applyUpdate,
-    updateReady: true,
-    version: "0.4.68",
-  }),
-}));
-
-const { ServiceWorkerUpdatePrompt } =
-  await import("./ServiceWorkerUpdatePrompt");
-
-const previousSessionStorage = Object.getOwnPropertyDescriptor(
-  globalThis,
-  "sessionStorage"
-);
-
-let root: Root | null = null;
-
-beforeEach(() => {
-  Object.defineProperty(globalThis, "sessionStorage", {
-    configurable: true,
-    value: window.sessionStorage,
-    writable: true,
-  });
-  sessionStorage.clear();
-  applyUpdate.mockClear();
-});
+const cleanups: Array<() => void> = [];
 
 afterEach(() => {
-  act(() => root?.unmount());
-  root = null;
-  document.body.innerHTML = "";
-
-  if (previousSessionStorage) {
-    Object.defineProperty(globalThis, "sessionStorage", previousSessionStorage);
-  } else {
-    Reflect.deleteProperty(globalThis, "sessionStorage");
+  for (const cleanup of cleanups.splice(0)) {
+    cleanup();
   }
 });
 
-function render() {
+async function renderRailButton(update: ServiceWorkerUpdate) {
   const container = document.createElement("div");
   document.body.append(container);
-  root = createRoot(container);
-  act(() => root?.render(<ServiceWorkerUpdatePrompt />));
+  const root = createRoot(container);
+
+  await act(async () => {
+    root.render(
+      <TooltipProvider>
+        <ServiceWorkerUpdateContext.Provider value={update}>
+          <ServiceWorkerUpdateRailButton />
+        </ServiceWorkerUpdateContext.Provider>
+      </TooltipProvider>
+    );
+  });
+
+  cleanups.push(() => {
+    act(() => root.unmount());
+    container.remove();
+  });
 
   return container;
 }
 
-function button(container: HTMLElement, name: string) {
-  const match = [...container.querySelectorAll("button")].find(
-    (element) => element.textContent?.trim() === name
-  );
+test("rail button reloads into the waiting build", async () => {
+  const applyUpdate = mock(() => undefined);
 
-  if (!match) {
-    throw new Error(`No ${name} button`);
-  }
+  const container = await renderRailButton({
+    applyUpdate,
+    updateReady: true,
+    version: "0.4.84",
+  });
 
-  return match;
-}
+  const button = container.querySelector("button");
+  expect(button).not.toBeNull();
 
-test("Later hides the prompt for the rest of the session", () => {
-  const container = render();
-
-  act(() => button(container, "Later").click());
-
-  expect(container.querySelector('[role="status"]')).toBeNull();
-  expect(applyUpdate).not.toHaveBeenCalled();
-
-  act(() => root?.unmount());
-  root = null;
-
-  expect(render().querySelector('[role="status"]')).toBeNull();
-});
-
-test("Reload applies the update", () => {
-  const container = render();
-
-  act(() => button(container, "Reload").click());
+  await act(async () => {
+    button?.click();
+  });
 
   expect(applyUpdate).toHaveBeenCalledTimes(1);
+});
+
+test("rail button stays hidden with no waiting build", async () => {
+  const container = await renderRailButton({
+    applyUpdate: () => undefined,
+    updateReady: false,
+    version: null,
+  });
+
+  expect(container.querySelector("button")).toBeNull();
 });

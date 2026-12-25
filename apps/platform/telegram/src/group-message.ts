@@ -68,13 +68,6 @@ export function resolveBotInfo(
   }
 }
 
-export function shouldHandleGroupMessage(
-  ctx: Context,
-  storedBotInfo?: TelegramBotInfo | undefined
-): boolean {
-  return explainGroupMessageHandling(ctx, storedBotInfo).shouldHandle;
-}
-
 export function explainGroupMessageHandling(
   ctx: Context,
   storedBotInfo?: TelegramBotInfo | undefined
@@ -115,11 +108,11 @@ export function stripBotMention(
   const mention = `@${username.trim()}`;
 
   const pattern = new RegExp(
-    mention.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+    mention.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "[ \t]?",
     "gi"
   );
 
-  return text.replace(pattern, "").replace(/\s+/g, " ").trim();
+  return text.replace(pattern, "").trim();
 }
 
 function isReplyToBot(ctx: Context, botId: number): boolean {

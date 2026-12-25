@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { buildFileDiffRows } from "./file-diff.shared";
+import { buildFileDiffRows, parseGitDiffRows } from "./file-diff.shared";
 
 describe("buildFileDiffRows", () => {
   test("shows an added tool as one line instead of replacing the whole array", () => {
@@ -36,4 +36,57 @@ describe("buildFileDiffRows", () => {
 
     expect(texts).toEqual(["a1", "a2", "a3", "old", "new", "b0", "b1", "b2"]);
   });
+
+  test("a small edit in a long file is not a full replacement", () => {
+    const lines = Array.from({ length: 2000 }, (_, index) => `line ${index}`);
+
+    const after = lines.toSpliced(1000, 1, "new a", "new b");
+
+    expect(
+      buildFileDiffRows(lines.join("\n"), after.join("\n")).filter(
+        (row) => row.type !== "ctx" || row.old === 1002
+      )
+    ).toEqual([
+      { cur: null, old: 1001, text: "line 1000", type: "del" },
+      { cur: 1001, old: null, text: "new a", type: "add" },
+      { cur: 1002, old: null, text: "new b", type: "add" },
+      { cur: 1003, old: 1002, text: "line 1001", type: "ctx" },
+    ]);
+  });
+});
+
+test("parseGitDiffRows numbers the lines of each hunk and skips git's own lines", () => {
+  const diff = [
+    "diff --git a/query.sql b/query.sql",
+    "index 1111111..2222222 100644",
+    "--- a/query.sql",
+    "+++ b/query.sql",
+    "@@ -1,2 +1,2 @@",
+    " select 1;",
+    "--- old comment",
+    "+++ new comment",
+    "@@ -10 +10,2 @@ select",
+    "-last",
+    "+last",
+    "+more",
+    "\\ No newline at end of file",
+    "",
+  ].join("\n");
+
+  expect(parseGitDiffRows(diff)).toEqual([
+    { cur: 1, old: 1, text: "select 1;", type: "ctx" },
+    { cur: null, old: 2, text: "-- old comment", type: "del" },
+    { cur: 2, old: null, text: "++ new comment", type: "add" },
+    { cur: null, old: 10, text: "last", type: "del" },
+    { cur: 10, old: null, text: "last", type: "add" },
+    { cur: 11, old: null, text: "more", type: "add" },
+  ]);
+});
+
+test("parseGitDiffRows returns no rows for a binary file", () => {
+  expect(
+    parseGitDiffRows(
+      "diff --git a/a.png b/a.png\nBinary files a/a.png and b/a.png differ\n"
+    )
+  ).toEqual([]);
 });

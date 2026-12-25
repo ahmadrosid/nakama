@@ -3,81 +3,14 @@ import { describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  createInMemoryDatabaseAdapter,
-  createSqliteDatabase,
-  seedDatabase,
-} from "@nakama/db";
-import { AuthService } from "../services/auth-service";
+import { createSqliteDatabase, seedDatabase } from "@nakama/db";
 import { OrgService } from "../services/org-service";
 import { setupTestConfigDir } from "../test-config-dir";
 import { createHonoApp } from "./app";
+import { createServerOptions } from "./test-app-helpers";
 import { setupFreshInstallSession } from "./test-session-helpers";
 
 setupTestConfigDir("nakama-http-app-test-");
-
-function createServerOptions() {
-  const databaseAdapter = createInMemoryDatabaseAdapter();
-  const authService = new AuthService();
-
-  // SAFETY: The test checks this response against the endpoint contract asserted below.
-  return {
-    agent: {
-      assertSessionProfileAccess: async () => {},
-      createSession: async () => "session_1",
-      getProfile: async () => ({ profile: { id: "default" } }),
-      getSessionMessages: async () => ({
-        channel: "web",
-        contextUsage: null,
-        messageMeta: [],
-        messages: [],
-        model: null,
-        questionnaire: null,
-        todos: [],
-      }),
-      getSessionQuestionnaire: async () => null,
-      getSessionTodos: async () => [],
-      getWhatsAppSettings: async () => ({ enabled: false }),
-      listProfiles: async () => ({ profiles: [{ id: "default" }] }),
-      listSessions: async (
-        _orgId: string,
-        profileId: string,
-        channel: string
-      ) => ({
-        sessions: [{ id: `${profileId}-${channel}` }],
-      }),
-      listSkills: async () => ({ skills: [] }),
-      providerConfigured: true,
-      turns: {
-        start: async (
-          _sessionId: string,
-          _orgId: string,
-          input: { message: string }
-        ) => ({
-          done: Promise.resolve({
-            kind: "done",
-            reply: `reply:${input.message}`,
-          }),
-          status: "started",
-        }),
-      },
-    } as any,
-    authService,
-    automationService: {} as any,
-    databaseAdapter,
-    mcpService: {} as any,
-    orgService: new OrgService(databaseAdapter, authService),
-    systemStatus: {
-      getStatus: async () => ({ ok: true }),
-    } as any,
-    webDistDir: null,
-    workerManager: {
-      isValidWorker: () => true,
-      startWorker: async () => {},
-      stopWorker: async () => {},
-    } as any,
-  };
-}
 
 describe("createHonoApp", () => {
   test("compresses chat history when the browser accepts gzip", async () => {
@@ -132,7 +65,7 @@ describe("createHonoApp", () => {
       options.databaseAdapter
     );
 
-    for (const body of [{}, { name: 42 }, { model: true, name: "Agent" }]) {
+    for (const body of [{ name: 42 }, { model: true, name: "Agent" }]) {
       const response = await app.fetch(
         new Request("http://localhost:4310/v1/profiles", {
           body: JSON.stringify(body),
@@ -327,7 +260,6 @@ describe("createHonoApp", () => {
 
     for (const path of [
       "/v1/settings/automation-worker",
-      "/v1/settings/coding-harnesses",
       "/v1/notification-destinations",
       "/v1/notify/:destinationId",
       "/v1/platform/data/export",

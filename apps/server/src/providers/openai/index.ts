@@ -65,7 +65,7 @@ interface OpenAIClientConfig {
 export function createOpenAIProvider(
   options: OpenAIProviderOptions
 ): ProviderClient {
-  const model = options.model ?? "gpt-5.4";
+  const model = options.model ?? "gpt-6-luna";
 
   const client: OpenAIClientConfig = {
     apiKey: options.apiKey,
@@ -187,6 +187,10 @@ function providerLabel(providerName: ProviderName): string {
 
   if (providerName === "standardcompute") {
     return "Standard Compute";
+  }
+
+  if (providerName === "api_route") {
+    return "API Route";
   }
 
   if (providerName === "vercel_ai_gateway") {

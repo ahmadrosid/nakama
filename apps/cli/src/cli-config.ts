@@ -1,13 +1,23 @@
 import { createHash } from "node:crypto";
-import { join } from "node:path";
+import { realpath } from "node:fs/promises";
+import { isAbsolute, join } from "node:path";
 import {
   getUserConfigDir,
   parseIni,
   readTextOrNull,
   writeTextFile,
 } from "@nakama/core";
+import { isWithinRoots } from "./image-input";
 
-const CLI_CONFIG_KEYS = new Set(["org_id", "profile_id", "server_url"]);
+const CLI_CONFIG_KEYS = new Set([
+  "org_id",
+  "profile_id",
+  "server_url",
+  "trusted_folders",
+]);
+
+/** Oldest allowed folders drop off first; the CLI then asks for them again. */
+const MAX_TRUSTED_FOLDERS = 100;
 
 let configScope = "";
 
@@ -36,6 +46,63 @@ export async function saveCliServerUrl(serverUrl: string): Promise<void> {
     serverUrl,
     join(getUserConfigDir(), "cli.ini")
   );
+}
+
+/**
+ * The folder a local CLI chat may work in, or undefined to keep its tools in
+ * the profile workspace. A folder is asked about once; a yes covers its
+ * subfolders. `ask` is null when no one can answer, as in a pipe.
+ */
+export async function resolveCliWorkFolder(
+  cwd: string,
+  ask: ((folder: string) => Promise<boolean>) | null
+): Promise<string | undefined> {
+  let folder: string;
+
+  try {
+    folder = await realpath(cwd);
+  } catch (error) {
+    // A deleted folder: the chat uses the profile workspace.
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+      return undefined;
+    }
+
+    throw error;
+  }
+
+  const trusted = await loadTrustedCliFolders();
+
+  if (isWithinRoots(folder, trusted)) {
+    return folder;
+  }
+
+  if (!(ask && (await ask(folder)))) {
+    return undefined;
+  }
+
+  await saveCliConfigValue(
+    "trusted_folders",
+    JSON.stringify([...trusted, folder].slice(-MAX_TRUSTED_FOLDERS)),
+    join(getUserConfigDir(), "cli.ini")
+  );
+
+  return folder;
+}
+
+async function loadTrustedCliFolders(): Promise<string[]> {
+  const values = await readCliConfigValues(join(getUserConfigDir(), "cli.ini"));
+
+  try {
+    const folders: unknown = JSON.parse(values.trusted_folders ?? "[]");
+
+    // Only absolute folders count. Anything else in a hand-edited file allows
+    // nothing, and a broken value too: the CLI then asks again.
+    return Array.isArray(folders)
+      ? folders.map(String).filter((folder) => isAbsolute(folder))
+      : [];
+  } catch {
+    return [];
+  }
 }
 
 export async function loadSavedCliProfileId(): Promise<string | null> {

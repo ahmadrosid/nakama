@@ -1,8 +1,14 @@
 import { Button } from "@nakama/ui/button";
 import { Card, CardContent } from "@nakama/ui/card";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from "@nakama/ui/input-group";
 import { Spinner } from "@nakama/ui/spinner";
 import { cn } from "@nakama/ui/utils";
-import { CheckmarkCircle01Icon } from "hugeicons-react";
+import { CheckmarkCircle01Icon, ViewIcon, ViewOffIcon } from "hugeicons-react";
 import type { ReactNode } from "react";
 import { useStartWorker } from "@/hooks/use-worker-actions";
 import { formatError } from "@/lib/client";
@@ -33,7 +39,12 @@ export function IntegrationCardShell({
   }
 
   return (
-    <Card className={cn("w-full shadow-none", className)}>
+    <Card
+      className={cn(
+        "w-full border-border dark:border-border/40 shadow-none dark:bg-sidebar",
+        className
+      )}
+    >
       <CardContent
         aria-busy={busyLabel ? true : undefined}
         aria-label={busyLabel}
@@ -190,8 +201,8 @@ export function ChannelAccessSettings({
   actions?: ReactNode;
 }) {
   return (
-    <Card className="w-full overflow-hidden shadow-none">
-      <CardContent className="divide-y divide-border p-0">
+    <Card className="w-full overflow-hidden border-border dark:border-border/40 bg-sidebar shadow-none">
+      <CardContent className="divide-y divide-border dark:divide-border/40 p-0">
         <IntegrationStatusHeader
           actions={actions}
           configured={configured}
@@ -298,7 +309,7 @@ export function ChannelSetupChecklist({
   return (
     <ol
       aria-label={label}
-      className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card"
+      className="divide-y divide-border dark:divide-border/40 overflow-hidden rounded-xl border border-border dark:border-border/40 bg-sidebar"
     >
       {steps.map((label, index) => (
         <li aria-current={index === step ? "step" : undefined} key={label}>
@@ -392,7 +403,7 @@ export function ChannelConnectionStep({
 
 export function ChannelSettings({ children }: { children: ReactNode }) {
   return (
-    <details className="group overflow-hidden rounded-xl border border-border bg-card">
+    <details className="group overflow-hidden rounded-xl border border-border dark:border-border/40 bg-sidebar">
       <summary className="cursor-pointer list-none px-4 py-3 font-medium text-sm outline-none marker:hidden focus-visible:ring-2 focus-visible:ring-ring">
         <span className="flex items-center justify-between gap-3">
           Settings
@@ -404,9 +415,89 @@ export function ChannelSettings({ children }: { children: ReactNode }) {
           </span>
         </span>
       </summary>
-      <div className="divide-y divide-border border-border border-t">
+      <div className="divide-y divide-border dark:divide-border/40 border-border dark:border-border/40 border-t">
         {children}
       </div>
     </details>
   );
+}
+
+/** The bot token field of a chat channel; a paste saves at once on first setup. */
+export function ChannelBotTokenInput({
+  ariaLabel,
+  botToken,
+  configured,
+  emptyPlaceholder,
+  id,
+  onBotTokenChange,
+  onBotTokenPaste,
+  onToggleShowBotToken,
+  savePending,
+  settings,
+  showBotToken,
+}: {
+  ariaLabel: string;
+  botToken: string;
+  configured: boolean;
+  emptyPlaceholder: string;
+  id: string;
+  onBotTokenChange: (value: string) => void;
+  onBotTokenPaste: (value: string) => void;
+  onToggleShowBotToken: () => void;
+  savePending: boolean;
+  settings: { botTokenMasked?: string | null } | null | undefined;
+  showBotToken: boolean;
+}) {
+  return (
+    <InputGroup className="w-full">
+      <InputGroupInput
+        aria-label={ariaLabel}
+        autoComplete="off"
+        disabled={savePending}
+        id={id}
+        onChange={(event) => onBotTokenChange(event.target.value)}
+        onPaste={(event) => {
+          if (configured) {
+            return;
+          }
+
+          const token = event.clipboardData.getData("text").trim();
+
+          if (token) {
+            event.preventDefault();
+            onBotTokenPaste(token);
+          }
+        }}
+        placeholder={
+          configured && settings?.botTokenMasked
+            ? `Saved (${settings.botTokenMasked})`
+            : emptyPlaceholder
+        }
+        type={showBotToken ? "text" : "password"}
+        value={botToken}
+      />
+      <InputGroupAddon align="inline-end">
+        <InputGroupButton
+          aria-label={showBotToken ? "Hide token" : "Show token"}
+          onClick={onToggleShowBotToken}
+          size="icon-xs"
+          type="button"
+        >
+          {showBotToken ? (
+            <ViewOffIcon className="size-4" />
+          ) : (
+            <ViewIcon className="size-4" />
+          )}
+        </InputGroupButton>
+      </InputGroupAddon>
+    </InputGroup>
+  );
+}
+
+export function ChannelSettingsLoading({ embedded }: { embedded: boolean }) {
+  if (embedded) {
+    return SETTINGS_CARD_LOADING_SKELETON;
+  }
+
+  return <div className="py-3">{SETTINGS_CARD_LOADING_SKELETON}</div>;
 }

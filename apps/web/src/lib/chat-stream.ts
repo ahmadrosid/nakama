@@ -4,6 +4,7 @@ import type {
   AgentQuestionnaire,
   AgentTodo,
   ChatContextUsage,
+  PermissionRequest,
 } from "@nakama/core/contract";
 import { cn } from "@nakama/ui/utils";
 import type { Dispatch, SetStateAction } from "react";
@@ -11,6 +12,7 @@ import type { ProfileAvatarProfile } from "@/components/moodstone";
 import type { ChatStatus } from "@/lib/ai-ui-types";
 import type { ChatListItem } from "@/lib/chat-history";
 import { upsertStreamingToolMessage } from "@/lib/chat-stream-artifact";
+import { isWebSearchTool } from "@/lib/chat-stream-web-search";
 import {
   formatListWorkflowsToolResult,
   isListWorkflowsTool,
@@ -33,7 +35,8 @@ function formatBashToolResult(result: unknown): string | null {
     return null;
   }
 
-  const stdout = readRawString(record.stdout);
+  // A background run has one `output` in place of stdout and stderr.
+  const stdout = readRawString(record.stdout) ?? readRawString(record.output);
   const stderr = readRawString(record.stderr);
   const parts: string[] = [];
 
@@ -496,6 +499,51 @@ function basename(value: string): string {
   return parts[parts.length - 1] || normalized;
 }
 
+// Agents often start a command with `cd <project> &&`. The chat header names
+// the project, so the label starts at the command that does the work.
+const LEADING_CD = /^cd\s+(?:"[^"]*"|'[^']*'|\S+)\s*(?:&&|;)\s*/;
+
+// `cat > file <<'EOF'` writes a file through the shell.
+const HEREDOC_WRITE = /^cat\s+>\s*(?:"([^"]+)"|'([^']+)'|(\S+))\s*<</;
+
+function commandLabel(command: string): string {
+  let rest = command.trim();
+
+  while (LEADING_CD.test(rest)) {
+    rest = rest.replace(LEADING_CD, "");
+  }
+
+  const write = HEREDOC_WRITE.exec(rest);
+  const written = write?.[1] ?? write?.[2] ?? write?.[3];
+
+  if (written) {
+    return `Wrote ${basename(written)}`;
+  }
+
+  return `Ran ${truncateDisplay(rest || command, 96)}`;
+}
+
+function simulatorLabel(
+  // oxlint-disable-next-line anti-slop/no-unsafe-dictionary-type -- This dictionary holds external JSON keys until the boundary parser validates each value.
+  input?: Record<string, unknown>
+): string {
+  const action = readString(input?.action);
+  const app = readString(input?.app);
+  const label = readString(input?.label);
+
+  if (action === "launch") {
+    return `Simulator: launch ${app ? basename(app).replace(/\.app$/, "") : ""}`.trim();
+  }
+
+  if (action === "build") {
+    return `Simulator: build ${readString(input?.scheme) ?? ""}`.trim();
+  }
+
+  return label
+    ? `Simulator: ${action} ${truncateDisplay(label, 60)}`
+    : `Simulator: ${action ?? "used"}`;
+}
+
 export function formatToolActionLabel(
   tool: string | undefined,
   // oxlint-disable-next-line anti-slop/no-unsafe-dictionary-type -- This dictionary holds external JSON keys until the boundary parser validates each value.
@@ -525,7 +573,11 @@ export function formatToolActionLabel(
   if (tool === "bash") {
     const command = summary?.split("\n")[0];
 
-    return command ? `Ran ${truncateDisplay(command, 96)}` : "Ran command";
+    return command ? commandLabel(command) : "Ran command";
+  }
+
+  if (tool === "code_simulator") {
+    return simulatorLabel(input);
   }
 
   if (
@@ -555,6 +607,10 @@ export function formatToolActionLabel(
     return searchPath ? `Searched ${searchPath}` : "Searched files";
   }
 
+  if (isWebSearchTool(tool) && summary) {
+    return `Searched “${truncateDisplay(summary, 96)}”`;
+  }
+
   if (tool === "knowledge_base_search") {
     return "Searched knowledge base";
   }
@@ -571,7 +627,7 @@ export function formatToolActionLabel(
         firstLine
       )
     ) {
-      return `Ran ${truncateDisplay(firstLine, 96)}`;
+      return commandLabel(firstLine);
     }
 
     if (path !== null) {
@@ -743,10 +799,15 @@ export function buildStreamHandlers(
   setMessages: Dispatch<SetStateAction<ChatListItem[]>>,
   options: {
     onTodosUpdated?: (todos: AgentTodo[]) => void;
+    onPermissionUpdated?: (request: PermissionRequest | null) => void;
+    onPlanUpdated?: (plan: string) => void;
     onQuestionnaireUpdated?: (questionnaire: AgentQuestionnaire | null) => void;
     onContextUsage?: (usage: ChatContextUsage) => void;
     /** Gets the reply the server sends with its done event. */
     onDone?: (reply: string) => void;
+    onError?: StreamHandlers["onError"];
+    /** Runs for every ended tool, also when the turn is detached. */
+    onToolEnd?: StreamHandlers["onToolEnd"];
   } = {}
 ): StreamHandlers {
   return {
@@ -779,6 +840,9 @@ export function buildStreamHandlers(
     },
     onContextUsage: options.onContextUsage,
     onDone: options.onDone,
+    onError: options.onError,
+    onPermissionUpdated: options.onPermissionUpdated,
+    onPlanUpdated: options.onPlanUpdated,
     onQuestionnaireUpdated: options.onQuestionnaireUpdated,
     onSubAgentActivity: (event) => {
       setMessages((current) =>
@@ -788,6 +852,7 @@ export function buildStreamHandlers(
             ? {
                 ...message,
                 subAgentActivity: event.label,
+                subAgentSessionId: event.sessionId ?? message.subAgentSessionId,
               }
             : message
         )
@@ -824,6 +889,7 @@ export function buildStreamHandlers(
     },
     onTodosUpdated: options.onTodosUpdated,
     onToolEnd: (event) => {
+      options.onToolEnd?.(event);
       setMessages((current) =>
         current.map((message) =>
           message.toolCallId === event.toolCallId
@@ -932,6 +998,7 @@ type OutgoingMessageOptions = {
     mediaType: string;
     description?: string | null;
   }>;
+  promptId?: string;
   questionnaireAnswers?: AgentQuestionAnswer[];
 };
 
@@ -950,6 +1017,7 @@ function buildOutgoingUserMessage(
         ? options.imageAttachments
         : undefined,
     images: images.length > 0 ? images : undefined,
+    promptId: options.promptId,
     questionnaireAnswers:
       options.questionnaireAnswers && options.questionnaireAnswers.length > 0
         ? options.questionnaireAnswers
@@ -983,6 +1051,16 @@ export function appendOutgoingMessages(
   ]);
 }
 
+export function appendStreamingAssistantMessage(
+  setMessages: Dispatch<SetStateAction<ChatListItem[]>>,
+  thinkingEnabled = false
+): void {
+  setMessages((current) => [
+    ...current,
+    buildStreamingAssistantMessage(thinkingEnabled),
+  ]);
+}
+
 /** Visible 28px face; ≥40px hit via pseudo. */
 export const composerHitTargetClass =
   "relative after:absolute after:top-1/2 after:left-1/2 after:size-10 after:-translate-x-1/2 after:-translate-y-1/2";
@@ -1002,18 +1080,6 @@ const composerInputGroupBase =
 /** Chat composer InputGroup: solid face, no focus ring (streaming rim is the active cue). */
 export const composerInputGroupClass =
   "chat-composer-input @container/composer overflow-visible has-[[data-slot=input-group-control]:focus-visible]:border-border has-[[data-slot=input-group-control]:focus-visible]:ring-0";
-
-/** First shelf panel rounds its top; later panels stay flush. */
-export type ComposerStackEdge = "start" | "continue";
-
-export function composerShelfPanelClass(
-  edge: ComposerStackEdge = "start"
-): string {
-  return cn(
-    "relative z-0 mx-auto w-[calc(100%-2.5rem)] shrink-0 overflow-hidden border border-border border-b-0 bg-card shadow-xs",
-    edge === "start" ? "rounded-t-2xl rounded-b-none" : "rounded-none"
-  );
-}
 
 export const composerShellClass = cn(
   composerInputGroupBase,

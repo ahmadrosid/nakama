@@ -86,6 +86,32 @@ describe("createDiscordOutboundAdapter", () => {
     });
   });
 
+  test("keeps an emoji whole when a long message is split", async () => {
+    await withDiscordConfig("bot_token=test-bot-token\n", async () => {
+      const calls: JsonObject[] = [];
+
+      const adapter = createDiscordOutboundAdapter({
+        fetchImpl: asTestFetch(async (_input, init) => {
+          calls.push(parseJsonObject(String(init?.body)));
+
+          return new Response("{}", { status: 200 });
+        }),
+      });
+
+      const text = `${"a".repeat(1995)}😀${"b".repeat(10)}`;
+
+      await expect(
+        adapter.send({ ...owner, channelId: "123456789012345678", text })
+      ).resolves.toEqual({ ok: true });
+
+      const sent = calls.map((call) => String(call.content));
+
+      expect(sent).toHaveLength(2);
+      expect(sent.every((part) => part.isWellFormed())).toBe(true);
+      expect(sent.join("")).toBe(text);
+    });
+  });
+
   test("opens a DM per paired user then posts to the returned channel", async () => {
     await withDiscordConfig(
       "bot_token=test-bot-token\npaired_user_ids=111111111111111111,222222222222222222\n",
@@ -199,31 +225,43 @@ describe("createDiscordOutboundAdapter", () => {
     });
   });
 
-  test("stops the loop on the first 403 or 429", async () => {
+  test("keeps sending DMs to the other users after one fails", async () => {
     await withDiscordConfig(
-      "bot_token=test-bot-token\npaired_user_ids=111111111111111111,222222222222222222\n",
+      "bot_token=test-bot-token\npaired_user_ids=111111111111111111,222222222222222222,333333333333333333\n",
       async () => {
-        const urls: string[] = [];
+        const sentTo: string[] = [];
 
         const adapter = createDiscordOutboundAdapter({
-          fetchImpl: asTestFetch(async (input) => {
-            urls.push(String(input));
+          fetchImpl: asTestFetch(async (input, init) => {
+            const url = String(input);
 
-            if (String(input).endsWith("/users/@me/channels")) {
-              return Response.json({ id: "dm-1" });
+            if (url.endsWith("/users/@me/channels")) {
+              const body = parseJsonObject(String(init?.body));
+
+              return Response.json({ id: `dm-${String(body.recipient_id)}` });
             }
 
-            return new Response("missing access", { status: 403 });
+            if (url.includes("dm-111111111111111111")) {
+              return Response.json(
+                { code: 50_007, message: "Cannot send messages to this user" },
+                { status: 403 }
+              );
+            }
+
+            sentTo.push(url);
+
+            return new Response("{}", { status: 200 });
           }),
         });
 
-        const result = await adapter.send({ ...owner, text: "hello" });
+        const result = await adapter.send({ ...owner, text: "report" });
+
         expect(result.ok).toBe(false);
         expect(result.error).toContain("403");
-        expect(urls.filter((url) => url.includes("/messages"))).toHaveLength(1);
-        expect(
-          urls.filter((url) => url.includes("/users/@me/channels"))
-        ).toHaveLength(1);
+        expect(sentTo).toEqual([
+          "https://discord.com/api/v10/channels/dm-222222222222222222/messages",
+          "https://discord.com/api/v10/channels/dm-333333333333333333/messages",
+        ]);
       }
     );
   });
@@ -242,6 +280,69 @@ describe("createDiscordOutboundAdapter", () => {
           error: "Message text is empty.",
           ok: false,
         });
+      }
+    );
+  });
+
+  test("reads Retry-After on a 429 and resumes only the failed user", async () => {
+    await withDiscordConfig(
+      "bot_token=test-bot-token\npaired_user_ids=111111111111111111,222222222222222222\n",
+      async () => {
+        const urls: string[] = [];
+        let rateLimited = false;
+
+        const adapter = createDiscordOutboundAdapter({
+          fetchImpl: asTestFetch(async (input, init) => {
+            const url = String(input);
+            urls.push(url);
+
+            if (url.endsWith("/users/@me/channels")) {
+              const body = parseJsonObject(String(init?.body));
+
+              return new Response(
+                JSON.stringify({ id: `dm_${String(body.recipient_id)}` }),
+                { status: 200 }
+              );
+            }
+
+            if (url.includes("dm_222222222222222222") && !rateLimited) {
+              rateLimited = true;
+
+              return new Response(JSON.stringify({ retry_after: 9 }), {
+                headers: { "Retry-After": "1.5" },
+                status: 429,
+              });
+            }
+
+            return new Response("{}", { status: 200 });
+          }),
+        });
+
+        const first = await adapter.send({ ...owner, text: "hello" });
+
+        expect(first.ok).toBe(false);
+        expect(first.transient).toBe(true);
+        expect(first.failures).toEqual([
+          expect.objectContaining({
+            fromChunk: 0,
+            retryAfterMs: 1500,
+            target: "222222222222222222",
+            transient: true,
+          }),
+        ]);
+
+        urls.length = 0;
+
+        const resumed = await adapter.send({
+          ...owner,
+          resume: [{ fromChunk: 0, target: "222222222222222222" }],
+          text: "hello",
+        });
+
+        expect(resumed).toEqual({ ok: true });
+        expect(urls.filter((url) => url.endsWith("/messages"))).toEqual([
+          "https://discord.com/api/v10/channels/dm_222222222222222222/messages",
+        ]);
       }
     );
   });

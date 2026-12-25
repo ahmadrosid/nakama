@@ -12,7 +12,11 @@ import {
   RefreshIcon,
 } from "hugeicons-react";
 import { useState } from "react";
-import { useCreateAutomationWebhookSecretMutation } from "@/hooks/use-automations";
+import {
+  useCreateAutomationWebhookSecretMutation,
+  useUpdateAutomationMutation,
+} from "@/hooks/use-automations";
+import { useProfileComposioToolkits } from "@/hooks/use-composio";
 import { formatFutureRelativeTime } from "@/lib/chat-history";
 import { formatError } from "@/lib/client";
 import { buildNotificationWebhookUrl } from "@/lib/notification-destinations";
@@ -296,6 +300,61 @@ function WebhookCard({
   );
 }
 
+function RunAsNotice({ automation }: { automation: StoredAutomation }) {
+  const update = useUpdateAutomationMutation();
+  const unowned = !automation.runAsUserId;
+
+  const { data, isPending } = useProfileComposioToolkits(
+    unowned ? automation.profileId : null
+  );
+
+  const limit =
+    automation.toolLimit && new Set(automation.toolLimit.composioToolkits);
+
+  // A failed read still shows the notice, unless the limit allows no connector.
+  const usesConnectors =
+    data?.assignments.some(
+      ({ toolkitSlug }) => !limit || limit.has(toolkitSlug.toLowerCase())
+    ) ?? limit?.size !== 0;
+
+  if (!unowned || isPending || !usesConnectors) {
+    return null;
+  }
+
+  return (
+    <div
+      className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3"
+      role="status"
+    >
+      <div className="min-w-0">
+        <p className="font-medium text-sm">
+          This automation runs without connected apps.
+        </p>
+        {update.error ? (
+          <p className="mt-0.5 text-destructive text-xs" role="alert">
+            {formatError(update.error)}
+          </p>
+        ) : null}
+      </div>
+      <Button
+        disabled={update.isPending}
+        onClick={() =>
+          update.mutate({
+            automationId: automation.id,
+            input: { runAsMe: true },
+          })
+        }
+        size="sm"
+        type="button"
+        variant="outline"
+      >
+        {update.isPending ? <Spinner className="size-3.5" /> : null}
+        Use my connections
+      </Button>
+    </div>
+  );
+}
+
 export function AutomationDetailPanel(state: DetailState) {
   const {
     selected,
@@ -317,6 +376,8 @@ export function AutomationDetailPanel(state: DetailState) {
 
   return (
     <div className="mx-auto w-full min-w-0 max-w-3xl space-y-8">
+      <RunAsNotice automation={selected} />
+
       <AutomationSummaryCard
         busy={busy}
         handleRun={handleRun}

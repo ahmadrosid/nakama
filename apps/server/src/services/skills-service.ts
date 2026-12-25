@@ -50,6 +50,7 @@ import {
   fetchGitHubSkillBundle,
   findExplicitSkill,
   type GitHubSkillBundle,
+  getGlobalSkillsDir,
   getOrgConfigDir,
   getProfileSoulDir,
   guardFilePath,
@@ -63,6 +64,7 @@ import {
   parseSkillMarkdown,
   patchSkillFile,
   pickPreferredSkillSourcePath,
+  RETIRED_BUNDLED_SKILL_NAMES,
   readUploadedSkillBundle,
   removeProfileSkillSupportingFile,
   requireToolOrgMember,
@@ -235,15 +237,15 @@ export class SkillsService {
     this.pluginService?.setProfileSkillSync(null);
     this.pluginService = service;
     service?.setProfileSkillSync(async (orgId) => {
-      for (const profile of await this.db.listProfiles()) {
-        if (profile.orgId === orgId) {
-          await this.materializeAssignedPluginSkills(orgId, profile.id);
-        }
+      for (const profile of await this.db.listProfilesForOrg(orgId)) {
+        await this.materializeAssignedPluginSkills(orgId, profile.id);
       }
     });
   }
 
   async syncDiscoveredSkills(): Promise<SyncSkillsResponse> {
+    await this.removeRetiredBundledSkills();
+
     const discovered = await discoverSkills();
     let created = 0;
     let updated = 0;
@@ -261,6 +263,31 @@ export class SkillsService {
       discovered: discovered.length,
       updated,
     };
+  }
+
+  // Startup already deleted their files; the rows and assignments go here.
+  private async removeRetiredBundledSkills(): Promise<void> {
+    const retired = (
+      await Promise.all(
+        RETIRED_BUNDLED_SKILL_NAMES.map((name) =>
+          this.db.getSkillBySourcePath(path.join(getGlobalSkillsDir(), name))
+        )
+      )
+    ).filter((skill) => skill !== null);
+
+    if (retired.length === 0) {
+      return;
+    }
+
+    for (const profile of await this.db.listProfiles()) {
+      for (const skill of retired) {
+        await this.db.unassignSkillFromProfile(profile.id, skill.id);
+      }
+    }
+
+    for (const skill of retired) {
+      await this.db.deleteSkill(skill.id);
+    }
   }
 
   async syncProfileSkills(orgId: string, profileId: string): Promise<void> {

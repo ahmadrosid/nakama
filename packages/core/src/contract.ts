@@ -90,11 +90,17 @@ export interface StoredAutomation extends AutomationDefinition {
 
 export type AutomationRunStatus = "running" | "completed" | "failed";
 
-export type AutomationDeliveryStatus = "sent" | "failed" | "skipped";
+export type AutomationDeliveryStatus =
+  | "sent"
+  | "failed"
+  | "skipped"
+  | "retrying";
 
 export interface AutomationRunRecord {
   automationId: string;
   completedAt: string | null;
+  /** Sends tried so far; 0 for a run from before retries. */
+  deliveryAttempts?: number;
   deliveryError?: string | null;
   deliveryStatus?: AutomationDeliveryStatus | null;
   error: string | null;
@@ -198,6 +204,7 @@ export interface ListRegressionCasesResponse {
 export const AGENT_CHANNELS = [
   "web",
   "cli",
+  "code",
   "telegram",
   "whatsapp",
   "discord",
@@ -315,6 +322,8 @@ export interface TeamsWorkerStatus {
 export interface WhatsAppWorkerStatus {
   configured: boolean;
   connected: boolean;
+  /** Set while WhatsApp refuses the worker's connections. */
+  connectionRefused?: boolean;
   /** Set when WhatsApp linked an account this agent may not use. */
   linkError?: string;
   /** The agent that holds that account, when the viewer may see its org. */
@@ -395,11 +404,6 @@ export interface McpStatus {
   serverCount: number;
 }
 
-export interface CodingHarnessLoginCommand {
-  command: string;
-  name: string;
-}
-
 export interface AutomationWorkerSettingsResponse {
   pollIntervalMinutes: number;
 }
@@ -408,9 +412,605 @@ export interface UpdateAutomationWorkerSettingsRequest {
   pollIntervalMinutes: number;
 }
 
-export interface CodingHarnessSettingsResponse {
-  loginCommands: CodingHarnessLoginCommand[];
-  providerPassthroughEnabled: boolean;
+export interface GithubRepository {
+  cloneUrl: string;
+  description: string | null;
+  fullName: string;
+  isPrivate: boolean;
+  pushedAt: string | null;
+}
+
+/** "missing": no `gh` on this computer. "signed-out": `gh` has no login. */
+type GithubCliStatus = "missing" | "ready" | "signed-out";
+
+export interface GithubRepositoriesResponse {
+  repositories: GithubRepository[];
+  status: GithubCliStatus;
+}
+
+/** The account `gh` is signed in to. `login` is null unless `status` is "ready". */
+export interface GithubAccountResponse {
+  login: string | null;
+  status: GithubCliStatus;
+}
+
+export interface CodePullRequest {
+  additions: number;
+  author: string;
+  branch: string;
+  checks: "failing" | "passing" | "pending" | "running" | null;
+  deletions: number;
+  isDraft: boolean;
+  number: number;
+  review: "approved" | "awaiting" | "changes-requested";
+  title: string;
+  updatedAt: string;
+  url: string;
+}
+
+export interface ListCodePullRequestsParams {
+  after?: string;
+  before?: string;
+  last?: number;
+  page: number;
+  pageSize: 10 | 25 | 50;
+  path: string;
+  review?: "any" | "approved" | "awaiting" | "changes-requested";
+  search?: string;
+  show?: "everyone" | "mine" | "reviewing";
+  sort: "newest" | "oldest" | "updated";
+  state: "closed" | "merged" | "open";
+}
+
+export interface CodePullRequestsResponse {
+  counts: { closed: number; merged: number; open: number };
+  endCursor: string | null;
+  /** Where `gh` is on this computer. Set only when `status` is "signed-out". */
+  ghPath?: string;
+  page: number;
+  pageSize: number;
+  pullRequests: CodePullRequest[];
+  startCursor: string | null;
+  status: GithubCliStatus | "no-access" | "no-remote";
+  total: number;
+}
+
+export type CodePullRequestStatus =
+  | GithubCliStatus
+  | "no-access"
+  | "no-remote"
+  | "not-found";
+
+export interface CodePullRequestComment {
+  author: string;
+  body: string;
+  createdAt: string;
+  cut: boolean;
+  id: string;
+  isPending: boolean;
+  url: string;
+}
+
+export interface CodePullRequestTimelineItem extends CodePullRequestComment {
+  kind: "approved" | "changes-requested" | "comment" | "dismissed" | "reviewed";
+}
+
+export interface CodePullRequestThread {
+  canReply: boolean;
+  canResolve: boolean;
+  comments: CodePullRequestComment[];
+  hiddenComments: number;
+  id: string;
+  isOutdated: boolean;
+  isResolved: boolean;
+  line: number | null;
+  path: string;
+  side: "left" | "right";
+  snippet: string | null;
+}
+
+export interface CodePullRequestCheck {
+  group: string | null;
+  id: string;
+  name: string;
+  runId: number | null;
+  state:
+    | "cancelled"
+    | "failure"
+    | "pending"
+    | "running"
+    | "skipped"
+    | "success";
+  url: string | null;
+}
+
+export interface CodePullRequestReviewer {
+  kind: "team" | "user";
+  name: string;
+  state:
+    | "approved"
+    | "changes-requested"
+    | "commented"
+    | "dismissed"
+    | "pending";
+}
+
+export type CodePullRequestMergeMethod = "merge" | "rebase" | "squash";
+
+export interface CodePullRequestIssue {
+  number: number;
+  repository: string;
+  state: "closed" | "open";
+  stateReason: CodeIssueStateReason;
+  title: string;
+  url: string;
+}
+
+export interface CodePullRequestDetail {
+  additions: number;
+  assignees: string[];
+  author: string;
+  base: string;
+  body: string;
+  can: {
+    close: boolean;
+    comment: boolean;
+    draft: boolean;
+    edit: boolean;
+    merge: boolean;
+    reopen: boolean;
+    rerun: boolean;
+    review: boolean;
+    triage: boolean;
+  };
+  changedFiles: number;
+  checks: CodePullRequestCheck[];
+  closedAt: string | null;
+  closingIssueCount: number;
+  closingIssues: CodePullRequestIssue[];
+  createdAt: string;
+  deletions: number;
+  hasPendingReview: boolean;
+  head: string;
+  headSha: string;
+  hiddenCheckStates: Partial<Record<CodePullRequestCheck["state"], number>>;
+  hiddenChecks: number;
+  isDraft: boolean;
+  labels: { color: string; name: string }[];
+  lastEditedAt: string | null;
+  mergedAt: string | null;
+  mergeMethods: CodePullRequestMergeMethod[];
+  mergeStatus:
+    | "behind"
+    | "blocked"
+    | "clean"
+    | "conflicts"
+    | "unknown"
+    | "unstable";
+  number: number;
+  repository: string;
+  reviewers: CodePullRequestReviewer[];
+  reviewRequired: boolean;
+  state: "closed" | "merged" | "open";
+  title: string;
+  updatedAt: string;
+  url: string;
+}
+
+export interface CodePullRequestDetailResponse {
+  ghPath?: string;
+  pullRequest: CodePullRequestDetail | null;
+  status: CodePullRequestStatus;
+}
+
+export type CodePullRequestConversationItem =
+  | { event: CodePullRequestTimelineItem; kind: "event" }
+  | { kind: "thread"; thread: CodePullRequestThread };
+
+export interface CodePullRequestThreadsResponse {
+  cursor: string | null;
+  status: CodePullRequestStatus;
+  threads: CodePullRequestThread[];
+  total: number;
+}
+
+export interface CodePullRequestConversationResponse {
+  cursor: string | null;
+  items: CodePullRequestConversationItem[];
+  status: CodePullRequestStatus;
+}
+
+export interface CodePullRequestFile {
+  additions: number;
+  cut: boolean;
+  deletions: number;
+  patch: string | null;
+  path: string;
+  previousPath: string | null;
+  status: string;
+}
+
+export interface CodePullRequestFilesResponse {
+  files: CodePullRequestFile[];
+  status: CodePullRequestStatus;
+}
+
+export interface CodePullRequestOptionsResponse {
+  hiddenLabels: number;
+  hiddenPeople: number;
+  labels: { color: string; name: string }[];
+  people: string[];
+  status: CodePullRequestStatus;
+}
+
+export interface ListCodeSuggestionsParams {
+  kind: "issues" | "people" | "references";
+  path: string;
+  search: string;
+}
+
+export interface CodeSuggestionsResponse {
+  people: { login: string; name: string | null }[];
+  references: {
+    kind: "issue" | "pull-request";
+    number: number;
+    state: "closed" | "merged" | "open";
+    title: string;
+  }[];
+  status: Exclude<CodePullRequestStatus, "not-found">;
+}
+
+export interface CodeEmojisResponse {
+  emojis: { emoji: string; name: string }[];
+  status: GithubCliStatus;
+}
+
+export interface CodeSavedRepliesResponse {
+  replies: { body: string; id: string; title: string }[];
+  status: GithubCliStatus | "missing-scope";
+}
+
+export type CodePullRequestAction =
+  | { action: "close" | "draft" | "ready" | "reopen" }
+  | { action: "comment"; body: string }
+  | { action: "edit"; body?: string; title?: string }
+  | {
+      action: "line-comment";
+      body: string;
+      file: string;
+      headSha: string;
+      line: number;
+      side: "left" | "right";
+    }
+  | {
+      action: "merge";
+      commitMessage?: string;
+      commitTitle?: string;
+      headSha: string;
+      method: CodePullRequestMergeMethod;
+    }
+  | { action: "reply"; body: string; threadId: string }
+  | { action: "rerun"; runId: number; scope: "all" | "failed" }
+  | { action: "resolve"; on: boolean; threadId: string }
+  | {
+      action: "review";
+      body: string;
+      event: "approve" | "comment" | "request-changes";
+      headSha: string;
+    }
+  | {
+      action: "toggle";
+      field: "assignee" | "label" | "reviewer";
+      name: string;
+      on: boolean;
+    };
+
+export type CodeIssueStateReason =
+  | "completed"
+  | "duplicate"
+  | "not-planned"
+  | "reopened"
+  | null;
+
+export type CodeIssueStatus =
+  | GithubCliStatus
+  | "is-pull-request"
+  | "issues-disabled"
+  | "no-access"
+  | "no-remote"
+  | "not-found";
+
+export interface CodeIssue {
+  assignees: string[];
+  author: string;
+  comments: number;
+  labelCount: number;
+  labels: { color: string; name: string }[];
+  linkedPullRequests: number;
+  number: number;
+  pullRequests: CodeIssuePullRequestReference[];
+  state: "closed" | "open";
+  stateReason: CodeIssueStateReason;
+  title: string;
+  updatedAt: string;
+  url: string;
+}
+
+/** GitHub refuses "@" in a login, so this never hides a real person. */
+export const NO_ASSIGNEE = "@none";
+
+export interface ListCodeIssuesParams {
+  after?: string;
+  /** A login, or `NO_ASSIGNEE` for issues that nobody has. */
+  assignee?: string;
+  before?: string;
+  label?: string;
+  last?: number;
+  page: number;
+  pageSize: 10 | 25 | 50;
+  path: string;
+  search?: string;
+  show?: "assigned" | "created" | "everyone";
+  sort: "comments" | "newest" | "oldest" | "updated";
+  state: "closed" | "open";
+}
+
+export interface CodeIssuesResponse {
+  canTriage: boolean;
+  counts: { closed: number; open: number };
+  endCursor: string | null;
+  ghPath?: string;
+  issues: CodeIssue[];
+  page: number;
+  pageSize: number;
+  repository: string | null;
+  startCursor: string | null;
+  status: Exclude<CodeIssueStatus, "is-pull-request" | "not-found">;
+  total: number;
+}
+
+export interface CodeIssueComment {
+  author: string;
+  body: string;
+  createdAt: string;
+  cut: boolean;
+  id: string;
+  url: string;
+}
+
+export interface CodeIssueReference {
+  number: number;
+  repository: string;
+  title: string;
+  url: string;
+}
+
+export interface CodeIssuePullRequestReference extends CodeIssueReference {
+  state: "closed" | "merged" | "open";
+}
+
+export type CodeIssueTimelineItem =
+  | { comment: CodeIssueComment; kind: "comment" }
+  | {
+      actor: string | null;
+      createdAt: string;
+      id: string;
+      kind: "closed";
+      stateReason: CodeIssueStateReason;
+    }
+  | { actor: string | null; createdAt: string; id: string; kind: "reopened" }
+  | {
+      actor: string | null;
+      color: string | null;
+      createdAt: string;
+      id: string;
+      kind: "labeled" | "unlabeled";
+      name: string;
+    }
+  | {
+      actor: string | null;
+      createdAt: string;
+      id: string;
+      kind: "assigned" | "unassigned";
+      name: string;
+    }
+  | {
+      actor: string | null;
+      createdAt: string;
+      id: string;
+      kind: "renamed";
+      title: string;
+    }
+  | {
+      actor: string | null;
+      createdAt: string;
+      id: string;
+      kind: "referenced";
+      pullRequest: CodeIssuePullRequestReference | null;
+    };
+
+export interface CodeIssueTimelineResponse {
+  cursor: string | null;
+  items: CodeIssueTimelineItem[];
+  status: CodeIssueStatus;
+}
+
+export interface CodeIssueDetail {
+  assignees: string[];
+  author: string;
+  body: string;
+  can: {
+    close: boolean;
+    comment: boolean;
+    edit: boolean;
+    reopen: boolean;
+    triage: boolean;
+  };
+  closedAt: string | null;
+  comments: number;
+  createdAt: string;
+  duplicateOf: CodeIssueReference | null;
+  labels: { color: string; name: string }[];
+  locked: boolean;
+  milestone: string | null;
+  number: number;
+  pullRequestCount: number;
+  pullRequests: CodeIssuePullRequestReference[];
+  repository: string;
+  state: "closed" | "open";
+  stateReason: CodeIssueStateReason;
+  subIssues: { completed: number; total: number };
+  title: string;
+  type: string | null;
+  updatedAt: string;
+  url: string;
+}
+
+export interface CodeIssueDetailResponse {
+  ghPath?: string;
+  issue: CodeIssueDetail | null;
+  repository?: string | null;
+  status: CodeIssueStatus;
+}
+
+export type CodeIssueAction =
+  | { action: "close"; reason: "completed" | "not-planned" }
+  | { action: "close"; duplicateOf: number; reason: "duplicate" }
+  | { action: "comment"; body: string }
+  | { action: "edit"; body?: string; title?: string }
+  | { action: "reopen" }
+  | {
+      action: "toggle";
+      field: "assignee" | "label";
+      name: string;
+      on: boolean;
+    };
+
+export interface CreateCodeIssueParams {
+  assignees: string[];
+  body: string;
+  labels: string[];
+  path: string;
+  repository: string;
+  title: string;
+}
+
+export interface CreateCodeIssueResponse {
+  number: number;
+  url: string;
+}
+
+/** A folder Code mode works in. `path` is as the user sees it: `~/code/<name>`. */
+export interface CodeProject {
+  /** The folder on this computer, for the desktop app and the clipboard. */
+  absolutePath: string;
+  /** The checked-out branch, or null when HEAD is detached or unreadable. */
+  branch: string | null;
+  name: string;
+  path: string;
+}
+
+export interface CodeSessionChangedFile {
+  /** Lines added, or null for a binary or untracked file. */
+  added: number | null;
+  path: string;
+  removed: number | null;
+  untracked: boolean;
+}
+
+/** `failing` is an open pull request whose checks failed. */
+export type CodeSessionPullRequestState =
+  | "closed"
+  | "failing"
+  | "merged"
+  | "open";
+
+export interface CodeSessionPullRequestsResponse {
+  /** By link. A pull request that `gh` cannot read is left out. */
+  states: Record<string, CodeSessionPullRequestState>;
+}
+
+export interface CodeSessionChangesResponse {
+  added: number;
+  branch: string;
+  files: CodeSessionChangedFile[];
+  removed: number;
+}
+
+export interface CodeSessionDiffResponse {
+  diff: string;
+}
+
+/** A shell in the Code mode Terminal tab, in its chat's project folder. */
+export interface CodeTerminal {
+  cols: number;
+  /** The one command this terminal runs, or null for a plain shell. */
+  command: string | null;
+  /** Null while the shell runs. */
+  exitCode: number | null;
+  id: string;
+  rows: number;
+  /** The shell's name, such as `zsh`. */
+  title: string;
+}
+
+/** Starts the message the server sends the agent when a job ends by itself. */
+export const JOB_ENDED_PREFIX = "Background job ended: ";
+
+/** A command the agent left running in its chat. */
+export interface BackgroundJob {
+  command: string;
+  /** Null while it runs. */
+  exitCode: number | null;
+  id: string;
+  /** The user ended it, so it did not crash. */
+  stoppedByUser?: boolean;
+}
+
+export interface BackgroundJobOutput extends BackgroundJob {
+  /** Output since the last read. */
+  output: string;
+}
+
+/** The background jobs of one chat, for its tools. */
+export interface BackgroundJobAccess {
+  list(): BackgroundJob[];
+  output(id: string): BackgroundJobOutput;
+  start(input: {
+    argv: string[];
+    command: string;
+    cwd: string;
+    env: Record<string, string | undefined>;
+    /** What `stop` sends first. Defaults to SIGTERM. */
+    stopSignal?: "SIGINT";
+  }): Promise<BackgroundJobOutput>;
+  stop(id: string): Promise<BackgroundJobOutput>;
+}
+
+export interface SessionJobsResponse {
+  jobs: BackgroundJob[];
+  /** A job runs, or a reply about an ended job is about to start. */
+  pending: boolean;
+  /** Replies the server started because a job ended. */
+  wakeups: number;
+}
+
+export interface CodeTerminalsResponse {
+  terminals: CodeTerminal[];
+}
+
+export interface CreateCodeSessionResponse {
+  /** The profile the chat runs on: the chat page's route needs it. */
+  profileId: string;
+  sessionId: string;
+}
+
+export interface CodeProjectsResponse {
+  projects: CodeProject[];
+}
+
+export interface CodeProjectResponse {
+  project: CodeProject;
 }
 
 export interface SystemStatusResponse {
@@ -934,6 +1534,85 @@ export interface ListOrgInvitesResponse {
   invites: OrgInviteSummary[];
 }
 
+/** One entry of the append-only audit trail (the dashboard Events page). */
+export interface AuditEvent {
+  action: string;
+  /**
+   * Who acted: dashboard `session`, API `token`, `agent` tool run,
+   * `anonymous` request (login, signup, reset), or the server (`system`).
+   */
+  actorMode: "agent" | "anonymous" | "session" | "system" | "token" | null;
+  actorUserId: string | null;
+  clientIp: string | null;
+  createdAt: string;
+  forwardedFor: string | null;
+  /** Hex SHA-256 chain hash. Empty for rows written before the chain existed. */
+  hash: string | null;
+  id: string;
+  metadata: Record<string, boolean | null | number | string>;
+  method: string | null;
+  orgId: string | null;
+  outcome: "success" | "failure";
+  prevHash: string | null;
+  requestId: string | null;
+  resourceId: string | null;
+  resourceType: string;
+  route: string | null;
+  /** Hash-chain position; null marks rows written before the chain existed. */
+  seq: number | null;
+  /** Browser session id when the actor used the dashboard. */
+  sessionId: string | null;
+  status: number | null;
+  userAgent: string | null;
+}
+
+export interface ListAuditEventsParams {
+  action?: string;
+  category?: string;
+  limit?: number;
+  offset?: number;
+  outcome?: "success" | "failure";
+  search?: string;
+}
+
+export interface ListAuditEventsResponse {
+  events: AuditEvent[];
+  total: number;
+}
+
+export interface AuditEventStats {
+  categories: string[];
+  retentionDays?: number;
+}
+
+export interface AuditPrunableResult {
+  days: number;
+  rows: number;
+}
+
+export interface AuditPruneResult {
+  deleted: number;
+  hasMore: boolean;
+  retentionDays: number;
+}
+
+export interface UpdateAuditRetentionRequest {
+  retentionDays: number;
+}
+
+export interface AuditRetentionResponse {
+  retentionDays: number;
+}
+
+export interface AuditChainVerificationResult {
+  brokenId: string | null;
+  brokenSeq: number | null;
+  checked: number;
+  legacy: number;
+  ok: boolean;
+  reason: string | null;
+}
+
 /** An accepted invite waiting for an org admin to approve or reject it. */
 export interface OrgJoinRequest {
   createdAt: string;
@@ -1261,6 +1940,8 @@ export interface AcceptOrgInviteResponse {
   /** True when the org requires approval: no session is created until an admin approves. */
   pending: boolean;
   role: OrgRole;
+  /** True when the user has MFA: the invite adds the membership, and login creates the session. */
+  signInRequired?: boolean;
 }
 
 export interface ChangePasswordRequest {
@@ -1284,6 +1965,11 @@ export interface ResetPasswordRequest {
 
 export interface CreateSessionRequest {
   channel: AgentChannel;
+  /**
+   * True when the user allowed the CLI to work in `codingWorkspaceRoot`. A
+   * folder sent without it, as from a CLI that never asks, is not used.
+   */
+  codingWorkspaceAllowed?: boolean;
   codingWorkspaceRoot?: string;
   /**
    * A cognito session lives only in server memory: no `sessions` row, no
@@ -1298,6 +1984,48 @@ export interface CreateSessionRequest {
   thinkingEffort?: ThinkingEffort;
 }
 
+/** What a native Code chat may do without asking. */
+export const CODE_PERMISSION_MODES = ["ask", "full"] as const;
+
+export type CodePermissionMode = (typeof CODE_PERMISSION_MODES)[number];
+
+/** A tool call of a Code chat that waits for the user's answer. */
+export type PermissionRequest = {
+  /** What "always" allows for the rest of the chat. Null when it is not offered. */
+  always: string | null;
+  id: string;
+} & (
+  | { command: string; kind: "command" }
+  | {
+      action: "create" | "delete" | "edit";
+      /** The file before and after. Null when it is too large to show. */
+      change: { after: string; before: string } | null;
+      kind: "file";
+      path: string;
+    }
+  | { input: string; kind: "tool"; tool: string }
+);
+
+export type PermissionDecision = "allow" | "always" | "deny";
+
+/** Longest text a user can send with a refusal, in characters. */
+export const MAX_PERMISSION_MESSAGE_LENGTH = 8000;
+
+export interface AnswerPermissionRequest {
+  decision: PermissionDecision;
+  /** What to do instead. Only with "deny". */
+  message?: string;
+  requestId: string;
+}
+
+/** Longest plan.md a chat keeps, in characters. */
+export const MAX_SESSION_PLAN_LENGTH = 32_000;
+
+export interface UpdateSessionPlanRequest {
+  plan: string;
+  revision?: number;
+}
+
 export interface CreateSessionResponse {
   sessionId: string;
 }
@@ -1305,6 +2033,7 @@ export interface CreateSessionResponse {
 export interface UpdateSessionRequest {
   model?: string | null;
   parentSessionId?: null;
+  permissionMode?: CodePermissionMode;
   pinned?: boolean;
   /** Null goes back to the install thinking effort. */
   thinkingEffort?: ThinkingEffort | null;
@@ -1342,6 +2071,7 @@ export interface AgentQuestionChoice {
 
 export interface AgentQuestionItem {
   allowCustomAnswer: boolean;
+  blocking?: boolean;
   choices: AgentQuestionChoice[];
   id: string;
   placeholder?: string;
@@ -1356,6 +2086,7 @@ export interface AgentQuestionnaire {
 
 export interface AgentQuestionAnswer {
   answer: string;
+  choiceId?: string;
   prompt: string;
   questionId: string;
 }
@@ -1388,16 +2119,67 @@ export interface ChatContextUsage {
   usedTokens: number;
 }
 
+/** Only top-level ordered steps outside fenced examples appear in the card. */
+export function getSessionPlanSteps(plan: string) {
+  let fence = "";
+  const steps: string[] = [];
+
+  for (const line of plan.split("\n")) {
+    const marker = line.trimStart().match(/^(`{3,}|~{3,})/)?.[0];
+
+    if (marker) {
+      if (!fence) {
+        fence = marker;
+      } else if (marker.startsWith(fence)) {
+        fence = "";
+      }
+    } else if (!fence) {
+      const step = line.match(/^\d+\.\s+(\S.*)$/)?.[1];
+
+      if (step) {
+        steps.push(step);
+      }
+    }
+  }
+
+  return steps;
+}
+
+export type SessionPlanAction =
+  | { action: "enter" }
+  | { action: "cancel" | "review"; revision: number };
+
+export interface SessionPlanReview {
+  approvedBy?: string | null;
+  approvedPromptId: string | null;
+  buildDispatched?: boolean;
+  mode: "build" | "plan";
+  ready: boolean;
+  revision: number;
+}
+
 export interface SessionMessagesResponse {
   channel: AgentChannel;
+  /** Set when a Code chat runs on a coding agent: its model list comes from the agent. */
+  codingAgent?: CodingAgentId | null;
+  /** Null when the server has not built the chat yet: read it on its own route. */
   contextUsage?: ChatContextUsage | null;
   messageMeta: SessionMessageMeta[];
   messages: ChatMessage[];
   model: string | null;
+  /** Set for a native Code chat only. */
+  permissionMode?: CodePermissionMode;
+  /** The chat's plan.md, written by write_plan or saved by the user. */
+  plan?: string | null;
+  planReview?: SessionPlanReview;
   questionnaire: AgentQuestionnaire | null;
   /** Null or absent follows the install thinking effort. */
   thinkingEffort?: ThinkingEffort | null;
   todos: AgentTodo[];
+}
+
+export interface SessionContextUsageResponse {
+  contextUsage: ChatContextUsage | null;
 }
 
 export interface SessionStatusResponse {
@@ -1410,6 +2192,7 @@ export interface SessionSummary {
   active: boolean;
   branchMessageIndex: number | null;
   channel: AgentChannel;
+  codingAgent?: CodingAgentId | null;
   createdAt: string;
   id: string;
   messageCount: number;
@@ -1417,6 +2200,9 @@ export interface SessionSummary {
   pinned: boolean;
   preview: string | null;
   profileId: string;
+  provider?: { label: string; type: ProviderName } | null;
+  /** The last pull request that a tool call of a code chat made. */
+  pullRequestUrl?: string | null;
   sortPosition: number | null;
   title: string | null;
   updatedAt: string;
@@ -1476,18 +2262,28 @@ export interface DocumentAttachment {
 }
 
 export interface SendMessageInput {
+  approvePlanRevision?: number;
   /** Browser origin for OAuth callbacks (e.g. window.location.origin). */
   clientOrigin?: string;
   documents?: DocumentAttachment[];
   images?: ImageAttachment[];
   message: string;
+  /**
+   * Plan mode, Code chats only: only read-only tools and write_plan run, so
+   * the agent writes a plan instead of changing files.
+   */
+  planMode?: boolean;
+  planQuestionnaireReply?: {
+    id: string;
+    answers?: { questionId: string; answer: string; choiceId?: string }[];
+  };
+  /** Stable across sends of the same prompt within a session. */
+  promptId?: string;
+  /** Only answer the saved unanswered prompt with this ID. */
+  retryPromptId?: string;
 }
 
-export interface SendMessageRequest {
-  clientOrigin?: string;
-  documents?: DocumentAttachment[];
-  images?: ImageAttachment[];
-  message: string;
+export interface SendMessageRequest extends SendMessageInput {
   stream?: boolean;
   whatsappMessage?: ToolContext["whatsappMessage"];
 }
@@ -1527,10 +2323,15 @@ export type StreamEvent =
     }
   | { type: "todos_updated"; todos: AgentTodo[] }
   | { type: "questionnaire_updated"; questionnaire: AgentQuestionnaire | null }
+  | { type: "plan_updated"; plan: string }
+  /** The call that waits for an answer now, or null when none does. */
+  | { type: "permission_updated"; request: PermissionRequest | null }
   | {
       type: "sub_agent_activity";
       parentToolCallId: string;
       label: string;
+      /** The child chat the run goes to, when it has one. */
+      sessionId?: string;
     }
   | { type: "usage"; usage: ChatUsage }
   | {
@@ -1539,7 +2340,15 @@ export type StreamEvent =
       contextUsage?: ChatContextUsage;
       usage?: ChatTurnUsage;
     }
-  | { type: "error"; error: string; usage?: ChatTurnUsage };
+  | {
+      type: "error";
+      /** Set when the client can offer a fix, such as a provider reconnect. */
+      code?: string;
+      error: string;
+      /** The HTTP status of the failure. Sent with `code`. */
+      status?: number;
+      usage?: ChatTurnUsage;
+    };
 
 export interface DraftAutomationRequest {
   channel: AgentChannel;
@@ -1577,6 +2386,8 @@ export interface UpdateAutomationRequest {
   name?: string;
   profileId?: string;
   prompt?: string;
+  /** Runs use the caller's Composio sign-ins, if no org member lends theirs now. */
+  runAsMe?: boolean;
   /** null removes the limit. */
   toolLimit?: AutomationToolLimit | null;
   trigger?: AutomationTrigger;
@@ -1864,7 +2675,12 @@ export interface UpdateVideoGenerationRequest {
 }
 
 /** Search back-end that replaces the provider-hosted `web_search` tool. */
-export type WebSearchProvider = "exa" | "firecrawl" | "serply" | "keenable";
+export type WebSearchProvider =
+  | "exa"
+  | "firecrawl"
+  | "serply"
+  | "keenable"
+  | "youcom";
 
 export interface WebSearchSettingsResponse {
   apiKeyMasked: string | null;
@@ -2223,6 +3039,7 @@ export interface WhatsAppAllowedPhoneDetail {
 }
 
 export interface WhatsAppSettingsResponse {
+  allowAnyone: boolean;
   allowedPhoneDetails: Record<string, WhatsAppAllowedPhoneDetail>;
   allowedPhones: string[];
   allowUnpairedGroupMembers: boolean;
@@ -2234,7 +3051,26 @@ export interface WhatsAppSettingsResponse {
   requireGroupMention: boolean;
 }
 
+/** The chats one WhatsApp number or group has had with the agent. */
+export interface WhatsAppConversation {
+  group: boolean;
+  id: string;
+  /** Name saved for the number in the allowed list. */
+  name: string | null;
+  /** Digits of the sender's number; null when WhatsApp did not give it. */
+  phone: string | null;
+  /** Newest first. */
+  sessions: SessionSummary[];
+}
+
+export interface ListWhatsAppConversationsResponse {
+  conversations: WhatsAppConversation[];
+  /** True when the read cap left older chats out. */
+  truncated: boolean;
+}
+
 export interface UpdateWhatsAppSettingsRequest {
+  allowAnyone?: boolean;
   /** Display names keyed by phone; an empty name clears it. */
   allowedPhoneNames?: Record<string, string>;
   allowedPhones?: string;
@@ -2464,6 +3300,121 @@ export interface AcpAgentPresetsResponse {
   presets: AcpAgentPresetSummary[];
 }
 
+/** The ACP agent presets that can be added as AI providers. */
+export const CODING_AGENT_IDS = ["claude", "codex", "opencode"] as const;
+
+export type CodingAgentId = (typeof CODING_AGENT_IDS)[number];
+
+export const CODING_AGENT_LABELS: Record<CodingAgentId, string> = {
+  claude: "Claude Code",
+  codex: "Codex",
+  opencode: "OpenCode",
+};
+
+/** A model a coding agent lists, with the effort levels it offers for it. */
+export interface CodingAgentModel {
+  /** Empty when the model has no effort setting. */
+  efforts: Array<{ id: string; name: string }>;
+  id: string;
+  name: string;
+}
+
+/** A coding agent on the server's computer, added as an AI provider. */
+export interface CodingAgentProviderSummary {
+  /** What a profile saves when it picks one of this agent's models. */
+  acpAgent: AcpAgentConfig;
+  agent: CodingAgentId;
+  createdAt: string;
+  /** The models the agent picker shows, in picker order: the newest ones, unless an admin changed them. */
+  enabledModelIds: string[];
+  label: string;
+  /** The effort each model starts with, by model id. */
+  modelEfforts: Record<string, string>;
+  /** The models the agent listed when it was added. */
+  models: CodingAgentModel[];
+}
+
+export interface UpdateCodingAgentProviderRequest {
+  enabledModelIds: string[];
+  modelEfforts?: Record<string, string>;
+}
+
+export interface ListCodingAgentProvidersResponse {
+  /** The agents this server can start; only these can be added. */
+  installedAgents: CodingAgentId[];
+  providers: CodingAgentProviderSummary[];
+}
+
+interface CodingAgentPlanLimit {
+  /** Such as "5-hour limit" or "Weekly limit". */
+  label: string;
+  /** ISO time. Null when the agent does not say. */
+  resetsAt: string | null;
+  usedPercent: number;
+}
+
+/** What the agent's own account reports. A null field: the agent does not report it. */
+interface CodingAgentPlan {
+  accountEmail: string | null;
+  credits: number | null;
+  extraUsage: boolean | null;
+  limits: CodingAgentPlanLimit[];
+  planName: string | null;
+  updatedAt: string;
+}
+
+interface CodingAgentActivity {
+  /** The last 30 UTC days, oldest first. `day` is `YYYY-MM-DD`. */
+  daily: { day: string; totalTokens: number }[];
+  estimatedCostUsd: number;
+  sessions7d: number;
+  sessionsPrevious7d: number;
+  totalTokens: number;
+}
+
+/**
+ * Coding agent usage for Code mode. A null part has no source on this server
+ * yet; the page shows it as not available.
+ */
+export interface CodingAgentUsageResponse {
+  /** One entry for each coding agent added as a provider. */
+  accounts: {
+    agent: CodingAgentId;
+    label: string;
+    plan: CodingAgentPlan | null;
+  }[];
+  /** Coding agent turns of the last 30 days. */
+  activity: CodingAgentActivity | null;
+  /** The last 30 days by agent. */
+  byAgent:
+    | {
+        agent: CodingAgentId;
+        estimatedCostUsd: number;
+        label: string;
+        sessions: number;
+        totalTokens: number;
+      }[]
+    | null;
+  month: OrgLlmQuotaStatusResponse;
+  /** Spend this month against the org's spend limit. */
+  monthSpend: { limitUsd: number; usedUsd: number } | null;
+}
+
+export interface CreateCodingAgentProviderRequest {
+  agent: CodingAgentId;
+  /** In picker order. Unset: the newest model of each family. */
+  enabledModelIds?: string[];
+  /** Unset: High for each model that offers it. */
+  modelEfforts?: Record<string, string>;
+}
+
+/** The models an agent lists now, before it is added. */
+export interface CodingAgentModelsResponse {
+  enabledModelIds: string[];
+  modelEfforts: Record<string, string>;
+  models: CodingAgentModel[];
+}
+
 export interface ProfileSummary {
   /** Set when chat turns run through an ACP agent. The composer shows the agent's settings. */
   acpAgent?: AcpAgentConfig | null;
@@ -2498,6 +3449,8 @@ export interface ProfileSummary {
   /** null = inherit org default; true/false = force gate on/off for this profile */
   skillsWriteApproval?: boolean | null;
   soulActive: boolean;
+  /** Effort for this agent's chats. Null follows the install effort. */
+  thinkingEffort?: ThinkingEffort | null;
   toolCount: number;
   updatedAt: string;
 }
@@ -2627,6 +3580,74 @@ export interface SkillsMarketplaceSkill {
 
 export interface SkillsMarketplaceResponse {
   skills: SkillsMarketplaceSkill[];
+}
+
+export type MarketplaceListingKind = "agent" | "plugin";
+
+/** What an agent listing expects the installer to have, by name. */
+export interface MarketplaceAgentContents {
+  composioToolkitSlugs: string[];
+  mcpServerNames: string[];
+  model: string | null;
+  packSha256: string;
+  skillNames: string[];
+  toolNames: string[];
+}
+
+/** The npm package a plugin listing installs, pinned to the reviewed bytes. */
+export interface MarketplacePluginContents {
+  integrity: string;
+  minNakamaVersion: string | null;
+  packageName: string;
+  pluginId: string;
+  version: string;
+}
+
+export interface MarketplaceListing {
+  agent: MarketplaceAgentContents | null;
+  category: string;
+  description: string;
+  installCount: number;
+  kind: MarketplaceListingKind;
+  name: string;
+  plugin: MarketplacePluginContents | null;
+  publisherName: string;
+  slug: string;
+  summary: string;
+  updatedAt: string;
+  version: string;
+}
+
+export interface MarketplaceListingsResponse {
+  listings: MarketplaceListing[];
+  /** Where publishers submit an agent or a plugin for review. */
+  submitUrl: string;
+}
+
+/** Where this install's marketplace lives. */
+export interface MarketplaceInfoResponse {
+  /** Where publishers submit an agent or a plugin for review. */
+  submitUrl: string;
+}
+
+export interface MarketplaceListingResponse {
+  listing: MarketplaceListing;
+}
+
+export interface MarketplaceInstallPreviewResponse {
+  listing: MarketplaceListing;
+  /** Agent only: tools, skills and connections the pack names that this workspace lacks. */
+  skippedAssignments: ProfilePackSkippedItem[];
+}
+
+export interface MarketplaceInstallResponse {
+  kind: MarketplaceListingKind;
+  listing: MarketplaceListing;
+  /** Plugin only. The plugin is added to the workspace turned off. */
+  pluginId?: string;
+  /** Agent only. */
+  profileId?: string;
+  skippedAssignments: ProfilePackSkippedItem[];
 }
 
 export interface SkillInstallPreviewResponse {
@@ -2845,6 +3866,8 @@ export interface UpdateProfileRequest {
     "MEMORY.md"?: string;
   };
   systemPrompt?: string;
+  /** Null goes back to the install thinking effort. */
+  thinkingEffort?: ThinkingEffort | null;
 }
 
 export type ProfileChangeSource =
@@ -3250,6 +4273,7 @@ export type ProviderName =
   | "groq"
   | "cheaper_inference"
   | "standardcompute"
+  | "api_route"
   | "together"
   | "xiaomi"
   | "meta"
@@ -3326,7 +4350,7 @@ export interface ToolCall {
 }
 
 export type ChatMessage =
-  | { role: "user"; content: string | MessageContentPart[] }
+  | { role: "user"; content: string | MessageContentPart[]; promptId?: string }
   | {
       role: "assistant";
       content: string;
@@ -3487,6 +4511,13 @@ export interface ToolContext {
   ) => Promise<() => Promise<void>>;
   automationId?: string;
   automationRunId?: string;
+  /** Present only in chats that run on this computer. */
+  backgroundJobs?: BackgroundJobAccess;
+  /**
+   * The plugin action whose host call started this run. A plugin tool run with
+   * it gets this actor, and cannot start further plugin tools.
+   */
+  callerPlugin?: { actorId: string; pluginId: string };
   /** Checks live access to organization documents attached to this profile. */
   canReadOrganizationKnowledge?: () => Promise<boolean>;
   /** Session channel when known (used for interactive-only tool gates). */
@@ -3503,7 +4534,7 @@ export interface ToolContext {
     >
   >;
   /** Emits concise live status lines while a sub-agent child loop runs (parent web UI). */
-  emitSubAgentActivity?: (label: string) => void;
+  emitSubAgentActivity?: (label: string, sessionId?: string) => void;
   /**
    * When true (save_artifact is in the session tool list), write_file and delete_file
    * refuse paths under artifacts/ so every saved artifact goes through save_artifact
@@ -3544,6 +4575,7 @@ export interface ToolContext {
   orgId?: string;
   /** Org role of the invoking user. Org-memory tools gate on this; undefined means deny-by-default. */
   orgRole?: OrgRole;
+  planMode?: boolean;
   profileId?: string;
   /** Reads assigned parent skill files after live server publication checks. */
   readPublishedSkillFile?: (

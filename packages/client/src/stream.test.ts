@@ -29,6 +29,48 @@ describe("readStreamEvents", () => {
     ).resolves.toBe("ok");
   });
 
+  test("an error event with a code keeps its code and status", async () => {
+    const failure = readStreamEvents(
+      streamFromChunks([
+        'data: {"type":"error","error":"Busy","code":"some_code","status":503}\n\n',
+      ]),
+      { onChunk: () => {} }
+    );
+
+    await expect(failure).rejects.toMatchObject({
+      code: "some_code",
+      status: 503,
+    });
+  });
+
+  test("an error event is reported before the stream rejects", async () => {
+    const errors: string[] = [];
+
+    const failure = readStreamEvents(
+      streamFromChunks(['data: {"type":"error","error":"Chat timed out"}\n\n']),
+      { onChunk: () => {}, onError: (error) => errors.push(error) }
+    );
+
+    await expect(failure).rejects.toThrow("Chat timed out");
+    expect(errors).toEqual(["Chat timed out"]);
+  });
+
+  test("reads CRLF events when the delimiter spans chunks", async () => {
+    const deltas: string[] = [];
+
+    const reply = await readStreamEvents(
+      streamFromChunks([
+        'data: {"type":"chunk","delta":"hello"}\r',
+        "\n\r",
+        '\ndata: {"type":"done","reply":"hello world"}\r\n\r\n',
+      ]),
+      { onChunk: (delta) => deltas.push(delta) }
+    );
+
+    expect(deltas).toEqual(["hello"]);
+    expect(reply).toBe("hello world");
+  });
+
   test("passes the done event's reply to onDone", async () => {
     const replies: string[] = [];
 
@@ -179,6 +221,42 @@ describe("readStreamEvents", () => {
     await expect(pending).rejects.toMatchObject({ name: "AbortError" });
   });
 
+  test("leaves no unhandled rejection when the abort also errors the body", async () => {
+    const controller = new AbortController();
+    let unhandled = 0;
+
+    const onUnhandled = () => {
+      unhandled += 1;
+    };
+
+    // As fetch does: the abort errors the body, so cancel() rejects.
+    const stream = new ReadableStream<Uint8Array>({
+      start(streamController) {
+        controller.signal.addEventListener("abort", () => {
+          streamController.error(controller.signal.reason);
+        });
+      },
+    });
+
+    process.on("unhandledRejection", onUnhandled);
+
+    try {
+      const pending = readStreamEvents(
+        stream,
+        { onChunk: () => {} },
+        controller.signal
+      );
+
+      controller.abort();
+
+      await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+      await Bun.sleep(0);
+      expect(unhandled).toBe(0);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
   test("stops buffered events when a chunk callback aborts", async () => {
     const controller = new AbortController();
     const callbacks: string[] = [];
@@ -234,17 +312,6 @@ describe("readStreamEvents", () => {
       )
     ).rejects.toMatchObject({ name: "AbortError" });
     expect(callbacks).toEqual(["done"]);
-  });
-
-  test("surfaces server error events", async () => {
-    await expect(
-      readStreamEvents(
-        streamFromChunks([
-          'data: {"type":"error","error":"OpenCode Zen request failed (429 FreeUsageLimitError): Rate limit exceeded."}\n\n',
-        ]),
-        { onChunk: () => {} }
-      )
-    ).rejects.toThrow("Rate limit exceeded");
   });
 });
 
@@ -305,4 +372,48 @@ test("terminal done callback does not authorize partial EOF, abort, or error str
     handlers
   );
   expect(done).toBe(1);
+});
+
+test("stopping a real response reports one abort and leaves no stray error", async () => {
+  let stray = 0;
+
+  const onStray = () => {
+    stray += 1;
+  };
+
+  process.on("unhandledRejection", onStray);
+
+  using server = Bun.serve({
+    fetch: () =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.enqueue('data: {"type":"chunk","delta":"hi"}\n\n');
+          },
+        })
+      ),
+    port: 0,
+  });
+
+  const controller = new AbortController();
+
+  try {
+    const response = await fetch(server.url, { signal: controller.signal });
+
+    if (!response.body) {
+      throw new Error("no body");
+    }
+
+    const reply = readStreamEvents(
+      response.body,
+      { onChunk: () => controller.abort() },
+      controller.signal
+    );
+
+    await expect(reply).rejects.toMatchObject({ name: "AbortError" });
+    await Bun.sleep(50);
+    expect(stray).toBe(0);
+  } finally {
+    process.off("unhandledRejection", onStray);
+  }
 });

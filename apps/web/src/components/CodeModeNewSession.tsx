@@ -1,0 +1,463 @@
+import type { CodePermissionMode } from "@nakama/core/contract";
+import { isThinkingEffort } from "@nakama/core/thinking-effort";
+import { Button } from "@nakama/ui/button";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { ArrowUp02Icon } from "hugeicons-react";
+import { type ReactNode, useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import {
+  AttachMenu,
+  ProjectPicker,
+  RunsOnPicker,
+} from "@/components/CodeModeComposerMenus";
+import { ModelPicker, useModelOptions } from "@/components/CodeModeModelPicker";
+import { useCodeProjects } from "@/components/CodeModeSidebar";
+import { buildChatPath } from "@/lib/chat-history";
+import { client, formatError } from "@/lib/client";
+import {
+  codingAgentChoice,
+  effortFor,
+  isCycleShortcut,
+  nextOf,
+  queueCodeTask,
+  selectCodeProject,
+} from "@/lib/code-mode";
+import { queryKeys } from "@/lib/query-keys";
+
+/** The model and effort the session starts with, and the shortcuts that cycle them. */
+function useModelChoice(shortcuts = true) {
+  const {
+    defaultModel,
+    defaultPending,
+    options: modelOptions,
+    profileEffort,
+  } = useModelOptions();
+
+  const [pickedModel, setPickedModel] = useState<string | null>(null);
+  const [pickedEffort, setPickedEffort] = useState<string | null>(null);
+
+  // The pick, while it is still configured. With none, the session runs on
+  // the profile's model, as an agent chat does, so none is sent. The server
+  // cannot infer a coding agent, so a coding agent default is sent.
+  const model =
+    modelOptions.find((option) => option.value === pickedModel)?.value ??
+    (codingAgentChoice(defaultModel) ? defaultModel : null);
+
+  const shownModel = model ?? defaultModel;
+
+  const shownOption = modelOptions.find(
+    (option) => option.value === shownModel
+  );
+
+  const effort = effortFor(shownOption, pickedEffort, profileEffort);
+
+  // Cmd+Shift+M (Ctrl+Shift+M off a Mac) cycles the models, and
+  // Cmd+Shift+E cycles the effort of the one shown.
+  useEffect(() => {
+    if (!shortcuts) {
+      return;
+    }
+
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (isCycleShortcut(event, "KeyM") && modelOptions.length > 1) {
+        event.preventDefault();
+        setPickedModel(
+          nextOf(
+            modelOptions.map((option) => option.value),
+            shownModel
+          ) ?? null
+        );
+      } else if (isCycleShortcut(event, "KeyE") && shownOption?.efforts) {
+        event.preventDefault();
+        setPickedEffort(
+          nextOf(
+            shownOption.efforts.map((option) => option.value),
+            effort
+          ) ?? null
+        );
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [effort, modelOptions, shortcuts, shownModel, shownOption]);
+
+  return {
+    defaultPending,
+    effort,
+    model,
+    modelOptions,
+    pickedEffort,
+    setPickedEffort,
+    setPickedModel,
+    shownModel,
+  };
+}
+
+/** Creates the code chat. A coding agent takes its own model and effort. */
+function createSession(
+  projectPath: string,
+  model: string | null,
+  thinkingEffort: string | undefined,
+  planMode = false,
+  permissionMode: CodePermissionMode = "full"
+) {
+  const codingAgent = codingAgentChoice(model);
+
+  // A coding agent has neither setting. No value is build and full access.
+  const settings: [planMode?: boolean, permissionMode?: CodePermissionMode] =
+    codingAgent || (!planMode && permissionMode === "full")
+      ? []
+      : [planMode, permissionMode];
+
+  return client.createCodeSession(
+    projectPath,
+    codingAgent ? undefined : (model ?? undefined),
+    codingAgent ? { ...codingAgent, effort: thinkingEffort } : undefined,
+    codingAgent || !isThinkingEffort(thinkingEffort)
+      ? undefined
+      : thinkingEffort,
+    ...settings
+  );
+}
+
+/** The box a task is typed in. Enter starts the session. */
+function TaskBox({
+  canStart,
+  children,
+  onChange,
+  onSubmit,
+  placeholder,
+  value,
+}: {
+  canStart: boolean;
+  /** The controls at the left of the send button. */
+  children: ReactNode;
+  onChange: (value: string) => void;
+  onSubmit: () => void;
+  placeholder: string;
+  value: string;
+}) {
+  return (
+    <div className="flex w-full flex-col gap-2 rounded-[14px] border border-border bg-card px-3 pt-2.5 pb-2 shadow-xs">
+      <textarea
+        aria-label="Task"
+        className="field-sizing-content max-h-60 min-h-10 w-full resize-none bg-transparent text-foreground text-sm leading-normal outline-none placeholder:text-muted-foreground"
+        onChange={(event) => onChange(event.target.value)}
+        onKeyDown={(event) => {
+          if (
+            event.key === "Enter" &&
+            !event.shiftKey &&
+            !event.nativeEvent.isComposing
+          ) {
+            event.preventDefault();
+            onSubmit();
+          }
+        }}
+        placeholder={placeholder}
+        value={value}
+      />
+      <div className="flex items-center gap-1.5">
+        {children}
+        <button
+          aria-label="Start session"
+          className="ml-auto flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground disabled:opacity-50"
+          disabled={!canStart}
+          onClick={onSubmit}
+          title="Start session"
+          type="button"
+        >
+          <ArrowUp02Icon aria-hidden className="size-3.5" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Starts a code session about what the page shows, such as a pull request.
+ * The chat page sends the task, with `context` after it.
+ */
+export function SessionComposer({
+  context,
+  placeholder,
+  projectPath,
+  prompts,
+  shortcuts,
+}: {
+  /** Names what the task is about, for the session. */
+  context: string;
+  placeholder: string;
+  projectPath: string;
+  /** Tasks the user can pick. A pick goes in the box and does not send. */
+  prompts: readonly string[];
+  /** False while the page hides the box. */
+  shortcuts: boolean;
+}) {
+  const [task, setTask] = useState("");
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+
+  const {
+    defaultPending,
+    effort,
+    model,
+    modelOptions,
+    pickedEffort,
+    setPickedEffort,
+    setPickedModel,
+    shownModel,
+  } = useModelChoice(shortcuts);
+
+  const start = useMutation({
+    mutationFn: (_task: string) =>
+      // With no pick the session follows the profile's effort, so none is sent.
+      createSession(
+        projectPath,
+        model,
+        pickedEffort && effort ? effort : undefined
+      ),
+    onSuccess: (session, sent) => {
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.codeSessions(projectPath),
+      });
+      queueCodeTask(session.sessionId, `${sent}\n\n${context}`);
+      navigate(buildChatPath(session.profileId, session.sessionId));
+    },
+  });
+
+  // A pick replaces another pick, and goes after what the user typed.
+  const pickPrompt = (prompt: string) =>
+    setTask((current) =>
+      !current.trim() || prompts.includes(current)
+        ? prompt
+        : `${current.trimEnd()}\n${prompt}`
+    );
+
+  // The default model is unknown while the coding agents load.
+  const canStart = Boolean(task.trim()) && !(start.isPending || defaultPending);
+
+  return (
+    <div className="flex flex-col gap-2.5">
+      <div className="flex flex-wrap gap-2">
+        {prompts.map((prompt) => (
+          <Button
+            className="rounded-full px-3 font-normal"
+            disabled={start.isPending}
+            key={prompt}
+            onClick={() => pickPrompt(prompt)}
+            size="sm"
+            type="button"
+            variant="outline"
+          >
+            {prompt}
+          </Button>
+        ))}
+      </div>
+      <TaskBox
+        canStart={canStart}
+        onChange={setTask}
+        onSubmit={() => {
+          if (canStart) {
+            start.mutate(task.trim());
+          }
+        }}
+        placeholder={placeholder}
+        value={task}
+      >
+        {/* Holds the picker at the left: its own margin would center it. */}
+        <div className="-ml-2 flex min-w-0">
+          <ModelPicker
+            effort={effort}
+            onChange={setPickedModel}
+            onEffortChange={setPickedEffort}
+            options={modelOptions}
+            value={shownModel}
+          />
+        </div>
+      </TaskBox>
+      {start.isError ? (
+        <p className="text-destructive text-sm" role="alert">
+          {formatError(start.error)}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * Code mode new session. It starts a code chat in the picked project and opens
+ * it in the chat page, which sends the task.
+ */
+export function CodeModeNewSession() {
+  const { active, loading: projectsLoading, projects } = useCodeProjects();
+  const [pickedScratch, setPickedScratch] = useState(false);
+  // With no project yet, a session starts from scratch.
+  const scratch = pickedScratch || (!projectsLoading && projects.length === 0);
+  const [task, setTask] = useState("");
+  const canPreview = Boolean(window.nakamaDesktop?.codeBrowser);
+  const [previewUrl, setPreviewUrl] = useState("");
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [planMode, setPlanMode] = useState(false);
+
+  const [permissionMode, setPermissionMode] =
+    useState<CodePermissionMode>("full");
+
+  const {
+    defaultPending,
+    effort,
+    model,
+    modelOptions,
+    pickedEffort,
+    setPickedEffort,
+    setPickedModel,
+    shownModel,
+  } = useModelChoice();
+
+  const start = useMutation({
+    mutationFn: async ({
+      model: sessionModel,
+      projectPath: pickedPath,
+      thinkingEffort,
+    }: {
+      model: string | null;
+      /** Null starts from scratch, in a new empty folder. */
+      projectPath: string | null;
+      task: string;
+      previewUrl?: string;
+      thinkingEffort?: string;
+    }) => {
+      let projectPath = pickedPath;
+
+      if (projectPath === null) {
+        const { project } = await client.startScratchCodeProject();
+
+        // The new folder is the project from now on, as an added one is.
+        selectCodeProject(project.path);
+        setPickedScratch(false);
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.codeProjects,
+        });
+        projectPath = project.absolutePath;
+      }
+
+      const session = await createSession(
+        projectPath,
+        sessionModel,
+        thinkingEffort,
+        planMode,
+        permissionMode
+      );
+
+      return { projectPath, session };
+    },
+    onSuccess: ({ projectPath, session }, variables) => {
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.codeSessions(projectPath),
+      });
+      // The task as it was sent, not what the box holds now.
+      queueCodeTask(session.sessionId, variables.task, variables.previewUrl);
+      navigate(buildChatPath(session.profileId, session.sessionId));
+    },
+  });
+
+  const project = scratch ? null : active;
+
+  // The default model is unknown while the coding agents load. A session
+  // with no pick would then start as a native chat with no provider.
+  const canStart =
+    Boolean((scratch || active) && task.trim()) &&
+    !(start.isPending || defaultPending);
+
+  const submit = () => {
+    if (canStart) {
+      start.mutate({
+        model,
+        projectPath: project?.absolutePath ?? null,
+        previewUrl: canPreview ? previewUrl.trim() : undefined,
+        task: task.trim(),
+        // With no pick the session follows the profile's effort, so none is sent.
+        thinkingEffort: pickedEffort && effort ? effort : undefined,
+      });
+    }
+  };
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <header className="app-shell-header hidden px-4 sm:flex">
+        <h1 className="min-w-0 truncate px-1 font-semibold text-[15px] text-foreground tracking-tight">
+          New session
+        </h1>
+      </header>
+      <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-4 pb-16 sm:px-8">
+        <h2 className="mb-6 text-center font-semibold text-[28px] text-foreground tracking-tight">
+          What should we work on?
+        </h2>
+        <div className="flex w-full max-w-160 flex-col gap-1.5">
+          <TaskBox
+            canStart={canStart}
+            onChange={setTask}
+            onSubmit={submit}
+            placeholder={
+              project ? `What should ${project.name} build?` : "Describe a task"
+            }
+            value={task}
+          >
+            <AttachMenu
+              canAsk={!codingAgentChoice(model)}
+              mode={codingAgentChoice(model) ? "full" : permissionMode}
+              onChange={setPermissionMode}
+            />
+          </TaskBox>
+          <div className="flex items-center gap-1 px-1">
+            <ProjectPicker
+              active={active}
+              onScratchChange={setPickedScratch}
+              projects={projects}
+              scratch={scratch}
+            />
+            <RunsOnPicker />
+            <ModelPicker
+              effort={effort}
+              onChange={setPickedModel}
+              onEffortChange={setPickedEffort}
+              options={modelOptions}
+              value={shownModel}
+            />
+            {codingAgentChoice(model) ? null : (
+              <button
+                aria-pressed={planMode}
+                className="h-7 rounded-full px-2 font-medium text-[13px] hover:bg-muted"
+                disabled={start.isPending}
+                onClick={() => setPlanMode(!planMode)}
+                type="button"
+              >
+                {planMode ? "Plan" : "Build"}
+              </button>
+            )}
+          </div>
+        </div>
+        {canPreview && (
+          <label className="mt-4 flex w-full max-w-160 flex-col gap-1 text-sm">
+            Preview URL
+            <input
+              className="rounded-md border bg-background px-3 py-2"
+              disabled={start.isPending}
+              onChange={(event) => setPreviewUrl(event.target.value)}
+              placeholder="http://127.0.0.1:3000"
+              type="url"
+              value={previewUrl}
+            />
+          </label>
+        )}
+        {start.isError ? (
+          <p className="mt-2 text-destructive text-sm" role="alert">
+            {formatError(start.error)}
+          </p>
+        ) : null}
+      </div>
+    </div>
+  );
+}

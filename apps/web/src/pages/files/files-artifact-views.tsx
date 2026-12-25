@@ -1,8 +1,11 @@
 import type { ArtifactFile } from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
+import { CubeIcon, PlusSignIcon } from "hugeicons-react";
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { formatError } from "@/lib/client";
 import type { FilesViewMode } from "@/lib/files-page.shared";
+import { navHrefForPage } from "@/lib/navigation";
 import { ArtifactFolderCard } from "@/pages/files/files-artifact-folder-card";
 import type { ArtifactFolderEntry } from "@/pages/files/files-artifact-folders";
 import { ArtifactGridCard } from "@/pages/files/files-artifact-grid-card";
@@ -10,12 +13,13 @@ import {
   ArtifactListView,
   FileEntriesLayout,
 } from "@/pages/files/files-artifact-list-view";
+import { FilesEmptyState } from "@/pages/files/files-toolbar";
 
 function ArtifactGridSkeleton() {
   return (
     <ul
       aria-hidden
-      className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,14rem),1fr))] gap-3"
+      className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,14rem),1fr))] gap-3 p-5"
     >
       {Array.from({ length: 6 }).map((_, index) => (
         <li
@@ -33,11 +37,11 @@ function ArtifactListSkeleton() {
   return (
     <ul
       aria-hidden
-      className="divide-y divide-border rounded-xl border border-border bg-card"
+      className="divide-y divide-border/70 border-border border-b"
     >
       {Array.from({ length: 6 }).map((_, index) => (
         <li
-          className="flex items-center justify-between gap-3 px-4 py-3"
+          className="flex h-11 items-center justify-between gap-3 px-5"
           key={`artifact-skeleton-${index}`}
         >
           <div className="flex min-w-0 items-start gap-3">
@@ -91,6 +95,21 @@ function ArtifactGridView({
   );
 }
 
+type FilesArtifactViewsProps = {
+  viewMode: FilesViewMode;
+  isLoading: boolean;
+  error: unknown;
+  artifacts: ArtifactFile[];
+  folders: ArtifactFolderEntry[];
+  listingFiles: ArtifactFile[];
+  emptyFilterMessage: string;
+  showFullPath: boolean;
+  profileId: string;
+  deletePending: boolean;
+  onDelete: (artifact: ArtifactFile) => void;
+  onOpenFolder: (prefix: string) => void;
+};
+
 function FilesArtifactViewsBody({
   viewMode,
   isLoading,
@@ -104,20 +123,7 @@ function FilesArtifactViewsBody({
   deletePending,
   onDelete,
   onOpenFolder,
-}: {
-  viewMode: FilesViewMode;
-  isLoading: boolean;
-  error: unknown;
-  artifacts: ArtifactFile[];
-  folders: ArtifactFolderEntry[];
-  listingFiles: ArtifactFile[];
-  emptyFilterMessage: string;
-  showFullPath: boolean;
-  profileId: string;
-  deletePending: boolean;
-  onDelete: (artifact: ArtifactFile) => void;
-  onOpenFolder: (prefix: string) => void;
-}) {
+}: FilesArtifactViewsProps) {
   if (isLoading) {
     if (viewMode === "grid") {
       return <ArtifactGridSkeleton />;
@@ -128,7 +134,7 @@ function FilesArtifactViewsBody({
 
   if (error) {
     return (
-      <div className="px-4 py-6 text-destructive text-sm">
+      <div className="px-5 py-6 text-destructive text-sm" role="alert">
         {formatError(error)}
       </div>
     );
@@ -136,15 +142,27 @@ function FilesArtifactViewsBody({
 
   if (artifacts.length === 0) {
     return (
-      <div className="px-4 py-10 text-center text-muted-foreground text-sm">
-        No artifacts yet.
-      </div>
+      <FilesEmptyState
+        action={
+          <Button
+            nativeButton={false}
+            render={<Link to={navHrefForPage("chat", profileId)} />}
+            size="sm"
+          >
+            <PlusSignIcon aria-hidden className="size-3.5" />
+            New chat
+          </Button>
+        }
+        description="Pages, reports and images the agent makes in a chat show up here."
+        icon={<CubeIcon aria-hidden className="size-6" />}
+        title="No artifacts yet"
+      />
     );
   }
 
   if (folders.length === 0 && listingFiles.length === 0) {
     return (
-      <div className="px-4 py-6 text-muted-foreground text-sm">
+      <div className="px-5 py-6 text-muted-foreground text-sm">
         {emptyFilterMessage}
       </div>
     );
@@ -188,20 +206,7 @@ export function FilesArtifactViews({
   deletePending,
   onDelete,
   onOpenFolder,
-}: {
-  viewMode: FilesViewMode;
-  isLoading: boolean;
-  error: unknown;
-  artifacts: ArtifactFile[];
-  folders: ArtifactFolderEntry[];
-  listingFiles: ArtifactFile[];
-  emptyFilterMessage: string;
-  showFullPath: boolean;
-  profileId: string;
-  deletePending: boolean;
-  onDelete: (artifact: ArtifactFile) => void;
-  onOpenFolder: (prefix: string) => void;
-}) {
+}: FilesArtifactViewsProps) {
   const [visibleCount, setVisibleCount] = useState(30);
 
   const remainingCount = Math.max(
@@ -210,7 +215,7 @@ export function FilesArtifactViews({
   );
 
   return (
-    <div className="space-y-4">
+    <div className="flex flex-1 flex-col">
       <FilesArtifactViewsBody
         artifacts={artifacts}
         deletePending={deletePending}
@@ -229,7 +234,7 @@ export function FilesArtifactViews({
         viewMode={viewMode}
       />
       {!(isLoading || error) && remainingCount > 0 ? (
-        <div className="text-center">
+        <div className="py-4 text-center">
           <Button
             onClick={() => setVisibleCount((count) => count + 30)}
             size="sm"

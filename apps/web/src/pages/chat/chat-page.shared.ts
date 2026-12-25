@@ -1,6 +1,7 @@
 import type { AgentChannel, SetupChecklistItem } from "@nakama/core/contract";
 import { parseUserContext } from "@nakama/core/user-context";
 import type { AgentActivity } from "@/components/moodstone";
+import type { FileUIPart } from "@/lib/ai-ui-types";
 import type { ChatListItem, FailedChatTurn } from "@/lib/chat-history";
 import { createClientId } from "@/lib/client-id";
 
@@ -315,10 +316,16 @@ export function editedPromptText(
   return next;
 }
 
-function buildFailedAssistantMessage(error: string): ChatListItem {
+function buildFailedAssistantMessage(
+  error: string,
+  code?: string,
+  failedOnServer?: boolean
+): ChatListItem {
   return {
     content: error,
     failed: true,
+    failedCode: code,
+    failedOnServer,
     id: createClientId(),
     role: "assistant",
   };
@@ -327,7 +334,9 @@ function buildFailedAssistantMessage(error: string): ChatListItem {
 /** Convert a live streaming turn into a persistent failed marker. */
 export function markStreamingTurnFailed(
   messages: ChatListItem[],
-  error: string
+  error: string,
+  code?: string,
+  failedOnServer?: boolean
 ): ChatListItem[] {
   const next = messages.map((message) => {
     if (message.role === "tool" && message.toolStatus === "running") {
@@ -350,6 +359,8 @@ export function markStreamingTurnFailed(
         ...message,
         content: error,
         failed: true,
+        failedCode: code,
+        failedOnServer,
         streaming: false,
         thinkingStreaming: false,
       };
@@ -360,14 +371,14 @@ export function markStreamingTurnFailed(
 
   const last = next.at(-1);
 
-  if (last?.role === "user") {
-    return [...next, buildFailedAssistantMessage(error)];
+  if (last?.role === "user" || last?.role === "tool") {
+    return [...next, buildFailedAssistantMessage(error, code, failedOnServer)];
   }
 
   return next;
 }
 
-/** Re-attach a stored failed turn after reload (server history rolls failed sends back). */
+/** File prompts need a matching history entry since the failure marker has no files. */
 export function appendFailedTurnIfNeeded(
   messages: ChatListItem[],
   failed: FailedChatTurn
@@ -376,10 +387,52 @@ export function appendFailedTurnIfNeeded(
     return messages;
   }
 
+  const { promptId } = failed;
+
+  const promptIndex = promptId
+    ? messages.findIndex((message) => message.promptId === promptId)
+    : -1;
+
+  if (promptId && promptIndex >= 0) {
+    const answered =
+      (!failed.failedOnServer && promptHasReply(messages, promptId)) ||
+      messages
+        .slice(promptIndex + 1)
+        .some((message) => message.role === "user");
+
+    return answered
+      ? messages
+      : [
+          ...messages,
+          buildFailedAssistantMessage(
+            failed.error,
+            failed.code,
+            failed.failedOnServer
+          ),
+        ];
+  }
+
   const last = messages.at(-1);
 
-  if (last?.role === "user" && last.content === failed.text) {
-    return [...messages, buildFailedAssistantMessage(failed.error)];
+  if (
+    !promptId &&
+    last?.role === "user" &&
+    !last.promptId &&
+    failed.text.trim() &&
+    last.content === failed.text
+  ) {
+    return [
+      ...messages,
+      buildFailedAssistantMessage(
+        failed.error,
+        failed.code,
+        failed.failedOnServer
+      ),
+    ];
+  }
+
+  if (!failed.text.trim()) {
+    return messages;
   }
 
   return [
@@ -387,10 +440,44 @@ export function appendFailedTurnIfNeeded(
     {
       content: failed.text,
       id: createClientId(),
+      promptId: failed.promptId,
       role: "user",
     },
-    buildFailedAssistantMessage(failed.error),
+    buildFailedAssistantMessage(
+      failed.error,
+      failed.code,
+      failed.failedOnServer
+    ),
   ];
+}
+
+/**
+ * A turn cut off during its tool calls ends on them. A finished turn ends on
+ * an assistant message, or on a question the agent asked the user.
+ */
+export function promptHasReply(
+  messages: ChatListItem[],
+  promptId: string
+): boolean {
+  const index = messages.findIndex(
+    (message) => message.role === "user" && message.promptId === promptId
+  );
+
+  if (index < 0) {
+    return false;
+  }
+
+  const next = messages.findIndex(
+    (message, position) => position > index && message.role === "user"
+  );
+
+  const end = messages.slice(index + 1, next < 0 ? undefined : next).at(-1);
+
+  if (end?.role === "tool") {
+    return end.tool === "ask_user_question" && end.toolStatus === "done";
+  }
+
+  return end?.role === "assistant" && !end.failed;
 }
 
 export function findFailedRetryPrompt(
@@ -412,13 +499,38 @@ export function findFailedRetryPrompt(
   );
 }
 
+/** Null if a file came from history, which has no bytes here; empty if the prompt has none. */
+export function failedPromptFiles(prompt: ChatListItem): FileUIPart[] | null {
+  const files: FileUIPart[] = [];
+
+  for (const attachment of [
+    ...(prompt.images ?? []),
+    ...(prompt.imageAttachments ?? []),
+    ...(prompt.documents ?? []),
+  ]) {
+    if (!attachment.url?.startsWith("data:")) {
+      return null;
+    }
+
+    files.push({
+      filename: "filename" in attachment ? attachment.filename : undefined,
+      mediaType: attachment.mediaType,
+      type: "file",
+      url: attachment.url,
+    });
+  }
+
+  return files;
+}
+
 /**
- * Drop the failed assistant + its user prompt before re-sending. The send adds
- * the prompt again, and the server reuses a saved unanswered prompt.
+ * Drop the failed turn's unsaved rows before re-sending. The send adds the
+ * prompt again, unless it answers the saved one (`keepPrompt`).
  */
 export function messagesWithoutFailedTurn(
   messages: ChatListItem[],
-  failedMessage: ChatListItem
+  failedMessage: ChatListItem,
+  options?: { keepPrompt?: boolean }
 ): ChatListItem[] {
   const failedIndex = messages.findIndex(
     (message) => message.id === failedMessage.id
@@ -428,8 +540,18 @@ export function messagesWithoutFailedTurn(
     return messages;
   }
 
-  const start =
-    messages[failedIndex - 1]?.role === "user" ? failedIndex - 1 : failedIndex;
+  const promptIndex = messages
+    .slice(0, failedIndex)
+    .findLastIndex((message) => message.role === "user");
+
+  const onlyUnpersistedTurnItems =
+    promptIndex >= 0 &&
+    messages
+      .slice(promptIndex + 1, failedIndex)
+      .every((message) => message.historyIndex === undefined);
+
+  const turnStart = options?.keepPrompt ? promptIndex + 1 : promptIndex;
+  const start = onlyUnpersistedTurnItems ? turnStart : failedIndex;
 
   return [...messages.slice(0, start), ...messages.slice(failedIndex + 1)];
 }

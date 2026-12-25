@@ -32,6 +32,23 @@ describe("toGeminiContents", () => {
     }
   );
 
+  test("anchors a leading model turn with a user turn", async () => {
+    const contents = await toGeminiContents([
+      {
+        content: "## Goal\n- Ship the patch.",
+        role: "assistant",
+        summary: true,
+      },
+      { content: "Continue.", role: "user" },
+    ]);
+
+    expect(contents.map((content) => content.role)).toEqual([
+      "user",
+      "model",
+      "user",
+    ]);
+  });
+
   test("maps user text and assistant tool calls", async () => {
     const messages: ChatMessage[] = [
       { content: "Hello", role: "user" },
@@ -63,18 +80,6 @@ describe("toGeminiContents", () => {
     });
     expect(contents[2]?.parts?.[0]?.functionResponse?.name).toBe("write_file");
     expect(contents[2]?.parts?.[0]?.functionResponse?.id).toBe("call_1");
-  });
-});
-
-describe("parseGeminiFunctionCalls", () => {
-  test("parses function calls with ids", () => {
-    expect(
-      parseGeminiFunctionCalls([
-        { args: { path: "a.txt" }, id: "fc1", name: "write_file" },
-      ])
-    ).toEqual([
-      { arguments: { path: "a.txt" }, id: "fc1", name: "write_file" },
-    ]);
   });
 });
 

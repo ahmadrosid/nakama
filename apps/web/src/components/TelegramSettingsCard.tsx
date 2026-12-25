@@ -1,8 +1,24 @@
-import type { UpdateTelegramSettingsRequest } from "@nakama/core/contract";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@nakama/ui/select";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { SETTINGS_CARD_LOADING_SKELETON } from "@/components/integration-settings.shared";
+import {
+  botTokenInputHandlers,
+  buildChannelSaveRequest,
+  channelSaveHint,
+  hydrateAllowedUsers,
+  settingsStatusLine,
+} from "@/components/channel-settings.shared";
+import { ChannelSettingsLoading } from "@/components/integration-settings.shared";
 import { TelegramAllowedUsers } from "@/components/TelegramAllowedUsers";
 import { TelegramSettingsCardContent } from "@/components/telegram-settings-card-content";
+import { useAuth } from "@/context/use-auth";
+import { useAgentGroupsQuery } from "@/hooks/use-agent-groups";
 import {
   useChannelProfileId,
   useRegenerateTelegramHandshake,
@@ -11,8 +27,9 @@ import {
 } from "@/hooks/use-app-queries";
 import { useSystemStatusQuery } from "@/hooks/use-system-status";
 import { useStartWorker } from "@/hooks/use-worker-actions";
-import { formatError } from "@/lib/client";
+import { client, formatError } from "@/lib/client";
 import type { AllowedTelegramUser } from "@/lib/parse-allowed-telegram-users";
+import { queryKeys } from "@/lib/query-keys";
 
 interface TelegramSettingsCardProps {
   embedded?: boolean;
@@ -20,81 +37,75 @@ interface TelegramSettingsCardProps {
   submitLabel?: string;
 }
 
-function hydrateAllowedUsers(
-  current: AllowedTelegramUser[],
-  allowedUserIds: Array<string | number>
-): AllowedTelegramUser[] {
-  const existing = new Map(current.map((user) => [user.id, user]));
+const ANSWER_AS_AGENT = "agent";
 
-  return allowedUserIds.map((id) => {
-    const stringId = String(id);
+/** Who the bot answers as: its own agent, or one of the caller's Agent Groups. */
+function TelegramAgentGroupSelect({ profileId }: { profileId: string }) {
+  const queryClient = useQueryClient();
+  const { activeOrg } = useAuth();
+  const api = client.forOrg(activeOrg?.id ?? null);
 
-    return existing.get(stringId) ?? { id: stringId };
+  // Under the Telegram settings key, like the card's other queries.
+  const queryKey = [
+    ...queryKeys.telegram.settings,
+    "agent-group",
+    activeOrg?.id,
+    profileId,
+  ];
+
+  const groups = useAgentGroupsQuery();
+
+  const target = useQuery({
+    queryFn: () => api.getTelegramAgentGroup(profileId),
+    queryKey,
   });
-}
 
-function settingsStatusLine(
-  hint: string | null,
-  formError: string | null,
-  loadError: Error | null
-): string | null {
-  if (hint) {
-    return hint;
-  }
+  const save = useMutation({
+    mutationFn: (groupId: string | null) =>
+      api.setTelegramAgentGroup(profileId, groupId),
+    onSuccess: (data) => queryClient.setQueryData(queryKey, data),
+  });
 
-  if (formError) {
-    return formError;
-  }
+  // Unknown until the target loads: the select then shows no choice.
+  const value = target.data ? (target.data.groupId ?? ANSWER_AS_AGENT) : "";
+  const selected = groups.data?.find((group) => group.id === value);
+  const error = target.error ?? save.error;
 
-  if (loadError) {
-    return formatError(loadError);
-  }
-
-  return null;
-}
-
-function channelSaveHint(saved: {
-  allowedUserIds: unknown[];
-  handshakeCode?: string | null;
-  pairedUserIds: unknown[];
-}): string {
-  const savedHasLinkedUsers =
-    saved.pairedUserIds.length > 0 || saved.allowedUserIds.length > 0;
-
-  if (saved.handshakeCode && !savedHasLinkedUsers) {
-    return "Saved. Send the pairing code to your bot.";
-  }
-
-  if (savedHasLinkedUsers) {
-    return "Saved.";
-  }
-
-  return "Saved. Get a pairing code if you still need to link.";
-}
-
-function buildTelegramSaveRequest(
-  allowedUsers: AllowedTelegramUser[],
-  profileId: string,
-  botToken: string
-): UpdateTelegramSettingsRequest {
-  const request: UpdateTelegramSettingsRequest = {
-    allowedUserIds: allowedUsers.map((user) => user.id).join(","),
-    profileId: profileId.trim() || "default",
-  };
-
-  if (botToken.trim()) {
-    request.botToken = botToken.trim();
-  }
-
-  return request;
-}
-
-function TelegramSettingsLoading({ embedded }: { embedded: boolean }) {
-  if (embedded) {
-    return SETTINGS_CARD_LOADING_SKELETON;
-  }
-
-  return <div className="py-3">{SETTINGS_CARD_LOADING_SKELETON}</div>;
+  return (
+    <div className="space-y-1.5 py-3">
+      <p className="font-medium text-sm">Answer as</p>
+      <Select
+        disabled={!target.data || save.isPending}
+        onValueChange={(next) =>
+          save.mutate(next === ANSWER_AS_AGENT ? null : next)
+        }
+        value={value}
+      >
+        <SelectTrigger aria-label="Answer as" className="w-64">
+          <SelectValue>
+            {value === ANSWER_AS_AGENT
+              ? "This agent"
+              : value && (selected?.name ?? "Agent Group")}
+          </SelectValue>
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={ANSWER_AS_AGENT}>This agent</SelectItem>
+          {groups.data?.map((group) => (
+            <SelectItem key={group.id} value={group.id}>
+              {group.name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      {/* Kept: a group runs with the access of the person who picks it. */}
+      <p className="text-muted-foreground text-xs">
+        An Agent Group answers as you.
+      </p>
+      {error ? (
+        <p className="text-destructive text-xs">{formatError(error)}</p>
+      ) : null}
+    </div>
+  );
 }
 
 function useTelegramSettingsCard(onSaveSuccess?: () => void) {
@@ -169,7 +180,7 @@ function useTelegramSettingsCard(onSaveSuccess?: () => void) {
 
     try {
       const saved = await saveMutation.mutateAsync(
-        buildTelegramSaveRequest(allowedUsers, profileId, token)
+        buildChannelSaveRequest(allowedUsers, profileId, token)
       );
 
       setBotToken("");
@@ -257,18 +268,7 @@ function TelegramSettingsCardLoaded({
       botToken={card.botToken}
       formError={card.formError}
       loadError={card.loadError}
-      onBotTokenChange={(value) => {
-        card.setBotToken(value);
-        card.setHint(null);
-
-        if (card.formError) {
-          card.setFormError(null);
-        }
-      }}
-      onBotTokenPaste={(value) => {
-        card.setBotToken(value);
-        void card.handleSave(value);
-      }}
+      {...botTokenInputHandlers(card)}
       onCopyHandshakeCode={() => void card.copyHandshakeCode()}
       onRegenerateHandshake={card.handleRegenerateHandshake}
       onSave={() => void card.handleSave()}
@@ -293,7 +293,14 @@ function TelegramSettingsCardLoaded({
     />
   );
 
-  return content;
+  return card.configured ? (
+    <>
+      {content}
+      <TelegramAgentGroupSelect profileId={card.profileId} />
+    </>
+  ) : (
+    content
+  );
 }
 
 export function TelegramSettingsCard({
@@ -304,7 +311,7 @@ export function TelegramSettingsCard({
   const card = useTelegramSettingsCard(onSaveSuccess);
 
   if (card.isLoading) {
-    return <TelegramSettingsLoading embedded={embedded} />;
+    return <ChannelSettingsLoading embedded={embedded} />;
   }
 
   return (

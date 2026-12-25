@@ -4,8 +4,12 @@ import {
   DISCORD_USER_AGENT,
   loadDiscordConfigFile,
 } from "../discord-config";
-import { splitTelegramChunks } from "./message-format";
-import type { ChannelSendResult, DiscordOutboundAdapter } from "./types";
+import { splitMessageChunks } from "./message-format";
+import type {
+  ChannelSendFailure,
+  ChannelSendResult,
+  DiscordOutboundAdapter,
+} from "./types";
 
 const DISCORD_MESSAGE_MAX_LENGTH = 2000;
 
@@ -16,6 +20,66 @@ interface DiscordAllowedMentions {
 const DISCORD_ALLOWED_MENTIONS: DiscordAllowedMentions = { parse: [] };
 
 const DiscordDmChannelResponseSchema = z.object({ id: z.string().min(1) });
+
+const DiscordRetryAfterBodySchema = z.object({
+  retry_after: z.number().nonnegative(),
+});
+
+type DiscordFailure = Omit<ChannelSendFailure, "target">;
+
+/** Discord sends the wait in the `Retry-After` header and the body, in seconds. */
+function readDiscordRetryAfterMs(
+  response: Response,
+  body: string
+): number | undefined {
+  const header = Number(response.headers.get("retry-after") ?? Number.NaN);
+
+  if (Number.isFinite(header) && header >= 0) {
+    return header * 1000;
+  }
+
+  try {
+    const parsed = DiscordRetryAfterBodySchema.safeParse(JSON.parse(body));
+
+    return parsed.success ? parsed.data.retry_after * 1000 : undefined;
+  } catch {
+    // A body that is not JSON carries no wait.
+    return undefined;
+  }
+}
+
+async function toDiscordFailure(
+  response: Response,
+  fromChunk: number
+): Promise<DiscordFailure> {
+  const body = await response.text();
+
+  const failure: DiscordFailure = {
+    error: `Discord API error (${response.status}): ${body.slice(0, 200)}`,
+    fromChunk,
+    transient: response.status === 429 || response.status >= 500,
+  };
+
+  const retryAfterMs = readDiscordRetryAfterMs(response, body);
+
+  if (retryAfterMs !== undefined) {
+    failure.retryAfterMs = retryAfterMs;
+  }
+
+  return failure;
+}
+
+/** A thrown fetch is a network error: the chunk may not have arrived. */
+function toNetworkFailure<ErrorValue>(
+  error: ErrorValue,
+  fromChunk: number
+): DiscordFailure {
+  return {
+    error: error instanceof Error ? error.message : String(error),
+    fromChunk,
+    transient: true,
+  };
+}
 
 export interface DiscordOutboundOptions {
   fetchImpl?: typeof fetch;
@@ -52,7 +116,7 @@ export function createDiscordOutboundAdapter(
           return { error: "Discord bot token is not configured.", ok: false };
         }
 
-        const chunks = splitTelegramChunks(
+        const chunks = splitMessageChunks(
           input.text,
           DISCORD_MESSAGE_MAX_LENGTH
         );
@@ -62,37 +126,63 @@ export function createDiscordOutboundAdapter(
         }
 
         const channelId = input.channelId?.trim();
+        const failures: ChannelSendFailure[] = [];
 
         if (channelId) {
-          return sendChunksToChannel(fetchImpl, token, channelId, chunks);
-        }
+          const fromChunk = input.resume?.[0]?.fromChunk ?? 0;
 
-        const userIds = config?.pairedUserIds ?? [];
-
-        if (userIds.length === 0) {
-          return { error: "No Discord user is paired.", ok: false };
-        }
-
-        for (const userId of userIds) {
-          const dm = await openDmChannel(fetchImpl, token, userId);
-
-          if (!dm.ok) {
-            return dm;
-          }
-
-          const sent = await sendChunksToChannel(
+          const failure = await sendChunksToChannel(
             fetchImpl,
             token,
-            dm.channelId,
-            chunks
+            channelId,
+            chunks,
+            fromChunk
           );
 
-          if (!sent.ok) {
-            return sent;
+          if (failure) {
+            failures.push({ ...failure, target: channelId });
+          }
+        } else {
+          const targets =
+            input.resume ??
+            (config?.pairedUserIds ?? []).map((userId) => ({
+              fromChunk: 0,
+              target: userId,
+            }));
+
+          if (targets.length === 0) {
+            return { error: "No Discord user is paired.", ok: false };
+          }
+
+          // A user who does not accept DMs must not stop the other users.
+          for (const { fromChunk, target } of targets) {
+            const dm = await openDmChannel(fetchImpl, token, target);
+
+            const failure =
+              "channelId" in dm
+                ? await sendChunksToChannel(
+                    fetchImpl,
+                    token,
+                    dm.channelId,
+                    chunks,
+                    fromChunk
+                  )
+                : { ...dm, fromChunk };
+
+            if (failure) {
+              failures.push({ ...failure, target });
+            }
           }
         }
 
-        return { ok: true };
+        return failures.length === 0
+          ? { ok: true }
+          : {
+              error: failures[0]?.error,
+              failures,
+              ok: false,
+              transient: failures.some((failure) => failure.transient),
+            };
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
 
@@ -106,23 +196,21 @@ async function openDmChannel(
   fetchImpl: typeof fetch,
   token: string,
   recipientId: string
-): Promise<{ ok: true; channelId: string } | { error: string; ok: false }> {
-  const response = await fetchImpl(
-    `${DISCORD_API_BASE_URL}/users/@me/channels`,
-    {
+): Promise<{ channelId: string } | DiscordFailure> {
+  let response: Response;
+
+  try {
+    response = await fetchImpl(`${DISCORD_API_BASE_URL}/users/@me/channels`, {
       body: JSON.stringify({ recipient_id: recipientId }),
       headers: discordHeaders(token),
       method: "POST",
-    }
-  );
+    });
+  } catch (error) {
+    return toNetworkFailure(error, 0);
+  }
 
   if (!response.ok) {
-    const body = await response.text();
-
-    return {
-      error: `Discord API error (${response.status}): ${body.slice(0, 200)}`,
-      ok: false,
-    };
+    return toDiscordFailure(response, 0);
   }
 
   const payload = DiscordDmChannelResponseSchema.safeParse(
@@ -132,41 +220,45 @@ async function openDmChannel(
   if (!payload.success) {
     return {
       error: "Discord DM channel response was missing an id.",
-      ok: false,
+      fromChunk: 0,
+      transient: false,
     };
   }
 
-  return { channelId: payload.data.id, ok: true };
+  return { channelId: payload.data.id };
 }
 
+/** Sends `chunks` from `fromChunk` on; returns the first failure, or null. */
 async function sendChunksToChannel(
   fetchImpl: typeof fetch,
   token: string,
   channelId: string,
-  chunks: string[]
-): Promise<ChannelSendResult> {
-  for (const chunk of chunks) {
-    const response = await fetchImpl(
-      `${DISCORD_API_BASE_URL}/channels/${channelId}/messages`,
-      {
-        body: JSON.stringify({
-          allowed_mentions: DISCORD_ALLOWED_MENTIONS,
-          content: chunk,
-        }),
-        headers: discordHeaders(token),
-        method: "POST",
-      }
-    );
+  chunks: string[],
+  fromChunk: number
+): Promise<DiscordFailure | null> {
+  for (let index = fromChunk; index < chunks.length; index++) {
+    let response: Response;
+
+    try {
+      response = await fetchImpl(
+        `${DISCORD_API_BASE_URL}/channels/${channelId}/messages`,
+        {
+          body: JSON.stringify({
+            allowed_mentions: DISCORD_ALLOWED_MENTIONS,
+            content: chunks[index],
+          }),
+          headers: discordHeaders(token),
+          method: "POST",
+        }
+      );
+    } catch (error) {
+      return toNetworkFailure(error, index);
+    }
 
     if (!response.ok) {
-      const body = await response.text();
-
-      return {
-        error: `Discord API error (${response.status}): ${body.slice(0, 200)}`,
-        ok: false,
-      };
+      return toDiscordFailure(response, index);
     }
   }
 
-  return { ok: true };
+  return null;
 }

@@ -1,12 +1,12 @@
 # Nakama — one container: API, web dashboard, automation + task workers
 # Build & run: ./scripts/docker-build-run.sh
 
-# Keep image references literal so Dependabot can update all three pins.
-# Use patch-version tags so new Bun patches produce version updates.
+# Keep image references literal so Dependabot can update every pin.
+# Use patch-version tags so new patches produce version updates.
 # Verify each proposed multi-arch digest with: docker buildx imagetools inspect <image>
 
 # --- Build architecture-independent web and JavaScript bundles once ---
-FROM --platform=$BUILDPLATFORM oven/bun:1.4.4-slim@sha256:1846adf22496bd711036aae8be147e57bdebbaea2e5264e3e0b5af1db187d9a4 AS web-builder
+FROM --platform=$BUILDPLATFORM oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d AS web-builder
 WORKDIR /app
 
 COPY package.json bun.lock ./
@@ -38,7 +38,7 @@ COPY --from=web-builder /app/apps/platform/teams/dist /app/apps/platform/teams/d
 # Production runtime dependencies are installed from a committed manifest and
 # lockfile. Re-resolving version ranges at image build time let two builds of
 # the same commit ship different transitive bytes, so the lockfile is the input.
-FROM oven/bun:1.4.4-slim@sha256:1846adf22496bd711036aae8be147e57bdebbaea2e5264e3e0b5af1db187d9a4 AS runtime-deps
+FROM oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d AS runtime-deps
 WORKDIR /runtime-deps
 
 # The Codex, Claude Code and OpenCode binaries are about 900 MB, over half the
@@ -57,7 +57,7 @@ RUN bun install --frozen-lockfile --production --ignore-scripts \
 
 # Keep FFmpeg's video libraries out of the runtime image. These pinned static
 # binaries cover both published architectures without Debian's GUI dependencies.
-FROM --platform=$BUILDPLATFORM alpine:3.22 AS ffmpeg-binaries
+FROM --platform=$BUILDPLATFORM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS ffmpeg-binaries
 ARG TARGETARCH
 RUN set -eu; \
   case "$TARGETARCH" in \
@@ -73,7 +73,7 @@ RUN set -eu; \
   chmod +x /ffmpeg /ffprobe
 
 # --- Production runtime (server + workspace packages + built static assets) ---
-FROM oven/bun:1.4.4-slim@sha256:1846adf22496bd711036aae8be147e57bdebbaea2e5264e3e0b5af1db187d9a4 AS runtime
+FROM oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d AS runtime
 WORKDIR /app
 
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates curl sudo python3 python3-venv \

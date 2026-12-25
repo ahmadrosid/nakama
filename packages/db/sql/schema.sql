@@ -46,8 +46,6 @@ CREATE TABLE IF NOT EXISTS tools (
   updated_at TEXT NOT NULL
 );
 
-CREATE UNIQUE INDEX IF NOT EXISTS tools_name_unique ON tools (name);
-
 CREATE TABLE IF NOT EXISTS profile_tools (
   profile_id TEXT NOT NULL,
   tool_id TEXT NOT NULL,
@@ -71,7 +69,15 @@ CREATE TABLE IF NOT EXISTS sessions (
   model TEXT,
   agent_todos TEXT DEFAULT '[]' NOT NULL,
   agent_questionnaire TEXT,
+  agent_plan TEXT,
+  agent_plan_mode INTEGER NOT NULL DEFAULT 0,
+  agent_plan_revision INTEGER NOT NULL DEFAULT 0,
+  agent_plan_ready INTEGER NOT NULL DEFAULT 0,
+  agent_plan_approval TEXT,
+  agent_plan_approved_by TEXT,
+  agent_plan_dispatched INTEGER NOT NULL DEFAULT 0,
   closed_at TEXT,
+  pull_request_url TEXT,
   FOREIGN KEY (profile_id) REFERENCES profiles (id) ON DELETE CASCADE,
   FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE SET NULL
 );
@@ -178,6 +184,7 @@ CREATE TABLE IF NOT EXISTS automation_runs (
   error TEXT,
   delivery_status TEXT,
   delivery_error TEXT,
+  delivery_attempts INTEGER NOT NULL DEFAULT 0,
   resume_count INTEGER NOT NULL DEFAULT 0,
   source TEXT,
   input TEXT,
@@ -325,8 +332,6 @@ CREATE TABLE IF NOT EXISTS mcp_servers (
   updated_at TEXT NOT NULL
 );
 
-CREATE UNIQUE INDEX IF NOT EXISTS mcp_servers_name_unique ON mcp_servers (name);
-
 CREATE TABLE IF NOT EXISTS profile_mcp_servers (
   profile_id TEXT NOT NULL,
   server_id TEXT NOT NULL,
@@ -349,8 +354,6 @@ CREATE TABLE IF NOT EXISTS skills (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
-
-CREATE UNIQUE INDEX IF NOT EXISTS skills_source_path_unique ON skills (source_path);
 
 CREATE TABLE IF NOT EXISTS profile_skills (
   profile_id TEXT NOT NULL,
@@ -656,9 +659,7 @@ CREATE TABLE IF NOT EXISTS workspace_settings (
   transcription_model TEXT,
   image_model TEXT,
   video_model TEXT,
-  coding_agent_harnesses TEXT NOT NULL DEFAULT '[]',
-  selected_coding_agent_harness TEXT,
-  coding_agent_provider_passthrough INTEGER NOT NULL DEFAULT 1,
+  audit_retention_days INTEGER NOT NULL DEFAULT 365,
   updated_at TEXT NOT NULL
 );
 
@@ -825,7 +826,21 @@ CREATE TABLE IF NOT EXISTS audit_events (
   resource_id TEXT,
   metadata TEXT NOT NULL DEFAULT '{}',
   request_id TEXT,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  outcome TEXT NOT NULL DEFAULT 'success',
+  status INTEGER,
+  method TEXT,
+  route TEXT,
+  session_id TEXT,
+  actor_mode TEXT,
+  client_ip TEXT,
+  forwarded_for TEXT,
+  user_agent TEXT,
+  -- Hash-chain position. NULL marks rows written before the chain existed;
+  -- they verify as legacy instead of breaking the chain.
+  seq INTEGER,
+  prev_hash TEXT NOT NULL DEFAULT '',
+  hash TEXT NOT NULL DEFAULT ''
 );
 
 CREATE INDEX IF NOT EXISTS audit_events_created
@@ -836,12 +851,6 @@ CREATE INDEX IF NOT EXISTS audit_events_org_created
 
 CREATE TRIGGER IF NOT EXISTS audit_events_no_update
 BEFORE UPDATE ON audit_events
-BEGIN
-  SELECT RAISE(ABORT, 'audit_events are append-only');
-END;
-
-CREATE TRIGGER IF NOT EXISTS audit_events_no_delete
-BEFORE DELETE ON audit_events
 BEGIN
   SELECT RAISE(ABORT, 'audit_events are append-only');
 END;

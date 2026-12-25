@@ -91,6 +91,8 @@ An automation can post its result to a channel instead of leaving it in the run 
 
 `notifyOn` decides which runs deliver: `success` (the default), `failure`, or `both`. Each run records `sent`, `failed`, or `skipped` when delivery is configured and attempted. A run with no delivery configuration has a `null` delivery status; `null` does not mean that delivery was skipped. Failed deliveries also record the error.
 
+A rate limit (HTTP 429), a server error (5xx), a network error or an SMTP 4xx is tried again, up to 3 sends in total, and the run shows `retrying` between sends. A retry goes only to the chats or users that did not get the whole message. A 400, 401, 403 or 404, a missing setup or an SMTP 5xx is not tried again. If the channel asks for a wait longer than 60 seconds, delivery fails at once. A server restart stops a pending retry: the run is set to `failed`, and the report is not sent again. Each run records `deliveryAttempts`.
+
 Delivery configuration is validated on save against the channels the instance has. Pointing an automation at a channel with no configured bridge fails at save time instead of silently failing on a later run.
 
 ## Permissions

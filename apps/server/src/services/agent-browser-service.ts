@@ -10,6 +10,7 @@ import {
   resolveManagedSecret,
   type SessionBrowserResponse,
   type UpdateAgentBrowserSettingsRequest,
+  withUserConfigSaveLock,
   writeParsedConfigIni,
 } from "@nakama/core";
 import {
@@ -143,14 +144,26 @@ export async function saveAgentBrowserConfig(
   secrets: Pick<ManagedSecrets, "delete" | "save">,
   env: Record<string, string | undefined> = process.env
 ): Promise<void> {
-  const raw = await readTextOrNull(getUserConfigPath());
+  // Secret store calls stay outside the lock: a slow one must not hold up
+  // every other config save.
+  const saveSection = (provider: "kernel" | null) =>
+    withUserConfigSaveLock(async () => {
+      const raw = await readTextOrNull(getUserConfigPath());
 
-  const parsed =
-    raw === null ? { global: {}, sections: {} } : parseIniWithSections(raw);
+      const parsed =
+        raw === null ? { global: {}, sections: {} } : parseIniWithSections(raw);
+
+      if (provider) {
+        parsed.sections[AGENT_BROWSER_SECTION] = { provider };
+      } else {
+        delete parsed.sections[AGENT_BROWSER_SECTION];
+      }
+
+      await writeParsedConfigIni(parsed.global, parsed.sections);
+    });
 
   if (input.provider === null) {
-    delete parsed.sections[AGENT_BROWSER_SECTION];
-    await writeParsedConfigIni(parsed.global, parsed.sections);
+    await saveSection(null);
     await secrets.delete("global", KERNEL_BROWSER_SECRET);
 
     return;
@@ -180,8 +193,7 @@ export async function saveAgentBrowserConfig(
     await secrets.save("global", KERNEL_BROWSER_SECRET, newKey);
   }
 
-  parsed.sections[AGENT_BROWSER_SECTION] = { provider: "kernel" };
-  await writeParsedConfigIni(parsed.global, parsed.sections);
+  await saveSection("kernel");
 }
 
 function toAgentBrowserStatusResponse(

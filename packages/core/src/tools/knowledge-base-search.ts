@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { realpath } from "node:fs/promises";
+import { realpath, rm } from "node:fs/promises";
 import { basename, dirname, join, relative } from "node:path";
 import { z } from "zod";
 import { createChatLock } from "../channel-chat-lock";
@@ -14,6 +14,7 @@ import {
   getKnowledgeBaseExtractedPath,
   getOrgKnowledgeBaseDir,
   KNOWLEDGE_BASE_EXTRACTED_SUFFIX,
+  KNOWLEDGE_BASE_RELATIVE_DIR,
 } from "../knowledge-base/paths";
 import {
   ensureKnowledgeBaseDirs,
@@ -22,7 +23,7 @@ import {
   listOrganizationKnowledgeBaseDocuments,
 } from "../knowledge-base/store";
 import { getProfileSoulDir } from "../soul/resolve";
-import { getOrgConfigDir } from "../user-config";
+import { getOrgConfigDir, getUserConfigDir } from "../user-config";
 import { guardFilePath, resolveWorkspaceRoot } from "./paths";
 import { buildRipgrepArgs, type RipgrepMatch, runRipgrep } from "./ripgrep";
 import {
@@ -56,7 +57,12 @@ type ScopedMatch = RipgrepMatch & {
 
 const searchIndexLock = createChatLock();
 
-const SEARCH_INDEX_FILE = ".kb-search.sqlite";
+/** Held organization text inside the profile workspace. Never open it again. */
+const LEGACY_SEARCH_INDEX_FILE = ".kb-search.sqlite";
+
+const PROFILE_SEARCH_INDEX_FILE = ".kb-profile-search.sqlite";
+
+const SHARED_SEARCH_INDEX_FILE = ".kb-search.sqlite";
 
 export interface KnowledgeBaseSearchOutput {
   matchCount: number;
@@ -502,16 +508,81 @@ async function runLexicalSearchTargets(
     return targets.map(() => ({ matches: [], truncated: false }));
   }
 
-  // Filename filters change which files a target covers, so index and query share a lock.
-  return searchIndexLock.withLock(profileRoot, async () => {
-    await ensureDir(profileRoot);
-    const canonicalProfileRoot = await realpath(profileRoot);
+  await ensureDir(profileRoot);
+  await removeLegacySearchIndex(profileRoot);
 
-    const db = new Database(join(canonicalProfileRoot, SEARCH_INDEX_FILE), {
-      create: true,
-    });
+  const terms = parseFtsTerms(parsed.query);
+
+  if (!terms) {
+    return targets.map(() => ({ matches: [], truncated: false }));
+  }
+
+  const search = (operator: FtsOperator) =>
+    Promise.all(
+      targets.map((target) =>
+        searchIndexedTarget(
+          target,
+          joinFtsTerms(terms, operator),
+          parsed.maxResults + 1,
+          workspaceRoot
+        )
+      )
+    );
+
+  const strict = await search("AND");
+
+  // Every term must match first. When that finds nothing anywhere, a
+  // question such as "how do I reset my password" still deserves the
+  // documents that hold most of its words, ranked by bm25.
+  const results =
+    terms.positive.length > 1 && strict.every((rows) => rows.length === 0)
+      ? await search("OR")
+      : strict;
+
+  return results.map((rows, index) => ({
+    matches: rows
+      .slice(0, parsed.maxResults)
+      .flatMap((row) => scopeSearchMatch(targets[index]!, row)),
+    truncated: rows.length > parsed.maxResults,
+  }));
+}
+
+/**
+ * The index holds the full text of what it covers, so it sits where that text
+ * already is: the profile index in the profile knowledge base, and the index
+ * of organization documents in the organization directory. A profile owner
+ * can read every file of the workspace, so no organization or parent text may
+ * be written there.
+ */
+function searchIndexedTarget(
+  target: SearchTarget,
+  ftsQuery: string,
+  limit: number,
+  workspaceRoot: string
+): Promise<RipgrepMatch[]> {
+  if (target.kind === "missing") {
+    return Promise.resolve([]);
+  }
+
+  const targetRoot =
+    target.kind === "file" ? dirname(target.root) : target.root;
+
+  const patterns =
+    target.kind === "file" ? [basename(target.root)] : target.globs;
+
+  const indexPath =
+    target.scope === "profile"
+      ? join(targetRoot, PROFILE_SEARCH_INDEX_FILE)
+      : join(dirname(targetRoot), SHARED_SEARCH_INDEX_FILE);
+
+  // Filename filters change which files a target covers, so index and query share a lock.
+  return searchIndexLock.withLock(indexPath, async () => {
+    const root = await realpath(targetRoot);
+    const db = new Database(indexPath, { create: true });
 
     try {
+      // Channel workers are other processes that use the same index.
+      db.exec("PRAGMA busy_timeout = 5000");
       db.exec("PRAGMA synchronous = EXTRA");
       db.run(
         "CREATE TABLE IF NOT EXISTS docs (id INTEGER PRIMARY KEY, collection TEXT NOT NULL, path TEXT NOT NULL, mtime_ms REAL NOT NULL, size INTEGER NOT NULL, UNIQUE (collection, path))"
@@ -521,84 +592,27 @@ async function runLexicalSearchTargets(
         "CREATE VIRTUAL TABLE IF NOT EXISTS docs_fts USING fts5(body, tokenize='porter unicode61')"
       );
 
-      const terms = parseFtsTerms(parsed.query);
+      // A parent organization's published documents are the same files as its
+      // own, so both scopes share the rows of one collection.
+      const collection =
+        target.scope === "profile" ? "profile" : "organization";
 
-      const collections = await Promise.all(
-        targets.map(async (target) => {
-          if (target.kind === "missing") {
-            removeCollection(db, target.scope);
+      const paths = await syncCollection(db, collection, root, patterns);
 
-            return null;
-          }
-
-          const root =
-            target.kind === "file" ? dirname(target.root) : target.root;
-
-          if (target.scope === "parent") {
-            removeCollection(db, target.scope);
-          }
-
-          const patterns =
-            target.kind === "file" ? [basename(target.root)] : target.globs;
-
-          const paths = await syncCollection(db, target.scope, root, patterns);
-
-          return paths.length > 0 ? { paths, target } : null;
-        })
-      );
-
-      if (!terms) {
-        return targets.map(() => ({ matches: [], truncated: false }));
+      if (paths.length === 0) {
+        return [];
       }
 
-      const queryCollections = (operator: FtsOperator) =>
-        collections.map((collection) =>
-          collection
-            ? queryCollection(
-                db,
-                collection,
-                joinFtsTerms(terms, operator),
-                parsed.maxResults + 1
-              )
-            : []
-        );
-
-      const strict = queryCollections("AND");
-
-      // Every term must match first. When that finds nothing anywhere, a
-      // question such as "how do I reset my password" still deserves the
-      // documents that hold most of its words, ranked by bm25.
-      const results =
-        terms.positive.length > 1 && strict.every((rows) => rows.length === 0)
-          ? queryCollections("OR")
-          : strict;
-
-      return results.map((rows, index) => {
-        const collection = collections[index];
-
-        if (!collection) {
-          return { matches: [], truncated: false };
-        }
-
-        return {
-          matches: rows.slice(0, parsed.maxResults).flatMap((row) => {
-            const { snippet } = row;
-
-            return scopeSearchMatch(collection.target, {
-              file:
-                collection.target.scope === "profile"
-                  ? relative(
-                      workspaceRoot,
-                      join(canonicalProfileRoot, row.path)
-                    )
-                  : row.path,
-              line: snippet.line,
-              text: snippet.text,
-            });
-          }),
-          truncated: rows.length > parsed.maxResults,
-        };
-      });
+      return queryCollection(db, collection, paths, ftsQuery, limit).map(
+        (row) => ({
+          file:
+            target.scope === "profile"
+              ? relative(workspaceRoot, join(root, row.path))
+              : row.path,
+          line: row.snippet.line,
+          text: row.snippet.text,
+        })
+      );
     } finally {
       // Finalize prepared statements so Windows releases the index file.
       db.close(true);
@@ -606,12 +620,32 @@ async function runLexicalSearchTargets(
   });
 }
 
-function removeCollection(db: Database, collection: string): void {
-  db.run(
-    "DELETE FROM docs_fts WHERE rowid IN (SELECT id FROM docs WHERE collection = ?)",
-    [collection]
+/**
+ * Older versions kept one index in the profile knowledge base that also held
+ * organization and parent text. Deleted rows stay in the pages of a SQLite
+ * file, so the file is removed instead of cleaned.
+ */
+async function removeLegacySearchIndex(profileRoot: string): Promise<void> {
+  for (const suffix of ["", "-journal"]) {
+    await rm(join(profileRoot, `${LEGACY_SEARCH_INDEX_FILE}${suffix}`), {
+      force: true,
+    });
+  }
+}
+
+/** Startup sweep, for profiles that do not search again after the upgrade. */
+export async function removeLegacyKnowledgeSearchIndexes(): Promise<void> {
+  const profilesGlob = new Bun.Glob(
+    `orgs/*/profiles/*/${KNOWLEDGE_BASE_RELATIVE_DIR}`
   );
-  db.run("DELETE FROM docs WHERE collection = ?", [collection]);
+
+  for await (const profileRoot of profilesGlob.scan({
+    absolute: true,
+    cwd: getUserConfigDir(),
+    onlyFiles: false,
+  })) {
+    await removeLegacySearchIndex(profileRoot);
+  }
 }
 
 /**
@@ -689,11 +723,6 @@ async function syncCollection(
   return paths;
 }
 
-interface IndexedCollection {
-  paths: string[];
-  target: SearchTarget;
-}
-
 interface RankedRow {
   /** The document body with every matched token wrapped in highlight marks. */
   marked: string;
@@ -711,7 +740,8 @@ const HIGHLIGHT_CLOSE = "\u0003";
  */
 function queryCollection(
   db: Database,
-  collection: IndexedCollection,
+  collection: string,
+  paths: string[],
   ftsQuery: string,
   limit: number
 ): Array<{ path: string; snippet: SnippetResult }> {
@@ -730,8 +760,8 @@ function queryCollection(
       HIGHLIGHT_OPEN,
       HIGHLIGHT_CLOSE,
       ftsQuery,
-      collection.target.scope,
-      JSON.stringify(collection.paths),
+      collection,
+      JSON.stringify(paths),
       limit
     );
 

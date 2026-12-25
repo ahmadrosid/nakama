@@ -71,6 +71,33 @@ describe("createTelegramOutboundAdapter", () => {
     });
   });
 
+  test.each([undefined, "HTML"] as const)(
+    "sends complete emoji across outbound chunks with parse mode %s",
+    async (parseMode) => {
+      await useTempHome(async () => {
+        const sent: string[] = [];
+        const text = "a".repeat(4091) + "😀" + "b".repeat(10);
+
+        const adapter = createTelegramOutboundAdapter({
+          fetchImpl: asTestFetch(async (_input, init) => {
+            const body = parseJsonObject(String(init?.body));
+            sent.push(z.string().parse(body.text));
+
+            return new Response("ok", { status: 200 });
+          }),
+        });
+
+        await expect(
+          adapter.send({ ...owner, chatIds: [1001], parseMode, text })
+        ).resolves.toEqual({ ok: true });
+        expect(sent.length).toBeGreaterThan(1);
+        expect(sent.every((chunk) => chunk.length <= 4096)).toBe(true);
+        expect(sent.every((chunk) => chunk.isWellFormed())).toBe(true);
+        expect(sent.join("")).toBe(text);
+      });
+    }
+  );
+
   test("sends to a topic when topicId is provided", async () => {
     await useTempHome(async () => {
       const calls: JsonObject[] = [];
@@ -173,10 +200,40 @@ describe("createTelegramOutboundAdapter", () => {
           parseMode: "HTML",
           text: "*hello*",
         })
-      ).resolves.toEqual({
+      ).resolves.toMatchObject({
         error: "Telegram API error (400): Bad Request: chat not found",
         ok: false,
       });
+    });
+  });
+
+  test("keeps sending to the other chats after one chat fails", async () => {
+    await useTempHome(async () => {
+      const calls: JsonObject[] = [];
+
+      const adapter = createTelegramOutboundAdapter({
+        fetchImpl: asTestFetch(async (_input, init) => {
+          const body = parseJsonObject(String(init?.body));
+          calls.push(body);
+
+          return body.chat_id === 1001
+            ? new Response("Forbidden: bot was blocked by the user", {
+                status: 403,
+              })
+            : new Response("ok", { status: 200 });
+        }),
+      });
+
+      await expect(
+        adapter.send({ ...owner, chatIds: [1001, 1002, 1003], text: "report" })
+      ).resolves.toMatchObject({
+        error:
+          "Telegram API error (403): Forbidden: bot was blocked by the user",
+        ok: false,
+      });
+
+      expect(calls).toContainEqual({ chat_id: 1002, text: "report" });
+      expect(calls).toContainEqual({ chat_id: 1003, text: "report" });
     });
   });
 });

@@ -19,7 +19,25 @@ export function truncateForChannel(
 
   const suffix = "\n\n… (truncated)";
 
-  return `${text.slice(0, max - suffix.length)}${suffix}`;
+  return `${text.slice(0, cutIndex(text, max - suffix.length))}${suffix}`;
+}
+
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+/** `index`, moved so the cut keeps an emoji or an accented letter whole. */
+export function cutIndex(text: string, index: number): number {
+  const start = graphemes.segment(text).containing(index)?.index ?? index;
+
+  if (start > 0) {
+    return start;
+  }
+
+  // One character fills the limit: keep at least a surrogate pair whole.
+  if ((text.codePointAt(index - 1) ?? 0) > 0xff_ff) {
+    return index > 1 ? index - 1 : index + 1;
+  }
+
+  return index;
 }
 
 export function formatAutomationDeliveryMessage(options: {
@@ -46,7 +64,7 @@ interface AutomationDeliveryMessage {
   text: string;
 }
 
-export function splitTelegramChunks(
+export function splitMessageChunks(
   text: string,
   maxLength = TELEGRAM_MAX_LENGTH
 ): string[] {
@@ -73,13 +91,34 @@ export function splitTelegramChunks(
       break;
     }
 
-    const budget = Math.max(1, maxLength - prefix.length - FENCE_CLOSE.length);
-    const splitAt = findSplitIndex(remaining, budget);
+    const fenceClose =
+      openFence === null ? FENCE_CLOSE : `\n${fenceRun(openFence)}`;
+
+    const budget = Math.max(
+      1,
+      maxLength -
+        prefix.length -
+        Math.max(fenceClose.length, FENCE_CLOSE.length)
+    );
+
+    let splitAt = findSplitIndex(remaining, budget);
+
+    // A one-unit budget must consume the pair to keep splitting moving.
+    if ((remaining.codePointAt(splitAt - 1) ?? 0) > 0xff_ff) {
+      splitAt += splitAt === 1 ? 1 : -1;
+    }
+
     const body = remaining.slice(0, splitAt).trimEnd();
     const fenceAfter = fenceStateAfter(body, openFence);
 
-    chunks.push(`${prefix}${body}${fenceAfter === null ? "" : FENCE_CLOSE}`);
-    openFence = fenceAfter;
+    chunks.push(
+      `${prefix}${body}${fenceAfter === null ? "" : `\n${fenceRun(fenceAfter)}`}`
+    );
+    // A fence line too long to repeat reopens as a bare fence.
+    openFence =
+      fenceAfter !== null && fenceAfter.length > maxLength / 2
+        ? fenceRun(fenceAfter)
+        : fenceAfter;
 
     let rest = remaining.slice(splitAt);
 
@@ -106,7 +145,11 @@ function findSplitIndex(text: string, budget: number): number {
 
   const splitAt = Math.max(newline, text.lastIndexOf(" ", budget));
 
-  return splitAt > 0 ? splitAt : budget;
+  if (splitAt > 0) {
+    return splitAt;
+  }
+
+  return cutIndex(text, budget);
 }
 
 /** Fence opening line still open after `body`, or null when closed. */
@@ -118,11 +161,26 @@ function fenceStateAfter(
 
   for (const line of body.split("\n")) {
     const trimmedLine = line.trim();
+    const run = fenceRun(trimmedLine);
 
-    if (trimmedLine.startsWith("```")) {
-      state = state === null ? trimmedLine : null;
+    if (run.length < 3) {
+      continue;
+    }
+
+    if (state === null) {
+      // "```npm i```" opens and closes on one line: not a block.
+      if (!trimmedLine.slice(run.length).includes("```")) {
+        state = trimmedLine;
+      }
+    } else if (trimmedLine === run && run.length >= fenceRun(state).length) {
+      state = null;
     }
   }
 
   return state;
+}
+
+/** Leading backtick run of a fence line. */
+function fenceRun(line: string): string {
+  return /^`*/.exec(line)?.[0] ?? "";
 }

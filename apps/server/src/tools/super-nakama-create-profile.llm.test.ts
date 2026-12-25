@@ -16,30 +16,19 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  type ChatMessage,
-  DEFAULT_BUNDLED_SKILL_NAMES,
-  loadUserConfig,
-  type ProviderInstance,
-  readBundledSkillBody,
-  type ToolCall,
-  toLlmToolDefinition,
-} from "@nakama/core";
+import { DEFAULT_BUNDLED_SKILL_NAMES } from "@nakama/core";
 import {
   createInMemoryDatabaseAdapter,
   ensureBuiltinToolDefinitions,
-  SUPER_NAKAMA_SYSTEM_PROMPT,
-  SUPER_NAKAMA_TOOL_AUTHORING_RULES,
 } from "@nakama/db";
 import { z } from "zod";
-import { createProviderForInstance } from "../providers/create";
 import { ProfileService } from "../services/profile-service";
 import { SuperNakamaSessionState } from "../services/super-nakama-session-state";
+import { withMswCassette } from "../testing/llm-msw-cassette";
 import {
-  cassetteFilePath,
-  loadCassette,
-  withMswCassette,
-} from "../testing/llm-msw-cassette";
+  chatUntilToolCall,
+  resolveDeepseekRecording,
+} from "./super-nakama-llm-test-helpers";
 import { createSuperNakamaTools } from "./super-nakama-tools";
 
 const cassetteName = "super-nakama-create-profile";
@@ -101,33 +90,6 @@ afterEach(async () => {
   }
 });
 
-async function resolveDeepseekInstance(): Promise<ProviderInstance | null> {
-  const config = await loadUserConfig();
-
-  const configured =
-    config?.providers.find(
-      (provider) => provider.type === "deepseek" && provider.apiKey.trim()
-    ) ?? null;
-
-  if (configured) {
-    return configured;
-  }
-
-  const apiKey = process.env.DEEPSEEK_API_KEY?.trim();
-
-  if (!apiKey) {
-    return null;
-  }
-
-  return {
-    apiKey,
-    createdAt: new Date().toISOString(),
-    id: "env-deepseek",
-    label: "DeepSeek",
-    type: "deepseek",
-  };
-}
-
 async function seedDefaultBundledSkills(
   db: ReturnType<typeof createInMemoryDatabaseAdapter>,
   root: string
@@ -150,32 +112,10 @@ async function seedDefaultBundledSkills(
   }
 }
 
-async function buildSuperNakamaSystemPrompt(): Promise<string> {
-  const skillBody = await readBundledSkillBody("create-profile");
-
-  return [
-    SUPER_NAKAMA_SYSTEM_PROMPT.trim(),
-    "",
-    SUPER_NAKAMA_TOOL_AUTHORING_RULES.trim(),
-    "",
-    "# Active Skill: create-profile",
-    skillBody.trim(),
-  ].join("\n");
-}
-
 test(
   "Super Nakama prompt + create-profile skill creates a profile with defaults",
   async () => {
-    const cassettePath = cassetteFilePath(cassetteName);
-    const existing = await loadCassette(cassettePath);
-    const mode = process.env.LLM_VCR_MODE?.trim().toLowerCase();
-    const instance = await resolveDeepseekInstance();
-
-    if (!existing && mode !== "record" && !instance) {
-      throw new Error(
-        "Missing DeepSeek credentials to record super-nakama-create-profile cassette. Set DEEPSEEK_API_KEY or configure a DeepSeek provider, then run with LLM_VCR_MODE=record."
-      );
-    }
+    const instance = await resolveDeepseekRecording(cassetteName);
 
     previousConfigDir = process.env.NAKAMA_CONFIG_DIR;
     tempConfigDir = await mkdtemp(
@@ -192,7 +132,6 @@ test(
     sessionState.beginTurn(SESSION_ID);
     sessionState.beginTurn(SESSION_ID);
     const tools = createSuperNakamaTools(profileService, sessionState);
-    const toolDefs = tools.map(toLlmToolDefinition);
     const toolContext = { orgId: ORG_ID, sessionId: SESSION_ID };
 
     const createProfileTool = tools.find(
@@ -206,72 +145,16 @@ test(
     await withMswCassette(
       cassetteName,
       async () => {
-        const liveProvider = createProviderForInstance(
-          instance ?? {
-            apiKey: "sk-replay-placeholder",
-            createdAt: new Date().toISOString(),
-            id: "replay-deepseek",
-            label: "DeepSeek",
-            type: "deepseek",
-          },
-          modelId
-        );
-
-        if (!liveProvider) {
-          throw new Error("Failed to construct DeepSeek provider.");
-        }
-
-        const system = await buildSuperNakamaSystemPrompt();
-        const messages: ChatMessage[] = [{ content: USER_ASK, role: "user" }];
-        let createCall: ToolCall | null = null;
-        let confirmed = false;
-
-        for (let turn = 0; turn < MAX_TURNS; turn += 1) {
-          const result = await liveProvider.generateChat({
-            messages,
-            system,
-            tools: toolDefs,
-          });
-
-          messages.push(result.assistantMessage);
-
-          const found = result.toolCalls?.find(
-            (call) => call.name === "create_profile"
-          );
-
-          if (found) {
-            createCall = found;
-            break;
-          }
-
-          if (result.toolCalls?.length) {
-            for (const call of result.toolCalls) {
-              const tool = tools.find((entry) => entry.name === call.name);
-
-              const output = tool
-                ? await tool.run(call.arguments, toolContext)
-                : { error: `Unknown tool: ${call.name}` };
-
-              messages.push({
-                content: JSON.stringify(output),
-                name: call.name,
-                role: "tool",
-                toolCallId: call.id,
-              });
-            }
-
-            continue;
-          }
-
-          // Confirm-first skill drafts in chat before create_profile.
-          if (!confirmed) {
-            confirmed = true;
-            messages.push({ content: "yes", role: "user" });
-            continue;
-          }
-
-          break;
-        }
+        const createCall = await chatUntilToolCall({
+          instance,
+          maxTurns: MAX_TURNS,
+          modelId,
+          skillName: "create-profile",
+          toolContext,
+          toolName: "create_profile",
+          tools,
+          userAsk: USER_ASK,
+        });
 
         expect(createCall?.name).toBe("create_profile");
 

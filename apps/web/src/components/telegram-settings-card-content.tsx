@@ -8,14 +8,10 @@ import {
 } from "@nakama/ui/input-group";
 import { Spinner } from "@nakama/ui/spinner";
 import { cn } from "@nakama/ui/utils";
-import {
-  Copy01Icon,
-  RefreshIcon,
-  ViewIcon,
-  ViewOffIcon,
-} from "hugeicons-react";
+import { Copy01Icon, RefreshIcon } from "hugeicons-react";
 import { type ReactNode, useState } from "react";
 import {
+  ChannelBotTokenInput,
   ChannelConnectionStep,
   ChannelSettings,
   ChannelSetupChecklist,
@@ -208,7 +204,7 @@ function TelegramAccessRequests() {
   }
 
   return (
-    <div className="divide-y divide-border">
+    <div className="divide-y divide-border dark:divide-border/40">
       <h3 className="px-4 py-3 font-medium text-sm">Asking for access</h3>
       {requests.map((request) => (
         <div
@@ -309,48 +305,19 @@ function TelegramBotTokenRow({
           <li>Copy the token BotFather sends you, then paste it below.</li>
         </ol>
       </details>
-      <InputGroup className="w-full">
-        <InputGroupInput
-          aria-label="Bot key"
-          autoComplete="off"
-          disabled={savePending}
-          id="telegram-bot-token"
-          onChange={(event) => onBotTokenChange(event.target.value)}
-          onPaste={(event) => {
-            if (configured) {
-              return;
-            }
-
-            const token = event.clipboardData.getData("text").trim();
-
-            if (token) {
-              event.preventDefault();
-              onBotTokenPaste(token);
-            }
-          }}
-          placeholder={
-            configured && settings?.botTokenMasked
-              ? `Saved (${settings.botTokenMasked})`
-              : "Paste token from @BotFather"
-          }
-          type={showBotToken ? "text" : "password"}
-          value={botToken}
-        />
-        <InputGroupAddon align="inline-end">
-          <InputGroupButton
-            aria-label={showBotToken ? "Hide token" : "Show token"}
-            onClick={onToggleShowBotToken}
-            size="icon-xs"
-            type="button"
-          >
-            {showBotToken ? (
-              <ViewOffIcon className="size-4" />
-            ) : (
-              <ViewIcon className="size-4" />
-            )}
-          </InputGroupButton>
-        </InputGroupAddon>
-      </InputGroup>
+      <ChannelBotTokenInput
+        ariaLabel="Bot key"
+        botToken={botToken}
+        configured={configured}
+        emptyPlaceholder="Paste token from @BotFather"
+        id="telegram-bot-token"
+        onBotTokenChange={onBotTokenChange}
+        onBotTokenPaste={onBotTokenPaste}
+        onToggleShowBotToken={onToggleShowBotToken}
+        savePending={savePending}
+        settings={settings}
+        showBotToken={showBotToken}
+      />
     </SettingsRow>
   );
 }
@@ -465,7 +432,9 @@ function TelegramConnectionStatus({
     <div
       className={cn(
         "flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-5 py-4",
-        running ? "border-border bg-card" : "border-amber-500/30 bg-amber-500/5"
+        running
+          ? "border-border dark:border-border/40 bg-sidebar"
+          : "border-amber-500/30 bg-amber-500/5"
       )}
     >
       <div className="flex items-center gap-3">
@@ -729,8 +698,8 @@ export function TelegramSettingsCardContent({
       >
         {workerActions}
       </TelegramConnectionStatus>
-      <Card className="w-full overflow-hidden shadow-none">
-        <CardContent className="divide-y divide-border p-0">
+      <Card className="w-full overflow-hidden border-border dark:border-border/40 bg-sidebar shadow-none">
+        <CardContent className="divide-y divide-border dark:divide-border/40 p-0">
           <TelegramInviteLink />
           <TelegramAccessRequests />
           {allowedUsersPanel}

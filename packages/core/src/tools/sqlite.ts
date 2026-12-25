@@ -168,13 +168,21 @@ export async function runSqliteTool(
 }
 
 function assertSafeSql(sql: string): string {
-  const body = sql.trim().replace(/;$/, "").trimEnd();
+  const body = sql.trim();
 
-  if (/\bATTACH\b/i.test(body)) {
+  const commands = body
+    .replace(
+      /'(?:''|[^'])*(?:'|$)|"(?:""|[^"])*(?:"|$)|`(?:``|[^`])*(?:`|$)|\[[^\]]*(?:\]|$)|--[^\r\n]*|\/\*[\s\S]*?(?:\*\/|$)/g,
+      " "
+    )
+    .trim()
+    .replace(/;$/, "");
+
+  if (/\bATTACH\b/i.test(commands)) {
     throw new Error("ATTACH is not allowed.");
   }
 
-  if (body.includes(";")) {
+  if (commands.includes(";")) {
     throw new Error("Only one SQL statement is allowed.");
   }
 

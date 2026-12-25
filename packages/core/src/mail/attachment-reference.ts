@@ -1,4 +1,4 @@
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, hkdfSync, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import type { ToolContext } from "../contract";
 import type { MailboxConfig } from "./types";
@@ -45,16 +45,42 @@ function contextScope(
   };
 }
 
-function sign(payload: string): string {
+let warnedShortSecret = false;
+
+// An explicit secret of 32+ characters wins. Else derive one from
+// NAKAMA_SECRETS_KEY, which every documented install sets; the label keeps
+// the two keys apart. A short secret is skipped, so email read still works.
+function signingKey(): Buffer | null {
   const secret = process.env.NAKAMA_EMAIL_ATTACHMENT_SECRET?.trim();
 
-  if (!secret || secret.length < 32) {
-    throw new Error(
-      "NAKAMA_EMAIL_ATTACHMENT_SECRET must be configured with at least 32 characters."
+  if (secret && secret.length >= 32) {
+    return Buffer.from(secret, "utf8");
+  }
+
+  if (secret && !warnedShortSecret) {
+    warnedShortSecret = true;
+    console.warn(
+      "NAKAMA_EMAIL_ATTACHMENT_SECRET is shorter than 32 characters and is not used."
     );
   }
 
-  return createHmac("sha256", secret).update(payload).digest("base64url");
+  const secretsKey = process.env.NAKAMA_SECRETS_KEY?.trim();
+
+  return secretsKey
+    ? Buffer.from(
+        hkdfSync(
+          "sha256",
+          secretsKey,
+          "",
+          "nakama-email-attachment-reference",
+          32
+        )
+      )
+    : null;
+}
+
+function sign(payload: string, key: Buffer): string {
+  return createHmac("sha256", key).update(payload).digest("base64url");
 }
 
 export function getMailboxIdentity(config: MailboxConfig): string {
@@ -77,7 +103,14 @@ export function createAttachmentReference(
     attachmentId: string;
     mailboxId: string;
   }
-): string {
+): string | undefined {
+  const key = signingKey();
+
+  // Without a key, the caller lists the attachment with no reference.
+  if (!key) {
+    return undefined;
+  }
+
   const claims: AttachmentReferenceClaims = {
     ...contextScope(context),
     ...input,
@@ -88,7 +121,7 @@ export function createAttachmentReference(
     "base64url"
   );
 
-  return `${payload}.${sign(payload)}`;
+  return `${payload}.${sign(payload, key)}`;
 }
 
 export function verifyAttachmentReference(
@@ -103,8 +136,13 @@ export function verifyAttachmentReference(
   }
 
   const [payload, signature] = parts;
+  const key = signingKey();
 
-  const expected = sign(payload);
+  if (!key) {
+    throw new Error("Invalid email attachment reference.");
+  }
+
+  const expected = sign(payload, key);
   const actualBuffer = Buffer.from(signature);
   const expectedBuffer = Buffer.from(expected);
 

@@ -1,3 +1,4 @@
+import { CHATGPT_SIGN_IN_EXPIRED_CODE } from "@nakama/core/api-error";
 import { Button } from "@nakama/ui/button";
 import {
   Dialog,
@@ -13,6 +14,7 @@ import {
   AlertCircleIcon,
   ArrowDown01Icon,
   ArrowRight01Icon,
+  ArrowRight02Icon,
   Audit02Icon,
   BookOpen01Icon,
   Brain02Icon,
@@ -36,25 +38,30 @@ import {
   Search01Icon,
   SearchList01Icon,
   TaskEdit01Icon,
-  Tick02Icon,
   VideoAiIcon,
 } from "hugeicons-react";
 import type { MouseEvent, ReactNode } from "react";
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   Message,
   MessageContent,
   MessageResponse,
 } from "@/components/ai-elements/message";
+import { CodeRunMessage } from "@/components/CodeModeRunBlock";
 import {
   type AssistantTurnSegment,
   formatLocalCitations,
   groupFileSteps,
   type LocalFileCitation,
   toolGroupElapsedSeconds,
+  toolGroupKey,
 } from "@/components/chat/assistant-tool-group.shared";
-import { ThinkingReasoning } from "@/components/chat/ThinkingReasoning";
+import { SubAgentQuietLine } from "@/components/chat/sub-agent-panel";
+import {
+  ThinkingReasoning,
+  WorkChevron,
+} from "@/components/chat/ThinkingReasoning";
 import thinkingStyles from "@/components/chat/ThinkingReasoning.module.css";
 import { WebFetchToolRow } from "@/components/chat/WebFetchToolRow";
 import { WebSearchToolRow } from "@/components/chat/WebSearchToolRow";
@@ -63,26 +70,24 @@ import { WorkspaceFilePreview } from "@/components/chat/workspace-file-preview";
 import { CodingAgentCommandLogo } from "@/components/coding-agent-logos";
 import { PluginSurface } from "@/components/PluginSurface";
 import { ProfileAvatar } from "@/components/ProfileAvatar";
+import { ProviderReconnectDialog } from "@/components/settings/provider-instance-dialogs";
+import { CHATGPT_SIGN_IN } from "@/components/subscription-sign-in.shared";
 import { useAuth } from "@/context/use-auth";
 import { useTheme } from "@/context/use-theme";
+import {
+  useProvidersQuery,
+  useUpdateProviderMutation,
+} from "@/hooks/use-app-queries";
 import { useOrgPlugins } from "@/hooks/use-plugins";
 import { useRafCoalescedValue } from "@/hooks/use-raf-coalesced-value";
 import { isArtifactMetaSidecarTool } from "@/lib/chat-artifacts";
+import { buildNewChatPath, type ChatListItem } from "@/lib/chat-history";
 import {
-  buildChatPath,
-  buildNewChatPath,
-  type ChatListItem,
-} from "@/lib/chat-history";
-import {
-  formatSubAgentSubtitle,
-  formatSubAgentTitle,
-  formatSubAgentToolResult,
   formatToolActionLabel,
   formatToolCommand,
   formatToolResult,
   isSubAgentTool,
   isToolResultError,
-  parseSubAgentResult,
   splitToolResultImages,
 } from "@/lib/chat-stream";
 import {
@@ -99,9 +104,13 @@ import {
 } from "@/lib/chat-stream-web-search";
 import { isRunWorkflowTool } from "@/lib/chat-stream-workflow";
 import { client, formatError } from "@/lib/client";
-import { formatElapsedSeconds, useElapsedSeconds } from "@/lib/elapsed-time";
+import { formatElapsedSeconds, workedLabel } from "@/lib/elapsed-time";
 import { readString } from "@/lib/json-readers";
-import { groupPath } from "@/lib/navigation";
+import {
+  MCP_SERVER_PROPOSAL_EVENT,
+  type McpServerProposal,
+} from "@/lib/mcp-config-import";
+import { groupPath, PAGE_PATHS } from "@/lib/navigation";
 import { findPluginTool } from "@/lib/plugin-runtime";
 import { splitStreamingMarkdown } from "@/lib/streaming-markdown-seal";
 
@@ -145,31 +154,122 @@ export function AssistantTurnSegmentView({
         {showThinking && segment.thinking ? (
           <ThinkingBlock message={segment.thinking} />
         ) : null}
-        <AssistantTextContent
-          message={segment.message}
-          modelLabel={modelLabel}
-          onOpenFileCitation={onOpenFileCitation}
-          onRetry={
-            segment.message.failed && onRetryMessage
-              ? () => onRetryMessage(segment.message)
-              : undefined
-          }
-          onSwitchModel={onSwitchModel}
-          profileId={profileId}
-          retryDisabled={retryDisabled}
-        />
+        <CodeRunMessage id={segment.message.id}>
+          <AssistantTextContent
+            message={segment.message}
+            modelLabel={modelLabel}
+            onOpenFileCitation={onOpenFileCitation}
+            onRetry={
+              segment.message.failed && onRetryMessage
+                ? () => onRetryMessage(segment.message)
+                : undefined
+            }
+            onSwitchModel={onSwitchModel}
+            profileId={profileId}
+            retryDisabled={retryDisabled}
+          />
+        </CodeRunMessage>
       </MessageContent>
     </Message>
   );
 }
 
+const PRIMARY_ACTION_CLASS =
+  "h-9 rounded-[10px] bg-foreground px-3.5 text-background hover:bg-foreground/85";
+
+function failedTurnSummary(signInExpired: boolean, canReconnect: boolean) {
+  if (canReconnect) {
+    return "The ChatGPT sign-in expired. Reconnect, or switch to another model.";
+  }
+
+  return signInExpired
+    ? "The ChatGPT sign-in expired. Ask an admin to reconnect it, or switch to another model."
+    : "Something went wrong while writing the reply. Retry, or switch to another model.";
+}
+
+/**
+ * Lets a platform admin sign in to ChatGPT again from the failed turn. The
+ * server allows this for platform admins only, so no one else gets the button.
+ */
+function ReconnectChatgptButton({
+  onReconnected,
+}: {
+  /** Not set when a retry is not allowed now. */
+  onReconnected?: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [dialogError, setDialogError] = useState<string | null>(null);
+  const { data, isPending } = useProvidersQuery();
+  const updateProvider = useUpdateProviderMutation();
+
+  const chatgptProviders =
+    data?.providers.filter((provider) => provider.type === "chatgpt") ?? [];
+
+  const instance =
+    chatgptProviders.length === 1 ? chatgptProviders[0] : undefined;
+
+  // The error does not name its provider. With no single ChatGPT provider (or
+  // a list that did not load), the admin reconnects the correct one in Settings.
+  if (!(isPending || instance)) {
+    return (
+      <Button
+        className={PRIMARY_ACTION_CLASS}
+        nativeButton={false}
+        render={<Link to={PAGE_PATHS.providers} />}
+      >
+        Reconnect ChatGPT
+      </Button>
+    );
+  }
+
+  return (
+    <>
+      <Button
+        className={PRIMARY_ACTION_CLASS}
+        disabled={isPending}
+        onClick={() => {
+          setDialogError(null);
+          setOpen(true);
+        }}
+        type="button"
+      >
+        Reconnect ChatGPT
+      </Button>
+      {instance ? (
+        <ProviderReconnectDialog
+          busy={updateProvider.isPending}
+          dialogError={dialogError}
+          instance={instance}
+          onConnected={(chatgptOAuth) => {
+            updateProvider.mutate(
+              { providerId: instance.id, request: { chatgptOAuth } },
+              {
+                onError: (error) => setDialogError(formatError(error)),
+                onSuccess: () => {
+                  setOpen(false);
+                  onReconnected?.();
+                },
+              }
+            );
+          }}
+          onOpenChange={setOpen}
+          open={open}
+          signIn={CHATGPT_SIGN_IN}
+        />
+      ) : null}
+    </>
+  );
+}
+
 function FailedTurnNotice({
+  code,
   error,
   modelLabel,
   onRetry,
   onSwitchModel,
   retryDisabled,
 }: {
+  code?: string;
   error: string;
   modelLabel?: string | null;
   onRetry?: () => void;
@@ -177,6 +277,9 @@ function FailedTurnNotice({
   retryDisabled: boolean;
 }) {
   const [detailsOpen, setDetailsOpen] = useState(true);
+  const { user } = useAuth();
+  const signInExpired = code === CHATGPT_SIGN_IN_EXPIRED_CODE;
+  const canReconnect = signInExpired && user?.isPlatformAdmin === true;
 
   return (
     <div className="flex w-full min-w-0 items-start gap-3" role="alert">
@@ -189,17 +292,26 @@ function FailedTurnNotice({
             The reply stopped before it finished
           </p>
           <p className="text-muted-foreground text-sm leading-relaxed">
-            Something went wrong while writing the reply. Retry, or switch to
-            another model.
+            {failedTurnSummary(signInExpired, canReconnect)}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {canReconnect ? (
+            <ReconnectChatgptButton
+              onReconnected={retryDisabled ? undefined : onRetry}
+            />
+          ) : null}
           {onRetry ? (
             <Button
-              className="h-9 rounded-[10px] bg-foreground px-3.5 text-background hover:bg-foreground/85"
+              className={
+                canReconnect
+                  ? "h-9 rounded-[10px] px-3.5"
+                  : PRIMARY_ACTION_CLASS
+              }
               disabled={retryDisabled}
               onClick={onRetry}
               type="button"
+              variant={canReconnect ? "outline" : "default"}
             >
               <Rotate02Icon aria-hidden className="size-3.5" />
               Retry
@@ -314,6 +426,7 @@ function AssistantTextContent({
   if (message.failed) {
     return (
       <FailedTurnNotice
+        code={message.failedCode}
         error={content || "The model did not respond."}
         modelLabel={modelLabel}
         onRetry={onRetry}
@@ -517,7 +630,8 @@ function AssistantWorkGroup({
     (tool) =>
       !isArtifactMetaSidecarTool(tool) &&
       tool.tool !== "create_profile" &&
-      tool.tool !== "create_group"
+      tool.tool !== "create_group" &&
+      tool.tool !== "propose_mcp_server"
   );
 
   if (visibleTools.length === 0 && !thinking && !active) {
@@ -569,7 +683,6 @@ function OtherWorkGroup({
   profileId?: string | null;
 }) {
   const isThinkingStreaming = active && Boolean(thinking?.thinkingStreaming);
-  const runningTool = tools.findLast((tool) => tool.toolStatus === "running");
 
   if (!thinking) {
     return (
@@ -584,9 +697,7 @@ function OtherWorkGroup({
 
   return (
     <ThinkingReasoning
-      activityLabel={
-        runningTool ? toolActivityLabel(runningTool.tool) : undefined
-      }
+      activityLabel={currentStepLabel(tools, isThinkingStreaming)}
       className="w-full max-w-full"
       isThinkingStreaming={isThinkingStreaming}
       isWorkActive={active}
@@ -626,15 +737,14 @@ function SingleToolLabel({ message }: { message: ChatListItem }) {
 
   const split = label.indexOf(" ");
   const failed = toolItemFailed(message);
+  const ToolIcon = toolIcon(message.tool);
 
   return (
     <>
-      {failed ? null : (
-        <Tick02Icon
-          aria-hidden
-          className="mr-1.5 inline size-3.5 align-[-2px] text-emerald-600 dark:text-emerald-400"
-        />
-      )}
+      <ToolIcon
+        aria-hidden
+        className="mr-1.5 inline size-3.5 align-[-2px] text-muted-foreground"
+      />
       <span
         className={
           failed ? "text-red-600 dark:text-red-400" : thinkingStyles.verb
@@ -679,7 +789,47 @@ function QuietToolOutput({ message }: { message: ChatListItem }) {
   );
 }
 
-function toolActivityLabel(tool: string | undefined): string {
+const PRESENT_VERBS = new Map([
+  ["Deleted", "Deleting"],
+  ["Edited", "Editing"],
+  ["Ran", "Running"],
+  ["Read", "Reading"],
+  ["Searched", "Searching"],
+  ["Wrote", "Writing"],
+]);
+
+/**
+ * The one line a working group shows. Between two steps it keeps the last one,
+ * so the line does not flicker.
+ */
+function currentStepLabel(
+  tools: ChatListItem[],
+  isThinking = false
+): string | undefined {
+  const step =
+    tools.findLast((tool) => tool.toolStatus === "running") ??
+    (isThinking ? undefined : tools.at(-1));
+
+  return step && runningToolLabel(step);
+}
+
+/** The running step as its action, e.g. "Writing App.swift". */
+function runningToolLabel(message: ChatListItem): string {
+  const label = formatToolActionLabel(
+    message.tool,
+    message.toolInput,
+    message.toolResult
+  );
+
+  const split = label.indexOf(" ");
+  const present = PRESENT_VERBS.get(split > 0 ? label.slice(0, split) : "");
+
+  return present
+    ? `${present}${label.slice(split)}`
+    : (toolActivityLabel(toolGroupKey(message.tool) ?? message.tool) ?? label);
+}
+
+function toolActivityLabel(tool: string | undefined): string | undefined {
   switch (tool) {
     case "web_search":
       return "Searching the web…";
@@ -694,7 +844,6 @@ function toolActivityLabel(tool: string | undefined): string {
     case "bash":
       return "Running command…";
     default:
-      return "Using tool…";
   }
 }
 
@@ -709,21 +858,13 @@ function ToolOnlyWorkGroup({
   modelLabel?: string | null;
   profileId?: string | null;
 }) {
-  const [open, setOpen] = useState(isWorkActive);
-  const [wasWorkActive, setWasWorkActive] = useState(isWorkActive);
+  const [expanded, setExpanded] = useState(false);
   const elapsedSeconds = useWorkDuration(isWorkActive, tools);
-
-  if (wasWorkActive !== isWorkActive) {
-    setWasWorkActive(isWorkActive);
-    setOpen(isWorkActive);
-  }
-
   const done = !isWorkActive;
-  const expanded = open;
   const toolLabel = `${tools.length} ${tools.length === 1 ? "step" : "steps"}`;
   const [only] = tools;
   const quietOnly = done && tools.length === 1 && only && isQuietTool(only);
-  const runningTool = tools.findLast((tool) => tool.toolStatus === "running");
+  const single = singleToolLabel(tools);
 
   return (
     <div className={cn(thinkingStyles.root, "w-full max-w-full")}>
@@ -735,45 +876,38 @@ function ToolOnlyWorkGroup({
           thinkingStyles.headerClickable,
           expanded && thinkingStyles.headerExpanded
         )}
-        onClick={() => setOpen((current) => !current)}
+        onClick={() => setExpanded((current) => !current)}
         type="button"
       >
         {done ? (
-          <span className={thinkingStyles.label}>
-            {singleToolLabel(tools) ?? (
-              <span className={thinkingStyles.verb}>{toolLabel}</span>
-            )}
-            {elapsedSeconds === null ? null : (
-              <span className={cn(tools.length === 1 && thinkingStyles.verb)}>
-                {` · ${formatElapsedSeconds(elapsedSeconds)}`}
+          <>
+            <span className={thinkingStyles.label}>
+              {single ?? (
+                <span className={thinkingStyles.verb}>
+                  {workedLabel(elapsedSeconds, toolLabel)}
+                </span>
+              )}
+            </span>
+            {single && elapsedSeconds !== null ? (
+              <span className={thinkingStyles.duration}>
+                {`· ${formatElapsedSeconds(elapsedSeconds)}`}
               </span>
-            )}
-          </span>
+            ) : null}
+          </>
         ) : (
-          <span className={cn(thinkingStyles.label, thinkingStyles.shimmer)}>
-            {runningTool ? toolActivityLabel(runningTool.tool) : "Working…"}
-            {` · ${toolLabel}`}
-            {elapsedSeconds === null
-              ? null
-              : ` · ${formatElapsedSeconds(elapsedSeconds)}`}
-          </span>
+          <>
+            <span className={cn(thinkingStyles.label, thinkingStyles.shimmer)}>
+              {currentStepLabel(tools) ?? "Working…"}
+            </span>
+            <span className={thinkingStyles.duration}>
+              {`· ${toolLabel}`}
+              {elapsedSeconds === null
+                ? null
+                : ` · ${formatElapsedSeconds(elapsedSeconds)}`}
+            </span>
+          </>
         )}
-        <svg
-          aria-hidden="true"
-          className={thinkingStyles.chevron}
-          height="12"
-          viewBox="0 0 24 24"
-          width="12"
-        >
-          <path
-            d="m4.5 15.75 7.5-7.5 7.5 7.5"
-            fill="none"
-            stroke="currentColor"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth="1.8"
-          />
-        </svg>
+        <WorkChevron />
       </button>
 
       <div
@@ -828,6 +962,18 @@ function ToolStepList({
   return steps.map((step, index) => {
     const isLast = index === steps.length - 1;
 
+    if (step.kind === "agents") {
+      return (
+        <TimelineStep isLast={isLast} key={step.tools[0]?.id}>
+          <SubAgentQuietLine
+            modelLabel={modelLabel}
+            profileId={profileId}
+            tools={step.tools}
+          />
+        </TimelineStep>
+      );
+    }
+
     if (step.kind === "files") {
       return (
         <TimelineStep isLast={isLast} key={step.tools[0]?.id}>
@@ -848,24 +994,37 @@ function ToolStepList({
   });
 }
 
-function fileGroupVerb(tool: string | undefined, isRunning: boolean) {
-  if (tool === "write_file") {
-    return isRunning ? "Writing" : "Wrote";
+function fileGroupLabel(
+  tool: string | undefined,
+  count: number,
+  isRunning: boolean
+) {
+  switch (tool) {
+    case "write_file":
+      return `${isRunning ? "Writing" : "Wrote"} ${count} files`;
+    case "edit_file":
+      return `${isRunning ? "Editing" : "Edited"} ${count} files`;
+    case "web_fetch":
+      return `${isRunning ? "Fetching" : "Fetched"} ${count} pages`;
+    case "web_search":
+      return `${isRunning ? "Searching" : "Searched"} the web ${count} times`;
+    case "search_files":
+    case "ripgrep":
+      return `${isRunning ? "Searching" : "Searched"} files ${count} times`;
+    case "knowledge_base_search":
+      return `${isRunning ? "Searching" : "Searched"} knowledge base ${count} times`;
+    default:
+      return `${isRunning ? "Reading" : "Read"} ${count} files`;
   }
-
-  if (tool === "edit_file") {
-    return isRunning ? "Editing" : "Edited";
-  }
-
-  return isRunning ? "Reading" : "Read";
 }
 
 function FileGroupRow({ tools }: { tools: ChatListItem[] }) {
   const [open, setOpen] = useState(false);
   const tool = tools[0]?.tool;
 
-  const verb = fileGroupVerb(
-    tool,
+  const label = fileGroupLabel(
+    toolGroupKey(tool) ?? tool,
+    tools.length,
     tools.some((item) => item.toolStatus === "running")
   );
 
@@ -876,17 +1035,25 @@ function FileGroupRow({ tools }: { tools: ChatListItem[] }) {
     <div>
       <CollapsibleTrigger
         className="pl-0"
-        label={`${verb} ${tools.length} files${failed ? `, ${failed} failed` : ""}`}
+        label={`${label}${failed ? `, ${failed} failed` : ""}`}
         labelClassName={failed ? "text-red-600 dark:text-red-400" : undefined}
         onToggle={() => setOpen((current) => !current)}
         open={open}
         tool={tool}
       />
       {open ? (
-        <div className="mt-2 ml-[7px] flex flex-col gap-2 border-border border-l pl-5">
-          {tools.map((item) => (
-            <ToolTimelineItem key={item.id} message={item} nested />
-          ))}
+        <div className="relative z-10 mt-1 ml-[6.5px] flex flex-col gap-1 border-border border-l pl-5">
+          {tools.map((item) => {
+            if (shouldRenderWebSearchToolRow(item)) {
+              return <WebSearchToolRow hideIcon key={item.id} message={item} />;
+            }
+
+            if (shouldRenderWebFetchToolRow(item)) {
+              return <WebFetchToolRow hideIcon key={item.id} message={item} />;
+            }
+
+            return <ToolTimelineItem key={item.id} message={item} nested />;
+          })}
         </div>
       ) : null}
     </div>
@@ -998,10 +1165,10 @@ function DedicatedToolRow({
   }
 
   return (
-    <SubAgentToolRow
-      message={message}
+    <SubAgentQuietLine
       modelLabel={modelLabel}
       profileId={profileId}
+      tools={[message]}
     />
   );
 }
@@ -1063,302 +1230,50 @@ export function GroupCreatedCard({
   );
 }
 
-function subAgentStatusTone(status: string | undefined): string {
-  if (status === "fail") {
-    return "text-red-600 dark:text-red-400";
+/** Opens the Add MCP server dialog with the proposed name and URL filled. */
+export function McpConnectCard({ proposal }: { proposal: McpServerProposal }) {
+  const { user } = useAuth();
+  const navigate = useNavigate();
+
+  // Only a platform admin can add a server.
+  if (user?.isPlatformAdmin !== true) {
+    return null;
   }
 
-  if (status === "timeout") {
-    return "text-amber-700 dark:text-amber-400";
-  }
-
-  return "text-muted-foreground";
-}
-
-function SubAgentToolHeader({
-  activity,
-  isRunning,
-  modelLabel,
-  statusTone,
-  subtitle,
-  title,
-}: {
-  activity: ChatListItem["subAgentActivity"];
-  isRunning: boolean;
-  modelLabel?: string | null;
-  statusTone: string;
-  subtitle: string;
-  title: string;
-}) {
   return (
-    <div className="flex min-w-0 items-start gap-2.5">
-      <SubAgentMark
-        active={isRunning}
-        className={cn(
-          "mt-0.5 size-4 shrink-0",
-          isRunning ? "text-foreground/70" : "text-muted-foreground"
-        )}
-      />
-      <div className="min-w-0 flex-1">
-        {modelLabel ? (
-          <span className="block text-muted-foreground text-xs">
-            {modelLabel}
-          </span>
-        ) : null}
-        <p className="min-w-0 truncate font-medium text-foreground text-sm">
-          {title}
+    <div className="flex w-[420px] max-w-full items-center gap-3 rounded-[14px] border border-border p-3">
+      <div className="flex size-10 shrink-0 items-center justify-center rounded-[10px] bg-muted">
+        <McpServerIcon aria-hidden className="size-5 text-foreground" />
+      </div>
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <p className="truncate font-semibold text-foreground text-sm leading-5">
+          {proposal.name}
         </p>
-        <p
-          className={cn(
-            "mt-0.5 truncate text-sm",
-            isRunning && activity
-              ? "todo-shimmer-text font-medium text-foreground"
-              : statusTone
-          )}
-        >
-          {subtitle}
+        <p className="truncate text-[13px] text-muted-foreground leading-[18px]">
+          {new URL(proposal.url).host}
         </p>
       </div>
-    </div>
-  );
-}
-
-function SubAgentRunningFooter({
-  activity,
-  elapsedSeconds,
-}: {
-  activity: ChatListItem["subAgentActivity"];
-  elapsedSeconds: number;
-}) {
-  return (
-    <div className="flex items-center gap-2 pl-6 text-muted-foreground text-xs tabular-nums">
-      {activity ? null : (
-        <span className="todo-shimmer-text text-muted-foreground text-sm">
-          Waiting for subagent
-        </span>
-      )}
-      <span>{formatElapsedSeconds(elapsedSeconds)}</span>
-    </div>
-  );
-}
-
-function SubAgentOutputSection({
-  expanded,
-  hasExpandableOutput,
-  onToggle,
-  output,
-}: {
-  expanded: boolean;
-  hasExpandableOutput: boolean;
-  onToggle: () => void;
-  output: string | null;
-}) {
-  if (hasExpandableOutput) {
-    return (
-      <div className="pl-6">
-        <button
-          aria-expanded={expanded}
-          className="flex w-fit max-w-full items-center gap-1 text-left text-muted-foreground text-sm transition-colors hover:text-foreground"
-          onClick={onToggle}
-          type="button"
-        >
-          <span className="min-w-0 flex-1">
-            {expanded ? "Hide full output" : "Show full output"}
-          </span>
-          <ArrowDown01Icon
-            aria-hidden
-            className={cn(
-              "size-3.5 shrink-0 transition-transform duration-200",
-              !expanded && "-rotate-90"
-            )}
-          />
-        </button>
-        {expanded && output ? (
-          <DetailBlock content={output} label="Output" tone="output" />
-        ) : null}
-      </div>
-    );
-  }
-
-  if (output) {
-    return (
-      <div className="pl-6">
-        <DetailBlock content={output} label="Output" tone="output" />
-      </div>
-    );
-  }
-
-  return null;
-}
-
-/** The chat a sub_agent run went to, with its live state while a background run is still answering. */
-function SubAgentChatLink({
-  background,
-  profileId,
-  sessionId,
-}: {
-  background: boolean;
-  profileId: string;
-  sessionId: string;
-}) {
-  // A background child keeps answering after the tool returns, so poll until it ends.
-  const { data } = useQuery({
-    enabled: background,
-    queryFn: () => client.getSessionStatus(sessionId),
-    queryKey: ["session-status", sessionId],
-    refetchInterval: (query) =>
-      query.state.status === "error" || query.state.data?.active === false
-        ? false
-        : 3000,
-  });
-
-  return (
-    <div className="flex items-center gap-3 pl-6">
       <Button
-        className="min-h-10 shrink-0 rounded-lg transition-transform active:scale-[0.96]"
-        render={<Link to={buildChatPath(profileId, sessionId)} />}
-        size="sm"
+        className="h-11 shrink-0 gap-2 rounded-[10px] px-4 font-medium text-sm transition-transform active:scale-[0.96]"
+        onClick={() => {
+          const unhandled = window.dispatchEvent(
+            new window.CustomEvent(MCP_SERVER_PROPOSAL_EVENT, {
+              cancelable: true,
+              detail: { ...proposal, type: "mcp_server_proposed" },
+            })
+          );
+
+          // No composer took the event (view-only chat): open the MCP page.
+          if (unhandled) {
+            navigate(PAGE_PATHS.mcp);
+          }
+        }}
         type="button"
-        variant="outline"
       >
-        Open chat
-        <ArrowRight01Icon aria-hidden className="size-4" />
+        Connect
+        <ArrowRight02Icon aria-hidden className="size-4" />
       </Button>
-      {data ? (
-        <span className="text-muted-foreground text-sm">
-          {data.active ? "Answering…" : "Finished"}
-        </span>
-      ) : null}
     </div>
-  );
-}
-
-function SubAgentToolRow({
-  message,
-  modelLabel,
-  profileId,
-}: {
-  message: ChatListItem;
-  modelLabel?: string | null;
-  profileId?: string | null;
-}) {
-  const isRunning = message.toolStatus === "running";
-  const elapsedSeconds = useElapsedSeconds(isRunning, message.createdAt);
-
-  const parsed =
-    message.toolStatus === "done"
-      ? parseSubAgentResult(message.toolResult)
-      : null;
-
-  const output =
-    message.toolStatus === "done"
-      ? formatSubAgentToolResult(message.toolResult)
-      : null;
-
-  const [open, setOpen] = useState(false);
-
-  return (
-    <div className="w-full max-w-full space-y-2">
-      <SubAgentToolHeader
-        activity={message.subAgentActivity}
-        isRunning={isRunning}
-        modelLabel={modelLabel}
-        statusTone={subAgentStatusTone(parsed?.status)}
-        subtitle={formatSubAgentSubtitle(
-          message.toolInput,
-          message.toolResult,
-          isRunning,
-          message.subAgentActivity
-        )}
-        title={formatSubAgentTitle(message.toolInput)}
-      />
-      {isRunning ? (
-        <SubAgentRunningFooter
-          activity={message.subAgentActivity}
-          elapsedSeconds={elapsedSeconds}
-        />
-      ) : (
-        <SubAgentOutputSection
-          expanded={open}
-          hasExpandableOutput={Boolean(
-            output && (!parsed?.summary || output !== parsed.summary)
-          )}
-          onToggle={() => setOpen((current) => !current)}
-          output={output}
-        />
-      )}
-      {parsed?.sessionId && profileId ? (
-        <SubAgentChatLink
-          background={message.toolInput?.background === true}
-          profileId={profileId}
-          sessionId={parsed.sessionId}
-        />
-      ) : null}
-    </div>
-  );
-}
-
-function SubAgentMark({
-  className,
-  active,
-}: {
-  className?: string;
-  active?: boolean;
-}) {
-  return (
-    <svg
-      aria-hidden
-      className={cn(active && "subagent-mark-active", className)}
-      fill="none"
-      viewBox="0 0 16 16"
-      xmlns="http://www.w3.org/2000/svg"
-    >
-      <circle
-        className="subagent-dot subagent-dot-top"
-        cx="8"
-        cy="3.5"
-        fill="currentColor"
-        r="1.6"
-      />
-      <circle
-        className="subagent-dot subagent-dot-br"
-        cx="12.5"
-        cy="12"
-        fill="currentColor"
-        r="1.6"
-      />
-      <circle
-        className="subagent-dot subagent-dot-bl"
-        cx="3.5"
-        cy="12"
-        fill="currentColor"
-        r="1.6"
-      />
-      <path
-        className="subagent-edge subagent-edge-top-br"
-        d="M8.8 4.8 11.6 10.4"
-        pathLength={1}
-        stroke="currentColor"
-        strokeLinecap="round"
-        strokeWidth="1.2"
-      />
-      <path
-        className="subagent-edge subagent-edge-br-bl"
-        d="M10.8 12 5.2 12"
-        pathLength={1}
-        stroke="currentColor"
-        strokeLinecap="round"
-        strokeWidth="1.2"
-      />
-      <path
-        className="subagent-edge subagent-edge-bl-top"
-        d="M4.4 10.4 7.2 4.8"
-        pathLength={1}
-        stroke="currentColor"
-        strokeLinecap="round"
-        strokeWidth="1.2"
-      />
-    </svg>
   );
 }
 
@@ -1523,7 +1438,7 @@ function ToolTimelineItem({
     <div>
       <div className="flex items-center gap-3">
         <CollapsibleTrigger
-          className="pl-0"
+          className={cn("pl-0", nested && "leading-5")}
           command={command}
           disabled={!hasDetails}
           hideIcon={nested}
@@ -1626,6 +1541,18 @@ const TOOL_ICONS = new Map<string, typeof AiBrain01Icon>([
   ["write_file", FileEditIcon],
 ]);
 
+function toolIcon(tool: string | undefined) {
+  const isMcpTool =
+    tool?.includes("__") &&
+    !tool.startsWith("plugin_") &&
+    !tool.startsWith("composio__");
+
+  return (
+    (tool ? TOOL_ICONS.get(tool) : undefined) ??
+    (isMcpTool ? McpServerIcon : AiBrain01Icon)
+  );
+}
+
 function CollapsibleTrigger({
   open,
   onToggle,
@@ -1647,14 +1574,7 @@ function CollapsibleTrigger({
   className?: string;
   tool?: string;
 }) {
-  const isMcpTool =
-    tool?.includes("__") &&
-    !tool.startsWith("plugin_") &&
-    !tool.startsWith("composio__");
-
-  const ToolIcon =
-    (tool ? TOOL_ICONS.get(tool) : undefined) ??
-    (isMcpTool ? McpServerIcon : AiBrain01Icon);
+  const ToolIcon = toolIcon(tool);
 
   return (
     <button
@@ -1702,7 +1622,7 @@ function TimelineStep({
   children: ReactNode;
   isLast: boolean;
 }) {
-  return <div className={cn(!isLast && "pb-3")}>{children}</div>;
+  return <div className={cn(!isLast && "pb-1.5")}>{children}</div>;
 }
 
 function DetailBlock({

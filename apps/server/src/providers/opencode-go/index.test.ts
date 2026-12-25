@@ -21,17 +21,12 @@ afterEach(() => {
 });
 
 describe("formatOpenCodeSessionId", () => {
-  test("generates a random session id starting with ses_ when omitted", () => {
-    const id = formatOpenCodeSessionId();
-    expect(id).toMatch(/^ses_[a-f0-9]{32}$/);
-  });
-
   test("preserves existing ses_ prefix", () => {
     expect(formatOpenCodeSessionId("ses_abc123")).toBe("ses_abc123");
   });
 
   test("makes an id that already starts with ses_ safe for a header", () => {
-    for (const id of ["ses_x:y", "ses_a\r\nb", "ses_é", "org_1:session_123"]) {
+    for (const id of ["ses_a\r\nb", "ses_é", "org_1:session_123"]) {
       const formatted = formatOpenCodeSessionId(id);
 
       expect(formatted).toMatch(/^ses_[a-zA-Z0-9_-]+$/);

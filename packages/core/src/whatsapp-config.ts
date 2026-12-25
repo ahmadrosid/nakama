@@ -15,6 +15,7 @@ import {
   withPairingConfigLock,
 } from "./channel-config-shared";
 import type { WhatsAppAllowedPhoneDetail } from "./contract";
+import { parseIniBoolean } from "./email-config";
 import {
   parseIni,
   pathExists,
@@ -76,6 +77,7 @@ export type WhatsAppAllowedPhoneDetails = Record<
 >;
 
 export interface WhatsAppConfigFile {
+  allowAnyone: boolean;
   allowedPhoneDetails?: WhatsAppAllowedPhoneDetails;
   allowedPhones: string[];
   allowUnpairedGroupMembers: boolean;
@@ -91,6 +93,7 @@ export interface WhatsAppConfigFile {
 }
 
 export interface WhatsAppSettingsPublic {
+  allowAnyone: boolean;
   allowedPhoneDetails: WhatsAppAllowedPhoneDetails;
   allowedPhones: string[];
   allowUnpairedGroupMembers: boolean;
@@ -103,6 +106,7 @@ export interface WhatsAppSettingsPublic {
 }
 
 export interface UpdateWhatsAppSettingsInput {
+  allowAnyone?: boolean;
   /** Display names keyed by phone; an empty name clears it. */
   allowedPhoneNames?: Record<string, string>;
   allowedPhones?: string;
@@ -302,6 +306,8 @@ export async function loadWhatsAppConfigFile(
   );
 
   return {
+    // Closed unless the owner turned it on: a missing value never opens the number.
+    allowAnyone: parseIniBoolean(values.allow_anyone, false),
     allowedPhoneDetails: parseAllowedPhoneDetails(values.allowed_phone_details),
     allowedPhones: parseAllowedWhatsAppPhones(values.allowed_phones ?? ""),
     // Files written before this setting existed opened the group to everyone
@@ -344,6 +350,7 @@ export function toWhatsAppSettingsPublic(
 ): WhatsAppSettingsPublic {
   if (!file) {
     return {
+      allowAnyone: false,
       allowedPhoneDetails: {},
       allowedPhones: [],
       allowUnpairedGroupMembers: false,
@@ -357,6 +364,7 @@ export function toWhatsAppSettingsPublic(
   }
 
   return {
+    allowAnyone: file.allowAnyone,
     allowedPhoneDetails: file.allowedPhoneDetails ?? {},
     allowedPhones: file.allowedPhones,
     allowUnpairedGroupMembers: file.allowUnpairedGroupMembers,
@@ -409,6 +417,7 @@ async function writeWhatsAppConfigFile(
     ...(config.outboundToken ? [`outbound_token=${config.outboundToken}`] : []),
     `require_group_mention=${config.requireGroupMention ? "true" : "false"}`,
     `allow_unpaired_group_members=${config.allowUnpairedGroupMembers ? "true" : "false"}`,
+    `allow_anyone=${config.allowAnyone ? "true" : "false"}`,
     "",
   ];
 
@@ -498,6 +507,7 @@ function buildSavedWhatsAppConfig(
   const allowedPhones = resolveAllowedPhones(input, existing);
 
   return {
+    allowAnyone: input.allowAnyone ?? existing?.allowAnyone ?? false,
     allowedPhoneDetails: resolveAllowedPhoneDetails(
       input,
       existing,
@@ -818,37 +828,6 @@ export async function syncWhatsAppOwnerPairing(
 
     return unchanged ? null : next;
   });
-}
-
-function parseIniBoolean(
-  value: string | undefined,
-  fallback: boolean
-): boolean {
-  const trimmed = value?.trim().toLowerCase();
-
-  if (!trimmed) {
-    return fallback;
-  }
-
-  if (
-    trimmed === "true" ||
-    trimmed === "1" ||
-    trimmed === "yes" ||
-    trimmed === "on"
-  ) {
-    return true;
-  }
-
-  if (
-    trimmed === "false" ||
-    trimmed === "0" ||
-    trimmed === "no" ||
-    trimmed === "off"
-  ) {
-    return false;
-  }
-
-  return fallback;
 }
 
 /** Configured orgs are enumerated for worker recovery; credentials never fall back across orgs. */

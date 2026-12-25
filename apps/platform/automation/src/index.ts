@@ -6,6 +6,7 @@ import {
 } from "@nakama/core/automation-worker";
 import {
   ensureServerRunning,
+  onWorkerStop,
   stopSpawnedServer,
 } from "@nakama/core/ensure-server";
 import { loadLocalAuthToken } from "@nakama/core/local-auth";
@@ -34,7 +35,7 @@ let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 
 let scheduler: AutomationWorkerScheduler | null = null;
 
-registerCleanupHandlers(async () => {
+onWorkerStop(async () => {
   scheduler?.stop();
 
   if (heartbeatTimer) {
@@ -43,6 +44,7 @@ registerCleanupHandlers(async () => {
 
   await clearAutomationWorkerHeartbeat();
   stopSpawnedServer(spawnedChild);
+  process.exit(0);
 });
 
 try {
@@ -53,6 +55,7 @@ try {
   const client = new NakamaClient({
     authToken: await loadLocalAuthToken(),
     baseUrl: serverUrl,
+    reloadAuthToken: loadLocalAuthToken,
   });
 
   const health = await client.health();
@@ -95,23 +98,4 @@ try {
   console.error(message);
   stopSpawnedServer(spawnedChild);
   process.exit(1);
-}
-
-function registerCleanupHandlers(cleanup: () => void | Promise<void>): void {
-  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
-    process.on(signal, async () => {
-      await cleanup();
-      process.exit(0);
-    });
-  }
-
-  // pm2 stops Windows workers with a "shutdown" message instead of a signal.
-  if (process.platform === "win32") {
-    process.on("message", async (message) => {
-      if (message === "shutdown") {
-        await cleanup();
-        process.exit(0);
-      }
-    });
-  }
 }

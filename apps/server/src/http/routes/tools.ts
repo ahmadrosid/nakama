@@ -22,6 +22,7 @@ import {
 } from "../../services/custom-tool-shared";
 import { omitUnavailableToolDetails } from "../../services/tool-resolver";
 import type { ServerOptions } from "../context";
+import { errorResponses } from "../openapi";
 import {
   profileResponseFor,
   requireActiveOrgIdFromContext,
@@ -122,10 +123,6 @@ export function registerToolRoutes(app: HonoApp, options: ServerOptions): void {
       )
     );
   });
-
-  const errorSchema = z
-    .object({ error: z.string() })
-    .openapi("ApiErrorResponse");
 
   const toolIdParam = z.object({
     toolId: z.string().openapi({ param: { in: "path", name: "toolId" } }),
@@ -237,10 +234,7 @@ export function registerToolRoutes(app: HonoApp, options: ServerOptions): void {
           content: { "application/json": { schema: createToolResponseSchema } },
           description: "Tool created",
         },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(500),
       },
       summary: "Register a tool",
       tags: ["Tools"],
@@ -257,14 +251,7 @@ export function registerToolRoutes(app: HonoApp, options: ServerOptions): void {
           content: { "application/json": { schema: toolSourceSchema } },
           description: "Tool source",
         },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(404, 500),
       },
       summary: "Get tool source code",
       tags: ["Tools"],
@@ -281,14 +268,7 @@ export function registerToolRoutes(app: HonoApp, options: ServerOptions): void {
           content: { "application/json": { schema: toolSchema } },
           description: "Tool detail",
         },
-        404: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(404, 500),
       },
       summary: "Get a tool",
       tags: ["Tools"],
@@ -302,10 +282,7 @@ export function registerToolRoutes(app: HonoApp, options: ServerOptions): void {
       request: { params: toolIdParam },
       responses: {
         204: { description: "Tool deleted" },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(500),
       },
       summary: "Delete a registered tool",
       tags: ["Tools"],
@@ -328,14 +305,7 @@ export function registerToolRoutes(app: HonoApp, options: ServerOptions): void {
           content: { "application/json": { schema: runToolResponseSchema } },
           description: "Tool run result",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400, 403),
       },
       summary: "Run a custom JavaScript or Python tool in the playground",
       tags: ["Tools"],
@@ -360,14 +330,7 @@ export function registerToolRoutes(app: HonoApp, options: ServerOptions): void {
           },
           description: "Suggested parameters",
         },
-        400: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
-        403: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(400, 403),
       },
       summary: "Suggest playground parameters for a tool",
       tags: ["Tools"],
@@ -384,10 +347,7 @@ export function registerToolRoutes(app: HonoApp, options: ServerOptions): void {
           content: { "application/json": { schema: listToolsSchema } },
           description: "Tool list",
         },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(500),
       },
       summary: "List tools assigned to a profile",
       tags: ["Profiles", "Tools"],
@@ -410,10 +370,7 @@ export function registerToolRoutes(app: HonoApp, options: ServerOptions): void {
           content: { "application/json": { schema: profileSchema } },
           description: "Tool assigned",
         },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(500),
       },
       summary: "Assign a tool to a profile",
       tags: ["Profiles", "Tools"],
@@ -430,10 +387,7 @@ export function registerToolRoutes(app: HonoApp, options: ServerOptions): void {
           content: { "application/json": { schema: profileSchema } },
           description: "Tool unassigned",
         },
-        500: {
-          content: { "application/json": { schema: errorSchema } },
-          description: "Error",
-        },
+        ...errorResponses(500),
       },
       summary: "Unassign a tool from a profile",
       tags: ["Profiles", "Tools"],
@@ -442,10 +396,6 @@ export function registerToolRoutes(app: HonoApp, options: ServerOptions): void {
 
   app.get("/v1/tools", async (c) => {
     const orgId = requireActiveOrgIdFromContext(c);
-    // Unavailable Meet capture must not hide unrelated tools.
-    await options.googleMeetService
-      ?.ensureOrganization(orgId)
-      .catch(() => undefined);
 
     return json<ListToolsResponse>(
       await omitUnavailableToolDetails(await agent.listTools(orgId))

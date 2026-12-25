@@ -1,11 +1,17 @@
-import type { UpdateDiscordSettingsRequest } from "@nakama/core/contract";
 import { useEffect, useRef, useState } from "react";
+import {
+  botTokenInputHandlers,
+  buildChannelSaveRequest,
+  channelSaveHint,
+  hydrateAllowedUsers,
+  settingsStatusLine,
+} from "@/components/channel-settings.shared";
 import {
   type AllowedDiscordUser,
   DiscordAllowedUsersDialog,
 } from "@/components/DiscordAllowedUsersDialog";
 import { DiscordSettingsCardContent } from "@/components/discord-settings-card-content";
-import { SETTINGS_CARD_LOADING_SKELETON } from "@/components/integration-settings.shared";
+import { ChannelSettingsLoading } from "@/components/integration-settings.shared";
 import {
   useChannelProfileId,
   useDiscordSettings,
@@ -22,45 +28,12 @@ interface DiscordSettingsCardProps {
   submitLabel?: string;
 }
 
-function hydrateAllowedUsers(
-  current: AllowedDiscordUser[],
-  allowedUserIds: Array<string | number>
-): AllowedDiscordUser[] {
-  const existing = new Map(current.map((user) => [user.id, user]));
-
-  return allowedUserIds.map((id) => {
-    const stringId = String(id);
-
-    return existing.get(stringId) ?? { id: stringId };
-  });
-}
-
 function formatAllowedUserSummary(count: number): string {
   if (count === 0) {
     return "No manual users";
   }
 
   return `${count} user${count === 1 ? "" : "s"}`;
-}
-
-function settingsStatusLine(
-  hint: string | null,
-  formError: string | null,
-  loadError: Error | null
-): string | null {
-  if (hint) {
-    return hint;
-  }
-
-  if (formError) {
-    return formError;
-  }
-
-  if (loadError) {
-    return formatError(loadError);
-  }
-
-  return null;
 }
 
 function discordStatusBadge(input: {
@@ -82,50 +55,6 @@ function discordStatusBadge(input: {
   }
 
   return "Awaiting link";
-}
-
-function channelSaveHint(saved: {
-  allowedUserIds: unknown[];
-  handshakeCode?: string | null;
-  pairedUserIds: unknown[];
-}): string {
-  const savedHasLinkedUsers =
-    saved.pairedUserIds.length > 0 || saved.allowedUserIds.length > 0;
-
-  if (saved.handshakeCode && !savedHasLinkedUsers) {
-    return "Saved. Send the pairing code to your bot.";
-  }
-
-  if (savedHasLinkedUsers) {
-    return "Saved.";
-  }
-
-  return "Saved. Get a pairing code if you still need to link.";
-}
-
-function buildDiscordSaveRequest(
-  allowedUsers: AllowedDiscordUser[],
-  profileId: string,
-  botToken: string
-): UpdateDiscordSettingsRequest {
-  const request: UpdateDiscordSettingsRequest = {
-    allowedUserIds: allowedUsers.map((user) => user.id).join(","),
-    profileId: profileId.trim() || "default",
-  };
-
-  if (botToken.trim()) {
-    request.botToken = botToken.trim();
-  }
-
-  return request;
-}
-
-function DiscordSettingsLoading({ embedded }: { embedded: boolean }) {
-  if (embedded) {
-    return SETTINGS_CARD_LOADING_SKELETON;
-  }
-
-  return <div className="py-3">{SETTINGS_CARD_LOADING_SKELETON}</div>;
 }
 
 function useDiscordSettingsCard(onSaveSuccess?: () => void) {
@@ -226,7 +155,7 @@ function useDiscordSettingsCard(onSaveSuccess?: () => void) {
 
     try {
       const saved = await saveMutation.mutateAsync(
-        buildDiscordSaveRequest(allowedUsers, profileId, token)
+        buildChannelSaveRequest(allowedUsers, profileId, token)
       );
 
       setBotToken("");
@@ -313,18 +242,7 @@ function DiscordSettingsCardLoaded({
       botToken={card.botToken}
       formError={card.formError}
       loadError={card.loadError}
-      onBotTokenChange={(value) => {
-        card.setBotToken(value);
-        card.setHint(null);
-
-        if (card.formError) {
-          card.setFormError(null);
-        }
-      }}
-      onBotTokenPaste={(value) => {
-        card.setBotToken(value);
-        void card.handleSave(value);
-      }}
+      {...botTokenInputHandlers(card)}
       onCopyHandshakeCode={() => void card.copyHandshakeCode()}
       onManageAllowedUsers={() => card.setAllowedUsersOpen(true)}
       onRegenerateHandshake={card.handleRegenerateHandshake}
@@ -382,7 +300,7 @@ export function DiscordSettingsCard({
   const card = useDiscordSettingsCard(onSaveSuccess);
 
   if (card.isLoading) {
-    return <DiscordSettingsLoading embedded={embedded} />;
+    return <ChannelSettingsLoading embedded={embedded} />;
   }
 
   return (

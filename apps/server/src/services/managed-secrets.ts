@@ -18,6 +18,7 @@ import {
   readTextOrNull,
   type UserProviderName,
   WEB_SEARCH_PROVIDER_ENV_NAMES,
+  withUserConfigSaveLock,
   writeParsedConfigIni,
 } from "@nakama/core";
 import { parseProviderName } from "@nakama/core/provider-resolution";
@@ -469,12 +470,41 @@ export class ManagedSecrets {
       }
 
       if (needsRewrite) {
-        await writeParsedConfigIni(
-          parsed.global,
-          parsed.sections,
-          {},
-          configPath
-        );
+        const legacy = parseIniWithSections(raw).sections;
+
+        // The secret store work above is slow, so a save can land after the
+        // first read. Read again under the lock and remove only the values
+        // that were moved.
+        await withUserConfigSaveLock(async () => {
+          const latestRaw = await readTextOrNull(configPath);
+
+          if (latestRaw === null) {
+            return;
+          }
+
+          const latest = parseIniWithSections(latestRaw);
+
+          for (const [section, before] of Object.entries(legacy)) {
+            const values = latest.sections[section];
+
+            for (const key of Object.keys(before)) {
+              if (
+                values &&
+                !(key in (parsed.sections[section] ?? {})) &&
+                values[key] === before[key]
+              ) {
+                delete values[key];
+              }
+            }
+          }
+
+          await writeParsedConfigIni(
+            latest.global,
+            latest.sections,
+            {},
+            configPath
+          );
+        }, configPath);
       }
     }
 

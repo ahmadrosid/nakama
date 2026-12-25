@@ -53,10 +53,11 @@ export function WebPushPrompt() {
     setDismissed(true);
   };
 
+  // The update prompt uses the same corner and comes first: hide under it.
   return (
     <div
       aria-label="Reply notifications"
-      className="pointer-events-auto fixed inset-x-4 bottom-[calc(env(safe-area-inset-bottom)+1rem)] z-50 flex flex-col gap-3 rounded-xl border border-border bg-card p-4 shadow-lg sm:inset-x-auto sm:right-4 sm:w-80"
+      className="pointer-events-auto fixed inset-x-4 bottom-[calc(env(safe-area-inset-bottom)+1rem)] z-50 flex flex-col gap-3 rounded-xl border border-border bg-card p-4 shadow-lg sm:inset-x-auto sm:right-4 sm:w-80 [body:has(#app-update-prompt)_&]:hidden"
       id="web-push-prompt"
       role="status"
     >

@@ -22,6 +22,7 @@ import {
   AuthContext,
   type AuthContextValue,
 } from "@/context/auth-context-shared";
+import { CodeArtifactSessionContext } from "@/context/chat-attachment-panel-context-shared";
 import { artifactShareStorageKey } from "@/lib/artifact-share-storage";
 import { client } from "@/lib/client";
 import { invalidateQueries } from "@/lib/query-client";
@@ -80,6 +81,40 @@ const queryKey = queryKeys.artifacts.shareStatus(
   variables.profileId,
   variables.path
 );
+
+/**
+ * Observes each key with data 1 and a read that answers 2, so a test can see
+ * which keys a mutation refetched.
+ */
+function observeKeys(keys: readonly (readonly unknown[])[]) {
+  const reads = keys.map(() => mock(async () => 2));
+
+  const stops = keys.map((key, index) =>
+    new QueryObserver(queryClient, {
+      initialData: 1,
+      queryFn: reads[index],
+      queryKey: key,
+      staleTime: Number.POSITIVE_INFINITY,
+    }).subscribe(() => {})
+  );
+
+  return { reads, stops };
+}
+
+/** Every observed key was read once and holds 2, or none was when it fails. */
+function expectRefetched(
+  keys: readonly (readonly unknown[])[],
+  reads: ReturnType<typeof observeKeys>["reads"],
+  fails: boolean
+) {
+  expect(keys.map((key) => queryClient.getQueryData(key))).toEqual(
+    keys.map(() => (fails ? 1 : 2))
+  );
+
+  for (const read of reads) {
+    expect(read).toHaveBeenCalledTimes(fails ? 0 : 1);
+  }
+}
 
 test("cache updates invalidate matching keys and leave other organizations alone", async () => {
   const first = queryKeys.orgMemory("first");
@@ -240,16 +275,7 @@ for (const kind of [
           : queryKeys.mcp.all,
       ];
 
-      const reads = keys.map(() => mock(async () => 2));
-
-      const stops = keys.map((key, index) =>
-        new QueryObserver(queryClient, {
-          initialData: 1,
-          queryFn: reads[index],
-          queryKey: key,
-          staleTime: Number.POSITIVE_INFINITY,
-        }).subscribe(() => {})
-      );
+      const { reads, stops } = observeKeys(keys);
 
       const memory = queryKeys.orgMemory("team");
 
@@ -310,13 +336,7 @@ for (const kind of [
           await operation;
         }
 
-        expect(keys.map((key) => queryClient.getQueryData(key))).toEqual(
-          keys.map(() => (fails ? 1 : 2))
-        );
-
-        for (const read of reads) {
-          expect(read).toHaveBeenCalledTimes(fails ? 0 : 1);
-        }
+        expectRefetched(keys, reads, fails);
 
         expect(queryClient.getQueryState(memory)?.isInvalidated).toBe(false);
         expect(queryClient.getQueryData<{ content: string }>(memory)).toEqual({
@@ -446,16 +466,7 @@ for (const kind of ["enable", "disable"] as const) {
         queryKeys.profiles.all,
       ];
 
-      const reads = keys.map(() => mock(async () => 2));
-
-      const stops = keys.map((key, index) =>
-        new QueryObserver(queryClient, {
-          initialData: 1,
-          queryFn: reads[index],
-          queryKey: key,
-          staleTime: Number.POSITIVE_INFINITY,
-        }).subscribe(() => {})
-      );
+      const { reads, stops } = observeKeys(keys);
 
       const memory = queryKeys.orgMemory("team");
       const otherPlugins = queryKeys.plugins.all("other");
@@ -488,13 +499,7 @@ for (const kind of ["enable", "disable"] as const) {
           await operation;
         }
 
-        expect(keys.map((key) => queryClient.getQueryData(key))).toEqual(
-          keys.map(() => (fails ? 1 : 2))
-        );
-
-        for (const read of reads) {
-          expect(read).toHaveBeenCalledTimes(fails ? 0 : 1);
-        }
+        expectRefetched(keys, reads, fails);
 
         expect(queryClient.getQueryState(inactive)?.isInvalidated).toBe(!fails);
         expect(queryClient.getQueryState(otherPlugins)?.isInvalidated).toBe(
@@ -612,16 +617,7 @@ for (const kind of [
           : [queryKeys.models, queryKeys.providers, queryKeys.health]),
       ];
 
-      const reads = keys.map(() => mock(async () => 2));
-
-      const stops = keys.map((key, index) =>
-        new QueryObserver(queryClient, {
-          initialData: 1,
-          queryFn: reads[index],
-          queryKey: key,
-          staleTime: Number.POSITIVE_INFINITY,
-        }).subscribe(() => {})
-      );
+      const { reads, stops } = observeKeys(keys);
 
       const inactive = queryKeys.organizationOverview("parent", "other-team");
       const memory = queryKeys.orgMemory("team");
@@ -668,13 +664,7 @@ for (const kind of [
           await operation;
         }
 
-        expect(keys.map((key) => queryClient.getQueryData(key))).toEqual(
-          keys.map(() => (fails ? 1 : 2))
-        );
-
-        for (const read of reads) {
-          expect(read).toHaveBeenCalledTimes(fails ? 0 : 1);
-        }
+        expectRefetched(keys, reads, fails);
 
         expect(queryClient.getQueryState(inactive)?.isInvalidated).toBe(!fails);
         expect(queryClient.getQueryState(memory)?.isInvalidated).toBe(false);
@@ -777,16 +767,7 @@ for (const kind of ["create", "install", "patch", "delete"] as const) {
         queryKeys.skills.all,
       ];
 
-      const reads = keys.map(() => mock(async () => 2));
-
-      const stops = keys.map((key, index) =>
-        new QueryObserver(queryClient, {
-          initialData: 1,
-          queryFn: reads[index],
-          queryKey: key,
-          staleTime: Number.POSITIVE_INFINITY,
-        }).subscribe(() => {})
-      );
+      const { reads, stops } = observeKeys(keys);
 
       const inactive = queryKeys.organizationOverview("parent", "other-team");
       const memory = queryKeys.orgMemory("team");
@@ -947,16 +928,7 @@ for (const kind of ["create", "clone", "update", "delete"] as const) {
         queryKeys.profiles.all,
       ];
 
-      const reads = keys.map(() => mock(async () => 2));
-
-      const stops = keys.map((key, index) =>
-        new QueryObserver(queryClient, {
-          initialData: 1,
-          queryFn: reads[index],
-          queryKey: key,
-          staleTime: Number.POSITIVE_INFINITY,
-        }).subscribe(() => {})
-      );
+      const { reads, stops } = observeKeys(keys);
 
       const inactive = queryKeys.organizationOverview("parent", "other-team");
       const memory = queryKeys.orgMemory("team");
@@ -1616,6 +1588,54 @@ test.each(["assign", "unassign"])(
   }
 );
 
+test("useArtifactsExist checks a code chat's own artifacts through the chat", async () => {
+  const exists = spyOn(client, "hasProfileArtifact").mockResolvedValue(true);
+
+  const existsClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  function Probe() {
+    useArtifactsExist(
+      [{ path: "page.html" }, { ownerProfileId: "other", path: "shared.md" }],
+      "profile",
+      true
+    );
+
+    return null;
+  }
+
+  try {
+    renderToString(
+      createElement(
+        QueryClientProvider,
+        { client: existsClient },
+        createElement(
+          CodeArtifactSessionContext.Provider,
+          { value: "session_code" },
+          createElement(Probe)
+        )
+      )
+    );
+
+    await Promise.allSettled(
+      existsClient
+        .getQueryCache()
+        .getAll()
+        .map((query) => query.fetch())
+    );
+
+    // Another profile's artifact is never in the chat's project.
+    expect(exists.mock.calls).toEqual([
+      ["profile", "page.html", "session_code"],
+      ["other", "shared.md", null],
+    ]);
+  } finally {
+    exists.mockRestore();
+    existsClient.clear();
+  }
+});
+
 test("useArtifactsExist hides only the artifacts the server reports missing", async () => {
   const exists = spyOn(client, "hasProfileArtifact").mockImplementation(
     async (_profileId, path) => {
@@ -1676,7 +1696,7 @@ test("useArtifactsExist hides only the artifacts the server reports missing", as
     render();
 
     expect(result).toEqual([true, false, true, true]);
-    expect(exists.mock.calls).toContainEqual(["other", "shared.md"]);
+    expect(exists.mock.calls).toContainEqual(["other", "shared.md", null]);
   } finally {
     exists.mockRestore();
     existsClient.clear();

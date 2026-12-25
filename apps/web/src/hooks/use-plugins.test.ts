@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { OrgPluginDetail } from "@nakama/core";
 import {
   groupAssignableTools,
+  isPluginLifecycleBusy,
   nextPluginVersions,
   pluginRowActions,
 } from "./use-plugins";
@@ -47,6 +48,27 @@ describe("plugin updates", () => {
 
       expect(actions.update).toBe(false);
     }
+  });
+});
+
+describe("failed disable", () => {
+  test("a disable that failed can be turned off again; one in progress cannot", () => {
+    const failed = plugin({
+      lastLifecycleError: "worker manager stop failed",
+      lifecycleState: "disabling",
+      pendingOperation: "{}",
+    });
+
+    const running = plugin({
+      lastLifecycleError: null,
+      lifecycleState: "disabling",
+      pendingOperation: "{}",
+    });
+
+    expect(isPluginLifecycleBusy(failed)).toBe(false);
+    expect(pluginRowActions(failed).disable).toBe(true);
+    expect(isPluginLifecycleBusy(running)).toBe(true);
+    expect(pluginRowActions(running).disable).toBe(false);
   });
 });
 

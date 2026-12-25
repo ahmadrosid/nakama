@@ -1,11 +1,15 @@
 import type {
+  AuditChainVerificationResult,
+  AuditEventStats,
+  AuditPrunableResult,
+  AuditPruneResult,
+  AuditRetentionResponse,
   AutomationWorkerSettingsResponse,
   BackupStatusResponse,
   ChatgptOAuthDeviceCompleteRequest,
   ChatgptOAuthDeviceCompleteResponse,
   ChatgptOAuthDeviceStartResponse,
   CheckProviderResponse,
-  CodingHarnessSettingsResponse,
   ConfigureProviderRequest,
   ConfigureProviderResponse,
   CreateProviderRequest,
@@ -13,7 +17,15 @@ import type {
   DataImportPreviewResponse,
   DeleteProviderResponse,
   HealthResponse,
+  ListAuditEventsParams,
+  ListAuditEventsResponse,
   ListProvidersResponse,
+  MarketplaceInfoResponse,
+  MarketplaceInstallPreviewResponse,
+  MarketplaceInstallResponse,
+  MarketplaceListingKind,
+  MarketplaceListingResponse,
+  MarketplaceListingsResponse,
   ModelsResponse,
   NakamaUpgradeResponse,
   NakamaVersionResponse,
@@ -24,6 +36,7 @@ import type {
   RestoreDataImportResponse,
   SetupRestoreDataImportResponse,
   SystemStatusResponse,
+  UpdateAuditRetentionRequest,
   UpdateAutomationWorkerSettingsRequest,
   UpdateProviderRequest,
   UpdateProviderResponse,
@@ -34,7 +47,7 @@ import type {
   XaiOAuthDeviceCompleteResponse,
   XaiOAuthDeviceStartResponse,
 } from "@nakama/core/contract";
-import { NakamaClientCore } from "./client-core";
+import { CodeClient } from "./client-code";
 import type { JsonValue } from "./client-helpers";
 import {
   createUploadFetch,
@@ -44,7 +57,7 @@ import {
 import type { TransferProgress } from "./types";
 
 /** Server status, data import and export, workers, models, and providers. */
-export class SystemClient extends NakamaClientCore {
+export class SystemClient extends CodeClient {
   async health(): Promise<HealthResponse> {
     return this.request<HealthResponse>("/health");
   }
@@ -70,24 +83,6 @@ export class SystemClient extends NakamaClientCore {
         body: JSON.stringify({
           pollIntervalMinutes,
         } satisfies UpdateAutomationWorkerSettingsRequest),
-        method: "PUT",
-      }
-    );
-  }
-
-  async getCodingHarnessSettings(): Promise<CodingHarnessSettingsResponse> {
-    return this.request<CodingHarnessSettingsResponse>(
-      "/v1/settings/coding-harnesses"
-    );
-  }
-
-  async setCodingHarnessSettings(
-    providerPassthroughEnabled: boolean
-  ): Promise<CodingHarnessSettingsResponse> {
-    return this.request<CodingHarnessSettingsResponse>(
-      "/v1/settings/coding-harnesses",
-      {
-        body: JSON.stringify({ providerPassthroughEnabled }),
         method: "PUT",
       }
     );
@@ -136,6 +131,83 @@ export class SystemClient extends NakamaClientCore {
 
   exportDataResponse(): Promise<Response> {
     return this.fetchRaw("/v1/platform/data/export");
+  }
+
+  async listAuditEvents(
+    params: ListAuditEventsParams & { orgId?: string } = {}
+  ): Promise<ListAuditEventsResponse> {
+    const query = new URLSearchParams();
+
+    for (const key of [
+      "action",
+      "category",
+      "limit",
+      "offset",
+      "orgId",
+      "outcome",
+      "search",
+    ] as const) {
+      const value = params[key];
+
+      if (value !== undefined) {
+        query.set(key, String(value));
+      }
+    }
+
+    return this.request<ListAuditEventsResponse>(
+      `/v1/platform/audit-events?${query}`
+    );
+  }
+
+  async listAuditEventCategories(orgId?: string): Promise<AuditEventStats> {
+    const query = new URLSearchParams();
+
+    if (orgId) {
+      query.set("orgId", orgId);
+    }
+
+    return this.request<AuditEventStats>(
+      `/v1/platform/audit-events/stats${query.size > 0 ? `?${query}` : ""}`
+    );
+  }
+
+  async verifyAuditChain(): Promise<AuditChainVerificationResult> {
+    return this.request<AuditChainVerificationResult>(
+      "/v1/platform/audit-events/verify",
+      { method: "POST" }
+    );
+  }
+
+  exportAuditEventsResponse(): Promise<Response> {
+    return this.fetchRaw("/v1/platform/audit-events/export");
+  }
+
+  async updateAuditRetention(
+    retentionDays: number
+  ): Promise<AuditRetentionResponse> {
+    return this.request<AuditRetentionResponse>(
+      "/v1/platform/audit-events/retention",
+      {
+        body: JSON.stringify({
+          retentionDays,
+        } satisfies UpdateAuditRetentionRequest),
+        method: "PUT",
+      }
+    );
+  }
+
+  async countPrunableAuditEvents(days?: number): Promise<AuditPrunableResult> {
+    const query = days === undefined ? "" : `?days=${encodeURIComponent(days)}`;
+
+    return this.request<AuditPrunableResult>(
+      `/v1/platform/audit-events/prunable${query}`
+    );
+  }
+
+  async pruneAuditEvents(): Promise<AuditPruneResult> {
+    return this.request<AuditPruneResult>("/v1/platform/audit-events/prune", {
+      method: "POST",
+    });
   }
 
   async exportUserData(userId: string): Promise<{
@@ -215,12 +287,15 @@ export class SystemClient extends NakamaClientCore {
     );
   }
 
-  async exportProfilePack(profileId: string): Promise<{
+  async exportProfilePack(
+    profileId: string,
+    options: { forMarketplace?: boolean } = {}
+  ): Promise<{
     data: ArrayBuffer;
     filename: string;
   }> {
     const response = await this.fetchRaw(
-      `/v1/profiles/${encodeURIComponent(profileId)}/pack/export`
+      `/v1/profiles/${encodeURIComponent(profileId)}/pack/export${options.forMarketplace ? "?marketplace=1" : ""}`
     );
 
     return {
@@ -229,6 +304,56 @@ export class SystemClient extends NakamaClientCore {
         readContentDispositionFilename(response.headers) ??
         "nakama-profile-export.zip",
     };
+  }
+
+  async getMarketplaceInfo(): Promise<MarketplaceInfoResponse> {
+    return this.request<MarketplaceInfoResponse>("/v1/marketplace/info");
+  }
+
+  async listMarketplaceListings(
+    filter: { kind?: MarketplaceListingKind; query?: string } = {}
+  ): Promise<MarketplaceListingsResponse> {
+    const params = new URLSearchParams();
+
+    if (filter.kind) {
+      params.set("kind", filter.kind);
+    }
+
+    if (filter.query?.trim()) {
+      params.set("q", filter.query.trim());
+    }
+
+    return this.request<MarketplaceListingsResponse>(
+      `/v1/marketplace/listings?${params}`
+    );
+  }
+
+  async getMarketplaceListing(
+    slug: string
+  ): Promise<MarketplaceListingResponse> {
+    return this.request<MarketplaceListingResponse>(
+      `/v1/marketplace/listings/${encodeURIComponent(slug)}`
+    );
+  }
+
+  async previewMarketplaceInstall(
+    slug: string
+  ): Promise<MarketplaceInstallPreviewResponse> {
+    return this.request<MarketplaceInstallPreviewResponse>(
+      `/v1/marketplace/listings/${encodeURIComponent(slug)}/install/preview`,
+      { method: "POST" }
+    );
+  }
+
+  /** `expectedPin` is the previewed version; the install is refused if the listing has moved on. */
+  async installMarketplaceListing(
+    slug: string,
+    options: { expectedPin: string }
+  ): Promise<MarketplaceInstallResponse> {
+    return this.request<MarketplaceInstallResponse>(
+      `/v1/marketplace/listings/${encodeURIComponent(slug)}/install`,
+      { body: JSON.stringify(options), method: "POST" }
+    );
   }
 
   async previewProfilePackImport(

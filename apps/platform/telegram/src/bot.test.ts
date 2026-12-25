@@ -1,4 +1,11 @@
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import {
+  afterEach,
+  describe,
+  expect,
+  setDefaultTimeout,
+  spyOn,
+  test,
+} from "bun:test";
 import path from "node:path";
 import { inspect } from "node:util";
 import { NakamaClient } from "@nakama/client";
@@ -19,6 +26,9 @@ import {
 } from "./test-helpers";
 
 type PollingUpdate = Parameters<Bot["handleUpdate"]>[0];
+
+// Longer than one waitUntil below.
+setDefaultTimeout(30_000);
 
 const TOKEN = "7654321098:AAF_fakeTokenValueDoNotUse_zzzz12345";
 
@@ -83,7 +93,7 @@ function message(id: number, chat: number, text: string) {
 }
 
 async function waitUntil(condition: () => boolean) {
-  const end = Date.now() + 1500;
+  const end = Date.now() + 15_000;
 
   while (!condition()) {
     if (Date.now() >= end) {

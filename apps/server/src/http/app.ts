@@ -12,6 +12,7 @@ import { requestId } from "hono/request-id";
 import { closeAgentGroupDatabases } from "../services/agent-group-store";
 import { sessionTurnRegistry } from "../services/session-turn-registry";
 import { tryServeStaticWeb } from "../static-web";
+import { isDesktopCodeMode } from "../tools/bash";
 import { createAuditLogMiddleware } from "./audit-log";
 import { createAuthMiddleware } from "./auth-middleware";
 import type { ServerOptions } from "./context";
@@ -27,25 +28,30 @@ import { registerAgentGroupRoutes } from "./routes/agent-groups";
 import { registerArtifactShareRoutes } from "./routes/artifact-shares";
 import { registerAuditEventRoutes } from "./routes/audit-events";
 import { registerAuthRoutes } from "./routes/auth";
-import { registerAutomationWorkerSettingsRoutes } from "./routes/automation-worker-settings";
+import {
+  registerAutomationWorkerSettingsRoutes,
+  registerWorkerSettingsReadRoutes,
+} from "./routes/automation-worker-settings";
 import { registerAutomationRoutes } from "./routes/automations";
-import { registerCodingHarnessSettingsRoutes } from "./routes/coding-harnesses";
+import { registerCodeProjectRoutes } from "./routes/code-projects";
+import { registerCodeSessionRoutes } from "./routes/code-sessions";
 import {
   registerComposioOAuthRoutes,
   registerComposioRoutes,
 } from "./routes/composio";
 import { registerDataPortabilityRoutes } from "./routes/data-portability";
-import { registerGoogleMeetRoutes } from "./routes/google-meet";
+import { registerGithubIssueRoutes } from "./routes/github-issues";
+import { registerGithubPullRequestDetailRoutes } from "./routes/github-pull-request-detail";
+import { registerGithubPullRequestRoutes } from "./routes/github-pull-requests";
+import { registerGithubRepositoryRoutes } from "./routes/github-repositories";
 import { registerInternalAutomationRoutes } from "./routes/internal-automations";
 import { registerInternalCuratorRoutes } from "./routes/internal-curator";
-import {
-  registerComputerRoutes,
-  registerLlmRoutes,
-  registerNakamaCloudSignInRoutes,
-} from "./routes/llm";
+import { registerComputerRoutes, registerLlmRoutes } from "./routes/llm";
 import { DESKTOP_CHAT_BODY_LIMIT_BYTES } from "./routes/llm-request-safety";
+import { registerMarketplaceRoutes } from "./routes/marketplace";
 import { registerMcpOAuthRoutes, registerMcpRoutes } from "./routes/mcp";
 import { registerModelRoutes } from "./routes/models";
+import { registerNakamaCloudSignInRoutes } from "./routes/nakama-cloud";
 import { registerNotificationDestinationRoutes } from "./routes/notification-destinations";
 import { registerNotificationWebhookRoutes } from "./routes/notification-webhooks";
 import { registerOidcAuthRoutes } from "./routes/oidc";
@@ -288,6 +294,14 @@ export function createHonoApp(options: ServerOptions) {
 
       const docsFonts = isDocs ? " https://fonts.scalar.com" : "";
 
+      // The Code mode terminal draws with WebAssembly. This allows compiling
+      // WebAssembly only; JavaScript eval stays blocked.
+      const wasmScripts = isDesktopCodeMode() ? " 'wasm-unsafe-eval'" : "";
+
+      const avatarImages = isDesktopCodeMode()
+        ? " https://avatars.githubusercontent.com"
+        : "";
+
       const docsConnections = isDocs
         ? " https://cdn.jsdelivr.net/sm/ https://api.scalar.com/vector/registry/"
         : "";
@@ -296,7 +310,7 @@ export function createHonoApp(options: ServerOptions) {
         "Content-Security-Policy",
         isArtifactDocument
           ? ARTIFACT_FRAME_CSP
-          : `default-src 'self'; script-src 'self' '${THEME_BOOTSTRAP_SCRIPT_HASH}'${docsScripts}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://logos.composio.dev; media-src 'self' blob:; object-src blob:; worker-src 'self' blob:; frame-src 'self' blob: https://*.kernel.sh:* https://*.onkernel.com:*; font-src 'self' data:${docsFonts}; connect-src 'self'${docsConnections};`
+          : `default-src 'self'; script-src 'self' '${THEME_BOOTSTRAP_SCRIPT_HASH}'${docsScripts}${wasmScripts}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://logos.composio.dev${avatarImages}; media-src 'self' blob:; object-src blob:; worker-src 'self' blob:; frame-src 'self' blob: https://*.kernel.sh:* https://*.onkernel.com:*; font-src 'self' data:${docsFonts}; connect-src 'self'${docsConnections};`
       );
 
       // Also true behind a TLS terminator, which is where HSTS matters most.
@@ -450,6 +464,16 @@ export function createHonoApp(options: ServerOptions) {
   );
 
   app.use("*", createAuthMiddleware(options));
+
+  // Every audited route below this line. The middleware only needs auth to
+  // resolve the actor; it writes after the response, when org context has
+  // already run, so org-scoped paths carry their org from the path or the
+  // active org. Moving it ahead of the org check also records failed
+  // authorization attempts, which the old order skipped.
+  if (options.databaseAdapter) {
+    app.use("*", createAuditLogMiddleware(options.databaseAdapter));
+  }
+
   registerInternalAutomationRoutes(app, options);
   registerInternalCuratorRoutes(app, options);
   registerNotificationWebhookRoutes(app, options);
@@ -457,26 +481,12 @@ export function createHonoApp(options: ServerOptions) {
 
   registerLlmRoutes(app, options);
 
-  // This computer's own Cloud sign-in: it runs before setup, when the
-  // desktop has no org yet, so it is not behind the org check. It changes
-  // the default provider, so it is audited like other provider changes.
-  if (options.databaseAdapter) {
-    const auditLog = createAuditLogMiddleware(options.databaseAdapter);
-
-    app.use("*", (c, next) =>
-      c.req.path.startsWith("/v1/nakama-cloud") ? auditLog(c, next) : next()
-    );
-  }
-
   registerNakamaCloudSignInRoutes(app, options);
 
   registerComposioOAuthRoutes(app, options);
   registerMcpOAuthRoutes(app, options);
+  registerWorkerSettingsReadRoutes(app, options);
   app.use("*", createOrgContextMiddleware(options));
-
-  if (options.databaseAdapter) {
-    app.use("*", createAuditLogMiddleware(options.databaseAdapter));
-  }
 
   registerSystemRoutes(app, options);
   registerAuditEventRoutes(app, options);
@@ -499,13 +509,18 @@ export function createHonoApp(options: ServerOptions) {
   registerSkillRoutes(app, options);
   registerToolRoutes(app, options);
   registerPluginRoutes(app, options);
-  registerGoogleMeetRoutes(app, options);
+  registerMarketplaceRoutes(app, options);
   registerAgentGroupRoutes(app, options);
   registerAutomationRoutes(app, options);
   registerNotificationDestinationRoutes(app, options);
   registerWebPushRoutes(app);
   registerAutomationWorkerSettingsRoutes(app, options);
-  registerCodingHarnessSettingsRoutes(app, options);
+  registerCodeProjectRoutes(app, options);
+  registerGithubRepositoryRoutes(app);
+  registerCodeSessionRoutes(app, options);
+  registerGithubPullRequestRoutes(app);
+  registerGithubPullRequestDetailRoutes(app);
+  registerGithubIssueRoutes(app);
   registerComposioRoutes(app, options);
   registerPlatformOrgRoutes(app, options);
   registerDataPortabilityRoutes(app, options);

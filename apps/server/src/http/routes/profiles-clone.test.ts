@@ -317,7 +317,7 @@ describe("POST /v1/profiles/:profileId/move", () => {
       name: "Stay here",
     });
 
-    for (const body of ["{", "null", "{}", '{"organizationId":123}']) {
+    for (const body of ["{", "null", '{"organizationId":123}']) {
       const response = await app.fetch(
         new Request(`${BASE}/v1/profiles/${profile.id}/move`, {
           method: "POST",

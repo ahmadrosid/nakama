@@ -1,10 +1,35 @@
-import { isKeyRelease, ProcessTerminal } from "@earendil-works/pi-tui";
+import {
+  isKeyRelease,
+  ProcessTerminal,
+  parseKey,
+} from "@earendil-works/pi-tui";
 
 const CURSOR_POSITION_REPORT = /^\x1b\[(\d+);(\d+)R$/;
 
 const CURSOR_POSITION_REPORT_GLOBAL = /\x1b\[(\d+);(\d+)R/g;
 
 const MOUSE_EVENT_REPORT = /^\x1b\[<\d+;\d+;\d+[mM]$/;
+
+/**
+ * The bytes the CLI compares keys with. Terminals with the kitty keyboard
+ * protocol, and some multiplexers, send other bytes for the same keys.
+ */
+const KEY_BYTES = new Map([
+  ["alt+enter", "\x1b\r"],
+  ["backspace", "\x7f"],
+  ["ctrl+c", "\x03"],
+  ["ctrl+d", "\x04"],
+  ["ctrl+j", "\n"],
+  ["down", "\x1b[B"],
+  ["end", "\x1b[F"],
+  ["enter", "\r"],
+  ["escape", "\x1b"],
+  ["home", "\x1b[H"],
+  ["pageDown", "\x1b[6~"],
+  ["pageUp", "\x1b[5~"],
+  ["tab", "\t"],
+  ["up", "\x1b[A"],
+]);
 
 type ReadableEncodingState = {
   decoder?: unknown;
@@ -116,7 +141,7 @@ export function consumeTerminalInput(buffer: string) {
 
     if (pending.startsWith("\x1b")) {
       const match = pending.match(
-        /^\x1b(?:\r|\[[0-9;:]*[A-Za-z~]|\[<\d+;\d+;\d+[mM]|\][^\x07]*(?:\x07|\x1b\\)|[OPINOZ=><^]|\([AB012])/
+        /^\x1b(?:\r|\[[0-9;:]*[A-Za-z~]|O[A-D]|\[<\d+;\d+;\d+[mM]|\][^\x07]*(?:\x07|\x1b\\)|[OPINOZ=><^]|\([AB012])/
       );
 
       if (!match) {
@@ -135,7 +160,7 @@ export function consumeTerminalInput(buffer: string) {
       if (isMouseEventReport(sequence)) {
         events.push(sequence);
       } else if (!(isTerminalResponse(sequence) || isKeyRelease(sequence))) {
-        events.push(sequence);
+        events.push(KEY_BYTES.get(parseKey(sequence) ?? "") ?? sequence);
       }
 
       pending = pending.slice(sequence.length);
@@ -226,6 +251,12 @@ export class TerminalInput {
 
     const consumed = consumeTerminalInput(this.pending);
     this.pending = consumed.pending;
+
+    // ProcessTerminal joins split sequences, so a lone ESC here is the Esc key.
+    if (this.pending === "\x1b") {
+      consumed.events.push(this.pending);
+      this.pending = "";
+    }
 
     for (const event of consumed.events) {
       for (const listener of this.listeners) {

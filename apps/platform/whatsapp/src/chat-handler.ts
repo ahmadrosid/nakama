@@ -37,14 +37,16 @@ import {
   validateDocumentAttachments,
   validateImageAttachments,
 } from "@nakama/core/message-content";
-import { pickProfileForOrg } from "@nakama/core/profiles";
+import { findOwnerProfile, pickProfileForOrg } from "@nakama/core/profiles";
 import {
   DEFAULT_WHATSAPP_REQUIRE_GROUP_MENTION,
   hasActivePairingCode,
   looksLikePairingCode,
+  whatsAppUserDigits,
 } from "@nakama/core/whatsapp-config";
 import {
   downloadContentFromMessage,
+  isPnUser,
   type WASocket,
 } from "@whiskeysockets/baileys";
 import type { WhatsAppAuthStore } from "./auth-store";
@@ -90,6 +92,24 @@ const LINK_IN_PRIVATE_REPLY =
 
 const ALREADY_LINKED_REPLY = "This number is already linked.";
 
+/**
+ * An open number admits any sender, so the turns that run at one time for
+ * senders who are not paired or allowlisted have a ceiling.
+ */
+const MAX_OPEN_ACCESS_TURNS = 5;
+
+const MAX_CHAT_SESSION_HISTORY = 25;
+
+const OPEN_ACCESS_BUSY_REPLY = "I am busy now. Send your message again soon.";
+
+/** Commands a sender admitted only by `allow_anyone` can run in their chat. */
+const OPEN_ACCESS_COMMANDS = new Set(["/help", "/start", "/new", "/clear"]);
+
+let openAccessTurns = 0;
+
+/** A stalled download must not hold a chat lock or an open-access slot. */
+const MEDIA_DOWNLOAD_TIMEOUT_MS = 30_000;
+
 const PAIRING_PROMPT =
   "Welcome to Nakama.\n\n" +
   "Paste your pairing code from Integrations \u2192 WhatsApp in the web dashboard. " +
@@ -100,6 +120,8 @@ export interface ChatHandlerDeps {
   client: NakamaClient;
   config: WhatsAppBridgeConfig;
   getSocket: () => WASocket | null;
+  /** Deadline for one inbound media download. Default: 30 seconds. */
+  mediaDownloadTimeoutMs?: number;
   orgStore: ChannelOrgStore;
   sessionStore: ChannelSessionStore;
   whatsappContextToken?: string;
@@ -206,6 +228,8 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
       let stopAuthorized =
         inbound.fromMe ||
         authStore.isAuthorized(stopSenderJids) ||
+        // An open number lets a stranger stop the turn in their own chat only.
+        (!isGroup && authStore.getConfig()?.allowAnyone === true) ||
         stopSenderJids.some((senderJid) =>
           isWhatsAppBotAddress(senderJid, inbound.me)
         );
@@ -236,12 +260,30 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
       const senderJids = [...inbound.senderJids];
       const pairingText = isGroup ? stripWhatsAppBotMention(trimmed) : trimmed;
 
-      let authorized =
+      const known =
         inbound.fromMe ||
         authStore.isAuthorized(senderJids) ||
         senderJids.some((senderJid) =>
           isWhatsAppBotAddress(senderJid, inbound.me)
         );
+
+      // Admitted only by the open number. Private chats only: groups keep
+      // their own allowUnpairedGroupMembers rule.
+      const stranger =
+        !(known || isGroup) && authStore.getConfig()?.allowAnyone === true;
+
+      // An open number must still pair a phone that sends a live code.
+      if (
+        stranger &&
+        looksLikePairingCode(pairingText) &&
+        hasActivePairingCode(authStore.getConfig())
+      ) {
+        await handlePairing(jid, trimmed);
+
+        return;
+      }
+
+      let authorized = known || stranger;
 
       if (!authorized && isGroup) {
         const resolvedSenderJids = await resolveGroupSenderJids(
@@ -255,7 +297,7 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
           authStore.getConfig()?.allowUnpairedGroupMembers === true;
       }
 
-      if (authorized) {
+      if (authorized && !stranger) {
         await authStore.rememberIdentities(senderJids);
       }
 
@@ -297,7 +339,7 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
         return;
       }
 
-      if (looksLikePairingCode(pairingText)) {
+      if (!stranger && looksLikePairingCode(pairingText)) {
         await sendText(jid, ALREADY_LINKED_REPLY);
 
         return;
@@ -352,39 +394,79 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
       }
 
       if (trimmed.startsWith("/")) {
+        if (stranger && !OPEN_ACCESS_COMMANDS.has(command ?? "")) {
+          await sendText(jid, "Unknown command. Try /help");
+
+          return;
+        }
+
         await handleCommand(conversationKey, channelOrgKey, jid, trimmed);
 
         return;
       }
 
-      const mediaInput = inbound.media
-        ? await buildWhatsAppMediaInput(inbound.media)
-        : null;
+      if (stranger) {
+        if (openAccessTurns >= MAX_OPEN_ACCESS_TURNS) {
+          await sendText(jid, OPEN_ACCESS_BUSY_REPLY);
 
-      if (mediaInput?.kind === "reject") {
-        await sendText(jid, mediaInput.message);
+          return;
+        }
 
-        return;
+        // Reserve the slot before media downloads so concurrent uploads cannot exceed the cap.
+        openAccessTurns += 1;
       }
 
-      await handleChatMessage(
-        conversationKey,
-        jid,
-        {
-          message: withGroupContext(
-            withQuotedContext(attachUserText, inbound.quotedText),
-            isGroup
-          ),
-          ...mediaInput?.input,
-        },
-        {
-          chatJid: jid,
-          fromMe: inbound.fromMe,
-          isGroup,
-          senderJid: inbound.senderJid,
-          senderJids: inbound.senderJids,
+      try {
+        const mediaInput = inbound.media
+          ? await buildWhatsAppMediaInput(
+              inbound.media,
+              deps.mediaDownloadTimeoutMs ?? MEDIA_DOWNLOAD_TIMEOUT_MS
+            )
+          : null;
+
+        if (mediaInput?.kind === "reject") {
+          await sendText(jid, mediaInput.message);
+
+          return;
         }
-      );
+
+        // A private chat can arrive under a hidden id. Keep the number WhatsApp
+        // sent with it, so the conversation list can show who wrote. A chat
+        // with yourself is the linked number's own chat.
+        let phoneJids: readonly string[] = inbound.senderJids;
+
+        if (isGroup) {
+          phoneJids = [];
+        } else if (inbound.fromMe) {
+          phoneJids = inbound.me ? [inbound.me.id] : [];
+        }
+
+        const phone = whatsAppUserDigits(
+          phoneJids.find((phoneJid) => isPnUser(phoneJid)) ?? ""
+        );
+
+        await handleChatMessage(
+          conversationKey,
+          jid,
+          {
+            message: withGroupContext(
+              withQuotedContext(attachUserText, inbound.quotedText),
+              isGroup
+            ),
+            ...mediaInput?.input,
+          },
+          {
+            chatJid: jid,
+            fromMe: inbound.fromMe,
+            isGroup,
+            senderJid: inbound.senderJid,
+            senderJids: inbound.senderJids,
+          },
+          phone
+        );
+      } finally {
+        openAccessTurns -= stranger ? 1 : 0;
+      }
     });
   };
 
@@ -564,7 +646,8 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
     conversationKey: string,
     jid: string,
     input: SendMessageInput,
-    whatsappMessage: NonNullable<SendMessageRequest["whatsappMessage"]>
+    whatsappMessage: NonNullable<SendMessageRequest["whatsappMessage"]>,
+    phone: string
   ): Promise<void> {
     const deliveryClient = client.forOrg(
       config.owner?.orgId ??
@@ -574,7 +657,14 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
     );
 
     const session = await resolveSession(conversationKey);
-    const profileId = sessionStore.get(conversationKey)?.profileId;
+    const record = sessionStore.get(conversationKey);
+    const profileId = record?.profileId;
+
+    if (record && phone && record.phone !== phone) {
+      sessionStore.set(conversationKey, { ...record, phone });
+      await sessionStore.save();
+    }
+
     const socket = getSocket();
 
     const typingLoop = createTypingLoop(async () => {
@@ -826,17 +916,7 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
   /** The chat's agent. An owner's connection looks it up in the owner's org. */
   async function resolveProfile() {
     if (config.owner) {
-      const { profiles } = await client.listProfiles(config.owner.orgId);
-
-      const ownerProfile = profiles.find(
-        (profile) => profile.id === config.owner!.profileId
-      );
-
-      if (!ownerProfile) {
-        throw new Error("The connection owner is unavailable.");
-      }
-
-      return ownerProfile;
+      return findOwnerProfile(client, config.owner);
     }
 
     const fileConfig = authStore.getConfig();
@@ -864,28 +944,17 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
               session.profileId === profileId
           )
         ) {
-          sessionStore.delete(jid);
-          await sessionStore.save();
-
+          // The record stays, so the new session joins this chat's history.
           return createAndBindSession(jid, profileId);
         }
       }
 
-      const hot = sessionStore.getHotSession<RemoteChatSession>(jid);
+      const reopened = await sessionStore.reopen(jid, (sessionId) =>
+        client.createChatSession(sessionId, "whatsapp")
+      );
 
-      if (hot) {
-        return hot;
-      }
-
-      const session = client.createChatSession(existing.sessionId, "whatsapp");
-
-      try {
-        await session.getMessages();
-        sessionStore.setHotSession(jid, session);
-
-        return session;
-      } catch {
-        // Session missing on server; create a new one below
+      if (reopened) {
+        return reopened;
       }
     }
 
@@ -904,9 +973,21 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
       profileId: resolvedProfileId,
     });
 
+    const existing = sessionStore.get(jid);
+
     sessionStore.set(jid, {
+      phone: existing?.phone,
       profileId: resolvedProfileId,
       sessionId: session.id,
+      // Earlier sessions of this chat, for the conversation list.
+      sessionIds: [
+        ...(existing?.profileId === resolvedProfileId
+          ? (existing.sessionIds ?? [existing.sessionId]).filter(
+              (id) => id !== session.id
+            )
+          : []),
+        session.id,
+      ].slice(-MAX_CHAT_SESSION_HISTORY),
       updatedAt: new Date().toISOString(),
     });
     sessionStore.setHotSession(jid, session);
@@ -953,8 +1034,10 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
     }
 
     sessionStore.set(conversationKey, {
-      profileId: existing.profileId,
-      sessionId: existing.sessionId,
+      ...existing,
+      artifactShareUrls: undefined,
+      deliverableArtifacts: undefined,
+      openQuestions: undefined,
       updatedAt: new Date().toISOString(),
     });
     await sessionStore.save();
@@ -1011,7 +1094,8 @@ function normalizeInboundChat(
 }
 
 async function buildWhatsAppMediaInput(
-  media: NonNullable<WhatsAppInboundChat["media"]>
+  media: NonNullable<WhatsAppInboundChat["media"]>,
+  timeoutMs: number
 ): Promise<
   | { kind: "input"; input: Pick<SendMessageInput, "images" | "documents"> }
   | { kind: "reject"; message: string }
@@ -1065,8 +1149,40 @@ async function buildWhatsAppMediaInput(
     };
   }
 
+  // The deadline covers the request and the body. On expiry the request is
+  // aborted and the stream is destroyed, so the read loop throws.
+  const deadline = AbortSignal.timeout(timeoutMs);
+
+  let stream: Awaited<ReturnType<typeof downloadContentFromMessage>> | null =
+    null;
+
+  let onDeadline = () => {};
+
   try {
-    const stream = await downloadContentFromMessage(media.message, media.kind);
+    const expired = new Promise<never>((_resolve, reject) => {
+      onDeadline = () => {
+        stream?.destroy(new Error("WhatsApp media download timed out"));
+        reject(new Error("WhatsApp media download timed out"));
+      };
+    });
+
+    // The read loop is the only consumer of this rejection when it matters.
+    expired.catch(() => {});
+    deadline.addEventListener("abort", onDeadline, { once: true });
+
+    const opened = downloadContentFromMessage(media.message, media.kind, {
+      options: { signal: deadline },
+    }).then((download) => {
+      // The deadline passed while the request was open: nothing reads this.
+      if (deadline.aborted) {
+        download.destroy();
+      }
+
+      return download;
+    });
+
+    stream = await Promise.race([opened, expired]);
+
     const chunks: Buffer[] = [];
     let size = 0;
 
@@ -1103,6 +1219,8 @@ async function buildWhatsAppMediaInput(
       kind: "reject",
       message: "Could not download that file. Try again.",
     };
+  } finally {
+    deadline.removeEventListener("abort", onDeadline);
   }
 }
 
@@ -1143,6 +1261,7 @@ function isStopCommand(text: string): boolean {
 }
 
 export function resetChatLocksForTests(): void {
+  openAccessTurns = 0;
   chatLock.resetForTests();
 }
 

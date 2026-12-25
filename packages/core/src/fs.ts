@@ -3,6 +3,8 @@ import type { Dirent, Mode } from "node:fs";
 import {
   access,
   chmod,
+  link,
+  lstat,
   mkdir,
   open,
   readdir,
@@ -14,6 +16,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { dirname } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 
 export const PRIVATE_DIR_MODE = 0o700;
 
@@ -77,6 +80,34 @@ export async function ensureDir(
   await mkdir(path, { mode, recursive: true });
 }
 
+/**
+ * Removes a folder. Windows refuses to delete one that a just-stopped child
+ * still holds as its cwd, and Bun 1.4 parses rm's maxRetries/retryDelay but
+ * does not apply them, so this retries for up to 1.5 seconds there.
+ */
+export async function removeDir(path: string): Promise<void> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await rm(path, { force: true, recursive: true });
+
+      return;
+    } catch (error) {
+      if (
+        process.platform !== "win32" ||
+        attempt >= 5 ||
+        !["EBUSY", "EPERM", "ENOTEMPTY"].includes(
+          // SAFETY: Filesystem errors carry errno codes used by this retry policy.
+          (error as NodeJS.ErrnoException).code ?? ""
+        )
+      ) {
+        throw error;
+      }
+
+      await Bun.sleep(100 * (attempt + 1));
+    }
+  }
+}
+
 export async function readText(path: string): Promise<string> {
   return readFile(path, "utf8");
 }
@@ -138,12 +169,15 @@ export async function writeTextFile(
     await chmod(tempPath, preserveMode);
   }
 
-  const handle = await open(tempPath, "r+");
+  // Tests throw the file away, and a sync on a busy CI disk can take seconds.
+  if (process.env.NODE_ENV !== "test") {
+    const handle = await open(tempPath, "r+");
 
-  try {
-    await handle.sync();
-  } finally {
-    await handle.close();
+    try {
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
   }
 
   await replaceWithTempFile(tempPath, path);
@@ -183,6 +217,108 @@ export async function readDirectoryOrEmpty(path: string): Promise<string[]> {
     return await readDirectory(path);
   } catch {
     return [];
+  }
+}
+
+/**
+ * Moves a stale lock out of the way. A rename moves a file only one time, so
+ * two waiters cannot both remove the same lock. A waiter that moved a fresh
+ * lock, made by a faster waiter, puts it back.
+ */
+async function removeStaleLockFile(
+  path: string,
+  staleMs: number
+): Promise<void> {
+  const aside = `${path}.${randomUUID()}.stale`;
+
+  try {
+    await rename(path, aside);
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+      return;
+    }
+
+    throw error;
+  }
+
+  const moved = await lstat(aside);
+
+  if (Date.now() - moved.mtimeMs <= staleMs) {
+    try {
+      await link(aside, path);
+    } catch (error) {
+      if (
+        !(error instanceof Error && "code" in error && error.code === "EEXIST")
+      ) {
+        throw error;
+      }
+    }
+  }
+
+  await rm(aside, { force: true });
+}
+
+/**
+ * Runs `run` while this process holds an exclusive lock file, so processes
+ * that share a directory take turns. A lock older than `staleMs` is from a
+ * holder that crashed, so it is removed. After `waitMs` the call throws
+ * `busy()` and does not run.
+ */
+export async function withLockFile<T>(
+  path: string,
+  options: { busy: () => Error; staleMs: number; waitMs: number },
+  run: () => Promise<T>
+): Promise<T> {
+  await ensureDir(dirname(path));
+  const owner = `${process.pid}:${randomUUID()}\n`;
+  const deadline = Date.now() + options.waitMs;
+
+  for (;;) {
+    try {
+      await writeFile(path, owner, { flag: "wx", mode: PRIVATE_FILE_MODE });
+      break;
+    } catch (error) {
+      // SAFETY: Filesystem errors carry errno codes used by this retry policy.
+      const code = (error as NodeJS.ErrnoException).code;
+
+      // Windows gives one of these codes, not EEXIST, for a lock file that its
+      // holder removes at that moment. The deadline keeps a real error visible.
+      const removing =
+        process.platform === "win32" &&
+        code !== undefined &&
+        WINDOWS_RENAME_RETRY_CODES.has(code);
+
+      if (!(code === "EEXIST" || removing)) {
+        throw error;
+      }
+
+      const held = await lstat(path).catch(() => null);
+
+      if (!(held || removing)) {
+        continue;
+      }
+
+      if (held && Date.now() - held.mtimeMs > options.staleMs) {
+        await removeStaleLockFile(path, options.staleMs);
+        continue;
+      }
+
+      if (Date.now() >= deadline) {
+        throw removing ? error : options.busy();
+      }
+
+      await sleep(25);
+    }
+  }
+
+  try {
+    return await run();
+  } finally {
+    // A run longer than `staleMs` can lose the lock to another process. Then
+    // the file is not ours to remove.
+    if ((await readTextOrNull(path)) === owner) {
+      await rm(path, { force: true });
+    }
   }
 }
 

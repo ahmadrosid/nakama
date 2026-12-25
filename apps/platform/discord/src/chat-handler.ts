@@ -37,9 +37,10 @@ import {
 } from "@nakama/core/discord-config";
 import {
   filterProfilesForChatAccess,
+  findOwnerProfile,
   formatProfileSwitchConfirmation,
   isProfileSelectionIndexInput,
-  type ProfileScope,
+  listProfileScopes,
   pickProfileForOrg,
   resolveProfileInput,
   resolveProfileInScopes,
@@ -67,7 +68,7 @@ import {
 import { isChannelDebugEnabled } from "./channel-log";
 import type { DiscordBridgeConfig } from "./config";
 import { DiscordEditableMessage } from "./editable-message";
-import { HELP_TEXT, splitDiscordMessage } from "./format";
+import { HELP_TEXT } from "./format";
 import {
   type DiscordBotInfo,
   explainGuildMessageHandling,
@@ -206,11 +207,6 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
       return;
     }
 
-    if (isThread && groupDecision?.reason === "claim-thread") {
-      await trackOwnedThread(channelId);
-      debugLog(`[discord] claimed thread ${channelId}`);
-    }
-
     const resolvedParentId = isThread
       ? await resolveThreadParentChannelId(message)
       : undefined;
@@ -266,6 +262,12 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
 
     if (!isAuthorized) {
       return;
+    }
+
+    // After auth: a user the bot ignores must not make the thread bot-owned.
+    if (isThread && groupDecision?.reason === "claim-thread") {
+      await trackOwnedThread(channelId);
+      debugLog(`[discord] claimed thread ${channelId}`);
     }
 
     await inheritThreadOrg(channelOrgKey, parentOrgKey);
@@ -581,10 +583,10 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
 
     const messenger = createInteractionMessenger(
       async (content) => {
-        await interaction.followUp({ content: content.slice(0, 2000) });
+        await interaction.followUp({ content });
       },
       async (content) => {
-        await interaction.editReply({ content: content.slice(0, 2000) });
+        await interaction.editReply({ content });
       }
     );
 
@@ -769,7 +771,7 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
     const hasHandshake = hasActiveHandshakeCode(fileConfig);
 
     if (command === "/help") {
-      await replyChunks(messenger, `${PAIRING_PROMPT}\n\n${HELP_TEXT}`);
+      await messenger.send(`${PAIRING_PROMPT}\n\n${HELP_TEXT}`);
 
       return;
     }
@@ -803,7 +805,7 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
     const hasHandshake = hasActiveHandshakeCode(authStore.getConfig());
 
     if (command === "help") {
-      await replyChunks(messenger, `${PAIRING_PROMPT}\n\n${HELP_TEXT}`);
+      await messenger.send(`${PAIRING_PROMPT}\n\n${HELP_TEXT}`);
 
       return;
     }
@@ -1356,7 +1358,10 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
           }
         : isThread
           ? null
-          : resolveProfileInScopes(await listProfileScopes(orgs), arg);
+          : resolveProfileInScopes(
+              await listProfileScopes(orgs, listSelectableProfiles),
+              arg
+            );
 
     if (!resolved) {
       await messenger.send("Unknown profile. Send /profile to see the list.");
@@ -1395,24 +1400,6 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
     );
   }
 
-  // The org travels with the request. Borrowing client.setOrgId per iteration
-  // let a concurrent chat read another org's profiles between the awaits.
-  async function listProfileScopes(
-    orgs: Array<{ id: string; name: string }>
-  ): Promise<ProfileScope[]> {
-    const scopes: ProfileScope[] = [];
-
-    for (const org of orgs) {
-      const profiles = await listSelectableProfiles(org.id);
-
-      if (profiles.length > 0) {
-        scopes.push({ orgId: org.id, orgName: org.name, profiles });
-      }
-    }
-
-    return scopes;
-  }
-
   async function listSelectableProfiles(orgId?: string) {
     const { profiles } = await client.listProfiles(orgId);
 
@@ -1433,7 +1420,7 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
       sessionId: sessionStore.get(chatId)?.sessionId,
     });
 
-    await replyChunks(messenger, status);
+    await messenger.send(status);
   }
 
   async function resolveSession(chatId: string): Promise<RemoteChatSession> {
@@ -1461,28 +1448,11 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
       }
     }
 
-    const existing = sessionStore.get(chatId);
+    const reopened = await sessionStore.reopen(chatId, (sessionId) =>
+      client.createChatSession(sessionId, "discord")
+    );
 
-    if (existing) {
-      const hot = sessionStore.getHotSession<RemoteChatSession>(chatId);
-
-      if (hot) {
-        return hot;
-      }
-
-      const session = client.createChatSession(existing.sessionId, "discord");
-
-      try {
-        await session.getMessages();
-        sessionStore.setHotSession(chatId, session);
-
-        return session;
-      } catch {
-        // Session missing on server; create a new one below
-      }
-    }
-
-    return createAndBindSession(chatId);
+    return reopened ?? createAndBindSession(chatId);
   }
 
   async function createAndBindSession(
@@ -1630,17 +1600,7 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
   /** The chat's agent. An owner's connection looks it up in the owner's org. */
   async function resolveSessionProfile(chatId: string) {
     if (config.owner) {
-      const { profiles } = await client.listProfiles(config.owner.orgId);
-
-      const ownerProfile = profiles.find(
-        (profile) => profile.id === config.owner!.profileId
-      );
-
-      if (!ownerProfile) {
-        throw new Error("The connection owner is unavailable.");
-      }
-
-      return ownerProfile;
+      return findOwnerProfile(client, config.owner);
     }
 
     const profiles = await listSelectableProfiles();
@@ -1740,15 +1700,6 @@ function deriveThreadName(messageText: string): string {
   }
 
   return sliced;
-}
-
-async function replyChunks(
-  messenger: DiscordMessenger,
-  text: string
-): Promise<void> {
-  for (const chunk of splitDiscordMessage(text)) {
-    await messenger.send(chunk);
-  }
 }
 
 /** Parent guild channel id from `g:{parent}:t:{thread}` conversation keys. */

@@ -7,6 +7,7 @@ import type {
   ChatUsage,
   CompactionResponse,
   ImageAttachment,
+  PermissionRequest,
   SendMessageInput,
   SendMessageRequest,
 } from "@nakama/core/contract";
@@ -22,6 +23,8 @@ export interface NakamaClientOptions {
   credentials?: RequestCredentials;
   fetch?: (...args: Parameters<typeof fetch>) => ReturnType<typeof fetch>;
   orgId?: string | null;
+  /** Reload this server's bearer token after a request returns 401. Leave unset for any server but the local one. */
+  reloadAuthToken?: () => Promise<string | null>;
 }
 
 export type StreamHandler = (delta: string) => void;
@@ -39,10 +42,15 @@ export interface StreamHandlers {
   onContextUsage?: (usage: ChatContextUsage) => void;
   /** Only called when the server sends its terminal done event. */
   onDone?: (reply: string) => void;
+  /** Only called when the server sends its terminal error event. */
+  onError?: (error: string) => void;
+  onPermissionUpdated?: (request: PermissionRequest | null) => void;
+  onPlanUpdated?: (plan: string) => void;
   onQuestionnaireUpdated?: (questionnaire: AgentQuestionnaire | null) => void;
   onSubAgentActivity?: (event: {
     parentToolCallId: string;
     label: string;
+    sessionId?: string;
   }) => void;
   onThinking?: StreamHandler;
   onTodosUpdated?: (todos: AgentTodo[]) => void;

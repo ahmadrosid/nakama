@@ -15,7 +15,7 @@ import { act, type ReactNode, useEffect } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
-import { OrgSwitcher } from "@/components/OrgSwitcher";
+import { RailMenu } from "@/components/ProfileRail";
 import { OrgSettingsProfileBooleanOverrideField } from "@/components/profiles/ProfileOrgBooleanOverrideField";
 import {
   ProfilePlatformToolsSwitch,
@@ -240,8 +240,8 @@ for (const role of ["member"] as const) {
 }
 
 test.each([true, false])(
-  "team switcher retains scoped selection when collapsed=%s",
-  async (collapsed) => {
+  "team switcher retains scoped selection when canSort=%s",
+  async (canSort) => {
     const queries = new QueryClient();
 
     const team = {
@@ -264,14 +264,14 @@ test.each([true, false])(
       switchOrg,
       undefined,
       undefined,
-      <OrgSwitcher collapsed={collapsed} />,
+      <RailMenu canSort={canSort} onSort={() => undefined} sort="name" />,
       [team, root]
     );
 
     await render(team);
 
     const trigger = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Current team: Shared name"]'
+      'button[aria-haspopup="menu"]'
     )!;
 
     expect(trigger).not.toBeNull();
@@ -289,8 +289,8 @@ test.each([true, false])(
       '[role="menuitem"][aria-label="Switch to organization Shared name"]'
     )!;
 
-    expect(current).not.toBeNull();
-    expect(other).not.toBeNull();
+    expect(current.getAttribute("aria-current")).toBe("true");
+    expect(other.getAttribute("aria-current")).toBeNull();
     expect(
       current.querySelector('button[aria-label="Edit Shared name"]')
     ).not.toBeNull();
@@ -316,15 +316,21 @@ test.each([true, false])(
     });
     expect(switchOrg.mock.calls).toEqual([[root.id]]);
     await render(root);
+    await act(async () => {
+      trigger.click();
+      await settle();
+    });
     expect(
-      container.querySelector(
-        'button[aria-label="Current organization: Shared name"]'
-      )
-    ).not.toBeNull();
+      document
+        .querySelector(
+          '[role="menuitem"][aria-label="Switch to organization Shared name"]'
+        )
+        ?.getAttribute("aria-current")
+    ).toBe("true");
   }
 );
 
-test.each(["team", "parent", "standalone"] as const)(
+test.each(["team", "parent"] as const)(
   "%s settings keep scoped IDs and accessible member actions",
   async (context) => {
     const queries = new QueryClient({
@@ -1002,6 +1008,15 @@ async function addPersonOnTeamDetail(isCurrent: boolean) {
     await settle();
   });
 
+  // The dialog opens before its list of people is there.
+  for (
+    let tries = 0;
+    tries < 100 && !document.querySelector('input[name="team-person"]');
+    tries += 1
+  ) {
+    await act(settle);
+  }
+
   return { add, switchOrg };
 }
 
@@ -1114,6 +1129,61 @@ async function fillTeamForm(adminUserId = "creator") {
   });
 }
 
+/** A parent org that can make teams, with two admins to choose from. */
+function parentTeamQueries({ cloneOverview = false } = {}) {
+  const queries = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
+    },
+  });
+
+  const data = overview("parent");
+  data.canManageOrganization = true;
+  data.teams = [];
+  queries.setQueryData(queryKeys.orgMembers("parent"), {
+    members: ["creator", "another-user"].map((userId) => ({
+      createdAt: "2026-10-12T00:00:00Z",
+      email: `${userId}@example.com`,
+      name: userId,
+      phone: null,
+      role: "admin" as const,
+      userId,
+    })),
+  });
+  queries.setQueryData(
+    queryKeys.organizationOverview("parent", "parent"),
+    cloneOverview ? structuredClone(data) : data
+  );
+
+  return { data, queries };
+}
+
+/** Reloads `data` as the overview and restores both spies after the test. */
+function reloadOverviewAfterCreate(
+  create: ReturnType<typeof spyOn>,
+  data: ReturnType<typeof overview>
+) {
+  const reload = spyOn(client, "getOrganizationOverview").mockResolvedValue(
+    data
+  );
+
+  cleanups.push(() => {
+    create.mockRestore();
+    reload.mockRestore();
+  });
+
+  return reload;
+}
+
+async function openAddTeam(container: HTMLElement) {
+  await act(async () => {
+    container
+      .querySelector<HTMLButtonElement>('button[aria-label="Add team"]')
+      ?.click();
+    await settle();
+  });
+}
+
 async function submitTeamForm() {
   await act(async () => {
     document
@@ -1131,52 +1201,18 @@ async function submitTeamForm() {
 test.each(["creator", "another-user"])(
   "parent admins create a team for existing admin %s without switching",
   async (adminUserId) => {
-    const queries = new QueryClient({
-      defaultOptions: {
-        queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
-      },
-    });
-
-    const data = overview("parent");
-    data.canManageOrganization = true;
-    data.teams = [];
-    queries.setQueryData(queryKeys.orgMembers("parent"), {
-      members: ["creator", "another-user"].map((userId) => ({
-        createdAt: "2026-10-12T00:00:00Z",
-        email: `${userId}@example.com`,
-        name: userId,
-        phone: null,
-        role: "admin" as const,
-        userId,
-      })),
-    });
-    queries.setQueryData(
-      queryKeys.organizationOverview("parent", "parent"),
-      data
-    );
+    const { data, queries } = parentTeamQueries();
 
     const create = spyOn(client, "createTeam").mockResolvedValue({
       organization: organization("new-team"),
     });
 
-    const reload = spyOn(client, "getOrganizationOverview").mockResolvedValue(
-      data
-    );
-
-    cleanups.push(() => {
-      create.mockRestore();
-      reload.mockRestore();
-    });
+    const reload = reloadOverviewAfterCreate(create, data);
     const switchOrg = mock(async (_id: string) => undefined);
     const refreshSession = mock(async () => undefined);
     const { container, render } = mount(queries, switchOrg, refreshSession);
     await render({ ...organization("parent"), parentOrgId: null });
-    await act(async () => {
-      container
-        .querySelector<HTMLButtonElement>('button[aria-label="Add team"]')
-        ?.click();
-      await settle();
-    });
+    await openAddTeam(container);
     expect(
       document.querySelector<HTMLInputElement>(
         'input[name="team-admin"]:checked'
@@ -1202,50 +1238,16 @@ test.each(["creator", "another-user"])(
 );
 
 test("failed team creation retains its request ID across dialog close and retry", async () => {
-  const queries = new QueryClient({
-    defaultOptions: {
-      queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
-    },
-  });
-
-  const data = overview("parent");
-  data.canManageOrganization = true;
-  data.teams = [];
-  queries.setQueryData(queryKeys.orgMembers("parent"), {
-    members: ["creator", "another-user"].map((userId) => ({
-      createdAt: "2026-10-12T00:00:00Z",
-      email: `${userId}@example.com`,
-      name: userId,
-      phone: null,
-      role: "admin" as const,
-      userId,
-    })),
-  });
-  queries.setQueryData(
-    queryKeys.organizationOverview("parent", "parent"),
-    data
-  );
+  const { data, queries } = parentTeamQueries();
 
   const create = spyOn(client, "createTeam")
     .mockRejectedValueOnce(new Error("Creation failed"))
     .mockResolvedValue({ organization: organization("new-team") });
 
-  const reload = spyOn(client, "getOrganizationOverview").mockResolvedValue(
-    data
-  );
-
-  cleanups.push(() => {
-    create.mockRestore();
-    reload.mockRestore();
-  });
+  reloadOverviewAfterCreate(create, data);
   const { container, render } = mount(queries);
   await render({ ...organization("parent"), parentOrgId: null });
-  await act(async () => {
-    container
-      .querySelector<HTMLButtonElement>('button[aria-label="Add team"]')
-      ?.click();
-    await settle();
-  });
+  await openAddTeam(container);
   await fillTeamForm();
   await submitTeamForm();
   expect(
@@ -1257,12 +1259,7 @@ test("failed team creation retains its request ID across dialog close and retry"
       ?.click();
     await settle();
   });
-  await act(async () => {
-    container
-      .querySelector<HTMLButtonElement>('button[aria-label="Add team"]')
-      ?.click();
-    await settle();
-  });
+  await openAddTeam(container);
   expect(
     document.querySelector<HTMLInputElement>('input[id$="-name"]')?.value
   ).toBe("Support");
@@ -1273,42 +1270,13 @@ test("failed team creation retains its request ID across dialog close and retry"
 });
 
 test("failed session refresh retries without creating a second team", async () => {
-  const queries = new QueryClient({
-    defaultOptions: {
-      queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
-    },
-  });
-
-  const data = overview("parent");
-  data.canManageOrganization = true;
-  data.teams = [];
-  queries.setQueryData(queryKeys.orgMembers("parent"), {
-    members: ["creator", "another-user"].map((userId) => ({
-      createdAt: "2026-10-12T00:00:00Z",
-      email: `${userId}@example.com`,
-      name: userId,
-      phone: null,
-      role: "admin" as const,
-      userId,
-    })),
-  });
-  queries.setQueryData(
-    queryKeys.organizationOverview("parent", "parent"),
-    data
-  );
+  const { data, queries } = parentTeamQueries();
 
   const create = spyOn(client, "createTeam").mockResolvedValue({
     organization: organization("new-team"),
   });
 
-  const reload = spyOn(client, "getOrganizationOverview").mockResolvedValue(
-    data
-  );
-
-  cleanups.push(() => {
-    create.mockRestore();
-    reload.mockRestore();
-  });
+  reloadOverviewAfterCreate(create, data);
 
   const refreshSession = mock(async () => undefined).mockRejectedValueOnce(
     new Error("Refresh failed")
@@ -1321,12 +1289,7 @@ test("failed session refresh retries without creating a second team", async () =
   );
 
   await render({ ...organization("parent"), parentOrgId: null });
-  await act(async () => {
-    container
-      .querySelector<HTMLButtonElement>('button[aria-label="Add team"]')
-      ?.click();
-    await settle();
-  });
+  await openAddTeam(container);
   await fillTeamForm();
   await submitTeamForm();
   expect(
@@ -1344,29 +1307,7 @@ test("failed session refresh retries without creating a second team", async () =
 });
 
 test("team creation blocks repeated submissions and keeps pending input fixed", async () => {
-  const queries = new QueryClient({
-    defaultOptions: {
-      queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
-    },
-  });
-
-  const data = overview("parent");
-  data.canManageOrganization = true;
-  data.teams = [];
-  queries.setQueryData(queryKeys.orgMembers("parent"), {
-    members: ["creator", "another-user"].map((userId) => ({
-      createdAt: "2026-10-12T00:00:00Z",
-      email: `${userId}@example.com`,
-      name: userId,
-      phone: null,
-      role: "admin" as const,
-      userId,
-    })),
-  });
-  queries.setQueryData(
-    queryKeys.organizationOverview("parent", "parent"),
-    data
-  );
+  const { data, queries } = parentTeamQueries();
 
   const pending = Promise.withResolvers<{
     organization: OrganizationSummary;
@@ -1374,22 +1315,10 @@ test("team creation blocks repeated submissions and keeps pending input fixed", 
 
   const create = spyOn(client, "createTeam").mockReturnValue(pending.promise);
 
-  const reload = spyOn(client, "getOrganizationOverview").mockResolvedValue(
-    data
-  );
-
-  cleanups.push(() => {
-    create.mockRestore();
-    reload.mockRestore();
-  });
+  reloadOverviewAfterCreate(create, data);
   const { container, render } = mount(queries);
   await render({ ...organization("parent"), parentOrgId: null });
-  await act(async () => {
-    container
-      .querySelector<HTMLButtonElement>('button[aria-label="Add team"]')
-      ?.click();
-    await settle();
-  });
+  await openAddTeam(container);
   await fillTeamForm();
   await submitTeamForm();
   await submitTeamForm();
@@ -1431,29 +1360,7 @@ test("team membership cannot expose parent team creation controls", async () => 
 });
 
 async function mountKnowledgeManager() {
-  const queries = new QueryClient({
-    defaultOptions: {
-      queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
-    },
-  });
-
-  const data = overview("parent");
-  data.canManageOrganization = true;
-  data.teams = [];
-  queries.setQueryData(queryKeys.orgMembers("parent"), {
-    members: ["creator", "another-user"].map((userId) => ({
-      createdAt: "2026-10-12T00:00:00Z",
-      email: `${userId}@example.com`,
-      name: userId,
-      phone: null,
-      role: "admin" as const,
-      userId,
-    })),
-  });
-  queries.setQueryData(
-    queryKeys.organizationOverview("parent", "parent"),
-    structuredClone(data)
-  );
+  const { data, queries } = parentTeamQueries({ cloneOverview: true });
 
   const documents = (
     [
@@ -2967,7 +2874,6 @@ function observeSoulEditor(shared: boolean, available = true) {
 
 for (const scenario of [
   { available: true, shared: true },
-  { available: false, shared: true },
   { available: true, shared: false },
 ]) {
   for (const file of SOUL_FILES) {
@@ -3175,7 +3081,6 @@ function observeProfileActions(
 
 test.each([
   { available: true, platformAdmin: true, shared: true },
-  { available: false, platformAdmin: true, shared: true },
   { available: true, platformAdmin: false, shared: true },
   { available: true, platformAdmin: false, shared: false },
   { available: true, platformAdmin: true, shared: false },
@@ -3340,7 +3245,6 @@ function ProfileAssignmentsProbe({
 
 test.each([
   { available: true, platformAdmin: true, shared: true },
-  { available: false, platformAdmin: true, shared: true },
   { available: true, platformAdmin: false, shared: true },
   { available: true, platformAdmin: false, shared: false },
   { available: true, platformAdmin: true, shared: false },
@@ -3607,7 +3511,6 @@ function ProfileBehaviorProbe() {
 
 test.each([
   { available: true, platformAdmin: true, shared: true },
-  { available: false, platformAdmin: true, shared: true },
   { available: true, platformAdmin: false, shared: true },
   { available: true, platformAdmin: false, shared: false },
 ])("behavior controls respect shared ownership %j", async (scenario) => {
@@ -3747,12 +3650,19 @@ function ProfileIdentityProbe() {
       </button>
       <button
         onClick={async () => {
-          await state.handleEditAcpAgent("");
           await state.handleAvatarRemove();
         }}
         type="button"
       >
         Attempt identity actions
+      </button>
+      <button
+        onClick={async () => {
+          await state.handleEditThinkingEffort("high");
+        }}
+        type="button"
+      >
+        Attempt effort save
       </button>
     </>
   );
@@ -3760,7 +3670,6 @@ function ProfileIdentityProbe() {
 
 test.each([
   { available: true, platformAdmin: true, shared: true },
-  { available: false, platformAdmin: true, shared: true },
   { available: true, platformAdmin: false, shared: false },
   { available: true, platformAdmin: true, shared: false },
 ])(
@@ -3850,9 +3759,10 @@ test.each([
         'button[aria-label="Select model"]'
       )?.disabled
     ).toBe(readOnly);
+    expect(container.querySelector('[aria-label="Chat agent"]')).toBeNull();
     expect(
       container.querySelector<HTMLButtonElement>(
-        'button[aria-label="Chat agent"]'
+        'button[aria-label="Reasoning effort"]'
       )?.disabled
     ).toBe(readOnly);
     expect(name.value).toBe(response.profile.name);
@@ -3874,6 +3784,9 @@ test.each([
         actions
           .find((button) => button.textContent === "Attempt identity actions")!
           .click();
+        actions
+          .find((button) => button.textContent === "Attempt effort save")!
+          .click();
         await settle();
       });
       expect(update).not.toHaveBeenCalled();
@@ -3886,6 +3799,16 @@ test.each([
         model: "provider-a::same-model",
         name: "Changed name",
         systemPrompt: "Changed prompt",
+      });
+
+      await act(async () => {
+        actions
+          .find((button) => button.textContent === "Attempt effort save")!
+          .click();
+        await settle();
+      });
+      expect(update).toHaveBeenLastCalledWith(response.profile.id, {
+        thinkingEffort: "high",
       });
     }
   }

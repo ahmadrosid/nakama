@@ -21,6 +21,7 @@ import { type DatabaseAdapter, DatabaseAutomationStore } from "@nakama/db";
 import type { AutomationServiceOptions } from "./automation-options";
 import {
   assertCanAutomateMailbox,
+  automationRefusal,
   type ProfileAccess,
   resolveProfileId,
 } from "./automation-profile-access";
@@ -30,6 +31,7 @@ import {
   encryptWebhookSecret,
   enrichAutomation,
   isRunAtDue,
+  nextRunAsUserId,
   scopeToolLimit,
   toRunRecord,
   updatedToolLimit,
@@ -88,24 +90,60 @@ export class AutomationService {
     );
   }
 
+  /** Leaves out automations on agents that the caller may not automate. */
   async listForOrg(
     orgId: string,
-    userId?: string
+    access?: ProfileAccess
   ): Promise<{
     automations: StoredAutomation[];
     unread?: AutomationUnreadSummary;
   }> {
-    const automations = await this.store.listForOrg(orgId);
+    const stored = await this.store.listForOrg(orgId);
+    const refusals = new Map<string, string | null>();
 
-    const enriched = await Promise.all(
-      automations.map((automation) => this.enrichAutomation(automation))
+    for (const { profileId } of stored) {
+      if (!refusals.has(profileId)) {
+        refusals.set(
+          profileId,
+          await automationRefusal(this.db, profileId, access)
+        );
+      }
+    }
+
+    const automations = stored.filter(
+      ({ profileId }) => refusals.get(profileId) === null
     );
 
-    const unread = userId
-      ? await this.getUnreadSummary(orgId, userId)
+    const enriched = await Promise.all(
+      automations.map(async (automation) =>
+        this.hideDepartedRunAs(await this.enrichAutomation(automation), orgId)
+      )
+    );
+
+    const unread = access?.userId
+      ? await this.getUnreadSummary(
+          orgId,
+          access.userId,
+          new Set(automations.map(({ id }) => id))
+        )
       : undefined;
 
     return { automations: enriched, unread };
+  }
+
+  // A person who left the org lends nothing, so the page sees nobody.
+  async hideDepartedRunAs(
+    automation: StoredAutomation,
+    orgId: string
+  ): Promise<StoredAutomation> {
+    if (
+      !automation.runAsUserId ||
+      (await this.db.getOrgMember(orgId, automation.runAsUserId))
+    ) {
+      return automation;
+    }
+
+    return { ...automation, runAsUserId: null };
   }
 
   async get(id: string, orgId?: string): Promise<StoredAutomation | null> {
@@ -144,10 +182,7 @@ export class AutomationService {
 
     const delivery = normalizeAutomationDelivery(input.delivery);
     await validateAutomationDelivery(delivery, {
-      access: {
-        isPlatformAdmin: access?.isPlatformAdmin,
-        orgRole: access?.orgRole,
-      },
+      access,
       isEmailConfigured: this.canSendEmail
         ? () => this.canSendEmail!(profileId, orgId)
         : undefined,
@@ -253,6 +288,7 @@ export class AutomationService {
       // Only the runner updates without `access`, to switch a runAt job off.
       // Any other change (delivery included) can redirect mailbox output.
       if (access) {
+        await this.assertCanAutomateMailbox(existing.profileId, access);
         await this.assertCanAutomateMailbox(profileId, access);
       }
 
@@ -265,15 +301,13 @@ export class AutomationService {
       }
 
       await validateAutomationDelivery(delivery, {
-        access: {
-          isPlatformAdmin: access?.isPlatformAdmin,
-          orgRole: access?.orgRole,
-        },
+        access,
         isEmailConfigured: this.canSendEmail
           ? () => this.canSendEmail!(profileId, orgId)
           : undefined,
         orgId,
         previousDelivery: existing.delivery,
+        previousProfileId: existing.profileId,
         profileId,
       });
 
@@ -287,15 +321,14 @@ export class AutomationService {
 
       const prompt = input.prompt?.trim() || existing.prompt;
 
-      // Whoever changes what a run does lends their Composio sign-ins, so
-      // nobody can steer another person's accounts. A pause, rename, or new
-      // schedule keeps the current person. The runner saves with no access.
-      const steers =
-        prompt !== existing.prompt ||
-        profileId !== existing.profileId ||
-        JSON.stringify(delivery) !== JSON.stringify(existing.delivery) ||
-        limitChanged ||
-        (trigger.type === "webhook" && existing.trigger.type !== "webhook");
+      const runAsUserId = await nextRunAsUserId(
+        this.db,
+        orgId,
+        existing,
+        { delivery, limitChanged, profileId, prompt, trigger },
+        input.runAsMe,
+        access
+      );
 
       const updated: StoredAutomation = {
         ...existing,
@@ -305,8 +338,7 @@ export class AutomationService {
         name: input.name?.trim() || existing.name,
         profileId,
         prompt,
-        runAsUserId:
-          access && steers ? (access.userId ?? null) : existing.runAsUserId,
+        runAsUserId,
         toolLimit,
         trigger,
         updatedAt: new Date().toISOString(),
@@ -479,13 +511,15 @@ export class AutomationService {
     return this.db.releaseAutomationWebhookDelivery(automationId, deliveryId);
   }
 
-  async delete(id: string, orgId: string): Promise<boolean> {
+  async delete(id: string, orgId: string, access?: ProfileAccess) {
     const deleted = await this.writeLock.withLock(id, async () => {
       const existing = await this.get(id, orgId);
 
       if (!existing) {
         return false;
       }
+
+      await this.assertCanAutomateMailbox(existing.profileId, access);
 
       // The secret row goes with the automation (FK cascade).
       return this.store.delete(id);
@@ -592,11 +626,16 @@ export class AutomationService {
 
   async getUnreadSummary(
     orgId: string,
-    userId: string
+    userId: string,
+    visibleIds?: Set<string>
   ): Promise<AutomationUnreadSummary> {
     const counts = await this.db.countUnreadAutomationRunsByOrg(userId, orgId);
 
-    return summarizeAutomationUnreadCounts(counts);
+    return summarizeAutomationUnreadCounts(
+      visibleIds
+        ? counts.filter(({ automationId }) => visibleIds.has(automationId))
+        : counts
+    );
   }
 
   async getActiveRun(
@@ -680,6 +719,7 @@ export class AutomationService {
     runId: string,
     automationId: string,
     result: {
+      deliveryAttempts?: number;
       deliveryStatus: AutomationDeliveryStatus;
       deliveryError: string | null;
     }
@@ -691,11 +731,8 @@ export class AutomationService {
       throw new Error("Automation run not found.");
     }
 
-    const updated = {
-      ...run,
-      deliveryError: result.deliveryError,
-      deliveryStatus: result.deliveryStatus,
-    };
+    // A result without attempts keeps the stored count.
+    const updated = { ...run, ...result };
 
     await this.db.updateAutomationRun(updated);
 

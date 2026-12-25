@@ -4,8 +4,22 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { orgIdFromSkillSourcePath } from "@nakama/core";
 import { GENERATE_IMAGE_TOOL_ID } from "@nakama/core/tools/protected";
+import { WORKSPACE_SETTINGS_ID } from "./constants";
+import { findCreatedPullRequestUrl } from "./created-pull-request";
 
 const BOOTSTRAP_SCHEMA_VERSION = 1;
+
+/** Default audit retention window in days; rows younger than this cannot be deleted. */
+export const AUDIT_EVENT_RETENTION_DAYS = 365;
+
+/** Maximum configurable audit retention window in days. */
+export const AUDIT_EVENT_MAX_RETENTION_DAYS = 3650;
+
+/**
+ * Shortest window a non-zero retention can use, so an admin session cannot
+ * shrink retention and prune recent history in one step.
+ */
+export const AUDIT_EVENT_MIN_RETENTION_DAYS = 90;
 
 export function migrateDatabase(db: Database): void {
   applyBootstrapSchema(db);
@@ -78,6 +92,7 @@ export function migrateDatabase(db: Database): void {
   atomic(migrateComposioTables);
   atomic(migrateComposioUserConnections);
   atomic(migrateAuditEventsTable);
+  atomic(migrateAuditEventsChainColumns);
   atomic(migrateProfileChangeEventsTable);
   atomic(migrateSkillVersionsTable);
   atomic(migratePluginTables);
@@ -92,6 +107,7 @@ export function migrateDatabase(db: Database): void {
   atomic(migrateOrgJoinRequests);
   atomic(migrateManagedSecretsTable);
   atomic(migrateArtifactsTable);
+  atomic(migrateMovedProfileRows);
   atomic((database) =>
     addNullableTextColumnIfMissing(database, "profiles", "acp_agent")
   );
@@ -299,7 +315,19 @@ function migrateAuditEventsTable(db: Database): void {
       resource_id TEXT,
       metadata TEXT NOT NULL DEFAULT '{}',
       request_id TEXT,
-      created_at TEXT NOT NULL
+      created_at TEXT NOT NULL,
+      outcome TEXT NOT NULL DEFAULT 'success',
+      status INTEGER,
+      method TEXT,
+      route TEXT,
+      session_id TEXT,
+      actor_mode TEXT,
+      client_ip TEXT,
+      forwarded_for TEXT,
+      user_agent TEXT,
+      seq INTEGER,
+      prev_hash TEXT NOT NULL DEFAULT '',
+      hash TEXT NOT NULL DEFAULT ''
     );
 
     CREATE INDEX IF NOT EXISTS audit_events_created
@@ -313,11 +341,75 @@ function migrateAuditEventsTable(db: Database): void {
     BEGIN
       SELECT RAISE(ABORT, 'audit_events are append-only');
     END;
+  `);
+}
 
-    CREATE TRIGGER IF NOT EXISTS audit_events_no_delete
+/**
+ * Existing installs get the request-context and hash-chain columns added on
+ * top of the original table. `seq` stays NULL for rows written before the
+ * chain existed, so they verify as legacy instead of breaking the chain.
+ */
+function migrateAuditEventsChainColumns(db: Database): void {
+  // SAFETY: SQLite `PRAGMA table_info` returns rows with a string `name` column.
+  const columns = db.prepare("PRAGMA table_info(audit_events)").all() as Array<{
+    name: string;
+  }>;
+
+  const has = (name: string): boolean =>
+    columns.some((column) => column.name === name);
+
+  if (!has("outcome")) {
+    db.exec(
+      "ALTER TABLE audit_events ADD COLUMN outcome TEXT NOT NULL DEFAULT 'success'"
+    );
+  }
+
+  if (!has("status")) {
+    db.exec("ALTER TABLE audit_events ADD COLUMN status INTEGER");
+  }
+
+  for (const name of [
+    "actor_mode",
+    "client_ip",
+    "forwarded_for",
+    "method",
+    "route",
+    "session_id",
+    "user_agent",
+  ]) {
+    if (!has(name)) {
+      db.exec(`ALTER TABLE audit_events ADD COLUMN ${name} TEXT`);
+    }
+  }
+
+  if (!has("seq")) {
+    db.exec("ALTER TABLE audit_events ADD COLUMN seq INTEGER");
+  }
+
+  for (const name of ["prev_hash", "hash"]) {
+    if (!has(name)) {
+      db.exec(
+        `ALTER TABLE audit_events ADD COLUMN ${name} TEXT NOT NULL DEFAULT ''`
+      );
+    }
+  }
+
+  db.exec(
+    "CREATE UNIQUE INDEX IF NOT EXISTS audit_events_seq ON audit_events (seq)"
+  );
+
+  // Rebuilt on every open so installs pick up the dynamic retention trigger
+  // backed by workspace_settings.audit_retention_days. Retention <= 0 blocks
+  // all deletes; otherwise rows inside the window cannot be pruned.
+  db.exec(`
+    DROP TRIGGER IF EXISTS audit_events_no_delete;
+
+    CREATE TRIGGER audit_events_no_delete
     BEFORE DELETE ON audit_events
     BEGIN
-      SELECT RAISE(ABORT, 'audit_events are append-only');
+      SELECT RAISE(ABORT, 'audit_events are append-only')
+      WHERE COALESCE((SELECT audit_retention_days FROM workspace_settings WHERE id = '${WORKSPACE_SETTINGS_ID}'), ${AUDIT_EVENT_RETENTION_DAYS}) <= 0
+         OR OLD.created_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-' || MAX(COALESCE((SELECT audit_retention_days FROM workspace_settings WHERE id = '${WORKSPACE_SETTINGS_ID}'), ${AUDIT_EVENT_RETENTION_DAYS}), ${AUDIT_EVENT_MIN_RETENTION_DAYS}) || ' days');
     END;
   `);
 }
@@ -449,6 +541,8 @@ function migrateProfilesTable(db: Database): void {
 }
 
 function migrateMcpTables(db: Database): void {
+  // No unique index on name alone: migrateTenantOrgScope replaces it, and an
+  // install that already holds duplicate names would fail to recreate it here.
   db.exec(`
     CREATE TABLE IF NOT EXISTS mcp_servers (
       id TEXT PRIMARY KEY NOT NULL,
@@ -462,7 +556,6 @@ function migrateMcpTables(db: Database): void {
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
-    CREATE UNIQUE INDEX IF NOT EXISTS mcp_servers_name_unique ON mcp_servers (name);
     CREATE TABLE IF NOT EXISTS profile_mcp_servers (
       profile_id TEXT NOT NULL,
       server_id TEXT NOT NULL,
@@ -474,6 +567,9 @@ function migrateMcpTables(db: Database): void {
 }
 
 function migrateSkillsTables(db: Database): void {
+  // No unique index on source_path alone: migrateTenantOrgScope replaces it
+  // with org-scoped ones, so an upgraded database may hold the same path once
+  // per org, and recreating it here would fail every boot after the first.
   db.exec(`
     CREATE TABLE IF NOT EXISTS skills (
       id TEXT PRIMARY KEY NOT NULL,
@@ -487,7 +583,6 @@ function migrateSkillsTables(db: Database): void {
       updated_at TEXT NOT NULL
     );
     DROP INDEX IF EXISTS skills_name_unique;
-    CREATE UNIQUE INDEX IF NOT EXISTS skills_source_path_unique ON skills (source_path);
     CREATE TABLE IF NOT EXISTS profile_skills (
       profile_id TEXT NOT NULL,
       skill_id TEXT NOT NULL,
@@ -1523,7 +1618,7 @@ function migrateTenantOrgScope(db: Database): void {
  * Tools and MCP servers are install-wide: both create routes are platform admin
  * and neither service takes an org. Nothing writes their org_id, so the indexes
  * above compare NULL to NULL and never fire, which quietly retired the
- * uniqueness schema.sql still declares. These cover the rows they left behind.
+ * uniqueness the name-only indexes gave. These cover the rows they left behind.
  */
 function restoreGlobalNameUniqueness(db: Database): void {
   for (const table of ["tools", "mcp_servers"] as const) {
@@ -2023,6 +2118,46 @@ export function moveProfileJoinReferences(
   );
 }
 
+/**
+ * Fills in the link for code chats that made a pull request before the column.
+ * It holds one chat's matching messages in memory at a time.
+ */
+function fillPullRequestUrls(db: Database): void {
+  const sessions = db
+    .prepare<{ id: string }, SQLQueryBindings[]>(
+      "SELECT id FROM sessions WHERE channel = 'code'"
+    )
+    .all();
+
+  const listMessages = db.prepare<{ payload: string }, SQLQueryBindings[]>(`
+    SELECT payload
+    FROM session_messages
+    WHERE session_id = ?
+      AND json_valid(payload)
+      AND (
+        payload LIKE '%gh %'
+        OR payload LIKE '%/pull/%'
+      )
+    ORDER BY seq
+  `);
+
+  const setUrl = db.prepare(
+    "UPDATE sessions SET pull_request_url = ? WHERE id = ?"
+  );
+
+  for (const { id } of sessions) {
+    const messages = listMessages
+      .all(id)
+      .map(({ payload }) => JSON.parse(payload));
+
+    const url = findCreatedPullRequestUrl(messages);
+
+    if (url) {
+      setUrl.run(url, id);
+    }
+  }
+}
+
 function migrateSessionsTable(db: Database): void {
   const columns = db
     .prepare<
@@ -2059,6 +2194,25 @@ function migrateSessionsTable(db: Database): void {
     `);
   }
 
+  for (const [name, definition] of [
+    ["agent_plan_mode", "INTEGER NOT NULL DEFAULT 0"],
+    ["agent_plan_revision", "INTEGER NOT NULL DEFAULT 0"],
+    ["agent_plan_ready", "INTEGER NOT NULL DEFAULT 0"],
+    ["agent_plan_approval", "TEXT"],
+    ["agent_plan_approved_by", "TEXT"],
+    ["agent_plan_dispatched", "INTEGER NOT NULL DEFAULT 0"],
+  ] as const) {
+    if (!columnNames.has(name)) {
+      db.exec(`ALTER TABLE sessions ADD COLUMN ${name} ${definition}`);
+    }
+  }
+
+  if (!columnNames.has("agent_plan")) {
+    db.exec(`
+      ALTER TABLE sessions ADD COLUMN agent_plan TEXT;
+    `);
+  }
+
   if (!columnNames.has("user_id")) {
     db.exec(`
       ALTER TABLE sessions ADD COLUMN user_id TEXT REFERENCES users (id) ON DELETE SET NULL;
@@ -2089,9 +2243,18 @@ function migrateSessionsTable(db: Database): void {
     `);
   }
 
+  if (!columnNames.has("pull_request_url")) {
+    db.exec(`
+      ALTER TABLE sessions ADD COLUMN pull_request_url TEXT;
+    `);
+    fillPullRequestUrls(db);
+  }
+
   addNullableTextColumnIfMissing(db, "sessions", "thinking_effort");
   addNullableTextColumnIfMissing(db, "sessions", "closed_at");
   addNullableTextColumnIfMissing(db, "sessions", "coding_workspace_root");
+  addNullableTextColumnIfMissing(db, "sessions", "coding_agent");
+  addNullableTextColumnIfMissing(db, "sessions", "permission_mode");
 }
 
 function migrateSessionTree(db: Database): void {
@@ -2127,8 +2290,6 @@ function migrateWorkspaceSettingsTable(db: Database): void {
       vision_model TEXT,
       transcription_model TEXT,
       image_model TEXT,
-      coding_agent_harnesses TEXT NOT NULL DEFAULT '[]',
-      selected_coding_agent_harness TEXT,
       updated_at TEXT NOT NULL
     );
   `);
@@ -2159,18 +2320,6 @@ function migrateWorkspaceSettingsTable(db: Database): void {
     `);
   }
 
-  if (!columnNames.has("coding_agent_harnesses")) {
-    db.exec(`
-      ALTER TABLE workspace_settings ADD COLUMN coding_agent_harnesses TEXT NOT NULL DEFAULT '[]';
-    `);
-  }
-
-  if (!columnNames.has("selected_coding_agent_harness")) {
-    db.exec(`
-      ALTER TABLE workspace_settings ADD COLUMN selected_coding_agent_harness TEXT;
-    `);
-  }
-
   // Left by the token optimiser removed in #1888.
   if (columnNames.has("token_optimizer_enabled")) {
     db.exec(
@@ -2178,15 +2327,26 @@ function migrateWorkspaceSettingsTable(db: Database): void {
     );
   }
 
-  if (!columnNames.has("coding_agent_provider_passthrough")) {
-    db.exec(`
-      ALTER TABLE workspace_settings ADD COLUMN coding_agent_provider_passthrough INTEGER NOT NULL DEFAULT 1;
-    `);
+  // Left by the bash coding harnesses, replaced by ACP coding agents.
+  for (const column of [
+    "coding_agent_harnesses",
+    "selected_coding_agent_harness",
+    "coding_agent_provider_passthrough",
+  ]) {
+    if (columnNames.has(column)) {
+      db.exec(`ALTER TABLE workspace_settings DROP COLUMN ${column};`);
+    }
   }
 
   if (!columnNames.has("automation_worker_poll_interval_ms")) {
     db.exec(`
       ALTER TABLE workspace_settings ADD COLUMN automation_worker_poll_interval_ms INTEGER NOT NULL DEFAULT 300000;
+    `);
+  }
+
+  if (!columnNames.has("audit_retention_days")) {
+    db.exec(`
+      ALTER TABLE workspace_settings ADD COLUMN audit_retention_days INTEGER NOT NULL DEFAULT ${AUDIT_EVENT_RETENTION_DAYS};
     `);
   }
 }
@@ -2213,6 +2373,12 @@ function migrateAutomationRunsTable(db: Database): void {
   if (!columnNames.has("delivery_error")) {
     db.exec(`
       ALTER TABLE automation_runs ADD COLUMN delivery_error TEXT;
+    `);
+  }
+
+  if (!columnNames.has("delivery_attempts")) {
+    db.exec(`
+      ALTER TABLE automation_runs ADD COLUMN delivery_attempts INTEGER NOT NULL DEFAULT 0;
     `);
   }
 
@@ -2537,8 +2703,16 @@ function migrateSkillVersionsTable(db: Database): void {
 }
 
 function migrateRemoveGoogleMeetPlugin(db: Database): void {
-  // Meet is built in. Remove obsolete plugin contributions and their cascading
-  // profile assignments; meeting databases and transcripts live outside this DB.
+  // Google Meet is gone. Remove its plugin contributions and built-in tools with
+  // their profile assignments; meeting databases and transcripts live outside this DB.
+  db.exec(`
+    DELETE FROM profile_tools WHERE tool_id IN (
+      SELECT id FROM tools
+      WHERE handler_type = 'builtin' AND name LIKE 'google\\_meet\\_%' ESCAPE '\\'
+    );
+    DELETE FROM tools
+    WHERE handler_type = 'builtin' AND name LIKE 'google\\_meet\\_%' ESCAPE '\\';
+  `);
   db.prepare("DELETE FROM tools WHERE plugin_id = ?").run("google-meet");
   db.prepare("DELETE FROM skills WHERE plugin_id = ?").run("google-meet");
   db.prepare("DELETE FROM org_plugins WHERE plugin_id = ?").run("google-meet");
@@ -2671,6 +2845,62 @@ CREATE TABLE IF NOT EXISTS file_pins (
   PRIMARY KEY (org_id, user_id, profile_id, path)
 );
   `);
+}
+
+/**
+ * Profile moves once left these rows in the old org. They follow the profile
+ * to its org now; where that org already has a row with the same key, it wins
+ * and the old row is dropped. A profile whose org is gone keeps its rows where
+ * they are. Runs once, recorded in applied_data_migrations.
+ */
+function migrateMovedProfileRows(db: Database): void {
+  const migrationId = "moved_profile_rows";
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS applied_data_migrations (
+      id TEXT PRIMARY KEY NOT NULL,
+      applied_at TEXT NOT NULL
+    )
+  `);
+
+  if (
+    db
+      .prepare<{ id: string }, SQLQueryBindings[]>(
+        "SELECT id FROM applied_data_migrations WHERE id = ?"
+      )
+      .get(migrationId)
+  ) {
+    return;
+  }
+
+  for (const table of ["artifacts", "file_pins", "regression_cases"]) {
+    const misplaced = `EXISTS (
+        SELECT 1 FROM profiles
+        WHERE id = ${table}.profile_id AND org_id <> ${table}.org_id
+          AND org_id IN (SELECT id FROM organizations)
+      )`;
+
+    db.exec(`
+      UPDATE OR IGNORE ${table}
+      SET org_id = (SELECT org_id FROM profiles WHERE id = ${table}.profile_id)
+      WHERE ${misplaced}
+    `);
+    // Left only where the profile's org already had the same key.
+    db.exec(`DELETE FROM ${table} WHERE ${misplaced}`);
+  }
+
+  db.exec(`
+    UPDATE regression_case_runs
+    SET org_id = (SELECT org_id FROM regression_cases WHERE id = regression_case_runs.case_id)
+    WHERE EXISTS (
+      SELECT 1 FROM regression_cases
+      WHERE id = regression_case_runs.case_id AND org_id <> regression_case_runs.org_id
+    )
+  `);
+
+  db.prepare(
+    "INSERT INTO applied_data_migrations (id, applied_at) VALUES (?, ?)"
+  ).run(migrationId, new Date().toISOString());
 }
 
 function migrateArtifactsTable(db: Database): void {

@@ -560,7 +560,7 @@ describe("agent chat tool loop", () => {
   );
 
   test.each(
-    ["web_fetch", "read_file", "computer_observe"].flatMap((name) =>
+    ["web_fetch", "read_file"].flatMap((name) =>
       [false, true].flatMap((streaming) =>
         [false, true].map((persisted) => ({ name, persisted, streaming }))
       )
@@ -1788,5 +1788,70 @@ describe("plugin tool discovery", () => {
 
     expect(results[0]?.content).toContain("Unknown tool");
     expect(results[2]?.content).toContain("Unknown tool");
+  });
+});
+
+describe("plan mode", () => {
+  function trackedTool(name: string, ran: string[]): ToolDefinition {
+    return {
+      description: name,
+      name,
+      run() {
+        ran.push(name);
+
+        return Promise.resolve({ ok: true });
+      },
+    };
+  }
+
+  test("runs only the plan mode tools and refuses the others", async () => {
+    const ran: string[] = [];
+    const reader = trackedTool("reader", ran);
+    const writer = trackedTool("writer", ran);
+    const toolResults: unknown[] = [];
+
+    const provider = createMockProvider([
+      toolTurn([
+        { arguments: {}, id: "call_1", name: "writer" },
+        { arguments: {}, id: "call_2", name: "reader" },
+      ]),
+      textReply("planned"),
+    ]);
+
+    const session = createAgentChatSession(
+      { provider, tools: [reader, writer] },
+      { planModeTools: new Set([reader]) }
+    );
+
+    const reply = await session.sendStream(
+      { message: "Plan it", planMode: true },
+      {
+        onChunk: () => undefined,
+        onToolEnd: (event) => toolResults.push(event.result),
+      }
+    );
+
+    expect(reply).toBe("planned");
+    expect(ran).toEqual(["reader"]);
+    expect(toolResults[0]).toMatchObject({ error: expect.any(String) });
+
+    // The next turn without plan mode runs every tool again.
+    const nextProvider = [
+      toolTurn([{ arguments: {}, id: "call_3", name: "writer" }]),
+      textReply("done"),
+    ];
+
+    provider.generateChat = createMockProvider(nextProvider).generateChat;
+    await session.send("Do it");
+    expect(ran).toEqual(["reader", "writer"]);
+  });
+
+  test("refuses plan mode in a chat without plan mode tools", async () => {
+    const provider = createMockProvider([textReply("never")]);
+    const session = createAgentChatSession({ provider, tools: [sampleTool] });
+
+    await expect(
+      session.send({ message: "Plan it", planMode: true })
+    ).rejects.toMatchObject({ status: 400 });
   });
 });

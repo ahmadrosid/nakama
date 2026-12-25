@@ -22,6 +22,8 @@ data/logs/*
 !.agents/skills/eli5/**
 !.agents/skills/verify-bs/
 !.agents/skills/verify-bs/**
+!.agents/skills/verify-desktop/
+!.agents/skills/verify-desktop/**
 !.agents/skills/record-demo/
 !.agents/skills/record-demo/**
 !.agents/skills/release/
@@ -47,3 +49,5 @@ nakama-secrets.env
 .idea
 ecosystem.config.js
 ecosystem.config.cjs
+.zcode/
+.trail/

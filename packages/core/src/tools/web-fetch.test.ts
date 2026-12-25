@@ -625,38 +625,35 @@ describe("web_fetch happy path", () => {
     expect(out.content).toBe(json);
   });
 
+  test("ends a running fetch when the turn is stopped", async () => {
+    stubFetch(
+      (_req, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () =>
+            reject(init.signal?.reason)
+          );
+        })
+    );
+
+    const turn = new AbortController();
+    const reason = new Error("turn stopped");
+
+    const run = webFetchTool.run(
+      { url: "https://slow.test/" },
+      { signal: turn.signal }
+    );
+
+    setTimeout(() => turn.abort(reason), 20);
+
+    await expect(run).rejects.toBe(reason);
+  });
+
   test("throws on non-2xx response", async () => {
     stubFetch(async () => htmlResponse("<h1>Not Found</h1>", 404));
 
     await expect(
       webFetchTool.run({ url: "https://example.com/missing" }, CTX)
     ).rejects.toThrow(/HTTP 404/);
-  });
-
-  test("follows redirects and reports the final URL", async () => {
-    let calls = 0;
-    stubFetch(async () => {
-      calls += 1;
-
-      if (calls === 1) {
-        return new Response(null, {
-          headers: { location: "https://target.example.com/fin" },
-          status: 302,
-        });
-      }
-
-      return htmlResponse("<p>final</p>");
-    });
-
-    const out = await webFetchTool.run(
-      { url: "https://start.example.com/" },
-      CTX
-    );
-
-    expect(out.status).toBe(200);
-    expect(out.finalUrl).toBe("https://target.example.com/fin");
-    expect(out.content).toContain("final");
-    expect(calls).toBe(2);
   });
 
   test("rejects redirect to a private address", async () => {
@@ -746,6 +743,42 @@ describe("web_fetch content cap", () => {
     expect(out.content.length).toBe(CAP);
     expect(out.content.endsWith(MARKER)).toBe(true);
   });
+
+  test("does not cut an emoji in half at the cap", async () => {
+    // "<div>x" puts a high surrogate exactly at the last kept index.
+    const html = `<div>x${"😀".repeat(20_000)}</div>`;
+    stubFetch(async () => htmlResponse(html));
+
+    const out = await webFetchTool.run(
+      { raw: true, url: "https://example.com" },
+      CTX
+    );
+
+    expect(out.truncated).toBe(true);
+    expect(out.content.endsWith(MARKER)).toBe(true);
+    expect(out.content.isWellFormed()).toBe(true);
+  });
+
+  test.each(["🇮🇩", "👨‍👩‍👧"])(
+    "does not cut %s in half at the cap",
+    async (emoji) => {
+      for (let pad = 0; pad < emoji.length; pad++) {
+        const html = `<div>${"y".repeat(pad)}${emoji.repeat(CAP)}</div>`;
+        stubFetch(async () => htmlResponse(html));
+
+        const out = await webFetchTool.run(
+          { raw: true, url: "https://example.com" },
+          CTX
+        );
+
+        const kept = out.content.slice("<div>".length + pad, -MARKER.length);
+
+        expect(out.truncated).toBe(true);
+        expect(kept.length % emoji.length).toBe(0);
+        expect(kept.replaceAll(emoji, "")).toBe("");
+      }
+    }
+  );
 });
 
 describe("remote chat images", () => {

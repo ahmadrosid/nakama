@@ -1,6 +1,4 @@
-import { hasActiveAgentTodos } from "@nakama/core/agent-todo";
 import type {
-  AgentTodo,
   ChatUsage,
   CheckProviderResponse,
   ProviderModelOption,
@@ -15,6 +13,8 @@ import {
   CommandInput,
   CommandItem,
   CommandList,
+  CommandSeparator,
+  CommandShortcut,
 } from "@nakama/ui/command";
 import {
   DropdownMenu,
@@ -36,31 +36,41 @@ import { useQuery } from "@tanstack/react-query";
 import {
   Add01Icon,
   Alert02Icon,
+  ArrowDown01Icon,
   ArrowExpand01Icon,
+  ArrowRight01Icon,
   ArrowShrink02Icon,
   ArrowUp02Icon,
   Cancel01Icon,
+  CommandIcon,
   CommandLineIcon,
+  DashboardSpeed01Icon,
   File01Icon,
   Folder01Icon,
   Image01Icon,
   Plug01Icon,
   PuzzleIcon,
   Settings01Icon,
+  SlidersHorizontalIcon,
+  Tick02Icon,
   WifiOff01Icon,
 } from "hugeicons-react";
 import {
   createContext,
+  Fragment,
+  type KeyboardEvent,
   type ReactNode,
+  type RefCallback,
   type RefObject,
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   type AttachmentsContext,
   PromptInput,
@@ -72,7 +82,10 @@ import {
   usePromptInputAttachments,
   usePromptInputController,
 } from "@/components/ai-elements/prompt-input";
-import { AgentTodoPanel } from "@/components/chat/AgentTodoPanel";
+import {
+  type PermissionControl,
+  PermissionPicker,
+} from "@/components/CodeModeComposerMenus";
 import {
   ChatMessageQueuePanel,
   type QueuedComposerMessage,
@@ -83,6 +96,7 @@ import { ChatSkillPicker } from "@/components/chat/chat-skill-picker";
 import { ChatSkillTokenOverlay } from "@/components/chat/chat-skill-token-overlay";
 import { ImageAttachmentPreview } from "@/components/chat/image-attachment-preview";
 import { TextAttachmentPreview } from "@/components/chat/text-attachment-preview";
+import { ModelLogo } from "@/components/coding-agent-logos";
 import { useAuth } from "@/context/use-auth";
 import { useOptionalChatAttachmentPanel } from "@/context/use-chat-attachment-panel";
 import {
@@ -131,8 +145,18 @@ import {
 } from "@/lib/chat-stream";
 import { formatError } from "@/lib/client";
 import { prepareChatUploadFiles } from "@/lib/compress-image";
+import {
+  MCP_SERVER_PROPOSAL_EVENT,
+  type McpServerProposal,
+  parseMcpServerProposal,
+} from "@/lib/mcp-config-import";
 import { encodeModelSelection } from "@/lib/models";
-import { enabledPluginNavEntries, profilePath } from "@/lib/navigation";
+import {
+  canOpenPage,
+  enabledPluginNavEntries,
+  PAGE_PATHS,
+  profilePath,
+} from "@/lib/navigation";
 import {
   isPastedTextDocument,
   LONG_PASTE_WORD_THRESHOLD,
@@ -167,7 +191,6 @@ interface ChatComposerBaseProps {
    */
   promptHistoryRef?: RefObject<string[]>;
   queuedMessages?: QueuedComposerMessage[];
-  todos?: AgentTodo[];
 }
 
 interface ChatComposerMinimalProps extends ChatComposerBaseProps {
@@ -184,6 +207,13 @@ interface ChatComposerFullProps extends ChatComposerBaseProps {
   onConnectProvider?: () => void;
   onModelChange: (selection: string) => void;
   onThinkingEffortChange?: (effort: string) => void;
+  /**
+   * Puts the permission mode and the model picker in a bar under the box, as
+   * Code mode's new session does. The box keeps the + and send buttons.
+   */
+  optionsBelow?: boolean;
+  /** The mode the bar shows, with `optionsBelow`. */
+  permission?: PermissionControl;
   primarySupportsVision?: boolean;
   profileId?: string | null;
   profileModelId?: string | null;
@@ -208,8 +238,6 @@ interface ChatComposerFullProps extends ChatComposerBaseProps {
 export type ChatComposerProps =
   | ChatComposerMinimalProps
   | ChatComposerFullProps;
-
-const EMPTY_TODOS: AgentTodo[] = [];
 
 const EMPTY_QUEUED_MESSAGES: QueuedComposerMessage[] = [];
 
@@ -280,107 +308,6 @@ const FULL_TEXTAREA_CLASS =
 
 const MINIMAL_TEXTAREA_CLASS =
   "max-h-32 min-h-10 px-1 py-1.5 text-sm leading-relaxed [scrollbar-gutter:stable] placeholder:text-muted-foreground";
-
-function ChatComposerStackedPrompt({
-  availableSkills,
-  busy,
-  canStop,
-  chatStatus,
-  disabled,
-  displayError,
-  footerClassName,
-  headerNotice,
-  onAddCommand,
-  onStop,
-  onSubmit,
-  placeholder,
-  primarySupportsVision,
-  props,
-  setAttachmentError,
-  showTips,
-  skillPickerKey,
-}: {
-  availableSkills: SkillSummary[];
-  busy: boolean;
-  canStop: boolean;
-  chatStatus: ChatStatus;
-  disabled: boolean;
-  displayError: string | null;
-  footerClassName?: string;
-  headerNotice?: ReactNode;
-  onAddCommand?: (action: ComposerAddCommandAction) => void;
-  onStop?: () => void;
-  onSubmit: (text: string, files: FileUIPart[]) => void;
-  placeholder: string;
-  primarySupportsVision?: boolean;
-  props: ChatComposerFullProps;
-  setAttachmentError: (message: string | null) => void;
-  showTips: boolean;
-  skillPickerKey: string;
-}) {
-  const [dictationActive, setDictationActive] = useState(false);
-
-  return (
-    <>
-      <ChatComposerNotice
-        error={displayError}
-        headerNotice={headerNotice}
-        showTips={showTips}
-      />
-      <PromptInput
-        accept={ALL_ATTACHMENT_ACCEPT}
-        className={composerShellClass}
-        inputGroupClassName={composerInputGroupClass}
-        maxFileSize={MAX_IMAGE_BYTES}
-        maxFiles={MAX_FOLDER_FILES}
-        multiple
-        onError={(attachmentErr) => setAttachmentError(attachmentErr.message)}
-        onSubmit={({ text, files }) => {
-          if (dictationActive) {
-            return;
-          }
-
-          setAttachmentError(null);
-          onSubmit(text.trim(), files);
-        }}
-        prepareFiles={prepareChatUploadFiles}
-        rimActive={busy}
-      >
-        <ChatComposerCommandBanner availableSkills={availableSkills} />
-        <ChatAttachmentHeader primarySupportsVision={primarySupportsVision} />
-        <PromptInputBody>
-          <ChatComposerTextarea
-            availableSkills={availableSkills}
-            className={FULL_TEXTAREA_CLASS}
-            disabled={disabled}
-            key={skillPickerKey}
-            longPasteWordThreshold={LONG_PASTE_WORD_THRESHOLD}
-            onAddCommand={onAddCommand}
-            placeholder={placeholder}
-          />
-        </PromptInputBody>
-        <PromptInputFooter
-          className={cn(
-            "w-full border-0 px-0 py-0",
-            "flex-nowrap items-center gap-1.5 pt-1",
-            footerClassName
-          )}
-        >
-          <ChatComposerFullFooter
-            busy={busy}
-            canStop={canStop}
-            chatStatus={chatStatus}
-            dictationActive={dictationActive}
-            disabled={disabled}
-            onDictationActiveChange={setDictationActive}
-            onStop={onStop}
-            props={props}
-          />
-        </PromptInputFooter>
-      </PromptInput>
-    </>
-  );
-}
 
 function ChatComposerBarePrompt({
   availableSkills,
@@ -453,7 +380,6 @@ function ChatComposerBarePrompt({
         prepareFiles={isMinimal ? undefined : prepareChatUploadFiles}
         rimActive={busy}
       >
-        <ChatComposerCommandBanner availableSkills={availableSkills} />
         {isMinimal ? null : (
           <ChatAttachmentHeader primarySupportsVision={primarySupportsVision} />
         )}
@@ -510,6 +436,11 @@ function ChatComposerBarePrompt({
           )}
         </PromptInputFooter>
       </PromptInput>
+      <ChatComposerOptionsBar
+        busy={busy}
+        disabled={disabled}
+        props={fullProps}
+      />
     </>
   );
 }
@@ -522,14 +453,10 @@ function isFullComposer(
 
 function resolveChatComposerLayout(
   props: ChatComposerProps,
-  displayError: string | null,
   enableAddCommands = false
 ) {
   const isMinimal = props.variant === "minimal";
-  const todos = props.todos ?? EMPTY_TODOS;
   const queuedMessages = props.queuedMessages ?? EMPTY_QUEUED_MESSAGES;
-
-  const showTodos = hasActiveAgentTodos(todos) && !displayError;
 
   const availableSkills = isMinimal
     ? EMPTY_SKILLS
@@ -543,11 +470,8 @@ function resolveChatComposerLayout(
     placeholder: props.placeholder ?? "Do anything...",
     queuedMessages,
     showOfflineHint: !isMinimal && props.showOfflineHint === true,
-    showStacked: showTodos && !isMinimal,
     showTips: !isMinimal && props.showTips === true,
-    showTodos,
     skillPickerKey: availableSkills.map((skill) => skill.id).join("\0"),
-    todos,
   };
 }
 
@@ -590,22 +514,6 @@ function ChatComposerMain({
       onSendNow={props.onSendQueuedMessageNow}
     />
   );
-
-  if (layout.showStacked && isFullComposer(props)) {
-    return (
-      <div className="relative flex w-full flex-col">
-        {queue}
-        <AgentTodoPanel stack todos={layout.todos} />
-        <div className="relative z-10 -mt-2 w-full">
-          <ChatComposerStackedPrompt
-            {...promptProps}
-            primarySupportsVision={props.primarySupportsVision}
-            props={props}
-          />
-        </div>
-      </div>
-    );
-  }
 
   return (
     <>
@@ -725,35 +633,105 @@ const CommandPrefixContext = createContext<{
   setPrefix: (prefix: string | null) => void;
 }>({ prefix: null, setPrefix: () => undefined });
 
-/** Strip above the input showing the selected leading command; its text lives outside the textarea. */
-function ChatComposerCommandBanner({
+/** Selected leading command, drawn over the textarea's first line; its text lives outside the textarea. */
+function ChatComposerCommandToken({
+  className,
+  name,
+  scrollTop,
+  tokenRef,
+}: {
+  className: string;
+  name: string;
+  scrollTop: number;
+  tokenRef: RefCallback<HTMLSpanElement>;
+}) {
+  return (
+    <div
+      className={cn(
+        className,
+        "pointer-events-none absolute inset-x-0 top-0 z-10 min-h-0 overflow-hidden"
+      )}
+      style={
+        scrollTop ? { transform: `translateY(${-scrollTop}px)` } : undefined
+      }
+    >
+      <span
+        className="inline-flex items-center gap-1 font-medium text-emerald-700 dark:text-emerald-400"
+        key={name}
+        ref={tokenRef}
+      >
+        <CommandIcon aria-hidden className="size-3.5 shrink-0" />
+        {name}
+      </span>
+    </div>
+  );
+}
+
+/** Leading command state: moves a finished command out of the text, indents the first line, and removes it on Escape or Backspace at the start. */
+function useCommandPrefix({
   availableSkills,
+  className,
 }: {
   availableSkills: SkillSummary[];
+  className: string;
 }) {
+  const { value, setInput } = usePromptInputController().textInput;
   const { prefix, setPrefix } = useContext(CommandPrefixContext);
-  const command = prefix ? getLeadingCommand(prefix, availableSkills) : null;
+  const [prefixIndent, setPrefixIndent] = useState(0);
 
-  if (!(prefix && command)) {
-    return null;
-  }
+  const prefixCommand = prefix
+    ? getLeadingCommand(prefix, availableSkills)
+    : null;
 
-  return (
-    <PromptInputHeader className="-mx-3 -mt-3 mb-1.5 w-auto flex-nowrap items-center gap-2 rounded-t-xl border-border border-b bg-muted/60 px-5 py-2 text-sm sm:-mx-3.5 sm:-mt-3.5">
-      <span className="shrink-0 font-semibold text-foreground">{prefix}</span>
-      <span className="min-w-0 flex-1 truncate text-muted-foreground">
-        {command.description}
-      </span>
-      <button
-        aria-label="Remove command"
-        className="shrink-0 rounded px-1 text-muted-foreground hover:text-foreground"
-        onClick={() => setPrefix(null)}
-        type="button"
-      >
-        ×
-      </button>
-    </PromptInputHeader>
-  );
+  // Move a finished leading command (`/learn `, `/skill name `) out of the text.
+  useEffect(() => {
+    const command = getLeadingCommand(value, availableSkills);
+    const next = command ? value[command.range.end] : undefined;
+
+    if (!(command && next && /\s/.test(next))) {
+      return;
+    }
+
+    setPrefix(value.slice(command.range.start, command.range.end));
+    setInput(value.slice(command.range.end).replace(/^[ \t]/, ""));
+  }, [availableSkills, setInput, setPrefix, value]);
+
+  const removePrefixOnKey = (
+    event: KeyboardEvent<HTMLTextAreaElement>
+  ): boolean => {
+    const { selectionEnd, selectionStart } = event.currentTarget;
+
+    const atStart =
+      event.key === "Backspace" && selectionStart === 0 && selectionEnd === 0;
+
+    if (!(prefix && (event.key === "Escape" || atStart))) {
+      return false;
+    }
+
+    event.preventDefault();
+    setPrefix(null);
+
+    return true;
+  };
+
+  // The textarea's first line starts after the token; `key={name}` re-measures a new command.
+  const measureToken = useCallback((node: HTMLSpanElement | null) => {
+    setPrefixIndent(node ? node.offsetWidth + 6 : 0);
+  }, []);
+
+  const indentStyle: Record<string, string> | undefined =
+    prefixIndent > 0 ? { "--command-indent": `${prefixIndent}px` } : undefined;
+
+  return {
+    indentStyle,
+    prefixName: prefixCommand?.range.name ?? null,
+    removePrefixOnKey,
+    measureToken,
+    textClassName: cn(
+      className,
+      prefixIndent > 0 && "indent-(--command-indent)"
+    ),
+  };
 }
 
 /** `/open` state for the composer: the agent's plugin pages, shown or hidden in the side panel. */
@@ -848,6 +826,8 @@ export function ChatComposer(props: ChatComposerProps) {
     !(props.disabled ?? false) &&
     user?.isPlatformAdmin === true;
 
+  const [mcpPrefill, setMcpPrefill] = useState<McpServerProposal | null>(null);
+
   const composerProps: ChatComposerProps = {
     ...props,
     onSubmit: (typedText, files) => {
@@ -912,16 +892,37 @@ export function ChatComposer(props: ChatComposerProps) {
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const displayError = props.error ?? attachmentError;
 
-  const layout = resolveChatComposerLayout(
-    composerProps,
-    displayError,
-    canAddCapabilities
-  );
+  const layout = resolveChatComposerLayout(composerProps, canAddCapabilities);
 
   const addProfileId =
     isFullComposer(composerProps) && layout.enableAddCommands
       ? (composerProps.profileId ?? null)
       : null;
+
+  // A Connect card in a chat message opens the Add MCP server dialog filled.
+  useEffect(() => {
+    if (!addProfileId) {
+      return;
+    }
+
+    function onProposal(event: Event) {
+      const proposal =
+        event instanceof window.CustomEvent
+          ? parseMcpServerProposal(event.detail)
+          : null;
+
+      if (proposal) {
+        event.preventDefault();
+        setMcpPrefill(proposal);
+        setAddDialog("add-mcp");
+      }
+    }
+
+    window.addEventListener(MCP_SERVER_PROPOSAL_EVENT, onProposal);
+
+    return () =>
+      window.removeEventListener(MCP_SERVER_PROPOSAL_EVENT, onProposal);
+  }, [addProfileId]);
 
   const connectorsContext = useMemo(
     () =>
@@ -961,8 +962,13 @@ export function ChatComposer(props: ChatComposerProps) {
                 {addProfileId ? (
                   <ChatAddCapabilitiesDialogs
                     mcpOpen={addDialog === "add-mcp"}
+                    mcpPrefill={mcpPrefill}
                     onMcpOpenChange={(open) => {
                       setAddDialog(open ? "add-mcp" : null);
+
+                      if (!open) {
+                        setMcpPrefill(null);
+                      }
                     }}
                     onPluginOpenChange={(open) =>
                       setAddDialog(open ? "add-plugin" : null)
@@ -988,6 +994,37 @@ export function ChatComposer(props: ChatComposerProps) {
   );
 }
 
+/**
+ * Set when a focused composer textarea unmounts, and read by the textarea that
+ * mounts in the same commit. The first send in a new chat swaps the layout and
+ * then the draft key, so the composer mounts again twice; this keeps the
+ * user's focus. It is cleared before the next task, so a later mount never
+ * takes focus.
+ */
+let refocusNextComposer = false;
+
+function useKeepComposerFocus(
+  textareaRef: RefObject<HTMLTextAreaElement | null>
+) {
+  useLayoutEffect(() => {
+    const textarea = textareaRef.current;
+
+    if (refocusNextComposer) {
+      refocusNextComposer = false;
+      textarea?.focus();
+    }
+
+    return () => {
+      if (textarea && textarea === document.activeElement) {
+        refocusNextComposer = true;
+        queueMicrotask(() => {
+          refocusNextComposer = false;
+        });
+      }
+    };
+  }, [textareaRef]);
+}
+
 function ChatComposerTextarea({
   availableSkills,
   disabled,
@@ -1006,6 +1043,8 @@ function ChatComposerTextarea({
   const controller = usePromptInputController();
   const attachments = usePromptInputAttachments();
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  useKeepComposerFocus(textareaRef);
+
   const [slashRange, setSlashRange] = useState<SkillSlashRange | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
   const [scrollTop, setScrollTop] = useState(0);
@@ -1135,34 +1174,28 @@ function ChatComposerTextarea({
     [controller.textInput, onAddCommand, openPlugin, slashRange]
   );
 
-  const { prefix, setPrefix } = useContext(CommandPrefixContext);
-
   const { promptHistoryRef, historyPointer, setHistoryPointer } =
     useContext(PromptHistoryContext);
 
-  const value = controller.textInput.value;
   const setInput = controller.textInput.setInput;
 
-  // Move a finished leading command (`/learn `, `/skill name `) out of the text.
-  useEffect(() => {
-    const command = getLeadingCommand(value, availableSkills);
-    const next = command ? value[command.range.end] : undefined;
-
-    if (!(command && next && /\s/.test(next))) {
-      return;
-    }
-
-    setPrefix(value.slice(command.range.start, command.range.end));
-    setInput(value.slice(command.range.end).replace(/^[ \t]/, ""));
-  }, [availableSkills, setInput, setPrefix, value]);
+  const commandPrefix = useCommandPrefix({ availableSkills, className });
 
   return (
-    <div className="relative min-w-0 flex-1">
+    <div className="relative min-w-0 flex-1" style={commandPrefix.indentStyle}>
       <ChatSkillTokenOverlay
-        className={className}
+        className={commandPrefix.textClassName}
         scrollTop={scrollTop}
         value={controller.textInput.value}
       />
+      {commandPrefix.prefixName ? (
+        <ChatComposerCommandToken
+          className={className}
+          name={commandPrefix.prefixName}
+          scrollTop={scrollTop}
+          tokenRef={commandPrefix.measureToken}
+        />
+      ) : null}
       {pickerOpen ? (
         <ChatSkillPicker
           activeIndex={safeActiveIndex}
@@ -1171,7 +1204,8 @@ function ChatComposerTextarea({
         />
       ) : null}
       <PromptInputTextarea
-        className={className}
+        className={commandPrefix.textClassName}
+        data-chat-composer-input
         disabled={disabled}
         longPasteWordThreshold={longPasteWordThreshold}
         onChange={(event) => {
@@ -1197,9 +1231,8 @@ function ChatComposerTextarea({
           }
 
           if (!pickerOpen) {
-            if (event.key === "Escape" && prefix) {
-              event.preventDefault();
-              setPrefix(null);
+            if (commandPrefix.removePrefixOnKey(event)) {
+              return;
             }
 
             if (
@@ -1334,6 +1367,43 @@ function rememberRecentModel(value: string) {
   }
 }
 
+const modelItemClass =
+  "h-8 gap-2.5 rounded-md px-2 py-0 font-medium text-[13px]";
+
+const modelGroupClass =
+  "p-0 **:[[cmdk-group-heading]]:flex **:[[cmdk-group-heading]]:h-8 **:[[cmdk-group-heading]]:items-center **:[[cmdk-group-heading]]:py-0";
+
+const shortcutKeyClass =
+  "flex h-5 min-w-5 items-center justify-center rounded-[4px] border border-border px-1 font-mono text-[11px] text-muted-foreground leading-none tracking-normal";
+
+/** Right side of a model row: a tick on the one in use, else its number key. */
+function ModelItemEnd({
+  checked,
+  shortcut,
+}: {
+  checked: boolean;
+  shortcut?: number;
+}) {
+  if (!(checked || shortcut)) {
+    return null;
+  }
+
+  // CommandShortcut hides CommandItem's own check, so this one shows instead.
+  return (
+    <CommandShortcut className="flex size-5 items-center justify-center tracking-normal">
+      {checked ? (
+        <Tick02Icon
+          aria-hidden
+          className="size-3.5 text-foreground"
+          strokeWidth={1.75}
+        />
+      ) : (
+        <kbd className={shortcutKeyClass}>{shortcut}</kbd>
+      )}
+    </CommandShortcut>
+  );
+}
+
 function RecentModelsGroup({
   busy,
   currentModelSelection,
@@ -1368,19 +1438,27 @@ function RecentModelsGroup({
   }
 
   return (
-    <CommandGroup heading="Recent">
-      {recent.map(({ group, model, value }) => (
-        <CommandItem
-          data-checked={currentModelSelection === value}
-          disabled={busy}
-          key={`recent:${value}`}
-          onSelect={() => onSelect(value)}
-          value={`recent ${modelItemValue(group.providerLabel, model)}`}
-        >
-          {model.name} · {group.providerLabel}
-        </CommandItem>
-      ))}
-    </CommandGroup>
+    <>
+      <CommandGroup className={modelGroupClass} heading="Recent">
+        {recent.map(({ group, model, value }) => (
+          <CommandItem
+            className={modelItemClass}
+            data-checked={currentModelSelection === value}
+            disabled={busy}
+            key={`recent:${value}`}
+            onSelect={() => onSelect(value)}
+            value={`recent ${modelItemValue(group.providerLabel, model)}`}
+          >
+            <ModelLogo model={model} />
+            <span className="min-w-0 flex-1 truncate">
+              {model.name} · {group.providerLabel}
+            </span>
+            <ModelItemEnd checked={currentModelSelection === value} />
+          </CommandItem>
+        ))}
+      </CommandGroup>
+      <CommandSeparator className="my-1" />
+    </>
   );
 }
 
@@ -1428,12 +1506,15 @@ function resolveModelPickerState(props: ChatComposerFullProps) {
       ? props.thinkingEffort
       : null;
 
-  const effortLabel = effort
-    ? shortEffortLabel(
-        effort,
-        effortOptions.find((option) => option.value === effort)?.label ?? effort
-      )
+  const fullEffortLabel = effort
+    ? (effortOptions.find((option) => option.value === effort)?.label ?? effort)
     : null;
+
+  // Under the box there is room for the full name, as on the new session screen.
+  const effortLabel =
+    effort && fullEffortLabel && !props.optionsBelow
+      ? shortEffortLabel(effort, fullEffortLabel)
+      : fullEffortLabel;
 
   const baseModelLabel = props.currentModelSelection
     ? (props.renderModelLabel(props.currentModelSelection) ?? "Model")
@@ -1469,11 +1550,42 @@ function resolveModelPickerState(props: ChatComposerFullProps) {
       !props.providerModelGroups.some((group) =>
         group.models.some((model) => model.id === props.profileModelId)
       ),
+    effortLabel,
+    modelLabel,
+    // Under the box the picker sits at the right edge.
+    popoverAlign: props.optionsBelow ? ("end" as const) : ("start" as const),
     triggerLabel: effortLabel ? `${modelLabel} · ${effortLabel}` : modelLabel,
   };
 }
 
-function ChatModelEffortRow({
+function ModelPickerTriggerLabel({
+  below,
+  effortLabel,
+  modelLabel,
+}: {
+  below: boolean;
+  effortLabel: string | null;
+  modelLabel: string;
+}) {
+  return (
+    <>
+      <span className="min-w-0 truncate font-medium text-foreground">
+        {modelLabel}
+      </span>
+      {effortLabel ? (
+        <span className="shrink-0 text-muted-foreground">{effortLabel}</span>
+      ) : null}
+      {below ? (
+        <ArrowDown01Icon
+          aria-hidden
+          className="size-3.5 shrink-0 text-muted-foreground"
+        />
+      ) : null}
+    </>
+  );
+}
+
+function ChatModelEffortMenu({
   disabled,
   effort,
   onEffortChange,
@@ -1484,33 +1596,62 @@ function ChatModelEffortRow({
   onEffortChange?: (effort: string) => void;
   options: Array<{ label: string; value: string }>;
 }) {
+  const label = options.find((option) => option.value === effort)?.label;
+
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-border/60 border-t p-2 pl-3">
-      <span aria-hidden className="font-medium text-muted-foreground text-xs">
-        Thinking effort
-      </span>
-      <fieldset className="flex gap-0.5 rounded-lg bg-muted p-0.5">
-        <legend className="sr-only">Thinking effort</legend>
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        aria-label={`Thinking effort: ${label ?? effort}`}
+        className={modelMenuRowClass}
+        disabled={disabled}
+        openOnHover
+      >
+        <DashboardSpeed01Icon
+          aria-hidden
+          className="size-4 shrink-0"
+          strokeWidth={1.75}
+        />
+        <span className="flex-1 text-left">Effort</span>
+        <span className="font-normal text-muted-foreground">
+          {label ?? effort}
+        </span>
+        <ArrowRight01Icon
+          aria-hidden
+          className="size-3.5 shrink-0 text-muted-foreground"
+        />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="end"
+        className="w-62"
+        side="inline-end"
+        sideOffset={8}
+      >
+        <div
+          aria-hidden
+          className="flex h-8 items-center px-2 font-medium text-muted-foreground text-xs"
+        >
+          Effort
+        </div>
         {options.map((option) => (
-          <button
-            aria-pressed={option.value === effort}
-            className={cn(
-              "h-7 rounded-md px-2.5 font-medium text-muted-foreground text-xs transition-colors hover:text-foreground disabled:pointer-events-none disabled:opacity-50",
-              option.value === effort &&
-                "bg-background text-foreground shadow-xs"
-            )}
-            disabled={disabled}
+          <DropdownMenuCheckboxItem
+            checked={option.value === effort}
+            className="h-8 gap-2.5 px-2 py-0 font-medium text-[13px]"
             key={option.value}
-            onClick={() => onEffortChange?.(option.value)}
-            type="button"
+            onCheckedChange={() => onEffortChange?.(option.value)}
           >
-            {shortEffortLabel(option.value, option.label)}
-          </button>
+            <span className="flex-1">{option.label}</span>
+            {option.value === effort ? (
+              <Tick02Icon aria-hidden className="size-3.5" strokeWidth={1.75} />
+            ) : null}
+          </DropdownMenuCheckboxItem>
         ))}
-      </fieldset>
-    </div>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
+
+const modelMenuRowClass =
+  "flex h-8 w-full items-center gap-2.5 rounded-md px-2 font-medium text-[13px] text-foreground outline-hidden hover:bg-muted focus-visible:bg-muted disabled:pointer-events-none disabled:opacity-50 data-popup-open:bg-muted";
 
 function ChatModelPicker({
   props,
@@ -1525,6 +1666,12 @@ function ChatModelPicker({
   const [modelSearch, setModelSearch] = useState("");
   const [showModelSearch, setShowModelSearch] = useState(false);
   const [modelList, setModelList] = useState<HTMLDivElement | null>(null);
+  const { activeOrg, user } = useAuth();
+
+  const canManageProviders = canOpenPage("providers", {
+    isPlatformAdmin: user?.isPlatformAdmin === true,
+    orgRole: activeOrg?.role,
+  });
 
   const closeModelPicker = () => {
     setModelPickerOpen(false);
@@ -1538,8 +1685,44 @@ function ChatModelPicker({
     closeModelPicker();
   };
 
-  const { effort, effortOptions, hasModels, showProfileModel, triggerLabel } =
-    resolveModelPickerState(props);
+  const {
+    effort,
+    effortLabel,
+    effortOptions,
+    hasModels,
+    modelLabel,
+    showProfileModel,
+    popoverAlign,
+    triggerLabel,
+  } = resolveModelPickerState(props);
+
+  // Keys 1-9 pick the first nine models, in the order the list shows them.
+  const numberedModels = props.providerModelGroups
+    .flatMap((group) =>
+      group.models.map((model) =>
+        encodeModelSelection(model.providerId ?? group.providerId, model.id)
+      )
+    )
+    .slice(0, 9);
+
+  const selectByNumberKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    const index = Number(event.key) - 1;
+
+    if (
+      busy ||
+      modelSearch ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      !/^[1-9]$/.test(event.key) ||
+      !numberedModels[index]
+    ) {
+      return;
+    }
+
+    event.preventDefault();
+    selectModel(numberedModels[index]);
+  };
 
   // Open on the model in use. Otherwise cmdk highlights the first item, and
   // screen readers and agents report that item as the selected model.
@@ -1598,24 +1781,30 @@ function ChatModelPicker({
       >
         <PopoverTrigger
           aria-label="Select model and effort"
-          className="flex h-7 max-w-full items-center overflow-hidden rounded-lg bg-muted px-2.5 font-medium text-foreground text-xs transition-[background-color,opacity] hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 aria-expanded:bg-accent"
+          className="flex h-7 max-w-full items-center gap-1.5 overflow-hidden rounded-full px-2 text-[13px] leading-none transition-[background-color,opacity] hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 aria-expanded:bg-muted data-below:rounded-md"
+          data-below={props.optionsBelow || undefined}
           disabled={disabled || !(hasModels || effort)}
           ref={props.modelPickerTriggerRef}
           title={triggerLabel}
           type="button"
         >
-          <span className="min-w-0 truncate">{triggerLabel}</span>
+          <ModelPickerTriggerLabel
+            below={props.optionsBelow === true}
+            effortLabel={effortLabel}
+            modelLabel={modelLabel}
+          />
         </PopoverTrigger>
         <PopoverContent
-          align="start"
-          className="max-w-[min(24rem,92vw)] overflow-hidden p-0"
+          align={popoverAlign}
+          className="w-75 min-w-0 max-w-[92vw] overflow-hidden p-0"
         >
           <Command
             className="rounded-lg bg-transparent p-0"
             defaultValue={currentModelItemValue}
+            onKeyDown={selectByNumberKey}
           >
             {showModelSearch ? (
-              <div className="border-border/60 border-b p-2 [&_[data-slot=command-input-wrapper]]:p-0">
+              <div className="border-border border-b p-1 [&_[data-slot=command-input-wrapper]]:p-0">
                 <CommandInput
                   aria-label="Search models"
                   autoFocus
@@ -1625,10 +1814,11 @@ function ChatModelPicker({
                 />
               </div>
             ) : null}
-            <CommandList className="max-h-72 p-1" ref={setModelList}>
+            <CommandList className="max-h-96 p-1" ref={setModelList}>
               <CommandEmpty>No model found.</CommandEmpty>
               {showProfileModel && props.profileModelId ? (
                 <CommandItem
+                  className={modelItemClass}
                   data-checked={
                     props.currentModelSelection ===
                     encodeModelSelection("__unknown__", props.profileModelId)
@@ -1650,43 +1840,78 @@ function ChatModelPicker({
                 groups={props.providerModelGroups}
                 onSelect={selectModel}
               />
-              {props.providerModelGroups.map((group) => (
-                <CommandGroup
-                  heading={
-                    <ProviderPickerHeading
-                      label={group.providerLabel}
-                      providerId={group.providerId}
-                    />
-                  }
-                  key={group.providerId}
-                >
-                  {group.models.map((model) => {
-                    const providerId = model.providerId ?? group.providerId;
-                    const value = encodeModelSelection(providerId, model.id);
+              {props.providerModelGroups.map((group, groupIndex) => (
+                <Fragment key={group.providerId}>
+                  {groupIndex > 0 ? (
+                    <CommandSeparator className="my-1" />
+                  ) : null}
+                  <CommandGroup
+                    className={modelGroupClass}
+                    heading={
+                      <ProviderPickerHeading
+                        label={group.providerLabel}
+                        providerId={group.providerId}
+                      />
+                    }
+                  >
+                    {group.models.map((model) => {
+                      const providerId = model.providerId ?? group.providerId;
+                      const value = encodeModelSelection(providerId, model.id);
 
-                    return (
-                      <CommandItem
-                        data-checked={props.currentModelSelection === value}
-                        disabled={busy}
-                        key={`${providerId}:${model.id}`}
-                        onSelect={() => selectModel(value)}
-                        value={modelItemValue(group.providerLabel, model)}
-                      >
-                        {model.name}
-                      </CommandItem>
-                    );
-                  })}
-                </CommandGroup>
+                      return (
+                        <CommandItem
+                          className={modelItemClass}
+                          data-checked={props.currentModelSelection === value}
+                          disabled={busy}
+                          key={`${providerId}:${model.id}`}
+                          onSelect={() => selectModel(value)}
+                          value={modelItemValue(group.providerLabel, model)}
+                        >
+                          <ModelLogo model={model} />
+                          <span className="min-w-0 flex-1 truncate">
+                            {model.name}
+                          </span>
+                          <ModelItemEnd
+                            checked={props.currentModelSelection === value}
+                            shortcut={
+                              modelSearch
+                                ? undefined
+                                : numberedModels.indexOf(value) + 1 || undefined
+                            }
+                          />
+                        </CommandItem>
+                      );
+                    })}
+                  </CommandGroup>
+                </Fragment>
               ))}
             </CommandList>
           </Command>
           {effort ? (
-            <ChatModelEffortRow
-              disabled={props.thinkingEffortDisabled}
-              effort={effort}
-              onEffortChange={props.onThinkingEffortChange}
-              options={effortOptions}
-            />
+            <div className="border-border border-t p-1">
+              <ChatModelEffortMenu
+                disabled={props.thinkingEffortDisabled}
+                effort={effort}
+                onEffortChange={props.onThinkingEffortChange}
+                options={effortOptions}
+              />
+            </div>
+          ) : null}
+          {canManageProviders ? (
+            <div className="border-border border-t p-1">
+              <Link
+                className={modelMenuRowClass}
+                onClick={closeModelPicker}
+                to={PAGE_PATHS.providers}
+              >
+                <SlidersHorizontalIcon
+                  aria-hidden
+                  className="size-4 shrink-0"
+                  strokeWidth={1.75}
+                />
+                Manage providers
+              </Link>
+            </div>
           ) : null}
         </PopoverContent>
       </Popover>
@@ -1716,19 +1941,17 @@ function ChatComposerFullFooter({
   return (
     <>
       <div
-        aria-label="Composer options"
+        aria-label={props.optionsBelow ? "Attachments" : "Composer options"}
         className={composerToolbarClass}
         role="toolbar"
       >
-        <ChatAttachmentButton disabled={disabled} />
+        <ChatAttachmentButton
+          codeChat={props.optionsBelow === true}
+          disabled={disabled}
+        />
 
-        {props.providerConfigured ? (
-          <ChatModelPicker busy={busy} disabled={disabled} props={props} />
-        ) : (
-          <span className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-amber-500/10 px-3 font-medium text-amber-800 text-sm dark:text-amber-200">
-            <WifiOff01Icon aria-hidden className="size-3.5 shrink-0" />
-            Offline
-          </span>
+        {props.optionsBelow ? null : (
+          <ChatComposerOptions busy={busy} disabled={disabled} props={props} />
         )}
       </div>
 
@@ -1760,6 +1983,61 @@ function ChatComposerFullFooter({
         )}
       </div>
     </>
+  );
+}
+
+/** The bar under the box, for `optionsBelow`. */
+function ChatComposerOptionsBar({
+  busy,
+  disabled,
+  props,
+}: {
+  busy: boolean;
+  disabled: boolean;
+  props?: ChatComposerFullProps;
+}) {
+  if (!props?.optionsBelow) {
+    return null;
+  }
+
+  return (
+    <div
+      aria-label="Composer options"
+      className="flex min-w-0 items-center gap-1 px-1 pt-1.5"
+      role="toolbar"
+    >
+      <ChatComposerOptions busy={busy} disabled={disabled} props={props} />
+    </div>
+  );
+}
+
+/** The model picker: in the box, or with `optionsBelow` in the bar under it, after the permission mode. */
+function ChatComposerOptions({
+  busy,
+  disabled,
+  props,
+}: {
+  busy: boolean;
+  disabled: boolean;
+  props: ChatComposerFullProps;
+}) {
+  const model = props.providerConfigured ? (
+    <ChatModelPicker busy={busy} disabled={disabled} props={props} />
+  ) : (
+    <span className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-amber-500/10 px-3 font-medium text-amber-800 text-sm dark:text-amber-200">
+      <WifiOff01Icon aria-hidden className="size-3.5 shrink-0" />
+      Offline
+    </span>
+  );
+
+  // Under the box the model sits at the right, as on the new session screen.
+  return props.optionsBelow ? (
+    <>
+      {props.permission ? <PermissionPicker {...props.permission} /> : null}
+      <div className="ml-auto flex min-w-0 justify-end">{model}</div>
+    </>
+  ) : (
+    model
   );
 }
 
@@ -1969,7 +2247,14 @@ function addFilesShortcutLabel(): string {
   return navigator.userAgent.includes("Mac") ? "⌘U" : "Ctrl U";
 }
 
-function ChatAttachmentButton({ disabled }: { disabled: boolean }) {
+/** `codeChat`: a Code chat works in its project, so no folder, plugins or MCP servers. */
+function ChatAttachmentButton({
+  codeChat,
+  disabled,
+}: {
+  codeChat: boolean;
+  disabled: boolean;
+}) {
   const attachments = usePromptInputAttachments();
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const focusAfterCloseRef = useRef<HTMLTextAreaElement | null>(null);
@@ -2057,10 +2342,15 @@ function ChatAttachmentButton({ disabled }: { disabled: boolean }) {
             {addFilesShortcutLabel()}
           </kbd>
         </DropdownMenuItem>
-        <DropdownMenuItem disabled={disabled} onClick={openFolderPicker}>
-          <Folder01Icon aria-hidden className="size-4 text-muted-foreground" />
-          Add folder
-        </DropdownMenuItem>
+        {codeChat ? null : (
+          <DropdownMenuItem disabled={disabled} onClick={openFolderPicker}>
+            <Folder01Icon
+              aria-hidden
+              className="size-4 text-muted-foreground"
+            />
+            Add folder
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem disabled={disabled} onClick={insertSlashCommand}>
           <CommandLineIcon
             aria-hidden
@@ -2068,8 +2358,12 @@ function ChatAttachmentButton({ disabled }: { disabled: boolean }) {
           />
           Slash commands
         </DropdownMenuItem>
-        <ChatPluginsSubmenu disabled={disabled} />
-        <ChatConnectorsSubmenu disabled={disabled} />
+        {codeChat ? null : (
+          <>
+            <ChatPluginsSubmenu disabled={disabled} />
+            <ChatConnectorsSubmenu disabled={disabled} />
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );

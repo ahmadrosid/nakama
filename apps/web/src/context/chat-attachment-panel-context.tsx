@@ -263,15 +263,20 @@ function useRememberedPanel(
   return { pendingRestoreRef, requestRestore };
 }
 
+/** Code chat panels that show the panel switcher in their header. */
+const CODE_PANELS = new Set(["code-plan", "code-changes", "code-terminal"]);
+
 export function ChatAttachmentPanelProvider({
   below,
   children,
   presentation = "push",
   rememberId,
+  codePanelActions,
 }: {
   /** A second panel. It sits under the open panel, or alone on the right. */
   below?: ReactNode;
   children: ReactNode;
+  codePanelActions?: ReactNode;
   /** `push` shares row space (chat). `overlay` slides over content from the right. */
   presentation?: "push" | "overlay";
   /** Chat id: when set, the open panel opens again after a reload. */
@@ -445,18 +450,28 @@ export function ChatAttachmentPanelProvider({
         bodyClassName={config.bodyClassName}
         className={cn(
           overlay &&
-            "absolute inset-y-0 right-0 z-30 h-full max-h-full overflow-hidden shadow-xl",
+            "absolute inset-y-0 right-0 z-30 h-full max-h-full overflow-hidden",
           overlay &&
             enterSlide &&
             "slide-in-from-right animate-in transition-none duration-200"
         )}
         fullscreen={fullscreen}
-        headerActions={config.headerActions}
+        headerActions={
+          CODE_PANELS.has(config.id) ? (
+            <>
+              {codePanelActions}
+              {config.headerActions}
+            </>
+          ) : (
+            config.headerActions
+          )
+        }
         leading={config.leading}
         onClose={handlePanelClose}
         onResizeEnd={commitWidth}
         onWidthChange={setWidth}
         resizable={sizing.resizable}
+        showHeader={!config.hideHeader}
         subtitle={config.subtitle}
         title={config.title}
         typeLabel={config.typeLabel}

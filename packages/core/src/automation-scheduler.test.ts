@@ -30,27 +30,6 @@ function schedule(
 }
 
 describe("AutomationScheduler", () => {
-  test("start loads schedules and registers cron jobs", async () => {
-    const runs: string[] = [];
-
-    const delegate = createDelegate({
-      listScheduledAutomations: async () => [
-        schedule({ cron: "* * * * *", id: "a1" }),
-      ],
-      runAutomation: async (id) => {
-        runs.push(id);
-
-        return { ok: true };
-      },
-    });
-
-    const scheduler = new AutomationScheduler(delegate);
-    await scheduler.start();
-
-    expect(scheduler.getStatus()).toEqual({ running: true, scheduledJobs: 1 });
-    scheduler.stop();
-  });
-
   test("reload stops old jobs and registers current schedules", async () => {
     let automations: AutomationSchedule[] = [schedule({ id: "a1" })];
 

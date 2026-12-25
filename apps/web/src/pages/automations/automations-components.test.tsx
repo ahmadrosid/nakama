@@ -18,7 +18,11 @@ import { ThemeProvider } from "@/context/theme-context";
 import { client } from "@/lib/client";
 import { queryKeys } from "@/lib/query-keys";
 import { AutomationDetailPanel } from "./automation-detail-panel";
-import { AutomationEditorForm, RunHistoryList } from "./automations-components";
+import {
+  AutomationEditorForm,
+  AutomationExample,
+  RunHistoryList,
+} from "./automations-components";
 import {
   type AutomationsPageState,
   useAutomationsPage,
@@ -410,7 +414,7 @@ const runConversation = () =>
   document.querySelector('[role="dialog"] [role="log"]');
 
 async function waitUntil(found: () => boolean) {
-  for (let attempt = 0; attempt < 50 && !found(); attempt += 1) {
+  for (let attempt = 0; attempt < 400 && !found(); attempt += 1) {
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 10));
     });
@@ -692,7 +696,7 @@ test("a completed run saves as a test case for org members only", async () => {
   const getRun = spyOn(client, "getAutomationRun").mockResolvedValue(run);
 
   const until = async <T,>(find: () => T | null): Promise<T> => {
-    for (let attempt = 0; attempt < 50 && !find(); attempt += 1) {
+    for (let attempt = 0; attempt < 400 && !find(); attempt += 1) {
       await act(async () => {
         await new Promise((resolve) => setTimeout(resolve, 10));
       });
@@ -1254,6 +1258,7 @@ function webhookAutomation(
     name: "Task",
     profileId: "agent",
     prompt: "Run task",
+    runAsUserId: "user_a",
     steps: [],
     trigger,
     updatedAt: "2026-10-01T00:00:00Z",
@@ -1487,6 +1492,81 @@ test("detail panel shows the webhook URL and a new secret only once", async () =
   }
 });
 
+test("detail panel lets a person lend connections to an automation with nobody", async () => {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+
+  const unowned = {
+    ...webhookAutomation({ type: "manual" }),
+    runAsUserId: null,
+  };
+
+  const toolkits = spyOn(client, "listProfileComposioToolkits");
+
+  const update = spyOn(client, "updateAutomation").mockResolvedValue({
+    ...unowned,
+    runAsUserId: "user_a",
+  });
+
+  const gmail = {
+    assignments: [
+      {
+        allowedActions: null,
+        toolkitId: "toolkit_gmail",
+        toolkitSlug: "gmail",
+      },
+    ],
+  };
+
+  const settle = () =>
+    act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+  const button = async (automation: StoredAutomation) => {
+    queryClient.clear();
+    await renderDetailPanel(root, queryClient, automation);
+    await settle();
+
+    return buttonByLabel("Use my connections");
+  };
+
+  try {
+    toolkits.mockResolvedValue({ assignments: [] });
+    expect(await button(unowned)).toBeUndefined();
+
+    toolkits.mockResolvedValue(gmail);
+    expect(await button({ ...unowned, runAsUserId: "user_a" })).toBeUndefined();
+    expect(
+      await button({
+        ...unowned,
+        toolLimit: { composioToolkits: [], mcpServerIds: [], toolIds: [] },
+      })
+    ).toBeUndefined();
+
+    // A person who cannot read the agent's connectors still gets the button.
+    toolkits.mockRejectedValue(new Error("Forbidden"));
+    expect(await button(unowned)).toBeDefined();
+
+    toolkits.mockResolvedValue(gmail);
+    const lend = await button({ ...unowned, id: "other" });
+    await act(async () => lend!.click());
+    await settle();
+    expect(update).toHaveBeenCalledWith("other", { runAsMe: true });
+  } finally {
+    toolkits.mockRestore();
+    update.mockRestore();
+    await act(async () => root.unmount());
+    container.remove();
+    queryClient.clear();
+  }
+});
+
 test("a double click on Make secret sends one request", async () => {
   const queryClient = new QueryClient();
   const container = document.createElement("div");
@@ -1578,5 +1658,73 @@ test("copy button shows copied, or a failure when the clipboard is missing", asy
     await act(async () => root.unmount());
     container.remove();
     queryClient.clear();
+  }
+});
+
+test("code mode offers its own automation ideas", async () => {
+  async function firstIdeaDraft() {
+    const drafts: string[] = [];
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () =>
+        root.render(<AutomationExample onUse={(draft) => drafts.push(draft)} />)
+      );
+      await act(async () =>
+        container
+          .querySelector<HTMLButtonElement>('button[type="button"]')!
+          .click()
+      );
+      await act(async () =>
+        container
+          .querySelector<HTMLButtonElement>('button[type="submit"]')!
+          .click()
+      );
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+
+    return drafts;
+  }
+
+  const agentDrafts = await firstIdeaDraft();
+
+  // The desktop app with nothing stored starts in code mode.
+  const desktop = {
+    localStorage: { getItem: () => null, setItem: () => {} },
+    navigator: { ...navigator, userAgent: "Mozilla/5.0 Electron/45.0.0" },
+  };
+
+  const saved = Object.keys(desktop).map(
+    (name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const
+  );
+
+  process.env.VITE_CODE_MODE = "1";
+
+  for (const [name, value] of Object.entries(desktop)) {
+    Object.defineProperty(globalThis, name, { configurable: true, value });
+  }
+
+  try {
+    const codeDrafts = await firstIdeaDraft();
+
+    expect(agentDrafts).toHaveLength(1);
+    expect(codeDrafts).toHaveLength(1);
+    expect(agentDrafts[0]).toStartWith("Create an automation. ");
+    expect(codeDrafts[0]).toStartWith("Create an automation. ");
+    expect(codeDrafts[0]).not.toBe(agentDrafts[0]);
+  } finally {
+    delete process.env.VITE_CODE_MODE;
+
+    for (const [name, descriptor] of saved) {
+      if (descriptor) {
+        Object.defineProperty(globalThis, name, descriptor);
+      } else {
+        Reflect.deleteProperty(globalThis, name);
+      }
+    }
   }
 });

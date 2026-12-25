@@ -66,6 +66,7 @@ function ToolbarButton({
   destructive = false,
   disabled,
   icon,
+  iconClassName,
   label,
   onClick,
 }: {
@@ -73,6 +74,7 @@ function ToolbarButton({
   destructive?: boolean;
   disabled: boolean;
   icon: ActionIcon;
+  iconClassName?: string;
   label: string;
   onClick: () => void;
 }) {
@@ -80,17 +82,16 @@ function ToolbarButton({
     <Button
       aria-busy={busy}
       className={cn(
-        "px-4 text-sm",
         destructive &&
           "text-destructive hover:bg-destructive/10 hover:text-destructive"
       )}
       disabled={disabled}
       onClick={onClick}
-      size="lg"
+      size="sm"
       type="button"
       variant="outline"
     >
-      {busy ? <ActionGlyph busy icon={icon} /> : null}
+      <ActionGlyph busy={busy} icon={icon} iconClassName={iconClassName} />
       {label}
     </Button>
   );
@@ -178,13 +179,11 @@ function StartAction({
       type="button"
       variant={compact ? "default" : "outline"}
     >
-      {compact && !starting ? null : (
-        <ActionGlyph
-          busy={starting}
-          icon={PlayIcon}
-          iconClassName="translate-x-px"
-        />
-      )}
+      <ActionGlyph
+        busy={starting}
+        icon={PlayIcon}
+        iconClassName={cn("translate-x-px", compact && "fill-current")}
+      />
       Start
     </Button>
   );
@@ -237,7 +236,7 @@ export function WorkerActionBar({
   }
 
   const toolbar = (
-    <div className={cn("flex flex-wrap items-center gap-2", className)}>
+    <div className={cn("flex flex-wrap items-center gap-1.5", className)}>
       {running ? (
         <ToolbarButton
           busy={restarting}
@@ -267,6 +266,7 @@ export function WorkerActionBar({
           destructive
           disabled={isBusy}
           icon={StopIcon}
+          iconClassName="fill-current"
           label="Disconnect"
           onClick={() => setConfirmDisconnect(true)}
         />

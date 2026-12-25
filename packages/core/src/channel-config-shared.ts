@@ -1,14 +1,6 @@
 import { createHash } from "node:crypto";
 import { lstatSync } from "node:fs";
-import {
-  lstat,
-  mkdir,
-  readFile,
-  rm,
-  stat,
-  unlink,
-  writeFile,
-} from "node:fs/promises";
+import { mkdir, readFile, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
@@ -18,6 +10,7 @@ import {
   parseIni,
   readDirectoryOrEmpty,
   readTextOrNull,
+  withLockFile,
   writeTextFile,
 } from "./fs";
 import {
@@ -324,48 +317,56 @@ export class ChannelConfigBusyError extends Error {}
  */
 export async function withPairingConfigLock<T>(
   configDir: string,
-  run: () => Promise<T>
+  run: () => Promise<T>,
+  checkPath = true
 ): Promise<T> {
   const path = join(configDir, PAIRING_LOCK_FILE);
+
+  if (checkPath) {
+    assertChannelPath(path);
+  }
+
+  return withLockFile(
+    path,
+    {
+      busy: () => new ChannelConfigBusyError("Pairing is already in progress."),
+      staleMs: PAIRING_LOCK_STALE_MS,
+      waitMs: PAIRING_LOCK_WAIT_MS,
+    },
+    run
+  );
+}
+
+/**
+ * Removes a pairing lock whose holder process is gone. A stopped worker cannot
+ * release its lock, and a save must not wait until that lock goes stale.
+ */
+export async function removeOrphanedPairingLock(
+  configDir: string
+): Promise<void> {
+  const path = join(configDir, PAIRING_LOCK_FILE);
   assertChannelPath(path);
-  await mkdir(configDir, { mode: 0o700, recursive: true });
-  const deadline = Date.now() + PAIRING_LOCK_WAIT_MS;
 
-  for (;;) {
-    try {
-      await writeFile(path, `${process.pid}\n`, { flag: "wx", mode: 0o600 });
-      break;
-    } catch (error) {
-      if (
-        !(error instanceof Error && "code" in error && error.code === "EEXIST")
-      ) {
-        throw error;
-      }
+  const pid = Number((await readTextOrNull(path))?.split(":")[0]);
 
-      const held = await lstat(path).catch(() => null);
-
-      if (!held) {
-        continue;
-      }
-
-      if (Date.now() - held.mtimeMs > PAIRING_LOCK_STALE_MS) {
-        await rm(path, { force: true });
-        continue;
-      }
-
-      if (Date.now() >= deadline) {
-        throw new ChannelConfigBusyError("Pairing is already in progress.");
-      }
-
-      await sleep(25);
-    }
+  if (!(Number.isInteger(pid) && pid > 0)) {
+    return;
   }
 
   try {
-    return await run();
-  } finally {
-    await rm(path, { force: true });
+    process.kill(pid, 0);
+
+    return;
+  } catch (error) {
+    // Only "no such process" proves the holder is gone.
+    if (
+      !(error instanceof Error && "code" in error && error.code === "ESRCH")
+    ) {
+      return;
+    }
   }
+
+  await rm(path, { force: true });
 }
 
 export type HandshakeSecret = {
@@ -631,6 +632,31 @@ export async function loadBotChannelIniConfig<
   };
 }
 
+/** The handshake and user-list lines of a channel config file. */
+export function pairingConfigLines(config: {
+  allowedUserIds: readonly (string | number)[];
+  handshakeCode?: string | null;
+  handshakeExpiresAt?: string | null;
+  pairedUserIds: readonly (string | number)[];
+}): string[] {
+  return [
+    ...(config.handshakeCode
+      ? [
+          `handshake_code=${config.handshakeCode}`,
+          ...(config.handshakeExpiresAt
+            ? [`handshake_expires_at=${config.handshakeExpiresAt}`]
+            : []),
+        ]
+      : []),
+    ...(config.pairedUserIds.length > 0
+      ? [`paired_user_ids=${config.pairedUserIds.join(",")}`]
+      : []),
+    ...(config.allowedUserIds.length > 0
+      ? [`allowed_user_ids=${config.allowedUserIds.join(",")}`]
+      : []),
+  ];
+}
+
 export async function writeBotChannelIniConfig<
   TId extends string | number,
 >(options: {
@@ -649,20 +675,7 @@ export async function writeBotChannelIniConfig<
     `# Nakama ${options.label} bridge`,
     managed ? MANAGED_BOT_TOKEN_LINE : `bot_token=${config.botToken}`,
     `profile_id=${config.profileId}`,
-    ...(config.handshakeCode
-      ? [
-          `handshake_code=${config.handshakeCode}`,
-          ...(config.handshakeExpiresAt
-            ? [`handshake_expires_at=${config.handshakeExpiresAt}`]
-            : []),
-        ]
-      : []),
-    ...(config.pairedUserIds.length > 0
-      ? [`paired_user_ids=${config.pairedUserIds.join(",")}`]
-      : []),
-    ...(config.allowedUserIds.length > 0
-      ? [`allowed_user_ids=${config.allowedUserIds.join(",")}`]
-      : []),
+    ...pairingConfigLines(config),
     "",
   ];
 

@@ -10,28 +10,19 @@ import {
   PROFILE_UPDATE_CONFIRMATION_MESSAGE,
   SuperNakamaSessionState,
 } from "../services/super-nakama-session-state";
+import {
+  asProfileService,
+  captureError,
+  ORG_ID,
+  profileResponse,
+  SESSION_ID,
+} from "./super-nakama-test-helpers";
 import { createSuperNakamaTools } from "./super-nakama-tools";
-
-type TestProfileService = Partial<
-  Pick<
-    ProfileService,
-    | "assignTool"
-    | "createProfile"
-    | "createTool"
-    | "getProfile"
-    | "getTool"
-    | "updateProfile"
-  >
->;
 
 interface TestCreateProfileInput {
   model?: string | null;
   name: string;
 }
-
-const ORG_ID = "org_test";
-
-const SESSION_ID = "session_test";
 
 describe("super nakama create_profile", () => {
   test("resolves provider inheritance and overrides", async () => {
@@ -493,35 +484,6 @@ describe("super nakama update_profile", () => {
   });
 });
 
-function profileResponse(
-  overrides: Partial<ProfileResponse["profile"]> = {}
-): ProfileResponse {
-  return {
-    profile: {
-      createdAt: "2026-01-01T00:00:00.000Z",
-      hasAvatar: false,
-      id: "support-bot",
-      isSuper: false,
-      mcpServerCount: 0,
-      mcpServers: [],
-      model: null,
-      name: "Support Bot",
-      skills: [],
-      soulActive: true,
-      systemPrompt: "",
-      toolCount: 0,
-      tools: [],
-      updatedAt: "2026-01-01T00:00:00.000Z",
-      ...overrides,
-    },
-  };
-}
-
-function asProfileService(mock: TestProfileService): ProfileService {
-  // SAFETY: Each test provides every ProfileService method that its tool path invokes.
-  return mock as ProfileService;
-}
-
 function getCreateProfileTool(
   profileService: Pick<ProfileService, "createProfile"> &
     Partial<Pick<ProfileService, "getProfile">>,
@@ -569,16 +531,6 @@ function getUpdateProfileTool(
   return tool;
 }
 
-async function captureError(promise: Promise<unknown>): Promise<Error | null> {
-  try {
-    await promise;
-
-    return null;
-  } catch (error) {
-    return error instanceof Error ? error : new Error(String(error));
-  }
-}
-
 describe("super nakama create_group", () => {
   test("creates the group for the signed-in user with the brief", async () => {
     const calls: unknown[][] = [];
@@ -620,5 +572,44 @@ describe("super nakama create_group", () => {
         { orgId: ORG_ID, userId: "u1" }
       )
     ).rejects.toThrow();
+  });
+});
+
+describe("super nakama propose_mcp_server", () => {
+  // SAFETY: propose_mcp_server never touches the profile service.
+  const tool = createSuperNakamaTools(
+    {} as ProfileService,
+    new SuperNakamaSessionState()
+  ).find((candidate) => candidate.name === "propose_mcp_server");
+
+  const input = {
+    name: "monid",
+    signIn: true,
+    url: "https://mcp.monid.ai/v1",
+  };
+
+  test("returns the proposal for a platform admin and creates nothing", async () => {
+    expect(
+      await tool?.run(input, { isPlatformAdmin: true, orgId: ORG_ID })
+    ).toEqual({ ...input, type: "mcp_server_proposed" });
+  });
+
+  test("refuses a user who is not a platform admin", async () => {
+    await expect(tool?.run(input, { orgId: ORG_ID })).rejects.toThrow();
+    await expect(
+      tool?.run(input, { isPlatformAdmin: false, orgId: ORG_ID })
+    ).rejects.toThrow();
+  });
+
+  test("refuses a URL that is not http(s) or that carries a secret", async () => {
+    for (const url of [
+      "javascript:alert(1)",
+      "mcp.monid.ai/v1",
+      "https://user:key@mcp.monid.ai/v1",
+    ]) {
+      await expect(
+        tool?.run({ ...input, url }, { isPlatformAdmin: true, orgId: ORG_ID })
+      ).rejects.toThrow();
+    }
   });
 });

@@ -8,13 +8,17 @@ import {
 } from "bun:test";
 import path from "node:path";
 import type { NakamaClient } from "@nakama/client";
+import { NakamaApiError } from "@nakama/core/api-error";
 import {
   hasActiveStreams,
   resetActiveStreamsForTests,
 } from "@nakama/core/channel-active-stream";
 import { ChannelSessionStore as SessionStore } from "@nakama/core/channel-session-store";
 import type { AgentQuestionnaire, ChatMessage } from "@nakama/core/contract";
-import { listTelegramAccessRequests } from "@nakama/core/telegram-config";
+import {
+  listTelegramAccessRequests,
+  TELEGRAM_AGENT_GROUP_GONE,
+} from "@nakama/core/telegram-config";
 import type { Context } from "grammy";
 import {
   UNSUPPORTED_DOCUMENT_TYPES_REPLY,
@@ -85,6 +89,27 @@ async function createTestHandler(
   });
 
   return { ...mock, authStore, handler, orgStore, sessionStore };
+}
+
+/** Runs `run` with a handler in a temp home where user 4242 is allowlisted. */
+function withAllowlistedUser<T>(
+  clientOptions: Parameters<typeof createMockClient>[0],
+  run: (
+    test: Awaited<ReturnType<typeof createTestHandler>>,
+    homeDir: string
+  ) => Promise<T>
+): Promise<T> {
+  return withTempHome(async (homeDir) => {
+    await writeTelegramConfigIni(homeDir, {
+      allowedUserIds: [4242],
+      botToken: "1234567890:TEST",
+    });
+
+    return run(
+      await createTestHandler(homeDir, { config: TEST_CONFIG }, clientOptions),
+      homeDir
+    );
+  });
 }
 
 async function waitForCondition(
@@ -184,6 +209,167 @@ describe("createChatHandler group chats", () => {
       expect(calls.sendStream).toBe(1);
       expect(replies.at(-1)).toBe("Agent reply");
       expect(replyOptions.at(-1)).toEqual({ parse_mode: "HTML" });
+    });
+  });
+
+  async function createGroupBot(homeDir: string) {
+    await writeTelegramConfigIni(homeDir, {
+      botToken: "1234567890:TEST",
+      pairedUserIds: [42],
+    });
+
+    const created = await createTestHandler(
+      homeDir,
+      {
+        config: {
+          ...TEST_CONFIG,
+          agentGroupId: "group_1",
+          owner: { orgId: "org_1", profileId: "alpha" },
+        },
+        getBotInfo: () => TEST_BOT_INFO,
+      },
+      { profiles: [{ id: "alpha", isDefault: true, name: "Alpha" }] }
+    );
+
+    const opened: (string | null)[] = [];
+
+    created.client.openTelegramAgentGroupSession = async (input) => {
+      opened.push(input.sessionId);
+
+      return {
+        sessionId:
+          input.sessionId ??
+          `group_session_${opened.filter((id) => id === null).length}`,
+      };
+    };
+
+    const posted: { content: string; sessionId: string }[] = [];
+
+    created.client.postTelegramAgentGroupMessage = async (input) => {
+      posted.push(input);
+
+      return {
+        failed: false,
+        replies: [
+          { author: "@writer", content: "draft ready" },
+          { author: "@editor", content: "looks good" },
+        ],
+      };
+    };
+
+    const send = async (
+      text: string | undefined,
+      extra: Partial<Parameters<typeof createMessageContext>[0]> = {}
+    ) => {
+      const { ctx, replies } = createMessageContext({
+        chatId: -100_123,
+        chatType: "supergroup",
+        entities: [{ length: 6, offset: 0, type: "mention" }],
+        text,
+        userId: 42,
+        ...extra,
+      });
+
+      await created.handler(ctx);
+
+      return replies;
+    };
+
+    return { ...created, opened, posted, send };
+  }
+
+  test("a bot that answers for an Agent Group posts there and names each reply", async () => {
+    await withTempHome(async (homeDir) => {
+      const { calls, opened, posted, send } = await createGroupBot(homeDir);
+
+      const replies = await send("@mybot @all write the launch post");
+
+      expect(replies.slice(-2)).toEqual([
+        "@writer\ndraft ready",
+        "@editor\nlooks good",
+      ]);
+      expect(calls.sendStream).toBe(0);
+
+      await send("@mybot @writer shorter");
+
+      const multiline =
+        "@writer review:\n\nif ready:\n    print(1)\n\tprint(2)";
+
+      await send("@mybot " + multiline);
+
+      // The same group chat, and only the user's words reach it.
+      expect(opened).toEqual([null, "group_session_1", "group_session_1"]);
+      expect(posted).toEqual([
+        expect.objectContaining({
+          content: "@all write the launch post",
+          sessionId: "group_session_1",
+        }),
+        expect.objectContaining({
+          content: "@writer shorter",
+          sessionId: "group_session_1",
+        }),
+        expect.objectContaining({
+          content: multiline,
+          sessionId: "group_session_1",
+        }),
+      ]);
+    });
+  });
+
+  test("the group session is saved before the run, and /new starts another", async () => {
+    await withTempHome(async (homeDir) => {
+      const { client, opened, send } = await createGroupBot(homeDir);
+
+      client.postTelegramAgentGroupMessage = async () => {
+        throw new Error("the turn failed");
+      };
+
+      await send("@mybot first");
+      await send("@mybot second");
+
+      expect(opened).toEqual([null, "group_session_1"]);
+
+      await send("/new@mybot");
+      await send("@mybot third");
+
+      expect(opened.at(-1)).toBeNull();
+    });
+  });
+
+  test("/stop ends a group run", async () => {
+    await withTempHome(async (homeDir) => {
+      const { client, send } = await createGroupBot(homeDir);
+
+      const started = Promise.withResolvers<void>();
+
+      client.postTelegramAgentGroupMessage = (_input, signal) =>
+        new Promise((_resolve, reject) => {
+          started.resolve();
+          signal.addEventListener("abort", () => reject(signal.reason));
+        });
+
+      const running = send("@mybot @all write the launch post");
+
+      await started.promise;
+
+      expect(await send("/stop@mybot")).not.toContain("Nothing to stop.");
+      expect((await running).at(-1)).toBe("Stopped.");
+    });
+  });
+
+  test("a group that is gone hands the message to the bot's agent", async () => {
+    await withTempHome(async (homeDir) => {
+      const { calls, client, send } = await createGroupBot(homeDir);
+
+      client.openTelegramAgentGroupSession = async () => {
+        throw new NakamaApiError("no group", 409, undefined, undefined, {
+          code: TELEGRAM_AGENT_GROUP_GONE,
+        });
+      };
+
+      await send("@mybot hello");
+
+      expect(calls.sendStream).toBe(1);
     });
   });
 
@@ -976,20 +1162,7 @@ describe("createChatHandler security", () => {
   });
 
   test("compacts session history on /compact", async () => {
-    await withTempHome(async (homeDir) => {
-      await writeTelegramConfigIni(homeDir, {
-        allowedUserIds: [4242],
-        botToken: "1234567890:TEST",
-      });
-
-      const { calls, handler: handleMessage } = await createTestHandler(
-        homeDir,
-        {
-          config: TEST_CONFIG,
-        },
-        {}
-      );
-
+    await withAllowlistedUser({}, async ({ calls, handler: handleMessage }) => {
       const { ctx, replies } = createMessageContext({
         text: "/compact",
         userId: 4242,
@@ -1004,20 +1177,7 @@ describe("createChatHandler security", () => {
   });
 
   test("allows pre-approved users to skip pairing", async () => {
-    await withTempHome(async (homeDir) => {
-      await writeTelegramConfigIni(homeDir, {
-        allowedUserIds: [4242],
-        botToken: "1234567890:TEST",
-      });
-
-      const { calls, handler: handleMessage } = await createTestHandler(
-        homeDir,
-        {
-          config: TEST_CONFIG,
-        },
-        {}
-      );
-
+    await withAllowlistedUser({}, async ({ calls, handler: handleMessage }) => {
       const { ctx, replies } = createMessageContext({
         text: "hello agent",
         userId: 4242,
@@ -1032,73 +1192,46 @@ describe("createChatHandler security", () => {
   });
 
   test("/stop aborts an in-flight stream without waiting for the chat lock", async () => {
-    await withTempHome(async (homeDir) => {
-      await writeTelegramConfigIni(homeDir, {
-        allowedUserIds: [4242],
-        botToken: "1234567890:TEST",
-      });
+    await withAllowlistedUser(
+      {
+        autoComplete: false,
+        streaming: true,
+      },
+      async ({ calls, getStreamControl, handler: handleMessage }) => {
+        const chatAttempt = createMessageContext({
+          text: "hello agent",
+          userId: 4242,
+        });
 
-      const {
-        calls,
-        getStreamControl,
-        handler: handleMessage,
-      } = await createTestHandler(
-        homeDir,
-        {
-          config: TEST_CONFIG,
-        },
-        {
-          autoComplete: false,
-          streaming: true,
+        const stopAttempt = createMessageContext({
+          text: "/stop",
+          userId: 4242,
+        });
+
+        const chatPromise = handleMessage(chatAttempt.ctx);
+
+        try {
+          await waitForCondition(
+            () => getStreamControl()?.signal != null,
+            "Expected in-flight stream control before /stop"
+          );
+
+          await handleMessage(stopAttempt.ctx);
+          await chatPromise;
+
+          expect(calls.sendStream).toBe(1);
+          expect(stopAttempt.replies).toEqual([]);
+          expect(chatAttempt.replies).toEqual(["Stopped."]);
+        } finally {
+          getStreamControl()?.complete();
+          await chatPromise.catch(() => undefined);
         }
-      );
-
-      const chatAttempt = createMessageContext({
-        text: "hello agent",
-        userId: 4242,
-      });
-
-      const stopAttempt = createMessageContext({
-        text: "/stop",
-        userId: 4242,
-      });
-
-      const chatPromise = handleMessage(chatAttempt.ctx);
-
-      try {
-        await waitForCondition(
-          () => getStreamControl()?.signal != null,
-          "Expected in-flight stream control before /stop"
-        );
-
-        await handleMessage(stopAttempt.ctx);
-        await chatPromise;
-
-        expect(calls.sendStream).toBe(1);
-        expect(stopAttempt.replies).toEqual([]);
-        expect(chatAttempt.replies).toEqual(["Stopped."]);
-      } finally {
-        getStreamControl()?.complete();
-        await chatPromise.catch(() => undefined);
       }
-    });
+    );
   });
 
   test("/stop with no active stream replies with nothing to stop", async () => {
-    await withTempHome(async (homeDir) => {
-      await writeTelegramConfigIni(homeDir, {
-        allowedUserIds: [4242],
-        botToken: "1234567890:TEST",
-      });
-
-      const { handler: handleMessage } = await createTestHandler(
-        homeDir,
-        {
-          config: TEST_CONFIG,
-        },
-        {}
-      );
-
+    await withAllowlistedUser({}, async ({ handler: handleMessage }) => {
       const { ctx, replies } = createMessageContext({
         text: "/stop",
         userId: 4242,
@@ -1111,129 +1244,111 @@ describe("createChatHandler security", () => {
   });
 
   test("shows todo progress in one status message and keeps the final completed state", async () => {
-    await withTempHome(async (homeDir) => {
-      await writeTelegramConfigIni(homeDir, {
-        allowedUserIds: [4242],
-        botToken: "1234567890:TEST",
-      });
+    await withAllowlistedUser(
+      {
+        steps: [
+          {
+            todos: [
+              { content: "Plan changes", id: "plan", status: "in_progress" },
+              { content: "Ship update", id: "ship", status: "pending" },
+            ],
+            type: "todos",
+          },
+          {
+            todos: [
+              { content: "Plan changes", id: "plan", status: "completed" },
+              { content: "Ship update", id: "ship", status: "completed" },
+            ],
+            type: "todos",
+          },
+          { todos: [], type: "todos" },
+          { reply: "Done", type: "resolve" },
+        ],
+        streaming: true,
+      },
+      async ({ handler: handleMessage }) => {
+        const { ctx, replies, edits } = createMessageContext({
+          text: "hello agent",
+          userId: 4242,
+        });
 
-      const { handler: handleMessage } = await createTestHandler(
-        homeDir,
-        {
-          config: TEST_CONFIG,
-        },
-        {
-          steps: [
-            {
-              todos: [
-                { content: "Plan changes", id: "plan", status: "in_progress" },
-                { content: "Ship update", id: "ship", status: "pending" },
-              ],
-              type: "todos",
-            },
-            {
-              todos: [
-                { content: "Plan changes", id: "plan", status: "completed" },
-                { content: "Ship update", id: "ship", status: "completed" },
-              ],
-              type: "todos",
-            },
-            { todos: [], type: "todos" },
-            { reply: "Done", type: "resolve" },
-          ],
-          streaming: true,
-        }
-      );
+        await handleMessage(ctx);
 
-      const { ctx, replies, edits } = createMessageContext({
-        text: "hello agent",
-        userId: 4242,
-      });
-
-      await handleMessage(ctx);
-
-      expect(replies).toHaveLength(2);
-      expect(replies[0]).toContain("🛠️ Working");
-      expect(replies[0]).toContain("🔄 [~] Plan changes");
-      expect(replies[0]).toContain("⏳ [ ] Ship update");
-      expect(replies[1]).toBe("Done");
-      expect(edits).toHaveLength(2);
-      expect(edits[0]).toEqual({
-        chatId: 4242,
-        messageId: 1,
-        text: "🛠️ Working\n✅ [x] Plan changes\n✅ [x] Ship update",
-      });
-      expect(edits[1]).toEqual({
-        chatId: 4242,
-        messageId: 1,
-        text: "✅ Completed\n✅ [x] Plan changes\n✅ [x] Ship update",
-      });
-    });
+        expect(replies).toHaveLength(2);
+        expect(replies[0]).toContain("🛠️ Working");
+        expect(replies[0]).toContain("🔄 [~] Plan changes");
+        expect(replies[0]).toContain("⏳ [ ] Ship update");
+        expect(replies[1]).toBe("Done");
+        expect(edits).toHaveLength(2);
+        expect(edits[0]).toEqual({
+          chatId: 4242,
+          messageId: 1,
+          text: "🛠️ Working\n✅ [x] Plan changes\n✅ [x] Ship update",
+        });
+        expect(edits[1]).toEqual({
+          chatId: 4242,
+          messageId: 1,
+          text: "✅ Completed\n✅ [x] Plan changes\n✅ [x] Ship update",
+        });
+      }
+    );
   });
 
   test("shows agent questions as buttons and sends the tapped answers to the agent", async () => {
-    await withTempHome(async (homeDir) => {
-      await writeTelegramConfigIni(homeDir, {
-        allowedUserIds: [4242],
-        botToken: "1234567890:TEST",
-      });
+    await withAllowlistedUser(
+      {
+        steps: [
+          { questionnaire: BUDGET_QUESTIONNAIRE, type: "questionnaire" },
+          { reply: "", type: "resolve" },
+        ],
+        streaming: true,
+      },
+      async ({ calls, getLastStreamInput, handler }) => {
+        const asked = createMessageContext({ text: "budget", userId: 4242 });
+        await handler(asked.ctx);
 
-      const { calls, getLastStreamInput, handler } = await createTestHandler(
-        homeDir,
-        { config: TEST_CONFIG },
-        {
-          steps: [
-            { questionnaire: BUDGET_QUESTIONNAIRE, type: "questionnaire" },
-            { reply: "", type: "resolve" },
-          ],
-          streaming: true,
-        }
-      );
+        expect(asked.replies).toHaveLength(2);
+        expect(asked.replies.join("\n")).not.toContain("(empty reply)");
+        expect(buttonLabels(asked.replyOptions[0])).toEqual([
+          "20% (recommended)",
+          "10%",
+        ]);
 
-      const asked = createMessageContext({ text: "budget", userId: 4242 });
-      await handler(asked.ctx);
+        const firstTap = createMessageContext({
+          callbackData: buttonData(asked.replyOptions[0], 1),
+          userId: 4242,
+        });
 
-      expect(asked.replies).toHaveLength(2);
-      expect(asked.replies.join("\n")).not.toContain("(empty reply)");
-      expect(buttonLabels(asked.replyOptions[0])).toEqual([
-        "20% (recommended)",
-        "10%",
-      ]);
+        await handler(firstTap.ctx);
 
-      const firstTap = createMessageContext({
-        callbackData: buttonData(asked.replyOptions[0], 1),
-        userId: 4242,
-      });
+        expect(calls.sendStream).toBe(1);
+        expect(firstTap.edits.at(0)?.text).toContain("✅ 10%");
 
-      await handler(firstTap.ctx);
+        const secondTap = createMessageContext({
+          callbackData: buttonData(asked.replyOptions[1], 0),
+          userId: 4242,
+        });
 
-      expect(calls.sendStream).toBe(1);
-      expect(firstTap.edits.at(0)?.text).toContain("✅ 10%");
+        await handler(secondTap.ctx);
 
-      const secondTap = createMessageContext({
-        callbackData: buttonData(asked.replyOptions[1], 0),
-        userId: 4242,
-      });
+        expect(calls.sendStream).toBe(2);
+        expect(getLastStreamInput()).toMatchObject({
+          message:
+            "Answers\n\nQ: Target tabungan?\nA: 10%\n\nQ: Fokus kurangi apa?\nA: Makan di luar",
+        });
 
-      await handler(secondTap.ctx);
+        const repeatTap = createMessageContext({
+          callbackData: buttonData(asked.replyOptions[0], 0),
+          userId: 4242,
+        });
 
-      expect(calls.sendStream).toBe(2);
-      expect(getLastStreamInput()).toMatchObject({
-        message:
-          "Answers\n\nQ: Target tabungan?\nA: 10%\n\nQ: Fokus kurangi apa?\nA: Makan di luar",
-      });
+        await handler(repeatTap.ctx);
 
-      const repeatTap = createMessageContext({
-        callbackData: buttonData(asked.replyOptions[0], 0),
-        userId: 4242,
-      });
-
-      await handler(repeatTap.ctx);
-
-      expect(calls.sendStream).toBe(2);
-      expect(repeatTap.callbackAnswers).toHaveLength(1);
-      expect(repeatTap.edits).toEqual([]);
-    });
+        expect(calls.sendStream).toBe(2);
+        expect(repeatTap.callbackAnswers).toHaveLength(1);
+        expect(repeatTap.edits).toEqual([]);
+      }
+    );
   });
 
   test("question buttons still work after the worker restarts", async () => {
@@ -1526,80 +1641,64 @@ describe("createChatHandler security", () => {
   });
 
   test("ignores question button taps from users who are not paired", async () => {
-    await withTempHome(async (homeDir) => {
-      await writeTelegramConfigIni(homeDir, {
-        allowedUserIds: [4242],
-        botToken: "1234567890:TEST",
-      });
+    await withAllowlistedUser(
+      {
+        steps: [
+          { questionnaire: BUDGET_QUESTIONNAIRE, type: "questionnaire" },
+          { reply: "", type: "resolve" },
+        ],
+        streaming: true,
+      },
+      async ({ calls, handler }) => {
+        const asked = createMessageContext({ text: "budget", userId: 4242 });
+        await handler(asked.ctx);
 
-      const { calls, handler } = await createTestHandler(
-        homeDir,
-        { config: TEST_CONFIG },
-        {
-          steps: [
-            { questionnaire: BUDGET_QUESTIONNAIRE, type: "questionnaire" },
-            { reply: "", type: "resolve" },
-          ],
-          streaming: true,
+        for (const replyOptions of asked.replyOptions) {
+          const stranger = createMessageContext({
+            callbackData: buttonData(replyOptions, 0),
+            chatId: 4242,
+            userId: 777,
+          });
+
+          await handler(stranger.ctx);
+          expect(stranger.edits).toEqual([]);
         }
-      );
 
-      const asked = createMessageContext({ text: "budget", userId: 4242 });
-      await handler(asked.ctx);
-
-      for (const replyOptions of asked.replyOptions) {
-        const stranger = createMessageContext({
-          callbackData: buttonData(replyOptions, 0),
-          chatId: 4242,
-          userId: 777,
-        });
-
-        await handler(stranger.ctx);
-        expect(stranger.edits).toEqual([]);
+        expect(calls.sendStream).toBe(1);
       }
-
-      expect(calls.sendStream).toBe(1);
-    });
+    );
   });
 
   test("streams the reply as a draft in a private chat with no empty draft, then sends the final message", async () => {
-    await withTempHome(async (homeDir) => {
-      await writeTelegramConfigIni(homeDir, {
-        allowedUserIds: [4242],
-        botToken: "1234567890:TEST",
-      });
+    await withAllowlistedUser(
+      {
+        autoComplete: false,
+        steps: [{ delta: "Halo **dunia**\nlagi", type: "chunk" }],
+        streaming: true,
+      },
+      async ({ getStreamControl, handler }) => {
+        const { ctx, drafts, replies } = createMessageContext({
+          text: "hello agent",
+          userId: 4242,
+        });
 
-      const { getStreamControl, handler } = await createTestHandler(
-        homeDir,
-        { config: TEST_CONFIG },
-        {
-          autoComplete: false,
-          steps: [{ delta: "Halo **dunia**\nlagi", type: "chunk" }],
-          streaming: true,
-        }
-      );
+        const handled = handler(ctx);
 
-      const { ctx, drafts, replies } = createMessageContext({
-        text: "hello agent",
-        userId: 4242,
-      });
+        await waitForCondition(
+          () => drafts.some((draft) => draft.text === "Halo <b>dunia</b>"),
+          "Expected the streamed text in a draft"
+        );
 
-      const handled = handler(ctx);
+        getStreamControl()?.complete("Halo **dunia**\nlagi");
+        await handled;
 
-      await waitForCondition(
-        () => drafts.some((draft) => draft.text === "Halo <b>dunia</b>"),
-        "Expected the streamed text in a draft"
-      );
-
-      getStreamControl()?.complete("Halo **dunia**\nlagi");
-      await handled;
-
-      expect(drafts[0]?.text).toBe("Halo <b>dunia</b>");
-      expect(drafts.every((draft) => draft.text.length > 0)).toBe(true);
-      expect(new Set(drafts.map((draft) => draft.draftId)).size).toBe(1);
-      expect(drafts[0]?.draftId).toBeGreaterThan(0);
-      expect(replies).toEqual(["Halo <b>dunia</b>\nlagi"]);
-    });
+        expect(drafts[0]?.text).toBe("Halo <b>dunia</b>");
+        expect(drafts.every((draft) => draft.text.length > 0)).toBe(true);
+        expect(new Set(drafts.map((draft) => draft.draftId)).size).toBe(1);
+        expect(drafts[0]?.draftId).toBeGreaterThan(0);
+        expect(replies).toEqual(["Halo <b>dunia</b>\nlagi"]);
+      }
+    );
   });
 
   test("draft text only grows, so Telegram never replays it from the top", () => {
@@ -1627,83 +1726,67 @@ describe("createChatHandler security", () => {
   });
 
   test("after a tool call the draft shows only the new text, under a new id", async () => {
-    await withTempHome(async (homeDir) => {
-      await writeTelegramConfigIni(homeDir, {
-        allowedUserIds: [4242],
-        botToken: "1234567890:TEST",
-      });
+    await withAllowlistedUser(
+      {
+        autoComplete: false,
+        steps: [
+          { delta: "Cek dulu ya\n", type: "chunk" },
+          { ms: 1300, type: "pause" },
+          { type: "tool_start" },
+          { delta: "Hasil budget\nlagi", type: "chunk" },
+        ],
+        streaming: true,
+      },
+      async ({ getStreamControl, handler }) => {
+        const { ctx, drafts } = createMessageContext({
+          text: "budget",
+          userId: 4242,
+        });
 
-      const { getStreamControl, handler } = await createTestHandler(
-        homeDir,
-        { config: TEST_CONFIG },
-        {
-          autoComplete: false,
-          steps: [
-            { delta: "Cek dulu ya\n", type: "chunk" },
-            { ms: 1300, type: "pause" },
-            { type: "tool_start" },
-            { delta: "Hasil budget\nlagi", type: "chunk" },
-          ],
-          streaming: true,
-        }
-      );
+        const handled = handler(ctx);
 
-      const { ctx, drafts } = createMessageContext({
-        text: "budget",
-        userId: 4242,
-      });
+        await waitForCondition(
+          () => drafts.some((draft) => draft.text === "Hasil budget"),
+          "Expected the text after the tool call in a draft",
+          { timeoutMs: 4000 }
+        );
 
-      const handled = handler(ctx);
+        getStreamControl()?.complete("Hasil budget\nlagi");
+        await handled;
 
-      await waitForCondition(
-        () => drafts.some((draft) => draft.text === "Hasil budget"),
-        "Expected the text after the tool call in a draft",
-        { timeoutMs: 4000 }
-      );
+        const narration = drafts.find((draft) => draft.text === "Cek dulu ya");
+        const result = drafts.find((draft) => draft.text === "Hasil budget");
 
-      getStreamControl()?.complete("Hasil budget\nlagi");
-      await handled;
-
-      const narration = drafts.find((draft) => draft.text === "Cek dulu ya");
-      const result = drafts.find((draft) => draft.text === "Hasil budget");
-
-      expect(narration?.draftId).not.toBe(result?.draftId);
-      expect(
-        drafts.some((draft) => draft.text.includes("Cek dulu ya\nHasil"))
-      ).toBe(false);
-    });
+        expect(narration?.draftId).not.toBe(result?.draftId);
+        expect(
+          drafts.some((draft) => draft.text.includes("Cek dulu ya\nHasil"))
+        ).toBe(false);
+      }
+    );
   });
 
   test("a draft request that hangs does not hold back the final reply", async () => {
-    await withTempHome(async (homeDir) => {
-      await writeTelegramConfigIni(homeDir, {
-        allowedUserIds: [4242],
-        botToken: "1234567890:TEST",
-      });
+    await withAllowlistedUser(
+      {
+        steps: [
+          { delta: "Halo dunia\n", type: "chunk" },
+          { ms: 1200, type: "pause" },
+          { reply: "Halo dunia", type: "resolve" },
+        ],
+        streaming: true,
+      },
+      async ({ handler }) => {
+        const { ctx, replies } = createMessageContext({
+          hangDraft: true,
+          text: "hello agent",
+          userId: 4242,
+        });
 
-      const { handler } = await createTestHandler(
-        homeDir,
-        { config: TEST_CONFIG },
-        {
-          steps: [
-            { delta: "Halo dunia\n", type: "chunk" },
-            { ms: 1200, type: "pause" },
-            { reply: "Halo dunia", type: "resolve" },
-          ],
-          streaming: true,
-        }
-      );
+        await handler(ctx);
 
-      const { ctx, replies } = createMessageContext({
-        hangDraft: true,
-        text: "hello agent",
-        userId: 4242,
-      });
-
-      await handler(ctx);
-
-      expect(replies).toEqual(["Halo dunia"]);
-    });
+        expect(replies).toEqual(["Halo dunia"]);
+      }
+    );
   });
 
   test("does not send drafts in group chats", async () => {
@@ -1734,65 +1817,47 @@ describe("createChatHandler security", () => {
   });
 
   test("still sends the final reply when drafts fail", async () => {
-    await withTempHome(async (homeDir) => {
-      await writeTelegramConfigIni(homeDir, {
-        allowedUserIds: [4242],
-        botToken: "1234567890:TEST",
-      });
+    await withAllowlistedUser(
+      {
+        steps: [{ reply: "Agent reply", type: "resolve" }],
+        streaming: true,
+      },
+      async ({ handler }) => {
+        const { ctx, replies } = createMessageContext({
+          failDraft: true,
+          text: "hello agent",
+          userId: 4242,
+        });
 
-      const { handler } = await createTestHandler(
-        homeDir,
-        { config: TEST_CONFIG },
-        {
-          steps: [{ reply: "Agent reply", type: "resolve" }],
-          streaming: true,
-        }
-      );
+        await handler(ctx);
 
-      const { ctx, replies } = createMessageContext({
-        failDraft: true,
-        text: "hello agent",
-        userId: 4242,
-      });
-
-      await handler(ctx);
-
-      expect(replies).toEqual(["Agent reply"]);
-    });
+        expect(replies).toEqual(["Agent reply"]);
+      }
+    );
   });
 
   test("does not create a status message when no todo updates arrive", async () => {
-    await withTempHome(async (homeDir) => {
-      await writeTelegramConfigIni(homeDir, {
-        allowedUserIds: [4242],
-        botToken: "1234567890:TEST",
-      });
+    await withAllowlistedUser(
+      {
+        steps: [
+          { delta: "Agent ", type: "chunk" },
+          { delta: "reply", type: "chunk" },
+          { reply: "Agent reply", type: "resolve" },
+        ],
+        streaming: true,
+      },
+      async ({ handler: handleMessage }) => {
+        const { ctx, replies, edits } = createMessageContext({
+          text: "hello agent",
+          userId: 4242,
+        });
 
-      const { handler: handleMessage } = await createTestHandler(
-        homeDir,
-        {
-          config: TEST_CONFIG,
-        },
-        {
-          steps: [
-            { delta: "Agent ", type: "chunk" },
-            { delta: "reply", type: "chunk" },
-            { reply: "Agent reply", type: "resolve" },
-          ],
-          streaming: true,
-        }
-      );
+        await handleMessage(ctx);
 
-      const { ctx, replies, edits } = createMessageContext({
-        text: "hello agent",
-        userId: 4242,
-      });
-
-      await handleMessage(ctx);
-
-      expect(replies).toEqual(["Agent reply"]);
-      expect(edits).toEqual([]);
-    });
+        expect(replies).toEqual(["Agent reply"]);
+        expect(edits).toEqual([]);
+      }
+    );
   });
 
   test("reuses the same status message when stopping an in-flight run", async () => {
@@ -1867,51 +1932,41 @@ describe("createChatHandler security", () => {
   });
 
   test("marks the status message as failed when the stream errors", async () => {
-    await withTempHome(async (homeDir) => {
-      await writeTelegramConfigIni(homeDir, {
-        allowedUserIds: [4242],
-        botToken: "1234567890:TEST",
-      });
+    await withAllowlistedUser(
+      {
+        steps: [
+          {
+            todos: [
+              { content: "Plan changes", id: "plan", status: "in_progress" },
+              { content: "Ship update", id: "ship", status: "pending" },
+            ],
+            type: "todos",
+          },
+          { message: "Boom", type: "error" },
+        ],
+        streaming: true,
+      },
+      async ({ handler: handleMessage }) => {
+        const { ctx, replies, edits } = createMessageContext({
+          text: "hello agent",
+          userId: 4242,
+        });
 
-      const { handler: handleMessage } = await createTestHandler(
-        homeDir,
-        {
-          config: TEST_CONFIG,
-        },
-        {
-          steps: [
-            {
-              todos: [
-                { content: "Plan changes", id: "plan", status: "in_progress" },
-                { content: "Ship update", id: "ship", status: "pending" },
-              ],
-              type: "todos",
-            },
-            { message: "Boom", type: "error" },
-          ],
-          streaming: true,
-        }
-      );
+        await handleMessage(ctx);
 
-      const { ctx, replies, edits } = createMessageContext({
-        text: "hello agent",
-        userId: 4242,
-      });
-
-      await handleMessage(ctx);
-
-      expect(replies).toEqual([
-        "🛠️ Working\n🔄 [~] Plan changes\n⏳ [ ] Ship update",
-        "Boom",
-      ]);
-      expect(edits).toEqual([
-        {
-          chatId: 4242,
-          messageId: 1,
-          text: "❌ Failed\n🔄 [~] Plan changes\n⏳ [ ] Ship update",
-        },
-      ]);
-    });
+        expect(replies).toEqual([
+          "🛠️ Working\n🔄 [~] Plan changes\n⏳ [ ] Ship update",
+          "Boom",
+        ]);
+        expect(edits).toEqual([
+          {
+            chatId: 4242,
+            messageId: 1,
+            text: "❌ Failed\n🔄 [~] Plan changes\n⏳ [ ] Ship update",
+          },
+        ]);
+      }
+    );
   });
 
   test("/start shows pairing prompt before authorization", async () => {
@@ -1966,20 +2021,7 @@ describe("createChatHandler security", () => {
   });
 
   test("/start@botname shows help for authorized users", async () => {
-    await withTempHome(async (homeDir) => {
-      await writeTelegramConfigIni(homeDir, {
-        allowedUserIds: [4242],
-        botToken: "1234567890:TEST",
-      });
-
-      const { calls, handler: handleMessage } = await createTestHandler(
-        homeDir,
-        {
-          config: TEST_CONFIG,
-        },
-        {}
-      );
-
+    await withAllowlistedUser({}, async ({ calls, handler: handleMessage }) => {
       const { ctx, replies } = createMessageContext({
         text: "/start@NakamaBot",
         userId: 4242,
@@ -2233,33 +2275,24 @@ describe("bridge API integration", () => {
         pairedUserIds: [1001],
       });
 
-      const authStore = new TelegramAuthStore(null);
-      await authStore.reload();
-
-      const { client, getLastCreateSessionProfileId } = createMockClient({
-        orgs: createMultiTestOrgs(),
-        profilesByOrgId: {
-          org_a: [{ id: "default", isDefault: true, name: "Default Bot" }],
-          org_b: [{ id: "gary", isDefault: true, name: "Gary Vee" }],
-        },
-      });
-
-      const sessionStore = new SessionStore(
-        path.join(homeDir, ".nakama", "telegram", "chat-sessions.json")
+      const {
+        getLastCreateSessionProfileId,
+        handler: handleMessage,
+        orgStore,
+      } = await createTestHandler(
+        homeDir,
+        { config: TEST_CONFIG },
+        {
+          orgs: createMultiTestOrgs(),
+          profilesByOrgId: {
+            org_a: [{ id: "default", isDefault: true, name: "Default Bot" }],
+            org_b: [{ id: "gary", isDefault: true, name: "Gary Vee" }],
+          },
+        }
       );
 
-      const orgStore = createTestOrgStore(homeDir);
-      await orgStore.load();
       orgStore.set("u:1001", "org_a");
       await orgStore.save();
-
-      const handleMessage = createChatHandler({
-        authStore,
-        client,
-        config: TEST_CONFIG,
-        orgStore,
-        sessionStore,
-      });
 
       const switchProfile = createMessageContext({
         text: "/profile garry-vee",
@@ -2283,33 +2316,24 @@ describe("bridge API integration", () => {
         pairedUserIds: [1001],
       });
 
-      const authStore = new TelegramAuthStore(null);
-      await authStore.reload();
-
-      const { client, listProfilesOrgIds } = createMockClient({
-        orgs: createMultiTestOrgs(),
-        profilesByOrgId: {
-          org_a: [{ id: "default", isDefault: true, name: "Default Bot" }],
-          org_b: [{ id: "gary", isDefault: true, name: "Gary Vee" }],
-        },
-      });
-
-      const sessionStore = new SessionStore(
-        path.join(homeDir, ".nakama", "telegram", "chat-sessions.json")
+      const {
+        handler: handleMessage,
+        listProfilesOrgIds,
+        orgStore,
+      } = await createTestHandler(
+        homeDir,
+        { config: TEST_CONFIG },
+        {
+          orgs: createMultiTestOrgs(),
+          profilesByOrgId: {
+            org_a: [{ id: "default", isDefault: true, name: "Default Bot" }],
+            org_b: [{ id: "gary", isDefault: true, name: "Gary Vee" }],
+          },
+        }
       );
 
-      const orgStore = createTestOrgStore(homeDir);
-      await orgStore.load();
       orgStore.set("u:1001", "org_a");
       await orgStore.save();
-
-      const handleMessage = createChatHandler({
-        authStore,
-        client,
-        config: TEST_CONFIG,
-        orgStore,
-        sessionStore,
-      });
 
       const switchProfile = createMessageContext({
         text: "/profile gary-vee",
@@ -2334,39 +2358,30 @@ describe("bridge API integration", () => {
         pairedUserIds: [1001],
       });
 
-      const authStore = new TelegramAuthStore(null);
-      await authStore.reload();
-
-      const { client, getLastCreateSessionProfileId } = createMockClient({
-        orgs: createMultiTestOrgs(),
-        profilesByOrgId: {
-          org_a: [
-            { id: "default", isDefault: true, name: "Default Bot" },
-            { id: "research", name: "Research Bot" },
-          ],
-          org_b: [
-            { id: "writer", isDefault: true, name: "Writer Bot" },
-            { id: "gary", name: "Gary Vee" },
-          ],
-        },
-      });
-
-      const sessionStore = new SessionStore(
-        path.join(homeDir, ".nakama", "telegram", "chat-sessions.json")
+      const {
+        getLastCreateSessionProfileId,
+        handler: handleMessage,
+        orgStore,
+      } = await createTestHandler(
+        homeDir,
+        { config: TEST_CONFIG },
+        {
+          orgs: createMultiTestOrgs(),
+          profilesByOrgId: {
+            org_a: [
+              { id: "default", isDefault: true, name: "Default Bot" },
+              { id: "research", name: "Research Bot" },
+            ],
+            org_b: [
+              { id: "writer", isDefault: true, name: "Writer Bot" },
+              { id: "gary", name: "Gary Vee" },
+            ],
+          },
+        }
       );
 
-      const orgStore = createTestOrgStore(homeDir);
-      await orgStore.load();
       orgStore.set("u:1001", "org_a");
       await orgStore.save();
-
-      const handleMessage = createChatHandler({
-        authStore,
-        client,
-        config: TEST_CONFIG,
-        orgStore,
-        sessionStore,
-      });
 
       const switchProfile = createMessageContext({
         text: "/profile 2",
@@ -2429,24 +2444,11 @@ describe("createChatHandler document attachments", () => {
         })
       );
 
-      const authStore = new TelegramAuthStore(null);
-      await authStore.reload();
-      const { client, calls, getLastStreamInput } = createMockClient();
-
-      const sessionStore = new SessionStore(
-        path.join(homeDir, ".nakama", "telegram", "chat-sessions.json")
-      );
-
-      const orgStore = createTestOrgStore(homeDir);
-      await orgStore.load();
-
-      const handleMessage = createChatHandler({
-        authStore,
-        client,
-        config: TEST_CONFIG,
-        orgStore,
-        sessionStore,
-      });
+      const {
+        calls,
+        getLastStreamInput,
+        handler: handleMessage,
+      } = await createTestHandler(homeDir, { config: TEST_CONFIG });
 
       const { ctx, replies } = createDocumentContext({
         caption: "Summarize",
@@ -2510,9 +2512,6 @@ describe("createChatHandler document attachments", () => {
         botToken: "1234567890:TEST",
       });
 
-      const authStore = new TelegramAuthStore(null);
-      await authStore.reload();
-
       const fetchSpy = spyOn(globalThis, "fetch").mockResolvedValue(
         new Response(Buffer.from("voice-bytes"), {
           headers: { "content-type": "audio/ogg" },
@@ -2520,22 +2519,11 @@ describe("createChatHandler document attachments", () => {
         })
       );
 
-      const { client, calls, getLastStreamInput } = createMockClient();
-
-      const sessionStore = new SessionStore(
-        path.join(homeDir, ".nakama", "telegram", "chat-sessions.json")
-      );
-
-      const orgStore = createTestOrgStore(homeDir);
-      await orgStore.load();
-
-      const handleMessage = createChatHandler({
-        authStore,
-        client,
-        config: TEST_CONFIG,
-        orgStore,
-        sessionStore,
-      });
+      const {
+        calls,
+        getLastStreamInput,
+        handler: handleMessage,
+      } = await createTestHandler(homeDir, { config: TEST_CONFIG });
 
       const { ctx, replies } = createMessageContext({ userId: 4242 });
       Object.assign(ctx, { message: { voice: { file_id: "voice-1" } } });
@@ -2557,20 +2545,7 @@ describe("createChatHandler document attachments", () => {
   });
 
   test("replies with supported media guidance for other non-text messages", async () => {
-    await withTempHome(async (homeDir) => {
-      await writeTelegramConfigIni(homeDir, {
-        allowedUserIds: [4242],
-        botToken: "1234567890:TEST",
-      });
-
-      const { calls, handler: handleMessage } = await createTestHandler(
-        homeDir,
-        {
-          config: TEST_CONFIG,
-        },
-        {}
-      );
-
+    await withAllowlistedUser({}, async ({ calls, handler: handleMessage }) => {
       const { ctx, replies } = createMessageContext({ userId: 4242 });
       Object.assign(ctx, { message: { sticker: { file_id: "sticker-1" } } });
 
@@ -2638,15 +2613,16 @@ describe("createChatHandler artifact delivery", () => {
         pairedUserIds: [4242],
       });
 
-      const authStore = new TelegramAuthStore(null);
-      await authStore.reload();
-
-      const { client, calls } = createMockClient({
-        messages: artifactMessages,
-      });
-
-      const sessionStore = new SessionStore(
-        path.join(homeDir, ".nakama", "telegram", "chat-sessions.json")
+      const {
+        calls,
+        handler: handleMessage,
+        sessionStore,
+      } = await createTestHandler(
+        homeDir,
+        { config: TEST_CONFIG },
+        {
+          messages: artifactMessages,
+        }
       );
 
       await sessionStore.load();
@@ -2656,16 +2632,6 @@ describe("createChatHandler artifact delivery", () => {
         updatedAt: new Date().toISOString(),
       });
       await sessionStore.save();
-      const orgStore = createTestOrgStore(homeDir);
-      await orgStore.load();
-
-      const handleMessage = createChatHandler({
-        authStore,
-        client,
-        config: TEST_CONFIG,
-        orgStore,
-        sessionStore,
-      });
 
       const { ctx, replies } = createMessageContext({
         text: "thanks",
@@ -2686,37 +2652,38 @@ describe("createChatHandler artifact delivery", () => {
         pairedUserIds: [4242],
       });
 
-      const authStore = new TelegramAuthStore(null);
-      await authStore.reload();
-
-      const { client, calls } = createMockClient({
-        messages: [
-          { content: "save", role: "user" },
-          {
-            content: "",
-            role: "assistant",
-            toolCalls: [
-              {
-                arguments: { content: "draft", path: "artifacts/draft.md" },
-                id: "tool_1",
-                name: "write_file",
-              },
-            ],
-          },
-          {
-            content: JSON.stringify({
-              bytesWritten: 5,
-              path: "/home/.nakama/orgs/org/profiles/default/artifacts/draft.md",
-            }),
-            name: "write_file",
-            role: "tool",
-            toolCallId: "tool_1",
-          },
-        ],
-      });
-
-      const sessionStore = new SessionStore(
-        path.join(homeDir, ".nakama", "telegram", "chat-sessions.json")
+      const {
+        calls,
+        handler: handleMessage,
+        sessionStore,
+      } = await createTestHandler(
+        homeDir,
+        { config: TEST_CONFIG },
+        {
+          messages: [
+            { content: "save", role: "user" },
+            {
+              content: "",
+              role: "assistant",
+              toolCalls: [
+                {
+                  arguments: { content: "draft", path: "artifacts/draft.md" },
+                  id: "tool_1",
+                  name: "write_file",
+                },
+              ],
+            },
+            {
+              content: JSON.stringify({
+                bytesWritten: 5,
+                path: "/home/.nakama/orgs/org/profiles/default/artifacts/draft.md",
+              }),
+              name: "write_file",
+              role: "tool",
+              toolCallId: "tool_1",
+            },
+          ],
+        }
       );
 
       await sessionStore.load();
@@ -2726,16 +2693,6 @@ describe("createChatHandler artifact delivery", () => {
         updatedAt: new Date().toISOString(),
       });
       await sessionStore.save();
-      const orgStore = createTestOrgStore(homeDir);
-      await orgStore.load();
-
-      const handleMessage = createChatHandler({
-        authStore,
-        client,
-        config: TEST_CONFIG,
-        orgStore,
-        sessionStore,
-      });
 
       const { ctx, replies } = createMessageContext({
         text: "thanks",
@@ -2756,13 +2713,11 @@ describe("createChatHandler artifact delivery", () => {
         pairedUserIds: [4242],
       });
 
-      const authStore = new TelegramAuthStore(null);
-      await authStore.reload();
-      const { client, calls } = createMockClient();
-
-      const sessionStore = new SessionStore(
-        path.join(homeDir, ".nakama", "telegram", "chat-sessions.json")
-      );
+      const {
+        calls,
+        handler: handleMessage,
+        sessionStore,
+      } = await createTestHandler(homeDir, { config: TEST_CONFIG });
 
       await sessionStore.load();
       sessionStore.set("4242", {
@@ -2782,16 +2737,6 @@ describe("createChatHandler artifact delivery", () => {
         updatedAt: new Date().toISOString(),
       });
       await sessionStore.save();
-      const orgStore = createTestOrgStore(homeDir);
-      await orgStore.load();
-
-      const handleMessage = createChatHandler({
-        authStore,
-        client,
-        config: TEST_CONFIG,
-        orgStore,
-        sessionStore,
-      });
 
       let sendDocumentCalls = 0;
 
@@ -2824,28 +2769,15 @@ describe("stream cleanup", () => {
         botToken: "1234567890:TEST",
       });
 
-      const authStore = new TelegramAuthStore(null);
-      await authStore.reload();
-
-      const { client, getStreamControl } = createMockClient({
-        autoComplete: false,
-        streaming: true,
-      });
-
-      const sessionStore = new SessionStore(
-        path.join(homeDir, ".nakama", "telegram", "chat-sessions.json")
-      );
-
-      const orgStore = createTestOrgStore(homeDir);
-      await orgStore.load();
-
-      const handleMessage = createChatHandler({
-        authStore,
-        client,
-        config: TEST_CONFIG,
-        orgStore,
-        sessionStore,
-      });
+      const { getStreamControl, handler: handleMessage } =
+        await createTestHandler(
+          homeDir,
+          { config: TEST_CONFIG },
+          {
+            autoComplete: false,
+            streaming: true,
+          }
+        );
 
       const { ctx, replies } = createMessageContext({
         text: "hello agent",
@@ -2877,13 +2809,11 @@ describe("createChatHandler session hot cache", () => {
         pairedUserIds: [4242],
       });
 
-      const authStore = new TelegramAuthStore(null);
-      await authStore.reload();
-      const { client, calls } = createMockClient();
-
-      const sessionStore = new SessionStore(
-        path.join(homeDir, ".nakama", "telegram", "chat-sessions.json")
-      );
+      const {
+        calls,
+        handler: handleMessage,
+        sessionStore,
+      } = await createTestHandler(homeDir, { config: TEST_CONFIG });
 
       await sessionStore.load();
       sessionStore.set("4242", {
@@ -2892,16 +2822,6 @@ describe("createChatHandler session hot cache", () => {
         updatedAt: new Date().toISOString(),
       });
       await sessionStore.save();
-      const orgStore = createTestOrgStore(homeDir);
-      await orgStore.load();
-
-      const handleMessage = createChatHandler({
-        authStore,
-        client,
-        config: TEST_CONFIG,
-        orgStore,
-        sessionStore,
-      });
 
       await handleMessage(
         createMessageContext({ text: "one", userId: 4242 }).ctx

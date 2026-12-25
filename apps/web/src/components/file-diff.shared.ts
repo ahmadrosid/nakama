@@ -36,7 +36,57 @@ function replaceAll(oldLines: string[], newLines: string[]): DiffOp[] {
   return ops;
 }
 
+/** Lines both sides start and end with stay out of the costly part. */
 function diffLines(oldLines: string[], newLines: string[]): DiffOp[] {
+  const shared = Math.min(oldLines.length, newLines.length);
+  let start = 0;
+
+  while (start < shared && oldLines[start] === newLines[start]) {
+    start += 1;
+  }
+
+  let end = 0;
+
+  while (
+    end < shared - start &&
+    oldLines.at(-1 - end) === newLines.at(-1 - end)
+  ) {
+    end += 1;
+  }
+
+  const context = (from: number, to: number, shift: number): DiffOp[] =>
+    oldLines.slice(from, to).map((text, index) => ({
+      cur: from + shift + index + 1,
+      old: from + index + 1,
+      text,
+      type: "ctx",
+    }));
+
+  const changed = diffChangedLines(
+    oldLines.slice(start, oldLines.length - end),
+    newLines.slice(start, newLines.length - end)
+  ).map((op): DiffOp => {
+    if (op.type === "add") {
+      return { ...op, cur: op.cur + start };
+    }
+
+    return op.type === "del"
+      ? { ...op, old: op.old + start }
+      : { ...op, cur: op.cur + start, old: op.old + start };
+  });
+
+  return [
+    ...context(0, start, 0),
+    ...changed,
+    ...context(
+      oldLines.length - end,
+      oldLines.length,
+      newLines.length - oldLines.length
+    ),
+  ];
+}
+
+function diffChangedLines(oldLines: string[], newLines: string[]): DiffOp[] {
   const oldCount = oldLines.length;
   const newCount = newLines.length;
 
@@ -169,6 +219,40 @@ export function buildFileDiffRows(
   );
 }
 
+export function buildPatchHunks(patch: string) {
+  const hunks: { header: string; rows: FileDiffRow[] }[] = [];
+  let old = 0;
+  let cur = 0;
+
+  for (const line of patch.split("\n")) {
+    const header = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
+
+    if (header) {
+      old = Number(header[1]);
+      cur = Number(header[2]);
+      hunks.push({ header: line, rows: [] });
+      continue;
+    }
+
+    const rows = hunks.at(-1)?.rows;
+    const text = line.slice(1);
+
+    if (line.startsWith("+")) {
+      rows?.push({ cur, old: null, text, type: "add" });
+      cur += 1;
+    } else if (line.startsWith("-")) {
+      rows?.push({ cur: null, old, text, type: "del" });
+      old += 1;
+    } else if (line.startsWith(" ")) {
+      rows?.push({ cur, old, text, type: "ctx" });
+      cur += 1;
+      old += 1;
+    }
+  }
+
+  return hunks;
+}
+
 function formatJsonValue(value: string | null): string | null {
   if (!value) {
     return value;
@@ -186,4 +270,39 @@ function formatJsonValue(value: string | null): string | null {
 function isObject(value: unknown): value is object {
   // oxlint-disable-next-line anti-slop/no-runtime-typeof -- JSON.parse returns an unknown value here.
   return value !== null && typeof value === "object";
+}
+
+const HUNK_HEADER = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
+
+/** Rows of one file's `git diff` text. Empty for a binary file. */
+export function parseGitDiffRows(diff: string): FileDiffRow[] {
+  const rows: FileDiffRow[] = [];
+  let old = 0;
+  let cur = 0;
+  let inHunk = false;
+
+  for (const line of diff.split(/\r?\n/)) {
+    const hunk = HUNK_HEADER.exec(line);
+
+    if (hunk) {
+      old = Number(hunk[1]);
+      cur = Number(hunk[2]);
+      inHunk = true;
+    } else if (line.startsWith("diff --git ")) {
+      // A file that became a symlink has two sections.
+      inHunk = false;
+    } else if (inHunk) {
+      const text = line.slice(1);
+
+      if (line.startsWith("+")) {
+        rows.push({ cur: cur++, old: null, text, type: "add" });
+      } else if (line.startsWith("-")) {
+        rows.push({ cur: null, old: old++, text, type: "del" });
+      } else if (line.startsWith(" ")) {
+        rows.push({ cur: cur++, old: old++, text, type: "ctx" });
+      }
+    }
+  }
+
+  return rows;
 }

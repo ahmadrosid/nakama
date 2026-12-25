@@ -766,11 +766,7 @@ export function SlackSettingsCard({
 
   return (
     <div
-      className={
-        embedded
-          ? "divide-y divide-border"
-          : "divide-y divide-border overflow-hidden rounded-xl border border-border bg-card"
-      }
+      className="divide-y divide-border dark:divide-border/40 overflow-hidden rounded-xl border border-border dark:border-border/40 bg-sidebar"
       id="slack-settings-card"
     >
       <SlackStatusHeader

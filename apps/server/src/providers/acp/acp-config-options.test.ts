@@ -4,6 +4,7 @@ import {
   type AcpProviderOptions,
   createAcpProvider,
   getAcpConfigOptions,
+  readAcpAgentModels,
   setAcpConfigOption,
   stopAcpSession,
 } from "./acp-provider";
@@ -73,5 +74,85 @@ describe("ACP agent settings", () => {
     });
 
     expect(result.content).toBe("fake: Be brief.\n\nfirst");
+  });
+});
+
+describe("readAcpAgentModels", () => {
+  test("returns the models the agent lists", async () => {
+    const models = await readAcpAgentModels(
+      { args: [FAKE_AGENT], command: "bun" },
+      process.cwd()
+    );
+
+    const efforts = [
+      { id: "low", name: "Low" },
+      { id: "high", name: "High" },
+    ];
+
+    expect(models).toEqual({
+      currentModelId: "fake-fast",
+      models: [
+        { efforts, id: "fake-fast", name: "Fast" },
+        { efforts, id: "fake-smart", name: "Smart" },
+      ],
+    });
+  });
+
+  test("leaves out a model the agent refuses to switch to", async () => {
+    const models = await readAcpAgentModels(
+      { args: [FAKE_AGENT, "--refuse-smart-model"], command: "bun" },
+      process.cwd()
+    );
+
+    expect(models.models.map((model) => model.id)).toEqual([
+      "fake-fast",
+      "fake-mini",
+    ]);
+  });
+
+  test("keeps the current model when the plan has no other", async () => {
+    const models = await readAcpAgentModels(
+      { args: [FAKE_AGENT, "--refuse-model-switch"], command: "bun" },
+      process.cwd()
+    );
+
+    expect(models.currentModelId).toBe("fake-fast");
+    expect(models.models.map((model) => model.id)).toEqual(["fake-fast"]);
+  });
+
+  test("each model switch has its own deadline", async () => {
+    const started = Date.now();
+
+    // The start answers; the switch to the second model never does.
+    await expect(
+      readAcpAgentModels(
+        { args: [FAKE_AGENT, "--hang-model-switch"], command: "bun" },
+        process.cwd(),
+        { startMs: 30_000, switchMs: 200 }
+      )
+    ).rejects.toThrow();
+    // Ends on the switch deadline, long before the start deadline.
+    expect(Date.now() - started).toBeLessThan(10_000);
+  });
+
+  test("an agent that never answers fails at the start deadline", async () => {
+    const started = Date.now();
+
+    await expect(
+      readAcpAgentModels({ args: ["30"], command: "sleep" }, process.cwd(), {
+        startMs: 200,
+        switchMs: 200,
+      })
+    ).rejects.toThrow();
+    expect(Date.now() - started).toBeLessThan(5000);
+  });
+
+  test("fails when the agent cannot start", async () => {
+    await expect(
+      readAcpAgentModels(
+        { args: [], command: "nakama-missing-agent-binary" },
+        process.cwd()
+      )
+    ).rejects.toThrow();
   });
 });

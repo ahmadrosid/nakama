@@ -205,3 +205,110 @@ test("platform admin finds and opens an agent in another organization", async ()
     useActiveChatProfileStore.setState({ orgId: null, profileId: null });
   }
 });
+
+test.each([true, false])(
+  "code pages follow Code mode, and closing keeps focus on the page (%p)",
+  async (codeMode) => {
+    const auth: AuthContextValue = {
+      activeOrg: {
+        createdAt: "2026-10-06T00:00:00Z",
+        id: "org-a",
+        name: "Org A",
+        role: "member",
+        slug: "org-a",
+        updatedAt: "2026-10-06T00:00:00Z",
+      },
+      archiveOrg: async () => {},
+      createOrg: async () => {},
+      isAuthenticated: true,
+      isLoading: false,
+      login: async () => ({ email: "member@example.com", id: "member" }),
+      logout: async () => {},
+      orgs: [],
+      platformOrgs: [],
+      platformOrgsError: false,
+      refreshPlatformOrgs: async () => {},
+      refreshSession: async () => {},
+      setup: async () => {},
+      switchOrg: async () => {},
+      updateOrg: async () => {},
+      user: {
+        email: "member@example.com",
+        id: "member",
+        isPlatformAdmin: false,
+      },
+    };
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    const listProfiles = spyOn(client, "listProfiles").mockResolvedValue({
+      profiles: [],
+    });
+
+    Object.defineProperty(navigator, "userAgent", {
+      configurable: true,
+      value: "Mozilla/5.0 Electron/45.0.0",
+    });
+
+    if (codeMode) {
+      process.env.VITE_CODE_MODE = "1";
+    }
+
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+
+    const pressCmdK = () =>
+      act(async () => {
+        window.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "k", metaKey: true })
+        );
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+
+    try {
+      await act(async () => {
+        root.render(
+          <QueryClientProvider client={queryClient}>
+            <AuthContext.Provider value={auth}>
+              <MemoryRouter>
+                <main id="main-content" tabIndex={-1}>
+                  <a href="/issues">First link</a>
+                </main>
+                <CommandPalette />
+              </MemoryRouter>
+            </AuthContext.Provider>
+          </QueryClientProvider>
+        );
+      });
+
+      const main = document.getElementById("main-content");
+      main?.focus();
+      await pressCmdK();
+
+      const labels = [...document.querySelectorAll("[cmdk-item]")].map(
+        (item) => item.querySelector("span")?.textContent
+      );
+
+      const count = (label: string) =>
+        labels.filter((entry) => entry === label).length;
+
+      expect(count("Automations")).toBe(1);
+      expect(count("Pull requests")).toBe(codeMode ? 1 : 0);
+      expect(count("Issues")).toBe(codeMode ? 1 : 0);
+
+      await pressCmdK();
+      expect(document.querySelector("[cmdk-item]")).toBeNull();
+      expect(document.activeElement?.id).toBe("main-content");
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+      queryClient.clear();
+      listProfiles.mockRestore();
+      Reflect.deleteProperty(navigator, "userAgent");
+      delete process.env.VITE_CODE_MODE;
+    }
+  }
+);

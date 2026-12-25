@@ -2,7 +2,11 @@ import type {
   AcpAgentConfig,
   AgentQuestionnaire,
   AgentTodo,
+  AuditChainVerificationResult,
+  AuditEvent,
   ChatMessage,
+  CodePermissionMode,
+  CodingAgentId,
   JsonSchema,
   OrgPluginLifecycleState,
   OrgPluginSummary,
@@ -11,6 +15,10 @@ import type {
   RegressionCaseRun,
   RegressionCaseSourceType,
   RegressionCaseVerdict,
+  SkillProposal,
+  SkillProposalStatus,
+  SkillSuggestion,
+  SkillSuggestionStatus,
   ThinkingEffort,
 } from "@nakama/core";
 
@@ -35,6 +43,7 @@ export interface StoredAutomationRecord {
 export interface StoredAutomationRunRecord {
   automationId: string;
   completedAt: string | null;
+  deliveryAttempts?: number;
   deliveryError?: string | null;
   deliveryStatus?: string | null;
   error: string | null;
@@ -180,6 +189,14 @@ export interface StoredSessionRecord {
   channel: string;
   /** Set while the chat is hidden from Recents; the next message clears it. */
   closedAt?: string | null;
+  /**
+   * A Code chat that runs on a coding agent, with the settings it starts
+   * with: config ids or categories, such as `model`, mapped to values.
+   */
+  codingAgent?: {
+    agent: CodingAgentId;
+    settings: Record<string, string>;
+  } | null;
   /** Local CLI launch folder for bash and coding agents. Never sent to clients. */
   codingWorkspaceRoot?: string | null;
   createdAt: string;
@@ -187,6 +204,8 @@ export interface StoredSessionRecord {
   model: string | null;
   orgId?: string | null;
   parentSessionId?: string | null;
+  /** Code chats only. Null, as in chats from before the setting, is full access. */
+  permissionMode?: CodePermissionMode | null;
   pinned?: boolean;
   profileId: string;
   /** Null uses the install thinking effort. */
@@ -228,9 +247,11 @@ export interface StoredAttachmentRecord {
 export interface StoredSessionSummaryRecord {
   branchMessageIndex: number | null;
   channel: string;
+  codingAgent: CodingAgentId | null;
   createdAt: string;
   id: string;
   messageCount: number;
+  model: string | null;
   orgId?: string | null;
   parentSessionId: string | null;
   pinned: boolean;
@@ -238,6 +259,9 @@ export interface StoredSessionSummaryRecord {
   position: number;
   preview: string | null;
   profileId: string;
+  profileModel: string | null;
+  /** The last pull request that a tool call of a code chat made. */
+  pullRequestUrl: string | null;
   sortPosition: number | null;
   title: string | null;
   updatedAt: string;
@@ -293,46 +317,16 @@ export interface StoredLlmUsageDailyStatsRecord {
 }
 
 export interface StoredWorkspaceSettingsRecord {
+  /** Days audit events are kept before pruning; 0 keeps every row forever. */
+  auditRetentionDays: number;
   /** Workspace-global interval for refreshing automation schedules and curator work. */
   automationWorkerPollIntervalMs: number;
-  codingAgentHarnesses: StoredCodingAgentHarnessRecord[];
-  /**
-   * When true (default), coding CLIs get Nakama provider credentials at spawn.
-   * When false, harness-native vendor login on the host is used instead.
-   */
-  codingAgentProviderPassthrough: boolean;
   id: string;
   imageModel: string | null;
-  selectedCodingAgentHarness: string | null;
   transcriptionModel: string | null;
   updatedAt: string;
   videoModel: string | null;
   visionModel: string | null;
-}
-
-export type StoredCodingAgentHarnessKind =
-  | "codex"
-  | "claude_code"
-  | "opencode"
-  | "pi"
-  | "cursor_agent";
-
-export interface StoredCodingAgentHarnessProbeCache {
-  authenticated: boolean | null;
-  checkedAt: string;
-  nextStep: "install" | "retry" | null;
-  ready: boolean;
-  statusMessage: string | null;
-}
-
-export interface StoredCodingAgentHarnessRecord {
-  args: string[];
-  command: string;
-  enabled: boolean;
-  id: string;
-  kind: StoredCodingAgentHarnessKind;
-  name: string;
-  probeCache?: StoredCodingAgentHarnessProbeCache | null;
 }
 
 export type StoredNotificationDestinationRecord = {
@@ -565,19 +559,11 @@ export interface CompareAndSetOrgPluginStateInput {
   selectedVersion: string | null;
 }
 
-export interface PublishOrgPluginReleaseInput {
+export interface PublishOrgPluginReleaseInput extends CompareAndSetOrgPluginStateInput {
   contributions: {
     skills: StoredSkillRecord[];
     tools: StoredToolRecord[];
   };
-  databaseGeneration: string | null;
-  expectedRevision: number;
-  lastLifecycleError?: string | null;
-  lifecycleState: OrgPluginLifecycleState;
-  now: string;
-  orgId: string;
-  pendingOperation?: string | null;
-  pluginId: string;
   selectedVersion: string;
 }
 
@@ -749,58 +735,13 @@ export interface StoredOrgMemoryProposal {
   status: OrgMemoryProposalStatus;
 }
 
-export type SkillProposalStatus = "pending" | "approved" | "rejected";
+export type { SkillProposalAction } from "@nakama/core";
 
-export type SkillProposalAction =
-  | "create"
-  | "patch"
-  | "delete"
-  | "edit"
-  | "write_file"
-  | "remove_file"
-  | "approve_code";
+export type StoredSkillProposal = Omit<SkillProposal, "warnings">;
 
-export interface StoredSkillProposal {
-  action: SkillProposalAction;
-  consolidateLoserSkillNames?: string[] | null;
-  content: string | null;
-  createdAt: string;
-  id: string;
-  orgId: string;
-  patchNewString: string | null;
-  patchOldString: string | null;
-  profileId: string;
-  proposedByUserId: string | null;
-  relativePath: string | null;
-  reviewedAt: string | null;
-  reviewerUserId: string | null;
-  sessionId: string | null;
-  skillName: string;
-  status: SkillProposalStatus;
-  supportingFiles?: { path: string; contentBase64: string }[] | null;
-}
-
-export type SkillSuggestionStatus = "pending" | "applied";
-
-export type SkillSuggestionAction = "create" | "patch";
-
-export interface StoredSkillSuggestion {
-  action: SkillSuggestionAction;
-  appliedAt: string | null;
-  content: string | null;
-  createdAt: string;
-  id: string;
-  orgId: string;
-  patchNewString: string | null;
-  patchOldString: string | null;
-  profileId: string;
-  proposedByUserId: string | null;
-  sessionId: string | null;
-  skillName: string;
-  source: "post_turn_review";
-  status: SkillSuggestionStatus;
+export type StoredSkillSuggestion = Omit<SkillSuggestion, "warnings"> & {
   warnings: string[] | null;
-}
+};
 
 /** Owner of a file under a profile's artifacts/ folder. */
 export interface StoredArtifactRecord {
@@ -896,16 +837,54 @@ export interface StoredUserOidcIdentity {
   userId: string;
 }
 
-export interface StoredAuditEvent {
+/** Who performed an audited action. See `AuditEvent["actorMode"]`. */
+export type AuditActorMode = NonNullable<AuditEvent["actorMode"]>;
+
+export type StoredAuditEvent = AuditEvent;
+
+export type AuditChainVerification = AuditChainVerificationResult;
+
+export interface PruneAuditEventsInput {
+  actorMode?: AuditActorMode | null;
+  actorUserId?: string | null;
+  clientIp?: string | null;
+  forwardedFor?: string | null;
+  method?: string | null;
+  requestId?: string | null;
+  route?: string | null;
+  sessionId?: string | null;
+  userAgent?: string | null;
+}
+
+export interface PruneAuditEventsResult {
+  deleted: number;
+  hasMore: boolean;
+  retentionDays: number;
+}
+
+/**
+ * Write input for the audit ledger. Request context fields are optional:
+ * internal writers (agent tool runs, provider connects) do not have them.
+ */
+export interface CreateAuditEventInput {
   action: string;
-  actorUserId: string | null;
+  actorMode?: AuditActorMode | null;
+  actorUserId?: string | null;
+  clientIp?: string | null;
   createdAt: string;
+  forwardedFor?: string | null;
   id: string;
-  metadata: Record<string, boolean | null | number | string>;
-  orgId: string | null;
-  requestId: string | null;
-  resourceId: string | null;
+  metadata?: Record<string, boolean | null | number | string>;
+  method?: string | null;
+  orgId?: string | null;
+  outcome?: "success" | "failure";
+  requestId?: string | null;
+  resourceId?: string | null;
   resourceType: string;
+  route?: string | null;
+  sessionId?: string | null;
+  status?: number | null;
+  userAgent?: string | null;
 }
 
 export interface StoredAutomationWebhookSecret {
@@ -1059,6 +1038,9 @@ export interface DatabaseAdapter {
     profileId?: string
   ): Promise<number>;
   countProfileMcpAssignments(): Promise<number>;
+  countPrunableAuditEvents(
+    days?: number
+  ): Promise<{ days: number; rows: number }>;
   countUnreadAutomationRunsByOrg(
     userId: string,
     orgId: string
@@ -1068,7 +1050,7 @@ export interface DatabaseAdapter {
 
   createArtifactShare(record: StoredArtifactShareRecord): Promise<void>;
   /** Append-only insert. Adapters must not expose update/delete for this table. */
-  createAuditEvent(record: StoredAuditEvent): Promise<void>;
+  createAuditEvent(record: CreateAuditEventInput): Promise<void>;
 
   createBrowserSession(record: StoredBrowserSessionRecord): Promise<void>;
   createMfaBackupCode(record: StoredMfaBackupCode): Promise<void>;
@@ -1178,6 +1160,12 @@ export interface DatabaseAdapter {
     passwordHash: string;
     updatedAt: string;
   }): Promise<boolean>;
+
+  /** Yields the whole trail oldest first, in batches, without loading it all. */
+  exportAuditEvents(options?: {
+    batchSize?: number;
+    orgId?: string;
+  }): AsyncGenerator<StoredAuditEvent[], void, unknown>;
   /**
    * Settles runs left `running` by a process that exited mid-run. Only a
    * `finally` in the owning process completes a run, so a kill leaves the row
@@ -1185,7 +1173,7 @@ export interface DatabaseAdapter {
    *
    * Returns the number of automation and workflow runs settled.
    */
-  /** Settles workflow runs a dead process left `running`. Automation runs are handled by `claimInterruptedAutomationRuns`. */
+  /** Settles workflow runs a dead process left `running`, and automation deliveries it left `retrying`. Automation runs are handled by `claimInterruptedAutomationRuns`. */
   failInterruptedRuns(): Promise<number>;
   getActiveArtifactShareByPath(
     orgId: string,
@@ -1333,6 +1321,10 @@ export interface DatabaseAdapter {
     runId: string
   ): Promise<StoredRegressionCaseRunRecord | null>;
   getSession(id: string): Promise<StoredSessionRecord | null>;
+  getSessionPlan(sessionId: string): Promise<string | null>;
+  getSessionPlanReview(
+    sessionId: string
+  ): Promise<import("@nakama/core").SessionPlanReview | null>;
   getSessionQuestionnaire(
     sessionId: string
   ): Promise<AgentQuestionnaire | null>;
@@ -1446,12 +1438,18 @@ export interface DatabaseAdapter {
     sessionId: string
   ): Promise<StoredAttachmentRecord[]>;
 
+  /** Distinct `domain` prefixes of recorded actions, for filter dropdowns. */
+  listAuditEventCategories(orgId?: string): Promise<string[]>;
+
   listAuditEvents(options?: {
     action?: string;
+    category?: string;
     limit?: number;
     offset?: number;
     orgId?: string;
-  }): Promise<StoredAuditEvent[]>;
+    outcome?: string;
+    search?: string;
+  }): Promise<{ events: StoredAuditEvent[]; total: number }>;
   listAutomationRunSteps(
     runId: string
   ): Promise<StoredAutomationRunStepRecord[]>;
@@ -1585,10 +1583,10 @@ export interface DatabaseAdapter {
    * Newest first, pinned ahead. `after` is the last row of the previous page;
    * `sessionId` narrows the list to that one session. `userId` keeps the
    * sessions that user owns, plus every session on a `sharedChannels` channel
-   * or whose parent is on one.
+   * or whose parent is on one. Lists the sessions of all `profileIds`.
    */
   listSessionSummaries(
-    profileId: string,
+    profileIds: readonly string[],
     channels: readonly string[],
     options?: {
       after?: Pick<
@@ -1600,6 +1598,7 @@ export interface DatabaseAdapter {
       query?: string;
       sessionId?: string;
       sharedChannels?: readonly string[];
+      codingWorkspaceRoot?: string;
       userId?: string;
     }
   ): Promise<StoredSessionSummaryRecord[]>;
@@ -1663,6 +1662,9 @@ export interface DatabaseAdapter {
     workspaceFrom: string,
     workspaceTo: string
   ): Promise<void>;
+  pruneAuditEvents(
+    actor?: PruneAuditEventsInput
+  ): Promise<PruneAuditEventsResult>;
   publishOrgPluginRelease(
     input: PublishOrgPluginReleaseInput
   ): Promise<PluginPublishResult>;
@@ -1854,7 +1856,19 @@ export interface DatabaseAdapter {
     sessionId: string,
     parentSessionId: string | null
   ): Promise<boolean>;
+  updateSessionPermissionMode(
+    sessionId: string,
+    mode: CodePermissionMode
+  ): Promise<boolean>;
   updateSessionPinned(sessionId: string, pinned: boolean): Promise<boolean>;
+  /** False when no session row was updated. */
+  updateSessionPlan(sessionId: string, plan: string | null): Promise<boolean>;
+  updateSessionPlanReview(
+    sessionId: string,
+    expected: import("@nakama/core").SessionPlanReview,
+    next: import("@nakama/core").SessionPlanReview,
+    plan?: string | null
+  ): Promise<boolean>;
   updateSessionQuestionnaire(
     sessionId: string,
     questionnaire: AgentQuestionnaire | null
@@ -1863,7 +1877,11 @@ export interface DatabaseAdapter {
     sessionId: string,
     effort: ThinkingEffort | null
   ): Promise<boolean>;
-  updateSessionTitle(sessionId: string, title: string): Promise<boolean>;
+  updateSessionTitle(
+    sessionId: string,
+    title: string,
+    currentTitle?: string | null
+  ): Promise<boolean>;
   updateSessionTodos(sessionId: string, todos: AgentTodo[]): Promise<void>;
   updateSkillProposalStatus(
     orgId: string,
@@ -1930,4 +1948,11 @@ export interface DatabaseAdapter {
   upsertUserOidcIdentity(record: StoredUserOidcIdentity): Promise<void>;
   upsertWorkflow(record: StoredWorkflowRecord): Promise<void>;
   upsertWorkspaceSettings(record: StoredWorkspaceSettingsRecord): Promise<void>;
+
+  /**
+   * Walks the hash chain and reports the first broken link, if any. Detects
+   * accidental corruption only: the hash is unkeyed, so a writer of the
+   * database file can rewrite the chain and still pass.
+   */
+  verifyAuditChain(): Promise<AuditChainVerification>;
 }

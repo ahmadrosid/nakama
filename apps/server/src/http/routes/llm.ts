@@ -13,11 +13,7 @@ import {
   LLM_TOKEN_PATH,
 } from "../../services/computer-auth";
 import type { ServerOptions } from "../context";
-import {
-  requireActiveOrgIdFromContext,
-  requireOrgMember,
-  requirePlatformAdminFromContext,
-} from "../org-guards";
+import { requireActiveOrgIdFromContext, requireOrgMember } from "../org-guards";
 import { getRequestAuth, readJson } from "../shared";
 import type { HonoApp } from "../types";
 import {
@@ -624,67 +620,5 @@ export function registerComputerRoutes(
     });
 
     return revoked ? c.body(null, 204) : c.json({ error: "Not found." }, 404);
-  });
-}
-
-const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
-
-const signInRequestSchema = z.object({
-  // HTTPS, or plain HTTP only to this computer: passes and prompts travel here.
-  cloudUrl: z.url().refine((value) => {
-    const url = new URL(value);
-
-    return (
-      url.protocol === "https:" ||
-      (url.protocol === "http:" && LOOPBACK_HOSTS.has(url.hostname))
-    );
-  }),
-  computerName: z.string().trim().max(100).optional(),
-});
-
-/**
- * This computer's own sign-in to Nakama Cloud, used by the desktop app on its
- * local server. Local token or platform admin: it changes the providers.
- */
-export function registerNakamaCloudSignInRoutes(
-  app: HonoApp,
-  options: ServerOptions
-): void {
-  const { agent } = options;
-
-  // The desktop app calls with this computer's local token (a 0600 file).
-  const requireThisComputer = (c: Parameters<typeof getRequestAuth>[0]) => {
-    const auth = getRequestAuth(c);
-
-    if (auth.mode !== "local-token") {
-      requirePlatformAdminFromContext(c);
-    }
-  };
-
-  app.get("/v1/nakama-cloud", (c) => {
-    requireThisComputer(c);
-
-    return c.json(agent.nakamaCloudStatus(), 200);
-  });
-
-  app.post("/v1/nakama-cloud/sign-in", async (c) => {
-    requireThisComputer(c);
-
-    const request = signInRequestSchema.safeParse(
-      await readJson(c.req.raw, z.unknown())
-    );
-
-    if (!request.success) {
-      return c.json({ error: "Enter the server address." }, 400);
-    }
-
-    return c.json(await agent.startNakamaCloudSignIn(request.data), 200);
-  });
-
-  app.delete("/v1/nakama-cloud", async (c) => {
-    requireThisComputer(c);
-    await agent.signOutNakamaCloud();
-
-    return c.body(null, 204);
   });
 }

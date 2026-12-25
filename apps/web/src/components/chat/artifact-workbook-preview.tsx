@@ -1,6 +1,7 @@
 import { Spinner } from "@nakama/ui/spinner";
 import { cn } from "@nakama/ui/utils";
 import { memo, useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCodeArtifactSessionId } from "@/context/chat-attachment-panel-context-shared";
 import { useAuth } from "@/context/use-auth";
 import {
   parseXlsxPreview,
@@ -20,6 +21,7 @@ export function ArtifactWorkbookPreview({
 }) {
   const { activeOrg } = useAuth();
   const orgId = activeOrg?.id;
+  const codeSessionId = useCodeArtifactSessionId(artifact.ownerProfileId);
   const [workbook, setWorkbook] = useState<WorkbookPreview | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -29,6 +31,7 @@ export function ArtifactWorkbookPreview({
     void client
       .forOrg(orgId ?? null)
       .readProfileArtifactContent(profileId, artifact.path, {
+        codeSessionId,
         inline: true,
         maxBytes: XLSX_PREVIEW_MAX_BYTES,
         signal: controller.signal,
@@ -46,7 +49,7 @@ export function ArtifactWorkbookPreview({
       });
 
     return () => controller.abort();
-  }, [profileId, artifact.path, orgId]);
+  }, [profileId, artifact.path, codeSessionId, orgId]);
 
   if (error) {
     return (

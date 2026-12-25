@@ -60,11 +60,21 @@ export function createWhatsAppOutboundAdapter(
           headers.set(WHATSAPP_OUTBOUND_TOKEN_HEADER, config.outboundToken);
         }
 
-        const response = await fetchImpl(`http://127.0.0.1:${port}/send`, {
-          body: JSON.stringify({ text: input.text }),
-          headers,
-          method: "POST",
-        });
+        let response: Response;
+
+        try {
+          response = await fetchImpl(`http://127.0.0.1:${port}/send`, {
+            body: JSON.stringify({ text: input.text }),
+            headers,
+            method: "POST",
+          });
+        } catch (error) {
+          // The worker is down or restarting: a later try can reach it.
+          const message =
+            error instanceof Error ? error.message : String(error);
+
+          return { error: message, ok: false, transient: true };
+        }
 
         if (!response.ok) {
           const body = await response.text();
@@ -72,6 +82,7 @@ export function createWhatsAppOutboundAdapter(
           return {
             error: `WhatsApp worker error (${response.status}): ${body.slice(0, 200)}`,
             ok: false,
+            transient: response.status === 429 || response.status >= 500,
           };
         }
 

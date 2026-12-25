@@ -93,8 +93,237 @@ describe("SQLite session model persistence", () => {
       expect(
         (await database.adapter.getSession("session_test"))?.thinkingEffort
       ).toBeNull();
+
+      expect(
+        (await database.adapter.getSession("session_test"))?.permissionMode
+      ).toBeNull();
+      expect(
+        await database.adapter.updateSessionPermissionMode(
+          "session_test",
+          "full"
+        )
+      ).toBe(true);
+      expect(
+        (await database.adapter.getSession("session_test"))?.permissionMode
+      ).toBe("full");
+
+      // A mode a newer version stored must not widen what runs.
+      await database.adapter.updateSessionPermissionMode(
+        "session_test",
+        // @ts-expect-error -- this version does not know the mode.
+        "later"
+      );
+      expect(
+        (await database.adapter.getSession("session_test"))?.permissionMode
+      ).toBe("ask");
     } finally {
       database.close();
+    }
+  });
+
+  test("summaries carry the coding agent id, the chat's model and its profile's", async () => {
+    const root = mkdtempSync(join(tmpdir(), "session-summary-"));
+    const filename = join(root, "nakama.sqlite");
+    const database = await createSqliteDatabase(`file:${filename}`);
+    const raw = new Database(filename);
+    const now = new Date().toISOString();
+
+    try {
+      await database.adapter.upsertOrganization({
+        createdAt: now,
+        id: "org_test",
+        name: "Test",
+        slug: "test",
+        updatedAt: now,
+      });
+      await database.adapter.upsertProfile({
+        createdAt: now,
+        id: "profile_test",
+        isDefault: true,
+        isSuper: false,
+        model: "provider-1::profile-model",
+        name: "Test",
+        orgId: "org_test",
+        systemPrompt: "Test",
+        updatedAt: now,
+      });
+
+      const stored = {
+        broken: "{",
+        codex: '{"agent":"codex","settings":{"model":"m"}}',
+        native: null,
+        unknown: '{"agent":"retired-agent","settings":{}}',
+      };
+
+      for (const [id, codingAgent] of Object.entries(stored)) {
+        await database.adapter.upsertSession({
+          agentQuestionnaire: null,
+          agentTodos: [],
+          channel: "code",
+          createdAt: now,
+          id,
+          model: id === "native" ? "provider-2::chat-model" : null,
+          profileId: "profile_test",
+          title: null,
+          userId: null,
+        });
+        await database.adapter.appendMessagesForSession(id, [
+          {
+            createdAt: now,
+            id: `msg_${id}`,
+            payload: { content: "hello", role: "user" },
+            seq: 0,
+            sessionId: id,
+          },
+        ]);
+        raw.run("UPDATE sessions SET coding_agent = ? WHERE id = ?", [
+          codingAgent,
+          id,
+        ]);
+      }
+
+      const summaries = await database.adapter.listSessionSummaries(
+        ["profile_test"],
+        ["code"]
+      );
+
+      expect(
+        Object.fromEntries(
+          summaries.map(({ codingAgent, id, model, profileModel }) => [
+            id,
+            { codingAgent, model, profileModel },
+          ])
+        )
+      ).toEqual({
+        broken: {
+          codingAgent: null,
+          model: null,
+          profileModel: "provider-1::profile-model",
+        },
+        codex: {
+          codingAgent: "codex",
+          model: null,
+          profileModel: "provider-1::profile-model",
+        },
+        native: {
+          codingAgent: null,
+          model: "provider-2::chat-model",
+          profileModel: "provider-1::profile-model",
+        },
+        unknown: {
+          codingAgent: null,
+          model: null,
+          profileModel: "provider-1::profile-model",
+        },
+      });
+    } finally {
+      raw.close();
+      database.close();
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
+  test("an upgrade marks the code chats that already made a pull request", async () => {
+    const root = mkdtempSync(join(tmpdir(), "session-pull-request-"));
+    const url = `file:${join(root, "nakama.sqlite")}`;
+    const now = new Date().toISOString();
+    let database = await createSqliteDatabase(url);
+
+    try {
+      await database.adapter.upsertOrganization({
+        createdAt: now,
+        id: "org_test",
+        name: "Test",
+        slug: "test",
+        updatedAt: now,
+      });
+      await database.adapter.upsertProfile({
+        createdAt: now,
+        id: "profile_test",
+        isDefault: true,
+        isSuper: false,
+        model: null,
+        name: "Test",
+        orgId: "org_test",
+        systemPrompt: "Test",
+        updatedAt: now,
+      });
+
+      const commands = { created: "gh pr create --fill", viewed: "gh pr view" };
+
+      for (const [id, command] of Object.entries(commands)) {
+        await database.adapter.upsertSession({
+          agentQuestionnaire: null,
+          agentTodos: [],
+          channel: "code",
+          createdAt: now,
+          id,
+          model: null,
+          profileId: "profile_test",
+          title: null,
+          userId: null,
+        });
+
+        const payloads = [
+          {
+            content: "",
+            role: "assistant",
+            toolCalls: [{ arguments: { command }, id: "call_1", name: "bash" }],
+          },
+          {
+            content: '{"stdout":"https://github.com/acme/app/pull/12"}',
+            name: "bash",
+            role: "tool",
+            toolCallId: "call_1",
+          },
+        ];
+
+        await database.adapter.appendMessagesForSession(
+          id,
+          payloads.map((payload, seq) => ({
+            createdAt: now,
+            id: `msg_${id}_${seq}`,
+            payload,
+            seq,
+            sessionId: id,
+          }))
+        );
+      }
+
+      database.close();
+
+      // A database from before the column, with one message that is not JSON.
+      const raw = new Database(join(root, "nakama.sqlite"));
+      raw.run("ALTER TABLE sessions DROP COLUMN pull_request_url");
+      raw.run(
+        "INSERT INTO session_messages (id, session_id, seq, payload, created_at) VALUES ('bad', 'viewed', 2, '{gh api', ?)",
+        [now]
+      );
+      raw.close();
+
+      database = await createSqliteDatabase(url);
+
+      const columns = await database.adapter.listSessionSummaries(
+        ["profile_test"],
+        ["code"],
+        { sessionId: "created" }
+      );
+
+      expect(columns[0]?.pullRequestUrl).toBe(
+        "https://github.com/acme/app/pull/12"
+      );
+
+      const check = new Database(join(root, "nakama.sqlite"));
+
+      expect(
+        check
+          .query("SELECT id FROM sessions WHERE pull_request_url IS NOT NULL")
+          .all()
+      ).toEqual([{ id: "created" }]);
+      check.close();
+    } finally {
+      database.close();
+      rmSync(root, { force: true, recursive: true });
     }
   });
 

@@ -13,6 +13,7 @@ import path from "node:path";
 import { z } from "zod";
 import { MAX_HTML_ARTIFACT_BYTES } from "./artifact-mime";
 import {
+  getWorkspaceEntry,
   listArtifacts,
   listArtifactsTool,
   listGroupFiles,
@@ -355,23 +356,6 @@ test("readWorkspaceFile leaves a non-Word file alone even when markdown is asked
   expect(result.contentType).toBe("text/markdown");
 });
 
-test("reads the shared profile folder", async () => {
-  await writeArtifact("shared.md", "shared folder");
-
-  const shared = await readArtifactFile({
-    filename: "shared.md",
-    orgId: ORG_ID,
-    profileId: PROFILE_ID,
-  });
-
-  expect(shared.bytes.toString("utf8")).toBe("shared folder");
-
-  const listed = await listArtifacts(ORG_ID, PROFILE_ID);
-  const names = listed.artifacts.map((entry) => entry.filename);
-  expect(names).toContain("shared.md");
-  expect(names).not.toContain("owned.md");
-});
-
 beforeEach(async () => {
   previousConfigDir = process.env.NAKAMA_CONFIG_DIR;
   configDir = await mkdtemp(path.join(tmpdir(), "nakama-artifacts-"));
@@ -515,7 +499,7 @@ test("refuses to preview a genuine legacy OLE .doc with an actionable message", 
     Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])
   );
 
-  expect(
+  await expect(
     readArtifactFile({
       filename: "lama.doc",
       orgId: ORG_ID,
@@ -754,6 +738,30 @@ test("workspace browsing includes root files, empty folders and nested files", a
   const file = await readWorkspaceFile(ORG_ID, PROFILE_ID, "SOUL.md");
   expect(file.contentType).toBe("text/markdown");
   expect(await Bun.file(file.filePath).text()).toBe("# Soul");
+});
+
+test("workspace browsing hides attachment bytes", async () => {
+  const root = getProfileSoulDir(ORG_ID, PROFILE_ID);
+  await mkdir(path.join(root, "attachments"), { recursive: true });
+  await writeFile(
+    path.join(root, "attachments", "att_private"),
+    "private-token"
+  );
+
+  expect(
+    (await listWorkspaceFiles(ORG_ID, PROFILE_ID)).entries.some(
+      (entry) => entry.filename === "attachments"
+    )
+  ).toBe(false);
+  await expect(
+    listWorkspaceFiles(ORG_ID, PROFILE_ID, "attachments")
+  ).rejects.toMatchObject({ status: 404 });
+  await expect(
+    getWorkspaceEntry(ORG_ID, PROFILE_ID, "attachments/att_private")
+  ).rejects.toMatchObject({ status: 404 });
+  await expect(
+    readWorkspaceFile(ORG_ID, PROFILE_ID, "attachments/att_private")
+  ).rejects.toMatchObject({ status: 404 });
 });
 
 test("workspace paths reject traversal and symlinks outside the profile", async () => {

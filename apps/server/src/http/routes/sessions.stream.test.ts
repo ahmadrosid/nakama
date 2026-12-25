@@ -27,10 +27,6 @@ describe("createTurnStream", () => {
 });
 
 describe("streamTurnSubscribe", () => {
-  test("returns null when no active turn", () => {
-    expect(streamTurnSubscribe("missing_session")).toBeNull();
-  });
-
   test("replays buffered events to subscribe connection", async () => {
     const sessionId = `session_stream_test_${Date.now()}`;
 

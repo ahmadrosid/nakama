@@ -46,7 +46,7 @@ function tokenFor(sessionKey: string): string {
 const NAKAMA_MCP_SERVER = "nakama";
 
 /** The MCP server entry a new ACP session is created with. */
-export function acpMcpServerFor(sessionKey: string): acp.McpServer {
+export function acpMcpServerFor(sessionKey: string): acp.McpServerStdio {
   const baseUrl =
     readRuntimeServerUrl() ?? `http://127.0.0.1:${DEFAULT_SERVER_PORT}`;
 
@@ -63,11 +63,94 @@ export function acpMcpServerFor(sessionKey: string): acp.McpServer {
   };
 }
 
+const opencodeConfigSchema = z.looseObject({
+  mcp: z
+    .looseObject({ servers: z.record(z.string(), z.unknown()).optional() })
+    .optional(),
+});
+
+/**
+ * The same server for OpenCode, as config in its environment. OpenCode 2 runs
+ * the tools of an ACP server from code in its `execute` tool, and a permission
+ * request for `execute` does not say which tool the code calls. Only its config
+ * can turn that off (`codemode`), so its requests name the tool.
+ */
+export function opencodeMcpEnv(sessionKey: string) {
+  const server = acpMcpServerFor(sessionKey);
+  const inherited = process.env.OPENCODE_CONFIG_CONTENT;
+
+  const config = opencodeConfigSchema.parse(
+    inherited ? Bun.JSONC.parse(inherited) : {}
+  );
+
+  const entry = {
+    [NAKAMA_MCP_SERVER]: {
+      codemode: false,
+      command: [server.command, ...server.args],
+      environment: Object.fromEntries(
+        server.env.map(({ name, value }) => [name, value])
+      ),
+      type: "local",
+    },
+  };
+
+  // OpenCode 2 also reads the older form, without `servers`.
+  const mcp = config.mcp?.servers
+    ? { ...config.mcp, servers: { ...config.mcp.servers, ...entry } }
+    : { ...config.mcp, ...entry };
+
+  return { OPENCODE_CONFIG_CONTENT: JSON.stringify({ ...config, mcp }) };
+}
+
 // Claude names the tool in the permission request's `_meta`, for example
 // `mcp__nakama__search_files`.
 const claudePermissionSchema = z.object({
   _meta: z.object({ claudeCode: z.object({ toolName: z.string() }) }),
 });
+
+// Codex names the tool only in the step before its request, for example
+// `{ server: "nakama", tool: "search_files" }`.
+const codexMcpCallSchema = z.object({
+  _meta: z.object({ is_mcp_tool_call: z.literal(true) }),
+  rawInput: z.object({
+    server: z.literal(NAKAMA_MCP_SERVER),
+    tool: z.string(),
+  }),
+});
+
+// The mark is on the request, and its tool call has only the step's ID.
+const codexApprovalSchema = z.object({
+  _meta: z.object({ is_mcp_tool_approval: z.literal(true) }),
+});
+
+// OpenCode names the tool `nakama_<tool>` in `name`. Its title does not count:
+// a shell step shows its command there.
+const opencodePermissionSchema = z.object({ name: z.string() });
+
+/** The Nakama tools of Codex's open MCP steps, by tool call ID. */
+export type CodexMcpCalls = Map<string, string>;
+
+/** Keeps the Codex steps that a permission request can point to. */
+export function trackCodexMcpCall(
+  calls: CodexMcpCalls,
+  update: acp.SessionUpdate
+): void {
+  if (update.sessionUpdate === "tool_call") {
+    const parsed = codexMcpCallSchema.safeParse(update);
+
+    // The newest step owns the ID.
+    calls.delete(update.toolCallId);
+
+    if (parsed.success) {
+      calls.set(update.toolCallId, parsed.data.rawInput.tool);
+    }
+  } else if (
+    update.sessionUpdate === "tool_call_update" &&
+    (update.status === "completed" || update.status === "failed")
+  ) {
+    calls.delete(update.toolCallId);
+  }
+}
 
 /**
  * True when the agent asks to run one of this chat's Nakama tools over MCP.
@@ -75,20 +158,35 @@ const claudePermissionSchema = z.object({
  */
 export function isNakamaToolPermission(
   sessionKey: string,
-  toolCall: acp.ToolCallUpdate
+  request: Pick<acp.RequestPermissionRequest, "_meta" | "toolCall">,
+  codexCalls: CodexMcpCalls
 ): boolean {
-  const parsed = claudePermissionSchema.safeParse(toolCall);
+  const claude = claudePermissionSchema.safeParse(request.toolCall);
   const token = tokenBySessionKey.get(sessionKey);
   const access = token ? accessByToken.get(token) : undefined;
 
-  if (!(parsed.success && access)) {
+  if (!access) {
     return false;
   }
 
-  const requested = parsed.data._meta.claudeCode.toolName;
+  if (claude.success) {
+    const requested = claude.data._meta.claudeCode.toolName;
+
+    return access.tools.some(
+      (tool) => requested === `mcp__${NAKAMA_MCP_SERVER}__${tool.name}`
+    );
+  }
+
+  if (codexApprovalSchema.safeParse(request).success) {
+    const requested = codexCalls.get(request.toolCall.toolCallId);
+
+    return access.tools.some((tool) => requested === tool.name);
+  }
+
+  const opencode = opencodePermissionSchema.safeParse(request.toolCall);
 
   return access.tools.some(
-    (tool) => requested === `mcp__${NAKAMA_MCP_SERVER}__${tool.name}`
+    (tool) => opencode.data?.name === `${NAKAMA_MCP_SERVER}_${tool.name}`
   );
 }
 
@@ -115,6 +213,26 @@ export function setAcpToolAccess(
     context,
     tools: tools.filter((tool) => !ACP_NATIVE_TOOL_NAMES.has(tool.name)),
   });
+}
+
+/** Ties the agent's MCP calls to the turn that runs, so a stop ends them. */
+export function setAcpTurnSignal(
+  sessionKey: string,
+  signal: AbortSignal | undefined
+): void {
+  const token = tokenBySessionKey.get(sessionKey);
+  const access = token ? accessByToken.get(token) : undefined;
+
+  if (access) {
+    access.context = { ...access.context, signal };
+  }
+}
+
+/** True when the key has tools registered for the agent's MCP calls. */
+export function hasAcpToolAccess(sessionKey: string): boolean {
+  const token = tokenBySessionKey.get(sessionKey);
+
+  return token !== undefined && accessByToken.has(token);
 }
 
 /** Forget a finished run's token and tools, so the endpoint stops serving them. */
@@ -167,7 +285,10 @@ type McpResult =
       }>;
     }
   | {
-      content: Array<{ text: string; type: "text" }>;
+      content: Array<
+        | { text: string; type: "text" }
+        | { data: string; mimeType: string; type: "image" }
+      >;
       isError: boolean;
     };
 
@@ -186,6 +307,11 @@ export type AcpMcpReply =
 const toolCallParamsSchema = z.object({
   arguments: z.record(z.string(), z.json()).optional(),
   name: z.string(),
+});
+
+/** A tool result with pictures, such as a screenshot. */
+const imageResultSchema = z.looseObject({
+  images: z.array(z.object({ data: z.string(), mediaType: z.string() })).min(1),
 });
 
 /** Answers one MCP request from the agent for the chat that owns `token`. */
@@ -262,16 +388,37 @@ async function callTool(
     return rpcError(id, -32_602, `Unknown tool: ${name}`);
   }
 
+  const { signal } = access.context;
+
   const result = await executeToolCall(
     access.tools,
     { arguments: args, id: String(id), name },
     access.context
-  );
+  ).catch((error) => {
+    // A stopped turn is no server fault. The agent still gets an answer.
+    if (signal?.aborted) {
+      return { error: "The turn was stopped." };
+    }
+
+    throw error;
+  });
 
   const failed = readRecord(result).error !== undefined;
+  const visual = imageResultSchema.safeParse(result);
+  const { images, ...rest } = visual.success ? visual.data : { images: [] };
 
   return rpcResult(id, {
-    content: [{ text: JSON.stringify(result), type: "text" }],
+    content: [
+      {
+        text: JSON.stringify(visual.success ? rest : result),
+        type: "text",
+      },
+      ...images.map(({ data, mediaType }) => ({
+        data,
+        mimeType: mediaType,
+        type: "image" as const,
+      })),
+    ],
     isError: failed,
   });
 }

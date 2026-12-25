@@ -58,10 +58,14 @@ import type {
   StoredSkillRecord,
   StoredToolRecord,
 } from "@nakama/db";
-import * as pacote from "pacote";
 import { Parser } from "tar";
 import { z } from "zod";
 import { spawnJsonTool } from "./custom-tool-subprocess";
+import {
+  formatMemoryGb,
+  meetsMemoryRequirement,
+  readMachineMemoryMib,
+} from "./machine-memory";
 import type { WorkerManagerService } from "./worker-manager-service";
 
 const MAX_COMPRESSED_BYTES = 20 * 1024 * 1024;
@@ -135,6 +139,8 @@ export interface PluginPackageInstallResult {
 export interface InstallPluginPackageOptions {
   expectedDigest?: string;
   expectedIntegrity?: string;
+  /** The plugin id and version the package must declare; checked before it is published. */
+  expectedManifest?: { id: string; version: string };
 }
 
 interface PluginContributionSummary {
@@ -165,10 +171,12 @@ const localInstallLocks = new Map<string, Promise<unknown>>();
 // Shipped composition, rather than package author/id claims, grants official status.
 const OFFICIAL_PLUGINS = new Map<
   string,
-  { requiresHost: boolean; setupAction?: string }
+  { minMemoryMib?: number; requiresHost: boolean; setupAction?: string }
 >([
   ["workflows", { requiresHost: true, setupAction: "import_legacy" }],
-  ["supermemory", { requiresHost: true }],
+  // Its bundled server takes 1–1.5 GB while it starts, on top of Nakama, so a
+  // 1 GB machine kills it on every start.
+  ["supermemory", { minMemoryMib: 2048, requiresHost: true }],
   ["data-view", { requiresHost: true }],
 ]);
 
@@ -188,6 +196,7 @@ const SPOOFABLE_INPUT_KEYS = new Set([
   "apiVersion",
   "context",
   "databasePath",
+  "callerPluginId",
   "dataDir",
   "dataDirectory",
   "invocationId",
@@ -204,6 +213,8 @@ const SPOOFABLE_INPUT_KEYS = new Set([
 
 export interface PluginServiceOptions {
   drainTimeoutMs?: number;
+  /** Memory this server can use, in MiB; defaults to the machine's. */
+  machineMemoryMib?: () => number;
   officialPackagesDir?: string;
   onHostRequest?: (
     request: PluginJsonValue,
@@ -260,6 +271,7 @@ export interface InvokePluginActionInput {
   access: PluginActionAccessKind;
   actionKey: string;
   actor: PluginExecutionActor;
+  callerPluginId?: string;
   input: unknown;
   orgId: string;
   pluginId: string;
@@ -610,7 +622,14 @@ export class PluginService {
             }
 
             return shouldEnable
-              ? this.enableOrgPlugin(request.orgId, pluginId, install.revision)
+              ? this.enableOrgPlugin(
+                  request.orgId,
+                  pluginId,
+                  install.revision,
+                  {
+                    restart: true,
+                  }
+                )
               : install;
           }
         );
@@ -737,7 +756,10 @@ export class PluginService {
     };
   }
 
-  async listOfficialPlugins() {
+  /** The machine's size is shown only to platform admins; orgs are tenants. */
+  async listOfficialPlugins({
+    showMachineMemory = false,
+  }: { showMachineMemory?: boolean } = {}) {
     if (!this.options.officialPackagesDir) {
       return [];
     }
@@ -746,17 +768,152 @@ export class PluginService {
       [...OFFICIAL_PLUGINS.keys()].map(async (pluginId) => {
         const inspected = await this.inspectOfficialPlugin(pluginId);
         const { id, name, description, version, icon } = inspected.manifest;
+        const requirement = this.officialMemoryRequirement(pluginId);
 
-        return { description, id, name, version, ...(icon && { icon }) };
+        const memory =
+          requirement && !showMachineMemory
+            ? {
+                enough: requirement.enough,
+                requiredMib: requirement.requiredMib,
+              }
+            : requirement;
+
+        return {
+          description,
+          id,
+          name,
+          version,
+          ...(icon && { icon }),
+          ...(memory && { memory }),
+        };
       })
     );
+  }
+
+  /** What an official plugin needs in memory and what this machine has. */
+  private officialMemoryRequirement(pluginId: string) {
+    const requiredMib = OFFICIAL_PLUGINS.get(pluginId)?.minMemoryMib;
+
+    if (!requiredMib) {
+      return null;
+    }
+
+    const availableMib = (
+      this.options.machineMemoryMib ?? readMachineMemoryMib
+    )();
+
+    return {
+      availableMib,
+      enough: meetsMemoryRequirement(availableMib, requiredMib),
+      requiredMib,
+    };
+  }
+
+  private assertEnoughMemory(pluginId: string, name: string) {
+    const memory = this.officialMemoryRequirement(pluginId);
+
+    if (memory && !memory.enough) {
+      throw new PluginHostError(
+        "insufficient_memory",
+        // The machine's own size goes only to platform admins, through the list.
+        `${name} needs at least ${formatMemoryGb(memory.requiredMib)} of memory, and this server has less. Move Nakama to a machine with at least ${formatMemoryGb(memory.requiredMib)}, then add it.`
+      );
+    }
+  }
+
+  /**
+   * Moves every organization onto the official plugin bytes this build ships.
+   * An install keeps the release it was given, so without this an upgraded
+   * Nakama would go on running the old copy until an admin reinstalled it.
+   * Organization data stays; a disabled plugin is updated but stays disabled.
+   */
+  async syncOfficialPlugins(): Promise<void> {
+    if (!this.options.officialPackagesDir) {
+      return;
+    }
+
+    // The versions this build's bytes publish as: the plain version, or the
+    // digest-tagged one a reinstall or a changed rebuild gives them.
+    const shipped = new Map<string, Promise<Set<string>>>();
+
+    const shippedVersions = (pluginId: string) => {
+      let versions = shipped.get(pluginId);
+
+      if (!versions) {
+        versions = Promise.all([
+          this.inspectOfficialPlugin(pluginId),
+          this.inspectOfficialPlugin(pluginId, true),
+        ]).then(
+          (inspected) =>
+            new Set(inspected.map((package_) => package_.manifest.version))
+        );
+        shipped.set(pluginId, versions);
+      }
+
+      return versions;
+    };
+
+    for (const install of await this.db.listOrgPlugins()) {
+      if (
+        !(OFFICIAL_PLUGINS.has(install.pluginId) && install.selectedVersion) ||
+        install.pendingOperation ||
+        !["enabled", "disabled"].includes(install.lifecycleState)
+      ) {
+        continue;
+      }
+
+      try {
+        if (
+          (await shippedVersions(install.pluginId)).has(install.selectedVersion)
+        ) {
+          continue;
+        }
+
+        const release = await this.db.getPluginRelease(
+          install.pluginId,
+          install.selectedVersion
+        );
+
+        // Releases from before provenance was recorded read as legacy; a
+        // package installed from elsewhere under an official id stays put.
+        if (
+          release &&
+          !["official", "legacy", undefined].includes(release.source)
+        ) {
+          continue;
+        }
+
+        const updated = await this.installOfficialPlugin(
+          install.orgId,
+          install.pluginId,
+          { id: "system", role: "admin" },
+          { expectedRevision: install.revision },
+          { runSetup: false }
+        );
+
+        console.log(
+          `Updated the ${install.pluginId} plugin for org ${install.orgId} from ${install.selectedVersion} to ${updated.selectedVersion}.`
+        );
+      } catch (error) {
+        console.warn(
+          "Could not update official plugin",
+          install.pluginId,
+          "for org",
+          install.orgId,
+          lifecycleErrorMessage(error instanceof Error ? error : String(error))
+        );
+      }
+    }
   }
 
   async installOfficialPlugin(
     orgId: string,
     pluginId: string,
     actor: PluginExecutionActor,
-    reinstall?: PluginRevisionRequest
+    reinstall?: PluginRevisionRequest,
+    // The boot-time sync skips setup: it ran at install, and a failure here
+    // would disable a plugin that was working.
+    { runSetup = true }: { runSetup?: boolean } = {}
   ) {
     if (actor.role !== "admin") {
       throw new PluginHostError("forbidden");
@@ -801,6 +958,12 @@ export class PluginService {
           if (install.revision !== reinstall.expectedRevision) {
             throw new PluginHostError("stale_revision");
           }
+        }
+
+        // Only a new start is refused: an install that already runs, a
+        // reinstall and the boot-time sync keep working as they are.
+        if (!reinstall && install?.lifecycleState !== "enabled") {
+          this.assertEnoughMemory(pluginId, inspected.manifest.name);
         }
 
         const shouldEnable =
@@ -849,10 +1012,12 @@ export class PluginService {
         const enabledByInstall = install.lifecycleState === "disabled";
 
         if (enabledByInstall) {
+          // A new start passed the memory check above.
           install = await this.enableOrgPlugin(
             orgId,
             pluginId,
-            install.revision
+            install.revision,
+            { restart: true }
           );
         }
 
@@ -860,7 +1025,7 @@ export class PluginService {
           throw new PluginHostError("invalid_state");
         }
 
-        if (official.setupAction) {
+        if (official.setupAction && runSetup) {
           try {
             await this.invokePluginAction({
               access: "ui",
@@ -935,18 +1100,6 @@ export class PluginService {
 
     assertReferencedFilesExist(validated.manifest, files);
 
-    const digestFiles = () => {
-      const hash = createHash("sha256");
-
-      for (const [name, data] of [...files].sort(([a], [b]) =>
-        a.localeCompare(b)
-      )) {
-        hash.update(JSON.stringify([name, data.byteLength])).update(data);
-      }
-
-      return hash.digest("hex");
-    };
-
     const existing = await this.db.getPluginRelease(
       pluginId,
       validated.manifest.version
@@ -954,10 +1107,10 @@ export class PluginService {
 
     if (
       developmentSnapshot ||
-      (existing?.digest && existing.digest !== digestFiles())
+      (existing?.digest && existing.digest !== digestLocalFiles(files))
     ) {
       // New bytes get their own release; other organizations keep their selected copy.
-      const version = `${validated.manifest.version.split("+")[0]}+dev.${digestFiles().slice(0, 12)}`;
+      const version = `${validated.manifest.version.split("+")[0]}+dev.${digestLocalFiles(files).slice(0, 12)}`;
       validated.manifest.version = version;
 
       for (const file of ["package.json", PLUGIN_MANIFEST_FILENAME]) {
@@ -967,7 +1120,7 @@ export class PluginService {
     }
 
     return {
-      digest: digestFiles(),
+      digest: digestLocalFiles(files),
       files,
       integrity: "bundled",
       manifest: validated.manifest,
@@ -993,6 +1146,14 @@ export class PluginService {
       }
 
       const { id, version } = inspected.manifest;
+
+      if (
+        options.expectedManifest &&
+        (options.expectedManifest.id !== id ||
+          options.expectedManifest.version !== version)
+      ) {
+        throw new PluginHostError("manifest_mismatch");
+      }
 
       return withKeyedLock(installLocks, `${id}@${version}`, async () =>
         withKeyedLock(stagingLocks, "staging", async () => {
@@ -1055,6 +1216,10 @@ export class PluginService {
       });
 
       context.actionKey = action.key;
+
+      if (input.callerPluginId) {
+        context.callerPluginId = input.callerPluginId;
+      }
 
       if (input.access === "tool" && !context.profileId) {
         throw new PluginHostError("invalid_input");
@@ -1298,18 +1463,16 @@ export class PluginService {
   async enableOrgPlugin(
     orgId: string,
     pluginId: string,
-    expectedRevision: number
+    expectedRevision: number,
+    // A restart of an install that already ran is not a new start.
+    { restart = false }: { restart?: boolean } = {}
   ): Promise<StoredOrgPluginRecord> {
     return this.withOrgPluginMutation(orgId, pluginId, async () => {
-      const install = await this.requireOrgPlugin(orgId, pluginId);
-
-      if (install.revision !== expectedRevision) {
-        throw new PluginHostError("stale_revision");
-      }
-
-      if (install.lifecycleState !== "disabled" || !install.selectedVersion) {
-        throw new PluginHostError("invalid_state");
-      }
+      const install = await this.requireDisabledOrgPlugin(
+        orgId,
+        pluginId,
+        expectedRevision
+      );
 
       const release = await this.db.getPluginRelease(
         pluginId,
@@ -1318,6 +1481,10 @@ export class PluginService {
 
       if (!release) {
         throw new PluginHostError("package_unavailable");
+      }
+
+      if (!restart) {
+        this.assertEnoughMemory(pluginId, release.manifest.name);
       }
 
       if (await this.describeMissingPluginBytes(install)) {
@@ -1402,33 +1569,16 @@ export class PluginService {
             orgId,
             pluginId
           );
-          await this.discardUnpublishedGeneration(
-            orgId,
-            pluginId,
-            install.databaseGeneration,
-            targetGeneration
+          await this.restoreUnpublishedInstall(
+            install,
+            enabling.revision,
+            targetGeneration,
+            error instanceof Error ? error : String(error)
           );
-          await this.writeOrgPluginState({
-            databaseGeneration: install.databaseGeneration,
-            expectedRevision: enabling.revision,
-            lastLifecycleError: lifecycleErrorMessage(
-              error instanceof Error ? error : String(error)
-            ),
-            lifecycleState: "disabled",
-            orgId,
-            pendingOperation: null,
-            pluginId,
-            selectedVersion: install.selectedVersion,
-          }).catch(() => undefined);
         }
 
-        if (error instanceof PluginHostError) {
-          throw error;
-        }
-
-        throw new PluginHostError(
-          "migration_failed",
-          lifecycleErrorMessage(error instanceof Error ? error : String(error))
+        throw asMigrationFailure(
+          error instanceof Error ? error : String(error)
         );
       }
     });
@@ -1446,16 +1596,24 @@ export class PluginService {
         throw new PluginHostError("stale_revision");
       }
 
-      if (install.lifecycleState !== "enabled") {
+      // A disable that failed half way stays `disabling` with its error; a
+      // retry runs the cleanup again from the start.
+      const retry =
+        install.lifecycleState === "disabling" &&
+        parsePending(install.pendingOperation)?.kind === "disable";
+
+      if (install.lifecycleState !== "enabled" && !retry) {
         throw new PluginHostError("invalid_state");
       }
 
-      const pending = serializePending({
-        kind: "disable",
-        operationId: randomUUID(),
-        targetGeneration: install.databaseGeneration,
-        targetVersion: install.selectedVersion,
-      });
+      const pending = retry
+        ? install.pendingOperation
+        : serializePending({
+            kind: "disable",
+            operationId: randomUUID(),
+            targetGeneration: install.databaseGeneration,
+            targetVersion: install.selectedVersion,
+          });
 
       const disabling = await this.writeOrgPluginState({
         databaseGeneration: install.databaseGeneration,
@@ -1468,13 +1626,32 @@ export class PluginService {
         selectedVersion: install.selectedVersion,
       });
 
-      await this.closePluginAdmission(orgId, pluginId);
-      await this.options.workerManager?.unregisterPluginWorkers(
-        orgId,
-        pluginId
-      );
+      try {
+        await this.closePluginAdmission(orgId, pluginId);
+        await this.options.workerManager?.unregisterPluginWorkers(
+          orgId,
+          pluginId
+        );
 
-      await this.syncProfileSkills?.(orgId);
+        await this.syncProfileSkills?.(orgId);
+      } catch (error) {
+        // Keep admission closed and the row `disabling`, with the error, so
+        // the admin can see it and turn the plugin off again.
+        await this.writeOrgPluginState({
+          databaseGeneration: install.databaseGeneration,
+          expectedRevision: disabling.revision,
+          lastLifecycleError: lifecycleErrorMessage(
+            error instanceof Error ? error : String(error)
+          ),
+          lifecycleState: "disabling",
+          orgId,
+          pendingOperation: pending,
+          pluginId,
+          selectedVersion: install.selectedVersion,
+        });
+
+        throw error;
+      }
 
       return this.writeOrgPluginState({
         databaseGeneration: install.databaseGeneration,
@@ -1496,15 +1673,11 @@ export class PluginService {
     expectedRevision: number
   ): Promise<StoredOrgPluginRecord> {
     return this.withOrgPluginMutation(orgId, pluginId, async () => {
-      const install = await this.requireOrgPlugin(orgId, pluginId);
-
-      if (install.revision !== expectedRevision) {
-        throw new PluginHostError("stale_revision");
-      }
-
-      if (install.lifecycleState !== "disabled" || !install.selectedVersion) {
-        throw new PluginHostError("invalid_state");
-      }
+      const install = await this.requireDisabledOrgPlugin(
+        orgId,
+        pluginId,
+        expectedRevision
+      );
 
       const target = await this.db.getPluginRelease(pluginId, targetVersion);
 
@@ -1582,33 +1755,16 @@ export class PluginService {
         }
 
         if (!published) {
-          await this.discardUnpublishedGeneration(
-            orgId,
-            pluginId,
-            install.databaseGeneration,
-            targetGeneration
+          await this.restoreUnpublishedInstall(
+            install,
+            updating.revision,
+            targetGeneration,
+            error instanceof Error ? error : String(error)
           );
-          await this.writeOrgPluginState({
-            databaseGeneration: install.databaseGeneration,
-            expectedRevision: updating.revision,
-            lastLifecycleError: lifecycleErrorMessage(
-              error instanceof Error ? error : String(error)
-            ),
-            lifecycleState: "disabled",
-            orgId,
-            pendingOperation: null,
-            pluginId,
-            selectedVersion: install.selectedVersion,
-          }).catch(() => undefined);
         }
 
-        if (error instanceof PluginHostError) {
-          throw error;
-        }
-
-        throw new PluginHostError(
-          "migration_failed",
-          lifecycleErrorMessage(error instanceof Error ? error : String(error))
+        throw asMigrationFailure(
+          error instanceof Error ? error : String(error)
         );
       }
     });
@@ -1762,6 +1918,8 @@ export class PluginService {
               )
             ).name
           );
+
+          const pacote = await import("pacote");
 
           const { version } = await pacote.manifest(`${packageName}@latest`, {
             ...registryOptions(),
@@ -2019,6 +2177,10 @@ export class PluginService {
   async recoverInterruptedPluginOperations(): Promise<void> {
     return withPluginMutation(async () => {
       const installs = await this.db.listOrgPlugins();
+      // An interrupted operation, or a plugin turned off because its files are
+      // missing, can leave plugin skill files in profile workspaces; sync each
+      // affected org once after its rows are reset.
+      const recoveredByOrg = new Map<string, string[]>();
 
       for (const install of installs) {
         try {
@@ -2030,16 +2192,70 @@ export class PluginService {
             lastLifecycleError: lifecycleErrorMessage(
               error instanceof Error ? error : String(error)
             ),
-            lifecycleState:
-              install.lifecycleState === "enabled" ? "disabled" : "disabled",
+            lifecycleState: "disabled",
             orgId: install.orgId,
             pendingOperation: null,
             pluginId: install.pluginId,
             selectedVersion: install.selectedVersion,
           }).catch(() => undefined);
         }
+
+        const transient = isTransientLifecycle(install.lifecycleState);
+
+        const turnedOff =
+          install.lifecycleState === "enabled" &&
+          (await this.db.getOrgPlugin(install.orgId, install.pluginId))
+            ?.lifecycleState === "disabled";
+
+        if (transient || turnedOff) {
+          const pluginIds = recoveredByOrg.get(install.orgId) ?? [];
+
+          // A turned-off row already holds the reason; do not replace it with
+          // a skill sync error.
+          if (transient) {
+            pluginIds.push(install.pluginId);
+          }
+
+          recoveredByOrg.set(install.orgId, pluginIds);
+        }
+      }
+
+      for (const [orgId, pluginIds] of recoveredByOrg) {
+        try {
+          await this.syncProfileSkills?.(orgId);
+        } catch (error) {
+          const message = lifecycleErrorMessage(
+            error instanceof Error ? error : String(error)
+          );
+
+          console.warn(
+            "Could not sync profile skills after plugin recovery:",
+            orgId,
+            message
+          );
+          await this.recordSkillSyncError(orgId, pluginIds, message);
+        }
       }
     });
+  }
+
+  // Record a failed skill sync on each recovered row, so the admin sees it.
+  private async recordSkillSyncError(
+    orgId: string,
+    pluginIds: string[],
+    message: string
+  ): Promise<void> {
+    for (const pluginId of pluginIds) {
+      const row = await this.db.getOrgPlugin(orgId, pluginId);
+
+      if (row) {
+        await this.writeOrgPluginState({
+          ...row,
+          expectedRevision: row.revision,
+          lastLifecycleError: message,
+        });
+      }
+    }
   }
 
   private async assertToolAssignment(
@@ -2320,6 +2536,50 @@ export class PluginService {
     }
 
     return install;
+  }
+
+  /** Drops a generation that never went live and puts the install back to disabled. */
+  private async restoreUnpublishedInstall(
+    install: StoredOrgPluginRecord,
+    expectedRevision: number,
+    targetGeneration: string | null,
+    error: Error | string
+  ): Promise<void> {
+    await this.discardUnpublishedGeneration(
+      install.orgId,
+      install.pluginId,
+      install.databaseGeneration,
+      targetGeneration
+    );
+    await this.writeOrgPluginState({
+      databaseGeneration: install.databaseGeneration,
+      expectedRevision,
+      lastLifecycleError: lifecycleErrorMessage(error),
+      lifecycleState: "disabled",
+      orgId: install.orgId,
+      pendingOperation: null,
+      pluginId: install.pluginId,
+      selectedVersion: install.selectedVersion,
+    }).catch(() => undefined);
+  }
+
+  /** A disabled install with a selected version, at the caller's revision. */
+  private async requireDisabledOrgPlugin(
+    orgId: string,
+    pluginId: string,
+    expectedRevision: number
+  ): Promise<StoredOrgPluginRecord & { selectedVersion: string }> {
+    const install = await this.requireOrgPlugin(orgId, pluginId);
+
+    if (install.revision !== expectedRevision) {
+      throw new PluginHostError("stale_revision");
+    }
+
+    if (install.lifecycleState !== "disabled" || !install.selectedVersion) {
+      throw new PluginHostError("invalid_state");
+    }
+
+    return { ...install, selectedVersion: install.selectedVersion };
   }
 
   private async resolveApprovedRelease(pluginId: string, version?: string) {
@@ -2615,12 +2875,7 @@ export class PluginService {
   ): Promise<void> {
     const pending = parsePending(install.pendingOperation);
 
-    const transient =
-      install.lifecycleState === "enabling" ||
-      install.lifecycleState === "disabling" ||
-      install.lifecycleState === "updating";
-
-    if (transient) {
+    if (isTransientLifecycle(install.lifecycleState)) {
       const published = isPublishedPair(install, pending);
 
       const recovered = await this.writeOrgPluginState({
@@ -2960,6 +3215,7 @@ async function inspectPluginPackage<T>(
   let integrity: string;
 
   try {
+    const pacote = await import("pacote");
     const metadata = await pacote.manifest(spec, options);
     integrity = metadata.dist?.integrity ?? "";
     const tarball = new URL(metadata.dist?.tarball ?? "");
@@ -3077,68 +3333,76 @@ async function readNpmPackage(
   const files = new Map<string, Uint8Array>();
   const seen = new Set<string>();
   let count = 0;
-  await new Promise<void>((resolveRead, reject) => {
-    const parser = new Parser({
-      filter(path, entry) {
-        try {
-          count += 1;
+  // Pull parser: it does not decompress, so the budget above stays the limit.
+  const parser = new Parser({ strict: true });
+  let body: Uint8Array[] | undefined;
+  let bodyPath = "";
 
-          if (count > MAX_FILES || entry.size > MAX_FILE_BYTES) {
-            throw new PluginHostError("expansion_limit");
-          }
+  try {
+    parser.push(unpacked);
+    parser.end();
 
-          if (Buffer.byteLength(path) > MAX_PATH_BYTES) {
-            throw new PluginHostError("unsafe_path");
-          }
+    for (
+      let event = parser.next();
+      event && event.type !== "end";
+      event = parser.next()
+    ) {
+      if (event.type === "body") {
+        body?.push(event.data);
+        continue;
+      }
 
-          const name = normalizeArchivePath(path);
-
-          if (seen.has(name)) {
-            throw new PluginHostError("duplicate_entry");
-          }
-
-          seen.add(name);
-
-          if (
-            !("type" in entry) ||
-            (entry.type !== "File" && entry.type !== "Directory")
-          ) {
-            throw new PluginHostError("unsupported_entry");
-          }
-
-          if (
-            !(
-              (name === "package" && entry.type === "Directory") ||
-              name.startsWith("package/")
-            )
-          ) {
-            throw new PluginHostError("unsafe_path");
-          }
-
-          return entry.type === "File";
-        } catch (error) {
-          reject(error);
-          parser.abort(
-            error instanceof Error ? error : new Error(String(error))
-          );
-
-          return false;
+      if (event.type === "entryEnd") {
+        if (body) {
+          files.set(bodyPath.slice("package/".length), Buffer.concat(body));
         }
-      },
-      onReadEntry(entry) {
-        const chunks: Buffer[] = [];
-        entry.on("data", (chunk: Buffer) => chunks.push(chunk));
-        entry.on("end", () =>
-          files.set(entry.path.slice("package/".length), Buffer.concat(chunks))
-        );
-      },
-      strict: true,
-    });
 
-    parser.on("error", () => reject(new PluginHostError("invalid_archive")));
-    parser.on("end", resolveRead);
-    parser.end(unpacked);
-  });
+        body = undefined;
+        continue;
+      }
+
+      const { path, size, type } = event.entry;
+      count += 1;
+
+      if (count > MAX_FILES || size > MAX_FILE_BYTES) {
+        throw new PluginHostError("expansion_limit");
+      }
+
+      if (Buffer.byteLength(path) > MAX_PATH_BYTES) {
+        throw new PluginHostError("unsafe_path");
+      }
+
+      const name = normalizeArchivePath(path);
+
+      if (seen.has(name)) {
+        throw new PluginHostError("duplicate_entry");
+      }
+
+      seen.add(name);
+
+      if (type !== "File" && type !== "Directory") {
+        throw new PluginHostError("unsupported_entry");
+      }
+
+      if (
+        !(
+          (name === "package" && type === "Directory") ||
+          name.startsWith("package/")
+        )
+      ) {
+        throw new PluginHostError("unsafe_path");
+      }
+
+      body = type === "File" ? [] : undefined;
+      bodyPath = path;
+    }
+  } catch (error) {
+    if (error instanceof PluginHostError) {
+      throw error;
+    }
+
+    throw new PluginHostError("invalid_archive");
+  }
 
   return files;
 }
@@ -3691,6 +3955,18 @@ function lifecycleErrorMessage(error: Error | string): string {
   return error instanceof Error ? error.message || String(error) : error;
 }
 
+function isTransientLifecycle(state: string): boolean {
+  return state === "enabling" || state === "disabling" || state === "updating";
+}
+
+function asMigrationFailure(error: Error | string): PluginHostError {
+  if (error instanceof PluginHostError) {
+    return error;
+  }
+
+  return new PluginHostError("migration_failed", lifecycleErrorMessage(error));
+}
+
 function materializeContributions(
   orgId: string,
   pluginId: string,
@@ -3801,14 +4077,7 @@ function applyPluginMigrations(
       ).run(migration.id, migration.checksum, new Date().toISOString());
     }
   } catch (error) {
-    if (error instanceof PluginHostError) {
-      throw error;
-    }
-
-    throw new PluginHostError(
-      "migration_failed",
-      lifecycleErrorMessage(error instanceof Error ? error : String(error))
-    );
+    throw asMigrationFailure(error instanceof Error ? error : String(error));
   } finally {
     db.close(true);
   }

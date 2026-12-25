@@ -205,22 +205,36 @@ const CODEX_TARGETS = new Map([
   ["win32-x64", "x86_64-pc-windows-msvc"],
 ]);
 
+function codexHostKey(host: Required<AcpAgentLaunchOptions>): string {
+  return `${host.platform === "android" ? "linux" : host.platform}-${host.arch}`;
+}
+
 /**
  * Whether the native Codex binary that codex-acp spawns is on this server.
  * The slim Docker image deletes `@openai/codex-<os>-<arch>` and keeps only
- * the JavaScript wrapper, which then exits 1 on every chat. This follows the
- * wrapper's own lookup. An unknown platform counts as installed, so Codex
- * reports its own error there.
+ * the JavaScript wrapper, which then exits 1 on every chat. An unknown
+ * platform counts as installed, so Codex reports its own error there.
  */
 function hasCodexBinary(
   codexAcpEntry: string,
   host: Required<AcpAgentLaunchOptions>
 ): boolean {
-  const key = `${host.platform === "android" ? "linux" : host.platform}-${host.arch}`;
+  return (
+    !CODEX_TARGETS.has(codexHostKey(host)) ||
+    findCodexBinary(codexAcpEntry, host) !== null
+  );
+}
+
+/** The bundled native Codex binary. This follows the wrapper's own lookup. */
+function findCodexBinary(
+  codexAcpEntry: string,
+  host: Required<AcpAgentLaunchOptions>
+): string | null {
+  const key = codexHostKey(host);
   const target = CODEX_TARGETS.get(key);
 
   if (!target) {
-    return true;
+    return null;
   }
 
   let codexRoot: string;
@@ -230,7 +244,7 @@ function hasCodexBinary(
       createRequire(codexAcpEntry).resolve("@openai/codex/package.json")
     );
   } catch {
-    return false;
+    return null;
   }
 
   let vendorRoot = join(codexRoot, "vendor");
@@ -248,21 +262,32 @@ function hasCodexBinary(
     // Older Codex builds keep the binary in their own vendor folder.
   }
 
-  const binary = host.platform === "win32" ? "codex.exe" : "codex";
+  const binary = join(
+    vendorRoot,
+    target,
+    "bin",
+    host.platform === "win32" ? "codex.exe" : "codex"
+  );
 
-  return existsSync(join(vendorRoot, target, "bin", binary));
+  return existsSync(binary) ? binary : null;
 }
 
-/**
- * Whether the native Claude binary that claude-agent-acp spawns is on this
- * server. The desktop app and the slim Docker image drop it. This follows the
- * adapter's own lookup: the platform package of the Claude Agent SDK, with
- * both libc builds on Linux.
- */
 function hasClaudeBinary(
   claudeAcpEntry: string,
   host: Required<AcpAgentLaunchOptions>
 ): boolean {
+  return findClaudeBinary(claudeAcpEntry, host) !== null;
+}
+
+/**
+ * The native Claude binary that claude-agent-acp spawns. The desktop app and
+ * the slim Docker image drop it. This follows the adapter's own lookup: the
+ * platform package of the Claude Agent SDK, with both libc builds on Linux.
+ */
+function findClaudeBinary(
+  claudeAcpEntry: string,
+  host: Required<AcpAgentLaunchOptions>
+): string | null {
   let sdk: string;
 
   try {
@@ -270,24 +295,30 @@ function hasClaudeBinary(
       "@anthropic-ai/claude-agent-sdk"
     );
   } catch {
-    return false;
+    return null;
   }
 
   const base = `@anthropic-ai/claude-agent-sdk-${host.platform}-${host.arch}`;
   const binary = host.platform === "win32" ? "claude.exe" : "claude";
   const require = createRequire(sdk);
 
-  return (host.platform === "linux" ? [base, `${base}-musl`] : [base]).some(
-    (name) => {
-      try {
-        return existsSync(
-          join(dirname(require.resolve(`${name}/package.json`)), binary)
-        );
-      } catch {
-        return false;
-      }
+  for (const name of host.platform === "linux"
+    ? [base, `${base}-musl`]
+    : [base]) {
+    let path: string;
+
+    try {
+      path = join(dirname(require.resolve(`${name}/package.json`)), binary);
+    } catch {
+      continue;
     }
-  );
+
+    if (existsSync(path)) {
+      return path;
+    }
+  }
+
+  return null;
 }
 
 /**
@@ -298,6 +329,7 @@ const ADAPTER_BINARIES = [
   {
     command: "codex",
     envName: "CODEX_PATH",
+    locate: findCodexBinary,
     has: hasCodexBinary,
     message: CODEX_NOT_INSTALLED_MESSAGE,
     pattern: /[\\/]@agentclientprotocol[\\/]codex-acp[\\/]/,
@@ -307,6 +339,7 @@ const ADAPTER_BINARIES = [
   {
     command: "claude",
     envName: "CLAUDE_CODE_EXECUTABLE",
+    locate: findClaudeBinary,
     has: hasClaudeBinary,
     message: CLAUDE_NOT_INSTALLED_MESSAGE,
     pattern: /[\\/]@agentclientprotocol[\\/]claude-agent-acp[\\/]/,
@@ -414,4 +447,72 @@ export function resolveAcpAgentLaunch(
   }
 
   return { args: agent.args, command: found, shell: false, ...hostBinary };
+}
+
+/**
+ * Whether this server can start the agent: its binary is bundled, set by env,
+ * or found on PATH. A cloud install without the CLI answers false.
+ */
+export function isAcpAgentInstalled(
+  agent: AcpAgentConfig,
+  options: AcpAgentLaunchOptions = {}
+): boolean {
+  let launch: AcpAgentLaunchCommand;
+
+  try {
+    launch = resolveAcpAgentLaunch(agent, options);
+  } catch {
+    // resolveAcpAgentLaunch throws only when the binary is missing.
+    return false;
+  }
+
+  // A bare command that was not found comes back unchanged and fails to spawn.
+  return launch.shell || !isBareCommand(launch.command);
+}
+
+/**
+ * The native CLI behind a bundled Claude or Codex agent, for a one-shot read
+ * such as plan limits. The same lookup as a chat: the env variable, then the
+ * bundled binary, then the desktop user's own CLI. Null when the agent is not
+ * one of them or its CLI is not on this server.
+ */
+export function resolveCodingAgentCli(
+  agent: AcpAgentConfig,
+  options: AcpAgentLaunchOptions = {}
+): { command: string; env?: Record<string, string> } | null {
+  const host: Required<AcpAgentLaunchOptions> = {
+    arch: options.arch ?? process.arch,
+    env: options.env ?? process.env,
+    platform: options.platform ?? process.platform,
+  };
+
+  for (const bundled of ADAPTER_BINARIES) {
+    const entry = agent.args.find((arg) => bundled.pattern.test(arg));
+
+    if (!entry) {
+      continue;
+    }
+
+    const command =
+      readEnv(host, bundled.envName) || bundled.locate(entry, host);
+
+    if (command) {
+      return { command };
+    }
+
+    let env: Record<string, string> | undefined;
+
+    try {
+      env = hostBinaryEnv(agent, host);
+    } catch {
+      // hostBinaryEnv throws only when the binary is missing.
+      return null;
+    }
+
+    const installed = env?.[bundled.envName];
+
+    return installed ? { command: installed, env } : null;
+  }
+
+  return null;
 }

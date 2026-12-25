@@ -19,8 +19,18 @@ const BUILT_IN_TOOLS = new Map([
   ["Write", "write_file"],
 ]);
 
+// OpenCode names an MCP step `nakama_<tool>` in `name`, on its first update only.
+const opencodeNakamaStepSchema = z.object({
+  name: z.templateLiteral(["nakama_", z.string().min(1)]),
+});
+
+// Its shell step has the command as its title.
+const opencodeShellStepSchema = z.object({ name: z.enum(["bash", "shell"]) });
+
 interface ToolRecord {
   input: Record<string, JsonValue>;
+  /** An OpenCode step: its result is in `content`, not in `rawOutput`. */
+  opencode?: boolean;
   started: boolean;
   /** Text the agent wrote before this step, so the step can be saved after it. */
   textBefore: string;
@@ -69,8 +79,18 @@ export function createAcpUpdateMapper(handlers: StreamChatHandlers) {
       tool: "tool",
     };
 
-    const acpName = claudeToolName(update) ?? update.title ?? record.tool;
-    record.tool = toNakamaToolName(acpName);
+    const opencode = opencodeNakamaStepSchema.safeParse(update);
+
+    if (opencode.success) {
+      record.opencode = true;
+      record.tool = opencode.data.name.slice("nakama_".length);
+    } else if (opencodeShellStepSchema.safeParse(update).success) {
+      record.opencode = true;
+      record.tool = "bash";
+    } else if (!record.opencode) {
+      const acpName = claudeToolName(update) ?? update.title ?? record.tool;
+      record.tool = toNakamaToolName(acpName);
+    }
 
     const input = unwrapCodexMcpInput(readRecord(update.rawInput));
 
@@ -117,7 +137,7 @@ export function createAcpUpdateMapper(handlers: StreamChatHandlers) {
         case "tool_call": {
           const record = remember(update);
 
-          if (Object.keys(record.input).length > 0) {
+          if (hasStepInput(record.input)) {
             start(update.toolCallId, record);
           }
 
@@ -127,7 +147,7 @@ export function createAcpUpdateMapper(handlers: StreamChatHandlers) {
         case "tool_call_update": {
           const record = remember(update);
 
-          if (Object.keys(record.input).length > 0) {
+          if (hasStepInput(record.input)) {
             start(update.toolCallId, record);
           }
 
@@ -137,9 +157,16 @@ export function createAcpUpdateMapper(handlers: StreamChatHandlers) {
 
           start(update.toolCallId, record);
 
-          const result = toNakamaResult(
-            update.rawOutput ?? update.content ?? null
-          );
+          const result =
+            record.opencode && record.tool === "bash"
+              ? opencodeShellResult(update)
+              : toNakamaResult(
+                  withoutImages(
+                    record.opencode
+                      ? innerContent(update.content)
+                      : (update.rawOutput ?? update.content ?? null)
+                  )
+                );
 
           handlers.onToolEnd?.({
             result,
@@ -196,6 +223,68 @@ function unwrapCodexMcpInput(
   return input.server === "nakama" && input.arguments !== undefined
     ? readRecord(input.arguments)
     : input;
+}
+
+const imagePartSchema = z.union([
+  z.object({ type: z.literal("image") }),
+  z.object({ content: z.object({ type: z.literal("image") }) }),
+]);
+
+/** OpenCode sends a shell step's folder first, and its command later. */
+function hasStepInput(input: ToolRecord["input"]): boolean {
+  return Object.keys(input).some((key) => key !== "cwd");
+}
+
+/** ACP wraps each part of a step's content as `{ content, type }`. */
+function innerContent(content: acp.ToolCallUpdate["content"]) {
+  return (content ?? []).map((part) =>
+    part.type === "content" ? part.content : part
+  );
+}
+
+const opencodeExitSchema = z.object({
+  metadata: z.object({ exit: z.number() }),
+});
+
+/** An OpenCode shell step's result, as Nakama's own `bash` returns it. */
+function opencodeShellResult(update: acp.ToolCallUpdate) {
+  const stdout = innerContent(update.content)
+    .map((part) => (part.type === "text" ? part.text : ""))
+    .join("\n");
+
+  const exit = opencodeExitSchema.safeParse(update.rawOutput);
+
+  // Without an exit code, it did not run: refused, for example.
+  return exit.success
+    ? { exitCode: exit.data.metadata.exit, stdout }
+    : { error: stdout, stdout };
+}
+
+// Codex wraps an MCP result as `{ result: { content }, error }`.
+const codexContentSchema = z.looseObject({
+  result: z.looseObject({ content: z.array(z.unknown()) }),
+});
+
+/** Drops pictures from a step's result: the chat's history must not hold them. */
+function withoutImages<Output>(output: Output) {
+  const keep = (parts: unknown[]) =>
+    parts.filter((part) => !imagePartSchema.safeParse(part).success);
+
+  if (Array.isArray(output)) {
+    return keep(output);
+  }
+
+  const codex = codexContentSchema.safeParse(output);
+
+  return codex.success
+    ? {
+        ...codex.data,
+        result: {
+          ...codex.data.result,
+          content: keep(codex.data.result.content),
+        },
+      }
+    : output;
 }
 
 /**

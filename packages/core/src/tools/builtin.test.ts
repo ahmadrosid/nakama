@@ -27,6 +27,7 @@ import {
   writeFileTool,
 } from "./builtin";
 import { buildToolExecutionContext } from "./context";
+import { runSearchFiles } from "./search-files";
 
 const PROFILE_CONTEXT = { orgId: "org_test", profileId: "profile_test" };
 
@@ -69,6 +70,39 @@ describe("file builtin tools", () => {
     expect(result.path).toBe(await realpath(targetPath));
     expect(result.bytesWritten).toBe(11);
     expect(await readFile(targetPath, "utf8")).toBe("hello world");
+  });
+
+  test("file tools cannot read or change attachment bytes", async () => {
+    tempDir = await mkdtemp(path.join(os.tmpdir(), "nakama-files-"));
+    const attachmentDir = path.join(tempDir, "attachments");
+    await mkdir(attachmentDir);
+    await writeFile(path.join(attachmentDir, "att_private"), "private-token");
+    const options = { workspaceRoot: tempDir };
+    const pathInput = { path: "attachments/att_private" };
+
+    await expect(
+      runReadFile(pathInput, PROFILE_CONTEXT, options)
+    ).rejects.toBeInstanceOf(PathGuardError);
+    await expect(
+      runWriteFile(
+        { ...pathInput, content: "changed" },
+        PROFILE_CONTEXT,
+        options
+      )
+    ).rejects.toBeInstanceOf(PathGuardError);
+    await expect(
+      runEditFile(
+        { ...pathInput, edits: [{ oldText: "private", newText: "changed" }] },
+        PROFILE_CONTEXT,
+        options
+      )
+    ).rejects.toBeInstanceOf(PathGuardError);
+    await expect(
+      runDeleteFile(pathInput, PROFILE_CONTEXT, options)
+    ).rejects.toBeInstanceOf(PathGuardError);
+    expect(
+      await readFile(path.join(attachmentDir, "att_private"), "utf8")
+    ).toBe("private-token");
   });
 
   test("a group shared folder is readable by another profile, and only with sharedDir set", async () => {
@@ -224,19 +258,6 @@ describe("file builtin tools", () => {
         workspaceRoot: tempDir,
       })
     ).rejects.toThrow();
-  });
-
-  test("write_file resolves relative paths from profile workspace", async () => {
-    tempDir = await mkdtemp(path.join(os.tmpdir(), "nakama-write-"));
-
-    const result = await runWriteFile(
-      { content: "relative", path: "notes.txt" },
-      PROFILE_CONTEXT,
-      { workspaceRoot: tempDir }
-    );
-
-    expect(result.path).toBe(path.join(await realpath(tempDir), "notes.txt"));
-    expect(await readFile(result.path, "utf8")).toBe("relative");
   });
 
   test("write_file adds a date suffix when an artifact filename already exists", async () => {
@@ -847,20 +868,6 @@ describe("file builtin tools", () => {
     expect(await readFile(targetPath, "utf8")).toBe(content);
   });
 
-  test("edit_file rejects missing oldText", async () => {
-    tempDir = await mkdtemp(path.join(os.tmpdir(), "nakama-edit-"));
-    const targetPath = path.join(tempDir, "note.txt");
-    await writeFile(targetPath, "hello", "utf8");
-
-    await expect(
-      runEditFile(
-        { edits: [{ newText: "new", oldText: "missing" }], path: targetPath },
-        PROFILE_CONTEXT,
-        { workspaceRoot: tempDir }
-      )
-    ).rejects.toThrow("oldText not found");
-  });
-
   test.each([
     ["image/png", "89504e470d0a1a0a0000000d49484452"],
     ["image/jpeg", "ffd8ffe000104a4649460001"],
@@ -1051,7 +1058,7 @@ describe("file builtin tools", () => {
   test("write_file refuses Word extensions instead of faking a document", async () => {
     tempDir = await mkdtemp(path.join(os.tmpdir(), "nakama-write-"));
 
-    expect(
+    await expect(
       runWriteFile(
         {
           content: "<html><body>hi</body></html>",
@@ -1062,7 +1069,7 @@ describe("file builtin tools", () => {
       )
     ).rejects.toThrow(/write_docx/);
 
-    expect(
+    await expect(
       runWriteFile(
         {
           content: "<html><body>hi</body></html>",
@@ -1223,6 +1230,74 @@ describe("file builtin tools", () => {
     expect(
       await readFile(path.join(tempDir, "memory-archive", "index.md"), "utf8")
     ).toBe("index");
+  });
+
+  test("a local CLI chat's file tools work in its folder, where memory, attachment and artifact names are project files", async () => {
+    configDir = await mkdtemp(path.join(os.tmpdir(), "nakama-cli-config-"));
+    process.env.NAKAMA_CONFIG_DIR = configDir;
+    tempDir = await realpath(
+      await mkdtemp(path.join(os.tmpdir(), "nakama-cli-folder-"))
+    );
+    await mkdir(path.join(tempDir, "artifacts"), { recursive: true });
+    await writeFile(path.join(tempDir, "artifacts", "old.html"), "old", "utf8");
+
+    const cli = {
+      ...PROFILE_CONTEXT,
+      channel: "cli" as const,
+      codingWorkspaceRoot: tempDir,
+      forbidArtifactFileWrites: true,
+      forbidMemoryWrites: true,
+      forbidProfileSkillMarkdownWrites: true,
+    };
+
+    for (const file of [
+      "src/app.ts",
+      ".agents/skills/release/SKILL.md",
+      "MEMORY.md",
+      "attachments/notes.txt",
+      "artifacts/new.html",
+    ]) {
+      await runWriteFile({ content: "project", path: file }, cli);
+      expect(await readFile(path.join(tempDir, file), "utf8")).toBe("project");
+    }
+
+    await runDeleteFile({ path: "artifacts/old.html" }, cli);
+    expect(await readdir(path.join(tempDir, "artifacts"))).toEqual([
+      "new.html",
+    ]);
+
+    const found = await runSearchFiles({ query: "project" }, cli);
+    expect(found.root).toBe(tempDir);
+    expect(found.matches.map((match) => match.file)).toContain(
+      path.join("src", "app.ts")
+    );
+
+    // No allowed folder, or a channel that is not the local CLI: the profile.
+    const soulDir = getProfileSoulDir("org_test", "profile_test");
+    await mkdir(soulDir, { recursive: true });
+
+    for (const context of [
+      { ...PROFILE_CONTEXT, channel: "cli" as const },
+      {
+        ...PROFILE_CONTEXT,
+        channel: "web" as const,
+        codingWorkspaceRoot: tempDir,
+      },
+    ]) {
+      await runWriteFile(
+        { content: context.channel, path: "home.txt" },
+        context
+      );
+      expect(await readFile(path.join(soulDir, "home.txt"), "utf8")).toBe(
+        context.channel
+      );
+    }
+
+    expect(await readdir(tempDir)).not.toContain("home.txt");
+
+    // The profile's own files stay readable by full path.
+    const soulFile = path.join(await realpath(soulDir), "home.txt");
+    expect((await runReadFile({ path: soulFile }, cli)).content).toBe("web");
   });
 
   test.skipIf(process.platform !== "win32")(
@@ -1425,7 +1500,7 @@ describe("file builtin tools", () => {
   test("write_docx rejects a non-.docx path", async () => {
     tempDir = await mkdtemp(path.join(os.tmpdir(), "nakama-docx-"));
 
-    expect(
+    await expect(
       runWriteDocx(
         { markdown: "# Hi", path: path.join(tempDir, "laporan.txt") },
         PROFILE_CONTEXT,

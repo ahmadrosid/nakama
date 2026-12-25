@@ -22,6 +22,8 @@ import { AgentService } from "./agent-service";
 import {
   omitUnavailableBuiltinTools,
   omitUnavailableToolDetails,
+  resolveCodeSessionTools,
+  resolveCodingAgentTools,
   resolveProfileStoredTools,
   resolveToolsFromStorage,
 } from "./tool-resolver";
@@ -294,5 +296,90 @@ describe("resolveProfileStoredTools web_search", () => {
     expect(webSearch).toHaveLength(1);
     expect(webSearch[0]?.hosted).toBe(false);
     expect(webSearch[0]?.description).toContain("Exa");
+  });
+});
+
+describe("resolveCodeSessionTools", () => {
+  test("a sub-agent chat gets neither sub_agent, the browser nor the simulator", () => {
+    const platform = Object.getOwnPropertyDescriptor(process, "platform");
+
+    const saved = {
+      simulator: process.env.NAKAMA_DESKTOP_SIMULATOR,
+      browser: process.env.NAKAMA_DESKTOP_PRIVATE_BROWSER,
+      codeMode: process.env.NAKAMA_DESKTOP_CODE_MODE,
+      connected: Object.getOwnPropertyDescriptor(process, "connected"),
+      desktop: process.env.NAKAMA_DESKTOP,
+    };
+
+    process.env.NAKAMA_DESKTOP = "1";
+    process.env.NAKAMA_DESKTOP_CODE_MODE = "1";
+    process.env.NAKAMA_DESKTOP_PRIVATE_BROWSER = "1";
+    process.env.NAKAMA_DESKTOP_SIMULATOR = "1";
+    Object.defineProperty(process, "platform", {
+      configurable: true,
+      value: "darwin",
+    });
+    Object.defineProperty(process, "connected", {
+      configurable: true,
+      value: true,
+    });
+
+    try {
+      // SAFETY: building the tool reads no service; it is never run here.
+      const subAgent = createSubAgentTool({} as AgentService);
+
+      const names = (options: Parameters<typeof resolveCodeSessionTools>[0]) =>
+        resolveCodeSessionTools(options).map((tool) => tool.name);
+
+      expect(names({ subAgent })).toContain("sub_agent");
+      expect(names({ subAgent })).toContain("code_browser");
+      expect(names({ child: true, subAgent })).not.toContain("sub_agent");
+      expect(names({ child: true, subAgent })).not.toContain("code_browser");
+      expect(names({ child: true, subAgent })).toContain("bash");
+      expect(names({ subAgent })).toContain("code_simulator");
+      expect(names({ child: true, subAgent })).not.toContain("code_simulator");
+
+      const agentTools = (
+        ...options: Parameters<typeof resolveCodingAgentTools>
+      ) => resolveCodingAgentTools(...options).map((tool) => tool.name);
+
+      expect(agentTools("claude", { child: false })).toEqual([
+        "code_simulator",
+      ]);
+      expect(agentTools("claude", { child: true })).toEqual([]);
+      expect(agentTools("codex", { child: false })).toEqual(["code_simulator"]);
+      expect(agentTools("opencode", { child: false })).toEqual([
+        "code_simulator",
+      ]);
+      expect(agentTools("opencode", { child: true })).toEqual([]);
+
+      process.env.NAKAMA_DESKTOP_SIMULATOR = "0";
+      expect(agentTools("claude", { child: false })).toEqual([]);
+      expect(names({ subAgent })).not.toContain("code_simulator");
+    } finally {
+      for (const [key, value] of [
+        ["NAKAMA_DESKTOP", saved.desktop],
+        ["NAKAMA_DESKTOP_CODE_MODE", saved.codeMode],
+        ["NAKAMA_DESKTOP_PRIVATE_BROWSER", saved.browser],
+        ["NAKAMA_DESKTOP_SIMULATOR", saved.simulator],
+      ] as const) {
+        if (value === undefined) {
+          delete process.env[key];
+        } else {
+          process.env[key] = value;
+        }
+      }
+
+      if (platform) {
+        Object.defineProperty(process, "platform", platform);
+      }
+
+      if (saved.connected) {
+        Object.defineProperty(process, "connected", saved.connected);
+      } else {
+        // SAFETY: the test added the property; removing it restores the old state.
+        delete (process as { connected?: boolean }).connected;
+      }
+    }
   });
 });

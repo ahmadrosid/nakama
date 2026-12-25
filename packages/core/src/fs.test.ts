@@ -10,7 +10,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { readText, writeTextFile } from "./fs";
+import { readText, withLockFile, writeTextFile } from "./fs";
 
 const temporaryDirectories: string[] = [];
 
@@ -102,3 +102,29 @@ describe("writeTextFile atomic replace", () => {
     }
   );
 });
+
+test("each waiter gets the lock file when many callers want it", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "nakama-fs-lock-"));
+  temporaryDirectories.push(directory);
+  const path = join(directory, "test.lock");
+  let holders = 0;
+  let mostHolders = 0;
+
+  await Promise.all(
+    Array.from({ length: 30 }, () =>
+      withLockFile(
+        path,
+        { busy: () => new Error("busy"), staleMs: 60_000, waitMs: 20_000 },
+        async () => {
+          holders += 1;
+          mostHolders = Math.max(mostHolders, holders);
+          await Bun.sleep(1);
+          holders -= 1;
+        }
+      )
+    )
+  );
+
+  expect(mostHolders).toBe(1);
+  expect(await readdir(directory)).toEqual([]);
+}, 30_000);

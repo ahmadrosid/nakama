@@ -15,7 +15,10 @@ import {
   type SettingsModelOption,
   SettingsModelSelect,
 } from "@/components/settings/settings-model-select";
-import { SettingsModelTile } from "@/components/settings/settings-model-tile";
+import {
+  SettingsModelTile,
+  useSavedHint,
+} from "@/components/settings/settings-model-tile";
 import {
   useImageGenerationSettings,
   useModelsQuery,
@@ -218,9 +221,7 @@ export function ImageGenerationSettingsCard() {
 
   // The saved model, labelled at render: a provider added just now has no
   // label until the provider list refetches.
-  const [savedHint, setSavedHint] = useState<{ model: string | null } | null>(
-    null
-  );
+  const [savedHint, setSavedHint] = useSavedHint<{ model: string | null }>();
 
   const { data: modelsResponse } = useModelsQuery();
   const { data: imageGenerationSettings } = useImageGenerationSettings();
@@ -248,16 +249,6 @@ export function ImageGenerationSettingsCard() {
       setSelection(savedModel);
     }
   }, [savedModel]);
-
-  useEffect(() => {
-    if (!savedHint) {
-      return;
-    }
-
-    const timeout = window.setTimeout(() => setSavedHint(null), 2500);
-
-    return () => window.clearTimeout(timeout);
-  }, [savedHint]);
 
   const saveModel = (model: string | null) => {
     setFormError(null);

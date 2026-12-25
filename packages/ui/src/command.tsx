@@ -32,12 +32,14 @@ function CommandDialog({
   description = "Search for a command to run...",
   children,
   className,
+  finalFocus,
   showCloseButton = false,
   ...props
 }: Omit<React.ComponentProps<typeof Dialog>, "children"> & {
   title?: string;
   description?: string;
   className?: string;
+  finalFocus?: React.ComponentProps<typeof DialogContent>["finalFocus"];
   showCloseButton?: boolean;
   children: React.ReactNode;
 }) {
@@ -52,6 +54,7 @@ function CommandDialog({
           "top-1/3 translate-y-0 overflow-hidden rounded-xl! p-0",
           className
         )}
+        finalFocus={finalFocus}
         showCloseButton={showCloseButton}
       >
         {children}

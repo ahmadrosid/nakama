@@ -84,7 +84,7 @@ function WhatsAppPairingCodeControls({
           Generating…
         </>
       ) : (
-        "Get pairing code"
+        "Change number"
       )}
     </Button>
   );
@@ -114,10 +114,10 @@ export function WhatsAppPairPhoneRow({
       <SettingsRow
         description={
           pairingCode
-            ? "The code works for 10 minutes and replaces the phone paired before."
-            : "Use this when the agent has its own number."
+            ? "Send this code to the agent’s number. It works for 10 minutes."
+            : undefined
         }
-        label="Chat from your own WhatsApp"
+        label="Connected number"
       >
         <WhatsAppPairingCodeControls
           copied={copied}
@@ -151,29 +151,19 @@ export function WhatsAppPairPhoneRow({
 
 function WhatsAppReconnectRow({
   onReconnect,
-  paired,
   reconnectPending,
   regeneratePending,
   rowClassName,
   savePending,
 }: {
   onReconnect: () => void;
-  paired: boolean;
   reconnectPending: boolean;
   regeneratePending: boolean;
   rowClassName?: string;
   savePending: boolean;
 }) {
   return (
-    <SettingsRow
-      className={rowClassName}
-      description={
-        paired
-          ? "Disconnects this account until you scan the new QR code"
-          : "Try linking your account again with a QR code"
-      }
-      label="Reconnect"
-    >
+    <SettingsRow className={rowClassName} label="Connection broken?">
       <Button
         disabled={reconnectPending || savePending || regeneratePending}
         onClick={onReconnect}
@@ -189,7 +179,7 @@ function WhatsAppReconnectRow({
         ) : (
           <>
             <QrCodeScanIcon aria-hidden="true" className="size-3.5" />
-            Scan a new QR code
+            Reconnect
           </>
         )}
       </Button>
@@ -221,7 +211,7 @@ export function WhatsAppSettingsLinkingSection({
   }
 
   return (
-    <div className="divide-y divide-border border-border border-t">
+    <div>
       {confirmRelink ? (
         <ConfirmDialog
           confirmLabel="Relink WhatsApp"
@@ -235,7 +225,6 @@ export function WhatsAppSettingsLinkingSection({
       ) : null}
       <WhatsAppReconnectRow
         onReconnect={() => (paired ? setConfirmRelink(true) : onReconnect())}
-        paired={paired}
         reconnectPending={reconnectPending}
         regeneratePending={regeneratePending}
         rowClassName={rowClassName}
@@ -252,6 +241,7 @@ type WhatsAppLinkView =
   | "preparing"
   | "qr"
   | "setup"
+  | "refused"
   | "start";
 
 const LINK_BADGES: Record<
@@ -263,6 +253,7 @@ const LINK_BADGES: Record<
   linking: { label: "Linking", tone: "waiting" },
   preparing: { label: "Getting QR code", tone: "neutral" },
   qr: { label: "Waiting for scan", tone: "waiting" },
+  refused: { label: "Not linked", tone: "danger" },
   setup: { label: "Not set up", tone: "neutral" },
   start: { label: "Offline", tone: "neutral" },
 };
@@ -270,6 +261,7 @@ const LINK_BADGES: Record<
 function resolveWhatsAppLinkView({
   awaitingQr,
   configured,
+  connectionRefused,
   linkError,
   linkingAfterScan,
   running,
@@ -277,6 +269,7 @@ function resolveWhatsAppLinkView({
 }: {
   awaitingQr: boolean;
   configured: boolean;
+  connectionRefused: boolean;
   linkError: string | null;
   linkingAfterScan: boolean;
   running: boolean;
@@ -296,6 +289,10 @@ function resolveWhatsAppLinkView({
 
   if (showQr) {
     return "qr";
+  }
+
+  if (connectionRefused) {
+    return "refused";
   }
 
   if (linkingAfterScan) {
@@ -436,6 +433,21 @@ function WhatsAppLinkBody({
     );
   }
 
+  if (view === "refused") {
+    return (
+      <div
+        className="flex items-center gap-3 px-4 py-5 text-muted-foreground text-sm"
+        role="alert"
+      >
+        <AlertCircleIcon
+          aria-hidden
+          className="size-5 shrink-0 text-destructive"
+        />
+        WhatsApp refused the connection. Trying again…
+      </div>
+    );
+  }
+
   return (
     <div className="flex items-center gap-3 px-4 py-5 text-muted-foreground text-sm">
       <Spinner className="size-4" />
@@ -447,6 +459,7 @@ function WhatsAppLinkBody({
 export function WhatsAppLinkStatusCard({
   awaitingQr,
   configured,
+  connectionRefused,
   footer,
   linkError,
   linkOwner,
@@ -461,6 +474,7 @@ export function WhatsAppLinkStatusCard({
 }: {
   awaitingQr: boolean;
   configured: boolean;
+  connectionRefused: boolean;
   footer: ReactNode;
   linkError: string | null;
   linkOwner: WhatsAppLinkOwner | null;
@@ -476,6 +490,7 @@ export function WhatsAppLinkStatusCard({
   const view = resolveWhatsAppLinkView({
     awaitingQr,
     configured,
+    connectionRefused,
     linkError,
     linkingAfterScan,
     running,

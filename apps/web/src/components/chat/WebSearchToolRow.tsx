@@ -1,40 +1,27 @@
-import { useState } from "react";
-import { useWebSourceSiteStates } from "@/components/chat/use-web-source-site-states";
-import { WebSourceCard } from "@/components/chat/WebSearch";
+import { WebSourceToolRow } from "@/components/chat/WebSearch";
 import type { ChatListItem } from "@/lib/chat-history";
 import {
   buildWebSearchToolState,
   shouldRenderWebSearchToolRow,
 } from "@/lib/chat-stream-web-search";
 
-export function WebSearchToolRow({ message }: { message: ChatListItem }) {
+export function WebSearchToolRow({
+  hideIcon,
+  message,
+}: {
+  hideIcon?: boolean;
+  message: ChatListItem;
+}) {
   const state = buildWebSearchToolState(message);
-  const isRunning = state.status === "running";
-  const [open, setOpen] = useState(isRunning);
-  const [prevIsRunning, setPrevIsRunning] = useState(isRunning);
-
-  if (isRunning !== prevIsRunning) {
-    setPrevIsRunning(isRunning);
-    setOpen(isRunning);
-  }
-
-  const siteStates = useWebSourceSiteStates(state.sources.length, state.status);
-
-  if (!shouldRenderWebSearchToolRow(message)) {
-    return null;
-  }
 
   return (
-    <div className="w-full max-w-full">
-      <WebSourceCard
-        headerText={state.query ?? "the web"}
-        isComplete={!isRunning}
-        mode="search"
-        onOpenChange={setOpen}
-        open={open}
-        siteStates={siteStates}
-        sources={state.sources}
-      />
-    </div>
+    <WebSourceToolRow
+      headerText={state.query ?? "the web"}
+      hideIcon={hideIcon}
+      mode="search"
+      sources={state.sources}
+      status={state.status}
+      visible={shouldRenderWebSearchToolRow(message)}
+    />
   );
 }

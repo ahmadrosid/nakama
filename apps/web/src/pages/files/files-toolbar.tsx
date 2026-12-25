@@ -73,7 +73,8 @@ export function FilesToolbar({
   viewMode: FilesViewMode;
   onViewModeChange: (mode: FilesViewMode) => void;
   isFetching: boolean;
-  onRefresh: () => void;
+  /** Omitted when the page header holds the refresh button. */
+  onRefresh?: () => void;
 }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -87,14 +88,75 @@ export function FilesToolbar({
             viewMode={viewMode}
           />
         ) : null}
-        <Button onClick={onRefresh} size="lg" type="button" variant="outline">
-          {isFetching ? (
-            <Spinner className="size-4" />
-          ) : (
-            <Refresh01Icon aria-hidden className="size-4" />
-          )}
-          Refresh
-        </Button>
+        {onRefresh ? (
+          <Button onClick={onRefresh} size="lg" type="button" variant="outline">
+            {isFetching ? (
+              <Spinner className="size-4" />
+            ) : (
+              <Refresh01Icon aria-hidden className="size-4" />
+            )}
+            Refresh
+          </Button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+/** One Files source: toolbar, scrolling body, status bar. */
+export function FilesPane({
+  children,
+  statusEnd,
+  statusStart,
+  toolbar,
+}: {
+  children: ReactNode;
+  statusEnd: ReactNode;
+  statusStart: ReactNode;
+  toolbar: ReactNode;
+}) {
+  return (
+    <section className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div className="shrink-0 border-border border-b px-5 py-3">{toolbar}</div>
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        {children}
+      </div>
+      <footer className="flex h-8 shrink-0 items-center gap-4 border-border border-t px-5 font-mono text-[11px] text-muted-foreground">
+        <div className="flex min-w-0 items-center gap-4 truncate">
+          {statusStart}
+        </div>
+        <div className="ml-auto shrink-0">{statusEnd}</div>
+      </footer>
+    </section>
+  );
+}
+
+export function FilesEmptyState({
+  action,
+  description,
+  icon,
+  title,
+}: {
+  action?: ReactNode;
+  description: string;
+  icon: ReactNode;
+  title: string;
+}) {
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center px-10 pt-10 pb-16">
+      <div className="flex max-w-[360px] flex-col items-center gap-4 text-center">
+        <div className="flex size-28 items-center justify-center rounded-full [background-image:radial-gradient(var(--color-border)_1.5px,transparent_1.5px)] [background-size:10px_10px]">
+          <div className="flex size-14 items-center justify-center rounded-xl border border-border bg-background text-primary shadow-sm">
+            {icon}
+          </div>
+        </div>
+        <div className="flex flex-col items-center gap-1.5">
+          <h2 className="font-semibold text-[15px] tracking-tight">{title}</h2>
+          <p className="text-[13px] text-muted-foreground leading-relaxed">
+            {description}
+          </p>
+        </div>
+        {action}
       </div>
     </div>
   );

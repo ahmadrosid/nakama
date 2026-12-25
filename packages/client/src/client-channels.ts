@@ -8,6 +8,7 @@ import type {
   ListComposioToolkitsResponse,
   ListNotificationDestinationsResponse,
   ListProfileComposioToolkitsResponse,
+  ListWhatsAppConversationsResponse,
   NotificationDestinationSummary,
   NotificationDestinationWithSecret,
   RegenerateNotificationDestinationKeyResponse,
@@ -27,30 +28,11 @@ import type {
   UpdateWhatsAppSettingsRequest,
   WhatsAppSettingsResponse,
 } from "@nakama/core/contract";
-import type {
-  MeetActionInput,
-  MeetActionResults,
-  MeetSessionAction,
-} from "@nakama/core/google-meet";
 import { readBrowserOrigin } from "./browser";
 import { AutomationsClient } from "./client-automations";
 
-/** Channels and connectors: Telegram, Discord, Slack, WhatsApp, Composio, notifications, Google Meet. */
+/** Channels and connectors: Telegram, Discord, Slack, WhatsApp, Composio, notifications. */
 export class ChannelsClient extends AutomationsClient {
-  invokeGoogleMeet<Action extends MeetSessionAction>(
-    action: Action,
-    input: MeetActionInput | undefined,
-    orgId: string,
-    signal?: AbortSignal
-  ): Promise<MeetActionResults[Action]> {
-    return this.request(`/v1/meet/actions/${encodeURIComponent(action)}`, {
-      body: JSON.stringify(input ?? {}),
-      headers: { "X-Org-Id": orgId },
-      method: "POST",
-      signal,
-    });
-  }
-
   /** Workers only: the server decrypts the bot token for the local token holder. */
   async getChannelBotToken(
     scope: string,
@@ -63,6 +45,64 @@ export class ChannelsClient extends AutomationsClient {
     );
 
     return response.token;
+  }
+
+  /**
+   * Workers only: the group session of a Telegram chat (#2509). Returns
+   * `sessionId` while it still exists, and a new session otherwise.
+   */
+  openTelegramAgentGroupSession(input: {
+    orgId: string;
+    profileId: string;
+    sessionId: string | null;
+    title: string;
+  }): Promise<{ sessionId: string }> {
+    return this.request("/v1/internal/telegram/agent-group-sessions", {
+      body: JSON.stringify(input),
+      method: "POST",
+      signal: AbortSignal.timeout(10_000),
+    });
+  }
+
+  /**
+   * Workers only: one Telegram message to the bot's Agent Group. Answers when
+   * every agent has replied; aborting `signal` stops the run.
+   */
+  postTelegramAgentGroupMessage(
+    input: {
+      content: string;
+      orgId: string;
+      profileId: string;
+      sessionId: string;
+    },
+    signal: AbortSignal
+  ): Promise<{
+    failed: boolean;
+    replies: { author: string; content: string }[];
+  }> {
+    return this.request("/v1/internal/telegram/agent-group-messages", {
+      body: JSON.stringify(input),
+      method: "POST",
+      signal,
+    });
+  }
+
+  getTelegramAgentGroup(
+    profileId: string
+  ): Promise<{ groupId: string | null }> {
+    return this.request(
+      `/v1/settings/telegram/agent-group?profileId=${encodeURIComponent(profileId)}`
+    );
+  }
+
+  setTelegramAgentGroup(
+    profileId: string,
+    groupId: string | null
+  ): Promise<{ groupId: string | null }> {
+    return this.request(
+      `/v1/settings/telegram/agent-group?profileId=${encodeURIComponent(profileId)}`,
+      { body: JSON.stringify({ groupId }), method: "PUT" }
+    );
   }
 
   async getTelegramSettings(
@@ -367,26 +407,6 @@ export class ChannelsClient extends AutomationsClient {
     );
   }
 
-  async connectMeetRecordingSource(
-    toolkitSlug: string
-  ): Promise<ComposioConnectResponse> {
-    const body: ComposioConnectRequest = {};
-
-    const callbackOrigin = readBrowserOrigin();
-
-    if (callbackOrigin) {
-      body.callbackOrigin = callbackOrigin;
-    }
-
-    return this.request<ComposioConnectResponse>(
-      `/v1/composio/meet/${encodeURIComponent(toolkitSlug)}/connect`,
-      {
-        body: JSON.stringify(body),
-        method: "POST",
-      }
-    );
-  }
-
   async disconnectComposioToolkit(
     toolkitSlug: string
   ): Promise<ComposioToolkitSummary> {
@@ -431,6 +451,14 @@ export class ChannelsClient extends AutomationsClient {
   ): Promise<WhatsAppSettingsResponse> {
     return this.request<WhatsAppSettingsResponse>(
       `/v1/settings/whatsapp?profileId=${encodeURIComponent(profileId ?? "")}`
+    );
+  }
+
+  async listWhatsAppConversations(
+    profileId?: string
+  ): Promise<ListWhatsAppConversationsResponse> {
+    return this.request<ListWhatsAppConversationsResponse>(
+      `/v1/settings/whatsapp/conversations?profileId=${encodeURIComponent(profileId ?? "")}`
     );
   }
 

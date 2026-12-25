@@ -31,21 +31,17 @@ concurrency:
 jobs:
   audit:
     runs-on: ubuntu-latest
-    env:
-      # GHSA-fc5q-39xc-vjpf: picomatch ReDoS, every version up to 4.0.7 and no
-      # patched release yet. Our globs are hardcoded, not user input.
-      # Drop this once picomatch ships a fix.
-      AUDIT_IGNORE: --ignore=GHSA-fc5q-39xc-vjpf
     steps:
       # Budget: the job fails if its steps take longer, so a slowdown shows up
       # on the PR that causes it. Set from the slowest green run since the
       # shards landed (about 1.3x), and lowered as CI gets faster.
+      # The clock starts after checkout: a slow GitHub fetch is not a slowdown.
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
       - name: Start the time budget
         shell: bash
         run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
-
-      - name: Checkout
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -53,15 +49,15 @@ jobs:
           bun-version: 1.4.4
 
       - name: Audit root lockfile
-        run: bun audit --production --audit-level=high $AUDIT_IGNORE
+        run: bun audit --production --audit-level=high
 
       - name: Audit shipped image lockfile
         working-directory: .docker/runtime-deps
-        run: bun audit --audit-level=high $AUDIT_IGNORE
+        run: bun audit --audit-level=high
 
       - name: Audit docs website lockfile
         working-directory: docs/website
-        run: bun audit --audit-level=high $AUDIT_IGNORE
+        run: bun audit --audit-level=high
 
       - name: Check the time budget
         shell: bash

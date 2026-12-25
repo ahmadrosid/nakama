@@ -6,7 +6,9 @@ import {
   flushPendingErrorReports,
   installErrorHandlers,
   installErrorTrackingSink,
+  removeLegacyKnowledgeSearchIndexes,
 } from "@nakama/core";
+import { resolveLocalAuthToken } from "@nakama/core/local-auth";
 import type { Server, WebSocketHandler } from "bun";
 import { ensureProcessPath } from "./lib/ensure-process-path";
 import { createPluginAgentHost } from "./services/plugin-agent-host";
@@ -60,18 +62,20 @@ import {
   seedDatabase,
 } from "@nakama/db";
 import { createHonoApp, MAX_HTTP_REQUEST_BODY_LIMIT_BYTES } from "./http/app";
+import { isCodeProjectSaved } from "./http/routes/code-projects";
 import {
   disableBunIdleTimeoutForLongHeldRequest,
   disableBunIdleTimeoutForSse,
 } from "./http/sse-idle-timeout";
+import type { ServerSocketData } from "./http/types";
 import { createProviderForInstance } from "./providers/create";
 import { runFirstBootSeed } from "./seed";
 import { AgentService } from "./services/agent-service";
-import { resolveTranscriptionProviderSelection } from "./services/audio-transcription";
 import { AuthService } from "./services/auth-service";
 import { AutomationDeliveryService } from "./services/automation-delivery-service";
 import { AutomationRunner } from "./services/automation-runner";
 import { AutomationService } from "./services/automation-service";
+import { CodeTerminalService } from "./services/code-terminals";
 import {
   isLoopbackComposioCallbackBaseUrl,
   resolveComposioCallbackBaseUrl,
@@ -86,11 +90,6 @@ import {
   getDataImportLimits,
   retireAppUserData,
 } from "./services/data-portability";
-import { openaiProviderKey } from "./services/google-meet/actions";
-import {
-  type CaptureSocketData,
-  GoogleMeetService,
-} from "./services/google-meet/service";
 import { LlmUsageTracker } from "./services/llm-usage-tracker";
 import { decodeSecretsKey, ManagedSecrets } from "./services/managed-secrets";
 import { McpClientManager } from "./services/mcp-client-manager";
@@ -100,7 +99,6 @@ import {
 } from "./services/mcp-email-delivery";
 import { installMcpSecretStore } from "./services/mcp-secret-store";
 import { McpService } from "./services/mcp-service";
-import { cleanupInterruptedMeetImports } from "./services/meet-recording-import";
 import { loadOidcConfig, OidcService } from "./services/oidc-service";
 import { OrgMemoryService } from "./services/org-memory-service";
 import { OrgService } from "./services/org-service";
@@ -128,6 +126,7 @@ import {
   createAutomationRunHistoryTools,
   createAutomationTools,
 } from "./tools/automation-tools";
+import { isDesktopCodeMode } from "./tools/bash";
 import { isTenantBashEnabled } from "./tools/bash-config";
 import { createGenerateImageTool } from "./tools/generate-image-tool";
 import { createGenerateVideoTool } from "./tools/generate-video-tool";
@@ -173,8 +172,6 @@ const MAX_AUTOMATION_RUN_RESUMES = 2;
 
 await seedDatabase(database.adapter, { grantBash: isTenantBashEnabled() });
 
-await cleanupInterruptedMeetImports();
-
 try {
   await cleanupDataPortabilityTempDirs(getUserConfigDir());
 } catch (error) {
@@ -182,6 +179,12 @@ try {
 }
 
 await claimLegacyCustomTools(database.adapter);
+
+try {
+  await removeLegacyKnowledgeSearchIndexes();
+} catch (error) {
+  console.warn("Could not remove legacy knowledge search indexes:", error);
+}
 
 await retireAppUserData(
   getUserConfigDir(),
@@ -265,19 +268,6 @@ const agent = new AgentService(
 
 const composioService = new ComposioService(database.adapter, authService);
 
-const googleMeetService = new GoogleMeetService(
-  database.adapter,
-  getUserConfigDir(),
-  (request, signal) => agent.transcribeAudio(request, signal),
-  () => openaiProviderKey(agent.getUserConfig()),
-  composioService,
-  async () => {
-    await agent.ensureTranscriptionSettingsLoaded();
-
-    return resolveTranscriptionProviderSelection(agent.getUserConfig());
-  }
-);
-
 agent.setServerTools({
   generateImage: createGenerateImageTool({
     db: database.adapter,
@@ -302,7 +292,6 @@ agent.setServerTools({
     db: database.adapter,
     getUserConfig: () => agent.getUserConfig(),
   }),
-  googleMeet: googleMeetService.tools(),
   saveArtifact: createSaveArtifactTool({ db: database.adapter }),
   session: createSessionTools(agent),
   subAgent: createSubAgentTool(agent),
@@ -418,10 +407,20 @@ workerManager.channelOwnerAvailable = async ({ orgId, profileId }) => {
   );
 };
 
-try {
-  await workerManager.migrateAgentChannels(database.adapter);
-} catch (error) {
-  console.warn("Channel migration requires attention:", error);
+const migrateAgentChannels = async () => {
+  try {
+    await workerManager.migrateAgentChannels(database.adapter);
+  } catch (error) {
+    console.warn("Channel migration requires attention:", error);
+  }
+};
+
+const isDesktop = process.env.NAKAMA_DESKTOP === "1";
+
+// This starts the PM2 daemon, so desktop does it after the window can load.
+// Its daemon stops with the app, so a normal quit leaves no old worker.
+if (!isDesktop) {
+  await migrateAgentChannels();
 }
 
 agent.setChannelOwnerCleanup((orgId, profileId) =>
@@ -433,12 +432,9 @@ const orgService = new OrgService(database.adapter, authService);
 agent.setOrgService(orgService);
 
 orgService.beforeArchiveChannels = async (orgId) => {
-  const releaseMeet = googleMeetService.pauseOrganization(orgId);
   const owners: Array<{ orgId: string; profileId: string }> = [];
 
   const release = () => {
-    releaseMeet();
-
     for (const owner of owners) {
       workerManager.allowProfileChannels(owner);
     }
@@ -451,7 +447,6 @@ orgService.beforeArchiveChannels = async (orgId) => {
         profileId: profile.id,
       }))
     );
-    await googleMeetService.stopOrganization(orgId);
 
     for (const owner of owners) {
       await workerManager.disableProfileChannels(owner);
@@ -489,8 +484,6 @@ const pluginService = new PluginService(database.adapter, getUserConfigDir(), {
   workerManager,
 });
 
-await googleMeetService.initialize();
-
 const backupDir = process.env.NAKAMA_BACKUP_DIR?.trim();
 
 if (backupDir) {
@@ -498,10 +491,7 @@ if (backupDir) {
     assertBackupDirOutsideRoot(backupDir, getUserConfigDir());
     await startScheduledBackups({
       dir: backupDir,
-      exportFile: async () =>
-        await googleMeetService.withSnapshot(() =>
-          createNakamaDataExportFile()
-        ),
+      exportFile: createNakamaDataExportFile,
       key: decodeSecretsKey(process.env.NAKAMA_SECRETS_KEY ?? ""),
     });
   } catch (error) {
@@ -513,13 +503,15 @@ if (backupDir) {
   }
 }
 
+// Wire skill sync first, so recovery can remove the skill files of an
+// interrupted disable.
+skillsService.setPluginService(pluginService);
+
 try {
   await pluginService.recoverInterruptedPluginOperations();
 } catch (error) {
   console.warn("Could not recover plugin operations:", error);
 }
-
-skillsService.setPluginService(pluginService);
 
 agent.setPluginService(pluginService);
 
@@ -601,10 +593,24 @@ const systemStatus = new SystemStatusService(
 
 const webDistDir = resolveWebDistDir(projectRoot);
 
+if (isDesktop) {
+  // The desktop window signs in with this token, so it must exist before the
+  // window opens. Workers made it later, after the first sign-in failed.
+  await resolveLocalAuthToken();
+}
+
+const terminals = new CodeTerminalService();
+
+agent.enableBackgroundJobs(terminals, isCodeProjectSaved);
+
+// Desktop Code mode only: other installs never open a shell for a viewer.
+const codeTerminals = isDesktopCodeMode() ? terminals : null;
+
 const app = createHonoApp({
   agent,
   authService,
   automationService,
+  codeTerminals,
   composioService,
   computerAuth: new ComputerAuthService(
     database.adapter,
@@ -612,13 +618,11 @@ const app = createHonoApp({
     managedSecrets
   ),
   databaseAdapter: database.adapter,
-  googleMeetService,
   mcpService,
   oidcService,
   // Windows cannot move an open SQLite file; POSIX restores keep the handle open as before.
   onBeforeDataRestore: async () => {
     await workerManager.pauseDataWorkers();
-    await googleMeetService.close();
 
     if (process.platform === "win32") {
       database.release();
@@ -627,7 +631,6 @@ const app = createHonoApp({
   onDataRestored: async () => {
     await database.reopen();
     await agent.reloadAfterDataRestore();
-    await googleMeetService.reopen();
     await migrateChannelBotTokens();
     await workerManager.recoverDesiredWorkers();
   },
@@ -645,11 +648,18 @@ const app = createHonoApp({
 const server = startServer({
   canFallbackToNextPort,
   // The limiter needs the peer address, and Bun only exposes it on `server`.
-  fetch: (request: Request, server: Server<CaptureSocketData>) =>
+  fetch: (request: Request, server: Server<ServerSocketData>) =>
     app.fetch(request, { server }),
   host,
   preferredPort: requestedPort,
-  websocket: googleMeetService.captureSocket,
+  websocket: {
+    close: (ws, code, reason) =>
+      codeTerminals?.socket.close?.(ws, code, reason),
+    // The terminal page splits pastes under this cap.
+    maxPayloadLength: 48_000,
+    message: (ws, message) => codeTerminals?.socket.message?.(ws, message),
+    open: (ws) => codeTerminals?.socket.open?.(ws),
+  },
 });
 
 const serverUrl = writeRuntimeServerUrl(
@@ -661,7 +671,7 @@ const shutdownRuntime = registerRuntimeCleanup(
   serverUrl,
   database,
   mcpClientManager,
-  googleMeetService
+  terminals
 );
 
 // Stop before recovering workers if Electron disappeared during initialization.
@@ -717,11 +727,22 @@ void initializeOptionalServices({
   skillsService,
 });
 
+if (isDesktop) {
+  process.send?.({ type: "nakama-ready", url: serverUrl });
+}
+
 try {
+  // No await between "nakama-ready" and this: a quit waits for this promise.
   workerRecovery = (async () => {
+    if (isDesktop) {
+      await migrateAgentChannels();
+    }
+
     await workerManager.recoverDesiredWorkers();
     // After recovery restarted workers that read the token only from config.ini.
     await migrateChannelBotTokens();
+    // Before the workers start, so they run this build's plugin bytes.
+    await pluginService.syncOfficialPlugins();
     await pluginService.recoverPluginWorkers();
   })();
   await workerRecovery;
@@ -739,10 +760,6 @@ if (humanUserCount > 0 && !agent.providerConfigured) {
   console.warn(
     `Provider not configured — complete the setup wizard at ${serverUrl}/setup to enable chat and automations.`
   );
-}
-
-if (process.env.NAKAMA_DESKTOP === "1") {
-  process.send?.({ type: "nakama-ready", url: serverUrl });
 }
 
 function parsePort(value: string | undefined): number {
@@ -800,11 +817,11 @@ function startServer(options: {
   canFallbackToNextPort: boolean;
   fetch: (
     request: Request,
-    server: Server<CaptureSocketData>
+    server: Server<ServerSocketData>
   ) => Response | Promise<Response>;
-  /** The only socket today is Meet capture, upgraded at `GET /v1/meet/capture`. */
-  websocket: WebSocketHandler<CaptureSocketData>;
-}): Server<CaptureSocketData> {
+  /** Code mode terminal sockets. */
+  websocket: WebSocketHandler<ServerSocketData>;
+}): Server<ServerSocketData> {
   const lastPort = options.canFallbackToNextPort
     ? Math.min(options.preferredPort + 2000, 65_535)
     : options.preferredPort;
@@ -813,7 +830,7 @@ function startServer(options: {
 
   for (let port = options.preferredPort; port <= lastPort; port += 1) {
     try {
-      return Bun.serve<CaptureSocketData>({
+      return Bun.serve<ServerSocketData>({
         async fetch(request, server) {
           disableBunIdleTimeoutForLongHeldRequest(request, server);
           const response = await options.fetch(request, server);
@@ -894,11 +911,11 @@ function killLeftoverPm2Daemon(pidPath: string): void {
 }
 
 function registerRuntimeCleanup(
-  server: Server<CaptureSocketData>,
+  server: Server<ServerSocketData>,
   serverUrl: string,
   database: Database,
   mcpClientManager: McpClientManager,
-  googleMeetService: GoogleMeetService
+  terminals: CodeTerminalService
 ): () => Promise<void> {
   let cleanedUp = false;
 
@@ -908,6 +925,7 @@ function registerRuntimeCleanup(
     }
 
     cleanedUp = true;
+    terminals.closeAll();
     void shutdownPluginRuntime(1500);
     void mcpClientManager.disconnectAll();
     clearRuntimeServerUrl(serverUrl);
@@ -924,7 +942,6 @@ function registerRuntimeCleanup(
     }
 
     stopping = true;
-    await googleMeetService.close();
 
     if (process.env.NAKAMA_DESKTOP === "1") {
       // A quit during startup must not race workers being recreated after shutdown.

@@ -1,3 +1,4 @@
+import { NakamaApiError } from "@nakama/core/api-error";
 import { DEFAULT_CHAT_STREAM_TIMEOUT_MS } from "@nakama/core/chat-stream-timeout";
 import type {
   AgentBrowserInstallEvent,
@@ -15,12 +16,16 @@ import type {
 
 const DEFAULT_STREAM_IDLE_MS = DEFAULT_CHAT_STREAM_TIMEOUT_MS;
 
+const SSE_EVENT_BOUNDARY = /\r?\n\r?\n/;
+
+const SSE_LINE_ENDING = /\r?\n/;
+
 /** How long a 409 is treated as a turn that is still stopping rather than a real conflict. */
 const TURN_CONFLICT_RETRY_MS = 3000;
 
 const TURN_CONFLICT_POLL_MS = 150;
 
-export function isActiveTurnConflict(error: Error | string): boolean {
+function isActiveTurnConflict(error: Error | string): boolean {
   return (
     error instanceof Error && error.message.includes("already in progress")
   );
@@ -134,11 +139,20 @@ export async function readStreamEvents(
         handlers.onSubAgentActivity?.({
           label: payload.label,
           parentToolCallId: payload.parentToolCallId,
+          sessionId: payload.sessionId,
         });
       }
 
       if (payload.type === "todos_updated") {
         handlers.onTodosUpdated?.(payload.todos);
+      }
+
+      if (payload.type === "permission_updated") {
+        handlers.onPermissionUpdated?.(payload.request);
+      }
+
+      if (payload.type === "plan_updated") {
+        handlers.onPlanUpdated?.(payload.plan);
       }
 
       if (payload.type === "questionnaire_updated") {
@@ -162,7 +176,19 @@ export async function readStreamEvents(
       }
 
       if (payload.type === "error") {
-        throw new Error(payload.error);
+        handlers.onError?.(payload.error);
+
+        // The code lets the page offer a fix. Only a coded error keeps its
+        // status: other stream errors can carry an upstream provider's status.
+        throw payload.code
+          ? new NakamaApiError(
+              payload.error,
+              payload.status ?? 400,
+              undefined,
+              undefined,
+              { code: payload.code }
+            )
+          : new Error(payload.error);
       }
     },
     signal,
@@ -252,8 +278,9 @@ async function consumeSseEvents<TEvent extends { type: string }, TResult>(
   let buffer = "";
   let lastDataAt = Date.now();
 
+  // cancel() rejects with the error read() already reports.
   const abortReader = () => {
-    void reader.cancel();
+    void reader.cancel().catch(() => {});
   };
 
   signal?.addEventListener("abort", abortReader, { once: true });
@@ -278,7 +305,7 @@ async function consumeSseEvents<TEvent extends { type: string }, TResult>(
         const remainingIdleMs = Math.max(0, idleMs - (Date.now() - lastDataAt));
 
         const idleTimeout = setTimeout(() => {
-          void reader.cancel();
+          void reader.cancel().catch(() => {});
           reject(
             new Error(
               `Chat stream timed out after ${Math.round(idleMs / 1000)}s waiting for the model. The provider may be rate-limited, misconfigured, or unavailable — try another model or check Settings.`
@@ -304,16 +331,16 @@ async function consumeSseEvents<TEvent extends { type: string }, TResult>(
       buffer += decoder.decode(value, { stream: true });
 
       while (true) {
-        const boundary = buffer.indexOf("\n\n");
+        const boundary = SSE_EVENT_BOUNDARY.exec(buffer);
 
-        if (boundary < 0) {
+        if (!boundary) {
           break;
         }
 
-        const eventBlock = buffer.slice(0, boundary);
-        buffer = buffer.slice(boundary + 2);
+        const eventBlock = buffer.slice(0, boundary.index);
+        buffer = buffer.slice(boundary.index + boundary[0].length);
 
-        for (const line of eventBlock.split("\n")) {
+        for (const line of eventBlock.split(SSE_LINE_ENDING)) {
           throwIfAborted(signal);
 
           if (line.startsWith(":") || !line.startsWith("data: ")) {

@@ -44,6 +44,7 @@ import {
   listChannelOwners,
   moveBotTokenToSecrets,
   removeChannelConnection,
+  removeOrphanedPairingLock,
 } from "@nakama/core/channel-config-shared";
 import { resolveDiscordApplicationId } from "@nakama/core/discord-config";
 import { parseIni, readTextOrNull, writeTextFile } from "@nakama/core/fs";
@@ -54,6 +55,7 @@ import {
 } from "@nakama/core/whatsapp-worker";
 import { createWorkerHeartbeatStore } from "@nakama/core/worker-heartbeat";
 import type { DatabaseAdapter } from "@nakama/db";
+import { isString } from "./type-guards";
 
 const WORKER_SCRIPTS = new Map(
   Object.entries({
@@ -645,6 +647,7 @@ export class WorkerManagerService {
       try {
         await this.stopWorker(platform, owner);
         stopped = true;
+        await removeOrphanedPairingLock(key);
 
         return await save();
       } finally {
@@ -1890,8 +1893,4 @@ function getNodeErrorCode(cause: unknown): string | undefined {
   }
 
   return isString(cause.code) ? cause.code : undefined;
-}
-
-function isString<T>(value: T): value is T & string {
-  return Object.prototype.toString.call(value) === "[object String]";
 }

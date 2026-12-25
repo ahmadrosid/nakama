@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { NakamaClient } from "./index";
-import { isActiveTurnConflict, retryWhileTurnIsStopping } from "./stream";
+import { retryWhileTurnIsStopping } from "./stream";
 
 const conflict = new Error(
   "A response is already in progress for this session."
@@ -89,12 +89,6 @@ describe("retryWhileTurnIsStopping", () => {
     await expect(pending).rejects.toThrow("Session not found");
     expect(attempts).toBe(1);
   });
-
-  test("recognises only the turn conflict message", () => {
-    expect(isActiveTurnConflict(conflict)).toBe(true);
-    expect(isActiveTurnConflict(new Error("Session not found"))).toBe(false);
-    expect(isActiveTurnConflict("already in progress")).toBe(false);
-  });
 });
 
 test("sendStream retries a 409 from a turn that is still stopping", async () => {
@@ -134,29 +128,36 @@ test("sendStream retries a 409 from a turn that is still stopping", async () => 
   expect(attempts).toBe(2);
 });
 
-test("sendStream surfaces a 409 that never clears", async () => {
-  let attempts = 0;
+test("sendStream keeps its scope on auth reload and stops retrying 409 after an org switch", async () => {
+  const orgIds: Array<string | null> = [];
 
   const client = new NakamaClient({
+    authToken: "old",
     baseUrl: "http://localhost:4310",
-    fetch: () => {
-      attempts += 1;
+    fetch: async (_input, init) => {
+      orgIds.push(new Headers(init?.headers).get("X-Org-Id"));
 
-      return Promise.resolve(
-        new Response(
-          JSON.stringify({
-            error: "A response is already in progress for this session.",
-          }),
-          { headers: { "Content-Type": "application/json" }, status: 409 }
-        )
-      );
+      if (orgIds.length === 1) {
+        return Response.json(
+          { error: "Authentication required" },
+          { status: 401 }
+        );
+      }
+
+      return Response.json({ error: conflict.message }, { status: 409 });
+    },
+    orgId: "org-a",
+    reloadAuthToken: async () => {
+      client.setOrgId("org-b");
+
+      return "new";
     },
   });
 
-  const session = client.createChatSession("session-stuck", "web");
+  const session = client.createChatSession("session-conflict", "web");
 
-  await expect(session.sendStream("are you there?", () => {})).rejects.toThrow(
-    "already in progress"
-  );
-  expect(attempts).toBeGreaterThan(1);
-}, 15_000);
+  await expect(session.sendStream("hello", () => {})).rejects.toMatchObject({
+    name: "AbortError",
+  });
+  expect(orgIds).toEqual(["org-a", "org-a"]);
+});

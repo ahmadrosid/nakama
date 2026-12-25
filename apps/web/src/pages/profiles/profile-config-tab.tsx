@@ -25,7 +25,7 @@ import {
   Copy01Icon,
   Delete02Icon,
 } from "hugeicons-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
 import { DiscordSettingsCard } from "@/components/DiscordSettingsCard";
 import { ExportProfileDialog } from "@/components/profiles/ExportProfileDialog";
@@ -48,7 +48,7 @@ import {
 } from "@/hooks/use-app-queries";
 import { useSystemStatusQuery } from "@/hooks/use-system-status";
 import { client, formatError } from "@/lib/client";
-import { canAccessIntegrationsPage, profilePath } from "@/lib/navigation";
+import { canAccessIntegrationsPage } from "@/lib/navigation";
 import { isProfileOwner } from "@/lib/profiles";
 import { queryKeys } from "@/lib/query-keys";
 import { buildProfileChannels } from "@/pages/profiles/profile-channels";
@@ -110,11 +110,7 @@ function ProfilePromptPanel({
   );
 }
 
-function initialProfileSection(
-  detailTab: string,
-  hash: string,
-  search: string
-) {
+function initialProfileSection(detailTab: string, search: string) {
   const section = new URLSearchParams(search).get("section");
 
   if (section === "tools" || section === "mcp") {
@@ -125,7 +121,7 @@ function initialProfileSection(
     return "tools";
   }
 
-  return hash === "#profile-connections" ? "channels" : "prompt";
+  return "general";
 }
 
 /** The chosen section, or the first one this member can see. */
@@ -157,29 +153,18 @@ function ProfileSectionTab({
 }
 
 function buildProfileSections({
-  channels,
   detail,
   showBehavior,
-  showChannels,
   showPrompt,
   showTests,
 }: {
-  channels: { connected: boolean }[] | null;
   detail: NonNullable<ProfilesPageState["detail"]>;
   showBehavior: boolean;
-  showChannels: boolean;
   showPrompt: boolean;
   showTests: boolean;
 }) {
-  const channelHint = channels
-    ? `${channels.filter((channel) => channel.connected).length}/${channels.length}`
-    : "";
-
   return [
-    ...(showPrompt ? [{ hint: "", label: "Prompt", value: "prompt" }] : []),
-    ...(showChannels
-      ? [{ hint: channelHint, label: "Channels", value: "channels" }]
-      : []),
+    ...(showPrompt ? [{ hint: "", label: "General", value: "general" }] : []),
     ...(showBehavior
       ? [{ hint: "", label: "Behavior", value: "behavior" }]
       : []),
@@ -224,14 +209,13 @@ function profileTabAccess(
 
 export function ProfileConfigTab({ state }: { state: ProfilesPageState }) {
   const { user, activeOrg } = useAuth();
-  const { hash, search } = useLocation();
+  const { search } = useLocation();
   const [moveOpen, setMoveOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
-  const { channels, error: channelsError, isPending } = useProfileChannels();
   const { navigateToSkillDetail } = useAppNavigation();
 
   const [section, setSection] = useState(() =>
-    initialProfileSection(state.detailTab, hash, search)
+    initialProfileSection(state.detailTab, search)
   );
 
   if (!state.detail) {
@@ -249,13 +233,9 @@ export function ProfileConfigTab({ state }: { state: ProfilesPageState }) {
     showTests,
   } = profileTabAccess(detail, user, activeOrg?.role);
 
-  const channelsReady = !(isPending || channelsError);
-
   const sections = buildProfileSections({
-    channels: showChannels && channelsReady ? channels : null,
     detail,
     showBehavior,
-    showChannels,
     showPrompt,
     showTests,
   });
@@ -281,12 +261,20 @@ export function ProfileConfigTab({ state }: { state: ProfilesPageState }) {
           ))}
         </Tabs.List>
         {showPrompt ? (
-          <Tabs.Panel className="w-0 min-w-full space-y-6" value="prompt">
+          <Tabs.Panel className="w-0 min-w-full space-y-6" value="general">
             <ProfilePromptPanel
               canCreateProfile={canCreateProfile}
               profileId={detail.id}
               state={state}
             />
+            {showChannels ? (
+              <ChannelProfileContext.Provider
+                key={`${activeOrg?.id}:${detail.id}`}
+                value={detail.id}
+              >
+                <ProfileConnections />
+              </ChannelProfileContext.Provider>
+            ) : null}
             {(showChannels || canManage) && selectedId ? (
               <ProfileFooterActions
                 onExport={() => setExportOpen(true)}
@@ -297,16 +285,6 @@ export function ProfileConfigTab({ state }: { state: ProfilesPageState }) {
                 state={state}
               />
             ) : null}
-          </Tabs.Panel>
-        ) : null}
-        {showChannels ? (
-          <Tabs.Panel className="w-0 min-w-full" value="channels">
-            <ChannelProfileContext.Provider
-              key={`${activeOrg?.id}:${detail.id}`}
-              value={detail.id}
-            >
-              <ProfileConnections />
-            </ChannelProfileContext.Provider>
           </Tabs.Panel>
         ) : null}
         {showBehavior ? (
@@ -377,6 +355,14 @@ function useProfileChannels() {
 export function ProfileConnections() {
   const profileId = useChannelProfileId();
   const { channels, error, isPending } = useProfileChannels();
+  const { hash } = useLocation();
+
+  // The header's "Back to agent" on a channel page links here; the list is below the prompt.
+  useEffect(() => {
+    if (hash === "#profile-connections") {
+      document.getElementById("profile-connections")?.scrollIntoView();
+    }
+  }, [hash]);
 
   return (
     <section className="space-y-2" id="profile-connections">
@@ -470,18 +456,7 @@ export function ProfileChannelSettingsPage() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
-      <Link
-        className="block w-fit text-muted-foreground text-sm hover:text-foreground"
-        to={`${profilePath(profile.id)}#profile-connections`}
-      >
-        ← Back to agent
-      </Link>
-      <header className="space-y-2">
-        <h1 className="font-medium text-xl">{selected.name} settings</h1>
-        <p className="text-muted-foreground text-sm">
-          Manage your {selected.name} connection and who can message this agent.
-        </p>
-      </header>
+      <h1 className="font-medium text-xl">{selected.name} settings</h1>
       <ChannelProfileContext.Provider
         key={`${activeOrg?.id}:${profile.id}:${channel}`}
         value={profile.id}

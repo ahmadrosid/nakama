@@ -40,6 +40,7 @@ export type PluginDialog =
       pluginId: string;
       name: string;
       description: string;
+      memory?: { availableMib?: number; enough: boolean; requiredMib: number };
     }
   | {
       /** Set when approving a newer version of a plugin this org already runs. */

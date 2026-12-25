@@ -1,6 +1,7 @@
 import type { StreamEvent, ToolContext, ToolDefinition } from "@nakama/core";
 import { z } from "zod";
 import type { AgentService } from "../services/agent-service";
+import type { TurnStart } from "../services/turn-runner";
 import { formatToolActivityLabel } from "./sub-agent-activity";
 import {
   buildSubAgentPrompt,
@@ -26,7 +27,7 @@ const SubAgentInputSchema = z.object({
 export function createSubAgentTool(agentService: AgentService): ToolDefinition {
   return {
     description:
-      "Delegate work to a same-profile sub-agent (research, review, planning, debugging). Each run happens in its own chat under this one, shown in Recents, so the user can open and continue it. By default the call waits and returns status, summary, output, and the chat's sessionId for you to synthesize; several can run in parallel. Set background=true whenever the user asks for separate or new chats, or for work they will open later: the call returns the sessionId at once without waiting. Sub-agents cannot nest sub-agents. For repo coding work, use bash with coding-agent instead.",
+      "Delegate work to a same-profile sub-agent (research, review, planning, debugging). Each run happens in its own chat under this one, shown in Recents, so the user can open and continue it. By default the call waits and returns status, summary, output, and the chat's sessionId for you to synthesize; several can run in parallel. Set background=true whenever the user asks for separate or new chats, or for work they will open later: the call returns the sessionId at once without waiting. Sub-agents cannot nest sub-agents.",
     name: SUB_AGENT_TOOL_NAME,
     parallelSafe: true,
     parameters: {
@@ -34,7 +35,7 @@ export function createSubAgentTool(agentService: AgentService): ToolDefinition {
       properties: {
         background: {
           description:
-            "Return at once instead of waiting for the answer. Up to 5 sub-agent chats per chat.",
+            "Return at once instead of waiting for the answer. Up to 5 sub-agent chats per chat; in Code mode, up to 5 running at a time.",
           type: "boolean",
         },
         context: {
@@ -111,6 +112,7 @@ export async function runSubAgentTool(
 
       return await agentService.runSubAgentPrompt({
         agentDepth: depth + 1,
+        callerPlugin: context.callerPlugin,
         canReadOrganizationKnowledge: context.canReadOrganizationKnowledge,
         clientOrigin: context.clientOrigin,
         context: scopedContext,
@@ -159,9 +161,33 @@ async function runInChildSession(
   context: ToolContext & { orgId: string },
   agentService: AgentService
 ): Promise<SubAgentToolOutput> {
+  // The turn publishes to the turn registry, which is what a browser tab
+  // opening the chat follows. Stop on the parent also stops a child it is
+  // waiting for; a background child outlives the parent turn on purpose.
+  const startTurn = (id: string) => {
+    // Before the turn starts, so it never replaces a label the turn sends.
+    if (!run.background) {
+      context.emitSubAgentActivity?.("Starting…", id);
+    }
+
+    return agentService.turns.start(
+      id,
+      context.orgId,
+      { clientOrigin: context.clientOrigin, message: run.prompt },
+      run.background
+        ? { timeoutMs: run.timeoutMs }
+        : {
+            onEvent: activityLabels(context, id),
+            signal: context.signal,
+            timeoutMs: run.timeoutMs,
+          }
+    );
+  };
+
   // createChildSession refuses a parent that is itself a child chat, and such
   // a parent has no children to send to.
   let sessionId = run.childSessionId;
+  let turn: TurnStart | null = null;
 
   if (sessionId) {
     const child = await agentService.getSessionSummary(
@@ -174,35 +200,31 @@ async function runInChildSession(
         `Session ${sessionId} was not started from this chat.`
       );
     }
+
+    const childId = sessionId;
+
+    turn = await agentService.withChildSessionRoom(
+      run.parentSessionId,
+      () => startTurn(childId),
+      childId
+    );
   } else {
     sessionId = await agentService.createChildSession(
       run.parentSessionId,
       context.orgId,
       run.task.slice(0, 80),
-      { isPlatformAdmin: context.isPlatformAdmin, orgRole: context.orgRole }
+      { isPlatformAdmin: context.isPlatformAdmin, orgRole: context.orgRole },
+      async (id) => {
+        turn = await startTurn(id);
+
+        return turn.status === "started";
+      }
     );
   }
 
-  // Before the turn starts, so it never replaces a label the turn sends.
-  if (!run.background) {
-    context.emitSubAgentActivity?.("Starting…");
+  if (!turn) {
+    return failSubAgentResult(`Session ${sessionId} did not start.`);
   }
-
-  // The turn publishes to the turn registry, which is what a browser tab
-  // opening the chat follows. Stop on the parent also stops a child it is
-  // waiting for; a background child outlives the parent turn on purpose.
-  const turn = await agentService.turns.start(
-    sessionId,
-    context.orgId,
-    { clientOrigin: context.clientOrigin, message: run.prompt },
-    run.background
-      ? { timeoutMs: run.timeoutMs }
-      : {
-          onEvent: activityLabels(context),
-          signal: context.signal,
-          timeoutMs: run.timeoutMs,
-        }
-  );
 
   if (turn.status !== "started") {
     return failSubAgentResult(
@@ -235,21 +257,22 @@ async function runInChildSession(
 }
 
 /** Feeds the parent's sub-agent row the same live labels the in-memory run gave it. */
-function activityLabels(context: ToolContext) {
+function activityLabels(context: ToolContext, sessionId: string) {
   let writing = false;
   let planning = false;
 
   return (event: StreamEvent) => {
     if (event.type === "tool_start") {
       context.emitSubAgentActivity?.(
-        formatToolActivityLabel(event.tool, event.input)
+        formatToolActivityLabel(event.tool, event.input),
+        sessionId
       );
     } else if (event.type === "thinking" && !planning) {
       planning = true;
-      context.emitSubAgentActivity?.("Planning…");
+      context.emitSubAgentActivity?.("Planning…", sessionId);
     } else if (event.type === "chunk" && !writing) {
       writing = true;
-      context.emitSubAgentActivity?.("Writing answer…");
+      context.emitSubAgentActivity?.("Writing answer…", sessionId);
     }
   };
 }

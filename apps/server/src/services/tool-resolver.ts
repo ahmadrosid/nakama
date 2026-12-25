@@ -1,5 +1,8 @@
+import { z } from "@hono/zod-openapi";
 import {
   builtinTools,
+  CODING_AGENT_LABELS,
+  type CodingAgentId,
   type JsonSchema,
   type ListToolsResponse,
   NakamaApiError,
@@ -7,7 +10,6 @@ import {
   type PluginExecutionActor,
   type ToolContext,
   type ToolDefinition,
-  type UserConfig,
 } from "@nakama/core";
 import {
   isEmailConfigComplete,
@@ -18,20 +20,22 @@ import { emailTool } from "@nakama/core/tools/email";
 import { BROWSER_TOOL_IDS } from "@nakama/core/tools/protected";
 import { loadWebSearchConfig } from "@nakama/core/web-search-config";
 import type { DatabaseAdapter, StoredToolRecord } from "@nakama/db";
-import { type BashInput, bashTool, runBash } from "../tools/bash";
+import { askDesktop } from "../tools/ask-desktop";
+import { bashTool, isDesktopCodeMode } from "../tools/bash";
 import { createBrowserTools } from "../tools/browser-tools";
+import {
+  createCodeSimulatorTool,
+  isDesktopSimulatorAvailable,
+} from "../tools/code-simulator-tool";
 import { isCloudBrowserRuntime } from "./agent-browser-service";
-import { enrichCodingAgentBashInput } from "./coding-agent-bash-env";
 import { getCustomToolHandler } from "./custom-tool-handlers";
 import type { CustomToolRecord } from "./custom-tool-shared";
-import type { OrgService } from "./org-service";
 import type { PluginService } from "./plugin-service";
 import { actorMayInvoke, PluginHostError } from "./plugin-service";
 
 const BROWSER_TOOLS = createBrowserTools();
 
 export type ServerToolOverrides = {
-  googleMeet?: ToolDefinition[];
   generateImage?: ToolDefinition | null;
   generateVideo?: ToolDefinition | null;
   saveArtifact?: ToolDefinition | null;
@@ -40,12 +44,10 @@ export type ServerToolOverrides = {
 };
 
 export type ResolveStoredToolsOptions = {
-  orgService?: OrgService;
   actorRole?: PluginActorRole;
   pluginService?: PluginService | null;
   serverTools?: ServerToolOverrides;
   sharedContext?: ToolContext;
-  userConfig?: UserConfig | null;
 };
 
 const BROWSER_TOOL_NAMES = new Set(Object.keys(BROWSER_TOOL_IDS));
@@ -74,6 +76,8 @@ export async function omitUnavailableToolDetails(
     tools: response.tools.filter((tool) => tool.handlerType !== "browser"),
   };
 }
+
+export const MAX_UPFRONT_PLUGIN_TOOLS = 50;
 
 export async function resolveProfileStoredTools(
   records: CustomToolRecord[],
@@ -107,21 +111,13 @@ export async function resolveToolsFromStorage(
   options: ResolveStoredToolsOptions = {}
 ): Promise<ToolDefinition[]> {
   const builtinMap = new Map(
-    [
-      ...builtinTools,
-      ...builtinOverrides,
-      ...(options.serverTools?.googleMeet ?? []),
-    ].map((tool) => [tool.name, tool])
+    [...builtinTools, ...builtinOverrides].map((tool) => [tool.name, tool])
   );
 
-  const serverTools = buildServerTools(
-    db,
-    options.userConfig,
-    options.serverTools,
-    options.orgService
-  );
+  const serverTools = buildServerTools(options.serverTools);
 
   const resolved: ToolDefinition[] = [];
+  const pluginTools: ToolDefinition[] = [];
 
   for (const record of records) {
     const tool = await resolveStoredTool(
@@ -135,6 +131,22 @@ export async function resolveToolsFromStorage(
 
     if (tool) {
       resolved.push(tool);
+
+      if (record.handlerType === "plugin") {
+        pluginTools.push(tool);
+      }
+    }
+  }
+
+  // Operators can load plugin tools with the first model call; a small
+  // profile then needs no find_tools step. A large list stays deferred, so
+  // the request stays below the provider's tool limit.
+  if (
+    process.env.NAKAMA_PLUGIN_TOOLS_UPFRONT === "1" &&
+    pluginTools.length <= MAX_UPFRONT_PLUGIN_TOOLS
+  ) {
+    for (const tool of pluginTools) {
+      tool.discoveryGroup = undefined;
     }
   }
 
@@ -179,16 +191,9 @@ async function resolveStoredTool(
 }
 
 function buildServerTools(
-  db?: DatabaseAdapter,
-  userConfig?: UserConfig | null,
-  overrides: ServerToolOverrides = {},
-  orgService?: OrgService
+  overrides: ServerToolOverrides = {}
 ): Map<string, ToolDefinition> {
-  const bash = db
-    ? createCodingAgentAwareBashTool(db, userConfig, orgService)
-    : bashTool;
-
-  const map = new Map<string, ToolDefinition>([[bash.name, bash]]);
+  const map = new Map<string, ToolDefinition>([[bashTool.name, bashTool]]);
 
   if (overrides.subAgent) {
     map.set(overrides.subAgent.name, overrides.subAgent);
@@ -215,26 +220,102 @@ function buildServerTools(
   return map;
 }
 
-function createCodingAgentAwareBashTool(
-  db: DatabaseAdapter,
-  userConfig?: UserConfig | null,
-  orgService?: OrgService
-): ToolDefinition<BashInput> {
-  return {
-    ...bashTool,
-    run: async (input, context: ToolContext) => {
-      const enriched = await enrichCodingAgentBashInput(
-        db,
-        input,
-        context,
-        userConfig,
-        orgService
-      );
+const CODE_SESSION_BUILTIN_TOOLS = new Set([
+  "read_file",
+  "write_file",
+  "edit_file",
+  "delete_file",
+  "search_files",
+]);
 
-      return runBash(enriched, context);
-    },
-  };
+// Code mode chats always get the same tools, whatever the profile holds.
+// A sub-agent chat gets neither sub_agent (one level deep) nor the browser and
+// the simulator, whose panels belong to the chat that started it.
+export function resolveCodeSessionTools(
+  options: { child?: boolean; subAgent?: ToolDefinition | null } = {}
+): ToolDefinition[] {
+  const subAgent = options.child ? null : options.subAgent;
+
+  return [
+    ...builtinTools.filter((tool) => CODE_SESSION_BUILTIN_TOOLS.has(tool.name)),
+    ...(!options.child &&
+    isDesktopCodeMode() &&
+    process.connected &&
+    process.env.NAKAMA_DESKTOP_PRIVATE_BROWSER === "1"
+      ? [codeBrowserTool]
+      : []),
+    ...(options.child ? [] : resolveSimulatorTools()),
+    bashTool,
+    ...(subAgent ? [subAgent] : []),
+  ];
 }
+
+function resolveSimulatorTools(codingAgent?: string): ToolDefinition[] {
+  return isDesktopCodeMode() && isDesktopSimulatorAvailable()
+    ? [createCodeSimulatorTool(codingAgent)]
+    : [];
+}
+
+// Agents whose approval requests lead to the tool, so isNakamaToolPermission
+// can tell a Nakama tool from any other.
+const SIMULATOR_CODING_AGENTS = new Set<CodingAgentId>([
+  "claude",
+  "codex",
+  "opencode",
+]);
+
+/**
+ * A coding agent in a Code chat brings its own tools. It gets only the
+ * simulator, which it cannot reach by itself.
+ */
+export function resolveCodingAgentTools(
+  agent: CodingAgentId,
+  options: { child: boolean }
+): ToolDefinition[] {
+  return !options.child && SIMULATOR_CODING_AGENTS.has(agent)
+    ? resolveSimulatorTools(CODING_AGENT_LABELS[agent])
+    : [];
+}
+
+const browserCommand = z.object({
+  action: z.enum(["snapshot", "click", "type"]),
+  ref: z
+    .string()
+    .regex(/^@?e\d{1,6}$/)
+    .optional(),
+  text: z.string().max(1024).optional(),
+  x: z.number().min(0).max(4096).optional(),
+  y: z.number().min(0).max(4096).optional(),
+});
+
+const codeBrowserTool: ToolDefinition = {
+  description:
+    "Use the open Desktop Browser panel for this Code session. Snapshot reads the page. Click uses a ref from the latest snapshot, such as @e3, and type enters text into the focused field. The person can take manual control at any time.",
+  name: "code_browser",
+  parameters: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      action: { type: "string", enum: ["snapshot", "click", "type"] },
+      ref: { type: "string" },
+      text: { type: "string" },
+      x: { type: "number" },
+      y: { type: "number" },
+    },
+    required: ["action"],
+  },
+  async run(input, context) {
+    // Longer than Electron's worst case: a frame capture, then a command.
+    const { result } = await askDesktop(
+      "browser",
+      browserCommand.parse(input),
+      context,
+      30_000
+    );
+
+    return result;
+  },
+};
 
 async function loadPluginTool(
   record: StoredToolRecord,
@@ -283,6 +364,7 @@ async function loadPluginTool(
         access: "tool",
         actionKey,
         actor: pluginActorFromContext(context),
+        callerPluginId: context.callerPlugin?.pluginId,
         input,
         orgId: trustedOrgId,
         pluginId,
@@ -307,7 +389,7 @@ export function pluginActorFromContext(
     context.channel === "teams";
 
   return {
-    id: context.userId?.trim() ?? "",
+    id: context.callerPlugin?.actorId ?? context.userId?.trim() ?? "",
     role: messagingChannel
       ? "member"
       : pluginActorRoleFromOrgRole(context.orgRole),

@@ -97,16 +97,6 @@ type SharedChannelConfigCase<TId extends string | number> = {
   };
   allowlistInput: string;
   allowlistParsed: TId[];
-  env: {
-    botTokenKey: string;
-    allowlistKey: string;
-    allowlistValue: string;
-    allowlistParsed: TId[];
-  };
-  resolveFile: {
-    allowedUserIds: TId[];
-    pairedUserIds: TId[];
-  };
   mask: (token: string) => string | null;
   isUserAuthorized: (
     userId: TId,
@@ -123,24 +113,6 @@ type SharedChannelConfigCase<TId extends string | number> = {
     pairedUserIds: TId[];
     allowedUserIds: TId[];
   } | null>;
-  resolveConfigFromSources: (sources: {
-    env: Record<string, string | undefined>;
-    file: {
-      allowedUserIds: TId[];
-      botToken: string;
-      handshakeCode: string | null;
-      handshakeExpiresAt: string | null;
-      pairedUserIds: TId[];
-      profileId: string;
-    } | null;
-  }) => {
-    allowedUserIds: TId[];
-    botToken: string;
-    handshakeCode: string | null;
-    handshakeExpiresAt: string | null;
-    pairedUserIds: TId[];
-    profileId: string;
-  } | null;
 };
 
 export function describeSharedChannelConfigTests<TId extends string | number>(
@@ -348,86 +320,6 @@ export function describeSharedChannelConfigTests<TId extends string | number>(
           expect(saved?.allowedUserIds).toEqual(tc.allowlistParsed);
           expect(saved?.handshakeCode).toBeNull();
         });
-      });
-    });
-
-    describe("resolveConfigFromSources", () => {
-      test("returns null when no bot token is available", () => {
-        expect(
-          tc.resolveConfigFromSources({
-            env: {},
-            file: null,
-          })
-        ).toBeNull();
-      });
-
-      test("prefers env bot token and allowlist over file config", () => {
-        const resolved = tc.resolveConfigFromSources({
-          env: {
-            [tc.env.allowlistKey]: tc.env.allowlistValue,
-            [tc.env.botTokenKey]: "env-token",
-          },
-          file: {
-            allowedUserIds: tc.resolveFile.allowedUserIds,
-            botToken: "file-token",
-            handshakeCode: "ABCD1234",
-            handshakeExpiresAt: "2099-01-01T00:00:00.000Z",
-            pairedUserIds: tc.resolveFile.pairedUserIds,
-            profileId: "profile_from_file",
-          },
-        });
-
-        expect(resolved).toEqual({
-          allowedUserIds: tc.env.allowlistParsed,
-          botToken: "env-token",
-          handshakeCode: "ABCD1234",
-          handshakeExpiresAt: "2099-01-01T00:00:00.000Z",
-          pairedUserIds: tc.resolveFile.pairedUserIds,
-          profileId: "profile_from_file",
-        });
-      });
-
-      test("reads a bot token from a mounted secret file", async () => {
-        await withTempHomedir(tempPrefix, async (homeDir) => {
-          const secretPath = path.join(homeDir, "bot-token");
-          await writeFile(secretPath, "mounted-token\n", "utf8");
-
-          const resolved = tc.resolveConfigFromSources({
-            env: { [`${tc.env.botTokenKey}_FILE`]: secretPath },
-            file: null,
-          });
-
-          expect(resolved?.botToken).toBe("mounted-token");
-        });
-      });
-
-      test("prefers a direct bot token over its mounted-file companion", () => {
-        const resolved = tc.resolveConfigFromSources({
-          env: {
-            [tc.env.botTokenKey]: "direct-token",
-            [`${tc.env.botTokenKey}_FILE`]: "/missing/secret",
-          },
-          file: null,
-        });
-
-        expect(resolved?.botToken).toBe("direct-token");
-      });
-
-      test("falls back to file config when env token is absent", () => {
-        const resolved = tc.resolveConfigFromSources({
-          env: {},
-          file: {
-            allowedUserIds: tc.allowlistParsed,
-            botToken: "file-token",
-            handshakeCode: null,
-            handshakeExpiresAt: null,
-            pairedUserIds: [],
-            profileId: "profile_from_file",
-          },
-        });
-
-        expect(resolved?.botToken).toBe("file-token");
-        expect(resolved?.allowedUserIds).toEqual(tc.allowlistParsed);
       });
     });
   });

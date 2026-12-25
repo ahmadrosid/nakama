@@ -14,6 +14,7 @@ import {
 import type { ChannelOrgStore } from "@nakama/core/channel-org";
 import {
   createDefaultTestOrgs,
+  createMockClientShareCalls,
   createMultiTestOrgs,
   createTestOrgStore as createSharedTestOrgStore,
   withTempHome as withSharedTempHome,
@@ -236,13 +237,7 @@ export function createMockClient(
       return session;
     },
     forOrg: () => client,
-    getModels: async () => ({
-      currentProviderId: null,
-      displayName: null,
-      models: [],
-      provider: null,
-      providers: [],
-    }),
+    ...createMockClientShareCalls(calls),
     health: async () => ({
       ok: true,
       providerConfigured: options.providerConfigured ?? false,
@@ -265,18 +260,6 @@ export function createMockClient(
       calls.listUserOrgs += 1;
 
       return parseListUserOrgsResponse({ orgs });
-    },
-    publishProfileArtifactShare: async () => {
-      calls.publishProfileArtifactShare += 1;
-
-      return {
-        id: "share_test",
-        refreshed: false,
-        sharePath: "/s/tok_test",
-        shareUrl: "https://app.example/s/tok_test",
-        token: "tok_test",
-        webPublicUrlConfigured: true,
-      };
     },
     readProfileArtifactContent: async () => {
       calls.readProfileArtifactContent += 1;
@@ -331,6 +314,7 @@ export async function writeWhatsAppConfigIni(
     /** Defaults to a live window so a fixture code can actually be used. */
     pairingCodeExpiresAt?: string | null;
     pairedJid?: string | null;
+    allowAnyone?: boolean;
     allowedPhones?: string[];
     allowUnpairedGroupMembers?: boolean;
     requireGroupMention?: boolean;
@@ -363,6 +347,10 @@ export async function writeWhatsAppConfigIni(
 
   if (config.requireGroupMention === false) {
     lines.push("require_group_mention=false");
+  }
+
+  if (config.allowAnyone) {
+    lines.push("allow_anyone=true");
   }
 
   if (config.allowUnpairedGroupMembers !== undefined) {

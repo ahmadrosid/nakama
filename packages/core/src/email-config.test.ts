@@ -15,6 +15,7 @@ import { readTextOrNull } from "./fs";
 import {
   createProviderInstanceId,
   getUserConfigPath,
+  loadUserConfig,
   parseIniWithSections,
   saveUserConfig,
 } from "./user-config";
@@ -48,6 +49,45 @@ describe("email config", () => {
         username: "user@example.com",
       })
     ).toBe('"Acme Support" <user@example.com>');
+  });
+
+  test("keeps a provider that is saved during an email settings save", async () => {
+    configDir = await mkdtemp(join(tmpdir(), "nakama-email-config-save-race-"));
+    process.env.NAKAMA_CONFIG_DIR = configDir;
+
+    const first = {
+      apiKey: "",
+      createdAt: "2026-06-07T10:00:00.000Z",
+      id: createProviderInstanceId(),
+      label: "First",
+      type: "groq" as const,
+    };
+
+    const second = {
+      ...first,
+      id: createProviderInstanceId(),
+      label: "Second",
+    };
+
+    const config = { defaultProviderId: first.id, providers: [first] };
+
+    await saveUserConfig(config);
+
+    await Promise.all([
+      saveEmailConfig({
+        smtpHost: "smtp.example.com",
+        smtpPort: 587,
+        username: "user@example.com",
+      }),
+      saveUserConfig({ ...config, providers: [first, second] }),
+    ]);
+
+    const loaded = await loadUserConfig();
+    expect(loaded!.providers.map((provider) => provider.id)).toEqual([
+      first.id,
+      second.id,
+    ]);
+    expect((await loadEmailConfig())?.username).toBe("user@example.com");
   });
 
   test("round-trips email settings without exposing password publicly", async () => {
@@ -173,5 +213,39 @@ describe("email config", () => {
 
     const parsed = parseIniWithSections(raw ?? "");
     expect(parsed.sections[EMAIL_SECTION]?.password).toBeUndefined();
+  });
+
+  test("preserves concurrent partial email updates", async () => {
+    configDir = await mkdtemp(join(tmpdir(), "nakama-email-config-"));
+    process.env.NAKAMA_CONFIG_DIR = configDir;
+
+    await saveEmailConfig({
+      from: "user@example.com",
+      imapHost: "imap1.example.com",
+      smtpHost: "smtp1.example.com",
+      username: "user@example.com",
+    });
+
+    await Promise.all([
+      saveEmailConfig({ imapHost: "imap2.example.com" }),
+      saveEmailConfig({ smtpHost: "smtp2.example.com" }),
+    ]);
+
+    const loaded = await loadEmailConfig();
+    expect(loaded?.imapHost).toBe("imap2.example.com");
+    expect(loaded?.smtpHost).toBe("smtp2.example.com");
+  });
+
+  test("keeps a from name saved before any host or username", async () => {
+    configDir = await mkdtemp(join(tmpdir(), "nakama-email-config-"));
+    process.env.NAKAMA_CONFIG_DIR = configDir;
+
+    const first = await saveEmailConfig({ fromName: "Acme Support" });
+    expect(first.fromName).toBe("Acme Support");
+    expect(first.configured).toBe(false);
+
+    const second = await saveEmailConfig({ imapHost: "imap.example.com" });
+    expect(second.fromName).toBe("Acme Support");
+    expect(second.imapHost).toBe("imap.example.com");
   });
 });

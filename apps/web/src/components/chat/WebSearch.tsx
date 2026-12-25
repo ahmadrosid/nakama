@@ -5,7 +5,8 @@
 
 import { cn } from "@nakama/ui/utils";
 import { ArrowDown01Icon, GlobeIcon } from "hugeicons-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
+import { useWebSourceSiteStates } from "@/components/chat/use-web-source-site-states";
 import styles from "./WebSearch.module.css";
 import type {
   WebSearchSiteState,
@@ -146,9 +147,10 @@ function CheckIcon() {
   );
 }
 
-export interface WebSourceCardProps {
+interface WebSourceCardProps {
   formatDisplayUrl?: (source: WebSearchSource) => string;
   headerText: string;
+  hideIcon?: boolean;
   isComplete: boolean;
   mode: WebSourceCardMode;
   onOpenChange: (open: boolean) => void;
@@ -186,6 +188,7 @@ function WebSourceCardHeaderContent({
   canExpand,
   headerLabel,
   headerText,
+  hideIcon,
   isComplete,
   mode,
   open,
@@ -194,6 +197,7 @@ function WebSourceCardHeaderContent({
   canExpand: boolean;
   headerLabel: string;
   headerText: string;
+  hideIcon?: boolean;
   isComplete: boolean;
   mode: WebSourceCardMode;
   open: boolean;
@@ -201,13 +205,15 @@ function WebSourceCardHeaderContent({
 }) {
   return (
     <>
-      <span className={styles.wsIcon}>
-        {mode === "fetch" ? (
-          <GlobeIcon aria-hidden size={14} />
-        ) : (
-          <SearchIcon />
-        )}
-      </span>
+      {hideIcon ? null : (
+        <span className={styles.wsIcon}>
+          {mode === "fetch" ? (
+            <GlobeIcon aria-hidden size={14} />
+          ) : (
+            <SearchIcon />
+          )}
+        </span>
+      )}
       <span className={styles.wsLabel}>
         <span
           className={`${styles.wsShimmer}${isComplete ? ` ${styles.isDone}` : ""}`}
@@ -367,9 +373,10 @@ function WebSourceCardResults({
   );
 }
 
-export function WebSourceCard({
+function WebSourceCard({
   mode,
   headerText,
+  hideIcon,
   sources,
   siteStates,
   isComplete,
@@ -390,6 +397,7 @@ export function WebSourceCard({
           canExpand={canExpand}
           headerLabel={webSearchHeaderLabel(mode, isComplete)}
           headerText={headerText}
+          hideIcon={hideIcon}
           isComplete={isComplete}
           mode={mode}
           open={open}
@@ -398,6 +406,53 @@ export function WebSourceCard({
       </WebSourceCardToggle>
       <WebSourceCardResults
         formatDisplayUrl={formatDisplayUrl}
+        open={open}
+        siteStates={siteStates}
+        sources={sources}
+      />
+    </div>
+  );
+}
+
+/** A web tool call in the chat: open while it runs, closed once it is done. */
+export function WebSourceToolRow({
+  headerText,
+  hideIcon,
+  mode,
+  sources,
+  status,
+  visible,
+}: {
+  headerText: string;
+  hideIcon?: boolean;
+  mode: WebSourceCardMode;
+  sources: WebSearchSource[];
+  status: "running" | "done";
+  visible: boolean;
+}) {
+  const isRunning = status === "running";
+  const [open, setOpen] = useState(isRunning);
+  const [prevIsRunning, setPrevIsRunning] = useState(isRunning);
+
+  if (isRunning !== prevIsRunning) {
+    setPrevIsRunning(isRunning);
+    setOpen(isRunning);
+  }
+
+  const siteStates = useWebSourceSiteStates(sources.length, status);
+
+  if (!visible) {
+    return null;
+  }
+
+  return (
+    <div className="w-full max-w-full">
+      <WebSourceCard
+        headerText={headerText}
+        hideIcon={hideIcon}
+        isComplete={!isRunning}
+        mode={mode}
+        onOpenChange={setOpen}
         open={open}
         siteStates={siteStates}
         sources={sources}

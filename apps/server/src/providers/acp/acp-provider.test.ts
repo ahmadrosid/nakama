@@ -1,7 +1,25 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { GenerateChatInput, StreamChatHandlers } from "@nakama/core";
-import { createAcpProvider, stopAcpSession } from "./acp-provider";
+import {
+  waitForExit,
+  waitForPidFile,
+} from "../../services/coding-agent-test-fixtures";
+import { acpMcpServerFor, setAcpToolAccess } from "./acp-mcp-tools";
+import {
+  createAcpProvider,
+  getAcpConfigOptions,
+  stopAcpSession,
+} from "./acp-provider";
 
 const FAKE_AGENT = fileURLToPath(
   new URL("../../testing/acp-fake-agent.ts", import.meta.url)
@@ -102,6 +120,31 @@ describe("ACP provider", () => {
     ]);
   });
 
+  test("approves a Codex step only for one of the chat's own Nakama tools", async () => {
+    const key = nextSessionKey();
+    acpMcpServerFor(key);
+    setAcpToolAccess(
+      key,
+      [{ description: "Echo", name: "echo_tool", run: async () => ({}) }],
+      {}
+    );
+    const provider = createProvider(key);
+
+    const ask = async (request: string) =>
+      (
+        await provider.streamChat(
+          chatInput(`approve ${request}`),
+          collectHandlers().handlers
+        )
+      ).content;
+
+    expect(await ask("nakama echo_tool")).toBe("allow_once");
+    expect(await ask("nakama delete_all")).toBe("cancel");
+    expect(await ask("other echo_tool")).toBe("cancel");
+    // Its text looks like a Nakama step, but it is a shell command.
+    expect(await ask("command")).toBe("cancel");
+  });
+
   test("streams thinking separately from the reply", async () => {
     const provider = createProvider(nextSessionKey());
     const { chunks, handlers, thoughts } = collectHandlers();
@@ -198,6 +241,165 @@ describe("ACP provider", () => {
     expect(result.content).toContain(`[File: google-ads.csv]\n${csv}`);
     expect(result.content).toContain("brief.pdf");
     expect(result.content).not.toContain("JVBERi0=");
+  });
+
+  test("a settings read and a turn that start together share one agent, which stop ends", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "nakama-acp-start-"));
+    const pidFile = join(directory, "pids");
+    const agent = join(directory, "agent.ts");
+
+    writeFileSync(
+      agent,
+      `import { appendFileSync } from "node:fs";
+appendFileSync(${JSON.stringify(pidFile)}, \`\${process.pid}\\n\`);
+await import(${JSON.stringify(FAKE_AGENT)});
+`
+    );
+
+    const options = {
+      agent: { args: [agent], command: "bun" },
+      cwd,
+      sessionKey: nextSessionKey(),
+    };
+
+    try {
+      const [, result] = await Promise.all([
+        getAcpConfigOptions(options),
+        createAcpProvider(options).generateChat(chatInput("hello")),
+      ]);
+
+      expect(result.content).toBe("fake: hello");
+
+      stopAcpSession(options.sessionKey);
+      const pids = readFileSync(pidFile, "utf8").trim().split("\n").map(Number);
+
+      expect(pids).toHaveLength(1);
+      expect(await waitForExit(pids[0]!, 5000)).toBe(true);
+    } finally {
+      // A second agent would outlive stop; do not leave it running.
+      const pids = existsSync(pidFile)
+        ? readFileSync(pidFile, "utf8").trim().split("\n").map(Number)
+        : [];
+
+      for (const pid of pids) {
+        try {
+          process.kill(pid);
+        } catch {
+          // Already gone.
+        }
+      }
+
+      rmSync(directory, { force: true, recursive: true });
+    }
+  });
+
+  test("a start that fails does not fail the call waiting behind it", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "nakama-acp-retry-"));
+    const agent = join(directory, "agent.ts");
+
+    // Exits on its first start and runs the fake agent after that.
+    writeFileSync(
+      agent,
+      `import { existsSync, writeFileSync } from "node:fs";
+const marker = ${JSON.stringify(join(directory, "started"))};
+if (!existsSync(marker)) {
+  writeFileSync(marker, "");
+  process.exit(3);
+}
+await import(${JSON.stringify(FAKE_AGENT)});
+`
+    );
+
+    const options = {
+      agent: { args: [agent], command: "bun" },
+      cwd,
+      sessionKey: nextSessionKey(),
+    };
+
+    try {
+      const [failed, configOptions] = await Promise.allSettled([
+        getAcpConfigOptions(options),
+        getAcpConfigOptions(options),
+      ]);
+
+      expect(failed.status).toBe("rejected");
+      expect(configOptions.status).toBe("fulfilled");
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
+  });
+
+  test("a call for another agent does not wait for a start that never answers", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "nakama-acp-silent-"));
+    const pidFile = join(directory, "pid");
+    const sessionKey = nextSessionKey();
+
+    const silent = getAcpConfigOptions({
+      agent: {
+        args: [
+          "-e",
+          `require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => {}, 1000);`,
+        ],
+        command: "bun",
+      },
+      cwd,
+      sessionKey,
+    });
+
+    silent.catch(() => {});
+
+    try {
+      const configOptions = await getAcpConfigOptions({
+        agent: { args: [FAKE_AGENT], command: "bun" },
+        cwd,
+        sessionKey,
+      });
+
+      expect(configOptions.length).toBeGreaterThan(0);
+    } finally {
+      try {
+        process.kill(await waitForPidFile(pidFile, 5000));
+      } catch {
+        // No pid or already gone: keep the test's own error.
+      }
+
+      rmSync(directory, { force: true, recursive: true });
+    }
+  });
+
+  test("a stop while the agent starts ends that agent", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "nakama-acp-stop-"));
+    const pidFile = join(directory, "pid");
+    const agent = join(directory, "agent.ts");
+
+    writeFileSync(
+      agent,
+      `import { writeFileSync } from "node:fs";
+writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
+await import(${JSON.stringify(FAKE_AGENT)});
+`
+    );
+
+    const options = {
+      agent: { args: [agent], command: "bun" },
+      cwd,
+      sessionKey: nextSessionKey(),
+    };
+
+    try {
+      const starting = getAcpConfigOptions(options);
+
+      stopAcpSession(options.sessionKey);
+
+      expect((await Promise.allSettled([starting]))[0]?.status).toBe(
+        "rejected"
+      );
+      expect(await waitForExit(await waitForPidFile(pidFile, 5000), 5000)).toBe(
+        true
+      );
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
   });
 
   test("rejects a turn with no user message", async () => {

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import { join } from "node:path";
 
@@ -20,6 +20,8 @@ const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 /** How long the app waits for the browser to finish Connect. */
 const SIGN_IN_WAIT_MS = 10 * 60 * 1000;
+
+const SIGN_WINDOW_IN_MS = 8000;
 
 export function normalizeCloudUrl(value) {
   let url;
@@ -90,6 +92,55 @@ export async function writeDesktopConfig(userDataDir, config) {
 
 export async function clearDesktopConfig(userDataDir) {
   await rm(join(userDataDir, CONFIG_FILE), { force: true });
+}
+
+export function watchCloudSignIn(contents, serverUrl, ask) {
+  watchCloudSignOut(contents.session, serverUrl, () => ask(false));
+  contents.ipc.on("nakama:cloud-sign-in", (event) => {
+    if (
+      event.senderFrame === contents.mainFrame &&
+      new URL(event.senderFrame.url).origin === serverUrl
+    ) {
+      ask(true);
+    }
+  });
+}
+
+export function createAskAgain({
+  chatUrl,
+  firstRun,
+  onFail,
+  userDataDir,
+  window,
+}) {
+  let asking = false;
+
+  return async (signIn = false) => {
+    if (asking || window.isDestroyed()) {
+      return;
+    }
+
+    asking = true;
+    window.hide();
+
+    try {
+      if (!signIn) {
+        await clearDesktopConfig(userDataDir);
+      }
+
+      await firstRun();
+      await window.loadURL(chatUrl);
+      window.show();
+    } catch (error) {
+      if (signIn && error.message === "first-run-closed") {
+        window.show();
+      } else {
+        onFail(error);
+      }
+    } finally {
+      asking = false;
+    }
+  };
 }
 
 /**
@@ -182,7 +233,7 @@ export async function existingChoice({
  * First launch: sign in to Nakama Cloud, or use your own API keys. An
  * install from before this page keeps the providers it has.
  */
-export async function ensureDesktopChoice({
+async function ensureDesktopChoice({
   dataDir,
   fetchImpl = fetch,
   firstRun,
@@ -202,7 +253,12 @@ export async function ensureDesktopChoice({
  * Signs this computer in through the local server: it returns the Connect
  * page address, the browser opens it, and the app waits for the status.
  */
-export function createLocalSignIn({ dataDir, fetchImpl = fetch, serverUrl }) {
+export function createLocalSignIn({
+  dataDir,
+  fetchImpl = fetch,
+  serverUrl,
+  session,
+}) {
   const call = localApi({ dataDir, fetchImpl, serverUrl });
 
   return async ({ cloudUrl, onCode, openExternal, signal, wait = 1000 }) => {
@@ -227,6 +283,10 @@ export function createLocalSignIn({ dataDir, fetchImpl = fetch, serverUrl }) {
         }
 
         if ((await call("/v1/nakama-cloud")).signedIn) {
+          if (session) {
+            await signWindowIn({ dataDir, serverUrl, session });
+          }
+
           return;
         }
 
@@ -242,9 +302,77 @@ export function createLocalSignIn({ dataDir, fetchImpl = fetch, serverUrl }) {
   };
 }
 
+export async function signWindowIn({
+  dataDir,
+  // Code mode signs in to this computer's own account, not a Cloud one.
+  path = "/v1/nakama-cloud/session",
+  report = console.error,
+  serverUrl,
+  session,
+}) {
+  try {
+    const signal = AbortSignal.timeout(SIGN_WINDOW_IN_MS);
+
+    if ((await session.fetch(`${serverUrl}/v1/auth/me`, { signal })).ok) {
+      return;
+    }
+
+    const token = (
+      await readFile(join(dataDir, "local-auth-token"), "utf8")
+    ).trim();
+
+    const response = await session.fetch(`${serverUrl}${path}`, {
+      headers: { authorization: `Bearer ${token}` },
+      method: "POST",
+      signal,
+    });
+
+    if (!response.ok && response.status !== 409) {
+      report(`Sign-in to this computer failed (${response.status}).`);
+    }
+  } catch (error) {
+    report(error.message);
+  }
+}
+
+/** Code mode has no setup: this computer is the account. */
+export function signWindowInToThisComputer(options) {
+  return signWindowIn({ ...options, path: "/v1/desktop/session" });
+}
+
+/** A runtime built with --code-mode carries a `code-mode` marker file. */
+export async function isCodeModeRuntime(runtime) {
+  try {
+    await access(join(runtime, "code-mode"));
+
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Code mode has no setup: this computer is the account, and the model choice
+ * waits for Agent mode. Other builds ask the first launch question.
+ */
+export async function prepareFirstLaunch({ runtime, session, ...options }) {
+  if (await isCodeModeRuntime(runtime)) {
+    await signWindowInToThisComputer({
+      dataDir: options.dataDir,
+      serverUrl: options.serverUrl,
+      session,
+    });
+
+    return;
+  }
+
+  await ensureDesktopChoice(options);
+}
+
 /** The first launch page. Resolves with the saved choice. */
 export function runFirstRun({
   BrowserWindow,
+  frame,
   ipcMain,
   openExternal,
   preload,
@@ -253,8 +381,12 @@ export function runFirstRun({
 }) {
   return new Promise((resolve, reject) => {
     const window = new BrowserWindow({
-      height: 560,
-      resizable: false,
+      ...frame,
+      // The same size as the main window, so the app does not change size
+      // after the choice.
+      height: 800,
+      minHeight: 540,
+      minWidth: 720,
       title: "Nakama",
       webPreferences: {
         contextIsolation: true,
@@ -262,7 +394,7 @@ export function runFirstRun({
         preload,
         sandbox: true,
       },
-      width: 520,
+      width: 1200,
     });
 
     let chosen = false;

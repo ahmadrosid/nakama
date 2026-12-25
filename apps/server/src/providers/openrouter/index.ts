@@ -11,10 +11,8 @@ import type {
   ProviderChatOptions,
   ProviderClient,
   StreamChatHandlers,
-  ToolCall,
 } from "@nakama/core";
-import type { Fetcher } from "@openrouter/sdk";
-import { HTTPClient, OpenRouter } from "@openrouter/sdk";
+import type { Fetcher, OpenRouter } from "@openrouter/sdk";
 import type {
   ChatContentItems,
   ChatFunctionTool,
@@ -23,13 +21,8 @@ import type {
   ChatRequestReasoning,
   ChatResult,
   ChatStreamChunk,
-  ChatToolCall,
 } from "@openrouter/sdk/models";
-import {
-  OpenRouterError,
-  SDKValidationError,
-} from "@openrouter/sdk/models/errors";
-import { toOpenAIMessages } from "../openai";
+import { parseOpenAIToolCalls, toOpenAIMessages } from "../openai";
 import {
   buildChatCompletionResult,
   buildProviderHttpError,
@@ -41,7 +34,6 @@ import {
   notifyToolInputDelta,
   type PendingToolCall,
   type ProviderJsonRecord,
-  parseJsonRecord,
   readProviderString,
   readRecord,
 } from "../shared";
@@ -78,7 +70,13 @@ type OpenAIMessage =
     }
   | { role: "tool"; tool_call_id: string; content: string };
 
-function createOpenRouterClient(apiKey: string, fetcher?: Fetcher): OpenRouter {
+// The SDK is large, so it loads on the first request, not at server start.
+async function createOpenRouterClient(
+  apiKey: string,
+  fetcher?: Fetcher
+): Promise<OpenRouter> {
+  const { HTTPClient, OpenRouter } = await import("@openrouter/sdk");
+
   const options: ConstructorParameters<typeof OpenRouter>[0] = {
     apiKey,
     appTitle: OPENROUTER_APP_TITLE,
@@ -92,7 +90,12 @@ function createOpenRouterClient(apiKey: string, fetcher?: Fetcher): OpenRouter {
   return new OpenRouter(options);
 }
 
-function formatOpenRouterError<ProviderError>(error: ProviderError): Error {
+async function formatOpenRouterError<ProviderError>(
+  error: ProviderError
+): Promise<Error> {
+  const { OpenRouterError, SDKValidationError } =
+    await import("@openrouter/sdk/models/errors");
+
   if (error instanceof SDKValidationError) {
     return new Error(`${PROVIDER_LABEL} returned an invalid response.`);
   }
@@ -114,7 +117,7 @@ async function withOpenRouterError<T>(run: () => Promise<T>): Promise<T> {
   try {
     return await run();
   } catch (error) {
-    throw formatOpenRouterError(error);
+    throw await formatOpenRouterError(error);
   }
 }
 
@@ -233,29 +236,6 @@ async function toSdkMessages(
   return openAIMessages.map(openAIMessageToSdkMessage);
 }
 
-function parseSdkToolCalls(toolCalls: ChatToolCall[] | undefined): ToolCall[] {
-  if (!toolCalls?.length) {
-    return [];
-  }
-
-  return toolCalls.flatMap((call) => {
-    const name = call.function?.name?.trim();
-    const id = call.id?.trim();
-
-    if (!(name && id)) {
-      return [];
-    }
-
-    return [
-      {
-        arguments: parseJsonRecord(call.function.arguments ?? "{}"),
-        id,
-        name,
-      },
-    ];
-  });
-}
-
 function buildOpenRouterReasoningRequest(
   model: string,
   providerOptions: ProviderChatOptions | undefined,
@@ -300,7 +280,7 @@ function readChatText(
 
 function parseChatResult(result: ChatResult): ChatCompletionResult {
   const message = result.choices?.[0]?.message;
-  const toolCalls = parseSdkToolCalls(message?.toolCalls);
+  const toolCalls = parseOpenAIToolCalls(message?.toolCalls);
   const content = readChatText(message?.content);
   const thinking = parseMessageReasoning(message?.reasoning);
 
@@ -444,7 +424,11 @@ export function createOpenRouterProvider(
 ): ProviderClient {
   const model = options.model ?? "anthropic/claude-sonnet-4-6";
   const customModels = options.customModels;
-  const client = createOpenRouterClient(options.apiKey, options.fetcher);
+  let client: Promise<OpenRouter> | undefined;
+
+  const getClient = () =>
+    (client ??= createOpenRouterClient(options.apiKey, options.fetcher));
+
   // The SDK serializes camelCase policy names to the OpenRouter wire format.
   const routing = options.openRouterRouting;
 
@@ -475,7 +459,9 @@ export function createOpenRouterProvider(
           request.provider = provider;
         }
 
-        const result = await client.chat.send(
+        const result = await (
+          await getClient()
+        ).chat.send(
           { chatRequest: request },
           { fetchOptions: { signal: input.signal } }
         );
@@ -512,7 +498,7 @@ export function createOpenRouterProvider(
           chatRequest.responseFormat = { type: "json_object" };
         }
 
-        const result = await client.chat.send({ chatRequest });
+        const result = await (await getClient()).chat.send({ chatRequest });
 
         if (!("choices" in result)) {
           throw new Error(`${PROVIDER_LABEL} returned an unexpected stream.`);
@@ -561,7 +547,9 @@ export function createOpenRouterProvider(
 
         for (let attempt = 0; ; attempt += 1) {
           try {
-            const stream = await client.chat.send(request, {
+            const stream = await (
+              await getClient()
+            ).chat.send(request, {
               fetchOptions: { signal: input.signal },
               retries: { strategy: "none" },
             });

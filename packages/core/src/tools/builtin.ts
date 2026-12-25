@@ -1,4 +1,11 @@
-import { mkdir, readFile, stat, unlink, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  open,
+  readFile,
+  stat,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import { isDocxFile, isLegacyDocFile } from "../artifact-mime";
@@ -9,6 +16,7 @@ import { markdownToDocx } from "../docx-write";
 import { MAX_IMAGE_BYTES } from "../message-content";
 import { getGlobalSkillsDir } from "../skills/paths";
 import { getProfileSoulDir } from "../soul/resolve";
+import { projectWorkspaceRoot } from "./context";
 import { emailTool } from "./email";
 import { extractDocumentTextTool } from "./extract-document-text";
 import { knowledgeBaseSearchTool } from "./knowledge-base-search";
@@ -17,6 +25,7 @@ import {
   fileSizeLimit,
   getCustomToolsDir,
   guardFilePath,
+  isWorkspaceAttachmentPath,
   PathGuardError,
   type PathGuardOptions,
   resolveWithRealpath,
@@ -190,7 +199,11 @@ export function refuseProfileSkillMarkdownWrite(
   context: ToolContext,
   resolvedPath: string
 ): void {
-  if (!context.forbidProfileSkillMarkdownWrites) {
+  // A project folder's own `skills/` files are not profile skills.
+  if (
+    !context.forbidProfileSkillMarkdownWrites ||
+    projectWorkspaceRoot(context)
+  ) {
     return;
   }
 
@@ -242,7 +255,8 @@ export function refuseMemoryFileWrite(
   resolvedPath: string,
   workspaceRoot: string
 ): void {
-  if (!context.forbidMemoryWrites) {
+  // A project folder is not the profile workspace: no memory files there.
+  if (!context.forbidMemoryWrites || projectWorkspaceRoot(context)) {
     return;
   }
 
@@ -309,11 +323,85 @@ function fileToolWorkspaceRoot(
   const { orgId, profileId } = requireProfileScope(context);
 
   const workspaceRoot =
-    options.workspaceRoot ?? getProfileSoulDir(orgId, profileId);
+    options.workspaceRoot ??
+    projectWorkspaceRoot(context) ??
+    getProfileSoulDir(orgId, profileId);
 
   assertAbsoluteWorkspaceRoot(workspaceRoot);
 
   return workspaceRoot;
+}
+
+function refuseAttachmentPath(
+  context: ToolContext,
+  resolvedPath: string,
+  options: FileToolRunOptions
+): void {
+  const { orgId, profileId } = requireProfileScope(context);
+
+  if (
+    isWorkspaceAttachmentPath(
+      getProfileSoulDir(orgId, profileId),
+      resolvedPath
+    ) ||
+    // A project folder may hold its own `attachments/` folder.
+    (!projectWorkspaceRoot(context) &&
+      isWorkspaceAttachmentPath(
+        fileToolWorkspaceRoot(context, options),
+        resolvedPath
+      ))
+  ) {
+    throw new PathGuardError("Attachment files are private", "SPECIAL_FILE");
+  }
+}
+
+/** The checks every file tool that writes or deletes runs on its target. */
+function refuseProtectedFileWrite(
+  context: ToolContext,
+  resolvedPath: string,
+  options: FileToolRunOptions
+): void {
+  refuseAttachmentPath(context, resolvedPath, options);
+  refuseProfileSkillMarkdownWrite(context, resolvedPath);
+  refuseMemoryFileWrite(
+    context,
+    resolvedPath,
+    fileToolWorkspaceRoot(context, options)
+  );
+  refuseSkillLocalToolFileWrite(resolvedPath);
+}
+
+/** Refuses a blocked file name, a missing or non-regular file, and a file over `maxBytes`. */
+async function assertReadableFile(
+  filePath: string,
+  maxBytes: number,
+  verb: "Editing" | "Reading"
+): Promise<void> {
+  if (BLOCKED_READ_BASENAMES.includes(path.basename(filePath).toLowerCase())) {
+    throw new PathGuardError(
+      `${verb} ${path.basename(filePath)} is not allowed`,
+      "SPECIAL_FILE"
+    );
+  }
+
+  let fileStat;
+
+  try {
+    fileStat = await stat(filePath);
+  } catch {
+    throw new Error(`File not found: ${filePath}`);
+  }
+
+  if (!fileStat.isFile()) {
+    throw new Error(`Path is not a file: ${filePath}`);
+  }
+
+  if (fileStat.size > maxBytes) {
+    throw new PathGuardError(
+      `File content exceeds max ${maxBytes} bytes (got ${fileStat.size})`,
+      "TOO_LARGE"
+    );
+  }
 }
 
 function buildFileGuardOptions(
@@ -395,19 +483,14 @@ export async function runWriteFile(
     cwd: artifactRoot,
   });
 
-  refuseProfileSkillMarkdownWrite(context, guarded.resolved);
-  refuseMemoryFileWrite(
-    context,
-    guarded.resolved,
-    fileToolWorkspaceRoot(context, options)
-  );
-  refuseSkillLocalToolFileWrite(guarded.resolved);
+  refuseProtectedFileWrite(context, guarded.resolved, options);
   const workspaceRoot = artifactRoot;
   let filePath = guarded.resolved;
   const normalizedPath = normalizeArtifactPath(parsed.path);
 
   if (
     context.forbidArtifactFileWrites &&
+    !projectWorkspaceRoot(context) &&
     targetsArtifact(parsed.path, filePath, workspaceRoot)
   ) {
     throw new Error(
@@ -480,13 +563,7 @@ export async function runWriteDocx(
     cwd: fileToolWorkspaceRoot(context, options),
   });
 
-  refuseProfileSkillMarkdownWrite(context, guarded.resolved);
-  refuseMemoryFileWrite(
-    context,
-    guarded.resolved,
-    fileToolWorkspaceRoot(context, options)
-  );
-  refuseSkillLocalToolFileWrite(guarded.resolved);
+  refuseProtectedFileWrite(context, guarded.resolved, options);
 
   // Same rule as write_file: never silently overwrite an existing artifact.
   const filePath = isArtifactPath(parsed.path)
@@ -525,18 +602,13 @@ export async function runDeleteFile(
     guardOptions
   );
 
-  refuseProfileSkillMarkdownWrite(context, guarded.resolved);
-  refuseMemoryFileWrite(
-    context,
-    guarded.resolved,
-    fileToolWorkspaceRoot(context, options)
-  );
-  refuseSkillLocalToolFileWrite(guarded.resolved);
+  refuseProtectedFileWrite(context, guarded.resolved, options);
 
   // Same rule as write_file: without it a model blocked from overwriting an
   // artifact deletes it and saves a new one under the old name, losing the original.
   if (
     context.forbidArtifactFileWrites &&
+    !projectWorkspaceRoot(context) &&
     targetsArtifact(
       parsed.path,
       guarded.resolved,
@@ -569,6 +641,29 @@ export async function runEditFile(
   context: ToolContext,
   options: FileToolRunOptions = {}
 ): Promise<EditFileOutput> {
+  const { after, filePath, fuzzyMatches, replacements } = await planFileEdit(
+    input,
+    context,
+    options
+  );
+
+  await context.memoryFiles?.write(filePath, after);
+  await writeFile(filePath, after, "utf8");
+
+  return {
+    bytesWritten: Buffer.byteLength(after, "utf8"),
+    fuzzyMatches,
+    path: filePath,
+    replacements,
+  };
+}
+
+/** Every check and replacement of an edit, without the write. */
+async function planFileEdit(
+  input: EditFileInput,
+  context: ToolContext,
+  options: FileToolRunOptions = {}
+) {
   const parsed = parseToolInput(editFileInputSchema, input);
   // Editing a Word document as UTF-8 text would corrupt the archive.
   refuseWordExtension(parsed.path);
@@ -582,13 +677,7 @@ export async function runEditFile(
     guardOptions
   );
 
-  refuseProfileSkillMarkdownWrite(context, guarded.resolved);
-  refuseMemoryFileWrite(
-    context,
-    guarded.resolved,
-    fileToolWorkspaceRoot(context, options)
-  );
-  refuseSkillLocalToolFileWrite(guarded.resolved);
+  refuseProtectedFileWrite(context, guarded.resolved, options);
   const filePath = guarded.resolved;
 
   const maxBytes = Math.min(
@@ -596,31 +685,7 @@ export async function runEditFile(
     fileSizeLimit(filePath, guardOptions)
   );
 
-  if (BLOCKED_READ_BASENAMES.includes(path.basename(filePath).toLowerCase())) {
-    throw new PathGuardError(
-      `Editing ${path.basename(filePath)} is not allowed`,
-      "SPECIAL_FILE"
-    );
-  }
-
-  let fileStat;
-
-  try {
-    fileStat = await stat(filePath);
-  } catch {
-    throw new Error(`File not found: ${filePath}`);
-  }
-
-  if (!fileStat.isFile()) {
-    throw new Error(`Path is not a file: ${filePath}`);
-  }
-
-  if (fileStat.size > maxBytes) {
-    throw new PathGuardError(
-      `File content exceeds max ${maxBytes} bytes (got ${fileStat.size})`,
-      "TOO_LARGE"
-    );
-  }
+  await assertReadableFile(filePath, maxBytes, "Editing");
 
   let rawBuffer = await readFile(filePath);
 
@@ -682,14 +747,91 @@ export async function runEditFile(
   const bytesWritten = Buffer.byteLength(outputContent, "utf8");
 
   await guardFilePath(parsed.path, null, bytesWritten, guardOptions);
-  await context.memoryFiles?.write(filePath, outputContent);
-  await writeFile(filePath, outputContent, "utf8");
 
   return {
-    bytesWritten,
+    after: outputContent,
+    before: rawBuffer.toString("utf8"),
+    filePath,
     fuzzyMatches,
-    path: filePath,
     replacements: plans.length,
+  };
+}
+
+export interface FileChangePreview {
+  action: "create" | "delete" | "edit";
+  after: string;
+  /** Null when the file on disk is over `maxBytes`. */
+  before: string | null;
+  /** The real target, with links resolved. */
+  path: string;
+}
+
+/**
+ * What a write_file, edit_file or delete_file call would change, without the
+ * change. Null for another tool. Throws where the call itself would fail, so
+ * nobody is asked to allow it.
+ */
+export async function previewFileChange(
+  toolName: string,
+  // oxlint-disable-next-line anti-slop/no-unknown-parameters -- This is the model's raw tool input; the tool's own schema decodes it.
+  input: unknown,
+  context: ToolContext,
+  maxBytes: number
+): Promise<FileChangePreview | null> {
+  if (toolName === editFileTool.name) {
+    const { after, before, filePath } = await planFileEdit(
+      parseToolInput(editFileInputSchema, input),
+      context
+    );
+
+    return { action: "edit", after, before, path: filePath };
+  }
+
+  const deletes = toolName === deleteFileTool.name;
+
+  if (!deletes && toolName !== writeFileTool.name) {
+    return null;
+  }
+
+  const { content, path: target } = deletes
+    ? { ...parseToolInput(deleteFileInputSchema, input), content: "" }
+    : parseToolInput(writeFileInputSchema, input);
+
+  const { resolved } = await guardFilePath(
+    target,
+    null,
+    deletes ? undefined : Buffer.byteLength(content, "utf8"),
+    {
+      ...buildFileGuardOptions(context),
+      cwd: fileToolWorkspaceRoot(context, {}),
+    }
+  );
+
+  refuseProtectedFileWrite(context, resolved, {});
+
+  const found = await stat(resolved).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") {
+      return null;
+    }
+
+    throw error;
+  });
+
+  if (deletes && !found) {
+    throw new Error(`File not found: ${resolved}`);
+  }
+
+  const before = found
+    ? found.isFile() && found.size <= maxBytes
+      ? await readFile(resolved, "utf8")
+      : null
+    : "";
+
+  return {
+    action: deletes ? "delete" : found ? "edit" : "create",
+    after: content,
+    before,
+    path: resolved,
   };
 }
 
@@ -1026,8 +1168,37 @@ export async function runReadFile(
 ): Promise<ReadFileOutput> {
   const parsed = parseToolInput(readFileInputSchema, input);
   const guardOptions = buildFileGuardOptions(context, options);
-  guardOptions.allowedDirs!.push(getGlobalSkillsDir());
-  let maxBytes = fileSizeLimit(parsed.path, guardOptions);
+
+  const planRoot = context.planMode ? projectWorkspaceRoot(context) : undefined;
+
+  if (context.planMode) {
+    if (!planRoot || parsed.path.startsWith("published-skill://")) {
+      throw new PathGuardError(
+        "Plan mode reads project files only",
+        "SPECIAL_FILE"
+      );
+    }
+
+    guardOptions.allowedDirs = [planRoot];
+  } else {
+    guardOptions.allowedDirs!.push(getGlobalSkillsDir());
+
+    // A CLI chat in a project folder still reads its profile's skills and
+    // soul files by full path. Writes stay in the project.
+    if (
+      context.channel === "cli" &&
+      !options.workspaceRoot &&
+      projectWorkspaceRoot(context)
+    ) {
+      const { orgId, profileId } = requireProfileScope(context);
+      guardOptions.allowedDirs!.push(getProfileSoulDir(orgId, profileId));
+    }
+  }
+
+  let maxBytes = Math.min(
+    fileSizeLimit(parsed.path, guardOptions),
+    planRoot ? 256 * 1024 : Number.MAX_SAFE_INTEGER
+  );
 
   let filePath: string;
   let contentPath: string;
@@ -1077,37 +1248,26 @@ export async function runReadFile(
     );
 
     filePath = guarded.resolved;
+    refuseAttachmentPath(context, filePath, options);
     maxBytes = Math.min(maxBytes, fileSizeLimit(filePath, guardOptions));
 
-    if (
-      BLOCKED_READ_BASENAMES.includes(path.basename(filePath).toLowerCase())
-    ) {
-      throw new PathGuardError(
-        `Reading ${path.basename(filePath)} is not allowed`,
-        "SPECIAL_FILE"
-      );
+    await assertReadableFile(filePath, maxBytes, "Reading");
+
+    if (planRoot) {
+      const file = await open(filePath, "r");
+
+      try {
+        const buffer = Buffer.alloc(maxBytes + 1);
+        const { bytesRead } = await file.read(buffer, 0, buffer.length, 0);
+        context.signal?.throwIfAborted();
+        bytes = buffer.subarray(0, bytesRead);
+      } finally {
+        await file.close();
+      }
+    } else {
+      bytes = await readFile(filePath);
     }
 
-    let fileStat;
-
-    try {
-      fileStat = await stat(filePath);
-    } catch {
-      throw new Error(`File not found: ${filePath}`);
-    }
-
-    if (!fileStat.isFile()) {
-      throw new Error(`Path is not a file: ${filePath}`);
-    }
-
-    if (fileStat.size > maxBytes) {
-      throw new PathGuardError(
-        `File content exceeds max ${maxBytes} bytes (got ${fileStat.size})`,
-        "TOO_LARGE"
-      );
-    }
-
-    bytes = await readFile(filePath);
     contentPath = filePath;
   }
 
@@ -1116,6 +1276,16 @@ export async function runReadFile(
   }
 
   const mediaType = detectImageMediaType(bytes);
+
+  if (
+    planRoot &&
+    (mediaType ||
+      bytes.includes(0) ||
+      isDocxFile(contentPath) ||
+      isLegacyDocFile(contentPath))
+  ) {
+    throw new PathGuardError("Plan mode reads text files only", "SPECIAL_FILE");
+  }
 
   if (mediaType) {
     if (bytes.length > MAX_IMAGE_BYTES) {
@@ -1137,7 +1307,7 @@ export async function runReadFile(
   const localContent = await readFileAsText(contentPath, bytes);
 
   const rawContent =
-    !shared && context.memoryFiles
+    !(shared || planRoot) && context.memoryFiles
       ? await context.memoryFiles.read(filePath, localContent)
       : localContent;
 

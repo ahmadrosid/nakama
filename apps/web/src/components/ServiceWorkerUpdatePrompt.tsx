@@ -1,6 +1,12 @@
 import { Button } from "@nakama/ui/button";
-import { useState } from "react";
-import { useServiceWorkerUpdate } from "@/hooks/use-service-worker-update";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@nakama/ui/tooltip";
+import { Download04Icon } from "hugeicons-react";
+import { type ReactNode, useMemo, useState } from "react";
+import {
+  ServiceWorkerUpdateContext,
+  useServiceWorkerUpdate,
+  useServiceWorkerUpdateState,
+} from "@/hooks/use-service-worker-update";
 
 /** Set for the rest of the browser session after the user picks Later. */
 const UPDATE_LATER_KEY = "nakama-update-later";
@@ -13,8 +19,67 @@ function readLater(): boolean {
   }
 }
 
-export function ServiceWorkerUpdatePrompt() {
+export function ServiceWorkerUpdateProvider({
+  children,
+}: {
+  children: ReactNode;
+}) {
   const { applyUpdate, updateReady, version } = useServiceWorkerUpdate();
+
+  const value = useMemo(
+    () => ({ applyUpdate, updateReady, version }),
+    [applyUpdate, updateReady, version]
+  );
+
+  return (
+    <ServiceWorkerUpdateContext.Provider value={value}>
+      {children}
+    </ServiceWorkerUpdateContext.Provider>
+  );
+}
+
+function updateLabel(version: string | null): string {
+  return version ? `Nakama ${version} is ready.` : "A new version is ready.";
+}
+
+/** Sits above the account menu in the profile rail. */
+export function ServiceWorkerUpdateRailButton() {
+  const { applyUpdate, updateReady, version } = useServiceWorkerUpdateState();
+
+  if (!updateReady) {
+    return null;
+  }
+
+  const label = `${updateLabel(version)} Reload`;
+
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <button
+            aria-label={label}
+            // The floating prompt hides on wider screens while this class is on the page.
+            className="app-update-rail-button relative flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-foreground transition-colors hover:bg-sidebar-accent"
+            onClick={applyUpdate}
+            type="button"
+          >
+            <Download04Icon aria-hidden className="size-3.5" />
+            <span
+              aria-hidden="true"
+              className="absolute -top-px -right-px size-2.5 rounded-full border-2 border-background bg-primary"
+            />
+          </button>
+        }
+      />
+      <TooltipContent side="right" sideOffset={8}>
+        {label}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+export function ServiceWorkerUpdatePrompt() {
+  const { applyUpdate, updateReady, version } = useServiceWorkerUpdateState();
   const [later, setLater] = useState(readLater);
 
   if (!updateReady || later) {
@@ -34,11 +99,12 @@ export function ServiceWorkerUpdatePrompt() {
   return (
     <div
       aria-label="App update"
-      className="pointer-events-auto fixed inset-x-4 bottom-[calc(env(safe-area-inset-bottom)+1rem)] z-50 flex items-center gap-2 rounded-xl border border-border bg-card py-1.5 pr-1.5 pl-4 shadow-lg sm:inset-x-auto sm:right-4"
+      className="pointer-events-auto fixed inset-x-4 bottom-[calc(env(safe-area-inset-bottom)+1rem)] z-50 flex items-center gap-2 rounded-xl border border-border bg-card py-1.5 pr-1.5 pl-4 shadow-lg sm:inset-x-auto sm:right-4 sm:[body:has(.app-update-rail-button)_&]:hidden"
+      id="app-update-prompt"
       role="status"
     >
       <p className="min-w-0 flex-1 truncate text-foreground text-sm">
-        {version ? `Nakama ${version} is ready.` : "A new version is ready."}
+        {updateLabel(version)}
       </p>
       <div className="flex shrink-0 gap-1">
         <Button onClick={postpone} size="sm" type="button" variant="ghost">

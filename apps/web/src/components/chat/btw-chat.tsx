@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { matchPath } from "react-router-dom";
 import { AttachmentDetailPanel } from "@/components/chat/attachment-detail-panel";
 import { useBtwChatStore } from "@/context/btw-chat-store";
+import { CodeArtifactSessionContext } from "@/context/chat-attachment-panel-context-shared";
 import { client } from "@/lib/client";
 import { ChatPageContent } from "@/pages/chat/chat-page-content";
 import {
@@ -87,7 +88,12 @@ function BtwChat({ question }: { question: string }) {
     []
   );
 
-  return <ChatPageContent {...state} cognitoLocked />;
+  // Not the code chat it sits beside: its artifacts are the profile's.
+  return (
+    <CodeArtifactSessionContext.Provider value={undefined}>
+      <ChatPageContent {...state} cognitoLocked />
+    </CodeArtifactSessionContext.Provider>
+  );
 }
 
 /** Keeps the side chat mounted for as long as it is open, on any page. */

@@ -13,7 +13,7 @@ In scope:
 
 - the web, desktop, CLI, Telegram, WhatsApp, Discord, and Slack clients
 - the Hono HTTP server, authentication, organization context, and role guards
-- agent prompts, providers, tools, MCP, Composio, plugins, and coding harnesses
+- agent prompts, providers, tools, MCP, Composio, plugins, and ACP coding agents
 - workers, automations, notifications, attachments, and public artifact shares
 - SQLite and the configured Nakama data root
 - operator-controlled ingress, egress, backups, and deployment configuration
@@ -137,7 +137,7 @@ Evidence anchors: `apps/server/src/services/agent-service.ts`,
 `packages/agent/src/tool-loop.ts`, `packages/core/src/tools/`,
 `packages/core/src/fetch-idle.ts`, and `packages/core/src/tools/web-fetch.ts`.
 
-### 4. MCP, Composio, plugins, skill scripts, custom tools, and coding harnesses
+### 4. MCP, Composio, plugins, skill scripts, custom tools, and ACP coding agents
 
 | STRIDE | Threat | Current control | Residual risk / verification |
 | --- | --- | --- | --- |
@@ -153,7 +153,7 @@ Evidence anchors: `apps/server/src/services/mcp-client-manager.ts`,
 `apps/server/src/services/composio-service.ts`,
 `apps/server/src/services/plugin-service.ts`,
 `apps/server/src/services/custom-tool-handlers.ts`, and
-`apps/server/src/services/coding-agent-harness-service.ts`.
+`apps/server/src/providers/acp/acp-agent-process.ts`.
 
 ### 5. Channels, workers, automations, and notifications
 
@@ -203,6 +203,18 @@ Evidence anchors: `Dockerfile`, `docker-compose.yaml`, `apps/server/src/index.ts
 `apps/desktop/main.mjs`, `apps/desktop/electron-builder.yml`, and
 `apps/cli/src/setup.ts`.
 
+The optional macOS Simulator bridge receives short-lived Code Session grants over
+the private desktop parent connection. The local server checks the org, owner,
+admin role and saved project. Electron binds the grant to its top frame and
+expires it within eight seconds if revalidation stops. Frames and input use
+bounded local pipes and a private Unix socket. The bridge owns its helper
+processes and leaves the user's simulator and applications running. Same-user
+Xcode or shell tools can still change the selected device. The bridge does not
+isolate the host from those tools.
+
+Evidence anchors: `apps/desktop/code-simulator.mjs` and
+`apps/server/src/http/routes/code-sessions.ts`.
+
 ## Residual-risk register
 
 | ID | Risk | Owner / treatment |
@@ -239,7 +251,7 @@ of these:
 - an authentication mode, public route, org scope, role, or mutation guard
 - a provider, network call, channel, notification destination, or OAuth flow
 - a builtin tool, custom-tool capability, MCP transport, Composio action, plugin,
-  coding harness, or child process
+  ACP coding agent, or child process
 - a stored credential, data-root path, backup/export item, attachment, or public
   sharing path
 - a deployment port, health/metrics endpoint, desktop update path, or runtime UID

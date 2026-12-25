@@ -20,6 +20,17 @@ concurrency:
   group: unit-tests-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# BtbN re-uploads its `latest` release each day, and a job that downloads
+# while it does gets no file. BtbN keeps the last build of each month, so pin
+# one of those. To bump: pick a newer month-end autobuild tag, copy the 8.1
+# gpl asset names and their sha256 digests from the release page.
+env:
+  FFMPEG_TAG: autobuild-2026-11-30-12-45
+  FFMPEG_LINUX: ffmpeg-n8.1.3-1018-g945159fc5b-linux64-gpl-8.1
+  FFMPEG_LINUX_SHA256: 3bd3f0fbc19de29dc1ab395ca8539cd4f202d6a95be6a7ff7a8e2ddb966f92da
+  FFMPEG_WINDOWS: ffmpeg-n8.1.3-1018-g945159fc5b-win64-gpl-8.1
+  FFMPEG_WINDOWS_SHA256: 69f58130894c67902d03a475cc3faec8ed621118f803b32a954d430035762264
+
 jobs:
   # bun test does not type-check or bundle. Docker Publish does both, but only
   # after the merge. Keep this list the same as the one in Dockerfile.
@@ -30,10 +41,7 @@ jobs:
       # Budget: the job fails if its steps take longer, so a slowdown shows up
       # on the PR that causes it. Set from the slowest green run since the
       # shards landed (about 1.3x), and lowered as CI gets faster.
-      - name: Start the time budget
-        shell: bash
-        run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
-
+      # The clock starts after the downloads: a slow network is not a slowdown.
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -62,22 +70,10 @@ jobs:
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.0
+          bun-version: 1.4.5
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile --ignore-scripts
-
-      - name: Build what the image builds
-        run: |
-          bun run --filter @nakama/web build
-          [[ "$WEB_ONLY" == true ]] && exit 0
-          bun run --filter @nakama/server build
-          bun run --filter @nakama/automation build
-          bun run --filter @nakama/telegram build
-          bun run --filter @nakama/whatsapp build
-          bun run --filter @nakama/discord build
-          bun run --filter @nakama/slack build
-          bun run --filter @nakama/teams build
+        run: .github/scripts/bun-install.sh
 
       # Electron's zip comes from GitHub releases, which sometimes return 504.
       # The cache skips the download on most runs; the loop retries the rest.
@@ -100,6 +96,22 @@ jobs:
           sudo chown root:root apps/desktop/node_modules/electron/dist/chrome-sandbox
           sudo chmod 4755 apps/desktop/node_modules/electron/dist/chrome-sandbox
 
+      - name: Start the time budget
+        shell: bash
+        run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+
+      - name: Build what the image builds
+        run: |
+          bun run --filter @nakama/web build
+          [[ "$WEB_ONLY" == true ]] && exit 0
+          bun run --filter @nakama/server build
+          bun run --filter @nakama/automation build
+          bun run --filter @nakama/telegram build
+          bun run --filter @nakama/whatsapp build
+          bun run --filter @nakama/discord build
+          bun run --filter @nakama/slack build
+          bun run --filter @nakama/teams build
+
       # The only check that starts the real desktop app. It ran in Quality's
       # coverage job before, which was a report, not a gate.
       - name: Electron smoke test
@@ -110,21 +122,50 @@ jobs:
       - name: Check the time budget
         shell: bash
         env:
-          BUDGET: 70
+          BUDGET: 65
         run: |
           took=$(( $(date +%s) - JOB_START ))
           echo "Took ${took}s of a ${BUDGET}s budget."
           (( took <= BUDGET )) || { echo "::error::Over the time budget: ${took}s > ${BUDGET}s. Find what got slower."; exit 1; }
 
+  # Main saves the times of its last full run under its SHA. Every shard
+  # must split by the same times, or a file runs in two shards or none: a
+  # main run that saved new times while this run's shards were starting did
+  # exactly that. So one job picks the newest times and every shard restores
+  # that key. A re-run of failed shards keeps this job's answer. With none,
+  # bun splits the files by count.
+  timings:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      key: ${{ steps.lookup.outputs.cache-matched-key }}
+    steps:
+      # Lookup only: finds the key, downloads nothing. The same path and
+      # cross-OS setting as the save, or the cache does not match.
+      - name: Find the newest test timings
+        id: lookup
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .test-timings
+          key: test-timings-lookup
+          restore-keys: test-timings-
+          lookup-only: true
+          enableCrossOsArchive: true
+
+      - name: Show the timings key
+        env:
+          KEY: ${{ steps.lookup.outputs.cache-matched-key }}
+        run: |
+          echo "Timings: ${KEY:-none}"
+
   # Eight shards, balanced by the per-file times the last main run recorded.
   # Each shard writes the files it ran; test-files checks they add up to all.
   test:
     name: test (${{ matrix.shard }}/8)
+    needs: timings
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      # Lists the saved test timings (Pick test timings).
-      actions: read
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -144,10 +185,7 @@ jobs:
       # Budget: the job fails if its steps take longer, so a slowdown shows up
       # on the PR that causes it. Set from the slowest green run since the
       # shards landed (about 1.3x), and lowered as CI gets faster.
-      - name: Start the time budget
-        shell: bash
-        run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
-
+      # The clock starts after the downloads: a slow network is not a slowdown.
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -186,42 +224,36 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           # Bun 1.4 supports the HTTP agent interception used by plugin registry fixtures.
-          bun-version: 1.4.0
-
-      # Main saves the times of its last full run under its SHA. Every shard
-      # must split by the same times, or a file runs in two shards or none: a
-      # main run that saved new times while this run's shards were starting did
-      # exactly that. So each shard takes the newest times saved before this run
-      # was created, the same answer for all shards and for re-runs. With none,
-      # bun splits the files by count.
-      - name: Pick test timings
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          created=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
-          key=$(gh api "repos/$GITHUB_REPOSITORY/actions/caches?key=test-timings-&ref=refs/heads/main&sort=created_at&direction=desc&per_page=100" \
-            --jq "[.actions_caches[] | select(.created_at < \"$created\")][0].key // \"\"")
-          echo "Run created $created; timings: ${key:-none}"
-          echo "TIMINGS_KEY=${key:-test-timings-none}" >> "$GITHUB_ENV"
+          bun-version: 1.4.5
 
       - name: Restore test timings
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .test-timings
-          key: ${{ env.TIMINGS_KEY }}
+          # Same times for every shard: see the timings job.
+          key: ${{ needs.timings.outputs.key || 'test-timings-none' }}
           enableCrossOsArchive: true
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile --ignore-scripts
+        run: .github/scripts/bun-install.sh
 
-      # Downloads from GitHub releases and caches, so a slow Ubuntu mirror
-      # cannot stall the job. Pin the version: a new FFmpeg release can be
-      # listed before its file is ready. Bump it when BtbN drops this version.
+      # From GitHub releases, so a slow Ubuntu mirror cannot stall the job.
       - name: Install FFmpeg
         if: env.WEB_ONLY != 'true'
-        uses: AnimMouse/setup-ffmpeg@178e0b4a408f06ce40d896c3cd79f50fa6f8b0c3 # v1.2.5
-        with:
-          version: "8.1"
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 5 --retry-all-errors -o ffmpeg.tar.xz \
+            "https://github.com/BtbN/FFmpeg-Builds/releases/download/$FFMPEG_TAG/$FFMPEG_LINUX.tar.xz"
+          echo "$FFMPEG_LINUX_SHA256  ffmpeg.tar.xz" | sha256sum -c -
+          tar -xJf ffmpeg.tar.xz "$FFMPEG_LINUX/bin"
+          rm ffmpeg.tar.xz
+          echo "$RUNNER_TEMP/$FFMPEG_LINUX/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/$FFMPEG_LINUX/bin/ffmpeg" -version | head -1
+
+      - name: Start the time budget
+        shell: bash
+        run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
 
       # apps/web has its own bunfig preload, so it runs from its own folder.
       # bun reads main's times from the second --timings file and writes only
@@ -249,14 +281,6 @@ jobs:
             --coverage --coverage-reporter=lcov --coverage-dir=../../shard/coverage-web) || status=1
           exit "$status"
 
-      - name: Upload the files this shard ran
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: test-timings-${{ matrix.shard }}
-          path: shard
-          retention-days: 7
-
       - name: Check the time budget
         shell: bash
         env:
@@ -265,6 +289,14 @@ jobs:
           took=$(( $(date +%s) - JOB_START ))
           echo "Took ${took}s of a ${BUDGET}s budget."
           (( took <= BUDGET )) || { echo "::error::Over the time budget: ${took}s > ${BUDGET}s. Find what got slower."; exit 1; }
+
+      - name: Upload the files this shard ran
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-timings-${{ matrix.shard }}
+          path: shard
+          retention-days: 7
 
   # Proves the shards together ran every test file, and on main saves the times
   # the next PRs balance their shards with.
@@ -277,10 +309,7 @@ jobs:
       # Budget: the job fails if its steps take longer, so a slowdown shows up
       # on the PR that causes it. Set from the slowest green run since the
       # shards landed (about 1.3x), and lowered as CI gets faster.
-      - name: Start the time budget
-        shell: bash
-        run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
-
+      # The clock starts after the downloads: a slow network is not a slowdown.
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -292,6 +321,10 @@ jobs:
         with:
           pattern: test-timings-*
           path: shards
+
+      - name: Start the time budget
+        shell: bash
+        run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
 
       - name: Check every test file ran
         env:
@@ -385,6 +418,15 @@ jobs:
             ' | sort
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Check the time budget
+        shell: bash
+        env:
+          BUDGET: 15
+        run: |
+          took=$(( $(date +%s) - JOB_START ))
+          echo "Took ${took}s of a ${BUDGET}s budget."
+          (( took <= BUDGET )) || { echo "::error::Over the time budget: ${took}s > ${BUDGET}s. Find what got slower."; exit 1; }
+
       - name: Save test timings for PRs
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -395,24 +437,14 @@ jobs:
           key: test-timings-${{ github.sha }}
           enableCrossOsArchive: true
 
-      - name: Check the time budget
-        shell: bash
-        env:
-          BUDGET: 30
-        run: |
-          took=$(( $(date +%s) - JOB_START ))
-          echo "Took ${took}s of a ${BUDGET}s budget."
-          (( took <= BUDGET )) || { echo "::error::Over the time budget: ${took}s > ${BUDGET}s. Find what got slower."; exit 1; }
-
   # Windows tests cover server and shared packages, not apps/web.
   test-windows:
     name: test-windows (${{ matrix.shard }}/4)
+    needs: timings
     runs-on: windows-latest
     timeout-minutes: 10
     permissions:
       contents: read
-      # Lists the saved test timings (Pick test timings).
-      actions: read
     strategy:
       fail-fast: false
       matrix:
@@ -421,9 +453,7 @@ jobs:
       # Budget: the job fails if its steps take longer, so a slowdown shows up
       # on the PR that causes it. Set from the slowest green run since the
       # shards landed (about 1.3x), and lowered as CI gets faster.
-      - name: Start the time budget
-        shell: bash
-        run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+      # The clock starts after the downloads: a slow network is not a slowdown.
 
       # C: (the default TEMP) syncs to disk about 14x slower than D: an SQLite
       # insert took 21 ms there and 1.5 ms on D:. Tests make their folders and
@@ -474,20 +504,7 @@ jobs:
         if: env.WEB_ONLY != 'true'
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.0
-
-      # Same times for every shard: see Pick test timings in the Linux job.
-      - name: Pick test timings
-        if: env.WEB_ONLY != 'true'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          created=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
-          key=$(gh api "repos/$GITHUB_REPOSITORY/actions/caches?key=test-timings-&ref=refs/heads/main&sort=created_at&direction=desc&per_page=100" \
-            --jq "[.actions_caches[] | select(.created_at < \"$created\")][0].key // \"\"")
-          echo "Run created $created; timings: ${key:-none}"
-          echo "TIMINGS_KEY=${key:-test-timings-none}" >> "$GITHUB_ENV"
+          bun-version: 1.4.5
 
       # Restored on Linux, read here: the same JSON on every OS.
       - name: Restore test timings
@@ -495,12 +512,14 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .test-timings
-          key: ${{ env.TIMINGS_KEY }}
+          # Same times for every shard: see the timings job.
+          key: ${{ needs.timings.outputs.key || 'test-timings-none' }}
           enableCrossOsArchive: true
 
       # Main fills this cache, so a PR with the same lockfile does not download
       # its 759 packages again.
       - name: Restore Bun download cache
+        id: bun-cache
         if: env.WEB_ONLY != 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -509,22 +528,38 @@ jobs:
 
       - name: Install dependencies
         if: env.WEB_ONLY != 'true'
-        run: bun install --frozen-lockfile --ignore-scripts --filter nakama --filter '@nakama/server...' --filter './packages/*' --filter './packages/plugins/*'
+        shell: bash
+        run: .github/scripts/bun-install.sh --filter nakama --filter '@nakama/server...' --filter './packages/*' --filter './packages/plugins/*'
 
-      # Downloads from GitHub releases and caches, so a Chocolatey outage
-      # cannot fail the Meet import tests. Keep the version the same as above.
+      # From GitHub releases, so a Chocolatey outage cannot fail the Meet
+      # import tests.
       - name: Install FFmpeg
         if: env.WEB_ONLY != 'true'
-        uses: AnimMouse/setup-ffmpeg@178e0b4a408f06ce40d896c3cd79f50fa6f8b0c3 # v1.2.5
-        with:
-          version: "8.1"
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 5 --retry-all-errors -o ffmpeg.zip \
+            "https://github.com/BtbN/FFmpeg-Builds/releases/download/$FFMPEG_TAG/$FFMPEG_WINDOWS.zip"
+          echo "$FFMPEG_WINDOWS_SHA256  ffmpeg.zip" | sha256sum -c -
+          7z x -y -bd ffmpeg.zip "$FFMPEG_WINDOWS/bin/*" > /dev/null
+          rm ffmpeg.zip
+          bin=$(cygpath -w "$RUNNER_TEMP/$FFMPEG_WINDOWS/bin")
+          echo "$bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/$FFMPEG_WINDOWS/bin/ffmpeg.exe" -version | head -1
 
       # The first Python start on a fresh runner reads python.exe and its
       # libraries from a cold C: drive: 730 ms in a test where the next start
-      # took 84 ms. One start here, so no test pays it inside its 5 s.
-      - name: Warm up Python
+      # took 84 ms. PowerShell is worse: its first prompt took more than 5 s.
+      # One start here, so no test pays it inside its 5 s.
+      - name: Warm up Python and PowerShell
         if: env.WEB_ONLY != 'true'
-        run: python -c "import json, os, sys"
+        run: |
+          python -c "import json, os, sys"
+          pwsh -NoLogo -Command "Import-Module PSReadLine; Get-Location"
+
+      - name: Start the time budget
+        shell: bash
+        run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
 
       # One run over the four suites, balanced by time like Linux, one worker
       # per core, default 5 s timeout. bun reads main's times from the second
@@ -542,6 +577,15 @@ jobs:
             --shard="$SHARD/4" --parallel=4 \
             --timings=shard/windows.json --timings=.test-timings/windows.json --update-timings
 
+      - name: Check the time budget
+        shell: bash
+        env:
+          BUDGET: 90
+        run: |
+          took=$(( $(date +%s) - JOB_START ))
+          echo "Took ${took}s of a ${BUDGET}s budget."
+          (( took <= BUDGET )) || { echo "::error::Over the time budget: ${took}s > ${BUDGET}s. Find what got slower."; exit 1; }
+
       - name: Upload the files this shard ran
         if: ${{ !cancelled() && env.WEB_ONLY != 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -550,18 +594,12 @@ jobs:
           path: shard/windows.json
           retention-days: 7
 
+      # Only when this lockfile has no cache yet. A cache key cannot be saved
+      # twice, so saving on a hit packed about 40 s of files on every main run
+      # only to be refused, and that counted against shard 1's budget.
       - name: Save Bun download cache
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.shard == 1
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.shard == 1 && steps.bun-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.BUN_INSTALL_CACHE_DIR }}
           key: bun-cache-${{ runner.os }}-${{ hashFiles('bun.lock') }}
-
-      - name: Check the time budget
-        shell: bash
-        env:
-          BUDGET: 150
-        run: |
-          took=$(( $(date +%s) - JOB_START ))
-          echo "Took ${took}s of a ${BUDGET}s budget."
-          (( took <= BUDGET )) || { echo "::error::Over the time budget: ${took}s > ${BUDGET}s. Find what got slower."; exit 1; }

@@ -16,6 +16,7 @@ import {
 
 export interface WhatsAppWorkerHeartbeat extends WorkerHeartbeatBase {
   connected?: boolean;
+  connectionRefused?: boolean;
   linkError?: string;
   linkOwner?: ChannelOwner;
 }
@@ -66,6 +67,7 @@ export function createWhatsAppWorkerHeartbeat(
       const parsed = z
         .object({
           connected: z.boolean().optional(),
+          connectionRefused: z.boolean().optional(),
           linkError: z.string().optional(),
           linkOwner: z
             .object({ orgId: z.string(), profileId: z.string() })
@@ -138,12 +140,16 @@ export async function getWhatsAppWorkerStatus(
   const qrCode = await readWhatsAppQrCode(orgId);
   const connected = heartbeat?.connected === true;
 
-  const status = resolveWhatsAppWorkerStatus(
+  const status: WhatsAppWorkerStatus = resolveWhatsAppWorkerStatus(
     settings,
     running,
     qrCode,
     connected
   );
+
+  if (running && heartbeat?.connectionRefused) {
+    status.connectionRefused = true;
+  }
 
   if (!(running && heartbeat?.linkError)) {
     return status;

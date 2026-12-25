@@ -2,9 +2,13 @@ import { CodeBlock } from "@nakama/ui/code-block";
 import { Spinner } from "@nakama/ui/spinner";
 import { cn } from "@nakama/ui/utils";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { ArtifactMarkdownToc } from "@/components/chat/artifact-markdown-toc";
+import {
+  ArtifactMarkdownToc,
+  ArtifactMarkdownTocRail,
+} from "@/components/chat/artifact-markdown-toc";
 import type { ArtifactPreviewMode } from "@/components/chat/artifact-preview-mode-toggle";
 import { SpreadsheetGrid } from "@/components/chat/artifact-spreadsheet-editor";
+import { useCodeArtifactSessionId } from "@/context/chat-attachment-panel-context-shared";
 import { useAuth } from "@/context/use-auth";
 import {
   ARTIFACT_FRAME_READY,
@@ -258,6 +262,7 @@ function ArtifactHtmlPreview({
 }) {
   const { activeOrg } = useAuth();
   const orgId = activeOrg?.id;
+  const codeSessionId = useCodeArtifactSessionId();
 
   const [preview, setPreview] = useState<{
     content: string;
@@ -278,6 +283,7 @@ function ArtifactHtmlPreview({
       artifactPath,
       (path) =>
         scopedClient.readProfileArtifactContent(profileId, path, {
+          codeSessionId,
           inline: true,
         }),
       controller.signal
@@ -294,7 +300,7 @@ function ArtifactHtmlPreview({
       });
 
     return () => controller.abort();
-  }, [content, artifactPath, profileId, orgId]);
+  }, [content, artifactPath, codeSessionId, profileId, orgId]);
 
   const current =
     preview?.content === content && preview.orgId === orgId ? preview : null;
@@ -440,10 +446,13 @@ function ArtifactTextRendered({
   }
 
   return (
-    <>
-      <ArtifactMarkdownToc contentRef={renderedRef} headings={headings} />
-      <div ref={renderedRef}>{rendered}</div>
-    </>
+    <div className="@3xl:flex @3xl:items-start @3xl:gap-10">
+      <div className="min-w-0 flex-1 space-y-4">
+        <ArtifactMarkdownToc contentRef={renderedRef} headings={headings} />
+        <div ref={renderedRef}>{rendered}</div>
+      </div>
+      <ArtifactMarkdownTocRail contentRef={renderedRef} headings={headings} />
+    </div>
   );
 }
 

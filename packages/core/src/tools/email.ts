@@ -10,7 +10,6 @@ import {
   getMailboxIdentity,
 } from "../mail/attachment-reference";
 import { createFakeMailReader, createFakeMailSender } from "../mail/fake";
-import { createImapReader } from "../mail/imap-reader";
 import { sanitizeMailError } from "../mail/sanitize";
 import { createSmtpSender } from "../mail/smtp-sender";
 import type { MailMessage, MailReader, MailSender } from "../mail/types";
@@ -131,7 +130,7 @@ export interface EmailToolSuccess {
     html?: string;
     truncated?: boolean;
     attachments?: Array<{
-      documentRef: string;
+      documentRef?: string;
       filename: string;
       mediaType: string;
       size: number;
@@ -192,7 +191,11 @@ export async function runEmailTool(
     return sendEmail(parsed, mailboxConfig, dependencies.createSender);
   }
 
-  const readerFactory = dependencies.createReader ?? createImapReader;
+  // The IMAP and mail parser packages load on the first mailbox read.
+  const readerFactory =
+    dependencies.createReader ??
+    (await import("../mail/imap-reader")).createImapReader;
+
   const reader = readerFactory(mailboxConfig);
 
   try {

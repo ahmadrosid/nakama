@@ -1,0 +1,283 @@
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
+import { realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { saveCodingAgentProvider } from "@nakama/core";
+import * as presets from "../../providers/acp/acp-agent-presets";
+import { stopAcpSession } from "../../providers/acp/acp-provider";
+import { setupTestConfigDir } from "../../test-config-dir";
+import * as simulatorTool from "../../tools/code-simulator-tool";
+import {
+  createScenario,
+  ORG_ID,
+  tempRepo,
+  useCodeModeTestEnv,
+} from "./code-session-test-helpers";
+
+setupTestConfigDir("nakama-code-agent-test-");
+
+const FAKE_AGENT = fileURLToPath(
+  new URL("../../testing/acp-fake-agent.ts", import.meta.url)
+);
+
+const sessionKeys: string[] = [];
+
+// Registered before useCodeModeTestEnv, so agents stop before their project
+// folders are removed. Windows refuses to delete a folder still in use.
+afterEach(() => {
+  for (const key of sessionKeys.splice(0)) {
+    stopAcpSession(key);
+  }
+
+  mock.restore();
+});
+
+useCodeModeTestEnv();
+
+function saveProvider(
+  enabledModelIds: string[],
+  agent: "claude" | "codex" | "opencode" = "codex"
+) {
+  return saveCodingAgentProvider(agent, {
+    agent,
+    createdAt: new Date().toISOString(),
+    enabledModelIds,
+    modelEfforts: { "fake-smart": "high" },
+    models: [
+      { efforts: [], id: "fake-fast", name: "Fast" },
+      {
+        efforts: [
+          { id: "low", name: "Low" },
+          { id: "high", name: "High" },
+        ],
+        id: "fake-smart",
+        name: "Smart",
+      },
+    ],
+  });
+}
+
+beforeEach(async () => {
+  spyOn(presets, "listAcpAgentPresets").mockReturnValue([
+    {
+      agent: { args: [FAKE_AGENT], command: process.execPath },
+      id: "codex",
+      label: "Codex",
+    },
+  ]);
+  spyOn(presets, "isAcpAgentInstalled").mockReturnValue(true);
+
+  await saveProvider(["fake-smart"]);
+});
+
+async function agentScenario(platformAdmin = true) {
+  const scenario = await createScenario({ platformAdmin });
+  // The scenario fakes the harness; these chats need the real ACP one.
+  Reflect.deleteProperty(scenario.agent, "createHarnessForProfile");
+
+  const folder = tempRepo();
+  await scenario.addProject(folder);
+
+  const start = (modelId: string, effort?: string) =>
+    scenario.call("/v1/code/sessions", "POST", {
+      codingAgent: effort
+        ? { agent: "codex", effort, modelId }
+        : { agent: "codex", modelId },
+      projectPath: folder,
+    });
+
+  return { ...scenario, folder, start };
+}
+
+async function sessionIdOf(response: Response): Promise<string> {
+  expect(response.status).toBe(201);
+
+  // SAFETY: the route returns CreateCodeSessionResponse.
+  const { sessionId } = (await response.json()) as { sessionId: string };
+  sessionKeys.push(`${ORG_ID}:${sessionId}`);
+
+  return sessionId;
+}
+
+describe("Code chats on a coding agent", () => {
+  test("run the agent in the project folder with the picked model and effort", async () => {
+    const { call, folder, start } = await agentScenario();
+    const sessionId = await sessionIdOf(await start("fake-smart"));
+
+    const sent = await call(`/v1/sessions/${sessionId}/messages`, "POST", {
+      message: "cwd",
+    });
+
+    expect(sent.status).toBe(200);
+    // SAFETY: the route returns SendMessageResponse.
+    const { reply } = (await sent.json()) as { reply: string };
+    expect(reply).toBe(`[smart] cwd: ${realpathSync(folder)}`);
+
+    // SAFETY: the route returns AcpSessionSettingsResponse.
+    const { settings } = (await (
+      await call(`/v1/sessions/${sessionId}/acp-settings`)
+    ).json()) as {
+      settings: Array<{ category: string | null; currentValue: string }>;
+    };
+
+    expect(
+      settings.map(({ category, currentValue }) => [category, currentValue])
+    ).toEqual([
+      ["model", "fake-smart"],
+      ["thought_level", "high"],
+    ]);
+
+    // SAFETY: the route returns SessionMessagesResponse.
+    const stored = (await (
+      await call(`/v1/sessions/${sessionId}/messages`)
+    ).json()) as { codingAgent: string | null };
+
+    expect(stored.codingAgent).toBe("codex");
+  });
+
+  test("keep a model change after the agent restarts", async () => {
+    await saveProvider(["fake-smart", "fake-fast"]);
+    const { call, start } = await agentScenario();
+    const sessionId = await sessionIdOf(await start("fake-smart"));
+
+    const changed = await call(
+      `/v1/sessions/${sessionId}/acp-settings/model`,
+      "PUT",
+      { value: "fake-fast" }
+    );
+
+    expect(changed.status).toBe(200);
+    stopAcpSession(`${ORG_ID}:${sessionId}`);
+
+    const sent = await call(`/v1/sessions/${sessionId}/messages`, "POST", {
+      message: "hi",
+    });
+
+    // SAFETY: the route returns SendMessageResponse.
+    const { reply } = (await sent.json()) as { reply: string };
+
+    // A smart reply starts with "[smart]"; the fast model has no tag.
+    expect(reply.startsWith("fake: ")).toBe(true);
+  });
+
+  test("start the agent with the effort picked for the chat", async () => {
+    const { call, start } = await agentScenario();
+    const sessionId = await sessionIdOf(await start("fake-smart", "low"));
+
+    // SAFETY: the route returns AcpSessionSettingsResponse.
+    const { settings } = (await (
+      await call(`/v1/sessions/${sessionId}/acp-settings`)
+    ).json()) as {
+      settings: Array<{ category: string | null; currentValue: string }>;
+    };
+
+    expect(
+      settings.find(({ category }) => category === "thought_level")
+        ?.currentValue
+    ).toBe("low");
+  });
+
+  test("each coding agent gets the simulator server, OpenCode through its config", async () => {
+    spyOn(simulatorTool, "isDesktopSimulatorAvailable").mockReturnValue(true);
+    spyOn(presets, "listAcpAgentPresets").mockReturnValue(
+      (["claude", "codex", "opencode"] as const).map((id) => ({
+        agent: { args: [FAKE_AGENT], command: process.execPath },
+        id,
+        label: id,
+      }))
+    );
+    await saveProvider(["fake-smart"], "claude");
+    await saveProvider(["fake-smart"], "opencode");
+    const { call, folder } = await agentScenario();
+
+    const mcpOf = async (agent: string) => {
+      const sessionId = await sessionIdOf(
+        await call("/v1/code/sessions", "POST", {
+          codingAgent: { agent, modelId: "fake-smart" },
+          projectPath: folder,
+        })
+      );
+
+      const sent = await call(`/v1/sessions/${sessionId}/messages`, "POST", {
+        message: "mcp",
+      });
+
+      // SAFETY: the route returns SendMessageResponse.
+      const { reply } = (await sent.json()) as { reply: string };
+
+      const count = reply.match(/mcp servers: (\d+)/)?.[1];
+      const config = reply.match(/ config: (.*)$/)?.[1];
+
+      return { config, count };
+    };
+
+    expect(await mcpOf("claude")).toEqual({
+      config: undefined,
+      count: "1",
+    });
+    expect(await mcpOf("codex")).toEqual({
+      config: undefined,
+      count: "1",
+    });
+
+    const opencode = await mcpOf("opencode");
+    expect(opencode.count).toBe("0");
+    expect(JSON.parse(opencode.config ?? "")).toMatchObject({
+      mcp: { nakama: { codemode: false, type: "local" } },
+    });
+  });
+
+  test("refuse an effort the model does not offer", async () => {
+    const { start } = await agentScenario();
+
+    expect((await start("fake-smart", "max")).status).toBe(400);
+  });
+
+  test("list and take only the models turned on in AI providers", async () => {
+    const { call, start } = await agentScenario();
+    const sessionId = await sessionIdOf(await start("fake-smart"));
+
+    // SAFETY: the route returns AcpSessionSettingsResponse.
+    const { settings } = (await (
+      await call(`/v1/sessions/${sessionId}/acp-settings`)
+    ).json()) as {
+      settings: Array<{
+        category: string | null;
+        options: { value: string }[];
+      }>;
+    };
+
+    expect(
+      settings
+        .find(({ category }) => category === "model")
+        ?.options.map(({ value }) => value)
+    ).toEqual(["fake-smart"]);
+
+    const changed = await call(
+      `/v1/sessions/${sessionId}/acp-settings/model`,
+      "PUT",
+      { value: "fake-fast" }
+    );
+
+    expect(changed.status).toBe(400);
+  });
+
+  test("refuse a model that is not turned on", async () => {
+    const { start } = await agentScenario();
+
+    expect((await start("fake-fast")).status).toBe(400);
+  });
+
+  test("refuse an org admin who is not a platform admin", async () => {
+    const { start } = await agentScenario(false);
+
+    expect((await start("fake-smart")).status).toBe(403);
+  });
+});

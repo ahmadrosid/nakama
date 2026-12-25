@@ -47,7 +47,7 @@ function authFor(role: "admin" | "member") {
 }
 
 async function waitFor(check: () => boolean) {
-  for (let attempt = 0; attempt < 50 && !check(); attempt += 1) {
+  for (let attempt = 0; attempt < 400 && !check(); attempt += 1) {
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 10));
     });

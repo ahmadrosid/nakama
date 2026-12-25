@@ -88,3 +88,18 @@ test("other keys and the drawer copy do not toggle the sidebar", () => {
   expect(drawer.state.collapsed).toBe(false);
   act(() => drawer.root.unmount());
 });
+
+test("every caller sees one state, so the title bar button and the sidebar agree", () => {
+  const sidebar = renderProbe(true);
+  const titleBar = renderProbe(false);
+
+  press({ metaKey: true });
+  expect(sidebar.state.collapsed).toBe(true);
+  expect(titleBar.state.collapsed).toBe(true);
+
+  press({ metaKey: true });
+  expect(titleBar.state.collapsed).toBe(false);
+
+  act(() => sidebar.root.unmount());
+  act(() => titleBar.root.unmount());
+});

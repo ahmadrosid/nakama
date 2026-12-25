@@ -1,14 +1,18 @@
 import { describe, expect, test } from "bun:test";
 import type { Context } from "grammy";
 import {
+  explainGroupMessageHandling,
   resolveBotInfo,
   resolveConversationKey,
-  shouldHandleGroupMessage,
   stripBotMention,
   type TelegramBotInfo,
 } from "./group-message";
 
 const botInfo: TelegramBotInfo = { id: 999, username: "mybot" };
+
+function shouldHandle(ctx: Context, stored?: TelegramBotInfo): boolean {
+  return explainGroupMessageHandling(ctx, stored).shouldHandle;
+}
 
 function groupContext(
   options: {
@@ -44,9 +48,9 @@ function groupContext(
 }
 
 describe("group-message helpers", () => {
-  test("shouldHandleGroupMessage accepts mention, reply, and slash commands", () => {
+  test("explainGroupMessageHandling accepts mention, reply, and slash commands", () => {
     expect(
-      shouldHandleGroupMessage(
+      shouldHandle(
         groupContext({
           entities: [{ length: 6, offset: 0, type: "mention" }],
           text: "@mybot hello",
@@ -57,20 +61,35 @@ describe("group-message helpers", () => {
 
     expect(stripBotMention("hi @mybot there", "mybot")).toBe("hi there");
 
-    expect(
-      shouldHandleGroupMessage(groupContext({ text: "hello" }), botInfo)
-    ).toBe(false);
+    expect(shouldHandle(groupContext({ text: "hello" }), botInfo)).toBe(false);
 
-    expect(
-      shouldHandleGroupMessage(groupContext({ replyToBot: true }), botInfo)
-    ).toBe(true);
+    expect(shouldHandle(groupContext({ replyToBot: true }), botInfo)).toBe(
+      true
+    );
 
-    expect(
-      shouldHandleGroupMessage(groupContext({ text: "/status@mybot" }), botInfo)
-    ).toBe(true);
+    expect(shouldHandle(groupContext({ text: "/status@mybot" }), botInfo)).toBe(
+      true
+    );
   });
 
-  test("shouldHandleGroupMessage matches @username using ctx.me", () => {
+  test.each([
+    [
+      "@mybot Review:\n\nif ready:\n    print(1)\n\tprint(2)",
+      "Review:\n\nif ready:\n    print(1)\n\tprint(2)",
+    ],
+    ["@mybot\r\nfirst\r\n\r\n  second", "first\r\n\r\n  second"],
+    [
+      "Reply without a mention:\n    keep  these\ttabs",
+      "Reply without a mention:\n    keep  these\ttabs",
+    ],
+  ])(
+    "stripping the bot mention preserves message formatting",
+    (input, expected) => {
+      expect(stripBotMention(input, "mybot")).toBe(expected);
+    }
+  );
+
+  test("explainGroupMessageHandling matches @username using ctx.me", () => {
     const fixture = {
       chat: { id: -100_123, type: "supergroup" as const },
       me: {
@@ -88,7 +107,7 @@ describe("group-message helpers", () => {
     // SAFETY: The fixture supplies `me`, chat, and mention fields used by the helper.
     const ctx = fixture as Context;
 
-    expect(shouldHandleGroupMessage(ctx)).toBe(true);
+    expect(shouldHandle(ctx)).toBe(true);
   });
 
   test("resolveBotInfo prefers ctx.me over stored bot info", () => {
@@ -105,7 +124,7 @@ describe("group-message helpers", () => {
     });
   });
 
-  test("shouldHandleGroupMessage accepts text_mention entity from mention picker", () => {
+  test("explainGroupMessageHandling accepts text_mention entity from mention picker", () => {
     const fixture = {
       chat: { id: -100_123, type: "supergroup" as const },
       message: {
@@ -124,7 +143,7 @@ describe("group-message helpers", () => {
     // SAFETY: The fixture supplies the chat and text mention fields used by the helper.
     const ctx = fixture as Context;
 
-    expect(shouldHandleGroupMessage(ctx, botInfo)).toBe(true);
+    expect(shouldHandle(ctx, botInfo)).toBe(true);
   });
 
   test("resolveConversationKey preserves private and group keys without topics", () => {

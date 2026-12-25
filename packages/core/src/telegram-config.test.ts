@@ -14,7 +14,6 @@ import {
   recordTelegramAccessRequest,
   regenerateTelegramHandshake,
   removeTelegramAccessRequest,
-  resolveTelegramConfigFromSources,
   saveTelegramConfig,
   verifyAndPairTelegramUser,
 } from "./telegram-config";
@@ -43,22 +42,11 @@ describeSharedChannelConfigTests({
     unauthorized: 3,
   },
   botToken: "1234567890:TEST",
-  env: {
-    allowlistKey: "TELEGRAM_ALLOWED_USER_IDS",
-    allowlistParsed: [42, 43],
-    allowlistValue: "42, 43",
-    botTokenKey: "TELEGRAM_BOT_TOKEN",
-  },
   isUserAuthorized: isTelegramUserAuthorized,
   loadConfigFile: () => loadTelegramConfigFile(null),
   mask: maskBotToken,
   name: "telegram",
   regenerate: () => regenerateTelegramHandshake(null),
-  resolveConfigFromSources: resolveTelegramConfigFromSources,
-  resolveFile: {
-    allowedUserIds: [99],
-    pairedUserIds: [1],
-  },
   sampleId: 9001,
   saveConfig: (input) => saveTelegramConfig(null, input),
   verifyAndPair: (handshakeInput, userId) =>
@@ -94,6 +82,20 @@ describe("per-org telegram config", () => {
       await expect(
         saveTelegramConfig(owner, { botToken: "111:AAA" })
       ).rejects.toThrow();
+    });
+  });
+
+  test("an install-wide config behind a symlink still saves", async () => {
+    await withTempHomedir("nakama-telegram-legacy-symlink-", async (home) => {
+      const target = join(home, "telegram-volume");
+      await mkdir(target, { recursive: true });
+      await mkdir(getUserConfigDir(), { recursive: true });
+      await symlink(target, getTelegramConfigDir(null));
+
+      await saveTelegramConfig(null, { botToken: "111:AAA" });
+      await regenerateTelegramHandshake(null);
+
+      expect((await loadTelegramConfigFile(null))?.handshakeCode).toBeTruthy();
     });
   });
 

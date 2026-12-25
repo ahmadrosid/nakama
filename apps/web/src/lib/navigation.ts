@@ -2,19 +2,22 @@ import {
   BrainIcon,
   Bug01Icon,
   Building03Icon,
-  CodeIcon,
+  Clock01Icon,
   Coins01Icon,
   DashboardSquare01Icon,
   Folder01Icon,
+  GitPullRequestIcon,
   LayoutGridIcon,
   Notification01Icon,
   PackageIcon,
   Plug01Icon,
   PlusSignSquareIcon,
   PuzzleIcon,
+  RecordIcon,
   Settings01Icon,
   SharedWifiIcon,
   SlidersHorizontalIcon,
+  Store01Icon,
   UserGroupIcon,
   UserSquareIcon,
   WorkflowSquare01Icon,
@@ -23,11 +26,11 @@ import {
 type NavIcon = typeof SharedWifiIcon;
 
 export type PageId =
-  | "google-meet"
   | "groups"
   | "chat"
   | "composio"
   | "customize"
+  | "events"
   | "usage"
   | "files"
   | "profiles"
@@ -42,7 +45,10 @@ export type PageId =
   | "notifications"
   | "workers"
   | "plugins"
-  | "plugin-management";
+  | "plugin-management"
+  | "marketplace"
+  | "pull-requests"
+  | "issues";
 
 export interface NavItem {
   description: string;
@@ -93,18 +99,18 @@ const NAV_GROUPS: NavGroup[] = [
         "Group chats where agents talk to each other",
         UserGroupIcon
       ),
-      navItem(
-        "google-meet",
-        "Google Meet",
-        "Capture and read meeting transcripts",
-        SharedWifiIcon
-      ),
       navItem("plugin-management", "Plugins", "Manage plugins", PackageIcon),
       navItem(
         "composio",
         "Connections",
         "Connect apps and manage plugins",
         PuzzleIcon
+      ),
+      navItem(
+        "marketplace",
+        "Marketplace",
+        "Install agents and plugins others have shared",
+        Store01Icon
       ),
     ],
     label: "Chat",
@@ -135,6 +141,12 @@ const NAV_GROUPS: NavGroup[] = [
         "Organization",
         "Members, memory, and org settings",
         Building03Icon
+      ),
+      navItem(
+        "events",
+        "Events",
+        "Audit trail of security and configuration actions",
+        Clock01Icon
       ),
     ],
     label: "Organization",
@@ -187,9 +199,13 @@ export const SIDEBAR_PAGE_IDS: readonly PageId[] = [
   "customize",
 ];
 
-/** Plugins is a tab of Connections, so it lights up the Connections item. */
+/** Plugins, Skills and Marketplace are tabs of Connections, so they light up the Connections item. */
 export function sidebarPageId(page: PageId): PageId {
-  return page === "plugin-management" ? "composio" : page;
+  return page === "plugin-management" ||
+    page === "skills" ||
+    page === "marketplace"
+    ? "composio"
+    : page;
 }
 
 export const STANDALONE_PAGES: Partial<Record<PageId, NavItem>> = {
@@ -200,6 +216,20 @@ export const STANDALONE_PAGES: Partial<Record<PageId, NavItem>> = {
     Notification01Icon
   ),
 };
+
+const PULL_REQUESTS_ITEM = navItem(
+  "pull-requests",
+  "Pull requests",
+  "Pull requests of the selected project",
+  GitPullRequestIcon
+);
+
+const ISSUES_ITEM = navItem(
+  "issues",
+  "Issues",
+  "Issues of the selected project",
+  RecordIcon
+);
 
 export const SETUP_PATH = "/setup";
 
@@ -241,18 +271,33 @@ interface PageAccess {
   orgRole: string | undefined;
 }
 
+/** An agent goes into the workspace, so only its members add one; a plugin needs a platform admin. */
+export function canInstallListing(
+  kind: "agent" | "plugin",
+  access: PageAccess
+): boolean {
+  return kind === "plugin"
+    ? canManagePluginReleases(access.isPlatformAdmin)
+    : canAccessIntegrationsPage(access.orgRole);
+}
+
 /** Whether this user can open the page, so it is not redirected away. */
 export function canOpenPage(pageId: PageId, access: PageAccess): boolean {
-  if (pageId === "google-meet" || pageId === "groups") {
+  if (pageId === "groups") {
     return canAccessIntegrationsPage(access.orgRole);
   }
 
-  if (pageId === "composio") {
+  if (pageId === "composio" || pageId === "marketplace") {
     return access.isPlatformAdmin || canAccessIntegrationsPage(access.orgRole);
   }
 
   if (pageId === "organization" || pageId === "files") {
     return canAccessOrganizationPage(access.isPlatformAdmin, access.orgRole);
+  }
+
+  // The Events page reads the org ledger, which the API gives to org admins.
+  if (pageId === "events") {
+    return access.isPlatformAdmin || access.orgRole === "admin";
   }
 
   if (
@@ -296,6 +341,11 @@ export const pluginManagementPath = (): string =>
   PAGE_PATHS["plugin-management"];
 
 const PLUGIN_PAGE_PREFIX = "/plugins";
+
+/** `listSearch` carries the list's filters, so the listing's Back link keeps them. */
+export function marketplaceListingPath(slug: string, listSearch = ""): string {
+  return `${PAGE_PATHS.marketplace}/${encodeURIComponent(slug)}${listSearch}`;
+}
 
 export function pluginPagePath(pluginId: string): string {
   return `${PLUGIN_PAGE_PREFIX}/${encodeURIComponent(pluginId)}`;
@@ -491,9 +541,10 @@ export const PAGE_PATHS: Record<PageId, string> = {
   chat: "/chat",
   composio: "/connectors",
   customize: "/settings",
+  events: "/events",
   files: "/files",
-  "google-meet": "/google-meet",
   groups: "/groups",
+  marketplace: "/marketplace",
   mcp: "/settings/mcp",
   notifications: "/notifications",
   organization: "/organization",
@@ -501,6 +552,8 @@ export const PAGE_PATHS: Record<PageId, string> = {
   plugins: PLUGIN_PAGE_PREFIX,
   profiles: "/profiles",
   providers: "/settings/providers",
+  issues: "/issues",
+  "pull-requests": "/pull-requests",
   settings: "/settings/preferences",
   skills: "/settings/skills",
   soul: "/system",
@@ -513,6 +566,8 @@ const PREFIX_PAGE_IDS: readonly [string, PageId][] = [
   [PAGE_PATHS.composio, "composio"],
   ["/settings/connections", "customize"],
   [PAGE_PATHS["plugin-management"], "plugin-management"],
+  [PAGE_PATHS["pull-requests"], "pull-requests"],
+  [PAGE_PATHS.issues, "issues"],
   [PAGE_PATHS.chat, "chat"],
   [PAGE_PATHS.groups, "groups"],
   [PAGE_PATHS.organization, "organization"],
@@ -520,6 +575,7 @@ const PREFIX_PAGE_IDS: readonly [string, PageId][] = [
   [PAGE_PATHS.profiles, "profiles"],
   [PAGE_PATHS.files, "files"],
   [PAGE_PATHS.plugins, "plugins"],
+  [PAGE_PATHS.marketplace, "marketplace"],
 ];
 
 export function pathForPage(pageId: PageId): string {
@@ -544,6 +600,14 @@ export function navHrefForPage(
 }
 
 export function findNavItem(pageId: PageId): NavItem | undefined {
+  if (pageId === PULL_REQUESTS_ITEM.id) {
+    return PULL_REQUESTS_ITEM;
+  }
+
+  if (pageId === ISSUES_ITEM.id) {
+    return ISSUES_ITEM;
+  }
+
   return (
     NAV_ITEMS.find((item) => item.id === pageId) ?? STANDALONE_PAGES[pageId]
   );
@@ -616,11 +680,6 @@ const INTEGRATION_SECTIONS = [
     icon: Plug01Icon,
     id: "composio",
     label: "Composio",
-  },
-  {
-    icon: CodeIcon,
-    id: "coding-agents",
-    label: "Coding agents",
   },
   {
     icon: Bug01Icon,

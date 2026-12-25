@@ -4,6 +4,7 @@ import {
   assertChannelPath,
   botTokenSecretRef,
   type ChannelConfigScope,
+  type ChannelOwner,
   claimChannelIdentity,
   createPairingCodeSecret,
   getChannelConfigDir,
@@ -20,11 +21,11 @@ import {
   withPairingConfigLock,
   writeBotChannelIniConfig,
 } from "./channel-config-shared";
-import { readEnvValue } from "./config";
 import {
   pathExists,
   readDirectoryOrEmpty,
   readTextOrNull,
+  removeFile,
   writeTextFile,
 } from "./fs";
 import { getUserConfigDir } from "./user-config";
@@ -205,6 +206,18 @@ async function writeTelegramConfigFile(
   });
 }
 
+/** The install-wide config may sit behind a symlink, as it could before the lock. */
+function withTelegramConfigLock<T>(
+  orgId: TelegramConfigScope,
+  run: () => Promise<T>
+): Promise<T> {
+  return withPairingConfigLock(
+    getTelegramConfigDir(orgId),
+    run,
+    isChannelOwner(orgId)
+  );
+}
+
 function resolveTelegramBotToken(
   input: UpdateTelegramSettingsInput,
   existing: TelegramConfigFile | null
@@ -267,45 +280,64 @@ export async function saveTelegramConfig(
   orgId: TelegramConfigScope,
   input: UpdateTelegramSettingsInput
 ): Promise<TelegramSettingsPublic> {
-  const existing = await loadTelegramConfigFile(orgId);
+  // The scan reads every Telegram config on the install: keep it out of the lock.
+  const checked = resolveTelegramBotToken(
+    input,
+    await loadTelegramConfigFile(orgId)
+  );
 
-  const changed =
-    existing &&
-    input.botToken !== undefined &&
-    existing.botToken !== input.botToken.trim();
-
-  const next = buildSavedTelegramConfig(input, changed ? null : existing);
-
-  if (isChannelOwner(orgId)) {
-    next.profileId = orgId.profileId;
+  if (checked) {
+    await assertTelegramTokenUnclaimed(orgId, checked);
   }
 
-  await assertTelegramTokenUnclaimed(orgId, next.botToken);
+  return withTelegramConfigLock(orgId, async () => {
+    const existing = await loadTelegramConfigFile(orgId);
 
-  const rollback = isChannelOwner(orgId)
-    ? await claimChannelIdentity(
+    const changed =
+      existing &&
+      input.botToken !== undefined &&
+      existing.botToken !== input.botToken.trim();
+
+    const next = buildSavedTelegramConfig(input, changed ? null : existing);
+
+    if (isChannelOwner(orgId)) {
+      next.profileId = orgId.profileId;
+    }
+
+    // Another save replaced the token while this one waited.
+    if (next.botToken !== checked) {
+      await assertTelegramTokenUnclaimed(orgId, next.botToken);
+    }
+
+    const rollback = isChannelOwner(orgId)
+      ? await claimChannelIdentity(
+          "telegram",
+          orgId,
+          next.botToken.split(":")[0]!
+        )
+      : async () => {};
+
+    try {
+      if (changed && isChannelOwner(orgId)) {
+        await resetChannelConversationState("telegram", orgId);
+      }
+
+      await writeTelegramConfigFile(orgId, next);
+    } catch (error) {
+      await rollback();
+      throw error;
+    }
+
+    if (isChannelOwner(orgId)) {
+      await releaseChannelClaims(
         "telegram",
         orgId,
         next.botToken.split(":")[0]!
-      )
-    : async () => {};
-
-  try {
-    if (changed && isChannelOwner(orgId)) {
-      await resetChannelConversationState("telegram", orgId);
+      );
     }
 
-    await writeTelegramConfigFile(orgId, next);
-  } catch (error) {
-    await rollback();
-    throw error;
-  }
-
-  if (isChannelOwner(orgId)) {
-    await releaseChannelClaims("telegram", orgId, next.botToken.split(":")[0]!);
-  }
-
-  return toTelegramSettingsPublic(next);
+    return toTelegramSettingsPublic(next);
+  });
 }
 
 /**
@@ -340,23 +372,25 @@ async function assertTelegramTokenUnclaimed(
 export async function regenerateTelegramHandshake(
   orgId: TelegramConfigScope
 ): Promise<TelegramSettingsPublic> {
-  const existing = await loadTelegramConfigFile(orgId);
+  return withTelegramConfigLock(orgId, async () => {
+    const existing = await loadTelegramConfigFile(orgId);
 
-  if (!existing?.botToken.trim()) {
-    throw new Error("Save a bot token before generating a pairing code.");
-  }
+    if (!existing?.botToken.trim()) {
+      throw new Error("Save a bot token before generating a pairing code.");
+    }
 
-  const { code, expiresAt } = createPairingCodeSecret();
+    const { code, expiresAt } = createPairingCodeSecret();
 
-  const next: TelegramConfigFile = {
-    ...existing,
-    handshakeCode: code,
-    handshakeExpiresAt: expiresAt,
-  };
+    const next: TelegramConfigFile = {
+      ...existing,
+      handshakeCode: code,
+      handshakeExpiresAt: expiresAt,
+    };
 
-  await writeTelegramConfigFile(orgId, next);
+    await writeTelegramConfigFile(orgId, next);
 
-  return toTelegramSettingsPublic(next);
+    return toTelegramSettingsPublic(next);
+  });
 }
 
 export async function verifyAndPairTelegramUser(
@@ -499,33 +533,69 @@ export function removeTelegramAccessRequest(
   });
 }
 
-export function resolveTelegramConfigFromSources(options: {
-  env?: Record<string, string | undefined>;
-  file?: TelegramConfigFile | null;
-}): TelegramConfigFile | null {
-  const env = options.env ?? process.env;
-  const file = options.file ?? null;
+/**
+ * The Agent Group a bot answers for instead of its own agent (#2509). Groups
+ * are private to the user who made them, so the target keeps that user: the
+ * group's turns run as them.
+ */
+export interface TelegramAgentGroupTarget {
+  groupId: string;
+  ownerUserId: string;
+}
 
-  const botToken =
-    readEnvValue(env, "TELEGRAM_BOT_TOKEN") || file?.botToken?.trim() || "";
+/** The API error code when a bot's Agent Group target is gone or was never set. */
+export const TELEGRAM_AGENT_GROUP_GONE = "TELEGRAM_AGENT_GROUP_GONE";
 
-  if (!botToken) {
+const agentGroupTargetSchema = z.object({
+  groupId: z.string().min(1),
+  ownerUserId: z.string().min(1),
+});
+
+function getTelegramAgentGroupPath(owner: ChannelOwner): string {
+  const path = join(getTelegramConfigDir(owner), "agent-group.json");
+  assertChannelPath(path);
+
+  return path;
+}
+
+export async function loadTelegramAgentGroup(
+  owner: ChannelOwner
+): Promise<TelegramAgentGroupTarget | null> {
+  const raw = await readTextOrNull(getTelegramAgentGroupPath(owner));
+
+  if (!raw) {
     return null;
   }
 
-  const envAllowlist = env.TELEGRAM_ALLOWED_USER_IDS?.trim();
+  try {
+    return agentGroupTargetSchema.parse(JSON.parse(raw));
+  } catch (error) {
+    // The bot then answers as its agent, and the settings show "This agent".
+    console.error(
+      `Ignored a broken Telegram agent-group.json for ${owner.orgId}/${owner.profileId}`,
+      error
+    );
 
-  return {
-    allowedUserIds: envAllowlist
-      ? parseAllowedUserIds(envAllowlist)
-      : (file?.allowedUserIds ?? []),
-    botToken,
-    handshakeCode: file?.handshakeCode ?? null,
-    handshakeExpiresAt: file?.handshakeExpiresAt ?? null,
-    pairedUserIds: file?.pairedUserIds ?? [],
-    profileId:
-      env.NAKAMA_TELEGRAM_PROFILE_ID?.trim() ||
-      file?.profileId?.trim() ||
-      DEFAULT_TELEGRAM_PROFILE_ID,
-  };
+    return null;
+  }
+}
+
+/** `null` points the bot back at its own agent. */
+export async function saveTelegramAgentGroup(
+  owner: ChannelOwner,
+  target: TelegramAgentGroupTarget | null
+): Promise<void> {
+  const path = getTelegramAgentGroupPath(owner);
+
+  if (!target) {
+    if (await pathExists(path)) {
+      await removeFile(path);
+    }
+
+    return;
+  }
+
+  await writeTextFile(path, JSON.stringify(target), {
+    ensureDir: getTelegramConfigDir(owner),
+  });
 }

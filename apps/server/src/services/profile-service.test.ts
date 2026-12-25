@@ -20,6 +20,8 @@ import {
   ensureBuiltinToolDefinitions,
 } from "@nakama/db";
 import { setupTestConfigDir } from "../test-config-dir";
+import { runSaveArtifactTool } from "../tools/save-artifact-tool";
+import { AgentService } from "./agent-service";
 import { ProfileService } from "./profile-service";
 import { sessionHistoryArchivePath } from "./session-persistence";
 import { sessionTurnRegistry } from "./session-turn-registry";
@@ -68,9 +70,16 @@ if __name__ == "__main__":
     sys.stdout.write(json.dumps(run(payload, {})))
 `;
 
-describe("profile service createTool", () => {
-  let tempConfigDir = "";
+let tempConfigDir = "";
 
+/** Points NAKAMA_CONFIG_DIR at a new temp dir for this test. */
+async function useTempConfigDir(prefix: string) {
+  tempConfigDir = await mkdtemp(path.join(os.tmpdir(), prefix));
+  process.env.NAKAMA_CONFIG_DIR = tempConfigDir;
+}
+
+/** Restores NAKAMA_CONFIG_DIR and removes the test's temp dir after each test. */
+function removeTempConfigDirAfterEach() {
   afterEach(async () => {
     if (originalConfigDir === undefined) {
       delete process.env.NAKAMA_CONFIG_DIR;
@@ -83,12 +92,13 @@ describe("profile service createTool", () => {
       tempConfigDir = "";
     }
   });
+}
+
+describe("profile service createTool", () => {
+  removeTempConfigDirAfterEach();
 
   test("defaults to an executable javascript tool", async () => {
-    tempConfigDir = await mkdtemp(
-      path.join(os.tmpdir(), "nakama-profile-tool-")
-    );
-    process.env.NAKAMA_CONFIG_DIR = tempConfigDir;
+    await useTempConfigDir("nakama-profile-tool-");
     const toolsDir = path.join(tempConfigDir, "orgs", "org_test", "tools");
     await mkdir(toolsDir, { recursive: true });
 
@@ -116,10 +126,7 @@ describe("profile service createTool", () => {
   });
 
   test("creates a python tool when handlerType is python", async () => {
-    tempConfigDir = await mkdtemp(
-      path.join(os.tmpdir(), "nakama-profile-tool-")
-    );
-    process.env.NAKAMA_CONFIG_DIR = tempConfigDir;
+    await useTempConfigDir("nakama-profile-tool-");
     const toolsDir = path.join(tempConfigDir, "orgs", "org_test", "tools");
     await mkdir(toolsDir, { recursive: true });
 
@@ -141,10 +148,7 @@ describe("profile service createTool", () => {
   });
 
   test("persists handlerConfig.parameters for python tools", async () => {
-    tempConfigDir = await mkdtemp(
-      path.join(os.tmpdir(), "nakama-profile-tool-")
-    );
-    process.env.NAKAMA_CONFIG_DIR = tempConfigDir;
+    await useTempConfigDir("nakama-profile-tool-");
     const toolsDir = path.join(tempConfigDir, "orgs", "org_test", "tools");
     await mkdir(toolsDir, { recursive: true });
 
@@ -189,10 +193,7 @@ describe("profile service createTool", () => {
   });
 
   test("creates a python tool without parameters using a permissive schema", async () => {
-    tempConfigDir = await mkdtemp(
-      path.join(os.tmpdir(), "nakama-profile-tool-")
-    );
-    process.env.NAKAMA_CONFIG_DIR = tempConfigDir;
+    await useTempConfigDir("nakama-profile-tool-");
     const toolsDir = path.join(tempConfigDir, "orgs", "org_test", "tools");
     await mkdir(toolsDir, { recursive: true });
 
@@ -253,26 +254,10 @@ describe("profile service createTool", () => {
 });
 
 describe("profile service avatar", () => {
-  let tempConfigDir = "";
-
-  afterEach(async () => {
-    if (originalConfigDir === undefined) {
-      delete process.env.NAKAMA_CONFIG_DIR;
-    } else {
-      process.env.NAKAMA_CONFIG_DIR = originalConfigDir;
-    }
-
-    if (tempConfigDir) {
-      await rm(tempConfigDir, { force: true, recursive: true });
-      tempConfigDir = "";
-    }
-  });
+  removeTempConfigDirAfterEach();
 
   test("creates new profiles with automations off", async () => {
-    tempConfigDir = await mkdtemp(
-      path.join(os.tmpdir(), "nakama-profile-automations-")
-    );
-    process.env.NAKAMA_CONFIG_DIR = tempConfigDir;
+    await useTempConfigDir("nakama-profile-automations-");
 
     const db = createInMemoryDatabaseAdapter();
     const service = new ProfileService(db);
@@ -285,10 +270,7 @@ describe("profile service avatar", () => {
   });
 
   test("uploads, serves, and deletes profile avatars", async () => {
-    tempConfigDir = await mkdtemp(
-      path.join(os.tmpdir(), "nakama-profile-avatar-")
-    );
-    process.env.NAKAMA_CONFIG_DIR = tempConfigDir;
+    await useTempConfigDir("nakama-profile-avatar-");
 
     const service = new ProfileService(createInMemoryDatabaseAdapter());
     const created = await service.createProfile(ORG_ID, { name: "Avatar Bot" });
@@ -315,26 +297,10 @@ describe("profile service avatar", () => {
 });
 
 describe("profile service createProfile", () => {
-  let tempConfigDir = "";
-
-  afterEach(async () => {
-    if (originalConfigDir === undefined) {
-      delete process.env.NAKAMA_CONFIG_DIR;
-    } else {
-      process.env.NAKAMA_CONFIG_DIR = originalConfigDir;
-    }
-
-    if (tempConfigDir) {
-      await rm(tempConfigDir, { force: true, recursive: true });
-      tempConfigDir = "";
-    }
-  });
+  removeTempConfigDirAfterEach();
 
   test("scaffolds soul templates for new profiles", async () => {
-    tempConfigDir = await mkdtemp(
-      path.join(os.tmpdir(), "nakama-profile-soul-")
-    );
-    process.env.NAKAMA_CONFIG_DIR = tempConfigDir;
+    await useTempConfigDir("nakama-profile-soul-");
 
     const service = new ProfileService(createInMemoryDatabaseAdapter());
     const created = await service.createProfile(ORG_ID, { name: "Soul Bot" });
@@ -356,10 +322,7 @@ describe("profile service createProfile", () => {
   });
 
   test("assigns basic tools when the built-in tools exist", async () => {
-    tempConfigDir = await mkdtemp(
-      path.join(os.tmpdir(), "nakama-profile-default-tools-")
-    );
-    process.env.NAKAMA_CONFIG_DIR = tempConfigDir;
+    await useTempConfigDir("nakama-profile-default-tools-");
 
     const db = createInMemoryDatabaseAdapter();
     await ensureBuiltinToolDefinitions(db);
@@ -398,10 +361,7 @@ describe("profile service createProfile", () => {
   });
 
   test("assigns default bundled skills when they exist", async () => {
-    tempConfigDir = await mkdtemp(
-      path.join(os.tmpdir(), "nakama-profile-default-skills-")
-    );
-    process.env.NAKAMA_CONFIG_DIR = tempConfigDir;
+    await useTempConfigDir("nakama-profile-default-skills-");
 
     const db = createInMemoryDatabaseAdapter();
     const now = new Date().toISOString();
@@ -427,10 +387,7 @@ describe("profile service createProfile", () => {
   });
 
   test("skips missing basic built-in tools without failing", async () => {
-    tempConfigDir = await mkdtemp(
-      path.join(os.tmpdir(), "nakama-profile-missing-tools-")
-    );
-    process.env.NAKAMA_CONFIG_DIR = tempConfigDir;
+    await useTempConfigDir("nakama-profile-missing-tools-");
 
     const db = createInMemoryDatabaseAdapter();
 
@@ -446,10 +403,7 @@ describe("profile service createProfile", () => {
   });
 
   test("writes generated soul files and keeps memory empty", async () => {
-    tempConfigDir = await mkdtemp(
-      path.join(os.tmpdir(), "nakama-profile-generated-soul-")
-    );
-    process.env.NAKAMA_CONFIG_DIR = tempConfigDir;
+    await useTempConfigDir("nakama-profile-generated-soul-");
 
     const service = new ProfileService(createInMemoryDatabaseAdapter());
 
@@ -485,10 +439,7 @@ describe("profile service createProfile", () => {
   });
 
   test("rejects unsupported generated soul file keys", async () => {
-    tempConfigDir = await mkdtemp(
-      path.join(os.tmpdir(), "nakama-profile-bad-soul-")
-    );
-    process.env.NAKAMA_CONFIG_DIR = tempConfigDir;
+    await useTempConfigDir("nakama-profile-bad-soul-");
 
     const service = new ProfileService(createInMemoryDatabaseAdapter());
 
@@ -504,10 +455,7 @@ describe("profile service createProfile", () => {
   });
 
   test("stores profile model selection", async () => {
-    tempConfigDir = await mkdtemp(
-      path.join(os.tmpdir(), "nakama-profile-model-")
-    );
-    process.env.NAKAMA_CONFIG_DIR = tempConfigDir;
+    await useTempConfigDir("nakama-profile-model-");
 
     const service = new ProfileService(createInMemoryDatabaseAdapter());
 
@@ -526,10 +474,7 @@ describe("profile service createProfile", () => {
   });
 
   test("lets two orgs create profiles with the same name", async () => {
-    tempConfigDir = await mkdtemp(
-      path.join(os.tmpdir(), "nakama-profile-cross-org-")
-    );
-    process.env.NAKAMA_CONFIG_DIR = tempConfigDir;
+    await useTempConfigDir("nakama-profile-cross-org-");
 
     const service = new ProfileService(createInMemoryDatabaseAdapter());
 
@@ -549,10 +494,7 @@ describe("profile service createProfile", () => {
   });
 
   test("rejects duplicate custom profile ids", async () => {
-    tempConfigDir = await mkdtemp(
-      path.join(os.tmpdir(), "nakama-profile-duplicate-id-")
-    );
-    process.env.NAKAMA_CONFIG_DIR = tempConfigDir;
+    await useTempConfigDir("nakama-profile-duplicate-id-");
 
     const service = new ProfileService(createInMemoryDatabaseAdapter());
 
@@ -564,10 +506,7 @@ describe("profile service createProfile", () => {
   });
 
   test("rejects custom profile ids taken by another org", async () => {
-    tempConfigDir = await mkdtemp(
-      path.join(os.tmpdir(), "nakama-profile-cross-org-id-")
-    );
-    process.env.NAKAMA_CONFIG_DIR = tempConfigDir;
+    await useTempConfigDir("nakama-profile-cross-org-id-");
 
     const service = new ProfileService(createInMemoryDatabaseAdapter());
 
@@ -582,10 +521,7 @@ describe("profile service createProfile", () => {
   });
 
   test("create and clone refuse an id claimed after the taken check", async () => {
-    tempConfigDir = await mkdtemp(
-      path.join(os.tmpdir(), "nakama-profile-claim-race-")
-    );
-    process.env.NAKAMA_CONFIG_DIR = tempConfigDir;
+    await useTempConfigDir("nakama-profile-claim-race-");
 
     const db = createInMemoryDatabaseAdapter();
     const service = new ProfileService(db);
@@ -622,10 +558,7 @@ describe("profile service createProfile", () => {
   });
 
   test("resolves legacy slug ids via getProfile and getProfileForOrg", async () => {
-    tempConfigDir = await mkdtemp(
-      path.join(os.tmpdir(), "nakama-profile-legacy-slug-")
-    );
-    process.env.NAKAMA_CONFIG_DIR = tempConfigDir;
+    await useTempConfigDir("nakama-profile-legacy-slug-");
 
     const db = createInMemoryDatabaseAdapter();
     const service = new ProfileService(db);
@@ -646,10 +579,7 @@ describe("profile service createProfile", () => {
   test.skipIf(process.platform !== "win32")(
     "rejects ids that differ only by case, which share a folder on Windows",
     async () => {
-      tempConfigDir = await mkdtemp(
-        path.join(os.tmpdir(), "nakama-profile-case-id-")
-      );
-      process.env.NAKAMA_CONFIG_DIR = tempConfigDir;
+      await useTempConfigDir("nakama-profile-case-id-");
 
       const service = new ProfileService(createInMemoryDatabaseAdapter());
 
@@ -674,26 +604,10 @@ describe("profile service createProfile", () => {
 });
 
 describe("profile service updateProfile", () => {
-  let tempConfigDir = "";
-
-  afterEach(async () => {
-    if (originalConfigDir === undefined) {
-      delete process.env.NAKAMA_CONFIG_DIR;
-    } else {
-      process.env.NAKAMA_CONFIG_DIR = originalConfigDir;
-    }
-
-    if (tempConfigDir) {
-      await rm(tempConfigDir, { force: true, recursive: true });
-      tempConfigDir = "";
-    }
-  });
+  removeTempConfigDirAfterEach();
 
   test("updates provided soul files without clearing omitted ones", async () => {
-    tempConfigDir = await mkdtemp(
-      path.join(os.tmpdir(), "nakama-profile-update-soul-")
-    );
-    process.env.NAKAMA_CONFIG_DIR = tempConfigDir;
+    await useTempConfigDir("nakama-profile-update-soul-");
 
     const service = new ProfileService(createInMemoryDatabaseAdapter());
 
@@ -733,17 +647,10 @@ describe("profile service updateProfile", () => {
 });
 
 describe("profile service assignSkill", () => {
-  let tempConfigDir = "";
   const originalPath = process.env.PATH ?? "";
   const originalDisableFixPath = process.env.NAKAMA_DISABLE_FIX_PATH;
 
-  afterEach(async () => {
-    if (originalConfigDir === undefined) {
-      delete process.env.NAKAMA_CONFIG_DIR;
-    } else {
-      process.env.NAKAMA_CONFIG_DIR = originalConfigDir;
-    }
-
+  afterEach(() => {
     process.env.PATH = originalPath;
 
     if (originalDisableFixPath === undefined) {
@@ -751,56 +658,12 @@ describe("profile service assignSkill", () => {
     } else {
       process.env.NAKAMA_DISABLE_FIX_PATH = originalDisableFixPath;
     }
-
-    if (tempConfigDir) {
-      await rm(tempConfigDir, { force: true, recursive: true });
-      tempConfigDir = "";
-    }
   });
 
-  test("assigns coding-agent without requiring a ready coding harness", async () => {
-    tempConfigDir = await mkdtemp(
-      path.join(os.tmpdir(), "nakama-profile-assign-skill-")
-    );
-    process.env.NAKAMA_CONFIG_DIR = tempConfigDir;
-    process.env.PATH = tempConfigDir;
-    process.env.NAKAMA_DISABLE_FIX_PATH = "1";
-
-    const db = createInMemoryDatabaseAdapter();
-    await ensureBuiltinToolDefinitions(db);
-    const now = new Date().toISOString();
-    await db.upsertSkill({
-      createdAt: now,
-      createdBy: "bundled",
-      description: "Delegate coding work",
-      disableModelInvocation: false,
-      enabled: true,
-      hasTool: false,
-      id: "skill_coding_delegation",
-      name: "coding-agent",
-      sourcePath: "/tmp/coding-agent",
-      updatedAt: now,
-    });
-
-    const service = new ProfileService(db);
-    const created = await service.createProfile(ORG_ID, { name: "Worker Bot" });
-
-    const updated = await service.assignSkill(ORG_ID, created.profile.id, {
-      skillId: "skill_coding_delegation",
-    });
-
-    expect(
-      updated.profile.skills.some(
-        (skill) => skill.id === "skill_coding_delegation"
-      )
-    ).toBe(true);
-  });
+  removeTempConfigDirAfterEach();
 
   test("rejects another organization's skill and allows a shared skill", async () => {
-    tempConfigDir = await mkdtemp(
-      path.join(os.tmpdir(), "nakama-profile-skill-scope-")
-    );
-    process.env.NAKAMA_CONFIG_DIR = tempConfigDir;
+    await useTempConfigDir("nakama-profile-skill-scope-");
 
     const db = createInMemoryDatabaseAdapter();
     const service = new ProfileService(db);
@@ -843,24 +706,10 @@ describe("profile service assignSkill", () => {
 });
 
 describe("profile service knowledge base", () => {
-  let tempConfigDir = "";
-
-  afterEach(async () => {
-    if (originalConfigDir === undefined) {
-      delete process.env.NAKAMA_CONFIG_DIR;
-    } else {
-      process.env.NAKAMA_CONFIG_DIR = originalConfigDir;
-    }
-
-    if (tempConfigDir) {
-      await rm(tempConfigDir, { force: true, recursive: true });
-      tempConfigDir = "";
-    }
-  });
+  removeTempConfigDirAfterEach();
 
   test("uploads, lists, and deletes knowledge base documents", async () => {
-    tempConfigDir = await mkdtemp(path.join(os.tmpdir(), "nakama-profile-kb-"));
-    process.env.NAKAMA_CONFIG_DIR = tempConfigDir;
+    await useTempConfigDir("nakama-profile-kb-");
 
     const service = new ProfileService(createInMemoryDatabaseAdapter());
     const created = await service.createProfile(ORG_ID, { name: "KB Bot" });
@@ -897,8 +746,7 @@ describe("profile service knowledge base", () => {
   });
 
   test("rejects duplicate knowledge base uploads with 409 and supports replace", async () => {
-    tempConfigDir = await mkdtemp(path.join(os.tmpdir(), "nakama-profile-kb-"));
-    process.env.NAKAMA_CONFIG_DIR = tempConfigDir;
+    await useTempConfigDir("nakama-profile-kb-");
 
     const service = new ProfileService(createInMemoryDatabaseAdapter());
     const created = await service.createProfile(ORG_ID, { name: "KB Bot" });
@@ -935,8 +783,7 @@ describe("profile service knowledge base", () => {
   });
 
   test("readKnowledgeBaseDocument returns preview text and download bytes", async () => {
-    tempConfigDir = await mkdtemp(path.join(os.tmpdir(), "nakama-profile-kb-"));
-    process.env.NAKAMA_CONFIG_DIR = tempConfigDir;
+    await useTempConfigDir("nakama-profile-kb-");
 
     const service = new ProfileService(createInMemoryDatabaseAdapter());
     const created = await service.createProfile(ORG_ID, { name: "KB Bot" });
@@ -972,8 +819,7 @@ describe("profile service knowledge base", () => {
   });
 
   test("readKnowledgeBaseDocument throws for unknown document", async () => {
-    tempConfigDir = await mkdtemp(path.join(os.tmpdir(), "nakama-profile-kb-"));
-    process.env.NAKAMA_CONFIG_DIR = tempConfigDir;
+    await useTempConfigDir("nakama-profile-kb-");
 
     const service = new ProfileService(createInMemoryDatabaseAdapter());
     const created = await service.createProfile(ORG_ID, { name: "KB Bot" });
@@ -988,26 +834,10 @@ describe("profile service knowledge base", () => {
 });
 
 describe("profile service cloneProfile", () => {
-  let tempConfigDir = "";
-
-  afterEach(async () => {
-    if (originalConfigDir === undefined) {
-      delete process.env.NAKAMA_CONFIG_DIR;
-    } else {
-      process.env.NAKAMA_CONFIG_DIR = originalConfigDir;
-    }
-
-    if (tempConfigDir) {
-      await rm(tempConfigDir, { force: true, recursive: true });
-      tempConfigDir = "";
-    }
-  });
+  removeTempConfigDirAfterEach();
 
   async function setup() {
-    tempConfigDir = await mkdtemp(
-      path.join(os.tmpdir(), "nakama-profile-clone-")
-    );
-    process.env.NAKAMA_CONFIG_DIR = tempConfigDir;
+    await useTempConfigDir("nakama-profile-clone-");
     const db = createInMemoryDatabaseAdapter();
     await ensureBuiltinToolDefinitions(db);
     const service = new ProfileService(db);
@@ -1242,26 +1072,10 @@ describe("profile service cloneProfile", () => {
 });
 
 describe("profile service deleteProfile", () => {
-  let tempConfigDir = "";
-
-  afterEach(async () => {
-    if (originalConfigDir === undefined) {
-      delete process.env.NAKAMA_CONFIG_DIR;
-    } else {
-      process.env.NAKAMA_CONFIG_DIR = originalConfigDir;
-    }
-
-    if (tempConfigDir) {
-      await rm(tempConfigDir, { force: true, recursive: true });
-      tempConfigDir = "";
-    }
-  });
+  removeTempConfigDirAfterEach();
 
   async function setup() {
-    tempConfigDir = await mkdtemp(
-      path.join(os.tmpdir(), "nakama-profile-delete-")
-    );
-    process.env.NAKAMA_CONFIG_DIR = tempConfigDir;
+    await useTempConfigDir("nakama-profile-delete-");
     const db = createInMemoryDatabaseAdapter();
 
     return { db, service: new ProfileService(db) };
@@ -1445,20 +1259,7 @@ describe("profile service deleteProfile", () => {
 });
 
 describe("profile service plugin tool org scope", () => {
-  let tempConfigDir = "";
-
-  afterEach(async () => {
-    if (originalConfigDir === undefined) {
-      delete process.env.NAKAMA_CONFIG_DIR;
-    } else {
-      process.env.NAKAMA_CONFIG_DIR = originalConfigDir;
-    }
-
-    if (tempConfigDir) {
-      await rm(tempConfigDir, { force: true, recursive: true });
-      tempConfigDir = "";
-    }
-  });
+  removeTempConfigDirAfterEach();
 
   test("listTools omits another org's plugin-owned tools", async () => {
     const db = createInMemoryDatabaseAdapter();
@@ -1495,10 +1296,7 @@ describe("profile service plugin tool org scope", () => {
   });
 
   test("assignTool rejects a plugin tool owned by another org", async () => {
-    tempConfigDir = await mkdtemp(
-      path.join(os.tmpdir(), "nakama-profile-plugin-org-")
-    );
-    process.env.NAKAMA_CONFIG_DIR = tempConfigDir;
+    await useTempConfigDir("nakama-profile-plugin-org-");
     const db = createInMemoryDatabaseAdapter();
     const service = new ProfileService(db);
     const profile = await service.createProfile(ORG_ID, { name: "Scoped" });
@@ -2137,6 +1935,153 @@ describe("profile organization transfer", () => {
       raw.close(true);
       database.close();
     }
+  });
+
+  async function setupProfileData() {
+    const db = createInMemoryDatabaseAdapter();
+    const service = new ProfileService(db);
+    const now = new Date().toISOString();
+
+    for (const id of ["source", "destination"]) {
+      await db.upsertOrganization({
+        createdAt: now,
+        id,
+        name: id,
+        slug: id,
+        updatedAt: now,
+      });
+    }
+
+    for (const id of ["user_new", "user_old"]) {
+      await db.createUser({
+        createdAt: now,
+        email: `${id}@example.com`,
+        id,
+        passwordHash: "hash",
+        updatedAt: now,
+      });
+    }
+
+    const { profile } = await service.createProfile("source", {
+      name: "Moving bot",
+    });
+
+    const artifact = (orgId: string, userId: string) =>
+      db.upsertArtifactRecord({
+        channel: "web",
+        createdAt: now,
+        filename: "report.html",
+        orgId,
+        profileId: profile.id,
+        sessionId: null,
+        userId,
+      });
+
+    return { artifact, db, now, profile, service };
+  }
+
+  test("a moved profile keeps its artifacts, test cases and file pins", async () => {
+    const { db, now, profile, service } = await setupProfileData();
+    await runSaveArtifactTool(
+      { content: "Report", path: "artifacts/report.html" },
+      {
+        channel: "web",
+        orgId: "source",
+        profileId: profile.id,
+        userId: "user_new",
+      },
+      { db }
+    );
+    await db.createRegressionCase({
+      createdAt: now,
+      createdByUserId: null,
+      expectedResult: "A short answer",
+      id: "case_1",
+      input: "Hello",
+      orgId: "source",
+      privateToUserId: null,
+      profileId: profile.id,
+      sourceAutomationId: null,
+      sourceId: "session_1",
+      sourceType: "session",
+    });
+    await db.createRegressionCaseRun({
+      caseId: "case_1",
+      createdAt: now,
+      createdByUserId: null,
+      error: null,
+      id: "run_1",
+      orgId: "source",
+      output: "A short answer",
+      status: "completed",
+      verdict: null,
+      verdictAt: null,
+      verdictByUserId: null,
+    });
+    await db.setFilePinned("source", "user_new", profile.id, "notes.md", true);
+
+    await service.moveProfile("source", profile.id, {
+      organizationId: "destination",
+    });
+    // The source org's cascade must not reach the moved profile's rows.
+    await db.deleteOrganization("source");
+
+    // A member who is not an admin may read only the artifacts they saved.
+    const read = await new AgentService(null, null, db).readProfileArtifact(
+      "destination",
+      profile.id,
+      "report.html",
+      {},
+      "user_new"
+    );
+
+    expect(new TextDecoder().decode(read.bytes)).toBe("Report");
+    expect(
+      (await db.listRegressionCasesForProfile("destination", profile.id)).map(
+        (record) => record.id
+      )
+    ).toEqual(["case_1"]);
+    expect(
+      (await db.getRegressionCaseRun("destination", "case_1", "run_1"))?.id
+    ).toBe("run_1");
+    expect(
+      await db.listFilePins("destination", "user_new", profile.id)
+    ).toEqual(["notes.md"]);
+  });
+
+  test("a profile moved back keeps its current artifact and pin over ones an older move left in that org", async () => {
+    const { artifact, db, profile, service } = await setupProfileData();
+    // Rows an older move left behind in destination.
+    await artifact("destination", "user_old");
+    await db.setFilePinned(
+      "destination",
+      "user_new",
+      profile.id,
+      "notes.md",
+      true
+    );
+    await db.setFilePinned(
+      "destination",
+      "user_new",
+      profile.id,
+      "stale.md",
+      true
+    );
+    await artifact("source", "user_new");
+    await db.setFilePinned("source", "user_new", profile.id, "notes.md", true);
+
+    await service.moveProfile("source", profile.id, {
+      organizationId: "destination",
+    });
+
+    expect(
+      (await db.listArtifactRecords("destination", profile.id)).map(
+        (record) => record.userId
+      )
+    ).toEqual(["user_new"]);
+    expect(
+      await db.listFilePins("destination", "user_new", profile.id)
+    ).toEqual(["notes.md"]);
   });
 });
 

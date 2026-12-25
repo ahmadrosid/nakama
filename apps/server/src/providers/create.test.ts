@@ -2,51 +2,11 @@ import { describe, expect, test } from "bun:test";
 import type { ProviderInstance } from "@nakama/core";
 import { createProviderForInstance } from "./create";
 import { type ProviderJsonRecord, parseJsonRecord } from "./shared";
-import { asTestFetch } from "./test-helpers";
+import { asTestFetch, serveChatCompletions } from "./test-helpers";
 
 describe("createProviderForInstance routing", () => {
   test("routes meta instances to the configured base URL with reasoning effort", async () => {
-    let seenPath = "";
-    let seenAuth = "";
-    let seenModel = "";
-    let seenEffort: unknown;
-
-    const mock = Bun.serve({
-      fetch: async (request) => {
-        const url = new URL(request.url);
-        seenPath = url.pathname;
-        seenAuth = request.headers.get("authorization") ?? "";
-
-        // SAFETY: The provider serializes this request body and the test checks its known fixture shape.
-        const body = (await request.json()) as {
-          model?: string;
-          reasoning_effort?: unknown;
-        };
-
-        seenModel = body.model ?? "";
-        seenEffort = body.reasoning_effort;
-
-        return Response.json({
-          choices: [
-            {
-              finish_reason: "stop",
-              index: 0,
-              message: { content: "ok", role: "assistant" },
-            },
-          ],
-          created: 1,
-          id: "mock",
-          model: seenModel,
-          object: "chat.completion",
-          usage: {
-            completion_tokens: 1,
-            prompt_tokens: 1,
-            total_tokens: 2,
-          },
-        });
-      },
-      port: 0,
-    });
+    const { mock, seen } = serveChatCompletions();
 
     try {
       const instance: ProviderInstance = {
@@ -69,16 +29,16 @@ describe("createProviderForInstance routing", () => {
       });
 
       expect(result.content).toBe("ok");
-      expect(seenPath).toBe("/v1/chat/completions");
-      expect(seenAuth).toBe("Bearer test-key");
-      expect(seenModel).toBe("muse-spark-1.3");
-      expect(seenEffort).toBe("high");
+      expect(seen.path).toBe("/v1/chat/completions");
+      expect(seen.auth).toBe("Bearer test-key");
+      expect(seen.body.model).toBe("muse-spark-1.3");
+      expect(seen.body.reasoning_effort).toBe("high");
 
       await client!.generateChat({
         messages: [{ content: "ping", role: "user" }],
         system: "",
       });
-      expect(seenEffort).toBe("minimal");
+      expect(seen.body.reasoning_effort).toBe("minimal");
     } finally {
       mock.stop(true);
     }
@@ -101,42 +61,7 @@ describe("createProviderForInstance routing", () => {
   });
 
   test("routes groq instances to the configured base URL with auth", async () => {
-    let seenPath = "";
-    let seenAuth = "";
-    let seenModel = "";
-
-    const mock = Bun.serve({
-      fetch: async (request) => {
-        const url = new URL(request.url);
-        seenPath = url.pathname;
-        seenAuth = request.headers.get("authorization") ?? "";
-
-        // SAFETY: The provider serializes this request body and the test checks its known fixture shape.
-        const body = (await request.json()) as { model?: string };
-
-        seenModel = body.model ?? "";
-
-        return Response.json({
-          choices: [
-            {
-              finish_reason: "stop",
-              index: 0,
-              message: { content: "ok", role: "assistant" },
-            },
-          ],
-          created: 1,
-          id: "mock",
-          model: seenModel,
-          object: "chat.completion",
-          usage: {
-            completion_tokens: 1,
-            prompt_tokens: 1,
-            total_tokens: 2,
-          },
-        });
-      },
-      port: 0,
-    });
+    const { mock, seen } = serveChatCompletions();
 
     try {
       const instance: ProviderInstance = {
@@ -162,66 +87,42 @@ describe("createProviderForInstance routing", () => {
       });
 
       expect(result.content).toBe("ok");
-      expect(seenPath).toBe("/openai/v1/chat/completions");
-      expect(seenAuth).toBe("Bearer test-key");
-      expect(seenModel).toBe("llama-3.3-70b-versatile");
+      expect(seen.path).toBe("/openai/v1/chat/completions");
+      expect(seen.auth).toBe("Bearer test-key");
+      expect(seen.body.model).toBe("llama-3.3-70b-versatile");
     } finally {
       mock.stop(true);
     }
   });
 
-  test("routes standardcompute instances to the configured base URL with auth", async () => {
-    let seenPath = "";
-    let seenAuth = "";
-    let seenModel = "";
-
-    const mock = Bun.serve({
-      fetch: async (request) => {
-        const url = new URL(request.url);
-        seenPath = url.pathname;
-        seenAuth = request.headers.get("authorization") ?? "";
-
-        // SAFETY: The provider serializes this request body and the test checks its known fixture shape.
-        const body = (await request.json()) as { model?: string };
-
-        seenModel = body.model ?? "";
-
-        return Response.json({
-          choices: [
-            {
-              finish_reason: "stop",
-              index: 0,
-              message: { content: "ok", role: "assistant" },
-            },
-          ],
-          created: 1,
-          id: "mock",
-          model: seenModel,
-          object: "chat.completion",
-          usage: {
-            completion_tokens: 1,
-            prompt_tokens: 1,
-            total_tokens: 2,
-          },
-        });
-      },
-      port: 0,
-    });
+  test.each([
+    {
+      label: "Standard Compute",
+      model: "StandardCompute",
+      type: "standardcompute" as const,
+    },
+    {
+      label: "API Route",
+      model: "openai/gpt-4o",
+      type: "api_route" as const,
+    },
+  ])("routes $type chat with auth", async ({ label, model, type }) => {
+    const { mock, seen } = serveChatCompletions();
 
     try {
       const instance: ProviderInstance = {
         apiKey: "test-key",
         baseUrl: `http://127.0.0.1:${mock.port}/v1`,
         createdAt: new Date().toISOString(),
-        customModels: [{ default: true, id: "StandardCompute" }],
-        id: "inst_standardcompute",
-        label: "Standard Compute",
-        type: "standardcompute",
+        customModels: [{ default: true, id: model }],
+        id: `inst_${type}`,
+        label,
+        type,
       };
 
-      const client = createProviderForInstance(instance, "StandardCompute");
+      const client = createProviderForInstance(instance, model);
 
-      expect(client?.name).toBe("standardcompute");
+      expect(client?.name).toBe(type);
 
       const result = await client!.generateChat({
         messages: [{ content: "ping", role: "user" }],
@@ -229,9 +130,9 @@ describe("createProviderForInstance routing", () => {
       });
 
       expect(result.content).toBe("ok");
-      expect(seenPath).toBe("/v1/chat/completions");
-      expect(seenAuth).toBe("Bearer test-key");
-      expect(seenModel).toBe("StandardCompute");
+      expect(seen.path).toBe("/v1/chat/completions");
+      expect(seen.auth).toBe("Bearer test-key");
+      expect(seen.body.model).toBe(model);
     } finally {
       mock.stop(true);
     }
@@ -253,47 +154,7 @@ describe("createProviderForInstance routing", () => {
   ])(
     "routes $type instances to the DashScope compatible-mode path with auth",
     async ({ apiKey, id, label, type }) => {
-      let seenPath = "";
-      let seenAuth = "";
-      let seenModel = "";
-      let seenEnableThinking: unknown;
-
-      const mock = Bun.serve({
-        fetch: async (request) => {
-          const url = new URL(request.url);
-          seenPath = url.pathname;
-          seenAuth = request.headers.get("authorization") ?? "";
-
-          // SAFETY: The provider serializes this request body and the test checks its known fixture shape.
-          const body = (await request.json()) as {
-            enable_thinking?: unknown;
-            model?: string;
-          };
-
-          seenModel = body.model ?? "";
-          seenEnableThinking = body.enable_thinking;
-
-          return Response.json({
-            choices: [
-              {
-                finish_reason: "stop",
-                index: 0,
-                message: { content: "ok", role: "assistant" },
-              },
-            ],
-            created: 1,
-            id: "mock",
-            model: seenModel,
-            object: "chat.completion",
-            usage: {
-              completion_tokens: 1,
-              prompt_tokens: 1,
-              total_tokens: 2,
-            },
-          });
-        },
-        port: 0,
-      });
+      const { mock, seen } = serveChatCompletions();
 
       try {
         const instance: ProviderInstance = {
@@ -317,16 +178,16 @@ describe("createProviderForInstance routing", () => {
         });
 
         expect(result.content).toBe("ok");
-        expect(seenPath).toBe("/compatible-mode/v1/chat/completions");
-        expect(seenAuth).toBe(`Bearer ${apiKey}`);
-        expect(seenModel).toBe("qwen3.7-plus");
-        expect(seenEnableThinking).toBe(true);
+        expect(seen.path).toBe("/compatible-mode/v1/chat/completions");
+        expect(seen.auth).toBe(`Bearer ${apiKey}`);
+        expect(seen.body.model).toBe("qwen3.7-plus");
+        expect(seen.body.enable_thinking).toBe(true);
 
         await client!.generateChat({
           messages: [{ content: "ping", role: "user" }],
           system: "",
         });
-        expect(seenEnableThinking).toBe(false);
+        expect(seen.body.enable_thinking).toBe(false);
       } finally {
         mock.stop(true);
       }
@@ -334,50 +195,7 @@ describe("createProviderForInstance routing", () => {
   );
 
   test("routes doubao instances to the Ark /api/v3 chat completions path", async () => {
-    let seenPath = "";
-    let seenAuth = "";
-    let seenModel = "";
-    let seenThinking: unknown;
-    let seenReasoningEffort: unknown;
-
-    const mock = Bun.serve({
-      fetch: async (request) => {
-        const url = new URL(request.url);
-        seenPath = url.pathname;
-        seenAuth = request.headers.get("authorization") ?? "";
-
-        // SAFETY: The provider serializes this request body and the test checks its known fixture shape.
-        const body = (await request.json()) as {
-          model?: string;
-          reasoning_effort?: unknown;
-          thinking?: unknown;
-        };
-
-        seenModel = body.model ?? "";
-        seenThinking = body.thinking;
-        seenReasoningEffort = body.reasoning_effort;
-
-        return Response.json({
-          choices: [
-            {
-              finish_reason: "stop",
-              index: 0,
-              message: { content: "ok", role: "assistant" },
-            },
-          ],
-          created: 1,
-          id: "mock",
-          model: seenModel,
-          object: "chat.completion",
-          usage: {
-            completion_tokens: 1,
-            prompt_tokens: 1,
-            total_tokens: 2,
-          },
-        });
-      },
-      port: 0,
-    });
+    const { mock, seen } = serveChatCompletions();
 
     try {
       const instance: ProviderInstance = {
@@ -404,18 +222,18 @@ describe("createProviderForInstance routing", () => {
       });
 
       expect(result.content).toBe("ok");
-      expect(seenPath).toBe("/api/v3/chat/completions");
-      expect(seenAuth).toBe("Bearer test-key");
-      expect(seenModel).toBe("doubao-seed-2-1-pro-260628");
-      expect(seenThinking).toEqual({ type: "enabled" });
-      expect(seenReasoningEffort).toBeUndefined();
+      expect(seen.path).toBe("/api/v3/chat/completions");
+      expect(seen.auth).toBe("Bearer test-key");
+      expect(seen.body.model).toBe("doubao-seed-2-1-pro-260628");
+      expect(seen.body.thinking).toEqual({ type: "enabled" });
+      expect(seen.body.reasoning_effort).toBeUndefined();
 
       await client!.generateChat({
         messages: [{ content: "ping", role: "user" }],
         system: "",
       });
-      expect(seenThinking).toEqual({ type: "disabled" });
-      expect(seenReasoningEffort).toBeUndefined();
+      expect(seen.body.thinking).toEqual({ type: "disabled" });
+      expect(seen.body.reasoning_effort).toBeUndefined();
     } finally {
       mock.stop(true);
     }

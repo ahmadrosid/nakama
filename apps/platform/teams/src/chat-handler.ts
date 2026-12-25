@@ -1,5 +1,5 @@
 import type { NakamaClient, RemoteChatSession } from "@nakama/client";
-import { splitTelegramChunks } from "@nakama/core";
+import { splitMessageChunks } from "@nakama/core";
 import { formatClientError } from "@nakama/core/api-error";
 import {
   clearActiveStream,
@@ -162,26 +162,13 @@ export function createTeamsChatHandler(deps: TeamsChatHandlerDeps) {
         ...existing,
         updatedAt: new Date().toISOString(),
       });
-
-      const hot = sessionStore.getHotSession<RemoteChatSession>(sessionKey);
-
-      if (hot) {
-        return hot;
-      }
-
-      const session = scoped.createChatSession(existing.sessionId, "teams");
-
-      try {
-        await session.getMessages();
-        sessionStore.setHotSession(sessionKey, session);
-
-        return session;
-      } catch {
-        // The server no longer has it; fall through and start a new one.
-      }
     }
 
-    return createAndBindSession(scoped, sessionKey);
+    const reopened = await sessionStore.reopen(sessionKey, (sessionId) =>
+      scoped.createChatSession(sessionId, "teams")
+    );
+
+    return reopened ?? createAndBindSession(scoped, sessionKey);
   }
 
   async function createAndBindSession(
@@ -209,7 +196,7 @@ export function createTeamsChatHandler(deps: TeamsChatHandlerDeps) {
   }
 
   async function reply(conversationId: string, text: string): Promise<void> {
-    for (const chunk of splitTelegramChunks(text, TEAMS_MAX_MESSAGE_CHARS)) {
+    for (const chunk of splitMessageChunks(text, TEAMS_MAX_MESSAGE_CHARS)) {
       await send(conversationId, chunk);
     }
   }

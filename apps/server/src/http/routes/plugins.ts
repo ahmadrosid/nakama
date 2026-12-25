@@ -18,6 +18,7 @@ import {
   type PluginService,
 } from "../../services/plugin-service";
 import type { ServerOptions } from "../context";
+import { errorSchema } from "../openapi";
 import {
   requireActiveOrgIdFromContext,
   requireOrgAdminOrPlatformAdminFromContext,
@@ -48,10 +49,12 @@ export function registerPluginRoutes(
   options: ServerOptions
 ): void {
   app.get("/v1/plugins/official", async (c) => {
-    requireOrgMemberFromContext(c);
+    const auth = requireOrgMemberFromContext(c);
 
     return json({
-      plugins: await requirePluginService(options).listOfficialPlugins(),
+      plugins: await requirePluginService(options).listOfficialPlugins({
+        showMachineMemory: auth.isPlatformAdmin,
+      }),
     });
   });
   app.post("/v1/plugins/official/:pluginId/install", async (c) => {
@@ -70,10 +73,6 @@ export function registerPluginRoutes(
       throwPluginHttpError(error);
     }
   });
-
-  const errorSchema = z
-    .object({ error: z.string() })
-    .openapi("ApiErrorResponse");
 
   const pluginIdParam = z.object({
     pluginId: z.string().openapi({ param: { in: "path", name: "pluginId" } }),
@@ -942,9 +941,11 @@ const PLUGIN_ERROR_STATUS = new Map(
     archive_too_large: 413,
     busy: 429,
     digest_mismatch: 400,
+    manifest_mismatch: 400,
     duplicate_entry: 400,
     expansion_limit: 413,
     forbidden: 403,
+    insufficient_memory: 422,
     interrupted: 503,
     invalid_archive: 400,
     invalid_package: 400,
@@ -962,10 +963,13 @@ const PLUGIN_ERROR_STATUS = new Map(
   })
 );
 
-function throwPluginHttpError<T>(error: T): never {
+export function throwPluginHttpError<T>(error: T): never {
   if (error instanceof PluginHostError) {
     throw new NakamaApiError(
-      error.code === "action_failed" ? error.message : error.code,
+      // These carry a message written for the person who acted.
+      error.code === "action_failed" || error.code === "insufficient_memory"
+        ? error.message
+        : error.code,
       PLUGIN_ERROR_STATUS.get(error.code) ?? 409
     );
   }

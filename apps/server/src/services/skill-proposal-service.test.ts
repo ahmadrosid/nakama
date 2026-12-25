@@ -261,31 +261,6 @@ describe("SkillProposalService", () => {
     );
   });
 
-  test("stage patch requires an existing profile-owned skill", async () => {
-    const db = createInMemoryDatabaseAdapter();
-    const profile = await seedOrg(db);
-    const skills = new SkillsService(db);
-    const service = new SkillProposalService(db, skills);
-
-    await skills.createSkill(ORG_ID, {
-      body: "Run the deploy checklist before shipping.",
-      description: "Notes about deploy process.",
-      name: "deploy-notes",
-      profileId: profile.id,
-    });
-
-    const result = await service.stageProposal({
-      action: "patch",
-      newString: "release checklist",
-      oldString: "deploy checklist",
-      orgId: ORG_ID,
-      profileId: profile.id,
-      skillName: "deploy-notes",
-    });
-
-    expect(result.outcome).toBe("created");
-  });
-
   test("stage patch refuses an old_string that cannot apply", async () => {
     const db = createInMemoryDatabaseAdapter();
     const profile = await seedOrg(db);

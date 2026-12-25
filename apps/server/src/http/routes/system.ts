@@ -19,6 +19,7 @@ import {
   requestUpgrade,
 } from "../../services/system-status-service";
 import type { ServerOptions } from "../context";
+import { errorResponses, errorSchema } from "../openapi";
 import {
   requireActiveOrgIdFromContext,
   requirePlatformAdminFromContext,
@@ -150,10 +151,6 @@ export function registerSystemRoutes(
     .passthrough()
     .openapi("SystemStatusResponse");
 
-  const errorSchema = z
-    .object({ error: z.string() })
-    .openapi("ApiErrorResponse");
-
   const healthRoute = createRoute({
     method: "get",
     operationId: "getHealth",
@@ -178,10 +175,7 @@ export function registerSystemRoutes(
         content: { "application/json": { schema: systemStatusSchema } },
         description: "Server and automation worker status",
       },
-      500: {
-        content: { "application/json": { schema: errorSchema } },
-        description: "Error",
-      },
+      ...errorResponses(500),
     },
     summary: "System status",
     tags: ["Health"],
@@ -216,10 +210,7 @@ export function registerSystemRoutes(
         },
         description: "Saved web public URL",
       },
-      400: {
-        content: { "application/json": { schema: errorSchema } },
-        description: "Error",
-      },
+      ...errorResponses(400),
       403: {
         content: { "application/json": { schema: errorSchema } },
         description: "Platform admin required",

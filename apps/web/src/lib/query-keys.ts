@@ -1,3 +1,9 @@
+import type {
+  ListCodeIssuesParams,
+  ListCodePullRequestsParams,
+  ListCodeSuggestionsParams,
+} from "@nakama/core/contract";
+
 export const queryKeys = {
   acpAgentPresets: ["acpAgentPresets"] as const,
   acpSettings: {
@@ -45,6 +51,47 @@ export const queryKeys = {
   backupStatus: ["data", "backupStatus"] as const,
   browserSessions: ["browserSessions"] as const,
   cerebrasModels: ["cerebrasModels"] as const,
+  codeIssue: (path: string, number: number) =>
+    ["codeIssue", path, number] as const,
+  codeIssues: (params: ListCodeIssuesParams) => ["codeIssues", params] as const,
+  codeIssueTimeline: (path: string, number: number) =>
+    ["codeIssueTimeline", path, number] as const,
+  codeIssueTimelineReload: (path: string, number: number) =>
+    ["codeIssueTimelineReload", path, number] as const,
+  codeProjects: ["codeProjects"] as const,
+  codePullRequest: (path: string, number: number) =>
+    ["codePullRequest", path, number] as const,
+  codePullRequestConversation: (path: string, number: number) =>
+    ["codePullRequestConversation", path, number] as const,
+  codePullRequestFiles: (path: string, number: number, headSha: string) =>
+    ["codePullRequestFiles", path, number, headSha] as const,
+  codePullRequestReload: (path: string, number: number) =>
+    ["codePullRequestReload", path, number] as const,
+  codePullRequestThreads: (path: string, number: number) =>
+    ["codePullRequestThreads", path, number] as const,
+  codePullRequestOptions: (path: string) =>
+    ["codePullRequestOptions", path] as const,
+  codePullRequests: (params: ListCodePullRequestsParams) =>
+    ["codePullRequests", params] as const,
+  codeEmojis: ["codeEmojis"] as const,
+  codeSavedReplies: ["codeSavedReplies"] as const,
+  /** The session id stays last: `forgetChat` finds an entry by it. */
+  chatMessages: (
+    userId: string | undefined,
+    orgId: string | undefined,
+    sessionId: string
+  ) => ["chatMessages", userId, orgId, sessionId] as const,
+  codeSessionChanges: (sessionId: string) =>
+    ["codeSessionChanges", sessionId] as const,
+  codeSessionDiff: (sessionId: string, path: string) =>
+    ["codeSessionDiff", sessionId, path] as const,
+  codeSessionPullRequests: (projectPath: string, urls: string[]) =>
+    ["codeSessionPullRequests", projectPath, urls] as const,
+  codeSessions: (projectPath: string) => ["codeSessions", projectPath] as const,
+  codeSuggestions: (params: ListCodeSuggestionsParams) =>
+    ["codeSuggestions", params] as const,
+  codeTerminals: (sessionId: string) => ["codeTerminals", sessionId] as const,
+  sessionJobs: (sessionId: string) => ["sessionJobs", sessionId] as const,
   composio: {
     profileToolkits: (profileId: string) =>
       ["composio", "profiles", profileId] as const,
@@ -61,6 +108,8 @@ export const queryKeys = {
   errorTracking: {
     settings: ["error-tracking", "settings"] as const,
   },
+  codingAgentUsage: ["codingAgentUsage"] as const,
+  githubAccount: ["githubAccount"] as const,
   health: ["health"] as const,
   imageGenerationSettings: ["imageGeneration", "settings"] as const,
   videoGenerationSettings: ["videoGeneration", "settings"] as const,
@@ -78,6 +127,12 @@ export const queryKeys = {
   },
   models: ["models"] as const,
   nakamaCloud: ["nakamaCloud"] as const,
+  auditEventCategories: (orgId: string) =>
+    ["auditEventCategories", orgId] as const,
+  auditEvents: (orgId: string, filters: string) =>
+    ["auditEvents", orgId, filters] as const,
+  auditEventsPrunable: (days: number) => ["auditEventsPrunable", days] as const,
+  auditEventsVerify: ["auditEventsVerify"] as const,
   nakamaUpgrade: ["system", "upgrade"] as const,
   nakamaVersion: ["system", "version"] as const,
   notificationDestinations: (orgId: string) =>
@@ -91,6 +146,15 @@ export const queryKeys = {
   orgInvites: (orgId: string) => ["orgMembers", orgId, "invites"] as const,
   orgJoinRequests: (orgId: string) =>
     ["orgMembers", orgId, "joinRequests"] as const,
+  marketplace: {
+    all: ["marketplace"] as const,
+    info: ["marketplace", "info"] as const,
+    listing: (slug: string) => ["marketplace", "listing", slug] as const,
+    listings: (kind: string, query: string) =>
+      ["marketplace", "listings", kind, query] as const,
+    preview: (orgId: string, slug: string) =>
+      ["marketplace", "preview", orgId, slug] as const,
+  },
   orgMembers: (orgId: string) => ["orgMembers", orgId] as const,
   orgMemory: (orgId: string) => ["orgMemory", orgId] as const,
   orgMemoryHistory: (orgId: string) => ["orgMemoryHistory", orgId] as const,
@@ -122,6 +186,11 @@ export const queryKeys = {
   providerModelDiscovery: (providerId: string) =>
     ["providers", providerId, "modelDiscovery"] as const,
   providers: ["providers"] as const,
+  // Under "providers", so a provider change refreshes it too.
+  codingAgentProviders: ["providers", "codingAgents"] as const,
+  // Not under "providers": a refetch starts the agent on the server.
+  codingAgentModels: (agent: string | null) =>
+    ["codingAgentModels", agent] as const,
   railPins: ["railPins"] as const,
   railUsage: ["railUsage"] as const,
   remoteModelDiscovery: (options: {
@@ -196,6 +265,7 @@ export const queryKeys = {
   webPublicUrl: ["system", "webPublicUrl"] as const,
   webSearchSettings: ["webSearch", "settings"] as const,
   whatsapp: {
+    conversations: ["whatsapp", "conversations"] as const,
     settings: ["whatsapp", "settings"] as const,
   },
   workerLogs: ["workerLogs"] as const,

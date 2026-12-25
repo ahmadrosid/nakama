@@ -2,9 +2,9 @@ import type { DatabaseAdapter } from "@nakama/db";
 import type { AgentService } from "../services/agent-service";
 import type { AuthService } from "../services/auth-service";
 import type { AutomationService } from "../services/automation-service";
+import type { CodeTerminalService } from "../services/code-terminals";
 import type { ComposioService } from "../services/composio-service";
 import type { ComputerAuthService } from "../services/computer-auth";
-import type { GoogleMeetService } from "../services/google-meet/service";
 import type { McpService } from "../services/mcp-service";
 import type { OidcService } from "../services/oidc-service";
 import type { OrgMemoryService } from "../services/org-memory-service";
@@ -20,11 +20,12 @@ export interface ServerOptions {
   agent: AgentService;
   authService?: AuthService | null;
   automationService: AutomationService;
+  /** Desktop Code mode shells; null leaves the terminal routes at 404. */
+  codeTerminals?: CodeTerminalService | null;
   composioService?: ComposioService | null;
   /** Nakama Desktop computers; null leaves /v1/llm/* unregistered. */
   computerAuth?: ComputerAuthService | null;
   databaseAdapter?: DatabaseAdapter | null;
-  googleMeetService?: GoogleMeetService | null;
   mcpService: McpService;
   /** SSO sign-in; set only when NAKAMA_OIDC_ISSUER_URL is configured. */
   oidcService?: OidcService | null;

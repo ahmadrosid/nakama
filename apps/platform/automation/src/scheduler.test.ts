@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { NakamaClient } from "@nakama/client";
 import type { AutomationSchedule } from "@nakama/core";
-import type { ListSkillCuratorOrgsResponse } from "@nakama/core/contract";
+import type {
+  ListSkillCuratorOrgsResponse,
+  RunSkillCuratorInternalRequest,
+} from "@nakama/core/contract";
 import { AutomationWorkerScheduler } from "./scheduler";
 
 function createMockClient(
@@ -15,7 +18,11 @@ function createMockClient(
     getAutomationWorkerSettings: () => Promise<{ pollIntervalMinutes: number }>;
     getTimezone: () => Promise<string>;
     listSkillCuratorOrgs: () => Promise<ListSkillCuratorOrgsResponse>;
-    runSkillCuratorInternal: (orgId: string) => Promise<never>;
+    runSkillCuratorInternal: (
+      orgId: string,
+      request: RunSkillCuratorInternalRequest,
+      signal?: AbortSignal
+    ) => Promise<never>;
   }> = {}
 ): NakamaClient {
   const mockClient = {
@@ -28,6 +35,22 @@ function createMockClient(
 
   // SAFETY: The scheduler calls only the methods supplied by this mock.
   return mockClient as NakamaClient;
+}
+
+/** Waits until `done` holds; a curator pass runs in the background. */
+async function waitFor(done: () => boolean): Promise<void> {
+  for (let tries = 0; tries < 200; tries++) {
+    if (done()) {
+      // Let the pass settle its in-flight guard.
+      await Bun.sleep(5);
+
+      return;
+    }
+
+    await Bun.sleep(5);
+  }
+
+  throw new Error("Condition was not met in time.");
 }
 
 describe("AutomationWorkerScheduler", () => {
@@ -121,6 +144,7 @@ describe("AutomationWorkerScheduler", () => {
 
     try {
       await scheduler.start();
+      await waitFor(() => requests.length === 2);
 
       const firstPass = [
         {
@@ -139,6 +163,7 @@ describe("AutomationWorkerScheduler", () => {
 
       scheduler.beginPolling(5 * 60 * 1000);
       await callbacks[0]!();
+      await waitFor(() => requests.length === 3);
 
       // The list still shows due-org as due; failing-org waits for its retry.
       expect(requests).toEqual([...firstPass, firstPass[1]!]);
@@ -169,6 +194,7 @@ describe("AutomationWorkerScheduler", () => {
 
     const scheduler = new AutomationWorkerScheduler(client);
     await scheduler.start();
+    await waitFor(() => runs.length === 3);
     scheduler.stop();
 
     expect(runs).toEqual(["o1", "o2", "o3"]);
@@ -238,5 +264,84 @@ describe("AutomationWorkerScheduler", () => {
     scheduler.stop();
 
     expect(calls).toEqual([["a1", "o1", runAt]]);
+  });
+
+  test("keeps reloading schedules while a Curator pass runs", async () => {
+    const calls: string[] = [];
+    const curatorSignals: AbortSignal[] = [];
+    let oneTime: AutomationSchedule | null = null;
+
+    const client = createMockClient({
+      getAutomationWorkerSettings: async () => ({ pollIntervalMinutes: 5 }),
+      listAutomationSchedules: async () => (oneTime ? [oneTime] : []),
+      listSkillCuratorOrgs: async () => ({
+        orgs: [
+          {
+            id: "o1",
+            skillsCuratorEnabled: true,
+            skillsCuratorLastRunAt: null,
+          },
+        ],
+      }),
+      runAutomationInternal: async (id) => {
+        calls.push(id);
+      },
+      // The pass runs until the worker stops it.
+      runSkillCuratorInternal: (_orgId, _body, signal) => {
+        if (signal) {
+          curatorSignals.push(signal);
+        }
+
+        return new Promise<never>((_resolve, reject) => {
+          signal?.addEventListener("abort", () => reject(signal.reason));
+        });
+      },
+    });
+
+    const callbacks: Array<() => Promise<void>> = [];
+    const originalSetInterval = globalThis.setInterval;
+    const originalClearInterval = globalThis.clearInterval;
+    // An idle real timer stands in for the poll; the test runs its callback.
+    const idleTimer = originalSetInterval(() => undefined, 60 * 60 * 1000);
+    // SAFETY: The mock keeps the callback and returns a real timer handle.
+    globalThis.setInterval = ((callback: () => Promise<void>) => {
+      callbacks.push(callback);
+
+      return idleTimer;
+    }) as typeof setInterval;
+    // SAFETY: The mock accepts and ignores the opaque timer handle.
+    globalThis.clearInterval = (() => undefined) as typeof clearInterval;
+
+    const scheduler = new AutomationWorkerScheduler(client);
+
+    try {
+      await scheduler.start();
+      await waitFor(() => curatorSignals.length === 1);
+
+      // Saved after the curator pass started, due shortly after.
+      oneTime = {
+        id: "one-time",
+        orgId: "o1",
+        profileId: "p1",
+        runAt: new Date(Date.now() + 100).toISOString(),
+        timezone: "UTC",
+      };
+
+      scheduler.beginPolling(5 * 60 * 1000);
+      await callbacks[0]!();
+      await waitFor(() => calls.length === 1);
+
+      expect(calls).toEqual(["one-time"]);
+      // The running pass is not started a second time.
+      expect(curatorSignals).toHaveLength(1);
+      expect(curatorSignals[0]?.aborted).toBe(false);
+    } finally {
+      scheduler.stop();
+      globalThis.setInterval = originalSetInterval;
+      globalThis.clearInterval = originalClearInterval;
+      clearInterval(idleTimer);
+    }
+
+    expect(curatorSignals[0]?.aborted).toBe(true);
   });
 });

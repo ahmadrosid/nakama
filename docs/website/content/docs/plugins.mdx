@@ -48,6 +48,16 @@ When someone uses the plugin, the page and the chat both run the same plugin act
 
 **5. Update or remove (org admin).** Choose **Update** to move to a newer approved release. A platform admin also sees an **Update** tag on a plugin when the registry has a version nobody approved yet. Choosing **Update** there opens the same package review as the first install, then updates the plugin, so the package name is typed only once. An enabled plugin is switched off for the update and back on afterwards, so its tools are unavailable for a moment. To remove a plugin, uninstall it. Uninstall keeps the organization's plugin data until you confirm a separate delete.
 
+### Load plugin tools up front
+
+In chat, the agent first sees only the names of its plugin tools. It loads a tool with `find_tools`, then calls it on the next step. This keeps requests small when a profile has many plugin tools.
+
+A profile with a few plugin tools pays for that extra step in each message, and some models call a tool before they load it. Operators can set `NAKAMA_PLUGIN_TOOLS_UPFRONT=1` in the server environment, then restart Nakama. The agent then gets its assigned plugin tools with the first step.
+
+- The option applies to all profiles on the server.
+- A profile with more than 50 plugin tools keeps the default behavior.
+- Assignment and permission checks do not change.
+
 ## Create a plugin with an agent
 
 Ask Super Nakama to create a plugin when your team needs a custom page or agent

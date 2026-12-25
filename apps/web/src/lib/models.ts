@@ -1,4 +1,5 @@
 import type {
+  CodingAgentProviderSummary,
   ConfigureProviderRequest,
   CreateProviderRequest,
   OllamaHostMode,
@@ -74,6 +75,7 @@ export function formatProviderLabel(
     provider === "groq" ||
     provider === "cheaper_inference" ||
     provider === "standardcompute" ||
+    provider === "api_route" ||
     provider === "together" ||
     provider === "xiaomi" ||
     provider === "meta" ||
@@ -146,6 +148,7 @@ export const PROVIDER_OPTIONS: ProviderOption[] = [
   { id: "groq", label: "Groq" },
   { id: "cheaper_inference", label: "Cheaper Inference" },
   { id: "standardcompute", label: "Standard Compute" },
+  { id: "api_route", label: "API Route" },
   { id: "minimax_cn", label: "MiniMax (CN)" },
   { id: "moonshot", label: "Moonshot Kimi" },
   { id: "moonshot_cn", label: "Moonshot Kimi (CN)" },
@@ -479,6 +482,13 @@ export function modelsFromShortlistRows(
   provider: ShortlistCapabilityProvider,
   rows: ShortlistModelRow[]
 ): ProviderModelOption[] {
+  return modelsFromRows(provider, rows);
+}
+
+function modelsFromRows(
+  provider: ProviderModelOption["provider"],
+  rows: ShortlistModelRow[]
+): ProviderModelOption[] {
   const models: ProviderModelOption[] = [];
 
   for (const row of rows) {
@@ -529,37 +539,7 @@ export function modelsFromOpenRouterRows(
     outputPerMillionUsd?: number;
   }>
 ): ProviderModelOption[] {
-  const models: ProviderModelOption[] = [];
-
-  for (const row of rows) {
-    const id = row.id.trim();
-
-    if (!id) {
-      continue;
-    }
-
-    const model: ProviderModelOption = {
-      id,
-      name: row.name?.trim() || id,
-      provider: "openrouter",
-    };
-
-    if (row.default) {
-      model.default = true;
-    }
-
-    if (row.inputPerMillionUsd !== undefined) {
-      model.inputPerMillionUsd = row.inputPerMillionUsd;
-    }
-
-    if (row.outputPerMillionUsd !== undefined) {
-      model.outputPerMillionUsd = row.outputPerMillionUsd;
-    }
-
-    models.push(model);
-  }
-
-  return models;
+  return modelsFromRows("openrouter", rows);
 }
 
 export function resolveOpenRouterSetupModel(
@@ -680,6 +660,28 @@ export function buildCreateProviderRequest(options: {
     ...(customModels ? { customModels } : {}),
     // oxlint-disable-next-line anti-slop/no-conditional-empty-object-spread -- This optional field must stay absent when no value exists to preserve the wire payload contract.
     ...(options.wireApi === "responses" ? { wireApi: options.wireApi } : {}),
+  };
+}
+
+/** Model picker groups for coding agents use this before the agent id. */
+export const CODING_AGENT_PROVIDER_PREFIX = "coding-agent:";
+
+/** A coding agent's turned-on models, in the order saved in AI providers. */
+export function codingAgentModelGroup(provider: CodingAgentProviderSummary) {
+  const providerId = `${CODING_AGENT_PROVIDER_PREFIX}${provider.agent}`;
+
+  return {
+    models: provider.enabledModelIds
+      .flatMap((id) => provider.models.find((model) => model.id === id) ?? [])
+      .map((model) => ({
+        id: model.id,
+        name: model.name,
+        provider: "acp" as const,
+        providerId,
+        providerLabel: provider.label,
+      })),
+    providerId,
+    providerLabel: provider.label,
   };
 }
 
@@ -933,32 +935,7 @@ export function resolveModelVisionSupport(
     return;
   }
 
-  const decoded = decodeModelSelection(selection);
-  const resolvedModelId = decoded?.modelId ?? selection;
-
-  const findModel = () => {
-    if (decoded && decoded.providerId !== "__unknown__") {
-      const group = groups.find(
-        (entry) => entry.providerId === decoded.providerId
-      );
-
-      const match = group?.models.find((model) => model.id === resolvedModelId);
-
-      if (match) {
-        return match;
-      }
-    }
-
-    for (const group of groups) {
-      const match = group.models.find((model) => model.id === resolvedModelId);
-
-      if (match) {
-        return match;
-      }
-    }
-  };
-
-  const model = findModel();
+  const model = findSelectedModel(selection, groups);
 
   if (!model) {
     return;

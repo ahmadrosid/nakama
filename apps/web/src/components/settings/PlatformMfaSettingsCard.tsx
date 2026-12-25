@@ -3,6 +3,7 @@ import { Card, CardContent } from "@nakama/ui/card";
 import { ConfirmDialog } from "@nakama/ui/dialog";
 import { cn } from "@nakama/ui/utils";
 import { useEffect, useRef, useState } from "react";
+import { useSavedHint } from "@/components/settings/settings-model-tile";
 import { client, formatError } from "@/lib/client";
 
 const roles: Array<{ label: string; value: OrgRole }> = [
@@ -63,7 +64,7 @@ export function PlatformMfaSettingsCard() {
   const [policy, setPolicy] = useState<MfaPolicyResponse | null>(null);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [savedHint, setSavedHint] = useState<string | null>(null);
+  const [savedHint, setSavedHint] = useSavedHint();
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm>(null);
 
   useEffect(() => {
@@ -73,16 +74,6 @@ export function PlatformMfaSettingsCard() {
       .catch((err) => setError(formatError(err)))
       .finally(() => setBusy(false));
   }, []);
-
-  useEffect(() => {
-    if (!savedHint) {
-      return;
-    }
-
-    const timeout = window.setTimeout(() => setSavedHint(null), 2500);
-
-    return () => window.clearTimeout(timeout);
-  }, [savedHint]);
 
   // Saves run one at a time, in order. Controls stay enabled so keyboard
   // focus is not lost, and a change made during a save waits its turn.
@@ -193,7 +184,10 @@ export function PlatformMfaSettingsCard() {
     : null;
 
   return (
-    <Card aria-busy={busy || undefined} className="w-full shadow-none">
+    <Card
+      aria-busy={busy || undefined}
+      className="w-full border-border dark:border-border/40 dark:bg-sidebar shadow-none"
+    >
       <CardContent className="p-0">
         <fieldset className="m-0 min-w-0 border-0 p-0 pb-2">
           <legend className="float-left flex w-full items-center gap-2 px-4 pt-3 pb-1">
@@ -276,7 +270,7 @@ export function PlatformMfaSettingsCard() {
         </fieldset>
         {error ? (
           <p
-            className="border-border border-t px-4 py-3 text-destructive text-sm"
+            className="border-border dark:border-border/40 border-t px-4 py-3 text-destructive text-sm"
             role="alert"
           >
             {error}

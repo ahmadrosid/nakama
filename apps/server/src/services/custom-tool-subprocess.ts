@@ -1,6 +1,8 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import path from "node:path";
 import type { ToolContext } from "@nakama/core";
+import { z } from "zod";
+import { readOptionalString } from "./custom-tool-shared";
 
 // Shared subprocess machinery for custom tool loaders (javascript, python).
 // A registered tool can be written by any org's Super Nakama profile, so both
@@ -30,7 +32,9 @@ type SubprocessJsonValue =
  * taskkill completion before releasing inherited output handles.
  */
 export function killProcessTree(
-  child: ChildProcess,
+  child: Pick<ChildProcess, "pid"> & {
+    kill(signal: NodeJS.Signals): boolean | void;
+  },
   signal: NodeJS.Signals
 ): Promise<void> {
   const killChild = () => {
@@ -367,4 +371,49 @@ function appendCapped(current: string, next: string): string {
   }
 
   return combined.slice(-MAX_OUTPUT_CHARS);
+}
+
+export const customToolJsonValueSchema = z.json();
+
+export type CustomToolJsonValue = z.infer<typeof customToolJsonValueSchema>;
+
+/**
+ * Runs a JavaScript or Python tool module in its own directory, or in the
+ * workspace (without the config dir) when the tool is shared.
+ */
+export async function runCustomToolModule<T>(options: {
+  args: string[];
+  bin: string;
+  context: ToolContext;
+  env?: Record<string, string>;
+  input: T;
+  label: string;
+  modulePath: string;
+  shared: boolean;
+}): Promise<CustomToolJsonValue> {
+  const { args, bin, context, env, input, label, modulePath, shared } = options;
+
+  // No try/catch here on purpose: a failed spawn must reject so the retry
+  // policy in withToolRetries can retry explicitly opt-in transient failures
+  // (RetryableToolError / exit 75). executeToolCall converts the throw into
+  // `{ error: message }`.
+  const cwd = shared ? context.workspaceRoot : path.dirname(modulePath);
+
+  if (!cwd) {
+    throw new Error("Shared tool workspace is unavailable.");
+  }
+
+  const result = await spawnJsonTool({
+    args,
+    bin,
+    context,
+    cwd,
+    env,
+    input: customToolJsonValueSchema.parse(input),
+    label,
+    transport: shared ? { includeConfigDir: false } : undefined,
+    workspaceRoot: readOptionalString(context?.workspaceRoot),
+  });
+
+  return customToolJsonValueSchema.parse(result);
 }

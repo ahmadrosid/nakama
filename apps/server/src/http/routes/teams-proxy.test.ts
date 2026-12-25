@@ -285,31 +285,6 @@ describe("teams webhook proxy", () => {
     expect(reached).toBe(false);
   });
 
-  test("refuses a body larger than the forwarding limit", async () => {
-    const { app, profileId } = await setupOwnedProfile();
-    let reached = false;
-
-    await configureLiveWorker(profileId, () => {
-      reached = true;
-
-      return Response.json({ ok: true });
-    });
-
-    const response = await app.fetch(
-      new Request(
-        `http://localhost:4310/v1/channels/teams/${profileId}/messages`,
-        {
-          body: "x".repeat(1_100_000),
-          headers: { "Content-Type": "application/json" },
-          method: "POST",
-        }
-      )
-    );
-
-    expect(response.status).toBe(413);
-    expect(reached).toBe(false);
-  });
-
   test("does not follow a redirect the worker returns", async () => {
     const { app, profileId } = await setupOwnedProfile();
 

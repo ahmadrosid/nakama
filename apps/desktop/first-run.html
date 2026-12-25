@@ -17,8 +17,8 @@
       --accent: #b45309;
       --tile: #0a0a0a;
       --tile-fg: #ffffff;
-      --soft: #f4f4f5;
       --danger: #b91c1c;
+      --bar: #fafafa;
       font:
         14px / 1.5 -apple-system,
         BlinkMacSystemFont,
@@ -37,8 +37,8 @@
         --accent: #f59e0b;
         --tile: #ffffff;
         --tile-fg: #0a0a0a;
-        --soft: #27272a;
         --danger: #f87171;
+        --bar: #111113;
       }
     }
 
@@ -54,8 +54,20 @@
 
     main {
       box-sizing: border-box;
+      max-width: 520px;
       height: 100vh;
-      padding: 48px 48px 24px;
+      padding: 72px 48px 24px;
+      margin: 0 auto;
+    }
+
+    /* The same 40px bar as the main window. It is the window's drag area. */
+    .bar {
+      position: fixed;
+      inset: 0 0 auto;
+      height: 40px;
+      background: var(--bar);
+      border-bottom: 1px solid var(--line);
+      -webkit-app-region: drag;
     }
 
     section {
@@ -98,43 +110,50 @@
       color: var(--fg);
     }
 
-    .cards {
-      display: flex;
-      flex-grow: 1;
-      flex-direction: column;
-      gap: 12px;
+    #choices {
+      justify-content: center;
     }
 
-    .card {
+    .head {
       display: flex;
-      gap: 16px;
+      gap: 14px;
       align-items: center;
-      padding: 18px;
-      text-align: left;
+    }
+
+    .cards {
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
       background: var(--card);
       border: 1px solid var(--line);
       border-radius: 14px;
     }
 
-    .card.primary {
-      border: 2px solid var(--accent);
-    }
-
-    .tile {
+    .card {
       display: flex;
-      flex-shrink: 0;
+      gap: 14px;
       align-items: center;
-      justify-content: center;
-      width: 44px;
-      height: 44px;
-      color: var(--fg);
-      background: var(--soft);
-      border-radius: 12px;
+      min-height: 72px;
+      padding: 0 18px;
+      text-align: left;
+      background: none;
+      border: 0;
     }
 
-    .primary .tile {
-      color: var(--tile-fg);
-      background: var(--tile);
+    .card + .card {
+      border-top: 1px solid var(--line);
+    }
+
+    .card:focus-visible {
+      outline-offset: -2px;
+    }
+
+    .card svg {
+      flex-shrink: 0;
+    }
+
+    .accent {
+      color: var(--accent);
     }
 
     .card-text {
@@ -144,7 +163,7 @@
     }
 
     .card-title {
-      font-size: 16px;
+      font-size: 15px;
       font-weight: 600;
     }
 
@@ -177,13 +196,6 @@
       color: var(--muted);
       background: none;
       border: 0;
-    }
-
-    .footer {
-      display: flex;
-      justify-content: center;
-      padding-top: 8px;
-      border-top: 1px solid var(--line);
     }
 
     .back {
@@ -289,39 +301,40 @@
     </style>
   </head>
   <body>
+    <div class="bar"></div>
     <main>
       <section id="choices">
-        <svg aria-hidden="true" class="mark" fill="none" viewBox="0 0 48 48">
-          <path
-            d="M24 10.58L8.5 37.42L39.5 37.42Z"
-            stroke="currentColor"
-            stroke-linejoin="round"
-            stroke-width="4.2"
-          />
-          <circle cx="24" cy="10.58" fill="currentColor" r="7.5" />
-          <circle cx="8.5" cy="37.42" fill="currentColor" r="7.5" />
-          <circle cx="39.5" cy="37.42" fill="currentColor" r="7.5" />
-        </svg>
-        <h1>Welcome to Nakama</h1>
+        <div class="head">
+          <svg aria-hidden="true" class="mark" fill="none" viewBox="0 0 48 48">
+            <path
+              d="M24 10.58L8.5 37.42L39.5 37.42Z"
+              stroke="currentColor"
+              stroke-linejoin="round"
+              stroke-width="4.2"
+            />
+            <circle cx="24" cy="10.58" fill="currentColor" r="7.5" />
+            <circle cx="8.5" cy="37.42" fill="currentColor" r="7.5" />
+            <circle cx="39.5" cy="37.42" fill="currentColor" r="7.5" />
+          </svg>
+          <h1>Welcome to Nakama</h1>
+        </div>
         <div class="cards">
-          <button class="card primary" id="sign-in" type="button">
-            <span class="tile">
-              <svg
-                aria-hidden="true"
-                fill="none"
-                height="22"
-                viewBox="0 0 24 24"
-                width="22"
-              >
-                <path
-                  d="M17.5 19a4.5 4.5 0 1 0-1.4-8.8A6 6 0 0 0 4.5 12 3.5 3.5 0 0 0 6 19z"
-                  stroke="currentColor"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                />
-              </svg>
-            </span>
+          <button class="card" id="sign-in" type="button">
+            <svg
+              aria-hidden="true" class="accent"
+              fill="none"
+              height="22"
+              viewBox="0 0 24 24"
+              width="22"
+            >
+              <path
+                d="M17.4776 10.0001C17.485 10 17.4925 10 17.5 10C19.9853 10 22 12.0147 22 14.5C22 16.9853 19.9853 19 17.5 19H7C4.23858 19 2 16.7614 2 14C2 11.4003 3.98398 9.26407 6.52042 9.0227M17.4776 10.0001C17.4924 9.83536 17.5 9.66856 17.5 9.5C17.5 6.46243 15.0376 4 12 4C9.12324 4 6.76233 6.20862 6.52042 9.0227M17.4776 10.0001C17.3753 11.1345 16.9286 12.1696 16.2428 13M6.52042 9.0227C6.67826 9.00768 6.83823 9 7 9C8.12582 9 9.16474 9.37209 10.0005 10"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="1.5"
+              />
+            </svg>
             <span class="card-text">
               <span class="card-title">Sign in to Nakama</span>
               <span class="card-detail" id="cloud-host">withnakama.com</span>
@@ -330,71 +343,115 @@
               aria-hidden="true"
               class="chevron"
               fill="none"
-              height="20"
+              height="18"
               viewBox="0 0 24 24"
-              width="20"
+              width="18"
             >
               <path
-                d="m9 6 6 6-6 6"
+                d="M9.00005 6C9.00005 6 15 10.4189 15 12C15 13.5812 9 18 9 18"
                 stroke="currentColor"
                 stroke-linecap="round"
                 stroke-linejoin="round"
-                stroke-width="2"
+                stroke-width="1.5"
               />
             </svg>
           </button>
           <button class="card" id="company" type="button">
-            <span class="tile">
-              <svg
-                aria-hidden="true"
-                fill="none"
-                height="22"
-                viewBox="0 0 24 24"
-                width="22"
-              >
-                <path
-                  d="M4 21V7l8-4 8 4v14M9 21v-6h6v6M9 10h.01M15 10h.01"
-                  stroke="currentColor"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                />
-              </svg>
-            </span>
+            <svg
+              aria-hidden="true"
+              fill="none"
+              height="22"
+              viewBox="0 0 24 24"
+              width="22"
+            >
+              <path
+                d="M10 13.229C10.1416 13.4609 10.3097 13.6804 10.5042 13.8828C11.7117 15.1395 13.5522 15.336 14.9576 14.4722C15.218 14.3121 15.4634 14.1157 15.6872 13.8828L18.9266 10.5114C20.3578 9.02184 20.3578 6.60676 18.9266 5.11718C17.4953 3.6276 15.1748 3.62761 13.7435 5.11718L13.03 5.85978"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="1.5"
+              />
+              <path
+                d="M10.9703 18.14L10.2565 18.8828C8.82526 20.3724 6.50471 20.3724 5.07345 18.8828C3.64218 17.3932 3.64218 14.9782 5.07345 13.4886L8.31287 10.1172C9.74413 8.62761 12.0647 8.6276 13.4959 10.1172C13.6904 10.3195 13.8584 10.539 14 10.7708"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="1.5"
+              />
+            </svg>
             <span class="card-text">
-              <span class="card-title">Use my company's server</span>
+              <span class="card-title">Use a custom URL</span>
               <span class="card-detail">Your team's own address</span>
             </span>
             <svg
               aria-hidden="true"
               class="chevron"
               fill="none"
-              height="20"
+              height="18"
               viewBox="0 0 24 24"
-              width="20"
+              width="18"
             >
               <path
-                d="m9 6 6 6-6 6"
+                d="M9.00005 6C9.00005 6 15 10.4189 15 12C15 13.5812 9 18 9 18"
                 stroke="currentColor"
                 stroke-linecap="round"
                 stroke-linejoin="round"
-                stroke-width="2"
+                stroke-width="1.5"
               />
             </svg>
           </button>
-          <p aria-live="polite" class="error" id="choices-error"></p>
-        </div>
-        <div class="footer">
-          <button class="link" id="local" type="button">
-            Use my own API keys instead
+          <button class="card" id="local" type="button">
+            <svg
+              aria-hidden="true"
+              fill="none"
+              height="22"
+              viewBox="0 0 24 24"
+              width="22"
+            >
+              <path
+                d="M14 21H16M14 21C13.1716 21 12.5 20.3284 12.5 19.5V17L12 17M14 21H10M10 21H8M10 21C10.8284 21 11.5 20.3284 11.5 19.5V17L12 17M12 17V21"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="1.5"
+              />
+              <path
+                d="M16 3H8C5.17157 3 3.75736 3 2.87868 3.87868C2 4.75736 2 6.17157 2 9V11C2 13.8284 2 15.2426 2.87868 16.1213C3.75736 17 5.17157 17 8 17H16C18.8284 17 20.2426 17 21.1213 16.1213C22 15.2426 22 13.8284 22 11V9C22 6.17157 22 4.75736 21.1213 3.87868C20.2426 3 18.8284 3 16 3Z"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="1.5"
+              />
+            </svg>
+            <span class="card-text">
+              <span class="card-title">Run on my computer</span>
+              <span class="card-detail">With my own API keys</span>
+            </span>
+            <svg
+              aria-hidden="true"
+              class="chevron"
+              fill="none"
+              height="18"
+              viewBox="0 0 24 24"
+              width="18"
+            >
+              <path
+                d="M9.00005 6C9.00005 6 15 10.4189 15 12C15 13.5812 9 18 9 18"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="1.5"
+              />
+            </svg>
           </button>
         </div>
+        <p aria-live="polite" class="error" id="choices-error"></p>
       </section>
 
       <section hidden id="company-screen">
         <button class="link back" id="back" type="button">‹ Back</button>
         <form id="company-form">
-          <h1>Your company's server</h1>
+          <h1>Custom URL</h1>
           <div class="field">
             <label for="url">Server address</label>
             <input

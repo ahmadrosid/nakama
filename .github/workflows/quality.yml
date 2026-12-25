@@ -23,10 +23,7 @@ jobs:
       # Budget: the job fails if its steps take longer, so a slowdown shows up
       # on the PR that causes it. Set from the slowest green run since the
       # shards landed (about 1.3x), and lowered as CI gets faster.
-      - name: Start the time budget
-        shell: bash
-        run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
-
+      # The clock starts after the downloads: a slow network is not a slowdown.
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -41,17 +38,22 @@ jobs:
           bun-version: 1.4.0
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile --ignore-scripts
-
-      # bun lint, bun fmt --check, biome check, bun check (types).
-      - name: Check
-        run: bun run check:ci
+        run: .github/scripts/bun-install.sh
 
       # Critical only for now: four high advisories sit outside the declared
       # version ranges. Raise to high once those are bumped.
       - name: Audit dependencies
         if: ${{ !cancelled() }}
         run: bun audit --audit-level=critical
+
+      - name: Start the time budget
+        shell: bash
+        run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+
+      # bun lint, bun fmt --check, biome check, bun check (types).
+      - name: Check
+        if: ${{ !cancelled() }}
+        run: bun run check:ci
 
       # Fails when duplication passes the threshold in .jscpd.json (3%).
       - name: Detect copy-paste
@@ -98,7 +100,7 @@ jobs:
       - name: Check the time budget
         shell: bash
         env:
-          BUDGET: 55
+          BUDGET: 30
         run: |
           took=$(( $(date +%s) - JOB_START ))
           echo "Took ${took}s of a ${BUDGET}s budget."
