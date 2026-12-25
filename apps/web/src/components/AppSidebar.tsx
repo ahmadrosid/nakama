@@ -17,7 +17,11 @@ import {
   useSidebarCollapsed,
 } from "@/hooks/use-sidebar-collapsed";
 import { chatProfileIdFromPath } from "@/lib/chat-history";
-import { isCodeModeAvailable, isDesktopApp } from "@/lib/code-mode";
+import {
+  isCodeModeAvailable,
+  isDesktopApp,
+  isMacDesktopApp,
+} from "@/lib/code-mode";
 import {
   enabledPluginNavEntries,
   groupPath,
@@ -92,11 +96,14 @@ export function AppSidebar({
       )}
       data-collapsed={collapsed || undefined}
     >
-      <SidebarHeader
-        collapsed={collapsed}
-        collapsible={variant === "shell" && !titleBarToggle}
-        onToggle={toggle}
-      />
+      {/* On macOS the title bar on top of the sidebar takes the header's place. */}
+      {variant === "shell" && isMacDesktopApp() ? null : (
+        <SidebarHeader
+          collapsed={collapsed}
+          collapsible={variant === "shell" && !titleBarToggle}
+          onToggle={toggle}
+        />
+      )}
       <nav className="flex min-h-0 flex-1 flex-col">
         {collapsed && isCodeModeAvailable() ? <ModeSwitch vertical /> : null}
         <div className="sidebar-nav-group-items shrink-0">

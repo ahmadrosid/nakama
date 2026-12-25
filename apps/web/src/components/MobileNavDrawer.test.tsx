@@ -69,19 +69,30 @@ function replaceGlobal(
   };
 }
 
+const DESKTOP_USER_AGENT = "Mozilla/5.0 Electron/45.0.0";
+
+const MAC_DESKTOP_USER_AGENT = "Mozilla/5.0 (Macintosh) Electron/45.0.0";
+
 /** The desktop app, which starts in code mode, with its sidebar collapsed. */
-async function renderApp(path: string, ui: ReactElement, desktop = true) {
+async function renderApp(
+  path: string,
+  ui: ReactElement,
+  userAgent = DESKTOP_USER_AGENT
+) {
   process.env.VITE_CODE_MODE = "1";
+  const stored = new Map([[SIDEBAR_COLLAPSED_KEY, "true"]]);
 
   const restores = [
-    replaceGlobal("navigator", {
-      ...navigator,
-      userAgent: desktop ? "Mozilla/5.0 Electron/45.0.0" : "Mozilla/5.0",
-    }),
+    replaceGlobal("navigator", { ...navigator, userAgent }),
     replaceGlobal("localStorage", {
-      getItem: (key: string) => (key === SIDEBAR_COLLAPSED_KEY ? "true" : null),
+      getItem: (key: string) => stored.get(key) ?? null,
       removeItem: () => {},
-      setItem: () => {},
+      // Only the sidebar toggle is kept, so each test starts in code mode.
+      setItem: (key: string, value: string) => {
+        if (key === SIDEBAR_COLLAPSED_KEY) {
+          stored.set(key, value);
+        }
+      },
     }),
   ];
 
@@ -221,8 +232,74 @@ test("a collapsed desktop sidebar hides in full in both modes", async () => {
 });
 
 test("on the web, with no title bar, the collapsed agent sidebar keeps its strip and toggle", async () => {
-  await renderApp("/chat", <AppSidebar />, false);
+  await renderApp("/chat", <AppSidebar />, "Mozilla/5.0");
 
   expect(agentSidebar()).not.toBeNull();
   expect(button("Expand sidebar")).not.toBeNull();
+});
+
+const modeSwitches = () =>
+  document.querySelectorAll('[aria-label="Agent mode"]');
+
+const titleBarSearch = () =>
+  document.querySelector(".desktop-title-bar-search");
+
+test("on macOS the title bar sits on the open sidebar and takes its header's place", async () => {
+  await renderApp(
+    "/chat",
+    <>
+      <DesktopTitleBar />
+      <aside aria-label="Sidebar column">
+        <DesktopTitleBar onSidebar />
+        <DesktopSidebar />
+      </aside>
+    </>,
+    MAC_DESKTOP_USER_AGENT
+  );
+
+  // Collapsed, the bar spans the window, as on the other platforms.
+  expect(codeSidebar()).toBeNull();
+  expect(titleBarSearch()).not.toBeNull();
+  expect(button("Sidebar column")?.querySelector("button")).toBeNull();
+
+  await click(await waitFor(() => button("Expand sidebar")));
+  await waitFor(() => codeSidebar());
+
+  // Open, the one bar is in the sidebar column, with the one mode switch.
+  expect(
+    button("Sidebar column")?.querySelector('[aria-label="Collapse sidebar"]')
+  ).not.toBeNull();
+  expect(document.querySelectorAll(".desktop-title-bar")).toHaveLength(1);
+  expect(titleBarSearch()).toBeNull();
+  expect(modeSwitches()).toHaveLength(1);
+  expect(codeSidebar()?.querySelector('[aria-label="Agent mode"]')).toBeNull();
+
+  await click(await waitFor(() => button("Agent mode")));
+  await waitFor(() => agentSidebar());
+  expect(modeSwitches()).toHaveLength(1);
+  expect(agentSidebar()?.querySelector('[aria-label="Agent mode"]')).toBeNull();
+
+  // The mode outlives the test, so leave it as it started.
+  await click(await waitFor(() => button("Code mode")));
+});
+
+test("off macOS the open desktop sidebar keeps its header and the bar spans the window", async () => {
+  await renderApp(
+    "/chat",
+    <>
+      <DesktopTitleBar />
+      <DesktopTitleBar onSidebar />
+      <DesktopSidebar />
+    </>
+  );
+
+  await click(await waitFor(() => button("Expand sidebar")));
+  await waitFor(() => codeSidebar());
+
+  expect(document.querySelectorAll(".desktop-title-bar")).toHaveLength(1);
+  expect(titleBarSearch()).not.toBeNull();
+  expect(modeSwitches()).toHaveLength(1);
+  expect(
+    codeSidebar()?.querySelector('[aria-label="Agent mode"]')
+  ).not.toBeNull();
 });
