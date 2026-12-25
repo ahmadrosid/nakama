@@ -233,6 +233,7 @@ export class BackgroundJobs {
 
           ended.resolve();
         },
+        stopSignal: input.stopSignal,
       },
       rows: 30,
       run: input.command,

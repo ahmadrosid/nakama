@@ -1,5 +1,12 @@
 import type { SkillSummary } from "@nakama/core/contract";
 import { cn } from "@nakama/ui/utils";
+import {
+  ComputerTerminal01Icon,
+  Image01Icon,
+  Plug01Icon,
+  PlusSignSquareIcon,
+  PuzzleIcon,
+} from "hugeicons-react";
 import { useEffect, useRef } from "react";
 import type { ComposerSuggestion } from "@/lib/chat-composer-skills";
 
@@ -33,27 +40,7 @@ function suggestionKey(suggestion: ComposerSuggestion): string {
     : `skill:${suggestion.skill.id}`;
 }
 
-function humanize(name: string): string {
-  const spaced = name.replace(/-/g, " ");
-
-  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
-}
-
-function suggestionTitle(suggestion: ComposerSuggestion): string {
-  if (suggestion.kind === "mention") {
-    return humanize(suggestion.mention.name);
-  }
-
-  if (suggestion.kind === "plugin") {
-    return suggestion.plugin.label;
-  }
-
-  return suggestion.kind === "command"
-    ? humanize(suggestion.command.name)
-    : suggestion.skill.name;
-}
-
-function suggestionToken(suggestion: ComposerSuggestion): string | null {
+function suggestionToken(suggestion: ComposerSuggestion): string {
   if (suggestion.kind === "mention") {
     return `@${suggestion.mention.name}`;
   }
@@ -62,15 +49,41 @@ function suggestionToken(suggestion: ComposerSuggestion): string | null {
     return `/open ${suggestion.plugin.pluginId}`;
   }
 
-  return suggestion.kind === "command" ? `/${suggestion.command.name}` : null;
+  return suggestion.kind === "command"
+    ? `/${suggestion.command.name}`
+    : `/${suggestion.skill.name}`;
 }
 
-const SECTION_LABELS: Record<ComposerSuggestion["kind"], string> = {
+type SuggestionSection = "add" | ComposerSuggestion["kind"];
+
+function suggestionSection(suggestion: ComposerSuggestion): SuggestionSection {
+  return suggestion.kind === "command" && suggestion.command.action
+    ? "add"
+    : suggestion.kind;
+}
+
+const SECTION_LABELS: Record<SuggestionSection, string> = {
+  add: "Add to agent",
   command: "Commands",
   mention: "Tools",
   plugin: "Plugins",
   skill: "Skills",
 };
+
+const SECTION_ICONS: Record<SuggestionSection, typeof PuzzleIcon> = {
+  add: PlusSignSquareIcon,
+  command: ComputerTerminal01Icon,
+  mention: Image01Icon,
+  plugin: Plug01Icon,
+  skill: PuzzleIcon,
+};
+
+const KEY_HINTS = [
+  { key: "↑↓", label: "Navigate" },
+  { key: "↵", label: "Select" },
+  { key: "Tab", label: "Complete" },
+  { key: "Esc", label: "Close" },
+];
 
 function suggestionDescription(suggestion: ComposerSuggestion): string | null {
   if (suggestion.kind === "mention") {
@@ -82,7 +95,7 @@ function suggestionDescription(suggestion: ComposerSuggestion): string | null {
   }
 
   if (suggestion.kind === "plugin") {
-    return null;
+    return suggestion.plugin.label;
   }
 
   return skillDescription(suggestion.skill);
@@ -100,41 +113,44 @@ export function ChatSkillPicker({
   }, [activeIndex, suggestions]);
 
   return (
-    <div className="absolute bottom-full left-0 z-30 mb-2 w-full max-w-2xl overflow-hidden rounded-lg border border-border bg-popover text-popover-foreground shadow-md">
+    <div className="absolute bottom-full left-0 z-30 mb-2 w-full overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-lg">
       <div
         aria-label="Available commands, skills and tools"
-        className="max-h-[min(20rem,40dvh)] overflow-y-auto overscroll-contain p-1"
+        className="max-h-[min(22rem,40dvh)] overflow-y-auto overscroll-contain p-1.5"
         role="listbox"
       >
         {suggestions.length === 0 ? (
-          <div className="px-3 py-2 text-muted-foreground text-sm">
-            No matching skills
+          <div className="px-2.5 py-2 text-muted-foreground text-sm">
+            No matching commands
           </div>
         ) : (
           suggestions.map((suggestion, index) => {
             const active = index === activeIndex;
             const description = suggestionDescription(suggestion);
-            const token = suggestionToken(suggestion);
+            const section = suggestionSection(suggestion);
+            const Icon = SECTION_ICONS[section];
 
             const startsSection =
-              index === 0 || suggestions[index - 1].kind !== suggestion.kind;
+              index === 0 ||
+              suggestionSection(suggestions[index - 1]) !== section;
 
             return (
               <div key={suggestionKey(suggestion)}>
                 {startsSection ? (
                   <div
                     className={cn(
-                      "px-2.5 pt-2 pb-0.5 font-medium text-2xs text-muted-foreground uppercase tracking-wider",
-                      index > 0 && "mt-1 border-border border-t"
+                      "px-2.5 pt-1.5 pb-1 font-medium text-muted-foreground text-xs",
+                      index > 0 &&
+                        "mx-2.5 mt-1.5 border-border border-t px-0 pt-2.5"
                     )}
                   >
-                    {SECTION_LABELS[suggestion.kind]}
+                    {SECTION_LABELS[section]}
                   </div>
                 ) : null}
                 <button
                   aria-selected={active}
                   className={cn(
-                    "flex w-full min-w-0 items-baseline gap-3 rounded-md px-2.5 py-1.5 text-left text-sm outline-none",
+                    "flex w-full min-w-0 items-center gap-3 rounded-md px-2.5 py-2 text-left text-sm outline-none",
                     active ? "bg-muted text-foreground" : "hover:bg-muted/70"
                   )}
                   onMouseDown={(event) => {
@@ -145,27 +161,36 @@ export function ChatSkillPicker({
                   role="option"
                   type="button"
                 >
-                  <span className="w-40 shrink-0 truncate font-medium">
-                    {suggestionTitle(suggestion)}
+                  <span className="max-w-[50%] shrink-0 truncate font-medium font-mono text-foreground">
+                    {suggestionToken(suggestion)}
                   </span>
                   <span className="min-w-0 flex-1 truncate text-muted-foreground">
                     {description}
                   </span>
-                  {token ? (
-                    <span className="shrink-0 font-mono text-muted-foreground text-xs">
-                      {token}
-                    </span>
+                  {active ? (
+                    <kbd className="shrink-0 rounded border border-border bg-background px-1.5 font-medium font-sans text-muted-foreground text-xs">
+                      ↵
+                    </kbd>
                   ) : null}
+                  <Icon
+                    aria-hidden
+                    className="size-4 shrink-0 text-muted-foreground"
+                  />
                 </button>
               </div>
             );
           })
         )}
       </div>
-      <div className="flex gap-4 border-border border-t bg-muted/40 px-3 py-1.5 text-muted-foreground text-xs">
-        <span>↑↓ Navigate</span>
-        <span>↵ Select</span>
-        <span>Tab Complete</span>
+      <div className="flex items-center gap-4 border-border border-t bg-muted/40 px-3.5 py-2 text-muted-foreground text-xs">
+        {KEY_HINTS.map((hint) => (
+          <span className="flex items-center gap-1.5" key={hint.label}>
+            <kbd className="rounded border border-border bg-background px-1.5 font-medium font-sans text-foreground">
+              {hint.key}
+            </kbd>
+            {hint.label}
+          </span>
+        ))}
       </div>
     </div>
   );
