@@ -1,6 +1,7 @@
 import { chmod, mkdir, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { PRIVATE_DIR_MODE, PRIVATE_FILE_MODE } from "@nakama/core/fs";
+// oxlint-disable-next-line typescript/no-deprecated -- Existing installs keep their WhatsApp login in this file layout.
 import { useMultiFileAuthState } from "@whiskeysockets/baileys";
 
 const PRIVATE_UMASK = 0o077;
@@ -24,5 +25,6 @@ export async function usePrivateMultiFileAuthState(directory: string) {
     }
   }
 
+  // oxlint-disable-next-line typescript/no-deprecated -- Existing installs keep their WhatsApp login in this file layout.
   return useMultiFileAuthState(directory);
 }
