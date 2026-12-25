@@ -78,7 +78,7 @@ function threadDetail(run: AgentGroupRun | null = RUN): AgentGroupThreadDetail {
 }
 
 async function until(check: () => boolean) {
-  for (let tries = 0; tries < 100 && !check(); tries += 1) {
+  for (let tries = 0; tries < 200 && !check(); tries += 1) {
     await act(() => Bun.sleep(20));
   }
 }

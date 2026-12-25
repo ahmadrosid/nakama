@@ -25,6 +25,9 @@ describe("database permissions", () => {
   test("persistent connections keep durable settings and committed data after reopen", () => {
     const root = mkdtempSync(join(tmpdir(), "nakama-db-durable-"));
     const databasePath = join(root, "nakama.sqlite");
+    const nodeEnv = process.env.NODE_ENV;
+    // Tests skip the sync, so open the file as an install does.
+    process.env.NODE_ENV = "production";
     let db = openPrivateDatabase(databasePath);
 
     try {
@@ -47,6 +50,7 @@ describe("database permissions", () => {
         integrity_check: "ok",
       });
     } finally {
+      process.env.NODE_ENV = nodeEnv;
       db.close();
       rmSync(root, { force: true, recursive: true });
     }

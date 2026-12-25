@@ -3769,10 +3769,10 @@ test.each([
       return null;
     }
 
-    const settle = () =>
-      act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 20));
-      });
+    // Until the model list loads, the page keeps a pick it cannot check yet.
+    const loaded = () =>
+      page.activeProfile?.id === "profileA" &&
+      (acp || page.providerModelGroups.length > 0);
 
     try {
       await act(async () =>
@@ -3803,7 +3803,12 @@ test.each([
           </MemoryRouter>
         )
       );
-      await settle();
+
+      for (let tries = 0; tries < 400 && !loaded(); tries++) {
+        await act(() => Bun.sleep(10));
+      }
+
+      expect(loaded()).toBe(true);
 
       await act(async () => page.sendMessage("hello"));
 

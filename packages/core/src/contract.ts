@@ -912,6 +912,18 @@ export interface CodeSessionChangedFile {
   untracked: boolean;
 }
 
+/** `failing` is an open pull request whose checks failed. */
+export type CodeSessionPullRequestState =
+  | "closed"
+  | "failing"
+  | "merged"
+  | "open";
+
+export interface CodeSessionPullRequestsResponse {
+  /** By link. A pull request that `gh` cannot read is left out. */
+  states: Record<string, CodeSessionPullRequestState>;
+}
+
 export interface CodeSessionChangesResponse {
   added: number;
   branch: string;
@@ -2105,6 +2117,7 @@ export interface SessionMessagesResponse {
   channel: AgentChannel;
   /** Set when a Code chat runs on a coding agent: its model list comes from the agent. */
   codingAgent?: CodingAgentId | null;
+  /** Null when the server has not built the chat yet: read it on its own route. */
   contextUsage?: ChatContextUsage | null;
   messageMeta: SessionMessageMeta[];
   messages: ChatMessage[];
@@ -2116,6 +2129,10 @@ export interface SessionMessagesResponse {
   /** Null or absent follows the install thinking effort. */
   thinkingEffort?: ThinkingEffort | null;
   todos: AgentTodo[];
+}
+
+export interface SessionContextUsageResponse {
+  contextUsage: ChatContextUsage | null;
 }
 
 export interface SessionStatusResponse {
@@ -2137,6 +2154,8 @@ export interface SessionSummary {
   preview: string | null;
   profileId: string;
   provider?: { label: string; type: ProviderName } | null;
+  /** The last pull request that a tool call of a code chat made. */
+  pullRequestUrl?: string | null;
   sortPosition: number | null;
   title: string | null;
   updatedAt: string;
