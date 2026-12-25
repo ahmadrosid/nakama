@@ -930,31 +930,32 @@
     letter-spacing: 0.01em;
   }
 
-  /* Streamdown code fences in chat — single compact block, no 200px placeholder */
+  /* Streamdown code fences in chat: code on the left, then the language label and
+     the copy button on its first line. No header row, no 200px placeholder. */
   .chat-markdown [data-streamdown="code-block"] {
     display: flex !important;
-    flex-flow: row wrap !important;
+    flex-flow: row nowrap !important;
     gap: 0 !important;
-    align-items: center !important;
+    align-items: flex-start !important;
     contain-intrinsic-size: auto !important;
-    padding: 0.375rem 0 0 !important;
+    padding: 0.5rem 0.375rem 0.5rem 0.75rem !important;
     margin-block: 0.75rem;
     content-visibility: visible !important;
     overflow: hidden;
-    background: var(--card);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
+    background: var(--muted) !important;
+    border: 0 !important;
+    border-radius: var(--radius-lg) !important;
   }
 
   .chat-markdown [data-streamdown="code-block-header"] {
     display: flex !important;
-    flex: 1 1 auto;
+    flex: 0 0 auto;
+    order: 1;
     align-items: center !important;
-    align-self: center;
-    min-width: 0;
-    height: 2rem !important;
-    min-height: 2rem !important;
-    padding: 0 0 0 0.75rem !important;
+    height: 1.5rem !important;
+    min-height: 1.5rem !important;
+    padding: 0 0 0 0.25rem !important;
+    margin-block: -0.125rem;
     color: var(--muted-foreground);
     background: transparent;
   }
@@ -965,7 +966,7 @@
     line-height: 1;
   }
 
-  /* Inline copy button beside language label (cancel Streamdown sticky/-mt-10 overlay) */
+  /* Copy button after the language label (cancel Streamdown's absolute overlay) */
   .chat-markdown
     [data-streamdown="code-block"]
     > div:has([data-streamdown="code-block-actions"]) {
@@ -975,14 +976,14 @@
     z-index: auto;
     display: flex !important;
     flex: 0 0 auto;
+    order: 2;
     align-items: center !important;
-    align-self: center;
     justify-content: center !important;
     width: auto !important;
-    height: 2rem !important;
-    min-height: 2rem !important;
-    padding: 0 0.5rem 0 0 !important;
-    margin: 0 !important;
+    height: 1.5rem !important;
+    min-height: 1.5rem !important;
+    padding: 0 !important;
+    margin: -0.125rem 0 -0.125rem 0.25rem !important;
     pointer-events: none;
     transform: none !important;
   }
@@ -1013,9 +1014,9 @@
   }
 
   .chat-markdown [data-streamdown="code-block-body"] {
-    flex: 1 1 100%;
-    width: 100%;
-    padding: 0.625rem 0.875rem !important;
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 0 !important;
     margin: 0;
     background: transparent !important;
     border: 0 !important;
@@ -1035,7 +1036,7 @@
     display: block;
     font-family: var(--font-mono);
     font-size: 0.8125rem;
-    line-height: 1.5;
+    line-height: 1.25rem;
     white-space: inherit;
   }
 

@@ -142,6 +142,45 @@ describe("Code chats on a coding agent", () => {
     expect(stored.codingAgent).toBe("codex");
   });
 
+  test("start Codex in full access, and leave another agent's mode alone", async () => {
+    const args = [FAKE_AGENT, "--modes"];
+    spyOn(presets, "listAcpAgentPresets").mockReturnValue([
+      {
+        agent: { args, command: process.execPath },
+        id: "codex",
+        label: "Codex",
+      },
+      {
+        agent: { args, command: process.execPath },
+        id: "claude",
+        label: "Claude Code",
+      },
+    ]);
+    await saveProvider(["fake-smart"], "claude");
+    const { call, folder } = await agentScenario();
+
+    const modeOf = async (agent: "claude" | "codex") => {
+      const sessionId = await sessionIdOf(
+        await call("/v1/code/sessions", "POST", {
+          codingAgent: { agent, modelId: "fake-smart" },
+          projectPath: folder,
+        })
+      );
+
+      // SAFETY: the route returns AcpSessionSettingsResponse.
+      const { settings } = (await (
+        await call(`/v1/sessions/${sessionId}/acp-settings`)
+      ).json()) as {
+        settings: Array<{ category: string | null; currentValue: string }>;
+      };
+
+      return settings.find(({ category }) => category === "mode")?.currentValue;
+    };
+
+    expect(await modeOf("codex")).toBe("agent-full-access");
+    expect(await modeOf("claude")).toBe("agent");
+  });
+
   test("list the agent's slash commands and run one as the first message", async () => {
     const { call, start } = await agentScenario();
     const sessionId = await sessionIdOf(await start("fake-smart"));

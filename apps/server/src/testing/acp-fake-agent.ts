@@ -17,6 +17,8 @@
  * It lists one slash command, "review", just after a session starts, as
  * Claude Code does. With --no-commands it lists none.
  *
+ * With --modes, it offers Codex's access modes and starts in "agent".
+ *
  * With --hang-model-switch, a model change never answers.
  */
 import { Readable, Writable } from "node:stream";
@@ -50,6 +52,21 @@ function initialConfigOptions(): acp.SessionConfigOption[] {
       ],
       type: "select",
     },
+    ...(process.argv.includes("--modes")
+      ? [
+          {
+            category: "mode",
+            currentValue: "agent",
+            id: "mode",
+            name: "Mode",
+            options: [
+              { name: "Auto review", value: "agent" },
+              { name: "Full access", value: "agent-full-access" },
+            ],
+            type: "select" as const,
+          },
+        ]
+      : []),
   ];
 }
 
