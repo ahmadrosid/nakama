@@ -14,8 +14,8 @@ const LIST_PAGES = [
 ] as const;
 
 /**
- * The frame of the issues and pull requests lists. The tabs are the only way
- * to the issues, so a narrow window puts the toolbar below them.
+ * The frame of the issues and pull requests lists. The tabs are the only
+ * visible way to the issues, so a narrow window puts the toolbar below them.
  */
 export function GithubPageFrame({
   children,
