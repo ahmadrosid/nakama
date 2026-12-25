@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { orgIdFromSkillSourcePath } from "@nakama/core";
 import { GENERATE_IMAGE_TOOL_ID } from "@nakama/core/tools/protected";
 import { WORKSPACE_SETTINGS_ID } from "./constants";
+import { findCreatedPullRequestUrl } from "./created-pull-request";
 
 const BOOTSTRAP_SCHEMA_VERSION = 1;
 
@@ -2089,6 +2090,46 @@ export function moveProfileJoinReferences(
   );
 }
 
+/**
+ * Fills in the link for code chats that made a pull request before the column.
+ * It holds one chat's matching messages in memory at a time.
+ */
+function fillPullRequestUrls(db: Database): void {
+  const sessions = db
+    .prepare<{ id: string }, SQLQueryBindings[]>(
+      "SELECT id FROM sessions WHERE channel = 'code'"
+    )
+    .all();
+
+  const listMessages = db.prepare<{ payload: string }, SQLQueryBindings[]>(`
+    SELECT payload
+    FROM session_messages
+    WHERE session_id = ?
+      AND json_valid(payload)
+      AND (
+        payload LIKE '%gh %'
+        OR payload LIKE '%/pull/%'
+      )
+    ORDER BY seq
+  `);
+
+  const setUrl = db.prepare(
+    "UPDATE sessions SET pull_request_url = ? WHERE id = ?"
+  );
+
+  for (const { id } of sessions) {
+    const messages = listMessages
+      .all(id)
+      .map(({ payload }) => JSON.parse(payload));
+
+    const url = findCreatedPullRequestUrl(messages);
+
+    if (url) {
+      setUrl.run(url, id);
+    }
+  }
+}
+
 function migrateSessionsTable(db: Database): void {
   const columns = db
     .prepare<
@@ -2172,6 +2213,13 @@ function migrateSessionsTable(db: Database): void {
     db.exec(`
       ALTER TABLE sessions ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;
     `);
+  }
+
+  if (!columnNames.has("pull_request_url")) {
+    db.exec(`
+      ALTER TABLE sessions ADD COLUMN pull_request_url TEXT;
+    `);
+    fillPullRequestUrls(db);
   }
 
   addNullableTextColumnIfMissing(db, "sessions", "thinking_effort");

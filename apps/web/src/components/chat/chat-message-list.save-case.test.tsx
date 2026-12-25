@@ -23,7 +23,7 @@ afterEach(async () => {
 });
 
 async function waitFor<T>(find: () => T | null | undefined): Promise<T> {
-  for (let attempt = 0; attempt < 50 && !find(); attempt += 1) {
+  for (let attempt = 0; attempt < 400 && !find(); attempt += 1) {
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 10));
     });

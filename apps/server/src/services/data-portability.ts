@@ -1286,7 +1286,15 @@ async function validateArchiveEntries(
   zipfile: yauzl.ZipFile,
   limits: ImportLimits
 ): Promise<ArchiveValidation> {
-  let entryCount = 0;
+  // The ZIP's own count, which yauzl never reads past. Counting the entries as
+  // they arrive took two disk reads for each one before the refusal.
+  if (zipfile.entryCount > limits.entries) {
+    throw new NakamaApiError(
+      `Archive exceeds the ${limits.entries} entry limit.`,
+      400
+    );
+  }
+
   let uncompressedTotal = 0;
   let archiveFileCount = 0;
   let archiveTotalBytes = 0;
@@ -1299,13 +1307,11 @@ async function validateArchiveEntries(
   zipfile.on("end", () => done.resolve());
   zipfile.on("entry", (entry: ZipEntryInfo) => {
     try {
-      entryCount += 1;
       uncompressedTotal += entry.uncompressedSize;
       validateArchivePath(entry.fileName);
       validateArchiveEntryLimits(
         entry.fileName,
         entry.uncompressedSize,
-        entryCount,
         uncompressedTotal,
         limits
       );
@@ -2317,17 +2323,9 @@ function resolveRestoredTarget(rootDir: string, name: string): string {
 function validateArchiveEntryLimits(
   name: string,
   size: number,
-  entryCount: number,
   uncompressedTotal: number,
   limits: ImportLimits
 ): void {
-  if (entryCount > limits.entries) {
-    throw new NakamaApiError(
-      `Archive exceeds the ${limits.entries} entry limit.`,
-      400
-    );
-  }
-
   if (size > limits.entryBytes) {
     throw new NakamaApiError(
       `Archive entry ${name} exceeds the ${megabytes(limits.entryBytes)} limit.`,

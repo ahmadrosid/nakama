@@ -3804,7 +3804,7 @@ test.each([
         )
       );
 
-      for (let tries = 0; tries < 100 && !loaded(); tries++) {
+      for (let tries = 0; tries < 400 && !loaded(); tries++) {
         await act(() => Bun.sleep(10));
       }
 

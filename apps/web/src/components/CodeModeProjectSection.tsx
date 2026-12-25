@@ -1,6 +1,7 @@
 import {
   CODING_AGENT_LABELS,
   type CodeProject,
+  type CodeSessionPullRequestState,
   type SessionSummary,
 } from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
@@ -12,15 +13,17 @@ import {
 } from "@nakama/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nakama/ui/tooltip";
 import { cn } from "@nakama/ui/utils";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
   ArrowDown01Icon,
   Delete02Icon,
-  GitBranchIcon,
+  GitMergeIcon,
+  GitPullRequestClosedIcon,
+  GitPullRequestIcon,
   MoreHorizontalIcon,
   PencilEdit02Icon,
 } from "hugeicons-react";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { CodeModeProjectMenu } from "@/components/CodeModeProjectMenu";
 import { CodingAgentLogo, ModelLogo } from "@/components/coding-agent-logos";
@@ -49,7 +52,53 @@ const NEW_SESSION_REFRESH_MS = 1000;
 
 const NEW_SESSION_WAIT_MS = 10_000;
 
-function SessionStatus({ session }: { session: SessionSummary }) {
+const PULL_REQUESTS_REFRESH_MS = 60_000;
+
+const PULL_REQUEST_STATES = {
+  closed: {
+    className: "text-destructive",
+    icon: GitPullRequestClosedIcon,
+    label: "Pull request closed",
+  },
+  failing: {
+    className: "text-destructive",
+    icon: GitPullRequestIcon,
+    label: "Pull request checks failed",
+  },
+  merged: {
+    className: "text-violet-600 dark:text-violet-400",
+    icon: GitMergeIcon,
+    label: "Pull request merged",
+  },
+  open: {
+    className: "text-emerald-600 dark:text-emerald-400",
+    icon: GitPullRequestIcon,
+    label: "Pull request open",
+  },
+} as const;
+
+/** Before GitHub answers, or when it cannot. */
+const UNKNOWN_PULL_REQUEST = {
+  className: undefined,
+  icon: GitPullRequestIcon,
+  label: "Has a pull request",
+};
+
+function SessionStatus({
+  pullRequestState,
+  session,
+}: {
+  pullRequestState: CodeSessionPullRequestState | undefined;
+  session: SessionSummary;
+}) {
+  if (!(session.active || session.pullRequestUrl)) {
+    return null;
+  }
+
+  const pullRequest = pullRequestState
+    ? PULL_REQUEST_STATES[pullRequestState]
+    : UNKNOWN_PULL_REQUEST;
+
   return (
     <span className="flex size-3.5 shrink-0 items-center justify-center">
       {session.active ? (
@@ -57,7 +106,12 @@ function SessionStatus({ session }: { session: SessionSummary }) {
           <span className="sr-only">Running</span>
         </span>
       ) : (
-        <GitBranchIcon aria-hidden className="size-3.5" strokeWidth={1.75} />
+        <pullRequest.icon
+          aria-label={pullRequest.label}
+          className={cn("size-3.5", pullRequest.className)}
+          role="img"
+          strokeWidth={1.75}
+        />
       )}
     </span>
   );
@@ -152,9 +206,11 @@ function SessionMenu({
 
 function SessionRow({
   open,
+  pullRequestState,
   session,
 }: {
   open: boolean;
+  pullRequestState: CodeSessionPullRequestState | undefined;
   session: SessionSummary;
 }) {
   const href = buildChatPath(session.profileId, session.id);
@@ -170,7 +226,7 @@ function SessionRow({
         <span className="min-w-0 flex-1 truncate font-medium text-[13px] text-foreground">
           {codeSessionTitle(session)}
         </span>
-        <SessionStatus session={session} />
+        <SessionStatus pullRequestState={pullRequestState} session={session} />
       </Link>
     );
   }
@@ -184,7 +240,7 @@ function SessionRow({
       <span className="min-w-0 flex-1 truncate">
         {codeSessionTitle(session)}
       </span>
-      <SessionStatus session={session} />
+      <SessionStatus pullRequestState={pullRequestState} session={session} />
     </Link>
   );
 }
@@ -256,6 +312,43 @@ function ProjectSection({
   });
 
   const sessions = query.data?.sessions ?? [];
+
+  const pullRequestUrls = [
+    ...new Set(sessions.flatMap((session) => session.pullRequestUrl ?? [])),
+  ].sort();
+
+  const pullRequests = useQuery({
+    enabled: !collapsed && pullRequestUrls.length > 0,
+    placeholderData: keepPreviousData,
+    queryFn: () => client.getCodeSessionPullRequests(project.absolutePath),
+    queryKey: queryKeys.codeSessionPullRequests(
+      project.absolutePath,
+      pullRequestUrls
+    ),
+    // Each read runs `gh`, so only the project in use asks again, and only
+    // until every pull request is merged: a closed one can open again, and one
+    // with no answer yet can get it.
+    refetchInterval: ({ state }) =>
+      active &&
+      pullRequestUrls.some((url) => state.data?.states[url] !== "merged")
+        ? PULL_REQUESTS_REFRESH_MS
+        : false,
+    retry: false,
+    staleTime: PULL_REQUESTS_REFRESH_MS,
+  });
+
+  // A project that was not in use can hold old states.
+  const refreshPullRequests = useEffectEvent(() => {
+    if (!collapsed && pullRequestUrls.length > 0 && pullRequests.isStale) {
+      void pullRequests.refetch({ cancelRefetch: false });
+    }
+  });
+
+  useEffect(() => {
+    if (active) {
+      refreshPullRequests();
+    }
+  }, [active]);
 
   const isOpen = (session: SessionSummary) =>
     pathname === buildChatPath(session.profileId, session.id);
@@ -341,7 +434,13 @@ function ProjectSection({
         <ul className="flex flex-col gap-0.5">
           {sessions.map((session) => (
             <li className="group/row relative" key={session.id}>
-              <SessionRow open={isOpen(session)} session={session} />
+              <SessionRow
+                open={isOpen(session)}
+                pullRequestState={
+                  pullRequests.data?.states[session.pullRequestUrl ?? ""]
+                }
+                session={session}
+              />
               <SessionMenu
                 onDelete={setDeleteTarget}
                 onRename={setRenameTarget}

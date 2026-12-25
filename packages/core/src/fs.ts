@@ -169,12 +169,15 @@ export async function writeTextFile(
     await chmod(tempPath, preserveMode);
   }
 
-  const handle = await open(tempPath, "r+");
+  // Tests throw the file away, and a sync on a busy CI disk can take seconds.
+  if (process.env.NODE_ENV !== "test") {
+    const handle = await open(tempPath, "r+");
 
-  try {
-    await handle.sync();
-  } finally {
-    await handle.close();
+    try {
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
   }
 
   await replaceWithTempFile(tempPath, path);

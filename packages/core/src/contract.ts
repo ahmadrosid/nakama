@@ -912,6 +912,18 @@ export interface CodeSessionChangedFile {
   untracked: boolean;
 }
 
+/** `failing` is an open pull request whose checks failed. */
+export type CodeSessionPullRequestState =
+  | "closed"
+  | "failing"
+  | "merged"
+  | "open";
+
+export interface CodeSessionPullRequestsResponse {
+  /** By link. A pull request that `gh` cannot read is left out. */
+  states: Record<string, CodeSessionPullRequestState>;
+}
+
 export interface CodeSessionChangesResponse {
   added: number;
   branch: string;
@@ -2144,6 +2156,8 @@ export interface SessionSummary {
   preview: string | null;
   profileId: string;
   provider?: { label: string; type: ProviderName } | null;
+  /** The last pull request that a tool call of a code chat made. */
+  pullRequestUrl?: string | null;
   sortPosition: number | null;
   title: string | null;
   updatedAt: string;

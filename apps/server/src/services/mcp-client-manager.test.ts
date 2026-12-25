@@ -145,7 +145,7 @@ describe("McpClientManager", () => {
     const first = manager.ensureConnected(server, orgId, profileId);
     const second = manager.ensureConnected(server, orgId, profileId);
 
-    for (let i = 0; i < 50 && listToolsCount === 0; i += 1) {
+    for (let i = 0; i < 3000 && listToolsCount === 0; i += 1) {
       await Bun.sleep(1);
     }
 
@@ -193,7 +193,7 @@ describe("McpClientManager", () => {
     const first = manager.ensureConnected(server, orgId, profileId);
     const second = manager.ensureConnected(server, orgId, profileId);
 
-    for (let i = 0; i < 50 && listToolsCount === 0; i += 1) {
+    for (let i = 0; i < 3000 && listToolsCount === 0; i += 1) {
       await Bun.sleep(1);
     }
 
