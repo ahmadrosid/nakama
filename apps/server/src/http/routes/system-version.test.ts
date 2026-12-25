@@ -283,4 +283,50 @@ describe("GET /v1/system/version", () => {
       delete process.env.NAKAMA_BACKUP_DIR;
     }
   });
+
+  test("previous versions list the newest archive first, also past a version with more digits", async () => {
+    const { app, databaseAdapter } = createMinimalHonoApp({
+      agent: { listProfiles: async () => ({ profiles: [] }) },
+      databaseAdapter: createInMemoryDatabaseAdapter(),
+    });
+
+    const admin = await setupFreshInstallSession(
+      app,
+      databaseAdapter,
+      "admin-rollback-order@org.com"
+    );
+
+    const dir = mkdtempSync(join(tmpdir(), "nakama-updates-"));
+    const backups = mkdtempSync(join(tmpdir(), "nakama-backups-"));
+
+    for (const name of [
+      "pre-upgrade-0.4.9-20261001T000000Z.tar.gz",
+      "pre-upgrade-0.4.99-20261101T000000Z.tar.gz",
+      "pre-upgrade-0.4.100-20261201T000000Z.tar.gz",
+    ]) {
+      writeFileSync(join(backups, name), "");
+    }
+
+    process.env.NAKAMA_UPDATER_DIR = dir;
+    process.env.NAKAMA_BACKUP_DIR = backups;
+
+    try {
+      const response = await app.fetch(
+        new Request("http://localhost:4310/v1/system/upgrade", {
+          headers: admin.headers({}, admin.orgId!),
+        })
+      );
+
+      const body = await response.json();
+
+      expect(
+        body.rollbacks.map((entry: { version: string }) => entry.version)
+      ).toEqual(["0.4.100", "0.4.99", "0.4.9"]);
+    } finally {
+      delete process.env.NAKAMA_UPDATER_DIR;
+      delete process.env.NAKAMA_BACKUP_DIR;
+      rmSync(dir, { force: true, recursive: true });
+      rmSync(backups, { force: true, recursive: true });
+    }
+  });
 });
