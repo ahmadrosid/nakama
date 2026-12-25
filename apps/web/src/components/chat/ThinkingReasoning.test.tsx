@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { AssistantTurnSegmentView } from "./assistant-tool-group";
 import { ThinkingReasoning } from "./ThinkingReasoning";
 
-test("activity opens when tools arrive and keeps the user's later choice", async () => {
+test("activity stays closed when tools arrive and keeps the user's choice", async () => {
   const container = document.createElement("div");
   const root = createRoot(container);
 
@@ -33,20 +33,18 @@ test("activity opens when tools arrive and keeps the user's later choice", async
     expect(toggle?.getAttribute("aria-expanded")).toBe("false");
 
     await act(async () => root.render(render(1)));
-    expect(toggle?.getAttribute("aria-expanded")).toBe("true");
+    expect(toggle?.getAttribute("aria-expanded")).toBe("false");
 
     await act(async () => toggle?.click());
-    expect(toggle?.getAttribute("aria-expanded")).toBe("false");
-
     await act(async () => root.render(render(2)));
-    expect(toggle?.getAttribute("aria-expanded")).toBe("false");
+    expect(toggle?.getAttribute("aria-expanded")).toBe("true");
   } finally {
     await act(async () => root.unmount());
   }
 });
 
 for (const withThinking of [false, true]) {
-  test(`tool activity follows streaming with reasoning ${withThinking}`, async () => {
+  test(`tool activity opens only on a click with reasoning ${withThinking}`, async () => {
     const container = document.createElement("div");
     const root = createRoot(container);
 
@@ -86,19 +84,12 @@ for (const withThinking of [false, true]) {
       expect(toggle()?.getAttribute("aria-expanded")).toBe("false");
 
       await act(async () => root.render(render(true)));
-      expect(toggle()?.getAttribute("aria-expanded")).toBe("true");
+      expect(toggle()?.getAttribute("aria-expanded")).toBe("false");
 
       await act(async () => toggle()?.click());
       await act(async () => root.render(render(true)));
-      expect(toggle()?.getAttribute("aria-expanded")).toBe("false");
-
-      await act(async () => toggle()?.click());
       expect(toggle()?.getAttribute("aria-expanded")).toBe("true");
 
-      await act(async () => root.render(render(false)));
-      expect(toggle()?.getAttribute("aria-expanded")).toBe("false");
-
-      await act(async () => toggle()?.click());
       await act(async () => root.render(render(false)));
       expect(toggle()?.getAttribute("aria-expanded")).toBe("true");
     } finally {
