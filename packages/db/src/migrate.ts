@@ -2,10 +2,10 @@ import type { Database, SQLQueryBindings } from "bun:sqlite";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type ChatMessage, orgIdFromSkillSourcePath } from "@nakama/core";
+import { orgIdFromSkillSourcePath } from "@nakama/core";
 import { GENERATE_IMAGE_TOOL_ID } from "@nakama/core/tools/protected";
 import { WORKSPACE_SETTINGS_ID } from "./constants";
-import type { StoredSessionMessageRecord } from "./types";
+import { findCreatedPullRequestUrl } from "./created-pull-request";
 
 const BOOTSTRAP_SCHEMA_VERSION = 1;
 
@@ -2090,60 +2090,6 @@ export function moveProfileJoinReferences(
   );
 }
 
-/** `gh pr create`, or a `gh api` POST to a repository's `/pulls`. */
-function isCreatePullRequestCommand(command: string): boolean {
-  return (
-    /\bgh pr create\b/.test(command) ||
-    (command.match(/\bgh api\b[^|;&]*/g) ?? []).some(
-      (request) =>
-        /\/pulls(?![\w/?])/.test(request) && /--input|\bPOST\b/.test(request)
-    )
-  );
-}
-
-const PULL_REQUEST_URL =
-  /https:\/\/[\w.-]+(?::\d+)?\/[\w.-]+\/[\w.-]+\/pull\/\d+/g;
-
-/**
- * The new link in the output of a command that makes a pull request. The API's
- * own `html_url` comes first, since its reply also holds the description, which
- * can link to others. `gh pr create` prints the new link last.
- */
-function readPullRequestUrl(output: string): string | null {
-  const urls = [...output.matchAll(PULL_REQUEST_URL)];
-
-  const own = urls.find(({ index }) =>
-    /\bhtml_url\W+$/.test(output.slice(Math.max(0, index - 20), index))
-  );
-
-  return (own ?? urls.at(-1))?.[0] ?? null;
-}
-
-/** The link of the last pull request that a shell call in `messages` made. */
-export function findCreatedPullRequestUrl(
-  messages: Pick<StoredSessionMessageRecord, "payload">[]
-): string | null {
-  const callIds = new Set<string>();
-  let url: string | null = null;
-
-  for (const { payload } of messages) {
-    // SAFETY: the adapter stores canonical ChatMessage payloads.
-    const message = payload as ChatMessage;
-
-    if (message.role === "assistant") {
-      for (const call of message.toolCalls ?? []) {
-        if (isCreatePullRequestCommand(JSON.stringify(call.arguments))) {
-          callIds.add(call.id);
-        }
-      }
-    } else if (message.role === "tool" && callIds.has(message.toolCallId)) {
-      url = readPullRequestUrl(message.content) ?? url;
-    }
-  }
-
-  return url;
-}
-
 /**
  * Fills in the link for code chats that made a pull request before the column.
  * It holds one chat's matching messages in memory at a time.
@@ -2161,8 +2107,7 @@ function fillPullRequestUrls(db: Database): void {
     WHERE session_id = ?
       AND json_valid(payload)
       AND (
-        payload LIKE '%gh pr create%'
-        OR payload LIKE '%gh api%'
+        payload LIKE '%gh %'
         OR payload LIKE '%/pull/%'
       )
     ORDER BY seq
@@ -2175,7 +2120,7 @@ function fillPullRequestUrls(db: Database): void {
   for (const { id } of sessions) {
     const messages = listMessages
       .all(id)
-      .map(({ payload }) => ({ payload: JSON.parse(payload) }));
+      .map(({ payload }) => JSON.parse(payload));
 
     const url = findCreatedPullRequestUrl(messages);
 

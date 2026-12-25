@@ -19,11 +19,11 @@ import {
 import { LOCAL_CLIENT_USER_ID } from "@nakama/core/local-auth";
 import { isThinkingEffort } from "@nakama/core/thinking-effort";
 import { LLM_USAGE_STATS_ID, WORKSPACE_SETTINGS_ID } from "../constants";
+import { findCreatedPullRequestUrl } from "../created-pull-request";
 import { ensureDatabaseDirectory, resolveDatabasePath } from "../database-url";
 import {
   AUDIT_EVENT_MIN_RETENTION_DAYS,
   AUDIT_EVENT_RETENTION_DAYS,
-  findCreatedPullRequestUrl,
   migrateDatabase,
 } from "../migrate";
 import type {
@@ -1775,7 +1775,10 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
     }
 
     // Kept on the session, so it outlives a compaction of these messages.
-    const pullRequestUrl = findCreatedPullRequestUrl(messages);
+    const pullRequestUrl = findCreatedPullRequestUrl(
+      // SAFETY: the adapter stores canonical ChatMessage payloads.
+      messages.map(({ payload }) => payload as ChatMessage)
+    );
 
     if (pullRequestUrl) {
       updateSessionPullRequestUrlStmt.run(pullRequestUrl, sessionId);
@@ -1965,7 +1968,19 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
       page.*,
       s.coding_agent,
       s.model,
-      s.pull_request_url,
+      -- A sub-agent's chat is not in the list, so its parent shows the link.
+      COALESCE(
+        s.pull_request_url,
+        (
+          SELECT child.pull_request_url
+          FROM sessions child
+          WHERE child.parent_session_id = s.id
+            AND child.branch_message_index IS NULL
+            AND child.pull_request_url IS NOT NULL
+          ORDER BY child.created_at DESC
+          LIMIT 1
+        )
+      ) AS pull_request_url,
       p.model AS profile_model,
       (
         SELECT payload

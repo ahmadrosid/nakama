@@ -23,7 +23,7 @@ import {
   MoreHorizontalIcon,
   PencilEdit02Icon,
 } from "hugeicons-react";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { CodeModeProjectMenu } from "@/components/CodeModeProjectMenu";
 import { CodingAgentLogo, ModelLogo } from "@/components/coding-agent-logos";
@@ -326,17 +326,29 @@ function ProjectSection({
       pullRequestUrls
     ),
     // Each read runs `gh`, so only the project in use asks again, and only
-    // while a pull request can still change.
+    // until every pull request is merged: a closed one can open again, and one
+    // with no answer yet can get it.
     refetchInterval: ({ state }) =>
       active &&
-      Object.values(state.data?.states ?? {}).some(
-        (value) => value === "open" || value === "failing"
-      )
+      pullRequestUrls.some((url) => state.data?.states[url] !== "merged")
         ? PULL_REQUESTS_REFRESH_MS
         : false,
     retry: false,
     staleTime: PULL_REQUESTS_REFRESH_MS,
   });
+
+  // A project that was not in use can hold old states.
+  const refreshPullRequests = useEffectEvent(() => {
+    if (!collapsed && pullRequestUrls.length > 0 && pullRequests.isStale) {
+      void pullRequests.refetch({ cancelRefetch: false });
+    }
+  });
+
+  useEffect(() => {
+    if (active) {
+      refreshPullRequests();
+    }
+  }, [active]);
 
   const isOpen = (session: SessionSummary) =>
     pathname === buildChatPath(session.profileId, session.id);

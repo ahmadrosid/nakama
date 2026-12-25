@@ -367,20 +367,14 @@ describe("code sessions", () => {
     expect(await links()).toEqual(expected);
   });
 
-  test("reads the state of every chat's pull request in one GitHub request", async () => {
+  test("a pull request that a sub-agent made shows on the chat that started it", async () => {
     const { addProject, call, databaseAdapter } = await createScenario();
     const folder = tempRepo();
-    const binDir = tempFolder();
-    const log = path.join(binDir, "calls");
     await addProject(folder);
     const createdAt = new Date().toISOString();
+    const url = "https://github.com/acme/app/pull/12";
 
-    const url = (number: number) =>
-      `https://github.com/acme/app${number}/pull/${number}`;
-
-    for (const number of [1, 2, 3, 4, 5]) {
-      const id = `chat_${number}`;
-
+    for (const id of ["parent", "child"]) {
       await databaseAdapter.upsertSession({
         agentQuestionnaire: null,
         agentTodos: [],
@@ -389,48 +383,132 @@ describe("code sessions", () => {
         createdAt,
         id,
         model: null,
+        parentSessionId: id === "child" ? "parent" : null,
         profileId: "profile_owner",
         title: null,
         userId: "user_owner",
       });
-
-      const payloads: ChatMessage[] = [
+      await databaseAdapter.appendMessagesForSession(id, [
         {
-          content: "",
-          role: "assistant",
-          toolCalls: [
-            {
-              arguments: { command: "gh pr create --fill" },
-              id: "call_1",
-              name: "bash",
-            },
-          ],
-        },
-        {
-          content: JSON.stringify({ stdout: url(number) }),
-          name: "bash",
-          role: "tool",
-          toolCallId: "call_1",
-        },
-      ];
-
-      await databaseAdapter.appendMessagesForSession(
-        id,
-        payloads.map((payload, seq) => ({
           createdAt,
-          id: `msg_${id}_${seq}`,
-          payload,
-          seq,
+          id: `msg_${id}`,
+          payload: { content: "ship it", role: "user" },
+          seq: 0,
           sessionId: id,
-        }))
-      );
+        },
+      ]);
     }
 
-    // Answers each link by its number. It fails like `gh` does when GitHub
-    // refuses one link and still sends the others.
-    writeFileSync(
-      path.join(binDir, "gh"),
-      `#!/bin/sh
+    const payloads: ChatMessage[] = [
+      {
+        content: "",
+        role: "assistant",
+        toolCalls: [
+          {
+            arguments: { command: "gh pr create --fill" },
+            id: "call_1",
+            name: "bash",
+          },
+        ],
+      },
+      {
+        content: JSON.stringify({ stdout: url }),
+        name: "bash",
+        role: "tool",
+        toolCallId: "call_1",
+      },
+    ];
+
+    await databaseAdapter.appendMessagesForSession(
+      "child",
+      payloads.map((payload, index) => ({
+        createdAt,
+        id: `msg_child_${index}`,
+        payload,
+        seq: index + 1,
+        sessionId: "child",
+      }))
+    );
+
+    const response = await call(
+      `/v1/code/sessions?projectPath=${encodeURIComponent(folder)}`
+    );
+
+    // SAFETY: the route returns ListSessionsResponse.
+    const { sessions } = (await response.json()) as ListSessionsResponse;
+
+    expect(
+      sessions.map((session) => [session.id, session.pullRequestUrl])
+    ).toEqual([["parent", url]]);
+  });
+
+  // The fake `gh` is a shell script, which Windows cannot run.
+  test.skipIf(process.platform === "win32")(
+    "reads the state of every chat's pull request in one GitHub request",
+    async () => {
+      const { addProject, call, databaseAdapter } = await createScenario();
+      const folder = tempRepo();
+      const binDir = tempFolder();
+      const log = path.join(binDir, "calls");
+      await addProject(folder);
+      const createdAt = new Date().toISOString();
+
+      const url = (number: number) =>
+        `https://github.com/acme/app${number}/pull/${number}`;
+
+      for (const number of [1, 2, 3, 4, 5]) {
+        const id = `chat_${number}`;
+
+        await databaseAdapter.upsertSession({
+          agentQuestionnaire: null,
+          agentTodos: [],
+          channel: "code",
+          codingWorkspaceRoot: folder,
+          createdAt,
+          id,
+          model: null,
+          profileId: "profile_owner",
+          title: null,
+          userId: "user_owner",
+        });
+
+        const payloads: ChatMessage[] = [
+          {
+            content: "",
+            role: "assistant",
+            toolCalls: [
+              {
+                arguments: { command: "gh pr create --fill" },
+                id: "call_1",
+                name: "bash",
+              },
+            ],
+          },
+          {
+            content: JSON.stringify({ stdout: url(number) }),
+            name: "bash",
+            role: "tool",
+            toolCallId: "call_1",
+          },
+        ];
+
+        await databaseAdapter.appendMessagesForSession(
+          id,
+          payloads.map((payload, seq) => ({
+            createdAt,
+            id: `msg_${id}_${seq}`,
+            payload,
+            seq,
+            sessionId: id,
+          }))
+        );
+      }
+
+      // Answers each link by its number. It fails like `gh` does when GitHub
+      // refuses one link and still sends the others.
+      writeFileSync(
+        path.join(binDir, "gh"),
+        `#!/bin/sh
 echo call >> '${log}'
 row() { printf '"%s":{"state":"%s","commits":{"nodes":[{"commit":{"statusCheckRollup":%s}}]}},' "$1" "$2" "$3"; }
 printf '{"data":{'
@@ -446,37 +524,38 @@ done
 printf '"none":null}}'
 exit 1
 `,
-      { mode: 0o755 }
-    );
-
-    const saved = {
-      fixPath: process.env.NAKAMA_DISABLE_FIX_PATH,
-      path: process.env.PATH,
-    };
-
-    process.env.NAKAMA_DISABLE_FIX_PATH = "1";
-    process.env.PATH = `${binDir}${path.delimiter}${saved.path}`;
-
-    try {
-      const response = await call(
-        `/v1/code/session-pull-requests?projectPath=${encodeURIComponent(folder)}`
+        { mode: 0o755 }
       );
 
-      expect(response.status).toBe(200);
-      expect(await response.json()).toEqual({
-        states: {
-          [url(1)]: "open",
-          [url(2)]: "failing",
-          [url(3)]: "merged",
-          [url(4)]: "closed",
-        },
-      });
-      expect(readFileSync(log, "utf8")).toBe("call\n");
-    } finally {
-      restore("NAKAMA_DISABLE_FIX_PATH", saved.fixPath);
-      restore("PATH", saved.path);
+      const saved = {
+        fixPath: process.env.NAKAMA_DISABLE_FIX_PATH,
+        path: process.env.PATH,
+      };
+
+      process.env.NAKAMA_DISABLE_FIX_PATH = "1";
+      process.env.PATH = `${binDir}${path.delimiter}${saved.path}`;
+
+      try {
+        const response = await call(
+          `/v1/code/session-pull-requests?projectPath=${encodeURIComponent(folder)}`
+        );
+
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({
+          states: {
+            [url(1)]: "open",
+            [url(2)]: "failing",
+            [url(3)]: "merged",
+            [url(4)]: "closed",
+          },
+        });
+        expect(readFileSync(log, "utf8")).toBe("call\n");
+      } finally {
+        restore("NAKAMA_DISABLE_FIX_PATH", saved.fixPath);
+        restore("PATH", saved.path);
+      }
     }
-  });
+  );
 
   test("keeps a project's code chats listed after the default profile changes", async () => {
     const { addProject, call, createCodeSession, databaseAdapter } =
