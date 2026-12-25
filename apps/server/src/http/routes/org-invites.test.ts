@@ -6,7 +6,11 @@ import type {
 import { createInMemoryDatabaseAdapter } from "@nakama/db";
 import { setupTestConfigDir } from "../../test-config-dir";
 import { createMinimalHonoApp } from "../test-app-helpers";
-import { loginUserSession, seedOrgAdmin } from "../test-session-helpers";
+import {
+  extractSetCookies,
+  loginUserSession,
+  seedOrgAdmin,
+} from "../test-session-helpers";
 
 setupTestConfigDir("nakama-org-invites-test-");
 
@@ -176,6 +180,10 @@ describe("org invite routes", () => {
     expect(accepted.status).toBe(202);
     expect(accepted.headers.get("set-cookie")).toBeNull();
     expect(await accepted.json()).toMatchObject({ pending: true });
+    expect(
+      (await databaseAdapter.listAuditEvents({ action: "invite.accept" }))
+        .events
+    ).toMatchObject([{ actorMode: "anonymous", status: 202 }]);
 
     const listed = await call(adminSession, "GET", "/join-requests");
     const [request] = (await listed.json()).requests;
@@ -222,5 +230,209 @@ describe("org invite routes", () => {
       (await call(adminSession, "POST", `/join-requests/${kim.userId}/approve`))
         .status
     ).toBe(404);
+  });
+  test("an existing user with MFA joins through an invite and signs in through login", async () => {
+    const { app, authService, databaseAdapter } = createMinimalHonoApp({
+      databaseAdapter: createInMemoryDatabaseAdapter(),
+    });
+
+    await seedOrgAdmin(databaseAdapter, {
+      authService,
+      email: "admin@acme.com",
+      orgId: "org_acme",
+      userId: "user_admin",
+    });
+
+    const now = new Date().toISOString();
+
+    const seedInvited = async (name: string) => {
+      const user = await seedOrgAdmin(databaseAdapter, {
+        authService,
+        email: `${name}@home.com`,
+        orgId: "org_home",
+        password: GUEST_PASSWORD,
+        userId: `user_${name}`,
+      });
+
+      await databaseAdapter.createOrgInvite({
+        acceptedAt: null,
+        createdAt: now,
+        email: user.email,
+        expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+        id: `invite_${name}`,
+        invitedByUserId: "user_admin",
+        orgId: "org_acme",
+        revokedAt: null,
+        role: "member",
+        tokenHash: authService.hashToken(`tok_${name}`),
+      });
+
+      return user;
+    };
+
+    const accept = (name: string, password = GUEST_PASSWORD) =>
+      app.fetch(
+        new Request(`${BASE}/v1/auth/accept-invite`, {
+          body: JSON.stringify({
+            password,
+            token: `tok_${name}`,
+          }),
+          headers: { "Content-Type": "application/json" },
+          method: "POST",
+        })
+      );
+
+    const totp = await seedInvited("totp");
+    await databaseAdapter.updateUserMfa(
+      totp.userId,
+      {
+        enabled: true,
+        mfaTotpLastStep: null,
+        pendingTotpSecretEnc: null,
+        totpSecretEnc: "totp_secret_enc",
+      },
+      now
+    );
+
+    const passkey = await seedInvited("passkey");
+    await databaseAdapter.createPasskey({
+      counter: 0,
+      createdAt: now,
+      credentialId: "credential_passkey",
+      id: "passkey_1",
+      name: "Laptop",
+      publicKey: "public_key",
+      transports: [],
+      userId: passkey.userId,
+    });
+
+    const plain = await seedInvited("plain");
+
+    const wrongPassword = await accept("totp", "wrong-password");
+
+    expect(wrongPassword.status).toBe(401);
+    expect(extractSetCookies(wrongPassword)).toEqual([]);
+    expect(
+      await databaseAdapter.getOrgMember("org_acme", totp.userId)
+    ).toBeNull();
+
+    for (const user of [totp, passkey]) {
+      const accepted = await accept(user.userId.replace("user_", ""));
+
+      // Login asks for the second factor, so the invite must not skip it
+      expect(accepted.status).toBe(200);
+      expect(extractSetCookies(accepted)).toEqual([]);
+      expect(await accepted.json()).toMatchObject({
+        orgId: "org_acme",
+        pending: false,
+        signInRequired: true,
+      });
+      expect(
+        (await databaseAdapter.getOrgMember("org_acme", user.userId))?.role
+      ).toBe("member");
+    }
+
+    const accepted = await accept("plain");
+
+    expect(accepted.status).toBe(200);
+    expect(extractSetCookies(accepted)).not.toEqual([]);
+    expect((await accepted.json()).signInRequired).toBeUndefined();
+    expect(
+      (await databaseAdapter.getOrgMember("org_acme", plain.userId))?.role
+    ).toBe("member");
+
+    const audited = (
+      await databaseAdapter.listAuditEvents({ action: "invite.accept" })
+    ).events;
+
+    expect(
+      Object.fromEntries(
+        audited
+          .filter((event) => event.outcome === "success")
+          .map((event) => [event.actorUserId, event.actorMode])
+      )
+    ).toEqual({
+      user_passkey: "anonymous",
+      user_plain: "session",
+      user_totp: "anonymous",
+    });
+  });
+
+  test("a disabled user cannot accept an invite", async () => {
+    const { app, authService, databaseAdapter } = createMinimalHonoApp({
+      databaseAdapter: createInMemoryDatabaseAdapter(),
+    });
+
+    await seedOrgAdmin(databaseAdapter, {
+      authService,
+      email: "admin@acme.com",
+      orgId: "org_acme",
+      userId: "user_admin",
+    });
+
+    const now = new Date().toISOString();
+
+    for (const name of ["disabled", "active"]) {
+      await seedOrgAdmin(databaseAdapter, {
+        authService,
+        email: `${name}@home.com`,
+        orgId: "org_home",
+        password: GUEST_PASSWORD,
+        userId: `user_${name}`,
+      });
+
+      await databaseAdapter.createOrgInvite({
+        acceptedAt: null,
+        createdAt: now,
+        email: `${name}@home.com`,
+        expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+        id: `invite_${name}`,
+        invitedByUserId: "user_admin",
+        orgId: "org_acme",
+        revokedAt: null,
+        role: "member",
+        tokenHash: authService.hashToken(`tok_${name}`),
+      });
+    }
+
+    expect(
+      await databaseAdapter.disableUserUnlessLastAdmin("user_disabled", now)
+    ).toBe(true);
+
+    const accept = (name: string, password = GUEST_PASSWORD) =>
+      app.fetch(
+        new Request(`${BASE}/v1/auth/accept-invite`, {
+          body: JSON.stringify({
+            password,
+            token: `tok_${name}`,
+          }),
+          headers: { "Content-Type": "application/json" },
+          method: "POST",
+        })
+      );
+
+    expect((await accept("disabled", "wrong-password")).status).toBe(401);
+
+    const refused = await accept("disabled");
+
+    expect(refused.status).toBe(403);
+    expect(extractSetCookies(refused)).toEqual([]);
+    expect(
+      await databaseAdapter.getOrgMember("org_acme", "user_disabled")
+    ).toBeNull();
+    expect(
+      (
+        await databaseAdapter.getOrgInviteByTokenHash(
+          authService.hashToken("tok_disabled")
+        )
+      )?.acceptedAt
+    ).toBeNull();
+
+    const accepted = await accept("active");
+
+    expect(accepted.status).toBe(200);
+    expect(
+      (await databaseAdapter.getOrgMember("org_acme", "user_active"))?.role
+    ).toBe("member");
   });
 });

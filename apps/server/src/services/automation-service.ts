@@ -21,6 +21,7 @@ import { type DatabaseAdapter, DatabaseAutomationStore } from "@nakama/db";
 import type { AutomationServiceOptions } from "./automation-options";
 import {
   assertCanAutomateMailbox,
+  automationRefusal,
   type ProfileAccess,
   resolveProfileId,
 } from "./automation-profile-access";
@@ -89,14 +90,29 @@ export class AutomationService {
     );
   }
 
+  /** Leaves out automations on agents that the caller may not automate. */
   async listForOrg(
     orgId: string,
-    userId?: string
+    access?: ProfileAccess
   ): Promise<{
     automations: StoredAutomation[];
     unread?: AutomationUnreadSummary;
   }> {
-    const automations = await this.store.listForOrg(orgId);
+    const stored = await this.store.listForOrg(orgId);
+    const refusals = new Map<string, string | null>();
+
+    for (const { profileId } of stored) {
+      if (!refusals.has(profileId)) {
+        refusals.set(
+          profileId,
+          await automationRefusal(this.db, profileId, access)
+        );
+      }
+    }
+
+    const automations = stored.filter(
+      ({ profileId }) => refusals.get(profileId) === null
+    );
 
     const enriched = await Promise.all(
       automations.map(async (automation) =>
@@ -104,8 +120,12 @@ export class AutomationService {
       )
     );
 
-    const unread = userId
-      ? await this.getUnreadSummary(orgId, userId)
+    const unread = access?.userId
+      ? await this.getUnreadSummary(
+          orgId,
+          access.userId,
+          new Set(automations.map(({ id }) => id))
+        )
       : undefined;
 
     return { automations: enriched, unread };
@@ -268,6 +288,7 @@ export class AutomationService {
       // Only the runner updates without `access`, to switch a runAt job off.
       // Any other change (delivery included) can redirect mailbox output.
       if (access) {
+        await this.assertCanAutomateMailbox(existing.profileId, access);
         await this.assertCanAutomateMailbox(profileId, access);
       }
 
@@ -490,13 +511,15 @@ export class AutomationService {
     return this.db.releaseAutomationWebhookDelivery(automationId, deliveryId);
   }
 
-  async delete(id: string, orgId: string): Promise<boolean> {
+  async delete(id: string, orgId: string, access?: ProfileAccess) {
     const deleted = await this.writeLock.withLock(id, async () => {
       const existing = await this.get(id, orgId);
 
       if (!existing) {
         return false;
       }
+
+      await this.assertCanAutomateMailbox(existing.profileId, access);
 
       // The secret row goes with the automation (FK cascade).
       return this.store.delete(id);
@@ -603,11 +626,16 @@ export class AutomationService {
 
   async getUnreadSummary(
     orgId: string,
-    userId: string
+    userId: string,
+    visibleIds?: Set<string>
   ): Promise<AutomationUnreadSummary> {
     const counts = await this.db.countUnreadAutomationRunsByOrg(userId, orgId);
 
-    return summarizeAutomationUnreadCounts(counts);
+    return summarizeAutomationUnreadCounts(
+      visibleIds
+        ? counts.filter(({ automationId }) => visibleIds.has(automationId))
+        : counts
+    );
   }
 
   async getActiveRun(

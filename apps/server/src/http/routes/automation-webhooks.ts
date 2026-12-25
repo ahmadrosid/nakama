@@ -92,6 +92,7 @@ export function registerAutomationWebhookRoutes(
     await automationService.assertCanAutomateMailbox(automation.profileId, {
       isPlatformAdmin: auth.isPlatformAdmin,
       orgRole: auth.orgRole,
+      userId: auth.user.id,
     });
 
     const secret = await automationService.createWebhookSecret(
