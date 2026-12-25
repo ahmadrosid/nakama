@@ -1,4 +1,11 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
 import { execFileSync } from "node:child_process";
 import {
   existsSync,
@@ -19,6 +26,9 @@ import {
   tempRepo,
   useCodeModeTestEnv,
 } from "./code-session-test-helpers";
+
+// Each test starts many Git processes, which are slow on Windows.
+setDefaultTimeout(20_000);
 
 setupTestConfigDir("nakama-code-worktrees-test-");
 

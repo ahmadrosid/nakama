@@ -1,7 +1,8 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -30,6 +31,9 @@ import {
   tempRepo,
   useCodeModeTestEnv,
 } from "./code-session-test-helpers";
+
+// Each test starts many Git processes, which are slow on Windows.
+setDefaultTimeout(20_000);
 
 setupTestConfigDir("nakama-code-sessions-test-");
 
@@ -819,6 +823,11 @@ exit 1
 
       const files = await readTurnFiles(call, sessionId);
 
+      // Without symlinks, as on Windows, `ln -s` makes a copy of the file.
+      const linkDiff = lstatSync(path.join(folder, "link")).isSymbolicLink()
+        ? "+f.txt"
+        : "+diff --git a/x b/x";
+
       expect(files).toEqual([
         {
           added: null,
@@ -834,7 +843,7 @@ exit 1
         },
         {
           added: 1,
-          diff: expect.stringContaining("+f.txt"),
+          diff: expect.stringContaining(linkDiff),
           path: "link",
           removed: 1,
         },
