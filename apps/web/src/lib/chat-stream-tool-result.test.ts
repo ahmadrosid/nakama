@@ -34,6 +34,16 @@ test("a failed command under another tool name reads as a failed bash run", () =
   expect(isToolResultError(result, output)).toBe(true);
 });
 
+test("a command that exits with 0 is not an error, whatever its output says", () => {
+  const result = { exitCode: 0, stdout: "Error: old log line\n" };
+
+  for (const tool of ["Read file 'app.log'", "bash"]) {
+    expect(isToolResultError(result, formatToolResult(tool, result))).toBe(
+      false
+    );
+  }
+});
+
 test("a tool result with more than a command's output keeps all its fields", () => {
   expect(
     formatToolResult("plugin_x", { exitCode: 0, files: ["a.md"], stdout: "ok" })

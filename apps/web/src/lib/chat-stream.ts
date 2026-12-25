@@ -228,6 +228,11 @@ export function isToolResultError(
     if (record.timedOut || (record.exitCode != null && record.exitCode !== 0)) {
       return true;
     }
+
+    // The command succeeded, so words such as "Error:" are only its output.
+    if (record.exitCode === 0) {
+      return false;
+    }
   }
 
   if (
