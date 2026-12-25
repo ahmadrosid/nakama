@@ -44,6 +44,11 @@ function git(cwd: string, ...args: string[]) {
   ).trim();
 }
 
+/** Git on Windows can check a file out with CRLF line ends. */
+function readText(file: string) {
+  return readFileSync(file, "utf8").replaceAll("\r\n", "\n");
+}
+
 function commitFile(repo: string, file: string, content: string) {
   mkdirSync(path.dirname(path.join(repo, file)), { recursive: true });
   writeFileSync(path.join(repo, file), content);
@@ -125,7 +130,7 @@ describe("code session worktrees", () => {
     expect(readFileSync(path.join(first.root, "new.txt"), "utf8")).toBe(
       "from origin"
     );
-    expect(readFileSync(path.join(first.root, "f.txt"), "utf8")).toBe("a\nb\n");
+    expect(readText(path.join(first.root, "f.txt"))).toBe("a\nb\n");
     expect(git(first.root, "branch", "--show-current")).toStartWith("nakama/");
 
     expect(git(project, "branch", "--show-current")).toBe(branch);
@@ -168,7 +173,7 @@ describe("code session worktrees", () => {
       ).status
     ).toBe(200);
     expect(readFileSync(path.join(root, "f.txt"), "utf8").trim()).toBe("agent");
-    expect(readFileSync(path.join(project, "f.txt"), "utf8")).toBe("a\nb\n");
+    expect(readText(path.join(project, "f.txt"))).toBe("a\nb\n");
 
     const changes = await call(`/v1/code/sessions/${sessionId}/changes`);
     const body = await changes.text();
