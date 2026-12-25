@@ -3,6 +3,7 @@ import { z } from "@hono/zod-openapi";
 import {
   builtinTools,
   type JsonSchema,
+  type JsonValue,
   type ListToolsResponse,
   NakamaApiError,
   type PluginActorRole,
@@ -223,8 +224,8 @@ const CODE_SESSION_BUILTIN_TOOLS = new Set([
 ]);
 
 // Code mode chats always get the same tools, whatever the profile holds.
-// A sub-agent chat gets neither sub_agent (one level deep) nor the browser,
-// whose panel belongs to the chat that started it.
+// A sub-agent chat gets neither sub_agent (one level deep) nor the browser and
+// the simulator, whose panels belong to the chat that started it.
 export function resolveCodeSessionTools(
   options: { child?: boolean; subAgent?: ToolDefinition | null } = {}
 ): ToolDefinition[] {
@@ -237,6 +238,9 @@ export function resolveCodeSessionTools(
     process.connected &&
     process.env.NAKAMA_DESKTOP_PRIVATE_BROWSER === "1"
       ? [codeBrowserTool]
+      : []),
+    ...(!options.child && isDesktopCodeMode() && isDesktopSimulatorAvailable()
+      ? [codeSimulatorTool]
       : []),
     bashTool,
     ...(subAgent ? [subAgent] : []),
@@ -254,12 +258,89 @@ const browserCommand = z.object({
   y: z.number().min(0).max(4096).optional(),
 });
 
-const browserResponse = z.object({
+const desktopResponse = z.object({
   error: z.string().optional(),
   id: z.string(),
+  image: z.string().optional(),
   result: z.string().optional(),
-  type: z.literal("code-browser-result"),
+  type: z.enum(["code-browser-result", "code-simulator-result"]),
 });
+
+/** Sends one command to the desktop app, and waits for its answer. */
+function askDesktop(
+  kind: "browser" | "simulator",
+  command: Record<string, JsonValue | undefined>,
+  context: ToolContext,
+  timeoutMs: number
+): Promise<{ image?: string; result: string }> {
+  if (
+    context.channel !== "code" ||
+    !context.sessionId ||
+    !process.send ||
+    !process.connected ||
+    context.signal?.aborted
+  ) {
+    return Promise.reject(new Error(`The Desktop ${kind} is unavailable.`));
+  }
+
+  const id = randomUUID();
+  const sessionId = context.sessionId;
+
+  return new Promise((resolve, reject) => {
+    const cleanup = () => {
+      clearTimeout(timeout);
+      process.off("message", onMessage);
+      process.off("disconnect", onAbort);
+      context.signal?.removeEventListener("abort", onAbort);
+    };
+
+    const onAbort = () => {
+      cleanup();
+      reject(new Error(`The ${kind} command was cancelled.`));
+    };
+
+    const onMessage = (message: z.input<typeof desktopResponse>) => {
+      const parsed = desktopResponse.safeParse(message);
+
+      if (!parsed.success || parsed.data.id !== id) {
+        return;
+      }
+
+      cleanup();
+      const { error, image, result } = parsed.data;
+
+      if (result === undefined) {
+        reject(new Error(error ?? `The ${kind} command failed.`));
+      } else {
+        resolve({ image, result });
+      }
+    };
+
+    const timeout = setTimeout(() => {
+      cleanup();
+      reject(new Error(`The ${kind} did not respond in time.`));
+    }, timeoutMs);
+
+    process.on("message", onMessage);
+    process.once("disconnect", onAbort);
+    context.signal?.addEventListener("abort", onAbort, { once: true });
+
+    try {
+      process.send?.(
+        { ...command, id, sessionId, type: `code-${kind}-command` },
+        (error) => {
+          if (error) {
+            cleanup();
+            reject(error);
+          }
+        }
+      );
+    } catch (error) {
+      cleanup();
+      reject(error);
+    }
+  });
+}
 
 const codeBrowserTool: ToolDefinition = {
   description:
@@ -277,87 +358,135 @@ const codeBrowserTool: ToolDefinition = {
     },
     required: ["action"],
   },
-  run(input, context) {
-    if (
-      context.channel !== "code" ||
-      !context.sessionId ||
-      !process.send ||
-      !process.connected ||
-      context.signal?.aborted
-    ) {
-      return Promise.reject(new Error("The Desktop browser is unavailable."));
-    }
+  async run(input, context) {
+    // Longer than Electron's worst case: a frame capture, then a command.
+    const { result } = await askDesktop(
+      "browser",
+      browserCommand.parse(input),
+      context,
+      30_000
+    );
 
-    const id = randomUUID();
-    const sessionId = context.sessionId;
-    const fields = browserCommand.parse(input);
-
-    return new Promise<string>((resolve, reject) => {
-      const cleanup = () => {
-        clearTimeout(timeout);
-        process.off("message", onMessage);
-        process.off("disconnect", onAbort);
-        context.signal?.removeEventListener("abort", onAbort);
-      };
-
-      const onAbort = () => {
-        cleanup();
-        reject(new Error("The browser command was cancelled."));
-      };
-
-      const onMessage = (message: z.input<typeof browserResponse>) => {
-        const parsed = browserResponse.safeParse(message);
-
-        if (!parsed.success || parsed.data.id !== id) {
-          return;
-        }
-
-        cleanup();
-        const { error, result } = parsed.data;
-
-        if (result === undefined) {
-          reject(new Error(error ?? "The browser command failed."));
-        } else {
-          resolve(result);
-        }
-      };
-
-      // Longer than Electron's worst case: a frame capture, then a command.
-      const timeout = setTimeout(() => {
-        cleanup();
-        reject(new Error("The browser did not respond in time."));
-      }, 30_000);
-
-      process.on("message", onMessage);
-      process.once("disconnect", onAbort);
-      context.signal?.addEventListener("abort", onAbort, { once: true });
-
-      try {
-        process.send?.(
-          {
-            action: fields.action,
-            id,
-            ref: fields.ref,
-            sessionId,
-            text: fields.text,
-            type: "code-browser-command",
-            x: fields.x,
-            y: fields.y,
-          },
-          (error) => {
-            if (error) {
-              cleanup();
-              reject(error);
-            }
-          }
-        );
-      } catch (error) {
-        cleanup();
-        reject(error);
-      }
-    });
+    return result;
   },
 };
+
+/** The simulator runs in the desktop app on this Mac, which starts the server. */
+export function isDesktopSimulatorAvailable(): boolean {
+  return (
+    process.platform === "darwin" &&
+    process.env.NAKAMA_DESKTOP_SIMULATOR === "1" &&
+    process.connected === true
+  );
+}
+
+const SIMULATOR_ACTIONS = [
+  "devices",
+  "launch",
+  "screenshot",
+  "inspect",
+  "tap",
+  "swipe",
+  "type",
+  "key",
+  "home",
+  "rotate",
+] as const;
+
+const SIMULATOR_KEYS = [
+  "Backspace",
+  "Delete",
+  "Enter",
+  "ArrowLeft",
+  "ArrowRight",
+  "ArrowUp",
+  "ArrowDown",
+] as const;
+
+const simulatorCommand = z.object({
+  action: z.enum(SIMULATOR_ACTIONS),
+  app: z.string().min(1).max(4096).optional(),
+  device: z.string().min(1).max(200).optional(),
+  key: z.enum(SIMULATOR_KEYS).optional(),
+  label: z.string().min(1).max(500).optional(),
+  text: z.string().min(1).max(256).optional(),
+  toX: z.number().min(0).max(4096).optional(),
+  toY: z.number().min(0).max(4096).optional(),
+  x: z.number().min(0).max(4096).optional(),
+  y: z.number().min(0).max(4096).optional(),
+});
+
+/** Chats whose turn used the simulator, so the desktop app must let it go. */
+const simulatorSessions = new Set<string>();
+
+const codeSimulatorTool: ToolDefinition = {
+  description:
+    "Run and control an iOS app in the iPhone Simulator panel of this Code session. Build the app for the simulator first, for example with xcodebuild and -destination 'platform=iOS Simulator,name=<iPhone>'. launch boots the iPhone, opens the panel, installs and starts the built .app, and returns a screenshot; without app it only opens the iPhone. When a call answers running, call it again with the same input to wait. inspect lists the elements on the screen with x,y,width,height frames; screenshot shows it. tap takes a label from inspect, or x and y; swipe goes from x,y to toX,toY. Both use the pixels of the last screenshot. type enters text in the focused field. The person can take control at any time.",
+  name: "code_simulator",
+  parameters: {
+    additionalProperties: false,
+    properties: {
+      action: { enum: [...SIMULATOR_ACTIONS], type: "string" },
+      app: {
+        description:
+          "launch: path of the built .app, in this project or its Xcode DerivedData.",
+        type: "string",
+      },
+      device: {
+        description:
+          "launch: iPhone name from devices. Defaults to the open one.",
+        type: "string",
+      },
+      key: { enum: [...SIMULATOR_KEYS], type: "string" },
+      label: { type: "string" },
+      text: { type: "string" },
+      toX: { type: "number" },
+      toY: { type: "number" },
+      x: { type: "number" },
+      y: { type: "number" },
+    },
+    required: ["action"],
+    type: "object",
+  },
+  async run(input, context) {
+    const { action, ...fields } = simulatorCommand.parse(input);
+    const root = context.codingWorkspaceRoot;
+
+    if (!root) {
+      throw new Error("The simulator needs a Code session with a project.");
+    }
+
+    if (context.sessionId) {
+      simulatorSessions.add(context.sessionId);
+    }
+
+    // The desktop app answers a launch in 40 s, and any other action sooner.
+    const { image, result } = await askDesktop(
+      "simulator",
+      { action, fields: { ...fields, root } },
+      context,
+      60_000
+    );
+
+    return image
+      ? { content: result, images: [{ data: image, mediaType: "image/jpeg" }] }
+      : result;
+  },
+};
+
+/** Lets the simulator go when the turn that used it is over. */
+export function endCodeSimulatorTurn(sessionId: string): void {
+  if (simulatorSessions.delete(sessionId) && process.connected) {
+    process.send?.(
+      { sessionId, type: "code-simulator-turn-ended" },
+      (error) => {
+        if (error) {
+          console.error("Cannot release the simulator", error);
+        }
+      }
+    );
+  }
+}
 
 async function loadPluginTool(
   record: StoredToolRecord,

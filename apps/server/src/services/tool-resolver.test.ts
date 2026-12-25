@@ -299,8 +299,11 @@ describe("resolveProfileStoredTools web_search", () => {
 });
 
 describe("resolveCodeSessionTools", () => {
-  test("a sub-agent chat gets neither sub_agent nor the browser", () => {
+  test("a sub-agent chat gets neither sub_agent, the browser nor the simulator", () => {
+    const platform = Object.getOwnPropertyDescriptor(process, "platform");
+
     const saved = {
+      simulator: process.env.NAKAMA_DESKTOP_SIMULATOR,
       browser: process.env.NAKAMA_DESKTOP_PRIVATE_BROWSER,
       codeMode: process.env.NAKAMA_DESKTOP_CODE_MODE,
       connected: Object.getOwnPropertyDescriptor(process, "connected"),
@@ -310,6 +313,11 @@ describe("resolveCodeSessionTools", () => {
     process.env.NAKAMA_DESKTOP = "1";
     process.env.NAKAMA_DESKTOP_CODE_MODE = "1";
     process.env.NAKAMA_DESKTOP_PRIVATE_BROWSER = "1";
+    process.env.NAKAMA_DESKTOP_SIMULATOR = "1";
+    Object.defineProperty(process, "platform", {
+      configurable: true,
+      value: "darwin",
+    });
     Object.defineProperty(process, "connected", {
       configurable: true,
       value: true,
@@ -327,17 +335,27 @@ describe("resolveCodeSessionTools", () => {
       expect(names({ child: true, subAgent })).not.toContain("sub_agent");
       expect(names({ child: true, subAgent })).not.toContain("code_browser");
       expect(names({ child: true, subAgent })).toContain("bash");
+      expect(names({ subAgent })).toContain("code_simulator");
+      expect(names({ child: true, subAgent })).not.toContain("code_simulator");
+
+      process.env.NAKAMA_DESKTOP_SIMULATOR = "0";
+      expect(names({ subAgent })).not.toContain("code_simulator");
     } finally {
       for (const [key, value] of [
         ["NAKAMA_DESKTOP", saved.desktop],
         ["NAKAMA_DESKTOP_CODE_MODE", saved.codeMode],
         ["NAKAMA_DESKTOP_PRIVATE_BROWSER", saved.browser],
+        ["NAKAMA_DESKTOP_SIMULATOR", saved.simulator],
       ] as const) {
         if (value === undefined) {
           delete process.env[key];
         } else {
           process.env[key] = value;
         }
+      }
+
+      if (platform) {
+        Object.defineProperty(process, "platform", platform);
       }
 
       if (saved.connected) {

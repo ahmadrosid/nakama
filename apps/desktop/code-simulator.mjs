@@ -1,20 +1,39 @@
 /* oxlint-disable anti-slop/no-runtime-typeof -- Desktop IPC receives untyped values. Validate them before native operations. */
-import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { createInterface } from "node:readline";
-import { promisify } from "node:util";
-
-const exec = promisify(execFile);
-
-const UDID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-
-// H.264 bytes not yet pulled by the panel. Past this the panel is behind:
-// drop them and let it wait for the next key frame.
-const MAX_VIDEO_BACKLOG = 4 * 1024 * 1024;
+import {
+  clearVideo,
+  command,
+  disposeDevice,
+  openDevice,
+} from "./code-simulator-device.mjs";
+import {
+  describeElements,
+  devices,
+  exec,
+  findByLabel,
+  projectApp,
+  simctl,
+  TOOLS,
+  UDID,
+} from "./code-simulator-tools.mjs";
 
 const GRANT_MS = 8000;
+
+// The agent holds the device until its turn ends. This only catches a turn
+// whose end never arrives.
+const AGENT_IDLE_MS = 30 * 60_000;
+
+// MCP clients stop a long call, so a longer launch answers "running".
+const LAUNCH_WAIT_MS = 40_000;
+
+// The first read after a boot is slow. The helper gives up before this.
+const INSPECT_TIMEOUT_MS = 25_000;
+
+const MAX_INSPECT_CHARS = 300 * 1024;
+
+const MAX_SCREENSHOT_BYTES = 2 * 1024 * 1024;
 
 const editingKeys = new Set([
   "Backspace",
@@ -25,42 +44,6 @@ const editingKeys = new Set([
   "ArrowUp",
   "ArrowDown",
 ]);
-
-async function devices(signal) {
-  const { stdout } = await exec("/usr/bin/xcrun", ["simctl", "list", "-j"], {
-    maxBuffer: 2 * 1024 * 1024,
-    signal,
-    timeout: 5000,
-  });
-
-  const info = JSON.parse(stdout);
-  const result = [];
-
-  for (const runtime of info.runtimes.filter(
-    (item) =>
-      item.isAvailable &&
-      item.identifier.startsWith("com.apple.CoreSimulator.SimRuntime.iOS-")
-  )) {
-    for (const device of info.devices[runtime.identifier] ?? []) {
-      if (
-        device.isAvailable &&
-        UDID.test(device.udid) &&
-        device.deviceTypeIdentifier?.startsWith(
-          "com.apple.CoreSimulator.SimDeviceType.iPhone-"
-        )
-      ) {
-        result.push({
-          id: device.udid,
-          name: device.name,
-          runtime: runtime.name,
-          state: device.state,
-        });
-      }
-    }
-  }
-
-  return result.slice(0, 100);
-}
 
 export function validSimulatorInput(value) {
   if (!value || typeof value !== "object") {
@@ -99,69 +82,83 @@ export function validSimulatorInput(value) {
   return (action === "home" || action === "rotate") && payload == null;
 }
 
-function stopChild(child) {
-  if (!child?.pid || child.exitCode !== null || child.signalCode !== null) {
-    return Promise.resolve();
-  }
-
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => child.kill("SIGKILL"), 350);
-    child.once("close", () => {
-      clearTimeout(timer);
-      resolve();
-    });
-    child.kill("SIGTERM");
-  });
-}
-
 export function installCodeSimulator(
   window,
   origin,
   { child, helper, companion }
 ) {
   const contents = window.webContents;
+  // The panel's lease on one chat: its grant must be renewed.
   let active;
+  // The chat whose agent holds the device, until its turn ends.
+  let agent;
+  // The one connected simulator. It stays while the panel or the agent holds it.
+  let device;
   let selection;
   let pending;
   let cleanup = Promise.resolve();
+  // Chats where the person took control. It stays until they hand it back.
+  const manual = new Set();
 
-  async function disposeCapture(current) {
-    await Promise.all([
-      stopChild(current.capture),
-      stopChild(current.companion),
-    ]);
+  function stopDevice() {
+    if (!device) {
+      return;
+    }
 
-    if (current.directory) {
-      try {
-        await rm(current.directory, { force: true, recursive: true });
-      } catch (error) {
-        console.error(
-          "Cannot remove the simulator socket directory",
-          error.code
-        );
-      }
+    const current = device;
+    device = undefined;
+    current.abort.abort();
+    current.video = null;
+    current.reply?.({ ok: false });
+    cleanup = cleanup.then(() => disposeDevice(current));
+  }
+
+  /** Stops the device once neither the panel nor the agent holds it. */
+  function releaseDevice() {
+    if (
+      device &&
+      device.sessionId !== active?.id &&
+      device.sessionId !== agent?.id
+    ) {
+      stopDevice();
     }
   }
 
-  function stopCapture(current) {
-    current.abort.abort();
-    current.video = null;
-    current.reply?.(false);
-    cleanup = cleanup.then(() => disposeCapture(current));
+  function dropPanel() {
+    if (!active) {
+      return;
+    }
+
+    clearTimeout(active.expiry);
+    active.abort.abort();
+
+    // Nobody plays the video now, so keep none of it.
+    if (device?.video && device.sessionId === active.id) {
+      clearVideo(device.video);
+    }
+
+    active = undefined;
+    releaseDevice();
   }
 
   function close(forget = false) {
     pending = undefined;
-
-    if (active) {
-      clearTimeout(active.expiry);
-      stopCapture(active);
-      active = undefined;
-    }
+    dropPanel();
 
     if (forget) {
       selection = undefined;
     }
+  }
+
+  function dropAgent() {
+    if (!agent) {
+      return;
+    }
+
+    clearTimeout(agent.expiry);
+    agent.abort.abort();
+    agent = undefined;
+    releaseDevice();
   }
 
   function onGrant(message) {
@@ -178,14 +175,11 @@ export function installCodeSimulator(
     }
 
     const owner = [message.orgId, message.userId, pending.id].join("/");
+    const { id } = pending;
 
     if (active?.owner !== owner) {
-      if (active) {
-        clearTimeout(active.expiry);
-        stopCapture(active);
-      }
-
-      active = { abort: new AbortController(), id: pending.id, owner };
+      dropPanel();
+      active = { abort: new AbortController(), id, owner };
     }
 
     pending = undefined;
@@ -199,170 +193,431 @@ export function installCodeSimulator(
     }, GRANT_MS);
   }
 
-  child.on("message", onGrant);
+  const onMessage = (message) => {
+    if (message?.type === "code-simulator-command") {
+      void onAgentCommand(message);
+    } else if (
+      message?.type === "code-simulator-turn-ended" &&
+      agent?.id === message.sessionId
+    ) {
+      dropAgent();
+    } else {
+      onGrant(message);
+    }
+  };
+
+  child.on("message", onMessage);
   const invalidate = () => close(true);
+
+  const stopAll = () => {
+    dropAgent();
+    close(true);
+  };
+
   contents.on("did-start-navigation", (details) => {
     if (details.isMainFrame) {
       invalidate();
     }
   });
   contents.on("render-process-gone", invalidate);
-  child.once("disconnect", invalidate);
+  child.once("disconnect", stopAll);
   window.on("minimize", () => close());
   window.on("hide", () => close());
   window.once("closed", () => {
-    invalidate();
-    child.off("message", onGrant);
-    child.off("disconnect", invalidate);
+    stopAll();
+    child.off("message", onMessage);
+    child.off("disconnect", stopAll);
   });
 
-  async function connect(current, id) {
-    await cleanup;
-    const { signal } = current.abort;
+  /** Boots and connects one simulator for a chat. False when it cannot. */
+  async function connect(sessionId, id) {
+    const current = {
+      abort: new AbortController(),
+      id,
+      lost: () => {
+        if (device === current) {
+          stopDevice();
+        }
+      },
+      sessionId,
+    };
 
-    if (signal.aborted) {
-      return false;
+    device = current;
+
+    try {
+      await cleanup;
+
+      if (
+        await openDevice(current, {
+          companion,
+          helper,
+          watched: () => active?.id === sessionId,
+        })
+      ) {
+        current.ready = true;
+
+        return true;
+      }
+    } catch (error) {
+      if (!current.abort.signal.aborted) {
+        console.error("Cannot connect to the simulator", error.message);
+      }
     }
 
-    const device = (await devices(signal)).find((item) => item.id === id);
-
-    if (!device) {
-      return false;
+    if (device === current) {
+      stopDevice();
     }
 
-    await exec("/usr/bin/xcrun", ["simctl", "bootstatus", id, "-b"], {
-      maxBuffer: 256 * 1024,
-      signal,
-      timeout: 120_000,
+    return false;
+  }
+
+  /** Points on the screen as it is turned now: the long side is x in landscape. */
+  function screenOf(current) {
+    const { width, height } = current.dimensions;
+
+    return current.landscape
+      ? { height: width, width: height }
+      : { height, width };
+  }
+
+  async function inspect(current) {
+    const reply = await command(current, ["inspect", null], {
+      limit: MAX_INSPECT_CHARS,
+      timeout: INSPECT_TIMEOUT_MS,
     });
 
-    if (signal.aborted) {
-      return false;
+    if (!reply.ok) {
+      throw new Error("Could not read the screen. Try again.");
     }
 
-    const directory = await mkdtemp("/tmp/nakama-sim-");
+    const elements = reply.elements.filter((item) => item?.frame);
+    const app = elements.find((item) => item.type === "Application");
 
-    if (signal.aborted) {
-      await rm(directory, { recursive: true, force: true });
-
-      return false;
+    if (app) {
+      current.landscape = app.frame.width > app.frame.height;
     }
 
-    current.directory = directory;
-    const socket = join(directory, "device.sock");
+    return elements;
+  }
 
-    const native = spawn(
-      companion,
-      [
-        "--udid",
-        id,
-        "--grpc-domain-sock",
-        socket,
-        "--idle-shutdown-time",
-        "15",
-        "--terminate-offline",
-        "YES",
-      ],
-      {
-        stdio: ["ignore", "pipe", "ignore"],
-      }
+  /** A JPEG of the screen, one pixel per point, so its pixels are tap points. */
+  async function screenshot(current) {
+    const { signal } = current.abort;
+    const file = join(current.directory, "screen.jpg");
+
+    await simctl(["io", current.id, "screenshot", "--type=jpeg", file], {
+      signal,
+    });
+
+    const { stdout } = await exec(
+      TOOLS.sips,
+      ["-g", "pixelWidth", "-g", "pixelHeight", file],
+      { signal }
     );
 
-    current.companion = native;
+    const [width, height] = [...stdout.matchAll(/pixel\w+: (\d+)/g)].map(
+      (match) => Number(match[1])
+    );
 
-    const ready = await new Promise((resolve) => {
-      const timer = setTimeout(() => finish(false), 5000);
-      const onError = () => finish(false);
-      let output = "";
+    current.landscape = width > height;
+    const screen = screenOf(current);
 
-      const onData = (chunk) => {
-        output += chunk;
+    await exec(
+      TOOLS.sips,
+      ["-z", String(screen.height), String(screen.width), file],
+      { signal }
+    );
 
-        if (output.length > 4096) {
-          finish(false);
-        }
+    const bytes = await readFile(file);
 
-        if (output.includes("\n")) {
-          finish(output.includes("grpc_path"));
-        }
-      };
-
-      function finish(value) {
-        clearTimeout(timer);
-        native.stdout.off("data", onData);
-        native.off("close", onError);
-        signal.removeEventListener("abort", onError);
-        resolve(value);
-      }
-
-      native.once("error", onError);
-      native.once("close", onError);
-      signal.addEventListener("abort", onError, { once: true });
-      native.stdout.on("data", onData);
-    });
-
-    if (!ready || signal.aborted) {
-      return false;
+    if (bytes.length > MAX_SCREENSHOT_BYTES) {
+      throw new Error("The screenshot is too large.");
     }
 
-    const capture = spawn(helper, ["combined", socket, id], {
-      stdio: ["pipe", "pipe", "ignore", "pipe"],
+    return {
+      image: bytes.toString("base64"),
+      result: `Screenshot of ${current.info.name}, ${screen.width}x${screen.height}. Its pixels are the x and y for tap and swipe.`,
+    };
+  }
+
+  function takeHold(id) {
+    if ((agent && agent.id !== id) || (device && device.sessionId !== id)) {
+      throw new Error("The simulator is in use by another chat.");
+    }
+
+    agent ??= { abort: new AbortController(), id };
+    const current = agent;
+    clearTimeout(current.expiry);
+    current.expiry = setTimeout(() => {
+      if (agent === current) {
+        dropAgent();
+      }
+    }, AGENT_IDLE_MS);
+
+    return current;
+  }
+
+  function agentDevice(id) {
+    if (device?.sessionId !== id || !device.ready) {
+      throw new Error("No simulator is open in this chat. Use launch first.");
+    }
+
+    takeHold(id);
+
+    return device;
+  }
+
+  async function pickDevice(wanted, signal) {
+    const inventory = await devices(signal);
+
+    const found = wanted
+      ? (inventory.find((item) => item.id === wanted) ??
+        // The newest iOS version comes last.
+        inventory.findLast(
+          (item) => item.name.toLowerCase() === wanted.toLowerCase()
+        ))
+      : (inventory.find((item) => item.id === device?.id) ??
+        inventory.find((item) => item.state === "Booted") ??
+        inventory.at(-1));
+
+    if (!found) {
+      throw new Error(
+        inventory.length
+          ? "No iPhone simulator has this name. Use devices to list them."
+          : "No iPhone simulator is available. Add one in Xcode."
+      );
+    }
+
+    return found;
+  }
+
+  async function launch(hold, { app, device: wanted, root }) {
+    const { signal } = hold.abort;
+    const path = app ? await projectApp(root, app) : null;
+    const target = await pickDevice(wanted, signal);
+
+    signal.throwIfAborted();
+    contents.send("nakama:code-simulator-open", hold.id);
+
+    if (device?.id !== target.id || !device.ready) {
+      stopDevice();
+
+      if (!(await connect(hold.id, target.id))) {
+        throw new Error(`Could not connect to ${target.name}.`);
+      }
+
+      contents.send("nakama:code-simulator-open", hold.id);
+    }
+
+    signal.throwIfAborted();
+    const current = device;
+
+    if (path) {
+      const { stdout } = await exec("/usr/bin/plutil", [
+        "-extract",
+        "CFBundleIdentifier",
+        "raw",
+        join(path, "Info.plist"),
+      ]);
+
+      await simctl(["install", current.id, path], { signal, timeout: 120_000 });
+      await simctl(
+        ["launch", "--terminate-running-process", current.id, stdout.trim()],
+        { signal, timeout: 60_000 }
+      );
+      // Let the first screen draw before the picture.
+      await new Promise((done) => setTimeout(done, 1500));
+    }
+
+    signal.throwIfAborted();
+    const shot = await screenshot(current);
+
+    return {
+      ...shot,
+      result: `${path ? "Launched the app" : "Connected"} on ${target.name} (${target.runtime}). ${shot.result}`,
+    };
+  }
+
+  /** One launch at a time. The same call again waits for the one that runs. */
+  async function launchOrWait(id, fields) {
+    const hold = takeHold(id);
+    const key = JSON.stringify([fields.app, fields.device]);
+
+    if (hold.launch && hold.launch.key !== key) {
+      throw new Error("Another launch still runs. Repeat that launch to wait.");
+    }
+
+    if (!hold.launch) {
+      const work = launch(hold, fields);
+      // Its error goes to the call that waits for it, which can come later.
+      work.catch(() => undefined);
+      hold.launch = { key, work };
+    }
+
+    const { work } = hold.launch;
+    let timer;
+
+    const running = new Promise((done) => {
+      timer = setTimeout(
+        () =>
+          done({
+            result:
+              "running: the simulator still starts. Call launch again with the same input to wait for it.",
+          }),
+        LAUNCH_WAIT_MS
+      );
     });
 
-    current.capture = capture;
-
-    const onClose = () => {
-      if (active === current && !signal.aborted) {
-        close();
+    const finish = () => {
+      if (hold.launch?.work === work) {
+        hold.launch = undefined;
       }
     };
 
-    native.once("close", onClose);
-    capture.once("close", onClose);
-    capture.once("error", onClose);
-    capture.stdin.on("error", onClose);
-    const replies = createInterface({ input: capture.stdout });
-    replies.on("line", (line) => {
-      if (line.length > 4096) {
-        onClose();
+    try {
+      return await Promise.race([
+        work.then(
+          (value) => {
+            finish();
 
-        return;
+            return value;
+          },
+          (error) => {
+            finish();
+            throw error;
+          }
+        ),
+        running,
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function agentInput(id, { action, fields }) {
+    const current = agentDevice(id);
+
+    if (manual.has(id)) {
+      throw new Error(
+        "The person has control of the simulator. Wait until they hand it back."
+      );
+    }
+
+    let payload = null;
+
+    if (action === "tap" || action === "swipe") {
+      const point =
+        action === "tap" && fields.label !== undefined
+          ? findByLabel(await inspect(current), fields.label, screenOf(current))
+          : [fields.x, fields.y];
+
+      const points =
+        action === "swipe" ? [...point, fields.toX, fields.toY] : point;
+
+      const { width, height } = screenOf(current);
+      payload = points.map((value, index) =>
+        value === undefined ? value : value / (index % 2 ? height : width)
+      );
+    } else if (action === "type") {
+      payload = fields.text;
+    } else if (action === "key") {
+      payload = fields.key;
+    }
+
+    const input = {
+      action: action === "type" ? "text" : action,
+      ...(payload !== null && { payload }),
+      ...(current.landscape && payload?.map && { landscape: true }),
+    };
+
+    if (!validSimulatorInput(input)) {
+      throw new Error(
+        "Use a label, or x and y inside the last screenshot. Text can have 256 bytes."
+      );
+    }
+
+    // The person can take control while a label is looked up.
+    if (manual.has(id) || !(await sendInput(current, input))) {
+      throw new Error("The simulator did not accept the input.");
+    }
+
+    return { result: "Done" };
+  }
+
+  async function sendInput(current, { action, landscape, payload }) {
+    const reply = await command(
+      current,
+      landscape ? [action, payload, true] : [action, payload ?? null]
+    );
+
+    return reply.ok === true;
+  }
+
+  async function runAgentAction(message) {
+    const { action, fields, sessionId } = message;
+
+    switch (action) {
+      case "devices": {
+        const list = await devices(AbortSignal.timeout(10_000));
+
+        return {
+          result:
+            list
+              .map(
+                ({ name, runtime, state }) => `${name} (${runtime}) ${state}`
+              )
+              .join("\n") || "No iPhone simulator is available.",
+        };
       }
 
-      try {
-        const reply = JSON.parse(line);
+      case "launch":
+        return launchOrWait(sessionId, fields);
+      case "screenshot":
+        return screenshot(agentDevice(sessionId));
+      case "inspect": {
+        const current = agentDevice(sessionId);
+        const elements = await inspect(current);
 
-        if (reply.width && reply.height) {
-          current.dimensions = reply;
-        } else {
-          current.reply?.(reply.ok === true);
+        return { result: describeElements(elements, screenOf(current)) };
+      }
+
+      case "tap":
+      case "swipe":
+      case "type":
+      case "key":
+      case "home":
+      case "rotate":
+        return agentInput(sessionId, message);
+      default:
+        throw new Error("Unknown simulator action.");
+    }
+  }
+
+  async function onAgentCommand(message) {
+    const reply = { id: message.id, type: "code-simulator-result" };
+
+    try {
+      Object.assign(reply, await runAgentAction(message));
+    } catch (error) {
+      reply.error = error.message;
+    }
+
+    if (child.connected) {
+      child.send(reply, (error) => {
+        if (error && child.connected) {
+          console.error(error);
         }
-      } catch {
-        onClose();
-      }
-    });
-    // The H.264 stream, in order. `reset` tells the panel to drop what it
-    // has and wait for a key frame.
-    const video = { chunks: [], reset: true, size: 0 };
-    current.video = video;
-    capture.stdio[3].on("data", (chunk) => {
-      if (signal.aborted) {
-        return;
-      }
+      });
+    }
+  }
 
-      if (video.size + chunk.length > MAX_VIDEO_BACKLOG) {
-        video.chunks = [];
-        video.size = 0;
-        video.reset = true;
-      }
+  /** Who controls the device in this chat; null when only the person can. */
+  function controlOf(id) {
+    if (manual.has(id)) {
+      return "user";
+    }
 
-      video.chunks.push(chunk);
-      video.size += chunk.length;
-      video.at = Date.now();
-    });
-    selection = { id, owner: current.owner };
-
-    return true;
+    return agent?.id === id ? "agent" : null;
   }
 
   contents.ipc.handle(
@@ -376,6 +631,11 @@ export function installCodeSimulator(
         !child.connected
       ) {
         return null;
+      }
+
+      // A chat page asks this as it opens, before it has a grant.
+      if (action === "agent") {
+        return agent?.id === id && device?.sessionId === id;
       }
 
       if (action === "challenge") {
@@ -398,6 +658,10 @@ export function installCodeSimulator(
 
       if (action === "hide" || action === "disconnect") {
         if (active?.id === id || pending?.id === id) {
+          if (action === "disconnect" && device?.sessionId === id) {
+            stopDevice();
+          }
+
           close(action === "disconnect");
 
           return true;
@@ -416,6 +680,14 @@ export function installCodeSimulator(
         return true;
       }
 
+      if (action === "take" || action === "hand-back") {
+        manual[action === "take" ? "add" : "delete"](id);
+
+        return true;
+      }
+
+      const mine = device?.sessionId === id ? device : undefined;
+
       try {
         if (action === "devices") {
           const inventory = await devices(current.abort.signal);
@@ -424,9 +696,15 @@ export function installCodeSimulator(
             return null;
           }
 
+          const attached =
+            device?.sessionId === id && device.ready ? device.id : null;
+
           return {
+            attached,
             devices: inventory,
-            selected: selection?.owner === current.owner ? selection.id : null,
+            selected:
+              attached ??
+              (selection?.owner === current.owner ? selection.id : null),
           };
         }
 
@@ -434,28 +712,21 @@ export function installCodeSimulator(
           action === "connect" &&
           typeof value === "string" &&
           UDID.test(value) &&
-          !current.connecting &&
-          !current.capture
+          !device
         ) {
-          current.connecting = true;
+          if (await connect(id, value)) {
+            selection = { id: value, owner: current.owner };
 
-          if (await connect(current, value)) {
             return true;
-          }
-
-          if (active === current) {
-            close();
           }
 
           return false;
         }
 
         if (action === "frame") {
-          const video = current.video;
+          const video = mine?.video;
 
-          if (
-            !(video?.at && Date.now() - video.at < 2000 && current.dimensions)
-          ) {
+          if (!(video?.at && Date.now() - video.at < 2000 && mine.dimensions)) {
             return null;
           }
 
@@ -465,38 +736,17 @@ export function installCodeSimulator(
           video.size = 0;
           video.reset = false;
 
-          return { bytes, reset, ...current.dimensions };
+          return { bytes, control: controlOf(id), reset, ...mine.dimensions };
         }
 
         if (
           action === "input" &&
           validSimulatorInput(value) &&
-          current.capture &&
-          current.dimensions &&
-          !current.reply &&
+          mine?.ready &&
+          controlOf(id) !== "agent" &&
           window.isFocused()
         ) {
-          return await new Promise((resolve) => {
-            const timer = setTimeout(() => {
-              if (active === current) {
-                close();
-              }
-            }, 8000);
-
-            current.reply = (ok) => {
-              clearTimeout(timer);
-              current.reply = undefined;
-              resolve(ok);
-            };
-
-            current.capture.stdin.write(
-              JSON.stringify(
-                value.landscape
-                  ? [value.action, value.payload, true]
-                  : [value.action, value.payload ?? null]
-              ) + "\n"
-            );
-          });
+          return await sendInput(mine, value);
         }
       } catch {
         if (active === current) {

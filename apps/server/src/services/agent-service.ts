@@ -480,6 +480,7 @@ import type { SkillsService } from "./skills-service";
 import { SuperNakamaSessionState } from "./super-nakama-session-state";
 import { telegramManagedBotPairing } from "./telegram-managed-bot-pairing";
 import {
+  endCodeSimulatorTurn,
   resolveCodeSessionTools,
   resolveProfileStoredTools,
   type ServerToolOverrides,
@@ -714,6 +715,7 @@ export class AgentService {
         });
       }
     },
+    onTurnEnd: endCodeSimulatorTurn,
     preparePlanTurn: async (record, input, approval) => {
       const state =
         record.channel === "code"

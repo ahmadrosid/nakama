@@ -8,6 +8,8 @@ files:
   - main.mjs
   - code-browser.mjs
   - code-simulator.mjs
+  - code-simulator-device.mjs
+  - code-simulator-tools.mjs
   - first-run.mjs
   - first-run.html
   - secrets-key.mjs

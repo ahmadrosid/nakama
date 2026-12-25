@@ -20,6 +20,7 @@ import {
 import { THINKING_EFFORTS } from "@nakama/core/thinking-effort";
 import { getToolExecutionEnv } from "../../lib/ensure-process-path";
 import { OrgUsageQuotaService } from "../../services/org-usage-quota-service";
+import { isDesktopSimulatorAvailable } from "../../services/tool-resolver";
 import { isDesktopCodeMode } from "../../tools/bash";
 import type { ServerOptions } from "../context";
 import {
@@ -175,11 +176,7 @@ export function registerCodeSessionRoutes(
   };
 
   app.post("/v1/code/sessions/:sessionId/simulator-grant", async (c) => {
-    if (
-      process.platform !== "darwin" ||
-      process.env.NAKAMA_DESKTOP_SIMULATOR !== "1" ||
-      !process.connected
-    ) {
+    if (!isDesktopSimulatorAvailable()) {
       return errorResponse("Not found", 404);
     }
 
