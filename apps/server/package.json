@@ -24,7 +24,7 @@
     "@simplewebauthn/server": "^14.1.0",
     "fflate": "^0.8.4",
     "hono": "^5.0.0",
-    "openai": "^7.5.0",
+    "openai": "^7.80.0",
     "pacote": "^22.0.0",
     "pm2": "^7.1.2",
     "tar": "^8.1.8",
