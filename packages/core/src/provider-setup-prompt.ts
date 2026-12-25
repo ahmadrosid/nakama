@@ -6,11 +6,7 @@ import {
   validateCustomModels,
   validateDisplayName,
 } from "./compatible-provider-config";
-import type {
-  CustomModelEntry,
-  ProviderModelOption,
-  ProviderName,
-} from "./contract";
+import type { CustomModelEntry, ProviderModelOption } from "./contract";
 import {
   isDiscoveryModelProvider,
   NETRA_AGENT_MODEL_ID,
@@ -245,7 +241,6 @@ export async function promptForProviderConfig(
 
     const selectedModel = resolveModelChoice(modelInput, provider, {
       getDefaultModel,
-      getModelById,
       getModelsForProvider,
     });
 
@@ -273,19 +268,25 @@ export async function promptForProviderConfig(
       }
 
       customModels = [model];
+    } else if (selectedModel !== getDefaultModel(provider)) {
+      // The server reads the default from this list. It holds the whole catalog
+      // because a saved list replaces the catalog.
+      customModels = validateCustomModels(
+        models.some((model) => model.id === selectedModel)
+          ? models.map((model) => ({
+              ...model,
+              default: model.id === selectedModel,
+            }))
+          : [{ default: true, id: selectedModel }]
+      );
     }
-
-    // SAFETY: Catalog models come from the static provider list, which never includes "acp".
-    const catalogProvider = getModelById(selectedModel)?.provider as
-      | ProviderName
-      | undefined;
 
     const instance: ProviderInstance = {
       apiKey,
       createdAt: new Date().toISOString(),
       id: createProviderInstanceId(),
       label: defaultProviderLabel(provider, []),
-      type: catalogProvider ?? provider,
+      type: provider,
     };
 
     if (cloudflareBaseUrl) {
@@ -369,17 +370,17 @@ function resolveModelChoice(
   provider: UserProviderName,
   options: Pick<
     ProviderSetupPromptOptions,
-    "getDefaultModel" | "getModelById" | "getModelsForProvider"
+    "getDefaultModel" | "getModelsForProvider"
   >
 ): string {
   if (!input) {
     return options.getDefaultModel(provider);
   }
 
-  const match = options.getModelById(input);
+  const models = options.getModelsForProvider(provider);
 
-  if (match && match.provider === provider) {
-    return match.id;
+  if (models.some((model) => model.id === input)) {
+    return input;
   }
 
   if (provider === "openrouter" && /^[\w.-]+\/[\w.:-]+$/.test(input)) {
@@ -387,7 +388,6 @@ function resolveModelChoice(
   }
 
   const numeric = Number(input);
-  const models = options.getModelsForProvider(provider);
 
   const choice =
     Number.isInteger(numeric) && numeric >= 1 && numeric <= models.length

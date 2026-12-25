@@ -272,3 +272,50 @@ test("reads, writes or edits in a row collapse into one row that opens to the fi
     act(() => root.unmount());
   }
 });
+
+test("a working group names its current step in one line, also between steps", async () => {
+  const container = document.createElement("div");
+  const root = createRoot(container);
+
+  const step = (id: string, path: string, toolStatus: "done" | "running") => ({
+    content: "",
+    id,
+    role: "tool" as const,
+    tool: "read_file",
+    toolInput: { path },
+    toolStatus,
+  });
+
+  const render = (tools: ReturnType<typeof step>[]) =>
+    act(async () =>
+      root.render(
+        <AssistantTurnSegmentView
+          segment={{ active: true, kind: "work", tools }}
+        />
+      )
+    );
+
+  const line = () => {
+    const toggle = container.querySelector('[aria-label="Toggle activity"]');
+    expect(toggle?.getAttribute("aria-expanded")).toBe("false");
+
+    return toggle?.textContent;
+  };
+
+  try {
+    await render([step("r1", "src/App.swift", "running")]);
+    expect(line()).toContain("App.swift");
+
+    await render([step("r1", "src/App.swift", "done")]);
+    expect(line()).toContain("App.swift");
+
+    await render([
+      step("r1", "src/App.swift", "done"),
+      step("r2", "src/List.swift", "running"),
+    ]);
+    expect(line()).toContain("List.swift");
+    expect(line()).not.toContain("App.swift");
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
