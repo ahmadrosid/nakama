@@ -3,12 +3,9 @@ import {
   hasActiveAgentQuestionnaire,
 } from "@nakama/core/agent-questionnaire";
 import type { AgentTodo } from "@nakama/core/contract";
-import { Button } from "@nakama/ui/button";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@nakama/ui/dialog";
@@ -145,12 +142,10 @@ export function ChatPageContent({
     agentPlan,
     canPlan,
     planMode,
-    setPlanMode,
     promptHistoryRef,
   } = state;
 
   const [providerDialogOpen, setProviderDialogOpen] = useState(false);
-  const [clearPlanSessionId, setClearPlanSessionId] = useState<string>();
 
   const onboarding = useOnboarding({
     cognito,
@@ -247,13 +242,6 @@ export function ChatPageContent({
           placeholder: isEmptyState ? composerEntry.placeholder : undefined,
           plan: agentPlan,
           planMode,
-          setPlanMode: (on) => {
-            if (on) {
-              void setPlanMode(true);
-            } else {
-              setClearPlanSessionId(session?.id);
-            }
-          },
         })}
         primarySupportsVision={activeModelSupportsVision}
         profileId={profileId}
@@ -328,41 +316,6 @@ export function ChatPageContent({
               submitLabel="Connect provider"
             />
           </Suspense>
-        </DialogContent>
-      </Dialog>
-      <Dialog
-        onOpenChange={(open) => {
-          if (!open) {
-            setClearPlanSessionId(undefined);
-          }
-        }}
-        open={
-          clearPlanSessionId !== undefined && clearPlanSessionId === session?.id
-        }
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Clear plan?</DialogTitle>
-            <DialogDescription>
-              Clear the saved plan and pending questions, and leave Plan mode.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button
-              onClick={() => setClearPlanSessionId(undefined)}
-              variant="outline"
-            >
-              Cancel
-            </Button>
-            <Button
-              onClick={() => {
-                setClearPlanSessionId(undefined);
-                void setPlanMode(false);
-              }}
-            >
-              Clear plan
-            </Button>
-          </DialogFooter>
         </DialogContent>
       </Dialog>
     </PromptInputProvider>

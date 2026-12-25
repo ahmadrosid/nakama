@@ -81,7 +81,6 @@ async function openPicker({
                 currentModelSelection={null}
                 error={null}
                 onModelChange={onModelChange}
-                onPlanModeChange={() => undefined}
                 onSubmit={() => undefined}
                 onThinkingEffortChange={onThinkingEffortChange}
                 optionsBelow={optionsBelow}
@@ -193,7 +192,7 @@ test("number keys pick models in list order", async () => {
   );
 });
 
-test("a code chat puts Plan and the model under the box, with the full effort name", async () => {
+test("a code chat puts the permission mode and the model under the box, with the full effort name", async () => {
   const container = await openPicker({
     isPlatformAdmin: false,
     onThinkingEffortChange: () => undefined,
@@ -210,9 +209,45 @@ test("a code chat puts Plan and the model under the box, with the full effort na
 
   expect(box?.contains(options)).toBe(false);
   expect(options?.contains(model)).toBe(true);
-  expect(options?.textContent).toContain("Plan");
+  expect(
+    options?.querySelector('[aria-label^="Permissions"]')?.textContent
+  ).toBe("Full access");
   // "Medium", not the "Med" the box uses.
   expect(model?.textContent).toBe("ModelMedium");
   // The + and send stay in the box.
   expect(box?.querySelector('[aria-label="Attachments"]')).not.toBeNull();
+});
+
+test("the code chat permission mode offers only Full access, since code chats do not ask yet", async () => {
+  const container = await openPicker({
+    isPlatformAdmin: false,
+    onThinkingEffortChange: () => undefined,
+    optionsBelow: true,
+  });
+
+  await act(async () =>
+    container
+      .querySelector<HTMLElement>('button[aria-label^="Permissions"]')
+      ?.click()
+  );
+  await waitFor(() => Boolean(findByText('[role="menuitem"]', "Full access")));
+
+  const modes = [
+    ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+  ];
+
+  expect(modes.map((mode) => mode.getAttribute("aria-disabled"))).toEqual([
+    "true",
+    "true",
+    null,
+  ]);
+});
+
+test("an agent chat has no permission mode", async () => {
+  const container = await openPicker({
+    isPlatformAdmin: false,
+    onThinkingEffortChange: () => undefined,
+  });
+
+  expect(container.querySelector('[aria-label^="Permissions"]')).toBeNull();
 });
