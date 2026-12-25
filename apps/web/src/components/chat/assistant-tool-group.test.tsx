@@ -373,20 +373,20 @@ test.each<{
     command: "git status\ngit push -u origin HEAD",
     shown: ["git status\ngit push -u origin HEAD", "ok"],
   },
-  // The header already names all of this one.
-  { command: "ls -la", shown: ["ok"] },
+  // A narrow window can cut any command in the header.
+  { command: "ls -la", shown: ["ls -la", "ok"] },
   // A long output shows 3 lines, then all of it on request.
   {
     command: "seq 6",
-    more: ["1\n2\n3\n4\n5\n6"],
+    more: ["seq 6", "1\n2\n3\n4\n5\n6"],
     result: { exitCode: 0, stdout: "1\n2\n3\n4\n5\n6" },
-    shown: ["1\n2\n3"],
+    shown: ["seq 6", "1\n2\n3"],
   },
   // A failed step keeps its last lines in view.
   {
     command: "seq 6",
     result: { exitCode: 1, stdout: "1\n2\n3\n4\n5\n6" },
-    shown: ["1\n2\n3\n4\n5\n6\n\n[exit code 1]"],
+    shown: ["seq 6", "1\n2\n3\n4\n5\n6\n\n[exit code 1]"],
   },
 ])(
   "a finished lone shell step shows $shown when expanded",
@@ -432,20 +432,13 @@ test.each<{
       }
 
       // The command is one line until the reader opens it.
-      const hasCommand = command.includes("\n");
-
       const commandButton = container.querySelector<HTMLElement>(
         '[aria-label="Toggle command"]'
       );
 
-      expect(commandButton?.getAttribute("aria-expanded")).toBe(
-        hasCommand ? "false" : undefined
-      );
-
-      if (hasCommand) {
-        act(() => commandButton?.click());
-        expect(commandButton?.getAttribute("aria-expanded")).toBe("true");
-      }
+      expect(commandButton?.getAttribute("aria-expanded")).toBe("false");
+      act(() => commandButton?.click());
+      expect(commandButton?.getAttribute("aria-expanded")).toBe("true");
 
       // Text inside a button cannot be selected.
       expect(container.querySelector("button pre, pre button")).toBeNull();

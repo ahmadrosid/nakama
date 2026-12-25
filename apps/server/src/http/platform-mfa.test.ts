@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import {
   createHash,
   generateKeyPairSync,
@@ -6,6 +6,7 @@ import {
   sign,
 } from "node:crypto";
 import { DEMO_LOGIN_HOST } from "@nakama/core/demo-login";
+import * as webauthn from "@simplewebauthn/server";
 import { getMfaEncryptionKey } from "../services/mfa-config";
 import {
   createTotpCode,
@@ -957,6 +958,51 @@ test("adding a passkey to an enrolled account needs an existing factor", async (
       })
     ).status
   ).toBe(200);
+});
+
+test("a TOTP turned on while a passkey setup starts must be proved", async () => {
+  const { app, databaseAdapter } = createMinimalHonoApp();
+  const current = await setupFreshInstallSession(app, databaseAdapter);
+
+  const send = (path: string, body: MfaRequestBody, method = "POST") =>
+    app.fetch(
+      new Request(`http://localhost:4310${path}`, {
+        body: JSON.stringify(body),
+        headers: current.headers({
+          "Content-Type": "application/json",
+          "X-CSRF-Token": current.csrfToken,
+        }),
+        method,
+      })
+    );
+
+  await send("/v1/settings/mfa", { enabled: true }, "PUT");
+
+  const totp = await send("/v1/auth/mfa/totp/start", {});
+  // SAFETY: The test checks this response against the endpoint contract asserted below.
+  const { secret } = (await totp.json()) as { secret: string };
+
+  // Turns TOTP on while passkey/start builds its options.
+  const buildOptions = webauthn.generateRegistrationOptions;
+  let enrolled: Response | undefined;
+
+  const spy = spyOn(webauthn, "generateRegistrationOptions").mockImplementation(
+    async (options) => {
+      enrolled = await send("/v1/auth/mfa/totp/verify", {
+        code: createTotpCode(secret),
+      });
+
+      return buildOptions(options);
+    }
+  );
+
+  try {
+    const start = await send("/v1/auth/mfa/passkey/start", {});
+    expect(enrolled?.status).toBe(200);
+    expect(start.status).toBe(401);
+  } finally {
+    spy.mockRestore();
+  }
 });
 
 test("other setups from before the first passkey are void", async () => {
