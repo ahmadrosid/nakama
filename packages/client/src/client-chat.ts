@@ -2,6 +2,7 @@ import type {
   AcpAgentPresetsResponse,
   AcpSessionSettingsResponse,
   AgentChannel,
+  AnswerPermissionRequest,
   BackgroundJobOutput,
   BranchSessionRequest,
   BranchSessionResponse,
@@ -139,6 +140,17 @@ export class ChatClient extends ProfileFilesClient {
     await this.request<void>(
       `/v1/sessions/${encodeURIComponent(sessionId)}/stop`,
       { method: "POST" }
+    );
+  }
+
+  /** Answers the tool call a Code chat waits on. */
+  async answerPermission(
+    sessionId: string,
+    answer: AnswerPermissionRequest
+  ): Promise<void> {
+    await this.request<void>(
+      `/v1/sessions/${encodeURIComponent(sessionId)}/permission`,
+      { body: JSON.stringify(answer), method: "POST" }
     );
   }
 

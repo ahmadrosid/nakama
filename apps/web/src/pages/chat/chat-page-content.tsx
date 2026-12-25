@@ -44,6 +44,7 @@ import {
   type SaveCaseReply,
 } from "@/components/chat/chat-message-list";
 import { CodeSimulatorButton } from "@/components/chat/code-simulator-panel";
+import { PermissionRequestCard } from "@/components/chat/permission-request-card";
 import { SubAgentsButton } from "@/components/chat/sub-agent-panel";
 import { SaveRegressionCaseDialog } from "@/components/regression-cases";
 import { UserContextEditorDialog } from "@/components/UserContextCard";
@@ -137,10 +138,13 @@ export function ChatPageContent({
     renderModelLabel,
     cognito,
     handleCognitoChange,
-    sendMessage,
     stopStreaming,
+    submitComposer,
     agentPlan,
+    answerPermission,
     canPlan,
+    permission,
+    permissionRequest,
     planMode,
     promptHistoryRef,
   } = state;
@@ -206,6 +210,11 @@ export function ChatPageContent({
   const composer = (
     <>
       {readOnlyBanner}
+      <PermissionRequestCard
+        key={permissionRequest?.id}
+        onAnswer={answerPermission}
+        request={permissionRequest}
+      />
       <ChatComposer
         availableSkills={availableSkills}
         busy={busy}
@@ -231,18 +240,18 @@ export function ChatPageContent({
         onRemoveQueuedMessage={removeQueuedMessage}
         onSendQueuedMessageNow={sendQueuedMessageNow}
         onStop={stopStreaming}
-        onSubmit={(text, files) => {
-          void sendMessage(text, files);
-        }}
+        onSubmit={submitComposer}
         onThinkingEffortChange={handleThinkingEffortChange}
         optionsBelow={sessionChannel === "code"}
         {...planComposerProps({
           channel: sessionChannel,
           readOnly: readOnlySession || !session || !canPlan,
+          permissionRequest,
           placeholder: isEmptyState ? composerEntry.placeholder : undefined,
           plan: agentPlan,
           planMode,
         })}
+        permission={permission}
         primarySupportsVision={activeModelSupportsVision}
         profileId={profileId}
         profileModelId={extractModelId(currentModelSelection)}

@@ -20,8 +20,10 @@ import type {
 } from "@nakama/core";
 import {
   AGENT_CHANNELS,
+  CODE_PERMISSION_MODES,
   CODING_AGENT_IDS,
   fetchRemoteImage,
+  MAX_PERMISSION_MESSAGE_LENGTH,
   MAX_SESSION_PLAN_LENGTH,
   MAX_SESSION_SEARCH_LENGTH,
   NakamaApiError,
@@ -205,6 +207,7 @@ export function registerSessionRoutes(
       messageMeta: z.array(sessionMessageMetaSchema),
       messages: z.array(z.object({}).passthrough()),
       model: z.string().nullable(),
+      permissionMode: z.enum(CODE_PERMISSION_MODES).optional(),
       plan: z.string().nullable().optional(),
       questionnaire: agentQuestionnaireSchema.nullable(),
       thinkingEffort: thinkingEffortSchema.nullable(),
@@ -218,6 +221,12 @@ export function registerSessionRoutes(
       revision: z.number().int().nonnegative().optional(),
     })
     .openapi("UpdateSessionPlanRequest");
+
+  const answerPermissionRequestSchema = z.object({
+    decision: z.enum(["allow", "always", "deny"]),
+    message: z.string().max(MAX_PERMISSION_MESSAGE_LENGTH).optional(),
+    requestId: z.string().min(1).max(64),
+  });
 
   const branchSessionRequestSchema = z
     .object({ messageIndex: z.number() })
@@ -234,6 +243,7 @@ export function registerSessionRoutes(
   const updateSessionRequestSchema = z
     .object({
       model: z.string().trim().min(1).nullable().optional(),
+      permissionMode: z.enum(CODE_PERMISSION_MODES).optional(),
       pinned: z.boolean().optional(),
       parentSessionId: z.null().optional(),
       thinkingEffort: thinkingEffortSchema.nullable().optional(),
@@ -242,6 +252,7 @@ export function registerSessionRoutes(
     .refine(
       (body) =>
         body.model !== undefined ||
+        body.permissionMode !== undefined ||
         body.pinned !== undefined ||
         body.parentSessionId !== undefined ||
         body.thinkingEffort !== undefined ||
@@ -918,6 +929,16 @@ export function registerSessionRoutes(
       }
     }
 
+    if (body.permissionMode !== undefined) {
+      // The setting decides which tools run, so it needs what a message needs.
+      await requireSessionAccess(c, { runsTools: true, usesCodeProject: true });
+      await agent.updateCodePermissionMode(
+        sessionId,
+        orgId,
+        body.permissionMode
+      );
+    }
+
     if (body.title !== undefined) {
       const updated = await agent.renameSession(sessionId, orgId, body.title);
 
@@ -1113,6 +1134,10 @@ export function registerSessionRoutes(
       messageMeta: result.messageMeta,
       messages: result.messages,
       model: result.model,
+      permissionMode:
+        result.channel === "code"
+          ? await agent.getCodePermissionMode(sessionId, orgId)
+          : undefined,
       plan,
       planReview,
       questionnaire,
@@ -1280,6 +1305,27 @@ export function registerSessionRoutes(
 
     // The turn still ends through its own stream, which reports the cancel.
     sessionTurnRegistry.stopTurn(sessionId);
+
+    return new Response(null, { status: 204 });
+  });
+
+  app.post("/v1/sessions/:sessionId/permission", async (c) => {
+    requireOrgMemberFromContext(c);
+
+    const { orgId, sessionId } = await requireSessionAccess(c, {
+      runsTools: true,
+      usesCodeProject: true,
+    });
+
+    const answer = await readJson(c.req.raw, answerPermissionRequestSchema);
+
+    if (!(await agent.getCodePermissionMode(sessionId, orgId))) {
+      return errorResponse("Session not found", 404);
+    }
+
+    if (!agent.codePermissions.answer(sessionId, answer)) {
+      return errorResponse("This request no longer waits for an answer.", 409);
+    }
 
     return new Response(null, { status: 204 });
   });

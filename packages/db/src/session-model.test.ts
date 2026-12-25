@@ -93,6 +93,29 @@ describe("SQLite session model persistence", () => {
       expect(
         (await database.adapter.getSession("session_test"))?.thinkingEffort
       ).toBeNull();
+
+      expect(
+        (await database.adapter.getSession("session_test"))?.permissionMode
+      ).toBeNull();
+      expect(
+        await database.adapter.updateSessionPermissionMode(
+          "session_test",
+          "full"
+        )
+      ).toBe(true);
+      expect(
+        (await database.adapter.getSession("session_test"))?.permissionMode
+      ).toBe("full");
+
+      // A mode a newer version stored must not widen what runs.
+      await database.adapter.updateSessionPermissionMode(
+        "session_test",
+        // @ts-expect-error -- this version does not know the mode.
+        "later"
+      );
+      expect(
+        (await database.adapter.getSession("session_test"))?.permissionMode
+      ).toBe("ask");
     } finally {
       database.close();
     }

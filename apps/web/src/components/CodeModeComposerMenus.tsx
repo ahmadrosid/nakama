@@ -1,4 +1,4 @@
-import type { CodeProject } from "@nakama/core/contract";
+import type { CodePermissionMode, CodeProject } from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
 import {
   Command,
@@ -75,28 +75,32 @@ const PERMISSIONS = [
   },
 ] as const;
 
-type PermissionMode = (typeof PERMISSIONS)[number]["mode"];
+export interface PermissionControl {
+  /** False on a coding agent, which runs its own tools, and a read-only chat. */
+  canAsk: boolean;
+  mode: CodePermissionMode;
+  onChange: (mode: CodePermissionMode) => void;
+}
 
-/**
- * The rows of the permission menu. Code chats do not ask yet, so the modes
- * other than Full access show and stay off.
- */
-function PermissionOptions({
-  mode,
-  onSelect,
-}: {
-  mode: PermissionMode;
-  onSelect: (mode: PermissionMode) => void;
-}) {
+function currentPermission(mode: CodePermissionMode) {
+  return PERMISSIONS.find((option) => option.mode === mode) ?? PERMISSIONS[0];
+}
+
+/** The rows of the permission menu. Nothing reviews for the user yet. */
+function PermissionOptions({ canAsk, mode, onChange }: PermissionControl) {
   return PERMISSIONS.map((option) => {
     const selected = option.mode === mode;
 
     return (
       <DropdownMenuItem
         className={cn("items-start gap-3 px-2.5 py-2", selected && "bg-muted")}
-        disabled={option.mode !== "full"}
+        disabled={option.mode === "auto" || (option.mode === "ask" && !canAsk)}
         key={option.mode}
-        onClick={() => onSelect(option.mode)}
+        onClick={() => {
+          if (option.mode !== "auto" && !selected) {
+            onChange(option.mode);
+          }
+        }}
       >
         <span
           className={cn(
@@ -128,15 +132,10 @@ function PermissionOptions({
   });
 }
 
-/**
- * How much a code chat may do without asking, in the bar under its box. It
- * shows Full access until the server takes the other modes.
- */
-export function PermissionPicker() {
-  const [mode, setMode] = useState<PermissionMode>("full");
-
-  const current =
-    PERMISSIONS.find((option) => option.mode === mode) ?? PERMISSIONS[0];
+/** How much a code chat may do without asking, in the bar under its box. */
+export function PermissionPicker(permission: PermissionControl) {
+  const { mode } = permission;
+  const current = currentPermission(mode);
 
   return (
     <DropdownMenu>
@@ -165,7 +164,7 @@ export function PermissionPicker() {
         className="flex w-85 flex-col gap-1"
         side="top"
       >
-        <PermissionOptions mode={mode} onSelect={setMode} />
+        <PermissionOptions {...permission} />
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -173,14 +172,10 @@ export function PermissionPicker() {
 
 /**
  * The composer's add menu: files, and how much the session may do without
- * asking. Code chats take no files and do not ask yet, so both stay off and
- * the mode shows Full access until the server takes them.
+ * asking. A new session takes no files yet, so that row stays off.
  */
-export function AttachMenu() {
-  const [mode, setMode] = useState<PermissionMode>("full");
-
-  const current =
-    PERMISSIONS.find((option) => option.mode === mode) ?? PERMISSIONS[0];
+export function AttachMenu(permission: PermissionControl) {
+  const current = currentPermission(permission.mode);
 
   return (
     <DropdownMenu>
@@ -207,7 +202,7 @@ export function AttachMenu() {
           <DropdownMenuSubTrigger
             aria-label={`Permissions: ${current.title}`}
             className={MENU_ITEM_CLASS}
-            disabled
+            disabled={!permission.canAsk}
           >
             <ShieldKeyIcon aria-hidden strokeWidth={1.75} />
             <span className="flex-1">Permission mode</span>
@@ -216,7 +211,7 @@ export function AttachMenu() {
             </span>
           </DropdownMenuSubTrigger>
           <DropdownMenuSubContent className="flex w-85 flex-col gap-1">
-            <PermissionOptions mode={mode} onSelect={setMode} />
+            <PermissionOptions {...permission} />
           </DropdownMenuSubContent>
         </DropdownMenuSub>
       </DropdownMenuContent>

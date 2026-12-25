@@ -82,7 +82,10 @@ import {
   usePromptInputAttachments,
   usePromptInputController,
 } from "@/components/ai-elements/prompt-input";
-import { PermissionPicker } from "@/components/CodeModeComposerMenus";
+import {
+  type PermissionControl,
+  PermissionPicker,
+} from "@/components/CodeModeComposerMenus";
 import {
   ChatMessageQueuePanel,
   type QueuedComposerMessage,
@@ -209,6 +212,8 @@ interface ChatComposerFullProps extends ChatComposerBaseProps {
    * Code mode's new session does. The box keeps the + and send buttons.
    */
   optionsBelow?: boolean;
+  /** The mode the bar shows, with `optionsBelow`. */
+  permission?: PermissionControl;
   primarySupportsVision?: boolean;
   profileId?: string | null;
   profileModelId?: string | null;
@@ -2028,7 +2033,7 @@ function ChatComposerOptions({
   // Under the box the model sits at the right, as on the new session screen.
   return props.optionsBelow ? (
     <>
-      <PermissionPicker />
+      {props.permission ? <PermissionPicker {...props.permission} /> : null}
       <div className="ml-auto flex min-w-0 justify-end">{model}</div>
     </>
   ) : (

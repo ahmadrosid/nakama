@@ -35,6 +35,7 @@ type InheritedFields = Pick<
   | "codingAgent"
   | "codingWorkspaceRoot"
   | "model"
+  | "permissionMode"
   | "profileId"
   | "thinkingEffort"
   | "userId"
@@ -55,6 +56,8 @@ export function inheritFrom(
     codingAgent: kind === "branch" ? (parent.codingAgent ?? null) : null,
     codingWorkspaceRoot: parent.codingWorkspaceRoot ?? null,
     model: kind === "branch" ? parent.model : null,
+    // Kept by a child too, for when it leaves its parent.
+    permissionMode: parent.permissionMode ?? null,
     profileId: parent.profileId,
     thinkingEffort: kind === "branch" ? (parent.thinkingEffort ?? null) : null,
     userId: parent.userId ?? null,

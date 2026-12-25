@@ -641,6 +641,29 @@ export async function runEditFile(
   context: ToolContext,
   options: FileToolRunOptions = {}
 ): Promise<EditFileOutput> {
+  const { after, filePath, fuzzyMatches, replacements } = await planFileEdit(
+    input,
+    context,
+    options
+  );
+
+  await context.memoryFiles?.write(filePath, after);
+  await writeFile(filePath, after, "utf8");
+
+  return {
+    bytesWritten: Buffer.byteLength(after, "utf8"),
+    fuzzyMatches,
+    path: filePath,
+    replacements,
+  };
+}
+
+/** Every check and replacement of an edit, without the write. */
+async function planFileEdit(
+  input: EditFileInput,
+  context: ToolContext,
+  options: FileToolRunOptions = {}
+) {
   const parsed = parseToolInput(editFileInputSchema, input);
   // Editing a Word document as UTF-8 text would corrupt the archive.
   refuseWordExtension(parsed.path);
@@ -724,14 +747,91 @@ export async function runEditFile(
   const bytesWritten = Buffer.byteLength(outputContent, "utf8");
 
   await guardFilePath(parsed.path, null, bytesWritten, guardOptions);
-  await context.memoryFiles?.write(filePath, outputContent);
-  await writeFile(filePath, outputContent, "utf8");
 
   return {
-    bytesWritten,
+    after: outputContent,
+    before: rawBuffer.toString("utf8"),
+    filePath,
     fuzzyMatches,
-    path: filePath,
     replacements: plans.length,
+  };
+}
+
+export interface FileChangePreview {
+  action: "create" | "delete" | "edit";
+  after: string;
+  /** Null when the file on disk is over `maxBytes`. */
+  before: string | null;
+  /** The real target, with links resolved. */
+  path: string;
+}
+
+/**
+ * What a write_file, edit_file or delete_file call would change, without the
+ * change. Null for another tool. Throws where the call itself would fail, so
+ * nobody is asked to allow it.
+ */
+export async function previewFileChange(
+  toolName: string,
+  // oxlint-disable-next-line anti-slop/no-unknown-parameters -- This is the model's raw tool input; the tool's own schema decodes it.
+  input: unknown,
+  context: ToolContext,
+  maxBytes: number
+): Promise<FileChangePreview | null> {
+  if (toolName === editFileTool.name) {
+    const { after, before, filePath } = await planFileEdit(
+      parseToolInput(editFileInputSchema, input),
+      context
+    );
+
+    return { action: "edit", after, before, path: filePath };
+  }
+
+  const deletes = toolName === deleteFileTool.name;
+
+  if (!deletes && toolName !== writeFileTool.name) {
+    return null;
+  }
+
+  const { content, path: target } = deletes
+    ? { ...parseToolInput(deleteFileInputSchema, input), content: "" }
+    : parseToolInput(writeFileInputSchema, input);
+
+  const { resolved } = await guardFilePath(
+    target,
+    null,
+    deletes ? undefined : Buffer.byteLength(content, "utf8"),
+    {
+      ...buildFileGuardOptions(context),
+      cwd: fileToolWorkspaceRoot(context, {}),
+    }
+  );
+
+  refuseProtectedFileWrite(context, resolved, {});
+
+  const found = await stat(resolved).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") {
+      return null;
+    }
+
+    throw error;
+  });
+
+  if (deletes && !found) {
+    throw new Error(`File not found: ${resolved}`);
+  }
+
+  const before = found
+    ? found.isFile() && found.size <= maxBytes
+      ? await readFile(resolved, "utf8")
+      : null
+    : "";
+
+  return {
+    action: deletes ? "delete" : found ? "edit" : "create",
+    after: content,
+    before,
+    path: resolved,
   };
 }
 

@@ -315,3 +315,51 @@ test("while the models are unknown, a session with no pick still follows the pro
     undefined
   );
 });
+
+test("a session started in Ask mode asks", async () => {
+  const { container, createCodeSession } = await renderWithCodex({
+    models: null,
+  });
+
+  await waitFor(() => {
+    const trigger = container.querySelector<HTMLButtonElement>(
+      'button[aria-label^="Model"]'
+    );
+
+    return trigger?.disabled === false ? trigger : null;
+  });
+
+  await act(async () =>
+    container
+      .querySelector<HTMLButtonElement>('button[aria-label="Add"]')
+      ?.click()
+  );
+
+  const permissions = await waitFor(() =>
+    document.querySelector<HTMLElement>('[aria-label^="Permissions"]')
+  );
+
+  await act(async () => permissions.click());
+
+  const ask = await waitFor(() => menuItem("Ask for approval"));
+
+  await act(async () => ask.click());
+  await typeTask(container, "Fix it");
+
+  await act(async () =>
+    container
+      .querySelector<HTMLButtonElement>('button[aria-label="Start session"]')
+      ?.click()
+  );
+
+  await waitFor(() => (createCodeSession.mock.calls.length ? true : null));
+
+  expect(createCodeSession).toHaveBeenCalledWith(
+    "/repo/app",
+    undefined,
+    undefined,
+    undefined,
+    false,
+    "ask"
+  );
+});

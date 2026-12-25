@@ -1,6 +1,7 @@
 import type { AgentChannel } from "@nakama/core";
 import {
   CODING_AGENT_IDS,
+  type PermissionRequest,
   type ProviderModelOption,
   type SessionSummary,
   type ThinkingEffort,
@@ -362,17 +363,23 @@ export function takeCodeBrowserPreview(sessionId: string): string | undefined {
 /** The composer's placeholder while a Code chat reviews a plan. */
 export function planComposerProps({
   channel,
+  permissionRequest,
   plan,
   planMode,
   placeholder,
   readOnly,
 }: {
   channel: AgentChannel;
+  permissionRequest: PermissionRequest | null;
   plan: string | null;
   planMode: boolean;
   placeholder?: string;
   readOnly: boolean;
 }) {
+  if (permissionRequest) {
+    return { placeholder: "Or tell Nakama what to do instead..." };
+  }
+
   const canPlan = channel === "code" && !readOnly;
 
   return {
