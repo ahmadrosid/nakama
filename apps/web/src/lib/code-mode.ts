@@ -359,31 +359,27 @@ export function takeCodeBrowserPreview(sessionId: string): string | undefined {
   return url;
 }
 
-/** The composer's Plan toggle and placeholder; only a Code chat has them. */
+/** The composer's placeholder while a Code chat reviews a plan. */
 export function planComposerProps({
   channel,
   plan,
   planMode,
   placeholder,
   readOnly,
-  setPlanMode,
 }: {
   channel: AgentChannel;
   plan: string | null;
   planMode: boolean;
   placeholder?: string;
   readOnly: boolean;
-  setPlanMode: (on: boolean) => void;
 }) {
   const canPlan = channel === "code" && !readOnly;
 
   return {
-    onPlanModeChange: canPlan ? setPlanMode : undefined,
     placeholder:
       canPlan && planMode && plan
         ? "Give feedback on the plan..."
         : placeholder,
-    planMode: canPlan && planMode,
   };
 }
 
