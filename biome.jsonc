@@ -8,6 +8,7 @@
   "json": { "formatter": { "enabled": false } },
   "html": { "formatter": { "enabled": false } },
   "graphql": { "formatter": { "enabled": false } },
+  "markdown": { "formatter": { "enabled": false } },
   "overrides": [
     {
       "includes": ["**"],
@@ -318,6 +319,9 @@
         "noExcessiveClassesPerFile": "off",
         "useConsistentTestIt": "off",
         "useDomQuerySelector": "off",
+        // Ultracite 8.4 sets separatedType, which rejects the inline
+        // `import { type A, b }` form used across this repo.
+        "useImportType": { "level": "error", "options": { "style": "auto" } },
         "useImportsFirst": "off",
         "useNamedCaptureGroup": "off",
         "useTestHooksOnTop": "off",

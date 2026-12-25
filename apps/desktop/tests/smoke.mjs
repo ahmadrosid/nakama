@@ -13,6 +13,7 @@ import {
   Menu,
   nativeImage,
   nativeTheme,
+  systemPreferences,
 } from "electron";
 import { runFirstRun } from "../first-run.mjs";
 import {
@@ -230,6 +231,59 @@ async function run() {
     (await window.webContents.session.cookies.get({ url }))[0].value,
     "test-only"
   );
+
+  const swipeBridge = process.platform === "darwin" ? "function" : "undefined";
+
+  assert.equal(
+    await window.webContents.executeJavaScript(
+      "typeof nakamaDesktop.onScrollEnd + ':' + typeof nakamaDesktop.swipeEnabled"
+    ),
+    `${swipeBridge}:${swipeBridge}`
+  );
+
+  if (process.platform === "darwin") {
+    const readSetting = () =>
+      window.webContents.executeJavaScript(
+        "nakamaDesktop.swipeEnabled().catch(() => 'refused')"
+      );
+
+    const scrollEnds = async (type) => {
+      window.webContents.emit("input-event", {}, { type });
+      await readSetting();
+
+      return window.webContents.executeJavaScript("scrollEnds");
+    };
+
+    await window.webContents.executeJavaScript(
+      "scrollEnds = 0; stopScrollEnd = nakamaDesktop.onScrollEnd(() => { scrollEnds += 1; }); undefined"
+    );
+    assert.equal(await scrollEnds("gestureScrollBegin"), 0);
+    assert.equal(await scrollEnds("gestureScrollEnd"), 1);
+    await window.webContents.executeJavaScript("stopScrollEnd(); undefined");
+    assert.equal(await scrollEnds("gestureScrollEnd"), 1);
+
+    const readSystemSetting =
+      systemPreferences.isSwipeTrackingFromScrollEventsEnabled;
+
+    for (const enabled of [true, false]) {
+      systemPreferences.isSwipeTrackingFromScrollEventsEnabled = () => enabled;
+      assert.equal(await readSetting(), enabled);
+    }
+
+    systemPreferences.isSwipeTrackingFromScrollEventsEnabled =
+      readSystemSetting;
+
+    const otherPage = createServer((_request, response) => {
+      response.setHeader("Content-Type", "text/html");
+      response.end("<!doctype html><title>Another page</title>");
+    });
+
+    await new Promise((done) => otherPage.listen(0, "127.0.0.1", done));
+    await window.loadURL(`http://127.0.0.1:${otherPage.address().port}/`);
+    assert.equal(await readSetting(), "refused");
+    otherPage.close();
+  }
+
   window.destroy();
   nativeTheme.themeSource = "system";
   server.close();
