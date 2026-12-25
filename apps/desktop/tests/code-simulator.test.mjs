@@ -254,9 +254,8 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   };
 }
 
-test("the agent holds the simulator until its turn ends, and the person can take control", async () => {
-  const fake = await fakeDevice();
-
+/** The desktop app around the fake device: agent calls, panel calls, grants. */
+function fakeApp(fake, ask) {
   const child = Object.assign(new EventEmitter(), {
     connected: true,
     send: (reply) => child.emit("reply", reply),
@@ -322,13 +321,22 @@ test("the agent holds the simulator until its turn ends, and the person can take
       type: "code-simulator-turn-ended",
     });
 
-  try {
-    installCodeSimulator(window, "http://localhost:4310", {
-      child,
-      companion: fake.companion,
-      helper: fake.helper,
-    });
+  installCodeSimulator(window, "http://localhost:4310", {
+    ask,
+    child,
+    companion: fake.companion,
+    helper: fake.helper,
+  });
 
+  return { agent, endTurn, grant, opened, panel, window };
+}
+
+test("the agent holds the simulator until its turn ends, and the person can take control", async () => {
+  const fake = await fakeDevice();
+
+  const { agent, endTurn, grant, opened, panel, window } = fakeApp(fake);
+
+  try {
     expect((await agent("one", "tap", { x: 1, y: 1 })).error).toBeDefined();
 
     const launched = await agent("one", "launch");
@@ -362,6 +370,62 @@ test("the agent holds the simulator until its turn ends, and the person can take
     endTurn();
     expect((await agent("one", "home")).error).toContain("launch");
     expect((await agent("two", "launch")).error).toBeUndefined();
+  } finally {
+    window.emit("closed");
+    await Bun.sleep(50);
+    await fake.restore();
+  }
+}, 20_000);
+
+test("a coding agent builds and launches only after the person allows it, once per chat", async () => {
+  const fake = await fakeDevice();
+  const answers = [];
+
+  const { agent, grant, panel, window } = fakeApp(
+    fake,
+    () => new Promise((resolve) => answers.push(resolve))
+  );
+
+  const claude = { codingAgent: "Claude Code" };
+
+  try {
+    await grant();
+
+    const calls = [
+      agent("one", "build", claude),
+      agent("one", "build", claude),
+      agent("one", "launch", claude),
+    ];
+
+    await Bun.sleep(100);
+    expect(answers).toHaveLength(1);
+
+    // The panel cannot answer for the open dialog.
+    expect(await panel("allow")).toBe(false);
+    answers[0](false);
+
+    for (const reply of await Promise.all(calls)) {
+      expect(reply.error).toBeDefined();
+      expect(reply.device).toBeUndefined();
+    }
+
+    // The refusal stays, without a new dialog.
+    expect((await agent("one", "launch", claude)).error).toBeDefined();
+    expect(answers).toHaveLength(1);
+    expect((await panel("devices")).refused).toBe("Claude Code");
+
+    expect(await panel("allow")).toBe(true);
+    expect((await panel("devices")).refused).toBeNull();
+    expect((await agent("one", "build", claude)).device).toBe(UDID);
+    expect((await agent("one", "launch", claude)).image).toBeDefined();
+    expect(answers).toHaveLength(1);
+
+    // Another chat asks for itself.
+    const other = agent("two", "build", claude);
+    await Bun.sleep(50);
+    expect(answers).toHaveLength(2);
+    answers[1](true);
+    expect((await other).device).toBe(UDID);
   } finally {
     window.emit("closed");
     await Bun.sleep(50);

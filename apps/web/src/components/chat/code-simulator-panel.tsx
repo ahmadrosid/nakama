@@ -13,7 +13,13 @@ import {
   MoreHorizontalIcon,
   SmartPhone01Icon,
 } from "hugeicons-react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import {
+  type RefObject,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react";
 import {
   type SimulatorDevice,
   SimulatorDeviceItems,
@@ -45,6 +51,7 @@ type Frame = {
 
 type Commands = {
   agent: [undefined, boolean];
+  allow: [undefined, boolean];
   challenge: [undefined, string];
   devices: [
     undefined,
@@ -52,6 +59,8 @@ type Commands = {
       /** The iPhone this chat already streams, for example for its agent. */
       attached: string | null;
       devices: SimulatorDevice[];
+      /** The coding agent that the person did not let build and launch. */
+      refused: string | null;
       selected: string | null;
     },
   ];
@@ -264,6 +273,53 @@ function useSimulatorVideo({
   return { canvas, control, frame };
 }
 
+/** Sends the person's input one at a time, in order. */
+function useSimulatorInput({
+  command,
+  enabled,
+  inputQueue,
+  lease,
+  onFailed,
+  sessionId,
+}: {
+  command: CodeSimulatorCommand;
+  enabled: boolean;
+  inputQueue: RefObject<SimulatorInput[]>;
+  lease: RefObject<boolean>;
+  onFailed: (status: string) => void;
+  sessionId: string;
+}) {
+  const sendingInput = useRef(false);
+
+  return async function sendInput(value: SimulatorInput) {
+    if (!(enabled && lease.current) || inputQueue.current.length >= 16) {
+      return;
+    }
+
+    inputQueue.current.push(value);
+
+    if (sendingInput.current) {
+      return;
+    }
+
+    sendingInput.current = true;
+
+    try {
+      while (lease.current && inputQueue.current.length) {
+        const next = inputQueue.current.shift();
+
+        if (!(await command("input", sessionId, next).catch(() => false))) {
+          inputQueue.current = [];
+          onFailed("Simulator input unavailable");
+          break;
+        }
+      }
+    } finally {
+      sendingInput.current = false;
+    }
+  };
+}
+
 export function CodeSimulatorPanel({
   command,
   sessionId,
@@ -276,11 +332,11 @@ export function CodeSimulatorPanel({
   const [status, setStatus] = useState("Checking Xcode");
   const [connected, setConnected] = useState(false);
   const [connecting, setConnecting] = useState(false);
+  const [refused, setRefused] = useState<string | null>(null);
 
   const lease = useRef(false);
   const renewNow = useRef<() => void>(null);
   const inputQueue = useRef<SimulatorInput[]>([]);
-  const sendingInput = useRef(false);
 
   async function refresh() {
     const list = await command("devices", sessionId);
@@ -292,6 +348,7 @@ export function CodeSimulatorPanel({
     }
 
     setInventory(list.devices);
+    setRefused(list.refused);
 
     if (list.attached) {
       setSelected(list.attached);
@@ -475,6 +532,12 @@ export function CodeSimulatorPanel({
     );
   }
 
+  async function allowAgent() {
+    if (await command("allow", sessionId).catch(() => null)) {
+      setRefused(null);
+    }
+  }
+
   async function changeControl(action: "take" | "hand-back") {
     const changed = await command(action, sessionId).catch(() => null);
 
@@ -483,37 +546,14 @@ export function CodeSimulatorPanel({
     }
   }
 
-  async function sendInput(value: SimulatorInput) {
-    if (
-      !(connected && lease.current) ||
-      control === "agent" ||
-      inputQueue.current.length >= 16
-    ) {
-      return;
-    }
-
-    inputQueue.current.push(value);
-
-    if (sendingInput.current) {
-      return;
-    }
-
-    sendingInput.current = true;
-
-    try {
-      while (lease.current && inputQueue.current.length) {
-        const next = inputQueue.current.shift();
-
-        if (!(await command("input", sessionId, next).catch(() => false))) {
-          inputQueue.current = [];
-          setStatus("Simulator input unavailable");
-          break;
-        }
-      }
-    } finally {
-      sendingInput.current = false;
-    }
-  }
+  const sendInput = useSimulatorInput({
+    command,
+    enabled: connected && control !== "agent",
+    inputQueue,
+    lease,
+    onFailed: setStatus,
+    sessionId,
+  });
 
   const picker = { connected, connecting, inventory, selected };
   const onPick = (id: string) => void connect(id);
@@ -532,10 +572,25 @@ export function CodeSimulatorPanel({
         onRefresh={() => void refresh()}
         status={status}
       />
+      {refused && (
+        <SimulatorBar
+          action="Allow"
+          onAction={() => void allowAgent()}
+          text={`${refused} cannot build and run this project`}
+        />
+      )}
       {frame && control && (
-        <SimulatorControlBar
-          manual={control === "user"}
-          onChange={(action) => void changeControl(action)}
+        <SimulatorBar
+          action={control === "user" ? "Hand back to agent" : "Take control"}
+          live={control === "agent"}
+          onAction={() =>
+            void changeControl(control === "user" ? "hand-back" : "take")
+          }
+          text={
+            control === "user"
+              ? "You have control"
+              : "Agent is using the simulator"
+          }
         />
       )}
       {frame ? (
@@ -556,31 +611,29 @@ export function CodeSimulatorPanel({
   );
 }
 
-/** Who has the phone, and the button that changes it. */
-function SimulatorControlBar({
-  manual,
-  onChange,
+/** What the agent may do with the phone, and the button that changes it. */
+function SimulatorBar({
+  action,
+  live,
+  onAction,
+  text,
 }: {
-  manual: boolean;
-  onChange: (action: "take" | "hand-back") => void;
+  action: string;
+  live?: boolean;
+  onAction: () => void;
+  text: string;
 }) {
   return (
     <div className="flex h-11 shrink-0 items-center gap-2 border-y bg-sidebar px-3">
-      {!manual && (
+      {live && (
         <span
           aria-hidden
           className="size-2 shrink-0 rounded-full bg-primary ring-3 ring-primary/20"
         />
       )}
-      <p className="min-w-0 flex-1 truncate font-medium text-sm">
-        {manual ? "You have control" : "Agent is using the simulator"}
-      </p>
-      <Button
-        onClick={() => onChange(manual ? "hand-back" : "take")}
-        size="sm"
-        variant="outline"
-      >
-        {manual ? "Hand back to agent" : "Take control"}
+      <p className="min-w-0 flex-1 truncate font-medium text-sm">{text}</p>
+      <Button onClick={onAction} size="sm" variant="outline">
+        {action}
       </Button>
     </div>
   );

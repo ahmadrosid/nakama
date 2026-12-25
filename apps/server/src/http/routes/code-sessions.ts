@@ -20,8 +20,8 @@ import {
 import { THINKING_EFFORTS } from "@nakama/core/thinking-effort";
 import { getToolExecutionEnv } from "../../lib/ensure-process-path";
 import { OrgUsageQuotaService } from "../../services/org-usage-quota-service";
-import { isDesktopSimulatorAvailable } from "../../services/tool-resolver";
 import { isDesktopCodeMode } from "../../tools/bash";
+import { isDesktopSimulatorAvailable } from "../../tools/code-simulator-tool";
 import type { ServerOptions } from "../context";
 import {
   requireActiveOrgIdFromContext,

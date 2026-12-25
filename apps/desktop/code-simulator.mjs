@@ -2,6 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { createApprovals } from "./code-simulator-approval.mjs";
 import {
   clearVideo,
   command,
@@ -13,6 +14,7 @@ import {
   devices,
   exec,
   findByLabel,
+  pickDevice,
   projectApp,
   simctl,
   TOOLS,
@@ -25,8 +27,8 @@ const GRANT_MS = 8000;
 // whose end never arrives.
 const AGENT_IDLE_MS = 30 * 60_000;
 
-// MCP clients stop a long call, so a longer launch answers "running".
-const LAUNCH_WAIT_MS = 40_000;
+// MCP clients stop a long call, so a longer one answers "running".
+const CALL_WAIT_MS = 40_000;
 
 // The first read after a boot is slow. The helper gives up before this.
 const INSPECT_TIMEOUT_MS = 25_000;
@@ -85,7 +87,7 @@ export function validSimulatorInput(value) {
 export function installCodeSimulator(
   window,
   origin,
-  { child, helper, companion }
+  { ask, child, helper, companion }
 ) {
   const contents = window.webContents;
   // The panel's lease on one chat: its grant must be renewed.
@@ -99,6 +101,13 @@ export function installCodeSimulator(
   let cleanup = Promise.resolve();
   // Chats where the person took control. It stays until they hand it back.
   const manual = new Set();
+
+  const approvals = createApprovals(ask, (id) => {
+    // An open panel then shows how to allow it.
+    if (active?.id === id) {
+      contents.send("nakama:code-simulator-open", id);
+    }
+  });
 
   function stopDevice() {
     if (!device) {
@@ -367,34 +376,10 @@ export function installCodeSimulator(
     return device;
   }
 
-  async function pickDevice(wanted, signal) {
-    const inventory = await devices(signal);
-
-    const found = wanted
-      ? (inventory.find((item) => item.id === wanted) ??
-        // The newest iOS version comes last.
-        inventory.findLast(
-          (item) => item.name.toLowerCase() === wanted.toLowerCase()
-        ))
-      : (inventory.find((item) => item.id === device?.id) ??
-        inventory.find((item) => item.state === "Booted") ??
-        inventory.at(-1));
-
-    if (!found) {
-      throw new Error(
-        inventory.length
-          ? "No iPhone simulator has this name. Use devices to list them."
-          : "No iPhone simulator is available. Add one in Xcode."
-      );
-    }
-
-    return found;
-  }
-
   async function launch(hold, { app, device: wanted, root }) {
     const { signal } = hold.abort;
     const path = app ? await projectApp(root, app) : null;
-    const target = await pickDevice(wanted, signal);
+    const target = await pickDevice(wanted, device?.id, signal);
 
     signal.throwIfAborted();
     contents.send("nakama:code-simulator-open", hold.id);
@@ -438,6 +423,38 @@ export function installCodeSimulator(
     };
   }
 
+  /** The work's value, or a note to call again when it takes too long. */
+  async function orCallAgain(id, action, work) {
+    let timer;
+
+    const waiting = new Promise((done) => {
+      timer = setTimeout(
+        () =>
+          done({
+            result: `${
+              approvals.pending(id)
+                ? "waiting: the person has not answered the permission dialog"
+                : "running: the simulator still starts"
+            }. Call ${action} again with the same input to wait.`,
+          }),
+        CALL_WAIT_MS
+      );
+    });
+
+    try {
+      return await Promise.race([work, waiting]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** A coding agent needs the person's permission, once per chat. */
+  async function approve(id, { codingAgent, root }) {
+    if (codingAgent) {
+      await approvals.wait(id, codingAgent, root);
+    }
+  }
+
   /** One launch at a time. The same call again waits for the one that runs. */
   async function launchOrWait(id, fields) {
     const hold = takeHold(id);
@@ -448,50 +465,45 @@ export function installCodeSimulator(
     }
 
     if (!hold.launch) {
-      const work = launch(hold, fields);
+      const work = approve(id, fields).then(() => {
+        hold.abort.signal.throwIfAborted();
+
+        return launch(hold, fields);
+      });
+
       // Its error goes to the call that waits for it, which can come later.
       work.catch(() => undefined);
       hold.launch = { key, work };
     }
 
     const { work } = hold.launch;
-    let timer;
 
-    const running = new Promise((done) => {
-      timer = setTimeout(
-        () =>
-          done({
-            result:
-              "running: the simulator still starts. Call launch again with the same input to wait for it.",
-          }),
-        LAUNCH_WAIT_MS
-      );
-    });
+    return orCallAgain(
+      id,
+      "launch",
+      work.finally(() => {
+        if (hold.launch?.work === work) {
+          hold.launch = undefined;
+        }
+      })
+    );
+  }
 
-    const finish = () => {
-      if (hold.launch?.work === work) {
-        hold.launch = undefined;
-      }
-    };
+  /** Permission for a build, and the iPhone it is for. The server builds. */
+  function prepareBuild(id, fields) {
+    return orCallAgain(
+      id,
+      "build",
+      approve(id, fields).then(async () => {
+        const target = await pickDevice(
+          fields.device,
+          device?.id,
+          AbortSignal.timeout(10_000)
+        );
 
-    try {
-      return await Promise.race([
-        work.then(
-          (value) => {
-            finish();
-
-            return value;
-          },
-          (error) => {
-            finish();
-            throw error;
-          }
-        ),
-        running,
-      ]);
-    } finally {
-      clearTimeout(timer);
-    }
+        return { device: target.id, result: target.name };
+      })
+    );
   }
 
   async function agentInput(id, { action, fields }) {
@@ -570,6 +582,8 @@ export function installCodeSimulator(
         };
       }
 
+      case "build":
+        return prepareBuild(sessionId, fields);
       case "launch":
         return launchOrWait(sessionId, fields);
       case "screenshot":
@@ -686,6 +700,10 @@ export function installCodeSimulator(
         return true;
       }
 
+      if (action === "allow") {
+        return approvals.allow(id);
+      }
+
       const mine = device?.sessionId === id ? device : undefined;
 
       try {
@@ -702,6 +720,7 @@ export function installCodeSimulator(
           return {
             attached,
             devices: inventory,
+            refused: approvals.refused(id),
             selected:
               attached ??
               (selection?.owner === current.owner ? selection.id : null),

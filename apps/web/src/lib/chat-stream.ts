@@ -536,6 +536,10 @@ function simulatorLabel(
       : "Opened the simulator";
   }
 
+  if (action === "build") {
+    return `Built ${readString(input?.scheme) ?? "the app"} for the simulator`;
+  }
+
   return label
     ? `Simulator: ${action} ${truncateDisplay(label, 60)}`
     : `Simulator: ${action ?? "used"}`;

@@ -23,6 +23,7 @@ import {
   omitUnavailableBuiltinTools,
   omitUnavailableToolDetails,
   resolveCodeSessionTools,
+  resolveCodingAgentTools,
   resolveProfileStoredTools,
   resolveToolsFromStorage,
 } from "./tool-resolver";
@@ -338,7 +339,18 @@ describe("resolveCodeSessionTools", () => {
       expect(names({ subAgent })).toContain("code_simulator");
       expect(names({ child: true, subAgent })).not.toContain("code_simulator");
 
+      const agentTools = (
+        ...options: Parameters<typeof resolveCodingAgentTools>
+      ) => resolveCodingAgentTools(...options).map((tool) => tool.name);
+
+      expect(agentTools("claude", { child: false })).toEqual([
+        "code_simulator",
+      ]);
+      expect(agentTools("claude", { child: true })).toEqual([]);
+      expect(agentTools("codex", { child: false })).toEqual([]);
+
       process.env.NAKAMA_DESKTOP_SIMULATOR = "0";
+      expect(agentTools("claude", { child: false })).toEqual([]);
       expect(names({ subAgent })).not.toContain("code_simulator");
     } finally {
       for (const [key, value] of [

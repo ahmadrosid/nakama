@@ -183,3 +183,28 @@ export function findByLabel(elements, label, { width, height }) {
 
   return centers[0];
 }
+
+/** The wanted iPhone by name or ID, else the open one, else a booted one. */
+export async function pickDevice(wanted, openId, signal) {
+  const inventory = await devices(signal);
+
+  const found = wanted
+    ? (inventory.find((item) => item.id === wanted) ??
+      // The newest iOS version comes last.
+      inventory.findLast(
+        (item) => item.name.toLowerCase() === wanted.toLowerCase()
+      ))
+    : (inventory.find((item) => item.id === openId) ??
+      inventory.find((item) => item.state === "Booted") ??
+      inventory.at(-1));
+
+  if (!found) {
+    throw new Error(
+      inventory.length
+        ? "No iPhone simulator has this name. Use devices to list them."
+        : "No iPhone simulator is available. Add one in Xcode."
+    );
+  }
+
+  return found;
+}

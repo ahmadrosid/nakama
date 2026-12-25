@@ -27,6 +27,7 @@ test("the panel joins the agent's iPhone, and input waits for Take control", asy
   });
 
   let control: "agent" | "user" = "agent";
+  let refused: string | null = "Claude Code";
 
   // Each action answers with its own result shape, so the mock is untyped.
   // oxlint-disable-next-line typescript/no-explicit-any -- See above.
@@ -43,6 +44,7 @@ test("the panel joins the agent's iPhone, and input waits for Take control", asy
                 state: "Booted",
               },
             ],
+            refused,
             selected: "one",
           }
         : action === "frame"
@@ -84,6 +86,12 @@ test("the panel joins the agent's iPhone, and input waits for Take control", asy
   expect(button("Home")).toBeDefined();
   await act(async () => button("Home")?.click());
   expect(inputs()).toBe(0);
+
+  // The person refused the coding agent before, and changes that here.
+  refused = null;
+  await act(async () => button("Allow")?.click());
+  expect(bridge).toHaveBeenCalledWith("allow", "chat-a");
+  expect(button("Allow")).toBeUndefined();
 
   await act(async () => button("Take control")?.click());
   expect(bridge).toHaveBeenCalledWith("take", "chat-a");

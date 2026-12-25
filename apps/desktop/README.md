@@ -178,6 +178,12 @@ panel, and reads and uses the screen. It launches only an app built from the cha
 project. **Take control** stops its input until you hand the simulator back. The
 agent lets the simulator go when its turn ends.
 
+Claude Code has the same tool, with a `build` action that runs `xcodebuild`. The app
+asks once per chat before Claude Code builds or launches. After you allow it, Claude
+Code can run any code in the project's build scripts for that chat. To allow it after
+a refusal, use **Allow** in the Simulator panel. Codex and OpenCode do not have the
+tool.
+
 The temporary spike baseline is 125 MiB additional peak RSS in a 60-second
 preview. The optimization target is 64 MiB. The 512 MB install ceiling needs a
 separate release-equivalent check.
