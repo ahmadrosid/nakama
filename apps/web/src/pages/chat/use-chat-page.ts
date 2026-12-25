@@ -622,49 +622,62 @@ export function useChatPage() {
    * The server saves a stopped turn a moment after Stop, and only the saved
    * rows have a history index. Edit, Try again and Branch need that index.
    */
-  const reloadStoppedTurn = useCallback(async (sessionId: string) => {
-    const stillShown = () =>
-      mountedRef.current &&
-      activeSessionIdRef.current === sessionId &&
-      turnRef.current.kind === "idle";
+  const reloadStoppedTurn = useCallback(
+    async (sessionId: string) => {
+      const stillShown = () =>
+        mountedRef.current &&
+        activeSessionIdRef.current === sessionId &&
+        turnRef.current.kind === "idle";
 
-    const deadline = Date.now() + STOPPED_TURN_WAIT_MS;
+      const deadline = Date.now() + STOPPED_TURN_WAIT_MS;
 
-    try {
-      while ((await client.getSessionStatus(sessionId)).active) {
-        // The stop did not end the turn in time, or the page moved on.
-        if (Date.now() >= deadline || !stillShown()) {
+      try {
+        while ((await client.getSessionStatus(sessionId)).active) {
+          // The stop did not end the turn in time, or the page moved on.
+          if (Date.now() >= deadline || !stillShown()) {
+            return;
+          }
+
+          await new Promise((resolve) =>
+            setTimeout(resolve, STOPPED_TURN_POLL_MS)
+          );
+        }
+
+        // The page went idle at Stop, before the server measured the turn.
+        void invalidateQueries(
+          queryClient,
+          queryKeys.codeSessionChanges(sessionId)
+        );
+
+        if (!stillShown()) {
           return;
         }
 
-        await new Promise((resolve) =>
-          setTimeout(resolve, STOPPED_TURN_POLL_MS)
+        const stored = await client.getSessionMessages(sessionId);
+
+        if (!stillShown()) {
+          return;
+        }
+
+        setMessages(
+          chatMessagesToListItems(stored.messages, stored.messageMeta)
         );
+        setAgentTodos(stored.todos);
+        setAgentQuestionnaire(stored.questionnaire);
+        setAgentPlan(stored.plan ?? null);
+        applyPlanReview(stored.planReview);
+        setPermissionMode(stored.permissionMode);
+        setContextUsage(stored.contextUsage ?? null);
+      } catch (err) {
+        if (stillShown()) {
+          setError(
+            `The stopped reply could not be loaded: ${formatError(err)}`
+          );
+        }
       }
-
-      if (!stillShown()) {
-        return;
-      }
-
-      const stored = await client.getSessionMessages(sessionId);
-
-      if (!stillShown()) {
-        return;
-      }
-
-      setMessages(chatMessagesToListItems(stored.messages, stored.messageMeta));
-      setAgentTodos(stored.todos);
-      setAgentQuestionnaire(stored.questionnaire);
-      setAgentPlan(stored.plan ?? null);
-      applyPlanReview(stored.planReview);
-      setPermissionMode(stored.permissionMode);
-      setContextUsage(stored.contextUsage ?? null);
-    } catch (err) {
-      if (stillShown()) {
-        setError(`The stopped reply could not be loaded: ${formatError(err)}`);
-      }
-    }
-  }, []);
+    },
+    [queryClient]
+  );
 
   /**
    * Hand the current stream back before the page moves to another chat.

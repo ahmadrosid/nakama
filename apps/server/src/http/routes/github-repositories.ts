@@ -9,6 +9,7 @@ import {
   NakamaApiError,
 } from "@nakama/core";
 import { getPathKey, getToolExecutionEnv } from "../../lib/ensure-process-path";
+import { gitEnv } from "../../services/code-git";
 import {
   requireActiveOrgIdFromContext,
   requireOrgAdminFromContext,
@@ -129,22 +130,6 @@ export function runGh(
       child.stdin?.end(input);
     }
   });
-}
-
-/**
- * The env of a git call that can reach a remote. A private repository with no
- * saved login must fail, not wait for a password. BatchMode stops ssh from
- * asking about a new host key or a key passphrase.
- */
-export function gitEnv() {
-  const env = getToolExecutionEnv();
-
-  return {
-    ...env,
-    // Added to the user's own ssh command, if any, so its key and agent stay.
-    GIT_SSH_COMMAND: `${env.GIT_SSH_COMMAND || "ssh"} -o BatchMode=yes`,
-    GIT_TERMINAL_PROMPT: "0",
-  };
 }
 
 function gitClone(url: string, target: string, signal: AbortSignal) {
