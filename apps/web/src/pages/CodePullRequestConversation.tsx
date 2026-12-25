@@ -211,11 +211,8 @@ function Description({
   const time = lastEditedAt ?? createdAt;
 
   return (
-    <section
-      aria-label="Description"
-      className="overflow-hidden rounded-xl border bg-card"
-    >
-      <header className="flex min-h-11 items-center gap-2 border-b py-1.5 pr-2 pl-4 text-sm">
+    <section aria-label="Description">
+      <header className="flex min-h-7 items-center gap-2 text-sm">
         <span className="truncate font-semibold">{author}</span>
         <time
           className="min-w-0 flex-1 truncate text-muted-foreground"
@@ -237,7 +234,7 @@ function Description({
           </Button>
         ) : null}
       </header>
-      <div className="px-4 py-3">
+      <div className="pt-2">
         {editing ? (
           <TextForm
             className="max-h-[60dvh] min-h-40"

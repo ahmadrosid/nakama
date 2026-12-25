@@ -27,6 +27,7 @@ import {
 } from "@/pages/CodePullRequestActions";
 import { useConversation } from "@/pages/CodePullRequestConversation";
 import { ListedSummary, Summary } from "@/pages/CodePullRequestHeader";
+import { MergeAction } from "@/pages/CodePullRequestMergeCard";
 import { Message } from "@/pages/CodePullRequestsList";
 import { StatusBody } from "@/pages/CodePullRequestsPage";
 import { TabBar, TabBody } from "@/pages/CodePullRequestTabs";
@@ -443,14 +444,24 @@ function PullRequest({ number, path }: { number: number; path: string }) {
         fixed
         title={`${repository} · #${number}`}
       >
-        <div className="shrink-0 px-4 pt-4 sm:px-6">
-          {query.isError ? (
-            <p className="mb-3 text-destructive text-sm" role="alert">
-              {formatError(query.error)}
-            </p>
-          ) : null}
-          <Summary act={act} pullRequest={pullRequest} />
-          <TabBar isLight={isLight} pullRequest={pullRequest} />
+        <div className="shrink-0 px-4 pt-5 sm:px-6">
+          <div className="mx-auto max-w-3xl">
+            {query.isError ? (
+              <p className="mb-3 text-destructive text-sm" role="alert">
+                {formatError(query.error)}
+              </p>
+            ) : null}
+            <Summary
+              act={act}
+              action={
+                isLight ? null : (
+                  <MergeAction onOpen={setOpen} pullRequest={pullRequest} />
+                )
+              }
+              pullRequest={pullRequest}
+            />
+            <TabBar isLight={isLight} pullRequest={pullRequest} />
+          </div>
         </div>
         <TabBody
           act={act}
