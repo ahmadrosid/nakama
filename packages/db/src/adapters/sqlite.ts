@@ -246,6 +246,7 @@ interface SessionRow {
   profile_id: string;
   thinking_effort?: string | null;
   title: string | null;
+  turn_changes?: string | null;
   updated_at?: string | null;
   user_id?: string | null;
 }
@@ -1712,6 +1713,10 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
 
   const updateSessionTodosStmt = db.prepare(
     "UPDATE sessions SET agent_todos = ? WHERE id = ? AND app_user_id IS NULL"
+  );
+
+  const updateSessionTurnChangesStmt = db.prepare(
+    "UPDATE sessions SET turn_changes = ? WHERE id = ? AND app_user_id IS NULL"
   );
 
   const getSessionQuestionnaireStmt = db.prepare<
@@ -7719,6 +7724,13 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
       updateSessionTodosStmt.run(JSON.stringify(todos), sessionId);
     },
 
+    async updateSessionTurnChanges(sessionId, changes) {
+      updateSessionTurnChangesStmt.run(
+        changes ? JSON.stringify(changes) : null,
+        sessionId
+      );
+    },
+
     async updateSkillProposalStatus(orgId, id, update) {
       const result = updateSkillProposalStatusStmt.run(
         update.status,
@@ -8445,6 +8457,32 @@ function parseCodingAgent(
   }
 }
 
+function parseTurnChanges(
+  raw: string | null | undefined
+): StoredSessionRecord["turnChanges"] {
+  if (!raw) {
+    return null;
+  }
+
+  try {
+    const parsed: unknown = JSON.parse(raw);
+
+    if (!isJsonRecord(parsed)) {
+      return null;
+    }
+
+    const changes = {
+      added: Number(parsed.added),
+      files: Number(parsed.files),
+      removed: Number(parsed.removed),
+    };
+
+    return Object.values(changes).every(Number.isSafeInteger) ? changes : null;
+  } catch {
+    return null;
+  }
+}
+
 function toSessionRecord(row: SessionRow): StoredSessionRecord {
   return {
     agentQuestionnaire: parseAgentQuestionnaire(row.agent_questionnaire),
@@ -8463,6 +8501,7 @@ function toSessionRecord(row: SessionRow): StoredSessionRecord {
     profileId: row.profile_id,
     thinkingEffort: parseThinkingEffort(row.thinking_effort),
     title: row.title ?? null,
+    turnChanges: parseTurnChanges(row.turn_changes),
     userId: row.user_id ?? null,
   };
 }

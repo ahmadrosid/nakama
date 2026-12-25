@@ -6,6 +6,7 @@ import type {
   AuditEvent,
   ChatMessage,
   CodePermissionMode,
+  CodeSessionTurnChanges,
   CodingAgentId,
   JsonSchema,
   OrgPluginLifecycleState,
@@ -211,6 +212,8 @@ export interface StoredSessionRecord {
   /** Null uses the install thinking effort. */
   thinkingEffort?: ThinkingEffort | null;
   title: string | null;
+  /** Code chats only. Null when the last turn was not measured. */
+  turnChanges?: CodeSessionTurnChanges | null;
   userId?: string | null;
 }
 
@@ -1846,6 +1849,10 @@ export interface DatabaseAdapter {
     currentTitle?: string | null
   ): Promise<boolean>;
   updateSessionTodos(sessionId: string, todos: AgentTodo[]): Promise<void>;
+  updateSessionTurnChanges(
+    sessionId: string,
+    changes: CodeSessionTurnChanges | null
+  ): Promise<void>;
   updateSkillProposalStatus(
     orgId: string,
     id: string,

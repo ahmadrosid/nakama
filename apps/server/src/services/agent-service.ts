@@ -696,7 +696,9 @@ export class AgentService {
 
     return { id: owner.id, mode: owner.permissionMode ?? "full" };
   });
-  private readonly codeTurnChanges = new CodeTurnChanges();
+  private readonly codeTurnChanges = new CodeTurnChanges((sessionId, changes) =>
+    this.db.updateSessionTurnChanges(sessionId, changes)
+  );
 
   readonly turns = new TurnRunner({
     claimApprovedBuild: async (sessionId, promptId) => {
@@ -4463,7 +4465,6 @@ export class AgentService {
     this.agentQuestionnaireState.clearSession(sessionId);
     this.agentPlanState.clearSession(sessionId);
     this.codePermissions.clearSession(sessionId);
-    this.codeTurnChanges.clearSession(sessionId);
     await deleteSessionHistoryArchive(orgId, sessionId);
     // A branch copies its source's messages, attachment ids included. Those
     // files change owner here; what is still listed below is this session's
@@ -7942,11 +7943,6 @@ export class AgentService {
     return profile;
   }
 
-  /** Check access with `getCodeSession` first. */
-  getCodeTurnChanges(sessionId: string): CodeSessionTurnChanges | null {
-    return this.codeTurnChanges.get(sessionId);
-  }
-
   /**
    * A code chat's project folder and profile, after the same access check as
    * any chat. Null for a missing session or one that is not a code chat.
@@ -7955,12 +7951,20 @@ export class AgentService {
     sessionId: string,
     orgId: string,
     access: ChatProfileAccess
-  ): Promise<{ profileId: string; root: string } | null> {
+  ): Promise<{
+    profileId: string;
+    root: string;
+    turnChanges: CodeSessionTurnChanges | null;
+  } | null> {
     await this.assertSessionProfileAccess(sessionId, orgId, access);
     const record = await this.getSessionRecordForOrg(sessionId, orgId);
 
     return record?.channel === "code" && record.codingWorkspaceRoot
-      ? { profileId: record.profileId, root: record.codingWorkspaceRoot }
+      ? {
+          profileId: record.profileId,
+          root: record.codingWorkspaceRoot,
+          turnChanges: record.turnChanges ?? null,
+        }
       : null;
   }
 

@@ -107,6 +107,16 @@ describe("SQLite session model persistence", () => {
         (await database.adapter.getSession("session_test"))?.permissionMode
       ).toBe("full");
 
+      const changes = { added: 3, files: 2, removed: 1 };
+      await database.adapter.updateSessionTurnChanges("session_test", changes);
+      expect(
+        (await database.adapter.getSession("session_test"))?.turnChanges
+      ).toEqual(changes);
+      await database.adapter.updateSessionTurnChanges("session_test", null);
+      expect(
+        (await database.adapter.getSession("session_test"))?.turnChanges
+      ).toBeNull();
+
       // A mode a newer version stored must not widen what runs.
       await database.adapter.updateSessionPermissionMode(
         "session_test",

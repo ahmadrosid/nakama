@@ -311,8 +311,7 @@ export function registerCodeSessionRoutes(
   });
 
   app.get("/v1/code/sessions/:sessionId/changes", async (c) => {
-    const { root } = await requireCodeSessionRoot(c);
-    const turn = agent.getCodeTurnChanges(c.req.param("sessionId"));
+    const { root, turnChanges } = await requireCodeSessionRoot(c);
 
     // A new repository has no commit yet: then every file is new.
     const hasHead = await repoHasHead(root);
@@ -374,7 +373,7 @@ export function registerCodeSessionRoutes(
       branch,
       files,
       removed: files.reduce((sum, file) => sum + (file.removed ?? 0), 0),
-      turn,
+      turn: turnChanges,
     });
   });
 

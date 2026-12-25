@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 import {
   copyFile,
   mkdir,
@@ -24,9 +25,13 @@ const GIT_TIMEOUT_MS = 10_000;
 /** A turn waits for its snapshot, so a very large folder goes without one. */
 const SNAPSHOT_TIMEOUT_MS = 2000;
 
-const GIT_MAX_OUTPUT_BYTES = 1024 * 1024;
+/** After a timeout, turns in that folder do not wait for one this long. */
+const SNAPSHOT_PAUSE_MS = 10 * 60_000;
 
-const MAX_TRACKED_SESSIONS = 500;
+/** Each one costs a few Git commands. */
+const MAX_NESTED_REPOS = 20;
+
+const GIT_MAX_OUTPUT_BYTES = 1024 * 1024;
 
 /** Runs git in the project. Exit code 1 is a result only when `allowExitOne`. */
 export async function git(
@@ -101,69 +106,192 @@ export async function repoHasHead(root: string): Promise<boolean> {
   );
 }
 
+interface Snapshot {
+  /** Trees of the nested repositories with uncommitted changes, by path. */
+  nested: Map<string, string>;
+  tree: string;
+}
+
+interface FileChange {
+  added: number;
+  path: string;
+  removed: number;
+}
+
+function parseNumstat(numstat: string): FileChange[] {
+  return numstat
+    .split("\0")
+    .filter(Boolean)
+    .map((record) => {
+      const [added = "", removed = ""] = record.split("\t", 2);
+
+      return {
+        // Binary files show "-".
+        added: Number(added) || 0,
+        path: record.slice(added.length + removed.length + 2),
+        removed: Number(removed) || 0,
+      };
+    });
+}
+
 /**
- * Saves the folder's files, new ones included, as a Git tree. The index and the
+ * Saves a folder's files, new ones included, as Git trees. The index and the
  * objects go to a temporary folder, so the person's repository is not written.
  */
-async function openSnapshots(root: string) {
-  const [index = "", objects = ""] = (
-    await git(root, [
-      "rev-parse",
-      "--path-format=absolute",
-      "--git-path",
-      "index",
-      "--git-path",
-      "objects",
-    ])
-  )
-    .trimEnd()
-    .split(/\r?\n/);
+class FolderSnapshots {
+  private readonly nested = new Map<string, FolderSnapshots>();
+  private deadline = 0;
 
-  const dir = await mkdtemp(path.join(tmpdir(), "nakama-turn-"));
-  const close = () => removeDir(dir);
+  private constructor(
+    private readonly root: string,
+    private readonly dir: string
+  ) {}
 
-  const run = (...args: string[]) =>
-    git(
-      root,
-      // The person's hooks must not run, and a line-ending check must not fail.
-      ["-c", `core.hooksPath=${dir}`, "-c", "core.safecrlf=false", ...args],
-      false,
-      {
-        env: {
-          GIT_INDEX_FILE: path.join(dir, "index"),
-          GIT_OBJECT_DIRECTORY: path.join(dir, "objects"),
-        },
-        timeoutMs: SNAPSHOT_TIMEOUT_MS,
+  static async open(root: string): Promise<FolderSnapshots> {
+    const [index = "", objects = ""] = (
+      await git(root, [
+        "rev-parse",
+        "--path-format=absolute",
+        "--git-path",
+        "index",
+        "--git-path",
+        "objects",
+      ])
+    )
+      .trimEnd()
+      .split(/\r?\n/);
+
+    const dir = await mkdtemp(path.join(tmpdir(), "nakama-turn-"));
+
+    try {
+      await mkdir(path.join(dir, "objects", "info"), { recursive: true });
+      await writeFile(
+        path.join(dir, "objects", "info", "alternates"),
+        `${objects}\n`
+      );
+
+      // With the person's index, Git reads only the files that changed. A new
+      // repository has none yet.
+      const saved = await stat(index).catch(() => null);
+
+      if (saved) {
+        const copy = path.join(dir, "index");
+        await copyFile(index, copy);
+        // Git compares this time with each file's to find a late edit.
+        const time = new Date(Math.floor(saved.mtimeMs));
+        await utimes(copy, time, time);
       }
-    );
-
-  try {
-    await mkdir(path.join(dir, "objects", "info"), { recursive: true });
-    await writeFile(
-      path.join(dir, "objects", "info", "alternates"),
-      `${objects}\n`
-    );
-
-    // With the person's index, Git reads only the files that changed. A new
-    // repository has none yet.
-    const saved = await stat(index).catch(() => null);
-
-    if (saved) {
-      const copy = path.join(dir, "index");
-      await copyFile(index, copy);
-      // Git compares this time with each file's to find a late edit.
-      const time = new Date(Math.floor(saved.mtimeMs));
-      await utimes(copy, time, time);
+    } catch (error) {
+      await removeDir(dir);
+      throw error;
     }
-  } catch (error) {
-    await close();
-    throw error;
+
+    return new FolderSnapshots(root, dir);
   }
 
-  return {
-    close,
-    diff: (before: string, after: string) =>
-      run(
+  async close(): Promise<void> {
+    for (const child of this.nested.values()) {
+      await child.close();
+    }
+
+    await removeDir(this.dir);
+  }
+
+  /** All commands until the next call share one time limit. */
+  startClock(deadline = Date.now() + SNAPSHOT_TIMEOUT_MS): void {
+    this.deadline = deadline;
+  }
+
+  async take(): Promise<Snapshot> {
+    const tree = await this.takeTree();
+    const nested = new Map<string, string>();
+
+    // The index now has every file, so only a nested repository with
+    // uncommitted changes still differs: a tree holds just its commit.
+    const dirty = await this.numstat("--ignore-submodules=none");
+
+    for (const { path: repo } of dirty) {
+      if (nested.size < MAX_NESTED_REPOS && this.isRepo(repo)) {
+        nested.set(repo, await (await this.child(repo)).takeTree());
+      }
+    }
+
+    return { nested, tree };
+  }
+
+  async count(
+    before: Snapshot,
+    after: Snapshot
+  ): Promise<CodeSessionTurnChanges> {
+    const changes: FileChange[] = [];
+    const counted = new Set<string>();
+
+    for (const repo of new Set([
+      ...before.nested.keys(),
+      ...after.nested.keys(),
+    ])) {
+      if (!this.isRepo(repo)) {
+        continue;
+      }
+
+      // Clean when the turn started: its commit is what the tree holds. Empty
+      // for a repository made in the turn, which counts as one new file.
+      const base =
+        before.nested.get(repo) ??
+        (
+          await this.run(
+            ["rev-parse", "-q", "--verify", `${before.tree}:./${repo}`],
+            true
+          )
+        ).trim();
+
+      if (base) {
+        const child = await this.child(repo);
+        const end = after.nested.get(repo) ?? (await child.takeTree());
+        changes.push(...(await child.numstat(base, end)));
+        counted.add(repo);
+      }
+    }
+
+    for (const change of await this.numstat(before.tree, after.tree)) {
+      if (!counted.has(change.path)) {
+        changes.push(change);
+      }
+    }
+
+    return {
+      added: changes.reduce((sum, change) => sum + change.added, 0),
+      files: changes.length,
+      removed: changes.reduce((sum, change) => sum + change.removed, 0),
+    };
+  }
+
+  private isRepo(repo: string): boolean {
+    return existsSync(path.join(this.root, repo, ".git"));
+  }
+
+  private async child(repo: string): Promise<FolderSnapshots> {
+    const child =
+      this.nested.get(repo) ??
+      (await FolderSnapshots.open(path.join(this.root, repo)));
+
+    this.nested.set(repo, child);
+    child.startClock(this.deadline);
+
+    return child;
+  }
+
+  private async takeTree(): Promise<string> {
+    // Exit code 1: some paths were left out, such as an empty nested
+    // repository or a file that cannot be read. The rest is in the index.
+    await this.run(["add", "-A", "--ignore-errors", "--", "."], true);
+
+    return (await this.run(["write-tree"])).trim();
+  }
+
+  private async numstat(...range: string[]): Promise<FileChange[]> {
+    return parseNumstat(
+      await this.run([
         "diff",
         "--numstat",
         "-z",
@@ -171,91 +299,117 @@ async function openSnapshots(root: string) {
         "--no-ext-diff",
         "--no-textconv",
         "--relative",
-        before,
-        after,
+        ...range,
         "--",
-        "."
-      ),
-    take: async () => {
-      await run("add", "-A", "--", ".");
-
-      return (await run("write-tree")).trim();
-    },
-  };
-}
-
-function countChanges(numstat: string): CodeSessionTurnChanges {
-  const total = { added: 0, files: 0, removed: 0 };
-
-  for (const record of numstat.split("\0").filter(Boolean)) {
-    // Binary files show "-".
-    const [added, removed] = record.split("\t", 2);
-    total.added += Number(added) || 0;
-    total.files += 1;
-    total.removed += Number(removed) || 0;
+        ".",
+      ])
+    );
   }
 
-  return total;
+  private run(args: string[], allowExitOne = false): Promise<string> {
+    return git(
+      this.root,
+      // The person's hooks must not run, and a line-ending check must not fail.
+      [
+        "-c",
+        `core.hooksPath=${this.dir}`,
+        "-c",
+        "core.safecrlf=false",
+        ...args,
+      ],
+      allowExitOne,
+      {
+        env: {
+          GIT_INDEX_FILE: path.join(this.dir, "index"),
+          GIT_OBJECT_DIRECTORY: path.join(this.dir, "objects"),
+        },
+        // Zero would mean no limit.
+        timeoutMs: Math.max(1, this.deadline - Date.now()),
+      }
+    );
+  }
 }
 
-/**
- * What changed in a Code chat's folder during its last turn. Kept in memory:
- * after a restart a chat has none until its next turn.
- */
+/** Measures what changes in a Code chat's folder during a turn. */
 export class CodeTurnChanges {
-  private readonly last = new Map<string, CodeSessionTurnChanges>();
+  /** Folders too slow to measure, and when to try again. */
+  private readonly pausedUntil = new Map<string, number>();
 
-  get(sessionId: string): CodeSessionTurnChanges | null {
-    return this.last.get(sessionId) ?? null;
-  }
-
-  clearSession(sessionId: string): void {
-    this.last.delete(sessionId);
-  }
+  constructor(
+    private readonly save: (
+      sessionId: string,
+      changes: CodeSessionTurnChanges | null
+    ) => Promise<void>
+  ) {}
 
   /**
    * Call when a turn starts, and the returned function when it ends. Neither
    * throws: a folder that Git cannot read only goes without a count.
    */
   async start(sessionId: string, root: string): Promise<() => Promise<void>> {
-    this.last.delete(sessionId);
-
-    let snapshots: Awaited<ReturnType<typeof openSnapshots>>;
+    const nothing = async () => undefined;
 
     try {
-      snapshots = await openSnapshots(root);
-    } catch {
-      // `git` logged it, unless the folder has no repository.
-      return async () => undefined;
+      await this.save(sessionId, null);
+    } catch (error) {
+      console.error("[code-git] turn changes not cleared", error);
+
+      return nothing;
     }
 
-    const before = await snapshots.take().catch(() => null);
+    if ((this.pausedUntil.get(root) ?? 0) > Date.now()) {
+      return nothing;
+    }
+
+    this.pausedUntil.delete(root);
+
+    let snapshots: FolderSnapshots;
+
+    try {
+      snapshots = await FolderSnapshots.open(root);
+    } catch {
+      // `git` logged it, unless the folder has no repository.
+      return nothing;
+    }
+
+    const close = () =>
+      snapshots.close().catch((error) => {
+        console.error("[code-git] snapshot folder not removed", error);
+      });
+
+    let before: Snapshot;
+
+    try {
+      snapshots.startClock();
+      before = await snapshots.take();
+    } catch (error) {
+      if (error instanceof NakamaApiError && error.status === 504) {
+        this.pause(root);
+      }
+
+      await close();
+
+      return nothing;
+    }
 
     return async () => {
       try {
-        if (before) {
-          this.save(
-            sessionId,
-            countChanges(await snapshots.diff(before, await snapshots.take()))
-          );
+        snapshots.startClock();
+        await this.save(
+          sessionId,
+          await snapshots.count(before, await snapshots.take())
+        );
+      } catch (error) {
+        if (error instanceof NakamaApiError && error.status === 504) {
+          this.pause(root);
         }
-      } catch {
-        // `git` logged it.
       } finally {
-        await snapshots.close().catch((error) => {
-          console.error("[code-git] snapshot folder not removed", error);
-        });
+        await close();
       }
     };
   }
 
-  private save(sessionId: string, changes: CodeSessionTurnChanges): void {
-    this.last.set(sessionId, changes);
-
-    const oldest = this.last.keys().next().value;
-
-    if (this.last.size > MAX_TRACKED_SESSIONS && oldest !== undefined) {
-      this.last.delete(oldest);
-    }
+  private pause(root: string): void {
+    this.pausedUntil.set(root, Date.now() + SNAPSHOT_PAUSE_MS);
   }
 }

@@ -936,7 +936,7 @@ export interface CodeSessionChangesResponse {
   branch: string;
   files: CodeSessionChangedFile[];
   removed: number;
-  /** Null when the last turn was not measured, such as after a restart. */
+  /** Null when the last turn was not measured, such as in a folder without Git. */
   turn: CodeSessionTurnChanges | null;
 }
 

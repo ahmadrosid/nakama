@@ -15,6 +15,7 @@ import type {
   CodeSessionChangesResponse,
   ListSessionsResponse,
 } from "@nakama/core";
+import { CodeTurnChanges } from "../../services/code-git";
 import { setupTestConfigDir } from "../../test-config-dir";
 import { loginUserSession, seedOrgAdmin } from "../test-session-helpers";
 import {
@@ -717,6 +718,121 @@ exit 1
         removed: 0,
       });
     });
+
+    test("count edits inside a nested repository, and skip one with no commit", async () => {
+      const { addProject, call, callToolNext, createCodeSession } =
+        await createScenario();
+
+      const folder = tempRepo();
+      const commit = ["-c", "user.email=t@t", "-c", "user.name=t", "commit"];
+
+      for (const name of ["clean", "dirty", "empty"]) {
+        const cwd = path.join(folder, name);
+        mkdirSync(cwd);
+        execFileSync("git", ["init", "-q"], { cwd });
+
+        if (name !== "empty") {
+          writeFileSync(path.join(cwd, "x.txt"), "1\n");
+          execFileSync("git", ["add", "."], { cwd });
+          execFileSync("git", [...commit, "-qm", "x"], { cwd });
+        }
+      }
+
+      writeFileSync(path.join(folder, "dirty", "x.txt"), "mine\nmine\n");
+      await addProject(folder);
+      const sessionId = await createCodeSession(folder);
+
+      callToolNext({
+        arguments: {
+          command:
+            "echo 2 >> clean/x.txt && echo 2 >> dirty/x.txt && echo c >> f.txt",
+        },
+        id: "call-1",
+        name: "bash",
+      });
+      await call(`/v1/sessions/${sessionId}/messages`, "POST", {
+        message: "edit",
+      });
+
+      expect(await readTurn(call, sessionId)).toEqual({
+        added: 3,
+        files: 3,
+        removed: 0,
+      });
+
+      await call(`/v1/sessions/${sessionId}/messages`, "POST", {
+        message: "only a question",
+      });
+
+      expect((await readTurn(call, sessionId))?.files).toBe(0);
+    });
+
+    test("are stored with the chat", async () => {
+      const {
+        addProject,
+        call,
+        callToolNext,
+        createCodeSession,
+        databaseAdapter,
+      } = await createScenario();
+
+      const folder = tempRepo();
+      await addProject(folder);
+      const sessionId = await createCodeSession(folder);
+
+      callToolNext({
+        arguments: { content: "a\n", path: "agent.txt" },
+        id: "call-1",
+        name: "write_file",
+      });
+      await call(`/v1/sessions/${sessionId}/messages`, "POST", {
+        message: "write",
+      });
+
+      expect(
+        (await databaseAdapter.getSession(sessionId))?.turnChanges
+      ).toEqual({ added: 1, files: 1, removed: 0 });
+    });
+
+    test.skipIf(process.platform === "win32")(
+      "a folder that is too slow delays only one turn",
+      async () => {
+        const folder = tempRepo();
+        const binDir = tempFolder();
+        const log = path.join(binDir, "calls");
+
+        writeFileSync(
+          path.join(binDir, "git"),
+          `#!/bin/sh\necho call >> '${log}'\ncase " $* " in *" add "*) exec sleep 10 ;; esac\nexec '${Bun.which("git")}' "$@"\n`,
+          { mode: 0o755 }
+        );
+
+        const saved = {
+          fixPath: process.env.NAKAMA_DISABLE_FIX_PATH,
+          path: process.env.PATH,
+        };
+
+        process.env.NAKAMA_DISABLE_FIX_PATH = "1";
+        process.env.PATH = `${binDir}${path.delimiter}${saved.path}`;
+
+        try {
+          const turns = new CodeTurnChanges(async () => undefined);
+          await (
+            await turns.start("s", folder)
+          )();
+          const calls = readFileSync(log, "utf8");
+          expect(calls).not.toBe("");
+
+          await (
+            await turns.start("s", folder)
+          )();
+          expect(readFileSync(log, "utf8")).toBe(calls);
+        } finally {
+          restore("NAKAMA_DISABLE_FIX_PATH", saved.fixPath);
+          restore("PATH", saved.path);
+        }
+      }
+    );
 
     test("a folder without Git still gets a reply", async () => {
       const { addProject, call, createCodeSession } = await createScenario();

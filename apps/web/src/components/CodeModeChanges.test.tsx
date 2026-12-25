@@ -251,6 +251,35 @@ test("the card counts the last turn, not every uncommitted change", async () => 
   }
 });
 
+test("a failed read does not leave the turn before on the card", async () => {
+  codeMode();
+  const { getChanges } = mockClient();
+  const { container, render } = await mount();
+
+  await render(chat(false));
+  await waitFor(() => button(container, "View changes"));
+
+  await render(chat(true));
+  getChanges.mockRejectedValue(new NakamaApiError("Timed out", 504));
+  const reads = getChanges.mock.calls.length;
+  await render(chat(false));
+  await waitFor(() => getChanges.mock.calls.length > reads);
+  await act(() => Bun.sleep(10));
+
+  expect(container.textContent).not.toContain("+7");
+});
+
+test("a turn that is all committed has a card with nothing to open", async () => {
+  codeMode();
+  const { getChanges } = mockClient();
+  getChanges.mockResolvedValue({ ...changes, added: 0, files: [], removed: 0 });
+  const { container, render } = await mount();
+
+  await render(chat(false));
+  await waitFor(() => container.textContent?.includes("+7 −1"));
+  expect(button(container, "View changes")).toBeUndefined();
+});
+
 test("the open panel keeps its files after a timeout, but not after a refusal", async () => {
   codeMode();
   const { getChanges } = mockClient();

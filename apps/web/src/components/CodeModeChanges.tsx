@@ -1,11 +1,14 @@
 import type { AgentChannel } from "@nakama/core";
 import { NakamaApiError } from "@nakama/core/api-error";
-import type { CodeSessionChangedFile } from "@nakama/core/contract";
+import type {
+  CodeSessionChangedFile,
+  CodeSessionChangesResponse,
+} from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
 import { cn } from "@nakama/ui/utils";
-import { type Query, useQuery } from "@tanstack/react-query";
+import { type Query, useQuery, useQueryClient } from "@tanstack/react-query";
 import { GitBranchIcon, GitCompareIcon } from "hugeicons-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { FileDiff } from "@/components/file-diff";
 import { parseGitDiffRows } from "@/components/file-diff.shared";
 import { useChatAttachmentPanel } from "@/context/use-chat-attachment-panel";
@@ -331,6 +334,17 @@ export function CodeChangesCard({
 
   const query = useCodeChanges(sessionId, { enabled });
   const { data } = query;
+  const queryClient = useQueryClient();
+
+  // The last answer is about the turn before, and a failed read would keep it.
+  useEffect(() => {
+    if (busy) {
+      queryClient.setQueryData<CodeSessionChangesResponse>(
+        queryKeys.codeSessionChanges(sessionId),
+        (last) => last && { ...last, turn: null }
+      );
+    }
+  }, [busy, queryClient, sessionId]);
 
   const turn = data?.turn;
 
@@ -346,9 +360,17 @@ export function CodeChangesCard({
       {turn.added + turn.removed > 0 ? (
         <LineCounts added={turn.added} removed={turn.removed} />
       ) : null}
-      <Button className="ml-auto" onClick={showPanel} size="sm" variant="ghost">
-        View changes
-      </Button>
+      {/* The panel shows uncommitted changes: with none, it would be empty. */}
+      {data.files.length > 0 ? (
+        <Button
+          className="ml-auto"
+          onClick={showPanel}
+          size="sm"
+          variant="ghost"
+        >
+          View changes
+        </Button>
+      ) : null}
     </div>
   );
 }
