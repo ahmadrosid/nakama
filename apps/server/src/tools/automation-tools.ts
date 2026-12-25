@@ -153,7 +153,12 @@ export function createAutomationTools(
       parameters: emptyObjectSchema(),
       async run(_input, context) {
         const orgId = requireOrgId(context);
-        const { automations } = await automationService.listForOrg(orgId);
+
+        const { automations } = await automationService.listForOrg(orgId, {
+          isPlatformAdmin: context.isPlatformAdmin,
+          orgRole: context.orgRole,
+          userId: context.userId,
+        });
 
         return automations.map((automation) => ({
           delivery: automation.delivery ?? null,
@@ -194,7 +199,11 @@ export function createAutomationTools(
           throw new Error("automationId is required.");
         }
 
-        const deleted = await automationService.delete(automationId, orgId);
+        const deleted = await automationService.delete(automationId, orgId, {
+          isPlatformAdmin: context.isPlatformAdmin,
+          orgRole: context.orgRole,
+          userId: context.userId,
+        });
 
         if (!deleted) {
           throw new Error("Automation not found.");
@@ -239,6 +248,7 @@ export function createAutomationTools(
         await automationService.assertCanAutomateMailbox(automation.profileId, {
           isPlatformAdmin: context.isPlatformAdmin,
           orgRole: context.orgRole,
+          userId: context.userId,
         });
 
         const result = await automationRunner.run(automationId);

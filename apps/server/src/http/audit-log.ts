@@ -1,4 +1,4 @@
-import { log } from "@nakama/core";
+import { browserSessionCookieNames, log } from "@nakama/core";
 import type { CreateAuditEventInput, DatabaseAdapter } from "@nakama/db";
 import type { MiddlewareHandler } from "hono";
 import { matchedRoutes } from "hono/route";
@@ -83,12 +83,12 @@ export function createAuditLogMiddleware(
       const record: CreateAuditEventInput = {
         action: descriptor.action,
         // Login, setup, and invite acceptance run before a session exists, so
-        // a success that names its user started a browser session.
+        // a success that sets the session cookie started one.
         actorMode: auth
           ? auth.mode === "browser-session"
             ? "session"
             : "token"
-          : status < 400 && actorUserId
+          : status < 400 && actorUserId && setsSessionCookie(c.res)
             ? "session"
             : "anonymous",
         actorUserId,
@@ -123,6 +123,19 @@ export function createAuditLogMiddleware(
       });
     }
   };
+}
+
+const SESSION_COOKIE_NAMES = new Set([
+  browserSessionCookieNames(false).session,
+  browserSessionCookieNames(true).session,
+]);
+
+function setsSessionCookie(response: Response): boolean {
+  return response.headers
+    .getSetCookie()
+    .some((cookie) =>
+      SESSION_COOKIE_NAMES.has(cookie.slice(0, cookie.indexOf("=")).trim())
+    );
 }
 
 async function resolveBodyEmailUserId(

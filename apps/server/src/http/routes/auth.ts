@@ -477,6 +477,7 @@ export function registerAuthRoutes(app: HonoApp, options: ServerOptions): void {
       orgId: z.string(),
       pending: z.boolean(),
       role: z.enum(["admin", "member"]),
+      signInRequired: z.boolean().optional(),
     })
     .openapi("AcceptOrgInviteResponse");
 
@@ -595,7 +596,7 @@ export function registerAuthRoutes(app: HonoApp, options: ServerOptions): void {
         content: { "application/json": { schema: acceptInviteResponseSchema } },
         description: "Invite accepted, waiting for an org admin to approve",
       },
-      ...errorResponses(400, 401, 404, 409, 500),
+      ...errorResponses(400, 401, 403, 404, 409, 500),
     },
     summary: "Accept an organization invite and create a browser session",
     tags: ["Auth"],
@@ -1700,6 +1701,20 @@ export function registerAuthRoutes(app: HonoApp, options: ServerOptions): void {
         },
         202
       );
+    }
+
+    // Login asks this user for a second factor, so a password alone must not create a session
+    if (
+      accepted.user.mfaEnabled ||
+      (await databaseAdapter.listPasskeys(accepted.user.id)).length > 0
+    ) {
+      return json<AcceptOrgInviteResponse>({
+        email: accepted.user.email,
+        orgId: accepted.orgId,
+        pending: false,
+        role: accepted.role,
+        signInRequired: true,
+      });
     }
 
     const response = await createBrowserSessionResponse(
