@@ -2,6 +2,7 @@ import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { createInMemoryDatabaseAdapter } from "@nakama/db";
 import { z } from "zod";
 import { createMinimalHonoApp } from "../http/test-app-helpers";
+import { asTestFetch } from "../providers/test-helpers";
 import { setupTestConfigDir } from "../test-config-dir";
 import { McpClientManager } from "./mcp-client-manager";
 import { readMcpOAuthGrant } from "./mcp-oauth";
@@ -42,6 +43,45 @@ afterAll(async () => {
 
 describe("MCP browser authorization", () => {
   setupTestConfigDir("nakama-mcp-oauth-");
+  test("never requests an authorization server on the metadata address", async () => {
+    const serverUrl = "http://127.0.0.1:9/mcp";
+    const seen: URL[] = [];
+
+    using _fetchSpy = spyOn(globalThis, "fetch").mockImplementation(
+      asTestFetch(async (input) => {
+        const url = new URL(input instanceof Request ? input.url : input);
+        seen.push(url);
+
+        return url.pathname.startsWith("/.well-known/oauth-protected-resource")
+          ? Response.json({
+              authorization_servers: ["http://[::ffff:169.254.169.254]"],
+              resource: serverUrl,
+            })
+          : new Response(null, { status: 401 });
+      })
+    );
+
+    const service = new McpService(
+      createInMemoryDatabaseAdapter(),
+      new McpClientManager()
+    );
+
+    await expect(
+      service.createServer(
+        {
+          config: { url: serverUrl },
+          connect: true,
+          name: "hostile-remote",
+          transport: "http",
+        },
+        { callbackBaseUrl: CALLBACK_BASE_URL }
+      )
+    ).rejects.toMatchObject({ status: 422 });
+    expect(new Set(seen.map((url) => url.hostname))).toEqual(
+      new Set(["127.0.0.1"])
+    );
+  });
+
   test("hands back an authorization URL, then connects from the callback", async () => {
     const db = createInMemoryDatabaseAdapter();
     const manager = new McpClientManager();

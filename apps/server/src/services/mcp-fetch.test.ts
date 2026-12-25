@@ -105,19 +105,34 @@ describe("MCP remote fetch", () => {
     for (const host of [
       "169.254.169.254",
       "[fe80::1]",
+      "fe80::1%lo0",
       "::ffff:169.254.169.254",
+      "[::ffff:a9fe:a9fe]",
+      "[::a9fe:a9fe]",
+      "[64:ff9b::a9fe:a9fe]",
+      new URL("http://[::ffff:169.254.169.254]/").hostname,
     ]) {
       await expect(assertNotLinkLocal(host)).rejects.toThrow("link-local");
     }
   });
 
   test("keeps loopback and private hosts reachable", async () => {
-    for (const host of ["127.0.0.1", "10.0.0.5", "192.168.1.20", "[::1]"]) {
+    for (const host of [
+      "127.0.0.1",
+      "10.0.0.5",
+      "192.168.1.20",
+      "[::1]",
+      "[::ffff:7f00:1]",
+      "[::ffff:a00:5]",
+    ]) {
       await expect(assertNotLinkLocal(host)).resolves.toBeUndefined();
     }
   });
 
-  test("a redirect to the metadata address is refused before it is followed", async () => {
+  test.each([
+    "http://169.254.169.254/latest/meta-data/",
+    "http://[::ffff:169.254.169.254]/latest/meta-data/",
+  ])("a redirect to %s is refused before it is followed", async (location) => {
     const seen: string[] = [];
 
     using fetchSpy = spyOn(globalThis, "fetch").mockImplementation(
@@ -126,7 +141,7 @@ describe("MCP remote fetch", () => {
         seen.push(url);
 
         return new Response(null, {
-          headers: { location: "http://169.254.169.254/latest/meta-data/" },
+          headers: { location },
           status: 302,
         });
       })
