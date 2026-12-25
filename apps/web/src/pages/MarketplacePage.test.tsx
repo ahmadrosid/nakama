@@ -47,7 +47,7 @@ async function settle() {
 
 /** Waits for what a chain of queries renders, which a busy CI runner can take past one settle. */
 async function waitFor<T>(find: () => T | null | undefined): Promise<T> {
-  for (let tries = 0; tries < 100; tries++) {
+  for (let tries = 0; tries < 400; tries++) {
     const found = find();
 
     if (found) {

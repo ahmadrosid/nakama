@@ -11,6 +11,7 @@ import type {
   ListSessionsResponse,
   SendMessageResponse,
   SessionBrowserResponse,
+  SessionContextUsageResponse,
   SessionJobsResponse,
   SessionMessagesResponse,
   SessionStatusResponse,
@@ -114,6 +115,7 @@ export function registerSessionRoutes(
       channel: agentChannelSchema,
       codingAgent: z.enum(CODING_AGENT_IDS).nullable().optional(),
       createdAt: z.string().optional(),
+      pullRequestUrl: z.string().nullable().optional(),
       id: z.string(),
       messageCount: z.number().optional(),
       pinned: z.boolean().optional(),
@@ -1171,6 +1173,17 @@ export function registerSessionRoutes(
     }
 
     return new Response(null, { status: 204 });
+  });
+
+  app.get("/v1/sessions/:sessionId/context-usage", async (c) => {
+    const { orgId, sessionId } = await requireSessionAccess(c);
+    const result = await agent.getSessionContextUsage(sessionId, orgId);
+
+    if (!result) {
+      return errorResponse("Session not found", 404);
+    }
+
+    return json<SessionContextUsageResponse>(result);
   });
 
   app.get("/v1/sessions/:sessionId/status", async (c) => {

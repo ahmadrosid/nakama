@@ -418,7 +418,8 @@ if __name__ == "__main__":
 
       await rm(configDir, { force: true, recursive: true });
     }
-  });
+    // Three Python starts in a row.
+  }, 20_000);
 
   test("an exhausted tool reports under the record's own name", async () => {
     const configDir = await mkdtemp(path.join(os.tmpdir(), "nakama-config-"));

@@ -1,5 +1,6 @@
 // Desktop simulator client for the pinned idb v1.8.0 proto/idb.proto.
-// The field numbers below are limited to Connect, HID, and VideoStream.
+// The field numbers below are limited to Connect, HID, VideoStream, and
+// AccessibilityInfo.
 package main
 
 import (
@@ -170,7 +171,8 @@ func events(action string, payload json.RawMessage, width, height float64) ([]me
 }
 
 // rotate turns a portrait device left, and any other back to portrait. The
-// video turns with it. get_orientation counts portrait as 1; in
+// video turns with it. get_orientation counts portrait as 1, and answers 0
+// (unknown) for a new boot that never turned, which is portrait too; in
 // set_orientation's HID values portrait is 0 and landscape left 2.
 func rotate(ctx context.Context, conn *grpc.ClientConn) error {
 	limited, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -180,11 +182,33 @@ func rotate(ctx context.Context, conn *grpc.ClientConn) error {
 		return err
 	}
 	next := uint64(0)
-	if uintField(reply, 1) == 1 {
+	if uintField(reply, 1) <= 1 {
 		next = 2
 	}
 	request, done := intField(1, next), message{}
 	return conn.Invoke(limited, service+"set_orientation", &request, &done)
+}
+
+// The largest element list that inspect passes on.
+const maxElements = 256 * 1024
+
+// inspect lists the elements on the screen as idb's flat JSON.
+func inspect(ctx context.Context, conn *grpc.ClientConn) (json.RawMessage, error) {
+	// The first read after a boot can take more than 10 s.
+	limited, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	request, reply := message{}, message{}
+	if err := conn.Invoke(limited, service+"accessibility_info", &request, &reply); err != nil {
+		return nil, err
+	}
+	elements := field(reply, 1)
+	if len(elements) > maxElements {
+		return nil, errors.New("too many elements on the screen")
+	}
+	if !json.Valid(elements) {
+		return nil, errors.New("invalid element list")
+	}
+	return elements, nil
 }
 
 func send(ctx context.Context, conn *grpc.ClientConn, action string, payload json.RawMessage, width, height float64) error {
@@ -220,6 +244,7 @@ func commands(ctx context.Context, conn *grpc.ClientConn, width, height float64)
 		// A third value, true, says the screen shows landscape. idb then reads
 		// touch points on the turned screen, so the long side is x.
 		landscape := false
+		var elements json.RawMessage
 		var err error
 		if json.Unmarshal(scanner.Bytes(), &command) != nil || len(command) < 2 || len(command) > 3 ||
 			json.Unmarshal(command[0], &action) != nil ||
@@ -227,12 +252,17 @@ func commands(ctx context.Context, conn *grpc.ClientConn, width, height float64)
 			err = errors.New("invalid input message")
 		} else if action == "rotate" {
 			err = rotate(ctx, conn)
+		} else if action == "inspect" {
+			elements, err = inspect(ctx, conn)
 		} else if landscape {
 			err = send(ctx, conn, action, command[1], height, width)
 		} else {
 			err = send(ctx, conn, action, command[1], width, height)
 		}
 		reply := map[string]any{"ok": err == nil}
+		if elements != nil {
+			reply["elements"] = elements
+		}
 		if err != nil {
 			reply["error"] = err.Error()
 		}

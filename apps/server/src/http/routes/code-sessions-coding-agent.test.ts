@@ -13,6 +13,7 @@ import { saveCodingAgentProvider } from "@nakama/core";
 import * as presets from "../../providers/acp/acp-agent-presets";
 import { stopAcpSession } from "../../providers/acp/acp-provider";
 import { setupTestConfigDir } from "../../test-config-dir";
+import * as simulatorTool from "../../tools/code-simulator-tool";
 import {
   createScenario,
   ORG_ID,
@@ -40,9 +41,12 @@ afterEach(() => {
 
 useCodeModeTestEnv();
 
-function saveProvider(enabledModelIds: string[]) {
-  return saveCodingAgentProvider("codex", {
-    agent: "codex",
+function saveProvider(
+  enabledModelIds: string[],
+  agent: "claude" | "codex" | "opencode" = "codex"
+) {
+  return saveCodingAgentProvider(agent, {
+    agent,
     createdAt: new Date().toISOString(),
     enabledModelIds,
     modelEfforts: { "fake-smart": "high" },
@@ -178,6 +182,42 @@ describe("Code chats on a coding agent", () => {
       settings.find(({ category }) => category === "thought_level")
         ?.currentValue
     ).toBe("low");
+  });
+
+  test("Claude Code and Codex get an MCP server for the simulator, OpenCode does not", async () => {
+    spyOn(simulatorTool, "isDesktopSimulatorAvailable").mockReturnValue(true);
+    spyOn(presets, "listAcpAgentPresets").mockReturnValue(
+      (["claude", "codex", "opencode"] as const).map((id) => ({
+        agent: { args: [FAKE_AGENT], command: process.execPath },
+        id,
+        label: id,
+      }))
+    );
+    await saveProvider(["fake-smart"], "claude");
+    await saveProvider(["fake-smart"], "opencode");
+    const { call, folder } = await agentScenario();
+
+    const serversOf = async (agent: string) => {
+      const sessionId = await sessionIdOf(
+        await call("/v1/code/sessions", "POST", {
+          codingAgent: { agent, modelId: "fake-smart" },
+          projectPath: folder,
+        })
+      );
+
+      const sent = await call(`/v1/sessions/${sessionId}/messages`, "POST", {
+        message: "mcp",
+      });
+
+      // SAFETY: the route returns SendMessageResponse.
+      const { reply } = (await sent.json()) as { reply: string };
+
+      return reply.match(/mcp servers: (\d+)/)?.[1];
+    };
+
+    expect(await serversOf("claude")).toBe("1");
+    expect(await serversOf("codex")).toBe("1");
+    expect(await serversOf("opencode")).toBe("0");
   });
 
   test("refuse an effort the model does not offer", async () => {

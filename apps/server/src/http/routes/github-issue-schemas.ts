@@ -4,7 +4,11 @@ import {
   BODY_MAX_CHARS,
   CURSOR_MAX_CHARS,
 } from "./github-pull-request-detail-queries";
-import { loginSchema, pathSchema } from "./github-pull-request-detail-schemas";
+import {
+  lightSchema,
+  loginSchema,
+  pathSchema,
+} from "./github-pull-request-detail-schemas";
 
 export const ISSUE_STATES = {
   closed: { filter: "is:closed", value: "CLOSED" },
@@ -109,6 +113,7 @@ export const listQuerySchema = z
       .regex(/^[A-Za-z0-9+/=_-]*$/)
       .default(""),
     label: z.string().max(100).default(""),
+    light: lightSchema,
     last: z.coerce.number().int().min(1).max(50).optional(),
     page: z.coerce.number().int().min(1).default(1),
     pageSize: z.enum(["10", "25", "50"]).default("25"),
@@ -172,25 +177,39 @@ export const issueRowSchema = z.object({
   url: z.string().startsWith("https://"),
 });
 
-const issuePageSchema = z.object({
-  nodes: z.array(issueRowSchema),
-  pageInfo: pageInfoSchema,
-});
+type IssueRow = z.infer<typeof issueRowSchema>;
 
-export const listSchema = z.object({
-  data: z.object({
-    closedSearch: issueCountSchema.optional(),
-    found: issuePageSchema.extend({ issueCount: z.number() }).optional(),
-    openSearch: issueCountSchema.optional(),
-    repository: z.object({
-      closedCount: countSchema.optional(),
-      hasIssuesEnabled: z.boolean(),
-      list: issuePageSchema.extend(countSchema.shape).optional(),
-      openCount: countSchema.optional(),
-      viewerPermission: z.string().nullish(),
+/** A row with the slow fields empty. The page shows them as loading. */
+export const lightIssueRowSchema = issueRowSchema
+  .omit({ closedByPullRequestsReferences: true, comments: true, labels: true })
+  .transform((row): IssueRow => ({
+    ...row,
+    closedByPullRequestsReferences: { nodes: [], totalCount: 0 },
+    comments: { totalCount: 0 },
+    labels: { nodes: [], totalCount: 0 },
+  }));
+
+const issuePageSchema = (row: z.ZodType<IssueRow>) =>
+  z.object({
+    nodes: z.array(row),
+    pageInfo: pageInfoSchema,
+  });
+
+export const listSchema = (row: z.ZodType<IssueRow>) =>
+  z.object({
+    data: z.object({
+      closedSearch: issueCountSchema.optional(),
+      found: issuePageSchema(row).extend({ issueCount: z.number() }).optional(),
+      openSearch: issueCountSchema.optional(),
+      repository: z.object({
+        closedCount: countSchema.optional(),
+        hasIssuesEnabled: z.boolean(),
+        list: issuePageSchema(row).extend(countSchema.shape).optional(),
+        openCount: countSchema.optional(),
+        viewerPermission: z.string().nullish(),
+      }),
     }),
-  }),
-});
+  });
 
 export const detailSchema = z.object({
   data: z.object({

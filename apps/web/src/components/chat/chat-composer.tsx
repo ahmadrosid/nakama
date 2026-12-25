@@ -43,6 +43,7 @@ import {
   ArrowUp02Icon,
   Cancel01Icon,
   CheckListIcon,
+  CommandIcon,
   CommandLineIcon,
   DashboardSpeed01Icon,
   File01Icon,
@@ -60,6 +61,7 @@ import {
   Fragment,
   type KeyboardEvent,
   type ReactNode,
+  type RefCallback,
   type RefObject,
   useCallback,
   useContext,
@@ -376,7 +378,6 @@ function ChatComposerBarePrompt({
         prepareFiles={isMinimal ? undefined : prepareChatUploadFiles}
         rimActive={busy}
       >
-        <ChatComposerCommandBanner availableSkills={availableSkills} />
         {isMinimal ? null : (
           <ChatAttachmentHeader primarySupportsVision={primarySupportsVision} />
         )}
@@ -630,35 +631,105 @@ const CommandPrefixContext = createContext<{
   setPrefix: (prefix: string | null) => void;
 }>({ prefix: null, setPrefix: () => undefined });
 
-/** Strip above the input showing the selected leading command; its text lives outside the textarea. */
-function ChatComposerCommandBanner({
+/** Selected leading command, drawn over the textarea's first line; its text lives outside the textarea. */
+function ChatComposerCommandToken({
+  className,
+  name,
+  scrollTop,
+  tokenRef,
+}: {
+  className: string;
+  name: string;
+  scrollTop: number;
+  tokenRef: RefCallback<HTMLSpanElement>;
+}) {
+  return (
+    <div
+      className={cn(
+        className,
+        "pointer-events-none absolute inset-x-0 top-0 z-10 min-h-0 overflow-hidden"
+      )}
+      style={
+        scrollTop ? { transform: `translateY(${-scrollTop}px)` } : undefined
+      }
+    >
+      <span
+        className="inline-flex items-center gap-1 font-medium text-emerald-700 dark:text-emerald-400"
+        key={name}
+        ref={tokenRef}
+      >
+        <CommandIcon aria-hidden className="size-3.5 shrink-0" />
+        {name}
+      </span>
+    </div>
+  );
+}
+
+/** Leading command state: moves a finished command out of the text, indents the first line, and removes it on Escape or Backspace at the start. */
+function useCommandPrefix({
   availableSkills,
+  className,
 }: {
   availableSkills: SkillSummary[];
+  className: string;
 }) {
+  const { value, setInput } = usePromptInputController().textInput;
   const { prefix, setPrefix } = useContext(CommandPrefixContext);
-  const command = prefix ? getLeadingCommand(prefix, availableSkills) : null;
+  const [prefixIndent, setPrefixIndent] = useState(0);
 
-  if (!(prefix && command)) {
-    return null;
-  }
+  const prefixCommand = prefix
+    ? getLeadingCommand(prefix, availableSkills)
+    : null;
 
-  return (
-    <PromptInputHeader className="-mx-3 -mt-3 mb-1.5 w-auto flex-nowrap items-center gap-2 rounded-t-xl border-border border-b bg-muted/60 px-5 py-2 text-sm sm:-mx-3.5 sm:-mt-3.5">
-      <span className="shrink-0 font-semibold text-foreground">{prefix}</span>
-      <span className="min-w-0 flex-1 truncate text-muted-foreground">
-        {command.description}
-      </span>
-      <button
-        aria-label="Remove command"
-        className="shrink-0 rounded px-1 text-muted-foreground hover:text-foreground"
-        onClick={() => setPrefix(null)}
-        type="button"
-      >
-        ×
-      </button>
-    </PromptInputHeader>
-  );
+  // Move a finished leading command (`/learn `, `/skill name `) out of the text.
+  useEffect(() => {
+    const command = getLeadingCommand(value, availableSkills);
+    const next = command ? value[command.range.end] : undefined;
+
+    if (!(command && next && /\s/.test(next))) {
+      return;
+    }
+
+    setPrefix(value.slice(command.range.start, command.range.end));
+    setInput(value.slice(command.range.end).replace(/^[ \t]/, ""));
+  }, [availableSkills, setInput, setPrefix, value]);
+
+  const removePrefixOnKey = (
+    event: KeyboardEvent<HTMLTextAreaElement>
+  ): boolean => {
+    const { selectionEnd, selectionStart } = event.currentTarget;
+
+    const atStart =
+      event.key === "Backspace" && selectionStart === 0 && selectionEnd === 0;
+
+    if (!(prefix && (event.key === "Escape" || atStart))) {
+      return false;
+    }
+
+    event.preventDefault();
+    setPrefix(null);
+
+    return true;
+  };
+
+  // The textarea's first line starts after the token; `key={name}` re-measures a new command.
+  const measureToken = useCallback((node: HTMLSpanElement | null) => {
+    setPrefixIndent(node ? node.offsetWidth + 6 : 0);
+  }, []);
+
+  const indentStyle: Record<string, string> | undefined =
+    prefixIndent > 0 ? { "--command-indent": `${prefixIndent}px` } : undefined;
+
+  return {
+    indentStyle,
+    prefixName: prefixCommand?.range.name ?? null,
+    removePrefixOnKey,
+    measureToken,
+    textClassName: cn(
+      className,
+      prefixIndent > 0 && "indent-(--command-indent)"
+    ),
+  };
 }
 
 /** `/open` state for the composer: the agent's plugin pages, shown or hidden in the side panel. */
@@ -1101,34 +1172,28 @@ function ChatComposerTextarea({
     [controller.textInput, onAddCommand, openPlugin, slashRange]
   );
 
-  const { prefix, setPrefix } = useContext(CommandPrefixContext);
-
   const { promptHistoryRef, historyPointer, setHistoryPointer } =
     useContext(PromptHistoryContext);
 
-  const value = controller.textInput.value;
   const setInput = controller.textInput.setInput;
 
-  // Move a finished leading command (`/learn `, `/skill name `) out of the text.
-  useEffect(() => {
-    const command = getLeadingCommand(value, availableSkills);
-    const next = command ? value[command.range.end] : undefined;
-
-    if (!(command && next && /\s/.test(next))) {
-      return;
-    }
-
-    setPrefix(value.slice(command.range.start, command.range.end));
-    setInput(value.slice(command.range.end).replace(/^[ \t]/, ""));
-  }, [availableSkills, setInput, setPrefix, value]);
+  const commandPrefix = useCommandPrefix({ availableSkills, className });
 
   return (
-    <div className="relative min-w-0 flex-1">
+    <div className="relative min-w-0 flex-1" style={commandPrefix.indentStyle}>
       <ChatSkillTokenOverlay
-        className={className}
+        className={commandPrefix.textClassName}
         scrollTop={scrollTop}
         value={controller.textInput.value}
       />
+      {commandPrefix.prefixName ? (
+        <ChatComposerCommandToken
+          className={className}
+          name={commandPrefix.prefixName}
+          scrollTop={scrollTop}
+          tokenRef={commandPrefix.measureToken}
+        />
+      ) : null}
       {pickerOpen ? (
         <ChatSkillPicker
           activeIndex={safeActiveIndex}
@@ -1137,7 +1202,7 @@ function ChatComposerTextarea({
         />
       ) : null}
       <PromptInputTextarea
-        className={className}
+        className={commandPrefix.textClassName}
         data-chat-composer-input
         disabled={disabled}
         longPasteWordThreshold={longPasteWordThreshold}
@@ -1164,9 +1229,8 @@ function ChatComposerTextarea({
           }
 
           if (!pickerOpen) {
-            if (event.key === "Escape" && prefix) {
-              event.preventDefault();
-              setPrefix(null);
+            if (commandPrefix.removePrefixOnKey(event)) {
+              return;
             }
 
             if (

@@ -299,8 +299,12 @@ test("!stop also stops a message waiting behind the running reply", async () => 
     // The long job holds the lock before the next message is sent.
     await started;
     const queued = handle(message({ ...dm, text: "queued", ts: "101" }));
-    // It reads the Slack config from disk, then joins the waiting turns.
-    await Bun.sleep(100);
+
+    // It reads the Slack config from disk, then joins the waiting turns. The
+    // same read again, started later, takes as long as this machine needs.
+    for (let read = 0; read < 5; read += 1) {
+      await loadSlackConfigFile(OWNER_AGENT);
+    }
 
     await handle(message({ ...dm, text: "!stop", ts: "102" }));
     await Promise.all([running, queued]);

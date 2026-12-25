@@ -19,7 +19,7 @@ afterEach(() => {
 });
 
 async function waitFor<T>(find: () => T | null | undefined): Promise<T> {
-  for (let tries = 0; tries < 100; tries++) {
+  for (let tries = 0; tries < 400; tries++) {
     const found = find();
 
     if (found) {

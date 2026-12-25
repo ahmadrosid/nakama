@@ -1,0 +1,143 @@
+import { expect, spyOn, test } from "bun:test";
+import { act } from "react";
+import { client } from "@/lib/client";
+import { takeCodeTask } from "@/lib/code-mode";
+import {
+  cleanups,
+  LIGHT_PULL_REQUEST,
+  openRow,
+  PULL_REQUEST,
+  renderPage,
+  setUpCodeMode,
+  waitFor,
+} from "./code-pull-request-test-helpers";
+
+setUpCodeMode();
+
+test("the pull request text shows first, with no checks, merge state or actions", async () => {
+  const { container } = await renderPage();
+  const full = Promise.withResolvers<void>();
+
+  spyOn(client, "getCodePullRequest").mockImplementation(
+    async (_path, _number, _signal, { light = false } = {}) => {
+      if (light) {
+        return { pullRequest: LIGHT_PULL_REQUEST, status: "ready" };
+      }
+
+      await full.promise;
+
+      return { pullRequest: PULL_REQUEST, status: "ready" };
+    }
+  );
+  await openRow(container, "Change 1");
+
+  const description = await waitFor(() =>
+    container.querySelector("section[aria-label=Description]")
+  );
+
+  expect(description.textContent).toContain(PULL_REQUEST.body);
+  expect(container.querySelector("section[aria-label=Merge]")).toBeNull();
+  expect(container.querySelector("textarea")).toBeNull();
+
+  const checksTab = () =>
+    container.querySelectorAll("[role=tab]")[1]?.querySelector("span");
+
+  expect(checksTab()).toBeNull();
+
+  await act(async () => full.resolve());
+  await waitFor(() => container.querySelector("section[aria-label=Merge]"));
+
+  expect(checksTab()?.textContent).toBe("1");
+  expect(container.querySelector("textarea")).not.toBeNull();
+});
+
+test("a task sent from a pull request starts a session that names it", async () => {
+  const { container } = await renderPage();
+
+  spyOn(client, "getCodePullRequest").mockResolvedValue({
+    pullRequest: PULL_REQUEST,
+    status: "ready",
+  });
+
+  const create = spyOn(client, "createCodeSession").mockResolvedValue({
+    profileId: "p1",
+    sessionId: "s1",
+  });
+
+  cleanups.push(() => create.mockRestore());
+  await openRow(container, "Change 1");
+
+  // A prompt chip fills the task box.
+  const chip = await waitFor(() =>
+    [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Find risky files"
+    )
+  );
+
+  await act(async () => chip.click());
+  expect(create).not.toHaveBeenCalled();
+
+  await act(async () =>
+    container
+      .querySelector<HTMLButtonElement>('button[aria-label="Start session"]')
+      ?.click()
+  );
+
+  await waitFor(() => container.querySelector('[data-testid="chat"]'));
+
+  expect(create.mock.calls[0]?.[0]).toBe("/repo");
+  expect(takeCodeTask("s1")).toContain(PULL_REQUEST.url);
+});
+
+test("a typed task stays after a prompt pick and a visit to Files", async () => {
+  const { container } = await renderPage();
+
+  const read = spyOn(client, "getCodePullRequest").mockResolvedValue({
+    pullRequest: PULL_REQUEST,
+    status: "ready",
+  });
+
+  cleanups.push(() => read.mockRestore());
+  await openRow(container, "Change 1");
+
+  const box = await waitFor(() =>
+    container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Task"]')
+  );
+
+  const click = (selector: string, text: string) =>
+    act(async () =>
+      [...container.querySelectorAll<HTMLButtonElement>(selector)]
+        .find((button) => button.textContent?.trim().startsWith(text))
+        ?.click()
+    );
+
+  // One pick replaces another.
+  await click("button", "Find risky files");
+  await click("button", "Review the changes");
+  expect(box.value).toBe("Review the changes");
+
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      Object.getPrototypeOf(box),
+      "value"
+    )?.set?.call(box, "Look at the parser");
+    box.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+  await click("button", "Review the changes");
+  expect(box.value).toBe("Look at the parser\nReview the changes");
+
+  await click("[role=tab]", "Files");
+  expect(
+    container.querySelectorAll("[role=tab]")[2]?.getAttribute("aria-selected")
+  ).toBe("true");
+  expect(box.closest("[hidden]")).not.toBeNull();
+
+  await click("[role=tab]", "Conversation");
+
+  const shown = container.querySelector<HTMLTextAreaElement>(
+    'textarea[aria-label="Task"]'
+  );
+
+  expect(shown?.value).toBe("Look at the parser\nReview the changes");
+  expect(shown?.closest("[hidden]")).toBeNull();
+});

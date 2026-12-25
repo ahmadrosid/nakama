@@ -80,7 +80,7 @@ export async function importRecoveryKey(runtime, dataDir) {
 
   const child = spawn(
     join(runtime, "bin", process.platform === "win32" ? "bun.exe" : "bun"),
-    ["run", "apps/server/src/index.ts"],
+    ["run", "apps/server/dist/index.js"],
     {
       cwd: runtime,
       env: {

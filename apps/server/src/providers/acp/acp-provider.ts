@@ -16,7 +16,13 @@ import {
   startAcpAgentProcess,
 } from "./acp-agent-process";
 import { isEditInsideFolder } from "./acp-edit-policy";
-import { isNakamaToolPermission, moveAcpToolAccess } from "./acp-mcp-tools";
+import {
+  type CodexMcpCalls,
+  isNakamaToolPermission,
+  moveAcpToolAccess,
+  setAcpTurnSignal,
+  trackCodexMcpCall,
+} from "./acp-mcp-tools";
 import { createAcpUpdateMapper } from "./acp-session-events";
 import { toAcpSessionSettings } from "./acp-session-settings";
 
@@ -43,7 +49,11 @@ interface LiveSession {
   key: string;
   process: AcpAgentProcess;
   /** Read by the agent's callbacks, which keep working after a key move. */
-  route: { key: string; mapper: UpdateMapper | null };
+  route: {
+    codexCalls: CodexMcpCalls;
+    key: string;
+    mapper: UpdateMapper | null;
+  };
   sessionId: string | null;
   /** The system prompt goes out with the first turn only; the agent keeps it after that. */
   systemSent: boolean;
@@ -105,6 +115,7 @@ export function createAcpProvider(options: AcpProviderOptions): ProviderClient {
     };
 
     input.signal?.addEventListener("abort", onAbort, { once: true });
+    setAcpTurnSignal(live.key, input.signal);
 
     try {
       await live.process.connection.request(acp.methods.agent.session.prompt, {
@@ -113,7 +124,9 @@ export function createAcpProvider(options: AcpProviderOptions): ProviderClient {
       });
     } finally {
       input.signal?.removeEventListener("abort", onAbort);
+      setAcpTurnSignal(live.key, undefined);
       live.route.mapper = null;
+      live.route.codexCalls.clear();
       scheduleIdleStop(live);
     }
 
@@ -507,7 +520,11 @@ async function getOrStartProcess(
     stopLive(existing);
   }
 
-  const route: LiveSession["route"] = { key: options.sessionKey, mapper: null };
+  const route: LiveSession["route"] = {
+    codexCalls: new Map(),
+    key: options.sessionKey,
+    mapper: null,
+  };
 
   const process = await startAcpAgentProcess(
     {
@@ -520,7 +537,7 @@ async function getOrStartProcess(
         // Approved: the chat's own Nakama tools, and edits to files inside the
         // profile folder. Commands and edits outside the folder are denied.
         const approve =
-          isNakamaToolPermission(route.key, params.toolCall) ||
+          isNakamaToolPermission(route.key, params, route.codexCalls) ||
           isEditInsideFolder(options.cwd, params.toolCall);
 
         const choice = params.options.find((option) =>
@@ -534,6 +551,7 @@ async function getOrStartProcess(
           : { outcome: { outcome: "cancelled" } };
       })
       .onNotification(acp.methods.client.session.update, ({ params }) => {
+        trackCodexMcpCall(route.codexCalls, params.update);
         route.mapper?.handle(params);
       })
   );

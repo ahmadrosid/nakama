@@ -11,6 +11,7 @@ import {
   type AuthContextValue,
 } from "@/context/auth-context-shared";
 import { client } from "@/lib/client";
+import * as passkeyLib from "@/lib/passkey";
 import { MfaSettingsCard } from "./MfaSettingsCard";
 
 const cleanups: Array<() => Promise<void>> = [];
@@ -194,4 +195,101 @@ test("new backup codes ask for the authenticator code when there is no passkey",
   expect(card.generateBackupCodes).toHaveBeenCalledWith({ mfaCode: "111222" });
   expect(field("backup-mfa-code")).toBeNull();
   expect(pageText()).toContain("fresh-code-1");
+});
+
+test("adding a passkey asks for the authenticator code when one is set up", async () => {
+  // The browser prompt is out of reach here, so the flow ends at start.
+  const startPasskey = spyOn(client, "startPasskey").mockRejectedValue(
+    new Error("stopped")
+  );
+
+  try {
+    await renderCard({ mfaEnabled: true });
+    await click("Add passkey");
+    expect(startPasskey).not.toHaveBeenCalled();
+
+    await typeInto("add-passkey-code", "123456");
+    await click("Continue");
+    expect(startPasskey).toHaveBeenLastCalledWith({ mfaCode: "123456" });
+    expect(field("add-passkey-code")).not.toBeNull();
+  } finally {
+    startPasskey.mockRestore();
+  }
+});
+
+test("adding the first factor as a passkey asks for no code", async () => {
+  const startPasskey = spyOn(client, "startPasskey").mockRejectedValue(
+    new Error("stopped")
+  );
+
+  try {
+    await renderCard({});
+    await click("Add passkey");
+    expect(startPasskey).toHaveBeenCalledWith({});
+  } finally {
+    startPasskey.mockRestore();
+  }
+});
+
+test("adding an authenticator asks for the passkey when one is set up", async () => {
+  // SAFETY: The card passes the credential on without reading it.
+  const passkey = { id: "key" } as Awaited<
+    ReturnType<typeof passkeyLib.getPasskey>
+  >;
+
+  const spies = [
+    spyOn(client, "getPasskeyLoginOptions").mockResolvedValue({
+      challenge: "challenge",
+      options: {},
+    }),
+    spyOn(passkeyLib, "getPasskey").mockResolvedValue(passkey),
+  ];
+
+  try {
+    const card = await renderCard({ passkeyEnabled: true });
+    await click("Add authenticator");
+
+    expect(card.startTotp).toHaveBeenLastCalledWith({
+      passkey,
+      passkeyChallenge: "challenge",
+    });
+    expect(field("mfa-code")).not.toBeNull();
+  } finally {
+    for (const spy of spies) {
+      spy.mockRestore();
+    }
+  }
+});
+
+test("adding a passkey closes an open authenticator setup", async () => {
+  // SAFETY: The card passes the credential on without reading it.
+  const passkey = { id: "key" } as Awaited<
+    ReturnType<typeof passkeyLib.createPasskey>
+  >;
+
+  const spies = [
+    spyOn(client, "startPasskey").mockResolvedValue({
+      challenge: "challenge",
+      options: {},
+    }),
+    spyOn(passkeyLib, "createPasskey").mockResolvedValue(passkey),
+    spyOn(client, "verifyPasskey").mockResolvedValue({
+      backupCodes: ["passkey-code-1"],
+      enabled: true,
+    }),
+  ];
+
+  try {
+    await renderCard({});
+    await click("Add authenticator");
+    expect(field("mfa-code")).not.toBeNull();
+
+    await click("Add passkey");
+    expect(pageText()).toContain("passkey-code-1");
+    expect(field("mfa-code")).toBeNull();
+  } finally {
+    for (const spy of spies) {
+      spy.mockRestore();
+    }
+  }
 });

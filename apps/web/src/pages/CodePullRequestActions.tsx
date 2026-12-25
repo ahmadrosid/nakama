@@ -156,7 +156,6 @@ export function PullRequestActions({
           {pullRequest.hasPendingReview ? "Finish review" : "Review"}
         </Button>
       ) : null}
-      <StartSessionButton />
       <OpenOnGithub url={url} />
       <DropdownMenu>
         <DropdownMenuTrigger

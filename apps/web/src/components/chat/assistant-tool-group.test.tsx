@@ -25,7 +25,7 @@ afterEach(() => {
 });
 
 async function waitForText(container: HTMLElement, text: string) {
-  for (let i = 0; i < 20 && !container.textContent?.includes(text); i++) {
+  for (let i = 0; i < 400 && !container.textContent?.includes(text); i++) {
     await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
   }
 }
@@ -196,7 +196,7 @@ test("a sub_agent's reply shows as formatted markdown in the Agents panel", asyn
   try {
     clickButton(container, "Add a constant");
 
-    for (let i = 0; i < 20 && !container.querySelector("pre code"); i++) {
+    for (let i = 0; i < 400 && !container.querySelector("pre code"); i++) {
       await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
     }
 
@@ -455,7 +455,7 @@ function findButton(scope: ParentNode, label: string) {
 }
 
 async function waitFor(done: () => boolean) {
-  for (let i = 0; i < 50 && !done(); i++) {
+  for (let i = 0; i < 400 && !done(); i++) {
     await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
   }
 }

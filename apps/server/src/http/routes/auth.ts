@@ -22,17 +22,11 @@ import {
   type UpdateAuthProfileRequest,
 } from "@nakama/core";
 import { DEMO_LOGIN_EMAIL, DEMO_LOGIN_HOST } from "@nakama/core/demo-login";
-import { ORG_ROLES } from "@nakama/db";
+import { ORG_ROLES, type StoredUserRecord } from "@nakama/db";
 import type {
   AuthenticationResponseJSON,
   RegistrationResponseJSON,
   VerifiedRegistrationResponse,
-} from "@simplewebauthn/server";
-import {
-  generateAuthenticationOptions,
-  generateRegistrationOptions,
-  verifyAuthenticationResponse,
-  verifyRegistrationResponse,
 } from "@simplewebauthn/server";
 import { resolveRequestClientOrigin } from "../../services/composio-callback-url";
 import {
@@ -66,6 +60,9 @@ import {
   readJson,
 } from "../shared";
 import type { HonoApp } from "../types";
+
+/** Loads on the first passkey request, not at server start. */
+const webauthn = () => import("@simplewebauthn/server");
 
 /**
  * A real bcrypt hash at the cost the app uses, kept only so a login for an
@@ -173,6 +170,131 @@ export function registerAuthRoutes(app: HonoApp, options: ServerOptions): void {
       type: z.string(),
     })
     .passthrough();
+
+  const factorProofFields = {
+    mfaCode: z.string().trim().min(6).max(8).optional(),
+    passkey: passkeyCredentialSchema.optional(),
+    passkeyChallenge: z.string().optional(),
+  };
+
+  /** True when the body proves a passkey or TOTP that this user already has. */
+  const confirmFactor = async (
+    request: Request,
+    user: StoredUserRecord,
+    body: {
+      mfaCode?: string;
+      passkey?: PasskeyCredentialResponse;
+      passkeyChallenge?: string;
+    }
+  ): Promise<boolean> => {
+    if (!databaseAdapter) {
+      return false;
+    }
+
+    const passkeys = await databaseAdapter.listPasskeys(user.id);
+    let authorized = false;
+
+    if (body.passkey && body.passkeyChallenge && passkeys.length > 0) {
+      const stored = await databaseAdapter.getPasskey(user.id, body.passkey.id);
+
+      if (stored) {
+        try {
+          const { origin, rpID } = resolveWebAuthnContext(request);
+
+          const verification = await (
+            await webauthn()
+          ).verifyAuthenticationResponse({
+            credential: {
+              counter: stored.counter,
+              id: stored.credentialId,
+              publicKey: Buffer.from(stored.publicKey, "base64url"),
+              transports: stored.transports,
+            },
+            expectedChallenge: body.passkeyChallenge,
+            expectedOrigin: origin,
+            expectedRPID: rpID,
+            // SAFETY: The validated value satisfies the contract checked by this assertion.
+            response: body.passkey as AuthenticationResponseJSON,
+          });
+
+          if (verification.verified) {
+            authorized = await databaseAdapter.consumePasskeyChallenge(
+              body.passkeyChallenge,
+              user.id,
+              "authentication",
+              new Date().toISOString()
+            );
+
+            if (authorized) {
+              await databaseAdapter.updatePasskeyCounter(
+                user.id,
+                stored.credentialId,
+                verification.authenticationInfo.newCounter
+              );
+            }
+          }
+        } catch {
+          authorized = false;
+        }
+      }
+    } else if (body.mfaCode && user.mfaEnabled && user.mfaTotpSecretEnc) {
+      try {
+        const step = findTotpStep(
+          decryptTotpSecret(user.mfaTotpSecretEnc),
+          body.mfaCode
+        );
+
+        authorized =
+          step !== null &&
+          (await databaseAdapter.consumeMfaTotpStep(user.id, step));
+      } catch {
+        authorized = false;
+      }
+    }
+
+    return authorized;
+  };
+
+  /**
+   * A session alone must not add a factor to an account that already has one:
+   * the body must prove a TOTP, a passkey or a backup code.
+   */
+  const mayAddFactor = async (
+    request: Request,
+    user: StoredUserRecord
+  ): Promise<boolean> => {
+    if (!databaseAdapter) {
+      return false;
+    }
+
+    if (
+      !user.mfaEnabled &&
+      (await databaseAdapter.listPasskeys(user.id)).length === 0
+    ) {
+      return true;
+    }
+
+    const body = await readJson<{
+      backupCode?: string;
+      mfaCode?: string;
+      passkey?: PasskeyCredentialResponse;
+      passkeyChallenge?: string;
+    }>(
+      request,
+      z.object({
+        ...factorProofFields,
+        backupCode: z.string().trim().min(1).optional(),
+      })
+    );
+
+    return body.backupCode
+      ? databaseAdapter.consumeMfaBackupCode(
+          user.id,
+          hashBackupCode(body.backupCode, getMfaEncryptionKey()),
+          new Date().toISOString()
+        )
+      : confirmFactor(request, user, body);
+  };
 
   const authCredentialsSchema = z
     .object({
@@ -664,7 +786,9 @@ export function registerAuthRoutes(app: HonoApp, options: ServerOptions): void {
       let validPasskey = false;
 
       try {
-        const verification = await verifyAuthenticationResponse({
+        const verification = await (
+          await webauthn()
+        ).verifyAuthenticationResponse({
           credential: {
             counter: stored.counter,
             id: stored.credentialId,
@@ -782,14 +906,7 @@ export function registerAuthRoutes(app: HonoApp, options: ServerOptions): void {
       mfaCode?: string;
       passkey?: PasskeyCredentialResponse;
       passkeyChallenge?: string;
-    }>(
-      c.req.raw,
-      z.object({
-        mfaCode: z.string().trim().min(6).max(8).optional(),
-        passkey: passkeyCredentialSchema.optional(),
-        passkeyChallenge: z.string().optional(),
-      })
-    );
+    }>(c.req.raw, z.object(factorProofFields));
 
     const user = await databaseAdapter.getUserById(auth.user.id);
 
@@ -797,66 +914,7 @@ export function registerAuthRoutes(app: HonoApp, options: ServerOptions): void {
       return errorResponse("Authentication required", 401);
     }
 
-    const passkeys = await databaseAdapter.listPasskeys(user.id);
-    let authorized = false;
-
-    if (body.passkey && body.passkeyChallenge && passkeys.length > 0) {
-      const stored = await databaseAdapter.getPasskey(user.id, body.passkey.id);
-
-      if (stored) {
-        try {
-          const { origin, rpID } = resolveWebAuthnContext(c.req.raw);
-
-          const verification = await verifyAuthenticationResponse({
-            credential: {
-              counter: stored.counter,
-              id: stored.credentialId,
-              publicKey: Buffer.from(stored.publicKey, "base64url"),
-              transports: stored.transports,
-            },
-            expectedChallenge: body.passkeyChallenge,
-            expectedOrigin: origin,
-            expectedRPID: rpID,
-            // SAFETY: The validated value satisfies the contract checked by this assertion.
-            response: body.passkey as AuthenticationResponseJSON,
-          });
-
-          if (verification.verified) {
-            authorized = await databaseAdapter.consumePasskeyChallenge(
-              body.passkeyChallenge,
-              user.id,
-              "authentication",
-              new Date().toISOString()
-            );
-
-            if (authorized) {
-              await databaseAdapter.updatePasskeyCounter(
-                user.id,
-                stored.credentialId,
-                verification.authenticationInfo.newCounter
-              );
-            }
-          }
-        } catch {
-          authorized = false;
-        }
-      }
-    } else if (body.mfaCode && user.mfaEnabled && user.mfaTotpSecretEnc) {
-      try {
-        const step = findTotpStep(
-          decryptTotpSecret(user.mfaTotpSecretEnc),
-          body.mfaCode
-        );
-
-        authorized =
-          step !== null &&
-          (await databaseAdapter.consumeMfaTotpStep(user.id, step));
-      } catch {
-        authorized = false;
-      }
-    }
-
-    if (!authorized) {
+    if (!(await confirmFactor(c.req.raw, user, body))) {
       return errorResponse("Reauthentication required.", 401);
     }
 
@@ -910,7 +968,9 @@ export function registerAuthRoutes(app: HonoApp, options: ServerOptions): void {
 
       const { rpID } = resolveWebAuthnContext(c.req.raw);
 
-      const options = await generateAuthenticationOptions({
+      const options = await (
+        await webauthn()
+      ).generateAuthenticationOptions({
         allowCredentials: passkeys.map((passkey) => ({
           id: passkey.credentialId,
           transports: passkey.transports,
@@ -932,7 +992,9 @@ export function registerAuthRoutes(app: HonoApp, options: ServerOptions): void {
 
     const { rpID } = resolveWebAuthnContext(c.req.raw);
 
-    const options = await generateAuthenticationOptions({
+    const options = await (
+      await webauthn()
+    ).generateAuthenticationOptions({
       rpID,
       userVerification: "preferred",
     });
@@ -967,20 +1029,25 @@ export function registerAuthRoutes(app: HonoApp, options: ServerOptions): void {
       return errorResponse("MFA is not enabled.", 400);
     }
 
+    if (!(await mayAddFactor(c.req.raw, user))) {
+      return errorResponse("Reauthentication required.", 401);
+    }
+
+    const passkeys = await databaseAdapter.listPasskeys(user.id);
     const { rpID } = resolveWebAuthnContext(c.req.raw);
 
-    const options = await generateRegistrationOptions({
+    const options = await (
+      await webauthn()
+    ).generateRegistrationOptions({
       attestationType: "none",
       authenticatorSelection: {
         residentKey: "required",
         userVerification: "preferred",
       },
-      excludeCredentials: (await databaseAdapter.listPasskeys(user.id)).map(
-        (passkey) => ({
-          id: passkey.credentialId,
-          transports: passkey.transports,
-        })
-      ),
+      excludeCredentials: passkeys.map((passkey) => ({
+        id: passkey.credentialId,
+        transports: passkey.transports,
+      })),
       rpID,
       rpName: "Nakama",
       userDisplayName: user.name ?? user.email,
@@ -1027,7 +1094,9 @@ export function registerAuthRoutes(app: HonoApp, options: ServerOptions): void {
     let verification: VerifiedRegistrationResponse;
 
     try {
-      verification = await verifyRegistrationResponse({
+      verification = await (
+        await webauthn()
+      ).verifyRegistrationResponse({
         expectedChallenge: body.challenge,
         expectedOrigin: origin,
         expectedRPID: rpID,
@@ -1124,7 +1193,9 @@ export function registerAuthRoutes(app: HonoApp, options: ServerOptions): void {
         const { origin, rpID } = resolveWebAuthnContext(c.req.raw);
 
         try {
-          const verification = await verifyAuthenticationResponse({
+          const verification = await (
+            await webauthn()
+          ).verifyAuthenticationResponse({
             credential: {
               counter: stored.counter,
               id: stored.credentialId,
@@ -1235,6 +1306,21 @@ export function registerAuthRoutes(app: HonoApp, options: ServerOptions): void {
 
     if (!(policy.enabled && policy.keyConfigured)) {
       return errorResponse("MFA is not enabled.", 400);
+    }
+
+    const user = await databaseAdapter.getUserById(auth.user.id);
+
+    if (!user) {
+      return errorResponse("Authentication required", 401);
+    }
+
+    // Replacing an enrolled TOTP must go through disable, which asks for a factor.
+    if (user.mfaEnabled) {
+      return errorResponse("TOTP is already enabled.", 409);
+    }
+
+    if (!(await mayAddFactor(c.req.raw, user))) {
+      return errorResponse("Reauthentication required.", 401);
     }
 
     const secret = generateTotpSecret();

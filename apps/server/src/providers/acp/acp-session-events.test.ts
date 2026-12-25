@@ -142,6 +142,61 @@ describe("ACP tool steps", () => {
     expect(mapper.completedToolCalls()[0]?.call.name).toBe("save_artifact");
   });
 
+  test("a screenshot step keeps its text and drops the picture", () => {
+    const { ends, handlers } = recorder();
+
+    createAcpUpdateMapper(handlers).handle(
+      notify({
+        _meta: { claudeCode: { toolName: "mcp__nakama__code_simulator" } },
+        rawInput: { action: "screenshot" },
+        rawOutput: [
+          { text: '{"content":"a screen"}', type: "text" },
+          { data: "anBlZw==", mimeType: "image/jpeg", type: "image" },
+        ],
+        sessionUpdate: "tool_call_update",
+        status: "completed",
+        toolCallId: "t1",
+      })
+    );
+
+    expect(ends).toMatchObject([
+      { result: { content: "a screen" }, tool: "code_simulator" },
+    ]);
+  });
+
+  test("a Codex screenshot step drops the picture too", () => {
+    const { ends, handlers } = recorder();
+
+    createAcpUpdateMapper(handlers).handle(
+      notify({
+        rawInput: {
+          arguments: { action: "screenshot" },
+          server: "nakama",
+          tool: "code_simulator",
+        },
+        rawOutput: {
+          error: null,
+          result: {
+            _meta: null,
+            content: [
+              { text: '{"content":"a screen"}', type: "text" },
+              { data: "anBlZw==", mimeType: "image/jpeg", type: "image" },
+            ],
+            structuredContent: null,
+          },
+        },
+        sessionUpdate: "tool_call_update",
+        status: "completed",
+        title: "mcp.nakama.code_simulator",
+        toolCallId: "c1",
+      })
+    );
+
+    expect(ends).toMatchObject([
+      { result: { content: "a screen" }, tool: "code_simulator" },
+    ]);
+  });
+
   test("a failed Codex MCP call keeps its error", () => {
     const { ends, handlers } = recorder();
     const mapper = createAcpUpdateMapper(handlers);
