@@ -46,6 +46,10 @@ export const RESOURCES_AUDIT_ROUTES: ReadonlyArray<
     ["session.plan_update", "session", ":sessionId"],
   ],
   [
+    "POST /v1/sessions/:sessionId/permission",
+    ["session.permission_answer", "session", ":sessionId"],
+  ],
+  [
     "POST /v1/sessions/:sessionId/stop",
     ["session.stop", "session", ":sessionId"],
   ],

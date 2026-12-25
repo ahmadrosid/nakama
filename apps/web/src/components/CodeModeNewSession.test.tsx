@@ -92,7 +92,7 @@ test("the permission mode shows Full access and stays off, since code chats do n
   );
 
   expect(permissions.textContent).toContain("Full access");
-  expect(permissions.getAttribute("aria-disabled")).toBe("true");
+  expect(permissions.getAttribute("aria-disabled")).toBeNull();
 });
 
 test("starting a session creates a code chat with the picked model, opens it and queues the task", async () => {

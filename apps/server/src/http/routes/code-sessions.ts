@@ -4,6 +4,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { z } from "@hono/zod-openapi";
 import {
+  CODE_PERMISSION_MODES,
   CODING_AGENT_IDS,
   type CodeSessionChangedFile,
   type CodeSessionChangesResponse,
@@ -54,6 +55,7 @@ const createCodeSessionSchema = z
       })
       .optional(),
     model: z.string().trim().min(1).optional(),
+    permissionMode: z.enum(CODE_PERMISSION_MODES).optional(),
     planMode: z.boolean().optional(),
     projectPath: z.string().min(1),
     thinkingEffort: z.enum(THINKING_EFFORTS).optional(),
@@ -216,6 +218,10 @@ export function registerCodeSessionRoutes(
       return errorResponse("Plan mode requires a native Code chat.", 400);
     }
 
+    if (body.permissionMode && body.codingAgent) {
+      return errorResponse("Permission mode requires a native Code chat.", 400);
+    }
+
     const project = await findSavedCodeProject(body.projectPath);
 
     if (!project) {
@@ -233,6 +239,7 @@ export function registerCodeSessionRoutes(
         isPlatformAdmin: auth.isPlatformAdmin,
         model: body.model,
         orgRole: auth.orgRole,
+        permissionMode: body.permissionMode,
         thinkingEffort: body.thinkingEffort,
       }
     );

@@ -36,7 +36,57 @@ function replaceAll(oldLines: string[], newLines: string[]): DiffOp[] {
   return ops;
 }
 
+/** Lines both sides start and end with stay out of the costly part. */
 function diffLines(oldLines: string[], newLines: string[]): DiffOp[] {
+  const shared = Math.min(oldLines.length, newLines.length);
+  let start = 0;
+
+  while (start < shared && oldLines[start] === newLines[start]) {
+    start += 1;
+  }
+
+  let end = 0;
+
+  while (
+    end < shared - start &&
+    oldLines.at(-1 - end) === newLines.at(-1 - end)
+  ) {
+    end += 1;
+  }
+
+  const context = (from: number, to: number, shift: number): DiffOp[] =>
+    oldLines.slice(from, to).map((text, index) => ({
+      cur: from + shift + index + 1,
+      old: from + index + 1,
+      text,
+      type: "ctx",
+    }));
+
+  const changed = diffChangedLines(
+    oldLines.slice(start, oldLines.length - end),
+    newLines.slice(start, newLines.length - end)
+  ).map((op): DiffOp => {
+    if (op.type === "add") {
+      return { ...op, cur: op.cur + start };
+    }
+
+    return op.type === "del"
+      ? { ...op, old: op.old + start }
+      : { ...op, cur: op.cur + start, old: op.old + start };
+  });
+
+  return [
+    ...context(0, start, 0),
+    ...changed,
+    ...context(
+      oldLines.length - end,
+      oldLines.length,
+      newLines.length - oldLines.length
+    ),
+  ];
+}
+
+function diffChangedLines(oldLines: string[], newLines: string[]): DiffOp[] {
   const oldCount = oldLines.length;
   const newCount = newLines.length;
 

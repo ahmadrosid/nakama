@@ -241,6 +241,7 @@ interface SessionRow {
   id: string;
   model: string | null;
   parent_session_id: string | null;
+  permission_mode?: string | null;
   pinned: number;
   profile_id: string;
   thinking_effort?: string | null;
@@ -1644,8 +1645,8 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
 
   // org_id follows the profile's org. The profile move path keeps it in sync.
   const upsertSessionStmt = db.prepare(`
-    INSERT INTO sessions (id, profile_id, channel, created_at, updated_at, app_user_id, user_id, model, org_id, pinned, parent_session_id, branch_message_index, thinking_effort, coding_workspace_root, coding_agent, title)
-    VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO sessions (id, profile_id, channel, created_at, updated_at, app_user_id, user_id, model, org_id, pinned, parent_session_id, branch_message_index, thinking_effort, coding_workspace_root, coding_agent, permission_mode, title)
+    VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       profile_id = excluded.profile_id,
       channel = excluded.channel,
@@ -1674,6 +1675,10 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
 
   const updateSessionThinkingEffortStmt = db.prepare(
     "UPDATE sessions SET thinking_effort = ? WHERE id = ? AND app_user_id IS NULL"
+  );
+
+  const updateSessionPermissionModeStmt = db.prepare(
+    "UPDATE sessions SET permission_mode = ? WHERE id = ? AND app_user_id IS NULL"
   );
 
   const updateSessionPinnedStmt = db.prepare(
@@ -7693,6 +7698,11 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
         sessionId
       );
     },
+    async updateSessionPermissionMode(sessionId, mode) {
+      const result = updateSessionPermissionModeStmt.run(mode, sessionId);
+
+      return result.changes > 0;
+    },
     async updateSessionThinkingEffort(sessionId, effort) {
       const result = updateSessionThinkingEffortStmt.run(effort, sessionId);
 
@@ -7890,6 +7900,7 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
         record.thinkingEffort ?? null,
         record.codingWorkspaceRoot ?? null,
         record.codingAgent ? JSON.stringify(record.codingAgent) : null,
+        record.permissionMode ?? null,
         record.title ?? null
       );
     },
@@ -8391,6 +8402,17 @@ function parseThinkingEffort(value: string | null | undefined) {
   return isThinkingEffort(value) ? value : null;
 }
 
+/** A value this version does not know asks: it must never widen what runs. */
+function parsePermissionMode(
+  value: string | null | undefined
+): StoredSessionRecord["permissionMode"] {
+  if (!value) {
+    return null;
+  }
+
+  return value === "full" ? "full" : "ask";
+}
+
 /** Null for a value that does not parse: the chat then cannot run, never runs another agent. */
 function parseCodingAgent(
   raw: string | null | undefined
@@ -8436,6 +8458,7 @@ function toSessionRecord(row: SessionRow): StoredSessionRecord {
     id: row.id,
     model: row.model ?? null,
     parentSessionId: row.parent_session_id,
+    permissionMode: parsePermissionMode(row.permission_mode),
     pinned: row.pinned === 1,
     profileId: row.profile_id,
     thinkingEffort: parseThinkingEffort(row.thinking_effort),

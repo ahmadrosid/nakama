@@ -4,6 +4,7 @@ import type {
   AgentQuestionnaire,
   AgentTodo,
   ChatContextUsage,
+  PermissionRequest,
 } from "@nakama/core/contract";
 import { cn } from "@nakama/ui/utils";
 import type { Dispatch, SetStateAction } from "react";
@@ -798,6 +799,7 @@ export function buildStreamHandlers(
   setMessages: Dispatch<SetStateAction<ChatListItem[]>>,
   options: {
     onTodosUpdated?: (todos: AgentTodo[]) => void;
+    onPermissionUpdated?: (request: PermissionRequest | null) => void;
     onPlanUpdated?: (plan: string) => void;
     onQuestionnaireUpdated?: (questionnaire: AgentQuestionnaire | null) => void;
     onContextUsage?: (usage: ChatContextUsage) => void;
@@ -839,6 +841,7 @@ export function buildStreamHandlers(
     onContextUsage: options.onContextUsage,
     onDone: options.onDone,
     onError: options.onError,
+    onPermissionUpdated: options.onPermissionUpdated,
     onPlanUpdated: options.onPlanUpdated,
     onQuestionnaireUpdated: options.onQuestionnaireUpdated,
     onSubAgentActivity: (event) => {

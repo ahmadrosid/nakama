@@ -5,6 +5,7 @@ import type {
   AuditChainVerificationResult,
   AuditEvent,
   ChatMessage,
+  CodePermissionMode,
   CodingAgentId,
   JsonSchema,
   OrgPluginLifecycleState,
@@ -203,6 +204,8 @@ export interface StoredSessionRecord {
   model: string | null;
   orgId?: string | null;
   parentSessionId?: string | null;
+  /** Code chats only. Null, as in chats from before the setting, is full access. */
+  permissionMode?: CodePermissionMode | null;
   pinned?: boolean;
   profileId: string;
   /** Null uses the install thinking effort. */
@@ -1815,6 +1818,10 @@ export interface DatabaseAdapter {
   updateSessionParent(
     sessionId: string,
     parentSessionId: string | null
+  ): Promise<boolean>;
+  updateSessionPermissionMode(
+    sessionId: string,
+    mode: CodePermissionMode
   ): Promise<boolean>;
   updateSessionPinned(sessionId: string, pinned: boolean): Promise<boolean>;
   /** False when no session row was updated. */

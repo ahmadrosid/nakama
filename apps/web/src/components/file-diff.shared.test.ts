@@ -36,6 +36,23 @@ describe("buildFileDiffRows", () => {
 
     expect(texts).toEqual(["a1", "a2", "a3", "old", "new", "b0", "b1", "b2"]);
   });
+
+  test("a small edit in a long file is not a full replacement", () => {
+    const lines = Array.from({ length: 2000 }, (_, index) => `line ${index}`);
+
+    const after = lines.toSpliced(1000, 1, "new a", "new b");
+
+    expect(
+      buildFileDiffRows(lines.join("\n"), after.join("\n")).filter(
+        (row) => row.type !== "ctx" || row.old === 1002
+      )
+    ).toEqual([
+      { cur: null, old: 1001, text: "line 1000", type: "del" },
+      { cur: 1001, old: null, text: "new a", type: "add" },
+      { cur: 1002, old: null, text: "new b", type: "add" },
+      { cur: 1003, old: 1002, text: "line 1001", type: "ctx" },
+    ]);
+  });
 });
 
 test("parseGitDiffRows numbers the lines of each hunk and skips git's own lines", () => {
