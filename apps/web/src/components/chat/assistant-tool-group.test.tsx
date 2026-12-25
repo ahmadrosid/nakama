@@ -436,9 +436,15 @@ test.each<{
         '[aria-label="Toggle command"]'
       );
 
-      expect(commandButton?.getAttribute("aria-expanded")).toBe("false");
-      act(() => commandButton?.click());
-      expect(commandButton?.getAttribute("aria-expanded")).toBe("true");
+      // Without a layout, only a second line keeps a command from fitting.
+      expect(commandButton?.getAttribute("aria-expanded")).toBe(
+        command.includes("\n") ? "false" : undefined
+      );
+
+      if (commandButton) {
+        act(() => commandButton.click());
+        expect(commandButton.getAttribute("aria-expanded")).toBe("true");
+      }
 
       // Text inside a button cannot be selected.
       expect(container.querySelector("button pre, pre button")).toBeNull();
@@ -458,6 +464,67 @@ test.each<{
     }
   }
 );
+
+test("a one-line command gets a toggle only when the row cuts it", async () => {
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const prePrototype = Object.getPrototypeOf(document.createElement("pre"));
+  let scrollWidth = 0;
+
+  // Shadows the inherited getter, so a delete restores it.
+  Object.defineProperty(prePrototype, "scrollWidth", {
+    configurable: true,
+    get: () => scrollWidth,
+  });
+
+  spies.push({
+    mockRestore: () => {
+      Reflect.deleteProperty(prePrototype, "scrollWidth");
+    },
+  });
+
+  const toggle = () =>
+    container.querySelector<HTMLElement>('[aria-label="Toggle command"]');
+
+  const render = (command: string) =>
+    act(async () =>
+      root.render(
+        <AssistantTurnSegmentView
+          segment={{
+            active: false,
+            kind: "work",
+            tools: [
+              {
+                content: "",
+                id: "b1",
+                role: "tool",
+                tool: "bash",
+                toolInput: { command },
+                toolResult: { exitCode: 0, stdout: "ok" },
+                toolStatus: "done",
+              },
+            ],
+          }}
+        />
+      )
+    );
+
+  try {
+    await render("ls -la");
+    expect(toggle()).toBeNull();
+
+    scrollWidth = 500;
+    await render("ls -la apps/web/src/components/chat");
+    expect(toggle()?.getAttribute("aria-expanded")).toBe("false");
+
+    // An open command wraps, so it must keep the control that closes it.
+    scrollWidth = 0;
+    act(() => toggle()?.click());
+    expect(toggle()?.getAttribute("aria-expanded")).toBe("true");
+  } finally {
+    act(() => root.unmount());
+  }
+});
 
 test("a failed reply shows its error without opening Details", async () => {
   const container = document.createElement("div");

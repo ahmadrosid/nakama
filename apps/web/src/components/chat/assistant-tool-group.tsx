@@ -41,7 +41,7 @@ import {
   VideoAiIcon,
 } from "hugeicons-react";
 import type { MouseEvent, ReactNode } from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   Message,
@@ -775,6 +775,26 @@ const OUTPUT_PREVIEW_LINES = 3;
  */
 function QuietToolCommand({ command }: { command: string }) {
   const [open, setOpen] = useState(false);
+  const [cut, setCut] = useState(false);
+  const ref = useRef<HTMLPreElement>(null);
+  const canOpen = open || cut || command.includes("\n");
+
+  useLayoutEffect(() => {
+    const node = ref.current;
+
+    // An open command wraps, so its width does not tell if one line fits.
+    if (!node || open) {
+      return;
+    }
+
+    const measure = () => setCut(node.scrollWidth > node.clientWidth);
+    const observer = new ResizeObserver(measure);
+
+    measure();
+    observer.observe(node);
+
+    return () => observer.disconnect();
+  }, [command, open]);
 
   return (
     <div className="flex min-w-0 items-start gap-1.5 text-foreground">
@@ -785,24 +805,27 @@ function QuietToolCommand({ command }: { command: string }) {
             ? "max-h-32 overflow-auto whitespace-pre-wrap break-words"
             : "truncate"
         )}
+        ref={ref}
       >
         {command}
       </pre>
-      <button
-        aria-expanded={open}
-        aria-label="Toggle command"
-        className="flex h-[18px] shrink-0 items-center text-muted-foreground transition-colors hover:text-foreground"
-        onClick={() => setOpen((current) => !current)}
-        type="button"
-      >
-        <ArrowDown01Icon
-          aria-hidden
-          className={cn(
-            "size-3.5 transition-transform duration-200",
-            !open && "-rotate-90"
-          )}
-        />
-      </button>
+      {canOpen ? (
+        <button
+          aria-expanded={open}
+          aria-label="Toggle command"
+          className="flex h-[18px] shrink-0 items-center text-muted-foreground transition-colors hover:text-foreground"
+          onClick={() => setOpen((current) => !current)}
+          type="button"
+        >
+          <ArrowDown01Icon
+            aria-hidden
+            className={cn(
+              "size-3.5 transition-transform duration-200",
+              !open && "-rotate-90"
+            )}
+          />
+        </button>
+      ) : null}
     </div>
   );
 }
