@@ -41,6 +41,29 @@ function JobDot({ running }: { running: boolean }) {
 }
 
 /** The button in a desktop code chat's bar, while a job runs. */
+/** Opens the Background jobs panel of a desktop code chat. */
+export function useShowBackgroundJobsPanel(sessionId: string, enabled = true) {
+  const { show } = useChatAttachmentPanel();
+  const jobs = useJobs(sessionId, enabled && isCodeModeAvailable());
+
+  const showPanel = () =>
+    show({
+      bodyClassName: "flex min-h-0 flex-col p-0",
+      content: (
+        <BackgroundJobsPanel
+          hiddenIds={jobs
+            .filter((job) => job.exitCode !== null)
+            .map((job) => job.id)}
+          sessionId={sessionId}
+        />
+      ),
+      id: PANEL_ID,
+      title: "Background jobs",
+    });
+
+  return { jobs, showPanel };
+}
+
 export function BackgroundJobsButton({
   channel,
   sessionId,
@@ -49,7 +72,12 @@ export function BackgroundJobsButton({
   sessionId: string;
 }) {
   const panel = useChatAttachmentPanel();
-  const jobs = useJobs(sessionId, channel === "code" && isCodeModeAvailable());
+
+  const { jobs, showPanel } = useShowBackgroundJobsPanel(
+    sessionId,
+    channel === "code"
+  );
+
   const running = jobs.filter((job) => job.exitCode === null).length;
   const open = panel.activeId === PANEL_ID;
 
@@ -65,23 +93,7 @@ export function BackgroundJobsButton({
         "gap-1.5 text-muted-foreground",
         open && "bg-accent text-foreground"
       )}
-      onClick={() =>
-        open
-          ? panel.hide(PANEL_ID)
-          : panel.show({
-              bodyClassName: "flex min-h-0 flex-col p-0",
-              content: (
-                <BackgroundJobsPanel
-                  hiddenIds={jobs
-                    .filter((job) => job.exitCode !== null)
-                    .map((job) => job.id)}
-                  sessionId={sessionId}
-                />
-              ),
-              id: PANEL_ID,
-              title: "Background jobs",
-            })
-      }
+      onClick={() => (open ? panel.hide(PANEL_ID) : showPanel())}
       size="sm"
       variant="ghost"
     >

@@ -81,6 +81,25 @@ export interface ChatAttachmentPanelContextValue {
   ) => void;
 }
 
+/**
+ * The tabs that switch between the panels of a Code chat. The Terminal panel
+ * puts them before its own tabs.
+ */
+export const CodePanelTabsContext = createContext<ReactNode>(null);
+
+/** Which Code chat panels have a tab: the ones opened and not closed since. */
+export const CodeOpenTabsContext = createContext<{
+  /** Closes the open panel as its own close button does. Its tab stays. */
+  closePanel: () => void;
+  /** Closes a tab. The tab used before it opens, if there is one. */
+  closeTab: (id: string) => void;
+  openTabs: string[];
+}>({
+  closePanel: () => undefined,
+  closeTab: () => undefined,
+  openTabs: [],
+});
+
 export const ChatAttachmentPanelContext =
   createContext<ChatAttachmentPanelContextValue | null>(null);
 
