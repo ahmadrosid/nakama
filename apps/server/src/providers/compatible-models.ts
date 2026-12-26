@@ -6,9 +6,9 @@ import {
   normalizeBaseUrl,
 } from "@nakama/core";
 import {
-  defaultDiscoveryBaseUrl,
   isDiscoveryModelProvider,
   NETRA_AGENT_MODEL_ID,
+  netraBaseUrl,
   resolveNetraModelId,
 } from "@nakama/core/discovery-providers";
 import OpenAI from "openai";
@@ -710,7 +710,7 @@ export function fetchNetraModelLimits(
   const entry: NetraLimitsLookup = { lookup: Promise.resolve({}) };
 
   entry.lookup = (async () => {
-    const response = await fetch(`${defaultDiscoveryBaseUrl("netra")}/models`, {
+    const response = await fetch(`${netraBaseUrl(apiKey)}/models`, {
       headers: {
         Accept: "application/json",
         Authorization: `Bearer ${apiKey}`,
@@ -762,10 +762,7 @@ export function fetchNetraModelLimits(
 export async function fetchNetraModels(
   apiKey: string
 ): Promise<CustomModelEntry[]> {
-  const entries = await fetchRemoteOpenAIModels(
-    defaultDiscoveryBaseUrl("netra")!,
-    apiKey
-  );
+  const entries = await fetchRemoteOpenAIModels(netraBaseUrl(apiKey), apiKey);
 
   return entries
     .filter((entry) => entry.id === NETRA_AGENT_MODEL_ID)

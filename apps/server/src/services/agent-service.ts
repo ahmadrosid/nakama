@@ -280,6 +280,7 @@ import {
   commandCodeModelSupportsVision,
   defaultDiscoveryBaseUrl,
   isDiscoveryModelProvider,
+  netraBaseUrl,
 } from "@nakama/core/discovery-providers";
 import { convertDocxToMarkdown } from "@nakama/core/docx-text";
 import { readTextIfExists } from "@nakama/core/fs";
@@ -5234,11 +5235,9 @@ export class AgentService {
 
     const isNetra = request.provider === "netra";
 
-    const baseUrl = isNetra
-      ? defaultDiscoveryBaseUrl("netra")
-      : request.baseUrl?.trim();
-
     const apiKey = request.apiKey?.trim() ?? "";
+
+    const baseUrl = isNetra ? netraBaseUrl(apiKey) : request.baseUrl?.trim();
 
     if (isNetra && !apiKey) {
       throw new NakamaApiError(
@@ -6585,7 +6584,7 @@ export class AgentService {
 
       try {
         discovered = await fetchRemoteOpenAIModels(
-          defaultDiscoveryBaseUrl("netra")!,
+          netraBaseUrl(updated.apiKey),
           updated.apiKey
         );
       } catch (error) {

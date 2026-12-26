@@ -2,6 +2,8 @@ import type { ProviderName } from "./contract";
 
 export const NETRA_AGENT_MODEL_ID = "deepseek/deepseek-v4.1-flash";
 
+const NETRA_BASE_URL = "https://api.netraruntime.com/v1";
+
 // Saved selections remain readable; never send the retired ID to Netra.
 export function resolveNetraModelId(model: string): string {
   return model === "deepseek/deepseek-v4-flash-0731"
@@ -75,11 +77,24 @@ export const DISCOVERY_PROVIDER_BASE_URLS: Readonly<
   minimax_cn: "https://api.minimaxi.com/v1",
   moonshot: "https://api.moonshot.ai/v1",
   moonshot_cn: "https://api.moonshot.cn/v1",
-  netra: "https://api.netraruntime.com/v1",
+  netra: NETRA_BASE_URL,
   standardcompute: "https://api.stdcmpt.com/v1",
   zhipu: "https://api.z.ai/api/paas/v4",
   zhipu_cn: "https://open.bigmodel.cn/api/paas/v4",
 };
+
+// Token packs from Nakama Cloud are Netra behind our own proxy: the same model
+// and wire format, so they stay on the netra type and only the address differs.
+const NAKAMA_CLOUD_KEY_PREFIX = "nk_code_";
+
+const NAKAMA_CLOUD_BASE_URL = "https://api.withnakama.com/v1";
+
+/** Where a key of the netra type is sent. A Nakama Cloud key never goes to Netra. */
+export function netraBaseUrl(apiKey: string): string {
+  return apiKey.trim().startsWith(NAKAMA_CLOUD_KEY_PREFIX)
+    ? NAKAMA_CLOUD_BASE_URL
+    : NETRA_BASE_URL;
+}
 
 export function isDiscoveryModelProvider(provider: ProviderName): boolean {
   return DISCOVERY_MODEL_PROVIDERS.has(provider);

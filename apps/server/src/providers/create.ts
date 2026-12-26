@@ -20,6 +20,7 @@ import type {
 import {
   defaultDiscoveryBaseUrl,
   NETRA_AGENT_MODEL_ID,
+  netraBaseUrl,
 } from "@nakama/core/discovery-providers";
 import { resolveDefaultModelForInstance } from "../services/provider-instance-helpers";
 import { createAnthropicProvider } from "./anthropic";
@@ -159,8 +160,8 @@ function createProvider(options: CreateProviderOptions): ProviderClient {
 
       return createOpenAICompatibleProvider({
         apiKey: options.apiKey,
-        baseUrl: discoveryBaseUrl!,
-        displayName: "Netra Runtime",
+        baseUrl: netraBaseUrl(options.apiKey),
+        displayName: options.instance?.label.trim() || "Netra Runtime",
         model,
         providerName: "netra",
         // A limit saved on the model wins, then the one Netra reports.
