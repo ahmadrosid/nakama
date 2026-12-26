@@ -100,6 +100,7 @@ import {
   deriveChatStatus,
   finalizeStreamingMessages,
   isAbortError,
+  pendingTaskMessages,
 } from "@/lib/chat-stream";
 import {
   isActiveTurnConflictError,
@@ -109,6 +110,7 @@ import {
 import { client, formatError } from "@/lib/client";
 import { createClientId } from "@/lib/client-id";
 import {
+  peekCodeTask,
   takeCodeBrowserPreview,
   takeCodeFiles,
   takeCodeTask,
@@ -449,6 +451,70 @@ function usePermissionActions({
   };
 }
 
+function newDraftChat() {
+  return { key: createClientId(), sessionId: null };
+}
+
+/**
+ * What the page shows. Until the send adds it, the first task of a new code
+ * chat shows as sent: the chat has to load first, and must not look empty.
+ */
+function useShownTurn({
+  busy,
+  messages,
+  readOnly,
+  sessionId,
+  showThinking,
+  turn,
+}: {
+  busy: boolean;
+  messages: ChatListItem[];
+  readOnly: boolean;
+  sessionId: string | undefined;
+  showThinking: boolean;
+  turn: ChatTurn;
+}) {
+  const waiting =
+    messages.length === 0 &&
+    !readOnly &&
+    (turn.kind === "idle" || turn.kind === "loading");
+
+  const queued = waiting && sessionId ? peekCodeTask(sessionId) : null;
+  const task = queued?.task;
+  const files = queued?.files;
+
+  const opening = useMemo(
+    () =>
+      task === undefined || files === undefined
+        ? null
+        : {
+            messages: pendingTaskMessages(task, files, showThinking),
+            startedAt: new Date().toISOString(),
+          },
+    [files, showThinking, task]
+  );
+
+  return {
+    isEmptyState: messages.length === 0 && !busy && !opening,
+    messages: opening?.messages ?? messages,
+    openingSessionId: opening ? sessionId : undefined,
+    turnStartedAt: opening?.startedAt ?? turnStart(turn),
+  };
+}
+
+/** Changes when another chat opens, not when a new chat gets its session. */
+function resolveConversationKey(
+  session: RemoteChatSession | null,
+  draftChat: { key: string; sessionId: string | null },
+  openingSessionId: string | undefined
+): string {
+  if (session && session.id !== draftChat.sessionId) {
+    return session.id;
+  }
+
+  return session ? draftChat.key : (openingSessionId ?? draftChat.key);
+}
+
 export function useChatPage() {
   const queryClient = useQueryClient();
   const host = useChatHost();
@@ -534,7 +600,6 @@ export function useChatPage() {
   const [turn, setTurnState] = useState<ChatTurn>(IDLE_TURN);
   const busy = turn.kind !== "idle";
   const canStop = turn.kind === "streaming" || turn.kind === "reconnecting";
-  const turnStartedAt = turnStart(turn);
 
   const [lastSuccessfulTurnAt, setLastSuccessfulTurnAt] = useState<
     number | null
@@ -545,6 +610,12 @@ export function useChatPage() {
   );
 
   const [error, setError] = useState<string | null>(null);
+
+  // The new chat on the page, and the session its first send made.
+  const [draftChat, setDraftChat] = useState<{
+    key: string;
+    sessionId: string | null;
+  }>(newDraftChat);
 
   const { composerDraftKey, composerEntry, setComposerEntry } =
     useChatComposerDraft({
@@ -978,6 +1049,7 @@ export function useChatPage() {
       loadedRouteRef.current = null;
       activeSessionIdRef.current = null;
       setSession(null);
+      setDraftChat(newDraftChat());
       setSessionModel(restoreLastChatModel(nextProfileId));
       setSessionThinkingEffort(null);
       setSessionChannel("web");
@@ -1032,6 +1104,7 @@ export function useChatPage() {
     resetTurn();
     activeSessionIdRef.current = null;
     setSession(null);
+    setDraftChat(newDraftChat());
     setMessages([]);
     setAgentTodos([]);
     setAgentQuestionnaire(null);
@@ -1996,8 +2069,10 @@ export function useChatPage() {
           // chat must not take the page back.
           if (!detached) {
             activeSessionIdRef.current = activeSession.id;
+            const { id: sessionId } = activeSession;
             setSessionChannel("web");
             setSession(activeSession);
+            setDraftChat((current) => ({ ...current, sessionId }));
           }
 
           // Neither the URL nor the history list may learn about a cognito
@@ -2846,7 +2921,16 @@ export function useChatPage() {
     [branchAndSendPrompt, busy, profileId]
   );
 
-  const isEmptyState = messages.length === 0 && !busy;
+  const shownTurn = useShownTurn({
+    busy,
+    messages,
+    readOnly: readOnlySession,
+    sessionId: routeSession?.sessionId,
+    showThinking,
+    turn,
+  });
+
+  const { isEmptyState } = shownTurn;
 
   const composerDisabled =
     !profileId || readOnlySession || updateSessionMutation.isPending;
@@ -3015,6 +3099,11 @@ export function useChatPage() {
     composerDraftKey,
     composerEntry,
     contextUsage: isEmptyState ? null : contextUsage,
+    conversationKey: resolveConversationKey(
+      session,
+      draftChat,
+      shownTurn.openingSessionId
+    ),
     currentModelSelection,
     editQueuedMessage,
     error,
@@ -3027,7 +3116,7 @@ export function useChatPage() {
     handleTryAgainMessage,
     isEmptyState,
     lastSuccessfulTurnAt,
-    messages,
+    messages: shownTurn.messages,
     profileId,
     profiles,
     promptHistoryRef,
@@ -3054,7 +3143,7 @@ export function useChatPage() {
     thinkingEffortDisabled,
     thinkingEffortOptions,
     thinkingEffortVisible,
-    turnStartedAt,
+    turnStartedAt: shownTurn.turnStartedAt,
   };
 }
 
