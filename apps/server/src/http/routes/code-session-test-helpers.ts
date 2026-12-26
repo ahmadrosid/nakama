@@ -1,6 +1,14 @@
 import { afterEach, beforeEach, expect } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -55,6 +63,44 @@ export function tempFolder(): string {
   folders.push(folder);
 
   return folder;
+}
+
+/**
+ * A fake agent CLI: it logs each start to `starts`, skips a warning line,
+ * and answers each request line with `answer(request)`. Null: no answer.
+ */
+export function fakeAgentCli(answerSource: string) {
+  const folder = tempFolder();
+  const starts = path.join(folder, "starts");
+  const script = path.join(folder, "cli.js");
+
+  writeFileSync(
+    script,
+    `#!/usr/bin/env bun
+require("node:fs").appendFileSync(${JSON.stringify(starts)}, "start\\n");
+console.log("WARNING: not a protocol line");
+const answer = ${answerSource};
+for await (const line of console) {
+  const reply = answer(JSON.parse(line));
+  if (reply === "exit") process.exit(1);
+  if (reply) console.log(JSON.stringify(reply));
+}
+`
+  );
+  chmodSync(script, 0o755);
+
+  // Windows runs no shebang: a `.cmd` shim, like an npm-installed CLI.
+  const shim = path.join(folder, "cli.cmd");
+
+  writeFileSync(shim, `@"${process.execPath}" "${script}" %*\r\n`);
+
+  return {
+    path: process.platform === "win32" ? shim : script,
+    starts: () =>
+      existsSync(starts)
+        ? readFileSync(starts, "utf8").trim().split("\n").length
+        : 0,
+  };
 }
 
 export function tempRepo(): string {
