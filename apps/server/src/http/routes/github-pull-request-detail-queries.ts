@@ -36,7 +36,7 @@ query($owner: String!, $name: String!, $number: Int!, $full: Boolean!) {
       number title url state isDraft locked body createdAt lastEditedAt updatedAt mergedAt closedAt
       additions deletions changedFiles baseRefName headRefName headRefOid isCrossRepository
       headRepositoryOwner { login } author { login }
-      mergeStateStatus @include(if: $full) reviewDecision @include(if: $full) viewerDidAuthor viewerCanUpdate viewerCanClose viewerCanReopen
+      mergeStateStatus @include(if: $full) viewerCanUpdateBranch @include(if: $full) reviewDecision @include(if: $full) viewerDidAuthor viewerCanUpdate viewerCanClose viewerCanReopen
       labels(first: 30) { nodes { name color } }
       assignees(first: 20) { nodes { login } }
       closingIssuesReferences(first: 10) @include(if: $full) { totalCount nodes { number title state stateReason url repository { nameWithOwner } } }
@@ -130,6 +130,11 @@ mutation($thread: ID!) { resolveReviewThread(input: { threadId: $thread }) { thr
 export const UNRESOLVE_THREAD = `
 mutation($thread: ID!) { unresolveReviewThread(input: { threadId: $thread }) { thread { id } } }`;
 
+export const UPDATE_BRANCH = `
+mutation($pull: ID!, $head: GitObjectID!, $method: PullRequestBranchUpdateMethod!) {
+  updatePullRequestBranch(input: { pullRequestId: $pull, expectedHeadOid: $head, updateMethod: $method }) { pullRequest { id } }
+}`;
+
 export const OPTIONS_QUERY = `
 query($owner: String!, $name: String!) {
   repository(owner: $owner, name: $name) {
@@ -208,6 +213,8 @@ export const REVIEW_EVENTS = {
   "request-changes": "REQUEST_CHANGES",
 } as const;
 
+export const UPDATE_METHODS = { merge: "MERGE", rebase: "REBASE" } as const;
+
 export const ACTION_FAILURES: Record<CodePullRequestAction["action"], string> =
   {
     close: "GitHub did not close the pull request.",
@@ -224,6 +231,8 @@ export const ACTION_FAILURES: Record<CodePullRequestAction["action"], string> =
     resolve: "GitHub did not save the state of the thread.",
     review: "GitHub did not add the review.",
     toggle: "GitHub did not save the change.",
+    "update-branch":
+      "GitHub did not update the branch. It can have conflicts with the base branch.",
   };
 
 export const GRAPHQL_STATUSES = new Map([

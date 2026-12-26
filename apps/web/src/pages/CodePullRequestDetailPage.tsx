@@ -71,9 +71,11 @@ const MERGE_STATUS_TRIES = 5;
 
 const CHECKS_POLL_MS = 30_000;
 
-const RERUN_POLL_MS = 3000;
+const ACTION_POLL_MS = 3000;
 
 const RERUN_WAIT_MS = 60_000;
+
+const UPDATE_WAIT_MS = 30_000;
 
 export function CodePullRequestDetailPage() {
   const state = useCodeModePage();
@@ -196,6 +198,18 @@ function isListed({ checks, runId }: Rerun, current: CodePullRequestCheck[]) {
   );
 }
 
+interface BranchUpdate {
+  headSha: string;
+  until: number;
+}
+
+/** GitHub can still send the old head for a time after a branch update. */
+function isUpdating(update: BranchUpdate | null, headSha?: string) {
+  return (
+    update !== null && Date.now() < update.until && headSha === update.headSha
+  );
+}
+
 function PullRequest({ number, path }: { number: number; path: string }) {
   const queryClient = useQueryClient();
 
@@ -224,6 +238,7 @@ function PullRequest({ number, path }: { number: number; path: string }) {
   const [open, setOpen] = useState<OpenAction | null>(null);
   const queryKey = queryKeys.codePullRequest(path, number);
   const reruns = useRef<Rerun[]>([]);
+  const updated = useRef<BranchUpdate | null>(null);
 
   async function readPullRequest(signal: AbortSignal) {
     const reply = await client.getCodePullRequest(path, number, signal);
@@ -258,8 +273,9 @@ function PullRequest({ number, path }: { number: number; path: string }) {
     queryFn: ({ signal }) => readPullRequest(signal),
     queryKey,
     refetchInterval: ({ state }) =>
-      reruns.current.length > 0
-        ? RERUN_POLL_MS
+      reruns.current.length > 0 ||
+      isUpdating(updated.current, state.data?.pullRequest?.headSha)
+        ? ACTION_POLL_MS
         : pollInterval(state.data?.pullRequest, state.dataUpdateCount),
     refetchOnWindowFocus: true,
     staleTime: 60_000,
@@ -328,6 +344,11 @@ function PullRequest({ number, path }: { number: number; path: string }) {
               until: Date.now() + RERUN_WAIT_MS,
             },
           ];
+        } else if (action.action === "update-branch") {
+          updated.current = {
+            headSha: action.headSha,
+            until: Date.now() + UPDATE_WAIT_MS,
+          };
         }
       }
     } finally {
@@ -455,7 +476,11 @@ function PullRequest({ number, path }: { number: number; path: string }) {
               act={act}
               action={
                 isLight ? null : (
-                  <MergeAction onOpen={setOpen} pullRequest={pullRequest} />
+                  <MergeAction
+                    act={act}
+                    onOpen={setOpen}
+                    pullRequest={pullRequest}
+                  />
                 )
               }
               pullRequest={pullRequest}

@@ -531,6 +531,11 @@ export interface CodePullRequestReviewer {
 
 export type CodePullRequestMergeMethod = "merge" | "rebase" | "squash";
 
+export type CodePullRequestUpdateMethod = Exclude<
+  CodePullRequestMergeMethod,
+  "squash"
+>;
+
 export interface CodePullRequestIssue {
   number: number;
   repository: string;
@@ -556,6 +561,7 @@ export interface CodePullRequestDetail {
     rerun: boolean;
     review: boolean;
     triage: boolean;
+    updateBranch: boolean;
   };
   changedFiles: number;
   checks: CodePullRequestCheck[];
@@ -697,6 +703,11 @@ export type CodePullRequestAction =
       field: "assignee" | "label" | "reviewer";
       name: string;
       on: boolean;
+    }
+  | {
+      action: "update-branch";
+      headSha: string;
+      method: CodePullRequestUpdateMethod;
     };
 
 export type CodeIssueStateReason =

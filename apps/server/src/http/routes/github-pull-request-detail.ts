@@ -16,9 +16,9 @@ import type { HonoApp } from "../types";
 import {
   actionCall,
   graphqlArgs,
-  isReviewAction,
-  reviewCall,
+  isTargetAction,
   runAction,
+  targetCall,
 } from "./github-pull-request-actions";
 import {
   parseCursor,
@@ -291,8 +291,8 @@ export function registerGithubPullRequestDetailRoutes(app: HonoApp): void {
 
     await runAction(
       action.action,
-      isReviewAction(action)
-        ? await reviewCall(action, repository, number)
+      isTargetAction(action)
+        ? await targetCall(action, repository, number)
         : actionCall(action, repository, number)
     );
 
