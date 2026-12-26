@@ -1,39 +1,27 @@
-import {
-  CODING_AGENT_LABELS,
-  type CodeProject,
-  type CodeSessionPullRequestState,
-  type ListSessionsResponse,
-  type SessionSummary,
+import type {
+  CodeProject,
+  CodeSessionPullRequestState,
+  ListSessionsResponse,
+  SessionSummary,
 } from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@nakama/ui/dropdown-menu";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@nakama/ui/tooltip";
 import { cn } from "@nakama/ui/utils";
 import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query";
-import {
-  ArrowDown01Icon,
-  Delete02Icon,
-  GitMergeIcon,
-  GitPullRequestClosedIcon,
-  GitPullRequestIcon,
-  MoreHorizontalIcon,
-  PencilEdit02Icon,
-} from "hugeicons-react";
+import { ArrowDown01Icon, PencilEdit02Icon } from "hugeicons-react";
 import { useEffect, useEffectEvent, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { CodeModeProjectMenu } from "@/components/CodeModeProjectMenu";
-import { CodingAgentLogo, ModelLogo } from "@/components/coding-agent-logos";
+import {
+  matchesFilter,
+  NO_SESSION_FILTER,
+  type SessionFilter,
+} from "@/components/CodeModeSessionFilter";
+import { SessionMenu, SessionRow } from "@/components/CodeModeSessionRow";
 import {
   RecentChatsDialogs,
   type SessionTarget,
 } from "@/components/sidebar-recents";
 import { useRunningTurnsStore } from "@/context/running-turns-store";
-import { useTheme } from "@/context/use-theme";
 import {
   useDeleteSessionMutation,
   useUpdateSessionMutation,
@@ -41,10 +29,9 @@ import {
 import { useLocalStorageFlag } from "@/hooks/use-sidebar-collapsed";
 import { buildChatPath } from "@/lib/chat-history";
 import { client, formatError } from "@/lib/client";
-import { codeSessionTitle, selectCodeProject } from "@/lib/code-mode";
+import { selectCodeProject } from "@/lib/code-mode";
 import { PAGE_PATHS } from "@/lib/navigation";
 import { queryKeys } from "@/lib/query-keys";
-import { markLogoSrc } from "@/lib/theme";
 
 // AI titles come after a chat's first turn, so the list checks back now and then.
 const CODE_SESSIONS_REFRESH_MS = 15_000;
@@ -55,205 +42,16 @@ const NEW_SESSION_WAIT_MS = 10_000;
 
 const PULL_REQUESTS_REFRESH_MS = 60_000;
 
-const PULL_REQUEST_STATES = {
-  closed: {
-    className: "text-destructive",
-    icon: GitPullRequestClosedIcon,
-    label: "Pull request closed",
-  },
-  failing: {
-    className: "text-destructive",
-    icon: GitPullRequestIcon,
-    label: "Pull request checks failed",
-  },
-  merged: {
-    className: "text-violet-600 dark:text-violet-400",
-    icon: GitMergeIcon,
-    label: "Pull request merged",
-  },
-  open: {
-    className: "text-emerald-600 dark:text-emerald-400",
-    icon: GitPullRequestIcon,
-    label: "Pull request open",
-  },
-} as const;
-
-/** Before GitHub answers, or when it cannot. */
-const UNKNOWN_PULL_REQUEST = {
-  className: undefined,
-  icon: GitPullRequestIcon,
-  label: "Has a pull request",
-};
-
-function SessionStatus({
-  pullRequestState,
-  session,
-}: {
-  pullRequestState: CodeSessionPullRequestState | undefined;
-  session: SessionSummary;
-}) {
-  if (!(session.active || session.pullRequestUrl)) {
-    return null;
-  }
-
-  const pullRequest = pullRequestState
-    ? PULL_REQUEST_STATES[pullRequestState]
-    : UNKNOWN_PULL_REQUEST;
-
-  return (
-    <span className="flex size-3.5 shrink-0 items-center justify-center">
-      {session.active ? (
-        <span className="size-2 rounded-full bg-primary">
-          <span className="sr-only">Running</span>
-        </span>
-      ) : (
-        <pullRequest.icon
-          aria-label={pullRequest.label}
-          className={cn("size-3.5", pullRequest.className)}
-          role="img"
-          strokeWidth={1.75}
-        />
-      )}
-    </span>
-  );
-}
-
-function SessionAgentIcon({ session }: { session: SessionSummary }) {
-  const { resolvedTheme } = useTheme();
-  const agent = session.codingAgent;
-
-  const provider =
-    session.provider?.type === "nakama_cloud" ? null : session.provider;
-
-  const label = agent
-    ? CODING_AGENT_LABELS[agent]
-    : (provider?.label ?? "Nakama");
-
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <span
-            aria-label={label}
-            className="flex size-4 shrink-0 items-center justify-center"
-            role="img"
-          />
-        }
-      >
-        {agent ? (
-          <CodingAgentLogo agent={agent} className="size-3.5" />
-        ) : provider ? (
-          <ModelLogo model={{ id: "", provider: provider.type }} />
-        ) : (
-          <img
-            alt=""
-            className="size-3.5 object-contain"
-            src={markLogoSrc(resolvedTheme)}
-          />
-        )}
-      </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
-  );
-}
-
-/** Rename and delete, on hover or focus. */
-function SessionMenu({
-  onDelete,
-  onRename,
-  session,
-}: {
-  onDelete: (target: SessionTarget) => void;
-  onRename: (target: SessionTarget) => void;
-  session: SessionSummary;
-}) {
-  const target = { id: session.id, title: codeSessionTitle(session) };
-
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <Button
-            aria-label={`More actions for ${target.title}`}
-            className="absolute top-1 right-1 size-6 rounded-md text-muted-foreground opacity-0 hover:bg-foreground/10 hover:text-foreground data-popup-open:bg-foreground/10 data-popup-open:text-foreground focus-visible:opacity-100 group-focus-within/row:opacity-100 group-hover/row:opacity-100 data-popup-open:opacity-100"
-            size="icon-xs"
-            title="More actions"
-            variant="ghost"
-          />
-        }
-      >
-        <MoreHorizontalIcon
-          aria-hidden
-          className="size-3.5"
-          strokeWidth={1.75}
-        />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        <DropdownMenuItem onClick={() => onRename(target)}>
-          <PencilEdit02Icon aria-hidden className="size-4" />
-          Rename
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          className="text-destructive"
-          onClick={() => onDelete(target)}
-        >
-          <Delete02Icon aria-hidden className="size-4" />
-          Delete
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
-
-function SessionRow({
-  open,
-  pullRequestState,
-  session,
-}: {
-  open: boolean;
-  pullRequestState: CodeSessionPullRequestState | undefined;
-  session: SessionSummary;
-}) {
-  const href = buildChatPath(session.profileId, session.id);
-
-  if (open) {
-    return (
-      <Link
-        aria-current="page"
-        className="flex h-8 min-w-0 items-center gap-2.5 rounded-md bg-foreground/10 pr-8 pl-2 text-muted-foreground"
-        to={href}
-      >
-        <SessionAgentIcon session={session} />
-        <span className="min-w-0 flex-1 truncate font-medium text-[13px] text-foreground">
-          {codeSessionTitle(session)}
-        </span>
-        <SessionStatus pullRequestState={pullRequestState} session={session} />
-      </Link>
-    );
-  }
-
-  return (
-    <Link
-      className="flex h-8 min-w-0 items-center gap-2.5 rounded-md pr-8 pl-2 text-[13px] text-muted-foreground group-focus-within/row:bg-muted/60 group-focus-within/row:text-foreground group-hover/row:bg-muted/60 group-hover/row:text-foreground"
-      to={href}
-    >
-      <SessionAgentIcon session={session} />
-      <span className="min-w-0 flex-1 truncate">
-        {codeSessionTitle(session)}
-      </span>
-      <SessionStatus pullRequestState={pullRequestState} session={session} />
-    </Link>
-  );
-}
-
 /** A section's chats, with their rename and delete dialogs. */
 function SectionSessions({
   error,
+  filter,
   loading,
   pullRequestStates,
   sessions,
 }: {
   error: Error | null;
+  filter: SessionFilter;
   loading: boolean;
   pullRequestStates: Record<string, CodeSessionPullRequestState> | undefined;
   sessions: SessionSummary[];
@@ -271,6 +69,13 @@ function SectionSessions({
   const findSession = (id: string) =>
     sessions.find((session) => session.id === id);
 
+  const stateOf = (session: SessionSummary) =>
+    pullRequestStates?.[session.pullRequestUrl ?? ""];
+
+  const shown = sessions.filter((session) =>
+    matchesFilter(session, stateOf(session), filter)
+  );
+
   return (
     <>
       {error ? (
@@ -281,22 +86,26 @@ function SectionSessions({
         <p className="px-2 py-1.5 text-muted-foreground text-xs">
           {loading ? "Loading…" : "No sessions yet"}
         </p>
+      ) : shown.length === 0 ? (
+        <p className="px-2 py-1.5 text-muted-foreground text-xs">
+          No matching sessions
+        </p>
       ) : (
         <ul className="flex flex-col gap-0.5">
-          {sessions.map((session) => (
+          {shown.map((session) => (
             <li className="group/row relative" key={session.id}>
               <SessionRow
                 open={isOpen(session)}
-                pullRequestState={
-                  pullRequestStates?.[session.pullRequestUrl ?? ""]
-                }
+                pullRequestState={stateOf(session)}
                 session={session}
               />
-              <SessionMenu
-                onDelete={setDeleteTarget}
-                onRename={setRenameTarget}
-                session={session}
-              />
+              {session.active ? null : (
+                <SessionMenu
+                  onDelete={setDeleteTarget}
+                  onRename={setRenameTarget}
+                  session={session}
+                />
+              )}
             </li>
           ))}
         </ul>
@@ -357,10 +166,12 @@ const SECTION_COLLAPSED_KEY_PREFIX = "nakama-code-section-collapsed:";
  */
 function ProjectSection({
   active,
+  filter,
   project,
   search,
 }: {
   active: boolean;
+  filter: SessionFilter;
   project: CodeProject;
   /** The project's answer to the search, or null without a search. */
   search: { error: Error | null; sessions: SessionSummary[] } | null;
@@ -544,6 +355,7 @@ function ProjectSection({
       {collapsed ? null : (
         <SectionSessions
           error={error}
+          filter={filter}
           loading={query.isPending}
           pullRequestStates={pullRequests.data?.states}
           sessions={sessions}
@@ -557,12 +369,14 @@ function ProjectSection({
 export function ProjectSections({
   active,
   failed,
+  filter = NO_SESSION_FILTER,
   loading,
   projects,
   searchQuery = "",
 }: {
   active: CodeProject | null;
   failed: boolean;
+  filter?: SessionFilter;
   loading: boolean;
   projects: CodeProject[];
   searchQuery?: string;
@@ -624,6 +438,7 @@ export function ProjectSections({
       {projects.map((project, index) => (
         <ProjectSection
           active={project.path === active?.path}
+          filter={filter}
           key={project.path}
           project={project}
           search={

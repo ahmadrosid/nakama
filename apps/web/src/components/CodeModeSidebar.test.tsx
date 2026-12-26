@@ -195,7 +195,7 @@ test("each chat's icon names its coding agent, else its AI provider", async () =
     ["s1", "s2", "s3", "t1"].map((id) =>
       Boolean(icon(id)?.querySelector('img[src*="nakama-mark"]'))
     )
-  ).toEqual([false, false, true, true]);
+  ).toEqual([true, false, true, true]);
 
   await act(async () => {
     for (const type of ["mouseenter", "mousemove"]) {
@@ -210,14 +210,46 @@ test("each chat's icon names its coding agent, else its AI provider", async () =
   ).toBe("My ChatGPT");
 });
 
-test("a provider with no logo of its own still gets an icon", async () => {
+test("a chat with no coding agent shows the Nakama mark, not its provider's", async () => {
   const { container } = await renderAt("/chat", undefined, {
     s1: { provider: { label: "My Groq", type: "groq" } },
   });
 
-  expect(
-    container.querySelector('a[href$="/s1"] [aria-label="My Groq"] svg')
-  ).not.toBeNull();
+  const icon = container.querySelector('a[href$="/s1"] [aria-label="My Groq"]');
+
+  expect(icon?.querySelector('img[src*="nakama-mark"]')).not.toBeNull();
+  expect(icon?.querySelector("svg")).toBeNull();
+});
+
+test("the filter menu shows only the picked chats until it is cleared", async () => {
+  const { container, sectionLinks } = await renderAt("/chat");
+
+  const button = container.querySelector<HTMLElement>(
+    'button[aria-label="Filter sessions"]'
+  );
+
+  const item = (label: string) =>
+    waitFor(() =>
+      [
+        ...document.querySelectorAll<HTMLElement>(
+          '[role="menuitemcheckbox"], [role="menuitem"]'
+        ),
+      ].find((element) => element.textContent === label)
+    );
+
+  await click(button);
+  await click(await item("Running"));
+
+  // s1 is the only running chat.
+  await waitFor(() => sectionLinks("one").length === 1);
+  expect(sectionLinks("one")).toEqual(["/chat/p1/s1"]);
+  expect(sectionLinks("two")).toEqual([]);
+  expect((await item("Running")).getAttribute("aria-checked")).toBe("true");
+
+  await click(await item("Clear filters"));
+
+  await waitFor(() => sectionLinks("one").length === 3);
+  expect(sectionLinks("two")).toEqual(["/chat/p2/t1"]);
 });
 
 test("each project has a section of its chats", async () => {

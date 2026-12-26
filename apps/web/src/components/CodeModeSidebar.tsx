@@ -8,16 +8,19 @@ import {
   ArrowRight01Icon,
   Cancel01Icon,
   CommandIcon,
-  FilterHorizontalIcon,
   Message01Icon,
   OptionIcon,
   Search01Icon,
   SourceCodeIcon,
 } from "hugeicons-react";
-import { type ReactElement, useEffect, useRef } from "react";
+import { type ReactElement, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { AddProjectButton } from "@/components/CodeModeAddProject";
 import { ProjectSections } from "@/components/CodeModeProjectSection";
+import {
+  NO_SESSION_FILTER,
+  SessionFilterMenu,
+} from "@/components/CodeModeSessionFilter";
 import { CodeModeSessionSwitcher } from "@/components/CodeModeSessionSwitcher";
 import { SidebarUserMenu } from "@/components/SidebarUserMenu";
 import { useTheme } from "@/context/use-theme";
@@ -284,6 +287,7 @@ export function CodeModeSidebar({
 
   const { active, failed, loading, projects } = useCodeProjects();
   const { search, searchQuery, setSearch } = useSessionSearch();
+  const [filter, setFilter] = useState(NO_SESSION_FILTER);
 
   // The drawer copy mounts beside the shell one: one set of keys only.
   const switcher =
@@ -360,28 +364,14 @@ export function CodeModeSidebar({
                 />
               </Button>
             ) : null}
-            {/* The filter is not built yet, so it stays off. */}
-            <Button
-              aria-label="Filter sessions"
-              className="text-muted-foreground"
-              disabled
-              size="icon-xs"
-              title="Filter sessions"
-              type="button"
-              variant="ghost"
-            >
-              <FilterHorizontalIcon
-                aria-hidden
-                className="size-3.5"
-                strokeWidth={1.75}
-              />
-            </Button>
+            <SessionFilterMenu filter={filter} onChange={setFilter} />
             <AddProjectButton />
           </div>
         </div>
         <ProjectSections
           active={active}
           failed={failed}
+          filter={filter}
           loading={loading}
           projects={projects}
           searchQuery={searchQuery}
