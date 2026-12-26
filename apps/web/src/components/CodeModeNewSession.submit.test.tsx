@@ -3,7 +3,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
-import { VirtuosoMockContext } from "react-virtuoso";
 import { CodeModeNewSession } from "@/components/CodeModeNewSession";
 import { AppContext } from "@/context/app-context-shared";
 import {
@@ -88,11 +87,7 @@ test("a submitted task shows at once, and comes back when the session does not s
         >
           <AuthContext.Provider value={auth}>
             <MemoryRouter>
-              <VirtuosoMockContext.Provider
-                value={{ itemHeight: 100, viewportHeight: 2000 }}
-              >
-                <CodeModeNewSession />
-              </VirtuosoMockContext.Provider>
+              <CodeModeNewSession />
             </MemoryRouter>
           </AuthContext.Provider>
         </AppContext.Provider>
@@ -135,6 +130,9 @@ test("a submitted task shows at once, and comes back when the session does not s
   await waitFor(() =>
     container.textContent?.includes("Fix the build") ? container : null
   );
+
+  // Nothing is measured here, so this is the first paint: not hidden either.
+  expect(container.querySelector('[style*="visibility: hidden"]')).toBeNull();
 
   await act(async () => created.reject(new Error("offline")));
 

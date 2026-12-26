@@ -564,6 +564,13 @@ function ChatConversation({
               sessionId={session.id}
             />
           ) : null}
+          {/* Holds the bar's place, so a sent message does not move down when
+              its session arrives. */}
+          {!session && showSessionBar && messages.length > 0 ? (
+            <div className="-mx-6 shrink-0">
+              <NewChatTopBar toggle={cognitoToggle} />
+            </div>
+          ) : null}
           <div className="mx-auto flex min-h-0 w-full flex-1 flex-col">
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
               <CodeRunProvider

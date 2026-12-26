@@ -1,7 +1,7 @@
 import type { CodePermissionMode } from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   AttachMenu,
@@ -29,13 +29,25 @@ import {
 import { queryKeys } from "@/lib/query-keys";
 import { readFileAsDataUrl } from "@/lib/read-file-as-data-url";
 
-// Every page loads this module, so the chat's message list stays out of it.
-const loadMessageList = async () => ({
-  default: (await import("@/components/chat/chat-message-list"))
-    .ChatMessageList,
-});
+type MessageList =
+  typeof import("@/components/chat/chat-message-list").ChatMessageList;
 
-const ChatMessageList = lazy(loadMessageList);
+/**
+ * The chat's message list. Every page loads this module, so the list stays out
+ * of it. Not `lazy`: that shows its fallback for 300 ms even when loaded.
+ */
+function useMessageList(): MessageList | null {
+  const [list, setList] = useState<{ component: MessageList } | null>(null);
+
+  useEffect(() => {
+    import("@/components/chat/chat-message-list")
+      .then(({ ChatMessageList }) => setList({ component: ChatMessageList }))
+      // The task still starts; the chat page shows it.
+      .catch(console.error);
+  }, []);
+
+  return list?.component ?? null;
+}
 
 /**
  * Starts a code session about what the page shows, such as a pull request.
@@ -185,10 +197,8 @@ export function CodeModeNewSession() {
   const state = useNewSessionState();
   const { isPending, isSuccess, variables } = state.start;
 
-  // Load it before the first submit needs it.
-  useEffect(() => {
-    loadMessageList().catch(() => undefined);
-  }, []);
+  // Loaded before the first submit needs it.
+  const MessageList = useMessageList();
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -201,6 +211,7 @@ export function CodeModeNewSession() {
       {variables && (isPending || isSuccess) ? (
         <StartingSession
           files={variables.files}
+          MessageList={MessageList}
           startedAt={state.start.submittedAt}
           task={variables.task}
         />
@@ -214,10 +225,12 @@ export function CodeModeNewSession() {
 /** The sent task, laid out as the chat page shows it, until that page opens. */
 function StartingSession({
   files,
+  MessageList,
   startedAt,
   task,
 }: {
   files: FileUIPart[];
+  MessageList: MessageList | null;
   startedAt: number;
   task: string;
 }) {
@@ -228,15 +241,15 @@ function StartingSession({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col px-3 sm:px-6">
-      <Suspense fallback={null}>
-        <ChatMessageList
+      {MessageList ? (
+        <MessageList
           contentClassName="mx-auto w-full max-w-3xl px-4"
           messages={messages}
           readOnly
           streamActive
           turnStartedAt={new Date(startedAt).toISOString()}
         />
-      </Suspense>
+      ) : null}
     </div>
   );
 }
