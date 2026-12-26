@@ -656,7 +656,7 @@ function ChatMessageListSession({
           followOutput={handleFollowOutput}
           heightEstimates={heightEstimates}
           increaseViewportBy={{ bottom: 200, top: 200 }}
-          initialItemCount={justSent ? turns.length : undefined}
+          initialItemCount={justSent ? turns.length : 0}
           initialTopMostItemIndex={0}
           itemContent={renderTurn}
           ref={virtuosoRef}
