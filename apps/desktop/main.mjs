@@ -1,5 +1,14 @@
 import { spawn } from "node:child_process";
-import { access, mkdir, open, rename, stat } from "node:fs/promises";
+import {
+  access,
+  mkdir,
+  open,
+  readFile,
+  rename,
+  stat,
+  writeFile,
+} from "node:fs/promises";
+import { createServer } from "node:net";
 import { delimiter, isAbsolute, join } from "node:path";
 import {
   app,
@@ -20,6 +29,7 @@ import {
   readDesktopConfig,
   runFirstRun,
   signWindowInToThisComputer,
+  startsInAgentMode,
   watchCloudSignIn,
 } from "./first-run.mjs";
 import {
@@ -294,12 +304,32 @@ export function configureUpdates(
   return () => clearInterval(timer);
 }
 
+/**
+ * The port of the last start, or 0 for any. The page's localStorage belongs to
+ * one port, so a new port would forget the mode, the project and the theme.
+ */
+async function lastPort(file) {
+  const port = Number(await readFile(file, "utf8").catch(() => 0));
+
+  if (!(Number.isInteger(port) && port > 1023 && port < 65_536)) {
+    return 0;
+  }
+
+  return new Promise((resolve) => {
+    const probe = createServer();
+    probe.once("error", () => resolve(0));
+    probe.listen(port, "127.0.0.1", () => probe.close(() => resolve(port)));
+  });
+}
+
 /** `onSpawn` runs while the server starts, before it is ready. */
 export async function startLocalServer(runtime, dataDir, onSpawn = () => {}) {
   await mkdir(dataDir, { mode: 0o700, recursive: true });
   const secretsKey = await loadDesktopSecretsKey();
   const log = await open(join(dataDir, "server.log"), "w", 0o600);
   const codeMode = await isCodeModeRuntime(runtime);
+  const portFile = join(dataDir, "desktop-port");
+  const port = await lastPort(portFile);
 
   const executable = join(
     runtime,
@@ -361,7 +391,7 @@ export async function startLocalServer(runtime, dataDir, onSpawn = () => {}) {
         NAKAMA_DESKTOP_SIMULATOR: simulator ? "1" : "0",
         NAKAMA_DISABLE_FIX_PATH: "1",
         NAKAMA_HOST: "127.0.0.1",
-        NAKAMA_PORT: "0",
+        NAKAMA_PORT: String(port),
         NAKAMA_SECRETS_KEY: secretsKey,
         // A data restore must not move the log this process writes to.
         NAKAMA_SERVER_LOG: join(dataDir, "server.log"),
@@ -451,6 +481,11 @@ export async function startLocalServer(runtime, dataDir, onSpawn = () => {}) {
       child.on("message", onMessage);
     });
 
+    // Not worth a failed start: the next one takes any port.
+    await writeFile(portFile, new URL(url).port, { mode: 0o600 }).catch(
+      (error) => console.warn("Could not save the port:", error.message)
+    );
+
     return {
       child,
       codeBrowser: privateBrowser ? { child, executable } : undefined,
@@ -505,7 +540,7 @@ export const windowIcon = app.isPackaged
   : join(import.meta.dirname, "../web/public/icons/icon-512-v2.png");
 
 /** The main window, still empty: it can open before the server is ready. */
-function openWindow({ codeBrowser, show = true, simulator }) {
+function openWindow({ agentFirst, codeBrowser, show = true, simulator }) {
   const window = new BrowserWindow({
     ...(windowIcon && { icon: windowIcon }),
     // The page's own background, so the empty window does not flash.
@@ -518,6 +553,7 @@ function openWindow({ codeBrowser, show = true, simulator }) {
     ...windowFrame(),
     webPreferences: {
       additionalArguments: [
+        ...(agentFirst ? ["--nakama-agent-first"] : []),
         ...(codeBrowser ? ["--nakama-code-browser"] : []),
         ...(simulator ? ["--nakama-code-simulator"] : []),
       ],
@@ -536,9 +572,10 @@ export async function createWindow(
   url,
   {
     show = true,
+    agentFirst,
     codeBrowser,
     simulator,
-    window = openWindow({ codeBrowser, show, simulator }),
+    window = openWindow({ agentFirst, codeBrowser, show, simulator }),
   } = {}
 ) {
   const origin = new URL(serverUrl(url)).origin;
@@ -811,16 +848,16 @@ if (!process.argv.includes("--smoke-test")) {
         }
 
         // Not when the first launch page may open: that page is its own window.
-        const opensEarly =
-          (await isCodeModeRuntime(recovery.runtime)) ||
-          (await readDesktopConfig(userDataDir));
+        const opensEarly = await readDesktopConfig(userDataDir);
+        const codeFirst = await isCodeModeRuntime(recovery.runtime);
+        const agentFirst = await startsInAgentMode(userDataDir);
 
         localServer = await startLocalServer(
           recovery.runtime,
           dataDir,
           (tools) => {
             if (opensEarly) {
-              window = openWindow(tools);
+              window = openWindow({ ...tools, agentFirst });
               // Closing it before the server is ready quits the app.
               started = true;
             }
@@ -852,6 +889,7 @@ if (!process.argv.includes("--smoke-test")) {
         const firstRun = () =>
           runFirstRun({
             BrowserWindow,
+            codeFirst,
             frame: windowFrame(),
             ipcMain,
             openExternal: (url) => shell.openExternal(url),
@@ -879,6 +917,8 @@ if (!process.argv.includes("--smoke-test")) {
         }
 
         window = await createWindow(chatUrl, {
+          // An install from before the first launch page has its choice by now.
+          agentFirst: await startsInAgentMode(userDataDir),
           codeBrowser: localServer.codeBrowser,
           simulator: localServer.simulator,
           window,

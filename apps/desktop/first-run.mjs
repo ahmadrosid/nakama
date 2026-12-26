@@ -72,7 +72,10 @@ export async function readDesktopConfig(userDataDir) {
     );
 
     if (raw.choice === "cloud" || raw.choice === "local") {
-      return { choice: raw.choice };
+      return {
+        choice: raw.choice,
+        ...(raw.codeFirst === true && { codeFirst: true }),
+      };
     }
   } catch {
     // Missing or broken: ask again on the first launch page.
@@ -352,26 +355,36 @@ export async function isCodeModeRuntime(runtime) {
 }
 
 /**
- * Code mode has no setup: this computer is the account, and the model choice
- * waits for Agent mode. Other builds ask the first launch question.
+ * Every build asks the first launch question, so a token pack or a team's
+ * models are one press away. Code mode then needs no setup wizard: this
+ * computer is the account.
  */
 export async function prepareFirstLaunch({ runtime, session, ...options }) {
+  await ensureDesktopChoice(options);
+
   if (await isCodeModeRuntime(runtime)) {
     await signWindowInToThisComputer({
       dataDir: options.dataDir,
       serverUrl: options.serverUrl,
       session,
     });
-
-    return;
   }
+}
 
-  await ensureDesktopChoice(options);
+/**
+ * An install that chose before Code mode shipped keeps opening in Agent mode,
+ * where its chats are. A choice made in a Code mode build opens Code mode.
+ */
+export async function startsInAgentMode(userDataDir) {
+  const config = await readDesktopConfig(userDataDir);
+
+  return Boolean(config && !config.codeFirst);
 }
 
 /** The first launch page. Resolves with the saved choice. */
 export function runFirstRun({
   BrowserWindow,
+  codeFirst = false,
   frame,
   ipcMain,
   openExternal,
@@ -403,7 +416,10 @@ export function runFirstRun({
     const fromPage = (event) => event.sender === window.webContents;
 
     const finish = async (config) => {
-      await writeDesktopConfig(userDataDir, config);
+      await writeDesktopConfig(userDataDir, {
+        ...config,
+        ...(codeFirst && { codeFirst }),
+      });
       chosen = true;
       ipcMain.removeHandler("nakama:first-run");
       ipcMain.removeHandler("nakama:first-run-cancel");

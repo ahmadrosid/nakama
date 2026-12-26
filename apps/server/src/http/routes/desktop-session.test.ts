@@ -90,6 +90,31 @@ test("the next launch signs the same person in and makes nobody new", async () =
   expect((await whoAmI(response)).status).toBe(200);
 });
 
+test("a person who set a password is not signed in by the token alone", async () => {
+  const { ask, databaseAdapter } = await setup();
+
+  await ask();
+
+  const person = (await databaseAdapter.listPlatformAdminUsers()).find((user) =>
+    user.email.endsWith("@this-computer.local")
+  );
+
+  if (!person) {
+    throw new Error("The first launch made nobody.");
+  }
+
+  await databaseAdapter.updateUserProfile(
+    person.id,
+    { email: "ada@example.com", name: "Ada", phone: null },
+    new Date().toISOString()
+  );
+
+  const response = await ask();
+
+  expect(response.status).toBe(409);
+  expect(response.headers.getSetCookie()).toEqual([]);
+});
+
 test("only this computer's own app on desktop can ask", async () => {
   const { ask, databaseAdapter } = await setup();
 

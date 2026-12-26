@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -10,8 +10,10 @@ import {
   defaultCloudUrl,
   existingChoice,
   normalizeCloudUrl,
+  prepareFirstLaunch,
   readDesktopConfig,
   signWindowIn,
+  startsInAgentMode,
   watchCloudSignIn,
   watchCloudSignOut,
   writeDesktopConfig,
@@ -296,6 +298,48 @@ test("Code mode signs the window in to this computer's own account", async () =>
   });
 
   expect(calls).toEqual(["GET /v1/auth/me", "POST /v1/desktop/session"]);
+});
+
+test("a Code mode build asks the first launch question once, then needs no wizard", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "nakama-desktop-code-"));
+  const runtime = join(dir, "runtime");
+  await mkdir(runtime);
+  await writeFile(join(runtime, "code-mode"), "");
+  await writeFile(join(dir, "local-auth-token"), "token-123\n");
+  const calls = [];
+
+  const launch = () =>
+    prepareFirstLaunch({
+      dataDir: dir,
+      fetchImpl: async () =>
+        Response.json({ otherProviders: 0, signedIn: false }),
+      firstRun: async () => {
+        calls.push("asked");
+        await writeDesktopConfig(dir, { choice: "local", codeFirst: true });
+      },
+      runtime,
+      serverUrl: "http://127.0.0.1:5000",
+      session: session(401, calls),
+      userDataDir: dir,
+    });
+
+  await launch();
+  await launch();
+
+  const signIn = ["GET /v1/auth/me", "POST /v1/desktop/session"];
+  expect(calls).toEqual(["asked", ...signIn, ...signIn]);
+});
+
+test("only an install from before Code mode opens in Agent mode", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "nakama-desktop-mode-"));
+
+  expect(await startsInAgentMode(dir)).toBe(false);
+
+  await writeDesktopConfig(dir, { choice: "local" });
+  expect(await startsInAgentMode(dir)).toBe(true);
+
+  await writeDesktopConfig(dir, { choice: "local", codeFirst: true });
+  expect(await startsInAgentMode(dir)).toBe(false);
 });
 
 test("a failed window sign-in is reported, not thrown", async () => {

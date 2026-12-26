@@ -150,6 +150,7 @@ async function releaseFixture() {
   const releases = new Map();
   const events = [];
   let fail;
+  let hiddenLists = 0;
 
   const run = async (_command, args) => {
     const [kind, action, name] = args;
@@ -171,6 +172,12 @@ async function releaseFixture() {
       });
 
       if (action.endsWith("/releases?per_page=100")) {
+        if (releases.size > 0 && hiddenLists > 0) {
+          hiddenLists -= 1;
+
+          return { stdout: "[]" };
+        }
+
         return {
           stdout: JSON.stringify(
             [...releases].map(([tagName, release]) => view(tagName, release))
@@ -235,7 +242,18 @@ async function releaseFixture() {
     events,
     output,
     publish: (targets) =>
-      publishRelease({ output, run, sha: "commit", tag, targets, version }),
+      publishRelease({
+        output,
+        run,
+        sha: "commit",
+        tag,
+        targets,
+        version,
+        wait: async () => {},
+      }),
+    hideNewDraft: (lists) => {
+      hiddenLists = lists;
+    },
     releases,
     setFailure: (fn) => {
       fail = fn;
@@ -260,6 +278,14 @@ test("publishes all installers before independently promoting both feeds", async
   );
 
   expect(published).toBeLessThan(promoted);
+});
+
+test("waits for a new draft that GitHub does not list yet", async () => {
+  const f = await releaseFixture();
+  f.hideNewDraft(2);
+  await f.publish();
+  expect(f.releases.get(f.tag).draft).toBe(false);
+  expect(f.releases.get(f.tag).assets.size).toBe(8);
 });
 
 test("publishes macOS alone when Windows is not a target", async () => {

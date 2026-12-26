@@ -64,7 +64,7 @@ jobs:
       - name: Build runtime and run smoke tests
         run: |
           bun run --cwd apps/desktop test
-          bun run --cwd apps/desktop build:runtime
+          bun run --cwd apps/desktop build:runtime --code-mode
           bun run --cwd apps/desktop test:runtime
 
       - name: Sign, notarize, and package
