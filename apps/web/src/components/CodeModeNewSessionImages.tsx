@@ -16,7 +16,7 @@ export function PastedImages({
   }
 
   return (
-    <div className="flex flex-wrap gap-1.5 pt-1">
+    <div className="flex flex-wrap gap-x-1.5 gap-y-2.5 pt-1">
       {files.map((file) => (
         <div className="relative size-11 shrink-0" key={file.id}>
           <img
