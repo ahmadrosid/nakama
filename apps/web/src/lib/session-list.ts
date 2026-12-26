@@ -4,6 +4,7 @@ import {
   type SessionSummary,
 } from "@nakama/core/contract";
 import type { InfiniteData } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 
 const POLL_MS = 2000;
 
@@ -68,6 +69,29 @@ export function withFirstPage(
  * length the server accepts, so a paste that got past `maxLength` still
  * searches instead of answering 400.
  */
-export function sessionSearchQuery(input: string): string {
+function sessionSearchQuery(input: string): string {
   return input.trim().slice(0, MAX_SESSION_SEARCH_LENGTH).trimEnd();
+}
+
+/** What is in a session search field, and the `q` it asks the server for. */
+export function useSessionSearch() {
+  const [search, setSearch] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
+
+  // Typing waits a moment before asking the server; clearing is immediate.
+  useEffect(() => {
+    const next = sessionSearchQuery(search);
+
+    if (!next) {
+      setSearchQuery("");
+
+      return;
+    }
+
+    const timer = setTimeout(() => setSearchQuery(next), 250);
+
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  return { search, searchQuery, setSearch };
 }
