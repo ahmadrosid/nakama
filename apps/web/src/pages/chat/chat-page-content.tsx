@@ -15,6 +15,7 @@ import { cn } from "@nakama/ui/utils";
 import {
   ComputerTerminal01Icon,
   GitCompareIcon,
+  PlusSignIcon,
   SidebarRightIcon,
   SmartPhone01Icon,
   WorkflowSquare01Icon,
@@ -789,11 +790,15 @@ function CodePanelList({ sessionId }: { sessionId: string }) {
   );
 }
 
-/** Opens the panel list, or closes the open panel. */
-function CodeSidePanelButton({ sessionId }: { sessionId: string }) {
-  const { isOpen } = useChatAttachmentPanel();
-  const { closePanel } = useContext(CodeOpenTabsContext);
+/**
+ * Opens the panel list. Closes the open panel, unless it is a Plan, Changes
+ * or Terminal tab: from those it opens the list.
+ */
+export function CodeSidePanelButton({ sessionId }: { sessionId: string }) {
+  const { activeId, isOpen } = useChatAttachmentPanel();
+  const { closePanel, openTabs } = useContext(CodeOpenTabsContext);
   const showPanels = useShowCodePanels(sessionId);
+  const showsTab = activeId !== null && openTabs.includes(activeId);
 
   if (!isCodeModeAvailable()) {
     return null;
@@ -807,7 +812,7 @@ function CodeSidePanelButton({ sessionId }: { sessionId: string }) {
         "text-muted-foreground",
         isOpen && "bg-accent text-foreground"
       )}
-      onClick={isOpen ? closePanel : showPanels}
+      onClick={isOpen && !showsTab ? closePanel : showPanels}
       size="icon-sm"
       title="Side panel"
       variant="ghost"
@@ -825,11 +830,33 @@ function CodePanelTabs({
   plan: CodePlanProps;
   sessionId: string;
 }) {
+  const { activeId } = useChatAttachmentPanel();
+  const showPanels = useShowCodePanels(sessionId);
+  const listOpen = activeId === PANELS_ID;
+
   return (
     <>
       <CodePlanTab {...plan} />
       <CodeChangesTab sessionId={sessionId} />
       <CodeTerminalTab sessionId={sessionId} />
+      {/* The Terminal panel's own + opens a new terminal. On a wide screen
+          the Side panel button opens the list; on a narrow one the panel
+          covers that button. */}
+      {activeId === "code-terminal" ? null : (
+        <Button
+          aria-label="Open a panel"
+          aria-pressed={listOpen}
+          className={cn(
+            "shrink-0 text-muted-foreground md:hidden",
+            listOpen && "bg-muted/80 text-foreground"
+          )}
+          onClick={() => (listOpen ? undefined : showPanels())}
+          size="icon-sm"
+          variant="ghost"
+        >
+          <PlusSignIcon aria-hidden className="size-4" />
+        </Button>
+      )}
     </>
   );
 }
