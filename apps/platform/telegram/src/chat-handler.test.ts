@@ -300,6 +300,27 @@ describe("createChatHandler group chats", () => {
       };
     };
 
+    const timestamp = "2026-01-01T00:00:00.000Z";
+    created.client.listSessions = async () => ({
+      sessions: [
+        {
+          active: false,
+          branchMessageIndex: null,
+          channel: "telegram",
+          createdAt: timestamp,
+          id: "session_test",
+          messageCount: 0,
+          parentSessionId: null,
+          pinned: false,
+          preview: null,
+          profileId: "alpha",
+          sortPosition: null,
+          title: null,
+          updatedAt: timestamp,
+        },
+      ],
+    });
+
     const send = async (
       text: string | undefined,
       extra: Partial<Parameters<typeof createMessageContext>[0]> = {}
@@ -413,6 +434,179 @@ describe("createChatHandler group chats", () => {
       await send("@mybot hello");
 
       expect(calls.sendStream).toBe(1);
+    });
+  });
+
+  test("/new starts a new agent session once the group is gone", async () => {
+    await withTempHome(async (homeDir) => {
+      const { calls, client, send } = await createGroupBot(homeDir);
+
+      const openGroup = spyOn(
+        client,
+        "openTelegramAgentGroupSession"
+      ).mockImplementation(async () => {
+        throw new NakamaApiError("no group", 409, undefined, undefined, {
+          code: TELEGRAM_AGENT_GROUP_GONE,
+        });
+      });
+
+      expect(await send("@mybot hello")).toHaveLength(2);
+      expect(calls.createSession).toBe(1);
+
+      await send("/new@mybot");
+      expect(calls.createSession).toBe(2);
+
+      expect(await send("@mybot hello again")).toHaveLength(1);
+      expect(calls.sendStream).toBe(2);
+      expect(openGroup).toHaveBeenCalledTimes(1);
+
+      await send("/compact@mybot");
+      expect(calls.compact).toBe(1);
+      expect(calls.createSession).toBe(2);
+    });
+  });
+
+  test("/clear sends the notice before it can clear another chat's agent session", async () => {
+    await withTempHome(async (homeDir) => {
+      const { client, send, sessionStore } = await createGroupBot(homeDir);
+      const otherChat = { chatId: -100_124 };
+      const sessionId = "session_test";
+
+      sessionStore.set(String(otherChat.chatId), {
+        profileId: "alpha",
+        sessionId,
+        updatedAt: new Date().toISOString(),
+      });
+      await sessionStore.save();
+
+      const clear = spyOn(
+        client.createChatSession(sessionId, "telegram"),
+        "clear"
+      );
+
+      client.openTelegramAgentGroupSession = async () => {
+        throw new NakamaApiError("no group", 409, undefined, undefined, {
+          code: TELEGRAM_AGENT_GROUP_GONE,
+        });
+      };
+
+      const [notice] = await send("@mybot hello");
+      const replies = await send("/clear@mybot", otherChat);
+
+      expect(clear).not.toHaveBeenCalled();
+      expect(replies).toEqual([notice]);
+
+      await send("/clear@mybot", otherChat);
+
+      expect(clear).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  test("/clear queued before the group is gone notice keeps the agent session", async () => {
+    await withTempHome(async (homeDir) => {
+      const { calls, client, send, sessionStore } =
+        await createGroupBot(homeDir);
+
+      const sessionId = "session_test";
+
+      sessionStore.set("-100123", {
+        profileId: "alpha",
+        sessionId,
+        updatedAt: new Date().toISOString(),
+      });
+      await sessionStore.save();
+
+      const clear = spyOn(
+        client.createChatSession(sessionId, "telegram"),
+        "clear"
+      );
+
+      client.openTelegramAgentGroupSession = async () => {
+        throw new NakamaApiError("no group", 409, undefined, undefined, {
+          code: TELEGRAM_AGENT_GROUP_GONE,
+        });
+      };
+
+      await Promise.all([send("@mybot hello"), send("/clear@mybot")]);
+
+      expect(calls.sendStream).toBe(1);
+      expect(calls.createSession).toBe(0);
+      expect(clear).not.toHaveBeenCalled();
+    });
+  });
+
+  test("each chat gets one notice when the group is gone", async () => {
+    await withTempHome(async (homeDir) => {
+      const { calls, client, getLastStreamInput, handler, posted, send } =
+        await createGroupBot(homeDir);
+
+      const openGroup = spyOn(
+        client,
+        "openTelegramAgentGroupSession"
+      ).mockImplementation(async () => {
+        throw new NakamaApiError("no group", 409, undefined, undefined, {
+          code: TELEGRAM_AGENT_GROUP_GONE,
+        });
+      });
+
+      const discoveryReplies = await send("@mybot hello");
+
+      expect(calls.createSession).toBe(1);
+
+      const otherChat = { chatId: -100_124 };
+
+      expect(await send("/new@mybot", otherChat)).toEqual(
+        discoveryReplies.slice(0, 1)
+      );
+      expect(calls.createSession).toBe(1);
+
+      await send("/new@mybot", otherChat);
+
+      expect(calls.createSession).toBe(2);
+
+      const photoChat = { chatId: -100_125 };
+
+      const { ctx, replies } = createMessageContext({
+        ...photoChat,
+        chatType: "supergroup",
+        replyToBot: true,
+        userId: 42,
+      });
+
+      Object.assign(ctx.message!, { photo: [{ file_id: "photo-1" }] });
+      Object.assign(ctx.api, {
+        getFile: async () => ({ file_path: "photos/photo.png" }),
+        token: "test-token",
+      });
+
+      const image = {
+        data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+        mediaType: "image/png",
+      };
+
+      const fetchSpy = spyOn(globalThis, "fetch").mockResolvedValue(
+        new Response(Buffer.from(image.data, "base64"), {
+          headers: { "content-type": image.mediaType },
+        })
+      );
+
+      try {
+        await handler(ctx);
+      } finally {
+        fetchSpy.mockRestore();
+      }
+
+      expect(calls.sendStream).toBe(2);
+      expect(getLastStreamInput()).toMatchObject({ images: [image] });
+      expect(replies).toHaveLength(2);
+      expect(replies).toEqual(discoveryReplies);
+      expect(await send("@mybot hello again", photoChat)).toHaveLength(1);
+      expect(openGroup).toHaveBeenCalledTimes(1);
+      expect(posted).toHaveLength(0);
+
+      const freshBot = await createGroupBot(homeDir);
+      await freshBot.send("@mybot hello");
+      expect(freshBot.opened).toEqual([null]);
     });
   });
 
