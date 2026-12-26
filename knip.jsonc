@@ -11,6 +11,8 @@
     "@oxlint/plugins"
   ],
   "ignore": [
+    // The desktop app runs this script with its bundled Bun, not an import.
+    "packages/core/src/error-tracking-report.ts",
     "tools/oxlint/anti-slop/**",
     // Bundled skill scripts run through the agent's bash tool, not imports.
     "packages/core/src/skills/bundled/*/scripts/**",

@@ -18,6 +18,10 @@ Entries marked *(in review)* come from a pull request that is open but not merge
 
 - Error tracking posts Sentry envelopes to the DSN's `/envelope/` endpoint instead of the deprecated `/store/` one, so Rustrak works alongside Sentry, GlitchTip, and Bugsink
 
+### Added
+
+- The installed desktop app sends scrubbed crash reports to Nakama by default, with an off switch in Settings
+
 ### Fixed
 
 - Telegram automation deliveries render Markdown as HTML instead of showing raw markers like `*PORTING*` ([#2300]) *(in review)*

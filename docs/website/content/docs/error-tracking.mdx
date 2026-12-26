@@ -14,7 +14,7 @@ Nakama only sends. It stores no errors, and there is no error page inside Nakama
 - A project on **Sentry**, **GlitchTip**, **Bugsink**, **Rustrak**, or a **self-hosted Sentry**. They all speak the same protocol, so one field covers all five.
 - The **DSN** for that project. It looks like `https://<key>@sentry.example.com/42`.
 - The **platform admin** role in Nakama.
-- Nothing at all if you would rather not do this. Error tracking is off until you paste a DSN, and off means nothing is sent and nothing is written to disk.
+- Nothing at all if you would rather not do this. On a server, error tracking is off until you paste a DSN, and off means nothing is sent and nothing is written to disk. The desktop app is different: see [Desktop app](#desktop-app).
 
 ## Setup
 
@@ -47,6 +47,16 @@ admin can fix it. Error messages and stack traces
 can still repeat user-derived or operational text that the scrubber does not
 recognize, so treat the tracker as a sensitive destination. A rejected request
 is not a defect, and reporting every bad password would bury the real crashes.
+
+## Desktop app
+
+The installed desktop app sends crash reports to Nakama's own tracker at `rustrak.withnakama.com`. This is on by default, from the first start.
+
+- **To turn it off:** open **Settings → Integrations → Error tracking** and turn off **Send crash reports to Nakama**. `DO_NOT_TRACK=1` also stops it.
+- **To use your own tracker:** save your DSN on the same page. Reports then go only to your tracker. If you turn yours off, reports to Nakama stay off too.
+- **What it adds to a report:** the desktop app version. It also reports crashes of the app window, the web interface, startup and updates.
+
+Reports go through the same scrubber as on a server. Docker, self-hosted servers and runs from source send nothing to Nakama.
 
 ## What is stripped before it leaves
 

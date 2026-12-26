@@ -1,4 +1,7 @@
-import type { ErrorTrackingSettingsResponse } from "@nakama/core/contract";
+import type {
+  ErrorTrackingSettingsResponse,
+  UpdateErrorTrackingSettingsRequest,
+} from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
 import { buttonVariants } from "@nakama/ui/button-variants";
 import {
@@ -60,11 +63,11 @@ export function ErrorTrackingSettingsCard() {
   const testFailed = configured && lastTest?.delivered === false;
   const errorMessage = formError ?? (loadError ? formatError(loadError) : null);
 
-  async function save(next: string) {
+  async function save(request: UpdateErrorTrackingSettingsRequest) {
     setFormError(null);
 
     try {
-      await saveMutation.mutateAsync({ dsn: next });
+      await saveMutation.mutateAsync(request);
       setDsn("");
       setReplacing(false);
     } catch (error) {
@@ -107,13 +110,19 @@ export function ErrorTrackingSettingsCard() {
       ) : null}
 
       <IntegrationCardShell>
+        <NakamaReportsSwitch
+          onSave={(request) => void save(request)}
+          saving={saveMutation.isPending}
+          settings={settings}
+        />
+
         {configured ? null : (
           <SetupSteps
             editor={
               <DsnEditor
                 dsn={dsn}
                 onDsnChange={handleDsnChange}
-                onSave={() => void save(dsn.trim())}
+                onSave={() => void save({ dsn: dsn.trim() })}
                 onToggleShow={() => setShowDsn((current) => !current)}
                 saving={saveMutation.isPending}
                 showDsn={showDsn}
@@ -132,7 +141,7 @@ export function ErrorTrackingSettingsCard() {
                 setFormError(null);
               }}
               onDsnChange={handleDsnChange}
-              onSave={() => void save(dsn.trim())}
+              onSave={() => void save({ dsn: dsn.trim() })}
               onToggleShow={() => setShowDsn((current) => !current)}
               saving={saveMutation.isPending}
               showDsn={showDsn}
@@ -144,7 +153,7 @@ export function ErrorTrackingSettingsCard() {
           <DsnSummary
             dsnMasked={settings?.dsnMasked}
             onReplace={() => setReplacing(true)}
-            onTurnOff={() => void save("")}
+            onTurnOff={() => void save({ dsn: "" })}
             saving={saveMutation.isPending}
           />
         ) : null}
@@ -168,6 +177,34 @@ export function ErrorTrackingSettingsCard() {
         ) : null}
       </IntegrationCardShell>
     </div>
+  );
+}
+
+/** Desktop only, and only while the person has no tracker of their own. */
+function NakamaReportsSwitch({
+  onSave,
+  saving,
+  settings,
+}: {
+  onSave: (request: UpdateErrorTrackingSettingsRequest) => void;
+  saving: boolean;
+  settings: ErrorTrackingSettingsResponse | undefined;
+}) {
+  if (!settings || settings.configured || settings.nakamaReports === null) {
+    return null;
+  }
+
+  return (
+    <label className="flex items-center justify-between gap-4 border-border border-b p-5 font-medium text-foreground text-sm">
+      Send crash reports to Nakama
+      <Switch
+        checked={settings.nakamaReports}
+        disabled={saving}
+        onCheckedChange={(next) =>
+          onSave(next ? { nakamaReports: true } : { dsn: "" })
+        }
+      />
+    </label>
   );
 }
 

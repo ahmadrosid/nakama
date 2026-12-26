@@ -33,6 +33,96 @@ import {
   windowFrame,
 } from "./window-frame.mjs";
 
+// Public by design: a DSN can only send events. Packaged builds use it by default.
+const NAKAMA_ERROR_DSN =
+  "https://33d2529b166f4e86bb7a595d72575255@rustrak.withnakama.com/67";
+
+const MAX_REPORTS_PER_RUN = 10;
+
+// Offline, or a window that closed during a request: not bugs.
+const EXPECTED_ERROR =
+  /Render frame was disposed|net::ERR_|ENOTFOUND|EAI_AGAIN|ECONN|ETIMEDOUT|ENETUNREACH/;
+
+function errorReportEnv() {
+  return app.isPackaged
+    ? {
+        NAKAMA_DESKTOP_ERROR_DSN: NAKAMA_ERROR_DSN,
+        NAKAMA_DESKTOP_RELEASE: app.getVersion(),
+      }
+    : {};
+}
+
+/**
+ * Reports errors of this process. The bundled Bun sends them, so the scrubber
+ * and the off switch are the server's own, and it works with the server down.
+ */
+export function createErrorReporter({ dataDir, runtime, env = {} }) {
+  const seen = new Set();
+
+  return (error) => {
+    const message = String(error?.message ?? error).slice(0, 4000);
+
+    if (
+      seen.has(message) ||
+      seen.size >= MAX_REPORTS_PER_RUN ||
+      EXPECTED_ERROR.test(message)
+    ) {
+      return;
+    }
+
+    seen.add(message);
+
+    const child = spawn(
+      join(runtime, "bin", process.platform === "win32" ? "bun.exe" : "bun"),
+      ["run", "packages/core/src/error-tracking-report.ts"],
+      {
+        cwd: runtime,
+        // It must outlive an app that quits because of this error.
+        detached: true,
+        env: { ...process.env, ...env, NAKAMA_CONFIG_DIR: dataDir },
+        stdio: ["pipe", "ignore", "ignore"],
+        windowsHide: true,
+      }
+    );
+
+    const failed = (cause) =>
+      console.warn("Could not send the crash report:", cause.message);
+
+    child.once("error", failed);
+    child.stdin.once("error", failed);
+    child.stdin.end(
+      JSON.stringify({
+        message,
+        name: String(error?.name ?? "Error").slice(0, 200),
+        stack: String(error?.stack ?? "").slice(0, 16_000),
+      })
+    );
+    child.unref();
+
+    return child;
+  };
+}
+
+/** Crashes of this process, its windows and its helper processes. */
+function watchCrashes(report) {
+  // The monitor leaves Electron's own error dialog as it is.
+  process.on("uncaughtExceptionMonitor", report);
+  process.on("unhandledRejection", (reason) => {
+    console.error("Unhandled rejection:", reason);
+    report(reason);
+  });
+  app.on("render-process-gone", (_event, _contents, { exitCode, reason }) => {
+    if (reason !== "clean-exit") {
+      report(new Error(`Window crashed: ${reason} (code ${exitCode})`));
+    }
+  });
+  app.on("child-process-gone", (_event, { exitCode, reason, type }) => {
+    if (reason !== "clean-exit" && reason !== "killed") {
+      report(new Error(`${type} process: ${reason} (code ${exitCode})`));
+    }
+  });
+}
+
 function installDesktopMenu(updateItem = null, recovery = null) {
   const recoveryItems = recovery
     ? [
@@ -103,7 +193,8 @@ export function configureUpdates(
   updater,
   stopServer,
   prompt = dialog.showMessageBox,
-  recovery = null
+  recovery = null,
+  report = () => {}
 ) {
   updater.autoDownload = true;
   updater.autoInstallOnAppQuit = false;
@@ -113,6 +204,7 @@ export function configureUpdates(
 
   const updateFailed = (error) => {
     console.warn("Desktop update failed:", error.message);
+    report(error);
 
     if (installing) {
       dialog.showErrorBox(
@@ -257,6 +349,7 @@ export async function startLocalServer(runtime, dataDir, onSpawn = () => {}) {
       cwd: runtime,
       env: {
         ...env,
+        ...errorReportEnv(),
         BUN_INSTALL_BIN: join(dataDir, "bin"),
         BUN_INSTALL_GLOBAL_DIR: join(dataDir, "bun/install/global"),
         DATABASE_URL: `file:${join(dataDir, "sqlite/nakama.sqlite")}`,
@@ -321,8 +414,12 @@ export async function startLocalServer(runtime, dataDir, onSpawn = () => {}) {
         60_000
       );
 
-      const onExit = () =>
-        finish(new Error("Local server exited during startup"));
+      const onExit = (code, signal) =>
+        finish(
+          new Error(
+            `Local server exited during startup (${signal ?? `code ${code}`})`
+          )
+        );
 
       const onError = (error) => finish(error);
 
@@ -622,6 +719,8 @@ if (!process.argv.includes("--smoke-test")) {
   let localServer;
   let quitting = false;
   let recovery = null;
+  let report = () => {};
+
   let started = false;
   const identity = desktopIdentity(app.isPackaged);
   app.setName(identity.name);
@@ -702,6 +801,15 @@ if (!process.argv.includes("--smoke-test")) {
         const userDataDir = app.getPath("userData");
         let window;
 
+        if (app.isPackaged) {
+          report = createErrorReporter({
+            dataDir,
+            env: errorReportEnv(),
+            runtime: recovery.runtime,
+          });
+          watchCrashes(report);
+        }
+
         // Not when the first launch page may open: that page is its own window.
         const opensEarly =
           (await isCodeModeRuntime(recovery.runtime)) ||
@@ -726,8 +834,11 @@ if (!process.argv.includes("--smoke-test")) {
           return;
         }
 
-        localServer.child.once("exit", () => {
+        localServer.child.once("exit", (code, signal) => {
           if (!quitting) {
+            report(
+              new Error(`Local server stopped (${signal ?? `code ${code}`})`)
+            );
             dialog.showErrorBox(
               "Nakama server stopped",
               "Reopen Nakama to restart the local server."
@@ -813,13 +924,15 @@ if (!process.argv.includes("--smoke-test")) {
               return true;
             },
             dialog.showMessageBox,
-            recovery
+            recovery,
+            report
           );
         }
       })
       .catch((error) => {
         // Closing the first launch page is a quit, not an error.
         if (error.message !== "first-run-closed") {
+          report(error);
           dialog.showErrorBox("Cannot open Nakama", error.message);
         }
 
