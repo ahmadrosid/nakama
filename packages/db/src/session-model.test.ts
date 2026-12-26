@@ -308,11 +308,36 @@ describe("SQLite session model persistence", () => {
         );
       }
 
+      await database.adapter.upsertSession({
+        agentQuestionnaire: null,
+        agentTodos: [],
+        channel: "code",
+        createdAt: now,
+        id: "linked",
+        model: null,
+        profileId: "profile_test",
+        title: null,
+        userId: null,
+      });
+      await database.adapter.appendMessagesForSession("linked", [
+        {
+          createdAt: now,
+          id: "msg_linked",
+          payload: {
+            content: "Fix https://github.com/acme/app/pull/9",
+            role: "user",
+          },
+          seq: 0,
+          sessionId: "linked",
+        },
+      ]);
+
       database.close();
 
       // A database from before the column, with one message that is not JSON.
       const raw = new Database(join(root, "nakama.sqlite"));
       raw.run("ALTER TABLE sessions DROP COLUMN pull_request_url");
+      raw.run("ALTER TABLE sessions DROP COLUMN mentioned_pull_request_url");
       raw.run(
         "INSERT INTO session_messages (id, session_id, seq, payload, created_at) VALUES ('bad', 'viewed', 2, '{gh api', ?)",
         [now]
@@ -330,6 +355,14 @@ describe("SQLite session model persistence", () => {
       expect(columns[0]?.pullRequestUrl).toBe(
         "https://github.com/acme/app/pull/12"
       );
+
+      const [linked] = await database.adapter.listSessionSummaries(
+        ["profile_test"],
+        ["code"],
+        { sessionId: "linked" }
+      );
+
+      expect(linked?.pullRequestUrl).toBe("https://github.com/acme/app/pull/9");
 
       const check = new Database(join(root, "nakama.sqlite"));
 

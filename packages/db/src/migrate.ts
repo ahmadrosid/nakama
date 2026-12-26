@@ -5,7 +5,10 @@ import { fileURLToPath } from "node:url";
 import { orgIdFromSkillSourcePath } from "@nakama/core";
 import { GENERATE_IMAGE_TOOL_ID } from "@nakama/core/tools/protected";
 import { WORKSPACE_SETTINGS_ID } from "./constants";
-import { findCreatedPullRequestUrl } from "./created-pull-request";
+import {
+  findCreatedPullRequestUrl,
+  findMentionedPullRequestUrl,
+} from "./created-pull-request";
 
 const BOOTSTRAP_SCHEMA_VERSION = 1;
 
@@ -2130,6 +2133,29 @@ function fillPullRequestUrls(db: Database): void {
   }
 }
 
+/** Fills in the link for code chats that started before the column. */
+function fillMentionedPullRequestUrls(db: Database): void {
+  const openings = db
+    .prepare<{ payload: string; session_id: string }, SQLQueryBindings[]>(`
+      SELECT m.session_id, m.payload
+      FROM session_messages m
+      JOIN sessions s ON s.id = m.session_id
+      WHERE s.channel = 'code'
+        AND m.seq = 0
+        AND json_valid(m.payload)
+        AND m.payload LIKE '%/pull/%'
+    `)
+    .all();
+
+  const setUrl = db.prepare(
+    "UPDATE sessions SET mentioned_pull_request_url = ? WHERE id = ?"
+  );
+
+  for (const { payload, session_id } of openings) {
+    setUrl.run(findMentionedPullRequestUrl(JSON.parse(payload)), session_id);
+  }
+}
+
 function migrateSessionsTable(db: Database): void {
   const columns = db
     .prepare<
@@ -2220,6 +2246,13 @@ function migrateSessionsTable(db: Database): void {
       ALTER TABLE sessions ADD COLUMN pull_request_url TEXT;
     `);
     fillPullRequestUrls(db);
+  }
+
+  if (!columnNames.has("mentioned_pull_request_url")) {
+    db.exec(`
+      ALTER TABLE sessions ADD COLUMN mentioned_pull_request_url TEXT;
+    `);
+    fillMentionedPullRequestUrls(db);
   }
 
   addNullableTextColumnIfMissing(db, "sessions", "thinking_effort");

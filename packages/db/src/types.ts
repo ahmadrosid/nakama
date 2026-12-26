@@ -269,7 +269,7 @@ export interface StoredSessionSummaryRecord {
   preview: string | null;
   profileId: string;
   profileModel: string | null;
-  /** The last pull request that a tool call of a code chat made. */
+  /** The last pull request a code chat made, else the one its first message links. */
   pullRequestUrl: string | null;
   sortPosition: number | null;
   title: string | null;
