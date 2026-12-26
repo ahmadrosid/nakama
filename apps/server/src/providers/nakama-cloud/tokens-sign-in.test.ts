@@ -25,7 +25,13 @@ const exchangeSchema = z.object({ code: z.string(), signature: z.string() });
 
 /** Stands in for withnakama.com: a code works one time, for the device that started. */
 function fakeSite(onExchange?: () => Promise<Response | null>) {
-  const site = { keys: new Set<string>(), publicKey: "", url: "" };
+  const site = {
+    down: false,
+    keys: new Set<string>(),
+    publicKey: "",
+    url: "",
+  };
+
   const used = new Set<string>();
 
   const server = Bun.serve({
@@ -35,6 +41,10 @@ function fakeSite(onExchange?: () => Promise<Response | null>) {
       }
 
       if (request.method === "DELETE") {
+        if (site.down) {
+          return new Response("down", { status: 503 });
+        }
+
         const key = request.headers.get("authorization")?.slice(7) ?? "";
 
         return new Response(null, {
@@ -185,6 +195,58 @@ test("signing out ends the key on the site and removes it here", async () => {
     (await secrets.resolve("global", `provider:${NAKAMA_TOKENS_PROVIDER_ID}`))
       .value
   ).toBeNull();
+});
+
+test("removing the provider in Settings also ends its key", async () => {
+  const { agent, connect, site } = await setup();
+  await fetch(await connect());
+
+  await agent.deleteProvider(NAKAMA_TOKENS_PROVIDER_ID);
+
+  expect(site.keys.size).toBe(0);
+  expect(agent.nakamaCloudStatus().signedIn).toBe(false);
+});
+
+test("a key the site could not end is ended on the next start", async () => {
+  const { agent, connect, db, secrets, site } = await setup();
+  await fetch(await connect());
+  site.down = true;
+  await agent.signOutNakamaCloud();
+  expect(agent.nakamaCloudStatus().signedIn).toBe(false);
+  expect(site.keys.size).toBe(1);
+
+  site.down = false;
+
+  const restarted = new AgentService(
+    await loadUserConfig(),
+    null,
+    db,
+    undefined,
+    secrets
+  );
+
+  await restarted.endOldTokenKeys();
+  expect(site.keys.size).toBe(0);
+  // Nothing is left to try again.
+  expect((await db.listManagedSecrets()).map(({ name }) => name)).not.toContain(
+    "nakama-tokens-ending-keys"
+  );
+});
+
+test("signing out works when the saved key cannot be read", async () => {
+  const { agent, connect, db } = await setup();
+  await fetch(await connect());
+
+  await db.putManagedSecret({
+    encryptedValue: "not-readable",
+    name: `provider:${NAKAMA_TOKENS_PROVIDER_ID}`,
+    scope: "global",
+    source: "settings",
+  });
+
+  await agent.signOutNakamaCloud();
+  expect(agent.nakamaCloudStatus().signedIn).toBe(false);
+  expect((await fetch(await connect())).status).toBe(400);
 });
 
 test("a refused code does not sign in", async () => {

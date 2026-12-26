@@ -5748,6 +5748,39 @@ export class AgentService {
       .catch(() => undefined);
   }
 
+  /** Tries again to end keys of an earlier sign-out that the site did not end. */
+  async endOldTokenKeys(): Promise<void> {
+    await this.nakamaCloud?.endTokenKeys();
+  }
+
+  /**
+   * The key the sign-in made for this computer, to end it. An unreadable one
+   * is logged and skipped, or the provider could never be removed.
+   */
+  private async savedTokensKey(
+    entry: ProviderInstance
+  ): Promise<{ apiKey: string; cloudUrl: string } | undefined> {
+    const cloudUrl = entry.nakamaCloud?.cloudUrl;
+
+    if (entry.id !== NAKAMA_TOKENS_PROVIDER_ID || !cloudUrl) {
+      return;
+    }
+
+    try {
+      // The saved key itself: an environment key is not this computer's to end.
+      const saved = await this.managedSecrets?.resolve(
+        "global",
+        `provider:${entry.id}`
+      );
+
+      return saved?.value ? { apiKey: saved.value, cloudUrl } : undefined;
+    } catch (error) {
+      log("warn", "nakama_cloud.tokens_key_unreadable", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
   /** Removes the Nakama Cloud or Nakama Tokens provider. The device key stays for a new sign-in. */
   async signOutNakamaCloud(): Promise<void> {
     // Also ends an unfinished sign-in, so a late Connect cannot sign in.
@@ -5766,18 +5799,9 @@ export class AgentService {
       }
 
       if (entry.id === NAKAMA_TOKENS_PROVIDER_ID) {
-        const secretName = `provider:${entry.id}`;
-        // The saved key itself: an environment key is not this computer's to end.
-        const saved = await this.managedSecrets?.resolve("global", secretName);
-
-        if (saved?.value && entry.nakamaCloud?.cloudUrl) {
-          await this.nakamaCloud?.revokeTokenKey(
-            entry.nakamaCloud.cloudUrl,
-            saved.value
-          );
-        }
-
-        await this.managedSecrets?.delete("global", secretName);
+        const key = await this.savedTokensKey(entry);
+        await this.nakamaCloud?.endTokenKeys(key);
+        await this.managedSecrets?.delete("global", `provider:${entry.id}`);
       }
     }
 
@@ -6087,6 +6111,8 @@ export class AgentService {
         throw new Error("Provider is not configured.");
       }
 
+      const removed = findProviderInstance(this.userConfig, providerId);
+
       const providers = this.userConfig.providers.filter(
         (instance) => instance.id !== providerId
       );
@@ -6110,6 +6136,12 @@ export class AgentService {
 
       await saveUserConfig(config);
       this.userConfig = config;
+      const tokensKey = removed && (await this.savedTokensKey(removed));
+
+      if (tokensKey) {
+        await this.nakamaCloud?.endTokenKeys(tokensKey);
+      }
+
       await this.managedSecrets?.delete("global", `provider:${providerId}`);
       this.refreshProviderConfig();
       await this.unpublishProviderModels(providerId);

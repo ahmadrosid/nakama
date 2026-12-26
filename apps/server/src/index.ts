@@ -702,6 +702,9 @@ if (
 
 console.log(`Nakama database ready at ${config.databaseUrl}`);
 
+// A key that could not be ended while signing out offline is ended now.
+void agent.endOldTokenKeys();
+
 void initializeOptionalServices({
   agent,
   database,
