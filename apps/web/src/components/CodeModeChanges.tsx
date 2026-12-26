@@ -7,7 +7,7 @@ import type {
 import { Button } from "@nakama/ui/button";
 import { cn } from "@nakama/ui/utils";
 import { type Query, useQuery, useQueryClient } from "@tanstack/react-query";
-import { GitBranchIcon, GitCompareIcon } from "hugeicons-react";
+import { FileScriptIcon, GitBranchIcon, GitCompareIcon } from "hugeicons-react";
 import {
   Fragment,
   type ReactNode,
@@ -97,6 +97,45 @@ function LineCounts({ added, removed }: { added: number; removed: number }) {
   );
 }
 
+/** Green for added lines and red for removed ones, each only when there are some. */
+function ChangeCounts({ added, removed }: { added: number; removed: number }) {
+  return (
+    <>
+      {added > 0 ? (
+        <span className="shrink-0 text-diff-add text-xs tabular-nums">
+          +{added}
+        </span>
+      ) : null}
+      {removed > 0 ? (
+        <span className="shrink-0 text-diff-del text-xs tabular-nums">
+          −{removed}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
+const STAT_BLOCKS = 5;
+
+/** Five blocks that show the part of the changed lines that are added. */
+function ChangeBlocks({ added, removed }: { added: number; removed: number }) {
+  const green = Math.round((STAT_BLOCKS * added) / (added + removed));
+
+  return (
+    <span aria-hidden className="flex shrink-0 gap-0.5">
+      {Array.from({ length: STAT_BLOCKS }, (_, index) => (
+        <span
+          className={cn(
+            "size-2 rounded-xs",
+            index < green ? "bg-diff-add" : "bg-diff-del"
+          )}
+          key={index}
+        />
+      ))}
+    </span>
+  );
+}
+
 function LoadError({ error, onRetry }: { error: Error; onRetry: () => void }) {
   return (
     <div className="flex flex-col items-start gap-2 p-4">
@@ -118,8 +157,9 @@ function DiffText({ diff }: { diff: string }) {
   return (
     <>
       <FileDiff
-        className="min-h-0 flex-1 [--diff-ln:44px]"
+        className="min-h-0 flex-1"
         rows={rows.slice(0, MAX_DIFF_ROWS)}
+        variant="tinted"
       />
       {rows.length > MAX_DIFF_ROWS ? (
         <p className="shrink-0 border-border/50 border-t px-4 py-2 text-muted-foreground text-xs">
@@ -171,6 +211,8 @@ function ChangedFiles<File extends CodeSessionChangedFile>({
   }
 
   const shown = files.slice(0, MAX_FILES);
+  const added = files.reduce((sum, file) => sum + (file.added ?? 0), 0);
+  const removed = files.reduce((sum, file) => sum + (file.removed ?? 0), 0);
 
   // A picked file can go away, such as after a commit.
   const active =
@@ -179,9 +221,15 @@ function ChangedFiles<File extends CodeSessionChangedFile>({
 
   return (
     <>
-      <ul className="max-h-[40%] shrink-0 overflow-y-auto border-border/50 border-b p-2">
+      <div className="flex shrink-0 items-center gap-2 px-4 pt-2.5">
+        <span className="flex-1 font-medium text-muted-foreground text-xs">
+          {files.length} {files.length === 1 ? "file" : "files"} changed
+        </span>
+        <ChangeCounts added={added} removed={removed} />
+      </div>
+      <ul className="max-h-[40%] shrink-0 space-y-0.5 overflow-y-auto border-border/50 border-b p-2">
         {shown.map((file) => {
-          const { folder, name } = splitPath(file.path);
+          const { name } = splitPath(file.path);
 
           const selected =
             active !== undefined && fileKey(file) === fileKey(active);
@@ -192,26 +240,37 @@ function ChangedFiles<File extends CodeSessionChangedFile>({
                 aria-pressed={selected}
                 className={cn(
                   "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] enabled:hover:bg-muted/60",
-                  selected && "bg-muted"
+                  selected &&
+                    "bg-diff-hunk-bg font-medium enabled:hover:bg-diff-hunk-bg"
                 )}
                 disabled={isFolder(file)}
                 onClick={() => setPicked(fileKey(file))}
                 title={file.path}
                 type="button"
               >
-                <span className="min-w-0 truncate">{name}</span>
-                <span className="min-w-0 flex-1 truncate text-muted-foreground text-xs">
-                  {folder}
-                </span>
+                <FileScriptIcon
+                  aria-hidden
+                  className="size-3.5 shrink-0 text-muted-foreground"
+                />
+                <span className="min-w-0 flex-1 truncate">{name}</span>
                 {file.untracked ? (
-                  <span className="shrink-0 text-muted-foreground">
+                  <span className="shrink-0 text-muted-foreground text-xs">
                     {isFolder(file) ? "New folder" : "New"}
                   </span>
                 ) : file.added === null || file.removed === null ? (
-                  <span className="shrink-0 text-muted-foreground">Binary</span>
+                  <span className="shrink-0 text-muted-foreground text-xs">
+                    Binary
+                  </span>
                 ) : (
-                  <LineCounts added={file.added} removed={file.removed} />
+                  <ChangeCounts added={file.added} removed={file.removed} />
                 )}
+                <span
+                  aria-hidden
+                  className={cn(
+                    "size-2 shrink-0 rounded-full",
+                    file.untracked ? "bg-diff-add" : "bg-diff-mod"
+                  )}
+                />
               </button>
             </li>
           );
@@ -224,9 +283,21 @@ function ChangedFiles<File extends CodeSessionChangedFile>({
       </ul>
       {active ? (
         <>
-          <p className="shrink-0 truncate border-border/50 border-b px-4 py-2 font-mono text-xs">
-            {active.path}
-          </p>
+          <div className="flex shrink-0 items-center gap-2 border-border border-b bg-muted/60 px-3 py-2">
+            <span className="min-w-0 flex-1 truncate font-medium font-mono text-xs">
+              {active.path}
+            </span>
+            {active.added !== null &&
+            active.removed !== null &&
+            active.added + active.removed > 0 ? (
+              <>
+                <span className="shrink-0 text-muted-foreground text-xs tabular-nums">
+                  {active.added + active.removed}
+                </span>
+                <ChangeBlocks added={active.added} removed={active.removed} />
+              </>
+            ) : null}
+          </div>
           <Fragment key={fileKey(active)}>{renderDiff(active)}</Fragment>
         </>
       ) : null}

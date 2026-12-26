@@ -177,6 +177,12 @@ test("the panel lists uncommitted files, and a click shows another file", async 
   await act(async () => all.click());
   await waitFor(() => container.textContent?.includes("const after = 2;"));
 
+  // The hunk header shows, and only the changed words are marked.
+  expect(container.textContent).toContain("@@ -1 +1 @@");
+  expect(
+    [...container.querySelectorAll("mark")].map((mark) => mark.textContent)
+  ).toEqual(["before = 1", "after = 2"]);
+
   // The diff route refuses a folder, so the panel never asks for one.
   expect(button(container, "new-folder/")?.disabled).toBe(true);
   expect(getDiff.mock.calls).toEqual([["session-1", "src/login.ts"]]);

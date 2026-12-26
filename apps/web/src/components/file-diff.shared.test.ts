@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { buildFileDiffRows, parseGitDiffRows } from "./file-diff.shared";
+import {
+  buildFileDiffRows,
+  changedSpans,
+  parseGitDiffRows,
+} from "./file-diff.shared";
 
 describe("buildFileDiffRows", () => {
   test("shows an added tool as one line instead of replacing the whole array", () => {
@@ -74,10 +78,22 @@ test("parseGitDiffRows numbers the lines of each hunk and skips git's own lines"
   ].join("\n");
 
   expect(parseGitDiffRows(diff)).toEqual([
-    { cur: 1, old: 1, text: "select 1;", type: "ctx" },
+    {
+      cur: 1,
+      hunk: "@@ -1,2 +1,2 @@",
+      old: 1,
+      text: "select 1;",
+      type: "ctx",
+    },
     { cur: null, old: 2, text: "-- old comment", type: "del" },
     { cur: 2, old: null, text: "++ new comment", type: "add" },
-    { cur: null, old: 10, text: "last", type: "del" },
+    {
+      cur: null,
+      hunk: "@@ -10 +10,2 @@ select",
+      old: 10,
+      text: "last",
+      type: "del",
+    },
     { cur: 10, old: null, text: "last", type: "add" },
     { cur: 11, old: null, text: "more", type: "add" },
   ]);
@@ -89,4 +105,27 @@ test("parseGitDiffRows returns no rows for a binary file", () => {
       "diff --git a/a.png b/a.png\nBinary files a/a.png and b/a.png differ\n"
     )
   ).toEqual([]);
+});
+
+test("changedSpans marks the changed part of each replaced line", () => {
+  const rows = parseGitDiffRows(
+    [
+      "@@ -1,4 +1,5 @@",
+      " async function connect(refused) {",
+      "-  const version = WEB_VERSIONS[0];",
+      "+  const version = nextVersion(refused);",
+      "+  if (!version) throw new NoVersionError();",
+      "-    if (u.statusCode === 405) retry();",
+      "+    if (u.statusCode === 405) {",
+      "-abc",
+      "+xyz",
+    ].join("\n")
+  );
+
+  expect([...changedSpans(rows)]).toEqual([
+    [1, [18, 33]],
+    [2, [18, 38]],
+    [4, [30, 38]],
+    [5, [30, 31]],
+  ]);
 });
