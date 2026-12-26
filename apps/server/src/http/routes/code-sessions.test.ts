@@ -165,6 +165,39 @@ describe("code sessions", () => {
     expect(body.sessions.map((session) => session.id)).toEqual([mine]);
   });
 
+  test("search keeps the project's code chats whose messages match", async () => {
+    const { addProject, call, createCodeSession } = await createScenario();
+    const first = tempRepo();
+    const second = tempRepo();
+    await addProject(first);
+    await addProject(second);
+    const match = await createCodeSession(first);
+    const noMatch = await createCodeSession(first);
+    const otherProject = await createCodeSession(second);
+
+    for (const [id, message] of [
+      [match, "fix the flaky deploy"],
+      [noMatch, "hello"],
+      [otherProject, "fix the flaky deploy"],
+    ]) {
+      await call(`/v1/sessions/${id}/messages`, "POST", { message });
+    }
+
+    const search = (query: string) =>
+      call(
+        `/v1/code/sessions?${new URLSearchParams({ projectPath: first, q: query })}`
+      );
+
+    const response = await search("FLAKY");
+
+    // SAFETY: the route returns ListSessionsResponse.
+    const body = (await response.json()) as { sessions: { id: string }[] };
+
+    expect(response.status).toBe(200);
+    expect(body.sessions.map((session) => session.id)).toEqual([match]);
+    expect((await search("x".repeat(201))).status).toBe(400);
+  });
+
   test("the list names what each code chat runs on, without its settings or keys", async () => {
     const { addProject, agent, call, databaseAdapter } = await createScenario();
     const folder = tempRepo();

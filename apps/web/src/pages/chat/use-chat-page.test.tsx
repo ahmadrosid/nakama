@@ -36,7 +36,7 @@ import {
   readFailedChatTurn,
 } from "@/lib/chat-history";
 import { client } from "@/lib/client";
-import { queueCodeTask, takeCodeTask } from "@/lib/code-mode";
+import { queueCodeTask, takeCodeFiles, takeCodeTask } from "@/lib/code-mode";
 import { queryKeys } from "@/lib/query-keys";
 import { type ChatPageState, useChatPage } from "./use-chat-page";
 
@@ -2899,6 +2899,49 @@ test("a stopped turn's changes are read again once the server ended it", async (
   }
 });
 
+test("a code chat's first task sends the document queued with it, once", async () => {
+  const sessions = createHeldSessions();
+
+  queueCodeTask("source", "Fix the build", undefined, [
+    {
+      filename: "description.md",
+      mediaType: "text/markdown",
+      type: "file",
+      url: "data:text/markdown;base64,Qm9keQ==",
+    },
+  ]);
+
+  const chat = await renderChatPage({
+    initialEntry: "/chat/default/source",
+    messagesFor: () => ({ channel: "web", messages: [] }),
+  });
+
+  try {
+    await flush();
+
+    expect(sessions.sends.map((entry) => entry.message)).toEqual([
+      "Fix the build",
+    ]);
+    expect(sessions.sends[0]?.documents).toEqual([
+      {
+        data: "Qm9keQ==",
+        filename: "description.md",
+        mediaType: "text/markdown",
+      },
+    ]);
+    expect(takeCodeFiles("source")).toEqual([]);
+
+    await act(async () => {
+      sessions.sends[0]!.reply.resolve("reply");
+    });
+  } finally {
+    takeCodeTask("source");
+    takeCodeFiles("source");
+    await chat.restore();
+    sessions.restore();
+  }
+});
+
 test("a code chat's first task waits until the chat is idle, then sends", async () => {
   const sessions = createRetrySessions();
 
@@ -2941,6 +2984,40 @@ test("a code chat's first task waits until the chat is idle, then sends", async 
     sessions.restore();
     subscribe.mockRestore();
     stopTurn.mockRestore();
+  }
+});
+
+test("a code chat's first task sends the image pasted in the new session box", async () => {
+  const sessions = createHeldSessions();
+
+  queueCodeTask("source", "Fix the build", undefined, [
+    {
+      mediaType: "image/png",
+      type: "file",
+      url: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkAAIAAAoAAv/lxKUAAAAASUVORK5CYII=",
+    },
+  ]);
+
+  const chat = await renderChatPage({
+    initialEntry: "/chat/default/source",
+    messagesFor: () => ({ channel: "web", messages: [] }),
+  });
+
+  try {
+    await flush();
+
+    expect(sessions.sends.map((entry) => entry.message)).toEqual([
+      "Fix the build",
+    ]);
+    expect(sessions.sends[0]?.imageCount).toBe(1);
+
+    await act(async () => {
+      sessions.sends[0]!.reply.resolve("reply");
+    });
+  } finally {
+    takeCodeTask("source");
+    await chat.restore();
+    sessions.restore();
   }
 });
 

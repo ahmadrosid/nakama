@@ -136,6 +136,7 @@ export const PULL_REQUEST: CodePullRequestDetail = {
     rerun: true,
     review: true,
     triage: true,
+    updateBranch: false,
   },
   changedFiles: 1,
   checks: [
@@ -186,6 +187,7 @@ export const LIGHT_PULL_REQUEST: CodePullRequestDetail = {
     rerun: false,
     review: false,
     triage: false,
+    updateBranch: false,
   },
   checks: [],
   mergeStatus: "unknown",

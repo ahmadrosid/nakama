@@ -1,0 +1,191 @@
+import type { CodePermissionMode } from "@nakama/core/contract";
+import { MAX_ATTACHMENTS_PER_MESSAGE } from "@nakama/core/message-content";
+import { isThinkingEffort } from "@nakama/core/thinking-effort";
+import { type Dispatch, type SetStateAction, useEffect, useState } from "react";
+import { useModelOptions } from "@/components/CodeModeModelPicker";
+import type { FileUIPart } from "@/lib/ai-ui-types";
+import { client } from "@/lib/client";
+import { createClientId } from "@/lib/client-id";
+import {
+  codingAgentChoice,
+  effortFor,
+  isCycleShortcut,
+  nextOf,
+} from "@/lib/code-mode";
+import { prepareChatUploadFiles } from "@/lib/compress-image";
+import { readFileAsDataUrl } from "@/lib/read-file-as-data-url";
+
+/** A pasted image, with the id its thumbnail uses for remove. */
+export type PastedImage = FileUIPart & { id: string };
+
+/** The model and effort the session starts with, and the shortcuts that cycle them. */
+export function useModelChoice(shortcuts = true) {
+  const {
+    defaultModel,
+    defaultPending,
+    options: modelOptions,
+    profileEffort,
+  } = useModelOptions();
+
+  const [pickedModel, setPickedModel] = useState<string | null>(null);
+  const [pickedEffort, setPickedEffort] = useState<string | null>(null);
+
+  // The pick, while it is still configured. With none, the session runs on
+  // the profile's model, as an agent chat does, so none is sent. The server
+  // cannot infer a coding agent, so a coding agent default is sent.
+  const model =
+    modelOptions.find((option) => option.value === pickedModel)?.value ??
+    (codingAgentChoice(defaultModel) ? defaultModel : null);
+
+  const shownModel = model ?? defaultModel;
+
+  const shownOption = modelOptions.find(
+    (option) => option.value === shownModel
+  );
+
+  const effort = effortFor(shownOption, pickedEffort, profileEffort);
+
+  // Cmd+Shift+M (Ctrl+Shift+M off a Mac) cycles the models, and
+  // Cmd+Shift+E cycles the effort of the one shown.
+  useEffect(() => {
+    if (!shortcuts) {
+      return;
+    }
+
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (isCycleShortcut(event, "KeyM") && modelOptions.length > 1) {
+        event.preventDefault();
+        setPickedModel(
+          nextOf(
+            modelOptions.map((option) => option.value),
+            shownModel
+          ) ?? null
+        );
+      } else if (isCycleShortcut(event, "KeyE") && shownOption?.efforts) {
+        event.preventDefault();
+        setPickedEffort(
+          nextOf(
+            shownOption.efforts.map((option) => option.value),
+            effort
+          ) ?? null
+        );
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [effort, modelOptions, shortcuts, shownModel, shownOption]);
+
+  return {
+    defaultPending,
+    effort,
+    model,
+    modelOptions,
+    pickedEffort,
+    setPickedEffort,
+    setPickedModel,
+    shownModel,
+  };
+}
+
+/** Creates the code chat. A coding agent takes its own model and effort. */
+export function createSession(
+  projectPath: string,
+  model: string | null,
+  thinkingEffort: string | undefined,
+  planMode = false,
+  permissionMode: CodePermissionMode = "full",
+  worktree = false
+) {
+  const codingAgent = codingAgentChoice(model);
+
+  // A coding agent has neither setting. No value is build and full access.
+  const isDefault = !!codingAgent || (!planMode && permissionMode === "full");
+
+  const settings: [
+    planMode?: boolean,
+    permissionMode?: CodePermissionMode,
+    worktree?: boolean,
+  ] = isDefault ? [] : [planMode, permissionMode];
+
+  if (worktree) {
+    settings[2] = true;
+  }
+
+  return client.createCodeSession(
+    projectPath,
+    codingAgent ? undefined : (model ?? undefined),
+    codingAgent ? { ...codingAgent, effort: thinkingEffort } : undefined,
+    codingAgent || !isThinkingEffort(thinkingEffort)
+      ? undefined
+      : thinkingEffort,
+    ...settings
+  );
+}
+
+/** Image files from a clipboard event. Text pastes return an empty list. */
+export function pastedImageFiles(event: {
+  clipboardData: { items: DataTransferItemList };
+}): File[] {
+  const images: File[] = [];
+
+  for (const item of event.clipboardData.items) {
+    const file = item.kind === "file" ? item.getAsFile() : null;
+
+    if (file?.type.startsWith("image/")) {
+      images.push(file);
+    }
+  }
+
+  return images;
+}
+
+/** Reads pasted images into data URLs, under the per-message limit. */
+export async function addPastedImages({
+  files,
+  images,
+  onChange,
+  onError,
+}: {
+  files: PastedImage[];
+  images: File[];
+  onChange: Dispatch<SetStateAction<PastedImage[]>>;
+  onError: (message: string | null) => void;
+}): Promise<void> {
+  const room = MAX_ATTACHMENTS_PER_MESSAGE - files.length;
+
+  if (room <= 0) {
+    onError(`At most ${MAX_ATTACHMENTS_PER_MESSAGE} images per task.`);
+
+    return;
+  }
+
+  const kept = images.slice(0, room);
+
+  onError(
+    kept.length < images.length
+      ? `At most ${MAX_ATTACHMENTS_PER_MESSAGE} images per task.`
+      : null
+  );
+
+  try {
+    const prepared = await prepareChatUploadFiles(kept);
+
+    const parts: PastedImage[] = await Promise.all(
+      prepared.map(async (file) => ({
+        filename: file.name,
+        id: createClientId(),
+        mediaType: file.type,
+        type: "file" as const,
+        url: await readFileAsDataUrl(file),
+      }))
+    );
+
+    onChange((current) => [...current, ...parts]);
+  } catch (error) {
+    onError(
+      error instanceof Error ? error.message : "Could not read the image."
+    );
+  }
+}

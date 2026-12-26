@@ -27,6 +27,13 @@ const SESSION_PROMPTS = [
 
 type Tab = (typeof TABS)[number];
 
+/** The description as a file, so a long one does not fill the chat. */
+function descriptionFile({ body, number }: CodePullRequestDetail) {
+  return body.trim()
+    ? { filename: `Pull request ${number} description.md`, text: body }
+    : null;
+}
+
 function useTab() {
   const [params, setParams] = useSearchParams();
   const tab = TABS.find((name) => name === params.get("tab")) ?? TABS[0];
@@ -192,6 +199,7 @@ export function TabBody({
           <div className="mx-auto max-w-3xl">
             <SessionComposer
               context={`Pull request: ${pullRequest.url}`}
+              contextFile={descriptionFile(pullRequest)}
               placeholder="Ask about this pull request…"
               projectPath={path}
               prompts={SESSION_PROMPTS}
