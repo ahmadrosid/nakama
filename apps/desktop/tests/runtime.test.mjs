@@ -9,7 +9,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 
 const openExternal = mock(async () => {});
 
@@ -33,7 +33,7 @@ mock.module("electron", () => ({
 
 process.argv.push("--smoke-test");
 
-const { createErrorReporter, desktopIdentity, startLocalServer } =
+const { createErrorReporter, desktopIdentity, serverPath, startLocalServer } =
   await import("../main.mjs");
 
 process.argv.pop();
@@ -95,6 +95,21 @@ test("the root manifest has no dependencies, because the runtime install skips t
   );
 
   expect(manifest.dependencies ?? {}).toEqual({});
+});
+
+test("the server PATH keeps the runtime first and adds login-shell tools", () => {
+  const path = serverPath(
+    "/app/runtime/bin",
+    "/usr/bin:/bin",
+    "/opt/homebrew/bin:/usr/bin"
+  );
+
+  expect(path.split(delimiter)).toEqual([
+    "/app/runtime/bin",
+    "/usr/bin",
+    "/bin",
+    "/opt/homebrew/bin",
+  ]);
 });
 
 test("a missing runtime rejects instead of hanging", async () => {

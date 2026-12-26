@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import {
   access,
   mkdir,
@@ -10,6 +10,7 @@ import {
 } from "node:fs/promises";
 import { createServer } from "node:net";
 import { delimiter, isAbsolute, join } from "node:path";
+import { promisify } from "node:util";
 import {
   app,
   BrowserWindow,
@@ -322,6 +323,46 @@ async function lastPort(file) {
   });
 }
 
+const run = promisify(execFile);
+
+let loginPath;
+
+/**
+ * A macOS app launched from Finder gets launchd's PATH, which leaves out
+ * Homebrew's bin: the server then cannot find tools like `gh`. The login shell
+ * knows the real PATH, so read it once.
+ */
+function loginShellPath() {
+  if (process.platform !== "darwin") {
+    return Promise.resolve("");
+  }
+
+  loginPath ??= run(
+    process.env.SHELL?.trim() || "/bin/zsh",
+    ["-l", "-c", 'printf %s "$PATH"'],
+    { encoding: "utf8", timeout: 3000 }
+  ).then(
+    ({ stdout }) => stdout.trim(),
+    () => ""
+  );
+
+  return loginPath;
+}
+
+/**
+ * `runtime/bin` first, so the bundled bun and browsers win, then the PATH this
+ * process inherited, then the login shell's PATH for tools the app cannot see
+ * on its own.
+ */
+export function serverPath(runtimeBin, inherited, shellPath) {
+  const entries = [runtimeBin, inherited, shellPath]
+    .flatMap((value) => value.split(delimiter))
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+
+  return [...new Set(entries)].join(delimiter);
+}
+
 /** `onSpawn` runs while the server starts, before it is ready. */
 export async function startLocalServer(runtime, dataDir, onSpawn = () => {}) {
   await mkdir(dataDir, { mode: 0o700, recursive: true });
@@ -389,6 +430,8 @@ export async function startLocalServer(runtime, dataDir, onSpawn = () => {}) {
         NAKAMA_DESKTOP_CODE_MODE: codeMode ? "1" : "0",
         NAKAMA_DESKTOP_PRIVATE_BROWSER: privateBrowser ? "1" : "0",
         NAKAMA_DESKTOP_SIMULATOR: simulator ? "1" : "0",
+        // The app builds PATH itself, so the server must not rebuild it from
+        // the login shell and drop runtime/bin.
         NAKAMA_DISABLE_FIX_PATH: "1",
         NAKAMA_HOST: "127.0.0.1",
         NAKAMA_PORT: String(port),
@@ -396,7 +439,11 @@ export async function startLocalServer(runtime, dataDir, onSpawn = () => {}) {
         // A data restore must not move the log this process writes to.
         NAKAMA_SERVER_LOG: join(dataDir, "server.log"),
         NODE_ENV: "production",
-        PATH: `${join(runtime, "bin")}${delimiter}${process.env.PATH ?? ""}`,
+        PATH: serverPath(
+          join(runtime, "bin"),
+          process.env.PATH ?? "",
+          await loginShellPath()
+        ),
         PM2_HOME: join(dataDir, "pm2"),
       },
       serialization: "json",
