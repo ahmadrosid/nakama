@@ -327,6 +327,7 @@ import {
   listAcpAgentPresets,
 } from "../providers/acp/acp-agent-presets";
 import {
+  type AcpAgentModelList,
   readAcpAgentCommands,
   readAcpAgentModels,
 } from "../providers/acp/acp-agent-reads";
@@ -6193,8 +6194,23 @@ export class AgentService {
    */
   readCodingAgentModels(
     agent: CodingAgentId,
-    { reuseRecent = false }: { reuseRecent?: boolean } = {}
+    options: { reuseRecent?: boolean } = {}
   ): Promise<CodingAgentModelRead> {
+    return this.codingAgentRead(agent, options).read;
+  }
+
+  /**
+   * The models as soon as the agent lists them, still without efforts. It
+   * shares the agent start with `readCodingAgentModels`.
+   */
+  listCodingAgentModels(agent: CodingAgentId): Promise<CodingAgentModelRead> {
+    return this.codingAgentRead(agent, { reuseRecent: true }).listed;
+  }
+
+  private codingAgentRead(
+    agent: CodingAgentId,
+    { reuseRecent = false }: { reuseRecent?: boolean }
+  ): RecentCodingAgentRead {
     const last = this.codingAgentReads.get(agent);
 
     if (
@@ -6202,28 +6218,41 @@ export class AgentService {
       (last.doneAt === null ||
         (reuseRecent && Date.now() - last.doneAt < CODING_AGENT_READ_REUSE_MS))
     ) {
-      return last.read;
+      return last;
     }
 
-    const read = this.startCodingAgentModelRead(agent);
+    const listed = Promise.withResolvers<CodingAgentModelRead>();
+    const read = this.startCodingAgentModelRead(agent, listed.resolve);
 
-    const entry: RecentCodingAgentRead = { doneAt: null, read };
+    const entry: RecentCodingAgentRead = {
+      doneAt: null,
+      listed: listed.promise,
+      read,
+    };
 
     this.codingAgentReads.set(agent, entry);
 
     read.then(
       () => {
         entry.doneAt = Date.now();
+        entry.listed = read;
       },
       // The caller gets the error. The next call starts the agent again.
-      () => this.codingAgentReads.delete(agent)
+      (error: Error) => {
+        this.codingAgentReads.delete(agent);
+        listed.reject(error);
+      }
     );
 
-    return read;
+    // Often nothing waits for the early list; `read` reports the error.
+    listed.promise.catch(() => undefined);
+
+    return entry;
   }
 
   private async startCodingAgentModelRead(
-    agent: CodingAgentId
+    agent: CodingAgentId,
+    onListed: (read: CodingAgentModelRead) => void
   ): Promise<CodingAgentModelRead> {
     const preset = listAcpAgentPresets().find((entry) => entry.id === agent);
 
@@ -6233,20 +6262,26 @@ export class AgentService {
 
     const label = CODING_AGENT_LABELS[agent];
 
-    const { currentModelId, models } = await readInEmptyFolder(agent, (cwd) =>
-      readAcpAgentModels(preset.agent, cwd)
-    );
-
-    if (models.length === 0) {
-      throw new NakamaApiError(`${label} did not list any models.`, 400);
-    }
-
-    return {
+    const withDefaults = ({ currentModelId, models }: AcpAgentModelList) => ({
       acpAgent: preset.agent,
       enabledModelIds: defaultCodingAgentModelIds(models, currentModelId),
       modelEfforts: defaultCodingAgentModelEfforts(models),
       models,
-    };
+    });
+
+    const list = await readInEmptyFolder(agent, (cwd) =>
+      readAcpAgentModels(preset.agent, cwd, undefined, (early) => {
+        if (early.models.length > 0) {
+          onListed(withDefaults(early));
+        }
+      })
+    );
+
+    if (list.models.length === 0) {
+      throw new NakamaApiError(`${label} did not list any models.`, 400);
+    }
+
+    return withDefaults(list);
   }
 
   /**
@@ -9807,6 +9842,8 @@ interface CodingAgentModelRead {
 
 interface RecentCodingAgentRead {
   doneAt: number | null;
+  /** Answers first, without efforts. The full read after it is done. */
+  listed: Promise<CodingAgentModelRead>;
   read: Promise<CodingAgentModelRead>;
 }
 

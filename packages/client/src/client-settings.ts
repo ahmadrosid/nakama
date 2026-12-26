@@ -60,12 +60,16 @@ export class SettingsClient extends SystemClient {
     );
   }
 
-  /** Starts the agent on the server to list its models. Saves nothing. */
+  /**
+   * Starts the agent on the server to list its models. Saves nothing. Without
+   * efforts it answers seconds earlier, and both calls share one agent start.
+   */
   async readCodingAgentModels(
-    agent: CodingAgentId
+    agent: CodingAgentId,
+    { efforts = true }: { efforts?: boolean } = {}
   ): Promise<CodingAgentModelsResponse> {
     return this.request<CodingAgentModelsResponse>(
-      `/v1/coding-agent-providers/${encodeURIComponent(agent)}/models`,
+      `/v1/coding-agent-providers/${encodeURIComponent(agent)}/models${efforts ? "" : "?efforts=false"}`,
       { method: "POST" }
     );
   }

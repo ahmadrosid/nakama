@@ -30,7 +30,7 @@ import {
 import { useAuth } from "@/context/use-auth";
 import {
   useAddingCodingAgents,
-  useCodingAgentModelsQuery,
+  useCodingAgentModels,
   useCodingAgentProvidersQuery,
   useCreateCodingAgentProviderMutation,
   useDeleteCodingAgentProviderMutation,
@@ -406,15 +406,26 @@ export function AddProviderDialog({
   const [codingAgent, setCodingAgent] = useState<CodingAgentId | null>(null);
   const [codingAgentError, setCodingAgentError] = useState<string | null>(null);
   const createCodingAgentMutation = useCreateCodingAgentProviderMutation();
-  const codingAgentModels = useCodingAgentModelsQuery(codingAgent);
+  const codingAgentModels = useCodingAgentModels(codingAgent);
 
   // Null until the admin changes a tick: the agent's newest models until then.
   const [pickedModels, setPickedModels] =
     useState<CodingAgentModelChoice | null>(null);
 
-  const modelChoice: CodingAgentModelChoice = pickedModels ?? {
-    enabledModelIds: codingAgentModels.data?.enabledModelIds ?? [],
-    modelEfforts: codingAgentModels.data?.modelEfforts ?? {},
+  const listedModels = codingAgentModels.data?.models ?? [];
+
+  // The full list can come after a tick. It has the efforts, and it lacks the
+  // models that the agent refuses.
+  const modelChoice: CodingAgentModelChoice = {
+    enabledModelIds: (
+      pickedModels?.enabledModelIds ??
+      codingAgentModels.data?.enabledModelIds ??
+      []
+    ).filter((id) => listedModels.some((model) => model.id === id)),
+    modelEfforts: {
+      ...codingAgentModels.data?.modelEfforts,
+      ...pickedModels?.modelEfforts,
+    },
   };
 
   const form = useProviderSetupForm({
@@ -473,14 +484,15 @@ export function AddProviderDialog({
                           ? formatError(codingAgentModels.error)
                           : null
                       }
-                      loading={codingAgentModels.isLoading}
-                      models={codingAgentModels.data?.models ?? []}
+                      loading={!codingAgentModels.data}
+                      loadingEfforts={codingAgentModels.loadingEfforts}
+                      models={listedModels}
                       onChange={setPickedModels}
                       value={modelChoice}
                     />
                   ) : null,
                   summary: codingAgentModels.data
-                    ? `${modelChoice.enabledModelIds.length} of ${codingAgentModels.data.models.length} models on`
+                    ? `${modelChoice.enabledModelIds.length} of ${listedModels.length} models on`
                     : null,
                   onSelect: (agent) => {
                     setCodingAgent(agent);
@@ -493,23 +505,24 @@ export function AddProviderDialog({
                       return;
                     }
 
-                    const listed = codingAgentModels.data !== undefined;
-
-                    if (listed && modelChoice.enabledModelIds.length === 0) {
+                    if (
+                      pickedModels &&
+                      modelChoice.enabledModelIds.length === 0
+                    ) {
                       setCodingAgentError("Turn on at least one model.");
 
                       return;
                     }
 
                     // The agent can take seconds to start, so the providers
-                    // list shows the wait. Before the models arrive, the
-                    // server turns on the same defaults the form would show.
+                    // list shows the wait. With no tick changed, the server
+                    // turns on the defaults, from the full list.
                     onOpenChange(false);
 
                     try {
                       codingAgents.onAdded(
                         await createCodingAgentMutation.mutateAsync(
-                          listed
+                          pickedModels
                             ? { agent: codingAgent, ...modelChoice }
                             : { agent: codingAgent }
                         )

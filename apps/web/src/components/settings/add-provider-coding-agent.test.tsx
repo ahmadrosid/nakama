@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import type { CodingAgentModelsResponse } from "@nakama/core/contract";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -42,7 +43,7 @@ test("a coding agent picked in Add provider is added with its own request", asyn
     { id: "high", name: "High" },
   ];
 
-  const readModels = spyOn(client, "readCodingAgentModels").mockResolvedValue({
+  const full: CodingAgentModelsResponse = {
     enabledModelIds: ["default", "sonnet-5"],
     modelEfforts: { default: "high", "sonnet-4-6": "high", "sonnet-5": "high" },
     models: [
@@ -50,7 +51,24 @@ test("a coding agent picked in Add provider is added with its own request", asyn
       { efforts, id: "sonnet-5", name: "Sonnet 5" },
       { efforts, id: "sonnet-4-6", name: "Sonnet 4.6" },
     ],
-  });
+  };
+
+  const withEfforts = Promise.withResolvers<CodingAgentModelsResponse>();
+
+  // The early list has a model that the agent refuses later.
+  const readModels = spyOn(client, "readCodingAgentModels").mockImplementation(
+    async (_agent, options) =>
+      options?.efforts === false
+        ? {
+            enabledModelIds: ["refused", ...full.enabledModelIds],
+            modelEfforts: {},
+            models: [
+              ...full.models.map((model) => ({ ...model, efforts: [] })),
+              { efforts: [], id: "refused", name: "Refused" },
+            ],
+          }
+        : withEfforts.promise
+  );
 
   const added: string[] = [];
 
@@ -104,7 +122,7 @@ test("a coding agent picked in Add provider is added with its own request", asyn
 
   await act(async () => claude?.click());
 
-  // The newest models load as rows, with High effort; the others as chips.
+  // The newest models load as rows; the others as chips.
   const button = (label: string) =>
     document.body.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`);
 
@@ -115,9 +133,8 @@ test("a coding agent picked in Add provider is added with its own request", asyn
     });
   }
 
-  expect(readModels).toHaveBeenCalledWith("claude");
   expect(button("Remove Sonnet 5")).not.toBeNull();
-  expect(button("Sonnet 5 effort: High")).not.toBeNull();
+  expect(button("Remove Refused")).not.toBeNull();
   expect(button("Remove Sonnet 4.6")).toBeNull();
 
   // Add Sonnet 4.6, then move it above Sonnet 5.
@@ -128,6 +145,19 @@ test("a coding agent picked in Add provider is added with its own request", asyn
       new KeyboardEvent("keydown", { bubbles: true, key: "ArrowUp" })
     )
   );
+
+  // The efforts come after the changes, and keep them.
+  await act(async () => withEfforts.resolve(full));
+
+  for (let tries = 0; tries < 400 && button("Remove Refused"); tries++) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+  }
+
+  expect(button("Sonnet 5 effort: High")).not.toBeNull();
+  expect(button("Remove Sonnet 4.6")).not.toBeNull();
+  expect(button("Remove Refused")).toBeNull();
 
   const submit = [...document.body.querySelectorAll("button")].find(
     (button) => button.textContent === "Add provider"
@@ -141,8 +171,11 @@ test("a coding agent picked in Add provider is added with its own request", asyn
     modelEfforts: { default: "high", "sonnet-4-6": "high", "sonnet-5": "high" },
   });
   expect(added).toEqual(["claude"]);
-  // Saving must not read the models again: each read starts the agent.
-  expect(readModels).toHaveBeenCalledTimes(1);
+  // One call for the early list and one with efforts: saving adds none.
+  expect(readModels.mock.calls).toEqual([
+    ["claude", { efforts: false }],
+    ["claude", { efforts: true }],
+  ]);
 
   createCodingAgent.mockRestore();
   readModels.mockRestore();

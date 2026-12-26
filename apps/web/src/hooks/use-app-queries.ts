@@ -919,8 +919,26 @@ export function useCodingAgentProvidersQuery(options?: { enabled?: boolean }) {
   });
 }
 
-/** Starts the agent on the server to list its models; nothing is saved. */
-export function useCodingAgentModelsQuery(agent: CodingAgentId | null) {
+/**
+ * Starts the agent on the server to list its models; nothing is saved. The
+ * list comes first; the agent takes seconds more to give each model's efforts.
+ */
+export function useCodingAgentModels(agent: CodingAgentId | null) {
+  const listed = useCodingAgentModelsQuery(agent, false);
+  const full = useCodingAgentModelsQuery(agent, true);
+
+  return {
+    data: full.data ?? listed.data,
+    // Both calls wait on the same agent, so this has the listing error too.
+    error: full.error,
+    loadingEfforts: full.isLoading,
+  };
+}
+
+function useCodingAgentModelsQuery(
+  agent: CodingAgentId | null,
+  efforts: boolean
+) {
   return useQuery({
     enabled: agent !== null,
     queryFn: async () => {
@@ -928,9 +946,9 @@ export function useCodingAgentModelsQuery(agent: CodingAgentId | null) {
         throw new Error("No coding agent picked.");
       }
 
-      return client.readCodingAgentModels(agent);
+      return client.readCodingAgentModels(agent, { efforts });
     },
-    queryKey: queryKeys.codingAgentModels(agent),
+    queryKey: queryKeys.codingAgentModels(agent, efforts),
     // A failed start (not installed) shows its error; a retry starts it again.
     retry: false,
     staleTime: 5 * 60_000,

@@ -45,10 +45,16 @@ export async function readAcpAgentModels(
   deadlines: { startMs: number; switchMs: number } = {
     startMs: MODEL_READ_TIMEOUT_MS,
     switchMs: MODEL_SWITCH_TIMEOUT_MS,
-  }
+  },
+  /**
+   * Gets the models before their efforts are known. Claude Code lists them in
+   * under a second, but takes many more to switch through them. A model that
+   * the agent then refuses is in this list only.
+   */
+  onListed?: (list: AcpAgentModelList) => void
 ): Promise<AcpAgentModelList> {
   return withOneShotAgent(agent, cwd, (options, start) =>
-    listModelsWithEfforts(options, start, deadlines)
+    listModelsWithEfforts(options, start, deadlines, onListed)
   );
 }
 
@@ -128,7 +134,8 @@ const REFUSED_SWITCH_CODES = new Set([-32_602, -32_603]);
 async function listModelsWithEfforts(
   options: AcpProviderOptions,
   start: Promise<LiveSession>,
-  deadlines: { startMs: number; switchMs: number }
+  deadlines: { startMs: number; switchMs: number },
+  onListed?: (list: AcpAgentModelList) => void
 ): Promise<AcpAgentModelList> {
   const { configOptions } = await withStepDeadline(
     start,
@@ -140,6 +147,15 @@ async function listModelsWithEfforts(
   const model = toAcpSessionSettings(configOptions).find(
     (setting) => setting.category === "model"
   );
+
+  onListed?.({
+    currentModelId: model?.currentValue ?? null,
+    models: (model?.options ?? []).map(({ name, value }) => ({
+      efforts: [],
+      id: value,
+      name,
+    })),
+  });
 
   const models: AcpAgentModel[] = [];
 
