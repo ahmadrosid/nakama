@@ -153,12 +153,12 @@ export function stripBotMention(
   const patterns: RegExp[] = [];
 
   if (botInfo) {
-    patterns.push(new RegExp(`<@!?${botInfo.id}>`, "g"));
+    patterns.push(new RegExp(`<@!?${botInfo.id}>[ \t]?`, "g"));
 
     if (botInfo.username) {
       patterns.push(
         new RegExp(
-          `@${botInfo.username.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`,
+          `@${botInfo.username.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[ \t]?`,
           "gi"
         )
       );
@@ -166,7 +166,7 @@ export function stripBotMention(
   }
 
   for (const roleId of roleIds) {
-    patterns.push(new RegExp(`<@&${roleId}>`, "g"));
+    patterns.push(new RegExp(`<@&${roleId}>[ \t]?`, "g"));
   }
 
   if (patterns.length === 0) {
@@ -179,7 +179,7 @@ export function stripBotMention(
     result = result.replace(pattern, "");
   }
 
-  return result.replace(/\s+/g, " ").trim();
+  return result.trim();
 }
 
 /** Role IDs mentioned in the message that the bot currently holds (excludes @everyone). */
