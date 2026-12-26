@@ -5,7 +5,6 @@ import {
   mkdtemp,
   readFile,
   rm,
-  stat,
   symlink,
   writeFile,
 } from "node:fs/promises";
@@ -34,12 +33,8 @@ mock.module("electron", () => ({
 
 process.argv.push("--smoke-test");
 
-const {
-  createErrorReporter,
-  desktopIdentity,
-  showCrashReportNotice,
-  startLocalServer,
-} = await import("../main.mjs");
+const { createErrorReporter, desktopIdentity, startLocalServer } =
+  await import("../main.mjs");
 
 process.argv.pop();
 
@@ -179,31 +174,12 @@ test("a crash is scrubbed and sent once with the server down, unless reports are
       tags: { desktop: "true", source: "desktop" },
     });
 
-    await showCrashReportNotice({
-      dataDir,
-      env: {},
-      prompt: async () => ({ response: 1 }),
-      userDataDir: root,
-    });
+    // Settings writes a config file with no DSN when a person turns reports off.
+    await mkdir(join(dataDir, "error-tracking"), { recursive: true });
+    await writeFile(join(dataDir, "error-tracking/config.ini"), "");
     expect(await exited(start()(error))).toBe(0);
     expect(bodies).toHaveLength(1);
   } finally {
     await tracker.stop(true);
   }
 }, 30_000);
-
-test("the crash report notice shows once and keeps reports on", async () => {
-  const dataDir = join(root, "notice-data");
-  const userDataDir = join(root, "notice-user");
-  await mkdir(userDataDir, { recursive: true });
-  const prompt = mock(async () => ({ response: 0 }));
-  const options = { dataDir, env: {}, prompt, userDataDir };
-
-  await showCrashReportNotice(options);
-  await showCrashReportNotice(options);
-
-  expect(prompt).toHaveBeenCalledTimes(1);
-  await expect(
-    stat(join(dataDir, "error-tracking/config.ini"))
-  ).rejects.toThrow();
-});

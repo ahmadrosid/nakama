@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { access, mkdir, open, rename, stat, writeFile } from "node:fs/promises";
+import { access, mkdir, open, rename, stat } from "node:fs/promises";
 import { delimiter, isAbsolute, join } from "node:path";
 import {
   app,
@@ -101,49 +101,6 @@ export function createErrorReporter({ dataDir, runtime, env = {} }) {
 
     return child;
   };
-}
-
-/** Says once that crash reports are on, before anything can be sent. */
-export async function showCrashReportNotice({
-  dataDir,
-  env = process.env,
-  prompt = dialog.showMessageBox,
-  userDataDir,
-}) {
-  const config = join(dataDir, "error-tracking", "config.ini");
-  const marker = join(userDataDir, "crash-report-notice");
-
-  const exists = (path) =>
-    stat(path).then(
-      () => true,
-      () => false
-    );
-
-  // A config file is a choice the person already made.
-  if (env.DO_NOT_TRACK || (await exists(config)) || (await exists(marker))) {
-    return;
-  }
-
-  const { response } = await prompt({
-    buttons: ["Continue", "Turn Off"],
-    cancelId: 0,
-    defaultId: 0,
-    detail:
-      "A report has the error text, the app version and your system type. Error text can include some of your data. You can change this later in Settings → Integrations → Error tracking.",
-    message: "Nakama sends crash reports",
-    type: "info",
-  });
-
-  if (response === 1) {
-    // The server reads a config file with no DSN as "off".
-    await mkdir(join(dataDir, "error-tracking"), {
-      mode: 0o700,
-      recursive: true,
-    });
-    await writeFile(config, "# Crash reports are off.\n", { mode: 0o600 });
-  }
-
-  await writeFile(marker, "");
 }
 
 /** Crashes of this process, its windows and its helper processes. */
@@ -845,7 +802,6 @@ if (!process.argv.includes("--smoke-test")) {
         let window;
 
         if (app.isPackaged) {
-          await showCrashReportNotice({ dataDir, userDataDir });
           report = createErrorReporter({
             dataDir,
             env: errorReportEnv(),

@@ -20,7 +20,7 @@ Entries marked *(in review)* come from a pull request that is open but not merge
 
 ### Added
 
-- The installed desktop app sends scrubbed crash reports to Nakama by default, with a notice at the first start and an off switch in Settings
+- The installed desktop app sends scrubbed crash reports to Nakama by default, with an off switch in Settings
 
 ### Fixed
 
