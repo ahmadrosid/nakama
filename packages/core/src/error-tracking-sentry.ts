@@ -35,10 +35,12 @@ export interface SentryEvent {
   level: "error" | "info";
   logger: string;
   platform: string;
+  release?: string;
   tags: {
     api_version: string;
     arch: string;
     bun: string;
+    desktop?: string;
     kind: string;
     os: string;
     source: string;
@@ -115,6 +117,11 @@ export function toSentryEvent(report: ErrorReport): SentryEvent {
     // server_name is deliberately absent. Sentry defaults it to the hostname, which on
     // a self-hosted install is often the operator's own machine or cluster name.
   };
+
+  if (report.release) {
+    event.release = `nakama-desktop@${report.release}`;
+    event.tags.desktop = "true";
+  }
 
   const extra: NonNullable<SentryEvent["extra"]> = {};
 

@@ -29,6 +29,8 @@ export interface ErrorReport {
   kind: ErrorReportKind;
   message: string;
   name: string;
+  /** The desktop app version. Only the packaged desktop app sets it. */
+  release?: string;
   runtime: { apiVersion: number; bun: string; platform: string; arch: string };
   source: string;
   stack?: string;
@@ -236,6 +238,12 @@ export function buildErrorReport(
 
   if (stack) {
     report.stack = stack;
+  }
+
+  const release = process.env.NAKAMA_DESKTOP_RELEASE?.trim();
+
+  if (release) {
+    report.release = release;
   }
 
   // Not part of the fingerprint: issues that exist already keep their grouping.

@@ -1,7 +1,12 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import {
+  type ErrorReport,
+  refreshErrorTrackingEnabled,
+  setErrorSink,
+} from "@nakama/core";
 import { createInMemoryDatabaseAdapter } from "@nakama/db";
 import { AgentService } from "../../services/agent-service";
 import { createMinimalHonoApp } from "../test-app-helpers";
@@ -113,5 +118,129 @@ describe("error tracking routes", () => {
     );
 
     expect(response.status).toBe(400);
+  });
+});
+
+describe("desktop crash reports", () => {
+  const names = [
+    "NAKAMA_DESKTOP",
+    "NAKAMA_DESKTOP_ERROR_DSN",
+    "NAKAMA_DESKTOP_RELEASE",
+  ] as const;
+
+  const saved = names.map((name) => process.env[name]);
+
+  afterEach(() => {
+    setErrorSink(null);
+
+    for (const [index, name] of names.entries()) {
+      if (saved[index] === undefined) {
+        delete process.env[name];
+      } else {
+        process.env[name] = saved[index];
+      }
+    }
+  });
+
+  async function setup() {
+    const { app, databaseAdapter } = await createApp();
+    const session = await setupFreshInstallSession(app, databaseAdapter);
+
+    const send = (
+      method: string,
+      path: string,
+      body: Record<string, boolean | string>
+    ) => {
+      const text = JSON.stringify(body);
+
+      return app.fetch(
+        new Request(`http://localhost:4310${path}`, {
+          body: text,
+          headers: session.headers({
+            "Content-Length": String(text.length),
+            "Content-Type": "application/json",
+            "X-CSRF-Token": session.csrfToken,
+          }),
+          method,
+        })
+      );
+    };
+
+    return { app, send };
+  }
+
+  test("the switch turns reports to Nakama off and on", async () => {
+    process.env.NAKAMA_DESKTOP_ERROR_DSN = DSN;
+    const { send } = await setup();
+    const path = "/v1/settings/error-tracking";
+
+    expect(await (await send("PUT", path, { dsn: "" })).json()).toMatchObject({
+      nakamaReports: false,
+    });
+
+    const on = await send("PUT", path, { nakamaReports: true });
+
+    expect(await on.json()).toMatchObject({ nakamaReports: true });
+  });
+
+  test("other installs cannot turn on reports to Nakama", async () => {
+    const { send } = await setup();
+
+    const response = await send("PUT", "/v1/settings/error-tracking", {
+      nakamaReports: true,
+    });
+
+    expect(response.status).toBe(400);
+  });
+
+  test("a web UI crash reaches the tracker with its release", async () => {
+    process.env.NAKAMA_DESKTOP = "1";
+    process.env.NAKAMA_DESKTOP_ERROR_DSN = DSN;
+    process.env.NAKAMA_DESKTOP_RELEASE = "0.1.10";
+    const { send } = await setup();
+    const reports: ErrorReport[] = [];
+    setErrorSink((report) => {
+      reports.push(report);
+
+      return true;
+    });
+    await refreshErrorTrackingEnabled();
+
+    const crash = { message: "x is undefined", name: "TypeError" };
+
+    expect((await send("POST", "/v1/client-errors", crash)).status).toBe(204);
+    expect(reports).toMatchObject([
+      { ...crash, release: "0.1.10", source: "web" },
+    ]);
+
+    const large = { ...crash, stack: "a".repeat(40_000) };
+
+    expect((await send("POST", "/v1/client-errors", large)).status).toBe(413);
+
+    let last = 0;
+
+    for (let index = 0; index < 12; index += 1) {
+      last = (await send("POST", "/v1/client-errors", crash)).status;
+    }
+
+    expect(last).toBe(429);
+  });
+
+  test("a web UI crash is refused with no session, and outside desktop", async () => {
+    const { app, send } = await setup();
+    const crash = { message: "x", name: "Error" };
+
+    expect((await send("POST", "/v1/client-errors", crash)).status).toBe(404);
+
+    process.env.NAKAMA_DESKTOP = "1";
+
+    const anonymous = await app.fetch(
+      new Request("http://localhost:4310/v1/client-errors", {
+        body: JSON.stringify(crash),
+        method: "POST",
+      })
+    );
+
+    expect(anonymous.status).toBe(401);
   });
 });

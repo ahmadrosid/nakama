@@ -7,6 +7,7 @@ import {
   routeErrorStateFromResetKey,
   shouldReloadAfterRouteError,
 } from "@/components/route-error-state";
+import { reportClientError } from "@/lib/client-errors";
 
 interface RouteBoundaryProps {
   children: ReactNode;
@@ -42,7 +43,11 @@ class RouteErrorBoundary extends Component<
 
     if (shouldReloadAfterRouteError(error?.message, sessionStorage)) {
       window.location.reload();
+
+      return;
     }
+
+    reportClientError(error);
   }
 
   render() {
