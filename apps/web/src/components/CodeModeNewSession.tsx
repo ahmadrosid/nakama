@@ -16,7 +16,7 @@ import {
   ProjectPicker,
   RunsOnPicker,
 } from "@/components/CodeModeComposerMenus";
-import { ModelPicker } from "@/components/CodeModeModelPicker";
+import { ModelError, ModelPicker } from "@/components/CodeModeModelPicker";
 import { PastedImages } from "@/components/CodeModeNewSessionImages";
 import {
   addPastedImages,
@@ -323,9 +323,11 @@ export function SessionComposer({
   const {
     effort,
     model,
+    modelError,
     modelOptions,
     modelPending,
     pickedEffort,
+    retryModels,
     setPickedEffort,
     setPickedModel,
     shownModel,
@@ -381,7 +383,8 @@ export function SessionComposer({
     );
 
   // The model is unknown while its provider or coding agent loads.
-  const canStart = Boolean(task.trim()) && !(start.isPending || modelPending);
+  const canStart =
+    Boolean(task.trim()) && !(start.isPending || modelPending || modelError);
 
   return (
     <div className="flex flex-col gap-2.5">
@@ -423,6 +426,7 @@ export function SessionComposer({
           />
         </div>
       </TaskBox>
+      <ModelError error={modelError} onRetry={retryModels} />
       {start.isError ? (
         <p className="text-destructive text-sm" role="alert">
           {formatError(start.error)}
@@ -471,9 +475,11 @@ function useNewSessionState() {
   const {
     effort,
     model,
+    modelError,
     modelOptions,
     modelPending,
     pickedEffort,
+    retryModels,
     setPickedEffort,
     setPickedModel,
     shownModel,
@@ -543,7 +549,7 @@ function useNewSessionState() {
   // with no pick would then start as a native chat with no provider.
   const canStart =
     Boolean((scratch || active) && (task.trim() || files.length > 0)) &&
-    !(start.isPending || modelPending);
+    !(start.isPending || modelPending || modelError);
 
   const submit = () => {
     if (canStart) {
@@ -568,6 +574,7 @@ function useNewSessionState() {
     effort,
     files,
     model,
+    modelError,
     modelOptions,
     permissionMode,
     pickedEffort,
@@ -575,6 +582,7 @@ function useNewSessionState() {
     previewUrl,
     project,
     projects,
+    retryModels,
     scratch,
     setFiles,
     setPickedEffort,
@@ -603,12 +611,14 @@ function NewSessionBody(state: NewSessionState) {
     effort,
     files,
     model,
+    modelError,
     modelOptions,
     permissionMode,
     planMode,
     previewUrl,
     project,
     projects,
+    retryModels,
     scratch,
     setFiles,
     setPickedEffort,
@@ -689,6 +699,7 @@ function NewSessionBody(state: NewSessionState) {
           />
         </label>
       )}
+      <ModelError error={modelError} onRetry={retryModels} />
       {start.isError ? (
         <p className="mt-2 text-destructive text-sm" role="alert">
           {formatError(start.error)}

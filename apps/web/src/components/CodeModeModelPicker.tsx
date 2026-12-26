@@ -2,6 +2,7 @@ import type {
   ProviderModelOption,
   ThinkingEffort,
 } from "@nakama/core/contract";
+import { Button } from "@nakama/ui/button";
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -31,6 +32,7 @@ import {
   useProfilesQuery,
   useThinkingSettings,
 } from "@/hooks/use-app-queries";
+import { formatError } from "@/lib/client";
 import { isMacPlatform } from "@/lib/code-mode";
 import {
   codingAgentModelGroup,
@@ -87,17 +89,23 @@ type ModelOption = {
  * admin also gets the coding agents added in AI providers.
  */
 export function useModelOptions(): {
+  /** Why the coding agents could not load. */
+  agentsError: string | null;
   /** The coding agents are loading, so `options` can miss some of them. */
   agentsPending: boolean;
   defaultModel: string | null;
   /** No model can run yet, and the coding agents are still loading. */
   defaultPending: boolean;
+  /** Why the provider models could not load. */
+  nativeError: string | null;
   /** The provider models are loading, so `options` has none of them. */
   nativePending: boolean;
   options: ModelOption[];
+  /** The model of the default profile. Null until the profile is known. */
+  profileDefault: string | null;
   profileEffort: ThinkingEffort;
 } {
-  const { loading, models } = useAppContext();
+  const { error: appError, loading, models } = useAppContext();
   const { user } = useAuth();
   const { data: profiles = [] } = useProfilesQuery();
   const { data: thinkingSettings } = useThinkingSettings();
@@ -105,8 +113,13 @@ export function useModelOptions(): {
   const profileModel = profile?.model ?? null;
   const isPlatformAdmin = user?.isPlatformAdmin === true;
 
-  const { data: codingAgents, fetchStatus: codingAgentsFetch } =
-    useCodingAgentProvidersQuery({ enabled: isPlatformAdmin });
+  const {
+    data: codingAgents,
+    error: codingAgentsError,
+    fetchStatus: codingAgentsFetch,
+  } = useCodingAgentProvidersQuery({ enabled: isPlatformAdmin });
+
+  const hasProfile = Boolean(profile);
 
   // With thinking off for the install and no profile effort, a chat runs
   // with no thinking, so no effort shows or is sent.
@@ -182,18 +195,26 @@ export function useModelOptions(): {
 
     const agentsPending = codingAgentsFetch !== "idle";
 
+    const profileSelection = noProvider
+      ? null
+      : effectiveProfileModelSelection(
+          profileModel,
+          nativeGroups,
+          models?.currentProviderId
+        );
+
     return {
+      agentsError:
+        isPlatformAdmin && codingAgentsError
+          ? formatError(codingAgentsError)
+          : null,
       agentsPending,
-      defaultModel: noProvider
-        ? (options[0]?.value ?? null)
-        : effectiveProfileModelSelection(
-            profileModel,
-            nativeGroups,
-            models?.currentProviderId
-          ),
+      defaultModel: noProvider ? (options[0]?.value ?? null) : profileSelection,
       defaultPending: noProvider && options.length === 0 && agentsPending,
+      nativeError: models ? null : (appError ?? null),
       nativePending: loading && !models,
       options,
+      profileDefault: hasProfile ? profileSelection : null,
       // The agent's effort, else the install effort, as an agent chat starts.
       profileEffort:
         profile?.thinkingEffort ??
@@ -201,8 +222,11 @@ export function useModelOptions(): {
         DEFAULT_THINKING_EFFORT,
     };
   }, [
+    appError,
     codingAgents,
+    codingAgentsError,
     codingAgentsFetch,
+    hasProfile,
     isPlatformAdmin,
     loading,
     models,
@@ -394,4 +418,25 @@ export function ModelPicker({
       </DropdownMenuContent>
     </DropdownMenu>
   );
+}
+
+/** Why the saved model could not load. Picking another model also clears it. */
+export function ModelError({
+  error,
+  onRetry,
+}: {
+  error: string | null;
+  onRetry: () => void;
+}) {
+  return error ? (
+    <div
+      className="mt-2 flex items-center gap-2 text-destructive text-sm"
+      role="alert"
+    >
+      <span>Could not load your saved model: {error}</span>
+      <Button onClick={onRetry} size="sm" type="button" variant="outline">
+        Retry
+      </Button>
+    </div>
+  ) : null;
 }
