@@ -150,8 +150,7 @@ export function PermissionPicker(permission: PermissionControl) {
             aria-label={`Permissions: ${current.title}`}
             className={cn(
               PICKER_CLASS,
-              "shrink-0 font-medium",
-              mode === "full" ? "text-destructive" : "text-muted-foreground"
+              "shrink-0 font-medium text-muted-foreground"
             )}
             type="button"
           />

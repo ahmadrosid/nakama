@@ -16,27 +16,24 @@ export function PastedImages({
   }
 
   return (
-    <div className="flex flex-wrap gap-2">
+    <div className="flex flex-wrap gap-1.5 pt-1">
       {files.map((file) => (
-        <div
-          className="relative size-[4.5rem] shrink-0 overflow-hidden rounded-lg bg-muted outline outline-1 outline-black/10 dark:outline-white/10"
-          key={file.id}
-        >
+        <div className="relative size-11 shrink-0" key={file.id}>
           <img
             alt={file.filename ?? "Pasted image"}
-            className="size-full object-cover"
+            className="size-full rounded-md border border-border bg-muted object-cover"
             src={file.url}
           />
           <button
             aria-label={`Remove ${file.filename ?? "image"}`}
             className={cn(
               composerHitTargetClass,
-              "absolute top-1 right-1 flex size-7 items-center justify-center rounded-full border border-border/60 bg-background/90 text-foreground shadow-sm backdrop-blur-sm hover:bg-background"
+              "absolute -top-1.5 -right-1.5 flex size-4 items-center justify-center rounded-full bg-foreground text-background ring-2 ring-card hover:bg-foreground/80"
             )}
             onClick={() => onRemove(file.id)}
             type="button"
           >
-            <Cancel01Icon aria-hidden className="size-3.5" />
+            <Cancel01Icon aria-hidden className="size-2.5" strokeWidth={2.5} />
           </button>
         </div>
       ))}
