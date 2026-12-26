@@ -9,7 +9,12 @@ import { VirtuosoMockContext } from "react-virtuoso";
 import {
   CodeChangesCard,
   CodeChangesControl,
+  CodeChangesTab,
 } from "@/components/CodeModeChanges";
+import {
+  CodeTerminalButton,
+  CodeTerminalTab,
+} from "@/components/CodeModeTerminal";
 import { ChatMessageList } from "@/components/chat/chat-message-list";
 import {
   AuthContext,
@@ -131,11 +136,13 @@ async function mount() {
     container.remove();
   });
 
-  const render = (children: ReactNode) =>
+  const render = (children: ReactNode, codePanelTabs?: ReactNode) =>
     act(async () => {
       root.render(
         <QueryClientProvider client={queryClient}>
-          <ChatAttachmentPanelProvider>{children}</ChatAttachmentPanelProvider>
+          <ChatAttachmentPanelProvider codePanelTabs={codePanelTabs}>
+            {children}
+          </ChatAttachmentPanelProvider>
         </QueryClientProvider>
       );
     });
@@ -170,12 +177,19 @@ test("the panel lists uncommitted files, and a click shows another file", async 
   await render(chat(false));
 
   const view = await waitFor(() => button(container, "View changes"));
-  expect(container.querySelector('[title="fix/login"]')).not.toBeNull();
+  // The session bar shows no branch.
+  expect(container.textContent).not.toContain("fix/login");
 
   await act(async () => view.click());
   const all = await waitFor(() => button(container, "Uncommitted"));
   await act(async () => all.click());
   await waitFor(() => container.textContent?.includes("const after = 2;"));
+
+  // The hunk header shows, and only the changed words are marked.
+  expect(container.textContent).toContain("@@ -1 +1 @@");
+  expect(
+    [...container.querySelectorAll("mark")].map((mark) => mark.textContent)
+  ).toEqual(["before = 1", "after = 2"]);
 
   // The diff route refuses a folder, so the panel never asks for one.
   expect(button(container, "new-folder/")?.disabled).toBe(true);
@@ -188,6 +202,123 @@ test("the panel lists uncommitted files, and a click shows another file", async 
   // The header button closes the panel again.
   await act(async () => button(container, "Changes")?.click());
   expect(button(container, "logo.png")).toBeUndefined();
+});
+
+test("a Code chat panel shows tabs in its header, and its tab closes it", async () => {
+  codeMode();
+  mockClient();
+  const { container, render } = await mount();
+
+  await render(chat(false), <CodeChangesTab sessionId="session-1" />);
+
+  const open = await waitFor(() =>
+    container.querySelector<HTMLButtonElement>('button[aria-label="Changes"]')
+  );
+
+  await act(async () => open.click());
+  await waitFor(() => container.textContent?.includes("3 files changed"));
+
+  // The tab takes the place of the title and the close button.
+  expect(
+    container.querySelector('button[aria-label="Close attachment panel"]')
+  ).toBeNull();
+
+  await act(async () =>
+    container
+      .querySelector<HTMLButtonElement>('button[aria-label="Close Changes"]')
+      ?.click()
+  );
+
+  expect(container.textContent).not.toContain("3 files changed");
+});
+
+test("a panel gets a tab when it opens, and closing it shows the one before", async () => {
+  codeMode();
+  mockClient();
+
+  const getTerminals = spyOn(client, "listCodeTerminals").mockImplementation(
+    () => new Promise(() => undefined)
+  );
+
+  cleanups.push(() => getTerminals.mockRestore());
+  const { container, render } = await mount();
+
+  const click = (label: string) =>
+    act(async () =>
+      container
+        .querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)
+        ?.click()
+    );
+
+  const tabs = () =>
+    [...container.querySelectorAll("aside button[aria-pressed]")].map(
+      (tab) => tab.textContent
+    );
+
+  await render(
+    <>
+      <CodeChangesControl busy={false} channel="code" sessionId="session-1" />
+      <CodeTerminalButton channel="code" sessionId="session-1" />
+    </>,
+    <>
+      <CodeChangesTab sessionId="session-1" />
+      <CodeTerminalTab sessionId="session-1" />
+    </>
+  );
+
+  await click("Terminal");
+  // The terminal list still loads, so it has no tab of its own yet.
+  expect(tabs()).toEqual([]);
+
+  await click("Changes");
+  await waitFor(() => container.textContent?.includes("3 files changed"));
+  expect(tabs().slice(0, 2)).toEqual(["Changes", "Terminal"]);
+
+  // Hiding the panel keeps the tabs.
+  await click("Changes");
+  expect(container.querySelector("aside")).toBeNull();
+  await click("Changes");
+  expect(tabs().slice(0, 2)).toEqual(["Changes", "Terminal"]);
+
+  await click("Close Changes");
+  expect(container.querySelector("aside")).not.toBeNull();
+  expect(container.textContent).not.toContain("3 files changed");
+  expect(tabs()).toEqual([]);
+});
+
+test("files with the same name show their folder, and line numbers fit", async () => {
+  codeMode();
+  const { getChanges, getDiff } = mockClient();
+  const file = { added: 1, removed: 0, untracked: false };
+
+  getChanges.mockResolvedValue({
+    ...changes,
+    files: [
+      { ...file, path: "apps/web/index.ts" },
+      { ...file, path: "packages/db/index.ts" },
+      { ...file, path: "src/login.ts" },
+    ],
+  });
+  getDiff.mockResolvedValue({ diff: "@@ -12345 +12345 @@\n-one\n+two\n" });
+
+  const { container, render } = await mount();
+  await render(chat(false));
+  await act(async () => button(container, "Changes")?.click());
+  await waitFor(() => container.textContent?.includes("12345"));
+
+  const rows = [...container.querySelectorAll("li button")].map(
+    (row) => row.textContent
+  );
+
+  expect(rows[0]).toContain("apps/web/");
+  expect(rows[1]).toContain("packages/db/");
+  expect(rows[2]).not.toContain("src/");
+
+  const diff = [...container.querySelectorAll<HTMLElement>("aside div")].find(
+    (item) => item.style.getPropertyValue("--diff-ln")
+  );
+
+  expect(diff?.style.getPropertyValue("--diff-ln")).toContain("5ch");
 });
 
 test("the shortcut opens and closes the panel", async () => {
@@ -221,20 +352,23 @@ test("the changes are read again when a turn ends", async () => {
   const { getChanges } = mockClient();
   const { container, render } = await mount();
 
-  // The header alone, so the card's own read does not hide a missing one.
-  const header = (busy: boolean) => (
-    <CodeChangesControl busy={busy} channel="code" sessionId="session-1" />
+  // The card alone, so no other read hides a missing one.
+  const card = (busy: boolean) => (
+    <CodeChangesCard busy={busy} channel="code" session={{ id: "session-1" }} />
   );
 
-  await render(header(false));
-  await waitFor(() => container.querySelector('[title="fix/login"]'));
+  await render(card(false));
+  await waitFor(() => container.textContent?.includes("2 files changed"));
 
-  getChanges.mockResolvedValue({ ...changes, branch: "fix/logout" });
-  await render(header(true));
+  getChanges.mockResolvedValue({
+    ...changes,
+    turn: { added: 3, files: 3, removed: 0 },
+  });
+  await render(card(true));
   expect(getChanges).toHaveBeenCalledTimes(1);
 
-  await render(header(false));
-  await waitFor(() => container.querySelector('[title="fix/logout"]'));
+  await render(card(false));
+  await waitFor(() => container.textContent?.includes("3 files changed"));
   expect(getChanges).toHaveBeenCalledTimes(2);
 });
 

@@ -143,6 +143,22 @@ test("a written plan opens the panel; a loaded plan does not", async () => {
   expect(textarea.value).toBe("1. First");
 });
 
+test("a cleared plan closes its panel, and the next plan opens it", async () => {
+  const { container, render } = await mount();
+
+  await render(null);
+  await render("1. First", 1);
+  await waitFor(() => editor(container));
+
+  // A retry clears the plan.
+  await render(null, 1);
+  expect(container.querySelector("aside")).toBeNull();
+
+  await render("1. Second", 2);
+  const textarea = await waitFor(() => editor(container));
+  expect(textarea.value).toBe("1. Second");
+});
+
 test("a new agent plan keeps the edit and disables a stale save", async () => {
   const { container, onSave, render } = await mount();
 

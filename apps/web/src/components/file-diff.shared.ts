@@ -1,5 +1,7 @@
 export type FileDiffRow = {
   cur: number | null;
+  /** The `@@` line of the hunk this row starts. */
+  hunk?: string;
   old: number | null;
   text: string;
   type: "ctx" | "add" | "del";
@@ -280,6 +282,12 @@ export function parseGitDiffRows(diff: string): FileDiffRow[] {
   let old = 0;
   let cur = 0;
   let inHunk = false;
+  let header: string | undefined;
+
+  const push = (row: FileDiffRow) => {
+    rows.push(header === undefined ? row : { ...row, hunk: header });
+    header = undefined;
+  };
 
   for (const line of diff.split(/\r?\n/)) {
     const hunk = HUNK_HEADER.exec(line);
@@ -288,6 +296,7 @@ export function parseGitDiffRows(diff: string): FileDiffRow[] {
       old = Number(hunk[1]);
       cur = Number(hunk[2]);
       inHunk = true;
+      header = line;
     } else if (line.startsWith("diff --git ")) {
       // A file that became a symlink has two sections.
       inHunk = false;
@@ -295,14 +304,81 @@ export function parseGitDiffRows(diff: string): FileDiffRow[] {
       const text = line.slice(1);
 
       if (line.startsWith("+")) {
-        rows.push({ cur: cur++, old: null, text, type: "add" });
+        push({ cur: cur++, old: null, text, type: "add" });
       } else if (line.startsWith("-")) {
-        rows.push({ cur: null, old: old++, text, type: "del" });
+        push({ cur: null, old: old++, text, type: "del" });
       } else if (line.startsWith(" ")) {
-        rows.push({ cur: cur++, old: old++, text, type: "ctx" });
+        push({ cur: cur++, old: old++, text, type: "ctx" });
       }
     }
   }
 
   return rows;
+}
+
+/** The first and second half of a character that takes two code units. */
+const HIGH_SURROGATE = /^[\uD800-\uDBFF]/;
+
+const LOW_SURROGATE = /^[\uDC00-\uDFFF]/;
+
+/**
+ * The changed part of each line that replaces another, by row index.
+ * A run of removed lines pairs, in order, with the added lines right after it.
+ */
+export function changedSpans(rows: FileDiffRow[]) {
+  const spans = new Map<number, [start: number, end: number]>();
+  let index = 0;
+
+  while (index < rows.length) {
+    let dels = 0;
+
+    while (rows[index + dels]?.type === "del") {
+      dels += 1;
+    }
+
+    let adds = 0;
+
+    while (dels > 0 && rows[index + dels + adds]?.type === "add") {
+      adds += 1;
+    }
+
+    for (let pair = 0; pair < Math.min(dels, adds); pair++) {
+      const before = rows[index + pair].text;
+      const after = rows[index + dels + pair].text;
+      const shorter = Math.min(before.length, after.length);
+      let start = 0;
+
+      while (start < shorter && before[start] === after[start]) {
+        start += 1;
+      }
+
+      // Two emoji can share a half; do not cut them there.
+      if (start > 0 && HIGH_SURROGATE.test(before[start - 1])) {
+        start -= 1;
+      }
+
+      let end = 0;
+
+      while (
+        end < shorter - start &&
+        before.at(-1 - end) === after.at(-1 - end)
+      ) {
+        end += 1;
+      }
+
+      if (end > 0 && LOW_SURROGATE.test(before[before.length - end])) {
+        end -= 1;
+      }
+
+      // A line with nothing in common is all changed, so no part stands out.
+      if (start + end > 0) {
+        spans.set(index + pair, [start, before.length - end]);
+        spans.set(index + dels + pair, [start, after.length - end]);
+      }
+    }
+
+    index += Math.max(1, dels + adds);
+  }
+
+  return spans;
 }

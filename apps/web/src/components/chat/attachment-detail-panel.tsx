@@ -5,10 +5,12 @@ import {
   type PointerEvent,
   type ReactNode,
   useCallback,
+  useContext,
   useEffect,
   useRef,
 } from "react";
 import { clampAttachmentPanelWidth } from "@/components/chat/attachment-panel-width";
+import { CodeOpenTabsContext } from "@/context/chat-attachment-panel-context-shared";
 
 interface AttachmentDetailPanelProps {
   bodyClassName?: string;
@@ -28,6 +30,8 @@ interface AttachmentDetailPanelProps {
   /** False when the content draws its own header row, such as tabs. */
   showHeader?: boolean;
   subtitle?: string | null;
+  /** A row of tabs in place of the title, actions and close button. */
+  tabs?: ReactNode;
   title: string;
   typeLabel?: string | null;
   width: number;
@@ -43,6 +47,7 @@ export function AttachmentDetailPanel({
   headerActions,
   headerClassName,
   showHeader = true,
+  tabs,
   bodyClassName,
   resizable = true,
   fullscreen = false,
@@ -152,42 +157,19 @@ export function AttachmentDetailPanel({
         />
       ) : null}
       <div className="@container relative flex min-h-0 flex-1 flex-col">
-        {showHeader ? (
-          <div
-            className={cn(
-              "h-12 shrink-0 items-center gap-3 border-border border-b px-4",
-              leading
-                ? "grid grid-cols-[1fr_auto_1fr]"
-                : "flex justify-between",
-              headerClassName
-            )}
-          >
-            <div className="flex min-w-0 flex-1 items-center gap-2">
-              <PanelTitle
-                inlineSubtitle={inlineSubtitle}
-                subtitle={leading ? null : subtitle}
-                title={title}
-              />
-              {typeLabel ? (
-                <span className="@lg:inline hidden shrink-0 rounded border border-border px-1.5 font-medium text-[11px] text-muted-foreground uppercase tracking-wide">
-                  {typeLabel}
-                </span>
-              ) : null}
-            </div>
-            {leading}
-            <div className="flex shrink-0 items-center justify-end gap-1">
-              {headerActions}
-              <Button
-                aria-label="Close attachment panel"
-                onClick={onClose}
-                size="icon-sm"
-                type="button"
-                variant="ghost"
-              >
-                <Cancel01Icon className="size-4" />
-              </Button>
-            </div>
-          </div>
+        {tabs && showHeader ? (
+          <PanelTabRow>{tabs}</PanelTabRow>
+        ) : showHeader ? (
+          <PanelHeader
+            headerActions={headerActions}
+            headerClassName={headerClassName}
+            inlineSubtitle={inlineSubtitle}
+            leading={leading}
+            onClose={onClose}
+            subtitle={subtitle}
+            title={title}
+            typeLabel={typeLabel}
+          />
         ) : null}
         <div
           className={cn("min-h-0 flex-1 overflow-y-auto p-4", bodyClassName)}
@@ -223,6 +205,132 @@ function PanelTitle({
           {subtitle}
         </p>
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * The header row of a panel that shows tabs. On a narrow screen the panel
+ * covers the chat and its Side panel button, so the row has a close button.
+ */
+export function PanelTabRow({ children }: { children: ReactNode }) {
+  const { closePanel } = useContext(CodeOpenTabsContext);
+
+  return (
+    <div className="flex h-12 shrink-0 items-center gap-1 border-border/50 border-b px-3">
+      {children}
+      <Button
+        aria-label="Close panel"
+        className="ml-auto shrink-0 text-muted-foreground md:hidden"
+        onClick={closePanel}
+        size="icon-sm"
+        variant="ghost"
+      >
+        <Cancel01Icon aria-hidden className="size-4" />
+      </Button>
+    </div>
+  );
+}
+
+/** One tab in a panel header. The selected tab has a close button. */
+export function PanelTab({
+  icon,
+  label,
+  onClose,
+  onSelect,
+  selected,
+}: {
+  icon: ReactNode;
+  label: string;
+  onClose?: () => void;
+  onSelect: () => void;
+  selected: boolean;
+}) {
+  return (
+    <div
+      className={cn(
+        "flex h-7 shrink-0 items-center gap-1.5 rounded-md text-[13px]",
+        selected
+          ? "bg-muted/80 pr-1.5 pl-2 font-medium text-foreground"
+          : "px-2 text-muted-foreground hover:bg-muted/50"
+      )}
+    >
+      <button
+        aria-pressed={selected}
+        className="flex h-full items-center gap-1.5"
+        onClick={onSelect}
+        type="button"
+      >
+        {icon}
+        {label}
+      </button>
+      {selected && onClose ? (
+        <button
+          aria-label={`Close ${label}`}
+          className="grid size-4 place-items-center rounded-sm text-muted-foreground hover:text-foreground"
+          onClick={onClose}
+          type="button"
+        >
+          <Cancel01Icon aria-hidden className="size-3" />
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+function PanelHeader({
+  headerActions,
+  headerClassName,
+  inlineSubtitle = false,
+  leading,
+  onClose,
+  subtitle,
+  title,
+  typeLabel,
+}: Pick<
+  AttachmentDetailPanelProps,
+  | "headerActions"
+  | "headerClassName"
+  | "inlineSubtitle"
+  | "leading"
+  | "onClose"
+  | "subtitle"
+  | "title"
+  | "typeLabel"
+>) {
+  return (
+    <div
+      className={cn(
+        "h-12 shrink-0 items-center gap-3 border-border border-b px-4",
+        leading ? "grid grid-cols-[1fr_auto_1fr]" : "flex justify-between",
+        headerClassName
+      )}
+    >
+      <div className="flex min-w-0 flex-1 items-center gap-2">
+        <PanelTitle
+          inlineSubtitle={inlineSubtitle}
+          subtitle={leading ? null : subtitle}
+          title={title}
+        />
+        {typeLabel ? (
+          <span className="@lg:inline hidden shrink-0 rounded border border-border px-1.5 font-medium text-[11px] text-muted-foreground uppercase tracking-wide">
+            {typeLabel}
+          </span>
+        ) : null}
+      </div>
+      {leading}
+      <div className="flex shrink-0 items-center justify-end gap-1">
+        {headerActions}
+        <Button
+          aria-label="Close attachment panel"
+          onClick={onClose}
+          size="icon-sm"
+          type="button"
+          variant="ghost"
+        >
+          <Cancel01Icon className="size-4" />
+        </Button>
+      </div>
     </div>
   );
 }
