@@ -319,6 +319,13 @@ export function getModelsForProviderInstance(
     );
   }
 
+  // The team's models, saved at sign-in. One the team removed must not come back.
+  if (instance.type === "nakama_cloud") {
+    return annotate(
+      customModelsToCatalog(instance.customModels ?? [], "nakama_cloud")
+    );
+  }
+
   // Netra returns above; other discovery providers list only the saved models.
   if (isDiscoveryModelProvider(instance.type)) {
     const entries = instance.customModels ?? [];
