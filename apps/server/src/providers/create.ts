@@ -155,12 +155,12 @@ function createProvider(options: CreateProviderOptions): ProviderClient {
       if (
         !findCustomModel(options.instance?.customModels, model)?.maxOutputTokens
       ) {
-        fetchNetraModelLimits(options.apiKey, model);
+        fetchNetraModelLimits(options.apiKey, model, options.instance?.baseUrl);
       }
 
       return createOpenAICompatibleProvider({
         apiKey: options.apiKey,
-        baseUrl: netraBaseUrl(options.apiKey),
+        baseUrl: netraBaseUrl(options.apiKey, options.instance?.baseUrl),
         displayName: options.instance?.label.trim() || "Netra Runtime",
         model,
         providerName: "netra",
@@ -168,8 +168,13 @@ function createProvider(options: CreateProviderOptions): ProviderClient {
         resolveMaxOutputTokens: async () =>
           findCustomModel(options.instance?.customModels, model)
             ?.maxOutputTokens ??
-          (await fetchNetraModelLimits(options.apiKey, model))
-            .maxOutputTokens ??
+          (
+            await fetchNetraModelLimits(
+              options.apiKey,
+              model,
+              options.instance?.baseUrl
+            )
+          ).maxOutputTokens ??
           NETRA_MAX_OUTPUT_TOKENS,
         // V4.1 Flash always thinks; a model added by hand uses its saved flag.
         supportsThinking:
@@ -396,7 +401,7 @@ export function readApiKeyForInstance(
     return instance.apiKey;
   }
 
-  const envVar = apiKeyEnvVarForProvider(instance.type);
+  const envVar = apiKeyEnvVarForProvider(instance.type, instance.baseUrl);
 
   if (!envVar) {
     return;

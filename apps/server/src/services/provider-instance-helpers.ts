@@ -35,6 +35,8 @@ import type {
 } from "@nakama/core/contract";
 import {
   isDiscoveryModelProvider,
+  isNakamaCloudBaseUrl,
+  NAKAMA_CLOUD_BASE_URL,
   resolveNetraModelId,
 } from "@nakama/core/discovery-providers";
 import type { DatabaseAdapter } from "@nakama/db";
@@ -276,7 +278,11 @@ export function applyProviderInstanceUpdate(
   }
 
   if (request.apiKey !== undefined && request.apiKey.trim()) {
-    next.apiKey = validateProviderApiKeyFormat(request.apiKey, instance.type);
+    next.apiKey = validateProviderApiKeyFormat(
+      request.apiKey,
+      instance.type,
+      instance.baseUrl
+    );
   }
 
   if (request.xaiOAuth && instance.type === "xai_oauth") {
@@ -409,7 +415,10 @@ function buildProviderFieldsFromRequest(
       throw new Error("At least one Netra model is required.");
     }
 
-    return { customModels };
+    // The only address kept: it marks a token pack, before its key is saved.
+    return isNakamaCloudBaseUrl(request.baseUrl)
+      ? { baseUrl: NAKAMA_CLOUD_BASE_URL, customModels }
+      : { customModels };
   }
 
   if (type === "openai_compatible") {

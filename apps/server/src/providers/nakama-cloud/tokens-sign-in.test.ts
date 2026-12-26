@@ -18,6 +18,7 @@ afterEach(() => {
   }
 
   useNakamaCloudSignIn(null);
+  delete process.env.NETRA_API_KEY;
 });
 
 const exchangeSchema = z.object({ code: z.string(), signature: z.string() });
@@ -114,6 +115,8 @@ async function setup(onExchange?: () => Promise<Response | null>) {
 
 test("a token pack signs this computer in, and its key is only in the secrets store", async () => {
   const { agent, configDir, connect, db, secrets, site } = await setup();
+  // A Netra key on this computer is not the pack's key.
+  process.env.NETRA_API_KEY = "sk_live_someone";
   const back = await connect();
 
   const wrongState = new URL(back);

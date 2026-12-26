@@ -188,9 +188,9 @@ export function useProviderSetupForm(
     subscriptionModels,
   ]);
 
-  const ollamaApiKeyOptions = useMemo(
-    () => ({ ollamaHostMode }),
-    [ollamaHostMode]
+  const apiKeyOptions = useMemo(
+    () => ({ baseUrl, ollamaHostMode }),
+    [baseUrl, ollamaHostMode]
   );
 
   const {
@@ -217,7 +217,7 @@ export function useProviderSetupForm(
     const error = validateApiKeyForProvider(
       apiKey,
       selectedProvider,
-      ollamaApiKeyOptions
+      apiKeyOptions
     );
 
     setApiKeyError(error);
@@ -231,7 +231,7 @@ export function useProviderSetupForm(
     isAuthenticated,
     runKeyCheck,
     selectedProvider,
-    ollamaApiKeyOptions,
+    apiKeyOptions,
   ]);
 
   const handleApiKeyChange = useCallback(
@@ -244,23 +244,13 @@ export function useProviderSetupForm(
 
       if (apiKeyTouched) {
         setApiKeyError(
-          validateApiKeyForProvider(
-            value,
-            selectedProvider,
-            ollamaApiKeyOptions
-          )
+          validateApiKeyForProvider(value, selectedProvider, apiKeyOptions)
         );
       } else if (apiKeyError) {
         setApiKeyError(null);
       }
     },
-    [
-      apiKeyTouched,
-      apiKeyError,
-      formError,
-      selectedProvider,
-      ollamaApiKeyOptions,
-    ]
+    [apiKeyTouched, apiKeyError, formError, selectedProvider, apiKeyOptions]
   );
 
   const handleProviderSelect = useCallback(
@@ -291,7 +281,7 @@ export function useProviderSetupForm(
       }
 
       if (provider === "netra") {
-        setBaseUrl(defaultDiscoveryBaseUrl("netra") ?? "");
+        setBaseUrl(option?.baseUrl ?? defaultDiscoveryBaseUrl("netra") ?? "");
         // A preset saves under its own name: AI Club is Netra under AI Club's label.
         setDisplayName(defaultProviderDisplayName(provider, option));
       }
@@ -423,7 +413,7 @@ export function useProviderSetupForm(
       const nextApiKeyError = validateApiKeyForProvider(
         trimmedKey,
         selectedProvider,
-        ollamaApiKeyOptions
+        apiKeyOptions
       );
 
       const nextOpenRouterModelsError =
@@ -626,7 +616,7 @@ export function useProviderSetupForm(
       openRouterRouting,
       shortlistModels,
       ollamaHostMode,
-      ollamaApiKeyOptions,
+      apiKeyOptions,
       customModels,
       displayName,
       selectedModel,

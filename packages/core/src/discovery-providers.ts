@@ -83,17 +83,37 @@ export const DISCOVERY_PROVIDER_BASE_URLS: Readonly<
   zhipu_cn: "https://open.bigmodel.cn/api/paas/v4",
 };
 
-// Nakama Tokens (token packs) are Netra behind our own proxy: the same model
+// Nakama Tokens (token packs from Nakama Cloud) are Netra behind our own proxy: the same model
 // and wire format, so they stay on the netra type and only the address differs.
-const NAKAMA_TOKENS_KEY_PREFIX = "nk_code_";
+const NAKAMA_CLOUD_KEY_PREFIX = "nk_code_";
 
-const NAKAMA_TOKENS_BASE_URL = "https://api.withnakama.com/v1";
+export const NAKAMA_CLOUD_BASE_URL = "https://api.withnakama.com/v1";
 
-/** Where a key of the netra type is sent. A Nakama Tokens key never goes to Netra. */
-export function netraBaseUrl(apiKey: string): string {
-  return apiKey.trim().startsWith(NAKAMA_TOKENS_KEY_PREFIX)
-    ? NAKAMA_TOKENS_BASE_URL
+/** A netra instance saved with this address is a Nakama Cloud token pack. */
+export function isNakamaCloudBaseUrl(baseUrl?: string | null): boolean {
+  return baseUrl?.trim() === NAKAMA_CLOUD_BASE_URL;
+}
+
+/**
+ * Where a key of the netra type is sent. Neither a Nakama Cloud key nor any key
+ * of a provider added as Nakama Tokens goes to Netra.
+ */
+export function netraBaseUrl(apiKey: string, baseUrl?: string | null): string {
+  return isNakamaCloudBaseUrl(baseUrl) ||
+    apiKey.trim().startsWith(NAKAMA_CLOUD_KEY_PREFIX)
+    ? NAKAMA_CLOUD_BASE_URL
     : NETRA_BASE_URL;
+}
+
+/** Why a key cannot belong to a Nakama Cloud token pack, or null. */
+export function nakamaCloudKeyError(
+  apiKey: string,
+  baseUrl?: string | null
+): string | null {
+  return isNakamaCloudBaseUrl(baseUrl) &&
+    !apiKey.trim().startsWith(NAKAMA_CLOUD_KEY_PREFIX)
+    ? `A Nakama Tokens API key starts with ${NAKAMA_CLOUD_KEY_PREFIX}.`
+    : null;
 }
 
 export function isDiscoveryModelProvider(provider: ProviderName): boolean {
