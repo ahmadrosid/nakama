@@ -60,21 +60,16 @@ import {
 import { BrowserLiveViewPanelBridge } from "@/components/chat/browser-live-view-panel-bridge";
 import { ChatCognitoControl } from "@/components/chat/chat-cognito-control";
 import { ChatComposer } from "@/components/chat/chat-composer";
-import {
-  ChatMessageList,
-  type SaveCaseReply,
-} from "@/components/chat/chat-message-list";
+import { ChatMessageList } from "@/components/chat/chat-message-list";
 import {
   CodeSimulatorButton,
   useShowSimulatorPanel,
 } from "@/components/chat/code-simulator-panel";
 import { PermissionRequestCard } from "@/components/chat/permission-request-card";
 import { SubAgentsButton } from "@/components/chat/sub-agent-panel";
-import { SaveRegressionCaseDialog } from "@/components/regression-cases";
 import { UserContextEditorDialog } from "@/components/UserContextCard";
 import { ChatAttachmentPanelProvider } from "@/context/chat-attachment-panel-context";
 import { CodeOpenTabsContext } from "@/context/chat-attachment-panel-context-shared";
-import { useAuth } from "@/context/use-auth";
 import { useChatAttachmentPanel } from "@/context/use-chat-attachment-panel";
 import { useChatUsageVisible } from "@/hooks/use-chat-usage-visible";
 import { usePostTurnSkillReviewOverlay } from "@/hooks/use-post-turn-skill-review-overlay";
@@ -86,7 +81,6 @@ import {
   planComposerProps,
 } from "@/lib/code-mode";
 import { extractModelId } from "@/lib/models";
-import { canAccessIntegrationsPage } from "@/lib/navigation";
 import {
   ChatGoalPrompt,
   ChatSetupChecklist,
@@ -476,9 +470,6 @@ function ChatConversation({
     session?.id ?? "new"
   );
 
-  const caseDraft = useChatCaseDraft(session?.id, profileId, cognito);
-  const { caseTarget, setCaseDraft } = caseDraft;
-
   // Cognito chats are not kept, so neither is their open panel.
   const rememberId = session && !cognito ? session.id : undefined;
   const modelLabel = renderModelLabel(currentModelSelection);
@@ -605,15 +596,6 @@ function ChatConversation({
                   onRetryMessage={(message) =>
                     void handleTryAgainMessage(message)
                   }
-                  onSaveAsCase={
-                    caseTarget
-                      ? (reply) =>
-                          setCaseDraft({
-                            ...reply,
-                            sessionId: caseTarget.sessionId,
-                          })
-                      : undefined
-                  }
                   onSubmitQuestionnaire={(answers) => {
                     void sendMessage(
                       formatAgentQuestionnaireAnswersMessage(answers),
@@ -643,7 +625,6 @@ function ChatConversation({
               <div className="mx-auto w-full max-w-3xl">{composer}</div>
             </div>
           </div>
-          <ChatCaseDialog {...caseDraft} />
         </ChatPageColumn>
       </ChatAttachmentPanelProvider>
     </ChatStatusProvider>
@@ -914,62 +895,4 @@ function ChatSessionActions({
       ) : null}
     </>
   );
-}
-
-function ChatCaseDialog({
-  caseTarget,
-  openCase,
-  setCaseDraft,
-}: ReturnType<typeof useChatCaseDraft>) {
-  if (!(caseTarget && openCase)) {
-    return null;
-  }
-
-  return (
-    <SaveRegressionCaseDialog
-      expectedResult={openCase.expectedResult}
-      onOpenChange={(open) => {
-        if (!open) {
-          setCaseDraft(null);
-        }
-      }}
-      open
-      profileId={caseTarget.profileId}
-      source={{
-        messageIndex: openCase.messageIndex,
-        sourceId: caseTarget.sessionId,
-        sourceType: "session",
-      }}
-    />
-  );
-}
-
-/** The reply a member is saving as a test case, and where it saves. */
-function useChatCaseDraft(
-  sessionId: string | undefined,
-  profileId: ChatPageState["profileId"],
-  cognito: boolean
-) {
-  const { activeOrg } = useAuth();
-
-  // Tied to the chat it came from: the page does not remount between chats.
-  const [caseDraft, setCaseDraft] = useState<
-    (SaveCaseReply & { sessionId: string }) | null
-  >(null);
-
-  // Cognito chats are never stored, so there is no run to save.
-  const caseTarget =
-    canAccessIntegrationsPage(activeOrg?.role) &&
-    sessionId &&
-    profileId &&
-    !cognito
-      ? { profileId, sessionId }
-      : null;
-
-  const openCase =
-    caseDraft && caseDraft.sessionId === caseTarget?.sessionId
-      ? caseDraft
-      : null;
-
-  return { caseTarget, openCase, setCaseDraft };
 }
