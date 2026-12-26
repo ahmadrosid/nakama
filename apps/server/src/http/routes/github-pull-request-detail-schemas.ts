@@ -110,6 +110,12 @@ export const actionSchema = z.union([
     name: z.string().min(1).max(200),
     on: z.boolean(),
   }),
+  z.object({
+    ...actionTarget,
+    action: z.literal("update-branch"),
+    headSha: headShaSchema,
+    method: z.enum(["merge", "rebase"]),
+  }),
 ]);
 
 const authorSchema = z.object({ login: z.string() }).nullable();
@@ -276,6 +282,7 @@ export const pullRequestSchema = z.object({
   viewerCanClose: z.boolean(),
   viewerCanReopen: z.boolean(),
   viewerCanUpdate: z.boolean(),
+  viewerCanUpdateBranch: z.boolean(),
   viewerDidAuthor: z.boolean(),
 });
 
@@ -289,6 +296,7 @@ export const lightPullRequestSchema = pullRequestSchema
     pendingReviews: true,
     reviewDecision: true,
     reviewRequests: true,
+    viewerCanUpdateBranch: true,
   })
   .transform((row): PullRequestRow => ({
     ...row,
@@ -299,6 +307,7 @@ export const lightPullRequestSchema = pullRequestSchema
     pendingReviews: null,
     reviewDecision: null,
     reviewRequests: null,
+    viewerCanUpdateBranch: false,
   }));
 
 export const detailSchema = (row: z.ZodType<PullRequestRow>) =>

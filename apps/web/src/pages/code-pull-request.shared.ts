@@ -4,6 +4,7 @@ import type {
   CodePullRequestDetail,
   CodePullRequestMergeMethod,
   CodePullRequestsResponse,
+  CodePullRequestUpdateMethod,
   ListCodePullRequestsParams,
 } from "@nakama/core/contract";
 import {
@@ -32,6 +33,24 @@ export const MERGE_LABELS: Record<CodePullRequestMergeMethod, string> = {
   rebase: "Rebase and merge",
   squash: "Squash and merge",
 };
+
+export const UPDATE_METHODS: {
+  description: string;
+  label: string;
+  value: CodePullRequestUpdateMethod;
+}[] = [
+  {
+    description: "The merge commit will be associated with your account.",
+    label: "Update with merge commit",
+    value: "merge",
+  },
+  {
+    description:
+      "This pull request will be rebased on top of the latest changes and then force pushed.",
+    label: "Update with rebase",
+    value: "rebase",
+  },
+];
 
 function mergeMethodKey(repository: string) {
   return `nakama-merge-method:${repository}`;
