@@ -91,7 +91,7 @@ export const NAKAMA_CLOUD_BASE_URL = "https://api.withnakama.com/v1";
 
 /** A netra instance saved with this address is a Nakama Cloud token pack. */
 export function isNakamaCloudBaseUrl(baseUrl?: string | null): boolean {
-  return baseUrl?.trim().replace(/\/+$/, "") === NAKAMA_CLOUD_BASE_URL;
+  return baseUrl?.trim() === NAKAMA_CLOUD_BASE_URL;
 }
 
 /**
