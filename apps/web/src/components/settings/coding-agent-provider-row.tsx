@@ -110,7 +110,6 @@ function AddingCodingAgentRow({
     <TableRow>
       <TableCell className="max-w-64">
         <p className="truncate font-medium text-foreground">{label}</p>
-        <p className="text-muted-foreground text-xs">Coding agent</p>
       </TableCell>
       <TableCell className="whitespace-nowrap text-muted-foreground">
         Host login
