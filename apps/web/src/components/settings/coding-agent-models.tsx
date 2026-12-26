@@ -493,12 +493,14 @@ export function CodingAgentModelsField({
         <p className="text-destructive text-sm" role="alert">
           {error}
         </p>
-      ) : loading ? (
+      ) : null}
+      {loading && !error ? (
         <p className="flex items-center gap-2 text-muted-foreground text-sm">
           <Spinner />
           Starting {agentLabel}…
         </p>
-      ) : (
+      ) : null}
+      {loading ? null : (
         <CodingAgentModelPicker
           agentLabel={agentLabel}
           disabled={false}

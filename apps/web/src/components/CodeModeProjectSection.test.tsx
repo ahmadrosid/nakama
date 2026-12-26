@@ -290,7 +290,7 @@ test("a running match in another project refreshes until its turn ends", async (
   await waitFor(() => row() === "match");
 });
 
-test("a running chat shows its dot in the menu's place and has no menu", async () => {
+test("a running chat shows its bars in the menu's place and has no menu", async () => {
   mockStates(() => ({}));
 
   const { container } = await renderSections(
@@ -304,11 +304,12 @@ test("a running chat shows its dot in the menu's place and has no menu", async (
   await waitFor(() => menu("idle") !== null);
 
   expect(menu("running")).toBeNull();
-  // The dot is the running mark.
   expect(
-    container.querySelector('a[href$="/running"] .bg-primary')
+    container.querySelector('a[href$="/running"] [data-slot="running-bars"]')
   ).not.toBeNull();
-  expect(container.querySelector('a[href$="/idle"] .bg-primary')).toBeNull();
+  expect(
+    container.querySelector('a[href$="/idle"] [data-slot="running-bars"]')
+  ).toBeNull();
 });
 
 test("the filter shows the chats that match one picked value of each list", async () => {

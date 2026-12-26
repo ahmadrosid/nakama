@@ -35,6 +35,7 @@ import {
   useCreateCodingAgentProviderMutation,
   useDeleteCodingAgentProviderMutation,
   useDeleteProviderMutation,
+  useFailedCodingAgentAdds,
   useModelsQuery,
   useProvidersQuery,
   useUpdateProviderMutation,
@@ -122,7 +123,16 @@ export function ProviderSettingsCard({
     ? formatError(catalogQueryError)
     : null;
 
-  const displayError = formError ?? catalogError;
+  const failedAdds = [...useFailedCodingAgentAdds()].filter(
+    ([agent]) => !addedAgents.has(agent)
+  );
+
+  const displayErrors = new Set(
+    [
+      formError ?? catalogError,
+      ...failedAdds.map(([, error]) => formatError(error)),
+    ].filter((error) => error !== null)
+  );
 
   if (providersLoading || catalogLoading || codingAgentsLoading) {
     return <ProviderSettingsSkeleton />;
@@ -324,22 +334,20 @@ export function ProviderSettingsCard({
         </Card>
       )}
 
-      {displayError ? (
-        <p className="text-destructive text-sm" role="alert">
-          {displayError}
+      {[...displayErrors].map((error) => (
+        <p className="text-destructive text-sm" key={error} role="alert">
+          {error}
         </p>
-      ) : null}
+      ))}
 
       <AddProviderDialog
         codingAgents={
           isPlatformAdmin
             ? {
                 available: availableAgents,
-                onAddFailed: (agent, message) => {
-                  // The toast shows on any page; the reason stays on this one.
-                  toast(`${CODING_AGENT_LABELS[agent]} was not added.`);
-                  onFormError(message);
-                },
+                // The toast shows on any page; this one lists the reason.
+                onAddFailed: (agent) =>
+                  toast(`${CODING_AGENT_LABELS[agent]} was not added.`),
                 onAdded: (provider) => {
                   toast(`${provider.label} added.`);
                   onFormError(null);
@@ -418,7 +426,7 @@ export function AddProviderDialog({
   codingAgents?: {
     available: readonly CodingAgentId[];
     /** The dialog is closed by then. */
-    onAddFailed: (agent: CodingAgentId, message: string) => void;
+    onAddFailed: (agent: CodingAgentId) => void;
     onAdded: (provider: CodingAgentProviderSummary) => void;
   };
   open: boolean;
@@ -526,8 +534,11 @@ export function AddProviderDialog({
                     setCodingAgentError(null);
                   },
                   onSubmit: async () => {
-                    // A failed read shows its error in the form.
-                    if (!codingAgent || codingAgentModels.error) {
+                    // An agent that did not start shows its error in the form.
+                    if (
+                      !codingAgent ||
+                      (codingAgentModels.error && !codingAgentModels.data)
+                    ) {
                       return;
                     }
 
@@ -553,8 +564,9 @@ export function AddProviderDialog({
                             : { agent: codingAgent }
                         )
                       );
-                    } catch (error) {
-                      codingAgents.onAddFailed(codingAgent, formatError(error));
+                    } catch {
+                      // useFailedCodingAgentAdds has the reason.
+                      codingAgents.onAddFailed(codingAgent);
                     }
                   },
                   options: codingAgents.available.map((agent) => ({

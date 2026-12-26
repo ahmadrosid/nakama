@@ -3393,6 +3393,8 @@ export interface CodingAgentProviderSummary {
   modelEfforts: Record<string, string>;
   /** The models the agent listed when it was added. */
   models: CodingAgentModel[];
+  /** Why the older models did not get their efforts after the add. */
+  modelsError?: string;
 }
 
 export interface UpdateCodingAgentProviderRequest {

@@ -952,6 +952,7 @@ export function useCodingAgentModels(agent: CodingAgentId | null) {
   return {
     data: full.data ?? listed.data,
     // Both calls wait on the same agent, so this has the listing error too.
+    // With a list on screen, only the efforts of the older models are missing.
     error: full.error,
     loadingEfforts: full.isLoading,
   };
@@ -1002,6 +1003,31 @@ export function useAddingCodingAgents(): CodingAgentId[] {
       // SAFETY: only useCreateCodingAgentProviderMutation has this key.
       (mutation.state.variables as CreateCodingAgentProviderRequest).agent,
   });
+}
+
+/** Each agent whose last add failed, with the reason, also after a page change. */
+export function useFailedCodingAgentAdds(): Map<CodingAgentId, Error> {
+  const adds = useMutationState({
+    filters: { mutationKey: queryKeys.createCodingAgentProvider },
+    select: ({ state }) => ({
+      // SAFETY: only useCreateCodingAgentProviderMutation has this key.
+      agent: (state.variables as CreateCodingAgentProviderRequest).agent,
+      error: state.error,
+    }),
+  });
+
+  const failed = new Map<CodingAgentId, Error>();
+
+  // Oldest first, so a later add of the same agent replaces its error.
+  for (const { agent, error } of adds) {
+    if (error) {
+      failed.set(agent, error);
+    } else {
+      failed.delete(agent);
+    }
+  }
+
+  return failed;
 }
 
 export function useUpdateCodingAgentProviderMutation() {

@@ -175,7 +175,7 @@ export function CodingAgentProviderRow({
   const manageDialog = (
     <ProviderManageModelsDialog
       busy={dialogBusy}
-      dialogError={dialogError}
+      dialogError={dialogError ?? provider.modelsError ?? null}
       dirty={dirty}
       onOpenChange={setManageOpen}
       onSave={() => {
