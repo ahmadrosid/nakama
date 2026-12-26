@@ -5,7 +5,7 @@ import type {
   ProviderInstanceSummary,
 } from "@nakama/core/contract";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act } from "react";
+import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { CodeModeSettings } from "@/components/CodeModeSettings";
@@ -152,7 +152,7 @@ async function renderSettings(
     container.remove();
   });
 
-  await act(async () => {
+  const render = (page: ReactNode) =>
     root.render(
       <QueryClientProvider client={queryClient}>
         <AuthContext.Provider value={settingsAuth(isPlatformAdmin)}>
@@ -165,17 +165,24 @@ async function renderSettings(
             }
           >
             <ThemeProvider>
-              <MemoryRouter>
-                <CodeModeSettings />
-              </MemoryRouter>
+              <MemoryRouter>{page}</MemoryRouter>
             </ThemeProvider>
           </AppContext.Provider>
         </AuthContext.Provider>
       </QueryClientProvider>
     );
-  });
 
-  return { accountSpy, codingAgentsSpy, container, deleteAgentSpy, warmSpy };
+  await act(async () => render(<CodeModeSettings />));
+
+  return {
+    accountSpy,
+    codingAgentsSpy,
+    container,
+    deleteAgentSpy,
+    leavePage: () => act(async () => render(null)),
+    returnToPage: () => act(async () => render(<CodeModeSettings />)),
+    warmSpy,
+  };
 }
 
 function githubRow(container: HTMLElement) {
@@ -461,4 +468,67 @@ test("a coding agent that fails to start leaves the list and shows why", async (
 
   expect(alert.textContent).toContain("no login");
   expect(container.querySelector('[role="status"]')).toBeNull();
+});
+
+test("a failed add still shows why when the admin left the page and came back", async () => {
+  const { added } = mockSlowAdd();
+
+  const { container, leavePage, returnToPage } = await renderSettings(
+    { login: "acme-dev", status: "ready" },
+    [DEEPSEEK],
+    { isPlatformAdmin: true }
+  );
+
+  await addClaudeBeforeItsModelsLoad(container);
+  await leavePage();
+  await act(async () => added.reject(new Error("no login")));
+  await returnToPage();
+
+  const alert = await waitFor(() => container.querySelector('[role="alert"]'));
+
+  expect(alert.textContent).toContain("no login");
+});
+
+test("a failed effort read keeps the listed models and the add", async () => {
+  const { createSpy } = mockSlowAdd();
+
+  spyOn(client, "readCodingAgentModels").mockImplementation(
+    async (_agent, options) => {
+      if (options?.efforts === false) {
+        return CLAUDE;
+      }
+
+      throw new Error("no switch");
+    }
+  );
+
+  const { container } = await renderSettings(
+    { login: "acme-dev", status: "ready" },
+    [DEEPSEEK],
+    { isPlatformAdmin: true }
+  );
+
+  await addProviderOptions(container);
+
+  const claude = await waitFor(() =>
+    [...document.body.querySelectorAll<HTMLElement>("[cmdk-item]")].find(
+      (item) => item.textContent === "Claude Code"
+    )
+  );
+
+  await act(async () => claude.click());
+
+  const alert = await waitFor(() =>
+    document.querySelector('[role="dialog"] [role="alert"]')
+  );
+
+  expect(alert.textContent).toContain("no switch");
+  expect(document.querySelector('[aria-label="Remove Opus"]')).not.toBeNull();
+
+  await act(async () =>
+    document
+      .querySelector<HTMLButtonElement>('[role="dialog"] button[type="submit"]')
+      ?.click()
+  );
+  expect(createSpy).toHaveBeenCalledWith({ agent: "claude" });
 });

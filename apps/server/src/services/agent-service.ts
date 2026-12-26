@@ -668,6 +668,8 @@ export class AgentService {
   >();
   /** Added agents whose read still runs: their older models have no efforts yet. */
   private readonly agentsLoadingModels = new Set<CodingAgentId>();
+  /** Why that read failed, until a refresh, a remove or a new add. */
+  private readonly agentModelErrors = new Map<CodingAgentId, string>();
   private readonly superNakamaSessionState = new SuperNakamaSessionState();
   private readonly agentTodoState: AgentTodoState;
   private readonly agentQuestionnaireState: AgentQuestionnaireState;
@@ -6184,6 +6186,7 @@ export class AgentService {
                 loadingModels: this.agentsLoadingModels.has(record.agent),
                 modelEfforts: record.modelEfforts,
                 models: record.models,
+                modelsError: this.agentModelErrors.get(record.agent),
               },
             ]
           : [];
@@ -6416,17 +6419,23 @@ export class AgentService {
 
     await saveCodingAgentProvider(agent, record);
 
+    this.agentModelErrors.delete(agent);
+
     if (partial) {
       this.agentsLoadingModels.add(agent);
       void reading.read
         .then((full) => this.saveCodingAgentRead(agent, full))
-        .catch((error: Error) =>
-          // The saved models still work. Refresh in Manage reads them again.
+        .catch((error: Error) => {
+          // The saved models still work. Manage shows this, next to Refresh.
+          if (!(error instanceof NakamaApiError && error.status === 404)) {
+            this.agentModelErrors.set(agent, error.message);
+          }
+
           log("warn", "coding_agent.models_not_completed", {
             agent,
             error: error.message,
-          })
-        )
+          });
+        })
         .finally(() => this.agentsLoadingModels.delete(agent));
     }
 
@@ -6518,6 +6527,7 @@ export class AgentService {
     };
 
     await saveCodingAgentProvider(agent, updated);
+    this.agentModelErrors.delete(agent);
 
     return {
       ...updated,
@@ -6529,6 +6539,7 @@ export class AgentService {
   /** Profiles that run this agent keep running it; only the provider entry goes. */
   async deleteCodingAgentProvider(agent: CodingAgentId): Promise<void> {
     await saveCodingAgentProvider(agent, null);
+    this.agentModelErrors.delete(agent);
   }
 
   private async unpublishProviderModels(

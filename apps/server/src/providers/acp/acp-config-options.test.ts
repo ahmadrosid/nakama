@@ -122,6 +122,33 @@ describe("readAcpAgentModels", () => {
     ]);
   });
 
+  test("the early list has the efforts of the default that replaces refused models", async () => {
+    const lists: Array<Array<[string, number]>> = [];
+
+    const full = await readAcpAgentModels(
+      { args: [FAKE_AGENT, "--refuse-new-models"], command: "bun" },
+      process.cwd(),
+      undefined,
+      (list) =>
+        lists.push(list.models.map((model) => [model.id, model.efforts.length]))
+    );
+
+    expect(lists).toEqual([
+      [
+        ["fake-fast", 2],
+        ["fake-smart", 2],
+        ["fake-mini-2", 2],
+        ["fake-mini-1", 0],
+      ],
+    ]);
+    expect(full.models.map((model) => model.id)).toEqual([
+      "fake-fast",
+      "fake-smart",
+      "fake-mini-2",
+      "fake-mini-1",
+    ]);
+  });
+
   test("leaves out a model the agent refuses to switch to", async () => {
     const models = await readAcpAgentModels(
       { args: [FAKE_AGENT, "--refuse-smart-model"], command: "bun" },

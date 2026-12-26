@@ -2100,7 +2100,7 @@ export function registerModelRoutes(
         console.warn("Could not warm the coding agents:", error)
       );
 
-    return new Response(null, { status: 202 });
+    return new Response(null, { status: 204 });
   });
 
   // Starts the agent to list its models for the Add provider form. Saves nothing.

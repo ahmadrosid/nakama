@@ -201,10 +201,21 @@ async function listModelsWithEfforts(
     });
   };
 
-  const first = new Set(defaultCodingAgentModelIds(listed, currentModelId));
+  const nextDefaults = () => {
+    const usable = listed.filter(({ id }) => !refused.has(id));
 
-  for (const option of listed.filter(({ id }) => first.has(id))) {
-    await readEfforts(option);
+    const defaults = new Set(
+      defaultCodingAgentModelIds(usable, currentModelId)
+    );
+
+    return usable.filter(({ id }) => defaults.has(id) && !read.has(id));
+  };
+
+  // A refused model makes an older one a default, so ask again until all are read.
+  for (let next = nextDefaults(); next.length > 0; next = nextDefaults()) {
+    for (const option of next) {
+      await readEfforts(option);
+    }
   }
 
   onListed?.({
@@ -214,7 +225,9 @@ async function listModelsWithEfforts(
     ),
   });
 
-  for (const option of listed.filter(({ id }) => !first.has(id))) {
+  for (const option of listed.filter(
+    ({ id }) => !(read.has(id) || refused.has(id))
+  )) {
     await readEfforts(option);
   }
 

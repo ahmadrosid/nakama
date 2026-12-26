@@ -24,7 +24,8 @@
  *
  * With --hang-model-switch, a model change never answers. With
  * --hang-old-model, it lists "Mini 1" before "Mini 2", and only a change to
- * "Mini 1" never answers.
+ * "Mini 1" never answers. With --refuse-new-models, it lists "Mini 1" to
+ * "Mini 4" and refuses "Mini 3" and "Mini 4".
  */
 import { Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
@@ -45,6 +46,12 @@ function initialConfigOptions(): acp.SessionConfigOption[] {
               { name: "Mini 1", value: "fake-mini-1" },
               { name: "Mini 2", value: "fake-mini-2" },
             ]
+          : []),
+        ...(process.argv.includes("--refuse-new-models")
+          ? [4, 3, 2, 1].map((version) => ({
+              name: `Mini ${version}`,
+              value: `fake-mini-${version}`,
+            }))
           : []),
         ...(process.argv.includes("--refuse-smart-model")
           ? [{ name: "Mini", value: "fake-mini" }]
@@ -144,7 +151,8 @@ class FakeAgent {
     if (
       params.configId === "model" &&
       (process.argv.includes("--hang-model-switch") ||
-        params.value === "fake-mini-1")
+        (process.argv.includes("--hang-old-model") &&
+          params.value === "fake-mini-1"))
     ) {
       return new Promise(() => undefined);
     }
@@ -153,6 +161,8 @@ class FakeAgent {
     if (
       (process.argv.includes("--refuse-smart-model") &&
         params.value === "fake-smart") ||
+      (process.argv.includes("--refuse-new-models") &&
+        ["fake-mini-3", "fake-mini-4"].includes(String(params.value))) ||
       (process.argv.includes("--refuse-model-switch") &&
         params.configId === "model")
     ) {
