@@ -32,12 +32,10 @@ export type PastedImage = FileUIPart & { id: string };
 /** The model and effort the session starts with, and the shortcuts that cycle them. */
 export function useModelChoice(shortcuts = true) {
   const {
-    agentsError,
-    agentsPending,
+    agents,
     defaultModel,
     defaultPending,
-    nativeError,
-    nativePending,
+    native,
     options: modelOptions,
     profileDefault,
     profileEffort,
@@ -61,20 +59,13 @@ export function useModelChoice(shortcuts = true) {
   )?.value;
 
   // A pick from an earlier visit is not in the list until its models load.
-  const missingPick = configuredPick ? null : pickedModel;
-  const isAgentPick = codingAgentChoice(missingPick) !== null;
-
-  const pickPending =
-    missingPick !== null && (isAgentPick ? agentsPending : nativePending);
+  const pickMissing = pickedModel !== null && !configuredPick;
+  const pickList = codingAgentChoice(pickedModel) ? agents : native;
+  const pickPending = pickMissing && pickList.pending;
 
   // Its list did not load, so nobody knows if the pick is gone. The session
   // must not start on another model in its place.
-  const pickError =
-    missingPick !== null && !pickPending
-      ? isAgentPick
-        ? agentsError
-        : nativeError
-      : null;
+  const pickError = pickMissing && !pickPending ? pickList.error : null;
 
   // The pick, while it is still configured. With none, the session runs on
   // the profile's model, as an agent chat does, so none is sent. The server
@@ -127,7 +118,8 @@ export function useModelChoice(shortcuts = true) {
     model,
     modelError: pickError,
     modelOptions,
-    modelPending: defaultPending || pickPending,
+    /** False while the model is unknown: its list loads, or could not load. */
+    modelReady: !(defaultPending || pickPending || pickError),
     pickedEffort,
     retryModels: () =>
       void invalidateQueries(

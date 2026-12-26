@@ -229,6 +229,43 @@ const withProvider = {
   ],
 };
 
+function startButton(container: HTMLElement) {
+  return waitFor(() =>
+    container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Start session"]'
+    )
+  );
+}
+
+function modelButton(container: HTMLElement, name: string) {
+  return waitFor(() => {
+    const trigger = container.querySelector<HTMLButtonElement>(
+      'button[aria-label^="Model"]'
+    );
+
+    return trigger?.textContent?.startsWith(name) ? trigger : null;
+  });
+}
+
+/** Starts the session and checks the coding agent it runs on, if any. */
+async function expectStartsWith(
+  start: HTMLButtonElement,
+  createCodeSession: Awaited<
+    ReturnType<typeof renderWithCodex>
+  >["createCodeSession"],
+  codingAgent?: { agent: "codex"; modelId: string }
+) {
+  await act(async () => start.click());
+  await waitFor(() => (createCodeSession.mock.calls.length ? true : null));
+
+  expect(createCodeSession).toHaveBeenCalledWith(
+    "/repo/app",
+    undefined,
+    codingAgent,
+    undefined
+  );
+}
+
 async function typeTask(container: HTMLElement, text: string) {
   const task = await waitFor(() =>
     container.querySelector<HTMLTextAreaElement>('textarea[placeholder*="app"]')
@@ -486,13 +523,7 @@ test("a picked model is saved for the next visit", async () => {
   const store = fakeStorage();
   const { container } = await renderWithCodex({ models: withProvider });
 
-  const modelTrigger = await waitFor(() => {
-    const trigger = container.querySelector<HTMLButtonElement>(
-      'button[aria-label^="Model"]'
-    );
-
-    return trigger?.textContent?.startsWith("Sonnet 4.6") ? trigger : null;
-  });
+  const modelTrigger = await modelButton(container, "Sonnet 4.6");
 
   await act(async () => modelTrigger.click());
 
@@ -516,26 +547,17 @@ test("a saved coding agent model waits for its agent to load, then runs the sess
 
   await typeTask(container, "Fix it");
 
-  const start = await waitFor(() =>
-    container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Start session"]'
-    )
-  );
+  const start = await startButton(container);
 
   // The profile's model is ready, but it is not the one the user picked.
   expect(start.disabled).toBe(true);
 
   await act(async () => agents.resolve(codexProviders));
   await waitFor(() => (start.disabled ? null : start));
-  await act(async () => start.click());
-  await waitFor(() => (createCodeSession.mock.calls.length ? true : null));
-
-  expect(createCodeSession).toHaveBeenCalledWith(
-    "/repo/app",
-    undefined,
-    { agent: "codex", modelId: "gpt-5" },
-    undefined
-  );
+  await expectStartsWith(start, createCodeSession, {
+    agent: "codex",
+    modelId: "gpt-5",
+  });
 });
 
 test("a saved model that is gone falls back to the profile's model", async () => {
@@ -547,42 +569,12 @@ test("a saved model that is gone falls back to the profile's model", async () =>
 
   await typeTask(container, "Fix it");
 
-  const start = await waitFor(() => {
-    const button = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Start session"]'
-    );
+  const start = await startButton(container);
 
-    return button?.disabled === false ? button : null;
-  });
+  await waitFor(() => (start.disabled ? null : start));
 
-  await act(async () => start.click());
-  await waitFor(() => (createCodeSession.mock.calls.length ? true : null));
-
-  expect(createCodeSession).toHaveBeenCalledWith(
-    "/repo/app",
-    undefined,
-    undefined,
-    undefined
-  );
+  await expectStartsWith(start, createCodeSession);
 });
-
-function startButton(container: HTMLElement) {
-  return waitFor(() =>
-    container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Start session"]'
-    )
-  );
-}
-
-function modelButton(container: HTMLElement, name: string) {
-  return waitFor(() => {
-    const trigger = container.querySelector<HTMLButtonElement>(
-      'button[aria-label^="Model"]'
-    );
-
-    return trigger?.textContent?.startsWith(name) ? trigger : null;
-  });
-}
 
 test("a saved coding agent model that cannot load blocks the session until a retry works", async () => {
   fakeStorage({ [CODE_MODEL_KEY]: "coding-agent:codex::gpt-5" });
@@ -613,15 +605,10 @@ test("a saved coding agent model that cannot load blocks the session until a ret
   await waitFor(() => (start.disabled ? null : start));
 
   expect(container.querySelector('[role="alert"]')).toBeNull();
-  await act(async () => start.click());
-  await waitFor(() => (createCodeSession.mock.calls.length ? true : null));
-
-  expect(createCodeSession).toHaveBeenCalledWith(
-    "/repo/app",
-    undefined,
-    { agent: "codex", modelId: "gpt-5" },
-    undefined
-  );
+  await expectStartsWith(start, createCodeSession, {
+    agent: "codex",
+    modelId: "gpt-5",
+  });
 });
 
 test("a saved provider model that cannot load blocks the session until another is picked", async () => {
@@ -675,14 +662,6 @@ test("picking the profile's model again forgets the saved pick", async () => {
 
   const start = await startButton(container);
 
-  await act(async () => start.click());
-  await waitFor(() => (createCodeSession.mock.calls.length ? true : null));
-
   // No model is sent, so the session follows the profile.
-  expect(createCodeSession).toHaveBeenCalledWith(
-    "/repo/app",
-    undefined,
-    undefined,
-    undefined
-  );
+  await expectStartsWith(start, createCodeSession);
 });

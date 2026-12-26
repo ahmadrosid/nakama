@@ -325,7 +325,7 @@ export function SessionComposer({
     model,
     modelError,
     modelOptions,
-    modelPending,
+    modelReady,
     pickedEffort,
     retryModels,
     setPickedEffort,
@@ -382,9 +382,7 @@ export function SessionComposer({
         : `${current.trimEnd()}\n${prompt}`
     );
 
-  // The model is unknown while its provider or coding agent loads.
-  const canStart =
-    Boolean(task.trim()) && !(start.isPending || modelPending || modelError);
+  const canStart = Boolean(task.trim()) && modelReady && !start.isPending;
 
   return (
     <div className="flex flex-col gap-2.5">
@@ -477,7 +475,7 @@ function useNewSessionState() {
     model,
     modelError,
     modelOptions,
-    modelPending,
+    modelReady,
     pickedEffort,
     retryModels,
     setPickedEffort,
@@ -545,11 +543,11 @@ function useNewSessionState() {
   const canUseWorktree = project?.isGit === true;
   const worktree = useCodeWorktree() && canUseWorktree;
 
-  // The model is unknown while its provider or coding agent loads. A session
-  // with no pick would then start as a native chat with no provider.
+  // Until the model is ready, a session could start on the wrong one.
   const canStart =
     Boolean((scratch || active) && (task.trim() || files.length > 0)) &&
-    !(start.isPending || modelPending || modelError);
+    modelReady &&
+    !start.isPending;
 
   const submit = () => {
     if (canStart) {
