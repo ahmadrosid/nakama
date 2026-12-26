@@ -20,8 +20,10 @@ export { NakamaCloudPasses } from "./passes";
 export {
   activeNakamaCloudPasses,
   NAKAMA_CLOUD_PROVIDER_ID,
+  NAKAMA_TOKENS_PROVIDER_ID,
   type NakamaCloudConnection,
   NakamaCloudSignIn,
+  type NakamaTokensConnection,
   useNakamaCloudSignIn,
 } from "./sign-in";
 

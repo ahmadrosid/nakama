@@ -58,6 +58,9 @@ export {
 export interface NakamaCloudAccount {
   /** The person's email, shown as "Signed in as …". */
   account: string;
+  /** Only with Nakama Tokens: the site that made this computer's key, which can end it. */
+  cloudUrl?: string;
+  /** Empty with Nakama Tokens: there is no workspace that knows this computer. */
   computerId: string;
   orgId: string;
   orgName: string;
@@ -1159,6 +1162,16 @@ function loadProvidersFromSections(
       };
     }
 
+    if (type === "netra" && values.nakama_cloud_url?.trim()) {
+      provider.nakamaCloud = {
+        account: values.nakama_account?.trim() ?? "",
+        cloudUrl: values.nakama_cloud_url.trim(),
+        computerId: "",
+        orgId: "",
+        orgName: "",
+      };
+    }
+
     if (baseUrl) {
       provider.baseUrl = baseUrl;
     }
@@ -1248,7 +1261,10 @@ function buildProviderSectionValues(
     values.chatgpt_token_expires_at = provider.chatgptTokenExpiresAt.trim();
   }
 
-  if (provider.nakamaCloud) {
+  if (provider.nakamaCloud?.cloudUrl) {
+    values.nakama_account = provider.nakamaCloud.account;
+    values.nakama_cloud_url = provider.nakamaCloud.cloudUrl;
+  } else if (provider.nakamaCloud) {
     values.nakama_account = provider.nakamaCloud.account;
     values.nakama_computer_id = provider.nakamaCloud.computerId;
     values.nakama_org_id = provider.nakamaCloud.orgId;

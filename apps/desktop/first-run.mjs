@@ -18,8 +18,8 @@ export function defaultCloudUrl(env = process.env) {
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
-/** How long the app waits for the browser to finish Connect. */
-const SIGN_IN_WAIT_MS = 10 * 60 * 1000;
+/** How long the app waits for the browser to finish Connect, or to buy tokens first. */
+const SIGN_IN_WAIT_MS = 30 * 60 * 1000;
 
 const SIGN_WINDOW_IN_MS = 8000;
 

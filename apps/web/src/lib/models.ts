@@ -98,7 +98,7 @@ export function formatProviderLabel(
 export interface ProviderOption {
   id: SelectedProvider;
   label: string;
-  preset?: "aiclub" | "nakama_cloud";
+  preset?: "aiclub" | "nakama_tokens";
 }
 
 /** What tells picker entries apart: the preset, or else the provider type. */
@@ -128,7 +128,7 @@ export const PROVIDER_OPTIONS: ProviderOption[] = [
   { id: "deepseek", label: "DeepSeek" },
   { id: "netra", label: "Netra Runtime" },
   { id: "netra", label: "AI Club", preset: "aiclub" },
-  { id: "netra", label: "Nakama Cloud", preset: "nakama_cloud" },
+  { id: "netra", label: "Nakama Tokens", preset: "nakama_tokens" },
   { id: "doubao", label: "Doubao (Volcengine)" },
   { id: "together", label: "Together AI" },
   { id: "xiaomi", label: "Xiaomi MiMo" },

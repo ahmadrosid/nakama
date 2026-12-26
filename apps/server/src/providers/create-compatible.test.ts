@@ -54,7 +54,7 @@ describe("compatible provider routing", () => {
         createdAt: "2026-12-26T00:00:00.000Z",
         customModels: [{ id: "deepseek/deepseek-v4.1-flash" }],
         id: "netra-1",
-        label: "Nakama Cloud",
+        label: "Nakama Tokens",
         type: "netra",
       },
       "deepseek/deepseek-v4.1-flash"

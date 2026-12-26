@@ -1728,6 +1728,8 @@ export interface NakamaCloudStatus {
   /** Providers this computer has besides Nakama Cloud (its own keys). */
   otherProviders: number;
   signedIn: boolean;
+  /** Signed in with a token pack (Nakama Tokens), not with a workspace. */
+  tokens?: boolean;
 }
 
 /**

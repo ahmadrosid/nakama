@@ -52,7 +52,7 @@ Nakama supports these built-in provider types:
 | Gemini | Google Gemini models |
 | DeepSeek | DeepSeek models |
 | Netra Runtime | Discover models with your Netra API key; choose an available model |
-| Nakama Cloud | DeepSeek V4.1 Flash from a token pack; paste the API key from [withnakama.com/tokens](https://withnakama.com/tokens) |
+| Nakama Tokens | DeepSeek V4.1 Flash from a token pack; sign in from Nakama Desktop, or paste the API key from [withnakama.com/tokens](https://withnakama.com/tokens) |
 | Doubao (Volcengine) | Seed models via Volcengine Ark China (`https://ark.cn-beijing.volces.com/api/v3`); set `DOUBAO_API_KEY` |
 | Groq | Open models on Groq via `api.groq.com/openai/v1` (`GROQ_API_KEY`); the model list is discovered from the account |
 | Cheaper Inference | OpenAI-compatible gateway via `api.cheaperinference.com/v1` (`CHEAPER_INFERENCE_API_KEY`); one key for models from several labs; the model list is discovered from the account |
@@ -90,10 +90,19 @@ Netra charges the rates shown for your organization. Enter its input, cached inp
 
 The CLI can also use `NETRA_API_KEY` with an exact `NETRA_MODEL` ID. See [Netra's model guide](https://netra.sh/docs/models) for model IDs and features.
 
-## Nakama Cloud
+## Nakama Tokens
+
+On Nakama Desktop you do not need a key:
+
+1. Choose **Sign in to Nakama** on the first page, or **Sign in** in **Settings**. Your browser opens.
+2. Choose **Use my tokens**. If you have none yet, choose **Buy tokens** first.
+
+Nakama Desktop gets its own key and uses DeepSeek V4.1 Flash. Signing out ends that key.
+
+Anywhere else, add the key yourself:
 
 1. Buy a token pack and create an API key at [withnakama.com/tokens](https://withnakama.com/tokens). The key starts with `nk_code_`.
-2. In **Settings → LLM providers → Add provider**, choose **Nakama Cloud** and paste the key.
+2. In **Settings → LLM providers → Add provider**, choose **Nakama Tokens** and paste the key.
 3. Add DeepSeek V4.1 Flash, then assign it to a profile.
 
 Requests go to `https://api.withnakama.com/v1` and use your token balance.
