@@ -686,18 +686,69 @@
     @apply border-r border-b-0 pr-3;
   }
 
-  /* The page header beside that bar is in the window's top row, so it drags
-     the window too. Its controls still take clicks. */
-  html[data-desktop]
-    :has(> .desktop-title-bar[data-on-sidebar])
-    + [data-app-shell-content]
-    .app-shell-header {
+  /* macOS, sidebar hidden: the bar floats over the left end of the page
+     header, which makes room for it, so the two are one row. */
+  html[data-desktop="darwin"] .desktop-title-bar[data-floating] {
+    @apply fixed top-0 left-0 z-20 border-b-0 bg-transparent;
+  }
+
+  html[data-desktop]:has(.desktop-title-bar[data-floating]) {
+    --title-bar-inset: 15rem;
+
+    /* The agent rail stays, so it starts below the bar, and the page header
+       starts to the right of the rail. */
+    @media (width >= 40rem) {
+      &:has([data-profile-rail]) {
+        --title-bar-inset: 11.5rem;
+      }
+
+      /* Important, as the rail sets its padding with a utility class. */
+      [data-profile-rail] {
+        padding-top: 3rem !important;
+      }
+
+      /* A page with no header of its own starts below the bar. */
+      [data-app-shell-content]:not(:has(.app-shell-header:not(.sm\:hidden))) {
+        padding-top: 3rem;
+      }
+    }
+
+    /* Full screen has no traffic lights. */
+    &[data-full-screen] [data-app-shell-content] {
+      --title-bar-inset: 10.5rem;
+    }
+
+    &[data-full-screen]:has([data-profile-rail]) [data-app-shell-content] {
+      @media (width >= 40rem) {
+        --title-bar-inset: 7rem;
+      }
+    }
+
+    /* Important, as each header sets its padding with a utility class. */
+    [data-app-shell-content] .app-shell-header,
+    [data-app-shell-content] > .sm\:hidden + [data-app-shell-error],
+    [data-slot="attachment-detail-panel"][data-fullscreen]
+      > div
+      > :first-child {
+      padding-left: var(--title-bar-inset) !important;
+    }
+
+    /* On a narrow window an open panel covers the page. */
+    @media (width < 48rem) {
+      [data-slot="attachment-detail-panel"] > div > :first-child {
+        padding-left: var(--title-bar-inset) !important;
+      }
+    }
+  }
+
+  /* On macOS the page header is in the window's top row, so it drags the
+     window too. Its controls still take clicks. */
+  html[data-desktop="darwin"] [data-app-shell-content] .app-shell-header {
     -webkit-app-region: drag;
   }
 
-  html[data-desktop]
-    :has(> .desktop-title-bar[data-on-sidebar])
-    + [data-app-shell-content]
+  html[data-desktop="darwin"]
+    [data-app-shell-content]
     .app-shell-header
     :is(a, button, input, [role="button"], [tabindex]) {
     -webkit-app-region: no-drag;
