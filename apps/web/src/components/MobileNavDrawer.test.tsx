@@ -212,7 +212,7 @@ test("a collapsed desktop sidebar hides in full in both modes", async () => {
   await renderApp(
     "/chat",
     <>
-      <DesktopTitleBar />
+      <DesktopTitleBar placement="window" />
       <DesktopSidebar />
     </>
   );
@@ -248,18 +248,22 @@ test("on macOS the title bar sits on the open sidebar and takes its header's pla
   await renderApp(
     "/chat",
     <>
-      <DesktopTitleBar />
+      <DesktopTitleBar placement="window" />
+      <DesktopTitleBar placement="header" />
       <aside aria-label="Sidebar column">
-        <DesktopTitleBar onSidebar />
+        <DesktopTitleBar placement="sidebar" />
         <DesktopSidebar />
       </aside>
     </>,
     MAC_DESKTOP_USER_AGENT
   );
 
-  // Collapsed, the bar spans the window, as on the other platforms.
+  // Collapsed, the bar floats over the page header, which shows the title.
   expect(codeSidebar()).toBeNull();
-  expect(titleBarSearch()).not.toBeNull();
+  expect(
+    document.querySelectorAll(".desktop-title-bar[data-floating]")
+  ).toHaveLength(1);
+  expect(titleBarSearch()).toBeNull();
   expect(button("Sidebar column")?.querySelector("button")).toBeNull();
 
   await click(await waitFor(() => button("Expand sidebar")));
@@ -270,6 +274,7 @@ test("on macOS the title bar sits on the open sidebar and takes its header's pla
     button("Sidebar column")?.querySelector('[aria-label="Collapse sidebar"]')
   ).not.toBeNull();
   expect(document.querySelectorAll(".desktop-title-bar")).toHaveLength(1);
+  expect(document.querySelector("[data-floating]")).toBeNull();
   expect(titleBarSearch()).toBeNull();
   expect(modeSwitches()).toHaveLength(1);
   expect(codeSidebar()?.querySelector('[aria-label="Agent mode"]')).toBeNull();
@@ -287,8 +292,9 @@ test("off macOS the open desktop sidebar keeps its header and the bar spans the 
   await renderApp(
     "/chat",
     <>
-      <DesktopTitleBar />
-      <DesktopTitleBar onSidebar />
+      <DesktopTitleBar placement="window" />
+      <DesktopTitleBar placement="header" />
+      <DesktopTitleBar placement="sidebar" />
       <DesktopSidebar />
     </>
   );
