@@ -1,6 +1,7 @@
 import type { AgentChannel } from "@nakama/core";
 import {
   CODING_AGENT_IDS,
+  type CodeSessionPullRequestState,
   type PermissionRequest,
   type ProviderModelOption,
   type SessionSummary,
@@ -14,6 +15,9 @@ import {
   Add01Icon,
   Folder01Icon,
   GithubIcon,
+  GitMergeIcon,
+  GitPullRequestClosedIcon,
+  GitPullRequestIcon,
   PencilEdit02Icon,
 } from "hugeicons-react";
 import {
@@ -451,6 +455,84 @@ export function planComposerProps({
 
 export function codeSessionTitle(session: SessionSummary) {
   return session.title || session.preview || "New session";
+}
+
+export const PULL_REQUEST_STATES = {
+  closed: {
+    className: "text-destructive",
+    icon: GitPullRequestClosedIcon,
+    label: "Pull request closed",
+  },
+  failing: {
+    className: "text-destructive",
+    icon: GitPullRequestIcon,
+    label: "Pull request checks failed",
+  },
+  merged: {
+    className: "text-violet-600 dark:text-violet-400",
+    icon: GitMergeIcon,
+    label: "Pull request merged",
+  },
+  open: {
+    className: "text-emerald-600 dark:text-emerald-400",
+    icon: GitPullRequestIcon,
+    label: "Pull request open",
+  },
+} as const;
+
+export const SESSION_STATUS_FILTERS = [
+  { label: "Running", value: "running" },
+  { label: "Open pull request", value: "open" },
+  { label: "Merged pull request", value: "merged" },
+  { label: "Closed pull request", value: "closed" },
+] as const;
+
+export const SESSION_AGENT_FILTERS = [
+  { label: "Nakama", value: "nakama" },
+  { label: "Claude", value: "claude" },
+  { label: "Codex", value: "codex" },
+  { label: "OpenCode", value: "opencode" },
+] as const;
+
+/** Picked values; an empty list does not filter. */
+export interface SessionFilter {
+  agents: (typeof SESSION_AGENT_FILTERS)[number]["value"][];
+  statuses: (typeof SESSION_STATUS_FILTERS)[number]["value"][];
+}
+
+export const NO_SESSION_FILTER: SessionFilter = { agents: [], statuses: [] };
+
+/** A chat matches one picked value of each list that has one. */
+export function matchesFilter(
+  session: SessionSummary,
+  pullRequestState: CodeSessionPullRequestState | undefined,
+  filter: SessionFilter
+) {
+  const agent = session.codingAgent ?? "nakama";
+
+  if (
+    filter.agents.length > 0 &&
+    !filter.agents.some((value) => value === agent)
+  ) {
+    return false;
+  }
+
+  if (filter.statuses.length === 0) {
+    return true;
+  }
+
+  return filter.statuses.some((status) => {
+    if (status === "running") {
+      return session.active;
+    }
+
+    // Failed checks leave the pull request open.
+    if (status === "open") {
+      return pullRequestState === "open" || pullRequestState === "failing";
+    }
+
+    return pullRequestState === status;
+  });
 }
 
 // Scratch makes today's folder in ~/code, GitHub clones into ~/code and local
