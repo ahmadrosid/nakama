@@ -7,6 +7,7 @@ import {
   isErrorTrackingEnabled,
   loadErrorTrackingConfig,
   loadErrorTrackingSettingsPublic,
+  resetErrorTrackingConfig,
   resolveErrorTrackingDsn,
   saveErrorTrackingDsn,
   saveErrorTrackingTestResult,
@@ -87,10 +88,40 @@ test("clearing the DSN leaves the file with no dsn line", async () => {
   await saveErrorTrackingDsn(DSN);
   await saveErrorTrackingDsn(null);
 
-  expect(await loadErrorTrackingConfig()).toEqual({ dsn: null });
+  expect(await loadErrorTrackingConfig()).toEqual({ dsn: null, off: true });
   expect(await readFile(getErrorTrackingConfigPath(), "utf8")).not.toContain(
     "dsn="
   );
+});
+
+test("the desktop default reports until a person turns it off", async () => {
+  process.env.NAKAMA_DESKTOP_ERROR_DSN = "https://nakama@errors.example.com/1";
+
+  try {
+    expect(await isErrorTrackingEnabled()).toBe(true);
+    expect(await loadErrorTrackingSettingsPublic()).toMatchObject({
+      configured: false,
+      dsnMasked: null,
+      nakamaReports: true,
+    });
+
+    await saveErrorTrackingDsn(DSN);
+    expect(resolveErrorTrackingDsn(await loadErrorTrackingConfig())).toBe(DSN);
+
+    // Turning off your own tracker must not start reports to Nakama's.
+    await saveErrorTrackingDsn(null);
+    expect(await isErrorTrackingEnabled()).toBe(false);
+    expect((await loadErrorTrackingSettingsPublic()).nakamaReports).toBe(false);
+
+    await resetErrorTrackingConfig();
+    expect(await isErrorTrackingEnabled()).toBe(true);
+
+    process.env.DO_NOT_TRACK = "1";
+    expect(await isErrorTrackingEnabled()).toBe(false);
+    expect((await loadErrorTrackingSettingsPublic()).nakamaReports).toBeNull();
+  } finally {
+    delete process.env.NAKAMA_DESKTOP_ERROR_DSN;
+  }
 });
 
 test("DO_NOT_TRACK beats a stored DSN", () => {

@@ -1,5 +1,14 @@
 import { afterAll, expect, mock, test } from "bun:test";
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  cp,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -25,7 +34,12 @@ mock.module("electron", () => ({
 
 process.argv.push("--smoke-test");
 
-const { desktopIdentity, startLocalServer } = await import("../main.mjs");
+const {
+  createErrorReporter,
+  desktopIdentity,
+  showCrashReportNotice,
+  startLocalServer,
+} = await import("../main.mjs");
 
 process.argv.pop();
 
@@ -107,4 +121,89 @@ test("a run from source shares no name or folder with an installed app", () => {
   for (const key of Object.keys(installed)) {
     expect(source[key]).not.toBe(installed[key]);
   }
+});
+
+test("a crash is scrubbed and sent once with the server down, unless reports are off", async () => {
+  const runtime = join(root, "report-runtime");
+  const dataDir = join(root, "report-data");
+  await mkdir(join(runtime, "bin"), { recursive: true });
+  await mkdir(dataDir, { recursive: true });
+  await cp(
+    process.execPath,
+    join(runtime, "bin", process.platform === "win32" ? "bun.exe" : "bun")
+  );
+  await symlink(
+    join(import.meta.dirname, "../../../packages"),
+    join(runtime, "packages"),
+    "junction"
+  );
+  const bodies = [];
+
+  const tracker = Bun.serve({
+    async fetch(request) {
+      bodies.push(await request.text());
+
+      return new Response("{}");
+    },
+    port: 0,
+  });
+
+  const start = () =>
+    createErrorReporter({
+      dataDir,
+      env: {
+        DO_NOT_TRACK: "",
+        NAKAMA_DESKTOP_ERROR_DSN: `http://key@127.0.0.1:${tracker.port}/7`,
+        NAKAMA_DESKTOP_RELEASE: "0.1.10",
+      },
+      runtime,
+    });
+
+  const exited = (child) =>
+    new Promise((resolve) => child.once("exit", resolve));
+
+  try {
+    const report = start();
+    const error = new Error("Startup failed for person@example.com");
+
+    expect(await exited(report(error))).toBe(0);
+    expect(report(error)).toBeUndefined();
+    expect(report(new Error("net::ERR_INTERNET_DISCONNECTED"))).toBeUndefined();
+    expect(bodies).toHaveLength(1);
+
+    const event = JSON.parse(bodies[0].split("\n")[2]);
+
+    expect(event.exception.values[0].value).toBe("Startup failed for <email>");
+    expect(event).toMatchObject({
+      release: "nakama-desktop@0.1.10",
+      tags: { desktop: "true", source: "desktop" },
+    });
+
+    await showCrashReportNotice({
+      dataDir,
+      env: {},
+      prompt: async () => ({ response: 1 }),
+      userDataDir: root,
+    });
+    expect(await exited(start()(error))).toBe(0);
+    expect(bodies).toHaveLength(1);
+  } finally {
+    await tracker.stop(true);
+  }
+}, 30_000);
+
+test("the crash report notice shows once and keeps reports on", async () => {
+  const dataDir = join(root, "notice-data");
+  const userDataDir = join(root, "notice-user");
+  await mkdir(userDataDir, { recursive: true });
+  const prompt = mock(async () => ({ response: 0 }));
+  const options = { dataDir, env: {}, prompt, userDataDir };
+
+  await showCrashReportNotice(options);
+  await showCrashReportNotice(options);
+
+  expect(prompt).toHaveBeenCalledTimes(1);
+  await expect(
+    stat(join(dataDir, "error-tracking/config.ini"))
+  ).rejects.toThrow();
 });

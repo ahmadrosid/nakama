@@ -11,6 +11,7 @@ import type {
   ImageGenerationSettingsResponse,
   ListCodingAgentProvidersResponse,
   ListTimezonesResponse,
+  ReportClientErrorRequest,
   SendEmailTestRequest,
   SendEmailTestResponse,
   SendErrorTrackingTestResponse,
@@ -246,6 +247,13 @@ export class SettingsClient extends SystemClient {
       "/v1/settings/error-tracking",
       { body: JSON.stringify(request), method: "PUT" }
     );
+  }
+
+  async reportClientError(request: ReportClientErrorRequest): Promise<void> {
+    await this.request<void>("/v1/client-errors", {
+      body: JSON.stringify(request),
+      method: "POST",
+    });
   }
 
   async sendErrorTrackingTest(): Promise<SendErrorTrackingTestResponse> {

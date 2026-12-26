@@ -35,6 +35,7 @@ const ErrorReportSchema = z.object({
   kind: z.enum(["crash", "http", "test", "tool", "turn"]),
   message: z.string(),
   name: z.string(),
+  release: z.string().optional(),
   runtime: z.object({
     apiVersion: z.number(),
     arch: z.string(),

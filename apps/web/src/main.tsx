@@ -8,8 +8,11 @@ import {
   ServiceWorkerUpdateProvider,
 } from "@/components/ServiceWorkerUpdatePrompt";
 import { ThemeProvider } from "@/context/theme-context";
+import { installClientErrorHandlers } from "@/lib/client-errors";
 import { App } from "./App";
 import "./index.css";
+
+installClientErrorHandlers();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

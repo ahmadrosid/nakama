@@ -375,9 +375,22 @@ export function registerModelRoutes(
     .openapi("ErrorTrackingSettingsResponse");
 
   const updateErrorTrackingRequestSchema = z
-    .object({ dsn: z.string().optional() })
+    .object({
+      dsn: z.string().optional(),
+      nakamaReports: z.boolean().optional(),
+    })
     .passthrough()
     .openapi("UpdateErrorTrackingSettingsRequest");
+
+  const reportClientErrorSchema = z
+    .object({
+      message: z.string().max(4000),
+      name: z.string().max(200),
+      stack: z.string().max(16_000).optional(),
+    })
+    .openapi("ReportClientErrorRequest");
+
+  const clientErrorWindow = { count: 0, startedAt: 0 };
 
   const sendErrorTrackingTestSchema = z
     .object({})
@@ -1513,6 +1526,22 @@ export function registerModelRoutes(
         },
       },
       summary: "Set error tracking settings",
+      tags: ["Models"],
+    })
+  );
+  app.openAPIRegistry.registerPath(
+    createRoute({
+      method: "post",
+      operationId: "reportClientError",
+      path: "/v1/client-errors",
+      request: {
+        body: {
+          content: { "application/json": { schema: reportClientErrorSchema } },
+          required: true,
+        },
+      },
+      responses: { 204: { description: "Report accepted" } },
+      summary: "Report a web UI crash of the desktop app",
       tags: ["Models"],
     })
   );
@@ -3245,6 +3274,40 @@ export function registerModelRoutes(
 
       return errorResponse(message, 400);
     }
+  });
+
+  app.post("/v1/client-errors", async (c) => {
+    getRequestAuth(c);
+
+    // Only the desktop app reports its own web UI. Other installs stay as they are.
+    if (process.env.NAKAMA_DESKTOP !== "1") {
+      return errorResponse("Not found", 404);
+    }
+
+    if (Number(c.req.header("content-length") ?? Infinity) > 32_768) {
+      return errorResponse("Report is too large.", 413);
+    }
+
+    const now = Date.now();
+
+    if (now - clientErrorWindow.startedAt > 60_000) {
+      clientErrorWindow.startedAt = now;
+      clientErrorWindow.count = 0;
+    }
+
+    clientErrorWindow.count += 1;
+
+    if (clientErrorWindow.count > 10) {
+      return errorResponse("Too many reports.", 429);
+    }
+
+    const body = await readJson(c.req.raw, reportClientErrorSchema);
+    const error = new Error(body.message);
+    error.name = body.name;
+    error.stack = body.stack ?? "";
+    void reportError(error, { source: "web" });
+
+    return c.body(null, 204);
   });
 
   app.post("/v1/settings/error-tracking/test", async (c) => {

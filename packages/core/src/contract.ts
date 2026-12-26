@@ -2907,12 +2907,23 @@ export interface ErrorTrackingSettingsResponse {
   dsnMasked: string | null;
   /** Cleared when the DSN changes. */
   lastTest: { at: string; delivered: boolean } | null;
+  /** Reports to Nakama's own tracker. Null outside the packaged desktop app. */
+  nakamaReports: boolean | null;
   savedAt: string | null;
 }
 
 export interface UpdateErrorTrackingSettingsRequest {
   /** Empty string clears the DSN and turns error tracking off. */
   dsn?: string;
+  /** Desktop only: turns reports to Nakama's own tracker on or off. */
+  nakamaReports?: boolean;
+}
+
+/** A crash in the web UI of the desktop app. */
+export interface ReportClientErrorRequest {
+  message: string;
+  name: string;
+  stack?: string;
 }
 
 export interface SendErrorTrackingTestResponse {
