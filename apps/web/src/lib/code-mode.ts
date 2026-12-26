@@ -358,8 +358,8 @@ const CODE_TASK_KEY_PREFIX = "nakama-code-task:";
 // Keeps tasks for this visit when storage is unavailable.
 const codeTasks = new Map<string, string>();
 
-// Images pasted into the new session box, by session id. Images are too big
-// for session storage, so a reload drops them.
+// Files that go with the first task, by session id. They can be too big for
+// session storage, so a reload drops them.
 const codeFiles = new Map<string, FileUIPart[]>();
 
 // A preview belongs to the first turn in this window. A reload drops it.
