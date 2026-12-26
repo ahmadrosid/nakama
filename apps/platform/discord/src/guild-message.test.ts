@@ -269,6 +269,18 @@ describe("resolveOrgChannelId", () => {
 });
 
 describe("stripBotMention", () => {
+  test("keeps whitespace in a reply without a mention", () => {
+    const reply = "First  column\tsecond\n\n    indented";
+
+    expect(stripBotMention(reply, BOT_INFO)).toBe(reply);
+  });
+
+  test("removes only the inline mention separator", () => {
+    expect(stripBotMention("Hi @NakamaBot check  this", BOT_INFO)).toBe(
+      "Hi check  this"
+    );
+  });
+
   test("removes mention markup", () => {
     expect(stripBotMention(`<@!${BOT_INFO.id}> question`, BOT_INFO)).toBe(
       "question"
@@ -278,10 +290,10 @@ describe("stripBotMention", () => {
   test("removes held role mention markup", () => {
     expect(
       stripBotMention(
-        `<@&${BOT_ROLE_ID}> can you pull the latest main branch`,
+        `<@&${BOT_ROLE_ID}> can you pull\n    the latest main branch`,
         BOT_INFO,
         [BOT_ROLE_ID]
       )
-    ).toBe("can you pull the latest main branch");
+    ).toBe("can you pull\n    the latest main branch");
   });
 });
