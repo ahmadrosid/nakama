@@ -65,13 +65,17 @@ export function AddingCodingAgentRows({
   agents: CodingAgentId[];
   compact: boolean;
 }) {
-  return agents.map((agent) => (
-    <AddingCodingAgentRow
-      compact={compact}
-      key={agent}
-      label={CODING_AGENT_LABELS[agent]}
-    />
-  ));
+  return (
+    <>
+      {agents.map((agent) => (
+        <AddingCodingAgentRow
+          compact={compact}
+          key={agent}
+          label={CODING_AGENT_LABELS[agent]}
+        />
+      ))}
+    </>
+  );
 }
 
 function AddingCodingAgentRow({

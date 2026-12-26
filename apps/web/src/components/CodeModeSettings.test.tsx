@@ -325,8 +325,29 @@ test("Add provider offers a platform admin the installed agents not added yet", 
   expect(offered).not.toContain("Codex");
 });
 
+test("the pointer on Add starts the agents before the click", async () => {
+  const { container, warmSpy } = await renderSettings(
+    { login: "acme-dev", status: "ready" },
+    [DEEPSEEK],
+    { isPlatformAdmin: true }
+  );
+
+  const addButton = await waitFor(() =>
+    container.querySelector('button[aria-label="Add provider"]')
+  );
+
+  // React reads pointerenter from pointerover.
+  await act(async () =>
+    addButton.dispatchEvent(new MouseEvent("pointerover", { bubbles: true }))
+  );
+  await waitFor(() => warmSpy.mock.calls.length > 0);
+
+  await openAddProvider(container);
+  expect(warmSpy).toHaveBeenCalledTimes(1);
+});
+
 test("coding agents stay hidden from a user who is not a platform admin", async () => {
-  const { codingAgentsSpy, container } = await renderSettings(
+  const { codingAgentsSpy, container, warmSpy } = await renderSettings(
     { login: "acme-dev", status: "ready" },
     [DEEPSEEK],
     { cached: true }
@@ -337,6 +358,7 @@ test("coding agents stay hidden from a user who is not a platform admin", async 
   expect(container.textContent).not.toContain("Codex");
   expect(offered).not.toContain("Claude Code");
   expect(codingAgentsSpy).not.toHaveBeenCalled();
+  expect(warmSpy).not.toHaveBeenCalled();
 });
 
 async function addClaudeBeforeItsModelsLoad(container: HTMLElement) {

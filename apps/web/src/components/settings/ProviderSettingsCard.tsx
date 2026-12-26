@@ -211,6 +211,19 @@ export function ProviderSettingsCard({
     />
   ));
 
+  // A server without the agent's CLI (a cloud install) does not offer it.
+  const availableAgents = installedAgents.filter(
+    (agent) => !takenAgents.has(agent)
+  );
+
+  const addButton = (
+    <AddProviderButton
+      compact={compact}
+      onClick={() => setAddOpen(true)}
+      warmAgents={availableAgents.length > 0}
+    />
+  );
+
   const codingAgentRows = (
     <>
       {savedAgentRows}
@@ -230,16 +243,7 @@ export function ProviderSettingsCard({
             >
               Providers
             </h2>
-            <Button
-              aria-label="Add provider"
-              onClick={() => setAddOpen(true)}
-              size="sm"
-              type="button"
-              variant="ghost"
-            >
-              <Add01Icon aria-hidden className="size-3.5" />
-              Add
-            </Button>
+            {addButton}
           </div>
           <div className="divide-y divide-border rounded-lg border border-border dark:divide-border/40 dark:border-border/40 dark:bg-sidebar">
             {isConfigured ? (
@@ -263,15 +267,7 @@ export function ProviderSettingsCard({
             >
               Providers
             </h2>
-            <Button
-              onClick={() => setAddOpen(true)}
-              size="sm"
-              type="button"
-              variant="outline"
-            >
-              <Add01Icon className="mr-1.5 size-4" />
-              Add provider
-            </Button>
+            {addButton}
           </div>
           <Table
             aria-labelledby="providers-heading"
@@ -338,10 +334,7 @@ export function ProviderSettingsCard({
         codingAgents={
           isPlatformAdmin
             ? {
-                // A server without the agent's CLI (a cloud install) does not offer it.
-                available: installedAgents.filter(
-                  (agent) => !takenAgents.has(agent)
-                ),
+                available: availableAgents,
                 onAddFailed: (agent, message) => {
                   // The toast shows on any page; the reason stays on this one.
                   toast(`${CODING_AGENT_LABELS[agent]} was not added.`);
@@ -365,6 +358,37 @@ export function ProviderSettingsCard({
         open={addOpen}
       />
     </>
+  );
+}
+
+/** The pointer comes a moment before the click: a head start for the agents. */
+function AddProviderButton({
+  compact,
+  onClick,
+  warmAgents,
+}: {
+  compact: boolean;
+  onClick: () => void;
+  warmAgents: boolean;
+}) {
+  const [hovered, setHovered] = useState(false);
+  useWarmCodingAgents(hovered && warmAgents);
+
+  return (
+    <Button
+      aria-label="Add provider"
+      onClick={onClick}
+      onPointerEnter={() => setHovered(true)}
+      size="sm"
+      type="button"
+      variant={compact ? "ghost" : "outline"}
+    >
+      <Add01Icon
+        aria-hidden
+        className={compact ? "size-3.5" : "mr-1.5 size-4"}
+      />
+      {compact ? "Add" : "Add provider"}
+    </Button>
   );
 }
 

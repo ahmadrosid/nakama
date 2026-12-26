@@ -6212,9 +6212,9 @@ export class AgentService {
   }
 
   /**
-   * Starts to read each agent that can be added, one after the other, so a
-   * pick in the Add form finds its models ready. A small server skips this:
-   * an agent takes hundreds of MB while it starts.
+   * Starts to read each agent that can be added, so a pick in the Add form
+   * finds its models ready. A small server skips this: an agent takes hundreds
+   * of MB while it starts.
    */
   async warmCodingAgentModels(): Promise<void> {
     if (!meetsMemoryRequirement(readMachineMemoryMib(), WARM_AGENTS_MIN_MIB)) {
@@ -6224,16 +6224,21 @@ export class AgentService {
     const { installedAgents, providers } =
       await this.listCodingAgentProviders();
 
-    for (const agent of installedAgents) {
-      if (providers.some((provider) => provider.agent === agent)) {
-        continue;
-      }
+    const missing = installedAgents.filter(
+      (agent) => !providers.some((provider) => provider.agent === agent)
+    );
 
-      await this.listCodingAgentModels(agent).catch((error: Error) =>
-        // The form starts the agent again and shows this error on a pick.
-        log("info", "coding_agent.warm_failed", { agent, error: error.message })
-      );
-    }
+    await Promise.all(
+      missing.map((agent) =>
+        this.listCodingAgentModels(agent).catch((error: Error) =>
+          // The form starts the agent again and shows this error on a pick.
+          log("info", "coding_agent.warm_failed", {
+            agent,
+            error: error.message,
+          })
+        )
+      )
+    );
   }
 
   private codingAgentRead(
@@ -9900,7 +9905,7 @@ interface RecentCodingAgentRead {
   read: Promise<CodingAgentModelRead>;
 }
 
-/** Two agents can run at the same time, at up to about 700 MB each. */
+/** Three agents start at the same time, at up to about 700 MB each. */
 const WARM_AGENTS_MIN_MIB = 8192;
 
 async function savedCodingAgent(agent: CodingAgentId) {
