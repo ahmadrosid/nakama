@@ -397,7 +397,7 @@ export function ChatSessionBar({
   const pinned = Boolean(summary?.pinned);
 
   return (
-    <div className="-mx-6 flex h-12 shrink-0 items-center gap-2 border-border/50 border-b px-4 max-sm:hidden">
+    <div className="app-shell-header -mx-6 gap-2 px-4 max-sm:hidden">
       <div className="flex h-7 min-w-0 flex-1 items-center gap-2">
         {profile && mode !== "code" ? (
           <ProfileAvatar
@@ -505,7 +505,7 @@ export function ChatSessionBar({
 /** The title row of a chat with no messages yet. */
 export function NewChatTopBar({ toggle }: { toggle: ReactNode }) {
   return (
-    <div className="flex h-12 shrink-0 items-center border-border/50 border-b bg-background px-4 max-sm:hidden">
+    <div className="app-shell-header bg-background px-4 max-sm:hidden">
       <h1 className="truncate px-2 font-semibold text-[15px] tracking-tight">
         New chat
       </h1>
