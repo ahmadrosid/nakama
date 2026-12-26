@@ -2090,7 +2090,21 @@ export function registerModelRoutes(
     }
   });
 
+  // The Add provider dialog opened: gets the models ready before a pick.
+  app.post("/v1/coding-agent-providers/warm", (c) => {
+    requirePlatformAdminFromContext(c);
+
+    void agent
+      .warmCodingAgentModels()
+      .catch((error: Error) =>
+        console.warn("Could not warm the coding agents:", error)
+      );
+
+    return new Response(null, { status: 204 });
+  });
+
   // Starts the agent to list its models for the Add provider form. Saves nothing.
+  // `?efforts=false` answers before the efforts of the older models are known.
   app.post("/v1/coding-agent-providers/:agent/models", async (c) => {
     requirePlatformAdminFromContext(c);
     const parsed = z.enum(CODING_AGENT_IDS).safeParse(c.req.param("agent"));
@@ -2100,8 +2114,11 @@ export function registerModelRoutes(
     }
 
     try {
-      const { enabledModelIds, modelEfforts, models } =
-        await agent.readCodingAgentModels(parsed.data);
+      const { enabledModelIds, modelEfforts, models } = await (c.req.query(
+        "efforts"
+      ) === "false"
+        ? agent.previewCodingAgentModels(parsed.data)
+        : agent.readCodingAgentModels(parsed.data, { reuseRecent: true }));
 
       return json<CodingAgentModelsResponse>({
         enabledModelIds,

@@ -1,6 +1,4 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
-import path from "node:path";
 import {
   type CodingAgentUsageResponse,
   type JsonValue,
@@ -13,10 +11,10 @@ import { loginUserSession, seedOrgAdmin } from "../test-session-helpers";
 import {
   BASE,
   createScenario,
+  fakeAgentCli,
   ORG_ID,
   PASSWORD,
   restore,
-  tempFolder,
   useCodeModeTestEnv,
 } from "./code-session-test-helpers";
 
@@ -91,46 +89,8 @@ describe("coding agent plans", () => {
     await saveCodingAgentProvider("codex", null);
   });
 
-  /**
-   * A fake agent CLI: it logs each start to `starts`, skips a warning line,
-   * and answers each request line with `answer(request)`. Null: no answer.
-   */
-  const fakeCli = (answerSource: string) => {
-    const folder = tempFolder();
-    const starts = path.join(folder, "starts");
-    const script = path.join(folder, "cli.js");
-
-    writeFileSync(
-      script,
-      `#!/usr/bin/env bun
-require("node:fs").appendFileSync(${JSON.stringify(starts)}, "start\\n");
-console.log("WARNING: not a protocol line");
-const answer = ${answerSource};
-for await (const line of console) {
-  const reply = answer(JSON.parse(line));
-  if (reply === "exit") process.exit(1);
-  if (reply) console.log(JSON.stringify(reply));
-}
-`
-    );
-    chmodSync(script, 0o755);
-
-    // Windows runs no shebang: a `.cmd` shim, like an npm-installed CLI.
-    const shim = path.join(folder, "cli.cmd");
-
-    writeFileSync(shim, `@"${process.execPath}" "${script}" %*\r\n`);
-
-    return {
-      path: process.platform === "win32" ? shim : script,
-      starts: () =>
-        existsSync(starts)
-          ? readFileSync(starts, "utf8").trim().split("\n").length
-          : 0,
-    };
-  };
-
   const codexCli = (account: CliAnswer | null, limits: CliAnswer | null) =>
-    fakeCli(`(request) => {
+    fakeAgentCli(`(request) => {
       if (request.id === undefined) return null;
       if (request.method === "account/read")
         return { id: request.id, result: { account: ${JSON.stringify(account)}, requiresOpenaiAuth: true } };
@@ -140,7 +100,7 @@ for await (const line of console) {
     }`);
 
   const claudeCli = (account: CliAnswer, usage: CliAnswer) =>
-    fakeCli(`(request) => ({
+    fakeAgentCli(`(request) => ({
       type: "control_response",
       response: {
         subtype: "success",
@@ -304,7 +264,7 @@ for await (const line of console) {
 
   test("an agent with no plan login or no answer gets null, and the page still loads", async () => {
     const codex = codexCli(null, null);
-    const claude = fakeCli(`() => "exit"`);
+    const claude = fakeAgentCli(`() => "exit"`);
 
     const { usage } = await platformAdminScenario({
       claude: claude.path,

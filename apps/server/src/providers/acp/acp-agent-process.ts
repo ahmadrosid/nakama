@@ -1,7 +1,15 @@
-import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
+import {
+  type ChildProcessWithoutNullStreams,
+  type SpawnOptionsWithStdioTuple,
+  spawn,
+} from "node:child_process";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
-import { isSecretEnvKey } from "@nakama/core";
+import { isSecretEnvKey, removeDir } from "@nakama/core";
+import type { z } from "zod";
 
 export interface AcpAgentLaunch {
   args: string[];
@@ -30,9 +38,15 @@ const STOP_TIMEOUT_MS = 2000;
 /** How long a new agent gets to answer `initialize`. */
 const INITIALIZE_TIMEOUT_MS = 60_000;
 
+/** A CLI asked directly is stopped if it has not answered by then. */
+const CLI_ANSWER_TIMEOUT_MS = 10_000;
+
+/** Claude's `initialize` answer lists every command and model. */
+const CLI_MAX_OUTPUT_BYTES = 4 * 1024 * 1024;
+
 // The agent logs in with its own keys (ANTHROPIC_API_KEY, OPENAI_API_KEY), so only
 // Nakama's own secrets are cut, not every key-shaped variable.
-export function agentEnv(): NodeJS.ProcessEnv {
+function agentEnv(): NodeJS.ProcessEnv {
   return Object.fromEntries(
     Object.entries(process.env).filter(
       ([key]) => !(key.startsWith("NAKAMA_") && isSecretEnvKey(key))
@@ -178,4 +192,118 @@ function killAgent(child: ChildProcessWithoutNullStreams): void {
   }
 
   child.kill();
+}
+
+/**
+ * Starts the agent's CLI in a private, empty folder, writes JSON lines to it
+ * and collects the answers that `answerId` names, then stops it. Rejects on
+ * a deadline, an exit before all answers, or output over the cap.
+ */
+export async function askAgentCli(
+  cli: { args: string[]; command: string; env?: Record<string, string> },
+  requests: object[],
+  answerId: z.ZodType<string>,
+  wanted: string[]
+): Promise<Map<string, unknown>> {
+  // An agent reads project config (such as hooks) from its folder.
+  const cwd = await mkdtemp(path.join(tmpdir(), "nakama-agent-cli-"));
+
+  const options: SpawnOptionsWithStdioTuple<"pipe", "pipe", "ignore"> = {
+    cwd,
+    env: { ...agentEnv(), ...cli.env },
+    stdio: ["pipe", "pipe", "ignore"],
+    windowsHide: true,
+  };
+
+  // A Windows `.cmd` / `.bat` shim (an npm-installed CLI) only runs through
+  // a shell: one quoted command line, as in resolveAcpAgentLaunch. The args
+  // are fixed here, never user input.
+  const child =
+    process.platform === "win32" && /\.(?:cmd|bat)$/i.test(cli.command)
+      ? spawn([`"${cli.command}"`, ...cli.args].join(" "), [], {
+          ...options,
+          shell: true,
+        })
+      : spawn(cli.command, cli.args, options);
+
+  const answers = new Map<string, unknown>();
+
+  try {
+    return await new Promise((resolve, reject) => {
+      let buffered = "";
+      let bytes = 0;
+
+      const timer = setTimeout(
+        () => reject(new Error("no answer before the deadline")),
+        CLI_ANSWER_TIMEOUT_MS
+      );
+
+      const finish = (error?: Error) => {
+        clearTimeout(timer);
+
+        if (error) {
+          reject(error);
+        } else {
+          resolve(answers);
+        }
+      };
+
+      child.on("error", finish);
+      // "close": after the last output, which "exit" can come before.
+      child.on("close", (code) =>
+        finish(new Error(`exited with code ${code} before it answered`))
+      );
+      child.stdin.on("error", finish);
+
+      child.stdout.setEncoding("utf8");
+      child.stdout.on("data", (chunk: string) => {
+        bytes += Buffer.byteLength(chunk);
+
+        if (bytes > CLI_MAX_OUTPUT_BYTES) {
+          finish(new Error("output over the size cap"));
+
+          return;
+        }
+
+        buffered += chunk;
+        const lines = buffered.split("\n");
+        buffered = lines.pop() ?? "";
+
+        for (const line of lines) {
+          let message: unknown;
+
+          try {
+            message = JSON.parse(line);
+          } catch {
+            // Not a protocol line, such as a startup warning.
+            continue;
+          }
+
+          const id = answerId.safeParse(message).data;
+
+          if (id !== undefined && wanted.includes(id)) {
+            answers.set(id, message);
+          }
+        }
+
+        if (wanted.every((id) => answers.has(id))) {
+          finish();
+        }
+      });
+
+      child.stdin.write(
+        requests.map((request) => `${JSON.stringify(request)}\n`).join("")
+      );
+    });
+  } finally {
+    // End of input stops the CLI behind a Windows shell, which kill does not reach.
+    child.stdin.end();
+    child.kill("SIGKILL");
+
+    await removeDir(cwd).catch((error: Error) =>
+      console.warn("Could not remove the agent CLI folder", {
+        error: error.message,
+      })
+    );
+  }
 }

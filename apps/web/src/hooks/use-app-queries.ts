@@ -23,6 +23,7 @@ import {
   type QueryKey,
   queryOptions,
   useMutation,
+  useMutationState,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
@@ -914,12 +915,53 @@ export function useCodingAgentProvidersQuery(options?: { enabled?: boolean }) {
     enabled: options?.enabled ?? true,
     queryFn: () => client.listCodingAgentProviders(),
     queryKey: queryKeys.codingAgentProviders,
+    // An agent just added still gets the efforts of its older models.
+    refetchInterval: (query) =>
+      query.state.data?.providers.some((provider) => provider.loadingModels)
+        ? 2000
+        : false,
     staleTime: defaultStaleTime,
   });
 }
 
-/** Starts the agent on the server to list its models; nothing is saved. */
-export function useCodingAgentModelsQuery(agent: CodingAgentId | null) {
+/** Lets the server read the agents' models while the user picks one. */
+export function useWarmCodingAgents(enabled: boolean) {
+  useQuery({
+    enabled,
+    queryFn: async () => {
+      await client.warmCodingAgentModels();
+
+      return true;
+    },
+    queryKey: queryKeys.codingAgentWarm,
+    // Only a head start: a pick reads the models itself, and shows its error.
+    retry: false,
+    staleTime: 5 * 60_000,
+  });
+}
+
+/**
+ * Starts the agent on the server to list its models; nothing is saved. The
+ * list comes first, with the efforts of the models that start on. The agent
+ * takes seconds more to give the efforts of the others.
+ */
+export function useCodingAgentModels(agent: CodingAgentId | null) {
+  const listed = useCodingAgentModelsQuery(agent, false);
+  const full = useCodingAgentModelsQuery(agent, true);
+
+  return {
+    data: full.data ?? listed.data,
+    // Both calls wait on the same agent, so this has the listing error too.
+    // With a list on screen, only the efforts of the older models are missing.
+    error: full.error,
+    loadingEfforts: full.isLoading,
+  };
+}
+
+function useCodingAgentModelsQuery(
+  agent: CodingAgentId | null,
+  efforts: boolean
+) {
   return useQuery({
     enabled: agent !== null,
     queryFn: async () => {
@@ -927,9 +969,9 @@ export function useCodingAgentModelsQuery(agent: CodingAgentId | null) {
         throw new Error("No coding agent picked.");
       }
 
-      return client.readCodingAgentModels(agent);
+      return client.readCodingAgentModels(agent, { efforts });
     },
-    queryKey: queryKeys.codingAgentModels(agent),
+    queryKey: queryKeys.codingAgentModels(agent, efforts),
     // A failed start (not installed) shows its error; a retry starts it again.
     retry: false,
     staleTime: 5 * 60_000,
@@ -942,10 +984,50 @@ export function useCreateCodingAgentProviderMutation() {
   return useMutation({
     mutationFn: (request: CreateCodingAgentProviderRequest) =>
       client.createCodingAgentProvider(request),
+    mutationKey: queryKeys.createCodingAgentProvider,
+    // Awaited, so the add stays pending until the list has the new provider.
     onSuccess: async () => {
       await invalidateQueries(queryClient, queryKeys.codingAgentProviders);
     },
   });
+}
+
+/** The coding agents being added now, also when another page started the add. */
+export function useAddingCodingAgents(): CodingAgentId[] {
+  return useMutationState({
+    filters: {
+      mutationKey: queryKeys.createCodingAgentProvider,
+      status: "pending",
+    },
+    select: (mutation) =>
+      // SAFETY: only useCreateCodingAgentProviderMutation has this key.
+      (mutation.state.variables as CreateCodingAgentProviderRequest).agent,
+  });
+}
+
+/** Each agent whose last add failed, with the reason, also after a page change. */
+export function useFailedCodingAgentAdds(): Map<CodingAgentId, Error> {
+  const adds = useMutationState({
+    filters: { mutationKey: queryKeys.createCodingAgentProvider },
+    select: ({ state }) => ({
+      // SAFETY: only useCreateCodingAgentProviderMutation has this key.
+      agent: (state.variables as CreateCodingAgentProviderRequest).agent,
+      error: state.error,
+    }),
+  });
+
+  const failed = new Map<CodingAgentId, Error>();
+
+  // Oldest first, so a later add of the same agent replaces its error.
+  for (const { agent, error } of adds) {
+    if (error) {
+      failed.set(agent, error);
+    } else {
+      failed.delete(agent);
+    }
+  }
+
+  return failed;
 }
 
 export function useUpdateCodingAgentProviderMutation() {
