@@ -158,10 +158,7 @@ export function PermissionPicker(permission: PermissionControl) {
       >
         <current.icon
           aria-hidden
-          className={cn(
-            "size-3.5 shrink-0",
-            mode === "full" && "text-destructive"
-          )}
+          className="size-3.5 shrink-0"
           strokeWidth={1.75}
         />
         {current.label}
