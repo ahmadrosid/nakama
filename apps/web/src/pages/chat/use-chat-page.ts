@@ -108,7 +108,11 @@ import {
 } from "@/lib/chat-stream-resume";
 import { client, formatError } from "@/lib/client";
 import { createClientId } from "@/lib/client-id";
-import { takeCodeBrowserPreview, takeCodeTask } from "@/lib/code-mode";
+import {
+  takeCodeBrowserPreview,
+  takeCodeFiles,
+  takeCodeTask,
+} from "@/lib/code-mode";
 import {
   decodeModelSelection,
   knownModelSelection,
@@ -1484,8 +1488,10 @@ export function useChatPage() {
         }
 
         // A new code chat that did not load: put its first task back in the
-        // composer, so the user can send it once the chat is there.
+        // composer, so the user can send it once the chat is there. Its
+        // files do not go back.
         takeCodeBrowserPreview(sessionId);
+        takeCodeFiles(sessionId);
         const codeTask = takeCodeTask(sessionId);
 
         if (codeTask) {
@@ -2532,9 +2538,10 @@ export function useChatPage() {
     // Taking it removes it, so a rerun does not send it twice. A failed send
     // shows its error on the page.
     const codeTask = takeCodeTask(routeSession.sessionId);
+    const codeFiles = takeCodeFiles(routeSession.sessionId);
 
     if (codeTask) {
-      void sendMessage(codeTask, [], {
+      void sendMessage(codeTask, codeFiles, {
         codeBrowserPreview: takeCodeBrowserPreview(routeSession.sessionId),
       });
     }

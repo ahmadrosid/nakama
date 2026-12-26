@@ -13,12 +13,15 @@ import {
 import { useNavigate } from "react-router-dom";
 import {
   AttachMenu,
+  PlanModeButton,
+  PreviewUrlField,
   ProjectPicker,
   RunsOnPicker,
 } from "@/components/CodeModeComposerMenus";
 import { ModelPicker, useModelOptions } from "@/components/CodeModeModelPicker";
 import { useCodeProjects } from "@/components/CodeModeSidebar";
 import { ChatSkillPicker } from "@/components/chat/chat-skill-picker";
+import type { FileUIPart } from "@/lib/ai-ui-types";
 import {
   type ComposerSuggestion,
   filterReservedSlashCommands,
@@ -37,6 +40,7 @@ import {
   useCodeWorktree,
 } from "@/lib/code-mode";
 import { queryKeys } from "@/lib/query-keys";
+import { readFileAsDataUrl } from "@/lib/read-file-as-data-url";
 
 /** The model and effort the session starts with, and the shortcuts that cycle them. */
 function useModelChoice(shortcuts = true) {
@@ -342,10 +346,11 @@ function TaskBox({
 
 /**
  * Starts a code session about what the page shows, such as a pull request.
- * The chat page sends the task, with `context` after it.
+ * The chat page sends the task, with `context` after it and `contextFile` attached.
  */
 export function SessionComposer({
   context,
+  contextFile,
   placeholder,
   projectPath,
   prompts,
@@ -353,6 +358,8 @@ export function SessionComposer({
 }: {
   /** Names what the task is about, for the session. */
   context: string;
+  /** Markdown that goes with the task as an attachment. */
+  contextFile: { filename: string; text: string } | null;
   placeholder: string;
   projectPath: string;
   /** Tasks the user can pick. A pick goes in the box and does not send. */
@@ -376,18 +383,42 @@ export function SessionComposer({
   } = useModelChoice(shortcuts);
 
   const start = useMutation({
-    mutationFn: (_task: string) =>
+    mutationFn: async (_task: string) => {
+      const files: FileUIPart[] = [];
+
+      if (contextFile) {
+        const { filename, text } = contextFile;
+        const mediaType = "text/markdown";
+
+        files.push({
+          filename,
+          mediaType,
+          type: "file",
+          url: await readFileAsDataUrl(
+            new File([text], filename, { type: mediaType })
+          ),
+        });
+      }
+
       // With no pick the session follows the profile's effort, so none is sent.
-      createSession(
+      const session = await createSession(
         projectPath,
         model,
         pickedEffort && effort ? effort : undefined
-      ),
-    onSuccess: (session, sent) => {
+      );
+
+      return { files, session };
+    },
+    onSuccess: ({ files, session }, sent) => {
       void queryClient.invalidateQueries({
         queryKey: queryKeys.codeSessions(projectPath),
       });
-      queueCodeTask(session.sessionId, `${sent}\n\n${context}`);
+      queueCodeTask(
+        session.sessionId,
+        `${sent}\n\n${context}`,
+        undefined,
+        files
+      );
       navigate(buildChatPath(session.profileId, session.sessionId));
     },
   });
@@ -600,30 +631,20 @@ export function CodeModeNewSession() {
               value={shownModel}
             />
             {codingAgentChoice(model) ? null : (
-              <button
-                aria-pressed={planMode}
-                className="h-7 rounded-full px-2 font-medium text-[13px] hover:bg-muted"
+              <PlanModeButton
                 disabled={start.isPending}
-                onClick={() => setPlanMode(!planMode)}
-                type="button"
-              >
-                {planMode ? "Plan" : "Build"}
-              </button>
+                onChange={setPlanMode}
+                planMode={planMode}
+              />
             )}
           </div>
         </div>
         {canPreview && (
-          <label className="mt-4 flex w-full max-w-160 flex-col gap-1 text-sm">
-            Preview URL
-            <input
-              className="rounded-md border bg-background px-3 py-2"
-              disabled={start.isPending}
-              onChange={(event) => setPreviewUrl(event.target.value)}
-              placeholder="http://127.0.0.1:3000"
-              type="url"
-              value={previewUrl}
-            />
-          </label>
+          <PreviewUrlField
+            disabled={start.isPending}
+            onChange={setPreviewUrl}
+            value={previewUrl}
+          />
         )}
         {start.isError ? (
           <p className="mt-2 text-destructive text-sm" role="alert">

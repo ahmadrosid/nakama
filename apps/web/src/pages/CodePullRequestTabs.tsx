@@ -27,14 +27,11 @@ const SESSION_PROMPTS = [
 
 type Tab = (typeof TABS)[number];
 
-/** The description goes last and names its author: it is not the user's text. */
-function sessionContext({ author, body, url }: CodePullRequestDetail) {
-  const link = `Pull request: ${url}`;
-  const description = body.trim();
-
-  return description
-    ? `${link}\n\nPull request description by ${author}:\n\n${description}`
-    : link;
+/** The description as a file, so a long one does not fill the chat. */
+function descriptionFile({ body, number }: CodePullRequestDetail) {
+  return body.trim()
+    ? { filename: `Pull request ${number} description.md`, text: body }
+    : null;
 }
 
 function useTab() {
@@ -201,7 +198,8 @@ export function TabBody({
         <div className="shrink-0 px-4 pt-2 pb-4 sm:px-6" hidden={!column}>
           <div className="mx-auto max-w-3xl">
             <SessionComposer
-              context={sessionContext(pullRequest)}
+              context={`Pull request: ${pullRequest.url}`}
+              contextFile={descriptionFile(pullRequest)}
               placeholder="Ask about this pull request…"
               projectPath={path}
               prompts={SESSION_PROMPTS}

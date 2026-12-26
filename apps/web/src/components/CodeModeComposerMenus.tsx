@@ -530,3 +530,49 @@ export function RunsOnPicker({
     </DropdownMenu>
   );
 }
+
+export function PlanModeButton({
+  disabled,
+  onChange,
+  planMode,
+}: {
+  disabled: boolean;
+  onChange: (planMode: boolean) => void;
+  planMode: boolean;
+}) {
+  return (
+    <button
+      aria-pressed={planMode}
+      className="h-7 rounded-full px-2 font-medium text-[13px] hover:bg-muted"
+      disabled={disabled}
+      onClick={() => onChange(!planMode)}
+      type="button"
+    >
+      {planMode ? "Plan" : "Build"}
+    </button>
+  );
+}
+
+export function PreviewUrlField({
+  disabled,
+  onChange,
+  value,
+}: {
+  disabled: boolean;
+  onChange: (value: string) => void;
+  value: string;
+}) {
+  return (
+    <label className="mt-4 flex w-full max-w-160 flex-col gap-1 text-sm">
+      Preview URL
+      <input
+        className="rounded-md border bg-background px-3 py-2"
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.value)}
+        placeholder="http://127.0.0.1:3000"
+        type="url"
+        value={value}
+      />
+    </label>
+  );
+}
