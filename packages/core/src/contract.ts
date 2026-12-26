@@ -3667,6 +3667,8 @@ export interface MarketplaceListing {
   installCount: number;
   kind: MarketplaceListingKind;
   name: string;
+  /** Published by the Nakama team. The publisher name alone does not prove it. */
+  official: boolean;
   plugin: MarketplacePluginContents | null;
   publisherName: string;
   slug: string;

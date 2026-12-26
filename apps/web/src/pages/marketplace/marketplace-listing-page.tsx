@@ -20,7 +20,11 @@ import {
   PAGE_PATHS,
   profilePath,
 } from "@/lib/navigation";
-import { ListingPanel, ListingRow } from "@/pages/MarketplacePage";
+import {
+  ListingPanel,
+  ListingPublisher,
+  ListingRow,
+} from "@/pages/MarketplacePage";
 
 const MORE_COUNT = 2;
 
@@ -302,8 +306,8 @@ function ListingDetail({
             {listing.name}
           </h1>
           <p className="text-muted-foreground">{listing.summary}</p>
-          <p className="flex flex-wrap gap-x-2 text-[13px] text-muted-foreground">
-            <span className="text-foreground">{listing.publisherName}</span>
+          <p className="flex flex-wrap items-center gap-x-2 text-[13px] text-muted-foreground">
+            <ListingPublisher className="text-foreground" listing={listing} />
             {listing.category ? <span>· {listing.category}</span> : null}
             <span>
               · {listing.installCount.toLocaleString()}{" "}
