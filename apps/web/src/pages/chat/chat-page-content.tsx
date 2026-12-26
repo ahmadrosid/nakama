@@ -444,6 +444,7 @@ function ChatConversation({
     busy,
     cognito,
     contextUsage,
+    conversationKey,
     currentModelSelection,
     handleBranchMessage,
     handleEditMessage,
@@ -517,7 +518,7 @@ function ChatConversation({
   );
 
   return (
-    <ChatStatusProvider data={statusData} key={session?.id ?? "new"}>
+    <ChatStatusProvider data={statusData} key={conversationKey}>
       <ChatAttachmentPanelProvider
         below={below}
         codePanelTabs={
@@ -525,7 +526,7 @@ function ChatConversation({
             <CodePanelTabs plan={plan} sessionId={session.id} />
           ) : undefined
         }
-        key={session?.id ?? "new"}
+        key={conversationKey}
         rememberId={rememberId}
       >
         <ArtifactStreamingPanelBridge
@@ -563,6 +564,13 @@ function ChatConversation({
               sessionId={session.id}
             />
           ) : null}
+          {/* Holds the bar's place, so a sent message does not move down when
+              its session arrives. */}
+          {!session && showSessionBar && messages.length > 0 ? (
+            <div className="-mx-6 shrink-0">
+              <NewChatTopBar toggle={cognitoToggle} />
+            </div>
+          ) : null}
           <div className="mx-auto flex min-h-0 w-full flex-1 flex-col">
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
               <CodeRunProvider
@@ -575,6 +583,7 @@ function ChatConversation({
                   branchingMessageId={branchingMessageId}
                   contentClassName="mx-auto w-full max-w-3xl px-4"
                   lastWorkFooter={changesCard}
+                  listKey={conversationKey}
                   messages={messages}
                   modelLabel={
                     currentModelSelection
