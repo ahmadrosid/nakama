@@ -91,7 +91,7 @@ export function Layout() {
         >
           Skip to content
         </button>
-        <DesktopTitleBar />
+        <DesktopTitleBar placement="window" />
         <div className="flex min-h-0 flex-1 overflow-hidden pl-[env(safe-area-inset-left)]">
           <SidebarColumn />
           <div
@@ -134,6 +134,10 @@ export function Layout() {
             {window.nakamaDesktop?.onScrollEnd ? <SwipeNavigation /> : null}
           </div>
         </div>
+        {/* It floats over the page header, which drags the window. Electron
+          applies drag regions in DOM order, so the bar's buttons come last to
+          stay clickable. */}
+        <DesktopTitleBar placement="header" />
       </div>
       <CommandPalette />
       <WebPushPrompt />
@@ -156,7 +160,7 @@ function SidebarColumn() {
 
   return (
     <div className="hidden h-full flex-col sm:flex">
-      <DesktopTitleBar onSidebar />
+      <DesktopTitleBar placement="sidebar" />
       <div className="flex min-h-0 flex-1">
         {mode === "code" ? (
           <CodeModeSidebar />
@@ -203,26 +207,34 @@ function codeModePage(
  * The desktop app's window title bar. CSS shows it only under
  * `html[data-desktop]`, which the Electron preload sets.
  *
- * It spans the window, except on macOS while the sidebar is open: there it
- * sits on top of the sidebar (`onSidebar`) and the page header is the rest of
- * the row. Layout renders both places and only the one that fits shows.
+ * It spans the window, except on macOS, where it shares its row with the page
+ * header: on top of the open `sidebar`, or floating at the left of the `header`
+ * while the sidebar is hidden. Layout renders every place and only the one that
+ * fits shows.
  */
 export function DesktopTitleBar({
-  onSidebar = false,
+  placement,
 }: {
-  onSidebar?: boolean;
+  placement: "header" | "sidebar" | "window";
 }) {
   const navigate = useNavigate();
   const mac = navigator.userAgent.includes("Mac");
-  const shortcut = mac ? "⌘K" : "Ctrl K";
   const { collapsed, toggle } = useSidebarCollapsed();
 
-  if (onSidebar !== (isMacDesktopApp() && !collapsed)) {
+  const macPlacement = collapsed ? "header" : "sidebar";
+
+  if (placement !== (isMacDesktopApp() ? macPlacement : "window")) {
     return null;
   }
 
+  const onSidebar = placement === "sidebar";
+
   return (
-    <div className="desktop-title-bar" data-on-sidebar={onSidebar || undefined}>
+    <div
+      className="desktop-title-bar"
+      data-floating={placement === "header" || undefined}
+      data-on-sidebar={onSidebar || undefined}
+    >
       {/* The sidebar toggle sits by the window controls, in both modes. */}
       <Button
         aria-expanded={!collapsed}
@@ -266,24 +278,28 @@ export function DesktopTitleBar({
       {(onSidebar || collapsed) && isCodeModeAvailable() ? (
         <ModeSwitch className={onSidebar ? "ml-auto" : undefined} />
       ) : null}
-      {/* The sidebar is too narrow for the search box. */}
-      {onSidebar ? null : (
-        <button
-          className="desktop-title-bar-search"
-          // CommandPalette owns its open state and listens for this shortcut.
-          onClick={() =>
-            window.dispatchEvent(
-              new KeyboardEvent("keydown", { ctrlKey: true, key: "k" })
-            )
-          }
-          type="button"
-        >
-          <Search01Icon aria-hidden="true" className="size-3.5" />
-          <span className="flex-1 text-left">Search</span>
-          <kbd className="font-sans text-2xs">{shortcut}</kbd>
-        </button>
-      )}
+      {/* On macOS the page title takes the rest of the row. */}
+      {placement === "window" ? <TitleBarSearch /> : null}
     </div>
+  );
+}
+
+function TitleBarSearch() {
+  return (
+    <button
+      className="desktop-title-bar-search"
+      // CommandPalette owns its open state and listens for this shortcut.
+      onClick={() =>
+        window.dispatchEvent(
+          new KeyboardEvent("keydown", { ctrlKey: true, key: "k" })
+        )
+      }
+      type="button"
+    >
+      <Search01Icon aria-hidden="true" className="size-3.5" />
+      <span className="flex-1 text-left">Search</span>
+      <kbd className="font-sans text-2xs">Ctrl K</kbd>
+    </button>
   );
 }
 
@@ -477,7 +493,10 @@ function AppShellError({ error }: { error: string | null | undefined }) {
   }
 
   return (
-    <div className="shrink-0 border-red-200 border-b bg-red-50 px-4 py-3 text-red-800 text-sm sm:px-6 dark:border-red-900/40 dark:bg-red-950/30 dark:text-red-200">
+    <div
+      className="shrink-0 border-red-200 border-b bg-red-50 px-4 py-3 text-red-800 text-sm sm:px-6 dark:border-red-900/40 dark:bg-red-950/30 dark:text-red-200"
+      data-app-shell-error=""
+    >
       {error}
     </div>
   );

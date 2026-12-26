@@ -417,6 +417,7 @@ export function ProfileRail({ onNavigate }: { onNavigate?: () => void } = {}) {
     <div
       aria-label="Profiles"
       className="flex h-full w-14 shrink-0 flex-col items-center gap-2 border-border/50 border-r bg-sidebar/60 py-3"
+      data-profile-rail=""
     >
       <div className="flex size-7 shrink-0 items-center justify-center">
         <img
