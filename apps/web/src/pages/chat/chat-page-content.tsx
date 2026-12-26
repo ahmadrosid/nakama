@@ -15,8 +15,8 @@ import { cn } from "@nakama/ui/utils";
 import {
   ComputerTerminal01Icon,
   GitCompareIcon,
+  LayoutAlignRightIcon,
   PlusSignIcon,
-  SidebarRightIcon,
   SmartPhone01Icon,
   WorkflowSquare01Icon,
 } from "hugeicons-react";
@@ -826,7 +826,7 @@ export function CodeSidePanelButton({ sessionId }: { sessionId: string }) {
       title="Side panel"
       variant="ghost"
     >
-      <SidebarRightIcon aria-hidden className="size-4" />
+      <LayoutAlignRightIcon aria-hidden className="size-4" strokeWidth={1.75} />
     </Button>
   );
 }
