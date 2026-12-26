@@ -2238,7 +2238,7 @@ export interface SessionSummary {
   preview: string | null;
   profileId: string;
   provider?: { label: string; type: ProviderName } | null;
-  /** The last pull request that a tool call of a code chat made. */
+  /** The last pull request a code chat made, else the one its first message links. */
   pullRequestUrl?: string | null;
   sortPosition: number | null;
   title: string | null;

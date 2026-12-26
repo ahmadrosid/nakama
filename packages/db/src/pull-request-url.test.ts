@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { ChatMessage, JsonValue } from "@nakama/core";
 import { JOB_ENDED_PREFIX } from "@nakama/core/contract";
-import { findCreatedPullRequestUrl } from "./created-pull-request";
+import { findCreatedPullRequestUrl } from "./pull-request-url";
 
 const URL = "https://github.com/acme/app/pull/12";
 
