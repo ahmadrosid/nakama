@@ -283,6 +283,7 @@ describe("SQLite session model persistence", () => {
         });
 
         const payloads = [
+          { content: "Fix https://github.com/acme/app/pull/9", role: "user" },
           {
             content: "",
             role: "assistant",
@@ -313,8 +314,9 @@ describe("SQLite session model persistence", () => {
       // A database from before the column, with one message that is not JSON.
       const raw = new Database(join(root, "nakama.sqlite"));
       raw.run("ALTER TABLE sessions DROP COLUMN pull_request_url");
+      raw.run("ALTER TABLE sessions DROP COLUMN mentioned_pull_request_url");
       raw.run(
-        "INSERT INTO session_messages (id, session_id, seq, payload, created_at) VALUES ('bad', 'viewed', 2, '{gh api', ?)",
+        "INSERT INTO session_messages (id, session_id, seq, payload, created_at) VALUES ('bad', 'viewed', 3, '{gh api', ?)",
         [now]
       );
       raw.close();
@@ -330,6 +332,14 @@ describe("SQLite session model persistence", () => {
       expect(columns[0]?.pullRequestUrl).toBe(
         "https://github.com/acme/app/pull/12"
       );
+
+      const [viewed] = await database.adapter.listSessionSummaries(
+        ["profile_test"],
+        ["code"],
+        { sessionId: "viewed" }
+      );
+
+      expect(viewed?.pullRequestUrl).toBe("https://github.com/acme/app/pull/9");
 
       const check = new Database(join(root, "nakama.sqlite"));
 

@@ -20,13 +20,16 @@ import {
 import { LOCAL_CLIENT_USER_ID } from "@nakama/core/local-auth";
 import { isThinkingEffort } from "@nakama/core/thinking-effort";
 import { LLM_USAGE_STATS_ID, WORKSPACE_SETTINGS_ID } from "../constants";
-import { findCreatedPullRequestUrl } from "../created-pull-request";
 import { ensureDatabaseDirectory, resolveDatabasePath } from "../database-url";
 import {
   AUDIT_EVENT_MIN_RETENTION_DAYS,
   AUDIT_EVENT_RETENTION_DAYS,
   migrateDatabase,
 } from "../migrate";
+import {
+  findCreatedPullRequestUrl,
+  findMentionedPullRequestUrl,
+} from "../pull-request-url";
 import type {
   BeginOrgTeamCreationInput,
   CompareAndSetOrgPluginStateInput,
@@ -1813,6 +1816,10 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
     "UPDATE sessions SET pull_request_url = ? WHERE id = ? AND channel = 'code'"
   );
 
+  const updateSessionMentionedPullRequestUrlStmt = db.prepare(
+    "UPDATE sessions SET mentioned_pull_request_url = ? WHERE id = ? AND channel = 'code'"
+  );
+
   const requireWritableSession = (sessionId: string): void => {
     const retired = db
       .query("SELECT 1 FROM sessions WHERE id = ? AND app_user_id IS NOT NULL")
@@ -1847,6 +1854,19 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
 
     if (pullRequestUrl) {
       updateSessionPullRequestUrlStmt.run(pullRequestUrl, sessionId);
+    }
+
+    // SAFETY: the adapter stores canonical ChatMessage payloads.
+    const opening = messages.find(({ seq }) => seq === 0)?.payload as
+      | ChatMessage
+      | undefined;
+
+    // A compaction puts its summary first, which keeps the link as it is.
+    if (opening?.role === "user") {
+      updateSessionMentionedPullRequestUrlStmt.run(
+        findMentionedPullRequestUrl(opening),
+        sessionId
+      );
     }
   };
 
@@ -2047,7 +2067,8 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
             AND child.pull_request_url IS NOT NULL
           ORDER BY child.created_at DESC
           LIMIT 1
-        )
+        ),
+        s.mentioned_pull_request_url
       ) AS pull_request_url,
       p.model AS profile_model,
       (

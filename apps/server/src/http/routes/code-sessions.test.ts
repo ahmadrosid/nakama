@@ -39,6 +39,30 @@ setupTestConfigDir("nakama-code-sessions-test-");
 
 useCodeModeTestEnv();
 
+const store = (id: string, payload: ChatMessage, seq: number) => ({
+  createdAt: new Date().toISOString(),
+  id: `msg_${id}_${seq}`,
+  payload,
+  seq,
+  sessionId: id,
+});
+
+async function pullRequestLinks(
+  call: Awaited<ReturnType<typeof createScenario>>["call"],
+  folder: string
+) {
+  const response = await call(
+    `/v1/code/sessions?projectPath=${encodeURIComponent(folder)}`
+  );
+
+  // SAFETY: the route returns ListSessionsResponse.
+  const { sessions } = (await response.json()) as ListSessionsResponse;
+
+  return Object.fromEntries(
+    sessions.map((session) => [session.id, session.pullRequestUrl])
+  );
+}
+
 describe("code sessions", () => {
   test("is not served outside desktop Code mode", async () => {
     const { call } = await createScenario();
@@ -337,14 +361,6 @@ describe("code sessions", () => {
       viewed: { command: "gh pr view 12", stdout: url },
     };
 
-    const store = (id: string, payload: ChatMessage, seq: number) => ({
-      createdAt,
-      id: `msg_${id}_${seq}`,
-      payload,
-      seq,
-      sessionId: id,
-    });
-
     for (const [id, { command, stdout }] of Object.entries(chats)) {
       await databaseAdapter.upsertSession({
         agentQuestionnaire: null,
@@ -390,25 +406,97 @@ describe("code sessions", () => {
       viewed: null,
     };
 
-    const links = async () => {
-      const response = await call(
-        `/v1/code/sessions?projectPath=${encodeURIComponent(folder)}`
-      );
-
-      // SAFETY: the route returns ListSessionsResponse.
-      const { sessions } = (await response.json()) as ListSessionsResponse;
-
-      return Object.fromEntries(
-        sessions.map((session) => [session.id, session.pullRequestUrl])
-      );
-    };
-
-    expect(await links()).toEqual(expected);
+    expect(await pullRequestLinks(call, folder)).toEqual(expected);
 
     await databaseAdapter.replaceMessagesForSession("created", [
       store("created", { content: "summary", role: "user" }, 0),
     ]);
-    expect(await links()).toEqual(expected);
+    expect(await pullRequestLinks(call, folder)).toEqual(expected);
+  });
+
+  test("shows the pull request the first message links until the chat makes one", async () => {
+    const { addProject, call, databaseAdapter } = await createScenario();
+    const folder = tempRepo();
+    await addProject(folder);
+    const createdAt = new Date().toISOString();
+    const linked = "https://github.com/acme/app/pull/9";
+    const made = "https://github.com/acme/app/pull/12";
+
+    const first = {
+      later: { content: "hello", role: "user" },
+      parts: {
+        content: [{ text: `Review ${linked}`, type: "text" }],
+        role: "user",
+      },
+      text: { content: `Fix ${linked}/files, please`, role: "user" },
+    } satisfies Record<string, ChatMessage>;
+
+    for (const [id, payload] of Object.entries(first)) {
+      await databaseAdapter.upsertSession({
+        agentQuestionnaire: null,
+        agentTodos: [],
+        channel: "code",
+        codingWorkspaceRoot: folder,
+        createdAt,
+        id,
+        model: null,
+        profileId: "profile_owner",
+        title: null,
+        userId: "user_owner",
+      });
+      await databaseAdapter.appendMessagesForSession(id, [
+        store(id, payload, 0),
+      ]);
+    }
+
+    await databaseAdapter.appendMessagesForSession("later", [
+      store("later", { content: linked, role: "user" }, 1),
+    ]);
+
+    expect(await pullRequestLinks(call, folder)).toEqual({
+      later: null,
+      parts: linked,
+      text: linked,
+    });
+
+    // A compaction leaves its summary as the first message.
+    await databaseAdapter.replaceMessagesForSession("text", [
+      store("text", { content: "summary", role: "assistant" }, 0),
+      store("text", { content: "go on", role: "user" }, 1),
+    ]);
+    await databaseAdapter.appendMessagesForSession("parts", [
+      store(
+        "parts",
+        {
+          content: "",
+          role: "assistant",
+          toolCalls: [
+            {
+              arguments: { command: "gh pr create --fill" },
+              id: "call_1",
+              name: "bash",
+            },
+          ],
+        },
+        1
+      ),
+      store(
+        "parts",
+        {
+          content: JSON.stringify({ stdout: made }),
+          name: "bash",
+          role: "tool",
+          toolCallId: "call_1",
+        },
+        2
+      ),
+    ]);
+
+    expect(await pullRequestLinks(call, folder)).toEqual({
+      later: null,
+      parts: made,
+      text: linked,
+    });
   });
 
   test("a pull request that a sub-agent made shows on the chat that started it", async () => {

@@ -1,4 +1,8 @@
-import type { ChatMessage, JsonValue } from "@nakama/core";
+import {
+  type ChatMessage,
+  getUserMessageText,
+  type JsonValue,
+} from "@nakama/core";
 import { JOB_ENDED_PREFIX } from "@nakama/core/contract";
 
 // Where the shell starts a command: a new line, after an operator or inside a
@@ -115,6 +119,15 @@ function readEndedJobs(content: string) {
 
       return { command: job.slice(0, end), output: job.slice(end) };
     });
+}
+
+/** The first pull request link in a chat's opening message. */
+export function findMentionedPullRequestUrl(
+  message: ChatMessage
+): string | null {
+  return message.role === "user"
+    ? (getUserMessageText(message.content).match(PULL_REQUEST_URL)?.[0] ?? null)
+    : null;
 }
 
 /** The link of the last pull request that a shell command in `messages` made. */
