@@ -68,6 +68,7 @@ function modelSource(model: CodingAgentModel): string | null {
 export function CodingAgentModelPicker({
   agentLabel,
   disabled,
+  loadingEfforts = false,
   models,
   onChange,
   onRefresh,
@@ -76,6 +77,8 @@ export function CodingAgentModelPicker({
 }: {
   agentLabel: string;
   disabled: boolean;
+  /** The models came without their efforts, which come later. */
+  loadingEfforts?: boolean;
   models: CodingAgentModel[];
   onChange: (value: CodingAgentModelChoice) => void;
   /** Reads the agent's models again. Without it there is no Refresh. */
@@ -185,6 +188,7 @@ export function CodingAgentModelPicker({
                 <ModelEffortMenu
                   disabled={disabled}
                   effort={value.modelEfforts[model.id]}
+                  loading={loadingEfforts}
                   model={model}
                   name={name}
                   onEffortChange={(effort) =>
@@ -399,16 +403,26 @@ function AddModelChips({
 function ModelEffortMenu({
   disabled,
   effort,
+  loading,
   model,
   name,
   onEffortChange,
 }: {
   disabled: boolean;
   effort: string | undefined;
+  loading: boolean;
   model: CodingAgentModel;
   name: string;
   onEffortChange: (effort: string) => void;
 }) {
+  if (model.efforts.length === 0 && loading) {
+    return (
+      <span className="flex h-7 items-center px-2 text-muted-foreground">
+        <Spinner aria-label={`Loading ${name} effort`} />
+      </span>
+    );
+  }
+
   if (model.efforts.length === 0) {
     return (
       <span className="flex h-7 items-center px-2 text-[13px] text-muted-foreground">
@@ -458,36 +472,37 @@ function ModelEffortMenu({
 /** The Models field of Add provider for a coding agent, while the agent starts and after. */
 export function CodingAgentModelsField({
   agentLabel,
-  disabled,
   error,
   loading,
+  loadingEfforts,
   models,
   onChange,
   value,
 }: {
   agentLabel: string;
-  disabled: boolean;
   error: string | null;
   loading: boolean;
+  loadingEfforts: boolean;
   models: CodingAgentModel[];
   onChange: (value: CodingAgentModelChoice) => void;
   value: CodingAgentModelChoice;
 }) {
   return (
     <FormField id="coding-agent-models" label="Models">
-      {loading ? (
+      {error ? (
+        <p className="text-destructive text-sm" role="alert">
+          {error}
+        </p>
+      ) : loading ? (
         <p className="flex items-center gap-2 text-muted-foreground text-sm">
           <Spinner />
           Starting {agentLabel}…
         </p>
-      ) : error ? (
-        <p className="text-destructive text-sm" role="alert">
-          {error}
-        </p>
       ) : (
         <CodingAgentModelPicker
           agentLabel={agentLabel}
-          disabled={disabled}
+          disabled={false}
+          loadingEfforts={loadingEfforts}
           models={models}
           onChange={onChange}
           value={value}

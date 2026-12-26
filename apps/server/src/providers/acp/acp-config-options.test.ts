@@ -98,6 +98,20 @@ describe("readAcpAgentModels", () => {
     });
   });
 
+  test("lists the models before it switches through them", async () => {
+    const lists: string[][] = [];
+
+    await expect(
+      readAcpAgentModels(
+        { args: [FAKE_AGENT, "--hang-model-switch"], command: "bun" },
+        process.cwd(),
+        { startMs: 30_000, switchMs: 200 },
+        (list) => lists.push(list.models.map((model) => model.id))
+      )
+    ).rejects.toThrow();
+    expect(lists).toEqual([["fake-fast", "fake-smart"]]);
+  });
+
   test("leaves out a model the agent refuses to switch to", async () => {
     const models = await readAcpAgentModels(
       { args: [FAKE_AGENT, "--refuse-smart-model"], command: "bun" },

@@ -327,6 +327,7 @@ import {
   listAcpAgentPresets,
 } from "../providers/acp/acp-agent-presets";
 import {
+  type AcpAgentModelList,
   readAcpAgentCommands,
   readAcpAgentModels,
 } from "../providers/acp/acp-agent-reads";
@@ -658,6 +659,12 @@ export class AgentService {
   private readonly profileService: ProfileService;
   /** sub_agent chats are counted and started one at a time per parent. */
   private readonly childSessionLocks = new Map<string, Promise<unknown>>();
+
+  /** The last model read of each coding agent: still running, or done at `doneAt`. */
+  private readonly codingAgentReads = new Map<
+    CodingAgentId,
+    RecentCodingAgentRead
+  >();
   private readonly superNakamaSessionState = new SuperNakamaSessionState();
   private readonly agentTodoState: AgentTodoState;
   private readonly agentQuestionnaireState: AgentQuestionnaireState;
@@ -6180,13 +6187,73 @@ export class AgentService {
     };
   }
 
-  /** Starts the agent once to read its models, and stops it. Nothing is saved. */
-  async readCodingAgentModels(agent: CodingAgentId): Promise<{
-    acpAgent: CodingAgentProviderSummary["acpAgent"];
-    enabledModelIds: string[];
-    modelEfforts: Record<string, string>;
-    models: CodingAgentProviderSummary["models"];
-  }> {
+  /**
+   * Starts the agent once to read its models, and stops it. Nothing is saved.
+   * A call during a read waits for it, so one agent runs. With `reuseRecent`,
+   * a read that ended a short time ago answers too.
+   */
+  readCodingAgentModels(
+    agent: CodingAgentId,
+    options: { reuseRecent?: boolean } = {}
+  ): Promise<CodingAgentModelRead> {
+    return this.codingAgentRead(agent, options).read;
+  }
+
+  /**
+   * The models as soon as the agent lists them, still without efforts. It
+   * shares the agent start with `readCodingAgentModels`.
+   */
+  listCodingAgentModels(agent: CodingAgentId): Promise<CodingAgentModelRead> {
+    return this.codingAgentRead(agent, { reuseRecent: true }).listed;
+  }
+
+  private codingAgentRead(
+    agent: CodingAgentId,
+    { reuseRecent = false }: { reuseRecent?: boolean }
+  ): RecentCodingAgentRead {
+    const last = this.codingAgentReads.get(agent);
+
+    if (
+      last &&
+      (last.doneAt === null ||
+        (reuseRecent && Date.now() - last.doneAt < CODING_AGENT_READ_REUSE_MS))
+    ) {
+      return last;
+    }
+
+    const listed = Promise.withResolvers<CodingAgentModelRead>();
+    const read = this.startCodingAgentModelRead(agent, listed.resolve);
+
+    const entry: RecentCodingAgentRead = {
+      doneAt: null,
+      listed: listed.promise,
+      read,
+    };
+
+    this.codingAgentReads.set(agent, entry);
+
+    read.then(
+      () => {
+        entry.doneAt = Date.now();
+        entry.listed = read;
+      },
+      // The caller gets the error. The next call starts the agent again.
+      (error: Error) => {
+        this.codingAgentReads.delete(agent);
+        listed.reject(error);
+      }
+    );
+
+    // Often nothing waits for the early list; `read` reports the error.
+    listed.promise.catch(() => undefined);
+
+    return entry;
+  }
+
+  private async startCodingAgentModelRead(
+    agent: CodingAgentId,
+    onListed: (read: CodingAgentModelRead) => void
+  ): Promise<CodingAgentModelRead> {
     const preset = listAcpAgentPresets().find((entry) => entry.id === agent);
 
     if (!preset) {
@@ -6195,20 +6262,26 @@ export class AgentService {
 
     const label = CODING_AGENT_LABELS[agent];
 
-    const { currentModelId, models } = await readInEmptyFolder(agent, (cwd) =>
-      readAcpAgentModels(preset.agent, cwd)
-    );
-
-    if (models.length === 0) {
-      throw new NakamaApiError(`${label} did not list any models.`, 400);
-    }
-
-    return {
+    const withDefaults = ({ currentModelId, models }: AcpAgentModelList) => ({
       acpAgent: preset.agent,
       enabledModelIds: defaultCodingAgentModelIds(models, currentModelId),
       modelEfforts: defaultCodingAgentModelEfforts(models),
       models,
-    };
+    });
+
+    const list = await readInEmptyFolder(agent, (cwd) =>
+      readAcpAgentModels(preset.agent, cwd, undefined, (early) => {
+        if (early.models.length > 0) {
+          onListed(withDefaults(early));
+        }
+      })
+    );
+
+    if (list.models.length === 0) {
+      throw new NakamaApiError(`${label} did not list any models.`, 400);
+    }
+
+    return withDefaults(list);
   }
 
   /**
@@ -6250,9 +6323,9 @@ export class AgentService {
   }
 
   /**
-   * Reads the agent's models again, then saves it with the models the admin
-   * turned on, in their order, or the newest ones. An agent that cannot start
-   * is not saved.
+   * Saves the agent with the models the admin turned on, in their order, or
+   * the newest ones. It uses the read that the Add form started, or starts the
+   * agent. An agent that cannot start is not saved.
    */
   async createCodingAgentProvider(
     agent: CodingAgentId,
@@ -6273,7 +6346,7 @@ export class AgentService {
       );
     }
 
-    const read = await this.readCodingAgentModels(agent);
+    const read = await this.readCodingAgentModels(agent, { reuseRecent: true });
 
     // Only ids the agent lists now: the request may come from an older read.
     const enabled = choice.enabledModelIds
@@ -9759,6 +9832,23 @@ const agentJsonValueSchema = z.json();
 const agentJsonRecordSchema = z.record(z.string(), agentJsonValueSchema);
 
 type AgentJsonRecord = z.infer<typeof agentJsonRecordSchema>;
+
+interface CodingAgentModelRead {
+  acpAgent: CodingAgentProviderSummary["acpAgent"];
+  enabledModelIds: string[];
+  modelEfforts: Record<string, string>;
+  models: CodingAgentProviderSummary["models"];
+}
+
+interface RecentCodingAgentRead {
+  doneAt: number | null;
+  /** Answers first, without efforts. The full read after it is done. */
+  listed: Promise<CodingAgentModelRead>;
+  read: Promise<CodingAgentModelRead>;
+}
+
+/** Add reuses a model read this old. The web form keeps its list as long. */
+const CODING_AGENT_READ_REUSE_MS = 5 * 60_000;
 
 /** The requested ids the agent lists, in request order, each once. */
 function orderedCodingAgentModelIds(

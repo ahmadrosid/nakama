@@ -2091,6 +2091,7 @@ export function registerModelRoutes(
   });
 
   // Starts the agent to list its models for the Add provider form. Saves nothing.
+  // `?efforts=false` answers as soon as the agent lists them, without efforts.
   app.post("/v1/coding-agent-providers/:agent/models", async (c) => {
     requirePlatformAdminFromContext(c);
     const parsed = z.enum(CODING_AGENT_IDS).safeParse(c.req.param("agent"));
@@ -2100,8 +2101,11 @@ export function registerModelRoutes(
     }
 
     try {
-      const { enabledModelIds, modelEfforts, models } =
-        await agent.readCodingAgentModels(parsed.data);
+      const { enabledModelIds, modelEfforts, models } = await (c.req.query(
+        "efforts"
+      ) === "false"
+        ? agent.listCodingAgentModels(parsed.data)
+        : agent.readCodingAgentModels(parsed.data));
 
       return json<CodingAgentModelsResponse>({
         enabledModelIds,

@@ -100,6 +100,122 @@ describe("coding agent providers", () => {
     }
   });
 
+  test("an add uses the read the form started, running or done", async () => {
+    const running = Promise.withResolvers<agentReads.AcpAgentModelList>();
+
+    const read = spyOn(agentReads, "readAcpAgentModels").mockReturnValue(
+      running.promise
+    );
+
+    spies.push(read);
+
+    const service = new AgentService(
+      null,
+      null,
+      createInMemoryDatabaseAdapter()
+    );
+
+    const form = service.readCodingAgentModels("claude");
+    const add = service.createCodingAgentProvider("claude");
+    running.resolve({ currentModelId: "sonnet-5", models });
+    await form;
+    expect((await add).enabledModelIds).toEqual(["sonnet-5"]);
+
+    await service.deleteCodingAgentProvider("claude");
+    await service.createCodingAgentProvider("claude");
+    expect(read).toHaveBeenCalledTimes(1);
+
+    // The form itself and Refresh always ask the agent again.
+    await service.readCodingAgentModels("claude");
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  test("the models come before their efforts, from one agent start", async () => {
+    const efforts = Promise.withResolvers<void>();
+
+    const read = spyOn(agentReads, "readAcpAgentModels").mockImplementation(
+      async (_agent, _cwd, _deadlines, onListed) => {
+        onListed?.({
+          currentModelId: "sonnet-5",
+          models: [
+            { efforts: [], id: "sonnet-5", name: "Sonnet 5" },
+            { efforts: [], id: "refused", name: "Refused" },
+          ],
+        });
+        await efforts.promise;
+
+        return { currentModelId: "sonnet-5", models };
+      }
+    );
+
+    spies.push(read);
+
+    const service = new AgentService(
+      null,
+      null,
+      createInMemoryDatabaseAdapter()
+    );
+
+    const full = service.readCodingAgentModels("claude");
+    const listed = await service.listCodingAgentModels("claude");
+    expect(listed.models.map((model) => model.id)).toEqual([
+      "sonnet-5",
+      "refused",
+    ]);
+
+    efforts.resolve();
+    expect((await full).models).toEqual(models);
+    expect((await service.listCodingAgentModels("claude")).models).toEqual(
+      models
+    );
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  test("an agent that fails to start fails the early list too", async () => {
+    spies.push(
+      spyOn(agentReads, "readAcpAgentModels").mockRejectedValue(
+        new Error("no login")
+      )
+    );
+
+    const service = new AgentService(
+      null,
+      null,
+      createInMemoryDatabaseAdapter()
+    );
+
+    await expect(service.listCodingAgentModels("claude")).rejects.toMatchObject(
+      { status: 400 }
+    );
+  });
+
+  test("an old or failed read starts the agent again on add", async () => {
+    const read = spyOn(agentReads, "readAcpAgentModels").mockRejectedValueOnce(
+      new Error("no login")
+    );
+
+    const now = spyOn(Date, "now");
+    spies.push(read, now);
+
+    const service = new AgentService(
+      null,
+      null,
+      createInMemoryDatabaseAdapter()
+    );
+
+    await expect(service.readCodingAgentModels("claude")).rejects.toThrow();
+
+    read.mockResolvedValue({ currentModelId: "sonnet-5", models });
+    now.mockReturnValue(1_000_000);
+    await service.createCodingAgentProvider("claude");
+    expect(read).toHaveBeenCalledTimes(2);
+
+    await service.deleteCodingAgentProvider("claude");
+    now.mockReturnValue(1_000_000 + 5 * 60_000);
+    await service.createCodingAgentProvider("claude");
+    expect(read).toHaveBeenCalledTimes(3);
+  });
+
   test("a second add of the same agent is refused and keeps the saved one", async () => {
     const read = spyOn(agentReads, "readAcpAgentModels").mockResolvedValue({
       currentModelId: "sonnet-5",

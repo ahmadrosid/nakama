@@ -29,7 +29,8 @@ import {
 } from "@/components/ProviderSetupForm";
 import { useAuth } from "@/context/use-auth";
 import {
-  useCodingAgentModelsQuery,
+  useAddingCodingAgents,
+  useCodingAgentModels,
   useCodingAgentProvidersQuery,
   useCreateCodingAgentProviderMutation,
   useDeleteCodingAgentProviderMutation,
@@ -45,7 +46,10 @@ import {
   type CodingAgentModelChoice,
   CodingAgentModelsField,
 } from "./coding-agent-models";
-import { CodingAgentProviderRow } from "./coding-agent-provider-row";
+import {
+  AddingCodingAgentRows,
+  CodingAgentProviderRow,
+} from "./coding-agent-provider-row";
 import { ProviderInstanceCard } from "./provider-instance-card";
 
 const NO_CODING_AGENTS: ListCodingAgentProvidersResponse = {
@@ -104,7 +108,14 @@ export function ProviderSettingsCard({
   const deleteCodingAgentMutation = useDeleteCodingAgentProviderMutation();
 
   const catalog = catalogResponse?.models ?? [];
-  const isConfigured = providers.length + codingAgents.length > 0;
+  const addedAgents = new Set(codingAgents.map((provider) => provider.agent));
+
+  const addingAgents = useAddingCodingAgents().filter(
+    (agent) => !addedAgents.has(agent)
+  );
+
+  const takenAgents = new Set([...addedAgents, ...addingAgents]);
+  const isConfigured = providers.length + takenAgents.size > 0;
 
   const catalogError = catalogQueryError
     ? formatError(catalogQueryError)
@@ -181,7 +192,7 @@ export function ProviderSettingsCard({
     />
   ));
 
-  const codingAgentRows = codingAgents.map((provider) => (
+  const savedAgentRows = codingAgents.map((provider) => (
     <CodingAgentProviderRow
       busy={deleteCodingAgentMutation.isPending}
       compact={compact}
@@ -199,7 +210,12 @@ export function ProviderSettingsCard({
     />
   ));
 
-  const addedAgents = new Set(codingAgents.map((provider) => provider.agent));
+  const codingAgentRows = (
+    <>
+      {savedAgentRows}
+      <AddingCodingAgentRows agents={addingAgents} compact={compact} />
+    </>
+  );
 
   return (
     <>
@@ -323,8 +339,13 @@ export function ProviderSettingsCard({
             ? {
                 // A server without the agent's CLI (a cloud install) does not offer it.
                 available: installedAgents.filter(
-                  (agent) => !addedAgents.has(agent)
+                  (agent) => !takenAgents.has(agent)
                 ),
+                onAddFailed: (agent, message) => {
+                  // The toast shows on any page; the reason stays on this one.
+                  toast(`${CODING_AGENT_LABELS[agent]} was not added.`);
+                  onFormError(message);
+                },
                 onAdded: (provider) => {
                   toast(`${provider.label} added.`);
                   onFormError(null);
@@ -371,6 +392,8 @@ export function AddProviderDialog({
   /** Set to offer the coding agents not added yet. */
   codingAgents?: {
     available: readonly CodingAgentId[];
+    /** The dialog is closed by then. */
+    onAddFailed: (agent: CodingAgentId, message: string) => void;
     onAdded: (provider: CodingAgentProviderSummary) => void;
   };
   open: boolean;
@@ -383,15 +406,26 @@ export function AddProviderDialog({
   const [codingAgent, setCodingAgent] = useState<CodingAgentId | null>(null);
   const [codingAgentError, setCodingAgentError] = useState<string | null>(null);
   const createCodingAgentMutation = useCreateCodingAgentProviderMutation();
-  const codingAgentModels = useCodingAgentModelsQuery(codingAgent);
+  const codingAgentModels = useCodingAgentModels(codingAgent);
 
   // Null until the admin changes a tick: the agent's newest models until then.
   const [pickedModels, setPickedModels] =
     useState<CodingAgentModelChoice | null>(null);
 
-  const modelChoice: CodingAgentModelChoice = pickedModels ?? {
-    enabledModelIds: codingAgentModels.data?.enabledModelIds ?? [],
-    modelEfforts: codingAgentModels.data?.modelEfforts ?? {},
+  const listedModels = codingAgentModels.data?.models ?? [];
+
+  // The full list can come after a tick. It has the efforts, and it lacks the
+  // models that the agent refuses.
+  const modelChoice: CodingAgentModelChoice = {
+    enabledModelIds: (
+      pickedModels?.enabledModelIds ??
+      codingAgentModels.data?.enabledModelIds ??
+      []
+    ).filter((id) => listedModels.some((model) => model.id === id)),
+    modelEfforts: {
+      ...codingAgentModels.data?.modelEfforts,
+      ...pickedModels?.modelEfforts,
+    },
   };
 
   const form = useProviderSetupForm({
@@ -441,25 +475,24 @@ export function AddProviderDialog({
           codingAgent={
             codingAgents
               ? {
-                  busy: createCodingAgentMutation.isPending,
                   error: codingAgentError,
                   fields: codingAgent ? (
                     <CodingAgentModelsField
                       agentLabel={CODING_AGENT_LABELS[codingAgent]}
-                      disabled={createCodingAgentMutation.isPending}
                       error={
                         codingAgentModels.error
                           ? formatError(codingAgentModels.error)
                           : null
                       }
-                      loading={codingAgentModels.isLoading}
-                      models={codingAgentModels.data?.models ?? []}
+                      loading={!codingAgentModels.data}
+                      loadingEfforts={codingAgentModels.loadingEfforts}
+                      models={listedModels}
                       onChange={setPickedModels}
                       value={modelChoice}
                     />
                   ) : null,
                   summary: codingAgentModels.data
-                    ? `${modelChoice.enabledModelIds.length} of ${codingAgentModels.data.models.length} models on`
+                    ? `${modelChoice.enabledModelIds.length} of ${listedModels.length} models on`
                     : null,
                   onSelect: (agent) => {
                     setCodingAgent(agent);
@@ -467,30 +500,35 @@ export function AddProviderDialog({
                     setCodingAgentError(null);
                   },
                   onSubmit: async () => {
-                    if (!(codingAgent && codingAgentModels.data)) {
+                    // A failed read shows its error in the form.
+                    if (!codingAgent || codingAgentModels.error) {
                       return;
                     }
 
-                    if (modelChoice.enabledModelIds.length === 0) {
+                    if (
+                      pickedModels &&
+                      modelChoice.enabledModelIds.length === 0
+                    ) {
                       setCodingAgentError("Turn on at least one model.");
 
                       return;
                     }
 
-                    setCodingAgentError(null);
+                    // The agent can take seconds to start, so the providers
+                    // list shows the wait. With no tick changed, the server
+                    // turns on the defaults, from the full list.
+                    onOpenChange(false);
 
                     try {
-                      const created =
-                        await createCodingAgentMutation.mutateAsync({
-                          agent: codingAgent,
-                          enabledModelIds: modelChoice.enabledModelIds,
-                          modelEfforts: modelChoice.modelEfforts,
-                        });
-
-                      onOpenChange(false);
-                      codingAgents.onAdded(created);
+                      codingAgents.onAdded(
+                        await createCodingAgentMutation.mutateAsync(
+                          pickedModels
+                            ? { agent: codingAgent, ...modelChoice }
+                            : { agent: codingAgent }
+                        )
+                      );
                     } catch (error) {
-                      setCodingAgentError(formatError(error));
+                      codingAgents.onAddFailed(codingAgent, formatError(error));
                     }
                   },
                   options: codingAgents.available.map((agent) => ({
