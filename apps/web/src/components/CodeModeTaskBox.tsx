@@ -1,4 +1,3 @@
-import type { CodingAgentId } from "@nakama/core/contract";
 import { Spinner } from "@nakama/ui/spinner";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowUp02Icon } from "hugeicons-react";
@@ -13,6 +12,7 @@ import {
 import { PastedImages } from "@/components/CodeModeNewSessionImages";
 import {
   addPastedImages,
+  type CommandSource,
   type PastedImage,
   pastedImageFiles,
 } from "@/components/CodeModeNewSessionModel";
@@ -24,23 +24,7 @@ import {
   replaceSlashRangeWithReservedCommand,
 } from "@/lib/chat-composer-skills";
 import { client, formatError } from "@/lib/client";
-import { codingAgentChoice } from "@/lib/code-mode";
 import { queryKeys } from "@/lib/query-keys";
-
-interface CommandSource {
-  agent: CodingAgentId;
-  /** Null for a session from scratch. */
-  projectPath: string | null;
-}
-
-export function commandSource(
-  model: string | null,
-  projectPath: string | null
-): CommandSource | null {
-  const choice = codingAgentChoice(model);
-
-  return choice ? { agent: choice.agent, projectPath } : null;
-}
 
 /** The coding agent's slash commands, for a task that starts with `/`. */
 function useCommandPicker(

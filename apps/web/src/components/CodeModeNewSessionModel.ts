@@ -1,4 +1,4 @@
-import type { CodePermissionMode } from "@nakama/core/contract";
+import type { CodePermissionMode, CodingAgentId } from "@nakama/core/contract";
 import { MAX_ATTACHMENTS_PER_MESSAGE } from "@nakama/core/message-content";
 import { isThinkingEffort } from "@nakama/core/thinking-effort";
 import { type Dispatch, type SetStateAction, useEffect, useState } from "react";
@@ -17,6 +17,22 @@ import { readFileAsDataUrl } from "@/lib/read-file-as-data-url";
 
 /** A pasted image, with the id its thumbnail uses for remove. */
 export type PastedImage = FileUIPart & { id: string };
+
+/** Whose slash commands the task box offers. */
+export interface CommandSource {
+  agent: CodingAgentId;
+  /** Null for a session from scratch. */
+  projectPath: string | null;
+}
+
+export function commandSource(
+  model: string | null,
+  projectPath: string | null
+): CommandSource | null {
+  const choice = codingAgentChoice(model);
+
+  return choice ? { agent: choice.agent, projectPath } : null;
+}
 
 /** The model and effort the session starts with, and the shortcuts that cycle them. */
 export function useModelChoice(shortcuts = true) {

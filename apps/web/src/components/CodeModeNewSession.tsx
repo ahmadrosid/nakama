@@ -10,12 +10,13 @@ import {
 } from "@/components/CodeModeComposerMenus";
 import { ModelPicker } from "@/components/CodeModeModelPicker";
 import {
+  commandSource,
   createSession,
   type PastedImage,
   useModelChoice,
 } from "@/components/CodeModeNewSessionModel";
 import { useCodeProjects } from "@/components/CodeModeSidebar";
-import { commandSource, TaskBox } from "@/components/CodeModeTaskBox";
+import { TaskBox } from "@/components/CodeModeTaskBox";
 import type { FileUIPart } from "@/lib/ai-ui-types";
 import { buildChatPath } from "@/lib/chat-history";
 import { pendingTaskMessages } from "@/lib/chat-stream";
