@@ -4,15 +4,13 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { VirtuosoMockContext } from "react-virtuoso";
-import {
-  ChatMessageList,
-  type SaveCaseReply,
-} from "@/components/chat/chat-message-list";
+import { ChatMessageList } from "@/components/chat/chat-message-list";
 import {
   AuthContext,
   type AuthContextValue,
 } from "@/context/auth-context-shared";
 import { ThemeProvider } from "@/context/theme-context";
+import type { ChatListItem } from "@/lib/chat-history";
 
 const cleanups: Array<() => Promise<void>> = [];
 
@@ -35,8 +33,8 @@ async function waitFor<T>(find: () => T | null | undefined): Promise<T> {
   return found!;
 }
 
-test("an earlier reply saves with its own index and only its final text", async () => {
-  const onSaveAsCase = mock((_reply: SaveCaseReply) => {});
+test("a reply branches from its own button and shows when it was sent", async () => {
+  const onBranchMessage = mock((_message: ChatListItem) => {});
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -72,31 +70,27 @@ test("an earlier reply saves with its own index and only its final text", async 
                       role: "user",
                     },
                     {
-                      content: "Let me check the logs.",
+                      content: "The health check timed out.",
+                      createdAt: "2026-12-26T04:24:00.000Z",
                       historyIndex: 1,
                       id: "a1",
                       role: "assistant",
                     },
                     {
-                      content: "The health check timed out.",
-                      historyIndex: 2,
-                      id: "a2",
-                      role: "assistant",
-                    },
-                    {
                       content: "And now?",
-                      historyIndex: 3,
+                      historyIndex: 2,
                       id: "u2",
                       role: "user",
                     },
                     {
                       content: "It passes.",
-                      historyIndex: 4,
-                      id: "a3",
+                      createdAt: "2026-12-26T04:30:00.000Z",
+                      historyIndex: 3,
+                      id: "a2",
                       role: "assistant",
                     },
                   ]}
-                  onSaveAsCase={onSaveAsCase}
+                  onBranchMessage={onBranchMessage}
                   sessionId="s1"
                 />
               </VirtuosoMockContext.Provider>
@@ -107,26 +101,19 @@ test("an earlier reply saves with its own index and only its final text", async 
     );
   });
 
-  const menus = await waitFor(() => {
+  const branches = await waitFor(() => {
     const found = container.querySelectorAll<HTMLButtonElement>(
-      'button[aria-label="Message actions"]'
+      'button[aria-label="Branch in new chat"]'
     );
 
     return found.length === 2 ? found : null;
   });
 
-  await act(async () => menus[0]!.click());
+  await act(async () => branches[0]!.click());
 
-  const item = await waitFor(() =>
-    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
-      (element) => element.textContent === "Save as test case"
-    )
-  );
-
-  await act(async () => item.click());
-
-  expect(onSaveAsCase).toHaveBeenCalledWith({
-    expectedResult: "The health check timed out.",
-    messageIndex: 2,
-  });
+  expect(onBranchMessage).toHaveBeenCalledTimes(1);
+  expect(onBranchMessage.mock.calls[0]![0].id).toBe("a1");
+  expect(
+    [...container.querySelectorAll("time")].map((time) => time.dateTime)
+  ).toEqual(["2026-12-26T04:24:00.000Z", "2026-12-26T04:30:00.000Z"]);
 });
