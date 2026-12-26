@@ -183,6 +183,8 @@ interface ChatMessageListProps {
   emptyMessage?: string;
   /** Shown under the last reply, when that reply used a tool. */
   lastWorkFooter?: ReactNode;
+  /** Keeps the list mounted while a new chat gets its session id. */
+  listKey?: string;
   messages: ChatListItem[];
   modelLabel?: string | null;
   onBranchMessage?: (message: ChatListItem) => void;
@@ -204,9 +206,12 @@ interface ChatMessageListProps {
 }
 
 export function ChatMessageList(props: ChatMessageListProps) {
-  const sessionAnchor = props.sessionId ?? props.messages[0]?.id ?? "empty";
+  const { listKey, ...rest } = props;
 
-  return <ChatMessageListSession key={sessionAnchor} {...props} />;
+  const sessionAnchor =
+    listKey ?? props.sessionId ?? props.messages[0]?.id ?? "empty";
+
+  return <ChatMessageListSession key={sessionAnchor} {...rest} />;
 }
 
 const AT_BOTTOM_THRESHOLD = 80;
@@ -274,7 +279,7 @@ function showAtLatest(scroller: HTMLElement, lastTurn: number) {
   }
 }
 
-function useListPinning(turnCount: number) {
+function useListPinning(turnCount: number, justSent: boolean) {
   const virtuosoRef = useRef<VirtuosoHandle>(null);
   const scrollerRef = useRef<HTMLElement | null>(null);
   const isAtBottomRef = useRef(true);
@@ -282,6 +287,8 @@ function useListPinning(turnCount: number) {
   const lastListHeightRef = useRef(0);
   const didInitialPinRef = useRef(false);
   const lastTurnRef = useRef(turnCount - 1);
+  // Read when the list mounts.
+  const justSentRef = useRef(justSent);
   const userTogglePinPause = useUserTogglePinPause();
   const { isPinPaused } = userTogglePinPause;
   const [isAtBottom, setIsAtBottom] = useState(true);
@@ -342,6 +349,11 @@ function useListPinning(turnCount: number) {
     scrollerRef.current = scroller;
 
     if (!scroller) {
+      return;
+    }
+
+    // A message just sent is the whole chat: there is nothing to jump over.
+    if (justSentRef.current) {
       return;
     }
 
@@ -465,6 +477,8 @@ function ChatMessageListSession({
   const turns = useMemo(() => groupMessagesIntoTurns(messages), [messages]);
   // Virtuoso reads these once, when the chat opens.
   const [heightEstimates] = useState(() => estimateTurnHeights(turns));
+  // The first message of a chat, on its way: draw it in the first paint.
+  const [justSent] = useState(() => streamActive && turns.length <= 2);
 
   // A plugin draft card marks "Try it" once its tool runs anywhere in the chat.
   const usedPluginToolKey = [
@@ -488,7 +502,7 @@ function ChatMessageListSession({
     stickiness,
     userTogglePinPause,
     virtuosoRef,
-  } = useListPinning(turns.length);
+  } = useListPinning(turns.length, justSent);
 
   const canPreviewCitations = useOptionalChatAttachmentPanel() !== null;
 
@@ -642,6 +656,7 @@ function ChatMessageListSession({
           followOutput={handleFollowOutput}
           heightEstimates={heightEstimates}
           increaseViewportBy={{ bottom: 200, top: 200 }}
+          initialItemCount={justSent ? turns.length : 0}
           initialTopMostItemIndex={0}
           itemContent={renderTurn}
           ref={virtuosoRef}
