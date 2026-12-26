@@ -1,7 +1,8 @@
 import { expect, spyOn, test } from "bun:test";
 import { act } from "react";
+import { filePartsToDocumentAttachments } from "@/lib/chat-images";
 import { client } from "@/lib/client";
-import { takeCodeTask } from "@/lib/code-mode";
+import { takeCodeFiles, takeCodeTask } from "@/lib/code-mode";
 import {
   cleanups,
   LIGHT_PULL_REQUEST,
@@ -155,11 +156,11 @@ test("a branch that the user cannot update shows no update button", async () => 
   ).toBeNull();
 });
 
-test("a task sent from a pull request starts a session that names it", async () => {
+test("a task sent from a pull request starts a session with its link and its description attached", async () => {
   const { container } = await renderPage();
 
   spyOn(client, "getCodePullRequest").mockResolvedValue({
-    pullRequest: PULL_REQUEST,
+    pullRequest: { ...PULL_REQUEST, body: "Adds → naïve parser" },
     status: "ready",
   });
 
@@ -168,7 +169,14 @@ test("a task sent from a pull request starts a session that names it", async () 
     sessionId: "s1",
   });
 
-  cleanups.push(() => create.mockRestore());
+  // happy-dom's FileReader reads only its own File type.
+  const NativeFile = globalThis.File;
+  globalThis.File = window.File;
+
+  cleanups.push(() => {
+    create.mockRestore();
+    globalThis.File = NativeFile;
+  });
   await openRow(container, "Change 1");
 
   // A prompt chip fills the task box.
@@ -190,7 +198,20 @@ test("a task sent from a pull request starts a session that names it", async () 
   await waitFor(() => container.querySelector('[data-testid="chat"]'));
 
   expect(create.mock.calls[0]?.[0]).toBe("/repo");
-  expect(takeCodeTask("s1")).toContain(PULL_REQUEST.url);
+
+  const task = takeCodeTask("s1");
+
+  expect(task).toStartWith("Find risky files");
+  expect(task).toContain(PULL_REQUEST.url);
+  expect(task).not.toContain("naïve parser");
+
+  const [file, ...rest] = filePartsToDocumentAttachments(takeCodeFiles("s1"));
+
+  expect(rest).toEqual([]);
+  expect(file?.mediaType).toBe("text/markdown");
+  expect(Buffer.from(file?.data ?? "", "base64").toString("utf8")).toBe(
+    "Adds → naïve parser"
+  );
 });
 
 test("a typed task stays after a prompt pick and a visit to Files", async () => {
