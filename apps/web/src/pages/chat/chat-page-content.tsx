@@ -12,14 +12,7 @@ import {
 } from "@nakama/ui/dialog";
 import { Spinner } from "@nakama/ui/spinner";
 import { cn } from "@nakama/ui/utils";
-import {
-  ComputerTerminal01Icon,
-  GitCompareIcon,
-  LayoutAlignRightIcon,
-  PlusSignIcon,
-  SmartPhone01Icon,
-  WorkflowSquare01Icon,
-} from "hugeicons-react";
+import { PlusSignIcon } from "hugeicons-react";
 import {
   lazy,
   type ReactNode,
@@ -54,6 +47,10 @@ import {
 import { AgentTodoPanel } from "@/components/chat/AgentTodoPanel";
 import { ArtifactStreamingPanelBridge } from "@/components/chat/artifact-streaming-panel-bridge";
 import {
+  CodePanelRows,
+  SidePanelToggle,
+} from "@/components/chat/attachment-detail-panel";
+import {
   BackgroundJobsButton,
   useShowBackgroundJobsPanel,
 } from "@/components/chat/background-jobs-panel";
@@ -76,8 +73,8 @@ import { usePostTurnSkillReviewOverlay } from "@/hooks/use-post-turn-skill-revie
 import { formatSessionChannelLabel } from "@/lib/chat-history";
 import { sumChatUsage } from "@/lib/chat-usage";
 import {
+  codeChatSessionId,
   isCodeModeAvailable,
-  isMacPlatform,
   planComposerProps,
 } from "@/lib/code-mode";
 import { extractModelId } from "@/lib/models";
@@ -208,6 +205,10 @@ export function ChatPageContent({
       </div>
     ) : null;
 
+  const plan = useCodePlanProps(state);
+
+  const codePanelTabs = renderCodePanelTabs(state, plan);
+
   const { visible: showUsage } = useChatUsageVisible();
   const sessionUsage = useMemo(() => sumChatUsage(messages), [messages]);
 
@@ -298,9 +299,17 @@ export function ChatPageContent({
   );
 
   const content = isEmptyState ? (
-    <ChatAttachmentPanelProvider below={below} key={session?.id ?? "new"}>
+    <ChatAttachmentPanelProvider
+      below={below}
+      codePanelTabs={codePanelTabs}
+      key={session?.id ?? "new"}
+    >
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <NewChatTopBar toggle={cognitoToggle} />
+        <NewChatTopBar
+          toggle={
+            <EmptyChatActions cognitoToggle={cognitoToggle} state={state} />
+          }
+        />
         <ChatPageColumn centered>
           {cognitoControl("sm:hidden")}
           <div className="mx-auto mb-12 flex w-full max-w-3xl flex-col gap-1">
@@ -322,11 +331,13 @@ export function ChatPageContent({
   ) : (
     <ChatConversation
       below={below}
+      codePanelTabs={codePanelTabs}
       // The session bar is hidden on phones, so the status button sits here.
       cognitoControl={cognitoControl("sm:hidden", <ChatStatusButton />)}
       cognitoToggle={cognitoToggle}
       composer={composer}
       onSwitchModel={() => modelPickerTriggerRef.current?.click()}
+      plan={plan}
       showSessionBar={!cognitoLocked}
       showUsage={showUsage}
       state={state}
@@ -354,6 +365,24 @@ export function ChatPageContent({
         </DialogContent>
       </Dialog>
     </PromptInputProvider>
+  );
+}
+
+/** The buttons in the title row of a chat with no messages. */
+function EmptyChatActions({
+  cognitoToggle,
+  state,
+}: {
+  cognitoToggle: ReactNode;
+  state: ChatPageState;
+}) {
+  const sessionId = codeChatSessionId(state.session, state.sessionChannel);
+
+  return (
+    <div className="flex items-center gap-1">
+      {cognitoToggle}
+      {sessionId ? <CodeSidePanelButton sessionId={sessionId} /> : null}
+    </div>
   );
 }
 
@@ -418,19 +447,23 @@ function EmptyChatBody({
 
 function ChatConversation({
   below,
+  codePanelTabs,
   cognitoControl,
   cognitoToggle,
   composer,
   onSwitchModel,
+  plan,
   showSessionBar,
   showUsage,
   state,
 }: {
   below?: ReactNode;
+  codePanelTabs: ReactNode;
   cognitoControl: ReactNode;
   cognitoToggle: ReactNode;
   composer: ReactNode;
   onSwitchModel: () => void;
+  plan: CodePlanProps;
   showSessionBar: boolean;
   showUsage: boolean;
   state: ChatPageState;
@@ -461,8 +494,6 @@ function ChatConversation({
     showThinking,
     turnStartedAt,
   } = state;
-
-  const plan = useCodePlanProps(state);
 
   const agentActivity = useAgentActivity(
     busy,
@@ -521,11 +552,7 @@ function ChatConversation({
     <ChatStatusProvider data={statusData} key={conversationKey}>
       <ChatAttachmentPanelProvider
         below={below}
-        codePanelTabs={
-          session && hasCodePanels(sessionChannel) ? (
-            <CodePanelTabs plan={plan} sessionId={session.id} />
-          ) : undefined
-        }
+        codePanelTabs={codePanelTabs}
         key={conversationKey}
         rememberId={rememberId}
       >
@@ -722,6 +749,16 @@ function hasCodePanels(channel: ChatPageState["sessionChannel"]) {
   return channel === "code" && isCodeModeAvailable();
 }
 
+/** Undefined, not an empty element: a panel with no tabs shows its title. */
+function renderCodePanelTabs(
+  { session, sessionChannel }: ChatPageState,
+  plan: CodePlanProps
+) {
+  return session && hasCodePanels(sessionChannel) ? (
+    <CodePanelTabs plan={plan} sessionId={session.id} />
+  ) : undefined;
+}
+
 /** Opens the list of the panels a Code chat can show. */
 function useShowCodePanels(sessionId: string) {
   const { show } = useChatAttachmentPanel();
@@ -735,67 +772,23 @@ function useShowCodePanels(sessionId: string) {
     });
 }
 
-/** The panels a Code chat can show, each with its shortcut. */
+/** The panel list of a Code chat with a session. */
 function CodePanelList({ sessionId }: { sessionId: string }) {
   const changes = useCodeChanges(sessionId, {}).data;
   const showChanges = useShowChangesPanel(sessionId);
   const showTerminal = useShowTerminalPanel(sessionId);
   const jobs = useShowBackgroundJobsPanel(sessionId);
   const showSimulator = useShowSimulatorPanel(sessionId);
-  const mac = isMacPlatform();
-
-  const items = [
-    {
-      counts: changes,
-      icon: GitCompareIcon,
-      label: "Changes",
-      open: () => showChanges(),
-      shortcut: mac ? "⇧⌘D" : "Ctrl+Shift+D",
-    },
-    {
-      icon: ComputerTerminal01Icon,
-      label: "Terminal",
-      open: () => showTerminal(),
-      shortcut: mac ? "⌘J" : "Ctrl+J",
-    },
-    {
-      icon: WorkflowSquare01Icon,
-      label: "Background jobs",
-      open: jobs.showPanel,
-    },
-    ...(showSimulator
-      ? [{ icon: SmartPhone01Icon, label: "Simulator", open: showSimulator }]
-      : []),
-  ];
 
   return (
-    <div className="grid flex-1 place-items-center overflow-y-auto p-4">
-      <ul className="flex w-full max-w-64 flex-col gap-1">
-        {items.map(({ counts, icon: Icon, label, open, shortcut }) => (
-          <li key={label}>
-            <button
-              className="flex h-9 w-full items-center gap-2.5 rounded-md px-2 text-left text-sm hover:bg-muted/60"
-              onClick={open}
-              type="button"
-            >
-              <Icon aria-hidden className="size-4 shrink-0" />
-              <span className="min-w-0 truncate">{label}</span>
-              {counts && counts.added + counts.removed > 0 ? (
-                <span className="shrink-0 text-xs tabular-nums">
-                  <span className="text-diff-add">+{counts.added}</span>{" "}
-                  <span className="text-diff-del">−{counts.removed}</span>
-                </span>
-              ) : null}
-              {shortcut ? (
-                <kbd className="ml-auto shrink-0 font-sans text-muted-foreground text-xs">
-                  {shortcut}
-                </kbd>
-              ) : null}
-            </button>
-          </li>
-        ))}
-      </ul>
-    </div>
+    <CodePanelRows
+      changes={changes}
+      onChanges={() => showChanges()}
+      onJobs={jobs.showPanel}
+      onSimulator={showSimulator ?? undefined}
+      onTerminal={() => showTerminal()}
+      simulator={showSimulator !== null}
+    />
   );
 }
 
@@ -814,20 +807,10 @@ export function CodeSidePanelButton({ sessionId }: { sessionId: string }) {
   }
 
   return (
-    <Button
-      aria-label="Side panel"
-      aria-pressed={isOpen}
-      className={cn(
-        "text-muted-foreground",
-        isOpen && "bg-accent text-foreground"
-      )}
+    <SidePanelToggle
+      isOpen={isOpen}
       onClick={isOpen && !showsTab ? closePanel : showPanels}
-      size="icon-sm"
-      title="Side panel"
-      variant="ghost"
-    >
-      <LayoutAlignRightIcon aria-hidden className="size-4" strokeWidth={1.75} />
-    </Button>
+    />
   );
 }
 

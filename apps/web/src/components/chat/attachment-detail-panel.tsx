@@ -1,6 +1,13 @@
 import { Button } from "@nakama/ui/button";
 import { cn } from "@nakama/ui/utils";
-import { Cancel01Icon } from "hugeicons-react";
+import {
+  Cancel01Icon,
+  ComputerTerminal01Icon,
+  GitCompareIcon,
+  LayoutAlignRightIcon,
+  SmartPhone01Icon,
+  WorkflowSquare01Icon,
+} from "hugeicons-react";
 import {
   type PointerEvent,
   type ReactNode,
@@ -11,6 +18,7 @@ import {
 } from "react";
 import { clampAttachmentPanelWidth } from "@/components/chat/attachment-panel-width";
 import { CodeOpenTabsContext } from "@/context/chat-attachment-panel-context-shared";
+import { isMacPlatform } from "@/lib/code-mode";
 
 interface AttachmentDetailPanelProps {
   bodyClassName?: string;
@@ -228,6 +236,106 @@ export function PanelTabRow({ children }: { children: ReactNode }) {
       >
         <Cancel01Icon aria-hidden className="size-4" />
       </Button>
+    </div>
+  );
+}
+
+/** The button at the right of a Code mode header that opens the side panel. */
+export function SidePanelToggle({
+  isOpen,
+  onClick,
+}: {
+  isOpen: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <Button
+      aria-label="Side panel"
+      aria-pressed={isOpen}
+      className={cn(
+        "text-muted-foreground",
+        isOpen && "bg-accent text-foreground"
+      )}
+      onClick={onClick}
+      size="icon-sm"
+      title="Side panel"
+      variant="ghost"
+    >
+      <LayoutAlignRightIcon aria-hidden className="size-4" strokeWidth={1.75} />
+    </Button>
+  );
+}
+
+/**
+ * The panels a Code chat can show, each with its shortcut. A row with no
+ * action is off: every panel needs a session.
+ */
+export function CodePanelRows({
+  changes,
+  onChanges,
+  onJobs,
+  onSimulator,
+  onTerminal,
+  simulator,
+}: {
+  changes?: { added: number; removed: number };
+  onChanges?: () => void;
+  onJobs?: () => void;
+  onSimulator?: () => void;
+  onTerminal?: () => void;
+  /** Whether this computer can show the Simulator panel. */
+  simulator: boolean;
+}) {
+  const mac = isMacPlatform();
+
+  const items = [
+    {
+      counts: changes,
+      icon: GitCompareIcon,
+      label: "Changes",
+      open: onChanges,
+      shortcut: mac ? "⇧⌘D" : "Ctrl+Shift+D",
+    },
+    {
+      icon: ComputerTerminal01Icon,
+      label: "Terminal",
+      open: onTerminal,
+      shortcut: mac ? "⌘J" : "Ctrl+J",
+    },
+    { icon: WorkflowSquare01Icon, label: "Background jobs", open: onJobs },
+    ...(simulator
+      ? [{ icon: SmartPhone01Icon, label: "Simulator", open: onSimulator }]
+      : []),
+  ];
+
+  return (
+    <div className="grid flex-1 place-items-center overflow-y-auto p-4">
+      <ul className="flex w-full max-w-64 flex-col gap-1">
+        {items.map(({ counts, icon: Icon, label, open, shortcut }) => (
+          <li key={label}>
+            <button
+              className="flex h-9 w-full items-center gap-2.5 rounded-md px-2 text-left text-sm enabled:hover:bg-muted/60 disabled:opacity-50"
+              disabled={!open}
+              onClick={open}
+              type="button"
+            >
+              <Icon aria-hidden className="size-4 shrink-0" />
+              <span className="min-w-0 truncate">{label}</span>
+              {counts && counts.added + counts.removed > 0 ? (
+                <span className="shrink-0 text-xs tabular-nums">
+                  <span className="text-diff-add">+{counts.added}</span>{" "}
+                  <span className="text-diff-del">−{counts.removed}</span>
+                </span>
+              ) : null}
+              {shortcut ? (
+                <kbd className="ml-auto shrink-0 font-sans text-muted-foreground text-xs">
+                  {shortcut}
+                </kbd>
+              ) : null}
+            </button>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
