@@ -17,6 +17,18 @@ if (
   });
 }
 
+// An install from before Code mode opens where its chats are. The mode switch
+// writes the same key, so a pick always wins.
+if (process.argv.includes("--nakama-agent-first")) {
+  try {
+    if (!localStorage.getItem("nakama-app-mode")) {
+      localStorage.setItem("nakama-app-mode", "agent");
+    }
+  } catch {
+    // Storage can be unavailable on error pages.
+  }
+}
+
 // Code mode's folder picker. Main answers only the app's own page.
 if (window.location.protocol !== "file:") {
   contextBridge.exposeInMainWorld("nakamaDesktop", {

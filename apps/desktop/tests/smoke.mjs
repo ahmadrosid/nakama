@@ -329,7 +329,21 @@ async function run() {
       assert.equal(setup.ok, true);
       await local.stop();
       await assert.rejects(fetch(`${local.url}/health`));
+
+      // The same port again, so the page keeps its localStorage.
+      const firstUrl = local.url;
       local = await startLocalServer(runtime, data);
+      assert.equal(local.url, firstUrl);
+      await local.stop();
+
+      // Another program took the port: the app still opens.
+      const taken = createServer();
+      await new Promise((done) =>
+        taken.listen(Number(new URL(firstUrl).port), "127.0.0.1", done)
+      );
+      local = await startLocalServer(runtime, data);
+      taken.close();
+      assert.notEqual(local.url, firstUrl);
 
       const login = await fetch(`${local.url}/v1/auth/login`, {
         body: JSON.stringify({
@@ -342,7 +356,7 @@ async function run() {
 
       assert.equal(login.ok, true);
 
-      // The relaunch took a new port while setup saved the old origin, and a
+      // The last relaunch took a new port while setup saved the old origin, and a
       // send from the new window must still pass the origin check (#1026).
       const cookie = login.headers
         .getSetCookie()

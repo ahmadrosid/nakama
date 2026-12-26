@@ -13,6 +13,9 @@ import {
 } from "../shared";
 import type { AppEnv, HonoApp } from "../types";
 
+/** The account Code mode makes. Nobody knows its password. */
+const THIS_COMPUTER_DOMAIN = "@this-computer.local";
+
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 const signInRequestSchema = z.object({
@@ -69,10 +72,12 @@ export function registerNakamaCloudSignInRoutes(
 
   // A new install has no person yet: `account` makes the person and the
   // organization and asks for no password. An install with one person signs
-  // that person in. Anything else needs a real sign-in.
+  // that person in. Anything else needs a real sign-in. `passwordless` limits
+  // that to the account Code mode made: a person who set a password uses it.
   const signThisComputerIn = async (
     c: Context<AppEnv>,
-    account: { email: string; orgName: string } | null
+    account: { email: string; orgName: string } | null,
+    passwordless = false
   ) => {
     if (!(authService && databaseAdapter)) {
       return c.json({ error: "Authentication not configured" }, 500);
@@ -126,6 +131,7 @@ export function registerNakamaCloudSignInRoutes(
       people.length !== 1 ||
       (await databaseAdapter.countHumanUsers()) !== 1 ||
       person.mfaEnabled ||
+      (passwordless && !person.email.endsWith(THIS_COMPUTER_DOMAIN)) ||
       (await databaseAdapter.listPasskeys(person.id)).length > 0
     ) {
       return c.json({ error: "Sign in with this computer's account." }, 409);
@@ -169,20 +175,24 @@ export function registerNakamaCloudSignInRoutes(
     );
   });
 
-  // Code mode has no setup wizard: this computer is the account. Other
-  // desktop builds have a person with a password, so the token alone must not
+  // Code mode has no setup wizard: this computer is the account. An install
+  // from the wizard has a person with a password, so the token alone must not
   // sign that person in.
   app.post("/v1/desktop/session", async (c) => {
     if (process.env.NAKAMA_DESKTOP_CODE_MODE !== "1" || !isThisComputerApp(c)) {
       return c.json({ error: "Not found" }, 404);
     }
 
-    return await signThisComputerIn(c, {
-      email: `${userInfo().username}@this-computer.local`
-        .toLowerCase()
-        .replace(/[^a-z0-9@._-]+/g, "-"),
-      orgName: DEFAULT_ORG_NAME,
-    });
+    return await signThisComputerIn(
+      c,
+      {
+        email: `${userInfo().username}${THIS_COMPUTER_DOMAIN}`
+          .toLowerCase()
+          .replace(/[^a-z0-9@._-]+/g, "-"),
+        orgName: DEFAULT_ORG_NAME,
+      },
+      true
+    );
   });
 
   app.delete("/v1/nakama-cloud", async (c) => {
