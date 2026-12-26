@@ -51,7 +51,7 @@ test("the pull request text shows first, with no checks, merge state or actions"
   expect(container.querySelector("textarea")).not.toBeNull();
 });
 
-test("a task sent from a pull request starts a session that names it", async () => {
+test("a task sent from a pull request starts a session with its link and description", async () => {
   const { container } = await renderPage();
 
   spyOn(client, "getCodePullRequest").mockResolvedValue({
@@ -86,7 +86,12 @@ test("a task sent from a pull request starts a session that names it", async () 
   await waitFor(() => container.querySelector('[data-testid="chat"]'));
 
   expect(create.mock.calls[0]?.[0]).toBe("/repo");
-  expect(takeCodeTask("s1")).toContain(PULL_REQUEST.url);
+
+  const task = takeCodeTask("s1");
+
+  expect(task).toStartWith("Find risky files");
+  expect(task).toContain(PULL_REQUEST.url);
+  expect(task).toContain(PULL_REQUEST.body);
 });
 
 test("a typed task stays after a prompt pick and a visit to Files", async () => {
