@@ -7,6 +7,7 @@ export function isSecretEnvKey(key: string): boolean {
     key === "NAKAMA_SECRETS_KEY_NEXT" ||
     key === "NAKAMA_EMAIL_PASSWORD" ||
     key === "NAKAMA_EMAIL_PASSWORD_FILE" ||
+    key === "NAKAMA_OIDC_CLIENT_SECRET" ||
     key.startsWith("NAKAMA_PROVIDER_API_KEY_") ||
     key.startsWith("NAKAMA_TOOL_API_KEY_") ||
     /(?:^|_)API_KEY(?:_FILE)?$/.test(key)

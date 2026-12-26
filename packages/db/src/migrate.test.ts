@@ -2580,3 +2580,30 @@ describe("generate_image default-on migration", () => {
     }
   });
 });
+
+test("an upgrade marks only users who edited their profile as having an unproven email", () => {
+  const db = new Database(":memory:");
+
+  try {
+    migrateDatabase(db);
+    db.exec(`
+      ALTER TABLE users DROP COLUMN email_unproven;
+      INSERT INTO users (id, email, password_hash, created_at, updated_at) VALUES
+        ('edited', 'edited@example.com', 'unused', 'now', 'now'),
+        ('untouched', 'untouched@example.com', 'unused', 'now', 'now');
+      INSERT INTO audit_events (id, actor_user_id, action, resource_type, created_at)
+        VALUES ('audit_1', 'edited', 'account.update', 'user', 'now');
+    `);
+
+    migrateDatabase(db);
+
+    expect(
+      db.query("SELECT id, email_unproven FROM users ORDER BY id").all()
+    ).toEqual([
+      { email_unproven: 1, id: "edited" },
+      { email_unproven: 0, id: "untouched" },
+    ]);
+  } finally {
+    db.close();
+  }
+});

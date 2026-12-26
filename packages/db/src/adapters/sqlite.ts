@@ -55,6 +55,7 @@ import type {
   StoredManagedSecret,
   StoredMcpServerRecord,
   StoredNotificationDestinationRecord,
+  StoredOidcAuthState,
   StoredOrganizationRecord,
   StoredOrgInviteRecord,
   StoredOrgJoinRequestRecord,
@@ -81,6 +82,7 @@ import type {
   StoredSkillUsageRecord,
   StoredSkillVersion,
   StoredToolRecord,
+  StoredUserOidcIdentity,
   StoredUserOrganizationRecord,
   StoredUserRecord,
   StoredWorkflowRecord,
@@ -448,6 +450,7 @@ interface UserRow {
   created_at: string;
   disabled_at?: string | null;
   email: string;
+  email_unproven?: number | null;
   id: string;
   is_platform_admin?: number | null;
   mfa_enabled?: number | null;
@@ -482,6 +485,25 @@ interface BrowserSessionRow {
   revoked_at: string | null;
   session_token_hash: string;
   user_agent?: string | null;
+  user_id: string;
+}
+
+interface OidcAuthStateRow {
+  code_verifier: string;
+  created_at: string;
+  expires_at: string;
+  nonce: string;
+  state: string;
+  web_origin: string;
+}
+
+interface UserOidcIdentityRow {
+  created_at: string;
+  email: string | null;
+  id: string;
+  issuer: string;
+  subject: string;
+  updated_at: string;
   user_id: string;
 }
 
@@ -3018,15 +3040,25 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
   const createUserStmt = db.prepare(`
     INSERT INTO users (
       id, email, password_hash, name, phone, is_platform_admin,
-      mfa_enabled, mfa_totp_secret_enc, created_at, updated_at
+      email_unproven, mfa_enabled, mfa_totp_secret_enc, created_at, updated_at
     )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
   const updateUserProfileStmt = db.prepare(`
     UPDATE users
-    SET name = ?, phone = ?, email = COALESCE(?, email), updated_at = ?
-    WHERE id = ?
+    SET name = ?1, phone = ?2, updated_at = ?4,
+        email_unproven = CASE WHEN ?3 IS NULL OR ?3 = email THEN email_unproven ELSE 1 END,
+        email = COALESCE(?3, email)
+    WHERE id = ?5
+  `);
+
+  // A passkey the previous holder added would still sign in after a reset, so
+  // such an account stays unproven.
+  const markUserEmailProvenStmt = db.prepare(`
+    UPDATE users SET email_unproven = 0
+    WHERE id = ?1
+      AND NOT EXISTS (SELECT 1 FROM user_passkeys WHERE user_id = ?1)
   `);
 
   const updateUserPasswordStmt = db.prepare(`
@@ -3120,6 +3152,11 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
     "DELETE FROM password_reset_tokens WHERE user_id = ?"
   );
 
+  // Holds the provider subject and email; a returning person must start fresh.
+  const deleteErasedUserOidcIdentitiesStmt = db.prepare(
+    "DELETE FROM user_oidc_identities WHERE user_id = ?"
+  );
+
   const deleteErasedUserComposioConnectionsStmt = db.prepare(
     "DELETE FROM composio_user_connections WHERE user_id = ?"
   );
@@ -3172,6 +3209,7 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
       deleteErasedUserChannelMappingsStmt.run(input.id);
       deleteErasedUserBrowserSessionsStmt.run(input.id);
       deleteErasedUserPasswordResetsStmt.run(input.id);
+      deleteErasedUserOidcIdentitiesStmt.run(input.id);
       deleteErasedUserComposioConnectionsStmt.run(input.id);
       deleteUserAutomationWebhookSecretsStmt.run(input.id);
 
@@ -3543,6 +3581,73 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
     WHERE id = ?
   `);
 
+  const createOidcAuthStateStmt = db.prepare(`
+    INSERT INTO oidc_auth_states (
+      state, nonce, code_verifier, web_origin, expires_at, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?)
+  `);
+
+  const getOidcAuthStateStmt = db.prepare<
+    OidcAuthStateRow,
+    SQLQueryBindings[]
+  >(`
+    SELECT * FROM oidc_auth_states WHERE state = ?
+  `);
+
+  const deleteOidcAuthStateStmt = db.prepare(`
+    DELETE FROM oidc_auth_states WHERE state = ?
+  `);
+
+  const deleteExpiredOidcAuthStatesStmt = db.prepare(`
+    DELETE FROM oidc_auth_states WHERE expires_at <= ?
+  `);
+
+  const getUserOidcIdentityStmt = db.prepare<
+    UserOidcIdentityRow,
+    SQLQueryBindings[]
+  >(`
+    SELECT * FROM user_oidc_identities
+    WHERE issuer = ? AND subject = ?
+    LIMIT 1
+  `);
+
+  const upsertUserOidcIdentityStmt = db.prepare(`
+    INSERT INTO user_oidc_identities (
+      id, user_id, issuer, subject, email, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT (issuer, subject) DO UPDATE SET
+      email = excluded.email,
+      updated_at = excluded.updated_at
+  `);
+
+  const runUpsertUserOidcIdentityStmt = (record: StoredUserOidcIdentity) => {
+    upsertUserOidcIdentityStmt.run(
+      record.id,
+      record.userId,
+      record.issuer,
+      record.subject,
+      record.email,
+      record.createdAt,
+      record.updatedAt
+    );
+  };
+
+  const consumeOidcAuthStateTransaction = db.transaction(
+    (state: string, now: string) => {
+      const row = getOidcAuthStateStmt.get(state);
+
+      if (!row) {
+        return null;
+      }
+
+      // Consume whatever the callback named, usable or not, so it cannot be
+      // replayed or parked until its expiry passes.
+      deleteOidcAuthStateStmt.run(state);
+
+      return row.expires_at > now ? toOidcAuthStateRecord(row) : null;
+    }
+  );
+
   const createPasswordResetTokenStmt = db.prepare(`
     INSERT INTO password_reset_tokens (
       id, user_id, token_hash, expires_at, consumed_at, created_at
@@ -3575,11 +3680,33 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
 
       consumePasswordResetTokensForUserStmt.run(consumedAt, token.user_id);
       updateUserPasswordStmt.run(passwordHash, consumedAt, token.user_id);
+      markUserEmailProvenStmt.run(token.user_id);
       revokeBrowserSessionsForUserStmt.run(consumedAt, token.user_id);
       revokeComputersForUserStmt.run(consumedAt, token.user_id);
       deleteUserAutomationWebhookSecretsStmt.run(token.user_id);
 
       return token.user_id;
+    }
+  );
+
+  // A token mailed to the old address must not prove the new one.
+  const updateUserProfileTransaction = db.transaction(
+    (
+      id: string,
+      profile: Parameters<DatabaseAdapter["updateUserProfile"]>[1],
+      updatedAt: string
+    ) => {
+      updateUserProfileStmt.run(
+        profile.name,
+        profile.phone,
+        profile.email ?? null,
+        updatedAt,
+        id
+      );
+
+      if (profile.email) {
+        consumePasswordResetTokensForUserStmt.run(updatedAt, id);
+      }
     }
   );
 
@@ -3871,6 +3998,18 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
     LIMIT 1
   `);
 
+  // Same last-admin rule as disable: a demotion needs another active admin.
+  const updateUserPlatformAdminStmt = db.prepare(`
+    UPDATE users
+    SET is_platform_admin = ?1, updated_at = ?2
+    WHERE id = ?3
+      AND (?1 = 1
+        OR EXISTS (
+          SELECT 1 FROM users u
+          WHERE u.is_platform_admin = 1 AND u.id != ?3
+            AND u.disabled_at IS NULL))
+  `);
+
   const createOrgInviteStmt = db.prepare(`
     INSERT INTO org_invites (
       id, org_id, email, role, token_hash, invited_by_user_id,
@@ -3908,6 +4047,18 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
       expires_at, accepted_at, revoked_at, created_at
     FROM org_invites
     WHERE org_id = ? AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > ?
+    ORDER BY created_at DESC
+  `);
+
+  const listPendingOrgInvitesForEmailStmt = db.prepare<
+    OrgInviteRow,
+    SQLQueryBindings[]
+  >(`
+    SELECT
+      id, org_id, email, role, token_hash, invited_by_user_id,
+      expires_at, accepted_at, revoked_at, created_at
+    FROM org_invites
+    WHERE email = ? AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > ?
     ORDER BY created_at DESC
   `);
 
@@ -4480,6 +4631,7 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
       record.name ?? null,
       record.phone ?? null,
       record.isPlatformAdmin ? 1 : 0,
+      record.emailUnproven ? 1 : 0,
       record.mfaEnabled ? 1 : 0,
       record.mfaTotpSecretEnc ?? null,
       record.createdAt,
@@ -4721,6 +4873,29 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
     deleteOrgJoinRequestStmt.run(record.orgId, record.userId);
   };
 
+  const createOidcUserTransaction = db.transaction(
+    (input: Parameters<DatabaseAdapter["createOidcUser"]>[0]) => {
+      runCreateUserStmt(input.user);
+
+      if (input.needsApproval) {
+        insertOrgJoinRequestStmt.run(
+          input.member.orgId,
+          input.member.userId,
+          input.member.role,
+          input.member.createdAt
+        );
+      } else {
+        runUpsertOrgMemberStmt(input.member);
+      }
+
+      if (input.inviteId) {
+        markOrgInviteAcceptedStmt.run(input.member.createdAt, input.inviteId);
+      }
+
+      runUpsertUserOidcIdentityStmt(input.identity);
+    }
+  );
+
   const upsertOrgMemberTransaction = db.transaction(
     (record: StoredOrgMemberRecord) => runUpsertOrgMemberStmt(record)
   );
@@ -4777,7 +4952,14 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
       }
 
       deleteOrgJoinRequestStmt.run(orgId, userId);
-      deleteUserCreatedByJoinRequestStmt.run(userId, request.created_at);
+
+      if (
+        deleteUserCreatedByJoinRequestStmt.run(userId, request.created_at)
+          .changes > 0
+      ) {
+        // Otherwise the next SSO sign-in finds a link to a missing account.
+        deleteErasedUserOidcIdentitiesStmt.run(userId);
+      }
 
       return true;
     }
@@ -5439,6 +5621,9 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
     async consumeMfaTotpStep(userId, step) {
       return consumeMfaTotpStepStmt.run(step, userId, step).changes > 0;
     },
+    async consumeOidcAuthState(state, now) {
+      return consumeOidcAuthStateTransaction.immediate(state, now);
+    },
     async consumePasskeyChallenge(challenge, userId, type, consumedAt) {
       return (
         consumePasskeyChallengeStmt.run(challenge, type, consumedAt, userId)
@@ -5570,6 +5755,21 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
         record.usedAt,
         record.createdAt
       );
+    },
+
+    async createOidcAuthState(record) {
+      createOidcAuthStateStmt.run(
+        record.state,
+        record.nonce,
+        record.codeVerifier,
+        record.webOrigin,
+        record.expiresAt,
+        record.createdAt
+      );
+    },
+
+    async createOidcUser(input) {
+      createOidcUserTransaction.immediate(input);
     },
 
     async createOrgInvite(record) {
@@ -5820,6 +6020,10 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
 
       return result.changes > 0;
     },
+
+    async deleteExpiredOidcAuthStates(now) {
+      deleteExpiredOidcAuthStatesStmt.run(now);
+    },
     async deleteManagedSecret(scope, name) {
       deleteManagedSecretStmt.run(scope, name);
     },
@@ -5836,7 +6040,6 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
     async deleteMfaBackupCodes(userId) {
       deleteMfaBackupCodesStmt.run(userId);
     },
-
     async deleteNotificationDestination(id) {
       const result = deleteNotificationDestinationStmt.run(id);
 
@@ -6477,11 +6680,16 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
 
       return row ? toUserRecord(row) : null;
     },
-
     async getUserContext(orgId, userId) {
       const row = getUserContextStmt.get(orgId, userId);
 
       return row?.user_context ?? null;
+    },
+
+    async getUserOidcIdentity(issuer, subject) {
+      const row = getUserOidcIdentityStmt.get(issuer, subject);
+
+      return row ? toUserOidcIdentityRecord(row) : null;
     },
 
     async getWorkflow(id) {
@@ -7133,6 +7341,12 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
 
     async listPendingOrgInvites(orgId, now) {
       return listPendingOrgInvitesStmt.all(orgId, now).map(toOrgInviteRecord);
+    },
+
+    async listPendingOrgInvitesForEmail(email, now) {
+      return listPendingOrgInvitesForEmailStmt
+        .all(email, now)
+        .map(toOrgInviteRecord);
     },
 
     async listPlatformAdminUsers() {
@@ -7820,14 +8034,15 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
       updateUserPasswordStmt.run(passwordHash, updatedAt, id);
     },
 
-    async updateUserProfile(id, profile, updatedAt) {
-      updateUserProfileStmt.run(
-        profile.name,
-        profile.phone,
-        profile.email ?? null,
-        updatedAt,
-        id
+    async updateUserPlatformAdmin(id, isPlatformAdmin, updatedAt) {
+      return (
+        updateUserPlatformAdminStmt.run(isPlatformAdmin ? 1 : 0, updatedAt, id)
+          .changes > 0
       );
+    },
+
+    async updateUserProfile(id, profile, updatedAt) {
+      updateUserProfileTransaction.immediate(id, profile, updatedAt);
     },
     async upsertArtifactRecord(record) {
       upsertArtifactRecordStmt.run(
@@ -8011,6 +8226,10 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
         record.createdAt,
         record.updatedAt
       );
+    },
+
+    async upsertUserOidcIdentity(record) {
+      runUpsertUserOidcIdentityStmt(record);
     },
 
     async upsertWorkflow(record) {
@@ -8863,6 +9082,7 @@ function toUserRecord(row: UserRow): StoredUserRecord {
     createdAt: row.created_at,
     disabledAt: row.disabled_at ?? null,
     email: row.email,
+    emailUnproven: Boolean(row.email_unproven),
     id: row.id,
     isPlatformAdmin: Boolean(row.is_platform_admin),
     mfaEnabled: Boolean(row.mfa_enabled),
@@ -9278,6 +9498,31 @@ function toBrowserSessionRecord(
     revokedAt: row.revoked_at,
     sessionTokenHash: row.session_token_hash,
     userAgent: row.user_agent ?? null,
+    userId: row.user_id,
+  };
+}
+
+function toOidcAuthStateRecord(row: OidcAuthStateRow): StoredOidcAuthState {
+  return {
+    codeVerifier: row.code_verifier,
+    createdAt: row.created_at,
+    expiresAt: row.expires_at,
+    nonce: row.nonce,
+    state: row.state,
+    webOrigin: row.web_origin,
+  };
+}
+
+function toUserOidcIdentityRecord(
+  row: UserOidcIdentityRow
+): StoredUserOidcIdentity {
+  return {
+    createdAt: row.created_at,
+    email: row.email,
+    id: row.id,
+    issuer: row.issuer,
+    subject: row.subject,
+    updatedAt: row.updated_at,
     userId: row.user_id,
   };
 }

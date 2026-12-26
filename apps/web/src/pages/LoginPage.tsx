@@ -176,6 +176,7 @@ function LoginFormFields({
   onToggleMfaMethod,
   onUseMfaFallback,
   password,
+  passwordEnabled,
 }: {
   code: string;
   email: string;
@@ -187,10 +188,11 @@ function LoginFormFields({
   onToggleMfaMethod: () => void;
   onUseMfaFallback: () => void;
   password: string;
+  passwordEnabled: boolean;
 }) {
   return (
     <>
-      {loginStep.step === "credentials" ? (
+      {passwordEnabled && loginStep.step === "credentials" ? (
         <>
           <div>
             <label className="mb-1 block font-medium text-sm" htmlFor="email">
@@ -267,21 +269,17 @@ function LoginFormFields({
   );
 }
 
-function LoginFormActions({
-  demoLogin,
-  error,
+function LoginAlternateSignIns({
   isSubmitting,
   onPasskeyLogin,
-  step,
+  passwordEnabled,
+  ssoProviderName,
 }: {
-  demoLogin: boolean;
-  error: string | null;
   isSubmitting: boolean;
   onPasskeyLogin: () => void;
-  step: LoginStep["step"];
+  passwordEnabled: boolean;
+  ssoProviderName: string | null;
 }) {
-  const showSignInOptions = step === "credentials" && !demoLogin;
-
   const [cloudSignIn, setCloudSignIn] = useState(false);
 
   useEffect(() => {
@@ -298,21 +296,7 @@ function LoginFormActions({
 
   return (
     <>
-      {error ? (
-        <div className="rounded-md bg-red-50 px-3 py-2 text-red-800 text-sm dark:bg-red-950/30 dark:text-red-200">
-          {error}
-        </div>
-      ) : null}
-      {step === "passkey" ? null : (
-        <Button className="w-full" disabled={isSubmitting} type="submit">
-          {isSubmitting
-            ? "Verifying..."
-            : step === "mfa"
-              ? "Verify"
-              : "Sign in"}
-        </Button>
-      )}
-      {showSignInOptions ? (
+      {passwordEnabled ? (
         <>
           <div className="flex items-center gap-3 text-muted-foreground text-xs uppercase">
             <span className="h-px flex-1 bg-border" />
@@ -328,28 +312,99 @@ function LoginFormActions({
           >
             Sign in with a passkey
           </Button>
-          {cloudSignIn ? (
-            <Button
-              className="w-full"
-              disabled={isSubmitting}
-              onClick={() =>
-                window.dispatchEvent(new window.Event("nakama:cloud-sign-in"))
-              }
-              type="button"
-              variant="outline"
-            >
-              Sign in to Nakama Cloud
-            </Button>
-          ) : null}
         </>
       ) : null}
+      {cloudSignIn ? (
+        <Button
+          className="w-full"
+          disabled={isSubmitting}
+          onClick={() =>
+            window.dispatchEvent(new window.Event("nakama:cloud-sign-in"))
+          }
+          type="button"
+          variant="outline"
+        >
+          Sign in to Nakama Cloud
+        </Button>
+      ) : null}
+      {ssoProviderName ? (
+        <Button
+          className="w-full"
+          disabled={isSubmitting}
+          onClick={() => {
+            window.location.assign("/v1/auth/oidc/start");
+          }}
+          type="button"
+          variant="outline"
+        >
+          Continue with {ssoProviderName}
+        </Button>
+      ) : null}
+    </>
+  );
+}
+
+function LoginFormActions({
+  demoLogin,
+  error,
+  isSubmitting,
+  onAdminSignIn,
+  onPasskeyLogin,
+  passwordEnabled,
+  ssoProviderName,
+  step,
+}: {
+  demoLogin: boolean;
+  error: string | null;
+  isSubmitting: boolean;
+  onAdminSignIn: (() => void) | null;
+  onPasskeyLogin: () => void;
+  passwordEnabled: boolean;
+  ssoProviderName: string | null;
+  step: LoginStep["step"];
+}) {
+  const showSignInOptions = step === "credentials" && !demoLogin;
+
+  return (
+    <>
+      {error ? (
+        <div className="rounded-md bg-red-50 px-3 py-2 text-red-800 text-sm dark:bg-red-950/30 dark:text-red-200">
+          {error}
+        </div>
+      ) : null}
+      {passwordEnabled && step !== "passkey" ? (
+        <Button className="w-full" disabled={isSubmitting} type="submit">
+          {isSubmitting
+            ? "Verifying..."
+            : step === "mfa"
+              ? "Verify"
+              : "Sign in"}
+        </Button>
+      ) : null}
       {showSignInOptions ? (
+        <LoginAlternateSignIns
+          isSubmitting={isSubmitting}
+          onPasskeyLogin={onPasskeyLogin}
+          passwordEnabled={passwordEnabled}
+          ssoProviderName={ssoProviderName}
+        />
+      ) : null}
+      {showSignInOptions && passwordEnabled ? (
         <Link
           className="block text-center font-medium text-primary text-sm hover:underline"
           to="/reset-password"
         >
           Forgot password?
         </Link>
+      ) : null}
+      {showSignInOptions && onAdminSignIn ? (
+        <button
+          className="block w-full text-center text-muted-foreground text-sm hover:underline"
+          onClick={onAdminSignIn}
+          type="button"
+        >
+          Admin sign in
+        </button>
       ) : null}
     </>
   );
@@ -368,6 +423,9 @@ export function LoginPage() {
   const [loginStep, setLoginStep] = useState<LoginStep>(CREDENTIALS);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // SSO-only installs keep the first account on passwords as the break-glass
+  // for a provider outage; the server allows it, so the form must too.
+  const [adminSignIn, setAdminSignIn] = useState(false);
   // Back starts a new attempt, so a passkey flow still in flight stops.
   const passkeyAttempt = useRef(0);
   const { login, isAuthenticated } = useAuth();
@@ -449,6 +507,13 @@ export function LoginPage() {
   if (health?.userConfigured === false) {
     return <Navigate replace to={SETUP_PATH} />;
   }
+
+  // Missing fields on an older server keep the password form; the server
+  // refuses to start with SSO enabled but password login impossible.
+  const passwordEnabled = adminSignIn || health?.passwordLoginEnabled !== false;
+
+  const ssoProviderName =
+    health?.oidcConfigured === true ? (health.oidcProviderName ?? "SSO") : null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -568,12 +633,16 @@ export function LoginPage() {
               setError(null);
             }}
             password={password}
+            passwordEnabled={passwordEnabled}
           />
           <LoginFormActions
             demoLogin={demoLogin}
             error={error}
             isSubmitting={isSubmitting}
+            onAdminSignIn={passwordEnabled ? null : () => setAdminSignIn(true)}
             onPasskeyLogin={() => void handlePasskeyLogin()}
+            passwordEnabled={passwordEnabled}
+            ssoProviderName={ssoProviderName}
             step={loginStep.step}
           />
         </form>
