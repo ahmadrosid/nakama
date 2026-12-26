@@ -9,6 +9,8 @@ import {
   TARGET_QUERY,
   UNREADABLE,
   UNRESOLVE_THREAD,
+  UPDATE_BRANCH,
+  UPDATE_METHODS,
 } from "./github-pull-request-detail-queries";
 import {
   droppedThreadSchema,
@@ -65,19 +67,26 @@ function graphqlCall(
   };
 }
 
-type ReviewAction = Extract<
+/** Actions that first read the pull request, for its GraphQL id and head. */
+type TargetAction = Extract<
   CodePullRequestAction,
-  { action: "line-comment" | "reply" | "resolve" | "review" }
+  { action: "line-comment" | "reply" | "resolve" | "review" | "update-branch" }
 >;
 
-export function isReviewAction(
+export function isTargetAction(
   action: CodePullRequestAction
-): action is ReviewAction {
-  return ["line-comment", "reply", "resolve", "review"].includes(action.action);
+): action is TargetAction {
+  return [
+    "line-comment",
+    "reply",
+    "resolve",
+    "review",
+    "update-branch",
+  ].includes(action.action);
 }
 
-export async function reviewCall(
-  action: ReviewAction,
+export async function targetCall(
+  action: TargetAction,
   repository: string,
   number: number
 ): Promise<GhCall> {
@@ -115,7 +124,9 @@ export async function reviewCall(
   if (
     "headSha" in action &&
     action.headSha !== headRefOid &&
-    (pending || action.action === "line-comment")
+    (pending ||
+      action.action === "line-comment" ||
+      action.action === "update-branch")
   ) {
     throw new NakamaApiError(
       "The pull request has new commits. Reload the page and look at them first.",
@@ -176,6 +187,13 @@ export async function reviewCall(
       });
     }
 
+    case "update-branch":
+      return graphqlCall(UPDATE_BRANCH, {
+        head: action.headSha,
+        method: UPDATE_METHODS[action.method],
+        pull: id,
+      });
+
     default:
       return action satisfies never;
   }
@@ -204,7 +222,7 @@ function toggleCall(
 }
 
 export function actionCall(
-  action: Exclude<CodePullRequestAction, ReviewAction>,
+  action: Exclude<CodePullRequestAction, TargetAction>,
   repository: string,
   number: number
 ): GhCall {
