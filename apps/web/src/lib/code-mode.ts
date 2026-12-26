@@ -389,6 +389,27 @@ export function queueCodeTask(
   }
 }
 
+const NO_FILES: FileUIPart[] = [];
+
+/** The first task still queued for a chat, left in the queue. */
+export function peekCodeTask(
+  sessionId: string
+): { files: FileUIPart[]; task: string } | null {
+  let task = codeTasks.get(sessionId) ?? null;
+
+  if (task === null) {
+    try {
+      task = sessionStorage.getItem(`${CODE_TASK_KEY_PREFIX}${sessionId}`);
+    } catch {
+      // Storage is unavailable: `codeTasks` is the only place to look.
+    }
+  }
+
+  return task === null
+    ? null
+    : { files: codeFiles.get(sessionId) ?? NO_FILES, task };
+}
+
 export function takeCodeFiles(sessionId: string): FileUIPart[] {
   const files = codeFiles.get(sessionId) ?? [];
   codeFiles.delete(sessionId);
