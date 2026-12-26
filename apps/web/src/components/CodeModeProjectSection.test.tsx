@@ -72,7 +72,7 @@ async function renderSections(chats: Record<string, Record<string, number>>) {
     list.mockRestore();
   });
 
-  const render = (activeIndex: number) =>
+  const render = (activeIndex: number, searchQuery?: string) =>
     act(async () => {
       root.render(
         <QueryClientProvider client={queryClient}>
@@ -84,6 +84,7 @@ async function renderSections(chats: Record<string, Record<string, number>>) {
                   failed={false}
                   loading={false}
                   projects={projects}
+                  searchQuery={searchQuery}
                 />
               </MemoryRouter>
             </TooltipProvider>
@@ -95,6 +96,7 @@ async function renderSections(chats: Record<string, Record<string, number>>) {
   await render(0);
 
   return {
+    container,
     icon: (id: string) =>
       container.querySelector(`a[href$="/${id}"] [aria-label*="ull request"]`),
     render,
@@ -221,4 +223,59 @@ test("a project that becomes the one in use reads its old states again", async (
   await render(1);
   await waitFor(() => icon("chat")?.classList.contains("text-violet-600"));
   expect(read).toHaveBeenCalledTimes(2);
+});
+
+test("a running match in another project refreshes until its turn ends", async () => {
+  const { container, render } = await renderSections({});
+  const realSetInterval = globalThis.setInterval;
+  const ticks: Array<() => void> = [];
+
+  const start = spyOn(globalThis, "setInterval").mockImplementation(
+    // SAFETY: the callers here pass only a function and a delay.
+    ((run: () => void, delay?: number) => {
+      if (delay === 15_000) {
+        ticks.push(run);
+      }
+
+      return realSetInterval(delay === 15_000 ? () => {} : run, delay);
+    }) as typeof setInterval
+  );
+
+  let active = true;
+
+  const list = spyOn(client, "listCodeSessions").mockImplementation(
+    async (path, options) => ({
+      nextCursor: null,
+      sessions:
+        path === "/repo/two" && options?.query
+          ? [
+              // SAFETY: a row reads only these fields of a session.
+              {
+                active,
+                id: "match",
+                profileId: "p1",
+                title: "match",
+              } as SessionSummary,
+            ]
+          : [],
+    })
+  );
+
+  cleanups.push(async () => {
+    start.mockRestore();
+    list.mockRestore();
+  });
+
+  const row = () => container.querySelector('a[href$="/match"]')?.textContent;
+
+  await render(0, "match");
+  await waitFor(() => row()?.includes("Running"));
+
+  active = false;
+  await act(async () => {
+    for (const tick of ticks) {
+      tick();
+    }
+  });
+  await waitFor(() => row() === "match");
 });

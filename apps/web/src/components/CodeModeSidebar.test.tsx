@@ -295,6 +295,12 @@ test("search shows the server's matches, also in a collapsed project, and clears
   expect(section("two")).not.toBeNull();
   expect(sectionLinks("two")).toEqual([]);
   await click(name());
+
+  // The open chat is on no list now, and still goes with its project.
+  const remove = spyOn(client, "removeCodeProject").mockResolvedValue();
+  cleanups.push(async () => remove.mockRestore());
+  await removeProject(container, "two");
+  await waitFor(() => path() === "/chat");
 });
 
 test("a search that fails in one project shows its error beside the other's matches", async () => {
@@ -418,39 +424,39 @@ test("New session in a section starts a chat in that project", async () => {
   expect(readSelectedProject()).toBe("~/repo/two");
 });
 
+async function removeProject(container: HTMLElement, name: string) {
+  await act(async () => {
+    container
+      .querySelector<HTMLElement>(`button[title="~/repo/${name}"]`)
+      ?.dispatchEvent(
+        new window.MouseEvent("contextmenu", {
+          bubbles: true,
+          button: 2,
+          cancelable: true,
+        })
+      );
+  });
+  await click(
+    await waitFor(() =>
+      [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+        (item) => item.textContent === "Remove project"
+      )
+    )
+  );
+}
+
 test("removing the open chat's project leaves the chat", async () => {
   const remove = spyOn(client, "removeCodeProject").mockResolvedValue();
   cleanups.push(async () => remove.mockRestore());
 
   const { container, path } = await renderAt("/chat/p1/s1");
 
-  const removeProject = async (name: string) => {
-    await act(async () => {
-      container
-        .querySelector<HTMLElement>(`button[title="~/repo/${name}"]`)
-        ?.dispatchEvent(
-          new window.MouseEvent("contextmenu", {
-            bubbles: true,
-            button: 2,
-            cancelable: true,
-          })
-        );
-    });
-    await click(
-      await waitFor(() =>
-        [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
-          (item) => item.textContent === "Remove project"
-        )
-      )
-    );
-  };
-
   // Another project's chat stays open.
-  await removeProject("two");
+  await removeProject(container, "two");
   expect(remove).toHaveBeenCalledWith("/repo/two");
   expect(path()).toBe("/chat/p1/s1");
 
-  await removeProject("one");
+  await removeProject(container, "one");
   await waitFor(() => path() === "/chat");
 });
 

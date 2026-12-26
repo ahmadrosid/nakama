@@ -2,6 +2,7 @@ import {
   CODING_AGENT_LABELS,
   type CodeProject,
   type CodeSessionPullRequestState,
+  type ListSessionsResponse,
   type SessionSummary,
 } from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
@@ -488,7 +489,11 @@ function ProjectSection({
       <div className="flex h-7 items-center gap-1 px-2">
         <CodeModeProjectMenu
           onRemoved={() => {
-            if (hasOpenChat) {
+            // An open chat too old for the list belongs to the project in use.
+            if (
+              hasOpenChat ||
+              (active && pathname.startsWith(`${PAGE_PATHS.chat}/`))
+            ) {
               navigate(PAGE_PATHS.chat);
             }
           }}
@@ -569,6 +574,16 @@ export function ProjectSections({
       queryFn: () =>
         client.listCodeSessions(project.absolutePath, { query: searchQuery }),
       queryKey: queryKeys.codeSessionSearch(project.absolutePath, searchQuery),
+      // As the list does, and also while a match still runs.
+      refetchInterval: ({
+        state,
+      }: {
+        state: { data?: ListSessionsResponse };
+      }) =>
+        project.path === active?.path ||
+        state.data?.sessions.some((session) => session.active)
+          ? CODE_SESSIONS_REFRESH_MS
+          : false,
     })),
   });
 
