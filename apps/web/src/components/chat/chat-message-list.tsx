@@ -183,6 +183,8 @@ interface ChatMessageListProps {
   emptyMessage?: string;
   /** Shown under the last reply, when that reply used a tool. */
   lastWorkFooter?: ReactNode;
+  /** Keeps the list mounted while a new chat gets its session id. */
+  listKey?: string;
   messages: ChatListItem[];
   modelLabel?: string | null;
   onBranchMessage?: (message: ChatListItem) => void;
@@ -204,9 +206,12 @@ interface ChatMessageListProps {
 }
 
 export function ChatMessageList(props: ChatMessageListProps) {
-  const sessionAnchor = props.sessionId ?? props.messages[0]?.id ?? "empty";
+  const { listKey, ...rest } = props;
 
-  return <ChatMessageListSession key={sessionAnchor} {...props} />;
+  const sessionAnchor =
+    listKey ?? props.sessionId ?? props.messages[0]?.id ?? "empty";
+
+  return <ChatMessageListSession key={sessionAnchor} {...rest} />;
 }
 
 const AT_BOTTOM_THRESHOLD = 80;

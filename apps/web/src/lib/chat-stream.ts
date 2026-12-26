@@ -9,8 +9,12 @@ import type {
 import { cn } from "@nakama/ui/utils";
 import type { Dispatch, SetStateAction } from "react";
 import type { ProfileAvatarProfile } from "@/components/moodstone";
-import type { ChatStatus } from "@/lib/ai-ui-types";
+import type { ChatStatus, FileUIPart } from "@/lib/ai-ui-types";
 import type { ChatListItem } from "@/lib/chat-history";
+import {
+  filePartsToDisplayDocuments,
+  filePartsToImageAttachments,
+} from "@/lib/chat-images";
 import { upsertStreamingToolMessage } from "@/lib/chat-stream-artifact";
 import { isWebSearchTool } from "@/lib/chat-stream-web-search";
 import {
@@ -1079,6 +1083,25 @@ export function appendOutgoingMessages(
     buildOutgoingUserMessage(text, images, documents, options),
     buildStreamingAssistantMessage(options.thinkingEnabled),
   ]);
+}
+
+/** What a send shows, for a task that waits for its chat to open. */
+export function pendingTaskMessages(
+  text: string,
+  files: FileUIPart[],
+  thinkingEnabled: boolean
+): ChatListItem[] {
+  return [
+    buildOutgoingUserMessage(
+      text,
+      filePartsToImageAttachments(files).map((image) => ({
+        mediaType: image.mediaType,
+        url: `data:${image.mediaType};base64,${image.data}`,
+      })),
+      filePartsToDisplayDocuments(files)
+    ),
+    buildStreamingAssistantMessage(thinkingEnabled),
+  ];
 }
 
 export function appendStreamingAssistantMessage(

@@ -1,15 +1,7 @@
-import type { CodePermissionMode, CodingAgentId } from "@nakama/core/contract";
+import type { CodePermissionMode } from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowUp02Icon } from "hugeicons-react";
-import {
-  type Dispatch,
-  type KeyboardEvent,
-  type ReactNode,
-  type SetStateAction,
-  useRef,
-  useState,
-} from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   AttachMenu,
@@ -17,24 +9,16 @@ import {
   RunsOnPicker,
 } from "@/components/CodeModeComposerMenus";
 import { ModelPicker } from "@/components/CodeModeModelPicker";
-import { PastedImages } from "@/components/CodeModeNewSessionImages";
 import {
-  addPastedImages,
   createSession,
   type PastedImage,
-  pastedImageFiles,
   useModelChoice,
 } from "@/components/CodeModeNewSessionModel";
 import { useCodeProjects } from "@/components/CodeModeSidebar";
-import { ChatSkillPicker } from "@/components/chat/chat-skill-picker";
+import { commandSource, TaskBox } from "@/components/CodeModeTaskBox";
 import type { FileUIPart } from "@/lib/ai-ui-types";
-import {
-  type ComposerSuggestion,
-  filterReservedSlashCommands,
-  findActiveSkillSlashRange,
-  replaceSlashRangeWithReservedCommand,
-} from "@/lib/chat-composer-skills";
 import { buildChatPath } from "@/lib/chat-history";
+import { pendingTaskMessages } from "@/lib/chat-stream";
 import { client, formatError } from "@/lib/client";
 import {
   codingAgentChoice,
@@ -45,253 +29,13 @@ import {
 import { queryKeys } from "@/lib/query-keys";
 import { readFileAsDataUrl } from "@/lib/read-file-as-data-url";
 
-interface CommandSource {
-  agent: CodingAgentId;
-  /** Null for a session from scratch. */
-  projectPath: string | null;
-}
+// Every page loads this module, so the chat's message list stays out of it.
+const loadMessageList = async () => ({
+  default: (await import("@/components/chat/chat-message-list"))
+    .ChatMessageList,
+});
 
-function commandSource(
-  model: string | null,
-  projectPath: string | null
-): CommandSource | null {
-  const choice = codingAgentChoice(model);
-
-  return choice ? { agent: choice.agent, projectPath } : null;
-}
-
-/** The coding agent's slash commands, for a task that starts with `/`. */
-function useCommandPicker(
-  source: CommandSource | null,
-  value: string,
-  onChange: (value: string) => void
-) {
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const [cursor, setCursor] = useState(0);
-  const [closed, setClosed] = useState(false);
-  const [activeIndex, setActiveIndex] = useState(0);
-
-  const range = closed ? null : findActiveSkillSlashRange(value, cursor);
-
-  // The agent reads a command only at the start of the task.
-  const slash =
-    source && range && !value.slice(0, range.start).trim() ? range : null;
-
-  // The read starts the agent, so it waits for the first slash.
-  const { data, error } = useQuery({
-    enabled: Boolean(slash),
-    queryFn: () =>
-      source
-        ? client.readCodeAgentCommands(source.agent, source.projectPath)
-        : { commands: [] },
-    queryKey: queryKeys.codeAgentCommands(
-      source?.agent ?? "",
-      source?.projectPath ?? null
-    ),
-    retry: false,
-    staleTime: Number.POSITIVE_INFINITY,
-  });
-
-  const suggestions: ComposerSuggestion[] =
-    slash && data
-      ? filterReservedSlashCommands(slash.query, data.commands).map(
-          (command) => ({ command, kind: "command" })
-        )
-      : [];
-
-  const select = (suggestion: ComposerSuggestion | undefined) => {
-    if (!(slash && suggestion?.kind === "command")) {
-      return;
-    }
-
-    const next = replaceSlashRangeWithReservedCommand(
-      value,
-      slash,
-      suggestion.command
-    );
-
-    onChange(next.value);
-    setCursor(next.cursorIndex);
-    requestAnimationFrame(() => {
-      textareaRef.current?.focus();
-      textareaRef.current?.setSelectionRange(
-        next.cursorIndex,
-        next.cursorIndex
-      );
-    });
-  };
-
-  /** True when the open list used the key. */
-  const onKey = (event: KeyboardEvent<HTMLTextAreaElement>): boolean => {
-    if (!slash || event.nativeEvent.isComposing) {
-      return false;
-    }
-
-    if (event.key === "Escape") {
-      setClosed(true);
-    } else if (suggestions.length === 0) {
-      return false;
-    } else if (event.key === "ArrowDown") {
-      setActiveIndex((activeIndex + 1) % suggestions.length);
-    } else if (event.key === "ArrowUp") {
-      setActiveIndex(
-        (activeIndex - 1 + suggestions.length) % suggestions.length
-      );
-    } else if (
-      (event.key === "Enter" || event.key === "Tab") &&
-      !event.shiftKey
-    ) {
-      select(suggestions[activeIndex]);
-    } else {
-      return false;
-    }
-
-    event.preventDefault();
-
-    return true;
-  };
-
-  return {
-    onKey,
-    onType: (cursorIndex: number) => {
-      setActiveIndex(0);
-      setClosed(false);
-      setCursor(cursorIndex);
-    },
-    picker:
-      slash && (suggestions.length > 0 || !data) ? (
-        <ChatSkillPicker
-          activeIndex={activeIndex}
-          emptyMessage={error ? formatError(error) : "Loading commands…"}
-          // The box is in the middle of the page: half of it, less the page
-          // header, the menu's footer and the box itself.
-          listClassName="max-h-[min(22rem,calc(50dvh-11.5rem))]"
-          onSelect={select}
-          suggestions={suggestions}
-        />
-      ) : null,
-    textareaRef,
-  };
-}
-
-/** The box a task is typed in. Enter starts the session. */
-function TaskBox({
-  attachments,
-  canStart,
-  children,
-  commands,
-  onChange,
-  onSubmit,
-  placeholder,
-  value,
-}: {
-  /** Where pasted images go. Absent on a box that sends no files. */
-  attachments?: {
-    files: PastedImage[];
-    onChange: Dispatch<SetStateAction<PastedImage[]>>;
-  };
-  canStart: boolean;
-  /** The controls at the left of the send button. */
-  children: ReactNode;
-  /** Whose slash commands to offer. Null offers none. */
-  commands: CommandSource | null;
-  onChange: (value: string) => void;
-  onSubmit: () => void;
-  placeholder: string;
-  value: string;
-}) {
-  const picker = useCommandPicker(commands, value, onChange);
-  const [attachmentError, setAttachmentError] = useState<string | null>(null);
-
-  const removeImage = (id: string) => {
-    attachments?.onChange((current) =>
-      current.filter((file) => file.id !== id)
-    );
-  };
-
-  return (
-    <div className="relative flex w-full flex-col gap-2 rounded-[14px] border border-border bg-card px-3 pt-2.5 pb-2 shadow-xs">
-      {picker.picker}
-      {attachments ? (
-        <PastedImages files={attachments.files} onRemove={removeImage} />
-      ) : null}
-      {attachmentError ? (
-        <p className="text-destructive text-sm" role="alert">
-          {attachmentError}
-        </p>
-      ) : null}
-      <textarea
-        aria-label="Task"
-        className="field-sizing-content max-h-60 min-h-10 w-full resize-none bg-transparent text-foreground text-sm leading-normal outline-none placeholder:text-muted-foreground"
-        onChange={(event) => {
-          picker.onType(event.target.selectionStart);
-          onChange(event.target.value);
-        }}
-        onKeyDown={(event) => {
-          if (picker.onKey(event)) {
-            return;
-          }
-
-          if (
-            event.key === "Backspace" &&
-            value === "" &&
-            attachments &&
-            attachments.files.length > 0
-          ) {
-            event.preventDefault();
-            removeImage(attachments.files.at(-1)?.id ?? "");
-
-            return;
-          }
-
-          if (
-            event.key === "Enter" &&
-            !event.shiftKey &&
-            !event.nativeEvent.isComposing
-          ) {
-            event.preventDefault();
-            onSubmit();
-          }
-        }}
-        onPaste={(event) => {
-          if (!attachments) {
-            return;
-          }
-
-          const images = pastedImageFiles(event);
-
-          if (images.length === 0) {
-            return;
-          }
-
-          event.preventDefault();
-          void addPastedImages({
-            files: attachments.files,
-            images,
-            onChange: attachments.onChange,
-            onError: setAttachmentError,
-          });
-        }}
-        placeholder={placeholder}
-        ref={picker.textareaRef}
-        value={value}
-      />
-      <div className="flex items-center gap-1.5">
-        {children}
-        <button
-          aria-label="Start session"
-          className="ml-auto flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground disabled:opacity-50"
-          disabled={!canStart}
-          onClick={onSubmit}
-          title="Start session"
-          type="button"
-        >
-          <ArrowUp02Icon aria-hidden className="size-3.5" />
-        </button>
-      </div>
-    </div>
-  );
-}
+const ChatMessageList = lazy(loadMessageList);
 
 /**
  * Starts a code session about what the page shows, such as a pull request.
@@ -409,6 +153,7 @@ export function SessionComposer({
             start.mutate(task.trim());
           }
         }}
+        pending={start.isPending}
         placeholder={placeholder}
         value={task}
       >
@@ -438,6 +183,12 @@ export function SessionComposer({
  */
 export function CodeModeNewSession() {
   const state = useNewSessionState();
+  const { isPending, isSuccess, variables } = state.start;
+
+  // Load it before the first submit needs it.
+  useEffect(() => {
+    loadMessageList().catch(() => undefined);
+  }, []);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -446,7 +197,46 @@ export function CodeModeNewSession() {
           New session
         </h1>
       </header>
-      <NewSessionBody {...state} />
+      {/* After a success the chat page is about to take over. */}
+      {variables && (isPending || isSuccess) ? (
+        <StartingSession
+          files={variables.files}
+          startedAt={state.start.submittedAt}
+          task={variables.task}
+        />
+      ) : (
+        <NewSessionBody {...state} />
+      )}
+    </div>
+  );
+}
+
+/** The sent task, laid out as the chat page shows it, until that page opens. */
+function StartingSession({
+  files,
+  startedAt,
+  task,
+}: {
+  files: FileUIPart[];
+  startedAt: number;
+  task: string;
+}) {
+  const messages = useMemo(
+    () => pendingTaskMessages(task, files, true),
+    [files, task]
+  );
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col px-3 sm:px-6">
+      <Suspense fallback={null}>
+        <ChatMessageList
+          contentClassName="mx-auto w-full max-w-3xl px-4"
+          messages={messages}
+          readOnly
+          streamActive
+          turnStartedAt={new Date(startedAt).toISOString()}
+        />
+      </Suspense>
     </div>
   );
 }

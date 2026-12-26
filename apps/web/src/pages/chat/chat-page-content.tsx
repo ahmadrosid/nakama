@@ -444,6 +444,7 @@ function ChatConversation({
     busy,
     cognito,
     contextUsage,
+    conversationKey,
     currentModelSelection,
     handleBranchMessage,
     handleEditMessage,
@@ -517,7 +518,7 @@ function ChatConversation({
   );
 
   return (
-    <ChatStatusProvider data={statusData} key={session?.id ?? "new"}>
+    <ChatStatusProvider data={statusData} key={conversationKey}>
       <ChatAttachmentPanelProvider
         below={below}
         codePanelTabs={
@@ -525,7 +526,7 @@ function ChatConversation({
             <CodePanelTabs plan={plan} sessionId={session.id} />
           ) : undefined
         }
-        key={session?.id ?? "new"}
+        key={conversationKey}
         rememberId={rememberId}
       >
         <ArtifactStreamingPanelBridge
@@ -575,6 +576,7 @@ function ChatConversation({
                   branchingMessageId={branchingMessageId}
                   contentClassName="mx-auto w-full max-w-3xl px-4"
                   lastWorkFooter={changesCard}
+                  listKey={conversationKey}
                   messages={messages}
                   modelLabel={
                     currentModelSelection
