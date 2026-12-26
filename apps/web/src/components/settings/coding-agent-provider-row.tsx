@@ -185,14 +185,7 @@ export function CodingAgentProviderRow({
   return (
     <TableRow>
       <TableCell className="max-w-64">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <div className="min-w-0">
-            <p className="truncate font-medium text-foreground">
-              {provider.label}
-            </p>
-            <p className="text-muted-foreground text-xs">Coding agent</p>
-          </div>
-        </div>
+        <p className="truncate font-medium text-foreground">{provider.label}</p>
       </TableCell>
       <TableCell className="whitespace-nowrap text-muted-foreground">
         Host login
