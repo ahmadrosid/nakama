@@ -1588,7 +1588,7 @@ function AssistantMessageActions({
   usage?: ChatUsage;
 }) {
   return (
-    <div className="-mt-1 -ml-1.25 flex items-center gap-0.5 opacity-60 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 group-active:opacity-100">
+    <div className="-mt-1 -ml-1.25 flex items-center gap-0.5 opacity-0 transition-opacity has-data-popup-open:opacity-100 has-focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
       {usage ? (
         <ChatUsageBadge className="h-6 rounded-sm" usage={usage} />
       ) : null}
