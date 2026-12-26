@@ -1,7 +1,14 @@
 import type { CodePermissionMode } from "@nakama/core/contract";
 import { MAX_ATTACHMENTS_PER_MESSAGE } from "@nakama/core/message-content";
 import { isThinkingEffort } from "@nakama/core/thinking-effort";
-import { type Dispatch, type SetStateAction, useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  type Dispatch,
+  type SetStateAction,
+  useCallback,
+  useEffect,
+  useState,
+} from "react";
 import { useModelOptions } from "@/components/CodeModeModelPicker";
 import type { FileUIPart } from "@/lib/ai-ui-types";
 import { client } from "@/lib/client";
@@ -11,8 +18,12 @@ import {
   effortFor,
   isCycleShortcut,
   nextOf,
+  selectCodeModel,
+  useSelectedCodeModel,
 } from "@/lib/code-mode";
 import { prepareChatUploadFiles } from "@/lib/compress-image";
+import { invalidateQueries } from "@/lib/query-client";
+import { queryKeys } from "@/lib/query-keys";
 import { readFileAsDataUrl } from "@/lib/read-file-as-data-url";
 
 /** A pasted image, with the id its thumbnail uses for remove. */
@@ -21,23 +32,48 @@ export type PastedImage = FileUIPart & { id: string };
 /** The model and effort the session starts with, and the shortcuts that cycle them. */
 export function useModelChoice(shortcuts = true) {
   const {
+    agents,
     defaultModel,
     defaultPending,
+    native,
     options: modelOptions,
+    profileDefault,
     profileEffort,
   } = useModelOptions();
 
-  const [pickedModel, setPickedModel] = useState<string | null>(null);
+  const pickedModel = useSelectedCodeModel();
   const [pickedEffort, setPickedEffort] = useState<string | null>(null);
+
+  const queryClient = useQueryClient();
+
+  // The profile's own model is not saved as a pick, so new sessions keep
+  // following the profile when its model changes.
+  const pickModel = useCallback(
+    (value: string | null) =>
+      selectCodeModel(value === profileDefault ? null : value),
+    [profileDefault]
+  );
+
+  const configuredPick = modelOptions.find(
+    (option) => option.value === pickedModel
+  )?.value;
+
+  // A pick from an earlier visit is not in the list until its models load.
+  const pickMissing = pickedModel !== null && !configuredPick;
+  const pickList = codingAgentChoice(pickedModel) ? agents : native;
+  const pickPending = pickMissing && pickList.pending;
+
+  // Its list did not load, so nobody knows if the pick is gone. The session
+  // must not start on another model in its place.
+  const pickError = pickMissing && !pickPending ? pickList.error : null;
 
   // The pick, while it is still configured. With none, the session runs on
   // the profile's model, as an agent chat does, so none is sent. The server
   // cannot infer a coding agent, so a coding agent default is sent.
   const model =
-    modelOptions.find((option) => option.value === pickedModel)?.value ??
-    (codingAgentChoice(defaultModel) ? defaultModel : null);
+    configuredPick ?? (codingAgentChoice(defaultModel) ? defaultModel : null);
 
-  const shownModel = model ?? defaultModel;
+  const shownModel = pickPending || pickError ? null : (model ?? defaultModel);
 
   const shownOption = modelOptions.find(
     (option) => option.value === shownModel
@@ -55,7 +91,7 @@ export function useModelChoice(shortcuts = true) {
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       if (isCycleShortcut(event, "KeyM") && modelOptions.length > 1) {
         event.preventDefault();
-        setPickedModel(
+        pickModel(
           nextOf(
             modelOptions.map((option) => option.value),
             shownModel
@@ -75,16 +111,25 @@ export function useModelChoice(shortcuts = true) {
     window.addEventListener("keydown", onKeyDown);
 
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [effort, modelOptions, shortcuts, shownModel, shownOption]);
+  }, [effort, modelOptions, pickModel, shortcuts, shownModel, shownOption]);
 
   return {
-    defaultPending,
     effort,
     model,
+    modelError: pickError,
     modelOptions,
+    /** False while the model is unknown: its list loads, or could not load. */
+    modelReady: !(defaultPending || pickPending || pickError),
     pickedEffort,
+    retryModels: () =>
+      void invalidateQueries(
+        queryClient,
+        queryKeys.health,
+        queryKeys.models,
+        queryKeys.codingAgentProviders
+      ),
     setPickedEffort,
-    setPickedModel,
+    setPickedModel: pickModel,
     shownModel,
   };
 }

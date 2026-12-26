@@ -2,6 +2,7 @@ import type {
   ProviderModelOption,
   ThinkingEffort,
 } from "@nakama/core/contract";
+import { Button } from "@nakama/ui/button";
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -31,6 +32,7 @@ import {
   useProfilesQuery,
   useThinkingSettings,
 } from "@/hooks/use-app-queries";
+import { formatError } from "@/lib/client";
 import { isMacPlatform } from "@/lib/code-mode";
 import {
   codingAgentModelGroup,
@@ -80,20 +82,31 @@ type ModelOption = {
   value: string;
 };
 
+/** Whether a list of models still loads, and why it could not. */
+type ListStatus = { error: string | null; pending: boolean };
+
+type ModelOptions = {
+  /** The coding agents' list. While pending, `options` can miss some. */
+  agents: ListStatus;
+  defaultModel: string | null;
+  /** No model can run yet, and the coding agents are still loading. */
+  defaultPending: boolean;
+  /** The provider models' list. While pending, `options` has none. */
+  native: ListStatus;
+  options: ModelOption[];
+  /** The model of the default profile. Null until the profile is known. */
+  profileDefault: string | null;
+  profileEffort: ThinkingEffort;
+};
+
 /**
  * The configured models, and the one a session runs on with no pick: the
  * default profile's model, or the first coding agent model when no provider
  * is configured. The provider is named only when there are several. A platform
  * admin also gets the coding agents added in AI providers.
  */
-export function useModelOptions(): {
-  defaultModel: string | null;
-  /** No model can run yet, and the coding agents are still loading. */
-  defaultPending: boolean;
-  options: ModelOption[];
-  profileEffort: ThinkingEffort;
-} {
-  const { models } = useAppContext();
+export function useModelOptions(): ModelOptions {
+  const { error: appError, loading, models } = useAppContext();
   const { user } = useAuth();
   const { data: profiles = [] } = useProfilesQuery();
   const { data: thinkingSettings } = useThinkingSettings();
@@ -101,15 +114,21 @@ export function useModelOptions(): {
   const profileModel = profile?.model ?? null;
   const isPlatformAdmin = user?.isPlatformAdmin === true;
 
-  const { data: codingAgents, fetchStatus: codingAgentsFetch } =
-    useCodingAgentProvidersQuery({ enabled: isPlatformAdmin });
+  const {
+    data: codingAgents,
+    error: codingAgentsError,
+    fetchStatus: codingAgentsFetch,
+  } = useCodingAgentProvidersQuery({ enabled: isPlatformAdmin });
+
+  const agentsPending = codingAgentsFetch !== "idle";
+  const hasProfile = Boolean(profile);
 
   // With thinking off for the install and no profile effort, a chat runs
   // with no thinking, so no effort shows or is sent.
   const thinkingOff =
     !profile?.thinkingEffort && thinkingSettings?.enabled === false;
 
-  return useMemo(() => {
+  const choices = useMemo(() => {
     // With no provider configured, the server sends its catalog, which no
     // session can run on.
     const noProvider = models?.providers.length === 0;
@@ -176,17 +195,19 @@ export function useModelOptions(): {
       }))
     );
 
+    const profileSelection = noProvider
+      ? null
+      : effectiveProfileModelSelection(
+          profileModel,
+          nativeGroups,
+          models?.currentProviderId
+        );
+
     return {
-      defaultModel: noProvider
-        ? (options[0]?.value ?? null)
-        : effectiveProfileModelSelection(
-            profileModel,
-            nativeGroups,
-            models?.currentProviderId
-          ),
-      defaultPending:
-        noProvider && options.length === 0 && codingAgentsFetch !== "idle",
+      defaultModel: noProvider ? (options[0]?.value ?? null) : profileSelection,
+      defaultPending: noProvider && options.length === 0 && agentsPending,
       options,
+      profileDefault: hasProfile ? profileSelection : null,
       // The agent's effort, else the install effort, as an agent chat starts.
       profileEffort:
         profile?.thinkingEffort ??
@@ -194,8 +215,9 @@ export function useModelOptions(): {
         DEFAULT_THINKING_EFFORT,
     };
   }, [
+    agentsPending,
     codingAgents,
-    codingAgentsFetch,
+    hasProfile,
     isPlatformAdmin,
     models,
     profile?.thinkingEffort,
@@ -203,6 +225,21 @@ export function useModelOptions(): {
     thinkingOff,
     thinkingSettings?.effort,
   ]);
+
+  return {
+    ...choices,
+    agents: {
+      error:
+        isPlatformAdmin && codingAgentsError
+          ? formatError(codingAgentsError)
+          : null,
+      pending: agentsPending,
+    },
+    native: {
+      error: models ? null : appError,
+      pending: loading && !models,
+    },
+  };
 }
 
 /** Picks the new session's model and thinking effort. */
@@ -386,4 +423,25 @@ export function ModelPicker({
       </DropdownMenuContent>
     </DropdownMenu>
   );
+}
+
+/** Why the saved model could not load. Picking another model also clears it. */
+export function ModelError({
+  error,
+  onRetry,
+}: {
+  error: string | null;
+  onRetry: () => void;
+}) {
+  return error ? (
+    <div
+      className="mt-2 flex items-center gap-2 text-destructive text-sm"
+      role="alert"
+    >
+      <span>Could not load your saved model: {error}</span>
+      <Button onClick={onRetry} size="sm" type="button" variant="outline">
+        Retry
+      </Button>
+    </div>
+  ) : null;
 }

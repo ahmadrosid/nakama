@@ -183,6 +183,45 @@ export function useCodeWorktree() {
   return useSyncExternalStore(subscribe, readCodeWorktree);
 }
 
+const CODE_MODEL_KEY = "nakama-code-model";
+
+// Keeps the pick for this visit when storage is unavailable.
+let chosenModel: string | null = null;
+
+function readCodeModel(): string | null {
+  if (chosenModel) {
+    return chosenModel;
+  }
+
+  try {
+    return localStorage.getItem(CODE_MODEL_KEY);
+  } catch {
+    return null;
+  }
+}
+
+/** Remembers the model picked for a new session. Null forgets it. */
+export function selectCodeModel(selection: string | null) {
+  chosenModel = selection;
+
+  try {
+    if (selection) {
+      localStorage.setItem(CODE_MODEL_KEY, selection);
+    } else {
+      localStorage.removeItem(CODE_MODEL_KEY);
+    }
+  } catch {
+    // Private mode or a full quota: `chosenModel` keeps it for this visit.
+  }
+
+  notify();
+}
+
+/** The model picked last. It can name a model that is gone. */
+export function useSelectedCodeModel() {
+  return useSyncExternalStore(subscribe, readCodeModel);
+}
+
 export function isMacPlatform(): boolean {
   return navigator.userAgent.includes("Mac");
 }

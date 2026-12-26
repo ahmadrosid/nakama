@@ -16,7 +16,7 @@ import {
   ProjectPicker,
   RunsOnPicker,
 } from "@/components/CodeModeComposerMenus";
-import { ModelPicker } from "@/components/CodeModeModelPicker";
+import { ModelError, ModelPicker } from "@/components/CodeModeModelPicker";
 import { PastedImages } from "@/components/CodeModeNewSessionImages";
 import {
   addPastedImages,
@@ -321,11 +321,13 @@ export function SessionComposer({
   const queryClient = useQueryClient();
 
   const {
-    defaultPending,
     effort,
     model,
+    modelError,
     modelOptions,
+    modelReady,
     pickedEffort,
+    retryModels,
     setPickedEffort,
     setPickedModel,
     shownModel,
@@ -380,8 +382,7 @@ export function SessionComposer({
         : `${current.trimEnd()}\n${prompt}`
     );
 
-  // The default model is unknown while the coding agents load.
-  const canStart = Boolean(task.trim()) && !(start.isPending || defaultPending);
+  const canStart = Boolean(task.trim()) && modelReady && !start.isPending;
 
   return (
     <div className="flex flex-col gap-2.5">
@@ -423,6 +424,7 @@ export function SessionComposer({
           />
         </div>
       </TaskBox>
+      <ModelError error={modelError} onRetry={retryModels} />
       {start.isError ? (
         <p className="text-destructive text-sm" role="alert">
           {formatError(start.error)}
@@ -469,11 +471,13 @@ function useNewSessionState() {
     useState<CodePermissionMode>("full");
 
   const {
-    defaultPending,
     effort,
     model,
+    modelError,
     modelOptions,
+    modelReady,
     pickedEffort,
+    retryModels,
     setPickedEffort,
     setPickedModel,
     shownModel,
@@ -539,11 +543,11 @@ function useNewSessionState() {
   const canUseWorktree = project?.isGit === true;
   const worktree = useCodeWorktree() && canUseWorktree;
 
-  // The default model is unknown while the coding agents load. A session
-  // with no pick would then start as a native chat with no provider.
+  // Until the model is ready, a session could start on the wrong one.
   const canStart =
     Boolean((scratch || active) && (task.trim() || files.length > 0)) &&
-    !(start.isPending || defaultPending);
+    modelReady &&
+    !start.isPending;
 
   const submit = () => {
     if (canStart) {
@@ -568,6 +572,7 @@ function useNewSessionState() {
     effort,
     files,
     model,
+    modelError,
     modelOptions,
     permissionMode,
     pickedEffort,
@@ -575,6 +580,7 @@ function useNewSessionState() {
     previewUrl,
     project,
     projects,
+    retryModels,
     scratch,
     setFiles,
     setPickedEffort,
@@ -603,12 +609,14 @@ function NewSessionBody(state: NewSessionState) {
     effort,
     files,
     model,
+    modelError,
     modelOptions,
     permissionMode,
     planMode,
     previewUrl,
     project,
     projects,
+    retryModels,
     scratch,
     setFiles,
     setPickedEffort,
@@ -689,6 +697,7 @@ function NewSessionBody(state: NewSessionState) {
           />
         </label>
       )}
+      <ModelError error={modelError} onRetry={retryModels} />
       {start.isError ? (
         <p className="mt-2 text-destructive text-sm" role="alert">
           {formatError(start.error)}
