@@ -36,6 +36,42 @@ describe("compatible provider routing", () => {
   });
 
   test.each([
+    ["nk_code_test", "https://api.withnakama.com/v1"],
+    ["sk_live_test", "https://api.netraruntime.com/v1"],
+  ])("sends a %s key only to its own service", async (apiKey, baseUrl) => {
+    const urls = new Set<string>();
+    globalThis.fetch = asTestFetch(async (url) => {
+      urls.add(String(url));
+
+      return String(url).endsWith("/models")
+        ? Response.json({ data: [{ id: "deepseek/deepseek-v4.1-flash" }] })
+        : Response.json({ choices: [{ message: { content: "ok" } }] });
+    });
+
+    const client = createProviderForInstance(
+      {
+        apiKey,
+        createdAt: "2026-12-26T00:00:00.000Z",
+        customModels: [{ id: "deepseek/deepseek-v4.1-flash" }],
+        id: "netra-1",
+        label: "Nakama Cloud",
+        type: "netra",
+      },
+      "deepseek/deepseek-v4.1-flash"
+    );
+
+    await client?.generateChat({
+      messages: [{ content: "hi", role: "user" }],
+      system: "",
+    });
+
+    expect([...urls].sort()).toEqual([
+      `${baseUrl}/chat/completions`,
+      `${baseUrl}/models`,
+    ]);
+  });
+
+  test.each([
     ["key-reported", undefined, 131_072, 131_072],
     ["key-saved", 4096, 131_072, 4096],
     ["key-unknown", undefined, null, 32_000],
