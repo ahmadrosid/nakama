@@ -915,13 +915,35 @@ export function useCodingAgentProvidersQuery(options?: { enabled?: boolean }) {
     enabled: options?.enabled ?? true,
     queryFn: () => client.listCodingAgentProviders(),
     queryKey: queryKeys.codingAgentProviders,
+    // An agent just added still gets the efforts of its older models.
+    refetchInterval: (query) =>
+      query.state.data?.providers.some((provider) => provider.loadingModels)
+        ? 2000
+        : false,
     staleTime: defaultStaleTime,
+  });
+}
+
+/** Lets the server read the agents' models while the user picks one. */
+export function useWarmCodingAgents(enabled: boolean) {
+  useQuery({
+    enabled,
+    queryFn: async () => {
+      await client.warmCodingAgentModels();
+
+      return true;
+    },
+    queryKey: queryKeys.codingAgentWarm,
+    // Only a head start: a pick reads the models itself, and shows its error.
+    retry: false,
+    staleTime: 5 * 60_000,
   });
 }
 
 /**
  * Starts the agent on the server to list its models; nothing is saved. The
- * list comes first; the agent takes seconds more to give each model's efforts.
+ * list comes first, with the efforts of the models that start on. The agent
+ * takes seconds more to give the efforts of the others.
  */
 export function useCodingAgentModels(agent: CodingAgentId | null) {
   const listed = useCodingAgentModelsQuery(agent, false);

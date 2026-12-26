@@ -124,6 +124,8 @@ async function renderSettings(
     "deleteCodingAgentProvider"
   ).mockResolvedValue();
 
+  const warmSpy = spyOn(client, "warmCodingAgentModels").mockResolvedValue();
+
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -144,6 +146,7 @@ async function renderSettings(
     modelsSpy.mockRestore();
     codingAgentsSpy.mockRestore();
     deleteAgentSpy.mockRestore();
+    warmSpy.mockRestore();
 
     await act(async () => root.unmount());
     container.remove();
@@ -172,7 +175,7 @@ async function renderSettings(
     );
   });
 
-  return { accountSpy, codingAgentsSpy, container, deleteAgentSpy };
+  return { accountSpy, codingAgentsSpy, container, deleteAgentSpy, warmSpy };
 }
 
 function githubRow(container: HTMLElement) {
@@ -307,14 +310,17 @@ test("a platform admin removes a saved coding agent", async () => {
 });
 
 test("Add provider offers a platform admin the installed agents not added yet", async () => {
-  const { container } = await renderSettings(
+  const { container, warmSpy } = await renderSettings(
     { login: "acme-dev", status: "ready" },
     [DEEPSEEK],
     { isPlatformAdmin: true }
   );
 
+  expect(warmSpy).not.toHaveBeenCalled();
+
   const offered = await addProviderOptions(container);
 
+  expect(warmSpy).toHaveBeenCalledTimes(1);
   expect(offered).toContain("Claude Code");
   expect(offered).not.toContain("Codex");
 });

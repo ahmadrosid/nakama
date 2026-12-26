@@ -38,6 +38,7 @@ import {
   useModelsQuery,
   useProvidersQuery,
   useUpdateProviderMutation,
+  useWarmCodingAgents,
 } from "@/hooks/use-app-queries";
 import { useProviderSetupForm } from "@/hooks/use-provider-setup-form";
 import { client, formatError } from "@/lib/client";
@@ -407,6 +408,7 @@ export function AddProviderDialog({
   const [codingAgentError, setCodingAgentError] = useState<string | null>(null);
   const createCodingAgentMutation = useCreateCodingAgentProviderMutation();
   const codingAgentModels = useCodingAgentModels(codingAgent);
+  useWarmCodingAgents(open && Boolean(codingAgents?.available.length));
 
   // Null until the admin changes a tick: the agent's newest models until then.
   const [pickedModels, setPickedModels] =

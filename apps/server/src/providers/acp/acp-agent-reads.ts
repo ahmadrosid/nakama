@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import * as acp from "@agentclientprotocol/sdk";
-import type { AcpAgentConfig } from "@nakama/core";
+import { type AcpAgentConfig, defaultCodingAgentModelIds } from "@nakama/core";
 import { settlesWithin } from "./acp-agent-process";
 import {
   type AcpProviderOptions,
@@ -47,8 +47,9 @@ export async function readAcpAgentModels(
     switchMs: MODEL_SWITCH_TIMEOUT_MS,
   },
   /**
-   * Gets the models before their efforts are known. Claude Code lists them in
-   * under a second, but takes many more to switch through them. A model that
+   * Gets all models once the efforts of the ones that start on are known.
+   * Claude Code gets here in under a second, but takes many more to switch
+   * through its older models. Those have no efforts in this list, and one that
    * the agent then refuses is in this list only.
    */
   onListed?: (list: AcpAgentModelList) => void
@@ -148,24 +149,22 @@ async function listModelsWithEfforts(
     (setting) => setting.category === "model"
   );
 
-  onListed?.({
-    currentModelId: model?.currentValue ?? null,
-    models: (model?.options ?? []).map(({ name, value }) => ({
-      efforts: [],
-      id: value,
-      name,
-    })),
-  });
+  const currentModelId = model?.currentValue ?? null;
 
-  const models: AcpAgentModel[] = [];
+  const listed = (model?.options ?? []).map(
+    ({ name, value }): AcpAgentModel => ({ efforts: [], id: value, name })
+  );
 
-  for (const option of model?.options ?? []) {
+  const read = new Map<string, AcpAgentModel>();
+  const refused = new Set<string>();
+
+  const readEfforts = async (option: AcpAgentModel) => {
     let current = configOptions;
 
-    if (model && option.value !== model.currentValue) {
+    if (model && option.id !== model.currentValue) {
       try {
         current = await withStepDeadline(
-          setAcpConfigOption(options, model.id, option.value),
+          setAcpConfigOption(options, model.id, option.id),
           deadlines.switchMs,
           `The agent did not switch to ${option.name} in ${deadlines.switchMs / 1000} seconds.`,
           options.sessionKey
@@ -179,7 +178,9 @@ async function listModelsWithEfforts(
           REFUSED_SWITCH_CODES.has(error.code)
         ) {
           console.warn(`The agent refused to switch to ${option.name}:`, error);
-          continue;
+          refused.add(option.id);
+
+          return;
         }
 
         throw error;
@@ -190,16 +191,36 @@ async function listModelsWithEfforts(
       (setting) => setting.category === "thought_level"
     );
 
-    models.push({
+    read.set(option.id, {
+      ...option,
       efforts:
         effort?.options.map((entry) => ({
           id: entry.value,
           name: entry.name,
         })) ?? [],
-      id: option.value,
-      name: option.name,
     });
+  };
+
+  const first = new Set(defaultCodingAgentModelIds(listed, currentModelId));
+
+  for (const option of listed.filter(({ id }) => first.has(id))) {
+    await readEfforts(option);
   }
 
-  return { currentModelId: model?.currentValue ?? null, models };
+  onListed?.({
+    currentModelId,
+    models: listed.flatMap((option) =>
+      refused.has(option.id) ? [] : [read.get(option.id) ?? option]
+    ),
+  });
+
+  for (const option of listed.filter(({ id }) => !first.has(id))) {
+    await readEfforts(option);
+  }
+
+  // In the agent's own order, not the order of the reads.
+  return {
+    currentModelId,
+    models: listed.flatMap(({ id }) => read.get(id) ?? []),
+  };
 }

@@ -198,6 +198,7 @@ export const queryKeys = {
   codingAgentProviders: ["providers", "codingAgents"] as const,
   createCodingAgentProvider: ["createCodingAgentProvider"] as const,
   // Not under "providers": a refetch starts the agent on the server.
+  codingAgentWarm: ["codingAgentWarm"] as const,
   codingAgentModels: (agent: string | null, efforts: boolean) =>
     ["codingAgentModels", agent, efforts] as const,
   railPins: ["railPins"] as const,

@@ -70,6 +70,7 @@ test("a coding agent picked in Add provider is added with its own request", asyn
         : withEfforts.promise
   );
 
+  const warm = spyOn(client, "warmCodingAgentModels").mockResolvedValue();
   const added: string[] = [];
 
   const queryClient = new QueryClient({
@@ -179,4 +180,5 @@ test("a coding agent picked in Add provider is added with its own request", asyn
 
   createCodingAgent.mockRestore();
   readModels.mockRestore();
+  warm.mockRestore();
 });

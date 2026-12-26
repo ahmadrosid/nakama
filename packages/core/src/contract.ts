@@ -3387,6 +3387,8 @@ export interface CodingAgentProviderSummary {
   /** The models the agent picker shows, in picker order: the newest ones, unless an admin changed them. */
   enabledModelIds: string[];
   label: string;
+  /** True for the seconds after an add in which the older models still get their efforts. */
+  loadingModels?: boolean;
   /** The effort each model starts with, by model id. */
   modelEfforts: Record<string, string>;
   /** The models the agent listed when it was added. */

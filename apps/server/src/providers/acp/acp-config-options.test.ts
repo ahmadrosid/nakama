@@ -98,18 +98,28 @@ describe("readAcpAgentModels", () => {
     });
   });
 
-  test("lists the models before it switches through them", async () => {
-    const lists: string[][] = [];
+  test("lists all models once the newest ones have their efforts", async () => {
+    const lists: Array<Array<[string, number]>> = [];
 
     await expect(
       readAcpAgentModels(
-        { args: [FAKE_AGENT, "--hang-model-switch"], command: "bun" },
+        { args: [FAKE_AGENT, "--hang-old-model"], command: "bun" },
         process.cwd(),
-        { startMs: 30_000, switchMs: 200 },
-        (list) => lists.push(list.models.map((model) => model.id))
+        { startMs: 30_000, switchMs: 500 },
+        (list) =>
+          lists.push(
+            list.models.map((model) => [model.id, model.efforts.length])
+          )
       )
     ).rejects.toThrow();
-    expect(lists).toEqual([["fake-fast", "fake-smart"]]);
+    expect(lists).toEqual([
+      [
+        ["fake-fast", 2],
+        ["fake-smart", 2],
+        ["fake-mini-1", 0],
+        ["fake-mini-2", 2],
+      ],
+    ]);
   });
 
   test("leaves out a model the agent refuses to switch to", async () => {

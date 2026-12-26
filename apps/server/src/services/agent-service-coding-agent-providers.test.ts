@@ -246,6 +246,139 @@ describe("coding agent providers", () => {
   });
 });
 
+describe("coding agent add during a read", () => {
+  setupTestConfigDir("nakama-coding-agent-partial-");
+  useCodeModeTestEnv();
+
+  const url = "/v1/coding-agent-providers";
+  const high = [{ id: "high", name: "High" }];
+  const newest = { efforts: high, id: "opus-5", name: "Opus 5" };
+  const older = { efforts: high, id: "opus-4", name: "Opus 4" };
+
+  function mockSlowRead() {
+    const full = Promise.withResolvers<agentReads.AcpAgentModelList>();
+
+    const spy = spyOn(agentReads, "readAcpAgentModels").mockImplementation(
+      (_agent, _cwd, _deadlines, onListed) => {
+        onListed?.({
+          currentModelId: "opus-5",
+          models: [newest, { ...older, efforts: [] }],
+        });
+
+        return full.promise;
+      }
+    );
+
+    return { full, spy };
+  }
+
+  test("the newest models are saved at once, and the others when the read ends", async () => {
+    const { full, spy } = mockSlowRead();
+
+    try {
+      const { call } = await createScenario({ platformAdmin: true });
+
+      const added = await call(url, "POST", { agent: "claude" });
+      expect(await added.json()).toMatchObject({
+        enabledModelIds: ["opus-5"],
+        loadingModels: true,
+        modelEfforts: { "opus-5": "high" },
+      });
+
+      full.resolve({ currentModelId: "opus-5", models: [newest, older] });
+
+      let provider: { loadingModels?: boolean } | undefined;
+
+      for (let tries = 0; tries < 200; tries++) {
+        // SAFETY: the route answers ListCodingAgentProvidersResponse.
+        const list = (await (await call(url, "GET")).json()) as {
+          providers: Array<{ loadingModels?: boolean }>;
+        };
+
+        provider = list.providers[0];
+
+        if (provider?.loadingModels === false) {
+          break;
+        }
+
+        await Bun.sleep(5);
+      }
+
+      expect(provider).toMatchObject({
+        enabledModelIds: ["opus-5"],
+        loadingModels: false,
+        models: [newest, older],
+      });
+      expect(spy).toHaveBeenCalledTimes(1);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  test("an older model that was turned on waits for its efforts", async () => {
+    const { full, spy } = mockSlowRead();
+
+    try {
+      const { call } = await createScenario({ platformAdmin: true });
+
+      const adding = call(url, "POST", {
+        agent: "claude",
+        enabledModelIds: ["opus-4"],
+      });
+
+      await Bun.sleep(20);
+      full.resolve({ currentModelId: "opus-5", models: [newest, older] });
+
+      expect(await (await adding).json()).toMatchObject({
+        enabledModelIds: ["opus-4"],
+        loadingModels: false,
+        modelEfforts: { "opus-4": "high" },
+      });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  test.each([
+    { memoryMib: "512", reads: 0 },
+    { memoryMib: "16384", reads: 1 },
+  ])(
+    "opening the dialog with $memoryMib MiB starts $reads reads of an agent",
+    async ({ memoryMib, reads }) => {
+      const { spy } = mockSlowRead();
+      const saved = process.env.NAKAMA_MACHINE_MEMORY_MIB;
+      process.env.NAKAMA_MACHINE_MEMORY_MIB = memoryMib;
+
+      try {
+        const service = new AgentService(
+          null,
+          null,
+          createInMemoryDatabaseAdapter()
+        );
+
+        spyOn(service, "listCodingAgentProviders").mockResolvedValue({
+          installedAgents: ["claude"],
+          providers: [],
+        });
+
+        await service.warmCodingAgentModels();
+        await service.warmCodingAgentModels();
+
+        expect(spy).toHaveBeenCalledTimes(reads);
+      } finally {
+        restore("NAKAMA_MACHINE_MEMORY_MIB", saved);
+        spy.mockRestore();
+      }
+    }
+  );
+
+  test("only a platform admin can start the agents early", async () => {
+    const { call } = await createScenario({ platformAdmin: false });
+
+    expect((await call(`${url}/warm`, "POST")).status).toBe(403);
+  });
+});
+
 describe("coding agent refresh", () => {
   setupTestConfigDir("nakama-coding-agent-refresh-");
   useCodeModeTestEnv();
@@ -394,10 +527,11 @@ describe("coding agent folder cleanup", () => {
     return folders;
   }
 
-  async function addOpencode(): Promise<Response> {
+  /** The full read: it answers after the agent's folder is removed. */
+  async function readOpencode(): Promise<Response> {
     const { call } = await createScenario({ platformAdmin: true });
 
-    return call("/v1/coding-agent-providers", "POST", { agent: "opencode" });
+    return call("/v1/coding-agent-providers/opencode/models", "POST");
   }
 
   test("the agent exits before its folder is removed", async () => {
@@ -410,7 +544,7 @@ describe("coding agent folder cleanup", () => {
       return running.at(-1) === true;
     });
 
-    expect((await addOpencode()).status).toBe(200);
+    expect((await readOpencode()).status).toBe(200);
     expect(running).toEqual([false]);
     expect(existsSync(folders[0] ?? "")).toBe(false);
   });
@@ -423,7 +557,7 @@ describe("coding agent folder cleanup", () => {
       let tries = 0;
       const folders = holdAgentFolder(() => ++tries < 3);
 
-      expect((await addOpencode()).status).toBe(200);
+      expect((await readOpencode()).status).toBe(200);
       expect(folders).toHaveLength(3);
       expect(existsSync(folders[0] ?? "")).toBe(false);
     }
@@ -444,7 +578,7 @@ describe("coding agent folder cleanup", () => {
       const output = spyOn(console, "log").mockImplementation(() => undefined);
       spies.push(output);
 
-      const response = await addOpencode();
+      const response = await readOpencode();
 
       expect(response.status).toBe(status);
       expect(await response.text()).toContain(

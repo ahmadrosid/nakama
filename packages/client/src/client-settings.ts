@@ -60,9 +60,17 @@ export class SettingsClient extends SystemClient {
     );
   }
 
+  /** Gets the models of the agents not added yet ready on the server. */
+  async warmCodingAgentModels(): Promise<void> {
+    await this.request<void>("/v1/coding-agent-providers/warm", {
+      method: "POST",
+    });
+  }
+
   /**
    * Starts the agent on the server to list its models. Saves nothing. Without
-   * efforts it answers seconds earlier, and both calls share one agent start.
+   * `efforts` it answers seconds earlier, before the older models have theirs.
+   * Both calls share one agent start.
    */
   async readCodingAgentModels(
     agent: CodingAgentId,

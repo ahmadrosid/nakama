@@ -447,6 +447,7 @@ import {
   VISION_MODEL_REQUIRED_MESSAGE,
 } from "./image-vision-fallback";
 import type { LlmUsageTracker } from "./llm-usage-tracker";
+import { meetsMemoryRequirement, readMachineMemoryMib } from "./machine-memory";
 import { type ManagedSecrets, providerSecretEnvNames } from "./managed-secrets";
 import type { McpClientManager } from "./mcp-client-manager";
 import { fetchNotLinkLocal } from "./mcp-fetch";
@@ -665,6 +666,8 @@ export class AgentService {
     CodingAgentId,
     RecentCodingAgentRead
   >();
+  /** Added agents whose read still runs: their older models have no efforts yet. */
+  private readonly agentsLoadingModels = new Set<CodingAgentId>();
   private readonly superNakamaSessionState = new SuperNakamaSessionState();
   private readonly agentTodoState: AgentTodoState;
   private readonly agentQuestionnaireState: AgentQuestionnaireState;
@@ -6178,6 +6181,7 @@ export class AgentService {
                 createdAt: record.createdAt,
                 enabledModelIds: record.enabledModelIds,
                 label: CODING_AGENT_LABELS[record.agent],
+                loadingModels: this.agentsLoadingModels.has(record.agent),
                 modelEfforts: record.modelEfforts,
                 models: record.models,
               },
@@ -6200,11 +6204,36 @@ export class AgentService {
   }
 
   /**
-   * The models as soon as the agent lists them, still without efforts. It
+   * All models, as soon as the ones that start on have their efforts. It
    * shares the agent start with `readCodingAgentModels`.
    */
   listCodingAgentModels(agent: CodingAgentId): Promise<CodingAgentModelRead> {
     return this.codingAgentRead(agent, { reuseRecent: true }).listed;
+  }
+
+  /**
+   * Starts to read each agent that can be added, one after the other, so a
+   * pick in the Add form finds its models ready. A small server skips this:
+   * an agent takes hundreds of MB while it starts.
+   */
+  async warmCodingAgentModels(): Promise<void> {
+    if (!meetsMemoryRequirement(readMachineMemoryMib(), WARM_AGENTS_MIN_MIB)) {
+      return;
+    }
+
+    const { installedAgents, providers } =
+      await this.listCodingAgentProviders();
+
+    for (const agent of installedAgents) {
+      if (providers.some((provider) => provider.agent === agent)) {
+        continue;
+      }
+
+      await this.listCodingAgentModels(agent).catch((error: Error) =>
+        // The form starts the agent again and shows this error on a pick.
+        log("info", "coding_agent.warm_failed", { agent, error: error.message })
+      );
+    }
   }
 
   private codingAgentRead(
@@ -6233,9 +6262,10 @@ export class AgentService {
     this.codingAgentReads.set(agent, entry);
 
     read.then(
-      () => {
+      (models) => {
         entry.doneAt = Date.now();
         entry.listed = read;
+        listed.resolve(models);
       },
       // The caller gets the error. The next call starts the agent again.
       (error: Error) => {
@@ -6325,7 +6355,9 @@ export class AgentService {
   /**
    * Saves the agent with the models the admin turned on, in their order, or
    * the newest ones. It uses the read that the Add form started, or starts the
-   * agent. An agent that cannot start is not saved.
+   * agent. An agent that cannot start is not saved. When only models that start
+   * on are picked, it does not wait for the efforts of the others: they are
+   * saved when the read ends.
    */
   async createCodingAgentProvider(
     agent: CodingAgentId,
@@ -6346,7 +6378,16 @@ export class AgentService {
       );
     }
 
-    const read = await this.readCodingAgentModels(agent, { reuseRecent: true });
+    const reading = this.codingAgentRead(agent, { reuseRecent: true });
+    const early = await reading.listed;
+
+    const partial =
+      reading.doneAt === null &&
+      (choice.enabledModelIds ?? []).every((id) =>
+        early.enabledModelIds.includes(id)
+      );
+
+    const read = partial ? early : await reading.read;
 
     // Only ids the agent lists now: the request may come from an older read.
     const enabled = choice.enabledModelIds
@@ -6370,10 +6411,25 @@ export class AgentService {
 
     await saveCodingAgentProvider(agent, record);
 
+    if (partial) {
+      this.agentsLoadingModels.add(agent);
+      void reading.read
+        .then((full) => this.saveCodingAgentRead(agent, full))
+        .catch((error: Error) =>
+          // The saved models still work. Refresh in Manage reads them again.
+          log("warn", "coding_agent.models_not_completed", {
+            agent,
+            error: error.message,
+          })
+        )
+        .finally(() => this.agentsLoadingModels.delete(agent));
+    }
+
     return {
       ...record,
       acpAgent: read.acpAgent,
       label: CODING_AGENT_LABELS[agent],
+      loadingModels: partial,
     };
   }
 
@@ -6426,23 +6482,20 @@ export class AgentService {
   async refreshCodingAgentProvider(
     agent: CodingAgentId
   ): Promise<CodingAgentProviderSummary> {
-    const findRecord = async () => {
-      const record = (await loadCodingAgentProviders()).find(
-        (entry) => entry.agent === agent
-      );
+    await savedCodingAgent(agent);
 
-      if (!record) {
-        throw new NakamaApiError("Coding agent not found.", 404);
-      }
+    return this.saveCodingAgentRead(
+      agent,
+      await this.readCodingAgentModels(agent)
+    );
+  }
 
-      return record;
-    };
-
-    await findRecord();
-    const read = await this.readCodingAgentModels(agent);
-
+  private async saveCodingAgentRead(
+    agent: CodingAgentId,
+    read: CodingAgentModelRead
+  ): Promise<CodingAgentProviderSummary> {
     // The read takes seconds: an admin may have changed or removed it since.
-    const record = await findRecord();
+    const record = await savedCodingAgent(agent);
 
     const enabled = orderedCodingAgentModelIds(
       read.models,
@@ -9842,9 +9895,24 @@ interface CodingAgentModelRead {
 
 interface RecentCodingAgentRead {
   doneAt: number | null;
-  /** Answers first, without efforts. The full read after it is done. */
+  /** Answers first, see `readAcpAgentModels`. The full read after it is done. */
   listed: Promise<CodingAgentModelRead>;
   read: Promise<CodingAgentModelRead>;
+}
+
+/** Two agents can run at the same time, at up to about 700 MB each. */
+const WARM_AGENTS_MIN_MIB = 8192;
+
+async function savedCodingAgent(agent: CodingAgentId) {
+  const record = (await loadCodingAgentProviders()).find(
+    (entry) => entry.agent === agent
+  );
+
+  if (!record) {
+    throw new NakamaApiError("Coding agent not found.", 404);
+  }
+
+  return record;
 }
 
 /** Add reuses a model read this old. The web form keeps its list as long. */

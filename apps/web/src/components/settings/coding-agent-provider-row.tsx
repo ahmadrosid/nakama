@@ -195,6 +195,7 @@ export function CodingAgentProviderRow({
       <CodingAgentModelPicker
         agentLabel={provider.label}
         disabled={dialogBusy}
+        loadingEfforts={provider.loadingModels}
         models={provider.models}
         onChange={setDraft}
         onRefresh={refreshModels}
