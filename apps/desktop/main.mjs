@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import {
   access,
   mkdir,
@@ -9,7 +9,9 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { createServer } from "node:net";
+import { userInfo } from "node:os";
 import { delimiter, isAbsolute, join } from "node:path";
+import { promisify } from "node:util";
 import {
   app,
   BrowserWindow,
@@ -322,6 +324,50 @@ async function lastPort(file) {
   });
 }
 
+const run = promisify(execFile);
+
+let loginPath;
+
+/**
+ * A macOS app launched from Finder gets launchd's PATH, which leaves out
+ * Homebrew's bin: the server then cannot find tools like `gh`. The login shell
+ * knows the real PATH, so read it once.
+ */
+function loginShellPath() {
+  if (process.platform !== "darwin") {
+    return Promise.resolve("");
+  }
+
+  // Login files can print too, so only the text between the markers is PATH.
+  const marker = "__NAKAMA_PATH__";
+
+  loginPath ??= run(
+    // A desktop app opened from the Dock can start with no SHELL.
+    process.env.SHELL?.trim() || userInfo().shell || "/bin/zsh",
+    ["-l", "-c", `printf '${marker}%s${marker}' "$PATH"`],
+    // A login file can ignore SIGTERM and hold up the start.
+    { encoding: "utf8", killSignal: "SIGKILL", timeout: 3000 }
+  ).then(
+    ({ stdout }) => stdout.split(marker)[1] ?? "",
+    () => ""
+  );
+
+  return loginPath;
+}
+
+/**
+ * `runtime/bin` first, so the bundled bun and browsers win, then the PATH this
+ * process inherited, then the login shell's PATH for tools the app cannot see
+ * on its own.
+ */
+export function serverPath(runtimeBin, inherited, shellPath) {
+  const entries = [runtimeBin, inherited, shellPath]
+    .flatMap((value) => value.split(delimiter))
+    .flatMap((entry) => entry.trim() || []);
+
+  return [...new Set(entries)].join(delimiter);
+}
+
 /** `onSpawn` runs while the server starts, before it is ready. */
 export async function startLocalServer(runtime, dataDir, onSpawn = () => {}) {
   await mkdir(dataDir, { mode: 0o700, recursive: true });
@@ -372,6 +418,10 @@ export async function startLocalServer(runtime, dataDir, onSpawn = () => {}) {
     )
   );
 
+  // The window opens here, so it must not wait for the login shell.
+  onSpawn({ codeBrowser: privateBrowser, simulator });
+  const shellPath = await loginShellPath();
+
   const child = spawn(
     join(runtime, "bin", process.platform === "win32" ? "bun.exe" : "bun"),
     ["run", "apps/server/dist/index.js"],
@@ -389,6 +439,8 @@ export async function startLocalServer(runtime, dataDir, onSpawn = () => {}) {
         NAKAMA_DESKTOP_CODE_MODE: codeMode ? "1" : "0",
         NAKAMA_DESKTOP_PRIVATE_BROWSER: privateBrowser ? "1" : "0",
         NAKAMA_DESKTOP_SIMULATOR: simulator ? "1" : "0",
+        // The app builds PATH itself, so the server must not rebuild it from
+        // the login shell and drop runtime/bin.
         NAKAMA_DISABLE_FIX_PATH: "1",
         NAKAMA_HOST: "127.0.0.1",
         NAKAMA_PORT: String(port),
@@ -396,7 +448,11 @@ export async function startLocalServer(runtime, dataDir, onSpawn = () => {}) {
         // A data restore must not move the log this process writes to.
         NAKAMA_SERVER_LOG: join(dataDir, "server.log"),
         NODE_ENV: "production",
-        PATH: `${join(runtime, "bin")}${delimiter}${process.env.PATH ?? ""}`,
+        PATH: serverPath(
+          join(runtime, "bin"),
+          process.env.PATH ?? "",
+          shellPath
+        ),
         PM2_HOME: join(dataDir, "pm2"),
       },
       serialization: "json",
@@ -436,8 +492,6 @@ export async function startLocalServer(runtime, dataDir, onSpawn = () => {}) {
   };
 
   try {
-    onSpawn({ codeBrowser: privateBrowser, simulator });
-
     const url = await new Promise((resolve, reject) => {
       const timeout = setTimeout(
         () => finish(new Error("Local server startup timed out")),
