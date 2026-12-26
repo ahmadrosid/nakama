@@ -2944,6 +2944,40 @@ test("a code chat's first task waits until the chat is idle, then sends", async 
   }
 });
 
+test("a code chat's first task sends the image pasted in the new session box", async () => {
+  const sessions = createHeldSessions();
+
+  queueCodeTask("source", "Fix the build", undefined, [
+    {
+      mediaType: "image/png",
+      type: "file",
+      url: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkAAIAAAoAAv/lxKUAAAAASUVORK5CYII=",
+    },
+  ]);
+
+  const chat = await renderChatPage({
+    initialEntry: "/chat/default/source",
+    messagesFor: () => ({ channel: "web", messages: [] }),
+  });
+
+  try {
+    await flush();
+
+    expect(sessions.sends.map((entry) => entry.message)).toEqual([
+      "Fix the build",
+    ]);
+    expect(sessions.sends[0]?.imageCount).toBe(1);
+
+    await act(async () => {
+      sessions.sends[0]!.reply.resolve("reply");
+    });
+  } finally {
+    takeCodeTask("source");
+    await chat.restore();
+    sessions.restore();
+  }
+});
+
 function healthWith(providerConfigured: boolean): HealthResponse {
   return {
     apiVersion: NAKAMA_API_VERSION,

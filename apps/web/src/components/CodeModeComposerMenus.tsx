@@ -177,7 +177,8 @@ export function PermissionPicker(permission: PermissionControl) {
 
 /**
  * The composer's add menu: files, and how much the session may do without
- * asking. A new session takes no files yet, so that row stays off.
+ * asking. A new session takes a pasted image, but no file from the disk yet,
+ * so that row stays off.
  */
 export function AttachMenu(permission: PermissionControl) {
   const current = currentPermission(permission.mode);
