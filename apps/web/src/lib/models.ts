@@ -6,7 +6,11 @@ import type {
   ProviderModelOption,
   WireApi,
 } from "@nakama/core/contract";
-import { isDiscoveryModelProvider } from "@nakama/core/discovery-providers";
+import {
+  isDiscoveryModelProvider,
+  NAKAMA_CLOUD_BASE_URL,
+  nakamaCloudKeyError,
+} from "@nakama/core/discovery-providers";
 import {
   OLLAMA_CLOUD_DEFAULT_BASE_URL,
   OLLAMA_LOCAL_DEFAULT_BASE_URL,
@@ -96,9 +100,11 @@ export function formatProviderLabel(
  * name).
  */
 export interface ProviderOption {
+  /** Where a preset sends its key, when that is not the type's own address. */
+  baseUrl?: string;
   id: SelectedProvider;
   label: string;
-  preset?: "aiclub" | "nakama_cloud";
+  preset?: "aiclub" | "nakama_cloud_tokens";
 }
 
 /** What tells picker entries apart: the preset, or else the provider type. */
@@ -128,7 +134,13 @@ export const PROVIDER_OPTIONS: ProviderOption[] = [
   { id: "deepseek", label: "DeepSeek" },
   { id: "netra", label: "Netra Runtime" },
   { id: "netra", label: "AI Club", preset: "aiclub" },
-  { id: "netra", label: "Nakama Cloud", preset: "nakama_cloud" },
+  {
+    baseUrl: NAKAMA_CLOUD_BASE_URL,
+    id: "netra",
+    label: "Nakama Cloud",
+    // Not "nakama_cloud": that is the desktop sign-in's provider type.
+    preset: "nakama_cloud_tokens",
+  },
   { id: "doubao", label: "Doubao (Volcengine)" },
   { id: "together", label: "Together AI" },
   { id: "xiaomi", label: "Xiaomi MiMo" },
@@ -260,7 +272,7 @@ export function apiKeyPlaceholder(provider: SelectedProvider): string {
 export function validateApiKeyForProvider(
   apiKey: string,
   provider: SelectedProvider,
-  options?: { ollamaHostMode?: OllamaHostMode }
+  options?: { baseUrl?: string | null; ollamaHostMode?: OllamaHostMode }
 ): string | null {
   if (provider === "openai_compatible") {
     return null;
@@ -281,7 +293,9 @@ export function validateApiKeyForProvider(
     return "API key is required.";
   }
 
-  return null;
+  return provider === "netra"
+    ? nakamaCloudKeyError(apiKey, options?.baseUrl)
+    : null;
 }
 
 const LOCAL_HOST_PATTERN =

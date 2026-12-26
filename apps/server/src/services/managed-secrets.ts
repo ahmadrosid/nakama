@@ -51,10 +51,11 @@ type EncryptedWebhookSecret = Pick<
 
 export function providerSecretEnvNames(
   providerId: string,
-  type: UserProviderName
+  type: UserProviderName,
+  baseUrl?: string | null
 ): string[] {
   const instanceName = `NAKAMA_PROVIDER_API_KEY_${providerId.replaceAll("-", "").toUpperCase()}`;
-  const typeName = apiKeyEnvVarForProvider(type);
+  const typeName = apiKeyEnvVarForProvider(type, baseUrl);
 
   return typeName ? [instanceName, typeName] : [instanceName];
 }
@@ -408,7 +409,7 @@ export class ManagedSecrets {
               "global",
               `provider:${providerId}`,
               apiKey,
-              providerSecretEnvNames(providerId, providerType)
+              providerSecretEnvNames(providerId, providerType, values.base_url)
             );
           } else if (section === "web_search") {
             if (!isWebSearchProvider(values.provider)) {

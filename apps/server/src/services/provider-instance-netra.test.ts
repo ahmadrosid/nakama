@@ -1,5 +1,17 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { loadUserConfig } from "@nakama/core";
+import {
+  NAKAMA_CLOUD_BASE_URL,
+  NETRA_AGENT_MODEL_ID,
+} from "@nakama/core/discovery-providers";
+import { createInMemoryDatabaseAdapter } from "@nakama/db";
 import { getModelsForProviderInstance } from "../providers/compatible-models";
+import { asTestFetch, stubDnsLookup } from "../providers/test-helpers";
+import { AgentService } from "./agent-service";
+import { ManagedSecrets } from "./managed-secrets";
 import {
   buildProviderInstanceFromCreateRequest,
   modelExistsOnInstance,
@@ -104,4 +116,81 @@ test("saved Netra profile selections retain their provider and migrate the model
   expect(instance.customModels?.[0]?.id).toBe(
     "deepseek/deepseek-v4-flash-0731"
   );
+});
+
+test("a Nakama Cloud pack keeps its own key and never reaches Netra", async () => {
+  const configDir = await mkdtemp(path.join(tmpdir(), "nakama-pack-secret-"));
+  const previousConfigDir = process.env.NAKAMA_CONFIG_DIR;
+  const previousKey = process.env.NETRA_API_KEY;
+  process.env.NAKAMA_CONFIG_DIR = configDir;
+  process.env.NETRA_API_KEY = "netra-env-key";
+  using _dns = stubDnsLookup();
+  const hosts = new Set<string>();
+
+  using _fetch = spyOn(globalThis, "fetch").mockImplementation(
+    asTestFetch(async (input) => {
+      hosts.add(
+        new URL(input instanceof Request ? input.url : String(input)).host
+      );
+
+      return Response.json({ data: [{ id: NETRA_AGENT_MODEL_ID }] });
+    })
+  );
+
+  try {
+    const db = createInMemoryDatabaseAdapter();
+
+    const service = new AgentService(
+      null,
+      null,
+      db,
+      undefined,
+      new ManagedSecrets(db, Buffer.alloc(32, 1).toString("base64"))
+    );
+
+    const { provider } = await service.createProvider({
+      baseUrl: NAKAMA_CLOUD_BASE_URL,
+      label: "Nakama Cloud",
+      model: NETRA_AGENT_MODEL_ID,
+      type: "netra",
+    });
+
+    // The first character was not copied: refused before any request.
+    await expect(
+      service.setProviderSecret(provider.id, "k_code_pack-key")
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      service.discoverModels({
+        apiKey: "k_code_pack-key",
+        baseUrl: NAKAMA_CLOUD_BASE_URL,
+        provider: "netra",
+      })
+    ).rejects.toMatchObject({ status: 400 });
+    expect(hosts.size).toBe(0);
+
+    await service.setProviderSecret(provider.id, "nk_code_pack-key");
+    await service.discoverModels({ providerId: provider.id });
+
+    const [listed] = (await service.listProviders()).providers;
+    expect(listed?.secretSource).toBe("settings");
+    expect([...hosts]).toEqual([new URL(NAKAMA_CLOUD_BASE_URL).host]);
+
+    // The marker is on disk, so a restart keeps the pack apart from Netra.
+    const saved = await loadUserConfig();
+    expect(saved?.providers[0]?.baseUrl).toBe(NAKAMA_CLOUD_BASE_URL);
+  } finally {
+    if (previousConfigDir === undefined) {
+      delete process.env.NAKAMA_CONFIG_DIR;
+    } else {
+      process.env.NAKAMA_CONFIG_DIR = previousConfigDir;
+    }
+
+    if (previousKey === undefined) {
+      delete process.env.NETRA_API_KEY;
+    } else {
+      process.env.NETRA_API_KEY = previousKey;
+    }
+
+    await rm(configDir, { force: true, recursive: true });
+  }
 });

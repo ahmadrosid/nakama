@@ -280,6 +280,7 @@ import {
   commandCodeModelSupportsVision,
   defaultDiscoveryBaseUrl,
   isDiscoveryModelProvider,
+  nakamaCloudKeyError,
   netraBaseUrl,
 } from "@nakama/core/discovery-providers";
 import { convertDocxToMarkdown } from "@nakama/core/docx-text";
@@ -5237,7 +5238,9 @@ export class AgentService {
 
     const apiKey = request.apiKey?.trim() ?? "";
 
-    const baseUrl = isNetra ? netraBaseUrl(apiKey) : request.baseUrl?.trim();
+    const baseUrl = isNetra
+      ? netraBaseUrl(apiKey, request.baseUrl)
+      : request.baseUrl?.trim();
 
     if (isNetra && !apiKey) {
       throw new NakamaApiError(
@@ -5246,12 +5249,18 @@ export class AgentService {
       );
     }
 
+    const keyError = isNetra ? nakamaCloudKeyError(apiKey, baseUrl) : null;
+
+    if (keyError) {
+      throw new NakamaApiError(keyError, 400);
+    }
+
     if (!baseUrl) {
       throw new NakamaApiError("baseUrl or providerId is required.", 400);
     }
 
     const entries = isNetra
-      ? await fetchNetraModels(apiKey)
+      ? await fetchNetraModels(apiKey, baseUrl)
       : request.provider === "ollama"
         ? await fetchOllamaModels(baseUrl, request.apiKey ?? "")
         : await fetchRemoteOpenAIModels(baseUrl, request.apiKey ?? "");
@@ -5321,7 +5330,7 @@ export class AgentService {
           ? ""
           : readEnvValue(
               process.env,
-              apiKeyEnvVarForProvider(instance.type) ?? ""
+              apiKeyEnvVarForProvider(instance.type, instance.baseUrl) ?? ""
             ) || "");
 
       if (
@@ -5354,13 +5363,15 @@ export class AgentService {
         instance.type === "ollama"
           ? await fetchOllamaModels(baseUrl, apiKey)
           : instance.type === "netra"
-            ? (await fetchNetraModels(apiKey)).map((entry) => ({
-                ...entry,
-                ...instance.customModels?.find(
-                  (saved) => saved.id === entry.id
-                ),
-                name: entry.name,
-              }))
+            ? (await fetchNetraModels(apiKey, instance.baseUrl)).map(
+                (entry) => ({
+                  ...entry,
+                  ...instance.customModels?.find(
+                    (saved) => saved.id === entry.id
+                  ),
+                  name: entry.name,
+                })
+              )
             : await fetchRemoteOpenAIModels(baseUrl, apiKey);
 
       const entries =
@@ -5589,7 +5600,11 @@ export class AgentService {
       defaultProviderId: this.userConfig?.defaultProviderId ?? null,
       providers: await Promise.all(
         providers.map(async (instance) => {
-          const envNames = providerSecretEnvNames(instance.id, instance.type);
+          const envNames = providerSecretEnvNames(
+            instance.id,
+            instance.type,
+            instance.baseUrl
+          );
 
           const status = await this.managedSecrets?.status(
             "global",
@@ -6528,7 +6543,11 @@ export class AgentService {
             await this.managedSecrets!.resolve(
               "global",
               `provider:${instance.id}`,
-              providerSecretEnvNames(instance.id, instance.type)
+              providerSecretEnvNames(
+                instance.id,
+                instance.type,
+                instance.baseUrl
+              )
             )
           ).value ?? "",
       }))
@@ -6559,7 +6578,11 @@ export class AgentService {
       throw new NakamaApiError("Provider not found.", 404);
     }
 
-    const envNames = providerSecretEnvNames(providerId, current.type);
+    const envNames = providerSecretEnvNames(
+      providerId,
+      current.type,
+      current.baseUrl
+    );
 
     if (
       (
@@ -6584,7 +6607,7 @@ export class AgentService {
 
       try {
         discovered = await fetchRemoteOpenAIModels(
-          netraBaseUrl(updated.apiKey),
+          netraBaseUrl(updated.apiKey, updated.baseUrl),
           updated.apiKey
         );
       } catch (error) {
@@ -6672,7 +6695,11 @@ export class AgentService {
       throw new NakamaApiError("Provider not found.", 404);
     }
 
-    const envNames = providerSecretEnvNames(providerId, current.type);
+    const envNames = providerSecretEnvNames(
+      providerId,
+      current.type,
+      current.baseUrl
+    );
 
     if (action === "clear") {
       await this.managedSecrets.delete("global", `provider:${providerId}`);
@@ -9542,7 +9569,8 @@ export class AgentService {
 
     const reported = await fetchNetraModelLimits(
       readApiKeyForInstance(instance, process.env) ?? "",
-      model
+      model,
+      instance.baseUrl
     );
 
     return {
