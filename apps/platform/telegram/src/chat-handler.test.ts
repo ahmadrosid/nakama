@@ -342,6 +342,18 @@ describe("createChatHandler group chats", () => {
     return { ...created, opened, posted, send };
   }
 
+  test("a group bot keeps longer usernames in the agent message", async () => {
+    await withTempHome(async (homeDir) => {
+      const { posted, send } = await createGroupBot(homeDir);
+
+      await send("@MyBot compare @mybot_backup and @mybot2");
+
+      expect(posted.map((message) => message.content)).toEqual([
+        "compare @mybot_backup and @mybot2",
+      ]);
+    });
+  });
+
   test("a bot that answers for an Agent Group posts there and names each reply", async () => {
     await withTempHome(async (homeDir) => {
       const { calls, opened, posted, send } = await createGroupBot(homeDir);

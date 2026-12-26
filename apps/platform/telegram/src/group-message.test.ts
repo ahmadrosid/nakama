@@ -77,6 +77,11 @@ describe("group-message helpers", () => {
       "@mybot Review:\n\nif ready:\n    print(1)\n\tprint(2)",
       "Review:\n\nif ready:\n    print(1)\n\tprint(2)",
     ],
+    [
+      "@MYBOT: ask @mybot_backup, then @mybot2",
+      ": ask @mybot_backup, then @mybot2",
+    ],
+    ["Please ask @mybot_backup", "Please ask @mybot_backup"],
     ["@mybot\r\nfirst\r\n\r\n  second", "first\r\n\r\n  second"],
     [
       "Reply without a mention:\n    keep  these\ttabs",
