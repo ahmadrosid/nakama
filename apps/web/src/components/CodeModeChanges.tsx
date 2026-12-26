@@ -16,6 +16,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { PanelTab } from "@/components/chat/attachment-detail-panel";
 import { FileDiff } from "@/components/file-diff";
 import { parseGitDiffRows } from "@/components/file-diff.shared";
 import { useChatAttachmentPanel } from "@/context/use-chat-attachment-panel";
@@ -463,12 +464,10 @@ export function CodeChangesControl({
   busy,
   channel,
   sessionId,
-  inPanel = false,
 }: {
   busy: boolean;
   channel: AgentChannel;
   sessionId: string;
-  inPanel?: boolean;
 }) {
   const panel = useChatAttachmentPanel();
   const showPanel = useShowChangesPanel(sessionId, "uncommitted");
@@ -483,7 +482,7 @@ export function CodeChangesControl({
 
   // Shift+Cmd+D (Ctrl+Shift+D off a Mac) opens and closes the panel.
   usePanelShortcut({
-    enabled: enabled && !inPanel,
+    enabled,
     key: "d",
     shift: true,
     toggle,
@@ -495,7 +494,7 @@ export function CodeChangesControl({
 
   return (
     <>
-      {branch && !inPanel ? (
+      {branch ? (
         <span
           className="flex h-6 min-w-0 max-w-48 items-center gap-1 rounded-full bg-muted px-2 text-muted-foreground text-xs"
           title={branch}
@@ -520,6 +519,27 @@ export function CodeChangesControl({
         <GitCompareIcon aria-hidden className="size-4" />
       </Button>
     </>
+  );
+}
+
+/** The Changes tab in the header of a Code chat panel. */
+export function CodeChangesTab({ sessionId }: { sessionId: string }) {
+  const panel = useChatAttachmentPanel();
+  const showPanel = useShowChangesPanel(sessionId, "uncommitted");
+  const selected = panel.activeId === PANEL_ID;
+
+  if (!isCodeModeAvailable()) {
+    return null;
+  }
+
+  return (
+    <PanelTab
+      icon={<GitCompareIcon aria-hidden className="size-3.5 shrink-0" />}
+      label="Changes"
+      onClose={() => panel.hide(PANEL_ID)}
+      onSelect={() => (selected ? undefined : showPanel())}
+      selected={selected}
+    />
   );
 }
 

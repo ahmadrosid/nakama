@@ -24,15 +24,20 @@ import { PromptInputProvider } from "@/components/ai-elements/prompt-input";
 import {
   CodeChangesCard,
   CodeChangesControl,
+  CodeChangesTab,
 } from "@/components/CodeModeChanges";
 import {
   CodePlanBridge,
   CodePlanCard,
   CodePlanControl,
   type CodePlanDraft,
+  CodePlanTab,
 } from "@/components/CodeModePlan";
 import { CodeRunProvider } from "@/components/CodeModeRunBlock";
-import { CodeTerminalButton } from "@/components/CodeModeTerminal";
+import {
+  CodeTerminalButton,
+  CodeTerminalTabs,
+} from "@/components/CodeModeTerminal";
 import { AgentTodoPanel } from "@/components/chat/AgentTodoPanel";
 import { ArtifactStreamingPanelBridge } from "@/components/chat/artifact-streaming-panel-bridge";
 import { BackgroundJobsButton } from "@/components/chat/background-jobs-panel";
@@ -499,9 +504,9 @@ function ChatConversation({
     <ChatStatusProvider data={statusData} key={session?.id ?? "new"}>
       <ChatAttachmentPanelProvider
         below={below}
-        codePanelActions={
+        codePanelTabs={
           session && sessionChannel === "code" ? (
-            <CodePanelActions busy={busy} plan={plan} sessionId={session.id} />
+            <CodePanelTabs plan={plan} sessionId={session.id} />
           ) : undefined
         }
         key={session?.id ?? "new"}
@@ -695,30 +700,19 @@ function useCodePlanProps(state: ChatPageState) {
   );
 }
 
-/** Plan, Changes and Terminal in the header of a Code chat panel. */
-function CodePanelActions({
-  busy,
+/** Plan, Changes and Terminal tabs in the header of a Code chat panel. */
+function CodePanelTabs({
   plan,
   sessionId,
 }: {
-  busy: boolean;
   plan: CodePlanProps;
   sessionId: string;
 }) {
   return (
     <>
-      <CodePlanControl {...plan} />
-      <CodeChangesControl
-        busy={busy}
-        channel="code"
-        inPanel
-        sessionId={sessionId}
-      />
-      <CodeTerminalButton
-        channel="code"
-        sessionId={sessionId}
-        withShortcut={false}
-      />
+      <CodePlanTab {...plan} />
+      <CodeChangesTab sessionId={sessionId} />
+      <CodeTerminalTabs sessionId={sessionId} />
     </>
   );
 }

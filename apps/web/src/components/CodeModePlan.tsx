@@ -14,6 +14,7 @@ import {
   type ArtifactPreviewMode,
   ArtifactPreviewModeToggle,
 } from "@/components/chat/artifact-preview-mode-toggle";
+import { PanelTab } from "@/components/chat/attachment-detail-panel";
 import type { ChatAttachmentPanelConfig } from "@/context/chat-attachment-panel-context-shared";
 import { useChatAttachmentPanel } from "@/context/use-chat-attachment-panel";
 import { formatError } from "@/lib/client";
@@ -500,6 +501,34 @@ export function CodePlanControl({
     >
       Plan
     </Button>
+  );
+}
+
+/** The Plan tab in the header of a Code chat panel, while the chat has a plan. */
+export function CodePlanTab({
+  plan,
+  ...actions
+}: PlanActions & { plan: string | null }) {
+  const { activeId, hide, show } = useChatAttachmentPanel();
+
+  if (!plan) {
+    return null;
+  }
+
+  const selected = activeId === PANEL_ID;
+
+  return (
+    <PanelTab
+      icon={<CheckListIcon aria-hidden className="size-3.5 shrink-0" />}
+      label="Plan"
+      onClose={() => hide(PANEL_ID)}
+      onSelect={() =>
+        selected
+          ? undefined
+          : show({ id: PANEL_ID, ...planPanelConfig(plan, actions) })
+      }
+      selected={selected}
+    />
   );
 }
 

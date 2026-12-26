@@ -4,12 +4,13 @@ import { toast } from "@nakama/ui/toast";
 import { cn } from "@nakama/ui/utils";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { FitAddon, Ghostty, Terminal } from "ghostty-web";
+import { ComputerTerminal01Icon, PlusSignIcon } from "hugeicons-react";
+import { useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 import {
-  Cancel01Icon,
-  ComputerTerminal01Icon,
-  PlusSignIcon,
-} from "hugeicons-react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+  PanelTab,
+  PanelTabRow,
+} from "@/components/chat/attachment-detail-panel";
+import { CodePanelTabsContext } from "@/context/chat-attachment-panel-context-shared";
 import { useChatAttachmentPanel } from "@/context/use-chat-attachment-panel";
 import { useTheme } from "@/context/use-theme";
 import { client, formatError } from "@/lib/client";
@@ -293,6 +294,7 @@ function CodeTerminalPanel({
   sessionId: string;
 }) {
   const { hide } = useChatAttachmentPanel();
+  const otherTabs = useContext(CodePanelTabsContext);
   const queryClient = useQueryClient();
   const queryKey = queryKeys.codeTerminals(sessionId);
   const [activeId, setActiveId] = useState<string | null>(initialId ?? null);
@@ -343,47 +345,19 @@ function CodeTerminalPanel({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-no-swipe="">
-      <div className="flex h-12 shrink-0 items-center gap-1 border-border/50 border-b px-3">
+      <PanelTabRow>
         <div className="flex min-w-0 items-center gap-1 overflow-x-auto">
-          {list.map((terminal, index) => {
-            const label = index === 0 ? "Terminal" : `Terminal ${index + 1}`;
-            const selected = terminal.id === active?.id;
-
-            return (
-              <div
-                className={cn(
-                  "flex h-7 shrink-0 items-center gap-1.5 rounded-md text-[13px]",
-                  selected
-                    ? "bg-muted/80 pr-1.5 pl-2 font-medium text-foreground"
-                    : "px-2 text-muted-foreground hover:bg-muted/50"
-                )}
-                key={terminal.id}
-              >
-                <button
-                  aria-pressed={selected}
-                  className="flex h-full items-center gap-1.5"
-                  onClick={() => setActiveId(terminal.id)}
-                  type="button"
-                >
-                  <ComputerTerminal01Icon
-                    aria-hidden
-                    className="size-3.5 shrink-0"
-                  />
-                  {label}
-                </button>
-                {selected ? (
-                  <button
-                    aria-label={`Close ${label}`}
-                    className="grid size-4 place-items-center rounded-sm text-muted-foreground hover:text-foreground"
-                    onClick={() => closeTab(terminal.id)}
-                    type="button"
-                  >
-                    <Cancel01Icon aria-hidden className="size-3" />
-                  </button>
-                ) : null}
-              </div>
-            );
-          })}
+          {otherTabs}
+          {list.map((terminal, index) => (
+            <PanelTab
+              icon={<TerminalIcon />}
+              key={terminal.id}
+              label={index === 0 ? "Terminal" : `Terminal ${index + 1}`}
+              onClose={() => closeTab(terminal.id)}
+              onSelect={() => setActiveId(terminal.id)}
+              selected={terminal.id === active?.id}
+            />
+          ))}
         </div>
         <Button
           aria-label="New terminal"
@@ -395,7 +369,7 @@ function CodeTerminalPanel({
         >
           <PlusSignIcon aria-hidden className="size-4" />
         </Button>
-      </div>
+      </PanelTabRow>
       {active ? (
         <TerminalView
           key={active.id}
@@ -413,11 +387,9 @@ function CodeTerminalPanel({
 export function CodeTerminalButton({
   channel,
   sessionId,
-  withShortcut = true,
 }: {
   channel: AgentChannel;
   sessionId: string;
-  withShortcut?: boolean;
 }) {
   const panel = useChatAttachmentPanel();
   const showPanel = useShowTerminalPanel(sessionId);
@@ -428,7 +400,7 @@ export function CodeTerminalButton({
 
   // Cmd+J (Ctrl+J off a Mac) opens and closes the panel.
   usePanelShortcut({
-    enabled: enabled && withShortcut,
+    enabled,
     key: "j",
     shift: false,
     toggle,
@@ -454,6 +426,58 @@ export function CodeTerminalButton({
     >
       <ComputerTerminal01Icon aria-hidden className="size-4" />
     </Button>
+  );
+}
+
+function TerminalIcon() {
+  return <ComputerTerminal01Icon aria-hidden className="size-3.5 shrink-0" />;
+}
+
+/**
+ * The Terminal tab and the new-terminal button in the header of the other Code
+ * panels. The Terminal panel draws its own.
+ */
+export function CodeTerminalTabs({ sessionId }: { sessionId: string }) {
+  const { activeId } = useChatAttachmentPanel();
+  const showPanel = useShowTerminalPanel(sessionId);
+  const queryClient = useQueryClient();
+
+  const create = useMutation({
+    mutationFn: () =>
+      client.createCodeTerminal(sessionId, { cols: 80, rows: 24 }),
+    onError: (error) => toast(formatError(error)),
+    onSuccess: async (terminal) => {
+      // Also a list no panel reads, so the panel that opens has the new one.
+      await queryClient.refetchQueries({
+        queryKey: queryKeys.codeTerminals(sessionId),
+      });
+      showPanel(terminal.id);
+    },
+  });
+
+  if (activeId === PANEL_ID || !isCodeModeAvailable()) {
+    return null;
+  }
+
+  return (
+    <>
+      <PanelTab
+        icon={<TerminalIcon />}
+        label="Terminal"
+        onSelect={() => showPanel()}
+        selected={false}
+      />
+      <Button
+        aria-label="New terminal"
+        className="shrink-0 text-muted-foreground"
+        disabled={create.isPending}
+        onClick={() => create.mutate()}
+        size="icon-sm"
+        variant="ghost"
+      >
+        <PlusSignIcon aria-hidden className="size-4" />
+      </Button>
+    </>
   );
 }
 

@@ -9,6 +9,7 @@ import { VirtuosoMockContext } from "react-virtuoso";
 import {
   CodeChangesCard,
   CodeChangesControl,
+  CodeChangesTab,
 } from "@/components/CodeModeChanges";
 import { ChatMessageList } from "@/components/chat/chat-message-list";
 import {
@@ -131,11 +132,13 @@ async function mount() {
     container.remove();
   });
 
-  const render = (children: ReactNode) =>
+  const render = (children: ReactNode, codePanelTabs?: ReactNode) =>
     act(async () => {
       root.render(
         <QueryClientProvider client={queryClient}>
-          <ChatAttachmentPanelProvider>{children}</ChatAttachmentPanelProvider>
+          <ChatAttachmentPanelProvider codePanelTabs={codePanelTabs}>
+            {children}
+          </ChatAttachmentPanelProvider>
         </QueryClientProvider>
       );
     });
@@ -194,6 +197,34 @@ test("the panel lists uncommitted files, and a click shows another file", async 
   // The header button closes the panel again.
   await act(async () => button(container, "Changes")?.click());
   expect(button(container, "logo.png")).toBeUndefined();
+});
+
+test("a Code chat panel shows tabs in its header, and its tab closes it", async () => {
+  codeMode();
+  mockClient();
+  const { container, render } = await mount();
+
+  await render(chat(false), <CodeChangesTab sessionId="session-1" />);
+
+  const open = await waitFor(() =>
+    container.querySelector<HTMLButtonElement>('button[aria-label="Changes"]')
+  );
+
+  await act(async () => open.click());
+  await waitFor(() => container.textContent?.includes("3 files changed"));
+
+  // The tab takes the place of the title and the close button.
+  expect(
+    container.querySelector('button[aria-label="Close attachment panel"]')
+  ).toBeNull();
+
+  await act(async () =>
+    container
+      .querySelector<HTMLButtonElement>('button[aria-label="Close Changes"]')
+      ?.click()
+  );
+
+  expect(container.textContent).not.toContain("3 files changed");
 });
 
 test("the shortcut opens and closes the panel", async () => {

@@ -81,6 +81,12 @@ export interface ChatAttachmentPanelContextValue {
   ) => void;
 }
 
+/**
+ * The tabs that switch between the panels of a Code chat. The Terminal panel
+ * puts them before its own tabs.
+ */
+export const CodePanelTabsContext = createContext<ReactNode>(null);
+
 export const ChatAttachmentPanelContext =
   createContext<ChatAttachmentPanelContextValue | null>(null);
 
