@@ -7,7 +7,7 @@ import type {
 import { Button } from "@nakama/ui/button";
 import { cn } from "@nakama/ui/utils";
 import { type Query, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileScriptIcon, GitBranchIcon, GitCompareIcon } from "hugeicons-react";
+import { FileScriptIcon, GitCompareIcon } from "hugeicons-react";
 import {
   Fragment,
   type ReactNode,
@@ -456,10 +456,7 @@ function useDropLastTurn(sessionId: string, busy: boolean) {
   }, [busy, queryClient, sessionId]);
 }
 
-/**
- * The branch and the Changes button in the session bar of a desktop code chat.
- * Reads the changes when the chat opens and each time a turn ends.
- */
+/** The Changes button in the session bar of a desktop code chat. */
 export function CodeChangesControl({
   busy,
   channel,
@@ -473,9 +470,6 @@ export function CodeChangesControl({
   const showPanel = useShowChangesPanel(sessionId, "uncommitted");
   useDropLastTurn(sessionId, busy);
   const enabled = channel === "code" && isCodeModeAvailable();
-
-  const branch = useCodeChanges(sessionId, { enabled: enabled && !busy }).data
-    ?.branch;
 
   const open = panel.activeId === PANEL_ID;
   const toggle = () => (open ? panel.hide(PANEL_ID) : showPanel());
@@ -493,32 +487,21 @@ export function CodeChangesControl({
   }
 
   return (
-    <>
-      {branch ? (
-        <span
-          className="flex h-6 min-w-0 max-w-48 items-center gap-1 rounded-full bg-muted px-2 text-muted-foreground text-xs"
-          title={branch}
-        >
-          <GitBranchIcon aria-hidden className="size-3.5 shrink-0" />
-          <span className="truncate">{branch}</span>
-        </span>
-      ) : null}
-      <Button
-        aria-keyshortcuts={isMacPlatform() ? "Shift+Meta+D" : "Control+Shift+D"}
-        aria-label="Changes"
-        aria-pressed={open}
-        className={cn(
-          "text-muted-foreground",
-          open && "bg-accent text-foreground"
-        )}
-        onClick={toggle}
-        size="icon-sm"
-        title={`Changes (${isMacPlatform() ? "⇧⌘D" : "Ctrl+Shift+D"})`}
-        variant="ghost"
-      >
-        <GitCompareIcon aria-hidden className="size-4" />
-      </Button>
-    </>
+    <Button
+      aria-keyshortcuts={isMacPlatform() ? "Shift+Meta+D" : "Control+Shift+D"}
+      aria-label="Changes"
+      aria-pressed={open}
+      className={cn(
+        "text-muted-foreground",
+        open && "bg-accent text-foreground"
+      )}
+      onClick={toggle}
+      size="icon-sm"
+      title={`Changes (${isMacPlatform() ? "⇧⌘D" : "Ctrl+Shift+D"})`}
+      variant="ghost"
+    >
+      <GitCompareIcon aria-hidden className="size-4" />
+    </Button>
   );
 }
 

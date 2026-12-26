@@ -173,7 +173,8 @@ test("the panel lists uncommitted files, and a click shows another file", async 
   await render(chat(false));
 
   const view = await waitFor(() => button(container, "View changes"));
-  expect(container.querySelector('[title="fix/login"]')).not.toBeNull();
+  // The session bar shows no branch.
+  expect(container.textContent).not.toContain("fix/login");
 
   await act(async () => view.click());
   const all = await waitFor(() => button(container, "Uncommitted"));
@@ -258,20 +259,23 @@ test("the changes are read again when a turn ends", async () => {
   const { getChanges } = mockClient();
   const { container, render } = await mount();
 
-  // The header alone, so the card's own read does not hide a missing one.
-  const header = (busy: boolean) => (
-    <CodeChangesControl busy={busy} channel="code" sessionId="session-1" />
+  // The card alone, so no other read hides a missing one.
+  const card = (busy: boolean) => (
+    <CodeChangesCard busy={busy} channel="code" session={{ id: "session-1" }} />
   );
 
-  await render(header(false));
-  await waitFor(() => container.querySelector('[title="fix/login"]'));
+  await render(card(false));
+  await waitFor(() => container.textContent?.includes("2 files changed"));
 
-  getChanges.mockResolvedValue({ ...changes, branch: "fix/logout" });
-  await render(header(true));
+  getChanges.mockResolvedValue({
+    ...changes,
+    turn: { added: 3, files: 3, removed: 0 },
+  });
+  await render(card(true));
   expect(getChanges).toHaveBeenCalledTimes(1);
 
-  await render(header(false));
-  await waitFor(() => container.querySelector('[title="fix/logout"]'));
+  await render(card(false));
+  await waitFor(() => container.textContent?.includes("3 files changed"));
   expect(getChanges).toHaveBeenCalledTimes(2);
 });
 
