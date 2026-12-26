@@ -9,12 +9,9 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { ProjectSections } from "@/components/CodeModeProjectSection";
-import {
-  NO_SESSION_FILTER,
-  type SessionFilter,
-} from "@/components/CodeModeSessionFilter";
 import { ThemeProvider } from "@/context/theme-context";
 import { client } from "@/lib/client";
+import { NO_SESSION_FILTER, type SessionFilter } from "@/lib/code-mode";
 
 const cleanups: Array<() => Promise<void>> = [];
 

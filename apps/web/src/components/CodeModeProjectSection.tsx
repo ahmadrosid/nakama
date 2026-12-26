@@ -11,11 +11,6 @@ import { ArrowDown01Icon, PencilEdit02Icon } from "hugeicons-react";
 import { useEffect, useEffectEvent, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { CodeModeProjectMenu } from "@/components/CodeModeProjectMenu";
-import {
-  matchesFilter,
-  NO_SESSION_FILTER,
-  type SessionFilter,
-} from "@/components/CodeModeSessionFilter";
 import { SessionMenu, SessionRow } from "@/components/CodeModeSessionRow";
 import {
   RecentChatsDialogs,
@@ -29,7 +24,12 @@ import {
 import { useLocalStorageFlag } from "@/hooks/use-sidebar-collapsed";
 import { buildChatPath } from "@/lib/chat-history";
 import { client, formatError } from "@/lib/client";
-import { selectCodeProject } from "@/lib/code-mode";
+import {
+  matchesFilter,
+  NO_SESSION_FILTER,
+  type SessionFilter,
+  selectCodeProject,
+} from "@/lib/code-mode";
 import { PAGE_PATHS } from "@/lib/navigation";
 import { queryKeys } from "@/lib/query-keys";
 

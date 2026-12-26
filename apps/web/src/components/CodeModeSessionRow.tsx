@@ -14,8 +14,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@nakama/ui/tooltip";
 import { cn } from "@nakama/ui/utils";
 import {
   Delete02Icon,
-  GitMergeIcon,
-  GitPullRequestClosedIcon,
   GitPullRequestIcon,
   MoreHorizontalIcon,
   PencilEdit02Icon,
@@ -25,31 +23,8 @@ import { CodingAgentLogo } from "@/components/coding-agent-logos";
 import type { SessionTarget } from "@/components/sidebar-recents";
 import { useTheme } from "@/context/use-theme";
 import { buildChatPath } from "@/lib/chat-history";
-import { codeSessionTitle } from "@/lib/code-mode";
+import { codeSessionTitle, PULL_REQUEST_STATES } from "@/lib/code-mode";
 import { markLogoSrc } from "@/lib/theme";
-
-export const PULL_REQUEST_STATES = {
-  closed: {
-    className: "text-destructive",
-    icon: GitPullRequestClosedIcon,
-    label: "Pull request closed",
-  },
-  failing: {
-    className: "text-destructive",
-    icon: GitPullRequestIcon,
-    label: "Pull request checks failed",
-  },
-  merged: {
-    className: "text-violet-600 dark:text-violet-400",
-    icon: GitMergeIcon,
-    label: "Pull request merged",
-  },
-  open: {
-    className: "text-emerald-600 dark:text-emerald-400",
-    icon: GitPullRequestIcon,
-    label: "Pull request open",
-  },
-} as const;
 
 /** Before GitHub answers, or when it cannot. */
 const UNKNOWN_PULL_REQUEST = {

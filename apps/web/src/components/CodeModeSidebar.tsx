@@ -17,10 +17,7 @@ import { type ReactElement, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { AddProjectButton } from "@/components/CodeModeAddProject";
 import { ProjectSections } from "@/components/CodeModeProjectSection";
-import {
-  NO_SESSION_FILTER,
-  SessionFilterMenu,
-} from "@/components/CodeModeSessionFilter";
+import { SessionFilterMenu } from "@/components/CodeModeSessionFilter";
 import { CodeModeSessionSwitcher } from "@/components/CodeModeSessionSwitcher";
 import { SidebarUserMenu } from "@/components/SidebarUserMenu";
 import { useTheme } from "@/context/use-theme";
@@ -30,6 +27,7 @@ import {
   isMacDesktopApp,
   isMacPlatform,
   MODE_SHORTCUT_KEYS,
+  NO_SESSION_FILTER,
   useAppMode,
   useSelectedCodeProject,
 } from "@/lib/code-mode";
