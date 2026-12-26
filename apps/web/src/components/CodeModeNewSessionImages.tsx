@@ -28,7 +28,7 @@ export function PastedImages({
             aria-label={`Remove ${file.filename ?? "image"}`}
             className={cn(
               composerHitTargetClass,
-              "absolute -top-1.5 -right-1.5 flex size-4 items-center justify-center rounded-full bg-foreground text-background ring-2 ring-card hover:bg-foreground/80"
+              "absolute -top-1.5 -right-1.5 flex size-4 items-center after:size-6 justify-center rounded-full bg-foreground text-background ring-2 ring-card hover:bg-foreground/80"
             )}
             onClick={() => onRemove(file.id)}
             type="button"
