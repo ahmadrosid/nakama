@@ -11,6 +11,7 @@ import {
 } from "@/context/auth-context-shared";
 import { client } from "@/lib/client";
 import {
+  selectCodeModel,
   selectCodeProject,
   setCodeWorktree,
   takeCodeTask,
@@ -28,6 +29,8 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) {
     await cleanup();
   }
+
+  selectCodeModel(null);
 });
 
 async function waitFor<T>(find: () => T | null | undefined): Promise<T> {

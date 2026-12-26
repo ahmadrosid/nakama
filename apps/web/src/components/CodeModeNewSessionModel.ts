@@ -11,6 +11,8 @@ import {
   effortFor,
   isCycleShortcut,
   nextOf,
+  selectCodeModel,
+  useSelectedCodeModel,
 } from "@/lib/code-mode";
 import { prepareChatUploadFiles } from "@/lib/compress-image";
 import { readFileAsDataUrl } from "@/lib/read-file-as-data-url";
@@ -21,23 +23,34 @@ export type PastedImage = FileUIPart & { id: string };
 /** The model and effort the session starts with, and the shortcuts that cycle them. */
 export function useModelChoice(shortcuts = true) {
   const {
+    agentsPending,
     defaultModel,
     defaultPending,
+    nativePending,
     options: modelOptions,
     profileEffort,
   } = useModelOptions();
 
-  const [pickedModel, setPickedModel] = useState<string | null>(null);
+  const pickedModel = useSelectedCodeModel();
   const [pickedEffort, setPickedEffort] = useState<string | null>(null);
+
+  const configuredPick = modelOptions.find(
+    (option) => option.value === pickedModel
+  )?.value;
+
+  // A pick from an earlier visit is not in the list until its models load.
+  const pickPending =
+    pickedModel !== null &&
+    !configuredPick &&
+    (codingAgentChoice(pickedModel) ? agentsPending : nativePending);
 
   // The pick, while it is still configured. With none, the session runs on
   // the profile's model, as an agent chat does, so none is sent. The server
   // cannot infer a coding agent, so a coding agent default is sent.
   const model =
-    modelOptions.find((option) => option.value === pickedModel)?.value ??
-    (codingAgentChoice(defaultModel) ? defaultModel : null);
+    configuredPick ?? (codingAgentChoice(defaultModel) ? defaultModel : null);
 
-  const shownModel = model ?? defaultModel;
+  const shownModel = pickPending ? null : (model ?? defaultModel);
 
   const shownOption = modelOptions.find(
     (option) => option.value === shownModel
@@ -55,7 +68,7 @@ export function useModelChoice(shortcuts = true) {
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       if (isCycleShortcut(event, "KeyM") && modelOptions.length > 1) {
         event.preventDefault();
-        setPickedModel(
+        selectCodeModel(
           nextOf(
             modelOptions.map((option) => option.value),
             shownModel
@@ -78,13 +91,13 @@ export function useModelChoice(shortcuts = true) {
   }, [effort, modelOptions, shortcuts, shownModel, shownOption]);
 
   return {
-    defaultPending,
     effort,
     model,
     modelOptions,
+    modelPending: defaultPending || pickPending,
     pickedEffort,
     setPickedEffort,
-    setPickedModel,
+    setPickedModel: selectCodeModel,
     shownModel,
   };
 }

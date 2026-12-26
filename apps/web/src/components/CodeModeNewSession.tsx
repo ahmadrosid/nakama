@@ -321,10 +321,10 @@ export function SessionComposer({
   const queryClient = useQueryClient();
 
   const {
-    defaultPending,
     effort,
     model,
     modelOptions,
+    modelPending,
     pickedEffort,
     setPickedEffort,
     setPickedModel,
@@ -380,8 +380,8 @@ export function SessionComposer({
         : `${current.trimEnd()}\n${prompt}`
     );
 
-  // The default model is unknown while the coding agents load.
-  const canStart = Boolean(task.trim()) && !(start.isPending || defaultPending);
+  // The model is unknown while its provider or coding agent loads.
+  const canStart = Boolean(task.trim()) && !(start.isPending || modelPending);
 
   return (
     <div className="flex flex-col gap-2.5">
@@ -469,10 +469,10 @@ function useNewSessionState() {
     useState<CodePermissionMode>("full");
 
   const {
-    defaultPending,
     effort,
     model,
     modelOptions,
+    modelPending,
     pickedEffort,
     setPickedEffort,
     setPickedModel,
@@ -539,11 +539,11 @@ function useNewSessionState() {
   const canUseWorktree = project?.isGit === true;
   const worktree = useCodeWorktree() && canUseWorktree;
 
-  // The default model is unknown while the coding agents load. A session
+  // The model is unknown while its provider or coding agent loads. A session
   // with no pick would then start as a native chat with no provider.
   const canStart =
     Boolean((scratch || active) && (task.trim() || files.length > 0)) &&
-    !(start.isPending || defaultPending);
+    !(start.isPending || modelPending);
 
   const submit = () => {
     if (canStart) {

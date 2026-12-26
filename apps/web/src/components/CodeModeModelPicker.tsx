@@ -87,13 +87,17 @@ type ModelOption = {
  * admin also gets the coding agents added in AI providers.
  */
 export function useModelOptions(): {
+  /** The coding agents are loading, so `options` can miss some of them. */
+  agentsPending: boolean;
   defaultModel: string | null;
   /** No model can run yet, and the coding agents are still loading. */
   defaultPending: boolean;
+  /** The provider models are loading, so `options` has none of them. */
+  nativePending: boolean;
   options: ModelOption[];
   profileEffort: ThinkingEffort;
 } {
-  const { models } = useAppContext();
+  const { loading, models } = useAppContext();
   const { user } = useAuth();
   const { data: profiles = [] } = useProfilesQuery();
   const { data: thinkingSettings } = useThinkingSettings();
@@ -176,7 +180,10 @@ export function useModelOptions(): {
       }))
     );
 
+    const agentsPending = codingAgentsFetch !== "idle";
+
     return {
+      agentsPending,
       defaultModel: noProvider
         ? (options[0]?.value ?? null)
         : effectiveProfileModelSelection(
@@ -184,8 +191,8 @@ export function useModelOptions(): {
             nativeGroups,
             models?.currentProviderId
           ),
-      defaultPending:
-        noProvider && options.length === 0 && codingAgentsFetch !== "idle",
+      defaultPending: noProvider && options.length === 0 && agentsPending,
+      nativePending: loading && !models,
       options,
       // The agent's effort, else the install effort, as an agent chat starts.
       profileEffort:
@@ -197,6 +204,7 @@ export function useModelOptions(): {
     codingAgents,
     codingAgentsFetch,
     isPlatformAdmin,
+    loading,
     models,
     profile?.thinkingEffort,
     profileModel,
