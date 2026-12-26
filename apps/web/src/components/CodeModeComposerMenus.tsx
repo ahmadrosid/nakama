@@ -150,8 +150,7 @@ export function PermissionPicker(permission: PermissionControl) {
             aria-label={`Permissions: ${current.title}`}
             className={cn(
               PICKER_CLASS,
-              "shrink-0 font-medium",
-              mode === "full" ? "text-destructive" : "text-muted-foreground"
+              "shrink-0 font-medium text-muted-foreground"
             )}
             type="button"
           />
@@ -177,7 +176,8 @@ export function PermissionPicker(permission: PermissionControl) {
 
 /**
  * The composer's add menu: files, and how much the session may do without
- * asking. A new session takes no files yet, so that row stays off.
+ * asking. A new session takes a pasted image, but no file from the disk yet,
+ * so that row stays off.
  */
 export function AttachMenu(permission: PermissionControl) {
   const current = currentPermission(permission.mode);
@@ -528,51 +528,5 @@ export function RunsOnPicker({
         </DropdownMenuCheckboxItem>
       </DropdownMenuContent>
     </DropdownMenu>
-  );
-}
-
-export function PlanModeButton({
-  disabled,
-  onChange,
-  planMode,
-}: {
-  disabled: boolean;
-  onChange: (planMode: boolean) => void;
-  planMode: boolean;
-}) {
-  return (
-    <button
-      aria-pressed={planMode}
-      className="h-7 rounded-full px-2 font-medium text-[13px] hover:bg-muted"
-      disabled={disabled}
-      onClick={() => onChange(!planMode)}
-      type="button"
-    >
-      {planMode ? "Plan" : "Build"}
-    </button>
-  );
-}
-
-export function PreviewUrlField({
-  disabled,
-  onChange,
-  value,
-}: {
-  disabled: boolean;
-  onChange: (value: string) => void;
-  value: string;
-}) {
-  return (
-    <label className="mt-4 flex w-full max-w-160 flex-col gap-1 text-sm">
-      Preview URL
-      <input
-        className="rounded-md border bg-background px-3 py-2"
-        disabled={disabled}
-        onChange={(event) => onChange(event.target.value)}
-        placeholder="http://127.0.0.1:3000"
-        type="url"
-        value={value}
-      />
-    </label>
   );
 }

@@ -2540,8 +2540,8 @@ export function useChatPage() {
     const codeTask = takeCodeTask(routeSession.sessionId);
     const codeFiles = takeCodeFiles(routeSession.sessionId);
 
-    if (codeTask) {
-      void sendMessage(codeTask, codeFiles, {
+    if (codeTask !== undefined || codeFiles.length > 0) {
+      void sendMessage(codeTask ?? "", codeFiles, {
         codeBrowserPreview: takeCodeBrowserPreview(routeSession.sessionId),
       });
     }

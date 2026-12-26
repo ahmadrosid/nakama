@@ -1,24 +1,30 @@
 import type { CodePermissionMode, CodingAgentId } from "@nakama/core/contract";
-import { isThinkingEffort } from "@nakama/core/thinking-effort";
 import { Button } from "@nakama/ui/button";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUp02Icon } from "hugeicons-react";
 import {
+  type Dispatch,
   type KeyboardEvent,
   type ReactNode,
-  useEffect,
+  type SetStateAction,
   useRef,
   useState,
 } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   AttachMenu,
-  PlanModeButton,
-  PreviewUrlField,
   ProjectPicker,
   RunsOnPicker,
 } from "@/components/CodeModeComposerMenus";
-import { ModelPicker, useModelOptions } from "@/components/CodeModeModelPicker";
+import { ModelPicker } from "@/components/CodeModeModelPicker";
+import { PastedImages } from "@/components/CodeModeNewSessionImages";
+import {
+  addPastedImages,
+  createSession,
+  type PastedImage,
+  pastedImageFiles,
+  useModelChoice,
+} from "@/components/CodeModeNewSessionModel";
 import { useCodeProjects } from "@/components/CodeModeSidebar";
 import { ChatSkillPicker } from "@/components/chat/chat-skill-picker";
 import type { FileUIPart } from "@/lib/ai-ui-types";
@@ -32,121 +38,12 @@ import { buildChatPath } from "@/lib/chat-history";
 import { client, formatError } from "@/lib/client";
 import {
   codingAgentChoice,
-  effortFor,
-  isCycleShortcut,
-  nextOf,
   queueCodeTask,
   selectCodeProject,
   useCodeWorktree,
 } from "@/lib/code-mode";
 import { queryKeys } from "@/lib/query-keys";
 import { readFileAsDataUrl } from "@/lib/read-file-as-data-url";
-
-/** The model and effort the session starts with, and the shortcuts that cycle them. */
-function useModelChoice(shortcuts = true) {
-  const {
-    defaultModel,
-    defaultPending,
-    options: modelOptions,
-    profileEffort,
-  } = useModelOptions();
-
-  const [pickedModel, setPickedModel] = useState<string | null>(null);
-  const [pickedEffort, setPickedEffort] = useState<string | null>(null);
-
-  // The pick, while it is still configured. With none, the session runs on
-  // the profile's model, as an agent chat does, so none is sent. The server
-  // cannot infer a coding agent, so a coding agent default is sent.
-  const model =
-    modelOptions.find((option) => option.value === pickedModel)?.value ??
-    (codingAgentChoice(defaultModel) ? defaultModel : null);
-
-  const shownModel = model ?? defaultModel;
-
-  const shownOption = modelOptions.find(
-    (option) => option.value === shownModel
-  );
-
-  const effort = effortFor(shownOption, pickedEffort, profileEffort);
-
-  // Cmd+Shift+M (Ctrl+Shift+M off a Mac) cycles the models, and
-  // Cmd+Shift+E cycles the effort of the one shown.
-  useEffect(() => {
-    if (!shortcuts) {
-      return;
-    }
-
-    const onKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (isCycleShortcut(event, "KeyM") && modelOptions.length > 1) {
-        event.preventDefault();
-        setPickedModel(
-          nextOf(
-            modelOptions.map((option) => option.value),
-            shownModel
-          ) ?? null
-        );
-      } else if (isCycleShortcut(event, "KeyE") && shownOption?.efforts) {
-        event.preventDefault();
-        setPickedEffort(
-          nextOf(
-            shownOption.efforts.map((option) => option.value),
-            effort
-          ) ?? null
-        );
-      }
-    };
-
-    window.addEventListener("keydown", onKeyDown);
-
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [effort, modelOptions, shortcuts, shownModel, shownOption]);
-
-  return {
-    defaultPending,
-    effort,
-    model,
-    modelOptions,
-    pickedEffort,
-    setPickedEffort,
-    setPickedModel,
-    shownModel,
-  };
-}
-
-/** Creates the code chat. A coding agent takes its own model and effort. */
-function createSession(
-  projectPath: string,
-  model: string | null,
-  thinkingEffort: string | undefined,
-  planMode = false,
-  permissionMode: CodePermissionMode = "full",
-  worktree = false
-) {
-  const codingAgent = codingAgentChoice(model);
-
-  // A coding agent has neither setting. No value is build and full access.
-  const isDefault = !!codingAgent || (!planMode && permissionMode === "full");
-
-  const settings: [
-    planMode?: boolean,
-    permissionMode?: CodePermissionMode,
-    worktree?: boolean,
-  ] = isDefault ? [] : [planMode, permissionMode];
-
-  if (worktree) {
-    settings[2] = true;
-  }
-
-  return client.createCodeSession(
-    projectPath,
-    codingAgent ? undefined : (model ?? undefined),
-    codingAgent ? { ...codingAgent, effort: thinkingEffort } : undefined,
-    codingAgent || !isThinkingEffort(thinkingEffort)
-      ? undefined
-      : thinkingEffort,
-    ...settings
-  );
-}
 
 interface CommandSource {
   agent: CodingAgentId;
@@ -279,6 +176,7 @@ function useCommandPicker(
 
 /** The box a task is typed in. Enter starts the session. */
 function TaskBox({
+  attachments,
   canStart,
   children,
   commands,
@@ -287,6 +185,11 @@ function TaskBox({
   placeholder,
   value,
 }: {
+  /** Where pasted images go. Absent on a box that sends no files. */
+  attachments?: {
+    files: PastedImage[];
+    onChange: Dispatch<SetStateAction<PastedImage[]>>;
+  };
   canStart: boolean;
   /** The controls at the left of the send button. */
   children: ReactNode;
@@ -298,10 +201,25 @@ function TaskBox({
   value: string;
 }) {
   const picker = useCommandPicker(commands, value, onChange);
+  const [attachmentError, setAttachmentError] = useState<string | null>(null);
+
+  const removeImage = (id: string) => {
+    attachments?.onChange((current) =>
+      current.filter((file) => file.id !== id)
+    );
+  };
 
   return (
     <div className="relative flex w-full flex-col gap-2 rounded-[14px] border border-border bg-card px-3 pt-2.5 pb-2 shadow-xs">
       {picker.picker}
+      {attachments ? (
+        <PastedImages files={attachments.files} onRemove={removeImage} />
+      ) : null}
+      {attachmentError ? (
+        <p className="text-destructive text-sm" role="alert">
+          {attachmentError}
+        </p>
+      ) : null}
       <textarea
         aria-label="Task"
         className="field-sizing-content max-h-60 min-h-10 w-full resize-none bg-transparent text-foreground text-sm leading-normal outline-none placeholder:text-muted-foreground"
@@ -315,6 +233,18 @@ function TaskBox({
           }
 
           if (
+            event.key === "Backspace" &&
+            value === "" &&
+            attachments &&
+            attachments.files.length > 0
+          ) {
+            event.preventDefault();
+            removeImage(attachments.files.at(-1)?.id ?? "");
+
+            return;
+          }
+
+          if (
             event.key === "Enter" &&
             !event.shiftKey &&
             !event.nativeEvent.isComposing
@@ -322,6 +252,25 @@ function TaskBox({
             event.preventDefault();
             onSubmit();
           }
+        }}
+        onPaste={(event) => {
+          if (!attachments) {
+            return;
+          }
+
+          const images = pastedImageFiles(event);
+
+          if (images.length === 0) {
+            return;
+          }
+
+          event.preventDefault();
+          void addPastedImages({
+            files: attachments.files,
+            images,
+            onChange: attachments.onChange,
+            onError: setAttachmentError,
+          });
         }}
         placeholder={placeholder}
         ref={picker.textareaRef}
@@ -488,11 +437,28 @@ export function SessionComposer({
  * it in the chat page, which sends the task.
  */
 export function CodeModeNewSession() {
+  const state = useNewSessionState();
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <header className="app-shell-header hidden px-4 sm:flex">
+        <h1 className="min-w-0 truncate px-1 font-semibold text-[15px] text-foreground tracking-tight">
+          New session
+        </h1>
+      </header>
+      <NewSessionBody {...state} />
+    </div>
+  );
+}
+
+/** The state the new session page reads and sends on. */
+function useNewSessionState() {
   const { active, loading: projectsLoading, projects } = useCodeProjects();
   const [pickedScratch, setPickedScratch] = useState(false);
   // With no project yet, a session starts from scratch.
   const scratch = pickedScratch || (!projectsLoading && projects.length === 0);
   const [task, setTask] = useState("");
+  const [files, setFiles] = useState<PastedImage[]>([]);
   const canPreview = Boolean(window.nakamaDesktop?.codeBrowser);
   const [previewUrl, setPreviewUrl] = useState("");
   const navigate = useNavigate();
@@ -520,6 +486,7 @@ export function CodeModeNewSession() {
       thinkingEffort,
       worktree: useWorktree,
     }: {
+      files: FileUIPart[];
       model: string | null;
       /** Null starts from scratch, in a new empty folder. */
       projectPath: string | null;
@@ -558,7 +525,12 @@ export function CodeModeNewSession() {
         queryKey: queryKeys.codeSessions(projectPath),
       });
       // The task as it was sent, not what the box holds now.
-      queueCodeTask(session.sessionId, variables.task, variables.previewUrl);
+      queueCodeTask(
+        session.sessionId,
+        variables.task,
+        variables.previewUrl,
+        variables.files
+      );
       navigate(buildChatPath(session.profileId, session.sessionId));
     },
   });
@@ -570,12 +542,13 @@ export function CodeModeNewSession() {
   // The default model is unknown while the coding agents load. A session
   // with no pick would then start as a native chat with no provider.
   const canStart =
-    Boolean((scratch || active) && task.trim()) &&
+    Boolean((scratch || active) && (task.trim() || files.length > 0)) &&
     !(start.isPending || defaultPending);
 
   const submit = () => {
     if (canStart) {
       start.mutate({
+        files,
         model,
         projectPath: project?.absolutePath ?? null,
         previewUrl: canPreview ? previewUrl.trim() : undefined,
@@ -587,71 +560,140 @@ export function CodeModeNewSession() {
     }
   };
 
+  return {
+    active,
+    canPreview,
+    canStart,
+    canUseWorktree,
+    effort,
+    files,
+    model,
+    modelOptions,
+    permissionMode,
+    pickedEffort,
+    planMode,
+    previewUrl,
+    project,
+    projects,
+    scratch,
+    setFiles,
+    setPickedEffort,
+    setPickedModel,
+    setPermissionMode,
+    setPickedScratch,
+    setPlanMode,
+    setPreviewUrl,
+    setTask,
+    shownModel,
+    start,
+    submit,
+    task,
+    worktree,
+  };
+}
+
+type NewSessionState = ReturnType<typeof useNewSessionState>;
+
+function NewSessionBody(state: NewSessionState) {
+  const {
+    active,
+    canPreview,
+    canStart,
+    canUseWorktree,
+    effort,
+    files,
+    model,
+    modelOptions,
+    permissionMode,
+    planMode,
+    previewUrl,
+    project,
+    projects,
+    scratch,
+    setFiles,
+    setPickedEffort,
+    setPickedModel,
+    setPermissionMode,
+    setPickedScratch,
+    setPlanMode,
+    setPreviewUrl,
+    setTask,
+    shownModel,
+    start,
+    submit,
+    task,
+    worktree,
+  } = state;
+
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <header className="app-shell-header hidden px-4 sm:flex">
-        <h1 className="min-w-0 truncate px-1 font-semibold text-[15px] text-foreground tracking-tight">
-          New session
-        </h1>
-      </header>
-      <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-4 pb-16 sm:px-8">
-        <h2 className="mb-6 text-center font-semibold text-[28px] text-foreground tracking-tight">
-          What should we work on?
-        </h2>
-        <div className="flex w-full max-w-160 flex-col gap-1.5">
-          <TaskBox
-            canStart={canStart}
-            commands={commandSource(model, project?.absolutePath ?? null)}
-            onChange={setTask}
-            onSubmit={submit}
-            placeholder={
-              project ? `What should ${project.name} build?` : "Describe a task"
-            }
-            value={task}
-          >
-            <AttachMenu
-              canAsk={!codingAgentChoice(model)}
-              mode={codingAgentChoice(model) ? "full" : permissionMode}
-              onChange={setPermissionMode}
-            />
-          </TaskBox>
-          <div className="flex items-center gap-1 px-1">
-            <ProjectPicker
-              active={active}
-              onScratchChange={setPickedScratch}
-              projects={projects}
-              scratch={scratch}
-            />
-            <RunsOnPicker canUseWorktree={canUseWorktree} worktree={worktree} />
-            <ModelPicker
-              effort={effort}
-              onChange={setPickedModel}
-              onEffortChange={setPickedEffort}
-              options={modelOptions}
-              value={shownModel}
-            />
-            {codingAgentChoice(model) ? null : (
-              <PlanModeButton
-                disabled={start.isPending}
-                onChange={setPlanMode}
-                planMode={planMode}
-              />
-            )}
-          </div>
+    <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-4 pb-16 sm:px-8">
+      <h2 className="mb-6 text-center font-semibold text-[28px] text-foreground tracking-tight">
+        What should we work on?
+      </h2>
+      <div className="flex w-full max-w-160 flex-col gap-1.5">
+        <TaskBox
+          attachments={{ files, onChange: setFiles }}
+          canStart={canStart}
+          commands={commandSource(model, project?.absolutePath ?? null)}
+          onChange={setTask}
+          onSubmit={submit}
+          placeholder={
+            project ? `What should ${project.name} build?` : "Describe a task"
+          }
+          value={task}
+        >
+          <AttachMenu
+            canAsk={!codingAgentChoice(model)}
+            mode={codingAgentChoice(model) ? "full" : permissionMode}
+            onChange={setPermissionMode}
+          />
+        </TaskBox>
+        <div className="flex items-center gap-1 px-1">
+          <ProjectPicker
+            active={active}
+            onScratchChange={setPickedScratch}
+            projects={projects}
+            scratch={scratch}
+          />
+          <RunsOnPicker canUseWorktree={canUseWorktree} worktree={worktree} />
+          <ModelPicker
+            effort={effort}
+            onChange={setPickedModel}
+            onEffortChange={setPickedEffort}
+            options={modelOptions}
+            value={shownModel}
+          />
+          {codingAgentChoice(model) ? null : (
+            <button
+              aria-pressed={planMode}
+              className="h-7 rounded-full px-2 font-medium text-[13px] hover:bg-muted"
+              disabled={start.isPending}
+              onClick={() => setPlanMode(!planMode)}
+              type="button"
+            >
+              {planMode ? "Plan" : "Build"}
+            </button>
+          )}
         </div>
-        {canPreview && (
-          <PreviewUrlField
+      </div>
+      {canPreview && (
+        <label className="mt-4 flex w-full max-w-160 flex-col gap-1 text-sm">
+          Preview URL
+          <input
+            className="rounded-md border bg-background px-3 py-2"
             disabled={start.isPending}
-            onChange={setPreviewUrl}
+            onChange={(event) => setPreviewUrl(event.target.value)}
+            placeholder="http://127.0.0.1:3000"
+            type="url"
             value={previewUrl}
           />
-        )}
-        {start.isError ? (
-          <p className="mt-2 text-destructive text-sm" role="alert">
-            {formatError(start.error)}
-          </p>
-        ) : null}
-      </div>
+        </label>
+      )}
+      {start.isError ? (
+        <p className="mt-2 text-destructive text-sm" role="alert">
+          {formatError(start.error)}
+        </p>
+      ) : null}
     </div>
   );
 }
