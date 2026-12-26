@@ -185,6 +185,49 @@ describe("createChatHandler group chats", () => {
     });
   });
 
+  test("a group command for another bot is left to that bot", async () => {
+    await withTempHome(async (homeDir) => {
+      await writeTelegramConfigIni(homeDir, {
+        botToken: "1234567890:TEST",
+        pairedUserIds: [42],
+      });
+
+      const { calls, handler: handleMessage } =
+        await createTestHandler(homeDir);
+
+      for (const text of [
+        "/compact@otherbot",
+        "/help@otherbot",
+        "/ban@otherbot spammer",
+      ]) {
+        const { ctx, replies } = createMessageContext({
+          chatId: -100_123,
+          chatType: "supergroup",
+          text,
+          userId: 42,
+        });
+
+        await handleMessage(ctx);
+
+        expect(replies).toEqual([]);
+      }
+
+      expect(calls.compact).toBe(0);
+
+      const { ctx, replies } = createMessageContext({
+        chatId: -100_123,
+        chatType: "supergroup",
+        text: "/compact@MyBot",
+        userId: 42,
+      });
+
+      await handleMessage(ctx);
+
+      expect(calls.compact).toBe(1);
+      expect(replies).toHaveLength(1);
+    });
+  });
+
   test("group @mention triggers agent when user is paired", async () => {
     await withTempHome(async (homeDir) => {
       await writeTelegramConfigIni(homeDir, {

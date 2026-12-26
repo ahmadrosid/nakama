@@ -8,6 +8,7 @@ export interface TelegramBotInfo {
 export interface GroupMessageHandlingDecision {
   reason:
     | "slash-command"
+    | "command-for-other-bot"
     | "missing-bot-info"
     | "reply-to-bot"
     | "bot-mention"
@@ -76,6 +77,15 @@ export function explainGroupMessageHandling(
   const botInfo = resolveBotInfo(ctx, storedBotInfo);
 
   if (text.startsWith("/")) {
+    // `/clear@other_bot` is for another bot in the group. With Group Privacy
+    // off, every bot receives it.
+    const target = text.split(/\s/, 1)[0]?.split("@")[1]?.toLowerCase();
+    const username = botInfo?.username?.trim().toLowerCase();
+
+    if (target && username && target !== username) {
+      return { reason: "command-for-other-bot", shouldHandle: false };
+    }
+
     return { reason: "slash-command", shouldHandle: true };
   }
 
