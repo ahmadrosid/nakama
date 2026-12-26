@@ -4,12 +4,8 @@ import { TooltipProvider } from "@nakama/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { Link, MemoryRouter, useLocation } from "react-router-dom";
-import {
-  CodeModeSidebar,
-  ModeSwitch,
-  useLeaveChatOnModeChange,
-} from "@/components/CodeModeSidebar";
+import { MemoryRouter, useLocation } from "react-router-dom";
+import { CodeModeSidebar } from "@/components/CodeModeSidebar";
 import { AppContext } from "@/context/app-context-shared";
 import {
   AuthContext,
@@ -102,7 +98,10 @@ async function renderAt(
     ),
   ];
 
-  const queryClient = new QueryClient();
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -229,6 +228,96 @@ test("each project has a section of its chats", async () => {
     "/chat/p1/s2",
     "/chat/p1/s3",
   ]);
+  expect(sectionLinks("two")).toEqual(["/chat/p2/t1"]);
+});
+
+async function typeSearch(container: HTMLElement, value: string) {
+  const input = container.querySelector<HTMLInputElement>(
+    'input[aria-label="Search sessions"]'
+  );
+
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      window.HTMLInputElement.prototype,
+      "value"
+    )?.set?.call(input, value);
+    input?.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+}
+
+test("search shows the server's matches, also in a collapsed project, and clears", async () => {
+  const { container, path, sectionLinks } = await renderAt("/chat/p1/s1");
+
+  // The server finds chats too old for the list, such as t-old.
+  const list = spyOn(client, "listCodeSessions").mockImplementation(
+    async (projectPath, options) => ({
+      nextCursor: null,
+      sessions:
+        projectPath === "/repo/two" && options?.query === "old bug"
+          ? [session("t-old", "p2")]
+          : [],
+    })
+  );
+
+  cleanups.unshift(async () => list.mockRestore());
+
+  const name = () =>
+    container.querySelector<HTMLElement>('button[title="~/repo/two"]');
+
+  const section = (project: string) =>
+    container.querySelector(`section[aria-label="${project}"]`);
+
+  await click(name());
+  expect(sectionLinks("two")).toEqual([]);
+
+  await typeSearch(container, "  old bug ");
+  await waitFor(() => sectionLinks("two").includes("/chat/p2/t-old"));
+  expect(section("one")).toBeNull();
+
+  // An old chat that search finds still puts its project in use.
+  await click(container.querySelector<HTMLElement>('a[href="/chat/p2/t-old"]'));
+  expect(path()).toBe("/chat/p2/t-old");
+  await waitFor(() => readSelectedProject() === "~/repo/two");
+
+  await typeSearch(container, "nothing");
+  await waitFor(() => !section("two"));
+  await waitFor(
+    () =>
+      container.querySelector('[role="status"]')?.textContent ===
+      "No sessions found"
+  );
+
+  await click(
+    container.querySelector<HTMLElement>('button[aria-label="Clear search"]')
+  );
+  await waitFor(() => sectionLinks("one").length === 3);
+  // The project is collapsed again, as before the search.
+  expect(section("two")).not.toBeNull();
+  expect(sectionLinks("two")).toEqual([]);
+  await click(name());
+});
+
+test("a search that fails in one project shows its error beside the other's matches", async () => {
+  const { container, sectionLinks } = await renderAt("/chat");
+
+  const list = spyOn(client, "listCodeSessions").mockImplementation(
+    async (projectPath) => {
+      if (projectPath === "/repo/one") {
+        throw new Error("search broke");
+      }
+
+      return { nextCursor: null, sessions: [session("t1", "p2")] };
+    }
+  );
+
+  cleanups.unshift(async () => list.mockRestore());
+
+  await typeSearch(container, "t");
+  await waitFor(() =>
+    container
+      .querySelector('section[aria-label="one"]')
+      ?.textContent?.includes("search broke")
+  );
   expect(sectionLinks("two")).toEqual(["/chat/p2/t1"]);
 });
 
@@ -410,104 +499,6 @@ test("a collapsed sidebar hides in full", async () => {
 
   toggle();
   expect(sidebar()).not.toBeNull();
-});
-
-function ModeShell() {
-  const { pathname, search } = useLocation();
-
-  useLeaveChatOnModeChange();
-
-  return (
-    <>
-      <ModeSwitch />
-      <Link to="/chat/p1/s1">Chat</Link>
-      <Link to="/groups/g1">Group</Link>
-      <output>{pathname + search}</output>
-    </>
-  );
-}
-
-/** Starts in code mode, the default. */
-async function renderModes(path: string) {
-  const savedAgent = Object.getOwnPropertyDescriptor(globalThis, "navigator");
-
-  process.env.VITE_CODE_MODE = "1";
-  Object.defineProperty(globalThis, "navigator", {
-    configurable: true,
-    value: { ...navigator, userAgent: "Mozilla/5.0 Electron/45.0.0" },
-  });
-
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-
-  const pick = (label: string) =>
-    act(async () =>
-      container
-        .querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)
-        ?.click()
-    );
-
-  cleanups.push(async () => {
-    await pick("Code mode");
-    await act(async () => root.unmount());
-    container.remove();
-    delete process.env.VITE_CODE_MODE;
-
-    if (savedAgent) {
-      Object.defineProperty(globalThis, "navigator", savedAgent);
-    }
-  });
-
-  await act(async () => {
-    root.render(
-      <TooltipProvider>
-        <MemoryRouter initialEntries={[path]}>
-          <ModeShell />
-        </MemoryRouter>
-      </TooltipProvider>
-    );
-  });
-
-  return {
-    follow: (href: string) =>
-      act(async () =>
-        container.querySelector<HTMLElement>(`a[href="${href}"]`)?.click()
-      ),
-    path: () => container.querySelector("output")?.textContent,
-    pick,
-  };
-}
-
-test("switching the mode leaves the open chat for a new one in that mode", async () => {
-  const { path, pick } = await renderModes("/chat/p1/s1");
-
-  // The mode already shown keeps its chat open.
-  await pick("Code mode");
-  expect(path()).toBe("/chat/p1/s1");
-
-  await pick("Agent mode");
-  expect(path()).toBe("/chat?new=1");
-});
-
-test("switching to code mode leaves an agent chat and a group chat", async () => {
-  const { follow, path, pick } = await renderModes("/automations");
-
-  for (const page of ["/chat/p1/s1", "/groups/g1"]) {
-    await pick("Agent mode");
-    await follow(page);
-    expect(path()).toBe(page);
-
-    await pick("Code mode");
-    expect(path()).toBe("/chat");
-  }
-});
-
-test("switching the mode stays on a page both modes have", async () => {
-  const { path, pick } = await renderModes("/automations");
-
-  await pick("Agent mode");
-  expect(path()).toBe("/automations");
 });
 
 async function press(

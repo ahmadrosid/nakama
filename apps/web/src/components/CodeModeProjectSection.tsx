@@ -13,7 +13,7 @@ import {
 } from "@nakama/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nakama/ui/tooltip";
 import { cn } from "@nakama/ui/utils";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query";
 import {
   ArrowDown01Icon,
   Delete02Icon,
@@ -245,15 +245,17 @@ function SessionRow({
   );
 }
 
-const SECTION_COLLAPSED_KEY_PREFIX = "nakama-code-section-collapsed:";
-
-/** One project and its code chats, newest first. */
-function ProjectSection({
-  active,
-  project,
+/** A section's chats, with their rename and delete dialogs. */
+function SectionSessions({
+  error,
+  loading,
+  pullRequestStates,
+  sessions,
 }: {
-  active: boolean;
-  project: CodeProject;
+  error: Error | null;
+  loading: boolean;
+  pullRequestStates: Record<string, CodeSessionPullRequestState> | undefined;
+  sessions: SessionSummary[];
 }) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
@@ -261,174 +263,22 @@ function ProjectSection({
   const deleteSession = useDeleteSessionMutation();
   const [renameTarget, setRenameTarget] = useState<SessionTarget | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<SessionTarget | null>(null);
-  const collapsedKey = `${SECTION_COLLAPSED_KEY_PREFIX}${project.path}`;
-
-  const { collapsed, toggle } = useLocalStorageFlag(collapsedKey, () => {
-    try {
-      return localStorage.getItem(collapsedKey) === "true";
-    } catch {
-      return false;
-    }
-  });
-
-  const startingId = useRunningTurnsStore((state) =>
-    state.sessionIds.find((id) => pathname.endsWith(`/${id}`))
-  );
-
-  const [waitingForRow, setWaitingForRow] = useState(false);
-
-  useEffect(() => {
-    if (!startingId) {
-      return;
-    }
-
-    setWaitingForRow(true);
-
-    const timer = setTimeout(
-      () => setWaitingForRow(false),
-      NEW_SESSION_WAIT_MS
-    );
-
-    return () => {
-      clearTimeout(timer);
-      setWaitingForRow(false);
-    };
-  }, [startingId]);
-
-  const query = useQuery({
-    queryFn: () => client.listCodeSessions(project.absolutePath),
-    queryKey: queryKeys.codeSessions(project.absolutePath),
-    // Only the project in use gets new titles often.
-    refetchInterval: ({ state }) => {
-      if (!active) {
-        return false;
-      }
-
-      return waitingForRow &&
-        state.data?.sessions.every((session) => session.id !== startingId)
-        ? NEW_SESSION_REFRESH_MS
-        : CODE_SESSIONS_REFRESH_MS;
-    },
-  });
-
-  const sessions = query.data?.sessions ?? [];
-
-  const pullRequestUrls = [
-    ...new Set(sessions.flatMap((session) => session.pullRequestUrl ?? [])),
-  ].sort();
-
-  const pullRequests = useQuery({
-    enabled: !collapsed && pullRequestUrls.length > 0,
-    placeholderData: keepPreviousData,
-    queryFn: () => client.getCodeSessionPullRequests(project.absolutePath),
-    queryKey: queryKeys.codeSessionPullRequests(
-      project.absolutePath,
-      pullRequestUrls
-    ),
-    // Each read runs `gh`, so only the project in use asks again, and only
-    // until every pull request is merged: a closed one can open again, and one
-    // with no answer yet can get it.
-    refetchInterval: ({ state }) =>
-      active &&
-      pullRequestUrls.some((url) => state.data?.states[url] !== "merged")
-        ? PULL_REQUESTS_REFRESH_MS
-        : false,
-    retry: false,
-    staleTime: PULL_REQUESTS_REFRESH_MS,
-  });
-
-  // A project that was not in use can hold old states.
-  const refreshPullRequests = useEffectEvent(() => {
-    if (!collapsed && pullRequestUrls.length > 0 && pullRequests.isStale) {
-      void pullRequests.refetch({ cancelRefetch: false });
-    }
-  });
-
-  useEffect(() => {
-    if (active) {
-      refreshPullRequests();
-    }
-  }, [active]);
 
   const isOpen = (session: SessionSummary) =>
     pathname === buildChatPath(session.profileId, session.id);
-
-  const hasOpenChat = sessions.some(isOpen);
-
-  // The open chat's project is the one in use: new sessions, pull requests
-  // and the chat switcher follow it.
-  useEffect(() => {
-    if (hasOpenChat) {
-      selectCodeProject(project.path);
-    }
-  }, [hasOpenChat, project.path]);
 
   const findSession = (id: string) =>
     sessions.find((session) => session.id === id);
 
   return (
-    <section
-      aria-label={project.name}
-      className="group/section flex flex-col gap-0.5"
-    >
-      <div className="flex h-7 items-center gap-1 px-2">
-        <CodeModeProjectMenu
-          onRemoved={() => {
-            if (hasOpenChat) {
-              navigate(PAGE_PATHS.chat);
-            }
-          }}
-          project={project}
-        >
-          <button
-            aria-expanded={!collapsed}
-            className="-ml-1 flex h-6 min-w-0 items-center gap-1 rounded-md px-1 text-left text-muted-foreground transition-colors hover:text-foreground data-popup-open:bg-muted data-popup-open:text-foreground"
-            onClick={toggle}
-            title={project.path}
-            type="button"
-          >
-            <span className="min-w-0 truncate font-medium text-xs">
-              {project.name}
-            </span>
-            <ArrowDown01Icon
-              aria-hidden
-              className={cn(
-                "size-3 shrink-0 transition-transform",
-                collapsed && "-rotate-90"
-              )}
-            />
-          </button>
-        </CodeModeProjectMenu>
-        <span className="-mr-0.5 ml-auto flex items-center gap-0.5">
-          <Button
-            aria-label={`New session in ${project.name}`}
-            className={cn(
-              "size-5 rounded-sm text-muted-foreground hover:text-foreground",
-              !active &&
-                "opacity-0 focus-visible:opacity-100 group-hover/section:opacity-100"
-            )}
-            nativeButton={false}
-            onClick={() => selectCodeProject(project.path)}
-            render={<Link to={PAGE_PATHS.chat} />}
-            size="icon-xs"
-            title={`New session in ${project.name}`}
-            variant="ghost"
-          >
-            <PencilEdit02Icon
-              aria-hidden
-              className="size-3.5"
-              strokeWidth={1.75}
-            />
-          </Button>
-        </span>
-      </div>
-      {collapsed ? null : query.isError ? (
+    <>
+      {error ? (
         <p className="px-2 py-1.5 text-destructive text-xs">
-          {formatError(query.error)}
+          {formatError(error)}
         </p>
       ) : sessions.length === 0 ? (
         <p className="px-2 py-1.5 text-muted-foreground text-xs">
-          {query.isPending ? "Loading…" : "No sessions yet"}
+          {loading ? "Loading…" : "No sessions yet"}
         </p>
       ) : (
         <ul className="flex flex-col gap-0.5">
@@ -437,7 +287,7 @@ function ProjectSection({
               <SessionRow
                 open={isOpen(session)}
                 pullRequestState={
-                  pullRequests.data?.states[session.pullRequestUrl ?? ""]
+                  pullRequestStates?.[session.pullRequestUrl ?? ""]
                 }
                 session={session}
               />
@@ -494,22 +344,234 @@ function ProjectSection({
         setDeleteTarget={setDeleteTarget}
         setRenameTarget={setRenameTarget}
       />
+    </>
+  );
+}
+
+const SECTION_COLLAPSED_KEY_PREFIX = "nakama-code-section-collapsed:";
+
+/**
+ * One project and its code chats, newest first. A search shows its matches,
+ * also in a collapsed section, and hides a project that has none.
+ */
+function ProjectSection({
+  active,
+  project,
+  search,
+}: {
+  active: boolean;
+  project: CodeProject;
+  /** The project's answer to the search, or null without a search. */
+  search: { error: Error | null; sessions: SessionSummary[] } | null;
+}) {
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const collapsedKey = `${SECTION_COLLAPSED_KEY_PREFIX}${project.path}`;
+
+  const { collapsed: savedCollapsed, toggle } = useLocalStorageFlag(
+    collapsedKey,
+    () => {
+      try {
+        return localStorage.getItem(collapsedKey) === "true";
+      } catch {
+        return false;
+      }
+    }
+  );
+
+  const collapsed = savedCollapsed && !search;
+
+  const startingId = useRunningTurnsStore((state) =>
+    state.sessionIds.find((id) => pathname.endsWith(`/${id}`))
+  );
+
+  const [waitingForRow, setWaitingForRow] = useState(false);
+
+  useEffect(() => {
+    if (!startingId) {
+      return;
+    }
+
+    setWaitingForRow(true);
+
+    const timer = setTimeout(
+      () => setWaitingForRow(false),
+      NEW_SESSION_WAIT_MS
+    );
+
+    return () => {
+      clearTimeout(timer);
+      setWaitingForRow(false);
+    };
+  }, [startingId]);
+
+  const query = useQuery({
+    queryFn: () => client.listCodeSessions(project.absolutePath),
+    queryKey: queryKeys.codeSessions(project.absolutePath),
+    // Only the project in use gets new titles often.
+    refetchInterval: ({ state }) => {
+      if (!active) {
+        return false;
+      }
+
+      return waitingForRow &&
+        state.data?.sessions.every((session) => session.id !== startingId)
+        ? NEW_SESSION_REFRESH_MS
+        : CODE_SESSIONS_REFRESH_MS;
+    },
+  });
+
+  const listed = query.data?.sessions ?? [];
+  const sessions = search ? search.sessions : listed;
+  const error = search ? search.error : query.error;
+
+  const pullRequestUrls = [
+    ...new Set(listed.flatMap((session) => session.pullRequestUrl ?? [])),
+  ].sort();
+
+  const pullRequests = useQuery({
+    enabled: !collapsed && pullRequestUrls.length > 0,
+    placeholderData: keepPreviousData,
+    queryFn: () => client.getCodeSessionPullRequests(project.absolutePath),
+    queryKey: queryKeys.codeSessionPullRequests(
+      project.absolutePath,
+      pullRequestUrls
+    ),
+    // Each read runs `gh`, so only the project in use asks again, and only
+    // until every pull request is merged: a closed one can open again, and one
+    // with no answer yet can get it.
+    refetchInterval: ({ state }) =>
+      active &&
+      pullRequestUrls.some((url) => state.data?.states[url] !== "merged")
+        ? PULL_REQUESTS_REFRESH_MS
+        : false,
+    retry: false,
+    staleTime: PULL_REQUESTS_REFRESH_MS,
+  });
+
+  // A project that was not in use can hold old states.
+  const refreshPullRequests = useEffectEvent(() => {
+    if (!collapsed && pullRequestUrls.length > 0 && pullRequests.isStale) {
+      void pullRequests.refetch({ cancelRefetch: false });
+    }
+  });
+
+  useEffect(() => {
+    if (active) {
+      refreshPullRequests();
+    }
+  }, [active]);
+
+  const isOpen = (session: SessionSummary) =>
+    pathname === buildChatPath(session.profileId, session.id);
+
+  // A search can hide the open chat, or find one too old for the list.
+  const hasOpenChat = listed.some(isOpen) || sessions.some(isOpen);
+
+  // The open chat's project is the one in use: new sessions, pull requests
+  // and the chat switcher follow it.
+  useEffect(() => {
+    if (hasOpenChat) {
+      selectCodeProject(project.path);
+    }
+  }, [hasOpenChat, project.path]);
+
+  if (search && !error && sessions.length === 0) {
+    return null;
+  }
+
+  return (
+    <section
+      aria-label={project.name}
+      className="group/section flex flex-col gap-0.5"
+    >
+      <div className="flex h-7 items-center gap-1 px-2">
+        <CodeModeProjectMenu
+          onRemoved={() => {
+            if (hasOpenChat) {
+              navigate(PAGE_PATHS.chat);
+            }
+          }}
+          project={project}
+        >
+          <button
+            aria-expanded={!collapsed}
+            className="-ml-1 flex h-6 min-w-0 items-center gap-1 rounded-md px-1 text-left text-muted-foreground transition-colors hover:text-foreground data-popup-open:bg-muted data-popup-open:text-foreground"
+            onClick={search ? undefined : toggle}
+            title={project.path}
+            type="button"
+          >
+            <span className="min-w-0 truncate font-medium text-xs">
+              {project.name}
+            </span>
+            <ArrowDown01Icon
+              aria-hidden
+              className={cn(
+                "size-3 shrink-0 transition-transform",
+                collapsed && "-rotate-90"
+              )}
+            />
+          </button>
+        </CodeModeProjectMenu>
+        <span className="-mr-0.5 ml-auto flex items-center gap-0.5">
+          <Button
+            aria-label={`New session in ${project.name}`}
+            className={cn(
+              "size-5 rounded-sm text-muted-foreground hover:text-foreground",
+              !active &&
+                "opacity-0 focus-visible:opacity-100 group-hover/section:opacity-100"
+            )}
+            nativeButton={false}
+            onClick={() => selectCodeProject(project.path)}
+            render={<Link to={PAGE_PATHS.chat} />}
+            size="icon-xs"
+            title={`New session in ${project.name}`}
+            variant="ghost"
+          >
+            <PencilEdit02Icon
+              aria-hidden
+              className="size-3.5"
+              strokeWidth={1.75}
+            />
+          </Button>
+        </span>
+      </div>
+      {collapsed ? null : (
+        <SectionSessions
+          error={error}
+          loading={query.isPending}
+          pullRequestStates={pullRequests.data?.states}
+          sessions={sessions}
+        />
+      )}
     </section>
   );
 }
 
-/** Every saved project, each with a section of its chats. */
+/** Every saved project, each with a section of its chats or search matches. */
 export function ProjectSections({
   active,
   failed,
   loading,
   projects,
+  searchQuery = "",
 }: {
   active: CodeProject | null;
   failed: boolean;
   loading: boolean;
   projects: CodeProject[];
+  searchQuery?: string;
 }) {
+  // The server searches, because a project's list holds only its newest chats.
+  const results = useQueries({
+    queries: projects.map((project) => ({
+      enabled: searchQuery !== "",
+      queryFn: () =>
+        client.listCodeSessions(project.absolutePath, { query: searchQuery }),
+      queryKey: queryKeys.codeSessionSearch(project.absolutePath, searchQuery),
+    })),
+  });
+
   if (projects.length === 0) {
     let message = "No projects yet";
 
@@ -531,13 +593,32 @@ export function ProjectSections({
     );
   }
 
+  const noMatches =
+    searchQuery !== "" &&
+    results.every((result) => !(result.error || result.data?.sessions.length));
+
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pt-2 pb-2">
-      {projects.map((project) => (
+      {noMatches ? (
+        <p className="px-2 py-1.5 text-muted-foreground text-xs" role="status">
+          {results.some((result) => result.isPending)
+            ? "Loading…"
+            : "No sessions found"}
+        </p>
+      ) : null}
+      {projects.map((project, index) => (
         <ProjectSection
           active={project.path === active?.path}
           key={project.path}
           project={project}
+          search={
+            searchQuery
+              ? {
+                  error: results[index]?.error ?? null,
+                  sessions: results[index]?.data?.sessions ?? [],
+                }
+              : null
+          }
         />
       ))}
     </div>

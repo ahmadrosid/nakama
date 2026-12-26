@@ -1,3 +1,4 @@
+import { MAX_SESSION_SEARCH_LENGTH } from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nakama/ui/tooltip";
 import { cn } from "@nakama/ui/utils";
@@ -5,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   ArrowLeft01Icon,
   ArrowRight01Icon,
+  Cancel01Icon,
   CommandIcon,
   FilterHorizontalIcon,
   Message01Icon,
@@ -37,6 +39,7 @@ import {
   pageIdFromPath,
 } from "@/lib/navigation";
 import { queryKeys } from "@/lib/query-keys";
+import { useSessionSearch } from "@/lib/session-list";
 import { markLogoSrc } from "@/lib/theme";
 
 const MODES = [
@@ -280,6 +283,7 @@ export function CodeModeSidebar({
   });
 
   const { active, failed, loading, projects } = useCodeProjects();
+  const { search, searchQuery, setSearch } = useSessionSearch();
 
   // The drawer copy mounts beside the shell one: one set of keys only.
   const switcher =
@@ -316,7 +320,6 @@ export function CodeModeSidebar({
         </div>
       )}
       <nav className="flex min-h-0 flex-1 flex-col">
-        {/* Search and filter are not built yet, so they stay off. */}
         <div className="flex shrink-0 items-center gap-1.5 px-2 pb-1">
           <label className="flex h-7 min-w-0 flex-1 items-center gap-2 text-muted-foreground">
             <Search01Icon
@@ -327,12 +330,37 @@ export function CodeModeSidebar({
             <input
               aria-label="Search sessions"
               className="min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground"
-              disabled
+              maxLength={MAX_SESSION_SEARCH_LENGTH}
+              onChange={(event) => setSearch(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  setSearch("");
+                }
+              }}
               placeholder="Search"
               type="text"
+              value={search}
             />
           </label>
           <div className="-mr-1 flex shrink-0 items-center gap-0.5">
+            {search ? (
+              <Button
+                aria-label="Clear search"
+                className="text-muted-foreground"
+                onClick={() => setSearch("")}
+                size="icon-xs"
+                title="Clear search"
+                type="button"
+                variant="ghost"
+              >
+                <Cancel01Icon
+                  aria-hidden
+                  className="size-3.5"
+                  strokeWidth={1.75}
+                />
+              </Button>
+            ) : null}
+            {/* The filter is not built yet, so it stays off. */}
             <Button
               aria-label="Filter sessions"
               className="text-muted-foreground"
@@ -356,6 +384,7 @@ export function CodeModeSidebar({
           failed={failed}
           loading={loading}
           projects={projects}
+          searchQuery={searchQuery}
         />
       </nav>
       <div className="flex shrink-0 items-center gap-0.5 px-3 pt-2 pb-3">
