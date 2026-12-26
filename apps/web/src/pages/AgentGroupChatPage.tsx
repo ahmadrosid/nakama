@@ -256,7 +256,7 @@ function GroupHeader({
 
   return (
     <>
-      <header className="@container -mx-6 flex h-12 shrink-0 items-center gap-2 border-border border-b px-4 max-sm:hidden">
+      <header className="app-shell-header @container -mx-6 gap-2 border-border px-4 max-sm:hidden">
         <div className="flex h-7 min-w-0 flex-1 items-center gap-2 px-2.5">
           <h1 className="truncate font-semibold text-[15px] tracking-tight">
             {group.name}

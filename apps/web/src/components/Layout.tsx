@@ -43,6 +43,7 @@ import { useSidebarCollapsed } from "@/hooks/use-sidebar-collapsed";
 import { useOrgFromNotification, usePushPresence } from "@/hooks/use-web-push";
 import {
   isCodeModeAvailable,
+  isMacDesktopApp,
   useAppMode,
   useModeShortcut,
   useSettingsShortcut,
@@ -92,18 +93,7 @@ export function Layout() {
         </button>
         <DesktopTitleBar />
         <div className="flex min-h-0 flex-1 overflow-hidden pl-[env(safe-area-inset-left)]">
-          {/* The rail and sidebar cost a fixed 296px, so on a phone they live
-            in MobileNavDrawer instead of the layout. */}
-          <div className="hidden h-full sm:flex">
-            {mode === "code" ? (
-              <CodeModeSidebar />
-            ) : (
-              <>
-                <ProfileRail />
-                <AppSidebar />
-              </>
-            )}
-          </div>
+          <SidebarColumn />
           <div
             className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden pr-[env(safe-area-inset-right)]"
             data-app-shell-content=""
@@ -156,6 +146,31 @@ export function Layout() {
   );
 }
 
+/**
+ * The rail and sidebar cost a fixed 296px, so on a phone they live in
+ * MobileNavDrawer instead of the layout. On macOS the desktop title bar sits
+ * on top of them while the sidebar is open.
+ */
+function SidebarColumn() {
+  const { mode } = useAppMode();
+
+  return (
+    <div className="hidden h-full flex-col sm:flex">
+      <DesktopTitleBar onSidebar />
+      <div className="flex min-h-0 flex-1">
+        {mode === "code" ? (
+          <CodeModeSidebar />
+        ) : (
+          <>
+            <ProfileRail />
+            <AppSidebar />
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
 const CODE_MODE_PAGES = {
   "new-session": CodeModeNewSession,
   settings: CodeModeSettings,
@@ -187,16 +202,27 @@ function codeModePage(
 /**
  * The desktop app's window title bar. CSS shows it only under
  * `html[data-desktop]`, which the Electron preload sets.
+ *
+ * It spans the window, except on macOS while the sidebar is open: there it
+ * sits on top of the sidebar (`onSidebar`) and the page header is the rest of
+ * the row. Layout renders both places and only the one that fits shows.
  */
-/** The desktop window title bar. */
-export function DesktopTitleBar() {
+export function DesktopTitleBar({
+  onSidebar = false,
+}: {
+  onSidebar?: boolean;
+}) {
   const navigate = useNavigate();
   const mac = navigator.userAgent.includes("Mac");
   const shortcut = mac ? "⌘K" : "Ctrl K";
   const { collapsed, toggle } = useSidebarCollapsed();
 
+  if (onSidebar !== (isMacDesktopApp() && !collapsed)) {
+    return null;
+  }
+
   return (
-    <div className="desktop-title-bar">
+    <div className="desktop-title-bar" data-on-sidebar={onSidebar || undefined}>
       {/* The sidebar toggle sits by the window controls, in both modes. */}
       <Button
         aria-expanded={!collapsed}
@@ -234,22 +260,29 @@ export function DesktopTitleBar() {
       >
         <ArrowRight01Icon aria-hidden="true" className="size-4" />
       </Button>
-      {/* The collapsed sidebar hides in full, so its mode switch moves here. */}
-      {collapsed && isCodeModeAvailable() ? <ModeSwitch /> : null}
-      <button
-        className="desktop-title-bar-search"
-        // CommandPalette owns its open state and listens for this shortcut.
-        onClick={() =>
-          window.dispatchEvent(
-            new KeyboardEvent("keydown", { ctrlKey: true, key: "k" })
-          )
-        }
-        type="button"
-      >
-        <Search01Icon aria-hidden="true" className="size-3.5" />
-        <span className="flex-1 text-left">Search</span>
-        <kbd className="font-sans text-2xs">{shortcut}</kbd>
-      </button>
+      {/* On the sidebar the bar holds the mode switch in place of the sidebar
+        header. The collapsed sidebar hides in full, so the switch moves here
+        then too. */}
+      {(onSidebar || collapsed) && isCodeModeAvailable() ? (
+        <ModeSwitch className={onSidebar ? "ml-auto" : undefined} />
+      ) : null}
+      {/* The sidebar is too narrow for the search box. */}
+      {onSidebar ? null : (
+        <button
+          className="desktop-title-bar-search"
+          // CommandPalette owns its open state and listens for this shortcut.
+          onClick={() =>
+            window.dispatchEvent(
+              new KeyboardEvent("keydown", { ctrlKey: true, key: "k" })
+            )
+          }
+          type="button"
+        >
+          <Search01Icon aria-hidden="true" className="size-3.5" />
+          <span className="flex-1 text-left">Search</span>
+          <kbd className="font-sans text-2xs">{shortcut}</kbd>
+        </button>
+      )}
     </div>
   );
 }

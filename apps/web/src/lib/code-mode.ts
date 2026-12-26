@@ -183,6 +183,14 @@ export function isMacPlatform(): boolean {
   return navigator.userAgent.includes("Mac");
 }
 
+/**
+ * The desktop app on macOS. There the title bar sits on top of the open
+ * sidebar and takes the place of the sidebar's own header.
+ */
+export function isMacDesktopApp(): boolean {
+  return isDesktopApp() && isMacPlatform();
+}
+
 /** Option+Cmd (Ctrl+Alt off a Mac) plus an arrow picks a mode. */
 export const MODE_SHORTCUT_KEYS = {
   agent: "ArrowLeft",

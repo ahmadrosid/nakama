@@ -674,8 +674,33 @@
     @apply relative flex h-10 shrink-0 items-center gap-0.5 border-border/50 border-b bg-sidebar px-2;
   }
 
+  /* macOS: as tall as the page header, as the two share a row while the
+     sidebar is open. The desktop app puts the traffic lights at this height. */
   html[data-desktop="darwin"] .desktop-title-bar {
-    @apply pl-20;
+    @apply h-12 pl-20;
+  }
+
+  /* macOS, sidebar open: the bar is the top of the sidebar, with no line of
+     its own below it. */
+  html[data-desktop] .desktop-title-bar[data-on-sidebar] {
+    @apply border-r border-b-0 pr-3;
+  }
+
+  /* The page header beside that bar is in the window's top row, so it drags
+     the window too. Its controls still take clicks. */
+  html[data-desktop]
+    :has(> .desktop-title-bar[data-on-sidebar])
+    + [data-app-shell-content]
+    .app-shell-header {
+    -webkit-app-region: drag;
+  }
+
+  html[data-desktop]
+    :has(> .desktop-title-bar[data-on-sidebar])
+    + [data-app-shell-content]
+    .app-shell-header
+    :is(a, button, input, [role="button"], [tabindex]) {
+    -webkit-app-region: no-drag;
   }
 
   /* Full screen has no traffic lights to make room for. The bar stays, as it
