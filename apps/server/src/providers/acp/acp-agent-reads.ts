@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import * as acp from "@agentclientprotocol/sdk";
 import { type AcpAgentConfig, defaultCodingAgentModelIds } from "@nakama/core";
-import { settlesWithin } from "./acp-agent-process";
+import { z } from "zod";
+import { resolveCodingAgentCli } from "./acp-agent-presets";
+import { askAgentCli, settlesWithin } from "./acp-agent-process";
 import {
   type AcpProviderOptions,
   ensureSession,
@@ -57,6 +59,77 @@ export async function readAcpAgentModels(
   return withOneShotAgent(agent, cwd, (options, start) =>
     listModelsWithEfforts(options, start, deadlines, onListed)
   );
+}
+
+const codexModelsSchema = z.object({
+  result: z.object({
+    data: z.array(
+      z.object({
+        displayName: z.string(),
+        id: z.string(),
+        supportedReasoningEfforts: z.array(
+          z.object({ reasoningEffort: z.string() })
+        ),
+      })
+    ),
+  }),
+});
+
+const capitalize = (word: string) =>
+  `${word.charAt(0).toUpperCase()}${word.slice(1)}`;
+
+/**
+ * Asks Codex itself for its models, with the ids and names its ACP adapter
+ * gives. The adapter first refreshes the login over the network, which takes
+ * over a second. So this list does not show that the login works.
+ */
+export async function readCodexModels(
+  agent: AcpAgentConfig
+): Promise<AcpAgentModelList> {
+  const cli = resolveCodingAgentCli(agent);
+
+  if (!cli) {
+    throw new Error("Codex is not installed.");
+  }
+
+  const answers = await askAgentCli(
+    { ...cli, args: ["app-server"] },
+    [
+      {
+        id: 0,
+        method: "initialize",
+        params: {
+          capabilities: null,
+          clientInfo: { name: "nakama", title: "Nakama", version: "1" },
+        },
+      },
+      { method: "initialized" },
+      { id: 1, method: "model/list", params: {} },
+    ],
+    z.object({ id: z.number() }).transform(({ id }) => id.toString()),
+    ["1"]
+  );
+
+  const { data } = codexModelsSchema.parse(answers.get("1")).result;
+
+  return {
+    currentModelId: null,
+    models: data.map(({ displayName, id, supportedReasoningEfforts }) => ({
+      efforts: supportedReasoningEfforts.map(({ reasoningEffort }) => ({
+        id: reasoningEffort,
+        name: capitalize(reasoningEffort),
+      })),
+      id,
+      name: /^gpt-/i.test(displayName)
+        ? displayName
+            .slice("gpt-".length)
+            .split(/[-/]+/)
+            .filter(Boolean)
+            .map(capitalize)
+            .join(" ")
+        : displayName,
+    })),
+  };
 }
 
 /** Starts the agent once to read its slash commands for a folder, then stops it. */

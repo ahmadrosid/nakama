@@ -2117,7 +2117,7 @@ export function registerModelRoutes(
       const { enabledModelIds, modelEfforts, models } = await (c.req.query(
         "efforts"
       ) === "false"
-        ? agent.listCodingAgentModels(parsed.data)
+        ? agent.previewCodingAgentModels(parsed.data)
         : agent.readCodingAgentModels(parsed.data, { reuseRecent: true }));
 
       return json<CodingAgentModelsResponse>({

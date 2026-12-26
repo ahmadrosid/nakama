@@ -330,6 +330,7 @@ import {
   type AcpAgentModelList,
   readAcpAgentCommands,
   readAcpAgentModels,
+  readCodexModels,
 } from "../providers/acp/acp-agent-reads";
 import {
   acpMcpServerFor,
@@ -6212,12 +6213,25 @@ export class AgentService {
   }
 
   /**
+   * The first list the Add form shows. For Codex it can come before its ACP
+   * agent starts. An add still waits for the agent, so a Codex that cannot
+   * start is not saved.
+   */
+  previewCodingAgentModels(
+    agent: CodingAgentId
+  ): Promise<CodingAgentModelRead> {
+    return this.codingAgentRead(agent, { reuseRecent: true }).preview;
+  }
+
+  /**
    * Starts to read each agent that can be added, so a pick in the Add form
-   * finds its models ready. A small server skips this: an agent takes hundreds
-   * of MB while it starts.
+   * finds its models ready. An agent takes hundreds of MB while it starts, so
+   * a smaller server starts one at a time, and a small one none.
    */
   async warmCodingAgentModels(): Promise<void> {
-    if (!meetsMemoryRequirement(readMachineMemoryMib(), WARM_AGENTS_MIN_MIB)) {
+    const memoryMib = readMachineMemoryMib();
+
+    if (!meetsMemoryRequirement(memoryMib, WARM_ONE_AGENT_MIN_MIB)) {
       return;
     }
 
@@ -6228,17 +6242,24 @@ export class AgentService {
       (agent) => !providers.some((provider) => provider.agent === agent)
     );
 
-    await Promise.all(
-      missing.map((agent) =>
-        this.listCodingAgentModels(agent).catch((error: Error) =>
-          // The form starts the agent again and shows this error on a pick.
-          log("info", "coding_agent.warm_failed", {
-            agent,
-            error: error.message,
-          })
-        )
-      )
-    );
+    const warm = (agent: CodingAgentId) =>
+      this.listCodingAgentModels(agent).catch((error: Error) =>
+        // The form starts the agent again and shows this error on a pick.
+        log("info", "coding_agent.warm_failed", {
+          agent,
+          error: error.message,
+        })
+      );
+
+    if (meetsMemoryRequirement(memoryMib, WARM_ALL_AGENTS_MIN_MIB)) {
+      await Promise.all(missing.map(warm));
+
+      return;
+    }
+
+    for (const agent of missing) {
+      await warm(agent);
+    }
   }
 
   private codingAgentRead(
@@ -6256,11 +6277,20 @@ export class AgentService {
     }
 
     const listed = Promise.withResolvers<CodingAgentModelRead>();
-    const read = this.startCodingAgentModelRead(agent, listed.resolve);
+    const preview = Promise.withResolvers<CodingAgentModelRead>();
+
+    const read = this.startCodingAgentModelRead(agent, {
+      onListed: (models) => {
+        preview.resolve(models);
+        listed.resolve(models);
+      },
+      onPreview: preview.resolve,
+    });
 
     const entry: RecentCodingAgentRead = {
       doneAt: null,
       listed: listed.promise,
+      preview: preview.promise,
       read,
     };
 
@@ -6270,24 +6300,31 @@ export class AgentService {
       (models) => {
         entry.doneAt = Date.now();
         entry.listed = read;
+        entry.preview = read;
         listed.resolve(models);
+        preview.resolve(models);
       },
       // The caller gets the error. The next call starts the agent again.
       (error: Error) => {
         this.codingAgentReads.delete(agent);
         listed.reject(error);
+        preview.reject(error);
       }
     );
 
-    // Often nothing waits for the early list; `read` reports the error.
+    // Often nothing waits for the early lists; `read` reports the error.
     listed.promise.catch(() => undefined);
+    preview.promise.catch(() => undefined);
 
     return entry;
   }
 
   private async startCodingAgentModelRead(
     agent: CodingAgentId,
-    onListed: (read: CodingAgentModelRead) => void
+    {
+      onListed,
+      onPreview,
+    }: Record<"onListed" | "onPreview", (read: CodingAgentModelRead) => void>
   ): Promise<CodingAgentModelRead> {
     const preset = listAcpAgentPresets().find((entry) => entry.id === agent);
 
@@ -6303,6 +6340,23 @@ export class AgentService {
       modelEfforts: defaultCodingAgentModelEfforts(models),
       models,
     });
+
+    if (agent === "codex") {
+      // Before the ACP agent, not beside it: each takes about 700 MB. This
+      // start also loads the program, so the agent's own start is shorter.
+      try {
+        const direct = await readCodexModels(preset.agent);
+
+        if (direct.models.length > 0) {
+          onPreview(withDefaults(direct));
+        }
+      } catch (error) {
+        log("info", "coding_agent.preview_failed", {
+          agent,
+          error: String(error),
+        });
+      }
+    }
 
     const list = await readInEmptyFolder(agent, (cwd) =>
       readAcpAgentModels(preset.agent, cwd, undefined, (early) => {
@@ -9902,11 +9956,16 @@ interface RecentCodingAgentRead {
   doneAt: number | null;
   /** Answers first, see `readAcpAgentModels`. The full read after it is done. */
   listed: Promise<CodingAgentModelRead>;
+  /** The same as `listed`, or before it. Not yet proof that the agent starts. */
+  preview: Promise<CodingAgentModelRead>;
   read: Promise<CodingAgentModelRead>;
 }
 
 /** Three agents start at the same time, at up to about 700 MB each. */
-const WARM_AGENTS_MIN_MIB = 8192;
+const WARM_ALL_AGENTS_MIN_MIB = 8192;
+
+/** One start at a time, while the one before can still read efforts. */
+const WARM_ONE_AGENT_MIN_MIB = 4096;
 
 async function savedCodingAgent(agent: CodingAgentId) {
   const record = (await loadCodingAgentProviders()).find(
