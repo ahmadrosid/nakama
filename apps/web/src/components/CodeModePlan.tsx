@@ -406,8 +406,16 @@ export function CodePlanBridge({
 } & PlanActions) {
   const plan = channel === "code" ? chatPlan : null;
   const { activeId, show, update } = useChatAttachmentPanel();
+  const { closeTab, openTabs } = useContext(CodeOpenTabsContext);
   const open = activeId === PANEL_ID;
   const seenWritesRef = useRef(writes);
+
+  // A retry clears the plan, so its panel has nothing left to show.
+  useEffect(() => {
+    if (!plan && openTabs.includes(PANEL_ID)) {
+      closeTab(PANEL_ID);
+    }
+  }, [closeTab, openTabs, plan]);
 
   useEffect(() => {
     const written = writes !== seenWritesRef.current;

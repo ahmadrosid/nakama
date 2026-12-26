@@ -25,6 +25,7 @@ import {
   type ReactNode,
   Suspense,
   useCallback,
+  useContext,
   useMemo,
   useRef,
   useState,
@@ -72,6 +73,7 @@ import { SubAgentsButton } from "@/components/chat/sub-agent-panel";
 import { SaveRegressionCaseDialog } from "@/components/regression-cases";
 import { UserContextEditorDialog } from "@/components/UserContextCard";
 import { ChatAttachmentPanelProvider } from "@/context/chat-attachment-panel-context";
+import { CodeOpenTabsContext } from "@/context/chat-attachment-panel-context-shared";
 import { useAuth } from "@/context/use-auth";
 import { useChatAttachmentPanel } from "@/context/use-chat-attachment-panel";
 import { useChatUsageVisible } from "@/hooks/use-chat-usage-visible";
@@ -528,7 +530,7 @@ function ChatConversation({
       <ChatAttachmentPanelProvider
         below={below}
         codePanelTabs={
-          session && sessionChannel === "code" ? (
+          session && hasCodePanels(sessionChannel) ? (
             <CodePanelTabs plan={plan} sessionId={session.id} />
           ) : undefined
         }
@@ -725,6 +727,11 @@ function useCodePlanProps(state: ChatPageState) {
 
 const PANELS_ID = "code-panels";
 
+/** Changes and Terminal work only in the desktop app. */
+function hasCodePanels(channel: ChatPageState["sessionChannel"]) {
+  return channel === "code" && isCodeModeAvailable();
+}
+
 /** Opens the list of the panels a Code chat can show. */
 function useShowCodePanels(sessionId: string) {
   const { show } = useChatAttachmentPanel();
@@ -804,7 +811,8 @@ function CodePanelList({ sessionId }: { sessionId: string }) {
 
 /** Opens the panel list, or closes the open panel. */
 function CodeSidePanelButton({ sessionId }: { sessionId: string }) {
-  const panel = useChatAttachmentPanel();
+  const { isOpen } = useChatAttachmentPanel();
+  const { closePanel } = useContext(CodeOpenTabsContext);
   const showPanels = useShowCodePanels(sessionId);
 
   if (!isCodeModeAvailable()) {
@@ -814,12 +822,12 @@ function CodeSidePanelButton({ sessionId }: { sessionId: string }) {
   return (
     <Button
       aria-label="Side panel"
-      aria-pressed={panel.isOpen}
+      aria-pressed={isOpen}
       className={cn(
         "text-muted-foreground",
-        panel.isOpen && "bg-accent text-foreground"
+        isOpen && "bg-accent text-foreground"
       )}
-      onClick={() => (panel.isOpen ? panel.hide() : showPanels())}
+      onClick={isOpen ? closePanel : showPanels}
       size="icon-sm"
       title="Side panel"
       variant="ghost"

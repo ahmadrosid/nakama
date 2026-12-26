@@ -275,7 +275,8 @@ const CODE_PANELS = new Set(["code-panels", ...CODE_TABS]);
 function useCodeTabs(
   config: ChatAttachmentPanelConfig | null,
   show: (config: ChatAttachmentPanelConfig) => void,
-  hide: (id?: string) => void
+  hide: (id?: string) => void,
+  closePanel: () => void
 ) {
   // Last used at the end.
   const [tabs, setTabs] = useState<ChatAttachmentPanelConfig[]>([]);
@@ -289,6 +290,7 @@ function useCodeTabs(
 
   return useMemo(
     () => ({
+      closePanel,
       closeTab: (id: string) => {
         const rest = tabs.filter((tab) => tab.id !== id);
         const previous = rest.at(-1);
@@ -302,7 +304,7 @@ function useCodeTabs(
       },
       openTabs: tabs.map(({ id }) => id),
     }),
-    [activeId, hide, show, tabs]
+    [activeId, closePanel, hide, show, tabs]
   );
 }
 
@@ -423,8 +425,6 @@ export function ChatAttachmentPanelProvider({
     [pendingRestoreRef]
   );
 
-  const codeTabs = useCodeTabs(config, show, hide);
-
   const update = useCallback(
     (id: string, patch: Partial<Omit<ChatAttachmentPanelConfig, "id">>) => {
       if (patch.defaultWidth != null && rememberedWidth === null) {
@@ -461,6 +461,8 @@ export function ChatAttachmentPanelProvider({
 
     setConfig(null);
   }, []);
+
+  const codeTabs = useCodeTabs(config, show, hide, handlePanelClose);
 
   const value = useMemo(
     () => ({

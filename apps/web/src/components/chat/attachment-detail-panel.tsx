@@ -5,10 +5,12 @@ import {
   type PointerEvent,
   type ReactNode,
   useCallback,
+  useContext,
   useEffect,
   useRef,
 } from "react";
 import { clampAttachmentPanelWidth } from "@/components/chat/attachment-panel-width";
+import { CodeOpenTabsContext } from "@/context/chat-attachment-panel-context-shared";
 
 interface AttachmentDetailPanelProps {
   bodyClassName?: string;
@@ -207,11 +209,25 @@ function PanelTitle({
   );
 }
 
-/** The header row of a panel that shows tabs. */
+/**
+ * The header row of a panel that shows tabs. On a narrow screen the panel
+ * covers the chat and its Side panel button, so the row has a close button.
+ */
 export function PanelTabRow({ children }: { children: ReactNode }) {
+  const { closePanel } = useContext(CodeOpenTabsContext);
+
   return (
     <div className="flex h-12 shrink-0 items-center gap-1 border-border/50 border-b px-3">
       {children}
+      <Button
+        aria-label="Close panel"
+        className="ml-auto shrink-0 text-muted-foreground md:hidden"
+        onClick={closePanel}
+        size="icon-sm"
+        variant="ghost"
+      >
+        <Cancel01Icon aria-hidden className="size-4" />
+      </Button>
     </div>
   );
 }

@@ -129,3 +129,24 @@ test("changedSpans marks the changed part of each replaced line", () => {
     [5, [30, 31]],
   ]);
 });
+
+test("changedSpans does not cut an emoji in half", () => {
+  const change = (before: string, after: string) => {
+    const rows = parseGitDiffRows(
+      ["@@ -1 +1 @@", `-${before}`, `+${after}`].join("\n")
+    );
+
+    const spans = changedSpans(rows);
+
+    return rows.map(({ text }, index) =>
+      text.slice(...(spans.get(index) ?? [0, 0]))
+    );
+  };
+
+  // The first pair shares its first half, the second pair its second half.
+  expect(change('icon = "😀";', 'icon = "😁";')).toEqual(["😀", "😁"]);
+  expect(change('icon = "\u{1F600}";', 'icon = "\u{1FA00}";')).toEqual([
+    "\u{1F600}",
+    "\u{1FA00}",
+  ]);
+});

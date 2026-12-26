@@ -286,6 +286,41 @@ test("a panel gets a tab when it opens, and closing it shows the one before", as
   expect(tabs()).toEqual([]);
 });
 
+test("files with the same name show their folder, and line numbers fit", async () => {
+  codeMode();
+  const { getChanges, getDiff } = mockClient();
+  const file = { added: 1, removed: 0, untracked: false };
+
+  getChanges.mockResolvedValue({
+    ...changes,
+    files: [
+      { ...file, path: "apps/web/index.ts" },
+      { ...file, path: "packages/db/index.ts" },
+      { ...file, path: "src/login.ts" },
+    ],
+  });
+  getDiff.mockResolvedValue({ diff: "@@ -12345 +12345 @@\n-one\n+two\n" });
+
+  const { container, render } = await mount();
+  await render(chat(false));
+  await act(async () => button(container, "Changes")?.click());
+  await waitFor(() => container.textContent?.includes("12345"));
+
+  const rows = [...container.querySelectorAll("li button")].map(
+    (row) => row.textContent
+  );
+
+  expect(rows[0]).toContain("apps/web/");
+  expect(rows[1]).toContain("packages/db/");
+  expect(rows[2]).not.toContain("src/");
+
+  const diff = [...container.querySelectorAll<HTMLElement>("aside div")].find(
+    (item) => item.style.getPropertyValue("--diff-ln")
+  );
+
+  expect(diff?.style.getPropertyValue("--diff-ln")).toContain("5ch");
+});
+
 test("the shortcut opens and closes the panel", async () => {
   codeMode();
   mockClient();

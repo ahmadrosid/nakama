@@ -3,7 +3,7 @@
  * Production use requires a valid AIcss license per https://www.aicss.dev/pricing
  */
 import { cn } from "@nakama/ui/utils";
-import { Fragment, useMemo } from "react";
+import { type CSSProperties, Fragment, useMemo } from "react";
 import styles from "./file-diff.module.css";
 import { changedSpans, type FileDiffRow } from "./file-diff.shared";
 
@@ -32,6 +32,8 @@ export function FileDiff({
     [rows, tinted]
   );
 
+  const style = tinted ? lineNumberStyle(rows) : undefined;
+
   return (
     <div
       className={cn(
@@ -41,6 +43,7 @@ export function FileDiff({
         tinted && styles.tinted,
         className
       )}
+      style={style}
     >
       {rows.length === 0 ? (
         <p className={styles.diffEmpty}>No line changes.</p>
@@ -92,6 +95,19 @@ export function FileDiff({
       )}
     </div>
   );
+}
+
+/** Makes the number columns fit the longest line number. */
+function lineNumberStyle(rows: FileDiffRow[]) {
+  const last = rows.reduce(
+    (max, { cur, old }) => Math.max(max, cur ?? 0, old ?? 0),
+    0
+  );
+
+  // SAFETY: CSSProperties has no custom properties, but React sets them.
+  return {
+    "--diff-ln": `max(32px, calc(${String(last).length}ch + 10px))`,
+  } as CSSProperties;
 }
 
 function LineText({

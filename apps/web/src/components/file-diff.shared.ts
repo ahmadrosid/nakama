@@ -316,6 +316,11 @@ export function parseGitDiffRows(diff: string): FileDiffRow[] {
   return rows;
 }
 
+/** The first and second half of a character that takes two code units. */
+const HIGH_SURROGATE = /^[\uD800-\uDBFF]/;
+
+const LOW_SURROGATE = /^[\uDC00-\uDFFF]/;
+
 /**
  * The changed part of each line that replaces another, by row index.
  * A run of removed lines pairs, in order, with the added lines right after it.
@@ -347,6 +352,11 @@ export function changedSpans(rows: FileDiffRow[]) {
         start += 1;
       }
 
+      // Two emoji can share a half; do not cut them there.
+      if (start > 0 && HIGH_SURROGATE.test(before[start - 1])) {
+        start -= 1;
+      }
+
       let end = 0;
 
       while (
@@ -354,6 +364,10 @@ export function changedSpans(rows: FileDiffRow[]) {
         before.at(-1 - end) === after.at(-1 - end)
       ) {
         end += 1;
+      }
+
+      if (end > 0 && LOW_SURROGATE.test(before[before.length - end])) {
+        end -= 1;
       }
 
       // A line with nothing in common is all changed, so no part stands out.

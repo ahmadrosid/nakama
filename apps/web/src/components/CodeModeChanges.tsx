@@ -217,6 +217,8 @@ function ChangedFiles<File extends CodeSessionChangedFile>({
   const added = files.reduce((sum, file) => sum + (file.added ?? 0), 0);
   const removed = files.reduce((sum, file) => sum + (file.removed ?? 0), 0);
 
+  const names = shown.map((file) => splitPath(file.path).name);
+
   // A picked file can go away, such as after a commit.
   const active =
     shown.find((file) => fileKey(file) === picked) ??
@@ -232,7 +234,10 @@ function ChangedFiles<File extends CodeSessionChangedFile>({
       </div>
       <ul className="max-h-[40%] shrink-0 space-y-0.5 overflow-y-auto border-border/50 border-b p-2">
         {shown.map((file) => {
-          const { name } = splitPath(file.path);
+          const { folder, name } = splitPath(file.path);
+
+          // The folder tells apart files with the same name.
+          const repeated = names.indexOf(name) !== names.lastIndexOf(name);
 
           const selected =
             active !== undefined && fileKey(file) === fileKey(active);
@@ -255,7 +260,14 @@ function ChangedFiles<File extends CodeSessionChangedFile>({
                   aria-hidden
                   className="size-3.5 shrink-0 text-muted-foreground"
                 />
-                <span className="min-w-0 flex-1 truncate">{name}</span>
+                <span className="min-w-0 flex-1 truncate">
+                  {name}
+                  {repeated ? (
+                    <span className="ml-2 font-normal text-muted-foreground text-xs">
+                      {folder}
+                    </span>
+                  ) : null}
+                </span>
                 {file.untracked ? (
                   <span className="shrink-0 text-muted-foreground text-xs">
                     {isFolder(file) ? "New folder" : "New"}
