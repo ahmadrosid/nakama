@@ -9,13 +9,16 @@ import { Spinner } from "@nakama/ui/spinner";
 import { EditorTextarea } from "@nakama/ui/textarea";
 import { cn } from "@nakama/ui/utils";
 import { CheckListIcon } from "hugeicons-react";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useContext, useEffect, useRef, useState } from "react";
 import {
   type ArtifactPreviewMode,
   ArtifactPreviewModeToggle,
 } from "@/components/chat/artifact-preview-mode-toggle";
 import { PanelTab } from "@/components/chat/attachment-detail-panel";
-import type { ChatAttachmentPanelConfig } from "@/context/chat-attachment-panel-context-shared";
+import {
+  type ChatAttachmentPanelConfig,
+  CodeOpenTabsContext,
+} from "@/context/chat-attachment-panel-context-shared";
 import { useChatAttachmentPanel } from "@/context/use-chat-attachment-panel";
 import { formatError } from "@/lib/client";
 
@@ -504,14 +507,15 @@ export function CodePlanControl({
   );
 }
 
-/** The Plan tab in the header of a Code chat panel, while the chat has a plan. */
+/** The Plan tab in the header of a Code chat panel. */
 export function CodePlanTab({
   plan,
   ...actions
 }: PlanActions & { plan: string | null }) {
-  const { activeId, hide, show } = useChatAttachmentPanel();
+  const { activeId, show } = useChatAttachmentPanel();
+  const { closeTab, openTabs } = useContext(CodeOpenTabsContext);
 
-  if (!plan) {
+  if (!(plan && openTabs.includes(PANEL_ID))) {
     return null;
   }
 
@@ -521,7 +525,7 @@ export function CodePlanTab({
     <PanelTab
       icon={<CheckListIcon aria-hidden className="size-3.5 shrink-0" />}
       label="Plan"
-      onClose={() => hide(PANEL_ID)}
+      onClose={() => closeTab(PANEL_ID)}
       onSelect={() =>
         selected
           ? undefined

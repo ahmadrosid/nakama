@@ -11,6 +11,10 @@ import {
   CodeChangesControl,
   CodeChangesTab,
 } from "@/components/CodeModeChanges";
+import {
+  CodeTerminalButton,
+  CodeTerminalTab,
+} from "@/components/CodeModeTerminal";
 import { ChatMessageList } from "@/components/chat/chat-message-list";
 import {
   AuthContext,
@@ -226,6 +230,60 @@ test("a Code chat panel shows tabs in its header, and its tab closes it", async 
   );
 
   expect(container.textContent).not.toContain("3 files changed");
+});
+
+test("a panel gets a tab when it opens, and closing it shows the one before", async () => {
+  codeMode();
+  mockClient();
+
+  const getTerminals = spyOn(client, "listCodeTerminals").mockImplementation(
+    () => new Promise(() => undefined)
+  );
+
+  cleanups.push(() => getTerminals.mockRestore());
+  const { container, render } = await mount();
+
+  const click = (label: string) =>
+    act(async () =>
+      container
+        .querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)
+        ?.click()
+    );
+
+  const tabs = () =>
+    [...container.querySelectorAll("aside button[aria-pressed]")].map(
+      (tab) => tab.textContent
+    );
+
+  await render(
+    <>
+      <CodeChangesControl busy={false} channel="code" sessionId="session-1" />
+      <CodeTerminalButton channel="code" sessionId="session-1" />
+    </>,
+    <>
+      <CodeChangesTab sessionId="session-1" />
+      <CodeTerminalTab sessionId="session-1" />
+    </>
+  );
+
+  await click("Terminal");
+  // The terminal list still loads, so it has no tab of its own yet.
+  expect(tabs()).toEqual([]);
+
+  await click("Changes");
+  await waitFor(() => container.textContent?.includes("3 files changed"));
+  expect(tabs().slice(0, 2)).toEqual(["Changes", "Terminal"]);
+
+  // Hiding the panel keeps the tabs.
+  await click("Changes");
+  expect(container.querySelector("aside")).toBeNull();
+  await click("Changes");
+  expect(tabs().slice(0, 2)).toEqual(["Changes", "Terminal"]);
+
+  await click("Close Changes");
+  expect(container.querySelector("aside")).not.toBeNull();
+  expect(container.textContent).not.toContain("3 files changed");
+  expect(tabs()).toEqual([]);
 });
 
 test("the shortcut opens and closes the panel", async () => {

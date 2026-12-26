@@ -11,6 +11,7 @@ import { FileScriptIcon, GitCompareIcon } from "hugeicons-react";
 import {
   Fragment,
   type ReactNode,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -19,6 +20,7 @@ import {
 import { PanelTab } from "@/components/chat/attachment-detail-panel";
 import { FileDiff } from "@/components/file-diff";
 import { parseGitDiffRows } from "@/components/file-diff.shared";
+import { CodeOpenTabsContext } from "@/context/chat-attachment-panel-context-shared";
 import { useChatAttachmentPanel } from "@/context/use-chat-attachment-panel";
 import { client, formatError } from "@/lib/client";
 import {
@@ -510,11 +512,12 @@ export function CodeChangesControl({
 
 /** The Changes tab in the header of a Code chat panel. */
 export function CodeChangesTab({ sessionId }: { sessionId: string }) {
-  const panel = useChatAttachmentPanel();
+  const { activeId } = useChatAttachmentPanel();
+  const { closeTab, openTabs } = useContext(CodeOpenTabsContext);
   const showPanel = useShowChangesPanel(sessionId, "uncommitted");
-  const selected = panel.activeId === PANEL_ID;
+  const selected = activeId === PANEL_ID;
 
-  if (!isCodeModeAvailable()) {
+  if (!openTabs.includes(PANEL_ID)) {
     return null;
   }
 
@@ -522,7 +525,7 @@ export function CodeChangesTab({ sessionId }: { sessionId: string }) {
     <PanelTab
       icon={<GitCompareIcon aria-hidden className="size-3.5 shrink-0" />}
       label="Changes"
-      onClose={() => panel.hide(PANEL_ID)}
+      onClose={() => closeTab(PANEL_ID)}
       onSelect={() => (selected ? undefined : showPanel())}
       selected={selected}
     />

@@ -10,7 +10,10 @@ import {
   PanelTab,
   PanelTabRow,
 } from "@/components/chat/attachment-detail-panel";
-import { CodePanelTabsContext } from "@/context/chat-attachment-panel-context-shared";
+import {
+  CodeOpenTabsContext,
+  CodePanelTabsContext,
+} from "@/context/chat-attachment-panel-context-shared";
 import { useChatAttachmentPanel } from "@/context/use-chat-attachment-panel";
 import { useTheme } from "@/context/use-theme";
 import { client, formatError } from "@/lib/client";
@@ -293,7 +296,7 @@ function CodeTerminalPanel({
   initialId?: string;
   sessionId: string;
 }) {
-  const { hide } = useChatAttachmentPanel();
+  const { closeTab: closePanelTab } = useContext(CodeOpenTabsContext);
   const otherTabs = useContext(CodePanelTabsContext);
   const queryClient = useQueryClient();
   const queryKey = queryKeys.codeTerminals(sessionId);
@@ -325,9 +328,9 @@ function CodeTerminalPanel({
   });
 
   const closeTab = (terminalId: string) => {
-    // Closing the last tab closes the panel too.
+    // Closing the last terminal closes the panel's tab too.
     if (list.length === 1) {
-      hide(PANEL_ID);
+      closePanelTab(PANEL_ID);
     }
 
     close.mutate(terminalId);
@@ -436,10 +439,11 @@ function TerminalIcon() {
 /** The Terminal tab in the header of the other Code panels. */
 export function CodeTerminalTab({ sessionId }: { sessionId: string }) {
   const { activeId } = useChatAttachmentPanel();
+  const { openTabs } = useContext(CodeOpenTabsContext);
   const showPanel = useShowTerminalPanel(sessionId);
 
   // The Terminal panel draws its own tabs.
-  if (activeId === PANEL_ID || !isCodeModeAvailable()) {
+  if (activeId === PANEL_ID || !openTabs.includes(PANEL_ID)) {
     return null;
   }
 

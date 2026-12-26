@@ -14,6 +14,7 @@ import {
   beginAttachmentPanelClose,
   type ChatAttachmentPanelConfig,
   ChatAttachmentPanelContext,
+  CodeOpenTabsContext,
   CodePanelTabsContext,
 } from "@/context/chat-attachment-panel-context-shared";
 
@@ -264,13 +265,46 @@ function useRememberedPanel(
   return { pendingRestoreRef, requestRestore };
 }
 
+/** Code chat panels that get a tab once they are open. */
+const CODE_TABS = new Set(["code-plan", "code-changes", "code-terminal"]);
+
 /** Code chat panels that show the panel tabs in their header. */
-const CODE_PANELS = new Set([
-  "code-panels",
-  "code-plan",
-  "code-changes",
-  "code-terminal",
-]);
+const CODE_PANELS = new Set(["code-panels", ...CODE_TABS]);
+
+/** The Code chat tabs. Hiding the panel keeps them; only `closeTab` drops one. */
+function useCodeTabs(
+  config: ChatAttachmentPanelConfig | null,
+  show: (config: ChatAttachmentPanelConfig) => void,
+  hide: (id?: string) => void
+) {
+  // Last used at the end.
+  const [tabs, setTabs] = useState<ChatAttachmentPanelConfig[]>([]);
+  const activeId = config?.id;
+
+  useEffect(() => {
+    if (config && CODE_TABS.has(config.id)) {
+      setTabs((open) => [...open.filter(({ id }) => id !== config.id), config]);
+    }
+  }, [config]);
+
+  return useMemo(
+    () => ({
+      closeTab: (id: string) => {
+        const rest = tabs.filter((tab) => tab.id !== id);
+        const previous = rest.at(-1);
+        setTabs(rest);
+
+        if (activeId === id && previous) {
+          show(previous);
+        } else {
+          hide(id);
+        }
+      },
+      openTabs: tabs.map(({ id }) => id),
+    }),
+    [activeId, hide, show, tabs]
+  );
+}
 
 export function ChatAttachmentPanelProvider({
   below,
@@ -389,6 +423,8 @@ export function ChatAttachmentPanelProvider({
     [pendingRestoreRef]
   );
 
+  const codeTabs = useCodeTabs(config, show, hide);
+
   const update = useCallback(
     (id: string, patch: Partial<Omit<ChatAttachmentPanelConfig, "id">>) => {
       if (patch.defaultWidth != null && rememberedWidth === null) {
@@ -483,29 +519,31 @@ export function ChatAttachmentPanelProvider({
 
   return (
     <ChatAttachmentPanelContext.Provider value={value}>
-      <CodePanelTabsContext.Provider value={codePanelTabs}>
-        <div
-          className={cn(
-            "relative min-h-0 flex-1 overflow-hidden",
-            !overlay && "flex"
-          )}
-        >
-          {overlay ? (
-            <div className="absolute inset-0 flex min-h-0 flex-col overflow-hidden">
-              {children}
-            </div>
-          ) : (
-            children
-          )}
-          <ChatPanelColumn
-            below={below}
-            framed={Boolean((config || below) && !overlay)}
-            fullscreen={fullscreen}
-            panel={panel}
-            width={sizing.width}
-          />
-        </div>
-      </CodePanelTabsContext.Provider>
+      <CodeOpenTabsContext.Provider value={codeTabs}>
+        <CodePanelTabsContext.Provider value={codePanelTabs}>
+          <div
+            className={cn(
+              "relative min-h-0 flex-1 overflow-hidden",
+              !overlay && "flex"
+            )}
+          >
+            {overlay ? (
+              <div className="absolute inset-0 flex min-h-0 flex-col overflow-hidden">
+                {children}
+              </div>
+            ) : (
+              children
+            )}
+            <ChatPanelColumn
+              below={below}
+              framed={Boolean((config || below) && !overlay)}
+              fullscreen={fullscreen}
+              panel={panel}
+              width={sizing.width}
+            />
+          </div>
+        </CodePanelTabsContext.Provider>
+      </CodeOpenTabsContext.Provider>
     </ChatAttachmentPanelContext.Provider>
   );
 }
