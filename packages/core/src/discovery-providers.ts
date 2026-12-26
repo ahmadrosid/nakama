@@ -83,7 +83,7 @@ export const DISCOVERY_PROVIDER_BASE_URLS: Readonly<
   zhipu_cn: "https://open.bigmodel.cn/api/paas/v4",
 };
 
-// Token packs from Nakama Cloud are Netra behind our own proxy: the same model
+// Nakama Tokens (token packs from Nakama Cloud) are Netra behind our own proxy: the same model
 // and wire format, so they stay on the netra type and only the address differs.
 const NAKAMA_CLOUD_KEY_PREFIX = "nk_code_";
 
@@ -96,7 +96,7 @@ export function isNakamaCloudBaseUrl(baseUrl?: string | null): boolean {
 
 /**
  * Where a key of the netra type is sent. Neither a Nakama Cloud key nor any key
- * of a provider added as Nakama Cloud goes to Netra.
+ * of a provider added as Nakama Tokens goes to Netra.
  */
 export function netraBaseUrl(apiKey: string, baseUrl?: string | null): string {
   return isNakamaCloudBaseUrl(baseUrl) ||
@@ -112,7 +112,7 @@ export function nakamaCloudKeyError(
 ): string | null {
   return isNakamaCloudBaseUrl(baseUrl) &&
     !apiKey.trim().startsWith(NAKAMA_CLOUD_KEY_PREFIX)
-    ? `A Nakama Cloud API key starts with ${NAKAMA_CLOUD_KEY_PREFIX}.`
+    ? `A Nakama Tokens API key starts with ${NAKAMA_CLOUD_KEY_PREFIX}.`
     : null;
 }
 

@@ -118,7 +118,7 @@ test("saved Netra profile selections retain their provider and migrate the model
   );
 });
 
-test("a Nakama Cloud pack keeps its own key and never reaches Netra", async () => {
+test("a Nakama Tokens pack keeps its own key and never reaches Netra", async () => {
   const configDir = await mkdtemp(path.join(tmpdir(), "nakama-pack-secret-"));
   const previousConfigDir = process.env.NAKAMA_CONFIG_DIR;
   const previousKey = process.env.NETRA_API_KEY;
@@ -150,7 +150,7 @@ test("a Nakama Cloud pack keeps its own key and never reaches Netra", async () =
 
     const { provider } = await service.createProvider({
       baseUrl: NAKAMA_CLOUD_BASE_URL,
-      label: "Nakama Cloud",
+      label: "Nakama Tokens",
       model: NETRA_AGENT_MODEL_ID,
       type: "netra",
     });

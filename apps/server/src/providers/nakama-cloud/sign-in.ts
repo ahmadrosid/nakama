@@ -21,14 +21,30 @@ import { NakamaCloudPasses } from "./passes";
 
 export const NAKAMA_CLOUD_PROVIDER_ID = "nakama-cloud";
 
+/** The provider a token pack signs in to. It is of the netra type. */
+export const NAKAMA_TOKENS_PROVIDER_ID = "nakama-tokens";
+
+const TOKEN_KEY_PATH = "/api/desktop/token-key";
+
+const TOKEN_KEY_TIMEOUT_MS = 15_000;
+
 const SECRET_SCOPE = "global";
 
 const DEVICE_KEY_SECRET = "nakama-cloud-device-key";
 
+/** Keys the site has not ended yet, kept so the next try can end them. */
+const ENDING_KEYS_SECRET = "nakama-tokens-ending-keys";
+
+/** Far more than anyone signs out of offline; it keeps the secret small. */
+const MAX_ENDING_KEYS = 20;
+
 const INSTALL_ID_SECRET = "nakama-cloud-install-id";
 
-/** A sign-in link that is not used stops working after this long. */
-const SIGN_IN_WINDOW_MS = 10 * 60 * 1000;
+/**
+ * A sign-in link that is not used stops working after this long: enough to
+ * buy tokens on the way.
+ */
+const SIGN_IN_WINDOW_MS = 30 * 60 * 1000;
 
 /** A limit the cloud sends; a bad value is dropped, not a failed sign-in. */
 const tokenCount = z.number().int().positive().optional().catch(undefined);
@@ -55,6 +71,24 @@ export interface NakamaCloudConnection {
   cloudUrl: string;
   models: CustomModelEntry[];
 }
+
+/** This computer's own key for the person's token pack. */
+export interface NakamaTokensConnection {
+  account: string;
+  apiKey: string;
+  cloudUrl: string;
+}
+
+const tokenKeySchema = z.object({
+  account: z.string(),
+  apiKey: z.string().startsWith("nk_code_"),
+});
+
+const endingKeysSchema = z.array(
+  z.object({ apiKey: z.string(), cloudUrl: z.string() })
+);
+
+type EndingKey = z.infer<typeof endingKeysSchema>[number];
 
 interface DeviceKey {
   installId: string;
@@ -136,6 +170,8 @@ function answeringCloud(startUrl: string, named: string | null): string | null {
  * (RFC 8252), with a state value only this computer knows.
  */
 export class NakamaCloudSignIn {
+  /** One at a time, so two sign-outs do not lose each other's key. */
+  private ending: Promise<void> = Promise.resolve();
   private key: Promise<DeviceKey> | null = null;
   private listener: { stop: (force?: boolean) => void } | null = null;
   private readonly passes = new Map<string, NakamaCloudPasses>();
@@ -144,6 +180,9 @@ export class NakamaCloudSignIn {
     private readonly secrets: ManagedSecrets,
     private readonly onConnected: (
       connection: NakamaCloudConnection
+    ) => Promise<void>,
+    private readonly onTokens: (
+      connection: NakamaTokensConnection
     ) => Promise<void>,
     private readonly fetchImpl: typeof fetch = fetch
   ) {}
@@ -189,6 +228,128 @@ export class NakamaCloudSignIn {
     return { installId, privateKey, publicKey: rawPublicKey(privateKey) };
   }
 
+  /**
+   * Trades the code the browser brought for this computer's own key. The
+   * code is signed with the device key, so nobody else can use it. Null when
+   * the site refuses it: only a new sign-in helps.
+   */
+  private async tokenKey(
+    cloudUrl: string,
+    code: string
+  ): Promise<NakamaTokensConnection | null> {
+    const { privateKey } = await this.deviceKey();
+
+    const signature = sign(
+      null,
+      Buffer.from(`nakama-desktop-tokens\n${code}`),
+      privateKey
+    ).toString("base64");
+
+    const response = await this.fetchImpl(`${cloudUrl}${TOKEN_KEY_PATH}`, {
+      body: JSON.stringify({ code, signature }),
+      headers: { "content-type": "application/json" },
+      method: "POST",
+      signal: AbortSignal.timeout(TOKEN_KEY_TIMEOUT_MS),
+    });
+
+    if (response.status >= 400 && response.status < 500) {
+      return null;
+    }
+
+    if (!response.ok) {
+      throw new Error(`Nakama Tokens: HTTP ${response.status}`);
+    }
+
+    return { ...tokenKeySchema.parse(await response.json()), cloudUrl };
+  }
+
+  /**
+   * Ends this computer's Nakama Tokens key, and any key an earlier try could
+   * not end. A key the site did not end is kept for the next sign-out or
+   * start. Never throws: the local sign-out goes on.
+   */
+  endTokenKeys(ended?: EndingKey): Promise<void> {
+    this.ending = this.ending
+      .then(() => this.endKeys(ended))
+      .catch((error) => {
+        log("warn", "nakama_cloud.tokens_keys_not_ended", {
+          error: error instanceof Error ? error.message : String(error),
+        });
+      });
+
+    return this.ending;
+  }
+
+  private async endKeys(ended?: EndingKey): Promise<void> {
+    const waiting = await this.endingKeys();
+    const keys = ended ? [...waiting, ended] : waiting;
+
+    if (keys.length === 0) {
+      return;
+    }
+
+    const live = (
+      await Promise.all(
+        keys.map(async (key) => ((await this.endKey(key)) ? [] : [key]))
+      )
+    ).flat();
+
+    if (live.length > 0) {
+      await this.secrets.save(
+        SECRET_SCOPE,
+        ENDING_KEYS_SECRET,
+        JSON.stringify(live.slice(-MAX_ENDING_KEYS))
+      );
+    } else if (waiting.length > 0) {
+      await this.secrets.delete(SECRET_SCOPE, ENDING_KEYS_SECRET);
+    }
+  }
+
+  private async endingKeys(): Promise<EndingKey[]> {
+    try {
+      const { value } = await this.secrets.resolve(
+        SECRET_SCOPE,
+        ENDING_KEYS_SECRET
+      );
+
+      return value ? endingKeysSchema.parse(JSON.parse(value)) : [];
+    } catch (error) {
+      // An unreadable list must not stop the key that ends now.
+      log("warn", "nakama_cloud.tokens_ending_keys_unreadable", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+
+      return [];
+    }
+  }
+
+  /** True when the key no longer works; 401 means it had already ended. */
+  private async endKey({ apiKey, cloudUrl }: EndingKey): Promise<boolean> {
+    try {
+      const { ok, status } = await this.fetchImpl(
+        `${cloudUrl}${TOKEN_KEY_PATH}`,
+        {
+          headers: { authorization: `Bearer ${apiKey}` },
+          method: "DELETE",
+          signal: AbortSignal.timeout(TOKEN_KEY_TIMEOUT_MS),
+        }
+      );
+
+      if (ok || status === 401) {
+        return true;
+      }
+
+      throw new Error(`HTTP ${status}`);
+    } catch (error) {
+      log("warn", "nakama_cloud.tokens_key_not_ended", {
+        cloudUrl,
+        error: error instanceof Error ? error.message : String(error),
+      });
+
+      return false;
+    }
+  }
+
   /** Passes for a signed-in Nakama Cloud instance, one cache per computer. */
   passesFor(cloudUrl: string, computerId: string): NakamaCloudPasses {
     const cacheKey = `${cloudUrl} ${computerId}`;
@@ -227,6 +388,9 @@ export class NakamaCloudSignIn {
     const state = randomBytes(24).toString("base64url");
     const startUrl = new URL(input.cloudUrl).origin;
 
+    // A code works one time, so a reload after a failed save uses this key.
+    let tokens: NakamaTokensConnection | null = null;
+
     const server = Bun.serve({
       fetch: async (request) => {
         const url = new URL(request.url);
@@ -238,19 +402,54 @@ export class NakamaCloudSignIn {
         const params = url.searchParams;
         const computerId = params.get("computerId")?.trim() ?? "";
         const confirmCode = params.get("confirmCode")?.trim() ?? "";
+        const tokenCode = params.get("tokenCode")?.trim() ?? "";
         const cloudUrl = answeringCloud(startUrl, params.get("cloud"));
 
         // A cancelled or replaced sign-in (a request on a kept-open
         // connection) must not use the code: that would activate the computer.
-        if (
-          !(
-            this.listener === server &&
-            sameText(params.get("state") ?? "", state) &&
-            computerId &&
-            confirmCode &&
-            cloudUrl
-          )
-        ) {
+        const current =
+          this.listener === server &&
+          sameText(params.get("state") ?? "", state);
+
+        if (current && tokenCode) {
+          try {
+            // Always the site this computer opened, never one the link names.
+            tokens ??= await this.tokenKey(startUrl, tokenCode);
+
+            if (tokens && this.listener !== server) {
+              await this.endTokenKeys({
+                apiKey: tokens.apiKey,
+                cloudUrl: startUrl,
+              });
+              tokens = null;
+            }
+
+            if (!tokens) {
+              return new Response(FAILED_PAGE, {
+                headers: PAGE_HEADERS,
+                status: 400,
+              });
+            }
+
+            await this.onTokens(tokens);
+          } catch (error) {
+            log("warn", "nakama_cloud.tokens_sign_in_failed", {
+              cloudUrl: startUrl,
+              error: error instanceof Error ? error.message : String(error),
+            });
+
+            return new Response(RETRY_PAGE, {
+              headers: PAGE_HEADERS,
+              status: 502,
+            });
+          }
+
+          this.stop();
+
+          return new Response(CALLBACK_PAGE, { headers: PAGE_HEADERS });
+        }
+
+        if (!(current && computerId && confirmCode && cloudUrl)) {
           return new Response(FAILED_PAGE, {
             headers: PAGE_HEADERS,
             status: 400,
@@ -326,6 +525,8 @@ export class NakamaCloudSignIn {
       `http://127.0.0.1:${server.port}/callback`
     );
     connectUrl.searchParams.set("state", state);
+    // This version can also use a token pack. An older page ignores it.
+    connectUrl.searchParams.set("tokens", "1");
 
     return {
       code: await desktopConnectCode(state),

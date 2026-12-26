@@ -137,7 +137,7 @@ export const PROVIDER_OPTIONS: ProviderOption[] = [
   {
     baseUrl: NAKAMA_CLOUD_BASE_URL,
     id: "netra",
-    label: "Nakama Cloud",
+    label: "Nakama Tokens",
     // Not "nakama_cloud": that is the desktop sign-in's provider type.
     preset: "nakama_cloud_tokens",
   },

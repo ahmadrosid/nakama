@@ -280,6 +280,8 @@ import {
   commandCodeModelSupportsVision,
   defaultDiscoveryBaseUrl,
   isDiscoveryModelProvider,
+  NAKAMA_CLOUD_BASE_URL,
+  NETRA_AGENT_MODEL_ID,
   nakamaCloudKeyError,
   netraBaseUrl,
 } from "@nakama/core/discovery-providers";
@@ -351,8 +353,10 @@ import {
 } from "../providers/chatgpt/oauth";
 import {
   NAKAMA_CLOUD_PROVIDER_ID,
+  NAKAMA_TOKENS_PROVIDER_ID,
   type NakamaCloudConnection,
   NakamaCloudSignIn,
+  type NakamaTokensConnection,
   useNakamaCloudSignIn,
 } from "../providers/nakama-cloud";
 import { wrapProviderForNonVision } from "../providers/non-vision-wrap";
@@ -1003,8 +1007,10 @@ export class AgentService {
     this.profileService = new ProfileService(db);
     this.orgUsageQuotaService = new OrgUsageQuotaService(db);
     this.nakamaCloud = managedSecrets
-      ? new NakamaCloudSignIn(managedSecrets, (connection) =>
-          this.saveNakamaCloudAccount(connection)
+      ? new NakamaCloudSignIn(
+          managedSecrets,
+          (connection) => this.saveNakamaCloudAccount(connection),
+          (connection) => this.saveNakamaTokens(connection)
         )
       : null;
     useNakamaCloudSignIn(this.nakamaCloud);
@@ -5648,6 +5654,22 @@ export class AgentService {
       (entry) => entry.type === "nakama_cloud" && entry.nakamaCloud
     );
 
+    const tokens = this.userConfig?.providers.find(
+      (entry) => entry.id === NAKAMA_TOKENS_PROVIDER_ID && entry.nakamaCloud
+    );
+
+    if (tokens && !instance) {
+      return {
+        account: tokens.nakamaCloud?.account ?? null,
+        cloudUrl: tokens.nakamaCloud?.cloudUrl ?? null,
+        needsSignIn: false,
+        orgName: null,
+        otherProviders: (this.userConfig?.providers.length ?? 1) - 1,
+        signedIn: true,
+        tokens: true,
+      };
+    }
+
     const cloudUrl = instance?.baseUrl;
     const computerId = instance?.nakamaCloud?.computerId;
 
@@ -5664,7 +5686,9 @@ export class AgentService {
       orgName: instance?.nakamaCloud?.orgName ?? null,
       otherProviders:
         this.userConfig?.providers.filter(
-          (entry) => entry.type !== "nakama_cloud"
+          (entry) =>
+            entry.type !== "nakama_cloud" &&
+            entry.id !== NAKAMA_TOKENS_PROVIDER_ID
         ).length ?? 0,
       signedIn: Boolean(instance),
     };
@@ -5724,7 +5748,40 @@ export class AgentService {
       .catch(() => undefined);
   }
 
-  /** Removes the Nakama Cloud provider. The device key stays for a new sign-in. */
+  /** Tries again to end keys of an earlier sign-out that the site did not end. */
+  async endOldTokenKeys(): Promise<void> {
+    await this.nakamaCloud?.endTokenKeys();
+  }
+
+  /**
+   * The key the sign-in made for this computer, to end it. An unreadable one
+   * is logged and skipped, or the provider could never be removed.
+   */
+  private async savedTokensKey(
+    entry: ProviderInstance
+  ): Promise<{ apiKey: string; cloudUrl: string } | undefined> {
+    const cloudUrl = entry.nakamaCloud?.cloudUrl;
+
+    if (entry.id !== NAKAMA_TOKENS_PROVIDER_ID || !cloudUrl) {
+      return;
+    }
+
+    try {
+      // The saved key itself: an environment key is not this computer's to end.
+      const saved = await this.managedSecrets?.resolve(
+        "global",
+        `provider:${entry.id}`
+      );
+
+      return saved?.value ? { apiKey: saved.value, cloudUrl } : undefined;
+    } catch (error) {
+      log("warn", "nakama_cloud.tokens_key_unreadable", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  /** Removes the Nakama Cloud or Nakama Tokens provider. The device key stays for a new sign-in. */
   async signOutNakamaCloud(): Promise<void> {
     // Also ends an unfinished sign-in, so a late Connect cannot sign in.
     this.nakamaCloud?.stop();
@@ -5740,18 +5797,28 @@ export class AgentService {
           entry.nakamaCloud.computerId
         );
       }
+
+      if (entry.id === NAKAMA_TOKENS_PROVIDER_ID) {
+        const key = await this.savedTokensKey(entry);
+        await this.nakamaCloud?.endTokenKeys(key);
+        await this.managedSecrets?.delete("global", `provider:${entry.id}`);
+      }
     }
 
+    const signedOut = new Set([
+      NAKAMA_CLOUD_PROVIDER_ID,
+      NAKAMA_TOKENS_PROVIDER_ID,
+    ]);
+
     const providers = this.userConfig.providers.filter(
-      (entry) => entry.type !== "nakama_cloud"
+      (entry) => entry.type !== "nakama_cloud" && !signedOut.has(entry.id)
     );
 
     const config = {
       ...this.userConfig,
-      defaultProviderId:
-        this.userConfig.defaultProviderId === NAKAMA_CLOUD_PROVIDER_ID
-          ? (providers[0]?.id ?? null)
-          : this.userConfig.defaultProviderId,
+      defaultProviderId: signedOut.has(this.userConfig.defaultProviderId ?? "")
+        ? (providers[0]?.id ?? null)
+        : this.userConfig.defaultProviderId,
       providers,
     };
 
@@ -5817,6 +5884,91 @@ export class AgentService {
         orgId: null,
         requestId: null,
         resourceId: NAKAMA_CLOUD_PROVIDER_ID,
+        resourceType: "provider",
+      })
+      .catch(() => undefined);
+
+    if (isFirst) {
+      await this.ensureSoulScaffolded();
+    }
+  }
+
+  /** The browser sign-in chose a token pack: Nakama Tokens becomes the default provider. */
+  private async saveNakamaTokens(
+    connection: NakamaTokensConnection
+  ): Promise<void> {
+    const { apiKey } = connection;
+
+    const isFirst = await providerPublicationLock.withLock(
+      "providers",
+      async () => {
+        const thinking = await this.resolveThinkingSettings();
+
+        const base = this.userConfig ?? {
+          defaultProviderId: null,
+          providers: [],
+          thinkingEffort: thinking.effort,
+          thinkingEnabled: thinking.enabled,
+        };
+
+        const instance: ProviderInstance = {
+          apiKey,
+          // Marks a token pack: its key never goes to Netra, nor NETRA_API_KEY to it.
+          baseUrl: NAKAMA_CLOUD_BASE_URL,
+          createdAt: new Date().toISOString(),
+          customModels: [
+            {
+              default: true,
+              id: NETRA_AGENT_MODEL_ID,
+              name: "DeepSeek V4.1 Flash",
+            },
+          ],
+          id: NAKAMA_TOKENS_PROVIDER_ID,
+          label: "Nakama Tokens",
+          nakamaCloud: {
+            account: connection.account,
+            cloudUrl: connection.cloudUrl,
+            computerId: "",
+            orgId: "",
+            orgName: "",
+          },
+          type: "netra",
+        };
+
+        const next = {
+          ...base,
+          defaultProviderId: NAKAMA_TOKENS_PROVIDER_ID,
+          providers: [
+            ...base.providers.filter((entry) => entry.id !== instance.id),
+            instance,
+          ],
+        };
+
+        // The key first: a provider without its key would look signed in.
+        await this.managedSecrets?.save(
+          "global",
+          `provider:${instance.id}`,
+          apiKey
+        );
+        await saveUserConfig(next);
+        this.userConfig = next;
+        this.refreshProviderConfig();
+
+        return base.providers.length === 0;
+      }
+    );
+
+    // As with Nakama Cloud: the browser callback is not a request the audit log sees.
+    await this.db
+      .createAuditEvent({
+        action: "provider.nakama_tokens_connect",
+        actorUserId: null,
+        createdAt: new Date().toISOString(),
+        id: `audit_${randomUUID()}`,
+        metadata: { cloudUrl: connection.cloudUrl },
+        orgId: null,
+        requestId: null,
+        resourceId: NAKAMA_TOKENS_PROVIDER_ID,
         resourceType: "provider",
       })
       .catch(() => undefined);
@@ -5959,6 +6111,8 @@ export class AgentService {
         throw new Error("Provider is not configured.");
       }
 
+      const removed = findProviderInstance(this.userConfig, providerId);
+
       const providers = this.userConfig.providers.filter(
         (instance) => instance.id !== providerId
       );
@@ -5982,6 +6136,12 @@ export class AgentService {
 
       await saveUserConfig(config);
       this.userConfig = config;
+      const tokensKey = removed && (await this.savedTokensKey(removed));
+
+      if (tokensKey) {
+        await this.nakamaCloud?.endTokenKeys(tokensKey);
+      }
+
       await this.managedSecrets?.delete("global", `provider:${providerId}`);
       this.refreshProviderConfig();
       await this.unpublishProviderModels(providerId);
