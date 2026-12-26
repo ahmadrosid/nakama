@@ -4,8 +4,13 @@ import type {
   CodePullRequestsResponse,
 } from "@nakama/core/contract";
 import { act } from "react";
+import { filePartsToDocumentAttachments } from "@/lib/chat-images";
 import { client } from "@/lib/client";
-import { selectCodeProject } from "@/lib/code-mode";
+import {
+  selectCodeProject,
+  takeCodeFiles,
+  takeCodeTask,
+} from "@/lib/code-mode";
 import {
   cleanups,
   ISSUE_DETAIL,
@@ -305,4 +310,62 @@ test("the issue text shows before its timeline", async () => {
 
   expect(description.textContent).toContain(ISSUE_DETAIL.body);
   expect(container.querySelector("[role=status]")).not.toBeNull();
+});
+
+test("a task sent from an issue starts a session with its link and its description attached", async () => {
+  const { container } = await renderPage();
+
+  const read = spyOn(client, "getCodeIssue").mockResolvedValue({
+    issue: ISSUE_DETAIL,
+    repository: "acme/app",
+    status: "ready",
+  });
+
+  const create = spyOn(client, "createCodeSession").mockResolvedValue({
+    profileId: "p1",
+    sessionId: "s2",
+  });
+
+  // happy-dom's FileReader reads only its own File type.
+  const NativeFile = globalThis.File;
+  globalThis.File = window.File;
+
+  cleanups.push(() => {
+    read.mockRestore();
+    create.mockRestore();
+    globalThis.File = NativeFile;
+  });
+  await act(async () =>
+    container.querySelector<HTMLAnchorElement>('nav a[href="/issues"]')?.click()
+  );
+  await waitFor(() => container.querySelector("tbody a[title='Issue 7']"));
+  await openRow(container, "Issue 7");
+
+  const chip = await waitFor(() =>
+    [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Plan a fix"
+    )
+  );
+
+  await act(async () => chip.click());
+  await act(async () =>
+    container
+      .querySelector<HTMLButtonElement>('button[aria-label="Start session"]')
+      ?.click()
+  );
+  await waitFor(() => container.querySelector('[data-testid="chat"]'));
+
+  expect(create.mock.calls[0]?.[0]).toBe("/repo");
+
+  const task = takeCodeTask("s2");
+
+  expect(task).toStartWith("Plan a fix");
+  expect(task).toContain(ISSUE_DETAIL.url);
+
+  const [file, ...rest] = filePartsToDocumentAttachments(takeCodeFiles("s2"));
+
+  expect(rest).toEqual([]);
+  expect(Buffer.from(file?.data ?? "", "base64").toString("utf8")).toBe(
+    ISSUE_DETAIL.body
+  );
 });
