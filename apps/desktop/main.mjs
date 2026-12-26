@@ -9,6 +9,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { createServer } from "node:net";
+import { userInfo } from "node:os";
 import { delimiter, isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
 import {
@@ -337,12 +338,17 @@ function loginShellPath() {
     return Promise.resolve("");
   }
 
+  // Login files can print too, so only the text between the markers is PATH.
+  const marker = "__NAKAMA_PATH__";
+
   loginPath ??= run(
-    process.env.SHELL?.trim() || "/bin/zsh",
-    ["-l", "-c", 'printf %s "$PATH"'],
-    { encoding: "utf8", timeout: 3000 }
+    // A desktop app opened from the Dock can start with no SHELL.
+    process.env.SHELL?.trim() || userInfo().shell || "/bin/zsh",
+    ["-l", "-c", `printf '${marker}%s${marker}' "$PATH"`],
+    // A login file can ignore SIGTERM and hold up the start.
+    { encoding: "utf8", killSignal: "SIGKILL", timeout: 3000 }
   ).then(
-    ({ stdout }) => stdout.trim(),
+    ({ stdout }) => stdout.split(marker)[1] ?? "",
     () => ""
   );
 
@@ -357,8 +363,7 @@ function loginShellPath() {
 export function serverPath(runtimeBin, inherited, shellPath) {
   const entries = [runtimeBin, inherited, shellPath]
     .flatMap((value) => value.split(delimiter))
-    .map((entry) => entry.trim())
-    .filter(Boolean);
+    .flatMap((entry) => entry.trim() || []);
 
   return [...new Set(entries)].join(delimiter);
 }
@@ -413,6 +418,10 @@ export async function startLocalServer(runtime, dataDir, onSpawn = () => {}) {
     )
   );
 
+  // The window opens here, so it must not wait for the login shell.
+  onSpawn({ codeBrowser: privateBrowser, simulator });
+  const shellPath = await loginShellPath();
+
   const child = spawn(
     join(runtime, "bin", process.platform === "win32" ? "bun.exe" : "bun"),
     ["run", "apps/server/dist/index.js"],
@@ -442,7 +451,7 @@ export async function startLocalServer(runtime, dataDir, onSpawn = () => {}) {
         PATH: serverPath(
           join(runtime, "bin"),
           process.env.PATH ?? "",
-          await loginShellPath()
+          shellPath
         ),
         PM2_HOME: join(dataDir, "pm2"),
       },
@@ -483,8 +492,6 @@ export async function startLocalServer(runtime, dataDir, onSpawn = () => {}) {
   };
 
   try {
-    onSpawn({ codeBrowser: privateBrowser, simulator });
-
     const url = await new Promise((resolve, reject) => {
       const timeout = setTimeout(
         () => finish(new Error("Local server startup timed out")),

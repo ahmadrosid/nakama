@@ -1,4 +1,5 @@
 import { afterAll, expect, mock, test } from "bun:test";
+import { existsSync } from "node:fs";
 import {
   cp,
   mkdir,
@@ -60,6 +61,7 @@ test("stopping the local server disconnects IPC and waits for cleanup", async ()
       await Bun.write(join(process.env.NAKAMA_CONFIG_DIR, 'cleaned'), 'yes');
       process.exit(0);
     });
+    await Bun.write(join(process.env.NAKAMA_CONFIG_DIR, 'path'), process.env.PATH);
     process.send({ type: 'nakama:open-url', url: 'file:///etc/passwd' });
     process.send({ type: 'nakama:open-url', url: 'not a url' });
     process.send({ type: 'nakama:open-url', url: 'https://auth.example.com/authorize' });
@@ -69,12 +71,41 @@ test("stopping the local server disconnects IPC and waits for cleanup", async ()
   );
   const order = [];
 
-  // The window opens from this callback, so it must not wait for the server.
-  const starting = startLocalServer(runtime, data, () => order.push("spawn"));
+  const shell = join(root, "login-shell");
+  const shellRan = join(root, "login-shell-ran");
+
+  await writeFile(
+    shell,
+    `#!/bin/sh\ntouch '${shellRan}'\necho Welcome\nPATH=/login/bin:$PATH\neval "$3"\n`,
+    { mode: 0o755 }
+  );
+
+  const previousShell = process.env.SHELL;
+  process.env.SHELL = shell;
+
+  // The window opens from this callback, so it must not wait for the login
+  // shell or the server.
+  const starting = startLocalServer(runtime, data, () => {
+    expect(existsSync(shellRan)).toBe(false);
+    order.push("spawn");
+  });
+
   void starting.then(() => order.push("ready"));
-  const local = await starting;
+
+  const local = await starting.finally(() => {
+    if (previousShell === undefined) {
+      delete process.env.SHELL;
+    } else {
+      process.env.SHELL = previousShell;
+    }
+  });
 
   try {
+    if (process.platform === "darwin") {
+      const path = await readFile(join(data, "path"), "utf8");
+      expect(path.split(delimiter)).toContain("/login/bin");
+    }
+
     expect(order).toEqual(["spawn", "ready"]);
     expect(local.url).toBe("http://127.0.0.1:12345");
     expect(openExternal.mock.calls).toEqual([
