@@ -45,6 +45,8 @@ const listingSchema = z.object({
   installCount: z.number().catch(0),
   kind: z.enum(["agent", "plugin"]),
   name: z.string(),
+  // Only the catalog's own `true` counts; anything else is a community listing.
+  official: z.boolean().catch(false),
   plugin: z
     .object({
       integrity: z.string().regex(/^sha512-[A-Za-z0-9+/]+={0,2}$/),
