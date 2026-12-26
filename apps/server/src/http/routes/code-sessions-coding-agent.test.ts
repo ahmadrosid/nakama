@@ -201,6 +201,7 @@ describe("Code chats on a coding agent", () => {
     expect(reply).toBe("[smart] fake: /review src");
   });
 
+  // Starts the agent twice: a busy Windows runner needs more than 5 seconds.
   test("list the agent's slash commands before a chat starts", async () => {
     const { call, folder } = await agentScenario();
     const project = encodeURIComponent(folder);
@@ -221,7 +222,7 @@ describe("Code chats on a coding agent", () => {
       409
     );
     expect((await call("/v1/code/agent-commands?agent=nope")).status).toBe(400);
-  });
+  }, 20_000);
 
   test("only a platform admin reads an agent's commands", async () => {
     const { call } = await agentScenario(false);
@@ -303,6 +304,9 @@ describe("Code chats on a coding agent", () => {
 
       const count = reply.match(/mcp servers: (\d+)/)?.[1];
       const config = reply.match(/ config: (.*)$/)?.[1];
+
+      // The agent keeps the MCP servers of the user's own config.
+      expect(reply).toContain('"strictMcpConfig":false');
 
       return { config, count };
     };

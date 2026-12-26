@@ -341,6 +341,7 @@ const NO_ACTIONS: CodePullRequestDetail["can"] = {
   rerun: false,
   review: false,
   triage: false,
+  updateBranch: false,
 };
 
 /** A light reply does not hold the current state, so it allows no action. */
@@ -373,6 +374,7 @@ export function toDetail(
           rerun: write,
           review: row.state === "OPEN" && !row.viewerDidAuthor,
           triage: write || permission === "TRIAGE",
+          updateBranch: row.state === "OPEN" && row.viewerCanUpdateBranch,
         },
     changedFiles: row.changedFiles,
     checks,

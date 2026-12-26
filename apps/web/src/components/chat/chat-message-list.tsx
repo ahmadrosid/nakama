@@ -8,13 +8,8 @@ import type {
 } from "@nakama/core/contract";
 import { JOB_ENDED_PREFIX } from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@nakama/ui/dropdown-menu";
 import { Textarea } from "@nakama/ui/textarea";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@nakama/ui/tooltip";
 import { cn } from "@nakama/ui/utils";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -22,11 +17,10 @@ import {
   Copy01Icon,
   Edit03Icon,
   GitBranchIcon,
-  MoreHorizontalIcon,
-  RefreshIcon,
-  TestTube01Icon,
+  Refresh04Icon,
 } from "hugeicons-react";
 import {
+  type ComponentProps,
   forwardRef,
   type MouseEvent,
   type ReactNode,
@@ -181,12 +175,6 @@ const virtuosoComponents: Components<MessageTurn> = {
   Item: VirtuosoItem,
 };
 
-/** The reply a test case is saved from; the server pairs it with the question before it. */
-export interface SaveCaseReply {
-  expectedResult: string;
-  messageIndex: number;
-}
-
 interface ChatMessageListProps {
   actionsDisabled?: boolean;
   branchingMessageId?: string | null;
@@ -201,7 +189,6 @@ interface ChatMessageListProps {
   onContinueToolSetup?: (setupId: string) => Promise<void>;
   onEditMessage?: (message: ChatListItem, text: string) => void;
   onRetryMessage?: (message: ChatListItem) => void;
-  onSaveAsCase?: (reply: SaveCaseReply) => void;
   onSubmitQuestionnaire?: (answers: AgentQuestionAnswer[]) => void;
   onSwitchModel?: () => void;
   profileId?: string | null;
@@ -467,7 +454,6 @@ function ChatMessageListSession({
   onBranchMessage,
   onEditMessage,
   onRetryMessage,
-  onSaveAsCase,
   onSwitchModel,
   onSubmitQuestionnaire,
   questionnaire,
@@ -566,7 +552,6 @@ function ChatMessageListSession({
               canPreviewCitations ? openCitationPreview : undefined
             }
             onRetryMessage={onRetryMessage}
-            onSaveAsCase={onSaveAsCase}
             onSubmitQuestionnaire={onSubmitQuestionnaire}
             onSwitchModel={onSwitchModel}
             profileId={profileId}
@@ -606,7 +591,6 @@ function ChatMessageListSession({
       onBranchMessage,
       onEditMessage,
       onRetryMessage,
-      onSaveAsCase,
       onSwitchModel,
       onSubmitQuestionnaire,
       openCitationPreview,
@@ -699,7 +683,6 @@ function AssistantTurn({
   onBranchMessage,
   onOpenFileCitation,
   onRetryMessage,
-  onSaveAsCase,
   onSwitchModel,
   onSubmitQuestionnaire,
   questionnaire,
@@ -726,7 +709,6 @@ function AssistantTurn({
   onBranchMessage?: (message: ChatListItem) => void;
   onOpenFileCitation?: (path: string) => void;
   onRetryMessage?: (message: ChatListItem) => void;
-  onSaveAsCase?: (reply: SaveCaseReply) => void;
   onSwitchModel?: () => void;
   onSubmitQuestionnaire?: (answers: AgentQuestionAnswer[]) => void;
   questionnaire?: AgentQuestionnaire | null;
@@ -848,7 +830,6 @@ function AssistantTurn({
           message={anchorMessage}
           onBranchMessage={onBranchMessage}
           onRetryMessage={onRetryMessage}
-          onSaveAsCase={onSaveAsCase}
           usage={turnUsage}
         />
       ) : null}
@@ -1545,23 +1526,47 @@ function CopyResponseButton({ copyContent }: { copyContent: string }) {
   }
 
   return (
-    <button
-      aria-label={copied ? "Copied" : "Copy response"}
-      className={cn(
-        "inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-40",
-        copied && "text-emerald-600 dark:text-emerald-400"
-      )}
+    <MessageActionButton
+      className={cn(copied && "text-emerald-600 dark:text-emerald-400")}
       disabled={!copyContent.trim()}
+      label={copied ? "Copied" : "Copy"}
       onClick={() => void copyMessage()}
-      title={copied ? "Copied" : "Copy response"}
-      type="button"
     >
       {copied ? (
-        <CheckmarkCircle01Icon aria-hidden className="size-4" />
+        <CheckmarkCircle01Icon aria-hidden className="size-3.5" />
       ) : (
-        <Copy01Icon aria-hidden className="size-4" />
+        <Copy01Icon aria-hidden className="size-3.5" />
       )}
-    </button>
+    </MessageActionButton>
+  );
+}
+
+/** One icon button under a reply; the label is its name and its tooltip. */
+function MessageActionButton({
+  label,
+  className,
+  children,
+  ...props
+}: ComponentProps<"button"> & { label: string }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <button
+            aria-label={label}
+            className={cn(
+              "inline-flex size-6 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-40",
+              className
+            )}
+            type="button"
+            {...props}
+          />
+        }
+      >
+        {children}
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -1572,7 +1577,6 @@ function AssistantMessageActions({
   actionsDisabled = false,
   onBranchMessage,
   onRetryMessage,
-  onSaveAsCase,
   usage,
 }: {
   message: ChatListItem;
@@ -1581,107 +1585,41 @@ function AssistantMessageActions({
   actionsDisabled?: boolean;
   onBranchMessage?: (message: ChatListItem) => void;
   onRetryMessage?: (message: ChatListItem) => void;
-  onSaveAsCase?: (reply: SaveCaseReply) => void;
   usage?: ChatUsage;
 }) {
   return (
-    <div className="flex items-center gap-1 pt-1 opacity-60 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 group-active:opacity-100">
-      {usage ? <ChatUsageBadge usage={usage} /> : null}
+    <div className="-mt-1 -ml-1.25 flex items-center gap-0.5 opacity-0 transition-opacity has-data-popup-open:opacity-100 has-focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
+      {usage ? (
+        <ChatUsageBadge className="h-6 rounded-sm" usage={usage} />
+      ) : null}
       <CopyResponseButton copyContent={copyContent} />
       {onRetryMessage ? (
-        <button
-          aria-label="Try again"
-          className="inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-40"
+        <MessageActionButton
           disabled={busy || actionsDisabled}
+          label="Try again"
           onClick={() => onRetryMessage(message)}
-          title="Try again"
-          type="button"
         >
-          <RefreshIcon aria-hidden className="size-4" />
-        </button>
+          <Refresh04Icon aria-hidden className="size-3.5" />
+        </MessageActionButton>
       ) : null}
-      <AssistantMessageMenu
-        actionsDisabled={actionsDisabled}
-        busy={busy}
-        message={message}
-        onBranchMessage={onBranchMessage}
-        onSaveAsCase={onSaveAsCase}
-      />
+      {onBranchMessage && isBranchableAssistantMessage(message) ? (
+        <MessageActionButton
+          disabled={busy}
+          label="Branch in new chat"
+          onClick={() => onBranchMessage(message)}
+        >
+          <GitBranchIcon aria-hidden className="size-3.5" />
+        </MessageActionButton>
+      ) : null}
+      {message.createdAt ? (
+        <time
+          className="ml-1.5 text-muted-foreground text-xs tabular-nums"
+          dateTime={message.createdAt}
+        >
+          {formatSessionTimestamp(message.createdAt)}
+        </time>
+      ) : null}
     </div>
-  );
-}
-
-function AssistantMessageMenu({
-  message,
-  busy,
-  actionsDisabled,
-  onBranchMessage,
-  onSaveAsCase,
-}: {
-  message: ChatListItem;
-  busy: boolean;
-  actionsDisabled: boolean;
-  onBranchMessage?: (message: ChatListItem) => void;
-  onSaveAsCase?: (reply: SaveCaseReply) => void;
-}) {
-  // The final reply, not every step of the turn: that is what an automation run keeps too.
-  const saveCaseReply =
-    onSaveAsCase && message.historyIndex != null
-      ? { expectedResult: message.content, messageIndex: message.historyIndex }
-      : null;
-
-  const branchCreatedAt = isBranchableAssistantMessage(message)
-    ? message.createdAt
-    : null;
-
-  if (!((onBranchMessage && branchCreatedAt) || saveCaseReply)) {
-    return null;
-  }
-
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <button
-            aria-label="Message actions"
-            className={cn(
-              "inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
-              busy && "pointer-events-none opacity-60"
-            )}
-            type="button"
-          />
-        }
-      >
-        <MoreHorizontalIcon aria-hidden className="size-4" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-56 min-w-56 p-1.5">
-        {onBranchMessage && branchCreatedAt ? (
-          <>
-            <div className="px-2 py-1 text-muted-foreground text-xs">
-              {formatSessionTimestamp(branchCreatedAt)}
-            </div>
-            <DropdownMenuItem
-              className="gap-2"
-              disabled={busy}
-              onClick={() => onBranchMessage(message)}
-            >
-              <GitBranchIcon aria-hidden className="size-4" />
-              <span>Branch in new chat</span>
-            </DropdownMenuItem>
-          </>
-        ) : null}
-        {saveCaseReply ? (
-          <DropdownMenuItem
-            className="gap-2"
-            disabled={busy || actionsDisabled}
-            onClick={() => onSaveAsCase?.(saveCaseReply)}
-          >
-            <TestTube01Icon aria-hidden className="size-4" />
-            <span>Save as test case</span>
-          </DropdownMenuItem>
-        ) : null}
-      </DropdownMenuContent>
-    </DropdownMenu>
   );
 }
 

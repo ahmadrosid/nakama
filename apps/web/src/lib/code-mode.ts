@@ -1,6 +1,7 @@
 import type { AgentChannel } from "@nakama/core";
 import {
   CODING_AGENT_IDS,
+  type CodeSessionPullRequestState,
   type PermissionRequest,
   type ProviderModelOption,
   type SessionSummary,
@@ -14,6 +15,9 @@ import {
   Add01Icon,
   Folder01Icon,
   GithubIcon,
+  GitMergeIcon,
+  GitPullRequestClosedIcon,
+  GitPullRequestIcon,
   PencilEdit02Icon,
 } from "hugeicons-react";
 import {
@@ -24,6 +28,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import type { FileUIPart } from "@/lib/ai-ui-types";
 import {
   CODING_AGENT_PROVIDER_PREFIX,
   decodeModelSelection,
@@ -180,6 +185,14 @@ export function useCodeWorktree() {
 
 export function isMacPlatform(): boolean {
   return navigator.userAgent.includes("Mac");
+}
+
+/**
+ * The desktop app on macOS. There the title bar sits on top of the open
+ * sidebar and takes the place of the sidebar's own header.
+ */
+export function isMacDesktopApp(): boolean {
+  return isDesktopApp() && isMacPlatform();
 }
 
 /** Option+Cmd (Ctrl+Alt off a Mac) plus an arrow picks a mode. */
@@ -349,22 +362,38 @@ const CODE_TASK_KEY_PREFIX = "nakama-code-task:";
 // Keeps tasks for this visit when storage is unavailable.
 const codeTasks = new Map<string, string>();
 
+// Files that go with the first task, by session id. They can be too big for
+// session storage, so a reload drops them.
+const codeFiles = new Map<string, FileUIPart[]>();
+
 // A preview belongs to the first turn in this window. A reload drops it.
 let codeBrowserPreview: { sessionId: string; url: string } | undefined;
 
 export function queueCodeTask(
   sessionId: string,
   task: string,
-  previewUrl?: string
+  previewUrl?: string,
+  files: FileUIPart[] = []
 ) {
   codeBrowserPreview = previewUrl ? { sessionId, url: previewUrl } : undefined;
   codeTasks.set(sessionId, task);
+
+  if (files.length > 0) {
+    codeFiles.set(sessionId, files);
+  }
 
   try {
     sessionStorage.setItem(`${CODE_TASK_KEY_PREFIX}${sessionId}`, task);
   } catch {
     // Private mode or a full quota: `codeTasks` keeps it for this visit.
   }
+}
+
+export function takeCodeFiles(sessionId: string): FileUIPart[] {
+  const files = codeFiles.get(sessionId) ?? [];
+  codeFiles.delete(sessionId);
+
+  return files;
 }
 
 export function takeCodeTask(sessionId: string): string | undefined {
@@ -426,6 +455,84 @@ export function planComposerProps({
 
 export function codeSessionTitle(session: SessionSummary) {
   return session.title || session.preview || "New session";
+}
+
+export const PULL_REQUEST_STATES = {
+  closed: {
+    className: "text-destructive",
+    icon: GitPullRequestClosedIcon,
+    label: "Pull request closed",
+  },
+  failing: {
+    className: "text-destructive",
+    icon: GitPullRequestIcon,
+    label: "Pull request checks failed",
+  },
+  merged: {
+    className: "text-violet-600 dark:text-violet-400",
+    icon: GitMergeIcon,
+    label: "Pull request merged",
+  },
+  open: {
+    className: "text-emerald-600 dark:text-emerald-400",
+    icon: GitPullRequestIcon,
+    label: "Pull request open",
+  },
+} as const;
+
+export const SESSION_STATUS_FILTERS = [
+  { label: "Running", value: "running" },
+  { label: "Open pull request", value: "open" },
+  { label: "Merged pull request", value: "merged" },
+  { label: "Closed pull request", value: "closed" },
+] as const;
+
+export const SESSION_AGENT_FILTERS = [
+  { label: "Nakama", value: "nakama" },
+  { label: "Claude", value: "claude" },
+  { label: "Codex", value: "codex" },
+  { label: "OpenCode", value: "opencode" },
+] as const;
+
+/** Picked values; an empty list does not filter. */
+export interface SessionFilter {
+  agents: (typeof SESSION_AGENT_FILTERS)[number]["value"][];
+  statuses: (typeof SESSION_STATUS_FILTERS)[number]["value"][];
+}
+
+export const NO_SESSION_FILTER: SessionFilter = { agents: [], statuses: [] };
+
+/** A chat matches one picked value of each list that has one. */
+export function matchesFilter(
+  session: SessionSummary,
+  pullRequestState: CodeSessionPullRequestState | undefined,
+  filter: SessionFilter
+) {
+  const agent = session.codingAgent ?? "nakama";
+
+  if (
+    filter.agents.length > 0 &&
+    !filter.agents.some((value) => value === agent)
+  ) {
+    return false;
+  }
+
+  if (filter.statuses.length === 0) {
+    return true;
+  }
+
+  return filter.statuses.some((status) => {
+    if (status === "running") {
+      return session.active;
+    }
+
+    // Failed checks leave the pull request open.
+    if (status === "open") {
+      return pullRequestState === "open" || pullRequestState === "failing";
+    }
+
+    return pullRequestState === status;
+  });
 }
 
 // Scratch makes today's folder in ~/code, GitHub clones into ~/code and local

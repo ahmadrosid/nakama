@@ -3,6 +3,7 @@ import {
   hasActiveAgentQuestionnaire,
 } from "@nakama/core/agent-questionnaire";
 import type { AgentTodo } from "@nakama/core/contract";
+import { Button } from "@nakama/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -12,10 +13,19 @@ import {
 import { Spinner } from "@nakama/ui/spinner";
 import { cn } from "@nakama/ui/utils";
 import {
+  ComputerTerminal01Icon,
+  GitCompareIcon,
+  PlusSignIcon,
+  SidebarRightIcon,
+  SmartPhone01Icon,
+  WorkflowSquare01Icon,
+} from "hugeicons-react";
+import {
   lazy,
   type ReactNode,
   Suspense,
   useCallback,
+  useContext,
   useMemo,
   useRef,
   useState,
@@ -24,39 +34,53 @@ import { PromptInputProvider } from "@/components/ai-elements/prompt-input";
 import {
   CodeChangesCard,
   CodeChangesControl,
+  CodeChangesTab,
+  useCodeChanges,
+  useShowChangesPanel,
 } from "@/components/CodeModeChanges";
 import {
   CodePlanBridge,
   CodePlanCard,
   CodePlanControl,
   type CodePlanDraft,
+  CodePlanTab,
 } from "@/components/CodeModePlan";
 import { CodeRunProvider } from "@/components/CodeModeRunBlock";
-import { CodeTerminalButton } from "@/components/CodeModeTerminal";
+import {
+  CodeTerminalButton,
+  CodeTerminalTab,
+  useShowTerminalPanel,
+} from "@/components/CodeModeTerminal";
 import { AgentTodoPanel } from "@/components/chat/AgentTodoPanel";
 import { ArtifactStreamingPanelBridge } from "@/components/chat/artifact-streaming-panel-bridge";
-import { BackgroundJobsButton } from "@/components/chat/background-jobs-panel";
+import {
+  BackgroundJobsButton,
+  useShowBackgroundJobsPanel,
+} from "@/components/chat/background-jobs-panel";
 import { BrowserLiveViewPanelBridge } from "@/components/chat/browser-live-view-panel-bridge";
 import { ChatCognitoControl } from "@/components/chat/chat-cognito-control";
 import { ChatComposer } from "@/components/chat/chat-composer";
+import { ChatMessageList } from "@/components/chat/chat-message-list";
 import {
-  ChatMessageList,
-  type SaveCaseReply,
-} from "@/components/chat/chat-message-list";
-import { CodeSimulatorButton } from "@/components/chat/code-simulator-panel";
+  CodeSimulatorButton,
+  useShowSimulatorPanel,
+} from "@/components/chat/code-simulator-panel";
 import { PermissionRequestCard } from "@/components/chat/permission-request-card";
 import { SubAgentsButton } from "@/components/chat/sub-agent-panel";
-import { SaveRegressionCaseDialog } from "@/components/regression-cases";
 import { UserContextEditorDialog } from "@/components/UserContextCard";
 import { ChatAttachmentPanelProvider } from "@/context/chat-attachment-panel-context";
-import { useAuth } from "@/context/use-auth";
+import { CodeOpenTabsContext } from "@/context/chat-attachment-panel-context-shared";
+import { useChatAttachmentPanel } from "@/context/use-chat-attachment-panel";
 import { useChatUsageVisible } from "@/hooks/use-chat-usage-visible";
 import { usePostTurnSkillReviewOverlay } from "@/hooks/use-post-turn-skill-review-overlay";
 import { formatSessionChannelLabel } from "@/lib/chat-history";
 import { sumChatUsage } from "@/lib/chat-usage";
-import { planComposerProps } from "@/lib/code-mode";
+import {
+  isCodeModeAvailable,
+  isMacPlatform,
+  planComposerProps,
+} from "@/lib/code-mode";
 import { extractModelId } from "@/lib/models";
-import { canAccessIntegrationsPage } from "@/lib/navigation";
 import {
   ChatGoalPrompt,
   ChatSetupChecklist,
@@ -446,9 +470,6 @@ function ChatConversation({
     session?.id ?? "new"
   );
 
-  const caseDraft = useChatCaseDraft(session?.id, profileId, cognito);
-  const { caseTarget, setCaseDraft } = caseDraft;
-
   // Cognito chats are not kept, so neither is their open panel.
   const rememberId = session && !cognito ? session.id : undefined;
   const modelLabel = renderModelLabel(currentModelSelection);
@@ -499,9 +520,9 @@ function ChatConversation({
     <ChatStatusProvider data={statusData} key={session?.id ?? "new"}>
       <ChatAttachmentPanelProvider
         below={below}
-        codePanelActions={
-          session && sessionChannel === "code" ? (
-            <CodePanelActions busy={busy} plan={plan} sessionId={session.id} />
+        codePanelTabs={
+          session && hasCodePanels(sessionChannel) ? (
+            <CodePanelTabs plan={plan} sessionId={session.id} />
           ) : undefined
         }
         key={session?.id ?? "new"}
@@ -575,15 +596,6 @@ function ChatConversation({
                   onRetryMessage={(message) =>
                     void handleTryAgainMessage(message)
                   }
-                  onSaveAsCase={
-                    caseTarget
-                      ? (reply) =>
-                          setCaseDraft({
-                            ...reply,
-                            sessionId: caseTarget.sessionId,
-                          })
-                      : undefined
-                  }
                   onSubmitQuestionnaire={(answers) => {
                     void sendMessage(
                       formatAgentQuestionnaireAnswersMessage(answers),
@@ -613,7 +625,6 @@ function ChatConversation({
               <div className="mx-auto w-full max-w-3xl">{composer}</div>
             </div>
           </div>
-          <ChatCaseDialog {...caseDraft} />
         </ChatPageColumn>
       </ChatAttachmentPanelProvider>
     </ChatStatusProvider>
@@ -695,30 +706,151 @@ function useCodePlanProps(state: ChatPageState) {
   );
 }
 
-/** Plan, Changes and Terminal in the header of a Code chat panel. */
-function CodePanelActions({
-  busy,
+const PANELS_ID = "code-panels";
+
+/** Changes and Terminal work only in the desktop app. */
+function hasCodePanels(channel: ChatPageState["sessionChannel"]) {
+  return channel === "code" && isCodeModeAvailable();
+}
+
+/** Opens the list of the panels a Code chat can show. */
+function useShowCodePanels(sessionId: string) {
+  const { show } = useChatAttachmentPanel();
+
+  return () =>
+    show({
+      bodyClassName: "flex min-h-0 flex-col p-0",
+      content: <CodePanelList sessionId={sessionId} />,
+      id: PANELS_ID,
+      title: "Panels",
+    });
+}
+
+/** The panels a Code chat can show, each with its shortcut. */
+function CodePanelList({ sessionId }: { sessionId: string }) {
+  const changes = useCodeChanges(sessionId, {}).data;
+  const showChanges = useShowChangesPanel(sessionId);
+  const showTerminal = useShowTerminalPanel(sessionId);
+  const jobs = useShowBackgroundJobsPanel(sessionId);
+  const showSimulator = useShowSimulatorPanel(sessionId);
+  const mac = isMacPlatform();
+
+  const items = [
+    {
+      counts: changes,
+      icon: GitCompareIcon,
+      label: "Changes",
+      open: () => showChanges(),
+      shortcut: mac ? "⇧⌘D" : "Ctrl+Shift+D",
+    },
+    {
+      icon: ComputerTerminal01Icon,
+      label: "Terminal",
+      open: () => showTerminal(),
+      shortcut: mac ? "⌘J" : "Ctrl+J",
+    },
+    {
+      icon: WorkflowSquare01Icon,
+      label: "Background jobs",
+      open: jobs.showPanel,
+    },
+    ...(showSimulator
+      ? [{ icon: SmartPhone01Icon, label: "Simulator", open: showSimulator }]
+      : []),
+  ];
+
+  return (
+    <div className="grid flex-1 place-items-center overflow-y-auto p-4">
+      <ul className="flex w-full max-w-64 flex-col gap-1">
+        {items.map(({ counts, icon: Icon, label, open, shortcut }) => (
+          <li key={label}>
+            <button
+              className="flex h-9 w-full items-center gap-2.5 rounded-md px-2 text-left text-sm hover:bg-muted/60"
+              onClick={open}
+              type="button"
+            >
+              <Icon aria-hidden className="size-4 shrink-0" />
+              <span className="min-w-0 truncate">{label}</span>
+              {counts && counts.added + counts.removed > 0 ? (
+                <span className="shrink-0 text-xs tabular-nums">
+                  <span className="text-diff-add">+{counts.added}</span>{" "}
+                  <span className="text-diff-del">−{counts.removed}</span>
+                </span>
+              ) : null}
+              {shortcut ? (
+                <kbd className="ml-auto shrink-0 font-sans text-muted-foreground text-xs">
+                  {shortcut}
+                </kbd>
+              ) : null}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** Opens the panel list, or closes the open panel. */
+function CodeSidePanelButton({ sessionId }: { sessionId: string }) {
+  const { isOpen } = useChatAttachmentPanel();
+  const { closePanel } = useContext(CodeOpenTabsContext);
+  const showPanels = useShowCodePanels(sessionId);
+
+  if (!isCodeModeAvailable()) {
+    return null;
+  }
+
+  return (
+    <Button
+      aria-label="Side panel"
+      aria-pressed={isOpen}
+      className={cn(
+        "text-muted-foreground",
+        isOpen && "bg-accent text-foreground"
+      )}
+      onClick={isOpen ? closePanel : showPanels}
+      size="icon-sm"
+      title="Side panel"
+      variant="ghost"
+    >
+      <SidebarRightIcon aria-hidden className="size-4" />
+    </Button>
+  );
+}
+
+/** Plan, Changes and Terminal tabs in the header of a Code chat panel. */
+function CodePanelTabs({
   plan,
   sessionId,
 }: {
-  busy: boolean;
   plan: CodePlanProps;
   sessionId: string;
 }) {
+  const { activeId } = useChatAttachmentPanel();
+  const showPanels = useShowCodePanels(sessionId);
+  const listOpen = activeId === PANELS_ID;
+
   return (
     <>
-      <CodePlanControl {...plan} />
-      <CodeChangesControl
-        busy={busy}
-        channel="code"
-        inPanel
-        sessionId={sessionId}
-      />
-      <CodeTerminalButton
-        channel="code"
-        sessionId={sessionId}
-        withShortcut={false}
-      />
+      <CodePlanTab {...plan} />
+      <CodeChangesTab sessionId={sessionId} />
+      <CodeTerminalTab sessionId={sessionId} />
+      {/* The Terminal panel's own + opens a new terminal. */}
+      {activeId === "code-terminal" ? null : (
+        <Button
+          aria-label="Open a panel"
+          aria-pressed={listOpen}
+          className={cn(
+            "shrink-0 text-muted-foreground",
+            listOpen && "bg-muted/80 text-foreground"
+          )}
+          onClick={() => (listOpen ? undefined : showPanels())}
+          size="icon-sm"
+          variant="ghost"
+        >
+          <PlusSignIcon aria-hidden className="size-4" />
+        </Button>
+      )}
     </>
   );
 }
@@ -758,64 +890,9 @@ function ChatSessionActions({
       <CodeTerminalButton channel={sessionChannel} sessionId={sessionId} />
       <CodeSimulatorButton channel={sessionChannel} sessionId={sessionId} />
       <ChatStatusButton />
+      {sessionChannel === "code" ? (
+        <CodeSidePanelButton sessionId={sessionId} />
+      ) : null}
     </>
   );
-}
-
-function ChatCaseDialog({
-  caseTarget,
-  openCase,
-  setCaseDraft,
-}: ReturnType<typeof useChatCaseDraft>) {
-  if (!(caseTarget && openCase)) {
-    return null;
-  }
-
-  return (
-    <SaveRegressionCaseDialog
-      expectedResult={openCase.expectedResult}
-      onOpenChange={(open) => {
-        if (!open) {
-          setCaseDraft(null);
-        }
-      }}
-      open
-      profileId={caseTarget.profileId}
-      source={{
-        messageIndex: openCase.messageIndex,
-        sourceId: caseTarget.sessionId,
-        sourceType: "session",
-      }}
-    />
-  );
-}
-
-/** The reply a member is saving as a test case, and where it saves. */
-function useChatCaseDraft(
-  sessionId: string | undefined,
-  profileId: ChatPageState["profileId"],
-  cognito: boolean
-) {
-  const { activeOrg } = useAuth();
-
-  // Tied to the chat it came from: the page does not remount between chats.
-  const [caseDraft, setCaseDraft] = useState<
-    (SaveCaseReply & { sessionId: string }) | null
-  >(null);
-
-  // Cognito chats are never stored, so there is no run to save.
-  const caseTarget =
-    canAccessIntegrationsPage(activeOrg?.role) &&
-    sessionId &&
-    profileId &&
-    !cognito
-      ? { profileId, sessionId }
-      : null;
-
-  const openCase =
-    caseDraft && caseDraft.sessionId === caseTarget?.sessionId
-      ? caseDraft
-      : null;
-
-  return { caseTarget, openCase, setCaseDraft };
 }

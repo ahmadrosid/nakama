@@ -41,7 +41,13 @@ describe.skipIf(process.platform === "win32")("pull request detail", () => {
 
     expect(status).toBe("ready");
     expect(pullRequest).toMatchObject({
-      can: { merge: true, reopen: false, review: true, triage: true },
+      can: {
+        merge: true,
+        reopen: false,
+        review: true,
+        triage: true,
+        updateBranch: true,
+      },
       head: "mhdafif:billing",
       headSha: HEAD_SHA,
       hasPendingReview: true,
@@ -455,6 +461,8 @@ describe.skipIf(process.platform === "win32")("pull request actions", () => {
 
   test.each([
     [{ action: "merge", method: "squash" }],
+    [{ action: "update-branch", method: "rebase" }],
+    [{ action: "update-branch", headSha: HEAD_SHA, method: "squash" }],
     [{ action: "comment", body: "  " }],
     [{ action: "edit" }],
     [{ action: "reply", body: "Yes", threadId: "1/../2" }],
@@ -623,6 +631,40 @@ describe.skipIf(process.platform === "win32")("pull request reviews", () => {
     fakeGhReview({ threadOn: "PR_8" });
 
     expect((await act(action)).status).toBe(404);
+    expect(existsSync(inputFile())).toBe(false);
+  });
+
+  test.each([
+    ["merge", "MERGE"],
+    ["rebase", "REBASE"],
+  ])("updates the branch with a %s", async (method, updateMethod) => {
+    fakeGhReview();
+
+    const response = await act({
+      action: "update-branch",
+      headSha: HEAD_SHA,
+      method,
+    });
+
+    expect(response.status).toBe(204);
+    expect(sent().query).toContain("updatePullRequestBranch");
+    expect(sent().variables).toEqual({
+      head: HEAD_SHA,
+      method: updateMethod,
+      pull: "PR_7",
+    });
+  });
+
+  test("does not update a branch that has new commits", async () => {
+    fakeGhReview({ headSha: "b".repeat(40) });
+
+    const response = await act({
+      action: "update-branch",
+      headSha: HEAD_SHA,
+      method: "rebase",
+    });
+
+    expect(response.status).toBe(409);
     expect(existsSync(inputFile())).toBe(false);
   });
 

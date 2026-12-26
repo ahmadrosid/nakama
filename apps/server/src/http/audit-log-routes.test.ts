@@ -44,6 +44,8 @@ const UNAUDITED_ROUTES = new Set([
   // A one-time grant for the desktop simulator panel; saves nothing.
   "POST /v1/code/sessions/:sessionId/simulator-grant",
   "POST /v1/sessions/:sessionId/messages",
+  // A crash report from the desktop web UI; saves nothing.
+  "POST /v1/client-errors",
   "POST /v1/settings/email/test",
   "POST /v1/settings/error-tracking/test",
   "POST /v1/skills/install/preview",

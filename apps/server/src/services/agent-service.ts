@@ -237,6 +237,7 @@ import {
   removeTelegramAccessRequest,
   replaceImagePartsWithDescriptions,
   requireToolOrgMember,
+  resetErrorTrackingConfig,
   resolveArtifactName,
   resolveCloudflareAccountInput,
   resolveDiscordApplicationId,
@@ -2258,6 +2259,22 @@ export class AgentService {
   async setErrorTrackingSettings(
     input: UpdateErrorTrackingSettingsRequest
   ): Promise<ErrorTrackingSettingsResponse> {
+    if (input.nakamaReports) {
+      const { nakamaReports } = await loadErrorTrackingSettingsPublic();
+
+      if (nakamaReports === null) {
+        throw new NakamaApiError(
+          "Reports to Nakama are only in the desktop app.",
+          400
+        );
+      }
+
+      await resetErrorTrackingConfig();
+      await refreshErrorTrackingEnabled();
+
+      return this.getErrorTrackingSettings();
+    }
+
     const dsn = input.dsn?.trim() ?? "";
 
     if (dsn && !parseSentryDsn(dsn)) {
@@ -9595,6 +9612,7 @@ function acpOptionsForProfile(
     agent: profile.acpAgent,
     cwd: code?.cwd ?? getProfileSoulDir(profile.orgId, profile.id),
     ...(inConfig && { env: opencodeMcpEnv(sessionKey) }),
+    hostMcpServers: Boolean(code?.codingAgent),
     initialSettings: profile.acpSettings ?? {},
     // Every ACP session gets the Nakama tools, including ones created by a
     // settings call.

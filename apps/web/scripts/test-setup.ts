@@ -10,6 +10,7 @@ const globals = {
   DocumentFragment: dom.DocumentFragment,
   document: dom.document,
   Element: dom.Element,
+  FileReader: dom.FileReader,
   getComputedStyle: dom.getComputedStyle.bind(dom),
   HTMLElement: dom.HTMLElement,
   IS_REACT_ACT_ENVIRONMENT: true,

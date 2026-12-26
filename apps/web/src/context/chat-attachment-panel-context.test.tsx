@@ -63,7 +63,10 @@ function mount(
   root = createRoot(container);
   act(() =>
     root?.render(
-      <ChatAttachmentPanelProvider rememberId={rememberId}>
+      <ChatAttachmentPanelProvider
+        codePanelTabs={<span>Tabs</span>}
+        rememberId={rememberId}
+      >
         <Probe />
       </ChatAttachmentPanelProvider>
     )
@@ -159,6 +162,31 @@ test("closing the panel forgets it", () => {
   act(() => panel().hide());
 
   expect(savedPanel(CHAT)).toBeUndefined();
+});
+
+test("the close button of a panel with tabs runs the panel's onClose", async () => {
+  const panel = mount();
+  let closed = 0;
+
+  act(() =>
+    panel().show({
+      content: null,
+      id: "code-panels",
+      onClose: () => {
+        closed += 1;
+      },
+      title: "Panels",
+    })
+  );
+
+  await act(async () =>
+    container
+      ?.querySelector<HTMLButtonElement>('button[aria-label="Close panel"]')
+      ?.click()
+  );
+
+  expect(closed).toBe(1);
+  expect(panel().isOpen).toBe(false);
 });
 
 test("only the newest 50 chats are kept", () => {

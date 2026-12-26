@@ -674,8 +674,84 @@
     @apply relative flex h-10 shrink-0 items-center gap-0.5 border-border/50 border-b bg-sidebar px-2;
   }
 
+  /* macOS: as tall as the page header, as the two share a row while the
+     sidebar is open. The desktop app puts the traffic lights at this height. */
   html[data-desktop="darwin"] .desktop-title-bar {
-    @apply pl-20;
+    @apply h-12 pl-20;
+  }
+
+  /* macOS, sidebar open: the bar is the top of the sidebar, with no line of
+     its own below it. */
+  html[data-desktop] .desktop-title-bar[data-on-sidebar] {
+    @apply border-r border-b-0 pr-3;
+  }
+
+  /* macOS, sidebar hidden: the bar floats over the left end of the page
+     header, which makes room for it, so the two are one row. */
+  html[data-desktop="darwin"] .desktop-title-bar[data-floating] {
+    @apply fixed top-0 left-0 z-20 border-b-0 bg-transparent;
+  }
+
+  html[data-desktop]:has(.desktop-title-bar[data-floating]) {
+    --title-bar-inset: 15rem;
+
+    /* The agent rail stays, so it starts below the bar, and the page header
+       starts to the right of the rail. */
+    @media (width >= 40rem) {
+      &:has([data-profile-rail]) {
+        --title-bar-inset: 11.5rem;
+      }
+
+      /* Important, as the rail sets its padding with a utility class. */
+      [data-profile-rail] {
+        padding-top: 3rem !important;
+      }
+
+      /* A page with no header of its own starts below the bar. */
+      [data-app-shell-content]:not(:has(.app-shell-header:not(.sm\:hidden))) {
+        padding-top: 3rem;
+      }
+    }
+
+    /* Full screen has no traffic lights. */
+    &[data-full-screen] [data-app-shell-content] {
+      --title-bar-inset: 10.5rem;
+    }
+
+    &[data-full-screen]:has([data-profile-rail]) [data-app-shell-content] {
+      @media (width >= 40rem) {
+        --title-bar-inset: 7rem;
+      }
+    }
+
+    /* Important, as each header sets its padding with a utility class. */
+    [data-app-shell-content] .app-shell-header,
+    [data-app-shell-content] > .sm\:hidden + [data-app-shell-error],
+    [data-slot="attachment-detail-panel"][data-fullscreen]
+      > div
+      > :first-child {
+      padding-left: var(--title-bar-inset) !important;
+    }
+
+    /* On a narrow window an open panel covers the page. */
+    @media (width < 48rem) {
+      [data-slot="attachment-detail-panel"] > div > :first-child {
+        padding-left: var(--title-bar-inset) !important;
+      }
+    }
+  }
+
+  /* On macOS the page header is in the window's top row, so it drags the
+     window too. Its controls still take clicks. */
+  html[data-desktop="darwin"] [data-app-shell-content] .app-shell-header {
+    -webkit-app-region: drag;
+  }
+
+  html[data-desktop="darwin"]
+    [data-app-shell-content]
+    .app-shell-header
+    :is(a, button, input, [role="button"], [tabindex]) {
+    -webkit-app-region: no-drag;
   }
 
   /* Full screen has no traffic lights to make room for. The bar stays, as it
@@ -1287,6 +1363,13 @@
   --color-card: var(--card);
   --color-foreground: var(--foreground);
   --color-background: var(--background);
+  --color-diff-add: var(--diff-add-fg);
+  --color-diff-add-bg: var(--diff-add-bg);
+  --color-diff-del: var(--diff-del-fg);
+  --color-diff-del-bg: var(--diff-del-bg);
+  --color-diff-hunk: var(--diff-hunk-fg);
+  --color-diff-hunk-bg: var(--diff-hunk-bg);
+  --color-diff-mod: var(--diff-mod-fg);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -1338,6 +1421,17 @@
   --sidebar-accent-foreground: oklch(0.35 0.08 55);
   --sidebar-border: oklch(0.922 0 0);
   --sidebar-ring: #b45309;
+  --diff-add-bg: #e6ffec;
+  --diff-add-fg: #1a7f37;
+  --diff-add-num-bg: #ccffd8;
+  --diff-add-word-bg: #abf2bc;
+  --diff-del-bg: #ffebe9;
+  --diff-del-fg: #cf222e;
+  --diff-del-num-bg: #ffd7d5;
+  --diff-del-word-bg: #ffc1c0;
+  --diff-hunk-bg: #ddf4ff;
+  --diff-hunk-fg: #0969da;
+  --diff-mod-fg: #9a6700;
 }
 
 .dark {
@@ -1372,4 +1466,15 @@
   --sidebar-accent-foreground: #fafafa;
   --sidebar-border: #27272a;
   --sidebar-ring: #f59e0b;
+  --diff-add-bg: rgb(46 160 67 / 15%);
+  --diff-add-fg: #3fb950;
+  --diff-add-num-bg: rgb(63 185 80 / 30%);
+  --diff-add-word-bg: rgb(46 160 67 / 40%);
+  --diff-del-bg: rgb(248 81 73 / 10%);
+  --diff-del-fg: #f85149;
+  --diff-del-num-bg: rgb(248 81 73 / 30%);
+  --diff-del-word-bg: rgb(248 81 73 / 40%);
+  --diff-hunk-bg: rgb(56 139 253 / 15%);
+  --diff-hunk-fg: #79c0ff;
+  --diff-mod-fg: #d29922;
 }

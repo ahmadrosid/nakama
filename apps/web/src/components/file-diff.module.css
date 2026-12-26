@@ -4,10 +4,10 @@
 
 .diff {
   --diff-add: #15a06a;
-  --diff-add-bg: rgb(26 127 55 / 9%);
+  --line-add-bg: rgb(26 127 55 / 9%);
   --diff-border: var(--border);
   --diff-del: #dc2626;
-  --diff-del-bg: rgb(207 34 46 / 9%);
+  --line-del-bg: rgb(207 34 46 / 9%);
   --diff-muted: var(--muted-foreground);
   --diff-text: var(--foreground);
   min-width: 0;
@@ -19,9 +19,9 @@
 
 :global(.dark) .diff {
   --diff-add: #34d399;
-  --diff-add-bg: rgb(63 185 80 / 15%);
+  --line-add-bg: rgb(63 185 80 / 15%);
   --diff-del: #f87171;
-  --diff-del-bg: rgb(248 81 73 / 15%);
+  --line-del-bg: rgb(248 81 73 / 15%);
 }
 
 .diffLines {
@@ -125,7 +125,7 @@
 }
 
 .diffRow.add {
-  background: var(--diff-add-bg);
+  background: var(--line-add-bg);
 }
 
 .diffRow.add .sign,
@@ -138,7 +138,7 @@
 }
 
 .diffRow.del {
-  background: var(--diff-del-bg);
+  background: var(--line-del-bg);
 }
 
 .diffRow.del .sign,
@@ -184,6 +184,88 @@
 .diffRow:hover .comment span,
 .comment:focus-visible span {
   opacity: 1;
+}
+
+.tinted,
+:global(.dark) .tinted {
+  --diff-add: var(--diff-add-fg);
+  --diff-del: var(--diff-del-fg);
+  --line-add-bg: var(--diff-add-bg);
+  --line-del-bg: var(--diff-del-bg);
+  font-size: 12px;
+}
+
+.tinted .diffLines::before,
+.tinted .diffRow.add::before,
+.tinted .diffRow.del::before {
+  content: none;
+}
+
+.tinted .diffRow {
+  grid-template-columns: var(--diff-ln, 32px) var(--diff-ln, 32px) 16px 1fr;
+}
+
+.tinted.newFile .diffRow {
+  grid-template-columns: var(--diff-ln, 32px) 16px 1fr;
+}
+
+.tinted .diffRow .ln {
+  padding: 0 6px 0 0;
+  font-size: 12px;
+}
+
+.tinted .diffRow.add .new,
+.tinted .diffRow.del .old {
+  color: var(--diff-muted);
+}
+
+.tinted .diffRow.add .ln {
+  background: var(--diff-add-num-bg);
+}
+
+.tinted .diffRow.del .ln {
+  background: var(--diff-del-num-bg);
+}
+
+.tinted .diffRow code {
+  padding-left: 0;
+  color: var(--diff-text);
+}
+
+.tinted .diffRow.hunk {
+  display: flex;
+  line-height: 24px;
+  background: var(--diff-hunk-bg);
+}
+
+.tinted .diffRow.hunk code {
+  color: var(--diff-muted);
+}
+
+.hunkGap {
+  flex-shrink: 0;
+  width: calc(2 * var(--diff-ln, 32px));
+  padding-right: 10px;
+  color: var(--diff-hunk-fg);
+  text-align: right;
+  user-select: none;
+}
+
+.tinted.newFile .hunkGap {
+  width: var(--diff-ln, 32px);
+}
+
+.word {
+  color: inherit;
+  border-radius: 2px;
+}
+
+.add .word {
+  background: var(--diff-add-word-bg);
+}
+
+.del .word {
+  background: var(--diff-del-word-bg);
 }
 
 .diffEmpty {

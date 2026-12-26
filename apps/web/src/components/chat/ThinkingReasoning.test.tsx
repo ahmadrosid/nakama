@@ -169,7 +169,12 @@ test("an opened one-step header shows the tool output without a second tool row"
 
     expect(header?.getAttribute("aria-expanded")).toBe("true");
     expect(container.textContent).toContain("Sun Nov 8 2026");
-    expect(container.querySelectorAll("button[aria-expanded]").length).toBe(1);
+
+    const rows = [...container.querySelectorAll("button")].filter((button) =>
+      button.textContent?.includes("Ran date")
+    );
+
+    expect(rows).toEqual(header ? [header] : []);
   } finally {
     await act(async () => root.unmount());
   }

@@ -321,6 +321,81 @@ describe("file builtin tools", () => {
     );
   });
 
+  test("write_file sends the metadata sidecar to the new file after the name is free again", async () => {
+    tempDir = await mkdtemp(path.join(os.tmpdir(), "nakama-write-"));
+    const artifactsDir = path.join(tempDir, "artifacts");
+    await mkdir(artifactsDir, { recursive: true });
+    await writeFile(path.join(artifactsDir, "report.md"), "existing", "utf8");
+
+    const context = { ...PROFILE_CONTEXT, sessionId: "session_stale_remap" };
+
+    const meta = {
+      content: JSON.stringify({
+        mimeType: "text/markdown",
+        savedAt: "2026-12-26T00:00:00.000Z",
+        sizeBytes: 3,
+      }),
+      path: "artifacts/report.md.nakama-meta.json",
+    };
+
+    await runWriteFile(
+      { content: "suffixed", path: "artifacts/report.md" },
+      context,
+      { workspaceRoot: tempDir }
+    );
+    await rm(artifactsDir, { force: true, recursive: true });
+
+    const content = await runWriteFile(
+      { content: "new", path: "artifacts/report.md" },
+      context,
+      { workspaceRoot: tempDir }
+    );
+
+    const sidecar = await runWriteFile(meta, context, {
+      workspaceRoot: tempDir,
+    });
+
+    expect(sidecar.path).toBe(`${content.path}.nakama-meta.json`);
+  });
+
+  test("write_file keeps one workspace's artifact remap out of another", async () => {
+    tempDir = await mkdtemp(path.join(os.tmpdir(), "nakama-write-"));
+    const first = path.join(tempDir, "first");
+    const second = path.join(tempDir, "second");
+    await mkdir(path.join(first, "artifacts"), { recursive: true });
+    await mkdir(second, { recursive: true });
+    await writeFile(path.join(first, "artifacts", "report.md"), "x", "utf8");
+
+    await runWriteFile(
+      { content: "suffixed", path: "artifacts/report.md" },
+      { orgId: "org_first", profileId: "profile_first" },
+      { workspaceRoot: first }
+    );
+
+    const otherContext = { orgId: "org_second", profileId: "profile_second" };
+
+    const content = await runWriteFile(
+      { content: "plain", path: "artifacts/report.md" },
+      otherContext,
+      { workspaceRoot: second }
+    );
+
+    const sidecar = await runWriteFile(
+      {
+        content: JSON.stringify({
+          mimeType: "text/markdown",
+          savedAt: "2026-12-26T00:00:00.000Z",
+          sizeBytes: 5,
+        }),
+        path: "artifacts/report.md.nakama-meta.json",
+      },
+      otherContext,
+      { workspaceRoot: second }
+    );
+
+    expect(sidecar.path).toBe(`${content.path}.nakama-meta.json`);
+  });
+
   test("write_file refuses other orgs' and install-global tool directories", async () => {
     tempDir = await mkdtemp(path.join(os.tmpdir(), "nakama-write-"));
     configDir = await mkdtemp(path.join(os.tmpdir(), "nakama-config-"));

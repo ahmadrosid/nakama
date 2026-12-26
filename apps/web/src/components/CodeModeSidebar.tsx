@@ -1,3 +1,4 @@
+import { MAX_SESSION_SEARCH_LENGTH } from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nakama/ui/tooltip";
 import { cn } from "@nakama/ui/utils";
@@ -5,25 +6,28 @@ import { useQuery } from "@tanstack/react-query";
 import {
   ArrowLeft01Icon,
   ArrowRight01Icon,
+  Cancel01Icon,
   CommandIcon,
-  FilterHorizontalIcon,
   Message01Icon,
   OptionIcon,
   Search01Icon,
   SourceCodeIcon,
 } from "hugeicons-react";
-import { type ReactElement, useEffect, useRef } from "react";
+import { type ReactElement, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { AddProjectButton } from "@/components/CodeModeAddProject";
 import { ProjectSections } from "@/components/CodeModeProjectSection";
+import { SessionFilterMenu } from "@/components/CodeModeSessionFilter";
 import { CodeModeSessionSwitcher } from "@/components/CodeModeSessionSwitcher";
 import { SidebarUserMenu } from "@/components/SidebarUserMenu";
 import { useTheme } from "@/context/use-theme";
 import { useSidebarCollapsed } from "@/hooks/use-sidebar-collapsed";
 import { client } from "@/lib/client";
 import {
+  isMacDesktopApp,
   isMacPlatform,
   MODE_SHORTCUT_KEYS,
+  NO_SESSION_FILTER,
   useAppMode,
   useSelectedCodeProject,
 } from "@/lib/code-mode";
@@ -36,6 +40,7 @@ import {
   pageIdFromPath,
 } from "@/lib/navigation";
 import { queryKeys } from "@/lib/query-keys";
+import { useSessionSearch } from "@/lib/session-list";
 import { markLogoSrc } from "@/lib/theme";
 
 const MODES = [
@@ -106,14 +111,21 @@ function ModeShortcutKeys({ mode }: { mode: "agent" | "code" }) {
  * Switches the sidebar between agent and code mode. `vertical` is for the
  * collapsed sidebar, which is too narrow for both buttons in a row.
  */
-export function ModeSwitch({ vertical = false }: { vertical?: boolean }) {
+export function ModeSwitch({
+  className,
+  vertical = false,
+}: {
+  className?: string;
+  vertical?: boolean;
+}) {
   const { mode, setMode } = useAppMode();
 
   return (
     <div
       className={cn(
         "flex shrink-0 gap-0.5 rounded-lg bg-muted p-0.5",
-        vertical && "flex-col"
+        vertical && "flex-col",
+        className
       )}
     >
       {MODES.map((option) => {
@@ -272,6 +284,8 @@ export function CodeModeSidebar({
   });
 
   const { active, failed, loading, projects } = useCodeProjects();
+  const { search, searchQuery, setSearch } = useSessionSearch();
+  const [filter, setFilter] = useState(NO_SESSION_FILTER);
 
   // The drawer copy mounts beside the shell one: one set of keys only.
   const switcher =
@@ -293,19 +307,21 @@ export function CodeModeSidebar({
       )}
     >
       {switcher}
-      <div className="app-shell-header">
-        <img
-          alt="Nakama"
-          className="ml-1 size-5 shrink-0 object-contain"
-          src={markLogoSrc(resolvedTheme)}
-        />
-        <span className="-ml-1 min-w-0 flex-1 truncate px-1.5 font-medium text-foreground text-sm">
-          nakama
-        </span>
-        <ModeSwitch />
-      </div>
+      {/* On macOS the title bar on top of the sidebar holds the mode switch. */}
+      {variant === "shell" && isMacDesktopApp() ? null : (
+        <div className="app-shell-header">
+          <img
+            alt="Nakama"
+            className="ml-1 size-5 shrink-0 object-contain"
+            src={markLogoSrc(resolvedTheme)}
+          />
+          <span className="-ml-1 min-w-0 flex-1 truncate px-1.5 font-medium text-foreground text-sm">
+            nakama
+          </span>
+          <ModeSwitch />
+        </div>
+      )}
       <nav className="flex min-h-0 flex-1 flex-col">
-        {/* Search and filter are not built yet, so they stay off. */}
         <div className="flex shrink-0 items-center gap-1.5 px-2 pb-1">
           <label className="flex h-7 min-w-0 flex-1 items-center gap-2 text-muted-foreground">
             <Search01Icon
@@ -316,35 +332,47 @@ export function CodeModeSidebar({
             <input
               aria-label="Search sessions"
               className="min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground"
-              disabled
+              maxLength={MAX_SESSION_SEARCH_LENGTH}
+              onChange={(event) => setSearch(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  setSearch("");
+                }
+              }}
               placeholder="Search"
               type="text"
+              value={search}
             />
           </label>
           <div className="-mr-1 flex shrink-0 items-center gap-0.5">
-            <Button
-              aria-label="Filter sessions"
-              className="text-muted-foreground"
-              disabled
-              size="icon-xs"
-              title="Filter sessions"
-              type="button"
-              variant="ghost"
-            >
-              <FilterHorizontalIcon
-                aria-hidden
-                className="size-3.5"
-                strokeWidth={1.75}
-              />
-            </Button>
+            {search ? (
+              <Button
+                aria-label="Clear search"
+                className="text-muted-foreground"
+                onClick={() => setSearch("")}
+                size="icon-xs"
+                title="Clear search"
+                type="button"
+                variant="ghost"
+              >
+                <Cancel01Icon
+                  aria-hidden
+                  className="size-3.5"
+                  strokeWidth={1.75}
+                />
+              </Button>
+            ) : null}
+            <SessionFilterMenu filter={filter} onChange={setFilter} />
             <AddProjectButton />
           </div>
         </div>
         <ProjectSections
           active={active}
           failed={failed}
+          filter={filter}
           loading={loading}
           projects={projects}
+          searchQuery={searchQuery}
         />
       </nav>
       <div className="flex shrink-0 items-center gap-0.5 px-3 pt-2 pb-3">

@@ -255,6 +255,7 @@ export function detailReply(
           viewerCanClose: true,
           viewerCanReopen: true,
           viewerCanUpdate: true,
+          viewerCanUpdateBranch: true,
           viewerDidAuthor,
         },
         rebaseMergeAllowed: false,

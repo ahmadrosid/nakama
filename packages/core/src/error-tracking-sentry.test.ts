@@ -228,3 +228,12 @@ test("the sink delivers to the configured DSN", async () => {
     server.stop(true);
   }
 });
+
+test("a desktop report names its release, also after the queue", () => {
+  expect(toSentryEvent(sampleReport()).release).toBeUndefined();
+
+  const event = toSentryEvent({ ...sampleReport(), release: "0.1.10" });
+
+  expect(event.release).toBe("nakama-desktop@0.1.10");
+  expect(event.tags.desktop).toBe("true");
+});

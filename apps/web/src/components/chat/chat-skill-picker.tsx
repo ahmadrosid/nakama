@@ -122,13 +122,13 @@ export function ChatSkillPicker({
       <div
         aria-label="Available commands, skills and tools"
         className={cn(
-          "max-h-[min(22rem,40dvh)] overflow-y-auto overscroll-contain p-1.5",
+          "max-h-[min(22rem,40dvh)] overflow-y-auto overscroll-contain p-1",
           listClassName
         )}
         role="listbox"
       >
         {suggestions.length === 0 ? (
-          <div className="px-2.5 py-2 text-muted-foreground text-sm">
+          <div className="px-2 py-1 text-[13px] text-muted-foreground leading-5">
             {emptyMessage}
           </div>
         ) : (
@@ -147,9 +147,9 @@ export function ChatSkillPicker({
                 {startsSection ? (
                   <div
                     className={cn(
-                      "px-2.5 pt-1.5 pb-1 font-medium text-muted-foreground text-xs",
+                      "px-2 pt-1 pb-0.5 font-medium text-muted-foreground text-xs",
                       index > 0 &&
-                        "mx-2.5 mt-1.5 border-border border-t px-0 pt-2.5"
+                        "mx-2 mt-1 border-border border-t px-0 pt-1.5"
                     )}
                   >
                     {SECTION_LABELS[section]}
@@ -158,7 +158,7 @@ export function ChatSkillPicker({
                 <button
                   aria-selected={active}
                   className={cn(
-                    "flex w-full min-w-0 items-center gap-3 rounded-md px-2.5 py-2 text-left text-sm outline-none",
+                    "flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left text-[13px] leading-5 outline-none",
                     active ? "bg-muted text-foreground" : "hover:bg-muted/70"
                   )}
                   onMouseDown={(event) => {
@@ -176,13 +176,13 @@ export function ChatSkillPicker({
                     {description}
                   </span>
                   {active ? (
-                    <kbd className="shrink-0 rounded border border-border bg-background px-1.5 font-medium font-sans text-muted-foreground text-xs">
+                    <kbd className="shrink-0 rounded border border-border bg-background px-1 font-medium font-sans text-[11px] text-muted-foreground leading-4">
                       ↵
                     </kbd>
                   ) : null}
                   <Icon
                     aria-hidden
-                    className="size-4 shrink-0 text-muted-foreground"
+                    className="size-3.5 shrink-0 text-muted-foreground"
                   />
                 </button>
               </div>
@@ -190,10 +190,10 @@ export function ChatSkillPicker({
           })
         )}
       </div>
-      <div className="flex items-center gap-4 border-border border-t bg-muted/40 px-3.5 py-2 text-muted-foreground text-xs">
+      <div className="flex items-center gap-3 border-border border-t bg-muted/40 px-3 py-1 text-[11px] text-muted-foreground leading-4">
         {KEY_HINTS.map((hint) => (
-          <span className="flex items-center gap-1.5" key={hint.label}>
-            <kbd className="rounded border border-border bg-background px-1.5 font-medium font-sans text-foreground">
+          <span className="flex items-center gap-1" key={hint.label}>
+            <kbd className="rounded border border-border bg-background px-1 font-medium font-sans text-foreground">
               {hint.key}
             </kbd>
             {hint.label}

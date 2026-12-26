@@ -14,6 +14,8 @@ import {
   beginAttachmentPanelClose,
   type ChatAttachmentPanelConfig,
   ChatAttachmentPanelContext,
+  CodeOpenTabsContext,
+  CodePanelTabsContext,
 } from "@/context/chat-attachment-panel-context-shared";
 
 const DEFAULT_PANEL_WIDTH = 448;
@@ -263,20 +265,61 @@ function useRememberedPanel(
   return { pendingRestoreRef, requestRestore };
 }
 
-/** Code chat panels that show the panel switcher in their header. */
-const CODE_PANELS = new Set(["code-plan", "code-changes", "code-terminal"]);
+/** Code chat panels that get a tab once they are open. */
+const CODE_TABS = new Set(["code-plan", "code-changes", "code-terminal"]);
+
+/** Code chat panels that show the panel tabs in their header. */
+const CODE_PANELS = new Set(["code-panels", ...CODE_TABS]);
+
+/** The Code chat tabs. Hiding the panel keeps them; only `closeTab` drops one. */
+function useCodeTabs(
+  config: ChatAttachmentPanelConfig | null,
+  show: (config: ChatAttachmentPanelConfig) => void,
+  hide: (id?: string) => void,
+  closePanel: () => void
+) {
+  // Last used at the end.
+  const [tabs, setTabs] = useState<ChatAttachmentPanelConfig[]>([]);
+  const activeId = config?.id;
+
+  useEffect(() => {
+    if (config && CODE_TABS.has(config.id)) {
+      setTabs((open) => [...open.filter(({ id }) => id !== config.id), config]);
+    }
+  }, [config]);
+
+  return useMemo(
+    () => ({
+      closePanel,
+      closeTab: (id: string) => {
+        const rest = tabs.filter((tab) => tab.id !== id);
+        const previous = rest.at(-1);
+        setTabs(rest);
+
+        if (activeId === id && previous) {
+          show(previous);
+        } else {
+          hide(id);
+        }
+      },
+      openTabs: tabs.map(({ id }) => id),
+    }),
+    [activeId, closePanel, hide, show, tabs]
+  );
+}
 
 export function ChatAttachmentPanelProvider({
   below,
   children,
   presentation = "push",
   rememberId,
-  codePanelActions,
+  codePanelTabs,
 }: {
   /** A second panel. It sits under the open panel, or alone on the right. */
   below?: ReactNode;
   children: ReactNode;
-  codePanelActions?: ReactNode;
+  /** The tabs of a Code chat's panels, in place of their title. */
+  codePanelTabs?: ReactNode;
   /** `push` shares row space (chat). `overlay` slides over content from the right. */
   presentation?: "push" | "overlay";
   /** Chat id: when set, the open panel opens again after a reload. */
@@ -419,6 +462,8 @@ export function ChatAttachmentPanelProvider({
     setConfig(null);
   }, []);
 
+  const codeTabs = useCodeTabs(config, show, hide, handlePanelClose);
+
   const value = useMemo(
     () => ({
       activeId: config?.id ?? null,
@@ -456,16 +501,7 @@ export function ChatAttachmentPanelProvider({
             "slide-in-from-right animate-in transition-none duration-200"
         )}
         fullscreen={fullscreen}
-        headerActions={
-          CODE_PANELS.has(config.id) ? (
-            <>
-              {codePanelActions}
-              {config.headerActions}
-            </>
-          ) : (
-            config.headerActions
-          )
-        }
+        headerActions={config.headerActions}
         leading={config.leading}
         onClose={handlePanelClose}
         onResizeEnd={commitWidth}
@@ -473,6 +509,7 @@ export function ChatAttachmentPanelProvider({
         resizable={sizing.resizable}
         showHeader={!config.hideHeader}
         subtitle={config.subtitle}
+        tabs={CODE_PANELS.has(config.id) ? codePanelTabs : undefined}
         title={config.title}
         typeLabel={config.typeLabel}
         width={sizing.width}
@@ -484,27 +521,31 @@ export function ChatAttachmentPanelProvider({
 
   return (
     <ChatAttachmentPanelContext.Provider value={value}>
-      <div
-        className={cn(
-          "relative min-h-0 flex-1 overflow-hidden",
-          !overlay && "flex"
-        )}
-      >
-        {overlay ? (
-          <div className="absolute inset-0 flex min-h-0 flex-col overflow-hidden">
-            {children}
+      <CodeOpenTabsContext.Provider value={codeTabs}>
+        <CodePanelTabsContext.Provider value={codePanelTabs}>
+          <div
+            className={cn(
+              "relative min-h-0 flex-1 overflow-hidden",
+              !overlay && "flex"
+            )}
+          >
+            {overlay ? (
+              <div className="absolute inset-0 flex min-h-0 flex-col overflow-hidden">
+                {children}
+              </div>
+            ) : (
+              children
+            )}
+            <ChatPanelColumn
+              below={below}
+              framed={Boolean((config || below) && !overlay)}
+              fullscreen={fullscreen}
+              panel={panel}
+              width={sizing.width}
+            />
           </div>
-        ) : (
-          children
-        )}
-        <ChatPanelColumn
-          below={below}
-          framed={Boolean((config || below) && !overlay)}
-          fullscreen={fullscreen}
-          panel={panel}
-          width={sizing.width}
-        />
-      </div>
+        </CodePanelTabsContext.Provider>
+      </CodeOpenTabsContext.Provider>
     </ChatAttachmentPanelContext.Provider>
   );
 }

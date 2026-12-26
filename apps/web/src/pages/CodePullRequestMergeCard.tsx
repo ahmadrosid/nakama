@@ -1,7 +1,7 @@
 import type {
   CodePullRequestCheck,
   CodePullRequestDetail,
-  CodePullRequestMergeMethod,
+  CodePullRequestUpdateMethod,
 } from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
 import {
@@ -10,6 +10,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@nakama/ui/dropdown-menu";
+import { Spinner } from "@nakama/ui/spinner";
 import { cn } from "@nakama/ui/utils";
 import { useMutation } from "@tanstack/react-query";
 import { ArrowDown01Icon, CircleIcon, Tick02Icon } from "hugeicons-react";
@@ -22,6 +23,7 @@ import {
   MERGE_LABELS,
   plural,
   readMergeMethod,
+  UPDATE_METHODS,
 } from "@/pages/code-pull-request.shared";
 
 const MAX_FAILED_ROWS = 3;
@@ -315,17 +317,18 @@ function MergeAccordion({
   );
 }
 
-/** The merge button, or Ready for review on a draft. It sits beside the title. */
+/** Update branch, and the merge button or Ready for review on a draft. They sit beside the title. */
 export function MergeAction({
+  act,
   onOpen,
   pullRequest,
 }: {
+  act: Act;
   onOpen: (action: OpenAction) => void;
   pullRequest: CodePullRequestDetail;
 }) {
-  const { can, headSha, isDraft, mergeMethods, mergeStatus } = pullRequest;
-  const [method, setMethod] = useState(() => readMergeMethod(pullRequest));
-  const allowed = mergeStatus === "clean" || mergeStatus === "unstable";
+  const { can, headSha, isDraft, mergeStatus } = pullRequest;
+  const canUpdate = can.updateBranch && mergeStatus === "behind";
 
   if (pullRequest.state !== "open") {
     return null;
@@ -339,59 +342,133 @@ export function MergeAction({
     );
   }
 
-  return can.merge ? (
-    <MergeButton
-      disabled={isDraft || !allowed}
-      method={mergeMethods.includes(method) ? method : mergeMethods[0]}
-      methods={mergeMethods}
-      onMerge={(picked) => onOpen({ headSha, kind: "merge", method: picked })}
-      onPick={setMethod}
-      variant={allowed && !verdict(pullRequest).ready ? "outline" : "default"}
-    />
+  return canUpdate || can.merge ? (
+    <div className="flex flex-wrap gap-2">
+      {canUpdate ? <UpdateButton act={act} headSha={headSha} /> : null}
+      {can.merge ? (
+        <MergeButton onOpen={onOpen} pullRequest={pullRequest} />
+      ) : null}
+    </div>
   ) : null;
 }
 
 function MergeButton({
+  onOpen,
+  pullRequest,
+}: {
+  onOpen: (action: OpenAction) => void;
+  pullRequest: CodePullRequestDetail;
+}) {
+  const { can, headSha, isDraft, mergeMethods, mergeStatus } = pullRequest;
+  const [picked, setPicked] = useState(() => readMergeMethod(pullRequest));
+  const allowed = mergeStatus === "clean" || mergeStatus === "unstable";
+
+  const outline =
+    mergeStatus === "behind"
+      ? can.updateBranch
+      : allowed && !verdict(pullRequest).ready;
+
+  const method =
+    picked && mergeMethods.includes(picked) ? picked : mergeMethods[0];
+
+  return method ? (
+    <SplitButton
+      disabled={isDraft || !allowed}
+      label={method === "merge" ? "Merge pull request" : MERGE_LABELS[method]}
+      menuClassName="w-56"
+      menuLabel="Merge method"
+      onClick={() => onOpen({ headSha, kind: "merge", method })}
+      onPick={setPicked}
+      options={mergeMethods.map((value) => ({
+        label: MERGE_LABELS[value],
+        value,
+      }))}
+      value={method}
+      variant={outline ? "outline" : "default"}
+    />
+  ) : null;
+}
+
+function UpdateButton({ act, headSha }: { act: Act; headSha: string }) {
+  const [method, setMethod] = useState<CodePullRequestUpdateMethod>("merge");
+
+  // oxlint-disable-next-line react-doctor/query-mutation-missing-invalidation -- act() reloads the pull request after every write.
+  const update = useMutation({
+    mutationFn: () => act({ action: "update-branch", headSha, method }),
+  });
+
+  return (
+    <>
+      <SplitButton
+        busy={update.isPending}
+        disabled={update.isPending}
+        label="Update branch"
+        menuClassName="w-72"
+        menuLabel="Update method"
+        onClick={() => update.mutate()}
+        onPick={setMethod}
+        options={UPDATE_METHODS}
+        value={method}
+        variant="default"
+      />
+      {update.isError ? (
+        <p
+          className="order-last w-0 min-w-full text-destructive text-sm"
+          role="alert"
+        >
+          {formatError(update.error)}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+function SplitButton<Value extends string>({
+  busy = false,
   disabled,
-  method,
-  methods,
-  onMerge,
+  label,
+  menuClassName,
+  menuLabel,
+  onClick,
   onPick,
+  options,
+  value,
   variant,
 }: {
+  busy?: boolean;
   disabled: boolean;
-  method: CodePullRequestMergeMethod | undefined;
-  methods: CodePullRequestMergeMethod[];
-  onMerge: (method: CodePullRequestMergeMethod) => void;
-  onPick: (method: CodePullRequestMergeMethod) => void;
+  label: string;
+  menuClassName: string;
+  menuLabel: string;
+  onClick: () => void;
+  onPick: (value: Value) => void;
+  options: { description?: string; label: string; value: Value }[];
+  value: Value;
   variant: "default" | "outline";
 }) {
-  if (!method) {
-    return null;
-  }
-
   return (
     <div className="flex shrink-0">
       <Button
         className={cn(
           "bg-clip-border",
-          methods.length > 1 &&
+          options.length > 1 &&
             "rounded-r-none active:not-aria-[haspopup]:scale-100",
-          methods.length > 1 && variant === "default" && "border-r-0"
+          options.length > 1 && variant === "default" && "border-r-0"
         )}
         disabled={disabled}
-        onClick={() => onMerge(method)}
+        onClick={onClick}
         type="button"
         variant={variant}
       >
-        {method === "merge" ? "Merge pull request" : MERGE_LABELS[method]}
+        {busy ? <Spinner className="size-4" /> : null}
+        {label}
       </Button>
-      {methods.length > 1 ? (
+      {options.length > 1 ? (
         <DropdownMenu>
           <DropdownMenuTrigger
             render={
               <Button
-                aria-label="Merge method"
+                aria-label={menuLabel}
                 className={cn(
                   "rounded-l-none bg-clip-border px-2",
                   variant === "default"
@@ -406,15 +483,29 @@ function MergeButton({
               </Button>
             }
           />
-          <DropdownMenuContent align="end" className="w-56">
-            {methods.map((option) => (
-              <DropdownMenuItem key={option} onClick={() => onPick(option)}>
+          <DropdownMenuContent align="end" className={menuClassName}>
+            {options.map((option) => (
+              <DropdownMenuItem
+                className={cn(option.description && "items-start")}
+                key={option.value}
+                onClick={() => onPick(option.value)}
+              >
                 <Tick02Icon
                   aria-hidden
-                  className={cn(option !== method && "invisible")}
+                  className={cn(
+                    option.description && "mt-0.5",
+                    option.value !== value && "invisible"
+                  )}
                 />
-                {MERGE_LABELS[option]}
-                {option === method ? (
+                <span className="min-w-0">
+                  {option.label}
+                  {option.description ? (
+                    <span className="block text-muted-foreground text-xs">
+                      {option.description}
+                    </span>
+                  ) : null}
+                </span>
+                {option.value === value ? (
                   <span className="sr-only">Selected</span>
                 ) : null}
               </DropdownMenuItem>

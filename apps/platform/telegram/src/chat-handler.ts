@@ -154,14 +154,23 @@ export interface ChatHandlerDeps {
 }
 
 export function createChatHandler(deps: ChatHandlerDeps) {
+  // Keep the keys of notified conversations until the worker restarts.
+  const groupGoneFor = new Set<string>();
+
   // Each update owns its API client. The lock is per chat, so two chats run at
   // once, and a shared client's setOrgId would send one chat's requests to
   // the other chat's org.
   return (ctx: Context) =>
-    createScopedChatHandler({ ...deps, client: deps.client.forOrg() })(ctx);
+    createScopedChatHandler(
+      { ...deps, client: deps.client.forOrg() },
+      groupGoneFor
+    )(ctx);
 }
 
-function createScopedChatHandler(deps: ChatHandlerDeps) {
+function createScopedChatHandler(
+  deps: ChatHandlerDeps,
+  groupGoneFor: Set<string>
+) {
   const {
     client,
     config,
@@ -171,9 +180,6 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
     getBotInfo = () => undefined,
     dispatchTurn,
   } = deps;
-
-  /** True once the server reports that the group target is gone. */
-  let agentGroupGone = false;
 
   return async function handleMessage(ctx: Context): Promise<void> {
     if (!ctx.chat) {
@@ -242,6 +248,9 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
 
       return;
     }
+
+    // An earlier turn may send the notice while this command waits.
+    const answersForGroupOnArrival = answersForGroup(conversationKey);
 
     const turn = async () => {
       await authStore.reload();
@@ -369,6 +378,7 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
           conversationKey,
           channelOrgKey,
           isTopic,
+          answersForGroupOnArrival,
           telegram
         );
 
@@ -602,27 +612,30 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
     conversationKey: string,
     channelOrgKey: string,
     isTopic: boolean,
+    answersForGroupOnArrival: boolean,
     telegram: TelegramRichMessenger
   ): Promise<void> {
     const command = parseTelegramCommand(text);
 
     // The agent's session, history and profile are not in use in group mode.
-    if (answersForGroup()) {
+    if (answersForGroupOnArrival) {
       switch (command) {
         case "/clear":
         case "/new":
-          sessionStore.delete(agentGroupKey(conversationKey));
-          await sessionStore.save();
-          await telegram.send("Started a new conversation.");
-
-          return;
-
         case "/compact":
         case "/profile":
         case "/status":
-          await telegram.send(
-            "This bot answers for an Agent Group. This command does not apply."
-          );
+          if (groupGoneFor.size > 0) {
+            await notifyAgentGroupGone(conversationKey, telegram);
+          } else if (command === "/clear" || command === "/new") {
+            sessionStore.delete(agentGroupKey(conversationKey));
+            await sessionStore.save();
+            await telegram.send("Started a new conversation.");
+          } else {
+            await telegram.send(
+              "This bot answers for an Agent Group. This command does not apply."
+            );
+          }
 
           return;
       }
@@ -752,7 +765,7 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
     attachUserText: string
   ): Promise<void> {
     if (
-      answersForGroup() &&
+      answersForGroup(conversationKey) &&
       (await replyFromAgentGroup(ctx, input, conversationKey, telegram))
     ) {
       return;
@@ -911,8 +924,21 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
     }
   }
 
-  function answersForGroup(): boolean {
-    return Boolean(config.agentGroupId && config.owner) && !agentGroupGone;
+  function answersForGroup(conversationKey: string): boolean {
+    return (
+      Boolean(config.agentGroupId && config.owner) &&
+      !groupGoneFor.has(conversationKey)
+    );
+  }
+
+  async function notifyAgentGroupGone(
+    conversationKey: string,
+    telegram: TelegramRichMessenger
+  ): Promise<void> {
+    await telegram.send(
+      "This bot's Agent Group is not available. Its agent answers now."
+    );
+    groupGoneFor.add(conversationKey);
   }
 
   /**
@@ -925,6 +951,12 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
     conversationKey: string,
     telegram: TelegramRichMessenger
   ): Promise<boolean> {
+    if (groupGoneFor.size > 0) {
+      await notifyAgentGroupGone(conversationKey, telegram);
+
+      return false;
+    }
+
     const owner = config.owner!;
     const groupNote = GROUP_MESSAGE_PREFIX.trim();
 
@@ -1007,10 +1039,7 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
         error instanceof NakamaApiError &&
         error.code === TELEGRAM_AGENT_GROUP_GONE
       ) {
-        agentGroupGone = true;
-        await telegram.send(
-          "This bot's Agent Group is not available. Its agent answers now."
-        );
+        await notifyAgentGroupGone(conversationKey, telegram);
 
         return false;
       } else {

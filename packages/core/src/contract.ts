@@ -537,6 +537,11 @@ export interface CodePullRequestReviewer {
 
 export type CodePullRequestMergeMethod = "merge" | "rebase" | "squash";
 
+export type CodePullRequestUpdateMethod = Exclude<
+  CodePullRequestMergeMethod,
+  "squash"
+>;
+
 export interface CodePullRequestIssue {
   number: number;
   repository: string;
@@ -562,6 +567,7 @@ export interface CodePullRequestDetail {
     rerun: boolean;
     review: boolean;
     triage: boolean;
+    updateBranch: boolean;
   };
   changedFiles: number;
   checks: CodePullRequestCheck[];
@@ -703,6 +709,11 @@ export type CodePullRequestAction =
       field: "assignee" | "label" | "reviewer";
       name: string;
       on: boolean;
+    }
+  | {
+      action: "update-branch";
+      headSha: string;
+      method: CodePullRequestUpdateMethod;
     };
 
 export type CodeIssueStateReason =
@@ -2902,12 +2913,23 @@ export interface ErrorTrackingSettingsResponse {
   dsnMasked: string | null;
   /** Cleared when the DSN changes. */
   lastTest: { at: string; delivered: boolean } | null;
+  /** Reports to Nakama's own tracker. Null outside the packaged desktop app. */
+  nakamaReports: boolean | null;
   savedAt: string | null;
 }
 
 export interface UpdateErrorTrackingSettingsRequest {
   /** Empty string clears the DSN and turns error tracking off. */
   dsn?: string;
+  /** Desktop only: turns reports to Nakama's own tracker on or off. */
+  nakamaReports?: boolean;
+}
+
+/** A crash in the web UI of the desktop app. */
+export interface ReportClientErrorRequest {
+  message: string;
+  name: string;
+  stack?: string;
 }
 
 export interface SendErrorTrackingTestResponse {

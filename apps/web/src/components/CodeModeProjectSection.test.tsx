@@ -11,6 +11,7 @@ import { MemoryRouter } from "react-router-dom";
 import { ProjectSections } from "@/components/CodeModeProjectSection";
 import { ThemeProvider } from "@/context/theme-context";
 import { client } from "@/lib/client";
+import { NO_SESSION_FILTER, type SessionFilter } from "@/lib/code-mode";
 
 const cleanups: Array<() => Promise<void>> = [];
 
@@ -43,7 +44,10 @@ const projects = ["one", "two"].map((name) => ({
 }));
 
 /** Each project's chats, with the number of the pull request each one made. */
-async function renderSections(chats: Record<string, Record<string, number>>) {
+async function renderSections(
+  chats: Record<string, Record<string, number>>,
+  fields: Record<string, Partial<SessionSummary>> = {}
+) {
   const list = spyOn(client, "listCodeSessions").mockImplementation((path) =>
     Promise.resolve({
       nextCursor: null,
@@ -56,6 +60,7 @@ async function renderSections(chats: Record<string, Record<string, number>>) {
             profileId: "p1",
             pullRequestUrl: number ? url(number) : null,
             title: id,
+            ...fields[id],
           }) as SessionSummary
       ),
     })
@@ -72,7 +77,11 @@ async function renderSections(chats: Record<string, Record<string, number>>) {
     list.mockRestore();
   });
 
-  const render = (activeIndex: number) =>
+  const render = (
+    activeIndex: number,
+    searchQuery?: string,
+    filter = NO_SESSION_FILTER
+  ) =>
     act(async () => {
       root.render(
         <QueryClientProvider client={queryClient}>
@@ -82,8 +91,10 @@ async function renderSections(chats: Record<string, Record<string, number>>) {
                 <ProjectSections
                   active={projects[activeIndex]}
                   failed={false}
+                  filter={filter}
                   loading={false}
                   projects={projects}
+                  searchQuery={searchQuery}
                 />
               </MemoryRouter>
             </TooltipProvider>
@@ -95,6 +106,7 @@ async function renderSections(chats: Record<string, Record<string, number>>) {
   await render(0);
 
   return {
+    container,
     icon: (id: string) =>
       container.querySelector(`a[href$="/${id}"] [aria-label*="ull request"]`),
     render,
@@ -221,4 +233,130 @@ test("a project that becomes the one in use reads its old states again", async (
   await render(1);
   await waitFor(() => icon("chat")?.classList.contains("text-violet-600"));
   expect(read).toHaveBeenCalledTimes(2);
+});
+
+test("a running match in another project refreshes until its turn ends", async () => {
+  const { container, render } = await renderSections({});
+  const realSetInterval = globalThis.setInterval;
+  const ticks: Array<() => void> = [];
+
+  const start = spyOn(globalThis, "setInterval").mockImplementation(
+    // SAFETY: the callers here pass only a function and a delay.
+    ((run: () => void, delay?: number) => {
+      if (delay === 15_000) {
+        ticks.push(run);
+      }
+
+      return realSetInterval(delay === 15_000 ? () => {} : run, delay);
+    }) as typeof setInterval
+  );
+
+  let active = true;
+
+  const list = spyOn(client, "listCodeSessions").mockImplementation(
+    async (path, options) => ({
+      nextCursor: null,
+      sessions:
+        path === "/repo/two" && options?.query
+          ? [
+              // SAFETY: a row reads only these fields of a session.
+              {
+                active,
+                id: "match",
+                profileId: "p1",
+                title: "match",
+              } as SessionSummary,
+            ]
+          : [],
+    })
+  );
+
+  cleanups.push(async () => {
+    start.mockRestore();
+    list.mockRestore();
+  });
+
+  const row = () => container.querySelector('a[href$="/match"]')?.textContent;
+
+  await render(0, "match");
+  await waitFor(() => row()?.includes("Running"));
+
+  active = false;
+  await act(async () => {
+    for (const tick of ticks) {
+      tick();
+    }
+  });
+  await waitFor(() => row() === "match");
+});
+
+test("a running chat shows its dot in the menu's place and has no menu", async () => {
+  mockStates(() => ({}));
+
+  const { container } = await renderSections(
+    { "/repo/one": { idle: 0, running: 0 } },
+    { running: { active: true } }
+  );
+
+  const menu = (id: string) =>
+    container.querySelector(`[aria-label="More actions for ${id}"]`);
+
+  await waitFor(() => menu("idle") !== null);
+
+  expect(menu("running")).toBeNull();
+  // The dot is the running mark.
+  expect(
+    container.querySelector('a[href$="/running"] .bg-primary')
+  ).not.toBeNull();
+  expect(container.querySelector('a[href$="/idle"] .bg-primary')).toBeNull();
+});
+
+test("the filter shows the chats that match one picked value of each list", async () => {
+  mockStates(() => ({
+    [url(1)]: "open",
+    [url(2)]: "merged",
+    [url(3)]: "failing",
+  }));
+
+  const { container, render } = await renderSections(
+    {
+      "/repo/one": {
+        codex: 0,
+        failing: 3,
+        idle: 0,
+        merged: 2,
+        open: 1,
+        running: 0,
+      },
+    },
+    {
+      codex: { active: true, codingAgent: "codex" },
+      merged: { codingAgent: "claude" },
+      running: { active: true, codingAgent: "claude" },
+    }
+  );
+
+  const shown = () =>
+    [...container.querySelectorAll('section[aria-label="one"] li a')].map(
+      (link) => link.getAttribute("href")?.split("/").pop()
+    );
+
+  await waitFor(() => shown().length === 6);
+
+  const filterBy = (filter: Partial<SessionFilter>) =>
+    render(0, undefined, { ...NO_SESSION_FILTER, ...filter });
+
+  await filterBy({ statuses: ["running"] });
+  expect(shown()).toEqual(["codex", "running"]);
+
+  await filterBy({ agents: ["claude"], statuses: ["running"] });
+  expect(shown()).toEqual(["running"]);
+
+  await filterBy({ statuses: ["open"] });
+  await waitFor(() => shown().length === 2);
+  expect(shown()).toEqual(["failing", "open"]);
+
+  await filterBy({ agents: ["nakama"], statuses: ["merged"] });
+  expect(shown()).toEqual([]);
+  expect(container.querySelector('section[aria-label="one"] ul')).toBeNull();
 });

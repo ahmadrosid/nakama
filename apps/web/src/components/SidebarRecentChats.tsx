@@ -25,7 +25,7 @@ import {
   resolveRecentChatsProfileId,
 } from "@/lib/chat-history";
 import { navHrefForPage } from "@/lib/navigation";
-import { sessionSearchQuery } from "@/lib/session-list";
+import { useSessionSearch } from "@/lib/session-list";
 import {
   getInitialPinnedCollapsed,
   getInitialRecentsCollapsed,
@@ -102,22 +102,7 @@ export function RecentChats() {
     }) ?? "";
 
   const history = useHistorySessionsQuery(profileId, undefined, true);
-  const [search, setSearch] = useState("");
-  const [searchQuery, setSearchQuery] = useState("");
-  // Typing waits a moment before asking the server; clearing is immediate.
-  useEffect(() => {
-    const next = sessionSearchQuery(search);
-
-    if (!next) {
-      setSearchQuery("");
-
-      return;
-    }
-
-    const timer = setTimeout(() => setSearchQuery(next), 250);
-
-    return () => clearTimeout(timer);
-  }, [search]);
+  const { search, searchQuery, setSearch } = useSessionSearch();
   // Idle until there is a search, then its own paged list.
   const results = useHistorySessionsQuery(profileId, searchQuery);
   const list = searchQuery ? results : history;

@@ -92,6 +92,9 @@ export const queryKeys = {
     ["codeSessionPullRequests", projectPath, urls] as const,
   codeSessionTurnFiles: (sessionId: string) =>
     ["codeSessionTurnFiles", sessionId] as const,
+  // Under codeSessions, so a rename or delete refreshes the search too.
+  codeSessionSearch: (projectPath: string, query: string) =>
+    ["codeSessions", projectPath, query] as const,
   codeSessions: (projectPath: string) => ["codeSessions", projectPath] as const,
   codeSuggestions: (params: ListCodeSuggestionsParams) =>
     ["codeSuggestions", params] as const,
