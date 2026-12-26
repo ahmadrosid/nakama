@@ -196,6 +196,7 @@ export const queryKeys = {
   providers: ["providers"] as const,
   // Under "providers", so a provider change refreshes it too.
   codingAgentProviders: ["providers", "codingAgents"] as const,
+  createCodingAgentProvider: ["createCodingAgentProvider"] as const,
   // Not under "providers": a refetch starts the agent on the server.
   codingAgentModels: (agent: string | null) =>
     ["codingAgentModels", agent] as const,

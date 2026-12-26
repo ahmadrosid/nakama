@@ -23,6 +23,7 @@ import {
   type QueryKey,
   queryOptions,
   useMutation,
+  useMutationState,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
@@ -942,9 +943,24 @@ export function useCreateCodingAgentProviderMutation() {
   return useMutation({
     mutationFn: (request: CreateCodingAgentProviderRequest) =>
       client.createCodingAgentProvider(request),
+    mutationKey: queryKeys.createCodingAgentProvider,
+    // Awaited, so the add stays pending until the list has the new provider.
     onSuccess: async () => {
       await invalidateQueries(queryClient, queryKeys.codingAgentProviders);
     },
+  });
+}
+
+/** The coding agents being added now, also when another page started the add. */
+export function useAddingCodingAgents(): CodingAgentId[] {
+  return useMutationState({
+    filters: {
+      mutationKey: queryKeys.createCodingAgentProvider,
+      status: "pending",
+    },
+    select: (mutation) =>
+      // SAFETY: only useCreateCodingAgentProviderMutation has this key.
+      (mutation.state.variables as CreateCodingAgentProviderRequest).agent,
   });
 }
 

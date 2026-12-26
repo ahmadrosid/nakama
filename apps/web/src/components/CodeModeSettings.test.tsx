@@ -332,3 +332,105 @@ test("coding agents stay hidden from a user who is not a platform admin", async 
   expect(offered).not.toContain("Claude Code");
   expect(codingAgentsSpy).not.toHaveBeenCalled();
 });
+
+async function addClaudeBeforeItsModelsLoad(container: HTMLElement) {
+  await addProviderOptions(container);
+
+  const claude = await waitFor(() =>
+    [...document.body.querySelectorAll<HTMLElement>("[cmdk-item]")].find(
+      (item) => item.textContent === "Claude Code"
+    )
+  );
+
+  await act(async () => claude.click());
+
+  const submit = await waitFor(() =>
+    document.querySelector<HTMLButtonElement>(
+      '[role="dialog"] button[type="submit"]'
+    )
+  );
+
+  await act(async () => submit.click());
+  await waitFor(() => !document.querySelector('[role="dialog"]'));
+}
+
+function mockSlowAdd() {
+  const [codex] = AGENT_CATALOG.providers;
+  const added = Promise.withResolvers<NonNullable<typeof codex>>();
+
+  const readSpy = spyOn(client, "readCodingAgentModels").mockReturnValue(
+    new Promise(() => undefined)
+  );
+
+  const createSpy = spyOn(client, "createCodingAgentProvider").mockReturnValue(
+    added.promise
+  );
+
+  cleanups.push(async () => {
+    readSpy.mockRestore();
+    createSpy.mockRestore();
+  });
+
+  return { added, createSpy };
+}
+
+const CLAUDE = {
+  acpAgent: { args: [], command: "claude" },
+  agent: "claude" as const,
+  createdAt: "2026-12-02T00:00:00Z",
+  enabledModelIds: ["opus"],
+  label: "Claude Code",
+  modelEfforts: {},
+  models: [{ efforts: [], id: "opus", name: "Opus" }],
+};
+
+test("a coding agent can be added before its models load, and its row shows at once", async () => {
+  const { added, createSpy } = mockSlowAdd();
+
+  const { codingAgentsSpy, container } = await renderSettings(
+    { login: "acme-dev", status: "ready" },
+    [DEEPSEEK],
+    { isPlatformAdmin: true }
+  );
+
+  await addClaudeBeforeItsModelsLoad(container);
+
+  // No model choice yet: the server picks the defaults.
+  expect(createSpy).toHaveBeenCalledWith({ agent: "claude" });
+  expect(container.querySelector('[role="status"]')).not.toBeNull();
+  expect(container.textContent).toContain("Claude Code");
+  expect(
+    container.querySelector('[aria-label="Claude Code actions"]')
+  ).toBeNull();
+  // It must not be offered a second time.
+  expect(await addProviderOptions(container)).not.toContain("Claude Code");
+
+  codingAgentsSpy.mockResolvedValue({
+    ...AGENT_CATALOG,
+    providers: [...AGENT_CATALOG.providers, CLAUDE],
+  });
+  await act(async () => added.resolve(CLAUDE));
+
+  await waitFor(() =>
+    container.querySelector('[aria-label="Claude Code actions"]')
+  );
+  expect(container.querySelector('[role="status"]')).toBeNull();
+});
+
+test("a coding agent that fails to start leaves the list and shows why", async () => {
+  const { added } = mockSlowAdd();
+
+  const { container } = await renderSettings(
+    { login: "acme-dev", status: "ready" },
+    [DEEPSEEK],
+    { isPlatformAdmin: true }
+  );
+
+  await addClaudeBeforeItsModelsLoad(container);
+  await act(async () => added.reject(new Error("no login")));
+
+  const alert = await waitFor(() => container.querySelector('[role="alert"]'));
+
+  expect(alert.textContent).toContain("no login");
+  expect(container.querySelector('[role="status"]')).toBeNull();
+});

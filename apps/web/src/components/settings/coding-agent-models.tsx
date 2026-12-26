@@ -458,7 +458,6 @@ function ModelEffortMenu({
 /** The Models field of Add provider for a coding agent, while the agent starts and after. */
 export function CodingAgentModelsField({
   agentLabel,
-  disabled,
   error,
   loading,
   models,
@@ -466,7 +465,6 @@ export function CodingAgentModelsField({
   value,
 }: {
   agentLabel: string;
-  disabled: boolean;
   error: string | null;
   loading: boolean;
   models: CodingAgentModel[];
@@ -487,7 +485,7 @@ export function CodingAgentModelsField({
       ) : (
         <CodingAgentModelPicker
           agentLabel={agentLabel}
-          disabled={disabled}
+          disabled={false}
           models={models}
           onChange={onChange}
           value={value}

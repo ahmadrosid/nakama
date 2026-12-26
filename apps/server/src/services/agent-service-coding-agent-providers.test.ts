@@ -100,6 +100,63 @@ describe("coding agent providers", () => {
     }
   });
 
+  test("an add uses the read the form started, running or done", async () => {
+    const running = Promise.withResolvers<agentReads.AcpAgentModelList>();
+
+    const read = spyOn(agentReads, "readAcpAgentModels").mockReturnValue(
+      running.promise
+    );
+
+    spies.push(read);
+
+    const service = new AgentService(
+      null,
+      null,
+      createInMemoryDatabaseAdapter()
+    );
+
+    const form = service.readCodingAgentModels("claude");
+    const add = service.createCodingAgentProvider("claude");
+    running.resolve({ currentModelId: "sonnet-5", models });
+    await form;
+    expect((await add).enabledModelIds).toEqual(["sonnet-5"]);
+
+    await service.deleteCodingAgentProvider("claude");
+    await service.createCodingAgentProvider("claude");
+    expect(read).toHaveBeenCalledTimes(1);
+
+    // The form itself and Refresh always ask the agent again.
+    await service.readCodingAgentModels("claude");
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  test("an old or failed read starts the agent again on add", async () => {
+    const read = spyOn(agentReads, "readAcpAgentModels").mockRejectedValueOnce(
+      new Error("no login")
+    );
+
+    const now = spyOn(Date, "now");
+    spies.push(read, now);
+
+    const service = new AgentService(
+      null,
+      null,
+      createInMemoryDatabaseAdapter()
+    );
+
+    await expect(service.readCodingAgentModels("claude")).rejects.toThrow();
+
+    read.mockResolvedValue({ currentModelId: "sonnet-5", models });
+    now.mockReturnValue(1_000_000);
+    await service.createCodingAgentProvider("claude");
+    expect(read).toHaveBeenCalledTimes(2);
+
+    await service.deleteCodingAgentProvider("claude");
+    now.mockReturnValue(1_000_000 + 5 * 60_000);
+    await service.createCodingAgentProvider("claude");
+    expect(read).toHaveBeenCalledTimes(3);
+  });
+
   test("a second add of the same agent is refused and keeps the saved one", async () => {
     const read = spyOn(agentReads, "readAcpAgentModels").mockResolvedValue({
       currentModelId: "sonnet-5",

@@ -658,6 +658,12 @@ export class AgentService {
   private readonly profileService: ProfileService;
   /** sub_agent chats are counted and started one at a time per parent. */
   private readonly childSessionLocks = new Map<string, Promise<unknown>>();
+
+  /** The last model read of each coding agent: still running, or done at `doneAt`. */
+  private readonly codingAgentReads = new Map<
+    CodingAgentId,
+    RecentCodingAgentRead
+  >();
   private readonly superNakamaSessionState = new SuperNakamaSessionState();
   private readonly agentTodoState: AgentTodoState;
   private readonly agentQuestionnaireState: AgentQuestionnaireState;
@@ -6180,13 +6186,45 @@ export class AgentService {
     };
   }
 
-  /** Starts the agent once to read its models, and stops it. Nothing is saved. */
-  async readCodingAgentModels(agent: CodingAgentId): Promise<{
-    acpAgent: CodingAgentProviderSummary["acpAgent"];
-    enabledModelIds: string[];
-    modelEfforts: Record<string, string>;
-    models: CodingAgentProviderSummary["models"];
-  }> {
+  /**
+   * Starts the agent once to read its models, and stops it. Nothing is saved.
+   * A call during a read waits for it, so one agent runs. With `reuseRecent`,
+   * a read that ended a short time ago answers too.
+   */
+  readCodingAgentModels(
+    agent: CodingAgentId,
+    { reuseRecent = false }: { reuseRecent?: boolean } = {}
+  ): Promise<CodingAgentModelRead> {
+    const last = this.codingAgentReads.get(agent);
+
+    if (
+      last &&
+      (last.doneAt === null ||
+        (reuseRecent && Date.now() - last.doneAt < CODING_AGENT_READ_REUSE_MS))
+    ) {
+      return last.read;
+    }
+
+    const read = this.startCodingAgentModelRead(agent);
+
+    const entry: RecentCodingAgentRead = { doneAt: null, read };
+
+    this.codingAgentReads.set(agent, entry);
+
+    read.then(
+      () => {
+        entry.doneAt = Date.now();
+      },
+      // The caller gets the error. The next call starts the agent again.
+      () => this.codingAgentReads.delete(agent)
+    );
+
+    return read;
+  }
+
+  private async startCodingAgentModelRead(
+    agent: CodingAgentId
+  ): Promise<CodingAgentModelRead> {
     const preset = listAcpAgentPresets().find((entry) => entry.id === agent);
 
     if (!preset) {
@@ -6250,9 +6288,9 @@ export class AgentService {
   }
 
   /**
-   * Reads the agent's models again, then saves it with the models the admin
-   * turned on, in their order, or the newest ones. An agent that cannot start
-   * is not saved.
+   * Saves the agent with the models the admin turned on, in their order, or
+   * the newest ones. It uses the read that the Add form started, or starts the
+   * agent. An agent that cannot start is not saved.
    */
   async createCodingAgentProvider(
     agent: CodingAgentId,
@@ -6273,7 +6311,7 @@ export class AgentService {
       );
     }
 
-    const read = await this.readCodingAgentModels(agent);
+    const read = await this.readCodingAgentModels(agent, { reuseRecent: true });
 
     // Only ids the agent lists now: the request may come from an older read.
     const enabled = choice.enabledModelIds
@@ -9759,6 +9797,21 @@ const agentJsonValueSchema = z.json();
 const agentJsonRecordSchema = z.record(z.string(), agentJsonValueSchema);
 
 type AgentJsonRecord = z.infer<typeof agentJsonRecordSchema>;
+
+interface CodingAgentModelRead {
+  acpAgent: CodingAgentProviderSummary["acpAgent"];
+  enabledModelIds: string[];
+  modelEfforts: Record<string, string>;
+  models: CodingAgentProviderSummary["models"];
+}
+
+interface RecentCodingAgentRead {
+  doneAt: number | null;
+  read: Promise<CodingAgentModelRead>;
+}
+
+/** Add reuses a model read this old. The web form keeps its list as long. */
+const CODING_AGENT_READ_REUSE_MS = 5 * 60_000;
 
 /** The requested ids the agent lists, in request order, each once. */
 function orderedCodingAgentModelIds(

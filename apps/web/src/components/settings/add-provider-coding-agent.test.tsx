@@ -78,6 +78,7 @@ test("a coding agent picked in Add provider is added with its own request", asyn
             <AddProviderDialog
               codingAgents={{
                 available: ["claude", "codex"],
+                onAddFailed: () => undefined,
                 onAdded: (provider) => added.push(provider.agent),
               }}
               onAdded={() => undefined}

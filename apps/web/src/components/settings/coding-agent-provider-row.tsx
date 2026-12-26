@@ -1,4 +1,8 @@
-import type { CodingAgentProviderSummary } from "@nakama/core/contract";
+import {
+  CODING_AGENT_LABELS,
+  type CodingAgentId,
+  type CodingAgentProviderSummary,
+} from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
 import {
   DropdownMenu,
@@ -6,6 +10,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@nakama/ui/dropdown-menu";
+import { Spinner } from "@nakama/ui/spinner";
 import { TableCell, TableRow } from "@nakama/ui/table";
 import { toast } from "@nakama/ui/toast";
 import {
@@ -50,6 +55,67 @@ function choiceAfterRefresh(
       })
     ),
   };
+}
+
+/** Hold the place of coding agents until the server has saved them. */
+export function AddingCodingAgentRows({
+  agents,
+  compact,
+}: {
+  agents: CodingAgentId[];
+  compact: boolean;
+}) {
+  return agents.map((agent) => (
+    <AddingCodingAgentRow
+      compact={compact}
+      key={agent}
+      label={CODING_AGENT_LABELS[agent]}
+    />
+  ));
+}
+
+function AddingCodingAgentRow({
+  compact,
+  label,
+}: {
+  compact: boolean;
+  label: string;
+}) {
+  const status = (
+    <span
+      className="flex items-center gap-2 text-muted-foreground text-xs"
+      role="status"
+    >
+      <Spinner />
+      Adding…
+    </span>
+  );
+
+  if (compact) {
+    return (
+      <div className="flex h-11 items-center gap-2.5 px-3">
+        <span className="truncate font-medium text-[13px] text-foreground">
+          {label}
+        </span>
+        {status}
+      </div>
+    );
+  }
+
+  return (
+    <TableRow>
+      <TableCell className="max-w-64">
+        <p className="truncate font-medium text-foreground">{label}</p>
+        <p className="text-muted-foreground text-xs">Coding agent</p>
+      </TableCell>
+      <TableCell className="whitespace-nowrap text-muted-foreground">
+        Host login
+      </TableCell>
+      <TableCell />
+      <TableCell>{status}</TableCell>
+      <TableCell />
+    </TableRow>
+  );
 }
 
 /**
