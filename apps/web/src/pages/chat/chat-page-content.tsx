@@ -15,7 +15,6 @@ import { cn } from "@nakama/ui/utils";
 import {
   ComputerTerminal01Icon,
   GitCompareIcon,
-  PlusSignIcon,
   SidebarRightIcon,
   SmartPhone01Icon,
   WorkflowSquare01Icon,
@@ -826,31 +825,11 @@ function CodePanelTabs({
   plan: CodePlanProps;
   sessionId: string;
 }) {
-  const { activeId } = useChatAttachmentPanel();
-  const showPanels = useShowCodePanels(sessionId);
-  const listOpen = activeId === PANELS_ID;
-
   return (
     <>
       <CodePlanTab {...plan} />
       <CodeChangesTab sessionId={sessionId} />
       <CodeTerminalTab sessionId={sessionId} />
-      {/* The Terminal panel's own + opens a new terminal. */}
-      {activeId === "code-terminal" ? null : (
-        <Button
-          aria-label="Open a panel"
-          aria-pressed={listOpen}
-          className={cn(
-            "shrink-0 text-muted-foreground",
-            listOpen && "bg-muted/80 text-foreground"
-          )}
-          onClick={() => (listOpen ? undefined : showPanels())}
-          size="icon-sm"
-          variant="ghost"
-        >
-          <PlusSignIcon aria-hidden className="size-4" />
-        </Button>
-      )}
     </>
   );
 }
