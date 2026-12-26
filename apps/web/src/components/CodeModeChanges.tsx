@@ -79,7 +79,7 @@ function splitPath(path: string) {
 }
 
 /** All uncommitted changes in the chat's project, not only this chat's. */
-function useCodeChanges(
+export function useCodeChanges(
   sessionId: string,
   options: { enabled?: boolean; refetchInterval?: typeof refreshUnlessRefused }
 ) {
@@ -419,7 +419,10 @@ function CodeChangesPanel({
   );
 }
 
-function useShowChangesPanel(sessionId: string, initialView: ChangesView) {
+export function useShowChangesPanel(
+  sessionId: string,
+  initialView: ChangesView = "uncommitted"
+) {
   const { show } = useChatAttachmentPanel();
   const clicks = useRef(0);
 

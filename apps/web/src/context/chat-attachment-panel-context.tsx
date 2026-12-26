@@ -265,7 +265,12 @@ function useRememberedPanel(
 }
 
 /** Code chat panels that show the panel tabs in their header. */
-const CODE_PANELS = new Set(["code-plan", "code-changes", "code-terminal"]);
+const CODE_PANELS = new Set([
+  "code-panels",
+  "code-plan",
+  "code-changes",
+  "code-terminal",
+]);
 
 export function ChatAttachmentPanelProvider({
   below,

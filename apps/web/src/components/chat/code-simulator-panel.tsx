@@ -107,6 +107,25 @@ export type CodeSimulatorCommand = <Action extends keyof Commands>(
   value?: Commands[Action][0]
 ) => Promise<Commands[Action][1] | null>;
 
+/** Opens the Simulator panel, or null where the desktop app has no simulator. */
+export function useShowSimulatorPanel(sessionId: string) {
+  const { show } = useChatAttachmentPanel();
+  const { mode } = useAppMode();
+  const command = window.nakamaDesktop?.codeSimulator;
+
+  if (!(command && mode === "code" && isCodeModeAvailable())) {
+    return null;
+  }
+
+  return () =>
+    show({
+      bodyClassName: "flex min-h-0 flex-col p-0",
+      content: <CodeSimulatorPanel command={command} sessionId={sessionId} />,
+      id: PANEL_ID,
+      title: "Simulator",
+    });
+}
+
 export function CodeSimulatorButton({
   channel,
   sessionId,
@@ -115,13 +134,10 @@ export function CodeSimulatorButton({
   sessionId: string;
 }) {
   const panel = useChatAttachmentPanel();
-  const { mode } = useAppMode();
+  const show = useShowSimulatorPanel(sessionId);
   const command = window.nakamaDesktop?.codeSimulator;
   const open = panel.activeId === PANEL_ID;
-
-  const supported = Boolean(
-    command && channel === "code" && mode === "code" && isCodeModeAvailable()
-  );
+  const supported = Boolean(show && channel === "code");
 
   useEffect(() => {
     if (!supported && open) {
@@ -130,13 +146,8 @@ export function CodeSimulatorButton({
   }, [open, panel, supported]);
 
   function showPanel() {
-    if (command && !open) {
-      panel.show({
-        bodyClassName: "flex min-h-0 flex-col p-0",
-        content: <CodeSimulatorPanel command={command} sessionId={sessionId} />,
-        id: PANEL_ID,
-        title: "Simulator",
-      });
+    if (show && !open) {
+      show();
     }
   }
 

@@ -433,51 +433,23 @@ function TerminalIcon() {
   return <ComputerTerminal01Icon aria-hidden className="size-3.5 shrink-0" />;
 }
 
-/**
- * The Terminal tab and the new-terminal button in the header of the other Code
- * panels. The Terminal panel draws its own.
- */
-export function CodeTerminalTabs({ sessionId }: { sessionId: string }) {
+/** The Terminal tab in the header of the other Code panels. */
+export function CodeTerminalTab({ sessionId }: { sessionId: string }) {
   const { activeId } = useChatAttachmentPanel();
   const showPanel = useShowTerminalPanel(sessionId);
-  const queryClient = useQueryClient();
 
-  const create = useMutation({
-    mutationFn: () =>
-      client.createCodeTerminal(sessionId, { cols: 80, rows: 24 }),
-    onError: (error) => toast(formatError(error)),
-    onSuccess: async (terminal) => {
-      // Also a list no panel reads, so the panel that opens has the new one.
-      await queryClient.refetchQueries({
-        queryKey: queryKeys.codeTerminals(sessionId),
-      });
-      showPanel(terminal.id);
-    },
-  });
-
+  // The Terminal panel draws its own tabs.
   if (activeId === PANEL_ID || !isCodeModeAvailable()) {
     return null;
   }
 
   return (
-    <>
-      <PanelTab
-        icon={<TerminalIcon />}
-        label="Terminal"
-        onSelect={() => showPanel()}
-        selected={false}
-      />
-      <Button
-        aria-label="New terminal"
-        className="shrink-0 text-muted-foreground"
-        disabled={create.isPending}
-        onClick={() => create.mutate()}
-        size="icon-sm"
-        variant="ghost"
-      >
-        <PlusSignIcon aria-hidden className="size-4" />
-      </Button>
-    </>
+    <PanelTab
+      icon={<TerminalIcon />}
+      label="Terminal"
+      onSelect={() => showPanel()}
+      selected={false}
+    />
   );
 }
 
