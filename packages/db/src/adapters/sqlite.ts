@@ -20,16 +20,16 @@ import {
 import { LOCAL_CLIENT_USER_ID } from "@nakama/core/local-auth";
 import { isThinkingEffort } from "@nakama/core/thinking-effort";
 import { LLM_USAGE_STATS_ID, WORKSPACE_SETTINGS_ID } from "../constants";
-import {
-  findCreatedPullRequestUrl,
-  findMentionedPullRequestUrl,
-} from "../created-pull-request";
 import { ensureDatabaseDirectory, resolveDatabasePath } from "../database-url";
 import {
   AUDIT_EVENT_MIN_RETENTION_DAYS,
   AUDIT_EVENT_RETENTION_DAYS,
   migrateDatabase,
 } from "../migrate";
+import {
+  findCreatedPullRequestUrl,
+  findMentionedPullRequestUrl,
+} from "../pull-request-url";
 import type {
   BeginOrgTeamCreationInput,
   CompareAndSetOrgPluginStateInput,

@@ -8,7 +8,7 @@ import { WORKSPACE_SETTINGS_ID } from "./constants";
 import {
   findCreatedPullRequestUrl,
   findMentionedPullRequestUrl,
-} from "./created-pull-request";
+} from "./pull-request-url";
 
 const BOOTSTRAP_SCHEMA_VERSION = 1;
 
@@ -2133,26 +2133,36 @@ function fillPullRequestUrls(db: Database): void {
   }
 }
 
-/** Fills in the link for code chats that started before the column. */
+/**
+ * Fills in the link for code chats that started before the column.
+ * It holds one opening message in memory at a time.
+ */
 function fillMentionedPullRequestUrls(db: Database): void {
-  const openings = db
-    .prepare<{ payload: string; session_id: string }, SQLQueryBindings[]>(`
-      SELECT m.session_id, m.payload
-      FROM session_messages m
-      JOIN sessions s ON s.id = m.session_id
-      WHERE s.channel = 'code'
-        AND m.seq = 0
-        AND json_valid(m.payload)
-        AND m.payload LIKE '%/pull/%'
-    `)
+  const sessions = db
+    .prepare<{ id: string }, SQLQueryBindings[]>(
+      "SELECT id FROM sessions WHERE channel = 'code'"
+    )
     .all();
+
+  const getOpening = db.prepare<{ payload: string }, SQLQueryBindings[]>(`
+    SELECT payload
+    FROM session_messages
+    WHERE session_id = ?
+      AND seq = 0
+      AND json_valid(payload)
+      AND payload LIKE '%/pull/%'
+  `);
 
   const setUrl = db.prepare(
     "UPDATE sessions SET mentioned_pull_request_url = ? WHERE id = ?"
   );
 
-  for (const { payload, session_id } of openings) {
-    setUrl.run(findMentionedPullRequestUrl(JSON.parse(payload)), session_id);
+  for (const { id } of sessions) {
+    const opening = getOpening.get(id);
+
+    if (opening) {
+      setUrl.run(findMentionedPullRequestUrl(JSON.parse(opening.payload)), id);
+    }
   }
 }
 
