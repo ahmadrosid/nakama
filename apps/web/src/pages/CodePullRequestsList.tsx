@@ -390,7 +390,7 @@ function PullRequestRow({
       </TableCell>
       <TableCell className="py-2 pl-0">
         <div className="relative z-10 ml-auto flex w-fit items-center gap-1">
-          <StartSessionButton compact />
+          <StartSessionButton />
           <a
             aria-label="Open on GitHub"
             className={buttonVariants({ size: "icon-sm", variant: "ghost" })}
