@@ -32,7 +32,7 @@
     },
     "apps/desktop": {
       "name": "@nakama/desktop",
-      "version": "0.1.13",
+      "version": "0.1.14",
       "dependencies": {
         "electron-updater": "^6.8.11",
       },
