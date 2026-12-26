@@ -17,12 +17,19 @@ import {
 } from "@/components/CodeModeNewSessionModel";
 import { useCodeProjects } from "@/components/CodeModeSidebar";
 import { TaskBox } from "@/components/CodeModeTaskBox";
+import {
+  CodePanelRows,
+  SidePanelToggle,
+} from "@/components/chat/attachment-detail-panel";
+import { ChatAttachmentPanelProvider } from "@/context/chat-attachment-panel-context";
+import { useChatAttachmentPanel } from "@/context/use-chat-attachment-panel";
 import type { FileUIPart } from "@/lib/ai-ui-types";
 import { buildChatPath } from "@/lib/chat-history";
 import { pendingTaskMessages } from "@/lib/chat-stream";
 import { client, formatError } from "@/lib/client";
 import {
   codingAgentChoice,
+  isCodeModeAvailable,
   queueCodeTask,
   selectCodeProject,
   useCodeWorktree,
@@ -204,24 +211,58 @@ export function CodeModeNewSession() {
   const MessageList = useMessageList();
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <header className="app-shell-header hidden px-4 sm:flex">
-        <h1 className="min-w-0 truncate px-1 font-semibold text-[15px] text-foreground tracking-tight">
-          New session
-        </h1>
-      </header>
-      {/* After a success the chat page is about to take over. */}
-      {variables && (isPending || isSuccess) ? (
-        <StartingSession
-          files={variables.files}
-          MessageList={MessageList}
-          startedAt={state.start.submittedAt}
-          task={variables.task}
-        />
-      ) : (
-        <NewSessionBody {...state} />
-      )}
-    </div>
+    <ChatAttachmentPanelProvider>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <header className="app-shell-header hidden gap-2 px-4 sm:flex">
+          <h1 className="min-w-0 truncate px-1 font-semibold text-[15px] text-foreground tracking-tight">
+            New session
+          </h1>
+          <div className="ml-auto flex shrink-0 items-center">
+            <NewSessionPanelButton />
+          </div>
+        </header>
+        {/* After a success the chat page is about to take over. */}
+        {variables && (isPending || isSuccess) ? (
+          <StartingSession
+            files={variables.files}
+            MessageList={MessageList}
+            startedAt={state.start.submittedAt}
+            task={variables.task}
+          />
+        ) : (
+          <NewSessionBody {...state} />
+        )}
+      </div>
+    </ChatAttachmentPanelProvider>
+  );
+}
+
+/** Opens and closes the panel list. Its rows are off until a session starts. */
+function NewSessionPanelButton() {
+  const { hide, isOpen, show } = useChatAttachmentPanel();
+
+  if (!isCodeModeAvailable()) {
+    return null;
+  }
+
+  return (
+    <SidePanelToggle
+      isOpen={isOpen}
+      onClick={() =>
+        isOpen
+          ? hide()
+          : show({
+              bodyClassName: "flex min-h-0 flex-col p-0",
+              content: (
+                <CodePanelRows
+                  simulator={Boolean(window.nakamaDesktop?.codeSimulator)}
+                />
+              ),
+              id: "code-panels",
+              title: "Panels",
+            })
+      }
+    />
   );
 }
 
