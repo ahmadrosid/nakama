@@ -35,6 +35,32 @@ describe("stripCursorPositionReports", () => {
 });
 
 describe("consumeTerminalInput", () => {
+  test("filters terminal mode reports across input chunks and keeps adjacent keys", () => {
+    const report = "\x1b[?2004;1$y";
+
+    for (let split = 0; split <= report.length; split++) {
+      const first = consumeTerminalInput("a" + report.slice(0, split));
+
+      expect(first.events).toEqual(["a"]);
+      expect(
+        consumeTerminalInput(first.pending + report.slice(split) + "b")
+      ).toEqual({
+        events: ["b"],
+        pending: "",
+      });
+    }
+  });
+
+  test("recovers when a partial mode report ends with an unexpected key", () => {
+    const first = consumeTerminalInput("\x1b[?25;2$");
+
+    expect(first.events).toEqual([]);
+    expect(consumeTerminalInput(first.pending + "x")).toEqual({
+      events: ["\x1b", "[", "?", "2", "5", ";", "2", "$", "x"],
+      pending: "",
+    });
+  });
+
   test("keeps Kitty key events intact across chunk boundaries", () => {
     const sequence = "\x1b[104:72;2:1u";
 
