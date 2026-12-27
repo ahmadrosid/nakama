@@ -58,6 +58,7 @@ import { client, formatError } from "@/lib/client";
 import { readRecord, readString } from "@/lib/json-readers";
 import type { McpServerProposal } from "@/lib/mcp-config-import";
 import { pluginIcon, toolPlaygroundPath } from "@/lib/navigation";
+import { hasOrgPermission } from "@/lib/org-roles";
 import { invalidateQueries } from "@/lib/query-client";
 import { PLUGIN_DESCRIPTIONS } from "@/pages/plugins/use-plugin-management";
 
@@ -114,7 +115,10 @@ export function ToolCredentialCard({
   ) {
     return (
       <ToolSetupCard
-        canManage={user?.isPlatformAdmin === true || activeOrg.role === "admin"}
+        canManage={
+          user?.isPlatformAdmin === true ||
+          hasOrgPermission(activeOrg, "integrations.manage")
+        }
         disabled={disabled}
         key={`${value.orgId}:${value.setupId}`}
         onContinue={onContinue}
@@ -135,7 +139,10 @@ export function ToolCredentialCard({
 
   return (
     <ToolCredentialForm
-      canManage={user?.isPlatformAdmin === true || activeOrg.role === "admin"}
+      canManage={
+        user?.isPlatformAdmin === true ||
+        hasOrgPermission(activeOrg, "integrations.manage")
+      }
       key={`${value.orgId}:${value.toolId}`}
       orgId={value.orgId}
       toolId={value.toolId}

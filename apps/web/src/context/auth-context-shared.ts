@@ -1,7 +1,6 @@
 import type {
   AuthUserResponse,
   OrganizationSummary,
-  OrgRole,
   PasskeyCredentialResponse,
   SetupAuthRequest,
   UpdateOrganizationRequest,
@@ -10,7 +9,11 @@ import type {
 import { createContext } from "react";
 
 export interface AuthContextValue {
-  activeOrg: (OrganizationSummary & { role?: OrgRole }) | null;
+  /** A platform admin can open an org they have no membership in. */
+  activeOrg:
+    | (OrganizationSummary &
+        Partial<Pick<UserOrgSummary, "customRole" | "permissions" | "role">>)
+    | null;
   archiveOrg: (orgId: string) => Promise<void>;
   createOrg: (input: { name: string; slug: string }) => Promise<void>;
   isAuthenticated: boolean;

@@ -2,6 +2,8 @@ import { NakamaApiError } from "@nakama/core";
 import type { Context } from "hono";
 import type { AgentService } from "../services/agent-service";
 import {
+  canManageSharedAgent,
+  hasOrgPermission,
   requireActiveOrgIdFromContext,
   requireOrgAdminOrPlatformAdminFromContext,
   requireProfileManageFromContext,
@@ -33,10 +35,23 @@ export async function resolveChannelOwner(
   }
 
   // Admins manage any agent's connections. Members manage their own agent's.
-  await requireProfileManageFromContext(c, agent, {
+  const auth = await requireProfileManageFromContext(c, agent, {
     allowOrgAdmin: true,
     profileId,
   });
+
+  // A custom role can take away new connections. Reading one stays open.
+  if (
+    c.req.method !== "GET" &&
+    !auth.isPlatformAdmin &&
+    !hasOrgPermission(auth, "connections.manage")
+  ) {
+    const access = await agent.getProfileAccess(orgId, profileId);
+
+    if (!(access && canManageSharedAgent(auth, access))) {
+      throw new NakamaApiError("Forbidden", 403);
+    }
+  }
 
   const { profile } = await agent.getProfile(orgId, profileId);
 

@@ -1,6 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { createHmac } from "node:crypto";
 import { AutomationRunner } from "../../services/automation-runner";
+import { seedTestMembers } from "../../services/automation-test-fixtures";
 import { ManagedSecrets } from "../../services/managed-secrets";
 import { setupTestConfigDir } from "../../test-config-dir";
 import {
@@ -482,6 +483,8 @@ describe("automation webhook", () => {
     const fixture = createWebhookFixture();
     const automation = await seedWebhookAutomation(fixture, ORG_A);
 
+    await seedTestMembers(fixture.databaseAdapter, ORG_A, ["user_b"]);
+
     const secret = await fixture.automationService.createWebhookSecret(
       automation.id,
       ORG_A,
@@ -507,6 +510,7 @@ describe("automation webhook", () => {
   test("a member creates a secret shown once for a webhook automation", async () => {
     const fixture = createWebhookFixture();
     const { orgId, session } = await loginMember(fixture);
+    await seedTestMembers(fixture.databaseAdapter, orgId, ["user_other"]);
 
     const call = (automationId: string) =>
       fixture.app.fetch(

@@ -107,6 +107,7 @@ export function migrateDatabase(db: Database): void {
   atomic(migrateRegressionCasesTable);
   atomic(migrateRegressionCaseRunsTable);
   atomic(migrateOrgJoinRequests);
+  atomic(migrateOrgRoles);
   atomic(migrateManagedSecretsTable);
   atomic(migrateArtifactsTable);
   atomic(migrateMovedProfileRows);
@@ -3088,6 +3089,25 @@ CREATE INDEX IF NOT EXISTS org_join_requests_user ON org_join_requests (user_id)
     db.exec(
       "ALTER TABLE organizations ADD COLUMN member_approval_required INTEGER NOT NULL DEFAULT 0;"
     );
+  }
+}
+
+function migrateOrgRoles(db: Database): void {
+  db.exec(`
+CREATE TABLE IF NOT EXISTS org_roles (
+  id TEXT PRIMARY KEY NOT NULL,
+  org_id TEXT NOT NULL,
+  name TEXT NOT NULL COLLATE NOCASE,
+  permissions TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (org_id, name),
+  FOREIGN KEY (org_id) REFERENCES organizations (id) ON DELETE CASCADE
+);
+  `);
+
+  for (const table of ["org_members", "org_invites", "org_join_requests"]) {
+    addNullableTextColumnIfMissing(db, table, "custom_role_id");
   }
 }
 

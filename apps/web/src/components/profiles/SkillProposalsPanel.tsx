@@ -16,6 +16,7 @@ import {
   ProposalReviewFooter,
   ProposalsPanelStatus,
 } from "@/components/settings/OrgMemoryProposalsPanel";
+import { useAuth } from "@/context/use-auth";
 import { useProfilesQuery } from "@/hooks/use-app-queries";
 import { useOrgMembers } from "@/hooks/use-org-members";
 import {
@@ -28,6 +29,7 @@ import {
   formatSessionTimestamp,
 } from "@/lib/chat-history";
 import { formatError } from "@/lib/client";
+import { hasOrgPermission } from "@/lib/org-roles";
 
 function shortenId(value: string): string {
   return value.length > 16 ? `${value.slice(0, 12)}…` : value;
@@ -288,7 +290,13 @@ export function SkillProposalsPanel({
     status: "pending",
   });
 
-  const { data: membersData } = useOrgMembers(orgId);
+  const { activeOrg } = useAuth();
+
+  // Without the People permission the list is refused, so ids stand in for names.
+  const { data: membersData } = useOrgMembers(
+    hasOrgPermission(activeOrg, "members.manage") ? orgId : null
+  );
+
   const { data: profiles = [] } = useProfilesQuery();
   const proposals = data?.proposals ?? [];
   const members = membersData?.members ?? [];

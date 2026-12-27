@@ -1,53 +1,82 @@
-import type { OrgRole } from "@nakama/core/contract";
-
-const ROLE_LABELS: Record<OrgRole, string> = {
-  admin: "Admin",
-  member: "Member",
-};
-
-const ROLES: OrgRole[] = ["admin", "member"];
+import type { CustomOrgRole, OrgRole } from "@nakama/core/contract";
+import { useAuth } from "@/context/use-auth";
+import { useOrgRoles } from "@/hooks/use-org-members";
+import { formatError } from "@/lib/client";
+import { canGiveRole, permissionSummary, roleName } from "@/lib/org-roles";
 
 const ROLE_HINTS: Record<OrgRole, string> = {
   admin: "Manages members and settings",
   member: "Chats and uses agents",
 };
 
+const NO_ROLES: CustomOrgRole[] = [];
+
+/** `value` is "admin", "member" or the id of a custom role. */
 export function OrgMemberRoleCards({
+  orgId,
   value,
   onChange,
 }: {
-  value: OrgRole;
-  onChange: (role: OrgRole) => void;
+  orgId: string;
+  value: string;
+  onChange: (role: string) => void;
 }) {
+  const { orgs, user } = useAuth();
+  const org = orgs.find((entry) => entry.id === orgId);
+  const { data, error } = useOrgRoles(orgId);
+
+  const options = [
+    ...(["admin", "member"] as const).map((role) => ({
+      assignment: { role },
+      hint: ROLE_HINTS[role],
+      id: role,
+      name: roleName({ role }),
+    })),
+    ...(data?.roles ?? NO_ROLES).map((customRole) => ({
+      assignment: { customRole, role: "member" as const },
+      hint: permissionSummary(customRole.permissions),
+      id: customRole.id,
+      name: customRole.name,
+    })),
+  ].filter((option) =>
+    canGiveRole(org, user?.isPlatformAdmin === true, option.assignment)
+  );
+
   return (
-    <div className="space-y-1.5" role="radiogroup">
-      {ROLES.map((role) => (
+    <div className="max-h-80 space-y-1.5 overflow-y-auto" role="radiogroup">
+      {options.map((option) => (
         <label
           className={`flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 ${
-            value === role
+            value === option.id
               ? "border-primary bg-primary/5"
               : "border-border bg-background"
           }`}
-          key={role}
+          key={option.id}
         >
           <input
-            checked={value === role}
-            className="size-3.5 accent-primary"
+            checked={value === option.id}
+            className="size-3.5 shrink-0 accent-primary"
             name="member-role"
-            onChange={() => onChange(role)}
+            onChange={() => onChange(option.id)}
+            required
             type="radio"
-            value={role}
+            value={option.id}
           />
-          <span>
-            <span className="block font-medium text-sm">
-              {ROLE_LABELS[role]}
+          <span className="min-w-0">
+            <span className="block break-words font-medium text-sm">
+              {option.name}
             </span>
             <span className="block text-muted-foreground text-xs">
-              {ROLE_HINTS[role]}
+              {option.hint}
             </span>
           </span>
         </label>
       ))}
+      {error ? (
+        <p className="text-destructive text-sm" role="alert">
+          {formatError(error)}
+        </p>
+      ) : null}
     </div>
   );
 }

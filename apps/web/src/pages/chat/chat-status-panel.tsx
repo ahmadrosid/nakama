@@ -448,7 +448,7 @@ function ChatStatusConnectors({ profileId }: { profileId: string }) {
 
   const apps = useAgentComposioApps(
     profileId,
-    canManageAgent(detail.data, user, activeOrg?.role === "admin")
+    canManageAgent(detail.data, user, activeOrg)
   );
 
   return (

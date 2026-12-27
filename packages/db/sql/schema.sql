@@ -488,10 +488,25 @@ CREATE TABLE IF NOT EXISTS organizations (
 
 CREATE UNIQUE INDEX IF NOT EXISTS organizations_slug_unique ON organizations (slug);
 
+-- Custom roles. A person who has one keeps org_members.role = 'member' and gets
+-- custom_role_id, so code that only knows admin and member never treats them as
+-- an admin. A custom_role_id with no row here gives no permissions.
+CREATE TABLE IF NOT EXISTS org_roles (
+  id TEXT PRIMARY KEY NOT NULL,
+  org_id TEXT NOT NULL,
+  name TEXT NOT NULL COLLATE NOCASE,
+  permissions TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (org_id, name),
+  FOREIGN KEY (org_id) REFERENCES organizations (id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS org_members (
   org_id TEXT NOT NULL,
   user_id TEXT NOT NULL,
   role TEXT NOT NULL,
+  custom_role_id TEXT,
   user_context TEXT,
   created_at TEXT NOT NULL,
   PRIMARY KEY (org_id, user_id),
@@ -505,6 +520,7 @@ CREATE TABLE IF NOT EXISTS org_join_requests (
   org_id TEXT NOT NULL,
   user_id TEXT NOT NULL,
   role TEXT NOT NULL,
+  custom_role_id TEXT,
   created_at TEXT NOT NULL,
   PRIMARY KEY (org_id, user_id),
   FOREIGN KEY (org_id) REFERENCES organizations (id) ON DELETE CASCADE,
@@ -518,6 +534,7 @@ CREATE TABLE IF NOT EXISTS org_invites (
   org_id TEXT NOT NULL,
   email TEXT NOT NULL,
   role TEXT NOT NULL,
+  custom_role_id TEXT,
   token_hash TEXT NOT NULL,
   invited_by_user_id TEXT NOT NULL,
   expires_at TEXT NOT NULL,

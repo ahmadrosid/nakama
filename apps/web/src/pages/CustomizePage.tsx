@@ -55,6 +55,7 @@ export function CustomizePage() {
   const items = visibleNavGroups({
     isPlatformAdmin: user?.isPlatformAdmin === true,
     orgRole: activeOrg?.role,
+    permissions: activeOrg?.permissions,
   }).flatMap((group) => group.items);
 
   const sections = [

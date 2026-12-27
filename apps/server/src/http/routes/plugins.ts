@@ -23,6 +23,7 @@ import {
   requireActiveOrgIdFromContext,
   requireOrgAdminOrPlatformAdminFromContext,
   requireOrgMemberFromContext,
+  requireOrgPermissionFromContext,
   requirePlatformAdminFromContext,
 } from "../org-guards";
 import { type getRequestAuth, json, readJson } from "../shared";
@@ -58,7 +59,10 @@ export function registerPluginRoutes(
     });
   });
   app.post("/v1/plugins/official/:pluginId/install", async (c) => {
-    const auth = requireOrgAdminOrPlatformAdminFromContext(c);
+    const auth = requireOrgPermissionFromContext(c, "integrations.manage", {
+      allowPlatformAdmin: true,
+    });
+
     const orgId = requireActiveOrgIdFromContext(c);
 
     try {
@@ -254,7 +258,10 @@ export function registerPluginRoutes(
     tags: plugins,
   });
   app.post("/v1/plugins/official/:pluginId/reinstall", async (c) => {
-    const auth = requireOrgAdminOrPlatformAdminFromContext(c);
+    const auth = requireOrgPermissionFromContext(c, "integrations.manage", {
+      allowPlatformAdmin: true,
+    });
+
     const orgId = requireActiveOrgIdFromContext(c);
     const body = await readJson(c.req.raw, revisionRequestSchema);
 
@@ -652,7 +659,9 @@ export function registerPluginRoutes(
   });
 
   app.post("/v1/plugins/:pluginId/install", async (c) => {
-    requireOrgAdminOrPlatformAdminFromContext(c);
+    requireOrgPermissionFromContext(c, "integrations.manage", {
+      allowPlatformAdmin: true,
+    });
     const orgId = requireActiveOrgIdFromContext(c);
     const plugins = requirePluginService(options);
     const body = await readJson(c.req.raw, installOrgRequestSchema);
@@ -673,7 +682,9 @@ export function registerPluginRoutes(
   });
 
   app.post("/v1/plugins/:pluginId/enable", async (c) => {
-    requireOrgAdminOrPlatformAdminFromContext(c);
+    requireOrgPermissionFromContext(c, "integrations.manage", {
+      allowPlatformAdmin: true,
+    });
     const orgId = requireActiveOrgIdFromContext(c);
     const plugins = requirePluginService(options);
     const body = await readJson(c.req.raw, revisionRequestSchema);
@@ -694,7 +705,9 @@ export function registerPluginRoutes(
   });
 
   app.post("/v1/plugins/:pluginId/disable", async (c) => {
-    requireOrgAdminOrPlatformAdminFromContext(c);
+    requireOrgPermissionFromContext(c, "integrations.manage", {
+      allowPlatformAdmin: true,
+    });
     const orgId = requireActiveOrgIdFromContext(c);
     const plugins = requirePluginService(options);
     const body = await readJson(c.req.raw, revisionRequestSchema);
@@ -715,7 +728,9 @@ export function registerPluginRoutes(
   });
 
   app.get("/v1/plugins/:pluginId/update/preview", async (c) => {
-    requireOrgAdminOrPlatformAdminFromContext(c);
+    requireOrgPermissionFromContext(c, "integrations.manage", {
+      allowPlatformAdmin: true,
+    });
     const orgId = requireActiveOrgIdFromContext(c);
     const plugins = requirePluginService(options);
     const pluginId = decodeURIComponent(c.req.param("pluginId"));
@@ -744,7 +759,9 @@ export function registerPluginRoutes(
   });
 
   app.post("/v1/plugins/:pluginId/update", async (c) => {
-    requireOrgAdminOrPlatformAdminFromContext(c);
+    requireOrgPermissionFromContext(c, "integrations.manage", {
+      allowPlatformAdmin: true,
+    });
     const orgId = requireActiveOrgIdFromContext(c);
     const plugins = requirePluginService(options);
     const body = await readJson(c.req.raw, updateRequestSchema);
@@ -766,7 +783,9 @@ export function registerPluginRoutes(
   });
 
   app.post("/v1/plugins/:pluginId/uninstall", async (c) => {
-    requireOrgAdminOrPlatformAdminFromContext(c);
+    requireOrgPermissionFromContext(c, "integrations.manage", {
+      allowPlatformAdmin: true,
+    });
     const orgId = requireActiveOrgIdFromContext(c);
     const plugins = requirePluginService(options);
     const body = await readJson(c.req.raw, revisionRequestSchema);

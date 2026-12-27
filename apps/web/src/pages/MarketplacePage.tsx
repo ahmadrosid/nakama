@@ -396,6 +396,7 @@ export function MarketplacePage() {
   const showAdd = canInstallListing(kind, {
     isPlatformAdmin: user?.isPlatformAdmin === true,
     orgRole: activeOrg?.role,
+    permissions: activeOrg?.permissions,
   });
 
   // A category the current results do not hold falls back to All, never to an empty page.

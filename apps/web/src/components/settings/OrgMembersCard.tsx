@@ -1,4 +1,4 @@
-import type { OrgMemberSummary, OrgRole } from "@nakama/core/contract";
+import type { OrgMemberSummary } from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
 import { Card, CardContent } from "@nakama/ui/card";
 import { Input } from "@nakama/ui/input";
@@ -7,6 +7,7 @@ import { Switch } from "@nakama/ui/switch";
 import { toast } from "@nakama/ui/toast";
 import { Cancel01Icon } from "hugeicons-react";
 import { useReducer, useState } from "react";
+import { OrgRolesPanel } from "@/components/settings/OrgRolesPanel";
 import {
   type OrgMemberAddCredentials,
   OrgMemberAddDialog,
@@ -35,6 +36,15 @@ import {
   useUpdateOrgMember,
 } from "@/hooks/use-org-members";
 import { formatError } from "@/lib/client";
+import {
+  canGiveRole,
+  choiceAssignment,
+  hasOrgPermission,
+  roleChoice,
+  roleName,
+} from "@/lib/org-roles";
+
+type OrgMembersTab = "members" | "roles" | "settings";
 
 type OrgMembersState = {
   inviteOpen: boolean;
@@ -43,14 +53,14 @@ type OrgMembersState = {
   editingMember: OrgMemberSummary | null;
   removingMember: OrgMemberSummary | null;
   inviteEmail: string;
-  inviteRole: OrgRole;
+  inviteRole: string;
   addName: string;
   addEmail: string;
   addPhone: string;
-  addRole: OrgRole;
+  addRole: string;
   editName: string;
   editPhone: string;
-  editRole: OrgRole;
+  editRole: string;
   formError: string | null;
   secretHint: string | null;
   secretValue: string | null;
@@ -129,7 +139,7 @@ function orgMembersReducer(
         editName: action.member.name ?? "",
         editOpen: true,
         editPhone: action.member.phone ?? "",
-        editRole: action.member.role,
+        editRole: roleChoice(action.member),
         formError: null,
       };
     case "patch":
@@ -178,7 +188,7 @@ function useOrgMemberActions(
     }
 
     inviteMutation.mutate(
-      { email, role: state.inviteRole },
+      { email, ...choiceAssignment(state.inviteRole) },
       {
         onError: (err) =>
           dispatch({ type: "patch", values: { formError: formatError(err) } }),
@@ -222,7 +232,7 @@ function useOrgMemberActions(
     }
 
     addMutation.mutate(
-      { email, name, phone, role: state.addRole },
+      { email, name, phone, ...choiceAssignment(state.addRole) },
       {
         onError: (err) =>
           dispatch({ type: "patch", values: { formError: formatError(err) } }),
@@ -258,13 +268,15 @@ function useOrgMemberActions(
     }
 
     dispatch({ type: "patch", values: { formError: null } });
+
+    const profile = { name: state.editName, phone: state.editPhone };
+
     updateMemberMutation.mutate(
       {
-        request: {
-          name: state.editName,
-          phone: state.editPhone,
-          role: state.editRole,
-        },
+        request:
+          state.editRole === roleChoice(state.editingMember)
+            ? profile
+            : { ...profile, ...choiceAssignment(state.editRole) },
         userId: state.editingMember.userId,
       },
       {
@@ -314,6 +326,9 @@ function useOrgMemberActions(
 }
 
 function OrgMembersToolbar({
+  isOrgAdmin,
+  onNewRole,
+  orgId,
   tab,
   setTab,
   state,
@@ -321,8 +336,11 @@ function OrgMembersToolbar({
   invitePending,
   onInviteSubmit,
 }: {
-  tab: "members" | "settings";
-  setTab(value: "members" | "settings"): void;
+  isOrgAdmin: boolean;
+  onNewRole(): void;
+  orgId: string;
+  tab: OrgMembersTab;
+  setTab(value: OrgMembersTab): void;
   state: OrgMembersState;
   dispatch: React.Dispatch<OrgMembersAction>;
   invitePending: boolean;
@@ -334,7 +352,7 @@ function OrgMembersToolbar({
       className="flex items-center justify-between gap-3 px-4 py-2"
       role="tablist"
     >
-      <OrgMembersTabs onChange={setTab} value={tab} />
+      <OrgMembersTabs isOrgAdmin={isOrgAdmin} onChange={setTab} value={tab} />
       {tab === "members" ? (
         <OrgMembersActions
           inviteEmail={state.inviteEmail}
@@ -364,7 +382,13 @@ function OrgMembersToolbar({
             dispatch({ type: "patch", values: { inviteRole: value } })
           }
           onInviteSubmit={onInviteSubmit}
+          orgId={orgId}
         />
+      ) : null}
+      {tab === "roles" ? (
+        <Button onClick={onNewRole} size="sm" type="button" variant="outline">
+          New role
+        </Button>
       ) : null}
     </div>
   );
@@ -392,17 +416,89 @@ function OrgMembersSecret({
   );
 }
 
+function OrgMembersList({
+  actions,
+  activeOrg,
+  dispatch,
+  error,
+  isLoading,
+  members,
+  state,
+}: {
+  actions: ReturnType<typeof useOrgMemberActions>;
+  activeOrg: NonNullable<AuthContextValue["activeOrg"]>;
+  dispatch: React.Dispatch<OrgMembersAction>;
+  error: string | null;
+  isLoading: boolean;
+  members: OrgMemberSummary[];
+  state: OrgMembersState;
+}) {
+  const { user } = useAuth();
+  const setDisabled = useSetOrgMemberDisabled(activeOrg.id);
+
+  const { copyWithHint, handleRemove, removeMutation, updateMemberMutation } =
+    actions;
+
+  return (
+    <>
+      <OrgMembersSecret
+        onCopy={(value) => void copyWithHint(value, "secretHint")}
+        state={state}
+      />
+
+      <div>
+        <OrgMembersTable
+          canEdit={(member) =>
+            canGiveRole(activeOrg, user?.isPlatformAdmin === true, member)
+          }
+          currentUserEmail={user?.email}
+          disablePending={setDisabled.isPending}
+          isLoading={isLoading}
+          members={members}
+          onEdit={(member) => dispatch({ member, type: "open-edit" })}
+          onRemove={handleRemove}
+          onToggleDisabled={
+            user?.isPlatformAdmin
+              ? (member) =>
+                  setDisabled.mutate(
+                    {
+                      disabled: !member.disabledAt,
+                      userId: member.userId,
+                    },
+                    { onError: (error) => toast(formatError(error)) }
+                  )
+              : undefined
+          }
+          removePending={removeMutation.isPending}
+          updatePending={updateMemberMutation.isPending}
+        />
+
+        <PendingJoinRequests orgId={activeOrg.id} />
+        <PendingInvites orgId={activeOrg.id} />
+
+        {error ? (
+          <p className="px-4 pt-2 pb-3 text-destructive text-sm" role="alert">
+            {error}
+          </p>
+        ) : null}
+      </div>
+    </>
+  );
+}
+
 export function OrgMembersCard() {
-  const { user, activeOrg, updateOrg } = useAuth();
+  const { activeOrg, updateOrg } = useAuth();
   const orgId = activeOrg?.id ?? null;
+  const canManagePeople = hasOrgPermission(activeOrg, "members.manage");
 
   const {
     data,
     isLoading,
     error: loadError,
-  } = useOrgMembers(activeOrg?.role === "admin" ? orgId : null);
+  } = useOrgMembers(canManagePeople ? orgId : null);
 
-  const [tab, setTab] = useState<"members" | "settings">("members");
+  const [chosenTab, setTab] = useState<OrgMembersTab>("members");
+  const [creatingRole, setCreatingRole] = useState(false);
 
   const [state, dispatch] = useReducer(
     orgMembersReducer,
@@ -410,11 +506,15 @@ export function OrgMembersCard() {
   );
 
   const actions = useOrgMemberActions(orgId ?? "", state, dispatch);
-  const setDisabled = useSetOrgMemberDisabled(orgId ?? "");
 
-  if (activeOrg?.role !== "admin") {
+  if (!(activeOrg && canManagePeople)) {
     return null;
   }
+
+  // Roles and settings stay with full admins, also after a switch to an org
+  // where the user is not one.
+  const isOrgAdmin = activeOrg.role === "admin";
+  const tab = isOrgAdmin ? chosenTab : "members";
 
   const {
     addMutation,
@@ -425,14 +525,10 @@ export function OrgMembersCard() {
     handleAddSubmit,
     handleEditSubmit,
     handleInviteSubmit,
-    handleRemove,
     handleRemoveConfirm,
   } = actions;
 
   const members = data?.members ?? [];
-
-  const statusLine =
-    state.formError ?? (loadError ? formatError(loadError) : null);
 
   return (
     <>
@@ -441,71 +537,35 @@ export function OrgMembersCard() {
           <OrgMembersToolbar
             dispatch={dispatch}
             invitePending={inviteMutation.isPending}
+            isOrgAdmin={isOrgAdmin}
             onInviteSubmit={handleInviteSubmit}
+            onNewRole={() => setCreatingRole(true)}
+            orgId={activeOrg.id}
             setTab={setTab}
             state={state}
             tab={tab}
           />
 
           {tab === "settings" ? (
-            <>
-              <MemberApprovalRow activeOrg={activeOrg} updateOrg={updateOrg} />
-              <InviteDomainsForm
-                allowedDomains={activeOrg.allowedInviteDomains ?? []}
-                key={activeOrg.id}
-                onSave={(domains) =>
-                  updateOrg(activeOrg.id, { allowedInviteDomains: domains })
-                }
-              />
-              <OrgIdRow
-                isTeam={Boolean(activeOrg.parentOrgId)}
-                orgId={activeOrg.id}
-              />
-            </>
+            <OrgSettingsTab activeOrg={activeOrg} updateOrg={updateOrg} />
+          ) : tab === "roles" ? (
+            <OrgRolesPanel
+              creating={creatingRole}
+              key={activeOrg.id}
+              members={members}
+              onCreatingChange={setCreatingRole}
+              orgId={activeOrg.id}
+            />
           ) : (
-            <>
-              <OrgMembersSecret
-                onCopy={(value) => void copyWithHint(value, "secretHint")}
-                state={state}
-              />
-
-              <div>
-                <OrgMembersTable
-                  currentUserEmail={user?.email}
-                  disablePending={setDisabled.isPending}
-                  isLoading={isLoading}
-                  members={members}
-                  onEdit={(member) => dispatch({ member, type: "open-edit" })}
-                  onRemove={handleRemove}
-                  onToggleDisabled={
-                    user?.isPlatformAdmin
-                      ? (member) =>
-                          setDisabled.mutate(
-                            {
-                              disabled: !member.disabledAt,
-                              userId: member.userId,
-                            },
-                            { onError: (error) => toast(formatError(error)) }
-                          )
-                      : undefined
-                  }
-                  removePending={removeMutation.isPending}
-                  updatePending={updateMemberMutation.isPending}
-                />
-
-                <PendingJoinRequests orgId={activeOrg.id} />
-                <PendingInvites orgId={activeOrg.id} />
-
-                {statusLine ? (
-                  <p
-                    className="px-4 pt-2 pb-3 text-destructive text-sm"
-                    role="alert"
-                  >
-                    {statusLine}
-                  </p>
-                ) : null}
-              </div>
-            </>
+            <OrgMembersList
+              actions={actions}
+              activeOrg={activeOrg}
+              dispatch={dispatch}
+              error={state.formError ?? (loadError && formatError(loadError))}
+              isLoading={isLoading}
+              members={members}
+              state={state}
+            />
           )}
         </CardContent>
       </Card>
@@ -517,11 +577,34 @@ export function OrgMembersCard() {
         onCopyAddCredential={(value) => copyWithHint(value, "addCopyHint")}
         onEditSubmit={handleEditSubmit}
         onRemoveConfirm={handleRemoveConfirm}
+        orgId={activeOrg.id}
         orgName={activeOrg.name}
         removePending={removeMutation.isPending}
         state={state}
         updatePending={updateMemberMutation.isPending}
       />
+    </>
+  );
+}
+
+function OrgSettingsTab({
+  activeOrg,
+  updateOrg,
+}: {
+  activeOrg: NonNullable<AuthContextValue["activeOrg"]>;
+  updateOrg: AuthContextValue["updateOrg"];
+}) {
+  return (
+    <>
+      <MemberApprovalRow activeOrg={activeOrg} updateOrg={updateOrg} />
+      <InviteDomainsForm
+        allowedDomains={activeOrg.allowedInviteDomains ?? []}
+        key={activeOrg.id}
+        onSave={(domains) =>
+          updateOrg(activeOrg.id, { allowedInviteDomains: domains })
+        }
+      />
+      <OrgIdRow isTeam={Boolean(activeOrg.parentOrgId)} orgId={activeOrg.id} />
     </>
   );
 }
@@ -592,8 +675,8 @@ function PendingJoinRequests({ orgId }: { orgId: string }) {
           >
             <p className="min-w-0 truncate">
               {request.email}
-              <span className="ml-1.5 text-muted-foreground capitalize">
-                {request.role}
+              <span className="ml-1.5 text-muted-foreground">
+                {roleName(request)}
               </span>
             </p>
             <div className="flex shrink-0 gap-1">
@@ -646,8 +729,8 @@ function PendingInvites({ orgId }: { orgId: string }) {
           >
             <p className="min-w-0 truncate">
               {invite.email}
-              <span className="ml-1.5 text-muted-foreground capitalize">
-                {invite.role}
+              <span className="ml-1.5 text-muted-foreground">
+                {roleName(invite)}
               </span>
             </p>
             <Button
@@ -671,21 +754,24 @@ function PendingInvites({ orgId }: { orgId: string }) {
   );
 }
 
+const ORG_TABS: ReadonlyArray<readonly [OrgMembersTab, string]> = [
+  ["members", "Members"],
+  ["roles", "Roles"],
+  ["settings", "Settings"],
+];
+
 function OrgMembersTabs({
+  isOrgAdmin,
   value,
   onChange,
 }: {
-  value: "members" | "settings";
-  onChange: (tab: "members" | "settings") => void;
+  isOrgAdmin: boolean;
+  value: OrgMembersTab;
+  onChange: (tab: OrgMembersTab) => void;
 }) {
   return (
     <div className="flex gap-1">
-      {(
-        [
-          ["members", "Members"],
-          ["settings", "Settings"],
-        ] as const
-      ).map(([tab, label]) => (
+      {(isOrgAdmin ? ORG_TABS : ORG_TABS.slice(0, 1)).map(([tab, label]) => (
         <Button
           aria-selected={value === tab}
           className={value === tab ? undefined : "text-muted-foreground"}
@@ -820,6 +906,7 @@ function InviteDomainsForm({
 function OrgMembersCardDialogs({
   state,
   dispatch,
+  orgId,
   orgName,
   addPending,
   updatePending,
@@ -831,6 +918,7 @@ function OrgMembersCardDialogs({
 }: {
   state: OrgMembersState;
   dispatch: React.Dispatch<OrgMembersAction>;
+  orgId: string;
   orgName: string;
   addPending: boolean;
   updatePending: boolean;
@@ -872,6 +960,7 @@ function OrgMembersCardDialogs({
         }}
         onSubmit={onAddSubmit}
         open={state.addOpen}
+        orgId={orgId}
         pending={addPending}
       />
 
@@ -899,6 +988,7 @@ function OrgMembersCardDialogs({
         }}
         onSubmit={onEditSubmit}
         open={state.editOpen}
+        orgId={orgId}
         pending={updatePending}
       />
 

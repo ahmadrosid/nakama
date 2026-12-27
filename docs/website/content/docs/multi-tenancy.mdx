@@ -28,11 +28,40 @@ For example:
 | Parent org admin | Parent organization | Publish resources, create teams, and view team summaries |
 | Team or standalone org admin | Own organization | Invite members, manage roles, and manage permitted settings |
 | Org member | One organization | Chat with profiles and use the workspace |
+| Person with a custom role | One organization | Chat, plus only what the role allows |
 
 Parent admin access does not grant access to a team's chats or files.
 Team membership does not grant access to private parent resources.
 Team users see sibling summaries only when they also belong to those teams.
 Parent admins can see all team summaries. A summary does not grant team access.
+
+## Custom roles
+
+Admin and Member do not fit everyone. A custom role lets one person review skills or read the audit log without full admin access. It can also give a contractor less than a member has.
+
+An org admin makes roles in **System → Organization**, on the **Roles** tab of the members card. Select **New role**, enter a name, and turn on what the role allows.
+
+| Switch | What it allows | Member has it |
+|---|---|---|
+| Create agents | Create, import, or install an agent | Yes |
+| Manage automations | Create, edit, run, and delete automations | Yes |
+| Connect accounts | Connect a personal account, or a channel to an own agent | Yes |
+| People | Invite, add, edit, approve, and remove people | No |
+| Shared agents | Change the settings, tools, and channels of agents shared with the team | No |
+| Skills and memory | Review skill proposals and organization memory | No |
+| Integrations | Manage plugins, connected apps, notification destinations, and tool credentials | No |
+| Audit and usage | Read the audit log, usage by person, and LLM limits | No |
+
+- Chat is always on. A role does not change which agents a person can see.
+- A person has one role in each organization. A team has its own roles.
+- Choose the role when you invite, add, or edit a person. A change works on the next request.
+- A person who manages people can give only roles with permissions they have. Only an admin can give the Admin role.
+- A role that someone has cannot be deleted. Give those people another role first. Open invites and join requests also count.
+- When a person loses **Manage automations**, their webhook secrets are deleted. Their scheduled automations continue, because they belong to the organization.
+- If admins must use MFA, people whose role has one of the last five switches must use it too.
+- Telegram, WhatsApp, Discord, Slack, and Teams users who are not linked to a Nakama account keep member access.
+
+Roles, organization settings, team creation, and publishing stay with full admins.
 
 ## Share resources with teams
 
@@ -109,6 +138,7 @@ When deciding permissions, think of it like this:
 - **Platform admin** manages the deployment itself
 - **Org admin** manages who is inside one organization
 - **Member** uses the bots
+- **Custom role** gives one person more or less than a member
 
 ## Who sees chat history
 

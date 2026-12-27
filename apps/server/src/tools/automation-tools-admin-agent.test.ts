@@ -6,6 +6,7 @@ import {
   createAutomationTestDb as createTestDb,
   ORG_ID,
   PROFILE_ID,
+  seedTestMembers,
 } from "../services/automation-test-fixtures";
 import { createAutomationTools } from "./automation-tools";
 
@@ -126,6 +127,8 @@ describe("automation tools on an admin-only agent", () => {
       // On a shared agent only the source holds the tool.
       await db.assignToolToProfile(sourceId, "tool_email");
     }
+
+    await seedTestMembers(db, orgId, ["user_owner"]);
 
     const service = new AutomationService(db, {
       getUserTimezone: async () => "UTC",

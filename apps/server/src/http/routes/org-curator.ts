@@ -7,7 +7,10 @@ import type {
 } from "@nakama/core/contract";
 import type { ServerOptions } from "../context";
 import { errorResponses } from "../openapi";
-import { requireOrgAdminFromContext, resolvePathOrgId } from "../org-guards";
+import {
+  requireOrgPermissionFromContext,
+  resolvePathOrgId,
+} from "../org-guards";
 import { json, readOptionalJson } from "../shared";
 import type { HonoApp } from "../types";
 
@@ -76,7 +79,7 @@ export function registerOrgCuratorRoutes(
   );
 
   app.post("/v1/orgs/:orgId/curator/run", async (c) => {
-    const auth = requireOrgAdminFromContext(c);
+    const auth = requireOrgPermissionFromContext(c, "skills.review");
     const orgId = resolvePathOrgId(c, auth.activeOrgId ?? "");
 
     const body = await readOptionalJson<RunSkillCuratorRequest>(c.req.raw, {
@@ -114,7 +117,7 @@ export function registerOrgCuratorRoutes(
   );
 
   app.get("/v1/orgs/:orgId/curator/latest", async (c) => {
-    const auth = requireOrgAdminFromContext(c);
+    const auth = requireOrgPermissionFromContext(c, "skills.review");
     const orgId = resolvePathOrgId(c, auth.activeOrgId ?? "");
     const org = await requireOrgs().getOrganization(orgId);
     const result = await requireCurator().readLatest(orgId);

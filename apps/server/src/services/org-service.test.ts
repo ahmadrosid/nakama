@@ -52,6 +52,7 @@ import { startStoppedTurn } from "./agent-service-test-fixtures";
 import { AuthService } from "./auth-service";
 import { AutomationRunner } from "./automation-runner";
 import { AutomationService } from "./automation-service";
+import { seedTestMembers } from "./automation-test-fixtures";
 import {
   deleteOrgToolCredentials,
   loadToolApiKey,
@@ -97,6 +98,12 @@ function createOrgService(
       email,
       getWebPublicUrl
     ),
+    /** An org admin who can send invites. */
+    seedInviter: async (orgId: string) => {
+      await seedTestMembers(databaseAdapter, orgId, ["user_platform"], "admin");
+
+      return "user_platform";
+    },
   };
 }
 
@@ -611,6 +618,8 @@ describe("OrgService", () => {
       });
 
       const makeSecret = async (inOrgId: string, userId: string) => {
+        await seedTestMembers(databaseAdapter, inOrgId, [userId]);
+
         const automation = await automations.create(
           inOrgId,
           {
@@ -909,7 +918,7 @@ describe("OrgService", () => {
   });
 
   test("accepts an invite for a new user", async () => {
-    const { orgService } = createOrgService();
+    const { orgService, seedInviter } = createOrgService();
 
     const created = await orgService.createOrganization({
       name: "Acme",
@@ -918,7 +927,7 @@ describe("OrgService", () => {
 
     const invite = await orgService.createInvite({
       email: "legacy@acme.com",
-      invitedByUserId: "user_platform",
+      invitedByUserId: await seedInviter(created.organization.id),
       orgId: created.organization.id,
       role: "member",
     });
@@ -935,7 +944,7 @@ describe("OrgService", () => {
   });
 
   test("with approval on, an accepted invite waits outside the org until an admin decides", async () => {
-    const { databaseAdapter, orgService } = createOrgService();
+    const { databaseAdapter, orgService, seedInviter } = createOrgService();
     const password = "approval-flow-pass";
 
     const home = await orgService.createOrganization({
@@ -952,10 +961,10 @@ describe("OrgService", () => {
       memberApprovalRequired: true,
     });
 
-    const invite = (orgId: string, email: string) =>
+    const invite = async (orgId: string, email: string) =>
       orgService.createInvite({
         email,
-        invitedByUserId: "user_platform",
+        invitedByUserId: await seedInviter(orgId),
         orgId,
         role: "admin",
       });
@@ -989,6 +998,7 @@ describe("OrgService", () => {
     ).toEqual([
       {
         createdAt: expect.any(String),
+        customRole: null,
         email: "pat@acme.com",
         role: "admin",
         userId,
@@ -1023,7 +1033,7 @@ describe("OrgService", () => {
   test("join requests stay in step with members, the allowlist and erasure", async () => {
     const sent: string[] = [];
 
-    const { databaseAdapter, orgService } = createOrgService({
+    const { databaseAdapter, orgService, seedInviter } = createOrgService({
       // Undelivered, so createInvite hands back the token this test accepts with
       send: async ({ subject, to }) => {
         sent.push(`${to}: ${subject}`);
@@ -1052,7 +1062,7 @@ describe("OrgService", () => {
         token: (
           await orgService.createInvite({
             email,
-            invitedByUserId: "user_platform",
+            invitedByUserId: await seedInviter(org),
             orgId: org,
             role: "member",
           })
@@ -1141,13 +1151,16 @@ describe("OrgService", () => {
     expect(await waiting()).toEqual([]);
 
     // Two accepts at once: one waits, the other is a 409, never a 500
+    const race = await orgService.createOrganization({
+      name: "Race",
+      slug: "race",
+    });
+
     const token = (
       await orgService.createInvite({
         email: "pat@acme.com",
-        invitedByUserId: "user_platform",
-        orgId: (
-          await orgService.createOrganization({ name: "Race", slug: "race" })
-        ).organization.id,
+        invitedByUserId: await seedInviter(race.organization.id),
+        orgId: race.organization.id,
         role: "member",
       })
     ).token!;
@@ -1172,7 +1185,7 @@ describe("OrgService", () => {
   });
 
   test("a team waits for approval when its parent requires it", async () => {
-    const { databaseAdapter, orgService } = createOrgService();
+    const { databaseAdapter, orgService, seedInviter } = createOrgService();
 
     const acme = await orgService.createOrganization({
       name: "Acme",
@@ -1198,7 +1211,7 @@ describe("OrgService", () => {
       token: (
         await orgService.createInvite({
           email: "out@acme.com",
-          invitedByUserId: "user_platform",
+          invitedByUserId: await seedInviter("org_design"),
           orgId: "org_design",
           role: "member",
         })
@@ -1209,7 +1222,7 @@ describe("OrgService", () => {
   });
 
   test("lists and revokes pending invites only within their org", async () => {
-    const { orgService } = createOrgService();
+    const { orgService, seedInviter } = createOrgService();
 
     const acme = await orgService.createOrganization({
       name: "Acme",
@@ -1223,7 +1236,7 @@ describe("OrgService", () => {
 
     const invite = await orgService.createInvite({
       email: "guest@acme.com",
-      invitedByUserId: "user_platform",
+      invitedByUserId: await seedInviter(acme.organization.id),
       orgId: acme.organization.id,
       role: "member",
     });
@@ -1255,7 +1268,7 @@ describe("OrgService", () => {
   test("only creates invites for allowed email domains", async () => {
     const sent: string[] = [];
 
-    const { databaseAdapter, orgService } = createOrgService({
+    const { databaseAdapter, orgService, seedInviter } = createOrgService({
       send: async (input) => {
         sent.push(input.to);
 
@@ -1275,7 +1288,7 @@ describe("OrgService", () => {
     await expect(
       orgService.createInvite({
         email: "guest@other.com",
-        invitedByUserId: "user_platform",
+        invitedByUserId: await seedInviter(created.organization.id),
         orgId: created.organization.id,
         role: "member",
       })
@@ -1290,7 +1303,7 @@ describe("OrgService", () => {
 
     const allowed = await orgService.createInvite({
       email: "guest@ACME.COM",
-      invitedByUserId: "user_platform",
+      invitedByUserId: await seedInviter(created.organization.id),
       orgId: created.organization.id,
       role: "member",
     });
@@ -1300,7 +1313,7 @@ describe("OrgService", () => {
   });
 
   test("rejects an existing invite if the allowed domains change before acceptance", async () => {
-    const { databaseAdapter, orgService } = createOrgService();
+    const { databaseAdapter, orgService, seedInviter } = createOrgService();
 
     const created = await orgService.createOrganization({
       name: "Acme",
@@ -1309,7 +1322,7 @@ describe("OrgService", () => {
 
     const invite = await orgService.createInvite({
       email: "guest@other.com",
-      invitedByUserId: "user_platform",
+      invitedByUserId: await seedInviter(created.organization.id),
       orgId: created.organization.id,
       role: "member",
     });
@@ -1336,7 +1349,7 @@ describe("OrgService", () => {
   test("emails an invite link without returning its raw token", async () => {
     const sent: Array<{ subject: string; text: string; to: string }> = [];
 
-    const { orgService } = createOrgService(
+    const { orgService, seedInviter } = createOrgService(
       {
         send: async (input) => {
           sent.push(input);
@@ -1354,7 +1367,7 @@ describe("OrgService", () => {
 
     const invite = await orgService.createInvite({
       email: "guest@acme.com",
-      invitedByUserId: "user_platform",
+      invitedByUserId: await seedInviter(created.organization.id),
       orgId: created.organization.id,
       role: "member",
     });
@@ -1371,7 +1384,7 @@ describe("OrgService", () => {
   });
 
   test("returns the invite token when email delivery fails", async () => {
-    const { orgService } = createOrgService({
+    const { orgService, seedInviter } = createOrgService({
       send: async () => ({ error: "SMTP unavailable", ok: false }),
     });
 
@@ -1382,7 +1395,7 @@ describe("OrgService", () => {
 
     const invite = await orgService.createInvite({
       email: "guest@acme.com",
-      invitedByUserId: "user_platform",
+      invitedByUserId: await seedInviter(created.organization.id),
       orgId: created.organization.id,
       role: "member",
     });

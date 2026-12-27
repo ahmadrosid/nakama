@@ -1,4 +1,4 @@
-import type { OrgMemberSummary, OrgRole } from "@nakama/core/contract";
+import type { OrgMemberSummary } from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
 import {
   Dialog,
@@ -17,11 +17,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { OrgMemberRoleCards } from "@/components/settings/org-member-role-select";
 import { emailSettingsQueryOptions } from "@/hooks/use-app-queries";
-
-const ROLE_NAMES: Record<OrgMemberSummary["role"], string> = {
-  admin: "Org admin",
-  member: "Member",
-};
+import { roleName } from "@/lib/org-roles";
 
 function memberInitials(member: OrgMemberSummary) {
   const source = member.name?.trim() || member.email;
@@ -111,7 +107,7 @@ export function OrgMemberPicker({
                   {member.name?.trim() || member.email}
                 </span>
                 <span className="block truncate text-muted-foreground text-xs">
-                  {member.email} · {ROLE_NAMES[member.role]}
+                  {member.email} · {roleName(member)}
                 </span>
               </span>
               {selected && (
@@ -131,6 +127,7 @@ export type OrgMemberAddCredentials = {
 };
 
 export function OrgMemberInviteForm({
+  orgId,
   inviteEmail,
   inviteRole,
   formError,
@@ -140,12 +137,13 @@ export function OrgMemberInviteForm({
   onCancel,
   onSubmit,
 }: {
+  orgId: string;
   inviteEmail: string;
-  inviteRole: OrgRole;
+  inviteRole: string;
   formError: string | null;
   pending: boolean;
   onInviteEmailChange: (value: string) => void;
-  onInviteRoleChange: (role: OrgRole) => void;
+  onInviteRoleChange: (role: string) => void;
   onCancel: () => void;
   onSubmit: (event: React.FormEvent) => void;
 }) {
@@ -191,6 +189,7 @@ export function OrgMemberInviteForm({
           <p className="mb-1.5 font-medium text-sm">Role</p>
           <OrgMemberRoleCards
             onChange={onInviteRoleChange}
+            orgId={orgId}
             value={inviteRole}
           />
         </div>
@@ -211,6 +210,7 @@ export function OrgMemberInviteForm({
 }
 
 export function OrgMemberInvitePopover({
+  orgId,
   open,
   inviteEmail,
   inviteRole,
@@ -221,14 +221,15 @@ export function OrgMemberInvitePopover({
   onInviteRoleChange,
   onSubmit,
 }: {
+  orgId: string;
   open: boolean;
   inviteEmail: string;
-  inviteRole: OrgRole;
+  inviteRole: string;
   formError: string | null;
   pending: boolean;
   onOpenChange: (open: boolean) => void;
   onInviteEmailChange: (value: string) => void;
-  onInviteRoleChange: (role: OrgRole) => void;
+  onInviteRoleChange: (role: string) => void;
   onSubmit: (event: React.FormEvent) => void;
 }) {
   return (
@@ -265,6 +266,7 @@ export function OrgMemberInvitePopover({
           onInviteEmailChange={onInviteEmailChange}
           onInviteRoleChange={onInviteRoleChange}
           onSubmit={onSubmit}
+          orgId={orgId}
           pending={pending}
         />
       </PopoverContent>
@@ -303,6 +305,7 @@ function CredentialRow({
 }
 
 export function OrgMemberAddDialog({
+  orgId,
   open,
   addName,
   addEmail,
@@ -320,11 +323,12 @@ export function OrgMemberAddDialog({
   onCopyCredential,
   onSubmit,
 }: {
+  orgId: string;
   open: boolean;
   addName: string;
   addEmail: string;
   addPhone: string;
-  addRole: OrgRole;
+  addRole: string;
   formError: string | null;
   pending: boolean;
   credentials: OrgMemberAddCredentials | null;
@@ -333,7 +337,7 @@ export function OrgMemberAddDialog({
   onAddNameChange: (value: string) => void;
   onAddEmailChange: (value: string) => void;
   onAddPhoneChange: (value: string) => void;
-  onAddRoleChange: (role: OrgRole) => void;
+  onAddRoleChange: (role: string) => void;
   onCopyCredential: (value: string) => void;
   onSubmit: (event: React.FormEvent) => void;
 }) {
@@ -435,6 +439,7 @@ export function OrgMemberAddDialog({
                 <p className="mb-1.5 font-medium text-sm">Role</p>
                 <OrgMemberRoleCards
                   onChange={onAddRoleChange}
+                  orgId={orgId}
                   value={addRole}
                 />
               </div>
@@ -462,6 +467,7 @@ export function OrgMemberAddDialog({
 }
 
 export function OrgMemberEditDialog({
+  orgId,
   open,
   editingMember,
   editName,
@@ -475,17 +481,18 @@ export function OrgMemberEditDialog({
   onEditRoleChange,
   onSubmit,
 }: {
+  orgId: string;
   open: boolean;
   editingMember: OrgMemberSummary | null;
   editName: string;
   editPhone: string;
-  editRole: OrgRole;
+  editRole: string;
   formError: string | null;
   pending: boolean;
   onOpenChange: (open: boolean) => void;
   onEditNameChange: (value: string) => void;
   onEditPhoneChange: (value: string) => void;
-  onEditRoleChange: (role: OrgRole) => void;
+  onEditRoleChange: (role: string) => void;
   onSubmit: (event: React.FormEvent) => void;
 }) {
   return (
@@ -548,7 +555,11 @@ export function OrgMemberEditDialog({
           </div>
           <div>
             <p className="mb-1.5 font-medium text-sm">Role</p>
-            <OrgMemberRoleCards onChange={onEditRoleChange} value={editRole} />
+            <OrgMemberRoleCards
+              onChange={onEditRoleChange}
+              orgId={orgId}
+              value={editRole}
+            />
           </div>
           {formError ? (
             <p className="text-destructive text-sm">{formError}</p>

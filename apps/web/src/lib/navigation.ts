@@ -1,3 +1,4 @@
+import type { OrgPermission } from "@nakama/core/contract";
 import {
   BrainIcon,
   Bug01Icon,
@@ -22,6 +23,7 @@ import {
   UserSquareIcon,
   WorkflowSquare01Icon,
 } from "hugeicons-react";
+import { hasOrgPermission, type OrgAccess } from "@/lib/org-roles";
 
 type NavIcon = typeof SharedWifiIcon;
 
@@ -266,9 +268,22 @@ export function canManagePluginReleases(isPlatformAdmin: boolean): boolean {
 
 export const canUseToolPlayground = canAccessSystemPage;
 
+/** Pages that one permission opens, for an admin and for a custom role. */
+const PAGE_PERMISSIONS: Partial<Record<PageId, OrgPermission>> = {
+  events: "audit.read",
+  "plugin-management": "integrations.manage",
+  usage: "audit.read",
+};
+
 interface PageAccess {
   isPlatformAdmin: boolean;
   orgRole: string | undefined;
+  /** Absent on an older server, which knows only the role. */
+  permissions?: readonly OrgPermission[];
+}
+
+function pageOrg(access: PageAccess): OrgAccess {
+  return { permissions: access.permissions, role: access.orgRole };
 }
 
 /** An agent goes into the workspace, so only its members add one; a plugin needs a platform admin. */
@@ -278,7 +293,7 @@ export function canInstallListing(
 ): boolean {
   return kind === "plugin"
     ? canManagePluginReleases(access.isPlatformAdmin)
-    : canAccessIntegrationsPage(access.orgRole);
+    : hasOrgPermission(pageOrg(access), "agents.create");
 }
 
 /** Whether this user can open the page, so it is not redirected away. */
@@ -295,18 +310,15 @@ export function canOpenPage(pageId: PageId, access: PageAccess): boolean {
     return canAccessOrganizationPage(access.isPlatformAdmin, access.orgRole);
   }
 
-  // The Events page reads the org ledger, which the API gives to org admins.
-  if (pageId === "events") {
-    return access.isPlatformAdmin || access.orgRole === "admin";
+  const permission = PAGE_PERMISSIONS[pageId];
+
+  if (permission) {
+    return (
+      access.isPlatformAdmin || hasOrgPermission(pageOrg(access), permission)
+    );
   }
 
-  if (
-    pageId === "usage" ||
-    pageId === "plugin-management" ||
-    pageId === "tools" ||
-    pageId === "soul" ||
-    pageId === "workers"
-  ) {
+  if (pageId === "tools" || pageId === "soul" || pageId === "workers") {
     return canAccessSystemPage(access.isPlatformAdmin, access.orgRole);
   }
 

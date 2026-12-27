@@ -1,0 +1,266 @@
+import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
+import type {
+  CustomOrgRole,
+  OrgMemberSummary,
+  UserOrgSummary,
+} from "@nakama/core/contract";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { MemoryRouter } from "react-router-dom";
+import {
+  AuthContext,
+  type AuthContextValue,
+} from "@/context/auth-context-shared";
+import { client } from "@/lib/client";
+import { OrgMembersCard } from "./OrgMembersCard";
+
+const NOW = "2026-10-01T00:00:00Z";
+
+const auditor: CustomOrgRole = {
+  id: "role_auditor",
+  name: "Auditor",
+  permissions: ["audit.read"],
+};
+
+const scheduler: CustomOrgRole = {
+  id: "role_scheduler",
+  name: "Scheduler",
+  permissions: ["automations.manage"],
+};
+
+const person = (
+  userId: string,
+  values: Partial<OrgMemberSummary> = {}
+): OrgMemberSummary => ({
+  createdAt: NOW,
+  customRole: null,
+  disabledAt: null,
+  email: `${userId}@example.com`,
+  name: userId,
+  phone: null,
+  role: "member",
+  userId,
+  ...values,
+});
+
+const members = [
+  person("boss", { role: "admin" }),
+  person("ana", { customRole: auditor }),
+  person("sam", { customRole: scheduler }),
+];
+
+let container: HTMLDivElement;
+
+let root: Root;
+
+let restore: Array<{ mockRestore(): void }>;
+
+beforeEach(() => {
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  restore = [
+    spyOn(client, "listOrgMembers").mockResolvedValue({ members }),
+    spyOn(client, "listOrgRoles").mockResolvedValue({
+      roles: [
+        auditor,
+        scheduler,
+        { ...scheduler, id: "role_free", name: "Free" },
+      ],
+    }),
+    spyOn(client, "listOrgInvites").mockResolvedValue({ invites: [] }),
+    spyOn(client, "listOrgJoinRequests").mockResolvedValue({ requests: [] }),
+  ];
+});
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  container.remove();
+
+  for (const spy of restore) {
+    spy.mockRestore();
+  }
+});
+
+async function render(access: Partial<UserOrgSummary>) {
+  const org: UserOrgSummary = {
+    createdAt: NOW,
+    id: "org_a",
+    name: "Acme",
+    role: "admin",
+    slug: "acme",
+    updatedAt: NOW,
+    ...access,
+  };
+
+  const auth: AuthContextValue = {
+    activeOrg: org,
+    archiveOrg: mock(),
+    createOrg: mock(),
+    isAuthenticated: true,
+    isLoading: false,
+    login: mock(),
+    logout: mock(),
+    orgs: [org],
+    platformOrgs: [],
+    platformOrgsError: false,
+    refreshPlatformOrgs: mock(),
+    refreshSession: mock(),
+    setup: mock(),
+    switchOrg: mock(),
+    updateOrg: mock(),
+    user: { email: "me@example.com", id: "me" },
+  };
+
+  await act(async () =>
+    root.render(
+      <MemoryRouter>
+        <QueryClientProvider
+          client={
+            new QueryClient({ defaultOptions: { queries: { retry: false } } })
+          }
+        >
+          <AuthContext.Provider value={auth}>
+            <OrgMembersCard />
+          </AuthContext.Provider>
+        </QueryClientProvider>
+      </MemoryRouter>
+    )
+  );
+  await settle();
+}
+
+const settle = () =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+
+function button(name: string): HTMLButtonElement {
+  const found = [
+    ...document.body.querySelectorAll<HTMLElement>("button,[role=menuitem]"),
+  ].find(
+    (entry) =>
+      entry.getAttribute("aria-label") === name ||
+      entry.textContent?.trim() === name
+  );
+
+  if (!found) {
+    throw new Error(`No button ${name}`);
+  }
+
+  // SAFETY: Menu items take the same click as buttons here.
+  return found as HTMLButtonElement;
+}
+
+async function click(name: string) {
+  await act(async () => button(name).click());
+  await settle();
+}
+
+async function openMenu(name: string) {
+  const trigger = button(`Actions for ${name}`);
+  await act(async () => {
+    trigger.dispatchEvent(
+      new window.MouseEvent("mousedown", { bubbles: true, button: 0 })
+    );
+    trigger.click();
+  });
+  await settle();
+}
+
+test("an admin makes a role from the switches they turn on", async () => {
+  const create = spyOn(client, "createOrgRole").mockResolvedValue({
+    role: auditor,
+  });
+
+  restore.push(create);
+  await render({ role: "admin" });
+  await click("Roles");
+
+  expect(
+    [...container.querySelectorAll("tbody tr")].map(
+      (row) => row.querySelector("p")?.textContent
+    )
+  ).toEqual(["Admin", "Member", "Auditor", "Scheduler", "Free"]);
+  expect(() => button("Actions for Member")).toThrow();
+
+  await click("New role");
+
+  const input = document.body.querySelector<HTMLInputElement>(
+    "[role=dialog] input:not([type=radio])"
+  )!;
+
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      window.HTMLInputElement.prototype,
+      "value"
+    )!.set!.call(input, " Reader ");
+    input.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+  await click("Create agents");
+  await click("Connect accounts");
+  await click("Audit and usage");
+  await click("Save");
+
+  expect(create).toHaveBeenCalledWith("org_a", {
+    name: "Reader",
+    permissions: ["automations.manage", "audit.read"],
+  });
+});
+
+test("a role someone has cannot be deleted, a free one can", async () => {
+  const remove = spyOn(client, "deleteOrgRole").mockResolvedValue();
+  restore.push(remove);
+  await render({ role: "admin" });
+  await click("Roles");
+  await openMenu("Auditor");
+  await click("Delete Auditor");
+  expect(document.body.textContent).toContain("ana@example.com");
+  expect(button("Delete").disabled).toBe(true);
+  await click("Cancel");
+
+  await openMenu("Free");
+  await click("Delete Free");
+  await click("Delete");
+  expect(remove).toHaveBeenCalledWith("org_a", "role_free");
+});
+
+test("a person who manages people sees only what they may give or change", async () => {
+  const invite = spyOn(client, "inviteOrgMember").mockResolvedValue({
+    delivered: true,
+    invite: {
+      createdAt: NOW,
+      email: "new@example.com",
+      expiresAt: NOW,
+      id: "invite_a",
+      orgId: "org_a",
+      role: "member",
+    },
+    token: null,
+  });
+
+  restore.push(invite);
+  await render({
+    customRole: { id: "role_hr", name: "HR" },
+    permissions: ["members.manage", "automations.manage"],
+    role: "member",
+  });
+
+  expect(() => button("Roles")).toThrow();
+  expect(() => button("Settings")).toThrow();
+  expect(() => button("Actions for boss")).toThrow();
+  expect(() => button("Actions for ana")).toThrow();
+  expect(button("Actions for sam")).toBeDefined();
+
+  await click("Invite by email");
+
+  const choices = [
+    ...document.body.querySelectorAll<HTMLInputElement>("input[type=radio]"),
+  ];
+
+  expect(choices.map((choice) => choice.value)).toEqual([
+    "role_scheduler",
+    "role_free",
+  ]);
+});

@@ -7,7 +7,11 @@ import {
   withUserConfigSaveLock,
   writeParsedConfigIni,
 } from "@nakama/core";
-import type { OrgRole } from "@nakama/core/contract";
+import {
+  MEMBER_PERMISSIONS,
+  type OrgPermission,
+  type OrgRole,
+} from "@nakama/core/contract";
 import { ORG_ROLES } from "@nakama/db";
 import { getNodeErrorCode } from "./type-guards";
 
@@ -66,6 +70,21 @@ export async function loadMfaPolicy(): Promise<MfaPolicy> {
     keyConfigured: Boolean(security[ENCRYPTION_KEY]),
     required: security[REQUIRED_KEY] === "true",
   };
+}
+
+/** A custom role with any admin power counts as an admin, so it cannot skip MFA. */
+export function mfaPolicyCovers(
+  policy: Pick<MfaPolicy, "enforcedRoles">,
+  role: OrgRole,
+  permissions: readonly OrgPermission[]
+): boolean {
+  return (
+    policy.enforcedRoles.includes(role) ||
+    (policy.enforcedRoles.includes("admin") &&
+      permissions.some(
+        (permission) => !MEMBER_PERMISSIONS.includes(permission)
+      ))
+  );
 }
 
 export async function updateMfaPolicy(input: {

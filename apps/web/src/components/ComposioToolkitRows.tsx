@@ -78,6 +78,8 @@ interface ToolkitActionHandlers {
 interface ComposioToolkitRowProps extends ToolkitActionHandlers {
   assignedProfileIds: string[];
   busy: boolean;
+  /** False when a custom role takes new sign-ins away. */
+  canConnect: boolean;
   isOrgAdmin: boolean;
   profiles: ProfileSummary[];
   row: ToolkitRowModel;
@@ -115,11 +117,60 @@ function ComposioToolkitRowStatus({
   );
 }
 
+function ComposioConnectedMenu({
+  busy,
+  canConnect,
+  catalogSlug,
+  isOrgAdmin,
+  onDisable,
+  onDisconnect,
+  onSync,
+}: Pick<ToolkitActionHandlers, "onDisable" | "onDisconnect" | "onSync"> & {
+  busy: boolean;
+  canConnect: boolean;
+  catalogSlug: string;
+  isOrgAdmin: boolean;
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            aria-label="Toolkit actions"
+            disabled={busy}
+            size="icon-sm"
+            type="button"
+            variant="outline"
+          />
+        }
+      >
+        <MoreHorizontalIcon className="size-4" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {canConnect ? (
+          <DropdownMenuItem onClick={() => onSync(catalogSlug)}>
+            Sync tools
+          </DropdownMenuItem>
+        ) : null}
+        <DropdownMenuItem onClick={() => onDisconnect(catalogSlug)}>
+          Disconnect
+        </DropdownMenuItem>
+        {isOrgAdmin ? (
+          <DropdownMenuItem onClick={() => onDisable(catalogSlug)}>
+            Disable for org
+          </DropdownMenuItem>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 function ComposioToolkitRowActions({
   assignedProfileIds,
   busy,
   catalogName,
   catalogSlug,
+  canConnect,
   isOrgAdmin,
   onConnect,
   onDisable,
@@ -136,6 +187,8 @@ function ComposioToolkitRowActions({
   busy: boolean;
   catalogName: string;
   catalogSlug: string;
+  /** False when a custom role takes new sign-ins away. */
+  canConnect: boolean;
   isOrgAdmin: boolean;
   orgEnabled: boolean;
   orgToolkitId: string | undefined;
@@ -156,34 +209,15 @@ function ComposioToolkitRowActions({
       ) : null}
 
       {orgEnabled && userStatus === "connected" ? (
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                aria-label="Toolkit actions"
-                disabled={busy}
-                size="icon-sm"
-                type="button"
-                variant="outline"
-              />
-            }
-          >
-            <MoreHorizontalIcon className="size-4" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem onClick={() => onSync(catalogSlug)}>
-              Sync tools
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => onDisconnect(catalogSlug)}>
-              Disconnect
-            </DropdownMenuItem>
-            {isOrgAdmin ? (
-              <DropdownMenuItem onClick={() => onDisable(catalogSlug)}>
-                Disable for org
-              </DropdownMenuItem>
-            ) : null}
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <ComposioConnectedMenu
+          busy={busy}
+          canConnect={canConnect}
+          catalogSlug={catalogSlug}
+          isOrgAdmin={isOrgAdmin}
+          onDisable={onDisable}
+          onDisconnect={onDisconnect}
+          onSync={onSync}
+        />
       ) : null}
 
       {isOrgAdmin && orgEnabled && orgToolkitId ? (
@@ -198,7 +232,7 @@ function ComposioToolkitRowActions({
         />
       ) : null}
 
-      {orgEnabled && userStatus !== "connected" ? (
+      {canConnect && orgEnabled && userStatus !== "connected" ? (
         <Button
           disabled={busy}
           onClick={() => onConnect(catalogSlug)}
@@ -226,6 +260,7 @@ function ComposioToolkitRowActions({
 
 function ComposioToolkitRow({
   row,
+  canConnect,
   isOrgAdmin,
   busy,
   assignedProfileIds,
@@ -267,6 +302,7 @@ function ComposioToolkitRow({
         <ComposioToolkitRowActions
           assignedProfileIds={assignedProfileIds}
           busy={busy}
+          canConnect={canConnect}
           catalogName={catalog.name}
           catalogSlug={catalog.slug}
           isOrgAdmin={isOrgAdmin}
@@ -289,6 +325,8 @@ function ComposioToolkitRow({
 export interface ComposioToolkitListProps extends ToolkitActionHandlers {
   assignedProfileIdsByToolkit: Map<string, string[]>;
   busy: boolean;
+  /** False when a custom role takes new sign-ins away. */
+  canConnect: boolean;
   data: ListComposioToolkitsResponse;
   isOrgAdmin: boolean;
   profiles: ProfileSummary[];

@@ -1311,6 +1311,84 @@ export interface UpdateAuthProfileRequest {
 
 export type OrgRole = "admin" | "member";
 
+export const ORG_PERMISSIONS = [
+  "agents.create",
+  "automations.manage",
+  "connections.manage",
+  "members.manage",
+  "agents.manage",
+  "skills.review",
+  "integrations.manage",
+  "audit.read",
+] as const;
+
+export type OrgPermission = (typeof ORG_PERMISSIONS)[number];
+
+/** What a plain member may do. Everything else in the list is an admin power. */
+export const MEMBER_PERMISSIONS: readonly OrgPermission[] = [
+  "agents.create",
+  "automations.manage",
+  "connections.manage",
+];
+
+export const MAX_ORG_ROLES = 50;
+
+export const MAX_ORG_ROLE_NAME_LENGTH = 60;
+
+/** A role an org admin made. Its holders keep `role: "member"`. */
+export interface CustomOrgRole {
+  id: string;
+  name: string;
+  permissions: OrgPermission[];
+}
+
+export interface OrgRoleAssignment {
+  customRole?: { permissions: readonly string[] } | null;
+  customRoleId?: string | null;
+  role: OrgRole;
+}
+
+/**
+ * The one answer to "what may this person do in the org". A custom role gives
+ * exactly its own list, and a custom role that no longer exists gives nothing.
+ */
+export function resolveOrgPermissions(
+  member: OrgRoleAssignment | null | undefined
+): OrgPermission[] {
+  if (!member) {
+    return [];
+  }
+
+  if (member.role === "admin") {
+    return [...ORG_PERMISSIONS];
+  }
+
+  if (member.role !== "member") {
+    return [];
+  }
+
+  if (!(member.customRoleId || member.customRole)) {
+    return [...MEMBER_PERMISSIONS];
+  }
+
+  const granted = member.customRole?.permissions ?? [];
+
+  return ORG_PERMISSIONS.filter((permission) => granted.includes(permission));
+}
+
+export interface ListOrgRolesResponse {
+  roles: CustomOrgRole[];
+}
+
+export interface SaveOrgRoleRequest {
+  name: string;
+  permissions: OrgPermission[];
+}
+
+export interface OrgRoleResponse {
+  role: CustomOrgRole;
+}
+
 export type ChannelType = "telegram" | "whatsapp" | "discord";
 
 export interface OrganizationSummary {
@@ -1539,6 +1617,8 @@ export interface CreateOrganizationResponse {
 }
 
 export interface UserOrgSummary extends OrganizationSummary {
+  customRole?: Pick<CustomOrgRole, "id" | "name"> | null;
+  permissions?: OrgPermission[];
   role: OrgRole;
 }
 
@@ -1552,6 +1632,7 @@ export interface SetActiveOrgRequest {
 
 export interface OrgMemberSummary {
   createdAt: string;
+  customRole?: CustomOrgRole | null;
   /** Set while the account is disabled; disabling is install-wide, not per org. */
   disabledAt?: string | null;
   email: string;
@@ -1651,6 +1732,7 @@ export interface AuditChainVerificationResult {
 /** An accepted invite waiting for an org admin to approve or reject it. */
 export interface OrgJoinRequest {
   createdAt: string;
+  customRole?: CustomOrgRole | null;
   email: string;
   role: OrgRole;
   userId: string;
@@ -1661,6 +1743,7 @@ export interface ListOrgJoinRequestsResponse {
 }
 
 export interface AddOrgMemberRequest {
+  customRoleId?: string | null;
   email: string;
   name: string;
   phone?: string;
@@ -1672,6 +1755,8 @@ export interface OrgMemberResponse {
 }
 
 export interface UpdateOrgMemberRequest {
+  /** Leave out to keep the current custom role; null makes them a plain member. */
+  customRoleId?: string | null;
   name?: string | null;
   phone?: string | null;
   role?: OrgRole;
@@ -1953,12 +2038,14 @@ export interface ApplySkillSuggestionResponse {
 }
 
 export interface InviteOrgMemberRequest {
+  customRoleId?: string | null;
   email: string;
   role: OrgRole;
 }
 
 export interface OrgInviteSummary {
   createdAt: string;
+  customRole?: CustomOrgRole | null;
   email: string;
   expiresAt: string;
   id: string;

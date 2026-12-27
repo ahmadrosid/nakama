@@ -40,9 +40,11 @@ import type {
   CreateOrganizationRequest,
   CreateOrganizationResponse,
   CreateTeamRequest,
+  CustomOrgRole,
   ListOrgInvitesResponse,
   ListOrgJoinRequestsResponse,
   ListOrgMembersResponse,
+  ListOrgRolesResponse,
   ListOrgSharedResourcesResponse,
   ListUserOrgsResponse,
   OrganizationOverviewResponse,
@@ -52,11 +54,21 @@ import type {
   OrgMemberResponse,
   OrgMemberSummary,
   OrgRole,
+  OrgRoleAssignment,
+  OrgRoleResponse,
   PublishOrgSharedResourceRequest,
   RequestPasswordResetResponse,
   ResetPasswordRequest,
+  SaveOrgRoleRequest,
   UpdateOrganizationRequest,
   UpdateOrgMemberRequest,
+  UserOrgSummary,
+} from "@nakama/core/contract";
+import {
+  MAX_ORG_ROLE_NAME_LENGTH,
+  MAX_ORG_ROLES,
+  ORG_PERMISSIONS,
+  resolveOrgPermissions,
 } from "@nakama/core/contract";
 import { LOCAL_CLIENT_USER_ID } from "@nakama/core/local-auth";
 import type {
@@ -64,6 +76,8 @@ import type {
   StoredMcpServerRecord,
   StoredOrganizationRecord,
   StoredOrgInviteRecord,
+  StoredOrgMemberRecord,
+  StoredOrgRoleRecord,
   StoredOrgSharedResourceRecord,
   StoredPasswordResetTokenRecord,
   StoredProfileRecord,
@@ -86,7 +100,7 @@ import {
   readHandlerConfig,
 } from "./custom-tool-shared";
 import { namespacedMcpToolName } from "./mcp-tool-bridge";
-import { loadMfaPolicy } from "./mfa-config";
+import { loadMfaPolicy, mfaPolicyCovers } from "./mfa-config";
 import {
   modelExistsOnInstance,
   providerPublicationLock,
@@ -1286,7 +1300,7 @@ export class OrgService {
 
         return {
           adminMember: {
-            member: toOrgMemberSummary(creator, "admin", now),
+            member: toOrgMemberSummary(creator, { role: "admin" }, now),
             temporaryPassword: null,
           },
           organization,
@@ -1403,7 +1417,11 @@ export class OrgService {
 
         return {
           adminMember: {
-            member: toOrgMemberSummary(admin, "admin", pending.createdAt),
+            member: toOrgMemberSummary(
+              admin,
+              { role: "admin" },
+              pending.createdAt
+            ),
             temporaryPassword: null,
           },
           organization: toOrganizationSummary(ready),
@@ -1419,7 +1437,7 @@ export class OrgService {
     return {
       orgs: memberships.map((membership) => ({
         ...toOrganizationSummary(membership.organization),
-        role: membership.role,
+        ...toMembershipSummary(membership),
       })),
     };
   }
@@ -1469,7 +1487,7 @@ export class OrgService {
     userId: string;
     orgId: string;
     sessionId?: string;
-  }): Promise<OrganizationSummary & { role?: OrgRole }> {
+  }): Promise<OrganizationSummary & Partial<UserOrgSummary>> {
     const memberships = await this.databaseAdapter.listUserOrganizations(
       input.userId
     );
@@ -1493,14 +1511,11 @@ export class OrgService {
       );
     }
 
-    const summary: OrganizationSummary & { role?: OrgRole } =
-      toOrganizationSummary(organization);
+    const summary = toOrganizationSummary(organization);
 
-    if (membership) {
-      summary.role = membership.role;
-    }
-
-    return summary;
+    return membership
+      ? { ...summary, ...toMembershipSummary(membership) }
+      : summary;
   }
 
   async buildAuthUserResponse(
@@ -1543,7 +1558,11 @@ export class OrgService {
         mfaPolicy.required &&
         (Boolean(user.isPlatformAdmin) ||
           (activeMember
-            ? mfaPolicy.enforcedRoles.includes(activeMember.role)
+            ? mfaPolicyCovers(
+                mfaPolicy,
+                activeMember.role,
+                resolveOrgPermissions(activeMember)
+              )
             : false)),
       name: user.name ?? null,
       orgId: activeOrgId,
@@ -1634,6 +1653,9 @@ export class OrgService {
     email: string;
     phone: string;
     role: OrgRole;
+    customRoleId?: string | null;
+    /** The person who adds. Left out only when the server itself seeds an org. */
+    actorUserId?: string;
     /** Platform admins may add an address outside the invite domain allowlist (#2075). */
     bypassDomainAllowlist?: boolean;
   }): Promise<AddOrgMemberResponse> {
@@ -1659,8 +1681,14 @@ export class OrgService {
       );
     }
 
-    if (!ORG_ROLES.includes(input.role)) {
-      throw new NakamaApiError("Invalid org role.", 400);
+    const assignment = await this.resolveAssignment(
+      input.orgId,
+      input.role,
+      input.customRoleId
+    );
+
+    if (input.actorUserId) {
+      await this.assertCanAssign(input.orgId, input.actorUserId, assignment);
     }
 
     const now = new Date().toISOString();
@@ -1679,14 +1707,14 @@ export class OrgService {
       }
 
       await this.databaseAdapter.upsertOrgMember({
+        ...assignment,
         createdAt: now,
         orgId: input.orgId,
-        role: input.role,
         userId: existingUser.id,
       });
 
       return {
-        member: toOrgMemberSummary(existingUser, input.role, now),
+        member: toOrgMemberSummary(existingUser, assignment, now),
         temporaryPassword: null,
       };
     }
@@ -1705,14 +1733,14 @@ export class OrgService {
 
     await this.databaseAdapter.createUser(user);
     await this.databaseAdapter.upsertOrgMember({
+      ...assignment,
       createdAt: now,
       orgId: input.orgId,
-      role: input.role,
       userId: user.id,
     });
 
     return {
-      member: toOrgMemberSummary(user, input.role, now),
+      member: toOrgMemberSummary(user, assignment, now),
       temporaryPassword,
     };
   }
@@ -1824,15 +1852,28 @@ export class OrgService {
         continue;
       }
 
-      members.push(toOrgMemberSummary(user, record.role, record.createdAt));
+      members.push(toOrgMemberSummary(user, record, record.createdAt));
     }
 
     return { members };
   }
 
-  async removeMember(orgId: string, userId: string): Promise<void> {
+  async removeMember(
+    orgId: string,
+    userId: string,
+    actorUserId?: string
+  ): Promise<void> {
     assertOrgMemberUserId(userId);
     await this.requireActiveOrganization(orgId);
+
+    if (actorUserId) {
+      await this.assertCanAssign(
+        orgId,
+        actorUserId,
+        await this.databaseAdapter.getOrgMember(orgId, userId)
+      );
+    }
+
     await this.assertCanChangeAdminMembership(orgId, userId);
 
     // A webhook secret lets its maker start runs, so it ends with their access.
@@ -1998,20 +2039,42 @@ export class OrgService {
   async updateMember(
     orgId: string,
     userId: string,
-    input: UpdateOrgMemberRequest
+    input: UpdateOrgMemberRequest,
+    actorUserId?: string
   ): Promise<OrgMemberResponse> {
     await this.requireActiveOrganization(orgId);
 
-    const nextRole = input.role;
+    const current = await this.databaseAdapter.getOrgMember(orgId, userId);
 
-    if (nextRole !== undefined && !ORG_ROLES.includes(nextRole)) {
-      throw new NakamaApiError("Invalid org role.", 400);
+    if (!current) {
+      throw new NakamaApiError("Not found", 404);
+    }
+
+    const next = await this.nextAssignment(current, input);
+
+    const roleChanged =
+      current.role !== next.role ||
+      (current.customRoleId ?? null) !== next.customRoleId;
+
+    if (actorUserId) {
+      await this.assertCanAssign(orgId, actorUserId, current);
+
+      if (roleChanged) {
+        await this.assertCanAssign(orgId, actorUserId, next);
+
+        if (
+          actorUserId === userId &&
+          !(await this.isFullAdmin(orgId, actorUserId))
+        ) {
+          throw new NakamaApiError("You cannot change your own role.", 403);
+        }
+      }
     }
 
     const member = await this.assertCanChangeAdminMembership(
       orgId,
       userId,
-      nextRole
+      next.role
     );
 
     const user = await this.databaseAdapter.getUserById(userId);
@@ -2032,8 +2095,6 @@ export class OrgService {
         ? (user.phone ?? null)
         : normalizeOptionalPhone(input.phone);
 
-    const role = nextRole ?? member.role;
-
     if (user.name !== name || user.phone !== phone) {
       await this.databaseAdapter.updateUserProfile(
         userId,
@@ -2042,9 +2103,12 @@ export class OrgService {
       );
     }
 
-    if (member.role !== role) {
+    if (roleChanged) {
       // Only admins may hold secrets for email-capable profiles, so demotion revokes all of this user's secrets in the org.
-      if (role !== "admin") {
+      if (
+        (member.role === "admin" && next.role !== "admin") ||
+        !resolveOrgPermissions(next).includes("automations.manage")
+      ) {
         await this.databaseAdapter.deleteAutomationWebhookSecretsForUser(
           userId,
           orgId
@@ -2054,11 +2118,12 @@ export class OrgService {
       const updated = await this.databaseAdapter.updateOrgMemberRole(
         orgId,
         userId,
-        role
+        next.role,
+        next.customRoleId
       );
 
       if (!updated) {
-        await this.assertCanChangeAdminMembership(orgId, userId, role);
+        await this.assertCanChangeAdminMembership(orgId, userId, next.role);
         throw new NakamaApiError("Not found", 404);
       }
     }
@@ -2066,7 +2131,7 @@ export class OrgService {
     return {
       member: toOrgMemberSummary(
         { ...user, name, phone, updatedAt: now },
-        role,
+        next,
         member.createdAt
       ),
     };
@@ -2076,6 +2141,7 @@ export class OrgService {
     orgId: string;
     email: string;
     role: OrgRole;
+    customRoleId?: string | null;
     invitedByUserId: string;
   }): Promise<OrgInviteCreatedResponse> {
     const organization = await this.requireActiveOrganization(input.orgId);
@@ -2096,9 +2162,13 @@ export class OrgService {
       );
     }
 
-    if (!ORG_ROLES.includes(input.role)) {
-      throw new NakamaApiError("Invalid org role.", 400);
-    }
+    const assignment = await this.resolveAssignment(
+      input.orgId,
+      input.role,
+      input.customRoleId
+    );
+
+    await this.assertCanAssign(input.orgId, input.invitedByUserId, assignment);
 
     if (existingUser) {
       const member = await this.databaseAdapter.getOrgMember(
@@ -2130,6 +2200,7 @@ export class OrgService {
     const token = generateInviteToken();
 
     const record: StoredOrgInviteRecord = {
+      ...assignment,
       acceptedAt: null,
       createdAt: now.toISOString(),
       email,
@@ -2140,7 +2211,6 @@ export class OrgService {
       invitedByUserId: input.invitedByUserId,
       orgId: input.orgId,
       revokedAt: null,
-      role: input.role,
       tokenHash: this.authService.hashToken(token),
     };
 
@@ -2156,7 +2226,7 @@ export class OrgService {
       orgId: input.orgId,
       subject: `You're invited to ${organization.name}`,
       text: [
-        `You've been invited to join ${organization.name} as ${input.role}.`,
+        `You've been invited to join ${organization.name} as ${assignment.customRole?.name ?? input.role}.`,
         "",
         acceptInstruction,
         "",
@@ -2294,6 +2364,7 @@ export class OrgService {
     if (pending) {
       const created = await this.databaseAdapter.createOrgJoinRequest({
         createdAt: now,
+        customRoleId: invite.customRoleId,
         orgId: invite.orgId,
         role: invite.role,
         userId: user.id,
@@ -2308,6 +2379,7 @@ export class OrgService {
     } else {
       await this.databaseAdapter.upsertOrgMember({
         createdAt: now,
+        customRoleId: invite.customRoleId,
         orgId: invite.orgId,
         role: invite.role,
         userId: user.id,
@@ -2331,12 +2403,15 @@ export class OrgService {
 
     // The API shape, without the adapter's orgId
     return {
-      requests: requests.map(({ createdAt, email, role, userId }) => ({
-        createdAt,
-        email,
-        role,
-        userId,
-      })),
+      requests: requests.map(
+        ({ createdAt, customRole, email, role, userId }) => ({
+          createdAt,
+          customRole: customRole ? toCustomOrgRole(customRole) : null,
+          email,
+          role,
+          userId,
+        })
+      ),
     };
   }
 
@@ -2344,15 +2419,20 @@ export class OrgService {
     orgId: string,
     userId: string,
     /** Platform admins may approve an address outside the allowlist (#2075). */
-    bypassDomainAllowlist = false
+    bypassDomainAllowlist = false,
+    actorUserId?: string
   ): Promise<void> {
     const organization = await this.requireActiveOrganization(orgId);
     const user = await this.databaseAdapter.getUserById(userId);
 
-    if (
-      !(user && (await this.databaseAdapter.getOrgJoinRequest(orgId, userId)))
-    ) {
+    const request = await this.databaseAdapter.getOrgJoinRequest(orgId, userId);
+
+    if (!(user && request)) {
       throw new NakamaApiError("Not found", 404);
+    }
+
+    if (actorUserId) {
+      await this.assertCanAssign(orgId, actorUserId, request);
     }
 
     // The allowlist may have changed since the invite was accepted
@@ -2526,6 +2606,209 @@ export class OrgService {
       now
     );
     await this.databaseAdapter.revokeBrowserSessionsForUser(user.id, now);
+  }
+
+  async listRoles(orgId: string): Promise<ListOrgRolesResponse> {
+    await this.requireActiveOrganization(orgId);
+    const roles = await this.databaseAdapter.listOrgRoles(orgId);
+
+    return { roles: roles.map(toCustomOrgRole) };
+  }
+
+  /** Makes a role, or changes the one `roleId` names. */
+  async saveRole(
+    orgId: string,
+    input: SaveOrgRoleRequest,
+    roleId?: string
+  ): Promise<OrgRoleResponse> {
+    await this.requireActiveOrganization(orgId);
+
+    const name = input.name.trim().replace(/\s+/g, " ");
+
+    if (!name || name.length > MAX_ORG_ROLE_NAME_LENGTH) {
+      throw new NakamaApiError(
+        `Role name must be 1 to ${MAX_ORG_ROLE_NAME_LENGTH} characters.`,
+        400
+      );
+    }
+
+    const lowerName = name.toLowerCase();
+
+    if (ORG_ROLES.some((role) => role === lowerName)) {
+      throw new NakamaApiError("This role name is built in.", 409);
+    }
+
+    const roles = await this.databaseAdapter.listOrgRoles(orgId);
+    const existing = roles.find((role) => role.id === roleId);
+
+    if (roleId && !existing) {
+      throw new NakamaApiError("Not found", 404);
+    }
+
+    const nameTaken = () =>
+      new NakamaApiError("A role with that name already exists.", 409);
+
+    if (
+      roles.some(
+        (role) => role.id !== roleId && role.name.toLowerCase() === lowerName
+      )
+    ) {
+      throw nameTaken();
+    }
+
+    if (!existing && roles.length >= MAX_ORG_ROLES) {
+      throw new NakamaApiError(
+        `An organization can have ${MAX_ORG_ROLES} roles.`,
+        409
+      );
+    }
+
+    const now = new Date().toISOString();
+
+    const record: StoredOrgRoleRecord = {
+      createdAt: existing?.createdAt ?? now,
+      id: existing?.id ?? `role_${crypto.randomUUID().replace(/-/g, "")}`,
+      name,
+      orgId,
+      permissions: ORG_PERMISSIONS.filter((permission) =>
+        input.permissions.includes(permission)
+      ),
+      updatedAt: now,
+    };
+
+    // The statements check again, so two saves at once cannot share a name.
+    const saved = existing
+      ? await this.databaseAdapter.updateOrgRole(record)
+      : await this.databaseAdapter.createOrgRole(record);
+
+    if (!saved) {
+      throw nameTaken();
+    }
+
+    // The webhook check already refuses these secrets; delete them so that a
+    // later role edit does not bring them back.
+    if (existing && !record.permissions.includes("automations.manage")) {
+      const members = await this.databaseAdapter.listOrgMembers(orgId);
+
+      for (const member of members) {
+        if (member.customRoleId === record.id) {
+          await this.databaseAdapter.deleteAutomationWebhookSecretsForUser(
+            member.userId,
+            orgId
+          );
+        }
+      }
+    }
+
+    return { role: toCustomOrgRole(record) };
+  }
+
+  async deleteRole(orgId: string, roleId: string): Promise<void> {
+    await this.requireActiveOrganization(orgId);
+
+    if (
+      await this.databaseAdapter.deleteOrgRole(
+        orgId,
+        roleId,
+        new Date().toISOString()
+      )
+    ) {
+      return;
+    }
+
+    const roles = await this.databaseAdapter.listOrgRoles(orgId);
+
+    if (roles.some((role) => role.id === roleId)) {
+      throw new NakamaApiError(
+        "Give everyone who has this role another one first.",
+        409
+      );
+    }
+
+    throw new NakamaApiError("Not found", 404);
+  }
+
+  /** Checks a role from a request against the org's own roles. */
+  private async resolveAssignment(
+    orgId: string,
+    role: OrgRole,
+    customRoleId?: string | null
+  ): Promise<ResolvedRoleAssignment> {
+    if (!ORG_ROLES.includes(role)) {
+      throw new NakamaApiError("Invalid org role.", 400);
+    }
+
+    if (!customRoleId) {
+      return { customRole: null, customRoleId: null, role };
+    }
+
+    const customRole = (await this.databaseAdapter.listOrgRoles(orgId)).find(
+      (entry) => entry.id === customRoleId
+    );
+
+    if (role !== "member" || !customRole) {
+      throw new NakamaApiError("Invalid org role.", 400);
+    }
+
+    return { customRole, customRoleId: customRole.id, role };
+  }
+
+  /**
+   * The role a member has after `input`. A client that does not know custom
+   * roles sends `role: "member"` alone, and that must not widen a custom role.
+   */
+  private async nextAssignment(
+    current: StoredOrgMemberRecord,
+    input: UpdateOrgMemberRequest
+  ): Promise<ResolvedRoleAssignment> {
+    const role = input.role ?? (input.customRoleId ? "member" : current.role);
+
+    if (
+      input.customRoleId === undefined &&
+      role === "member" &&
+      current.role === "member"
+    ) {
+      return {
+        customRole: current.customRole ?? null,
+        customRoleId: current.customRoleId ?? null,
+        role,
+      };
+    }
+
+    return this.resolveAssignment(current.orgId, role, input.customRoleId);
+  }
+
+  private async isFullAdmin(orgId: string, userId: string): Promise<boolean> {
+    const member = await this.databaseAdapter.getOrgMember(orgId, userId);
+
+    return member?.role === "admin" || (await this.isPlatformAdmin(userId));
+  }
+
+  /**
+   * Stops a person from giving, changing or removing access above their own.
+   * Only a full admin may touch an admin, even when a role has every permission.
+   */
+  private async assertCanAssign(
+    orgId: string,
+    actorUserId: string,
+    target: OrgRoleAssignment | null
+  ): Promise<void> {
+    if (!target || (await this.isFullAdmin(orgId, actorUserId))) {
+      return;
+    }
+
+    const held = resolveOrgPermissions(
+      await this.databaseAdapter.getOrgMember(orgId, actorUserId)
+    );
+
+    if (
+      target.role === "admin" ||
+      resolveOrgPermissions(target).some(
+        (permission) => !held.includes(permission)
+      )
+    ) {
+      throw new NakamaApiError("This role has more access than yours.", 403);
+    }
   }
 
   private async assertCanChangeAdminMembership(
@@ -2822,9 +3105,36 @@ function toOrganizationSummary(
   };
 }
 
+interface ResolvedRoleAssignment {
+  customRole: StoredOrgRoleRecord | null;
+  customRoleId: string | null;
+  role: OrgRole;
+}
+
+function toCustomOrgRole(record: StoredOrgRoleRecord): CustomOrgRole {
+  return {
+    id: record.id,
+    name: record.name,
+    permissions: record.permissions,
+  };
+}
+
+function toMembershipSummary(
+  member: Pick<StoredOrgMemberRecord, "customRole" | "customRoleId" | "role">
+): Pick<UserOrgSummary, "customRole" | "permissions" | "role"> {
+  return {
+    customRole: member.customRole
+      ? { id: member.customRole.id, name: member.customRole.name }
+      : null,
+    permissions: resolveOrgPermissions(member),
+    role: member.role,
+  };
+}
+
 function toOrgInviteSummary(record: StoredOrgInviteRecord): OrgInviteSummary {
   return {
     createdAt: record.createdAt,
+    customRole: record.customRole ? toCustomOrgRole(record.customRole) : null,
     email: record.email,
     expiresAt: record.expiresAt,
     id: record.id,
@@ -2835,16 +3145,19 @@ function toOrgInviteSummary(record: StoredOrgInviteRecord): OrgInviteSummary {
 
 function toOrgMemberSummary(
   user: StoredUserRecord,
-  role: OrgRole,
+  assignment: Pick<StoredOrgMemberRecord, "customRole" | "role">,
   createdAt: string
 ): OrgMemberSummary {
   return {
     createdAt,
+    customRole: assignment.customRole
+      ? toCustomOrgRole(assignment.customRole)
+      : null,
     disabledAt: user.disabledAt ?? null,
     email: user.email,
     name: user.name ?? null,
     phone: user.phone ?? null,
-    role,
+    role: assignment.role,
     userId: user.id,
   };
 }

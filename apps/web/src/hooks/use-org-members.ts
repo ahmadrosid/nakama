@@ -3,6 +3,7 @@ import type {
   CreateTeamRequest,
   InviteOrgMemberRequest,
   PublishOrgSharedResourceRequest,
+  SaveOrgRoleRequest,
   UpdateOrgMemberRequest,
 } from "@nakama/core/contract";
 import {
@@ -126,6 +127,42 @@ export function useOrgJoinRequests(orgId: string) {
   return useQuery({
     queryFn: () => client.listOrgJoinRequests(orgId),
     queryKey: queryKeys.orgJoinRequests(orgId),
+  });
+}
+
+export function useOrgRoles(orgId: string) {
+  return useQuery({
+    queryFn: () => client.listOrgRoles(orgId),
+    queryKey: queryKeys.orgRoles(orgId),
+  });
+}
+
+/** Creates the role when there is no `roleId`. */
+export function useSaveOrgRole(orgId: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      request,
+      roleId,
+    }: {
+      request: SaveOrgRoleRequest;
+      roleId?: string;
+    }) =>
+      roleId
+        ? client.updateOrgRole(orgId, roleId, request)
+        : client.createOrgRole(orgId, request),
+    onSuccess: () => invalidateOrgMembers(queryClient, orgId),
+  });
+}
+
+export function useDeleteOrgRole(orgId: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (roleId: string) => client.deleteOrgRole(orgId, roleId),
+    // Also after a 409: someone may have just been given the role
+    onSettled: () => invalidateOrgMembers(queryClient, orgId),
   });
 }
 

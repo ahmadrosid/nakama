@@ -5,16 +5,22 @@ import type {
   ListOrgInvitesResponse,
   ListOrgJoinRequestsResponse,
   ListOrgMembersResponse,
+  ListOrgRolesResponse,
   ListOrgSharedResourcesResponse,
   OrganizationOverviewResponse,
   OrganizationResponse,
   OrgInviteCreatedResponse,
   OrgLlmQuotaStatusResponse,
   OrgMemberResponse,
+  OrgRoleResponse,
   OrgSharedResourceResponse,
   OrgUsageLeader,
   OrgUsageSummaryResponse,
   ProfileResponse,
+} from "@nakama/core/contract";
+import {
+  MAX_ORG_ROLE_NAME_LENGTH,
+  ORG_PERMISSIONS,
 } from "@nakama/core/contract";
 import { OrgUsageQuotaService } from "../../services/org-usage-quota-service";
 import type { ServerOptions } from "../context";
@@ -23,8 +29,10 @@ import {
   profileResponseFor,
   requireOrgAdminFromContext,
   requireOrgAdminOrPlatformAdminFromContext,
-  requireOrgMember,
   requireOrgMemberFromContext,
+  requireOrgMemberPermissionFromContext,
+  requireOrgPermissionFromContext,
+  resolvePathOrgId,
 } from "../org-guards";
 import { errorResponse, getRequestAuth, json, readJson } from "../shared";
 import type { HonoApp } from "../types";
@@ -39,8 +47,27 @@ export function registerOrgMemberRoutes(
     orgId: z.string().openapi({ param: { in: "path", name: "orgId" } }),
   });
 
+  const customRoleId = z.string().min(1).nullable().optional();
+
+  const customOrgRoleSchema = z
+    .object({
+      id: z.string(),
+      name: z.string(),
+      permissions: z.array(z.enum(ORG_PERMISSIONS)),
+    })
+    .openapi("CustomOrgRole");
+
+  const saveOrgRoleSchema = z
+    .object({
+      name: z.string().trim().min(1).max(MAX_ORG_ROLE_NAME_LENGTH),
+      permissions: z.array(z.enum(ORG_PERMISSIONS)).max(ORG_PERMISSIONS.length),
+    })
+    .strict()
+    .openapi("SaveOrgRoleRequest");
+
   const addOrgMemberSchema = z
     .object({
+      customRoleId,
       email: z.string(),
       name: z.string(),
       phone: z.string().optional(),
@@ -50,6 +77,7 @@ export function registerOrgMemberRoutes(
 
   const inviteOrgMemberSchema = z
     .object({
+      customRoleId,
       email: z.string(),
       role: z.enum(["admin", "member"]),
     })
@@ -77,6 +105,7 @@ export function registerOrgMemberRoutes(
 
   const updateOrgMemberSchema = z
     .object({
+      customRoleId,
       name: z.string().nullable().optional(),
       phone: z.string().nullable().optional(),
       role: z.enum(["admin", "member"]).optional(),
@@ -190,7 +219,7 @@ export function registerOrgMemberRoutes(
         return errorResponse("Not found", 404);
       }
 
-      requireOrgMember(auth);
+      requireOrgMemberPermissionFromContext(c, "agents.create");
 
       if (!orgService) {
         return errorResponse("Organization service not configured", 500);
@@ -572,7 +601,7 @@ export function registerOrgMemberRoutes(
   );
 
   app.post("/v1/orgs/:orgId/members", async (c) => {
-    const auth = requireOrgAdminFromContext(c);
+    const auth = requireOrgPermissionFromContext(c, "members.manage");
     const orgId = decodeURIComponent(c.req.param("orgId"));
 
     if (auth.activeOrgId !== orgId) {
@@ -586,7 +615,9 @@ export function registerOrgMemberRoutes(
     const body = await readJson(c.req.raw, addOrgMemberSchema);
 
     const member = await orgService.addMember({
+      actorUserId: auth.user.id,
       bypassDomainAllowlist: auth.isPlatformAdmin,
+      customRoleId: body.customRoleId,
       email: body.email,
       name: body.name,
       orgId,
@@ -622,7 +653,7 @@ export function registerOrgMemberRoutes(
   );
 
   app.post("/v1/orgs/:orgId/invites", async (c) => {
-    const auth = requireOrgAdminFromContext(c);
+    const auth = requireOrgPermissionFromContext(c, "members.manage");
     const orgId = decodeURIComponent(c.req.param("orgId"));
 
     if (auth.activeOrgId !== orgId) {
@@ -636,6 +667,7 @@ export function registerOrgMemberRoutes(
     const body = await readJson(c.req.raw, inviteOrgMemberSchema);
 
     const invite = await orgService.createInvite({
+      customRoleId: body.customRoleId,
       email: body.email,
       invitedByUserId: auth.user.id,
       orgId,
@@ -671,7 +703,7 @@ export function registerOrgMemberRoutes(
   );
 
   app.get("/v1/orgs/:orgId/invites", async (c) => {
-    const auth = requireOrgAdminFromContext(c);
+    const auth = requireOrgPermissionFromContext(c, "members.manage");
     const orgId = decodeURIComponent(c.req.param("orgId"));
 
     if (auth.activeOrgId !== orgId) {
@@ -701,7 +733,7 @@ export function registerOrgMemberRoutes(
   );
 
   app.delete("/v1/orgs/:orgId/invites/:inviteId", async (c) => {
-    const auth = requireOrgAdminFromContext(c);
+    const auth = requireOrgPermissionFromContext(c, "members.manage");
     const orgId = decodeURIComponent(c.req.param("orgId"));
 
     if (auth.activeOrgId !== orgId) {
@@ -735,6 +767,7 @@ export function registerOrgMemberRoutes(
                   requests: z.array(
                     z.object({
                       createdAt: z.string(),
+                      customRole: customOrgRoleSchema.nullable(),
                       email: z.string(),
                       role: z.enum(["admin", "member"]),
                       userId: z.string(),
@@ -754,7 +787,7 @@ export function registerOrgMemberRoutes(
   );
 
   app.get("/v1/orgs/:orgId/join-requests", async (c) => {
-    const auth = requireOrgAdminFromContext(c);
+    const auth = requireOrgPermissionFromContext(c, "members.manage");
     const orgId = decodeURIComponent(c.req.param("orgId"));
 
     if (auth.activeOrgId !== orgId) {
@@ -786,7 +819,7 @@ export function registerOrgMemberRoutes(
   );
 
   app.post("/v1/orgs/:orgId/join-requests/:userId/approve", async (c) => {
-    const auth = requireOrgAdminFromContext(c);
+    const auth = requireOrgPermissionFromContext(c, "members.manage");
     const orgId = decodeURIComponent(c.req.param("orgId"));
     const userId = decodeURIComponent(c.req.param("userId"));
 
@@ -798,7 +831,12 @@ export function registerOrgMemberRoutes(
       return errorResponse("Organization service not configured", 500);
     }
 
-    await orgService.approveJoinRequest(orgId, userId, auth.isPlatformAdmin);
+    await orgService.approveJoinRequest(
+      orgId,
+      userId,
+      auth.isPlatformAdmin,
+      auth.user.id
+    );
 
     return new Response(null, { status: 204 });
   });
@@ -819,7 +857,7 @@ export function registerOrgMemberRoutes(
   );
 
   app.delete("/v1/orgs/:orgId/join-requests/:userId", async (c) => {
-    const auth = requireOrgAdminFromContext(c);
+    const auth = requireOrgPermissionFromContext(c, "members.manage");
     const orgId = decodeURIComponent(c.req.param("orgId"));
     const userId = decodeURIComponent(c.req.param("userId"));
 
@@ -857,7 +895,7 @@ export function registerOrgMemberRoutes(
   );
 
   app.get("/v1/orgs/:orgId/members", async (c) => {
-    const auth = requireOrgAdminFromContext(c);
+    const auth = requireOrgPermissionFromContext(c, "members.manage");
     const orgId = decodeURIComponent(c.req.param("orgId"));
 
     if (auth.activeOrgId !== orgId) {
@@ -892,7 +930,7 @@ export function registerOrgMemberRoutes(
   );
 
   app.get("/v1/orgs/:orgId/parent-members", async (c) => {
-    const auth = requireOrgAdminFromContext(c);
+    const auth = requireOrgPermissionFromContext(c, "members.manage");
     const orgId = decodeURIComponent(c.req.param("orgId"));
 
     if (auth.activeOrgId !== orgId) {
@@ -933,7 +971,7 @@ export function registerOrgMemberRoutes(
   );
 
   app.patch("/v1/orgs/:orgId/members/:userId", async (c) => {
-    const auth = requireOrgAdminFromContext(c);
+    const auth = requireOrgPermissionFromContext(c, "members.manage");
     const orgId = decodeURIComponent(c.req.param("orgId"));
     const userId = decodeURIComponent(c.req.param("userId"));
 
@@ -946,7 +984,13 @@ export function registerOrgMemberRoutes(
     }
 
     const body = await readJson(c.req.raw, updateOrgMemberSchema);
-    const member = await orgService.updateMember(orgId, userId, body);
+
+    const member = await orgService.updateMember(
+      orgId,
+      userId,
+      body,
+      auth.user.id
+    );
 
     return json<OrgMemberResponse>(member);
   });
@@ -967,7 +1011,7 @@ export function registerOrgMemberRoutes(
   );
 
   app.delete("/v1/orgs/:orgId/members/:userId", async (c) => {
-    const auth = requireOrgAdminFromContext(c);
+    const auth = requireOrgPermissionFromContext(c, "members.manage");
     const orgId = decodeURIComponent(c.req.param("orgId"));
     const userId = decodeURIComponent(c.req.param("userId"));
 
@@ -979,13 +1023,167 @@ export function registerOrgMemberRoutes(
       return errorResponse("Organization service not configured", 500);
     }
 
-    await orgService.removeMember(orgId, userId);
+    await orgService.removeMember(orgId, userId, auth.user.id);
+
+    return new Response(null, { status: 204 });
+  });
+
+  const orgRoleParams = orgIdParam.extend({
+    roleId: z.string().openapi({ param: { in: "path", name: "roleId" } }),
+  });
+
+  const orgRoleResponseSchema = z
+    .object({ role: customOrgRoleSchema })
+    .openapi("OrgRoleResponse");
+
+  app.openAPIRegistry.registerPath(
+    createRoute({
+      method: "get",
+      operationId: "listOrgRoles",
+      path: "/v1/orgs/{orgId}/roles",
+      request: { params: orgIdParam },
+      responses: {
+        200: {
+          content: {
+            "application/json": {
+              schema: z
+                .object({ roles: z.array(customOrgRoleSchema) })
+                .openapi("ListOrgRolesResponse"),
+            },
+          },
+          description: "Custom roles listed",
+        },
+        ...errorResponses(403, 404, 500),
+      },
+      summary: "List the organization's custom roles",
+      tags: ["Organizations"],
+    })
+  );
+
+  app.get("/v1/orgs/:orgId/roles", async (c) => {
+    const auth = requireOrgPermissionFromContext(c, "members.manage");
+    const orgId = resolvePathOrgId(c, auth.activeOrgId ?? "");
+
+    if (!orgService) {
+      return errorResponse("Organization service not configured", 500);
+    }
+
+    return json<ListOrgRolesResponse>(await orgService.listRoles(orgId));
+  });
+
+  app.openAPIRegistry.registerPath(
+    createRoute({
+      method: "post",
+      operationId: "createOrgRole",
+      path: "/v1/orgs/{orgId}/roles",
+      request: {
+        body: {
+          content: { "application/json": { schema: saveOrgRoleSchema } },
+          required: true,
+        },
+        params: orgIdParam,
+      },
+      responses: {
+        201: {
+          content: { "application/json": { schema: orgRoleResponseSchema } },
+          description: "Role created",
+        },
+        ...errorResponses(400, 403, 404, 409, 500),
+      },
+      summary: "Create a custom role",
+      tags: ["Organizations"],
+    })
+  );
+
+  app.post("/v1/orgs/:orgId/roles", async (c) => {
+    const auth = requireOrgAdminFromContext(c);
+    const orgId = resolvePathOrgId(c, auth.activeOrgId ?? "");
+
+    if (!orgService) {
+      return errorResponse("Organization service not configured", 500);
+    }
+
+    const body = await readJson(c.req.raw, saveOrgRoleSchema);
+
+    return json<OrgRoleResponse>(await orgService.saveRole(orgId, body), 201);
+  });
+
+  app.openAPIRegistry.registerPath(
+    createRoute({
+      method: "patch",
+      operationId: "updateOrgRole",
+      path: "/v1/orgs/{orgId}/roles/{roleId}",
+      request: {
+        body: {
+          content: { "application/json": { schema: saveOrgRoleSchema } },
+          required: true,
+        },
+        params: orgRoleParams,
+      },
+      responses: {
+        200: {
+          content: { "application/json": { schema: orgRoleResponseSchema } },
+          description: "Role updated",
+        },
+        ...errorResponses(400, 403, 404, 409, 500),
+      },
+      summary: "Rename a custom role or replace its permissions",
+      tags: ["Organizations"],
+    })
+  );
+
+  app.patch("/v1/orgs/:orgId/roles/:roleId", async (c) => {
+    const auth = requireOrgAdminFromContext(c);
+    const orgId = resolvePathOrgId(c, auth.activeOrgId ?? "");
+
+    if (!orgService) {
+      return errorResponse("Organization service not configured", 500);
+    }
+
+    const body = await readJson(c.req.raw, saveOrgRoleSchema);
+
+    return json<OrgRoleResponse>(
+      await orgService.saveRole(
+        orgId,
+        body,
+        decodeURIComponent(c.req.param("roleId"))
+      )
+    );
+  });
+
+  app.openAPIRegistry.registerPath(
+    createRoute({
+      method: "delete",
+      operationId: "deleteOrgRole",
+      path: "/v1/orgs/{orgId}/roles/{roleId}",
+      request: { params: orgRoleParams },
+      responses: {
+        204: { description: "Role deleted" },
+        ...errorResponses(403, 404, 409, 500),
+      },
+      summary: "Delete a custom role that nobody has",
+      tags: ["Organizations"],
+    })
+  );
+
+  app.delete("/v1/orgs/:orgId/roles/:roleId", async (c) => {
+    const auth = requireOrgAdminFromContext(c);
+    const orgId = resolvePathOrgId(c, auth.activeOrgId ?? "");
+
+    if (!orgService) {
+      return errorResponse("Organization service not configured", 500);
+    }
+
+    await orgService.deleteRole(
+      orgId,
+      decodeURIComponent(c.req.param("roleId"))
+    );
 
     return new Response(null, { status: 204 });
   });
 
   app.get("/v1/orgs/:orgId/llm-quota", async (c) => {
-    const auth = requireOrgAdminFromContext(c);
+    const auth = requireOrgPermissionFromContext(c, "audit.read");
     const orgId = decodeURIComponent(c.req.param("orgId"));
 
     if (auth.activeOrgId !== orgId) {

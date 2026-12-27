@@ -12,6 +12,7 @@ import type {
   ListOrgInvitesResponse,
   ListOrgJoinRequestsResponse,
   ListOrgMembersResponse,
+  ListOrgRolesResponse,
   ListOrgSharedResourcesResponse,
   ListSkillCuratorOrgsResponse,
   OrganizationOverviewResponse,
@@ -19,6 +20,7 @@ import type {
   OrgInviteCreatedResponse,
   OrgLlmQuotaStatusResponse,
   OrgMemberResponse,
+  OrgRoleResponse,
   OrgSharedResourceResponse,
   OrgUsageSummaryResponse,
   ProfileResponse,
@@ -26,6 +28,7 @@ import type {
   PublishOrgSharedResourceRequest,
   RunSkillCuratorInternalRequest,
   RunSkillCuratorRequest,
+  SaveOrgRoleRequest,
   SetActiveOrgRequest,
   SkillCuratorLatestResponse,
   SkillCuratorRunResponse,
@@ -204,6 +207,49 @@ export class OrgsClient extends AuthClient {
     return this.request<ListOrgMembersResponse>(
       `/v1/orgs/${encodeURIComponent(orgId)}/members`,
       { headers: { "X-Org-Id": orgId } }
+    );
+  }
+
+  async listOrgRoles(orgId: string): Promise<ListOrgRolesResponse> {
+    return this.request<ListOrgRolesResponse>(
+      `/v1/orgs/${encodeURIComponent(orgId)}/roles`,
+      { headers: { "X-Org-Id": orgId } }
+    );
+  }
+
+  async createOrgRole(
+    orgId: string,
+    request: SaveOrgRoleRequest
+  ): Promise<OrgRoleResponse> {
+    return this.request<OrgRoleResponse>(
+      `/v1/orgs/${encodeURIComponent(orgId)}/roles`,
+      {
+        body: JSON.stringify(request),
+        headers: { "X-Org-Id": orgId },
+        method: "POST",
+      }
+    );
+  }
+
+  async updateOrgRole(
+    orgId: string,
+    roleId: string,
+    request: SaveOrgRoleRequest
+  ): Promise<OrgRoleResponse> {
+    return this.request<OrgRoleResponse>(
+      `/v1/orgs/${encodeURIComponent(orgId)}/roles/${encodeURIComponent(roleId)}`,
+      {
+        body: JSON.stringify(request),
+        headers: { "X-Org-Id": orgId },
+        method: "PATCH",
+      }
+    );
+  }
+
+  async deleteOrgRole(orgId: string, roleId: string): Promise<void> {
+    await this.request<void>(
+      `/v1/orgs/${encodeURIComponent(orgId)}/roles/${encodeURIComponent(roleId)}`,
+      { headers: { "X-Org-Id": orgId }, method: "DELETE" }
     );
   }
 

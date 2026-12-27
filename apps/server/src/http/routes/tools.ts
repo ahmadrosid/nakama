@@ -9,6 +9,7 @@ import {
   type ToolResponse,
   type ToolSourceResponse,
 } from "@nakama/core";
+import type { Context } from "hono";
 import {
   approveToolSetup,
   getToolApiKeyStatus,
@@ -27,11 +28,17 @@ import {
   profileResponseFor,
   requireActiveOrgIdFromContext,
   requireOrgAdminOrPlatformAdminFromContext,
+  requireOrgPermissionFromContext,
   requirePlatformAdminFromContext,
   requireProfileManageFromContext,
 } from "../org-guards";
 import { json, readJson } from "../shared";
-import type { HonoApp } from "../types";
+import type { AppEnv, HonoApp } from "../types";
+
+const requireIntegrations = (c: Context<AppEnv>) =>
+  requireOrgPermissionFromContext(c, "integrations.manage", {
+    allowPlatformAdmin: true,
+  });
 
 export function registerToolRoutes(app: HonoApp, options: ServerOptions): void {
   const { agent } = options;
@@ -83,7 +90,7 @@ export function registerToolRoutes(app: HonoApp, options: ServerOptions): void {
   }
 
   app.get("/v1/tool-setups/:setupId", async (c) => {
-    requireOrgAdminOrPlatformAdminFromContext(c);
+    requireIntegrations(c);
 
     return json(
       await loadToolSetup(
@@ -93,7 +100,7 @@ export function registerToolRoutes(app: HonoApp, options: ServerOptions): void {
     );
   });
   app.post("/v1/tool-setups/:setupId", async (c) => {
-    requireOrgAdminOrPlatformAdminFromContext(c);
+    requireIntegrations(c);
     const orgId = requireActiveOrgIdFromContext(c);
 
     const body = setupInputSchema.safeParse(
@@ -114,7 +121,7 @@ export function registerToolRoutes(app: HonoApp, options: ServerOptions): void {
     );
   });
   app.delete("/v1/tool-setups/:setupId", async (c) => {
-    requireOrgAdminOrPlatformAdminFromContext(c);
+    requireIntegrations(c);
 
     return json(
       await rejectToolSetup(
@@ -527,7 +534,7 @@ export function registerToolRoutes(app: HonoApp, options: ServerOptions): void {
   }
 
   app.get("/v1/tools/:toolId/credentials", async (c) => {
-    requireOrgAdminOrPlatformAdminFromContext(c);
+    requireIntegrations(c);
     const orgId = requireActiveOrgIdFromContext(c);
     const toolId = c.req.param("toolId");
 
@@ -535,7 +542,7 @@ export function registerToolRoutes(app: HonoApp, options: ServerOptions): void {
   });
 
   app.put("/v1/tools/:toolId/credentials", async (c) => {
-    requireOrgAdminOrPlatformAdminFromContext(c);
+    requireIntegrations(c);
     const orgId = requireActiveOrgIdFromContext(c);
     const toolId = c.req.param("toolId");
     const declared = await requireCredentialTool(orgId, toolId);
@@ -562,7 +569,7 @@ export function registerToolRoutes(app: HonoApp, options: ServerOptions): void {
     ["post", "/use-stored", "use-stored"],
   ] as const) {
     app[method](`/v1/tools/:toolId/credentials${suffix}`, async (c) => {
-      requireOrgAdminOrPlatformAdminFromContext(c);
+      requireIntegrations(c);
       const orgId = requireActiveOrgIdFromContext(c);
       const toolId = c.req.param("toolId");
       await requireCredentialTool(orgId, toolId);

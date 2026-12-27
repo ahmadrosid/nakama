@@ -3,6 +3,7 @@ import { Card, CardContent } from "@nakama/ui/card";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/context/use-auth";
 import { client, formatError } from "@/lib/client";
+import { hasOrgPermission } from "@/lib/org-roles";
 
 const compactNumber = new Intl.NumberFormat(undefined, {
   maximumFractionDigits: 1,
@@ -27,7 +28,7 @@ export function OrgLlmQuotaCard() {
     quotaState && quotaState.orgId === activeOrgId ? quotaState.error : null;
 
   useEffect(() => {
-    if (!activeOrg || activeOrg.role !== "admin") {
+    if (!(activeOrg && hasOrgPermission(activeOrg, "audit.read"))) {
       return;
     }
 
@@ -55,7 +56,7 @@ export function OrgLlmQuotaCard() {
     };
   }, [activeOrg]);
 
-  if (!activeOrg || activeOrg.role !== "admin") {
+  if (!(activeOrg && hasOrgPermission(activeOrg, "audit.read"))) {
     return null;
   }
 

@@ -10,6 +10,7 @@ import type {
   CodeSessionTurnFile,
   CodingAgentId,
   JsonSchema,
+  OrgPermission,
   OrgPluginLifecycleState,
   OrgPluginSummary,
   OrgRole,
@@ -640,8 +641,20 @@ export interface StoredOrganizationRecord {
 }
 
 /** An accepted invite waiting for an org admin; not a member until approved. */
+export interface StoredOrgRoleRecord {
+  createdAt: string;
+  id: string;
+  name: string;
+  orgId: string;
+  permissions: OrgPermission[];
+  updatedAt: string;
+}
+
 export interface StoredOrgJoinRequestRecord {
   createdAt: string;
+  /** The role row behind customRoleId; null when it is gone. Reads only. */
+  customRole?: StoredOrgRoleRecord | null;
+  customRoleId?: string | null;
   orgId: string;
   role: OrgRole;
   userId: string;
@@ -649,6 +662,9 @@ export interface StoredOrgJoinRequestRecord {
 
 export interface StoredOrgMemberRecord {
   createdAt: string;
+  /** The role row behind customRoleId; null when it is gone. Reads only. */
+  customRole?: StoredOrgRoleRecord | null;
+  customRoleId?: string | null;
   orgId: string;
   role: OrgRole;
   userContext?: string | null;
@@ -656,6 +672,9 @@ export interface StoredOrgMemberRecord {
 }
 
 export interface StoredUserOrganizationRecord {
+  /** The role row behind customRoleId; null when it is gone. Reads only. */
+  customRole?: StoredOrgRoleRecord | null;
+  customRoleId?: string | null;
   joinedAt: string;
   organization: StoredOrganizationRecord;
   role: OrgRole;
@@ -664,6 +683,9 @@ export interface StoredUserOrganizationRecord {
 export interface StoredOrgInviteRecord {
   acceptedAt: string | null;
   createdAt: string;
+  /** The role row behind customRoleId; null when it is gone. Reads only. */
+  customRole?: StoredOrgRoleRecord | null;
+  customRoleId?: string | null;
   email: string;
   expiresAt: string;
   id: string;
@@ -1044,6 +1066,8 @@ export interface DatabaseAdapter {
   createOrgJoinRequest(record: StoredOrgJoinRequestRecord): Promise<boolean>;
 
   createOrgMemoryProposal(record: StoredOrgMemoryProposal): Promise<void>;
+  /** False when the org is at its role limit or already uses the name. */
+  createOrgRole(record: StoredOrgRoleRecord): Promise<boolean>;
   createPasskey(record: StoredPasskeyRecord): Promise<void>;
   createPasskeyChallenge(record: StoredPasskeyChallenge): Promise<void>;
 
@@ -1102,6 +1126,8 @@ export interface DatabaseAdapter {
     pluginId: string,
     expectedRevision: number
   ): Promise<boolean>;
+  /** False while a member, an open invite or a join request has the role. */
+  deleteOrgRole(orgId: string, id: string, now: string): Promise<boolean>;
   deleteOrgSharedResource(orgId: string, id: string): Promise<boolean>;
   deletePasskeys(userId: string): Promise<void>;
   deletePluginRelease(pluginId: string, version: string): Promise<boolean>;
@@ -1512,6 +1538,7 @@ export interface DatabaseAdapter {
     status?: OrgMemoryProposalStatus
   ): Promise<StoredOrgMemoryProposal[]>;
   listOrgPlugins(orgId?: string): Promise<StoredOrgPluginRecord[]>;
+  listOrgRoles(orgId: string): Promise<StoredOrgRoleRecord[]>;
   listOrgSharedResources(
     orgId: string
   ): Promise<StoredOrgSharedResourceRecord[]>;
@@ -1807,7 +1834,8 @@ export interface DatabaseAdapter {
   updateOrgMemberRole(
     orgId: string,
     userId: string,
-    role: OrgRole
+    role: OrgRole,
+    customRoleId?: string | null
   ): Promise<boolean>;
   updateOrgMemoryProposalStatus(
     orgId: string,
@@ -1819,6 +1847,8 @@ export interface DatabaseAdapter {
       pinned?: boolean;
     }
   ): Promise<boolean>;
+  /** False when the role is missing or another role in the org has the name. */
+  updateOrgRole(record: StoredOrgRoleRecord): Promise<boolean>;
   updatePasskeyCounter(
     userId: string,
     credentialId: string,

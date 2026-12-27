@@ -8,7 +8,7 @@ import {
 import type { Context } from "hono";
 import type { ServerOptions } from "../context";
 import {
-  requireOrgAdminOrPlatformAdminFromContext,
+  requireOrgPermissionFromContext,
   requirePlatformAdminFromContext,
 } from "../org-guards";
 import { clientAddress } from "../rate-limit-middleware";
@@ -112,7 +112,10 @@ export function registerAuditEventRoutes(
     [
       "/v1/orgs/:orgId/audit-events",
       (c: Context<AppEnv>): string | null => {
-        const auth = requireOrgAdminOrPlatformAdminFromContext(c);
+        const auth = requireOrgPermissionFromContext(c, "audit.read", {
+          allowPlatformAdmin: true,
+        });
+
         const orgId = decodeURIComponent(c.req.param("orgId") ?? "");
 
         return auth.activeOrgId === orgId ? orgId : null;

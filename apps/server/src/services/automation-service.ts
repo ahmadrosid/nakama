@@ -11,6 +11,7 @@ import {
   createId,
   NakamaApiError,
   normalizeAutomationDelivery,
+  resolveOrgPermissions,
   resolveScheduleTimezone,
   summarizeAutomationUnreadCounts,
   validateAutomationDelivery,
@@ -21,6 +22,7 @@ import { type DatabaseAdapter, DatabaseAutomationStore } from "@nakama/db";
 import type { AutomationServiceOptions } from "./automation-options";
 import {
   assertCanAutomateMailbox,
+  assertCanManageAutomations,
   automationRefusal,
   type ProfileAccess,
   resolveProfileId,
@@ -162,6 +164,8 @@ export class AutomationService {
     profileIdOverride?: string,
     access?: ProfileAccess
   ): Promise<StoredAutomation> {
+    await this.assertCanManage(orgId, access);
+
     const userTimezone = await this.getUserTimezone();
     const trigger = resolveScheduleTimezone(input.trigger, userTimezone);
 
@@ -249,6 +253,8 @@ export class AutomationService {
     input: UpdateAutomationRequest,
     access?: ProfileAccess
   ): Promise<StoredAutomation> {
+    await this.assertCanManage(orgId, access);
+
     return this.writeLock.withLock(id, async () => {
       const existing = await this.get(id, orgId);
 
@@ -480,6 +486,15 @@ export class AutomationService {
       return false;
     }
 
+    const maker = automation.orgId
+      ? await this.db.getOrgMember(automation.orgId, row.createdByUserId)
+      : null;
+
+    // A role edit can take automations away after the secret was made.
+    if (maker && !resolveOrgPermissions(maker).includes("automations.manage")) {
+      return false;
+    }
+
     let secret: string;
 
     try {
@@ -512,6 +527,8 @@ export class AutomationService {
   }
 
   async delete(id: string, orgId: string, access?: ProfileAccess) {
+    await this.assertCanManage(orgId, access);
+
     const deleted = await this.writeLock.withLock(id, async () => {
       const existing = await this.get(id, orgId);
 
@@ -737,6 +754,10 @@ export class AutomationService {
     await this.db.updateAutomationRun(updated);
 
     return toRunRecord(updated);
+  }
+
+  assertCanManage(orgId: string, access?: ProfileAccess): Promise<void> {
+    return assertCanManageAutomations(this.db, orgId, access);
   }
 
   assertCanAutomateMailbox(

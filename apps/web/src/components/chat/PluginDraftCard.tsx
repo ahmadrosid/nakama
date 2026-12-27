@@ -7,7 +7,7 @@ import { type ReactNode, useState } from "react";
 import { WIDE_ARTIFACT_PANEL_WIDTH } from "@/components/chat/artifact-attachment-panel-body.shared";
 import { clampAttachmentPanelWidth } from "@/components/chat/attachment-panel-width";
 import { PluginSurface } from "@/components/PluginSurface";
-import { useAuth } from "@/context/use-auth";
+import { useAuth, useHasOrgPermission } from "@/context/use-auth";
 import { useOptionalChatAttachmentPanel } from "@/context/use-chat-attachment-panel";
 import { useTheme } from "@/context/use-theme";
 import {
@@ -18,7 +18,6 @@ import {
 import type { ChatListItem } from "@/lib/chat-history";
 import { formatError } from "@/lib/client";
 import { readRecord, readString } from "@/lib/json-readers";
-import { canAccessSystemPage } from "@/lib/navigation";
 import { findPluginTool } from "@/lib/plugin-runtime";
 import { LocalPluginInstaller } from "@/pages/plugins/local-plugin-installer";
 import { PluginAgentAccessDialog } from "@/pages/plugins/plugin-agent-access-dialog";
@@ -114,7 +113,7 @@ function PluginDraftCard({
 }) {
   const { activeOrg, user } = useAuth();
   const isPlatformAdmin = user?.isPlatformAdmin === true;
-  const canEnable = canAccessSystemPage(isPlatformAdmin, activeOrg?.role);
+  const canEnable = useHasOrgPermission("integrations.manage");
   const plugins = useOrgPlugins().data ?? [];
   const access = usePluginAgentAccess();
   const enable = useEnableOrgPlugin();

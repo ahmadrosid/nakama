@@ -54,6 +54,15 @@ export const ORGS_AUDIT_ROUTES: ReadonlyArray<readonly [string, AuditRule]> = [
   ],
   ["POST /v1/orgs/:orgId/teams", ["team.create", "team", null, ":orgId"]],
   ["POST /v1/orgs/:orgId/members", ["member.add", "user", null, ":orgId"]],
+  ["POST /v1/orgs/:orgId/roles", ["role.create", "role", null, ":orgId"]],
+  [
+    "PATCH /v1/orgs/:orgId/roles/:roleId",
+    ["role.update", "role", ":roleId", ":orgId"],
+  ],
+  [
+    "DELETE /v1/orgs/:orgId/roles/:roleId",
+    ["role.delete", "role", ":roleId", ":orgId"],
+  ],
   ["POST /v1/orgs/:orgId/invites", ["invite.create", "invite", null, ":orgId"]],
   [
     "DELETE /v1/orgs/:orgId/invites/:inviteId",

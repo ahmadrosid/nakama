@@ -245,11 +245,17 @@ export function createAutomationTools(
           throw new Error("Automation not found.");
         }
 
-        await automationService.assertCanAutomateMailbox(automation.profileId, {
+        const access = {
           isPlatformAdmin: context.isPlatformAdmin,
           orgRole: context.orgRole,
           userId: context.userId,
-        });
+        };
+
+        await automationService.assertCanManage(orgId, access);
+        await automationService.assertCanAutomateMailbox(
+          automation.profileId,
+          access
+        );
 
         const result = await automationRunner.run(automationId);
 

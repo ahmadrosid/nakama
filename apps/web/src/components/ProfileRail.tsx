@@ -50,6 +50,7 @@ import {
   PAGE_PATHS,
   profilePath,
 } from "@/lib/navigation";
+import { canAdministerAgent, hasOrgPermission } from "@/lib/org-roles";
 import { markLogoSrc } from "@/lib/theme";
 
 // Members create plain agents; tools and host-run agents stay with admins.
@@ -242,7 +243,7 @@ export function ProfileRail({ onNavigate }: { onNavigate?: () => void } = {}) {
   function canEditAgent(profile: ProfileSummary): boolean {
     return (
       user?.isPlatformAdmin === true ||
-      activeOrg?.role === "admin" ||
+      canAdministerAgent(profile, activeOrg) ||
       (!profile.isSuper && profile.ownerUserId === user?.id)
     );
   }
@@ -440,11 +441,14 @@ export function ProfileRail({ onNavigate }: { onNavigate?: () => void } = {}) {
         ) : null}
         {groupItems.map(renderItem)}
 
-        <ProfileRailCreateButton
-          isPlatformAdmin={user?.isPlatformAdmin === true}
-          onCreateAgent={() => setCreateOpen(true)}
-          onNavigate={onNavigate}
-        />
+        {user?.isPlatformAdmin ||
+        hasOrgPermission(activeOrg, "agents.create") ? (
+          <ProfileRailCreateButton
+            isPlatformAdmin={user?.isPlatformAdmin === true}
+            onCreateAgent={() => setCreateOpen(true)}
+            onNavigate={onNavigate}
+          />
+        ) : null}
       </div>
 
       {user?.isPlatformAdmin ? null : (

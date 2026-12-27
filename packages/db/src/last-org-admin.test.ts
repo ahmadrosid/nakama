@@ -1,5 +1,16 @@
+import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
-import { createSqliteMemoryAdapter } from "./adapters/sqlite";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  MEMBER_PERMISSIONS,
+  resolveOrgPermissions,
+} from "@nakama/core/contract";
+import {
+  createSqliteDatabase,
+  createSqliteMemoryAdapter,
+} from "./adapters/sqlite";
 import type { DatabaseAdapter, OrgRole } from "./types";
 
 const NOW = "2026-08-31T00:00:00.000Z";
@@ -274,3 +285,104 @@ describe("erase last usable admin", () => {
     });
   });
 });
+
+describe("custom org roles", () => {
+  async function seedRole(db: DatabaseAdapter) {
+    const [admin, member] = await seedOrgWithAdmins(db, ["admin", "member"]);
+    await db.createOrgRole({
+      createdAt: NOW,
+      id: "role_a",
+      name: "Auditor",
+      orgId: "org_a",
+      permissions: ["audit.read"],
+      updatedAt: NOW,
+    });
+    await db.updateOrgMemberRole("org_a", member!, "member", "role_a");
+
+    return { admin: admin!, member: member! };
+  }
+
+  test("a person whose role row is gone has no permissions", async () => {
+    const { db, sqlite, release } = await openFileDatabase();
+    const { member } = await seedRole(db);
+
+    expect(
+      resolveOrgPermissions(await db.getOrgMember("org_a", member))
+    ).toEqual(["audit.read"]);
+    sqlite.exec("DELETE FROM org_roles");
+    expect(
+      resolveOrgPermissions(await db.getOrgMember("org_a", member))
+    ).toEqual([]);
+    release();
+  });
+
+  test("the last admin cannot be moved to a custom role", async () => {
+    const db = createSqliteMemoryAdapter();
+    const { admin } = await seedRole(db);
+
+    expect(
+      await db.updateOrgMemberRole("org_a", admin, "member", "role_a")
+    ).toBe(false);
+  });
+
+  test("two roles in an org cannot share a name", async () => {
+    const db = createSqliteMemoryAdapter();
+    await seedRole(db);
+
+    expect(
+      await db.createOrgRole({
+        createdAt: NOW,
+        id: "role_b",
+        name: "AUDITOR",
+        orgId: "org_a",
+        permissions: [],
+        updatedAt: NOW,
+      })
+    ).toBe(false);
+  });
+
+  test("an org with roles in use can be deleted for good", async () => {
+    const db = createSqliteMemoryAdapter();
+    await seedRole(db);
+
+    expect(await db.deleteOrganization("org_a")).toBe(true);
+    expect(await db.listOrgRoles("org_a")).toEqual([]);
+  });
+
+  test("an older database gets the role columns and keeps its members", async () => {
+    const { db, path, release, sqlite } = await openFileDatabase();
+    const [, member] = await seedOrgWithAdmins(db, ["admin", "member"]);
+    sqlite.exec("DROP TABLE org_roles");
+
+    for (const table of ["org_members", "org_invites", "org_join_requests"]) {
+      sqlite.exec(`ALTER TABLE ${table} DROP COLUMN custom_role_id`);
+    }
+
+    release();
+    const reopened = await createSqliteDatabase(`file:${path}`);
+
+    expect(
+      resolveOrgPermissions(
+        await reopened.adapter.getOrgMember("org_a", member!)
+      )
+    ).toEqual([...MEMBER_PERMISSIONS]);
+    reopened.release();
+  });
+});
+
+async function openFileDatabase() {
+  const directory = await mkdtemp(join(tmpdir(), "nakama-org-roles-"));
+  const path = join(directory, "nakama.db");
+  const database = await createSqliteDatabase(`file:${path}`);
+  const sqlite = new Database(path);
+
+  return {
+    db: database.adapter,
+    path,
+    release() {
+      sqlite.close();
+      database.release();
+    },
+    sqlite,
+  };
+}

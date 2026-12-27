@@ -13,6 +13,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@nakama/ui/tooltip";
 import { cn } from "@nakama/ui/utils";
 import { EyeIcon, RotateLeft01Icon, TimelineIcon } from "hugeicons-react";
 import { useState } from "react";
+import { useAuth } from "@/context/use-auth";
 import { useOrgMembers } from "@/hooks/use-org-members";
 import { useOrgMemory } from "@/hooks/use-org-memory";
 import {
@@ -26,6 +27,7 @@ import {
   formatSessionTimestamp,
 } from "@/lib/chat-history";
 import { formatError } from "@/lib/client";
+import { hasOrgPermission } from "@/lib/org-roles";
 
 function shortenId(value: string): string {
   return value.length > 16 ? `${value.slice(0, 12)}…` : value;
@@ -269,7 +271,13 @@ function HistoryTimelineItem({
 export function OrgMemoryHistoryPanel({ orgId }: { orgId: string }) {
   const { data, isLoading, error } = useOrgMemoryHistory(orgId);
   const { data: memoryData } = useOrgMemory(orgId);
-  const { data: membersData } = useOrgMembers(orgId);
+  const { activeOrg } = useAuth();
+
+  // Without the People permission the list is refused, so ids stand in for names.
+  const { data: membersData } = useOrgMembers(
+    hasOrgPermission(activeOrg, "members.manage") ? orgId : null
+  );
+
   const changes = data?.changes ?? [];
   const maxEntries = data?.maxEntries ?? 50;
   const truncated = data?.truncated === true;

@@ -43,12 +43,13 @@ import type { ServerOptions } from "../context";
 import { errorResponses, errorSchema } from "../openapi";
 import {
   artifactCreatorScopeFromContext,
+  canManageSharedAgent,
   profileResponseFor,
   requireActiveOrgIdFromContext,
-  requireOrgAdmin,
   requireOrgAdminOrPlatformAdminFromContext,
   requireOrgMember,
-  requireOrgMemberFromContext,
+  requireOrgMemberPermissionFromContext,
+  requireOrgPermissionFromContext,
   requirePlatformAdminFromContext,
   requireProfileManageFromContext,
   requireRootOrgSharedSetAccess,
@@ -129,7 +130,11 @@ export function registerProfileRoutes(
       throw new NakamaApiError("Forbidden", 403);
     }
 
-    return { owner: !access.isSuper && access.ownerUserId === auth.user.id };
+    return {
+      owner:
+        canManageSharedAgent(auth, access) ||
+        (!access.isSuper && access.ownerUserId === auth.user.id),
+    };
   };
 
   const artifactCreatorScope = (c: Context<AppEnv>) =>
@@ -1223,7 +1228,7 @@ export function registerProfileRoutes(
   });
 
   app.post("/v1/profiles", async (c) => {
-    const auth = requireOrgMemberFromContext(c);
+    const auth = requireOrgMemberPermissionFromContext(c, "agents.create");
     const orgId = requireActiveOrgIdFromContext(c);
     const body = await readJson(c.req.raw, createProfileSchema);
 
@@ -1241,7 +1246,7 @@ export function registerProfileRoutes(
   });
 
   app.post("/v1/profiles/with-super-nakama", async (c) => {
-    const auth = requireOrgMemberFromContext(c);
+    const auth = requireOrgMemberPermissionFromContext(c, "agents.create");
     const orgId = requireActiveOrgIdFromContext(c);
 
     const body = await readJson(
@@ -2064,7 +2069,9 @@ export function registerProfileRoutes(
           throw new NakamaApiError("Forbidden", 403);
         }
       } else {
-        requireOrgAdmin(auth);
+        await requireProfileManageFromContext(c, agent, {
+          allowOrgAdmin: true,
+        });
 
         if (!isOrgAdminAllowedProfileSettingsUpdate(body)) {
           throw new NakamaApiError("Forbidden", 403);
@@ -2108,6 +2115,9 @@ export function registerProfileRoutes(
   );
   app.post("/v1/profiles/:profileId/clone", async (c) => {
     await requireProfileManage(c);
+    requireOrgPermissionFromContext(c, "agents.create", {
+      allowPlatformAdmin: true,
+    });
     const orgId = requireActiveOrgIdFromContext(c);
     const profileId = decodeURIComponent(c.req.param("profileId"));
     const body = await readOptionalJson<CloneProfileRequest>(c.req.raw, {});
