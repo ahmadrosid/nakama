@@ -11,6 +11,13 @@ import { ensureBundledSkillFiles } from "./install";
 // does not exit. This fails the test instead of hanging the shard.
 const SPAWN_TIMEOUT_MS = 30_000;
 
+type SheetInput = {
+  append?: Array<Array<{ column: string; value: string }>>;
+  cells?: Array<{ column: string; row: string; value: string }>;
+  id?: string;
+  name?: string;
+};
+
 describe("create-plugin scaffold", () => {
   let configDir: string;
 
@@ -293,6 +300,70 @@ describe("create-plugin scaffold", () => {
       false,
       false,
     ]);
+  });
+
+  test("the create-plugin sheet scaffold saves cells by column name, all or none", async () => {
+    await ensureBundledSkillFiles();
+
+    const workspace = await mkdtemp(join(tmpdir(), "nakama-plugin-ws-"));
+
+    const scaffold = Bun.spawnSync(
+      [
+        "bun",
+        join(configDir, "agent/skills/create-plugin/scripts/new-plugin.mjs"),
+        "team-sheet",
+        "Team Sheet",
+        "--sheet",
+      ],
+      { cwd: workspace, timeout: SPAWN_TIMEOUT_MS }
+    );
+
+    expect(scaffold.exitCode).toBe(0);
+
+    const draft = join(workspace, "plugin-drafts", "team-sheet");
+
+    const manifest = await readFile(join(draft, "nakama.plugin.json"), "utf8");
+    expect(() => validatePluginManifest(JSON.parse(manifest))).not.toThrow();
+
+    const context = { databasePath: join(draft, "test.sqlite") };
+    const db = new Database(context.databasePath);
+    db.exec(await readFile(join(draft, "migrations/001_initial.sql"), "utf8"));
+    db.close();
+
+    const action = async (key: string, input: SheetInput) =>
+      (await import(join(draft, "actions", `${key}.js`))).run(input, context);
+
+    const { added } = await action("save_cells", {
+      append: [[{ column: "a", value: "Rent" }], []],
+    });
+
+    const { column } = await action("save_column", { name: "Cost" });
+
+    await action("save_cells", {
+      cells: [{ column: "cost", row: added[0], value: "12\n00" }],
+    });
+
+    // One wrong cell: the good one before it is not saved.
+    await expect(
+      action("save_cells", {
+        cells: [
+          { column: "a", row: added[0], value: "Lost" },
+          { column: "a", row: "missing", value: "x" },
+        ],
+      })
+    ).rejects.toThrow();
+    await expect(action("save_column", { name: "COST" })).rejects.toThrow();
+    await expect(
+      action("save_cells", { append: Array.from({ length: 499 }, () => []) })
+    ).rejects.toThrow();
+
+    await action("delete_row", { id: added[1] });
+    await action("delete_column", { id: "b" });
+
+    expect(await action("read_sheet", {})).toEqual({
+      columns: [{ id: "a", name: "A" }, { id: "c", name: "C" }, column],
+      rows: [{ cells: { a: "Rent", [column.id]: "12 00" }, id: added[0] }],
+    });
   });
 
   test("the create-plugin settings scaffold keeps the API key off the page", async () => {

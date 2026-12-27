@@ -655,9 +655,9 @@ export async function buildDraft(draft) {
 
   const srcDir = path.join(draft, "src");
   const files = (await exists(srcDir)) ? await readdir(srcDir) : [];
-  // The skill owns parts.*; they may break these rules.
+  // The skill owns these; they may break the rules.
 
-  for (const file of files.filter((name) => !name.startsWith("parts."))) {
+  for (const file of files.filter((name) => !/^(parts|sheet)\./.test(name))) {
     const source = await readFile(path.join(srcDir, file), "utf8");
 
     if (/\.(jsx|tsx)$/.test(file)) {

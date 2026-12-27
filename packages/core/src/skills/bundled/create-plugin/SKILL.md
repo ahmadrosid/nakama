@@ -29,6 +29,7 @@ Do these steps in order. After the user answers the questions, do steps 2 to 5 i
    |---|---|---|
    | `--data` | Filter, status, table, one edit dialog | Records people scan and compare: contacts, orders, tickets |
    | `--board` | Columns of cards, drag and drop, one edit dialog | Work that moves through stages: tasks, deals, hiring |
+   | `--sheet` | Grid with typing in cells, user-made columns, paste | "Like Google Sheets", or the user decides the columns |
    | `--detail` | List beside the open record, one edit dialog | Records people read: notes, messages, reports |
    | `--dashboard` | Key numbers, one chart, a table | Numbers that change over time |
    | `--feed` | Events grouped by day, with status | Logs, runs, alerts, activity |
@@ -38,7 +39,7 @@ Do these steps in order. After the user answers the questions, do steps 2 to 5 i
 
    For one input and one result, use `<action-key>`. When nothing fits, take the layout with the closest data. For a page that needs two, scaffold the main one and build the rest from the page parts. When records come from an outside source, change the list action to fetch them; remove the migration if nothing is stored.
 
-   Add `--charts` to any other layout when the page shows charts (`--dashboard` has them). It adds `src/charts.jsx` with `LineChart`, `BarChart`, and `PieChart`; the script prints how to use them. Do not read, edit, or replace the charts, board, or parts files, and do not draw charts yourself.
+   Add `--charts` to any other layout when the page shows charts (`--dashboard` has them). It adds `src/charts.jsx` with `LineChart`, `BarChart`, and `PieChart`; the script prints how to use them. Do not read, edit, or replace the charts, board, sheet, or parts files, and do not draw charts yourself.
 3. **Edit.** Replace the example action, page, descriptions, and input schemas with the real ones. A new field goes in the migration, the save action, its input schema, the dialog, and the page; a text field also goes in the search of the list action and the page filter. Keep `name` as the key of the title field; change only its label. Add nothing the user did not ask for. Use relative paths such as `plugin-drafts/<plugin-id>/src/ui.jsx` in every file tool. The scaffolded files follow the rules below, so change only what the plugin needs; do not re-read files that the script just wrote unless you need their exact text for an edit.
 4. **Build and check.**
 
@@ -90,6 +91,8 @@ Keep the template's structure: the JSX pragma lines, module-level `let React;`, 
 Which one: `Table` when people compare fields across records, `List` when each record is a name and a status, `Card` for one chart or one record. Never put a card or table inside a card.
 
 Boards: the columns are `STATUSES` in `src/<record>-dialog.jsx`; keep the enum in the manifest and the default in the save action and the migration the same. A card shows the title and at most three short facts, such as assignee and due date, each a `<span>` in `plugin-board-meta` with no separator. Do not repeat the column name on the card.
+
+Sheets: put the user's first columns in the migration; the page needs no header button, filter, or dialog, and the table rules below do not apply. Cells are text of one line, without formulas. The sheet holds 500 rows and 20 columns. For fixed columns with a type, use `--data` instead.
 
 Dates: `Input type="date"`, stored as `YYYY-MM-DD` text. Check that format in `run`, because agents also send it. Show it with the template's `formatDate`, which keeps the local day. For open work, `isOverdue(day)` from `src/parts.jsx` tells if it is late; show that date with `plugin-overdue`. There is no list of organization members; use a text field for a person.
 

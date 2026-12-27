@@ -1,0 +1,182 @@
+{
+  "apiVersion": 1,
+  "id": "__PLUGIN_ID__",
+  "name": "__PLUGIN_NAME__",
+  "description": "__PLUGIN_NAME__ plugin.",
+  "version": "0.1.0",
+  "minNakamaVersion": "0.4.47",
+  "author": "Super Nakama",
+  "license": "MIT",
+  "actions": [
+    {
+      "key": "read_sheet",
+      "description": "Read the whole sheet: columns with id and name, and rows with id and cells keyed by column id.",
+      "entry": "actions/read_sheet.js",
+      "access": "member",
+      "effect": "read",
+      "exposeAsTool": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "key": "save_cells",
+      "description": "Set cells or add rows. In cells, row is a row id and column is a column name or id, both from read_sheet. append adds rows at the end, each a list of column and value. Leave newRows out; only the page uses it.",
+      "entry": "actions/save_cells.js",
+      "access": "member",
+      "effect": "write",
+      "exposeAsTool": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "cells": {
+            "type": "array",
+            "maxItems": 5000,
+            "items": {
+              "type": "object",
+              "properties": {
+                "row": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "column": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 1000
+                }
+              },
+              "required": [
+                "row",
+                "column",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "append": {
+            "type": "array",
+            "maxItems": 500,
+            "items": {
+              "type": "array",
+              "maxItems": 20,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "column": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "value": {
+                    "type": "string",
+                    "maxLength": 1000
+                  }
+                },
+                "required": [
+                  "column",
+                  "value"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "newRows": {
+            "type": "array",
+            "maxItems": 500,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "key": "delete_row",
+      "description": "Delete one row by id.",
+      "entry": "actions/delete_row.js",
+      "access": "member",
+      "effect": "write",
+      "exposeAsTool": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "key": "save_column",
+      "description": "Add one column, or rename it when id is given.",
+      "entry": "actions/save_column.js",
+      "access": "member",
+      "effect": "write",
+      "exposeAsTool": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "key": "delete_column",
+      "description": "Delete one column and its cells by id.",
+      "entry": "actions/delete_column.js",
+      "access": "member",
+      "effect": "write",
+      "exposeAsTool": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "database": {
+    "migrations": [
+      {
+        "id": "001_initial",
+        "path": "migrations/001_initial.sql"
+      }
+    ]
+  },
+  "skills": [],
+  "ui": {
+    "entryModule": "ui/app.js",
+    "assetsDir": "ui",
+    "pageLabel": "__PLUGIN_NAME__"
+  }
+}

@@ -44,6 +44,7 @@ const LAYOUTS = {
   detail: ["record-template", "detail-template"],
   feed: ["feed-template"],
   settings: ["settings-template"],
+  sheet: ["sheet-template"],
 };
 
 const args = process.argv.slice(2);
@@ -188,7 +189,8 @@ const edit = [...sources.keys()]
         file.endsWith(".md") ||
         file.startsWith("src/board.") ||
         file.startsWith("src/charts.") ||
-        file.startsWith("src/parts.")
+        file.startsWith("src/parts.") ||
+        file.startsWith("src/sheet.")
       );
 
     return editable ? [file] : [];
@@ -206,6 +208,12 @@ console.log(
 if (layout === "board") {
   console.log(
     "Board: src/board.jsx draws the columns, drag and drop, and the Move menu. Change what a card shows in CardBody in src/ui.jsx. Do not edit board.jsx or board.css."
+  );
+}
+
+if (layout === "sheet") {
+  console.log(
+    "Sheet: src/sheet.jsx draws the grid with typing, keyboard moves, paste from a spreadsheet, and menus to delete. Set the first columns in the migration. Do not edit sheet.jsx or sheet.css."
   );
 }
 

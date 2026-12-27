@@ -295,3 +295,104 @@ test("the settings layout shows a failed load and recovers on retry", async () =
     page.querySelector<HTMLInputElement>('input[aria-label="API URL"]')?.value
   ).toBe("https://api.test");
 });
+
+test("the sheet layout saves typed and pasted cells and marks a failed save", async () => {
+  let fail = false;
+  const saves: Array<Parameters<HostCall>[1]> = [];
+
+  const page = await openPage("sheet", async (action, input) => {
+    if (action === "read_sheet") {
+      return {
+        columns: [
+          { id: "a", name: "Name" },
+          { id: "b", name: "Cost" },
+        ],
+        rows: [{ cells: { a: "Rent" }, id: "r1" }],
+      };
+    }
+
+    saves.push(input);
+
+    if (fail) {
+      throw new Error("offline");
+    }
+
+    return { added: [], saved: 1 };
+  });
+
+  const editor = () => {
+    const input = page.querySelector<HTMLInputElement>(".plugin-sheet-input");
+
+    if (!input) {
+      throw new Error("No active cell");
+    }
+
+    return input;
+  };
+
+  const press = (key: string) =>
+    act(async () => {
+      editor().dispatchEvent(
+        new window.KeyboardEvent("keydown", { bubbles: true, key })
+      );
+    });
+
+  const type = (value: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(
+        window.HTMLInputElement.prototype,
+        "value"
+      )?.set?.call(editor(), value);
+      editor().dispatchEvent(new window.Event("input", { bubbles: true }));
+    });
+
+  const text = () =>
+    [...page.querySelectorAll("tbody tr")].map((row) =>
+      [...row.querySelectorAll(".plugin-sheet-text")].map(
+        (cell) => cell.textContent
+      )
+    );
+
+  await act(async () =>
+    page.querySelector<HTMLElement>("tbody .plugin-sheet-cell")?.click()
+  );
+
+  // Tab goes right, then on to the empty last row.
+  await press("Tab");
+  await type("1200");
+  await press("Tab");
+  expect(editor().getAttribute("aria-label")).toBe("Name, row 2");
+  expect(saves).toEqual([
+    { cells: [{ column: "b", row: "r1", value: "1200" }], newRows: [] },
+  ]);
+
+  // A copied block with a quoted cell adds the rows it needs.
+  await act(async () => {
+    const event = new window.Event("paste", {
+      bubbles: true,
+      cancelable: true,
+    });
+
+    Object.assign(event, {
+      clipboardData: { getData: () => 'Desk\t"1 ""big"""\nLamp\t40\n' },
+    });
+    editor().dispatchEvent(event);
+  });
+
+  expect(text()).toEqual([
+    ["Rent", "1200"],
+    ["Desk", '1 "big"'],
+    ["Lamp", "40"],
+    ["", ""],
+  ]);
+  expect(saves.at(-1)).toMatchObject({
+    newRows: [expect.any(String), expect.any(String)],
+  });
+
+  fail = true;
+  await type("Table");
+  await press("Enter");
+  expect(text()[1]).toEqual(["Table", '1 "big"']);
+  expect(page.querySelectorAll("[data-failed]")).toHaveLength(1);
+  expect(page.querySelector('[role="alert"]')).not.toBeNull();
+});

@@ -1,0 +1,135 @@
+/* Styles for sheet.jsx. The sheet scrolls inside its own box, so the column
+   names and row numbers stay in view. */
+[data-plugin-id="__PLUGIN_ID__"] {
+  .plugin-sheet {
+    max-height: calc(100dvh - 112px);
+    overflow: auto;
+    border: 1px solid var(--border);
+    border-radius: var(--n-radius);
+    scroll-padding: 40px 0 0 48px;
+  }
+
+  .plugin-sheet table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: var(--n-text-sm);
+  }
+
+  .plugin-sheet th,
+  .plugin-sheet td {
+    position: relative;
+    box-sizing: border-box;
+    height: 36px;
+    padding: 0;
+    border-right: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+    background: var(--background);
+    text-align: left;
+  }
+
+  .plugin-sheet tr > :last-child {
+    border-right: 0;
+  }
+
+  .plugin-sheet tbody tr:last-child > * {
+    border-bottom: 0;
+  }
+
+  .plugin-sheet thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--muted);
+    font-weight: var(--n-weight-medium);
+  }
+
+  .plugin-sheet tr > .plugin-sheet-number {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    width: 44px;
+    min-width: 44px;
+    background: var(--muted);
+    color: var(--muted-foreground);
+    font-variant-numeric: tabular-nums;
+    font-weight: var(--n-weight-medium);
+    text-align: center;
+  }
+
+  .plugin-sheet thead tr > .plugin-sheet-number {
+    z-index: 3;
+  }
+
+  .plugin-sheet thead tr > .plugin-sheet-add {
+    width: 40px;
+    min-width: 40px;
+    text-align: center;
+  }
+
+  .plugin-sheet-number button {
+    width: 100%;
+    height: 35px;
+    padding: 0;
+    color: inherit;
+    font-size: inherit;
+  }
+
+  .plugin-sheet .plugin-sheet-cell {
+    min-width: 120px;
+    cursor: cell;
+  }
+
+  .plugin-sheet-text {
+    max-width: 320px;
+    min-height: 1lh;
+    padding: 0 var(--n-space-2);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  thead .plugin-sheet-text {
+    padding-right: 36px;
+  }
+
+  .plugin-sheet-menu {
+    position: absolute;
+    top: 5px;
+    right: 4px;
+    z-index: 1;
+  }
+
+  .plugin-sheet [data-number] {
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+  }
+
+  .plugin-sheet-cell[data-failed] {
+    box-shadow: inset 0 0 0 2px var(--destructive);
+  }
+
+  .plugin-sheet-input {
+    position: absolute;
+    inset: 0;
+    box-sizing: border-box;
+    width: 100%;
+    height: 100%;
+    padding: 0 var(--n-space-2);
+    border: 0;
+    background: var(--background);
+    color: var(--foreground);
+    font: inherit;
+    text-align: inherit;
+    outline: 2px solid transparent;
+    outline-offset: -2px;
+  }
+
+  .plugin-sheet-input:focus {
+    outline-color: var(--primary);
+  }
+
+  .plugin-sheet-cell[data-failed] .plugin-sheet-input {
+    outline-color: var(--destructive);
+  }
+}

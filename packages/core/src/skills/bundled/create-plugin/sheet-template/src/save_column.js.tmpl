@@ -1,0 +1,62 @@
+// Adds one column, or renames it when input.id is set. Keep the run signature.
+import { Database } from "bun:sqlite";
+
+// Keep the same as MAX_COLUMNS in src/sheet.jsx.
+const MAX_COLUMNS = 20;
+
+export async function run(input, context) {
+  const name = String(input?.name ?? "").trim();
+  const id = input?.id ?? "";
+
+  if (!name) {
+    throw new Error("the column name is required");
+  }
+
+  const db = new Database(context.databasePath);
+  db.exec("PRAGMA busy_timeout = 5000");
+
+  const save = db.transaction(() => {
+    const columns = db.query("SELECT id, name FROM sheet_columns").all();
+
+    if (
+      columns.some(
+        (column) =>
+          column.id !== id && column.name.toLowerCase() === name.toLowerCase()
+      )
+    ) {
+      throw new Error(`a column named ${name} already exists`);
+    }
+
+    if (id) {
+      const column = db
+        .query("UPDATE sheet_columns SET name = ? WHERE id = ? RETURNING id, name")
+        .get(name, id);
+
+      if (!column) {
+        throw new Error(`column ${id} not found`);
+      }
+
+      return { column };
+    }
+
+    if (columns.length >= MAX_COLUMNS) {
+      throw new Error(`the sheet holds at most ${MAX_COLUMNS} columns`);
+    }
+
+    return {
+      column: db
+        .query(
+          `INSERT INTO sheet_columns (id, name, position)
+           SELECT ?1, ?2, COALESCE(MAX(position), 0) + 1 FROM sheet_columns
+           RETURNING id, name`
+        )
+        .get(crypto.randomUUID(), name),
+    };
+  });
+
+  try {
+    return save.immediate();
+  } finally {
+    db.close();
+  }
+}

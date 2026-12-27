@@ -1,0 +1,68 @@
+/** @jsxRuntime classic */
+/** @jsx React.createElement */
+/** @jsxFrag React.Fragment */
+// The host supplies React and Nakama's UI kit through ctx.
+// Never import react, react-dom, or @nakama/* packages here.
+import { createParts } from "./parts.jsx";
+import { createSheet } from "./sheet.jsx";
+import css from "./ui.css" with { type: "text" };
+
+export const inject = ["slots", "host", "styles", "ui"];
+
+// JSX compiles to React.createElement, so components anywhere in this file
+// need this binding. apply() sets it before the host renders anything.
+let React;
+
+const count = (number, word) => `${number} ${word}${number === 1 ? "" : "s"}`;
+
+/** @param {import("./nakama-plugin").PluginContext} ctx */
+export function apply(ctx) {
+  React = ctx.React;
+  ctx.styles(css);
+  const Sheet = createSheet(ctx, createParts(ctx));
+
+  // The plugin page. The host already shows the page title and padding.
+  function Page() {
+    return (
+      <div className="plugin-page">
+        <Sheet />
+      </div>
+    );
+  }
+
+  // Shown in chat when an agent reads the sheet.
+  function ReadToolCard({ result = null, status }) {
+    if (status === "running") {
+      return <p className="plugin-muted">Loading…</p>;
+    }
+
+    return result?.rows ? (
+      <p className="plugin-muted">
+        {count(result.rows.length, "row")}, {count(result.columns.length, "column")}
+      </p>
+    ) : null;
+  }
+
+  // Shown in chat when an agent sets cells or adds rows.
+  function SaveToolCard({ result = null, status }) {
+    if (status === "running") {
+      return <p className="plugin-muted">Saving…</p>;
+    }
+
+    if (!result?.added) {
+      return null;
+    }
+
+    return (
+      <p className="plugin-muted">
+        {result.added.length
+          ? `Added ${count(result.added.length, "row")}`
+          : `Saved ${count(result.saved, "cell")}`}
+      </p>
+    );
+  }
+
+  ctx.slots.register("page", Page);
+  ctx.slots.register("tool:read_sheet", ReadToolCard);
+  ctx.slots.register("tool:save_cells", SaveToolCard);
+}
