@@ -1659,6 +1659,7 @@ const TOOL_ICONS = new Map<string, typeof AiBrain01Icon>([
   ["web_fetch", Globe02Icon],
   ["web_search", Search01Icon],
   ["write_file", FileEditIcon],
+  ["write_plan", CheckListIcon],
 ]);
 
 function toolIcon(tool: string | undefined) {

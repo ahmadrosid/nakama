@@ -498,11 +498,11 @@ export function CodePlanCard({
   return (
     <button
       aria-pressed={open}
-      className="flex w-full items-center gap-2.5 rounded-lg border border-border px-3 py-2.5 text-left hover:bg-muted"
+      className="flex h-8 w-fit items-center gap-2 rounded-lg border border-border px-2.5 text-left hover:bg-muted"
       onClick={toggle}
       type="button"
     >
-      <CheckListIcon aria-hidden className="size-4 shrink-0 text-primary" />
+      <CheckListIcon aria-hidden className="size-3.5 shrink-0 text-primary" />
       <span className="font-medium text-sm">Plan</span>
       <span className="text-muted-foreground text-xs">
         {review?.approvedPromptId
