@@ -1,10 +1,13 @@
 name: Unit Tests
 
 on:
-  push:
-    branches: [main]
-    # Desktop version bumps are checked by Desktop Release; PR checks still run.
-    paths-ignore: ["apps/desktop/package.json"]
+  # Once a day on main, not on each merge: a PR must be up to date with main
+  # before it merges, so its own run already tested the merged code. This run
+  # catches direct pushes and saves the timings and caches PRs read. Start it
+  # by hand to test main sooner, for example before a release.
+  schedule:
+    - cron: "23 2 * * *"
+  workflow_dispatch:
   # Lets a merge queue test the merged result. Does nothing until one is on.
   merge_group:
   pull_request:
@@ -14,8 +17,7 @@ on:
 permissions:
   contents: read
 
-# A new push to a PR makes the old run's result useless, so stop it. Main
-# keeps every run: each push there is a commit someone may need a result for.
+# A new push to a PR makes the old run's result useless, so stop it.
 concurrency:
   group: unit-tests-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -441,7 +443,7 @@ jobs:
           (( took <= BUDGET )) || { echo "::error::Over the time budget: ${took}s > ${BUDGET}s. Find what got slower."; exit 1; }
 
       - name: Save test timings for PRs
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           # Same path and cross-OS flag as the restore steps: the cache version
