@@ -117,7 +117,10 @@ export function explainGroupMessageHandling(input: {
 }
 
 export function stripWhatsAppBotMention(text: string): string {
-  return text.replace(/@\S+/g, "").replace(/\s+/g, " ").trim();
+  return text
+    .replace(/(?<!\S)@\S+/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function isSameWhatsAppAddress(left: string, right: string): boolean {
