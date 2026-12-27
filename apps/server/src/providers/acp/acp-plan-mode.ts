@@ -1,7 +1,17 @@
-import { type GenerateChatInput, NakamaApiError } from "@nakama/core";
+import {
+  type GenerateChatInput,
+  getSessionPlanSteps,
+  NakamaApiError,
+} from "@nakama/core";
 import { z } from "zod";
 import type { LiveSession, UpdateMapper } from "./acp-provider";
 import { changeOption, optionAccepts } from "./acp-session-settings";
+
+/** For an agent that submits its plan without a word: an empty reply runs the turn again. */
+export const PLAN_READY_REPLY = "The plan is ready for your review.";
+
+/** The heading that tells an agent's plan from a list of questions or notes. */
+const PLAN_HEADING = /^# Plan\b/m;
 
 /** A Code chat's plan mode, on the agent's own plan mode. */
 export interface AcpPlanMode {
@@ -33,7 +43,7 @@ export async function enterPlanMode(
   live: LiveSession,
   settings: Record<string, string>
 ): Promise<void> {
-  for (const [id, value] of Object.entries(settings)) {
+  const before = Object.entries(settings).map(([id, value]) => {
     const option = live.configOptions.find((item) => item.id === id);
 
     if (
@@ -43,10 +53,17 @@ export async function enterPlanMode(
       throw new NakamaApiError("This agent does not have a plan mode.", 409);
     }
 
-    if (!live.beforePlan.has(id)) {
-      live.beforePlan.set(id, option.currentValue);
-    }
+    return [id, option.currentValue] as const;
+  });
 
+  // All of them before the first change, so each one is locked from here on.
+  for (const [id, value] of before) {
+    if (!live.beforePlan.has(id)) {
+      live.beforePlan.set(id, value);
+    }
+  }
+
+  for (const [id, value] of Object.entries(settings)) {
     await changeOption(live, id, value);
 
     if (
@@ -88,7 +105,7 @@ export function planContext(
     state.plan &&
       `The current plan. The user can edit it, so use this copy:\n\n${state.plan}`,
     planning.planIsReply &&
-      "When the plan is ready, reply with the whole plan only: a short goal, then numbered steps.",
+      "When the plan is ready, reply with the whole plan only: the heading `# Plan`, a short goal, then numbered steps. Use that heading in no other reply.",
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -108,8 +125,22 @@ export async function savePlan(
   try {
     await turn.save(plan);
     turn.saved = true;
+    turn.failure = undefined;
     mapper.addPlan(toolCallId, plan);
   } catch (error) {
     turn.failure = error instanceof Error ? error : new Error(String(error));
+  }
+}
+
+/** Saves the reply from its plan heading on. A reply without one is a question or a note. */
+export async function saveReplyPlan(
+  turn: PlanTurn,
+  mapper: UpdateMapper
+): Promise<void> {
+  const reply = mapper.finalText();
+  const plan = reply.slice(PLAN_HEADING.exec(reply)?.index ?? reply.length);
+
+  if (getSessionPlanSteps(plan).length > 0) {
+    await savePlan(turn, mapper, `plan-${crypto.randomUUID()}`, plan.trim());
   }
 }

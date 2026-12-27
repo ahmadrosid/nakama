@@ -356,7 +356,19 @@ describe("Code chats on a coding agent", () => {
       expect((await read()).planReview?.ready).toBe(true);
     }, 20_000);
 
-    test("OpenCode's reply is the plan, but only when it has steps", async () => {
+    test("a plan without a reply text ends the turn after one plan", async () => {
+      const { read, send } = await planScenario(["--plan"]);
+      const { reply, status } = await send({ message: "submit-plan silent" });
+
+      expect(status).toBe(200);
+      expect(reply).not.toBe("");
+
+      const { messages, planReview } = await read();
+      expect(messages.filter(({ role }) => role === "tool")).toHaveLength(1);
+      expect(planReview?.ready).toBe(true);
+    }, 20_000);
+
+    test("OpenCode's reply is the plan, but only under the plan heading", async () => {
       const { read, send } = await planScenario(["--plan"], "opencode");
 
       expect((await send({ message: "hi" })).status).toBe(200);
@@ -364,8 +376,12 @@ describe("Code chats on a coding agent", () => {
 
       await send({ message: "reply-plan" });
       const planned = await read();
-      expect(planned.plan).toBe("# Goal\n\n1. Reply step");
+      expect(planned.plan).toBe("# Plan\n\n1. Reply step");
       expect(planned.planReview?.ready).toBe(true);
+
+      // Numbered questions do not replace it.
+      await send({ message: "reply-questions" });
+      expect((await read()).plan).toBe(planned.plan ?? null);
     }, 20_000);
 
     test.each([

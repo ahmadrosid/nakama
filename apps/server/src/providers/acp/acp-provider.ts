@@ -8,7 +8,7 @@ import type {
   ProviderClient,
   StreamChatHandlers,
 } from "@nakama/core";
-import { getSessionPlanSteps, NakamaApiError } from "@nakama/core";
+import { NakamaApiError } from "@nakama/core";
 import { resolveAcpAgentLaunch } from "./acp-agent-presets";
 import {
   type AcpAgentProcess,
@@ -28,10 +28,12 @@ import {
   type AcpPlanMode,
   enterPlanMode,
   leavePlanMode,
+  PLAN_READY_REPLY,
   type PlanTurn,
   planContext,
   planRequestSchema,
   savePlan,
+  saveReplyPlan,
 } from "./acp-plan-mode";
 import { createAcpUpdateMapper } from "./acp-session-events";
 import { changeOption, optionAccepts } from "./acp-session-settings";
@@ -129,36 +131,14 @@ export function createAcpProvider(options: AcpProviderOptions): ProviderClient {
     const plan = await options.plan?.read();
     const planning = plan?.planMode ? options.plan : undefined;
 
-    if (planning) {
-      await enterPlanMode(live, planning.settings);
-    } else {
-      await leavePlanMode(live);
-    }
-
-    const system = live.systemSent ? "" : input.system.trim();
-
-    // An agent runs a slash command only at the start of a prompt, so the
-    // system prompt waits for the next turn.
-    const isCommand =
-      Boolean(system) && (await startsWithCommand(live, prompt));
-
-    const text = [
-      isCommand ? "" : system,
-      prompt,
-      planContext(input, plan, planning),
-    ]
-      .filter(Boolean)
-      .join("\n\n");
-
-    live.systemSent ||= !isCommand;
-
     const mapper = createAcpUpdateMapper(handlers);
-    live.route.mapper = mapper;
 
     const planTurn: PlanTurn | null = planning
       ? { save: planning.save, saved: false }
       : null;
 
+    // Before plan mode is on, so no settings change can undo it.
+    live.route.mapper = mapper;
     live.route.planTurn = planTurn;
 
     const onAbort = () => {
@@ -167,13 +147,37 @@ export function createAcpProvider(options: AcpProviderOptions): ProviderClient {
       });
     };
 
-    input.signal?.addEventListener("abort", onAbort, { once: true });
-    setAcpTurn(live.key, {
-      planMode: Boolean(planning),
-      signal: input.signal,
-    });
-
     try {
+      if (planning) {
+        await enterPlanMode(live, planning.settings);
+      } else {
+        await leavePlanMode(live);
+      }
+
+      const system = live.systemSent ? "" : input.system.trim();
+
+      // An agent runs a slash command only at the start of a prompt, so the
+      // system prompt waits for the next turn.
+      const isCommand =
+        Boolean(system) && (await startsWithCommand(live, prompt));
+
+      const text = [
+        isCommand ? "" : system,
+        prompt,
+        planContext(input, plan, planning),
+      ]
+        .filter(Boolean)
+        .join("\n\n");
+
+      // A stop until here has no prompt to cancel.
+      input.signal?.throwIfAborted();
+      input.signal?.addEventListener("abort", onAbort, { once: true });
+      live.systemSent ||= !isCommand;
+      setAcpTurn(live.key, {
+        planMode: Boolean(planning),
+        signal: input.signal,
+      });
+
       const { stopReason } = await live.process.connection
         .request(acp.methods.agent.session.prompt, {
           prompt: [{ text, type: "text" }],
@@ -189,16 +193,8 @@ export function createAcpProvider(options: AcpProviderOptions): ProviderClient {
           throw error;
         });
 
-      const reply = mapper.finalText().trim();
-
-      // A reply without steps is a question or a note, not a plan.
-      if (
-        planTurn &&
-        planning?.planIsReply &&
-        stopReason === "end_turn" &&
-        getSessionPlanSteps(reply).length > 0
-      ) {
-        await savePlan(planTurn, mapper, `plan-${crypto.randomUUID()}`, reply);
+      if (planTurn && planning?.planIsReply && stopReason === "end_turn") {
+        await saveReplyPlan(planTurn, mapper);
       }
 
       if (planTurn?.failure) {
@@ -206,11 +202,19 @@ export function createAcpProvider(options: AcpProviderOptions): ProviderClient {
       }
     } finally {
       input.signal?.removeEventListener("abort", onAbort);
-      setAcpTurn(live.key, {});
-      live.route.mapper = null;
-      live.route.planTurn = null;
-      live.route.codexCalls.clear();
-      scheduleIdleStop(live);
+
+      // A turn that timed out can end after the next one started.
+      if (live.route.mapper === mapper) {
+        setAcpTurn(live.key, {});
+        live.route.mapper = null;
+        live.route.planTurn = null;
+        live.route.codexCalls.clear();
+        scheduleIdleStop(live);
+      }
+    }
+
+    if (planTurn?.saved && !mapper.assistantText().trim()) {
+      mapper.addText(PLAN_READY_REPLY);
     }
 
     const content = mapper.assistantText();

@@ -153,6 +153,12 @@ export function createAcpUpdateMapper(handlers: StreamChatHandlers) {
     return record;
   }
 
+  function addText(text: string): void {
+    assistantText += text;
+    segmentText += text;
+    handlers.onChunk(text);
+  }
+
   return {
     /** Shows the agent's plan as the step Nakama's own `write_plan` makes. */
     addPlan(toolCallId: string, plan: string): void {
@@ -177,6 +183,8 @@ export function createAcpUpdateMapper(handlers: StreamChatHandlers) {
       tools.delete(toolCallId);
     },
 
+    addText,
+
     assistantText: () => assistantText,
 
     completedToolCalls: () => completed,
@@ -192,9 +200,7 @@ export function createAcpUpdateMapper(handlers: StreamChatHandlers) {
             return;
           }
 
-          assistantText += update.content.text;
-          segmentText += update.content.text;
-          handlers.onChunk(update.content.text);
+          addText(update.content.text);
 
           return;
         }

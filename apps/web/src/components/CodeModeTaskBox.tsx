@@ -142,11 +142,17 @@ function useCommandPicker(
       slash && (suggestions.length > 0 || loading) ? (
         <ChatSkillPicker
           activeIndex={activeIndex}
-          emptyMessage={error ? formatError(error) : "Loading commands…"}
           // The box is in the middle of the page: half of it, less the page
           // header and the box itself.
           listClassName="max-h-[min(22rem,calc(50dvh-10rem))]"
           onSelect={select}
+          status={
+            loading
+              ? error
+                ? formatError(error)
+                : "Loading commands…"
+              : undefined
+          }
           suggestions={suggestions}
         />
       ) : null,

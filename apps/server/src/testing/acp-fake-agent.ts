@@ -25,8 +25,10 @@
  * With --plan, it plans as Codex does: it starts in "agent-full-access", offers
  * the "read-only" mode and the "plan" collaboration mode, and names both in its
  * replies. "submit-plan" asks to approve a plan ("then-fail" ends that turn
- * with an error, as Claude Code can), "reply-plan" replies with one,
- * and "edit-file" asks to edit a file in its folder. --stuck-plan answers a
+ * with an error, as Claude Code can, "silent" writes no text, and "twice" asks
+ * two times), "reply-plan" replies with one, "reply-questions" with a numbered
+ * list, and "edit-file" asks to edit a file in its folder. "wait-300" waits
+ * that many milliseconds first, also after a cancel. --stuck-plan answers a
  * change to plan mode without making it.
  *
  * With --hang-model-switch, a model change never answers. With
@@ -344,8 +346,14 @@ class FakeAgent {
       .map(({ currentValue }) => currentValue)
       .join("/");
 
+    await Bun.sleep(Number(/wait-(\d+)/.exec(text)?.[1] ?? 0));
+
     if (text.includes("reply-plan")) {
-      return "# Goal\n\n1. Reply step";
+      return "I read the code.\n\n# Plan\n\n1. Reply step";
+    }
+
+    if (text.includes("reply-questions")) {
+      return "1. Which database?\n2. Which port?";
     }
 
     const submits = text.includes("submit-plan");
@@ -389,6 +397,14 @@ class FakeAgent {
         status: "failed",
         toolCallId,
       });
+    }
+
+    if (text.includes("twice")) {
+      return this.planReply(sessionId, text.replace("twice", ""));
+    }
+
+    if (text.includes("silent")) {
+      return "";
     }
 
     if (text.includes("then-fail")) {
