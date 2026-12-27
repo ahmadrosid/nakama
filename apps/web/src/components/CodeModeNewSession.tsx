@@ -26,6 +26,7 @@ import { ChatAttachmentPanelProvider } from "@/context/chat-attachment-panel-con
 import { useAuth } from "@/context/use-auth";
 import { useChatAttachmentPanel } from "@/context/use-chat-attachment-panel";
 import type { FileUIPart } from "@/lib/ai-ui-types";
+import { matchComposerPlanCommand } from "@/lib/chat-composer-skills";
 import {
   buildChatPath,
   chatComposerDraftKey,
@@ -104,7 +105,7 @@ export function SessionComposer({
   } = useModelChoice(shortcuts);
 
   const start = useMutation({
-    mutationFn: async (_task: string) => {
+    mutationFn: async ({ planMode }: { planMode: boolean; task: string }) => {
       const files: FileUIPart[] = [];
 
       if (contextFile) {
@@ -125,12 +126,13 @@ export function SessionComposer({
       const session = await createSession(
         projectPath,
         model,
-        pickedEffort && effort ? effort : undefined
+        pickedEffort && effort ? effort : undefined,
+        planMode
       );
 
       return { files, session };
     },
-    onSuccess: ({ files, session }, sent) => {
+    onSuccess: ({ files, session }, { task: sent }) => {
       void queryClient.invalidateQueries({
         queryKey: queryKeys.codeSessions(projectPath),
       });
@@ -152,7 +154,10 @@ export function SessionComposer({
         : `${current.trimEnd()}\n${prompt}`
     );
 
-  const canStart = Boolean(task.trim()) && modelReady && !start.isPending;
+  const canPlan = !codingAgentChoice(model);
+  const planTask = canPlan ? matchComposerPlanCommand(task) : null;
+  const sentTask = planTask ?? task.trim();
+  const canStart = Boolean(sentTask) && modelReady && !start.isPending;
 
   return (
     <div className="flex flex-col gap-2.5">
@@ -172,12 +177,13 @@ export function SessionComposer({
         ))}
       </div>
       <TaskBox
+        canPlan={canPlan}
         canStart={canStart}
         commands={commandSource(model, projectPath)}
         onChange={setTask}
         onSubmit={() => {
           if (canStart) {
-            start.mutate(task.trim());
+            start.mutate({ planMode: planTask !== null, task: sentTask });
           }
         }}
         pending={start.isPending}
@@ -319,6 +325,7 @@ function StartingSession({
       </div>
       <div className="mx-auto w-full max-w-3xl shrink-0 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:pt-4 sm:pb-4">
         <TaskBox
+          canPlan={!codingAgentChoice(state.model)}
           canStart={false}
           commands={null}
           onChange={state.setFollowUp}
@@ -389,12 +396,14 @@ function useNewSessionState() {
   const start = useMutation({
     mutationFn: async ({
       model: sessionModel,
+      planMode: startsInPlan,
       projectPath: pickedPath,
       thinkingEffort,
       worktree: useWorktree,
     }: {
       files: FileUIPart[];
       model: string | null;
+      planMode: boolean;
       /** Null starts from scratch, in a new empty folder. */
       projectPath: string | null;
       task: string;
@@ -420,7 +429,7 @@ function useNewSessionState() {
         projectPath,
         sessionModel,
         thinkingEffort,
-        planMode,
+        startsInPlan,
         permissionMode,
         useWorktree
       );
@@ -470,12 +479,25 @@ function useNewSessionState() {
 
   const submit = () => {
     if (canStart) {
+      const planTask = codingAgentChoice(model)
+        ? null
+        : matchComposerPlanCommand(task);
+
+      // A bare `/plan` has no task to start on, so it only sets the mode.
+      if (planTask === "" && files.length === 0) {
+        setPlanMode(true);
+        setTask("");
+
+        return;
+      }
+
       start.mutate({
         files,
         model,
+        planMode: planMode || planTask !== null,
         projectPath: project?.absolutePath ?? null,
         previewUrl: canPreview ? previewUrl.trim() : undefined,
-        task: task.trim(),
+        task: planTask ?? task.trim(),
         // With no pick the session follows the profile's effort, so none is sent.
         thinkingEffort: pickedEffort && effort ? effort : undefined,
         worktree,
@@ -562,6 +584,7 @@ function NewSessionBody(state: NewSessionState) {
       <div className="flex w-full max-w-160 flex-col gap-1.5">
         <TaskBox
           attachments={{ files, onChange: setFiles }}
+          canPlan={!codingAgentChoice(model)}
           canStart={canStart}
           commands={commandSource(model, project?.absolutePath ?? null)}
           onChange={setTask}

@@ -11,7 +11,7 @@ import {
   type AuthContextValue,
 } from "@/context/auth-context-shared";
 import { client } from "@/lib/client";
-import { selectCodeModel } from "@/lib/code-mode";
+import { selectCodeModel, takeCodeTask } from "@/lib/code-mode";
 import { queryKeys } from "@/lib/query-keys";
 
 const cleanups: Array<() => Promise<void>> = [];
@@ -664,4 +664,56 @@ test("picking the profile's model again forgets the saved pick", async () => {
 
   // No model is sent, so the session follows the profile.
   await expectStartsWith(start, createCodeSession);
+});
+
+test("/plan starts a session in plan mode with the task alone", async () => {
+  fakeStorage();
+  const read = spyOn(client, "readCodeAgentCommands");
+  cleanups.push(async () => read.mockRestore());
+
+  const { container, createCodeSession } = await renderWithCodex({
+    models: withProvider,
+  });
+
+  await modelButton(container, "Sonnet 4.6");
+  await typeTask(container, "/pla");
+
+  // It needs no agent, so none starts to list its commands.
+  expect(container.querySelector('[role="option"]')?.textContent).toContain(
+    "/plan"
+  );
+  expect(read).not.toHaveBeenCalled();
+
+  await typeTask(container, "/plan Fix it");
+  const start = await startButton(container);
+  await act(async () => start.click());
+
+  expect(createCodeSession).toHaveBeenCalledWith(
+    "/repo/app",
+    undefined,
+    undefined,
+    undefined,
+    true,
+    "full"
+  );
+  expect(takeCodeTask("s3")).toBe("Fix it");
+});
+
+test("a bare /plan turns plan mode on and starts nothing", async () => {
+  fakeStorage();
+
+  const { container, createCodeSession } = await renderWithCodex({
+    models: withProvider,
+  });
+
+  await modelButton(container, "Sonnet 4.6");
+  await typeTask(container, "/plan ");
+  const start = await startButton(container);
+  await act(async () => start.click());
+
+  expect(createCodeSession).not.toHaveBeenCalled();
+  expect(container.querySelector("textarea")?.value).toBe("");
+  expect(
+    container.querySelector('button[aria-pressed="true"]')?.textContent
+  ).toBe("Plan");
 });

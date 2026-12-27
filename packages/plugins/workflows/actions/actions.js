@@ -79,9 +79,9 @@ function executeCompare(input) {
   const left = input.left;
   const right = input.right;
   if (input.op === "eq") {
-    const ok2 = deepEqual(left, right);
-    const result = { left, ok: ok2, right };
-    if (!ok2) {
+    const ok = deepEqual(left, right);
+    const result = { left, ok, right };
+    if (!ok) {
       result.diff = { left, right };
     }
     return result;
@@ -98,11 +98,11 @@ function executeCompare(input) {
         right
       };
     }
-    const ok2 = Math.abs(leftNum - rightNum) <= tolerance;
+    const ok = Math.abs(leftNum - rightNum) <= tolerance;
     return {
-      diff: ok2 ? undefined : { delta: leftNum - rightNum, left, right },
+      diff: ok ? undefined : { delta: leftNum - rightNum, left, right },
       left,
-      ok: ok2,
+      ok,
       right
     };
   }
@@ -823,10 +823,10 @@ async function run(input, context) {
   const host = context.host;
   try {
     if (context.actionKey === "database") {
-      return input.table ? host({ op: "workflow_database", table: input.table }) : host({ op: "workflow_database" });
+      return input.table ? await host({ op: "workflow_database", table: input.table }) : await host({ op: "workflow_database" });
     }
     if (context.actionKey === "profiles") {
-      return host({ op: "profiles" });
+      return await host({ op: "profiles" });
     }
     if (context.actionKey === "import_legacy") {
       const legacy = await host({ op: "legacy_workflows" });
@@ -863,7 +863,7 @@ async function run(input, context) {
       throw new Error("Profile not found.");
     }
     if (context.actionKey === "tools") {
-      return host({ agentId, op: "tools" });
+      return await host({ agentId, op: "tools" });
     }
     const runner = new WorkflowRunner(service, {
       executeTool: (id, name, args, runId, workflowId) => host({

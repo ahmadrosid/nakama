@@ -119,13 +119,32 @@ interface Pm2SchemaRule {
 
 /**
  * Marks a worker started by this server version. Recovery restarts an online
- * worker without it: an older server gave it PM2 options (2), or its code reads
- * the bot token only from config.ini (3).
+ * worker without it: an older server gave it PM2 options (2), its code reads the
+ * bot token only from config.ini (3), or it has no restart limits (4).
  */
-const WORKER_ENV_VERSION = "3";
+const WORKER_ENV_VERSION = "4";
+
+/**
+ * Stops a worker that cannot start, and still gives a slow server time to answer.
+ * PM2's default counts only crashes that come within 1 s, but a crash waits up to 3 s
+ * for its error report, so the worker would restart forever. PM2 counts crashes for
+ * min_uptime * max_restarts after the first start; the backoff must fit in that time.
+ */
+const WORKER_RESTART_LIMITS = {
+  exp_backoff_restart_delay: 1000,
+  max_restarts: 12,
+  min_uptime: 30_000,
+};
 
 function hasCurrentWorkerEnv(process: Pm2ProcessDescription | undefined) {
   return process?.pm2_env?.NAKAMA_WORKER_ENV === WORKER_ENV_VERSION;
+}
+
+/** Also true while PM2 waits to restart a crashed worker, which has a null status. */
+function isWorkerActive(info: WorkerProcessInfo | null): boolean {
+  return Boolean(
+    info?.managed && info.status !== "stopped" && info.status !== "errored"
+  );
 }
 
 /** True for a key that PM2 reads as a process option or writes as state. */
@@ -229,7 +248,10 @@ interface WorkerStartOptions {
   cwd: string;
   env: Record<string, string>;
   error?: string;
+  exp_backoff_restart_delay?: number;
   filter_env?: string[];
+  max_restarts?: number;
+  min_uptime?: number;
   name: string;
   output?: string;
   script?: string;
@@ -489,7 +511,7 @@ export class WorkerManagerService {
     await writeTextFile(
       join(source, "config.ini"),
       (raw.match(/^profile_id=.*$/m)
-        ? raw.replace(/^profile_id=.*$/m, `profile_id=${owner.profileId}`)
+        ? raw.replace(/^profile_id=.*$/m, () => `profile_id=${owner.profileId}`)
         : `${raw}\nprofile_id=${owner.profileId}\n`
       ).replace(/^outbound_(port|token)=.*\n?/gm, "")
     );
@@ -734,7 +756,8 @@ export class WorkerManagerService {
       const reason = error instanceof Error ? `: ${error.message}` : "";
 
       throw new Error(
-        `PM2 is not available. Install it with: npm install -g pm2${reason}`
+        `PM2 is not available. Install it with: npm install -g pm2${reason}`,
+        { cause: error }
       );
     }
   }
@@ -1183,6 +1206,7 @@ export class WorkerManagerService {
         cwd: this.projectRoot,
         name: processName,
         script: "bun",
+        ...WORKER_RESTART_LIMITS,
         ...pm2StartOptions(env, this.projectRoot),
       };
 
@@ -1226,6 +1250,7 @@ export class WorkerManagerService {
           cwd: this.projectRoot,
           name: WHATSAPP_HOST_PROCESS,
           script: "bun",
+          ...WORKER_RESTART_LIMITS,
           ...pm2StartOptions(env, this.projectRoot),
         },
         (error) => cb(error)
@@ -1346,7 +1371,7 @@ export class WorkerManagerService {
       const existing = (await readFile(path, "utf8")).trim();
 
       if (!/^[a-f0-9]{64}$/.test(existing)) {
-        throw new Error("WhatsApp worker context token is invalid.");
+        throw new Error("WhatsApp worker context token is invalid.", { cause });
       }
 
       await chmod(path, 0o600);
@@ -1431,15 +1456,13 @@ export class WorkerManagerService {
       "teams",
     ] as const) {
       for (const owner of await listChannelOwners(platform)) {
-        if (
-          (await this.getWorkerStatus(platform, owner))?.status === "online"
-        ) {
+        if (isWorkerActive(await this.getWorkerStatus(platform, owner))) {
           await this.stopWorker(platform, owner, true);
         }
       }
     }
 
-    if ((await this.getWorkerStatus("automation"))?.status === "online") {
+    if (isWorkerActive(await this.getWorkerStatus("automation"))) {
       await this.stopWorker("automation", null, true);
     }
   }
@@ -1565,7 +1588,13 @@ export class WorkerManagerService {
       };
     }
 
-    const status = match.pm2_env?.status ?? null;
+    // PM2's backoff writes "waiting restart" over "errored" when it gives up. Only
+    // then is created_at null.
+    const gaveUp =
+      match.pm2_env?.status === "waiting restart" &&
+      match.pm2_env.created_at === null;
+
+    const status = gaveUp ? "errored" : (match.pm2_env?.status ?? null);
 
     const mappedStatus: WorkerProcessInfo["status"] =
       status === "online" || status === "stopped" || status === "errored"
@@ -1790,6 +1819,7 @@ interface Pm2ProcessDescription {
   pid?: number;
   pm_id?: number;
   pm2_env?: {
+    created_at?: number | null;
     status?: string;
     pm_uptime?: number;
     pm_out_log_path?: string;

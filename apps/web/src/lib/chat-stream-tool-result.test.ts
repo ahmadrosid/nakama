@@ -66,3 +66,12 @@ test.each([
     expect(label).not.toContain("hello");
   }
 });
+
+test("a written plan is named by its action, not by its first line", () => {
+  const label = formatToolActionLabel("write_plan", {
+    plan: "## Goal\n\n1. One",
+  });
+
+  expect(label).not.toContain("Goal");
+  expect(label).not.toContain("write_plan");
+});

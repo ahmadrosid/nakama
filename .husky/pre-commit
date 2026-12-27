@@ -12,7 +12,7 @@ bun run scripts/check-file-size.ts || exit 1
 
 # Run formatter, capturing the exit code so we can still re-stage and report
 FORMAT_EXIT_CODE=0
-bun fmt --staged && bun lint --staged --fix && bunx biome check --staged --write --no-errors-on-unmatched || FORMAT_EXIT_CODE=$?
+bun fmt --staged && bun lint --staged --fix --prune-suppressions && bunx biome check --staged --write --no-errors-on-unmatched || FORMAT_EXIT_CODE=$?
 
 # Re-stage files that were already staged
 echo "$STAGED_FILES" | while IFS= read -r file; do
@@ -20,6 +20,9 @@ echo "$STAGED_FILES" | while IFS= read -r file; do
     git add -- "$file"
   fi
 done
+
+# A fix above can clear an old finding; its line in this list goes with it.
+git add -- oxlint-suppressions.json
 
 if [ $FORMAT_EXIT_CODE -ne 0 ]; then
   echo "Lint found issues that could not be auto-fixed."

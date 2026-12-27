@@ -13,6 +13,7 @@ import {
   type DocumentAttachment,
   type HealthResponse,
   NAKAMA_API_VERSION,
+  type SessionPlanReview,
 } from "@nakama/core/contract";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, StrictMode } from "react";
@@ -326,6 +327,7 @@ async function renderChatPage({
     codingAgent?: CodingAgentId;
     messages: ChatMessage[];
     permissionMode?: CodePermissionMode;
+    planReview?: SessionPlanReview;
   };
 }) {
   const queryClient = new QueryClient({
@@ -1828,6 +1830,7 @@ function createHeldSessions() {
     retryPromptId?: string;
     handlers?: StreamHandlers;
     message: string;
+    planMode?: boolean;
     reply: PromiseWithResolvers<string>;
     sessionId: string;
   }[] = [];
@@ -1847,6 +1850,7 @@ function createHeldSessions() {
             message: input instanceof Object ? input.message : input,
             imageCount:
               input instanceof Object ? (input.images?.length ?? 0) : 0,
+            planMode: input instanceof Object ? input.planMode : undefined,
             promptId: input instanceof Object ? input.promptId : undefined,
             reply,
             retryPromptId:
@@ -4111,5 +4115,169 @@ test("a permission mode the server refuses goes back to the last one", async () 
   } finally {
     update.mockRestore();
     await chat.restore();
+  }
+});
+
+const BUILD_REVIEW: SessionPlanReview = {
+  approvedPromptId: null,
+  mode: "build",
+  ready: false,
+  revision: 0,
+};
+
+test("/plan with a task sends a plan turn, and a queued one stays a plan turn", async () => {
+  const sessions = createHeldSessions();
+
+  const chat = await renderChatPage({
+    initialEntry: "/chat/default/source",
+    messagesFor: () => ({
+      channel: "code",
+      messages: [],
+      planReview: BUILD_REVIEW,
+    }),
+  });
+
+  try {
+    await act(async () => {
+      expect(chat.page.startPlan("fix the login", [])).toBe(true);
+    });
+    await flush();
+
+    expect(sessions.sends[0]).toMatchObject({
+      message: "fix the login",
+      planMode: true,
+    });
+    // The chip shows during the turn, before the page reads the mode back.
+    expect(chat.page.planMode).toBe(true);
+
+    await act(async () => {
+      expect(chat.page.startPlan("", [])).toBe(false);
+      chat.page.startPlan("then the logout", []);
+    });
+    expect(sessions.sends).toHaveLength(1);
+
+    await act(async () => sessions.sends[0]!.reply.resolve("reply"));
+    await flush();
+
+    expect(sessions.sends[1]).toMatchObject({
+      message: "then the logout",
+      planMode: true,
+    });
+    await act(async () => sessions.sends[1]!.reply.resolve("reply"));
+  } finally {
+    await chat.restore();
+    sessions.restore();
+  }
+});
+
+test("a bare /plan turns plan mode on and sends nothing", async () => {
+  const sessions = createHeldSessions();
+
+  const enterMode = spyOn(client, "enterSessionPlanMode").mockResolvedValue({
+    ...BUILD_REVIEW,
+    mode: "plan",
+  });
+
+  const chat = await renderChatPage({
+    initialEntry: "/chat/default/source",
+    messagesFor: () => ({
+      channel: "code",
+      messages: [],
+      planReview: BUILD_REVIEW,
+    }),
+  });
+
+  try {
+    await act(async () => {
+      expect(chat.page.startPlan("", [])).toBe(true);
+    });
+
+    expect(enterMode).toHaveBeenCalledWith("source");
+    expect(chat.page.planMode).toBe(true);
+    expect(sessions.sends).toHaveLength(0);
+  } finally {
+    await chat.restore();
+    sessions.restore();
+    enterMode.mockRestore();
+  }
+});
+
+test("Try again on a failed /plan plans again, though the server never got it", async () => {
+  const sessions = createHeldSessions();
+
+  const chat = await renderChatPage({
+    initialEntry: "/chat/default/source",
+    messagesFor: () => ({
+      channel: "code",
+      messages: [],
+      planReview: BUILD_REVIEW,
+    }),
+  });
+
+  try {
+    await act(async () => {
+      chat.page.startPlan("fix the login", []);
+    });
+    await flush();
+    await act(async () =>
+      sessions.sends[0]!.reply.reject(new Error("offline"))
+    );
+    await flush();
+
+    // The server is still in build mode, and the page says so.
+    expect(chat.page.planMode).toBe(false);
+
+    const failed = chat.page.messages.find((message) => message.failed);
+    await act(async () => {
+      void chat.page.handleTryAgainMessage(failed!);
+    });
+    await flush();
+
+    expect(sessions.sends[1]).toMatchObject({
+      message: "fix the login",
+      planMode: true,
+    });
+    await act(async () => sessions.sends[1]!.reply.resolve("reply"));
+  } finally {
+    clearFailedChatTurn("source");
+    await chat.restore();
+    sessions.restore();
+  }
+});
+
+test("approving a plan leaves plan mode at once, and a failed approval restores it", async () => {
+  const sessions = createHeldSessions();
+
+  const chat = await renderChatPage({
+    initialEntry: "/chat/default/source",
+    messagesFor: () => ({
+      channel: "code",
+      messages: [],
+      planReview: { ...BUILD_REVIEW, mode: "plan", ready: true, revision: 1 },
+    }),
+  });
+
+  try {
+    await flush();
+    expect(chat.page.planMode).toBe(true);
+
+    await act(async () => chat.page.approveAgentPlan(1));
+    await flush();
+
+    expect(sessions.sends).toHaveLength(1);
+    expect(chat.page.planMode).toBe(false);
+
+    await act(async () =>
+      sessions.sends[0]!.reply.reject(new Error("offline"))
+    );
+    await flush();
+
+    // The server never got the approval, so the plan still waits for one.
+    expect(chat.page.planMode).toBe(true);
+    expect(chat.page.planReview?.ready).toBe(true);
+  } finally {
+    clearFailedChatTurn("source");
+    await chat.restore();
+    sessions.restore();
   }
 });

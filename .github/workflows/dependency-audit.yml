@@ -4,7 +4,7 @@ name: Dependency audit
 # own lockfile, so `bun audit` at the root misses shipped bytes and docs bytes.
 on:
   # A PR that touches no dependency manifest cannot change the audit result.
-  # Main pushes and the weekly run always audit, so drift is still caught.
+  # The daily run on main catches a new advisory for a version already in use.
   pull_request:
     paths:
       - bun.lock
@@ -14,16 +14,13 @@ on:
       - .docker/*/bun.lock
       - .docker/*/package.json
       - .github/workflows/dependency-audit.yml
-  push:
-    branches: [main]
   schedule:
-    - cron: "0 6 * * 1"
+    - cron: "41 2 * * *"
 
 permissions:
   contents: read
 
-# A new push to a PR makes the old run's result useless, so stop it. Main
-# keeps every run: each push there is a commit someone may need a result for.
+# A new push to a PR makes the old run's result useless, so stop it.
 concurrency:
   group: dependency-audit-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -31,6 +28,7 @@ concurrency:
 jobs:
   audit:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       # Budget: the job fails if its steps take longer, so a slowdown shows up
       # on the PR that causes it. Set from the slowest green run since the

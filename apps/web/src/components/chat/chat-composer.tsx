@@ -43,6 +43,7 @@ import {
   ArrowShrink02Icon,
   ArrowUp02Icon,
   Cancel01Icon,
+  CheckListIcon,
   CommandIcon,
   CommandLineIcon,
   DashboardSpeed01Icon,
@@ -124,6 +125,7 @@ import {
   matchComposerBtwCommand,
   matchComposerLearningLoopCommand,
   matchComposerOpenCommand,
+  matchComposerPlanCommand,
   replaceSlashRangeWithReservedCommand,
   replaceSlashRangeWithSkillInvocation,
   type SkillSlashRange,
@@ -207,7 +209,14 @@ interface ChatComposerFullProps extends ChatComposerBaseProps {
   /** Set on the main chat page: `/btw …` opens a side chat with the question. */
   onBtw?: (question: string) => void;
   onConnectProvider?: () => void;
+  /** Turns plan mode off, from the Plan chip. */
+  onLeavePlanMode?: () => void;
   onModelChange: (selection: string) => void;
+  /**
+   * Set in a chat with plan mode: runs a sent `/plan …`. False when it cannot
+   * run now, so the text stays in the box.
+   */
+  onPlan?: (task: string, files: FileUIPart[]) => boolean;
   onThinkingEffortChange?: (effort: string) => void;
   /**
    * Puts the permission mode and the model picker in a bar under the box, as
@@ -216,6 +225,8 @@ interface ChatComposerFullProps extends ChatComposerBaseProps {
   optionsBelow?: boolean;
   /** The mode the bar shows, with `optionsBelow`. */
   permission?: PermissionControl;
+  /** Shows the Plan chip in the bar, with `optionsBelow`. */
+  planMode?: boolean;
   primarySupportsVision?: boolean;
   profileId?: string | null;
   profileModelId?: string | null;
@@ -614,6 +625,10 @@ function runBtwCommand(
   return true;
 }
 
+function composerPlanHandler(props: ChatComposerProps) {
+  return isFullComposer(props) ? props.onPlan : undefined;
+}
+
 /** Agent whose MCP servers the + menu can switch, and how to add one. Null hides Connectors. */
 const ConnectorsContext = createContext<{
   onAdd: () => void;
@@ -622,6 +637,9 @@ const ConnectorsContext = createContext<{
 
 /** True when `/btw` is offered: only the composer that can open a side chat. */
 const BtwCommandContext = createContext(false);
+
+/** True when `/plan` is offered: only a chat that has plan mode. */
+const PlanCommandContext = createContext(false);
 
 const AgentCommandsContext = createContext(NO_AGENT_COMMANDS);
 
@@ -832,6 +850,7 @@ export function ChatComposer(props: ChatComposerProps) {
   );
 
   const onBtw = composerBtwHandler(props);
+  const onPlan = composerPlanHandler(props);
 
   const canAddCapabilities =
     isFullComposer(props) &&
@@ -851,6 +870,21 @@ export function ChatComposer(props: ChatComposerProps) {
       setCommandPrefix(null);
 
       if (runBtwCommand(text, onBtw)) {
+        clearDraft();
+
+        return;
+      }
+
+      const planTask = onPlan ? matchComposerPlanCommand(text) : null;
+
+      if (onPlan && planTask !== null) {
+        if (!onPlan(planTask, files)) {
+          // The prompt form keeps the text and files of a submit that throws.
+          throw new Error("Plan mode cannot start now.");
+        }
+
+        promptHistoryRef.current.push(text);
+        setHistoryPointer(null);
         clearDraft();
 
         return;
@@ -957,52 +991,54 @@ export function ChatComposer(props: ChatComposerProps) {
     <CommandPrefixContext.Provider value={commandContext}>
       <AgentCommandsContext.Provider value={composerAgentCommands(props)}>
         <BtwCommandContext.Provider value={Boolean(onBtw)}>
-          <OpenPluginContext.Provider value={pluginsMenuContext}>
-            <ConnectorsContext.Provider value={connectorsContext}>
-              <PromptHistoryContext.Provider value={promptHistoryContext}>
-                <div className={cn("w-full shrink-0", props.className)}>
-                  {layout.showOfflineHint && isFullComposer(props) ? (
-                    <ChatComposerOfflineHint
-                      onConnectProvider={props.onConnectProvider}
+          <PlanCommandContext.Provider value={Boolean(onPlan)}>
+            <OpenPluginContext.Provider value={pluginsMenuContext}>
+              <ConnectorsContext.Provider value={connectorsContext}>
+                <PromptHistoryContext.Provider value={promptHistoryContext}>
+                  <div className={cn("w-full shrink-0", props.className)}>
+                    {layout.showOfflineHint && isFullComposer(props) ? (
+                      <ChatComposerOfflineHint
+                        onConnectProvider={props.onConnectProvider}
+                      />
+                    ) : null}
+                    <ChatComposerMain
+                      displayError={displayError}
+                      layout={layout}
+                      onAddCommand={openAddCommand}
+                      props={composerProps}
+                      setAttachmentError={setAttachmentError}
                     />
-                  ) : null}
-                  <ChatComposerMain
-                    displayError={displayError}
-                    layout={layout}
-                    onAddCommand={openAddCommand}
-                    props={composerProps}
-                    setAttachmentError={setAttachmentError}
-                  />
-                  {addProfileId ? (
-                    <ChatAddCapabilitiesDialogs
-                      mcpOpen={addDialog === "add-mcp"}
-                      mcpPrefill={mcpPrefill}
-                      onMcpOpenChange={(open) => {
-                        setAddDialog(open ? "add-mcp" : null);
+                    {addProfileId ? (
+                      <ChatAddCapabilitiesDialogs
+                        mcpOpen={addDialog === "add-mcp"}
+                        mcpPrefill={mcpPrefill}
+                        onMcpOpenChange={(open) => {
+                          setAddDialog(open ? "add-mcp" : null);
 
-                        if (!open) {
-                          setMcpPrefill(null);
+                          if (!open) {
+                            setMcpPrefill(null);
+                          }
+                        }}
+                        onPluginOpenChange={(open) =>
+                          setAddDialog(open ? "add-plugin" : null)
                         }
-                      }}
-                      onPluginOpenChange={(open) =>
-                        setAddDialog(open ? "add-plugin" : null)
-                      }
-                      onSkillOpenChange={(open) => {
-                        setAddDialog(open ? "add-skill" : null);
-                      }}
-                      onToolOpenChange={(open) => {
-                        setAddDialog(open ? "add-tool" : null);
-                      }}
-                      pluginOpen={addDialog === "add-plugin"}
-                      profileId={addProfileId}
-                      skillOpen={addDialog === "add-skill"}
-                      toolOpen={addDialog === "add-tool"}
-                    />
-                  ) : null}
-                </div>
-              </PromptHistoryContext.Provider>
-            </ConnectorsContext.Provider>
-          </OpenPluginContext.Provider>
+                        onSkillOpenChange={(open) => {
+                          setAddDialog(open ? "add-skill" : null);
+                        }}
+                        onToolOpenChange={(open) => {
+                          setAddDialog(open ? "add-tool" : null);
+                        }}
+                        pluginOpen={addDialog === "add-plugin"}
+                        profileId={addProfileId}
+                        skillOpen={addDialog === "add-skill"}
+                        toolOpen={addDialog === "add-tool"}
+                      />
+                    ) : null}
+                  </div>
+                </PromptHistoryContext.Provider>
+              </ConnectorsContext.Provider>
+            </OpenPluginContext.Provider>
+          </PlanCommandContext.Provider>
         </BtwCommandContext.Provider>
       </AgentCommandsContext.Provider>
     </CommandPrefixContext.Provider>
@@ -1054,6 +1090,7 @@ function useComposerSuggestions({
 }): ComposerSuggestion[] {
   const { plugins: openPlugins } = useContext(OpenPluginContext);
   const enableBtw = useContext(BtwCommandContext);
+  const enablePlan = useContext(PlanCommandContext);
   const agentCommands = useContext(AgentCommandsContext);
 
   // The agent reads a command only at the start of the message.
@@ -1073,6 +1110,7 @@ function useComposerSuggestions({
           agentCommands: atStart ? agentCommands : undefined,
           enableAddCommands: onAddCommand != null,
           enableBtw,
+          enablePlan: enablePlan && atStart,
           openPlugins,
         });
   }, [
@@ -1080,6 +1118,7 @@ function useComposerSuggestions({
     atStart,
     availableSkills,
     enableBtw,
+    enablePlan,
     mentionOpen,
     onAddCommand,
     openPlugins,
@@ -2056,6 +2095,32 @@ function ChatComposerOptionsBar({
   );
 }
 
+/** Shows that plan mode is on. The X turns it off, but not during a reply. */
+function PlanChip({
+  disabled,
+  onLeave,
+}: {
+  disabled: boolean;
+  onLeave?: () => void;
+}) {
+  return (
+    <span className="flex h-7 shrink-0 items-center gap-1.5 rounded-md bg-muted pr-1 pl-2 font-medium text-[13px] text-foreground">
+      <CheckListIcon aria-hidden className="size-3.5" strokeWidth={1.75} />
+      Plan
+      <button
+        aria-label="Turn off plan mode"
+        className="flex size-5 items-center justify-center rounded text-muted-foreground transition-colors hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+        disabled={disabled || !onLeave}
+        onClick={onLeave}
+        title="Turn off plan mode"
+        type="button"
+      >
+        <Cancel01Icon aria-hidden className="size-3" />
+      </button>
+    </span>
+  );
+}
+
 /** The model picker: in the box, or with `optionsBelow` in the bar under it, after the permission mode. */
 function ChatComposerOptions({
   busy,
@@ -2079,6 +2144,9 @@ function ChatComposerOptions({
   return props.optionsBelow ? (
     <>
       {props.permission ? <PermissionPicker {...props.permission} /> : null}
+      {props.planMode ? (
+        <PlanChip disabled={busy || disabled} onLeave={props.onLeavePlanMode} />
+      ) : null}
       <div className="ml-auto flex min-w-0 justify-end">{model}</div>
     </>
   ) : (

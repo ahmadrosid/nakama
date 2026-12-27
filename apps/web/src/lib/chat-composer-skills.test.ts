@@ -13,6 +13,7 @@ import {
   getSkillTokenRanges,
   matchComposerBtwCommand,
   matchComposerOpenCommand,
+  matchComposerPlanCommand,
   replaceSlashRangeWithReservedCommand,
 } from "./chat-composer-skills";
 
@@ -232,5 +233,31 @@ describe("/open plugin command", () => {
     expect(
       matchComposerOpenCommand("please /open data-view", openPlugins)
     ).toBeNull();
+  });
+});
+
+describe("/plan command", () => {
+  test("returns the task, or empty for a bare command", () => {
+    expect(matchComposerPlanCommand("/plan fix the login")).toBe(
+      "fix the login"
+    );
+    expect(matchComposerPlanCommand(" /plan ")).toBe("");
+    expect(matchComposerPlanCommand("/planning")).toBeNull();
+    expect(matchComposerPlanCommand("please /plan this")).toBeNull();
+  });
+
+  test("is listed once, only where plan mode is", () => {
+    const agentCommands = [{ description: "agent's own", name: "plan" }];
+
+    const list = (enablePlan: boolean) =>
+      filterComposerSlashSuggestions([], "plan", {
+        agentCommands,
+        enablePlan,
+      }).map((item) => item.kind === "command" && item.command.description);
+
+    expect(filterComposerSlashSuggestions([], "plan")).toEqual([]);
+    expect(list(false)).toEqual(["agent's own"]);
+    expect(list(true)).toHaveLength(1);
+    expect(list(true)).not.toContain("agent's own");
   });
 });

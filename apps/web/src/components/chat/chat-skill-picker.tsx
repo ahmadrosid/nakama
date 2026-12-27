@@ -81,13 +81,6 @@ const SECTION_ICONS: Record<SuggestionSection, typeof PuzzleIcon> = {
   skill: PuzzleIcon,
 };
 
-const KEY_HINTS = [
-  { key: "↑↓", label: "Navigate" },
-  { key: "↵", label: "Select" },
-  { key: "Tab", label: "Complete" },
-  { key: "Esc", label: "Close" },
-];
-
 function suggestionDescription(suggestion: ComposerSuggestion): string | null {
   if (suggestion.kind === "mention") {
     return suggestion.mention.description;
@@ -118,7 +111,7 @@ export function ChatSkillPicker({
   }, [activeIndex, suggestions]);
 
   return (
-    <div className="absolute bottom-full left-0 z-30 mb-2 w-full overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-lg">
+    <div className="absolute bottom-full left-0 z-30 mb-2 w-full overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-sm">
       <div
         aria-label="Available commands, skills and tools"
         className={cn(
@@ -189,16 +182,6 @@ export function ChatSkillPicker({
             );
           })
         )}
-      </div>
-      <div className="flex items-center gap-3 border-border border-t bg-muted/40 px-3 py-1 text-[11px] text-muted-foreground leading-4">
-        {KEY_HINTS.map((hint) => (
-          <span className="flex items-center gap-1" key={hint.label}>
-            <kbd className="rounded border border-border bg-background px-1 font-medium font-sans text-foreground">
-              {hint.key}
-            </kbd>
-            {hint.label}
-          </span>
-        ))}
       </div>
     </div>
   );

@@ -241,7 +241,7 @@ export function EmailSettingsDialog({
               </DialogDescription>
             </div>
             {settings?.configured ? (
-              <span className="shrink-0 rounded-full bg-emerald-500/10 px-2 py-0.5 text-emerald-300 text-xs">
+              <span className="shrink-0 rounded-full bg-emerald-500/10 px-2 py-0.5 text-emerald-700 text-xs dark:text-emerald-300">
                 Configured
               </span>
             ) : null}

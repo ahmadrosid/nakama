@@ -7,6 +7,8 @@ import { Button } from "@nakama/ui/button";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@nakama/ui/dialog";
@@ -163,15 +165,19 @@ export function ChatPageContent({
     stopStreaming,
     submitComposer,
     agentPlan,
+    agentQuestionnaire,
     answerPermission,
     canPlan,
     permission,
     permissionRequest,
     planMode,
     promptHistoryRef,
+    setPlanMode,
+    startPlan,
   } = state;
 
   const [providerDialogOpen, setProviderDialogOpen] = useState(false);
+  const [clearPlanSessionId, setClearPlanSessionId] = useState<string>();
 
   const onboarding = useOnboarding({
     cognito,
@@ -273,6 +279,15 @@ export function ChatPageContent({
         optionsBelow={sessionChannel === "code"}
         {...planComposerProps({
           channel: sessionChannel,
+          onLeavePlanMode: () => {
+            // Leaving deletes both, so ask when there is something to lose.
+            if (agentPlan || hasActiveAgentQuestionnaire(agentQuestionnaire)) {
+              setClearPlanSessionId(session?.id);
+            } else {
+              void setPlanMode(false);
+            }
+          },
+          onPlan: startPlan,
           readOnly: readOnlySession || !session || !canPlan,
           permissionRequest,
           placeholder: isEmptyState ? composerEntry.placeholder : undefined,
@@ -367,7 +382,57 @@ export function ChatPageContent({
           </Suspense>
         </DialogContent>
       </Dialog>
+      <ClearPlanDialog
+        onClear={() => void setPlanMode(false)}
+        onClose={() => setClearPlanSessionId(undefined)}
+        open={
+          clearPlanSessionId !== undefined && clearPlanSessionId === session?.id
+        }
+      />
     </PromptInputProvider>
+  );
+}
+
+function ClearPlanDialog({
+  onClear,
+  onClose,
+  open,
+}: {
+  onClear: () => void;
+  onClose: () => void;
+  open: boolean;
+}) {
+  return (
+    <Dialog
+      onOpenChange={(next) => {
+        if (!next) {
+          onClose();
+        }
+      }}
+      open={open}
+    >
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Clear plan?</DialogTitle>
+          <DialogDescription>
+            Turning off plan mode deletes the saved plan and open questions.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button onClick={onClose} variant="outline">
+            Cancel
+          </Button>
+          <Button
+            onClick={() => {
+              onClose();
+              onClear();
+            }}
+          >
+            Clear plan
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

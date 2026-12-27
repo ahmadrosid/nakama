@@ -14,7 +14,7 @@ import {
   setupWorkerManagerConfigDir,
 } from "./worker-manager-test-helpers";
 
-const getConfigDir = setupWorkerManagerConfigDir();
+setupWorkerManagerConfigDir();
 
 describe("WorkerManagerService", () => {
   describe("getAllWorkerStatuses", () => {
@@ -195,8 +195,8 @@ describe("WorkerManagerService", () => {
       for (const [env, starts] of [
         [{}, 1],
         // 2 read the bot token only from config.ini.
-        [{ NAKAMA_WORKER_ENV: "2" }, 1],
-        [{ NAKAMA_WORKER_ENV: "3" }, 0],
+        [{ NAKAMA_WORKER_ENV: "3" }, 1],
+        [{ NAKAMA_WORKER_ENV: "4" }, 0],
       ] as const) {
         const mockPm2 = createMockPm2();
         mockPm2.list = mock((cb: Parameters<Pm2Client["list"]>[0]) =>

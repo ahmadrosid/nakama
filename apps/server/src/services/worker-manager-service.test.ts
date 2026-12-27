@@ -182,6 +182,90 @@ describe("WorkerManagerService", () => {
       });
     });
 
+    test("PM2 gives up on a worker that crashes at every start", async () => {
+      const mockPm2 = createMockPm2();
+      const service = new WorkerManagerService(projectRoot, mockPm2);
+      const owner = { orgId: "org_a", profileId: "agent_a" };
+      await saveWhatsAppConfig({}, owner);
+      await service.startWorker("telegram");
+      await service.startWorker("automation");
+      await service.startWorker("whatsapp", owner);
+
+      // SAFETY: The test fixture matches the contract used by this test.
+      const starts = (mockPm2.start as ReturnType<typeof mock>).mock.calls;
+      expect(starts).toHaveLength(3);
+
+      for (const [opts] of starts) {
+        // The rule in pm2/lib/God.js. A crash waits up to 3 s for its report.
+        const uptime = 5000;
+        let elapsed = 0;
+        let delay = 0;
+        let unstable = 0;
+
+        for (let crash = 0; crash < 100; crash++) {
+          elapsed += uptime;
+
+          if (
+            elapsed < opts.min_uptime * opts.max_restarts &&
+            uptime < opts.min_uptime
+          ) {
+            unstable += 1;
+          }
+
+          if (unstable >= opts.max_restarts) {
+            break;
+          }
+
+          delay = delay
+            ? Math.min(15_000, delay * 1.5)
+            : opts.exp_backoff_restart_delay;
+          elapsed += delay;
+        }
+
+        expect(unstable).toBe(opts.max_restarts);
+        // Long enough for a server that restarts at the same time.
+        expect(elapsed).toBeGreaterThan(60_000);
+      }
+    });
+
+    test("a worker that PM2 gave up on shows as errored", async () => {
+      const mockPm2 = createMockPm2();
+      const service = new WorkerManagerService(projectRoot, mockPm2);
+
+      for (const [created_at, status] of [
+        [Date.now(), null],
+        [null, "errored"],
+      ] as const) {
+        mockPm2.list = mock((cb: Parameters<Pm2Client["list"]>[0]) =>
+          cb(null, [
+            {
+              name: "automation",
+              pm2_env: { created_at, status: "waiting restart" },
+            },
+          ])
+        );
+        expect((await service.getWorkerStatus("automation"))?.status).toBe(
+          status
+        );
+      }
+    });
+
+    test("a data restore also stops a worker that waits for its restart", async () => {
+      const mockPm2 = createMockPm2();
+
+      mockPm2.list = mock((cb: Parameters<Pm2Client["list"]>[0]) =>
+        cb(null, [
+          { name: "automation", pm2_env: { status: "waiting restart" } },
+        ])
+      );
+      const service = new WorkerManagerService(projectRoot, mockPm2);
+      await service.pauseDataWorkers();
+      expect(mockPm2.stop).toHaveBeenCalledWith(
+        "automation",
+        expect.any(Function)
+      );
+    });
+
     test("keeps secrets out of the worker environment", async () => {
       const secrets = [
         "NAKAMA_SECRETS_KEY",

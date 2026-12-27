@@ -31,6 +31,9 @@ Run every `gh` call outside the sandbox. Prefer `gh api` (REST) to `gh pr` /
    (`packages/db/sql`, `packages/db/src/adapters`), auth and access changes,
    `Dockerfile` and `.docker/runtime-deps`, and old config files that must
    still load. Tell the user about any behavior change that users will notice.
+   Look at each dependency bump of a channel worker (`apps/platform/*`): the
+   image has only the worker's `dist`, so a file the bundle does not include is
+   missing in production while source tests pass. v0.4.85 broke WhatsApp so.
 4. **Check CI on the commit you will tag.** Every check must pass, including
    `build-images` and `publish`:
    ```bash
@@ -94,18 +97,31 @@ Run every `gh` call outside the sandbox. Prefer `gh api` (REST) to `gh pr` /
    - Click **Roll out image**. A dialog asks you to type `ROLLOUT`. Type it and
      click **Confirm rollout** only when the user asked for production in this
      conversation.
-10. **Watch the rollout.** The canary (`nakama`) goes first, then the rest.
+10. **Watch the rollout.** The canary goes first, then the rest. The row marked
+    "Canary" names it; it is not always `nakama`. In the first seconds the page
+    can show the old rollout's text, so trust the "Running" column.
     Read the "Rollout of X.Y.Z" region: status, "N of N instances updated",
     and the Detail column. "Host operation ensure is running" and "Waiting
     for another replacement on this host" are normal. Stop and tell the user
     if a row says failed or rolled back.
-11. **Validate on the canary.** In BrowserOS open
-    `https://nakama.withnakama.com/` and reload until the canary serves the
-    new version. Open the account menu, and check that the footer shows
-    `Nakama X.Y.Z` and **What's new**
-    links to `releases/tag/vX.Y.Z`. Check any feature in this release that is
-    visible on that page. Take a screenshot.
-12. **Finish.** Wait for "Complete" and N of N updated before you report.
+11. **Validate on our own instance.** In BrowserOS open
+    `https://nakama.withnakama.com/` and reload until it serves the new
+    version. A short "Bad Gateway" during its restart is normal. Open the
+    account menu, and check that the footer shows `Nakama X.Y.Z` and
+    **What's new** links to `releases/tag/vX.Y.Z`. Check any feature in this
+    release that is visible on that page. Take a screenshot.
+12. **Check that a channel worker starts.** A page that answers does not prove
+    this: the workers are separate processes. On the same instance open
+    `/profiles/<id>/channels/whatsapp` of an agent with WhatsApp set up.
+    - Not linked: the page must show "Waiting for scan" with a QR code. Press
+      **Start connection** first if it is offline. Do not scan the code.
+    - Linked: the status must be connected.
+    - Do the same on the page of each other channel this release changed, if an
+      agent there uses it. Name the channels you could not check.
+    - Never disconnect or reconnect a linked number for this check.
+
+    If a worker does not start, tell the user at once and offer the revert.
+13. **Finish.** Wait for "Complete" and N of N updated before you report.
 
 ## Roll back
 
@@ -115,5 +131,6 @@ On the platform image page, each older image in **Rollout history** has a
 ## Report
 
 Numbered list, one line each: release URL, image reference, rollout result
-(N of N, failures), canary checks (pass or fail). Say what you did not check.
+(N of N, failures), instance checks and channel worker check (pass or fail).
+Say what you did not check.
 Keep the BrowserOS tabs open.

@@ -87,7 +87,7 @@ export function composeLoadedSkillPrompt(skill: DiscoveredSkill): string {
     source,
     location,
     "Follow the instructions below and read any references they require before starting the task.",
-    skill.body.trim().replaceAll("<skill directory>", skill.directory),
+    skill.body.trim().replaceAll("<skill directory>", () => skill.directory),
   ]
     .filter(Boolean)
     .join("\n");

@@ -63,7 +63,7 @@ const tokens = {
 
 function fill(text) {
   return Object.entries(tokens).reduce(
-    (result, [token, value]) => result.replaceAll(token, value),
+    (result, [token, value]) => result.replaceAll(token, () => value),
     text
   );
 }

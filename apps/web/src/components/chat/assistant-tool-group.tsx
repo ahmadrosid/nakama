@@ -1314,6 +1314,7 @@ export function ProfileCreatedCard({
       </div>
       <Button
         className="min-h-10 shrink-0 rounded-lg transition-transform active:scale-[0.96]"
+        nativeButton={false}
         render={<Link to={buildNewChatPath(profile.id)} />}
         size="sm"
         type="button"
@@ -1338,6 +1339,7 @@ export function GroupCreatedCard({
       </p>
       <Button
         className="min-h-10 shrink-0 rounded-lg transition-transform active:scale-[0.96]"
+        nativeButton={false}
         render={<Link to={groupPath(group.id)} />}
         size="sm"
         type="button"
@@ -1659,6 +1661,7 @@ const TOOL_ICONS = new Map<string, typeof AiBrain01Icon>([
   ["web_fetch", Globe02Icon],
   ["web_search", Search01Icon],
   ["write_file", FileEditIcon],
+  ["write_plan", CheckListIcon],
 ]);
 
 function toolIcon(tool: string | undefined) {
