@@ -146,7 +146,8 @@ export class OrgService {
     private readonly getWebPublicUrl: () =>
       | string
       | undefined = resolveWebPublicUrl,
-    private readonly isEnterprise: () => boolean = hasEnterpriseLicense
+    private readonly isEnterprise: () => Promise<boolean> = () =>
+      hasEnterpriseLicense()
   ) {}
 
   async listOrganizations(): Promise<OrganizationSummary[]> {
@@ -2651,7 +2652,7 @@ export class OrgService {
     const roles = await this.databaseAdapter.listOrgRoles(orgId);
 
     return {
-      licensed: this.isEnterprise(),
+      licensed: await this.isEnterprise(),
       roles: roles.map(toCustomOrgRole),
     };
   }
@@ -2663,7 +2664,7 @@ export class OrgService {
     roleId?: string
   ): Promise<OrgRoleResponse> {
     await this.requireActiveOrganization(orgId);
-    this.requireEnterprise();
+    await this.requireEnterprise();
 
     return {
       role: toCustomOrgRole(
@@ -2672,8 +2673,8 @@ export class OrgService {
     };
   }
 
-  private requireEnterprise(): void {
-    if (!this.isEnterprise()) {
+  private async requireEnterprise(): Promise<void> {
+    if (!(await this.isEnterprise())) {
       throw new NakamaApiError(
         "Custom roles need an enterprise license key.",
         403
@@ -2720,7 +2721,7 @@ export class OrgService {
       return { customRole: null, customRoleId: null, role };
     }
 
-    this.requireEnterprise();
+    await this.requireEnterprise();
 
     const customRole = (await this.databaseAdapter.listOrgRoles(orgId)).find(
       (entry) => entry.id === customRoleId

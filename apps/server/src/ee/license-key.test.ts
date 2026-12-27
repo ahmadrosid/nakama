@@ -4,10 +4,17 @@ import { generateKeyPairSync } from "node:crypto";
 import { signLicense } from "../../scripts/license-key";
 import {
   ORG_ID,
+  PASSWORD,
   setupCustomRoles,
 } from "../http/routes/custom-roles-test-fixtures";
+import { loginUserSession, seedOrgAdmin } from "../http/test-session-helpers";
+import { updateMfaPolicy } from "../services/mfa-config";
 import { setupTestConfigDir } from "../test-config-dir";
-import { hasEnterpriseLicense, readLicense } from "./license-key";
+import {
+  hasEnterpriseLicense,
+  readLicense,
+  saveLicenseKey,
+} from "./license-key";
 
 setupTestConfigDir("nakama-license-test-");
 
@@ -70,14 +77,62 @@ describe("license key", () => {
   });
 });
 
+describe("saving a key", () => {
+  const save = "/v1/settings/license";
+
+  test("turns the license on at once and survives other settings", async () => {
+    const { privateKey, publicKey } = makeKeys();
+    const live = { ...LICENSE, expiresAt: "2999-12-31T23:59:59.999Z" };
+
+    expect(await hasEnterpriseLicense(publicKey)).toBe(false);
+    expect(
+      await saveLicenseKey(` ${signLicense(live, privateKey)}\n`, publicKey)
+    ).toEqual(live);
+    await updateMfaPolicy({ enabled: false });
+    expect(await hasEnterpriseLicense(publicKey)).toBe(true);
+
+    // A key that is refused leaves the saved one in place.
+    const ended = { ...LICENSE, expiresAt: "2020-01-01T00:00:00.000Z" };
+
+    for (const bad of ["nope", signLicense(ended, privateKey)]) {
+      await expect(saveLicenseKey(bad, publicKey)).rejects.toMatchObject({
+        status: 400,
+      });
+    }
+
+    expect(await hasEnterpriseLicense(publicKey)).toBe(true);
+  });
+
+  test("is for platform admins only", async () => {
+    const { admin, app, authService, call, db } = await setupCustomRoles();
+    expect((await call(admin, "PUT", save, { key: "nope" })).status).toBe(403);
+
+    await seedOrgAdmin(db, {
+      authService,
+      email: "owner@example.com",
+      isPlatformAdmin: true,
+      orgId: ORG_ID,
+      userId: "user_owner",
+    });
+
+    const owner = await loginUserSession(
+      app,
+      "owner@example.com",
+      PASSWORD,
+      ORG_ID
+    );
+
+    expect((await call(owner, "PUT", save, { key: "nope" })).status).toBe(400);
+  });
+});
+
 describe("custom roles without a license", () => {
   const roles = `/v1/orgs/${ORG_ID}/roles`;
   const pat = `/v1/orgs/${ORG_ID}/members/user_pat`;
 
   test("cannot be made or given", async () => {
-    const { addRole, admin, call, db } = await setupCustomRoles(
-      undefined,
-      hasEnterpriseLicense
+    const { addRole, admin, call, db } = await setupCustomRoles(undefined, () =>
+      hasEnterpriseLicense()
     );
 
     await addRole("role_auditor", ["audit.read"]);
@@ -132,7 +187,7 @@ describe("custom roles without a license", () => {
       call,
       db,
       pat: session,
-    } = await setupCustomRoles(["audit.read"], () => licensed);
+    } = await setupCustomRoles(["audit.read"], async () => licensed);
 
     licensed = false;
 

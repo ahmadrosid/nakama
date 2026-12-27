@@ -427,7 +427,7 @@ agent.setChannelOwnerCleanup((orgId, profileId) =>
   workerManager.disableProfileChannels({ orgId, profileId }, true)
 );
 
-const licenseProblem = licenseWarning();
+const licenseProblem = await licenseWarning();
 
 if (licenseProblem) {
   console.warn(licenseProblem);

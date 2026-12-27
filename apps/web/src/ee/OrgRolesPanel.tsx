@@ -28,6 +28,7 @@ import { Spinner } from "@nakama/ui/spinner";
 import { Switch } from "@nakama/ui/switch";
 import { Delete02Icon, Edit03Icon, MoreHorizontalIcon } from "hugeicons-react";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
+import { LicenseRow } from "@/ee/LicenseRow";
 import {
   useDeleteOrgRole,
   useOrgInvites,
@@ -48,20 +49,12 @@ const BUILT_IN_ROLES = [
   { id: "member", name: "Member", permissions: [...MEMBER_PERMISSIONS] },
 ];
 
-/** Without a license the tab stays only while there are roles to delete. */
-export function useRolesTab(
+export function useCanCreateRoles(
   org: Partial<Pick<UserOrgSummary, "id" | "role">> | null
-) {
-  const { data, error } = useOrgRoles(
-    org?.role === "admin" && org.id ? org.id : null
-  );
+): boolean {
+  const { data } = useOrgRoles(org?.role === "admin" && org.id ? org.id : null);
 
-  const canCreate = data?.licensed === true;
-
-  return {
-    canCreate,
-    visible: canCreate || Boolean(error) || Boolean(data?.roles.length),
-  };
+  return data?.licensed === true;
 }
 
 export function OrgRolesPanel({
@@ -97,6 +90,7 @@ export function OrgRolesPanel({
 
   return (
     <>
+      {data && !data.licensed ? <LicenseRow /> : null}
       <table aria-label="Roles" className="w-full table-fixed text-sm">
         <thead>
           <tr className="border-border border-b bg-muted/30 text-left text-muted-foreground text-xs">

@@ -285,6 +285,7 @@ export const INSTALLATION_AUDIT_ROUTES: ReadonlyArray<
     "POST /v1/settings/composio/secret/use-stored",
     ["settings.update", "setting", "composio", null],
   ],
+  ["PUT /v1/settings/license", ["settings.update", "setting", "license", null]],
   [
     "PUT /v1/settings/error-tracking",
     ["settings.update", "setting", "error-tracking", null],

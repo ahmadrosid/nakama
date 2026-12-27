@@ -13,7 +13,7 @@ export const PASSWORD = "password123";
 
 export async function setupCustomRoles(
   permissions?: OrgPermission[],
-  isEnterprise: () => boolean = () => true
+  isEnterprise: () => Promise<boolean> = async () => true
 ) {
   const db = createInMemoryDatabaseAdapter();
   const agent = new AgentService(null, null, db);
@@ -159,6 +159,7 @@ export async function setupCustomRoles(
     addRole,
     admin: await login("admin"),
     app,
+    authService,
     automationService,
     call,
     db,

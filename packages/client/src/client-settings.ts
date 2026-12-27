@@ -9,9 +9,11 @@ import type {
   ErrorTrackingSettingsResponse,
   ImageGenerationSettings,
   ImageGenerationSettingsResponse,
+  LicenseResponse,
   ListCodingAgentProvidersResponse,
   ListTimezonesResponse,
   ReportClientErrorRequest,
+  SaveLicenseRequest,
   SendEmailTestRequest,
   SendEmailTestResponse,
   SendErrorTrackingTestResponse,
@@ -244,6 +246,13 @@ export class SettingsClient extends SystemClient {
     );
 
     return response.videoGeneration;
+  }
+
+  async saveLicense(request: SaveLicenseRequest): Promise<LicenseResponse> {
+    return this.request<LicenseResponse>("/v1/settings/license", {
+      body: JSON.stringify(request),
+      method: "PUT",
+    });
   }
 
   async getErrorTrackingSettings(): Promise<ErrorTrackingSettingsResponse> {

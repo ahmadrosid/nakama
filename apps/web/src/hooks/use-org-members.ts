@@ -157,6 +157,17 @@ export function useSaveOrgRole(orgId: string) {
   });
 }
 
+/** One key covers the install, so the roles of every organization reload. */
+export function useSaveLicense() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (key: string) => client.saveLicense({ key }),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: ["orgMembers"] }),
+  });
+}
+
 export function useDeleteOrgRole(orgId: string) {
   const queryClient = useQueryClient();
 

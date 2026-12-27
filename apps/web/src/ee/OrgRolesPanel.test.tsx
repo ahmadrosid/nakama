@@ -92,7 +92,10 @@ afterEach(async () => {
   }
 });
 
-async function render(access: Partial<UserOrgSummary>) {
+async function render(
+  access: Partial<UserOrgSummary>,
+  isPlatformAdmin = false
+) {
   const org: UserOrgSummary = {
     createdAt: NOW,
     id: "org_a",
@@ -119,7 +122,7 @@ async function render(access: Partial<UserOrgSummary>) {
     setup: mock(),
     switchOrg: mock(),
     updateOrg: mock(),
-    user: { email: "me@example.com", id: "me" },
+    user: { email: "me@example.com", id: "me", isPlatformAdmin },
   };
 
   await act(async () =>
@@ -192,6 +195,20 @@ async function click(name: string) {
   await settle();
 }
 
+async function type(value: string) {
+  const input = document.body.querySelector<HTMLInputElement>(
+    "[role=dialog] input:not([type=radio])"
+  )!;
+
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      window.HTMLInputElement.prototype,
+      "value"
+    )!.set!.call(input, value);
+    input.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+}
+
 async function openMenu(name: string) {
   const trigger = await waitForButton(`Actions for ${name}`);
   await act(async () => {
@@ -221,17 +238,7 @@ test("an admin makes a role from the switches they turn on", async () => {
 
   await click("New role");
 
-  const input = document.body.querySelector<HTMLInputElement>(
-    "[role=dialog] input:not([type=radio])"
-  )!;
-
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(
-      window.HTMLInputElement.prototype,
-      "value"
-    )!.set!.call(input, " Reader ");
-    input.dispatchEvent(new window.Event("input", { bubbles: true }));
-  });
+  await type(" Reader ");
   await click("Create agents");
   await click("Connect accounts");
   await click("Audit and usage");
@@ -299,7 +306,10 @@ test("a person who manages people sees only what they may give or change", async
   ]);
 });
 
-test("without a license the Roles tab is gone when there are no roles", async () => {
+const licenseLink = () =>
+  container.querySelector<HTMLAnchorElement>('a[href^="mailto:"]');
+
+test("without a license an org admin sees locked roles and where to get one", async () => {
   restore.push(
     spyOn(client, "listOrgRoles").mockResolvedValue({
       licensed: false,
@@ -307,9 +317,39 @@ test("without a license the Roles tab is gone when there are no roles", async ()
     })
   );
   await render({ role: "admin" });
+  await click("Roles");
 
-  expect(() => button("Roles")).toThrow();
-  expect(button("Settings")).toBeDefined();
+  expect(licenseLink()?.href).toContain("contact@withnakama.com");
+  expect(() => button("New role")).toThrow();
+  // The key covers the whole install, so only a platform admin enters it.
+  expect(() => button("Enter key")).toThrow();
+});
+
+test("a platform admin enters a key and the roles open", async () => {
+  let licensed = false;
+
+  const save = spyOn(client, "saveLicense").mockImplementation(async () => {
+    licensed = true;
+
+    return { customer: "Acme", expiresAt: NOW };
+  });
+
+  restore.push(
+    save,
+    spyOn(client, "listOrgRoles").mockImplementation(async () => ({
+      licensed,
+      roles: [],
+    }))
+  );
+  await render({ role: "admin" }, true);
+  await click("Roles");
+  await click("Enter key");
+  await type(" my.key ");
+  await click("Save");
+
+  expect(save).toHaveBeenCalledWith({ key: "my.key" });
+  expect(await waitForButton("New role")).toBeDefined();
+  expect(licenseLink()).toBeNull();
 });
 
 test("without a license an admin can only delete roles and move people off them", async () => {

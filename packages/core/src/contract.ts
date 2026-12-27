@@ -1382,6 +1382,15 @@ export interface ListOrgRolesResponse {
   roles: CustomOrgRole[];
 }
 
+export interface SaveLicenseRequest {
+  key: string;
+}
+
+export interface LicenseResponse {
+  customer: string;
+  expiresAt: string;
+}
+
 export interface SaveOrgRoleRequest {
   name: string;
   permissions: OrgPermission[];

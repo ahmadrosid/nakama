@@ -22,7 +22,7 @@ import { OrgMembersTable } from "@/components/settings/org-members-table";
 import { updateOrgFlag } from "@/components/settings/update-org-flag";
 import type { AuthContextValue } from "@/context/auth-context-shared";
 import { useAuth } from "@/context/use-auth";
-import { OrgRolesPanel, useRolesTab } from "@/ee/OrgRolesPanel";
+import { OrgRolesPanel, useCanCreateRoles } from "@/ee/OrgRolesPanel";
 import {
   useAddOrgMember,
   useInviteOrgMember,
@@ -326,8 +326,8 @@ function useOrgMemberActions(
 }
 
 function OrgMembersToolbar({
+  canCreateRoles,
   isOrgAdmin,
-  rolesTab,
   onNewRole,
   orgId,
   tab,
@@ -338,7 +338,7 @@ function OrgMembersToolbar({
   onInviteSubmit,
 }: {
   isOrgAdmin: boolean;
-  rolesTab: ReturnType<typeof useRolesTab>;
+  canCreateRoles: boolean;
   onNewRole(): void;
   orgId: string;
   tab: OrgMembersTab;
@@ -354,12 +354,7 @@ function OrgMembersToolbar({
       className="flex items-center justify-between gap-3 px-4 py-2"
       role="tablist"
     >
-      <OrgMembersTabs
-        isOrgAdmin={isOrgAdmin}
-        onChange={setTab}
-        showRoles={rolesTab.visible}
-        value={tab}
-      />
+      <OrgMembersTabs isOrgAdmin={isOrgAdmin} onChange={setTab} value={tab} />
       {tab === "members" ? (
         <OrgMembersActions
           inviteEmail={state.inviteEmail}
@@ -392,7 +387,7 @@ function OrgMembersToolbar({
           orgId={orgId}
         />
       ) : null}
-      {tab === "roles" && rolesTab.canCreate ? (
+      {tab === "roles" && canCreateRoles ? (
         <Button onClick={onNewRole} size="sm" type="button" variant="outline">
           New role
         </Button>
@@ -513,7 +508,7 @@ export function OrgMembersCard() {
   );
 
   const actions = useOrgMemberActions(orgId ?? "", state, dispatch);
-  const rolesTab = useRolesTab(activeOrg);
+  const canCreateRoles = useCanCreateRoles(activeOrg);
 
   if (!(activeOrg && canManagePeople)) {
     return null;
@@ -523,10 +518,7 @@ export function OrgMembersCard() {
   // where the user is not one.
   const isOrgAdmin = activeOrg.role === "admin";
 
-  const tab =
-    isOrgAdmin && (chosenTab !== "roles" || rolesTab.visible)
-      ? chosenTab
-      : "members";
+  const tab = isOrgAdmin ? chosenTab : "members";
 
   const {
     addMutation,
@@ -547,13 +539,13 @@ export function OrgMembersCard() {
       <Card className="w-full shadow-none">
         <CardContent className="divide-y divide-border p-0">
           <OrgMembersToolbar
+            canCreateRoles={canCreateRoles}
             dispatch={dispatch}
             invitePending={inviteMutation.isPending}
             isOrgAdmin={isOrgAdmin}
             onInviteSubmit={handleInviteSubmit}
             onNewRole={() => setCreatingRole(true)}
             orgId={activeOrg.id}
-            rolesTab={rolesTab}
             setTab={setTab}
             state={state}
             tab={tab}
@@ -775,19 +767,14 @@ const ORG_TABS: ReadonlyArray<readonly [OrgMembersTab, string]> = [
 
 function OrgMembersTabs({
   isOrgAdmin,
-  showRoles,
   value,
   onChange,
 }: {
   isOrgAdmin: boolean;
-  showRoles: boolean;
   value: OrgMembersTab;
   onChange: (tab: OrgMembersTab) => void;
 }) {
-  const tabs = ORG_TABS.filter(
-    ([tab]) =>
-      tab === "members" || (isOrgAdmin && (tab !== "roles" || showRoles))
-  );
+  const tabs = isOrgAdmin ? ORG_TABS : ORG_TABS.slice(0, 1);
 
   return (
     <div className="flex gap-1">

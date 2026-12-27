@@ -1,5 +1,13 @@
 // SPDX-License-Identifier: Elastic-2.0
 import { createPublicKey, verify } from "node:crypto";
+import {
+  getUserConfigPath,
+  NakamaApiError,
+  parseIniWithSections,
+  readTextOrNull,
+  withUserConfigSaveLock,
+  writeParsedConfigIni,
+} from "@nakama/core";
 import { z } from "zod";
 import { LICENSE_PUBLIC_KEY } from "./license-public-key";
 
@@ -59,18 +67,71 @@ export function readLicense(
   }
 }
 
-/** Checked on each use, so a key that ends stops working without a restart. */
-export function hasEnterpriseLicense(): boolean {
-  return readLicense().status === "valid";
+const LICENSE_SECTION = "license";
+
+async function readConfig() {
+  return parseIniWithSections(
+    (await readTextOrNull(getUserConfigPath())) ?? ""
+  );
+}
+
+async function readSavedKey(): Promise<string> {
+  return (await readConfig()).sections[LICENSE_SECTION]?.key ?? "";
+}
+
+/** Read on each use, so a new or ended key counts without a restart. */
+export async function hasEnterpriseLicense(
+  publicKey = LICENSE_PUBLIC_KEY
+): Promise<boolean> {
+  return (
+    readLicense(process.env.NAKAMA_LICENSE_KEY, publicKey).status === "valid" ||
+    readLicense(await readSavedKey(), publicKey).status === "valid"
+  );
+}
+
+/** Saves a key from the Roles tab for the whole install. */
+export async function saveLicenseKey(
+  key: string,
+  publicKey = LICENSE_PUBLIC_KEY
+): Promise<License> {
+  const state = readLicense(key, publicKey);
+
+  if (state.status !== "valid") {
+    throw new NakamaApiError(
+      state.status === "expired"
+        ? "This license key has ended."
+        : "This license key is not valid.",
+      400
+    );
+  }
+
+  await withUserConfigSaveLock(async () => {
+    const parsed = await readConfig();
+
+    await writeParsedConfigIni(parsed.global, {
+      ...parsed.sections,
+      [LICENSE_SECTION]: { key: key.trim() },
+    });
+  });
+
+  return state.license;
 }
 
 /** What to tell the operator at startup, or null when there is nothing wrong. */
-export function licenseWarning(state = readLicense()): string | null {
+export async function licenseWarning(): Promise<string | null> {
+  if (await hasEnterpriseLicense()) {
+    return null;
+  }
+
+  const state = readLicense(
+    process.env.NAKAMA_LICENSE_KEY || (await readSavedKey())
+  );
+
   if (state.status === "expired") {
-    return `NAKAMA_LICENSE_KEY ended on ${state.license.expiresAt.split("T")[0]}. Enterprise features are off.`;
+    return `The Nakama license key ended on ${state.license.expiresAt.split("T")[0]}. Enterprise features are off.`;
   }
 
   return state.status === "invalid"
-    ? "NAKAMA_LICENSE_KEY is not valid. Enterprise features are off."
+    ? "The Nakama license key is not valid. Enterprise features are off."
     : null;
 }

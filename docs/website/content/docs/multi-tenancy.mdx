@@ -37,7 +37,13 @@ Parent admins can see all team summaries. A summary does not grant team access.
 
 ## Custom roles
 
-Custom roles need an enterprise license key. Set it as `NAKAMA_LICENSE_KEY` in the server environment and restart Nakama. The server checks the key offline.
+Custom roles need an Enterprise license key. The server checks the key offline.
+
+1. Open **System → Organization** and select the **Roles** tab.
+2. Select **Get a license** to ask for a key by email.
+3. As a platform admin, select **Enter key**, paste the key, and save. It works at once for every organization on this install.
+
+You can also set the key as `NAKAMA_LICENSE_KEY` in the server environment.
 
 When a key ends, people keep the custom role they have, with the same limits. An admin can still delete roles and move people to Admin or Member, but cannot make, edit, or give custom roles.
 

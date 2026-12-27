@@ -23,6 +23,7 @@ import { MAX_HTTP_REQUEST_BODY_LIMIT_BYTES } from "./shared";
 
 export { MAX_HTTP_REQUEST_BODY_LIMIT_BYTES } from "./shared";
 
+import { registerLicenseRoutes } from "../ee/license-routes";
 import { registerAcpMcpRoutes } from "./routes/acp-mcp";
 import { registerAgentGroupRoutes } from "./routes/agent-groups";
 import { registerArtifactShareRoutes } from "./routes/artifact-shares";
@@ -523,6 +524,7 @@ export function createHonoApp(options: ServerOptions) {
   registerPlatformOrgRoutes(app, options);
   registerDataPortabilityRoutes(app, options);
   registerOrgMemberRoutes(app, options);
+  registerLicenseRoutes(app);
   registerOrgMemoryRoutes(app, options);
   registerOrgCuratorRoutes(app, options);
   registerSkillProposalRoutes(app, options);
