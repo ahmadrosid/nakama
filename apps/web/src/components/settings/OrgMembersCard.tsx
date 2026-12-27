@@ -7,7 +7,6 @@ import { Switch } from "@nakama/ui/switch";
 import { toast } from "@nakama/ui/toast";
 import { Cancel01Icon } from "hugeicons-react";
 import { useReducer, useState } from "react";
-import { OrgRolesPanel } from "@/components/settings/OrgRolesPanel";
 import {
   type OrgMemberAddCredentials,
   OrgMemberAddDialog,
@@ -23,6 +22,7 @@ import { OrgMembersTable } from "@/components/settings/org-members-table";
 import { updateOrgFlag } from "@/components/settings/update-org-flag";
 import type { AuthContextValue } from "@/context/auth-context-shared";
 import { useAuth } from "@/context/use-auth";
+import { OrgRolesPanel, useRolesTab } from "@/ee/OrgRolesPanel";
 import {
   useAddOrgMember,
   useInviteOrgMember,
@@ -327,6 +327,7 @@ function useOrgMemberActions(
 
 function OrgMembersToolbar({
   isOrgAdmin,
+  rolesTab,
   onNewRole,
   orgId,
   tab,
@@ -337,6 +338,7 @@ function OrgMembersToolbar({
   onInviteSubmit,
 }: {
   isOrgAdmin: boolean;
+  rolesTab: ReturnType<typeof useRolesTab>;
   onNewRole(): void;
   orgId: string;
   tab: OrgMembersTab;
@@ -352,7 +354,12 @@ function OrgMembersToolbar({
       className="flex items-center justify-between gap-3 px-4 py-2"
       role="tablist"
     >
-      <OrgMembersTabs isOrgAdmin={isOrgAdmin} onChange={setTab} value={tab} />
+      <OrgMembersTabs
+        isOrgAdmin={isOrgAdmin}
+        onChange={setTab}
+        showRoles={rolesTab.visible}
+        value={tab}
+      />
       {tab === "members" ? (
         <OrgMembersActions
           inviteEmail={state.inviteEmail}
@@ -385,7 +392,7 @@ function OrgMembersToolbar({
           orgId={orgId}
         />
       ) : null}
-      {tab === "roles" ? (
+      {tab === "roles" && rolesTab.canCreate ? (
         <Button onClick={onNewRole} size="sm" type="button" variant="outline">
           New role
         </Button>
@@ -506,6 +513,7 @@ export function OrgMembersCard() {
   );
 
   const actions = useOrgMemberActions(orgId ?? "", state, dispatch);
+  const rolesTab = useRolesTab(activeOrg);
 
   if (!(activeOrg && canManagePeople)) {
     return null;
@@ -514,7 +522,11 @@ export function OrgMembersCard() {
   // Roles and settings stay with full admins, also after a switch to an org
   // where the user is not one.
   const isOrgAdmin = activeOrg.role === "admin";
-  const tab = isOrgAdmin ? chosenTab : "members";
+
+  const tab =
+    isOrgAdmin && (chosenTab !== "roles" || rolesTab.visible)
+      ? chosenTab
+      : "members";
 
   const {
     addMutation,
@@ -541,6 +553,7 @@ export function OrgMembersCard() {
             onInviteSubmit={handleInviteSubmit}
             onNewRole={() => setCreatingRole(true)}
             orgId={activeOrg.id}
+            rolesTab={rolesTab}
             setTab={setTab}
             state={state}
             tab={tab}
@@ -762,16 +775,23 @@ const ORG_TABS: ReadonlyArray<readonly [OrgMembersTab, string]> = [
 
 function OrgMembersTabs({
   isOrgAdmin,
+  showRoles,
   value,
   onChange,
 }: {
   isOrgAdmin: boolean;
+  showRoles: boolean;
   value: OrgMembersTab;
   onChange: (tab: OrgMembersTab) => void;
 }) {
+  const tabs = ORG_TABS.filter(
+    ([tab]) =>
+      tab === "members" || (isOrgAdmin && (tab !== "roles" || showRoles))
+  );
+
   return (
     <div className="flex gap-1">
-      {(isOrgAdmin ? ORG_TABS : ORG_TABS.slice(0, 1)).map(([tab, label]) => (
+      {tabs.map(([tab, label]) => (
         <Button
           aria-selected={value === tab}
           className={value === tab ? undefined : "text-muted-foreground"}

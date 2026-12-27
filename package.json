@@ -34,6 +34,7 @@
     "fmt": "bun scripts/bun-canary.ts fmt",
     "postinstall": "bun run docs:install",
     "knip": "knip",
+    "license": "bun apps/server/scripts/license-key.ts",
     "lint": "bun scripts/bun-canary.ts lint",
     "prepare": "husky",
     "preview:docs": "bun run --cwd docs/website preview",

@@ -1377,6 +1377,8 @@ export function resolveOrgPermissions(
 }
 
 export interface ListOrgRolesResponse {
+  /** False without an enterprise license: roles can only be deleted. */
+  licensed: boolean;
   roles: CustomOrgRole[];
 }
 

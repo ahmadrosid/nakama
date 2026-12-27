@@ -1,4 +1,5 @@
 import type { CustomOrgRole, OrgRole } from "@nakama/core/contract";
+import { useState } from "react";
 import { useAuth } from "@/context/use-auth";
 import { useOrgRoles } from "@/hooks/use-org-members";
 import { formatError } from "@/lib/client";
@@ -24,6 +25,8 @@ export function OrgMemberRoleCards({
   const { orgs, user } = useAuth();
   const org = orgs.find((entry) => entry.id === orgId);
   const { data, error } = useOrgRoles(orgId);
+  // Without a license a person can keep a custom role but not get another one.
+  const [savedValue] = useState(value);
 
   const options = [
     ...(["admin", "member"] as const).map((role) => ({
@@ -32,12 +35,14 @@ export function OrgMemberRoleCards({
       id: role,
       name: roleName({ role }),
     })),
-    ...(data?.roles ?? NO_ROLES).map((customRole) => ({
-      assignment: { customRole, role: "member" as const },
-      hint: permissionSummary(customRole.permissions),
-      id: customRole.id,
-      name: customRole.name,
-    })),
+    ...(data?.roles ?? NO_ROLES)
+      .filter((role) => data?.licensed || role.id === savedValue)
+      .map((customRole) => ({
+        assignment: { customRole, role: "member" as const },
+        hint: permissionSummary(customRole.permissions),
+        id: customRole.id,
+        name: customRole.name,
+      })),
   ].filter((option) =>
     canGiveRole(org, user?.isPlatformAdmin === true, option.assignment)
   );

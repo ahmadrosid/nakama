@@ -1053,7 +1053,10 @@ export function registerOrgMemberRoutes(
           content: {
             "application/json": {
               schema: z
-                .object({ roles: z.array(customOrgRoleSchema) })
+                .object({
+                  licensed: z.boolean(),
+                  roles: z.array(customOrgRoleSchema),
+                })
                 .openapi("ListOrgRolesResponse"),
             },
           },

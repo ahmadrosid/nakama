@@ -7,6 +7,8 @@ Nakama is a multi-tenant Bun + TypeScript platform for running AI agent teams (o
 - [AGENTS.md](./AGENTS.md): authoritative agent/dev notes (layout, tests, docs conventions)
 - Discord: https://discord.gg/F8v6DMxvw
 
+The `ee/` folders are under the Elastic License 2.0, not MIT. We do not accept outside contributions to them.
+
 ## Prerequisites
 
 - [Bun](https://bun.sh) 1.4+

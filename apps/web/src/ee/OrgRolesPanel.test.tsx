@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Elastic-2.0
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import type {
   CustomOrgRole,
@@ -8,12 +9,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
+import { OrgMembersCard } from "@/components/settings/OrgMembersCard";
 import {
   AuthContext,
   type AuthContextValue,
 } from "@/context/auth-context-shared";
 import { client } from "@/lib/client";
-import { OrgMembersCard } from "./OrgMembersCard";
 
 const NOW = "2026-10-01T00:00:00Z";
 
@@ -56,6 +57,12 @@ let root: Root;
 
 let restore: Array<{ mockRestore(): void }>;
 
+const roles = [
+  auditor,
+  scheduler,
+  { ...scheduler, id: "role_free", name: "Free" },
+];
+
 beforeEach(() => {
   container = document.createElement("div");
   document.body.append(container);
@@ -63,11 +70,8 @@ beforeEach(() => {
   restore = [
     spyOn(client, "listOrgMembers").mockResolvedValue({ members }),
     spyOn(client, "listOrgRoles").mockResolvedValue({
-      roles: [
-        auditor,
-        scheduler,
-        { ...scheduler, id: "role_free", name: "Free" },
-      ],
+      licensed: true,
+      roles,
     }),
     spyOn(client, "listOrgInvites").mockResolvedValue({ invites: [] }),
     spyOn(client, "listOrgJoinRequests").mockResolvedValue({ requests: [] }),
@@ -263,4 +267,42 @@ test("a person who manages people sees only what they may give or change", async
     "role_scheduler",
     "role_free",
   ]);
+});
+
+test("without a license the Roles tab is gone when there are no roles", async () => {
+  restore.push(
+    spyOn(client, "listOrgRoles").mockResolvedValue({
+      licensed: false,
+      roles: [],
+    })
+  );
+  await render({ role: "admin" });
+
+  expect(() => button("Roles")).toThrow();
+  expect(button("Settings")).toBeDefined();
+});
+
+test("without a license an admin can only delete roles and move people off them", async () => {
+  restore.push(
+    spyOn(client, "listOrgRoles").mockResolvedValue({ licensed: false, roles })
+  );
+  await render({ role: "admin" });
+  await click("Roles");
+
+  expect(() => button("New role")).toThrow();
+  await openMenu("Free");
+  expect(button("Delete Free")).toBeDefined();
+  expect(() => button("Edit Free")).toThrow();
+  await click("Delete Free");
+  await click("Cancel");
+
+  await click("Members");
+  await openMenu("ana");
+  await click("Edit ana");
+
+  expect(
+    [
+      ...document.body.querySelectorAll<HTMLInputElement>("input[type=radio]"),
+    ].map((choice) => choice.value)
+  ).toEqual(["admin", "member", "role_auditor"]);
 });

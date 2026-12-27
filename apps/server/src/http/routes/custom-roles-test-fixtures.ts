@@ -1,7 +1,9 @@
 import type { OrgPermission } from "@nakama/core/contract";
 import { createInMemoryDatabaseAdapter } from "@nakama/db";
 import { AgentService } from "../../services/agent-service";
+import { AuthService } from "../../services/auth-service";
 import { AutomationService } from "../../services/automation-service";
+import { OrgService } from "../../services/org-service";
 import { createMinimalHonoApp } from "../test-app-helpers";
 import { loginUserSession, seedOrgAdmin } from "../test-session-helpers";
 
@@ -9,7 +11,10 @@ export const ORG_ID = "org_test";
 
 export const PASSWORD = "password123";
 
-export async function setupCustomRoles(permissions?: OrgPermission[]) {
+export async function setupCustomRoles(
+  permissions?: OrgPermission[],
+  isEnterprise: () => boolean = () => true
+) {
   const db = createInMemoryDatabaseAdapter();
   const agent = new AgentService(null, null, db);
 
@@ -17,12 +22,22 @@ export async function setupCustomRoles(permissions?: OrgPermission[]) {
     getUserTimezone: async () => "UTC",
   });
 
-  const { app, authService } = createMinimalHonoApp({
+  const authService = new AuthService();
+
+  const { app } = createMinimalHonoApp({
     agent,
+    authService,
     automationService,
     // SAFETY: The permission check answers before a refused request reaches it.
     composioService: {} as never,
     databaseAdapter: db,
+    orgService: new OrgService(
+      db,
+      authService,
+      undefined,
+      undefined,
+      isEnterprise
+    ),
     // SAFETY: As above.
     skillProposalService: {} as never,
   });

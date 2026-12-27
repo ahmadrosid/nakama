@@ -125,7 +125,10 @@ test("the invite form does not call email unset when the settings are refused", 
     />
   );
 
-  const roles = spyOn(client, "listOrgRoles").mockResolvedValue({ roles: [] });
+  const roles = spyOn(client, "listOrgRoles").mockResolvedValue({
+    licensed: true,
+    roles: [],
+  });
 
   try {
     for (const [refused, links] of [

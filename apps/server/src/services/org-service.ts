@@ -64,12 +64,7 @@ import type {
   UpdateOrgMemberRequest,
   UserOrgSummary,
 } from "@nakama/core/contract";
-import {
-  MAX_ORG_ROLE_NAME_LENGTH,
-  MAX_ORG_ROLES,
-  ORG_PERMISSIONS,
-  resolveOrgPermissions,
-} from "@nakama/core/contract";
+import { resolveOrgPermissions } from "@nakama/core/contract";
 import { LOCAL_CLIENT_USER_ID } from "@nakama/core/local-auth";
 import type {
   DatabaseAdapter,
@@ -91,6 +86,8 @@ import {
   seedOrgDefaultProfile,
   seedOrgSuperNakamaProfile,
 } from "@nakama/db";
+import { saveCustomRole } from "../ee/custom-roles";
+import { hasEnterpriseLicense } from "../ee/license-key";
 import { isTenantBashEnabled } from "../tools/bash-config";
 import type { AuthService } from "./auth-service";
 import {
@@ -148,7 +145,8 @@ export class OrgService {
     private readonly email: EmailOutboundAdapter = createEmailOutboundAdapter(),
     private readonly getWebPublicUrl: () =>
       | string
-      | undefined = resolveWebPublicUrl
+      | undefined = resolveWebPublicUrl,
+    private readonly isEnterprise: () => boolean = hasEnterpriseLicense
   ) {}
 
   async listOrganizations(): Promise<OrganizationSummary[]> {
@@ -2652,7 +2650,10 @@ export class OrgService {
     await this.requireActiveOrganization(orgId);
     const roles = await this.databaseAdapter.listOrgRoles(orgId);
 
-    return { roles: roles.map(toCustomOrgRole) };
+    return {
+      licensed: this.isEnterprise(),
+      roles: roles.map(toCustomOrgRole),
+    };
   }
 
   /** Makes a role, or changes the one `roleId` names. */
@@ -2662,88 +2663,22 @@ export class OrgService {
     roleId?: string
   ): Promise<OrgRoleResponse> {
     await this.requireActiveOrganization(orgId);
+    this.requireEnterprise();
 
-    const name = input.name.trim().replace(/\s+/g, " ");
-
-    if (!name || name.length > MAX_ORG_ROLE_NAME_LENGTH) {
-      throw new NakamaApiError(
-        `Role name must be 1 to ${MAX_ORG_ROLE_NAME_LENGTH} characters.`,
-        400
-      );
-    }
-
-    const lowerName = name.toLowerCase();
-
-    if (ORG_ROLES.some((role) => role === lowerName)) {
-      throw new NakamaApiError("This role name is built in.", 409);
-    }
-
-    const roles = await this.databaseAdapter.listOrgRoles(orgId);
-    const existing = roles.find((role) => role.id === roleId);
-
-    if (roleId && !existing) {
-      throw new NakamaApiError("Not found", 404);
-    }
-
-    const nameTaken = () =>
-      new NakamaApiError("A role with that name already exists.", 409);
-
-    if (
-      roles.some(
-        (role) => role.id !== roleId && role.name.toLowerCase() === lowerName
-      )
-    ) {
-      throw nameTaken();
-    }
-
-    if (!existing && roles.length >= MAX_ORG_ROLES) {
-      throw new NakamaApiError(
-        `An organization can have ${MAX_ORG_ROLES} roles.`,
-        409
-      );
-    }
-
-    const now = new Date().toISOString();
-
-    const record: StoredOrgRoleRecord = {
-      createdAt: existing?.createdAt ?? now,
-      id: existing?.id ?? `role_${crypto.randomUUID().replace(/-/g, "")}`,
-      name,
-      orgId,
-      permissions: ORG_PERMISSIONS.filter((permission) =>
-        input.permissions.includes(permission)
+    return {
+      role: toCustomOrgRole(
+        await saveCustomRole(this.databaseAdapter, orgId, input, roleId)
       ),
-      updatedAt: now,
     };
+  }
 
-    // The statements check again, so two saves at once cannot share a name.
-    const saved = existing
-      ? await this.databaseAdapter.updateOrgRole(record)
-      : await this.databaseAdapter.createOrgRole(record);
-
-    if (!saved) {
-      throw nameTaken();
+  private requireEnterprise(): void {
+    if (!this.isEnterprise()) {
+      throw new NakamaApiError(
+        "Custom roles need an enterprise license key.",
+        403
+      );
     }
-
-    // The webhook check already refuses these secrets; delete them so that a
-    // later role edit does not bring them back.
-    if (existing && !record.permissions.includes("automations.manage")) {
-      const members = await this.databaseAdapter.listOrgMembers(orgId);
-
-      for (const member of members) {
-        if (
-          member.customRoleId === record.id &&
-          !(await this.isPlatformAdmin(member.userId))
-        ) {
-          await this.databaseAdapter.deleteAutomationWebhookSecretsForUser(
-            member.userId,
-            orgId
-          );
-        }
-      }
-    }
-
-    return { role: toCustomOrgRole(record) };
   }
 
   async deleteRole(orgId: string, roleId: string): Promise<void> {
@@ -2785,6 +2720,8 @@ export class OrgService {
       return { customRole: null, customRoleId: null, role };
     }
 
+    this.requireEnterprise();
+
     const customRole = (await this.databaseAdapter.listOrgRoles(orgId)).find(
       (entry) => entry.id === customRoleId
     );
@@ -2806,10 +2743,12 @@ export class OrgService {
   ): Promise<ResolvedRoleAssignment> {
     const role = input.role ?? (input.customRoleId ? "member" : current.role);
 
+    // Sending the same role back is no change, so it needs no license.
     if (
-      input.customRoleId === undefined &&
       role === "member" &&
-      current.role === "member"
+      current.role === "member" &&
+      (input.customRoleId === undefined ||
+        (current.customRole && input.customRoleId === current.customRole.id))
     ) {
       return {
         customRole: current.customRole ?? null,

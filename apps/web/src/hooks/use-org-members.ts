@@ -130,10 +130,11 @@ export function useOrgJoinRequests(orgId: string) {
   });
 }
 
-export function useOrgRoles(orgId: string) {
+export function useOrgRoles(orgId: string | null) {
   return useQuery({
-    queryFn: () => client.listOrgRoles(orgId),
-    queryKey: queryKeys.orgRoles(orgId),
+    enabled: Boolean(orgId),
+    queryFn: () => client.listOrgRoles(orgId ?? ""),
+    queryKey: queryKeys.orgRoles(orgId ?? ""),
   });
 }
 

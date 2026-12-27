@@ -37,6 +37,10 @@ Parent admins can see all team summaries. A summary does not grant team access.
 
 ## Custom roles
 
+Custom roles need an enterprise license key. Set it as `NAKAMA_LICENSE_KEY` in the server environment and restart Nakama. The server checks the key offline.
+
+When a key ends, people keep the custom role they have, with the same limits. An admin can still delete roles and move people to Admin or Member, but cannot make, edit, or give custom roles.
+
 Admin and Member do not fit everyone. A custom role lets one person review skills or read the audit log without full admin access. It can also give a contractor less than a member has.
 
 An org admin makes roles in **System → Organization**, on the **Roles** tab of the members card. Select **New role**, enter a name, and turn on what the role allows.

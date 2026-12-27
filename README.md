@@ -181,7 +181,7 @@ Interactive API docs are at `http://127.0.0.1:4310/docs`.
 
 ## License
 
-MIT
+Nakama is [MIT](./LICENSE), except for the `ee/` folders. Those are source-available under the [Elastic License 2.0](./apps/server/src/ee/LICENSE) and need a license key.
 
 ## Maintainers
 

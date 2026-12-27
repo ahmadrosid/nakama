@@ -10,6 +10,7 @@ import {
 } from "@nakama/core";
 import { resolveLocalAuthToken } from "@nakama/core/local-auth";
 import type { Server, WebSocketHandler } from "bun";
+import { licenseWarning } from "./ee/license-key";
 import { ensureProcessPath } from "./lib/ensure-process-path";
 import { createPluginAgentHost } from "./services/plugin-agent-host";
 
@@ -425,6 +426,12 @@ if (!isDesktop) {
 agent.setChannelOwnerCleanup((orgId, profileId) =>
   workerManager.disableProfileChannels({ orgId, profileId }, true)
 );
+
+const licenseProblem = licenseWarning();
+
+if (licenseProblem) {
+  console.warn(licenseProblem);
+}
 
 const orgService = new OrgService(database.adapter, authService);
 

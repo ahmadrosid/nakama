@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Elastic-2.0
 import {
   type CustomOrgRole,
   MAX_ORG_ROLE_NAME_LENGTH,
@@ -5,6 +6,7 @@ import {
   ORG_PERMISSIONS,
   type OrgMemberSummary,
   type OrgPermission,
+  type UserOrgSummary,
 } from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
 import {
@@ -45,6 +47,22 @@ const BUILT_IN_ROLES = [
   { id: "admin", name: "Admin", permissions: [...ORG_PERMISSIONS] },
   { id: "member", name: "Member", permissions: [...MEMBER_PERMISSIONS] },
 ];
+
+/** Without a license the tab stays only while there are roles to delete. */
+export function useRolesTab(
+  org: Partial<Pick<UserOrgSummary, "id" | "role">> | null
+) {
+  const { data, error } = useOrgRoles(
+    org?.role === "admin" && org.id ? org.id : null
+  );
+
+  const canCreate = data?.licensed === true;
+
+  return {
+    canCreate,
+    visible: canCreate || Boolean(error) || Boolean(data?.roles.length),
+  };
+}
 
 export function OrgRolesPanel({
   orgId,
@@ -106,7 +124,7 @@ export function OrgRolesPanel({
               <RoleActions
                 name={role.name}
                 onDelete={() => setDeleting(role)}
-                onEdit={() => setEditing(role)}
+                onEdit={data.licensed ? () => setEditing(role) : undefined}
               />
             </RoleRow>
           ))}
@@ -170,7 +188,7 @@ function RoleActions({
 }: {
   name: string;
   onDelete: () => void;
-  onEdit: () => void;
+  onEdit?: () => void;
 }) {
   return (
     <DropdownMenu>
@@ -188,10 +206,12 @@ function RoleActions({
         <MoreHorizontalIcon aria-hidden className="size-4" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <DropdownMenuItem aria-label={`Edit ${name}`} onClick={onEdit}>
-          <Edit03Icon aria-hidden />
-          Edit
-        </DropdownMenuItem>
+        {onEdit ? (
+          <DropdownMenuItem aria-label={`Edit ${name}`} onClick={onEdit}>
+            <Edit03Icon aria-hidden />
+            Edit
+          </DropdownMenuItem>
+        ) : null}
         <DropdownMenuItem
           aria-label={`Delete ${name}`}
           onClick={onDelete}
