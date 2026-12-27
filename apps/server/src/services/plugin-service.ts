@@ -1430,9 +1430,42 @@ export class PluginService {
           lifecycleState: "disabled",
           revision: started.revision,
         }).catch(() => undefined);
+
+        throw asMigrationFailure(error);
       }
 
-      throw asMigrationFailure(error);
+      // The migration succeeded, so keep the original error for the tracker.
+      await this.recordFinalizeError(started, error);
+
+      throw error;
+    }
+  }
+
+  /** The row stays busy until startup recovery; keep the reason on it. */
+  private async recordFinalizeError<T>(
+    started: StoredOrgPluginRecord,
+    error: T
+  ): Promise<void> {
+    const { orgId, pluginId } = started;
+
+    try {
+      const row = await this.db.getOrgPlugin(orgId, pluginId);
+
+      // The final write can commit before its read back fails.
+      if (row?.pendingOperation !== started.pendingOperation) {
+        return;
+      }
+
+      await this.writeOrgPluginState(row, {
+        lastLifecycleError: lifecycleErrorMessage(error),
+        pendingOperation: row.pendingOperation,
+      });
+    } catch (writeError) {
+      console.warn(
+        "Could not record plugin lifecycle error",
+        pluginId,
+        lifecycleErrorMessage(writeError)
+      );
     }
   }
 

@@ -423,7 +423,11 @@ function usePluginMutation<TVariables, TData>(
 
   return useMutation({
     mutationFn: (variables: TVariables) => mutationFn(variables, orgId),
-    onSuccess: refresh ? () => refresh(queryClient, orgId) : undefined,
+    // The active organization can change while the request is pending.
+    onMutate: () => ({ orgId }),
+    onSuccess: refresh
+      ? (_data, _variables, context) => refresh(queryClient, context.orgId)
+      : undefined,
   });
 }
 

@@ -468,6 +468,55 @@ describe("plugin lifecycle", () => {
     ).rejects.toMatchObject({ code: "admission_closed" });
   });
 
+  test.each(["enable", "update"] as const)(
+    "a database error after the %s is published keeps the original error",
+    async (kind) => {
+      const db = createInMemoryDatabaseAdapter();
+      const service = new PluginService(db, configDir);
+      await service.installPluginPackage(v1Bundle());
+      await service.installPluginPackage(v2Bundle({}));
+      const row = await added(service, "org_a", "notes", "1.0.0");
+      const failure = new Error("database is locked");
+      const compareAndSet = db.compareAndSetOrgPluginState.bind(db);
+
+      setPluginLifecycleTestHooks({
+        afterPublishBeforeFinalize: async () => {
+          db.compareAndSetOrgPluginState = async () => {
+            db.compareAndSetOrgPluginState = compareAndSet;
+            throw failure;
+          };
+        },
+      });
+
+      try {
+        await expect(
+          kind === "enable"
+            ? service.enableOrgPlugin("org_a", "notes", row.revision)
+            : service.updateOrgPlugin("org_a", "notes", "1.1.0", row.revision)
+        ).rejects.toBe(failure);
+      } finally {
+        setPluginLifecycleTestHooks(null);
+        db.compareAndSetOrgPluginState = compareAndSet;
+      }
+
+      const selectedVersion = kind === "enable" ? "1.0.0" : "1.1.0";
+      const stuck = await db.getOrgPlugin("org_a", "notes");
+      expect(stuck).toMatchObject({
+        lastLifecycleError: "database is locked",
+        lifecycleState: kind === "enable" ? "enabling" : "updating",
+        selectedVersion,
+      });
+
+      await service.recoverInterruptedPluginOperations();
+      expect(await db.getOrgPlugin("org_a", "notes")).toMatchObject({
+        databaseGeneration: stuck?.databaseGeneration,
+        lastLifecycleError: "database is locked",
+        lifecycleState: "disabled",
+        selectedVersion,
+      });
+    }
+  );
+
   test("AE5: uninstall retains data; purge needs matching revision and leaves neighbors", async () => {
     const db = createInMemoryDatabaseAdapter();
     const service = new PluginService(db, configDir);

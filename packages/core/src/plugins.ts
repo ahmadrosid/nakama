@@ -368,7 +368,7 @@ function matchesSchema(schema: PluginJsonSchema, input: JsonValue): boolean {
     ) &&
     Object.entries(object.data).every(
       ([key, value]) =>
-        key in properties ||
+        Object.hasOwn(properties, key) ||
         additionalProperties === true ||
         (additionalProperties !== false &&
           matchesSchema(additionalProperties, value))
