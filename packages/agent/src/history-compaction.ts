@@ -310,6 +310,28 @@ function selectCurrentTurnRange(messages: readonly ChatMessage[]) {
 }
 
 /**
+ * A large user message stays in every request, so a summary of a few small
+ * steps frees almost nothing. Without this check each round would pay for one.
+ */
+export function canShrinkHistory(
+  messages: readonly ChatMessage[],
+  compaction: CompactionConfig,
+  replaysThinking: boolean
+): boolean {
+  const kept = new Set(selectCurrentTurnRange(messages).tail);
+
+  const removable = messages.filter(
+    (message) =>
+      !(kept.has(message) || (message.role === "assistant" && message.summary))
+  );
+
+  return (
+    estimateMessageTokens(removable, replaysThinking) >
+    usableContextTokens(compaction) * PRUNE_MINIMUM_FRACTION
+  );
+}
+
+/**
  * The part of the history the model gets. A summary made during a turn sits
  * after the steps it covers. Those steps stay in the history until the next
  * message, because file delivery and the web chat read the finished turn.

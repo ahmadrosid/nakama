@@ -55,6 +55,7 @@ import {
 } from "./chat-prompt";
 import {
   type CompactionConfig,
+  canShrinkHistory,
   compactHistory,
   estimateHistoryTokenBreakdown,
   estimateHistoryTokens,
@@ -528,13 +529,7 @@ export function createAgentChatSession(
       // Compaction starts before the window is full, to leave room for the
       // reply. Only a prompt that fills the whole window cannot be sent.
       if (usage && usage.usedTokens >= usage.contextWindow) {
-        throw Object.assign(
-          new NakamaApiError(
-            "This chat is too long for the model, and it could not be summarized. Your messages are kept. Try again, or use a model with a larger context window.",
-            502
-          ),
-          { cause: error }
-        );
+        throw Object.assign(contextTooLongError(), { cause: error });
       }
 
       return false;
@@ -543,6 +538,11 @@ export function createAgentChatSession(
 
   function createTurnCompaction(signal?: AbortSignal): TurnCompaction {
     let failed = false;
+    let startedFull = false;
+
+    function fillsWindow(usage: ChatContextUsage | null): boolean {
+      return usage !== null && usage.usedTokens >= usage.contextWindow;
+    }
 
     return {
       async beforeTurn() {
@@ -555,18 +555,40 @@ export function createAgentChatSession(
         }
 
         failed = !(await compactOrContinue(signal));
+        startedFull = fillsWindow(estimateCurrentContextUsage());
       },
       async betweenRounds() {
         const usage = estimateCurrentContextUsage();
 
-        // A failed summary is not paid for again on each round. It gets one
-        // more try when the next request cannot fit.
         if (
-          usage &&
-          usage.usedTokens >=
-            (failed ? usage.contextWindow : usage.usableContextTokens)
+          !(usage && options.compaction && dependencies.provider) ||
+          usage.usedTokens < usage.usableContextTokens
         ) {
-          failed = !(await compactOrContinue(signal));
+          return;
+        }
+
+        // The model answered a request over the limit in this turn, so the
+        // limit is wrong. Unknown models get a default one.
+        const mustShrink = !startedFull && fillsWindow(usage);
+
+        // A summary that failed or frees little is not paid for on each round.
+        // It gets one more try when the next request cannot fit.
+        if (
+          !mustShrink &&
+          (failed ||
+            !canShrinkHistory(
+              selectModelHistory(history),
+              options.compaction,
+              providerReplaysThinking(dependencies.provider.name)
+            ))
+        ) {
+          return;
+        }
+
+        failed = !(await compactOrContinue(signal));
+
+        if (mustShrink && fillsWindow(estimateCurrentContextUsage())) {
+          throw contextTooLongError();
         }
       },
     };
@@ -953,6 +975,13 @@ async function sendMessage(
   }
 }
 
+function contextTooLongError(): NakamaApiError {
+  return new NakamaApiError(
+    "This chat is too long for the model, and it could not be made short enough. Your messages are kept. Try again, or use a model with a larger context window.",
+    502
+  );
+}
+
 function countStepsAfterUser(messages: readonly ChatMessage[]): number {
   return (
     messages.length -
@@ -1021,6 +1050,12 @@ async function runConversation(
 
     if (producedTokens >= MAX_TURN_OUTPUT_TOKENS) {
       break;
+    }
+
+    // Every result of the last round is in the history now, also when its
+    // reply was cut off. A turn that stops here does not need the space.
+    if (iteration > 0) {
+      await turnCompaction?.betweenRounds();
     }
 
     const { localTools: iterationTools } = partitionTools(tools);
@@ -1298,12 +1333,6 @@ async function runConversation(
 
     if (waitingForAnswers) {
       return result.content;
-    }
-
-    // Every result of this round is in the history now. A turn that is out of
-    // budget makes no more requests, so it does not need the space.
-    if (producedTokens < MAX_TURN_OUTPUT_TOKENS) {
-      await turnCompaction?.betweenRounds();
     }
   }
 

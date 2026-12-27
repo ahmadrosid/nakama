@@ -42,6 +42,8 @@ function createToolTurn(options: {
   options?: AgentChatSessionOptions;
   resultTokens: number[];
   summarize?: (input: GenerateChatInput) => ChatCompletionResult;
+  /** This round asks for a tool, but its long reply is cut off. */
+  truncatedRound?: { round: number; tokens: number };
 }) {
   const { callsPerRound = 1, resultTokens } = options;
   const requests: ChatMessage[][] = [];
@@ -66,6 +68,15 @@ function createToolTurn(options: {
       }
 
       requests.push([...input.messages]);
+
+      if (round === options.truncatedRound?.round) {
+        return {
+          ...reply(textOf(options.truncatedRound.tokens), [
+            { arguments: {}, id: `${round}-cut`, name: "read" },
+          ]),
+          truncated: true,
+        };
+      }
 
       return round < resultTokens.length
         ? reply(
@@ -288,6 +299,76 @@ describe("chat compaction during a turn", () => {
     expect(summaryInputs).toHaveLength(2);
     expect(requests).toHaveLength(3);
     expect(session.getHistory()).toEqual([{ content: "goal", role: "user" }]);
+  });
+
+  test("a large user message does not pay for a summary on each round", async () => {
+    const { requests, session, summaryInputs } = createToolTurn({
+      resultTokens: Array(20).fill(100),
+    });
+
+    const goal = textOf(31_500);
+
+    expect(await session.sendStream(goal, stream)).toBe("done");
+    expect(requests).toHaveLength(21);
+    expect(summaryInputs).toHaveLength(0);
+  });
+
+  test("a large user message still gets a summary when the steps are large", async () => {
+    const { session, summaryInputs } = createToolTurn({
+      resultTokens: [4000, 1000, 100],
+    });
+
+    expect(await session.sendStream(textOf(28_000), stream)).toBe("done");
+    expect(summaryInputs).toHaveLength(1);
+  });
+
+  for (const { name, resultTokens, summaries } of [
+    { name: "after a summary", resultTokens: [1000, 45_000], summaries: 1 },
+    { name: "with nothing to summarize", resultTokens: [45_000], summaries: 0 },
+  ]) {
+    test(`does not send a request that cannot fit ${name}`, async () => {
+      const { requests, session, summaryInputs } = createToolTurn({
+        resultTokens,
+      });
+
+      await expect(session.sendStream("goal", stream)).rejects.toMatchObject({
+        name: "NakamaApiError",
+        status: 502,
+      });
+      expect(requests).toHaveLength(resultTokens.length);
+      expect(summaryInputs).toHaveLength(summaries);
+      expect(session.getHistory()).toEqual([{ content: "goal", role: "user" }]);
+    });
+  }
+
+  test("a limit that the model already passed does not stop the turn", async () => {
+    const { requests, session, summaryInputs } = createToolTurn({
+      resultTokens: [100, 100, 100],
+    });
+
+    expect(await session.sendStream(textOf(41_000), stream)).toBe("done");
+    expect(requests).toHaveLength(4);
+    expect(summaryInputs).toHaveLength(0);
+  });
+
+  test("compacts after a round whose reply was cut off", async () => {
+    const { requests, session, summaryInputs } = createToolTurn({
+      resultTokens: [15_000, 0, 100],
+      truncatedRound: { round: 1, tokens: 18_000 },
+    });
+
+    expect(await session.sendStream("goal", stream)).toBe("done");
+    expect(summaryInputs).toHaveLength(1);
+    expect(requests[2]?.map(({ role }) => role)).toEqual([
+      "assistant",
+      "user",
+      "assistant",
+      "tool",
+    ]);
+
+    for (const request of requests) {
+      expectPairedToolCalls(request);
+    }
   });
 
   test("Stop cancels the summary call and keeps the finished work", async () => {
