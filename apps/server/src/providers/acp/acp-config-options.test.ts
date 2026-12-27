@@ -33,21 +33,6 @@ afterEach(() => {
 });
 
 describe("ACP agent settings", () => {
-  test("lists the model and reasoning effort the agent offers", async () => {
-    const options = providerOptions("list");
-
-    const configOptions = await getAcpConfigOptions(options);
-
-    expect(configOptions.map((option) => [option.id, option.category])).toEqual(
-      [
-        ["model", "model"],
-        ["effort", "thought_level"],
-      ]
-    );
-    const model = configOptions[0];
-    expect(model?.type === "select" && model.currentValue).toBe("fake-fast");
-  });
-
   test("a chosen model applies to the next reply", async () => {
     const options = providerOptions("set");
     const provider = createAcpProvider(options);

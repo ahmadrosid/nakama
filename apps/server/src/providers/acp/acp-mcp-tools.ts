@@ -226,16 +226,23 @@ export function setAcpToolAccess(
   });
 }
 
-/** Ties the agent's MCP calls to the turn that runs, so a stop ends them. */
-export function setAcpTurnSignal(
+/**
+ * Ties the agent's MCP calls to the turn that runs, so a stop ends them and a
+ * plan turn refuses them.
+ */
+export function setAcpTurn(
   sessionKey: string,
-  signal: AbortSignal | undefined
+  turn: Pick<ToolContext, "planMode" | "signal">
 ): void {
   const token = tokenBySessionKey.get(sessionKey);
   const access = token ? accessByToken.get(token) : undefined;
 
   if (access) {
-    access.context = { ...access.context, signal };
+    access.context = {
+      ...access.context,
+      planMode: turn.planMode,
+      signal: turn.signal,
+    };
   }
 }
 
@@ -399,7 +406,19 @@ async function callTool(
     return rpcError(id, -32_602, `Unknown tool: ${name}`);
   }
 
-  const { signal } = access.context;
+  const { planMode, signal } = access.context;
+
+  if (planMode) {
+    return rpcResult(id, {
+      content: [
+        {
+          text: `Refused: plan mode is on, so ${name} does not run.`,
+          type: "text",
+        },
+      ],
+      isError: true,
+    });
+  }
 
   const result = await executeToolCall(
     access.tools,

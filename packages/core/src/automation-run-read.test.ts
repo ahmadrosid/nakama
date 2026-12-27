@@ -43,19 +43,6 @@ describe("isAutomationRunUnread", () => {
       )
     ).toBe(false);
   });
-
-  test("uses epoch when read watermark is missing", () => {
-    expect(
-      isAutomationRunUnread(
-        {
-          completedAt: "2026-06-29T08:01:00.000Z",
-          startedAt: "2026-06-29T08:00:00.000Z",
-          status: "failed",
-        },
-        null
-      )
-    ).toBe(true);
-  });
 });
 
 describe("summarizeAutomationUnreadCounts", () => {

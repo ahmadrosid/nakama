@@ -1,9 +1,9 @@
 name: Quality
 
 on:
+  # No path filter: main requires this check, and a filtered workflow never
+  # reports, so the PR could not merge.
   pull_request:
-    # Markdown-only PRs change no code.
-    paths-ignore: ["**.md", ".agents/**", "docs/**", "assets/**"]
 
 permissions:
   contents: read

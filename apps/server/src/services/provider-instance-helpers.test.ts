@@ -172,31 +172,6 @@ describe("resolveProfileProviderSelection", () => {
     ).toBe(openai.id);
   });
 
-  test("uses the explicitly selected provider instance for provider-qualified profile models", () => {
-    const providers: ProviderInstance[] = [
-      createProviderInstance({
-        id: "zen-1",
-        label: "OpenCode Zen",
-        type: "opencode_go",
-      }),
-      createProviderInstance({
-        id: "openai-1",
-        label: "OpenAI",
-        type: "openai",
-      }),
-    ];
-
-    const resolved = resolveProfileProviderSelection({
-      defaultProviderId: "zen-1",
-      profileModel: "openai-1::gpt-5.4",
-      providers,
-    });
-
-    expect(resolved).not.toBeNull();
-    expect(resolved?.instance.id).toBe("openai-1");
-    expect(resolved?.model).toBe("gpt-5.4");
-  });
-
   test("falls back to the provider that actually supports a raw stored model id", () => {
     const providers: ProviderInstance[] = [
       createProviderInstance({

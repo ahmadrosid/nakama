@@ -53,7 +53,7 @@ describe("createHonoApp", () => {
   test("rejects invalid profile fields before calling the agent service", async () => {
     const options = createServerOptions();
     let calls = 0;
-    options.agent.createProfile = async () => {
+    options.agent.profiles.createProfile = async () => {
       calls += 1;
       throw new Error("Unexpected profile creation");
     };
@@ -137,7 +137,7 @@ describe("createHonoApp", () => {
     options.mcpService.createServer = unexpectedCall;
     options.mcpService.updateServer = unexpectedCall;
     options.mcpService.testServer = unexpectedCall;
-    options.agent.assignMcpServer = unexpectedCall;
+    options.agent.profiles.assignMcpServer = unexpectedCall;
     const app = createHonoApp(options);
 
     const session = await setupFreshInstallSession(

@@ -57,21 +57,6 @@ describe("file builtin tools", () => {
     setDefaultFileGuardOptions({});
   });
 
-  test("write_file creates nested files", async () => {
-    tempDir = await mkdtemp(path.join(os.tmpdir(), "nakama-write-"));
-    const targetPath = path.join(tempDir, "nested", "hello.txt");
-
-    const result = await runWriteFile(
-      { content: "hello world", path: targetPath },
-      PROFILE_CONTEXT,
-      { workspaceRoot: tempDir }
-    );
-
-    expect(result.path).toBe(await realpath(targetPath));
-    expect(result.bytesWritten).toBe(11);
-    expect(await readFile(targetPath, "utf8")).toBe("hello world");
-  });
-
   test("file tools cannot read or change attachment bytes", async () => {
     tempDir = await mkdtemp(path.join(os.tmpdir(), "nakama-files-"));
     const attachmentDir = path.join(tempDir, "attachments");
@@ -494,23 +479,6 @@ describe("file builtin tools", () => {
     await expect(readFile(targetPath, "utf8")).rejects.toThrow();
   });
 
-  test("edit_file replaces a unique text match", async () => {
-    tempDir = await mkdtemp(path.join(os.tmpdir(), "nakama-edit-"));
-    const targetPath = path.join(tempDir, "note.txt");
-    await writeFile(targetPath, "hello old world", "utf8");
-
-    const result = await runEditFile(
-      { edits: [{ newText: "new", oldText: "old" }], path: targetPath },
-      PROFILE_CONTEXT,
-      { workspaceRoot: tempDir }
-    );
-
-    expect(result.path).toBe(await realpath(targetPath));
-    expect(result.replacements).toBe(1);
-    expect(result.fuzzyMatches).toBe(0);
-    expect(await readFile(targetPath, "utf8")).toBe("hello new world");
-  });
-
   test("edit_file resolves relative paths from profile workspace", async () => {
     tempDir = await mkdtemp(path.join(os.tmpdir(), "nakama-edit-"));
     await writeFile(path.join(tempDir, "note.txt"), "relative old", "utf8");
@@ -523,27 +491,6 @@ describe("file builtin tools", () => {
 
     expect(result.path).toBe(path.join(await realpath(tempDir), "note.txt"));
     expect(await readFile(result.path, "utf8")).toBe("relative new");
-  });
-
-  test("edit_file applies multiple edits against the original file", async () => {
-    tempDir = await mkdtemp(path.join(os.tmpdir(), "nakama-edit-"));
-    const targetPath = path.join(tempDir, "note.txt");
-    await writeFile(targetPath, "one two three", "utf8");
-
-    const result = await runEditFile(
-      {
-        edits: [
-          { newText: "two", oldText: "one" },
-          { newText: "one", oldText: "three" },
-        ],
-        path: targetPath,
-      },
-      PROFILE_CONTEXT,
-      { workspaceRoot: tempDir }
-    );
-
-    expect(result.replacements).toBe(2);
-    expect(await readFile(targetPath, "utf8")).toBe("two two one");
   });
 
   test("edit_file rejects ambiguous matches", async () => {

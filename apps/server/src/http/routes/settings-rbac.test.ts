@@ -527,9 +527,12 @@ function createApp(systemStatus?: SystemStatusStub) {
       createProvider: record("createProvider"),
       deleteProvider: record("deleteProvider"),
       discoverModels: record("discoverModels"),
-      getProfile: async (_orgId: string, profileId: string) => ({
-        profile: { id: "default", isSuper: profileId === "super_nakama" },
-      }),
+      profiles: {
+        getProfile: async (_orgId: string, profileId: string) => ({
+          profile: { id: "default", isSuper: profileId === "super_nakama" },
+        }),
+        listProfiles: async () => ({ profiles: [{ id: "default" }] }),
+      },
       getProfileAccess: async (_orgId: string, profileId: string) => ({
         isSuper: profileId === "super_nakama",
         ownerUserId: null,
@@ -553,7 +556,6 @@ function createApp(systemStatus?: SystemStatusStub) {
           },
         ],
       }),
-      listProfiles: async () => ({ profiles: [{ id: "default" }] }),
       listProviders: async () => ({
         defaultProviderId: "provider_1",
         providers: [

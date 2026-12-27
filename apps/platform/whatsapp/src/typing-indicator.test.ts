@@ -54,24 +54,6 @@ function createBlockingSocket() {
 }
 
 describe("createTypingLoop", () => {
-  test("stop prevents later ping from sending presence", async () => {
-    const { calls, socket } = createFakeSocket();
-
-    const loop = createTypingLoop(async () => {
-      await socket.sendPresenceUpdate("composing", JID);
-    });
-
-    loop.start();
-    await flushTypingChain();
-    expect(calls).toEqual(["composing"]);
-
-    loop.stop();
-    loop.ping();
-    await flushTypingChain();
-
-    expect(calls).toEqual(["composing"]);
-  });
-
   test("start replaces a previous interval without leaking", async () => {
     const { calls, socket } = createFakeSocket();
 

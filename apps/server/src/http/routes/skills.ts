@@ -101,7 +101,7 @@ export function registerSkillRoutes(
       requireRootOrgSharedSetAccess(auth, organization);
 
       return json<PublishedSkillResponse>(
-        await agent.getPublishedSkill(
+        await agent.skills.getPublishedSkill(
           orgId,
           decodeURIComponent(c.req.param("publicationId"))
         )
@@ -187,8 +187,8 @@ export function registerSkillRoutes(
 
         return json(
           suffix === "files"
-            ? await agent.listPublishedSkillFiles(orgId, publicationId)
-            : await agent.readPublishedSkillFile(
+            ? await agent.skills.listPublishedSkillFiles(orgId, publicationId)
+            : await agent.skills.readPublishedSkillFile(
                 orgId,
                 publicationId,
                 c.req.query("path") ?? ""
@@ -413,7 +413,7 @@ export function registerSkillRoutes(
     requireOrgAdminOrPlatformAdminFromContext(c);
 
     return json<ListSkillsResponse>(
-      await agent.listSkills(requireActiveOrgIdFromContext(c))
+      await agent.skills.listSkills(requireActiveOrgIdFromContext(c))
     );
   });
 
@@ -449,7 +449,7 @@ export function registerSkillRoutes(
     requirePlatformAdminFromContext(c);
 
     return json(
-      await agent.listSkillFiles(
+      await agent.skills.listSkillFiles(
         requireActiveOrgIdFromContext(c),
         c.req.param("skillId")
       )
@@ -460,7 +460,7 @@ export function registerSkillRoutes(
     requirePlatformAdminFromContext(c);
 
     return json(
-      await agent.readSkillFile(
+      await agent.skills.readSkillFile(
         requireActiveOrgIdFromContext(c),
         c.req.param("skillId"),
         c.req.query("path") ?? ""
@@ -474,7 +474,7 @@ export function registerSkillRoutes(
     requirePlatformAdminFromContext(c);
 
     return json(
-      await agent.installSkillPythonPackages(
+      await agent.skills.installSkillPythonPackages(
         requireActiveOrgIdFromContext(c),
         decodeURIComponent(c.req.param("skillId"))
       )
@@ -485,7 +485,7 @@ export function registerSkillRoutes(
     requirePlatformAdminFromContext(c);
 
     return json<ListSkillVersionsResponse>(
-      await agent.listSkillVersions(
+      await agent.skills.listSkillVersions(
         requireActiveOrgIdFromContext(c),
         decodeURIComponent(c.req.param("skillId"))
       )
@@ -523,7 +523,7 @@ export function registerSkillRoutes(
     const auth = requirePlatformAdminFromContext(c);
 
     return json<SkillResponse>(
-      await agent.restoreSkillVersion(
+      await agent.skills.restoreSkillVersion(
         requireActiveOrgIdFromContext(c),
         decodeURIComponent(c.req.param("skillId")),
         decodeURIComponent(c.req.param("versionId")),
@@ -538,7 +538,7 @@ export function registerSkillRoutes(
     const body = await readJson(c.req.raw, createSkillSchema);
 
     return json<SkillResponse>(
-      await agent.createSkill(orgId, body, {
+      await agent.skills.createSkill(orgId, body, {
         meta: { actorUserId: auth.user.id, source: "dashboard" },
       })
     );
@@ -550,7 +550,7 @@ export function registerSkillRoutes(
     const body = await readJson(c.req.raw, installSkillSchema);
 
     return json<SkillResponse>(
-      await agent.installSkillFromGitHub(orgId, body),
+      await agent.skills.installSkillFromGitHub(orgId, body),
       201
     );
   });
@@ -558,14 +558,14 @@ export function registerSkillRoutes(
   app.post("/v1/skills/sync", async (c) => {
     requirePlatformAdminFromContext(c);
 
-    return json<SyncSkillsResponse>(await agent.syncSkills());
+    return json<SyncSkillsResponse>(await agent.skills.syncDiscoveredSkills());
   });
 
   app.get("/v1/skills/:skillId", async (c) => {
     requirePlatformAdminFromContext(c);
 
     return json<SkillResponse>(
-      await agent.getSkill(
+      await agent.skills.getSkill(
         decodeURIComponent(c.req.param("skillId")),
         requireActiveOrgIdFromContext(c)
       )
@@ -576,7 +576,7 @@ export function registerSkillRoutes(
     const auth = requirePlatformAdminFromContext(c);
     const orgId = requireActiveOrgIdFromContext(c);
     const skillId = decodeURIComponent(c.req.param("skillId"));
-    const existing = await agent.getSkill(skillId, orgId);
+    const existing = await agent.skills.getSkill(skillId, orgId);
 
     if (existing.skill.pluginId) {
       throw new NakamaApiError("Plugin-owned skills cannot be edited.", 409);
@@ -586,7 +586,7 @@ export function registerSkillRoutes(
     const profileId = c.req.query("profileId")?.trim() || undefined;
 
     return json<SkillResponse>(
-      await agent.patchSkill(orgId, skillId, body, {
+      await agent.skills.patchSkill(orgId, skillId, body, {
         meta: { actorUserId: auth.user.id, source: "dashboard" },
         profileId,
       })
@@ -598,7 +598,7 @@ export function registerSkillRoutes(
     const orgId = requireActiveOrgIdFromContext(c);
     const skillId = decodeURIComponent(c.req.param("skillId"));
 
-    await agent.deleteSkill(skillId, orgId);
+    await agent.skills.deleteSkill(skillId, orgId);
 
     return new Response(null, { status: 204 });
   });

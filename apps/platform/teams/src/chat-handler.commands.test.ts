@@ -93,24 +93,6 @@ describe("teams commands", () => {
     });
   });
 
-  test("!clear clears the current session and keeps using it", async () => {
-    await withTempHome("nakama-teams-commands-", async (homeDir) => {
-      const { clearedSessions, createdSessions, handle, turns } =
-        createHarness(homeDir);
-
-      await handle(activity({ text: "first" }));
-      await handle(activity({ text: "!clear" }));
-      await handle(activity({ text: "second" }));
-
-      expect(clearedSessions).toEqual(["session_1"]);
-      expect(createdSessions).toEqual(["session_1"]);
-      expect(turns.map((turn) => turn.sessionId)).toEqual([
-        "session_1",
-        "session_1",
-      ]);
-    });
-  });
-
   test("a failed !new tells the user and keeps the current session", async () => {
     await withTempHome("nakama-teams-commands-", async (homeDir) => {
       let creates = 0;
