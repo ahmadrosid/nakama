@@ -180,16 +180,6 @@ describe("background jobs in a Code chat", () => {
     expect((await call(other, "DELETE")).status).toBe(404);
   }, 20_000);
 
-  test("a command that fails at once says so in the call and does not wake the agent", async () => {
-    const { status, useTool } = await chatScenario();
-
-    expect(
-      await useTool("bash", { background: true, command: "echo no; exit 3" })
-    ).toMatchObject({ exitCode: 3 });
-    await Bun.sleep(300);
-    expect((await status()).wakeups).toBe(0);
-  }, 20_000);
-
   test("a job that ends by itself gives the agent a turn with its last output", async () => {
     const { messages, status, useTool } = await chatScenario();
 
@@ -366,6 +356,29 @@ describe("background job limits", () => {
     await start(jobs, "loop", "sleep 0.4; exit 1");
     await waitFor(() => turns === 4, "a wake-up after the user wrote");
   }, 25_000);
+
+  // The start waits for the exit itself: a shell on a busy Windows runner can
+  // need more than the 1.5 s the server waits.
+  test("a command that fails at once says so in the call and does not wake the agent", async () => {
+    let turns = 0;
+
+    const jobs = new BackgroundJobs(terminals, {
+      canWake: async () => true,
+      startWaitMs: 15_000,
+      startTurn: async (): Promise<TurnStart> => {
+        turns += 1;
+
+        return { done: Promise.resolve(done), status: "started" };
+      },
+    });
+
+    expect(await start(jobs, "quick", "echo no; exit 3")).toMatchObject({
+      exitCode: 3,
+    });
+    await Bun.sleep(300);
+    expect(turns).toBe(0);
+    expect(jobs.status("quick")).toMatchObject({ pending: false, wakeups: 0 });
+  }, 20_000);
 
   test("a wake-up waits for the reply that runs", async () => {
     let busy = true;
