@@ -35,7 +35,9 @@ setupTestConfigDir("nakama-data-portability-routes-test-");
 function createApp() {
   return createMinimalHonoApp({
     agent: {
-      listProfiles: async () => ({ profiles: [{ id: "default" }] }),
+      profiles: {
+        listProfiles: async () => ({ profiles: [{ id: "default" }] }),
+      },
       providerConfigured: true,
     },
   });
@@ -1049,7 +1051,9 @@ describe("data portability routes", () => {
 
     const { app, authService, databaseAdapter } = createMinimalHonoApp({
       agent: {
-        listProfiles: async () => ({ profiles: [{ id: "default" }] }),
+        profiles: {
+          listProfiles: async () => ({ profiles: [{ id: "default" }] }),
+        },
         providerConfigured: true,
       },
       onBeforeDataRestore: async () => {
@@ -1102,7 +1106,9 @@ describe("data portability routes", () => {
 
     const { app, authService, databaseAdapter } = createMinimalHonoApp({
       agent: {
-        listProfiles: async () => ({ profiles: [{ id: "default" }] }),
+        profiles: {
+          listProfiles: async () => ({ profiles: [{ id: "default" }] }),
+        },
         providerConfigured: true,
       },
       onBeforeDataRestore: () => {

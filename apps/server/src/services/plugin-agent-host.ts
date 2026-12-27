@@ -127,7 +127,7 @@ export function createPluginAgentHost(
     }
 
     if (request.op === "profiles") {
-      const { profiles } = await agent.listProfiles(orgId);
+      const { profiles } = await agent.profiles.listProfiles(orgId);
 
       return toPluginJson(
         profiles.filter(

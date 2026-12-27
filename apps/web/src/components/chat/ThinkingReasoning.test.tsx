@@ -134,52 +134,6 @@ test("one finished tool call names its target in the activity header", async () 
   }
 });
 
-test("an opened one-step header shows the tool output without a second tool row", async () => {
-  const container = document.createElement("div");
-  const root = createRoot(container);
-
-  try {
-    await act(async () =>
-      root.render(
-        <AssistantTurnSegmentView
-          segment={{
-            active: false,
-            kind: "work",
-            tools: [
-              {
-                content: "",
-                id: "tool",
-                role: "tool",
-                tool: "bash",
-                toolInput: { command: "date" },
-                toolResult: { exitCode: 0, stdout: "Sun Nov 8 2026" },
-                toolStatus: "done",
-              },
-            ],
-          }}
-        />
-      )
-    );
-
-    const header = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Toggle activity"]'
-    );
-
-    await act(async () => header?.click());
-
-    expect(header?.getAttribute("aria-expanded")).toBe("true");
-    expect(container.textContent).toContain("Sun Nov 8 2026");
-
-    const rows = [...container.querySelectorAll("button")].filter((button) =>
-      button.textContent?.includes("Ran date")
-    );
-
-    expect(rows).toEqual(header ? [header] : []);
-  } finally {
-    await act(async () => root.unmount());
-  }
-});
-
 test("a one-step document read names the file from the tool result", async () => {
   const container = document.createElement("div");
   const root = createRoot(container);

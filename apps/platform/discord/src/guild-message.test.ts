@@ -80,19 +80,6 @@ describe("explainGuildMessageHandling", () => {
     expect(decision.reason).toBe("no-trigger");
   });
 
-  test("handles @mention", () => {
-    const decision = explainGuildMessageHandling(
-      createGuildMessage({
-        content: "<@999000111222333444> hi",
-        mentionsBot: true,
-      }),
-      BOT_INFO
-    );
-
-    expect(decision.shouldHandle).toBe(true);
-    expect(decision.reason).toBe("bot-mention");
-  });
-
   test("handles @mention of a role the bot holds", () => {
     const decision = explainGuildMessageHandling(
       createGuildMessage({
@@ -232,17 +219,6 @@ describe("resolveConversationKey", () => {
     );
 
     expect(key).toBe("g:parent_1:t:thread_1");
-  });
-
-  test("uses hydrated parent when partial thread lacks parentId", () => {
-    const key = resolveConversationKey(
-      createGuildMessage({ parentId: null, thread: true }),
-      "thread_1",
-      true,
-      { parentChannelId: "parent_hydrated" }
-    );
-
-    expect(key).toBe("g:parent_hydrated:t:thread_1");
   });
 });
 

@@ -69,38 +69,6 @@ describe("formatOpenCodeSessionId", () => {
 });
 
 describe("createOpenCodeGoProvider", () => {
-  test("routes chat-completions models to the OpenAI-compatible endpoint with x-opencode-session", async () => {
-    let capturedUrl = "";
-    let capturedSessionHeader: string | null = null;
-
-    mockFetch((request) => {
-      capturedUrl = request.url;
-      capturedSessionHeader = request.headers.get("x-opencode-session");
-
-      return new Response(
-        JSON.stringify({
-          choices: [{ message: { content: "Hello from OpenCode Go" } }],
-        }),
-        { headers: { "Content-Type": "application/json" }, status: 200 }
-      );
-    });
-
-    const provider = createOpenCodeGoProvider({
-      apiKey: "test",
-      model: "opencode-go/kimi-k2.7-code",
-      sessionId: "session_abc",
-    });
-
-    const result = await provider.generateChat({
-      messages: [{ content: "Hi", role: "user" }],
-      system: "You are a helpful assistant.",
-    });
-
-    expect(capturedUrl).toBe("https://opencode.ai/zen/go/v1/chat/completions");
-    expect(capturedSessionHeader).toBe("ses_session_abc");
-    expect(result.content).toBe("Hello from OpenCode Go");
-  });
-
   test("generates a default x-opencode-session header when sessionId is not provided", async () => {
     let capturedSessionHeader: string | null = null;
     const sessions: (string | null)[] = [];

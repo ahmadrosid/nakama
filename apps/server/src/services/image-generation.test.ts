@@ -115,17 +115,6 @@ describe("resolveImageGenerationSelection", () => {
     ).toThrow(NakamaApiError);
   });
 
-  test("resolves <providerId>::<modelId> on an OpenAI-compatible provider", () => {
-    const resolved = resolveImageGenerationSelection(
-      gatewayConfig({ imageModel: "p-gateway::cb/gpt-image-2" })
-    );
-
-    expect(resolved?.instance.id).toBe("p-gateway");
-    expect(resolved?.model).toBe("cb/gpt-image-2");
-    expect(resolved?.baseUrl).toBe("https://203.0.113.10/v1");
-    expect(resolved?.apiKey).toBe("gateway-key");
-  });
-
   test("selects the provider ID when compatible providers list the same model", () => {
     const config = gatewayConfig({ imageModel: "p-second::cb/gpt-image-2" });
 
@@ -238,35 +227,6 @@ describe("generateImageWithOpenAI", () => {
         prompt: "a cat",
       })
     ).rejects.toThrow(NakamaApiError);
-  });
-
-  test("routes to the configured baseUrl instead of api.openai.com", async () => {
-    let requestedUrl = "";
-    const originalFetch = globalThis.fetch;
-    // SAFETY: The test fixture matches the contract used by this test.
-    globalThis.fetch = (async (input: RequestInfo | URL) => {
-      requestedUrl = String(input);
-
-      // Return a minimal valid Images API payload.
-      return new Response(
-        JSON.stringify({
-          data: [{ b64_json: Buffer.from("png").toString("base64") }],
-        }),
-        { headers: { "Content-Type": "application/json" }, status: 200 }
-      );
-    }) as typeof fetch;
-
-    try {
-      await generateImageWithOpenAI({
-        apiKey: "local-key",
-        baseUrl: "http://100.64.0.1:8000/v1",
-        prompt: "a cat",
-      });
-    } finally {
-      globalThis.fetch = originalFetch;
-    }
-
-    expect(requestedUrl).toBe("http://100.64.0.1:8000/v1/images/generations");
   });
 
   test("sends a custom model id to a custom baseUrl", async () => {

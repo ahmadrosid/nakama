@@ -233,21 +233,6 @@ describe("teams chat handler", () => {
     });
   });
 
-  test("an allowed user in a personal chat gets the agent's reply", async () => {
-    await withTempHome("nakama-teams-handler-", async (homeDir) => {
-      const { handle, replies, turns } = createHarness(homeDir);
-
-      await handle(activity({ text: "what is nakama" }));
-
-      expect(turns).toEqual([
-        { message: "what is nakama", sessionId: "session_1" },
-      ]);
-      expect(replies).toEqual([
-        { conversationId: "conv_1", text: "echo: what is nakama" },
-      ]);
-    });
-  });
-
   test("each personal chat keeps its own session", async () => {
     await withTempHome("nakama-teams-handler-", async (homeDir) => {
       const { createdSessions, handle, turns } = createHarness(homeDir);

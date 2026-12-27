@@ -414,84 +414,11 @@ function createApp() {
   return {
     ...createMinimalHonoApp({
       agent: {
-        readPublishedKnowledgeBaseDocument: (
-          orgId: string,
-          publicationId: string,
-          options: { render?: "text" }
-        ) =>
-          profileService.readPublishedKnowledgeBaseDocument(
-            orgId,
-            publicationId,
-            options
-          ),
-        deleteKnowledgeBaseDocument: (
-          orgId: string,
-          profileId: string,
-          documentId: string
-        ) =>
-          profileService.deleteKnowledgeBaseDocument(
-            orgId,
-            profileId,
-            documentId
-          ),
-        deleteOrganizationKnowledgeBaseDocument: (
-          orgId: string,
-          documentId: string
-        ) =>
-          profileService.deleteOrganizationKnowledgeBaseDocument(
-            orgId,
-            documentId
-          ),
-        getProfile: (orgId: string, profileId: string) =>
-          profileService.getProfile(orgId, profileId),
+        profiles: profileService,
         getProfileAccess: (orgId: string, profileId: string) =>
           new AgentService(null, null, databaseAdapter).getProfileAccess(
             orgId,
             profileId
-          ),
-        importKnowledgeBaseZip: (
-          orgId: string,
-          profileId: string,
-          zipBase64: string
-        ) => profileService.importKnowledgeBaseZip(orgId, profileId, zipBase64),
-        listKnowledgeBase: (orgId: string, profileId: string) =>
-          profileService.listKnowledgeBase(orgId, profileId),
-        listOrganizationKnowledgeBase: (orgId: string) =>
-          profileService.listOrganizationKnowledgeBase(orgId),
-        listProfiles: async () => ({ profiles: [] }),
-        readOrganizationKnowledgeBaseDocument: (
-          orgId: string,
-          documentId: string,
-          options: { render?: "text" }
-        ) =>
-          profileService.readOrganizationKnowledgeBaseDocument(
-            orgId,
-            documentId,
-            options
-          ),
-        readKnowledgeBaseDocument: (
-          orgId: string,
-          profileId: string,
-          documentId: string,
-          options: { render?: "text" }
-        ) =>
-          profileService.readKnowledgeBaseDocument(
-            orgId,
-            profileId,
-            documentId,
-            options
-          ),
-        uploadOrganizationKnowledgeBaseDocument: (
-          orgId: string,
-          document: Parameters<
-            ProfileService["uploadOrganizationKnowledgeBaseDocument"]
-          >[1],
-          onDuplicate?: "error" | "replace" | "skip"
-        ) =>
-          profileService.uploadOrganizationKnowledgeBaseDocument(
-            orgId,
-            document,
-            onDuplicate
           ),
       },
       databaseAdapter,

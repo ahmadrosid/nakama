@@ -123,16 +123,12 @@ function createApp() {
   return {
     ...createMinimalHonoApp({
       agent: {
-        getProfile: (orgId: string, profileId: string) =>
-          profileService.getProfile(orgId, profileId),
+        profiles: profileService,
         getProfileAccess: (orgId: string, profileId: string) =>
           new AgentService(null, null, databaseAdapter).getProfileAccess(
             orgId,
             profileId
           ),
-        listProfiles: async (orgId: string) => ({
-          profiles: await databaseAdapter.listProfilesForOrg(orgId),
-        }),
       },
       databaseAdapter,
       // SAFETY: The marketplace install calls only these two methods.

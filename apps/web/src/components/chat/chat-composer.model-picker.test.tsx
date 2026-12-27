@@ -5,7 +5,7 @@ import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { PromptInputProvider } from "@/components/ai-elements/prompt-input";
 import type { PermissionControl } from "@/components/CodeModeComposerMenus";
-import { ChatComposer } from "@/components/chat/chat-composer";
+import { ChatComposer, RetryModelMenu } from "@/components/chat/chat-composer";
 import {
   AuthContext,
   type AuthContextValue,
@@ -264,4 +264,58 @@ test("an agent chat has no permission mode", async () => {
   });
 
   expect(container.querySelector('[aria-label^="Permissions"]')).toBeNull();
+});
+
+test("the Switch model menu marks the failed model and gives the one picked", async () => {
+  const onSelect = mock((_selection: string) => undefined);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+
+  cleanups.push(async () => {
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  const models = [
+    { id: "gpt-5.2", name: "GPT-5.2", provider: "openai" as const },
+    { id: "gpt-5-mini", name: "GPT-5 mini", provider: "openai" as const },
+  ];
+
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <AuthContext.Provider value={authFor(false)}>
+            <RetryModelMenu
+              disabled={false}
+              failedModel={encodeModelSelection("work", "gpt-5.2")}
+              groups={[
+                { models, providerId: "work", providerLabel: "Work" },
+                {
+                  models: models.slice(0, 1),
+                  providerId: "home",
+                  providerLabel: "Home",
+                },
+              ]}
+              onSelect={onSelect}
+            />
+          </AuthContext.Provider>
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+  );
+  await act(async () => container.querySelector("button")?.click());
+  await waitFor(() => Boolean(findByText('[role="option"]', "GPT-5 mini")));
+
+  // The same model from another provider did not fail, and can be told apart.
+  const option = (name: string) => findByText('[role="option"]', name);
+  expect(option("GPT-5.2 · Work")?.textContent).toContain("Failed");
+  expect(option("GPT-5.2 · Home")?.textContent).not.toContain("Failed");
+
+  await act(async () => option("GPT-5.2 · Home")?.click());
+
+  expect(onSelect).toHaveBeenCalledWith(
+    encodeModelSelection("home", "gpt-5.2")
+  );
 });

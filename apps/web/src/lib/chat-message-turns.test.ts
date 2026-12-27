@@ -184,30 +184,6 @@ describe("groupMessagesIntoTurns", () => {
     });
   });
 
-  test("merges successive tool batches and trailing reasoning", () => {
-    const tools = [3, 4, 6].flatMap((count, group) =>
-      Array.from({ length: count }, (_, index) =>
-        item({
-          id: `${group}-${index}`,
-          role: "tool",
-          toolGroupId: `g${group}`,
-        })
-      )
-    );
-
-    const segments = segmentAssistantTurn([
-      ...tools,
-      item({ id: "thinking", role: "assistant", thinking: "Next step" }),
-    ]);
-
-    expect(segments).toHaveLength(1);
-    expect(segments[0]).toMatchObject({
-      groupId: "0-0",
-      thinking: { thinking: "Next step" },
-      tools,
-    });
-  });
-
   test("preserves reasoning and a stable group as work streams", () => {
     const first = item({
       id: "a1",

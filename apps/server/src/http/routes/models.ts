@@ -19,9 +19,13 @@ import {
   type ListProvidersResponse,
   type ListTimezonesResponse,
   type ListWhatsAppConversationsResponse,
+  loadDiscordSettingsPublic,
+  loadTelegramSettingsPublic,
+  loadWhatsAppSettingsPublic,
   type ModelsResponse,
   NakamaApiError,
   type ProviderInstanceSummary,
+  regenerateWhatsAppPairingCode,
   reportError,
   resetWhatsAppSessionForReconnect,
   type SendEmailTestRequest,
@@ -69,12 +73,16 @@ import {
   fetchXaiOAuthModels,
   startXaiOAuthDeviceSession,
 } from "../../providers/xai-oauth/oauth";
-import { installAgentBrowser } from "../../services/agent-browser-service";
+import {
+  getAgentBrowserStatus,
+  installAgentBrowser,
+} from "../../services/agent-browser-service";
 import { getGroupSession } from "../../services/agent-group-store";
 import {
   getExternalModelCatalog,
   isExternalModelCatalogId,
 } from "../../services/external-model-catalog-service";
+import { telegramManagedBotPairing } from "../../services/telegram-managed-bot-pairing";
 import { getTimezoneCatalog } from "../../services/timezone-catalog-service";
 import { resolveChannelOwner } from "../channel-owner";
 import { streamAgentBrowserInstall } from "../coding-harness-install-stream";
@@ -96,6 +104,19 @@ import {
 } from "../shared";
 import type { AppEnv, HonoApp } from "../types";
 import { GROUP_MESSAGE_CHARS } from "./agent-groups";
+
+function badRequest(cause: unknown): Response {
+  const message = cause instanceof Error ? cause.message : String(cause);
+
+  return errorResponse(message, 400);
+}
+
+/** A refusal keeps its status. Any other failure is a 400. */
+function requestFailure(cause: unknown): Response {
+  return cause instanceof NakamaApiError
+    ? errorResponse(cause.message, cause.status)
+    : badRequest(cause);
+}
 
 function providerIdentity(provider: ProviderInstanceSummary) {
   return {
@@ -1975,13 +1996,7 @@ export function registerModelRoutes(
     try {
       return json<CreateProviderResponse>(await agent.createProvider(body));
     } catch (error) {
-      if (error instanceof NakamaApiError) {
-        return errorResponse(error.message, error.status);
-      }
-
-      const message = error instanceof Error ? error.message : String(error);
-
-      return errorResponse(message, 400);
+      return requestFailure(error);
     }
   });
 
@@ -1997,13 +2012,7 @@ export function registerModelRoutes(
         )
       );
     } catch (error) {
-      if (error instanceof NakamaApiError) {
-        return errorResponse(error.message, error.status);
-      }
-
-      const message = error instanceof Error ? error.message : String(error);
-
-      return errorResponse(message, 400);
+      return requestFailure(error);
     }
   });
 
@@ -2210,14 +2219,7 @@ export function registerModelRoutes(
         )
       );
     } catch (error) {
-      if (error instanceof NakamaApiError) {
-        return errorResponse(error.message, error.status);
-      }
-
-      return errorResponse(
-        error instanceof Error ? error.message : String(error),
-        400
-      );
+      return requestFailure(error);
     }
   });
 
@@ -2241,13 +2243,7 @@ export function registerModelRoutes(
     try {
       return json(await startXaiOAuthDeviceSession(owner));
     } catch (error) {
-      if (error instanceof NakamaApiError) {
-        return errorResponse(error.message, error.status);
-      }
-
-      const message = error instanceof Error ? error.message : String(error);
-
-      return errorResponse(message, 400);
+      return requestFailure(error);
     }
   });
 
@@ -2281,13 +2277,7 @@ export function registerModelRoutes(
         new Headers({ "Cache-Control": "no-store" })
       );
     } catch (error) {
-      if (error instanceof NakamaApiError) {
-        return errorResponse(error.message, error.status);
-      }
-
-      const message = error instanceof Error ? error.message : String(error);
-
-      return errorResponse(message, 400);
+      return requestFailure(error);
     }
   });
 
@@ -2297,13 +2287,7 @@ export function registerModelRoutes(
     try {
       return json(await startChatgptOAuthDeviceSession());
     } catch (error) {
-      if (error instanceof NakamaApiError) {
-        return errorResponse(error.message, error.status);
-      }
-
-      const message = error instanceof Error ? error.message : String(error);
-
-      return errorResponse(message, 400);
+      return requestFailure(error);
     }
   });
 
@@ -2330,13 +2314,7 @@ export function registerModelRoutes(
 
       return json({ chatgptOAuth, models });
     } catch (error) {
-      if (error instanceof NakamaApiError) {
-        return errorResponse(error.message, error.status);
-      }
-
-      const message = error instanceof Error ? error.message : String(error);
-
-      return errorResponse(message, 400);
+      return requestFailure(error);
     }
   });
 
@@ -2349,13 +2327,7 @@ export function registerModelRoutes(
         await agent.configureProvider(body)
       );
     } catch (error) {
-      if (error instanceof NakamaApiError) {
-        return errorResponse(error.message, error.status);
-      }
-
-      const message = error instanceof Error ? error.message : String(error);
-
-      return errorResponse(message, 400);
+      return requestFailure(error);
     }
   });
 
@@ -2401,13 +2373,7 @@ export function registerModelRoutes(
     try {
       return json<VisionSettingsResponse>(await agent.setVisionSettings(body));
     } catch (error) {
-      if (error instanceof NakamaApiError) {
-        return errorResponse(error.message, error.status);
-      }
-
-      const message = error instanceof Error ? error.message : String(error);
-
-      return errorResponse(message, 400);
+      return requestFailure(error);
     }
   });
 
@@ -2428,13 +2394,7 @@ export function registerModelRoutes(
         await agent.setTranscriptionSettings(body)
       );
     } catch (error) {
-      if (error instanceof NakamaApiError) {
-        return errorResponse(error.message, error.status);
-      }
-
-      const message = error instanceof Error ? error.message : String(error);
-
-      return errorResponse(message, 400);
+      return requestFailure(error);
     }
   });
 
@@ -2491,13 +2451,7 @@ export function registerModelRoutes(
         await agent.setImageGenerationSettings(body)
       );
     } catch (error) {
-      if (error instanceof NakamaApiError) {
-        return errorResponse(error.message, error.status);
-      }
-
-      const message = error instanceof Error ? error.message : String(error);
-
-      return errorResponse(message, 400);
+      return requestFailure(error);
     }
   });
 
@@ -2529,13 +2483,7 @@ export function registerModelRoutes(
     try {
       return json<EmailSettingsResponse>(await agent.setEmailSettings(body));
     } catch (error) {
-      if (error instanceof NakamaApiError) {
-        return errorResponse(error.message, error.status);
-      }
-
-      const message = error instanceof Error ? error.message : String(error);
-
-      return errorResponse(message, 400);
+      return requestFailure(error);
     }
   });
 
@@ -2548,14 +2496,7 @@ export function registerModelRoutes(
         await agent.setEmailSecret(body.password)
       );
     } catch (error) {
-      if (error instanceof NakamaApiError) {
-        return errorResponse(error.message, error.status);
-      }
-
-      return errorResponse(
-        error instanceof Error ? error.message : String(error),
-        400
-      );
+      return requestFailure(error);
     }
   });
 
@@ -2568,13 +2509,7 @@ export function registerModelRoutes(
         await agent.sendEmailTest(body.to?.trim() || auth.user.email)
       );
     } catch (error) {
-      if (error instanceof NakamaApiError) {
-        return errorResponse(error.message, error.status);
-      }
-
-      const message = error instanceof Error ? error.message : String(error);
-
-      return errorResponse(message, 400);
+      return requestFailure(error);
     }
   });
 
@@ -2593,13 +2528,7 @@ export function registerModelRoutes(
         await agent.setWebSearchSettings(body)
       );
     } catch (error) {
-      if (error instanceof NakamaApiError) {
-        return errorResponse(error.message, error.status);
-      }
-
-      const message = error instanceof Error ? error.message : String(error);
-
-      return errorResponse(message, 400);
+      return requestFailure(error);
     }
   });
 
@@ -2616,23 +2545,14 @@ export function registerModelRoutes(
         await agent.setWebSearchSecret(body.provider, body.apiKey)
       );
     } catch (error) {
-      if (error instanceof NakamaApiError) {
-        return errorResponse(error.message, error.status);
-      }
-
-      return errorResponse(
-        error instanceof Error ? error.message : String(error),
-        400
-      );
+      return requestFailure(error);
     }
   });
 
   app.get("/v1/settings/agent-browser", async (c) => {
     requireOrgAdminFromContext(c);
 
-    return json<AgentBrowserStatusResponse>(
-      await agent.getAgentBrowserStatus()
-    );
+    return json<AgentBrowserStatusResponse>(await getAgentBrowserStatus());
   });
 
   app.put("/v1/settings/agent-browser", async (c) => {
@@ -2793,7 +2713,7 @@ export function registerModelRoutes(
 
   app.get("/v1/settings/telegram", async (c) =>
     json<TelegramSettingsResponse>(
-      await agent.getTelegramSettings(await channelOwner(c))
+      await loadTelegramSettingsPublic(await channelOwner(c))
     )
   );
 
@@ -2810,13 +2730,7 @@ export function registerModelRoutes(
         return errorResponse("Telegram settings are busy. Try again.", 503);
       }
 
-      if (error instanceof NakamaApiError) {
-        return errorResponse(error.message, error.status);
-      }
-
-      const message = error instanceof Error ? error.message : String(error);
-
-      return errorResponse(message, 400);
+      return requestFailure(error);
     }
   });
 
@@ -2832,9 +2746,7 @@ export function registerModelRoutes(
         return errorResponse("Telegram settings are busy. Try again.", 503);
       }
 
-      const message = error instanceof Error ? error.message : String(error);
-
-      return errorResponse(message, 400);
+      return badRequest(error);
     }
   });
   app.get("/v1/settings/telegram/agent-group", async (c) =>
@@ -2985,9 +2897,7 @@ export function registerModelRoutes(
         return errorResponse("Telegram settings are busy. Try again.", 503);
       }
 
-      const message = error instanceof Error ? error.message : String(error);
-
-      return errorResponse(message, 400);
+      return badRequest(error);
     }
   });
 
@@ -3006,53 +2916,48 @@ export function registerModelRoutes(
   app.post("/v1/settings/telegram/pairing", async (c) => {
     const owner = await channelOwner(c);
     const orgId = owner.orgId;
-    const body = await readJson(c.req.raw, startTelegramPairingSchema);
+    await readJson(c.req.raw, startTelegramPairingSchema);
 
     try {
       return json<TelegramPairingStartResponse>(
-        await agent.startTelegramPairing(orgId, getRequestAuth(c).user.id, {
-          ...body,
-          profileId: owner.profileId,
-        })
+        await telegramManagedBotPairing.start(
+          orgId,
+          getRequestAuth(c).user.id,
+          owner.profileId
+        )
       );
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-
-      return errorResponse(message, 400);
+      return badRequest(error);
     }
   });
 
   app.get("/v1/settings/telegram/pairing/:pairingId", async (c) => {
     try {
       return json<TelegramPairingStatusResponse>(
-        await agent.getTelegramPairingStatus(
+        await telegramManagedBotPairing.status(
+          c.req.param("pairingId"),
           requireActiveOrgIdFromContext(c),
           getRequestAuth(c).user.id,
-          c.req.param("pairingId"),
           (await channelOwner(c)).profileId
         )
       );
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-
-      return errorResponse(message, 400);
+      return badRequest(error);
     }
   });
 
   app.post("/v1/settings/telegram/pairing/:pairingId/cancel", async (c) => {
     try {
       return json<TelegramPairingStatusResponse>(
-        await agent.cancelTelegramPairing(
+        await telegramManagedBotPairing.cancel(
+          c.req.param("pairingId"),
           requireActiveOrgIdFromContext(c),
           getRequestAuth(c).user.id,
-          c.req.param("pairingId"),
           (await channelOwner(c)).profileId
         )
       );
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-
-      return errorResponse(message, 400);
+      return badRequest(error);
     }
   });
 
@@ -3073,9 +2978,7 @@ export function registerModelRoutes(
         return errorResponse("Telegram settings are busy. Try again.", 503);
       }
 
-      const message = error instanceof Error ? error.message : String(error);
-
-      return errorResponse(message, 400);
+      return badRequest(error);
     }
   });
 
@@ -3083,7 +2986,7 @@ export function registerModelRoutes(
     getRequestAuth(c);
 
     return json<DiscordSettingsResponse>(
-      await agent.getDiscordSettings(await channelOwner(c))
+      await loadDiscordSettingsPublic(await channelOwner(c))
     );
   });
 
@@ -3099,13 +3002,7 @@ export function registerModelRoutes(
         return errorResponse("Discord settings are busy. Try again.", 503);
       }
 
-      if (error instanceof NakamaApiError) {
-        return errorResponse(error.message, error.status);
-      }
-
-      const message = error instanceof Error ? error.message : String(error);
-
-      return errorResponse(message, 400);
+      return requestFailure(error);
     }
   });
 
@@ -3119,9 +3016,7 @@ export function registerModelRoutes(
         return errorResponse("Discord settings are busy. Try again.", 503);
       }
 
-      const message = error instanceof Error ? error.message : String(error);
-
-      return errorResponse(message, 400);
+      return badRequest(error);
     }
   });
 
@@ -3176,9 +3071,7 @@ export function registerModelRoutes(
         return errorResponse("Slack settings are busy. Try again.", 503);
       }
 
-      const message = error instanceof Error ? error.message : String(error);
-
-      return errorResponse(message, 400);
+      return badRequest(error);
     }
   });
 
@@ -3192,9 +3085,7 @@ export function registerModelRoutes(
         return errorResponse("Slack settings are busy. Try again.", 503);
       }
 
-      const message = error instanceof Error ? error.message : String(error);
-
-      return errorResponse(message, 400);
+      return badRequest(error);
     }
   });
 
@@ -3213,13 +3104,7 @@ export function registerModelRoutes(
         await agent.setComposioSettings(body)
       );
     } catch (error) {
-      if (error instanceof NakamaApiError) {
-        return errorResponse(error.message, error.status);
-      }
-
-      const message = error instanceof Error ? error.message : String(error);
-
-      return errorResponse(message, 400);
+      return requestFailure(error);
     }
   });
   app.put("/v1/settings/composio/secret", async (c) => {
@@ -3231,14 +3116,7 @@ export function registerModelRoutes(
         await agent.setComposioSecret(body.apiKey)
       );
     } catch (error) {
-      if (error instanceof NakamaApiError) {
-        return errorResponse(error.message, error.status);
-      }
-
-      return errorResponse(
-        error instanceof Error ? error.message : String(error),
-        400
-      );
+      return requestFailure(error);
     }
   });
 
@@ -3283,13 +3161,7 @@ export function registerModelRoutes(
         await agent.setErrorTrackingSettings(body)
       );
     } catch (error) {
-      if (error instanceof NakamaApiError) {
-        return errorResponse(error.message, error.status);
-      }
-
-      const message = error instanceof Error ? error.message : String(error);
-
-      return errorResponse(message, 400);
+      return requestFailure(error);
     }
   });
 
@@ -3335,13 +3207,7 @@ export function registerModelRoutes(
         await agent.sendErrorTrackingTest()
       );
     } catch (error) {
-      if (error instanceof NakamaApiError) {
-        return errorResponse(error.message, error.status);
-      }
-
-      const message = error instanceof Error ? error.message : String(error);
-
-      return errorResponse(message, 400);
+      return requestFailure(error);
     }
   });
 
@@ -3349,7 +3215,7 @@ export function registerModelRoutes(
     getRequestAuth(c);
 
     return json<WhatsAppSettingsResponse>(
-      await agent.getWhatsAppSettings(await channelOwner(c))
+      await loadWhatsAppSettingsPublic(await channelOwner(c))
     );
   });
 
@@ -3373,29 +3239,21 @@ export function registerModelRoutes(
         return errorResponse("WhatsApp settings are busy. Try again.", 503);
       }
 
-      if (error instanceof NakamaApiError) {
-        return errorResponse(error.message, error.status);
-      }
-
-      const message = error instanceof Error ? error.message : String(error);
-
-      return errorResponse(message, 400);
+      return requestFailure(error);
     }
   });
 
   app.post("/v1/settings/whatsapp/pairing-code", async (c) => {
     try {
       return json<WhatsAppSettingsResponse>(
-        await agent.regenerateWhatsAppPairingCode(await channelOwner(c))
+        await regenerateWhatsAppPairingCode(await channelOwner(c))
       );
     } catch (error) {
       if (error instanceof ChannelConfigBusyError) {
         return errorResponse("WhatsApp settings are busy. Try again.", 503);
       }
 
-      const message = error instanceof Error ? error.message : String(error);
-
-      return errorResponse(message, 400);
+      return badRequest(error);
     }
   });
 
@@ -3416,9 +3274,7 @@ export function registerModelRoutes(
         return errorResponse("WhatsApp settings are busy. Try again.", 503);
       }
 
-      const message = error instanceof Error ? error.message : String(error);
-
-      return errorResponse(message, 400);
+      return badRequest(error);
     }
   });
 }

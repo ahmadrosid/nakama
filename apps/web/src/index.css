@@ -1115,6 +1115,11 @@
     border-radius: calc(var(--radius-sm) * 0.9);
   }
 
+  .chat-markdown [data-streamdown="code-block-copy-button"] svg {
+    width: 0.75rem;
+    height: 0.75rem;
+  }
+
   .chat-markdown [data-streamdown="code-block-copy-button"]:hover {
     background: var(--accent);
   }

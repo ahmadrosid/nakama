@@ -111,23 +111,9 @@ interface PluginRowProps {
   updateVersion?: string;
 }
 
-export function PluginRow({
-  catalogDescription,
-  detail = false,
-  plugin,
-  icon,
-  pluginId,
-  name,
-  official,
-  releases,
-  busy,
-  canManage,
-  canManageAgentAccess,
-  accessCount,
-  onAction,
-  onRemove,
-  updateVersion,
-}: PluginRowProps) {
+export function PluginRow(props: PluginRowProps) {
+  const { detail = false, plugin } = props;
+
   return (
     <li
       className={
@@ -137,46 +123,15 @@ export function PluginRow({
       }
     >
       <div className="flex flex-wrap items-center gap-3">
-        <PluginIdentity
-          catalogDescription={catalogDescription}
-          detail={detail}
-          icon={icon}
-          name={name}
-          official={official}
-          plugin={plugin}
-          pluginId={pluginId}
-          releases={releases}
-          updateVersion={updateVersion}
-        />
-        <PluginRowControls
-          busy={busy}
-          canManage={canManage}
-          canManageAgentAccess={canManageAgentAccess}
-          detail={detail}
-          name={name}
-          official={official}
-          onAction={onAction}
-          plugin={plugin}
-          pluginId={pluginId}
-          releases={releases}
-          updateVersion={updateVersion}
-        />
+        <PluginIdentity {...props} />
+        <PluginRowControls {...props} />
       </div>
       {plugin?.lastLifecycleError ? (
         <p className="mt-2 break-words text-destructive text-xs" role="alert">
           {plugin.lastLifecycleError}
         </p>
       ) : null}
-      {detail ? (
-        <PluginRowDetails
-          accessCount={accessCount}
-          busy={busy}
-          onRemove={onRemove}
-          plugin={plugin}
-          pluginId={pluginId}
-          releases={releases}
-        />
-      ) : null}
+      {detail ? <PluginRowDetails {...props} /> : null}
     </li>
   );
 }
@@ -191,18 +146,7 @@ function PluginIdentity({
   pluginId,
   releases,
   updateVersion,
-}: Pick<
-  PluginRowProps,
-  | "catalogDescription"
-  | "detail"
-  | "icon"
-  | "name"
-  | "official"
-  | "plugin"
-  | "pluginId"
-  | "releases"
-  | "updateVersion"
->) {
+}: PluginRowProps) {
   const canOpen = plugin?.lifecycleState === "enabled" && plugin.ui !== null;
 
   return (
@@ -284,32 +228,8 @@ function PluginStatusLine({
   );
 }
 
-function PluginRowControls({
-  detail,
-  plugin,
-  pluginId,
-  name,
-  official,
-  busy,
-  canManage,
-  canManageAgentAccess,
-  onAction,
-  releases,
-  updateVersion,
-}: Pick<
-  PluginRowProps,
-  | "plugin"
-  | "detail"
-  | "pluginId"
-  | "name"
-  | "official"
-  | "busy"
-  | "canManage"
-  | "canManageAgentAccess"
-  | "onAction"
-  | "releases"
-  | "updateVersion"
->) {
+function PluginRowControls(props: PluginRowProps) {
+  const { canManage, detail, official, plugin, pluginId } = props;
   const actions = plugin ? pluginRowActions(plugin) : null;
   const canOpen = plugin?.lifecycleState === "enabled" && plugin.ui !== null;
 
@@ -336,27 +256,9 @@ function PluginRowControls({
         </span>
       ) : null}
       {canManage && (canInstall || actions?.enable) ? (
-        <PluginInstallButton
-          busy={busy}
-          canInstall={canInstall}
-          detail={detail}
-          name={name}
-          onAction={onAction}
-        />
+        <PluginInstallButton {...props} canInstall={canInstall} />
       ) : null}
-      <PluginRowMenu
-        busy={busy}
-        canManage={canManage}
-        canManageAgentAccess={canManageAgentAccess}
-        detail={detail}
-        name={name}
-        official={official}
-        onAction={onAction}
-        plugin={plugin}
-        pluginId={pluginId}
-        releases={releases}
-        updateVersion={updateVersion}
-      />
+      <PluginRowMenu {...props} />
     </div>
   );
 }
@@ -367,9 +269,7 @@ function PluginInstallButton({
   detail,
   name,
   onAction,
-}: Pick<PluginRowProps, "busy" | "detail" | "name" | "onAction"> & {
-  canInstall: boolean;
-}) {
+}: PluginRowProps & { canInstall: boolean }) {
   return (
     <Button
       aria-label={canInstall ? `Add ${name}` : undefined}
@@ -445,20 +345,7 @@ function PluginRowMenu({
   onAction,
   releases,
   updateVersion,
-}: Pick<
-  PluginRowProps,
-  | "plugin"
-  | "pluginId"
-  | "detail"
-  | "name"
-  | "official"
-  | "busy"
-  | "canManage"
-  | "canManageAgentAccess"
-  | "onAction"
-  | "releases"
-  | "updateVersion"
->) {
+}: PluginRowProps) {
   const menuRef = useRef<HTMLButtonElement | null>(null);
 
   const { pinned, toggle: togglePin } = usePinnedPlugins();
@@ -547,10 +434,7 @@ function PluginRowDetails({
   busy,
   accessCount,
   onRemove,
-}: Pick<
-  PluginRowProps,
-  "plugin" | "pluginId" | "releases" | "busy" | "accessCount" | "onRemove"
->) {
+}: PluginRowProps) {
   return (
     <div className="mt-4">
       <div className="mt-3 border-border border-t pt-3 text-muted-foreground text-xs">

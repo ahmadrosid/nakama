@@ -53,18 +53,21 @@ export async function setupOwnedProfile() {
   // real one does between stopping and restarting the worker.
   const { app, authService, databaseAdapter } = createMinimalHonoApp({
     agent: {
-      getProfile: async (_orgId: string, id: string) => ({
-        profile: {
-          id,
-          isSuper: false,
-          ownerUserId: id === MEMBER_PROFILE_ID ? "user_member" : "user_admin",
-        },
-      }),
+      profiles: {
+        getProfile: async (_orgId: string, id: string) => ({
+          profile: {
+            id,
+            isSuper: false,
+            ownerUserId:
+              id === MEMBER_PROFILE_ID ? "user_member" : "user_admin",
+          },
+        }),
+        listProfiles: async () => ({ profiles: [{ id: PROFILE_ID }] }),
+      },
       getProfileAccess: async (_orgId: string, id: string) => ({
         isSuper: false,
         ownerUserId: id === MEMBER_PROFILE_ID ? "user_member" : "user_admin",
       }),
-      listProfiles: async () => ({ profiles: [{ id: PROFILE_ID }] }),
     },
     workerManager: {
       isValidWorker: () => true,

@@ -9,7 +9,7 @@ import {
   type AuthContextValue,
 } from "@/context/auth-context-shared";
 import { client } from "@/lib/client";
-import { AssistantTurnSegmentView } from "./assistant-tool-group";
+import { FailedTurnCard } from "./assistant-tool-group";
 
 const spies: { mockRestore: () => void }[] = [];
 
@@ -39,19 +39,18 @@ async function renderExpiredSignIn(
       >
         <AuthContext.Provider value={auth}>
           <MemoryRouter>
-            <AssistantTurnSegmentView
-              onRetryMessage={onRetryMessage}
-              retryDisabled={retryDisabled}
-              segment={{
-                kind: "text",
-                message: {
-                  content: "ChatGPT sign-in expired.",
-                  failed: true,
-                  failedCode: CHATGPT_SIGN_IN_EXPIRED_CODE,
-                  id: "failed",
-                  role: "assistant",
-                },
+            <FailedTurnCard
+              disabled={retryDisabled}
+              message={{
+                content: "ChatGPT sign-in expired.",
+                failed: true,
+                failedCode: CHATGPT_SIGN_IN_EXPIRED_CODE,
+                id: "failed",
+                role: "assistant",
               }}
+              modelLabel={null}
+              onRetry={onRetryMessage}
+              switchModel={null}
             />
           </MemoryRouter>
         </AuthContext.Provider>
