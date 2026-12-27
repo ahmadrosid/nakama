@@ -1028,7 +1028,7 @@
   },
   "apps/server/src/services/plugin-service.ts": {
     "guardrails/cut-text-whole": {
-      "count": 3
+      "count": 2
     },
     "guardrails/no-quadratic-regex": {
       "count": 1
@@ -1038,9 +1038,6 @@
     },
     "guardrails/stat-ino-bigint": {
       "count": 5
-    },
-    "typescript/return-await": {
-      "count": 1
     }
   },
   "apps/server/src/services/profile-portability.ts": {

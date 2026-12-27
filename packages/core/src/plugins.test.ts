@@ -404,6 +404,30 @@ describe("validatePluginJsonInstance", () => {
     ).toBe(false);
   });
 
+  test.each(["toString", "constructor"])(
+    "treats the inherited name %s as an extra field",
+    (key) => {
+      const properties = { name: { type: "string" } };
+
+      expect(
+        validatePluginJsonInstance(
+          { additionalProperties: false, properties, type: "object" },
+          { [key]: "x" }
+        ).ok
+      ).toBe(false);
+      expect(
+        validatePluginJsonInstance(
+          {
+            additionalProperties: { type: "integer" },
+            properties,
+            type: "object",
+          },
+          { [key]: "x" }
+        ).ok
+      ).toBe(false);
+    }
+  );
+
   test("rejects missing required fields, wrong types, and out-of-range values", () => {
     expect(
       validatePluginJsonInstance(

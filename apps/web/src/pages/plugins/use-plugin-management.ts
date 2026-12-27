@@ -98,6 +98,11 @@ export function usePluginCatalog(canInstallPackages: boolean) {
   };
 }
 
+const atRevision = ({ pluginId, revision }: OrgPluginDetail) => ({
+  expectedRevision: revision,
+  pluginId,
+});
+
 export function usePluginManagement(
   canInstallPackages: boolean,
   orgId: string
@@ -211,25 +216,16 @@ export function usePluginManagement(
       } else if (dialog.type === "install") {
         await installOrg.mutateAsync({ pluginId: dialog.plugin.pluginId });
       } else if (dialog.type === "enable") {
-        await enableOrg.mutateAsync({
-          expectedRevision: dialog.plugin.revision,
-          pluginId: dialog.plugin.pluginId,
-        });
+        await enableOrg.mutateAsync(atRevision(dialog.plugin));
       } else if (dialog.type === "disable") {
-        await disableOrg.mutateAsync({
-          expectedRevision: dialog.plugin.revision,
-          pluginId: dialog.plugin.pluginId,
-        });
+        await disableOrg.mutateAsync(atRevision(dialog.plugin));
       } else if (dialog.type === "update") {
         let plugin = dialog.plugin;
         const wasEnabled = plugin.lifecycleState === "enabled";
 
         if (wasEnabled) {
           // The server only swaps releases on a disabled plugin.
-          plugin = await disableOrg.mutateAsync({
-            expectedRevision: plugin.revision,
-            pluginId: plugin.pluginId,
-          });
+          plugin = await disableOrg.mutateAsync(atRevision(plugin));
           setDialog({ ...dialog, plugin });
         }
 
@@ -242,26 +238,17 @@ export function usePluginManagement(
         });
 
         if (wasEnabled) {
-          await enableOrg.mutateAsync({
-            expectedRevision: plugin.revision,
-            pluginId: plugin.pluginId,
-          });
+          await enableOrg.mutateAsync(atRevision(plugin));
         }
       } else if (dialog.type === "uninstall") {
         let plugin = dialog.plugin;
 
         if (plugin.lifecycleState === "enabled") {
-          plugin = await disableOrg.mutateAsync({
-            expectedRevision: plugin.revision,
-            pluginId: plugin.pluginId,
-          });
+          plugin = await disableOrg.mutateAsync(atRevision(plugin));
           setDialog({ plugin, type: "uninstall" });
         }
 
-        await uninstallOrg.mutateAsync({
-          expectedRevision: plugin.revision,
-          pluginId: plugin.pluginId,
-        });
+        await uninstallOrg.mutateAsync(atRevision(plugin));
       } else if (dialog.type === "purge") {
         await purgeData.mutateAsync({
           confirm: true,
@@ -269,21 +256,20 @@ export function usePluginManagement(
           orgId,
           pluginId: dialog.plugin.pluginId,
         });
-      } else if (dialog.type === "force-delete") {
-        const usage = await client.getPluginUsage(dialog.pluginId);
+      } else if (
+        dialog.type === "force-delete" ||
+        dialog.type === "remove-plugin"
+      ) {
+        if (dialog.type === "force-delete") {
+          const usage = await client.getPluginUsage(dialog.pluginId);
 
-        await Promise.all(
-          usage.orgs.map((org) =>
-            unplug.mutateAsync({ org, pluginId: dialog.pluginId })
-          )
-        );
+          await Promise.all(
+            usage.orgs.map((org) =>
+              unplug.mutateAsync({ org, pluginId: dialog.pluginId })
+            )
+          );
+        }
 
-        await Promise.all(
-          dialog.versions.map((version) =>
-            removeRelease.mutateAsync({ pluginId: dialog.pluginId, version })
-          )
-        );
-      } else if (dialog.type === "remove-plugin") {
         await Promise.all(
           dialog.versions.map((version) =>
             removeRelease.mutateAsync({ pluginId: dialog.pluginId, version })
@@ -396,98 +382,30 @@ export function useRemovalBlockers(dialog: PluginDialog | null) {
   };
 }
 
+/** Each dialog's title and confirm button. */
+const DIALOG_LABELS = {
+  disable: ["Turn off this plugin?", "Turn off"],
+  enable: ["Turn on this plugin?", "Turn on"],
+  "force-delete": ["Force delete this plugin?", "Force delete"],
+  install: ["Add to your organization?", "Add"],
+  "official-install": ["Add this plugin?", "Add"],
+  package: ["Install this plugin?", "Install"],
+  "package-entry": ["Install from npm package", "Remove"],
+  purge: ["Delete saved data?", "Delete saved data"],
+  "remove-plugin": ["Delete this plugin?", "Delete"],
+  "remove-release": ["Remove this version?", "Remove"],
+  uninstall: ["Remove this plugin?", "Remove"],
+  update: ["Update this plugin?", "Update"],
+} satisfies Record<PluginDialog["type"], [title: string, confirm: string]>;
+
 export function dialogTitle(dialog: PluginDialog | null): string {
-  if (!dialog) {
-    return "Plugin";
-  }
-
-  if (dialog.type === "package-entry") {
-    return "Install from npm package";
-  }
-
-  if (dialog.type === "official-install") {
+  if (dialog?.type === "official-install") {
     return `Add ${dialog.name}?`;
   }
 
-  if (dialog.type === "package") {
-    return "Install this plugin?";
-  }
-
-  if (dialog.type === "install") {
-    return "Add to your organization?";
-  }
-
-  if (dialog.type === "enable") {
-    return "Turn on this plugin?";
-  }
-
-  if (dialog.type === "disable") {
-    return "Turn off this plugin?";
-  }
-
-  if (dialog.type === "update") {
-    return "Update this plugin?";
-  }
-
-  if (dialog.type === "uninstall") {
-    return "Remove this plugin?";
-  }
-
-  if (dialog.type === "purge") {
-    return "Delete saved data?";
-  }
-
-  if (dialog.type === "force-delete") {
-    return "Force delete this plugin?";
-  }
-
-  if (dialog.type === "remove-plugin") {
-    return "Delete this plugin?";
-  }
-
-  return "Remove this version?";
+  return dialog ? DIALOG_LABELS[dialog.type][0] : "Plugin";
 }
 
 export function confirmLabel(dialog: PluginDialog | null): string {
-  if (!dialog) {
-    return "Confirm";
-  }
-
-  if (
-    dialog.type === "package" ||
-    dialog.type === "install" ||
-    dialog.type === "official-install"
-  ) {
-    return dialog.type === "package" ? "Install" : "Add";
-  }
-
-  if (dialog.type === "enable") {
-    return "Turn on";
-  }
-
-  if (dialog.type === "disable") {
-    return "Turn off";
-  }
-
-  if (dialog.type === "update") {
-    return "Update";
-  }
-
-  if (dialog.type === "uninstall") {
-    return "Remove";
-  }
-
-  if (dialog.type === "purge") {
-    return "Delete saved data";
-  }
-
-  if (dialog.type === "force-delete") {
-    return "Force delete";
-  }
-
-  if (dialog.type === "remove-plugin") {
-    return "Delete";
-  }
-
-  return "Remove";
+  return dialog ? DIALOG_LABELS[dialog.type][1] : "Confirm";
 }
