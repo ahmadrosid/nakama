@@ -191,11 +191,6 @@
       "count": 1
     }
   },
-  "apps/platform/teams/src/index.ts": {
-    "guardrails/no-silent-catch": {
-      "count": 1
-    }
-  },
   "apps/platform/teams/src/teams-app-auth.test.ts": {
     "guardrails/no-fixed-sleep": {
       "count": 2
@@ -244,11 +239,6 @@
   },
   "apps/platform/whatsapp/src/host.ts": {
     "guardrails/no-silent-catch": {
-      "count": 1
-    }
-  },
-  "apps/platform/whatsapp/src/index.ts": {
-    "typescript/no-misused-promises": {
       "count": 1
     }
   },

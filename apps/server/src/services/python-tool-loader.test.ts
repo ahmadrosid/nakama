@@ -508,6 +508,7 @@ if __name__ == "__main__":
     }
   });
 
+  // Starts Python and then taskkill: process starts stall on a busy Windows runner.
   test("rejects on timeout even when the module exits 0", async () => {
     const { configDir: dir, toolsDir } = await setupToolsDir();
     configDir = dir;
@@ -553,7 +554,7 @@ if __name__ == "__main__":
     } finally {
       delete process.env.NAKAMA_CUSTOM_TOOL_TIMEOUT_MS;
     }
-  });
+  }, 20_000);
 });
 
 describe("tool resolver", () => {

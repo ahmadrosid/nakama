@@ -18,7 +18,6 @@ apps/cli/src/terminal-layout.ts: TS2322
 apps/cli/src/terminal-layout.ts: TS2445
 apps/cli/src/terminal-layout.ts: TS2445
 apps/cli/src/terminal-screen.test.ts: TS2769
-apps/platform/automation/src/index.ts: TS2322
 apps/platform/automation/src/scheduler.test.ts: TS2352
 apps/platform/automation/src/scheduler.test.ts: TS2352
 apps/platform/automation/src/scheduler.test.ts: TS2352
