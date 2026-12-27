@@ -154,8 +154,7 @@ export function SessionComposer({
         : `${current.trimEnd()}\n${prompt}`
     );
 
-  const canPlan = !codingAgentChoice(model);
-  const planTask = canPlan ? matchComposerPlanCommand(task) : null;
+  const planTask = matchComposerPlanCommand(task);
   const sentTask = planTask ?? task.trim();
   const canStart = Boolean(sentTask) && modelReady && !start.isPending;
 
@@ -177,7 +176,6 @@ export function SessionComposer({
         ))}
       </div>
       <TaskBox
-        canPlan={canPlan}
         canStart={canStart}
         commands={commandSource(model, projectPath)}
         onChange={setTask}
@@ -325,7 +323,6 @@ function StartingSession({
       </div>
       <div className="mx-auto w-full max-w-3xl shrink-0 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:pt-4 sm:pb-4">
         <TaskBox
-          canPlan={!codingAgentChoice(state.model)}
           canStart={false}
           commands={null}
           onChange={state.setFollowUp}
@@ -479,9 +476,7 @@ function useNewSessionState() {
 
   const submit = () => {
     if (canStart) {
-      const planTask = codingAgentChoice(model)
-        ? null
-        : matchComposerPlanCommand(task);
+      const planTask = matchComposerPlanCommand(task);
 
       // A bare `/plan` has no task to start on, so it only sets the mode.
       if (planTask === "" && files.length === 0) {
@@ -584,7 +579,6 @@ function NewSessionBody(state: NewSessionState) {
       <div className="flex w-full max-w-160 flex-col gap-1.5">
         <TaskBox
           attachments={{ files, onChange: setFiles }}
-          canPlan={!codingAgentChoice(model)}
           canStart={canStart}
           commands={commandSource(model, project?.absolutePath ?? null)}
           onChange={setTask}
@@ -615,17 +609,15 @@ function NewSessionBody(state: NewSessionState) {
             options={modelOptions}
             value={shownModel}
           />
-          {codingAgentChoice(model) ? null : (
-            <button
-              aria-pressed={planMode}
-              className="h-7 rounded-full px-2 font-medium text-[13px] hover:bg-muted"
-              disabled={start.isPending}
-              onClick={() => setPlanMode(!planMode)}
-              type="button"
-            >
-              {planMode ? "Plan" : "Build"}
-            </button>
-          )}
+          <button
+            aria-pressed={planMode}
+            className="h-7 rounded-full px-2 font-medium text-[13px] hover:bg-muted"
+            disabled={start.isPending}
+            onClick={() => setPlanMode(!planMode)}
+            type="button"
+          >
+            {planMode ? "Plan" : "Build"}
+          </button>
         </div>
       </div>
       {canPreview && (

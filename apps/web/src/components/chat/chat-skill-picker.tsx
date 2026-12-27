@@ -12,10 +12,10 @@ import type { ComposerSuggestion } from "@/lib/chat-composer-skills";
 
 interface ChatSkillPickerProps {
   activeIndex: number;
-  /** Shown with no suggestions. */
-  emptyMessage?: string;
   listClassName?: string;
   onSelect: (suggestion: ComposerSuggestion) => void;
+  /** Shown below the suggestions, such as a list that is still loading. */
+  status?: string;
   suggestions: ComposerSuggestion[];
 }
 
@@ -100,9 +100,9 @@ function suggestionDescription(suggestion: ComposerSuggestion): string | null {
 export function ChatSkillPicker({
   suggestions,
   activeIndex,
-  emptyMessage = "No matching commands",
   listClassName,
   onSelect,
+  status = suggestions.length === 0 ? "No matching commands" : undefined,
 }: ChatSkillPickerProps) {
   const activeOptionRef = useRef<HTMLButtonElement>(null);
 
@@ -120,68 +120,66 @@ export function ChatSkillPicker({
         )}
         role="listbox"
       >
-        {suggestions.length === 0 ? (
-          <div className="px-2 py-1 text-[13px] text-muted-foreground leading-5">
-            {emptyMessage}
-          </div>
-        ) : (
-          suggestions.map((suggestion, index) => {
-            const active = index === activeIndex;
-            const description = suggestionDescription(suggestion);
-            const section = suggestionSection(suggestion);
-            const Icon = SECTION_ICONS[section];
+        {suggestions.map((suggestion, index) => {
+          const active = index === activeIndex;
+          const description = suggestionDescription(suggestion);
+          const section = suggestionSection(suggestion);
+          const Icon = SECTION_ICONS[section];
 
-            const startsSection =
-              index === 0 ||
-              suggestionSection(suggestions[index - 1]) !== section;
+          const startsSection =
+            index === 0 ||
+            suggestionSection(suggestions[index - 1]) !== section;
 
-            return (
-              <div key={suggestionKey(suggestion)}>
-                {startsSection ? (
-                  <div
-                    className={cn(
-                      "px-2 pt-1 pb-0.5 font-medium text-muted-foreground text-xs",
-                      index > 0 &&
-                        "mx-2 mt-1 border-border border-t px-0 pt-1.5"
-                    )}
-                  >
-                    {SECTION_LABELS[section]}
-                  </div>
-                ) : null}
-                <button
-                  aria-selected={active}
+          return (
+            <div key={suggestionKey(suggestion)}>
+              {startsSection ? (
+                <div
                   className={cn(
-                    "flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left text-[13px] leading-5 outline-none",
-                    active ? "bg-muted text-foreground" : "hover:bg-muted/70"
+                    "px-2 pt-1 pb-0.5 font-medium text-muted-foreground text-xs",
+                    index > 0 && "mx-2 mt-1 border-border border-t px-0 pt-1.5"
                   )}
-                  onMouseDown={(event) => {
-                    event.preventDefault();
-                    onSelect(suggestion);
-                  }}
-                  ref={active ? activeOptionRef : undefined}
-                  role="option"
-                  type="button"
                 >
-                  <span className="max-w-[50%] shrink-0 truncate font-medium font-mono text-foreground">
-                    {suggestionToken(suggestion)}
-                  </span>
-                  <span className="min-w-0 flex-1 truncate text-muted-foreground">
-                    {description}
-                  </span>
-                  {active ? (
-                    <kbd className="shrink-0 rounded border border-border bg-background px-1 font-medium font-sans text-[11px] text-muted-foreground leading-4">
-                      ↵
-                    </kbd>
-                  ) : null}
-                  <Icon
-                    aria-hidden
-                    className="size-3.5 shrink-0 text-muted-foreground"
-                  />
-                </button>
-              </div>
-            );
-          })
-        )}
+                  {SECTION_LABELS[section]}
+                </div>
+              ) : null}
+              <button
+                aria-selected={active}
+                className={cn(
+                  "flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left text-[13px] leading-5 outline-none",
+                  active ? "bg-muted text-foreground" : "hover:bg-muted/70"
+                )}
+                onMouseDown={(event) => {
+                  event.preventDefault();
+                  onSelect(suggestion);
+                }}
+                ref={active ? activeOptionRef : undefined}
+                role="option"
+                type="button"
+              >
+                <span className="max-w-[50%] shrink-0 truncate font-medium font-mono text-foreground">
+                  {suggestionToken(suggestion)}
+                </span>
+                <span className="min-w-0 flex-1 truncate text-muted-foreground">
+                  {description}
+                </span>
+                {active ? (
+                  <kbd className="shrink-0 rounded border border-border bg-background px-1 font-medium font-sans text-[11px] text-muted-foreground leading-4">
+                    ↵
+                  </kbd>
+                ) : null}
+                <Icon
+                  aria-hidden
+                  className="size-3.5 shrink-0 text-muted-foreground"
+                />
+              </button>
+            </div>
+          );
+        })}
+        {status ? (
+          <div className="px-2 py-1 text-[13px] text-muted-foreground leading-5">
+            {status}
+          </div>
+        ) : null}
       </div>
     </div>
   );
