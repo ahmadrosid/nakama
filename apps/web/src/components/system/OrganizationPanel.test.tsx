@@ -744,6 +744,75 @@ test("renders all published resource kinds and stored team counts", async () => 
   expect(container.querySelectorAll("dd button")).toHaveLength(2);
 });
 
+test("long organization, resource, and team names retain accessible detail actions", async () => {
+  const queries = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
+    },
+  });
+
+  const data = overview("team-a");
+  data.organization.name = "Organization".repeat(30);
+
+  for (const resource of data.sharedResources) {
+    resource.label = `${resource.resourceKind}${"Resource".repeat(30)}`;
+  }
+
+  data.teams[0].name = "Team".repeat(60);
+  queries.setQueryData(
+    queryKeys.organizationOverview("parent", "team-a"),
+    data
+  );
+  const switchOrg = mock(async (_id: string) => undefined);
+  const { container, render } = mount(queries, switchOrg);
+  await render(organization("team-a"));
+  expect(container.querySelector("h2")?.textContent).toBe(
+    data.organization.name
+  );
+  const rows = [...container.querySelector("dl")!.querySelectorAll("dd")];
+  expect(rows).toHaveLength(5);
+
+  for (const [index, resource] of data.sharedResources.entries()) {
+    expect(rows[index].textContent).toContain(resource.label);
+  }
+
+  const team = container.querySelector<HTMLAnchorElement>("li a")!;
+  expect(team.textContent).toContain(data.teams[0].name);
+  expect(team.getAttribute("aria-label")).toBe(`View ${data.teams[0].name}`);
+  expect(team.getAttribute("href")).toBe(
+    `/organization/teams/${data.teams[0].id}`
+  );
+  await act(async () => team.focus());
+  expect(document.activeElement).toBe(team);
+  expect(switchOrg).not.toHaveBeenCalled();
+});
+
+test("a standalone organization with no publications or teams remains readable", async () => {
+  const queries = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
+    },
+  });
+
+  const data = overview("standalone");
+
+  data.organization = { id: "standalone", name: "Standalone" };
+  data.sharedResources = [];
+  data.teams = [];
+  queries.setQueryData(
+    queryKeys.organizationOverview("standalone", "standalone"),
+    data
+  );
+  const { container, render } = mount(queries);
+  await render({ ...organization("standalone"), parentOrgId: null });
+  expect(container.querySelector("h2")?.textContent).toBe(
+    data.organization.name
+  );
+  expect(container.querySelectorAll("dt")).toHaveLength(5);
+  expect(container.querySelectorAll("li")).toHaveLength(0);
+  expect(container.querySelector('[role="status"]')).toBeNull();
+});
+
 test("a failed overview can retry without changing organization scope", async () => {
   const queries = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -2579,6 +2648,38 @@ test("shared knowledge preview retries and hides cached bytes after publication 
     document.querySelector('[role="dialog"] [role="alert"]')
   ).not.toBeNull();
   expect(document.querySelector('[role="dialog"] pre')).toBeNull();
+});
+
+test("failed download can retry without using preview bytes", async () => {
+  const read = spyOn(client, "readPublishedKnowledgeBaseDocument")
+    .mockResolvedValueOnce(publishedDocument("Extracted preview"))
+    .mockRejectedValueOnce(new Error("Download denied"))
+    .mockResolvedValueOnce(publishedDocument("Original content"));
+
+  cleanups.push(() => read.mockRestore());
+  const { createUrl, downloads } = observeDocumentDownloads();
+  const { container } = await mountResourceReader();
+  await openSharedKnowledge(container);
+  await downloadSharedKnowledge();
+  expect(
+    document.querySelector('[role="dialog"] [role="alert"]')
+  ).not.toBeNull();
+  expect(downloads).toHaveLength(0);
+  await downloadSharedKnowledge();
+  expect(read.mock.calls).toEqual([
+    ["team-a", "team-a-knowledge", { render: "text" }],
+    ["team-a", "team-a-knowledge"],
+    ["team-a", "team-a-knowledge"],
+  ]);
+  expect(downloads).toHaveLength(1);
+  const blob = createUrl.mock.calls[0]?.[0];
+
+  if (!(blob instanceof Blob)) {
+    throw new Error("Expected downloaded document bytes");
+  }
+
+  expect(await blob.text()).toBe("Original content");
+  expect(document.querySelector('[role="dialog"] [role="alert"]')).toBeNull();
 });
 
 test.each(["preview", "download"] as const)(

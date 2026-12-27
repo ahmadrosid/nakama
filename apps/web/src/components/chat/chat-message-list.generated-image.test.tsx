@@ -210,6 +210,22 @@ async function renderReplyNamingScreenshot(
   };
 }
 
+test("an image file in a reply shows the image in its file card", async () => {
+  const { container } = await renderReplyNamingScreenshot(async () => ({
+    contentType: "image/png",
+    data: new Uint8Array([137, 80, 78, 71]).buffer,
+  }));
+
+  const image = await waitFor(() =>
+    container.querySelector('[aria-label="View shot.png"] img')
+  );
+
+  expect(image.getAttribute("src")).toStartWith("blob:");
+  expect(
+    container.querySelector('[aria-label="Download shot.png"]')
+  ).not.toBeNull();
+});
+
 test("an image card that fails to load turns back into the plain file card", async () => {
   let failLoad: (error: Error) => void = () => {};
 

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { PathGuardError } from "./builtin";
@@ -13,6 +13,37 @@ describe("search_files tool", () => {
       await rm(workspaceRoot, { force: true, recursive: true });
       workspaceRoot = "";
     }
+  });
+
+  test("returns matching snippets with relative file paths", async () => {
+    workspaceRoot = await mkdtemp(path.join(os.tmpdir(), "nakama-search-"));
+    await writeFile(
+      path.join(workspaceRoot, "notes.txt"),
+      "alpha one\nbeta two\n",
+      "utf8"
+    );
+    await writeFile(
+      path.join(workspaceRoot, "guide.md"),
+      "alpha docs\n",
+      "utf8"
+    );
+
+    const result = await runSearchFiles(
+      { query: "alpha" },
+      { orgId: "org_test", profileId: "profile_test" },
+      { workspaceRoot }
+    );
+
+    expect(result.query).toBe("alpha");
+    expect(result.root).toBe(await realpath(workspaceRoot));
+    expect(result.matchCount).toBe(2);
+    expect(result.matches.some((match) => match.file === "notes.txt")).toBe(
+      true
+    );
+    expect(result.matches.some((match) => match.file === "guide.md")).toBe(
+      true
+    );
+    expect(result.truncated).toBe(false);
   });
 
   test("supports fixed-string mode", async () => {

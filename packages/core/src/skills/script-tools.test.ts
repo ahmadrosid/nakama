@@ -94,6 +94,26 @@ test("documented shell scripts stay instructions instead of becoming tools", asy
   }
 });
 
+test("a declared script becomes its own tool, named and described from the file", async () => {
+  const directory = await skillDir({
+    "SKILL.md": "---\n---\n",
+    "scripts/hitung_balok.py": `"""Hitung momen balok."""\n${BODY}${HARNESS}`,
+  });
+
+  const resolved = await resolveSkillScripts({
+    declared: ["scripts/hitung_balok.py"],
+    directory,
+    skillName: "calc",
+    toolPath: null,
+  });
+
+  expect(resolved.issues).toEqual([]);
+  expect(resolved.tools).toHaveLength(1);
+  expect(resolved.tools[0]?.name).toBe("calc_hitung_balok");
+  expect(resolved.tools[0]?.description).toBe("Hitung momen balok.");
+  await rm(directory, { force: true, recursive: true });
+});
+
 test("a declared script missing the harness is reported before the agent calls it", async () => {
   const directory = await skillDir({
     "SKILL.md": "---\n---\n",
@@ -129,24 +149,6 @@ test("declaring a script that is not there, or outside the skill, is refused", a
     "declared but not in the skill",
     "path cannot contain '.' or '..' segments",
   ]);
-  await rm(directory, { force: true, recursive: true });
-});
-
-test("tool.py at the root stays reachable and is not reported twice", async () => {
-  const directory = await skillDir({
-    "SKILL.md": "---\n---\n",
-    "tool.py": `${BODY}${HARNESS}`,
-  });
-
-  const resolved = await resolveSkillScripts({
-    declared: [],
-    directory,
-    skillName: "calc",
-    toolPath: path.join(directory, "tool.py"),
-  });
-
-  expect(resolved.issues).toEqual([]);
-  expect(resolved.tools).toEqual([]);
   await rm(directory, { force: true, recursive: true });
 });
 

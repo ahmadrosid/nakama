@@ -810,6 +810,27 @@ describe("profile service cloneProfile", () => {
   const soulDirOf = (profileId: string) =>
     path.join(tempConfigDir, "orgs", ORG_ID, "profiles", profileId);
 
+  test("copies prompt, model and assignments onto a new independent id", async () => {
+    const { db, service, sourceId } = await setup();
+    const before = await service.getProfile(ORG_ID, sourceId);
+
+    const cloned = await service.cloneProfile(ORG_ID, sourceId, {});
+    const clone = cloned.profile;
+
+    expect(clone.id).not.toBe(sourceId);
+    expect(clone.name).toBe("Research Bot (copy)");
+    expect(clone.isDefault).toBe(false);
+    expect(clone.isSuper).toBe(false);
+    expect(clone.systemPrompt).toBe("You research things.");
+    expect(clone.model).toBe("anthropic:claude-sonnet-4-6");
+    expect(clone.tools.map((tool) => tool.id).sort()).toEqual(
+      before.profile.tools.map((tool) => tool.id).sort()
+    );
+    expect(await db.listSkillsForProfile(clone.id)).toHaveLength(
+      (await db.listSkillsForProfile(sourceId)).length
+    );
+  });
+
   test("copies the soul files but leaves MEMORY.md at the template", async () => {
     const { service, sourceId } = await setup();
     const sourceDir = soulDirOf(sourceId);

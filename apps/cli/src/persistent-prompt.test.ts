@@ -111,6 +111,43 @@ describe("PersistentPrompt", () => {
     }
   );
 
+  test("enter waits for every pending clipboard read", async () => {
+    stdoutWriteSpy = spyOn(process.stdout, "write").mockReturnValue(true);
+    const first = Promise.withResolvers<{ data: string; mediaType: string }>();
+    const image = { data: "aW1hZ2U=", mediaType: "image/png" };
+
+    const read = spyOn(clipboard, "readClipboardImage")
+      .mockImplementationOnce(() => first.promise)
+      .mockResolvedValue(image);
+
+    const terminalInput = new FakeTerminalInput();
+    const submitted: PromptLineResult[] = [];
+
+    const prompt = new PersistentPrompt({
+      onCancel: () => {},
+      onSubmit: (result) => submitted.push(result),
+      renderer: new FakeRenderer(),
+      terminalInput,
+    });
+
+    prompts.push(prompt);
+
+    try {
+      prompt.start();
+      terminalInput.emit("\u0016");
+      terminalInput.emit("\u0016");
+      terminalInput.emit("\r");
+      await Bun.sleep(0);
+      expect(submitted).toEqual([]);
+      first.resolve(image);
+      await Bun.sleep(0);
+      expect(submitted).toEqual([{ images: [image, image], text: "" }]);
+    } finally {
+      first.resolve(image);
+      read.mockRestore();
+    }
+  });
+
   test("attaches a pasted image path and preserves text typed while it loads", async () => {
     stdoutWriteSpy = spyOn(process.stdout, "write").mockReturnValue(true);
 
@@ -226,6 +263,46 @@ describe("PersistentPrompt", () => {
     terminalInput.emit("\r");
     await Bun.sleep(0);
     expect(submitted[1]).toEqual({ text: "[Text #1]" });
+  });
+
+  test("prefill renders suggestions for the inserted value", () => {
+    stdoutWriteSpy = spyOn(process.stdout, "write").mockImplementation(
+      () => true
+    );
+    const renderer = new FakeRenderer();
+
+    const suggestions: PromptSuggestion[] = [
+      {
+        description: "Claude Sonnet [Anthropic]",
+        insertValue: "/model provider-a::claude-sonnet",
+        label: "claude-sonnet",
+      },
+    ];
+
+    const prompt = new PersistentPrompt({
+      getSuggestions: (input) => (input === "/model " ? suggestions : []),
+      onCancel: () => {},
+      onSubmit: (_result: PromptLineResult) => {},
+      renderer,
+      terminalInput: new FakeTerminalInput(),
+    });
+
+    prompts.push(prompt);
+    prompt.start();
+    prompt.prefill("/model ");
+
+    expect(renderer.state).toEqual({
+      cursorVisible: true,
+      prefix: "> ",
+      selectedIndex: 0,
+      suggestions: [
+        {
+          description: "Claude Sonnet [Anthropic]",
+          label: "claude-sonnet",
+        },
+      ],
+      value: "/model ",
+    });
   });
 
   test("enter submits the highlighted suggestion", async () => {

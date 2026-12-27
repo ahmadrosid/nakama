@@ -402,7 +402,10 @@ export function registerSystemRoutes(
         allowOrgAdmin: true,
         profileId,
       });
-      await agent.getProfile(requireActiveOrgIdFromContext(c), profileId);
+      await agent.profiles.getProfile(
+        requireActiveOrgIdFromContext(c),
+        profileId
+      );
     }
 
     return c.json(

@@ -5,6 +5,17 @@ import {
   isToolResultError,
 } from "./chat-stream";
 
+test("a background bash run shows its output", () => {
+  expect(
+    formatToolResult("bash", {
+      command: "bun run dev",
+      exitCode: 1,
+      id: "job",
+      output: "EADDRINUSE\r\n",
+    })
+  ).toBe("EADDRINUSE\n\n[exit code 1]");
+});
+
 test("a bash run with an error and no output shows the error", () => {
   expect(
     formatToolResult("bash", { error: "It did not finish.", stdout: "" })

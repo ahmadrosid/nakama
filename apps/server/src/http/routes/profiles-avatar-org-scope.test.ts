@@ -48,7 +48,7 @@ async function createScenario() {
     userId: "user_victim",
   });
 
-  await agent.uploadProfileAvatar(VICTIM_ORG, VICTIM_PROFILE, {
+  await agent.profiles.uploadProfileAvatar(VICTIM_ORG, VICTIM_PROFILE, {
     data: tinyPngBase64,
     mediaType: "image/png",
   });
@@ -203,7 +203,7 @@ async function createPrivateProfileScenario() {
     systemPrompt: "You are helpful.",
     updatedAt: now,
   });
-  await agent.uploadProfileAvatar(PRIVATE_ORG, PRIVATE_PROFILE, {
+  await agent.profiles.uploadProfileAvatar(PRIVATE_ORG, PRIVATE_PROFILE, {
     data: tinyPngBase64,
     mediaType: "image/png",
   });

@@ -206,6 +206,25 @@ describe("describeChannelStatus", () => {
     );
   });
 
+  test("falls back to the agent id, an unknown provider and no model", async () => {
+    const { source } = createSource();
+
+    const status = await describeChannelStatus(source, {
+      findAgent: async () => ({ agent: undefined, id: "profile_9" }),
+      label: "Agent",
+    });
+
+    expect(status).toBe(
+      [
+        "Server: ok",
+        "Provider configured: yes",
+        "Agent: profile_9",
+        "Provider: unknown",
+        "Model: none",
+      ].join("\n")
+    );
+  });
+
   test("keeps everything after the first provider separator in the model", async () => {
     const { source } = createSource({ provider: "openrouter" });
 

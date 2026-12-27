@@ -229,6 +229,83 @@ test("Sonnet 5.5 generateText uses between-tools without binding fields", async 
   expect(beta).toBeNull();
 });
 
+test("Sonnet 5.5 keeps valid between-tools thinking and drops it after prefix edits", async () => {
+  const requests: CapturedAnthropicRequest[] = [];
+  let call = 0;
+
+  const provider = createAnthropicProvider({
+    apiKey: "test-key",
+    fetch: asTestFetch(
+      async (_input: RequestInfo | URL, init?: RequestInit) => {
+        requests.push(JSON.parse(String(init?.body)));
+        call += 1;
+
+        return Response.json({
+          content:
+            call === 1
+              ? [
+                  {
+                    signature: "signed-progress",
+                    thinking: "Checking the tool result",
+                    type: "thinking",
+                  },
+                  { text: "First answer", type: "text" },
+                ]
+              : [{ text: "Done.", type: "text" }],
+          stop_reason: "end_turn",
+          usage: { input_tokens: 5, output_tokens: 2 },
+        });
+      }
+    ),
+    model: "claude-sonnet-5-5",
+  });
+
+  const firstUser = { content: "First", role: "user" as const };
+
+  const first = await provider.generateChat({
+    messages: [firstUser],
+    system: "Original prompt",
+  });
+
+  const nextUser = { content: "Next", role: "user" as const };
+
+  await provider.generateChat({
+    messages: [firstUser, first.assistantMessage, nextUser],
+    system: "Original prompt",
+  });
+  await provider.generateChat({
+    messages: [firstUser, first.assistantMessage, nextUser],
+    system: "Edited prompt",
+  });
+  await provider.generateChat({
+    messages: [firstUser, first.assistantMessage, nextUser],
+    system: "Original prompt",
+    tools: [
+      {
+        description: "Look something up",
+        name: "lookup",
+        parameters: { properties: {}, type: "object" },
+      },
+    ],
+  });
+
+  const unchanged = requests[1]?.messages ?? [];
+  const edited = requests[2]?.messages ?? [];
+  const toolsEdited = requests[3]?.messages ?? [];
+  expect(unchanged[1]?.content).toEqual([
+    {
+      signature: "signed-progress",
+      thinking: "Checking the tool result",
+      type: "thinking",
+    },
+    { text: "First answer", type: "text" },
+  ]);
+  expect(edited[1]?.content).toEqual([{ text: "First answer", type: "text" }]);
+  expect(toolsEdited[1]?.content).toEqual([
+    { text: "First answer", type: "text" },
+  ]);
+});
+
 test.each(["blocks", "tools"])(
   "Sonnet 5.5 preserves thinking when persisted %s only reorder object keys",
   async (location) => {

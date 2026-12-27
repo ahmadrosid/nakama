@@ -108,6 +108,17 @@ describe("OrgMemoryService", () => {
     expect((await service.listHistory("org_a")).changes).toHaveLength(1);
   });
 
+  test("search finds bullets in the live file and archive files", async () => {
+    const service = await setup();
+    await service.addFact("org_a", "we use Bun not Node", { pin: true });
+    await service.addFact("org_a", "deploys on Tuesday", { pin: true });
+    const result = await service.search("org_a", "Bun");
+    expect(result.matches.some((m) => m.bullet.includes("Bun"))).toBe(true);
+    expect(result.matches.some((m) => m.bullet.includes("Tuesday"))).toBe(
+      false
+    );
+  });
+
   test("cross-org isolation: addFact to org_a only writes org_a's dir", async () => {
     const service = await setup();
     await service.addFact("org_a", "org a fact", { pin: true });

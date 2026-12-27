@@ -30,7 +30,9 @@ setupTestConfigDir("nakama-setup-import-routes-test-");
 function createApp() {
   return createMinimalHonoApp({
     agent: {
-      listProfiles: async () => ({ profiles: [{ id: "default" }] }),
+      profiles: {
+        listProfiles: async () => ({ profiles: [{ id: "default" }] }),
+      },
       providerConfigured: true,
     },
   });
@@ -226,7 +228,9 @@ describe("setup import routes", () => {
 
     const { app } = createMinimalHonoApp({
       agent: {
-        listProfiles: async () => ({ profiles: [{ id: "default" }] }),
+        profiles: {
+          listProfiles: async () => ({ profiles: [{ id: "default" }] }),
+        },
         providerConfigured: true,
       },
       onDataRestored: async () => {
@@ -293,7 +297,9 @@ describe("setup import routes", () => {
   test("setup restore keeps 200 with requiresRestart when onDataRestored throws", async () => {
     const { app } = createMinimalHonoApp({
       agent: {
-        listProfiles: async () => ({ profiles: [{ id: "default" }] }),
+        profiles: {
+          listProfiles: async () => ({ profiles: [{ id: "default" }] }),
+        },
         providerConfigured: true,
       },
       onDataRestored: async () => {
@@ -335,7 +341,9 @@ describe("setup import routes", () => {
 
     const { app } = createMinimalHonoApp({
       agent: {
-        listProfiles: async () => ({ profiles: [{ id: "default" }] }),
+        profiles: {
+          listProfiles: async () => ({ profiles: [{ id: "default" }] }),
+        },
         providerConfigured: true,
       },
       onBeforeDataRestore: async () => {
@@ -379,7 +387,9 @@ describe("setup import routes", () => {
 
     const { app } = createMinimalHonoApp({
       agent: {
-        listProfiles: async () => ({ profiles: [{ id: "default" }] }),
+        profiles: {
+          listProfiles: async () => ({ profiles: [{ id: "default" }] }),
+        },
         providerConfigured: true,
       },
       onBeforeDataRestore: () => {

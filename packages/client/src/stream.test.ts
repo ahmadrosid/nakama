@@ -71,6 +71,20 @@ describe("readStreamEvents", () => {
     expect(reply).toBe("hello world");
   });
 
+  test("passes the done event's reply to onDone", async () => {
+    const replies: string[] = [];
+
+    await readStreamEvents(
+      streamFromChunks([
+        'data: {"type":"chunk","delta":"Let me check."}\n\n',
+        'data: {"type":"done","reply":"It is sunny."}\n\n',
+      ]),
+      { onChunk: () => {}, onDone: (reply) => replies.push(reply) }
+    );
+
+    expect(replies).toEqual(["It is sunny."]);
+  });
+
   test("accepts an empty terminal done reply", async () => {
     await expect(
       readStreamEvents(
@@ -181,6 +195,30 @@ describe("readStreamEvents", () => {
         controller.signal
       )
     ).rejects.toMatchObject({ name: "AbortError" });
+  });
+
+  test("aborts an open stream without reporting a missing reply", async () => {
+    const controller = new AbortController();
+    const encoder = new TextEncoder();
+
+    const stream = new ReadableStream<Uint8Array>({
+      start(streamController) {
+        streamController.enqueue(
+          encoder.encode('data: {"type":"thinking","delta":"hmm"}\n\n')
+        );
+      },
+    });
+
+    const pending = readStreamEvents(
+      stream,
+      { onChunk: () => {} },
+      controller.signal
+    );
+
+    await Promise.resolve();
+    controller.abort();
+
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
   });
 
   test("leaves no unhandled rejection when the abort also errors the body", async () => {

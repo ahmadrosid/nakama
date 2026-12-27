@@ -18,6 +18,24 @@ describe("knowledge base extract", () => {
     ).toBe("application/pdf");
   });
 
+  test("supports text and markdown files", () => {
+    expect(isSupportedKnowledgeBaseMediaType("text/plain", "notes.txt")).toBe(
+      true
+    );
+    expect(isSupportedKnowledgeBaseMediaType("text/markdown", "guide.md")).toBe(
+      true
+    );
+    expect(isSupportedKnowledgeBaseMediaType("text/csv", "rows.csv")).toBe(
+      true
+    );
+    expect(
+      isSupportedKnowledgeBaseMediaType("application/pdf", "report.pdf")
+    ).toBe(true);
+    expect(
+      isSupportedKnowledgeBaseMediaType("application/zip", "archive.zip")
+    ).toBe(false);
+  });
+
   test("extracts plain text content", async () => {
     const bytes = Buffer.from("alpha\nbeta\n", "utf8");
     const text = await extractText("text/plain", "notes.txt", bytes);

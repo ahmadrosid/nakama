@@ -280,6 +280,40 @@ describe("OpenAI-compatible provider", () => {
     expect(result.assistantMessage.thinking).toBe("The user wants");
   });
 
+  test("captures API-reported usage for non-streaming chat", async () => {
+    const fetchMock = mock(async () =>
+      Response.json({
+        choices: [{ message: { content: "Answer" } }],
+        usage: {
+          completion_tokens: 30,
+          prompt_tokens: 120,
+          total_tokens: 150,
+        },
+      })
+    );
+
+    globalThis.fetch = asTestFetch(fetchMock);
+
+    const provider = createOpenAICompatibleProvider({
+      apiKey: "",
+      baseUrl: "https://api.example.com/v1",
+      displayName: "NetraRuntime",
+      model: "qwen3.6-35b",
+      supportsThinking: false,
+    });
+
+    const result = await provider.generateChat({
+      messages: [{ content: "Hi", role: "user" }],
+      system: "You are helpful.",
+    });
+
+    expect(result.usage).toEqual({
+      inputTokens: 120,
+      outputTokens: 30,
+      totalTokens: 150,
+    });
+  });
+
   test("captures API-reported usage for streaming chat", async () => {
     const fetchMock = mock(
       async (_input: RequestInfo | URL, init?: RequestInit) => {

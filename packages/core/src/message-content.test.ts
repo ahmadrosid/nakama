@@ -30,6 +30,26 @@ describe("normalizeUserContent", () => {
     ]);
   });
 
+  test("returns parts when documents present", () => {
+    const result = normalizeUserContent("summarize", undefined, [
+      {
+        data: "SGVsbG8=",
+        filename: "notes.txt",
+        mediaType: "text/plain",
+      },
+    ]);
+
+    expect(result).toEqual([
+      { text: "summarize", type: "text" },
+      {
+        data: "SGVsbG8=",
+        filename: "notes.txt",
+        mediaType: "text/plain",
+        type: "document",
+      },
+    ]);
+  });
+
   test("allows document-only message", () => {
     const result = normalizeUserContent("", undefined, [
       {
@@ -231,6 +251,21 @@ describe("countUserImages", () => {
 });
 
 describe("messagesIncludeUserImages", () => {
+  test("detects image parts in user messages", () => {
+    const messages: ChatMessage[] = [
+      { content: "hello", role: "user" },
+      {
+        content: [
+          { text: "see this", type: "text" },
+          { data: "abc", mediaType: "image/png", type: "image" },
+        ],
+        role: "user",
+      },
+    ];
+
+    expect(messagesIncludeUserImages(messages)).toBe(true);
+  });
+
   test("returns false for text-only history", () => {
     const messages: ChatMessage[] = [
       { content: "hello", role: "user" },

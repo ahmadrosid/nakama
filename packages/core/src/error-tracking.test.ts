@@ -222,6 +222,21 @@ test("with no sink installed nothing is queued and nothing is sent", async () =>
   expect(readPendingErrorReports()).toHaveLength(0);
 });
 
+test("the sink receives the report", async () => {
+  const delivered: ErrorReport[] = [];
+  setErrorSink((report) => {
+    delivered.push(report);
+
+    return true;
+  });
+
+  await reportError(new Error("boom"), { source: "server" });
+  await Bun.sleep(5);
+
+  expect(delivered).toHaveLength(1);
+  expect(delivered[0]?.kind).toBe("crash");
+});
+
 test("a delivered report is dropped from the queue", async () => {
   setErrorSink(() => true);
 

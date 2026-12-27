@@ -381,6 +381,42 @@ describe("provider model publication removal", () => {
     }
   });
 
+  test("an update retry removes stale references before restoring the model", async () => {
+    const { db, service } = await setup([keptModel, removedModel]);
+
+    const failure = spyOn(db, "deleteOrgSharedResource").mockRejectedValueOnce(
+      new Error("database unavailable")
+    );
+
+    try {
+      await expect(
+        service.updateProvider("provider-one", { customModels: [keptModel] })
+      ).rejects.toThrow();
+      expect((await loadUserConfig())?.providers[0]?.customModels).toEqual([
+        keptModel,
+      ]);
+      expect(
+        (await db.listOrgSharedResources("root")).some(
+          (entry) => entry.resourceId === `provider-one::${removedModel.id}`
+        )
+      ).toBe(true);
+    } finally {
+      failure.mockRestore();
+    }
+
+    await service.updateProvider("provider-one", {
+      customModels: [keptModel, removedModel],
+    });
+
+    for (const org of await db.listOrganizations()) {
+      expect(
+        (await db.listOrgSharedResources(org.id)).some(
+          (entry) => entry.resourceId === `provider-one::${removedModel.id}`
+        )
+      ).toBe(false);
+    }
+  });
+
   test("a pending provider update blocks publication of a removed model", async () => {
     const { db, orgService, service } = await setup([keptModel, removedModel]);
     const entered = Promise.withResolvers<void>();

@@ -197,6 +197,31 @@ describe("resolveProfileProviderSelection", () => {
     expect(resolved?.model).toBe("gpt-5.4");
   });
 
+  test("falls back to the default provider when the profile does not override the model", () => {
+    const providers: ProviderInstance[] = [
+      createProviderInstance({
+        id: "zen-1",
+        label: "OpenCode Zen",
+        type: "opencode_go",
+      }),
+      createProviderInstance({
+        id: "openai-1",
+        label: "OpenAI",
+        type: "openai",
+      }),
+    ];
+
+    const resolved = resolveProfileProviderSelection({
+      defaultProviderId: "zen-1",
+      profileModel: null,
+      providers,
+    });
+
+    expect(resolved).not.toBeNull();
+    expect(resolved?.instance.id).toBe("zen-1");
+    expect(resolved?.model).toBe("opencode-go/kimi-k2.7-code");
+  });
+
   test("does not treat catalog models as available on unrelated compatible providers", () => {
     const zen = createProviderInstance({
       apiKey: "public",

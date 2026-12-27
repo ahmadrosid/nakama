@@ -1190,7 +1190,7 @@ if __name__ == "__main__":
       const { app, authService } = createMinimalHonoApp({
         agent: {
           assignSkill: profiles.assignSkill.bind(profiles),
-          getProfile: profiles.getProfile.bind(profiles),
+          profiles: { getProfile: profiles.getProfile.bind(profiles) },
           getProfileAccess: (orgId: string, profileId: string) =>
             new AgentService(null, null, db).getProfileAccess(orgId, profileId),
           unassignSkill: profiles.unassignSkill.bind(profiles),
@@ -1515,12 +1515,7 @@ if __name__ == "__main__":
 
       const { app, authService } = createMinimalHonoApp({
         agent: {
-          getPublishedSkill: (orgId: string, publicationId: string) =>
-            service.getPublishedSkill(orgId, publicationId),
-          getSkill: (id: string, orgId?: string) => service.getSkill(id, orgId),
-          listPublishedSkillFiles:
-            service.listPublishedSkillFiles.bind(service),
-          readPublishedSkillFile: service.readPublishedSkillFile.bind(service),
+          skills: service,
         },
         databaseAdapter: db,
       });
@@ -1758,9 +1753,12 @@ if __name__ == "__main__":
 
     const { app, authService } = createMinimalHonoApp({
       agent: {
-        getPublishedSkill: service.getPublishedSkill.bind(service),
-        listPublishedSkillFiles: service.listPublishedSkillFiles.bind(service),
-        readPublishedSkillFile: service.readPublishedSkillFile.bind(service),
+        skills: {
+          getPublishedSkill: service.getPublishedSkill.bind(service),
+          listPublishedSkillFiles:
+            service.listPublishedSkillFiles.bind(service),
+          readPublishedSkillFile: service.readPublishedSkillFile.bind(service),
+        },
       },
       databaseAdapter: db,
     });
@@ -1932,6 +1930,20 @@ if __name__ == "__main__":
     for (const suffix of suffixes) {
       expect((await read(publication.id, suffix)).status).toBe(404);
     }
+  });
+
+  test("discovers global skills and syncs them to the database", async () => {
+    const db = createInMemoryDatabaseAdapter();
+    const service = new SkillsService(db);
+    const result = await service.syncDiscoveredSkills();
+
+    expect(result.discovered).toBe(1);
+
+    const listed = await service.listSkills();
+    const weather = listed.skills.find((skill) => skill.name === "weather");
+
+    expect(weather).toBeDefined();
+    expect(weather?.hasTool).toBe(true);
   });
 
   test("includes script issues in skill details", async () => {
@@ -2330,6 +2342,21 @@ Original body.
 
     return { db, notes, service };
   }
+
+  test("patchSkill updates skill body on disk", async () => {
+    const { notes, service } = await syncNotesSkill();
+
+    expect(notes).toBeDefined();
+
+    const patched = await service.patchSkill(ORG_ID, notes!.id, {
+      body: "Updated body.",
+    });
+
+    expect(patched.skill.body).toBe("Updated body.");
+
+    const detail = await service.getSkill(notes!.id);
+    expect(detail.skill.body).toBe("Updated body.");
+  });
 
   test("patchSkill records SKILL.md versions", async () => {
     const { notes, service } = await syncNotesSkill();

@@ -10,6 +10,11 @@ import {
 } from "./composio-tool-bridge";
 import { McpClientManager } from "./mcp-client-manager";
 
+interface EmailActionArguments {
+  action_slug: string;
+  toolkit_slug: string;
+}
+
 describe("composio-tool-bridge", () => {
   const previous = {
     configDir: process.env.NAKAMA_CONFIG_DIR,
@@ -577,6 +582,25 @@ describe("composio-tool-bridge", () => {
     )) as { invoked?: string };
 
     expect(lowerSlug.invoked).toBe("GMAIL_SEND_EMAIL");
+  });
+
+  test("invoke defaults missing arguments to empty object", async () => {
+    const tools = await buildConnectedGmailTools(
+      { cachedTools: [SEND_TOOL] },
+      async (_key, _slug, args) => ({ receivedArgs: args })
+    );
+
+    const args = {
+      action_slug: "GMAIL_SEND_EMAIL",
+      toolkit_slug: "gmail",
+    } satisfies EmailActionArguments;
+
+    // SAFETY: The bridge returns the captured invocation args from this fixture.
+    const result = (await tools[1]?.run(args, {})) as {
+      receivedArgs?: Record<string, string>;
+    };
+
+    expect(result.receivedArgs).toEqual({});
   });
 
   test("returns no tools when an assigned toolkit is not connected", async () => {

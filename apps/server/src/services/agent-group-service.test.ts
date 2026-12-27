@@ -186,6 +186,27 @@ describe("AgentGroupService", () => {
     ]);
   });
 
+  test("every member of a group gets the same shared folder", async () => {
+    const dirs: Array<string | undefined> = [];
+
+    const { chat, service } = setup((input) => {
+      dirs.push(input.sharedDir);
+
+      return "ok";
+    });
+
+    const group = await service.create(ORG_ID, USER_ID, "Team", ["a", "b"]);
+    const other = await service.create(ORG_ID, USER_ID, "Other", ["a", "b"]);
+
+    await chat(group.id, "@all hi");
+    await chat(other.id, "@alpha hi");
+
+    expect(dirs[0]).toBe(dirs[1]);
+    expect(dirs[0]).toContain(group.id);
+    expect(dirs[2]).toContain(other.id);
+    expect(dirs[2]).not.toBe(dirs[0]);
+  });
+
   test("a fact saved in one chat reaches every member in the next, and threads", async () => {
     const tasks: string[] = [];
 
@@ -286,6 +307,31 @@ describe("AgentGroupService", () => {
     await chat(group.id, "@alpha go");
 
     expect(calls).toHaveLength(6);
+  });
+
+  test("every agent gets the group brief as context", async () => {
+    const tasks: string[] = [];
+
+    const { chat, service } = setup(({ task }) => {
+      tasks.push(task);
+
+      return "ok";
+    });
+
+    const group = await service.create(
+      ORG_ID,
+      USER_ID,
+      "Team",
+      ["a", "b"],
+      "Launch v2 on Friday"
+    );
+
+    await chat(group.id, "@all hi");
+
+    expect(tasks).toHaveLength(2);
+    expect(tasks.every((task) => task.includes("Launch v2 on Friday"))).toBe(
+      true
+    );
   });
 
   test("the roster gives each teammate's SOUL.md tagline, but not the template's", async () => {

@@ -82,6 +82,33 @@ describe("writeRawProfileSkillMarkdown", () => {
     }
   });
 
+  test("writes raw SKILL.md preserving include-body-on-match", async () => {
+    configDir = await mkdtemp(join(tmpdir(), "nakama-skill-raw-"));
+    process.env.NAKAMA_CONFIG_DIR = configDir;
+
+    const content = `---
+name: research-paper
+description: Research papers end to end.
+include-body-on-match: true
+---
+
+1. Search.
+2. Summarize.
+`;
+
+    const result = await writeRawProfileSkillMarkdown({
+      content,
+      orgId: ORG_ID,
+      profileId: PROFILE_ID,
+    });
+
+    expect(result.created).toBe(true);
+    expect(result.name).toBe("research-paper");
+    const onDisk = await readFile(join(result.directory, "SKILL.md"), "utf8");
+    expect(onDisk).toContain("include-body-on-match: true");
+    expect(onDisk).toContain("1. Search.");
+  });
+
   test("adopts existing valid skill directory when allowExisting", async () => {
     configDir = await mkdtemp(join(tmpdir(), "nakama-skill-adopt-"));
     process.env.NAKAMA_CONFIG_DIR = configDir;

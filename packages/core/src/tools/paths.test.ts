@@ -119,6 +119,17 @@ describe("guardFilePath", () => {
     );
   });
 
+  test("resolves relative paths under an explicit workspace", async () => {
+    const workspaceRoot = await mkdtemp(path.join(tmpdir(), "nakama-guard-"));
+    const realWorkspace = await realpath(workspaceRoot);
+
+    const guarded = await guardFilePath("SOUL.md", null, undefined, {
+      cwd: workspaceRoot,
+    });
+
+    expect(guarded.resolved).toBe(path.join(realWorkspace, "SOUL.md"));
+    expect(guarded.resolved).not.toBe(path.join(process.cwd(), "SOUL.md"));
+  });
   test.skipIf(process.platform !== "win32")(
     "refuses NTFS alternate data stream names on Windows",
     async () => {

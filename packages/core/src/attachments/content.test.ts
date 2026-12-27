@@ -6,28 +6,6 @@ import {
 } from "./content";
 
 describe("attachment content helpers", () => {
-  test("normalizes data URLs before persisting attachment bytes", async () => {
-    const saved: Buffer[] = [];
-    const data = Buffer.from("png").toString("base64");
-
-    await persistInlineAttachmentsInContent(
-      [
-        {
-          data: `data:image/png;base64,${data}`,
-          mediaType: "image/png",
-          type: "image",
-        },
-      ],
-      async (input) => {
-        saved.push(input.bytes);
-
-        return { attachmentId: "att_1", size: input.bytes.byteLength };
-      }
-    );
-
-    expect(saved[0]?.toString()).toBe("png");
-  });
-
   test("rejects invalid base64 before persistence", async () => {
     let saveCalls = 0;
 

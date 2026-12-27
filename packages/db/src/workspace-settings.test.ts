@@ -45,6 +45,25 @@ describe("workspace settings merge", () => {
     }
   });
 
+  test("persists the automation polling interval in SQLite", async () => {
+    const database = await createSqliteDatabase(":memory:");
+
+    try {
+      const initial = await database.adapter.getWorkspaceSettings();
+      await database.adapter.upsertWorkspaceSettings(
+        mergeWorkspaceSettings(initial, {
+          automationWorkerPollIntervalMs: 10 * 60 * 1000,
+        })
+      );
+      expect(
+        (await database.adapter.getWorkspaceSettings())
+          ?.automationWorkerPollIntervalMs
+      ).toBe(10 * 60 * 1000);
+    } finally {
+      database.close();
+    }
+  });
+
   test("defaults the automation polling interval for legacy direct writes", async () => {
     const database = await createSqliteDatabase(":memory:");
 

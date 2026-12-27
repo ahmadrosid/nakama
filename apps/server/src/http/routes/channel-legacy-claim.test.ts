@@ -23,9 +23,11 @@ function createApp() {
 
   const { app, authService } = createMinimalHonoApp({
     agent: {
-      getProfile: async (_orgId: string, profileId: string) => ({
-        profile: { id: profileId, isSuper: false },
-      }),
+      profiles: {
+        getProfile: async (_orgId: string, profileId: string) => ({
+          profile: { id: profileId, isSuper: false },
+        }),
+      },
       getProfileAccess: async () => ({ isSuper: false, ownerUserId: null }),
     },
     databaseAdapter,

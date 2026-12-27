@@ -4,6 +4,64 @@ import type { WorkflowBag, WorkflowRecord } from "./workflow-ops";
 import { WorkflowRunner } from "./workflow-runner";
 
 describe("WorkflowRunner", () => {
+  const steps: WorkflowStep[] = [
+    {
+      id: "fetch",
+      input: { query: "hello" },
+      kind: "tool",
+      tool: "echo_tool",
+    },
+    {
+      id: "check",
+      kind: "compare",
+      left: "{{steps.fetch.ok}}",
+      op: "eq",
+      right: "hello",
+    },
+    {
+      id: "summary",
+      kind: "summarize",
+      prompt: "Summarize briefly.",
+    },
+  ];
+
+  test("runs data steps in order and summarizes from receipt bag only", async () => {
+    const workflow = { ...createBaseWorkflow(), steps };
+
+    let summarizeBag: WorkflowBag | null = null;
+    const service = createWorkflowServiceStub(workflow);
+
+    const agent = {
+      executeTool: async (
+        _profile: string,
+        _name: string,
+        args: WorkflowRecord
+      ) => ({ ok: args.query, source: "tool" }),
+      runWorkflowSummarize: async (
+        _orgId: string,
+        _profileId: string,
+        _prompt: string,
+        bag: WorkflowBag
+      ) => {
+        summarizeBag = bag;
+
+        return "Summary from receipts";
+      },
+    };
+
+    const runner = new WorkflowRunner(service, agent);
+    const result = await runner.run("workflow_test");
+
+    expect(result.output).toBe("Summary from receipts");
+    expect(summarizeBag).not.toBeNull();
+
+    if (!summarizeBag) {
+      throw new Error("Summarize step did not receive a receipt bag");
+    }
+
+    expect(summarizeBag.steps.fetch).toEqual({ ok: "hello", source: "tool" });
+  });
+
   test("stops before summarize when compare fails", async () => {
     const failingSteps: WorkflowStep[] = [
       {

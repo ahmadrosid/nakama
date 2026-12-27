@@ -24,6 +24,26 @@ import {
 import { streamFromChunks } from "./test-helpers";
 
 describe("provider shared helpers", () => {
+  test("readSseEvents parses event names and skips done markers", async () => {
+    const events: Array<{ event: string; data: string }> = [];
+
+    await readSseEvents(
+      streamFromChunks([
+        'event: message\ndata: {"chunk":1}\n\n',
+        'event: custom\ndata: {"chunk":2}\n\n',
+        "data: [DONE]\n\n",
+      ]),
+      (event) => {
+        events.push(event);
+      }
+    );
+
+    expect(events).toEqual([
+      { data: '{"chunk":1}', event: "message" },
+      { data: '{"chunk":2}', event: "custom" },
+    ]);
+  });
+
   test("readSseEvents supports CRLF and data lines without a space", async () => {
     const events: Array<{ event: string; data: string }> = [];
 

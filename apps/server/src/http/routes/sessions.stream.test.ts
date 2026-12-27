@@ -3,6 +3,19 @@ import { sessionTurnRegistry } from "../../services/session-turn-registry";
 import { createTurnStream, streamTurnSubscribe } from "../shared";
 
 describe("createTurnStream", () => {
+  test("sends every event as SSE and closes when the turn is done", async () => {
+    const stream = createTurnStream();
+    stream.onEvent({ delta: "hi", type: "chunk" });
+
+    const body = new Response(stream.respond(Promise.resolve()).body).text();
+
+    stream.onEvent({ reply: "hi", type: "done" });
+
+    expect(await body).toBe(
+      'data: {"delta":"hi","type":"chunk"}\n\ndata: {"reply":"hi","type":"done"}\n\n'
+    );
+  });
+
   test("cancelling the response aborts the turn signal", async () => {
     const stream = createTurnStream();
     const response = stream.respond(new Promise(() => undefined));

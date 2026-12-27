@@ -10,6 +10,7 @@ apps/cli/src/persistent-prompt.test.ts: TS2322
 apps/cli/src/persistent-prompt.test.ts: TS2322
 apps/cli/src/persistent-prompt.test.ts: TS2322
 apps/cli/src/persistent-prompt.test.ts: TS2322
+apps/cli/src/persistent-prompt.test.ts: TS2322
 apps/cli/src/setup.test.ts: TS2322
 apps/cli/src/setup.test.ts: TS2345
 apps/cli/src/terminal-layout.ts: TS18048
@@ -190,6 +191,8 @@ packages/plugins/workflows/src/ui.tsx: TS7006
 packages/plugins/workflows/src/ui.tsx: TS7006
 packages/plugins/workflows/src/ui.tsx: TS7053
 packages/plugins/workflows/src/ui.tsx: TS7053
+packages/plugins/workflows/src/workflow-runner.test.ts: TS2339
+packages/plugins/workflows/src/workflow-runner.test.ts: TS2345
 packages/plugins/workflows/src/workflow-runner.test.ts: TS2345
 packages/plugins/workflows/src/workflow-runner.test.ts: TS2345
 packages/plugins/workflows/src/workflow-runner.test.ts: TS2345

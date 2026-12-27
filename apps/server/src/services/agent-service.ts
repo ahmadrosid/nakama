@@ -25,7 +25,6 @@ import type {
   AgentTodo,
   ApplyTelegramPairingRequest,
   AssignSkillRequest,
-  AssignToolRequest,
   AutomationDeliveryChannel,
   AutomationToolLimit,
   BranchSessionResponse,
@@ -33,7 +32,6 @@ import type {
   ChatgptOAuthCredentials,
   ChatMessage,
   CheckProviderResponse,
-  CloneProfileRequest,
   CodePermissionMode,
   CodeSessionTurnChanges,
   CodeSessionTurnFile,
@@ -43,52 +41,36 @@ import type {
   ComposioSettingsResponse,
   ConfigureProviderRequest,
   ConfigureProviderResponse,
-  CreateProfileRequest,
   CreateProfileWithSuperNakamaRequest,
   CreateProviderRequest,
   CreateProviderResponse,
-  CreateSkillRequest,
   CreateToolRequest,
+  CustomModelEntry,
   DeleteArtifactResponse,
-  DeleteKnowledgeBaseResponse,
-  DeleteOrganizationKnowledgeBaseResponse,
   DeleteProviderResponse,
   DiscordSettingsResponse,
   DiscoverModelsRequest,
-  DocumentAttachment,
   EmailSettingsResponse,
   ErrorTrackingSettingsResponse,
   GenerateImageRequest,
   GenerateImageResponse,
-  ImageAttachment,
-  ImageGenerationSettings,
   ImageGenerationSettingsResponse,
-  ImportKnowledgeBaseZipResponse,
   InitSoulResponse,
   InitUserContextResponse,
-  InstallSkillRequest,
-  KnowledgeBaseDocument,
-  KnowledgeBaseDuplicateAction,
   ListArtifactsOptions,
   ListArtifactsResponse,
   ListCodingAgentProvidersResponse,
-  ListKnowledgeBaseResponse,
-  ListProfilesResponse,
   ListProvidersResponse,
   ListSessionsResponse,
-  ListSkillsResponse,
-  ListToolsResponse,
   ListWhatsAppConversationsResponse,
   LoadedAttachmentBytes,
   ModelsResponse,
   MoveProfileRequest,
   NakamaCloudStatus,
-  PatchSkillRequest,
   ProfileResponse,
   ProviderChatOptions,
   ProviderClient,
   ProviderInstance,
-  PublishedSkillResponse,
   RunToolResponse,
   SaveInlineAttachment,
   SendEmailTestResponse,
@@ -96,15 +78,11 @@ import type {
   SessionContextUsageResponse,
   SessionSummary,
   SetupChecklistResponse,
-  SkillResponse,
   SoulStackResponse,
   SoulStatusResponse,
-  StartTelegramPairingRequest,
   StoredAutomation,
   SuggestToolParamsResponse,
-  SyncSkillsResponse,
   TelegramAccessRequestsResponse,
-  TelegramPairingStartResponse,
   TelegramPairingStatusResponse,
   TelegramSettingsResponse,
   ThinkingEffort,
@@ -112,11 +90,8 @@ import type {
   ThinkingSettingsResponse,
   ToolContext,
   ToolDefinition,
-  ToolResponse,
-  ToolSourceResponse,
   TranscribeAudioRequest,
   TranscribeAudioResponse,
-  TranscriptionSettings,
   TranscriptionSettingsResponse,
   UpdateAgentBrowserSettingsRequest,
   UpdateArtifactResponse,
@@ -137,12 +112,9 @@ import type {
   UpdateVisionRequest,
   UpdateWebSearchSettingsRequest,
   UpdateWhatsAppSettingsRequest,
-  UploadKnowledgeBaseResponse,
-  UploadOrganizationKnowledgeBaseResponse,
   UserConfig,
   UserContextStatusResponse,
   VideoGenerationSettingsResponse,
-  VisionSettings,
   VisionSettingsResponse,
   WebSearchProvider,
   WebSearchSettingsResponse,
@@ -151,7 +123,6 @@ import type {
   XaiOAuthCredentials,
 } from "@nakama/core";
 import {
-  apiKeyEnvVarForProvider,
   appendOrgMemorySection,
   applyChatgptOAuthToInstance,
   applyXaiOAuthToInstance,
@@ -230,7 +201,6 @@ import {
   refreshErrorTrackingEnabled,
   regenerateDiscordHandshake,
   regenerateTelegramHandshake,
-  regenerateWhatsAppPairingCode,
   rehydrateMessagesForProvider as rehydrateAttachmentMessages,
   rehydrateAttachmentRefsInContent,
   removeDir,
@@ -295,6 +265,7 @@ import {
 import {
   type DatabaseAdapter,
   mergeWorkspaceSettings,
+  type StoredAttachmentRecord,
   type StoredAutomationRunStepRecord,
   type StoredProfileRecord,
   type StoredSessionRecord,
@@ -339,6 +310,7 @@ import {
   opencodeMcpEnv,
   setAcpToolAccess,
 } from "../providers/acp/acp-mcp-tools";
+import type { AcpPlanMode } from "../providers/acp/acp-plan-mode";
 import {
   type AcpProviderOptions,
   adoptAcpDraftSession,
@@ -551,6 +523,32 @@ const QUESTIONNAIRE_ANSWERS_CONTEXT =
 const PLAN_MODE_CONTEXT =
   "Plan mode is on. Read the project instructions and relevant code with read_file and search_files. Use ask_user_question for decisions that change the work. Set blocking to false only for optional questions, and state assumptions for skipped optional questions. When ready, use write_plan for the full plan with a goal, numbered steps, affected files, and checks. Stop after presenting it.";
 
+/** Plan review fields of a plan nobody approved yet. */
+const NOT_APPROVED = {
+  approvedBy: null,
+  approvedPromptId: null,
+  buildDispatched: false,
+};
+
+/** Why the caller may not use this profile in chat, or null when they may. */
+function chatProfileRefusal(
+  profile: StoredProfileRecord,
+  access: ChatProfileAccess
+): string | null {
+  if (
+    profile.isSuper &&
+    (access.excludeSuperNakama || !canAccessSuperNakamaProfile(access))
+  ) {
+    return "Super Nakama is only available to org admins.";
+  }
+
+  return profile.sharedWithTeam === false &&
+    !access.isPlatformAdmin &&
+    profile.ownerUserId !== access.user?.id
+    ? "This agent is private."
+    : null;
+}
+
 /** sub_agent chats one parent may have open (Code mode: running); the cap proposed on #2036. */
 const MAX_CHILD_SESSIONS = 5;
 
@@ -597,6 +595,20 @@ function platformToolsOff(
 
 function isSharedHistory(record: StoredSessionRecord): boolean {
   return SHARED_HISTORY_CHANNELS.some((channel) => channel === record.channel);
+}
+
+/** The bot token to save, or undefined to keep the saved one. */
+function newBotToken(
+  input: { botToken?: string },
+  existing: { configured: boolean }
+): string | undefined {
+  const botToken = input.botToken?.trim() || undefined;
+
+  if (!(botToken || existing.configured)) {
+    throw new Error("Bot token is required.");
+  }
+
+  return botToken;
 }
 
 const API_KEY_CHECK_TIMEOUT_MS = 8000;
@@ -701,7 +713,7 @@ export class AgentService {
   private skillsService: SkillsService | null = null;
   private skillProposalService: SkillProposalService | null = null;
   private skillSuggestionService: SkillSuggestionService | null = null;
-  private orgMemoryService: OrgMemoryService | null = null;
+  private readonly orgMemoryService: OrgMemoryService;
   private orgService: OrgService | null = null;
   private readonly memoryBackend: MemoryBackendService;
   readonly sessions = new SessionRuntime({
@@ -751,18 +763,15 @@ export class AgentService {
         );
       }
     },
-    completePlanTurn: async (sessionId) => {
-      const state = await this.db.getSessionPlanReview(sessionId);
-
-      const plan = await this.db.getSessionPlan(sessionId);
+    completePlanTurn: async (record) => {
+      const state = await this.db.getSessionPlanReview(record.id);
 
       if (
         state?.mode === "plan" &&
-        !(await this.agentQuestionnaireState.get(sessionId)) &&
-        plan &&
-        getSessionPlanSteps(plan).length > 0
+        !(await this.agentQuestionnaireState.get(record.id)) &&
+        planIsComplete(record, await this.db.getSessionPlan(record.id))
       ) {
-        await this.db.updateSessionPlanReview(sessionId, state, {
+        await this.db.updateSessionPlanReview(record.id, state, {
           ...state,
           ready: true,
         });
@@ -777,16 +786,9 @@ export class AgentService {
           ? await this.db.getSessionPlanReview(record.id)
           : null;
 
-      if (
-        record.channel !== "code" ||
-        record.codingAgent ||
-        !record.codingWorkspaceRoot
-      ) {
+      if (record.channel !== "code" || !record.codingWorkspaceRoot) {
         if (state?.mode === "plan" || input.planMode || approval) {
-          throw new NakamaApiError(
-            "Plan mode requires a native Code chat.",
-            400
-          );
+          throw new NakamaApiError("Plan mode requires a Code chat.", 400);
         }
 
         return input;
@@ -796,6 +798,11 @@ export class AgentService {
         throw new NakamaApiError("Session not found.", 404);
       }
 
+      const startBuild = (promptId: string) => ({
+        message: "Implement the approved plan, then verify the result.",
+        promptId,
+      });
+
       if (approval) {
         if (
           state.mode === "build" &&
@@ -803,10 +810,7 @@ export class AgentService {
           state.approvedPromptId &&
           state.revision === approval.revision
         ) {
-          return {
-            message: "Implement the approved plan, then verify the result.",
-            promptId: state.approvedPromptId,
-          };
+          return startBuild(state.approvedPromptId);
         }
 
         if (
@@ -840,10 +844,7 @@ export class AgentService {
           throw new NakamaApiError("The plan changed. Review it again.", 409);
         }
 
-        return {
-          message: "Implement the approved plan, then verify the result.",
-          promptId,
-        };
+        return startBuild(promptId);
       }
 
       if (state.approvedPromptId && !state.buildDispatched) {
@@ -857,9 +858,7 @@ export class AgentService {
         if (
           !(await this.db.updateSessionPlanReview(record.id, state, {
             ...state,
-            approvedPromptId: null,
-            approvedBy: null,
-            buildDispatched: false,
+            ...NOT_APPROVED,
             mode: "plan",
             ready: false,
           }))
@@ -1001,9 +1000,7 @@ export class AgentService {
   private serverTools: ServerToolOverrides = {};
   backgroundJobs: BackgroundJobs | null = null;
   private _providerConfigured: boolean;
-  private visionSettingsPromise: Promise<void> | null = null;
-  private transcriptionSettingsPromise: Promise<void> | null = null;
-  private imageGenerationSettingsPromise: Promise<void> | null = null;
+  private modelSettingsPromise: Promise<void> | null = null;
   private secretFingerprint: string | null = null;
 
   constructor(
@@ -1017,6 +1014,7 @@ export class AgentService {
     this.db = db;
     this.groups = new AgentGroupService(db, this);
     this.memoryBackend = new MemoryBackendService(db);
+    this.orgMemoryService = new OrgMemoryService(db);
     this.profileService = new ProfileService(db);
     this.orgUsageQuotaService = new OrgUsageQuotaService(db);
     this.nakamaCloud = managedSecrets
@@ -1064,14 +1062,10 @@ export class AgentService {
               )
             : null;
 
-        const selection = resolveProfileProviderSelection({
-          defaultProviderId: this.userConfig?.defaultProviderId,
-          profileModel:
-            (session?.profileId === context.profileId
-              ? session?.model
-              : null) ?? profileModel,
-          providers: this.userConfig?.providers ?? [],
-        });
+        const selection = this.selectProvider(
+          (session?.profileId === context.profileId ? session?.model : null) ??
+            profileModel
+        );
 
         return selection
           ? `${selection.instance.id}::${selection.model}`
@@ -1084,10 +1078,10 @@ export class AgentService {
         createGroup: (orgId, userId, name, memberIds, brief) =>
           this.groups.create(orgId, userId, name, memberIds, brief),
         getModels: () => this.getModels(),
-        listSkills: (orgId) => this.listSkills(orgId),
+        listSkills: (orgId) => this.skills.listSkills(orgId),
       }
     );
-    this.orgMemoryTools = createOrgMemoryTools(this.getOrgMemoryService());
+    this.orgMemoryTools = createOrgMemoryTools(this.orgMemoryService);
     this._providerConfigured =
       isProviderConfigured(userConfig) &&
       (provider !== null ||
@@ -1096,11 +1090,11 @@ export class AgentService {
   }
 
   private llmTurnQuotaCheckerFor(orgId: string | undefined) {
-    if (!orgId?.trim()) {
+    const scopedOrgId = orgId?.trim();
+
+    if (!scopedOrgId) {
       return;
     }
-
-    const scopedOrgId = orgId.trim();
 
     return (reservedTokens: number) =>
       this.orgUsageQuotaService.assertCanStartLlmTurn(
@@ -1114,11 +1108,11 @@ export class AgentService {
    * write is not awaited and a rejection is swallowed.
    */
   private turnUsageRecorderFor(orgId: string | undefined) {
-    if (!orgId?.trim()) {
+    const scopedOrgId = orgId?.trim();
+
+    if (!scopedOrgId) {
       return;
     }
-
-    const scopedOrgId = orgId.trim();
 
     return (turn: {
       estimated: boolean;
@@ -1130,14 +1124,6 @@ export class AgentService {
         .incrementLlmTurnUsage(scopedOrgId, turn)
         .catch(() => undefined);
     };
-  }
-
-  private getOrgMemoryService(): OrgMemoryService {
-    if (!this.orgMemoryService) {
-      this.orgMemoryService = new OrgMemoryService(this.db);
-    }
-
-    return this.orgMemoryService;
   }
 
   private async resolveSessionAccess(
@@ -1270,6 +1256,13 @@ export class AgentService {
     }
 
     this.skillPostTurnReviewService.setRunner(async (context) => {
+      const target = {
+        orgId: context.orgId,
+        profileId: context.profileId,
+        proposedByUserId: context.userId,
+        sessionId: context.sessionId,
+      };
+
       const outcome =
         await this.skillPostTurnReviewService.reviewTurnWithLlm(context);
 
@@ -1286,25 +1279,14 @@ export class AgentService {
         if (writeApprovalRequired) {
           await proposals.stageProposal({
             action: outcome.action,
-            content: outcome.action === "create" ? outcome.content : undefined,
-            newString:
-              outcome.action === "patch" ? outcome.newString : undefined,
-            oldString:
-              outcome.action === "patch" ? outcome.oldString : undefined,
-            orgId: context.orgId,
-            profileId: context.profileId,
-            proposedByUserId: context.userId,
-            sessionId: context.sessionId,
+            ...(outcome.action === "create"
+              ? { content: outcome.content }
+              : { newString: outcome.newString, oldString: outcome.oldString }),
+            ...target,
             skillName: outcome.name,
           });
         } else {
-          await suggestions.createSuggestion({
-            orgId: context.orgId,
-            outcome,
-            profileId: context.profileId,
-            proposedByUserId: context.userId,
-            sessionId: context.sessionId,
-          });
+          await suggestions.createSuggestion({ ...target, outcome });
         }
       } catch (error) {
         // A 4xx means the outcome was refused (e.g. old_string no longer matches), not a failure.
@@ -1333,9 +1315,7 @@ export class AgentService {
   async setUserTimezone(timezone: string | undefined): Promise<string> {
     const saved = await saveUserTimezone(timezone);
 
-    if (this.userConfig) {
-      this.userConfig = { ...this.userConfig, timezone: saved };
-    }
+    this.patchUserConfig({ timezone: saved });
 
     return saved;
   }
@@ -1359,13 +1339,10 @@ export class AgentService {
 
     await saveUserThinkingSettings(thinking);
 
-    if (this.userConfig) {
-      this.userConfig = {
-        ...this.userConfig,
-        thinkingEffort: thinking.effort,
-        thinkingEnabled: thinking.enabled,
-      };
-    }
+    this.patchUserConfig({
+      thinkingEffort: thinking.effort,
+      thinkingEnabled: thinking.enabled,
+    });
 
     this.sessions.invalidateAll();
 
@@ -1373,109 +1350,66 @@ export class AgentService {
   }
 
   async getVisionSettings(): Promise<VisionSettingsResponse> {
-    await this.ensureVisionSettingsLoaded();
-    const vision = await this.resolveVisionSettings();
+    await this.ensureModelSettingsLoaded();
 
-    return { vision };
+    return { vision: { model: this.userConfig?.visionModel ?? null } };
   }
 
   async setVisionSettings(
     input: UpdateVisionRequest
   ): Promise<VisionSettingsResponse> {
-    await this.ensureVisionSettingsLoaded();
+    await this.ensureModelSettingsLoaded();
     const model = input.model?.trim() || null;
 
-    if (model) {
-      const resolved = resolveVisionProviderSelection({
-        ...this.userConfig,
-        defaultProviderId: this.userConfig?.defaultProviderId ?? null,
-        providers: this.userConfig?.providers ?? [],
-        visionModel: model,
-      });
-
-      if (!resolved) {
-        throw new NakamaApiError(
-          "Selected image parsing model is unavailable. Choose a vision-capable model.",
-          400
-        );
-      }
-    }
-
-    const vision: VisionSettings = { model };
-    const existing = await this.db.getWorkspaceSettings();
-    await this.db.upsertWorkspaceSettings(
-      mergeWorkspaceSettings(existing, {
-        imageModel: existing?.imageModel ?? this.userConfig?.imageModel ?? null,
-        transcriptionModel:
-          existing?.transcriptionModel ??
-          this.userConfig?.transcriptionModel ??
-          null,
-        updatedAt: new Date().toISOString(),
+    if (
+      model &&
+      !resolveVisionProviderSelection({
+        ...this.providerConfig,
         visionModel: model,
       })
-    );
-
-    if (this.userConfig) {
-      this.userConfig = {
-        ...this.userConfig,
-        visionModel: model,
-      };
+    ) {
+      throw new NakamaApiError(
+        "Selected image parsing model is unavailable. Choose a vision-capable model.",
+        400
+      );
     }
 
+    await this.saveWorkspaceModel("visionModel", model);
     this.sessions.invalidateAll();
 
-    return { vision };
+    return { vision: { model } };
   }
 
   async getTranscriptionSettings(): Promise<TranscriptionSettingsResponse> {
-    await this.ensureTranscriptionSettingsLoaded();
-    const transcription = await this.resolveTranscriptionSettings();
+    await this.ensureModelSettingsLoaded();
 
-    return { transcription };
+    return {
+      transcription: { model: this.userConfig?.transcriptionModel ?? null },
+    };
   }
 
   async setTranscriptionSettings(
     input: UpdateTranscriptionRequest
   ): Promise<TranscriptionSettingsResponse> {
-    await this.ensureTranscriptionSettingsLoaded();
+    await this.ensureModelSettingsLoaded();
     const model = input.model?.trim() || null;
 
-    if (model) {
-      const resolved = resolveTranscriptionProviderSelection({
-        ...this.userConfig,
-        defaultProviderId: this.userConfig?.defaultProviderId ?? null,
-        providers: this.userConfig?.providers ?? [],
+    if (
+      model &&
+      !resolveTranscriptionProviderSelection({
+        ...this.providerConfig,
         transcriptionModel: model,
-      });
-
-      if (!resolved) {
-        throw new NakamaApiError(
-          "Selected audio transcription model is unavailable. Choose an OpenAI Whisper model.",
-          400
-        );
-      }
-    }
-
-    const transcription: TranscriptionSettings = { model };
-    const existing = await this.db.getWorkspaceSettings();
-    await this.db.upsertWorkspaceSettings(
-      mergeWorkspaceSettings(existing, {
-        imageModel: existing?.imageModel ?? this.userConfig?.imageModel ?? null,
-        transcriptionModel: model,
-        updatedAt: new Date().toISOString(),
-        visionModel:
-          existing?.visionModel ?? this.userConfig?.visionModel ?? null,
       })
-    );
-
-    if (this.userConfig) {
-      this.userConfig = {
-        ...this.userConfig,
-        transcriptionModel: model,
-      };
+    ) {
+      throw new NakamaApiError(
+        "Selected audio transcription model is unavailable. Choose an OpenAI Whisper model.",
+        400
+      );
     }
 
-    return { transcription };
+    await this.saveWorkspaceModel("transcriptionModel", model);
+
+    return { transcription: { model } };
   }
 
   async transcribeAudio(
@@ -1483,7 +1417,7 @@ export class AgentService {
     signal?: AbortSignal
   ): Promise<TranscribeAudioResponse> {
     await this.refreshManagedProviderKeys();
-    await this.ensureTranscriptionSettingsLoaded();
+    await this.ensureModelSettingsLoaded();
 
     const data = input.data?.trim();
     const mediaType = input.mediaType?.trim();
@@ -1524,99 +1458,29 @@ export class AgentService {
     return { text };
   }
 
-  async ensureTranscriptionSettingsLoaded(): Promise<void> {
-    if (!this.transcriptionSettingsPromise) {
-      this.transcriptionSettingsPromise =
-        this.loadTranscriptionSettingsFromDatabase();
-    }
-
-    await this.transcriptionSettingsPromise;
-  }
-
-  private async loadTranscriptionSettingsFromDatabase(): Promise<void> {
-    const stored = await this.db.getWorkspaceSettings();
-
-    if (stored) {
-      if (this.userConfig) {
-        this.userConfig = {
-          ...this.userConfig,
-          imageModel: stored.imageModel ?? this.userConfig.imageModel,
-          transcriptionModel: stored.transcriptionModel,
-          visionModel: stored.visionModel ?? this.userConfig.visionModel,
-        };
-      }
-
-      return;
-    }
-
-    const legacyModel =
-      this.userConfig?.transcriptionModel ??
-      (await loadUserTranscriptionSettings()).model ??
-      null;
-
-    await this.db.upsertWorkspaceSettings(
-      mergeWorkspaceSettings(stored, {
-        imageModel: this.userConfig?.imageModel ?? null,
-        transcriptionModel: legacyModel,
-        updatedAt: new Date().toISOString(),
-        visionModel: this.userConfig?.visionModel ?? null,
-      })
-    );
-
-    if (this.userConfig) {
-      this.userConfig = { ...this.userConfig, transcriptionModel: legacyModel };
-    }
-  }
-
-  private async resolveTranscriptionSettings(): Promise<TranscriptionSettings> {
-    return { model: this.userConfig?.transcriptionModel ?? null };
-  }
-
   async getImageGenerationSettings(): Promise<ImageGenerationSettingsResponse> {
-    await this.ensureImageGenerationSettingsLoaded();
-    const imageGeneration = await this.resolveImageGenerationSettings();
+    await this.ensureModelSettingsLoaded();
 
-    return { imageGeneration };
+    return { imageGeneration: { model: this.userConfig?.imageModel ?? null } };
   }
 
   async setImageGenerationSettings(
     input: UpdateImageGenerationRequest
   ): Promise<ImageGenerationSettingsResponse> {
-    await this.ensureImageGenerationSettingsLoaded();
+    await this.ensureModelSettingsLoaded();
     const model = input.model?.trim() || null;
 
     if (model) {
       // Same check a generate call runs, so a bad pick fails here, unsaved.
       resolveImageGenerationSelection({
-        defaultProviderId: this.userConfig?.defaultProviderId ?? null,
+        ...this.providerConfig,
         imageModel: model,
-        providers: this.userConfig?.providers ?? [],
       });
     }
 
-    const imageGeneration: ImageGenerationSettings = { model };
-    const existing = await this.db.getWorkspaceSettings();
-    await this.db.upsertWorkspaceSettings(
-      mergeWorkspaceSettings(existing, {
-        imageModel: model,
-        transcriptionModel:
-          existing?.transcriptionModel ??
-          this.userConfig?.transcriptionModel ??
-          null,
-        updatedAt: new Date().toISOString(),
-        visionModel:
-          existing?.visionModel ?? this.userConfig?.visionModel ?? null,
-      })
-    );
+    await this.saveWorkspaceModel("imageModel", model);
 
-    if (this.userConfig) {
-      this.userConfig = {
-        ...this.userConfig,
-        imageModel: model,
-      };
-    }
-
-    return { imageGeneration };
+    return { imageGeneration: { model } };
   }
 
   async getVideoGenerationSettings(): Promise<VideoGenerationSettingsResponse> {
@@ -1650,7 +1514,7 @@ export class AgentService {
     userId?: string | null
   ): Promise<GenerateImageResponse> {
     await this.refreshManagedProviderKeys();
-    await this.ensureImageGenerationSettingsLoaded();
+    await this.ensureModelSettingsLoaded();
 
     const prompt = input.prompt?.trim();
 
@@ -1708,109 +1572,71 @@ export class AgentService {
     };
   }
 
-  async ensureImageGenerationSettingsLoaded(): Promise<void> {
-    if (!this.imageGenerationSettingsPromise) {
-      this.imageGenerationSettingsPromise =
-        this.loadImageGenerationSettingsFromDatabase();
-    }
-
-    await this.imageGenerationSettingsPromise;
+  async ensureModelSettingsLoaded(): Promise<void> {
+    this.modelSettingsPromise ??= this.loadModelSettingsFromDatabase().catch(
+      (error) => {
+        // The next caller tries again.
+        this.modelSettingsPromise = null;
+        throw error;
+      }
+    );
+    await this.modelSettingsPromise;
   }
 
-  private async loadImageGenerationSettingsFromDatabase(): Promise<void> {
-    const stored = await this.db.getWorkspaceSettings();
-
-    if (stored) {
-      if (this.userConfig) {
-        this.userConfig = {
-          ...this.userConfig,
-          imageModel: stored.imageModel,
-          transcriptionModel:
-            stored.transcriptionModel ?? this.userConfig.transcriptionModel,
-          visionModel: stored.visionModel ?? this.userConfig.visionModel,
-        };
-      }
-
-      return;
+  private patchUserConfig(patch: Partial<UserConfig>): void {
+    if (this.userConfig) {
+      this.userConfig = { ...this.userConfig, ...patch };
     }
+  }
 
-    const legacyModel = this.userConfig?.imageModel ?? null;
+  private async saveWorkspaceModel(
+    key: "imageModel" | "transcriptionModel" | "visionModel",
+    model: string | null
+  ): Promise<void> {
+    const existing = await this.db.getWorkspaceSettings();
+
+    const saved = (name: typeof key) =>
+      existing?.[name] ?? this.userConfig?.[name] ?? null;
 
     await this.db.upsertWorkspaceSettings(
-      mergeWorkspaceSettings(null, {
-        imageModel: legacyModel,
-        transcriptionModel: this.userConfig?.transcriptionModel ?? null,
+      mergeWorkspaceSettings(existing, {
+        imageModel: saved("imageModel"),
+        transcriptionModel: saved("transcriptionModel"),
         updatedAt: new Date().toISOString(),
-        visionModel: this.userConfig?.visionModel ?? null,
+        visionModel: saved("visionModel"),
+        [key]: model,
       })
     );
-
-    if (this.userConfig) {
-      this.userConfig = { ...this.userConfig, imageModel: legacyModel };
-    }
+    this.patchUserConfig({ [key]: model });
   }
 
-  private async resolveImageGenerationSettings(): Promise<ImageGenerationSettings> {
-    return { model: this.userConfig?.imageModel ?? null };
-  }
-
-  async ensureVisionSettingsLoaded(): Promise<void> {
-    if (!this.visionSettingsPromise) {
-      this.visionSettingsPromise = this.loadVisionSettingsFromDatabase();
-    }
-
-    await this.visionSettingsPromise;
-  }
-
-  private async loadVisionSettingsFromDatabase(): Promise<void> {
+  private async loadModelSettingsFromDatabase(): Promise<void> {
     const stored = await this.db.getWorkspaceSettings();
 
-    if (stored) {
-      if (this.userConfig) {
-        this.userConfig = {
-          ...this.userConfig,
-          imageModel: stored.imageModel,
-          transcriptionModel: stored.transcriptionModel,
-          visionModel: stored.visionModel,
-        };
-      }
+    const models = {
+      imageModel: (stored ?? this.userConfig)?.imageModel ?? null,
+      transcriptionModel: stored
+        ? stored.transcriptionModel
+        : (this.userConfig?.transcriptionModel ??
+          (await loadUserTranscriptionSettings()).model ??
+          null),
+      visionModel: stored
+        ? stored.visionModel
+        : (this.userConfig?.visionModel ??
+          (await loadUserVisionSettings()).model ??
+          null),
+    };
 
-      return;
+    if (!stored) {
+      await this.db.upsertWorkspaceSettings(
+        mergeWorkspaceSettings(null, {
+          ...models,
+          updatedAt: new Date().toISOString(),
+        })
+      );
     }
 
-    const legacyVisionModel =
-      this.userConfig?.visionModel ??
-      (await loadUserVisionSettings()).model ??
-      null;
-
-    const legacyTranscriptionModel =
-      this.userConfig?.transcriptionModel ??
-      (await loadUserTranscriptionSettings()).model ??
-      null;
-
-    const legacyImageModel = this.userConfig?.imageModel ?? null;
-
-    await this.db.upsertWorkspaceSettings(
-      mergeWorkspaceSettings(stored, {
-        imageModel: legacyImageModel,
-        transcriptionModel: legacyTranscriptionModel,
-        updatedAt: new Date().toISOString(),
-        visionModel: legacyVisionModel,
-      })
-    );
-
-    if (this.userConfig) {
-      this.userConfig = {
-        ...this.userConfig,
-        imageModel: legacyImageModel,
-        transcriptionModel: legacyTranscriptionModel,
-        visionModel: legacyVisionModel,
-      };
-    }
-  }
-
-  private async resolveVisionSettings(): Promise<VisionSettings> {
-    return { model: this.userConfig?.visionModel ?? null };
+    this.patchUserConfig(models);
   }
 
   private async resolveThinkingSettings(): Promise<ThinkingSettings> {
@@ -1850,10 +1676,15 @@ export class AgentService {
     };
   }
 
-  async getTelegramSettings(
-    orgId: ChannelConfigScope
-  ): Promise<TelegramSettingsResponse> {
-    return loadTelegramSettingsPublic(orgId);
+  /** An agent's own channel is saved through its worker, which restarts. */
+  private saveChannel<T>(
+    platform: "discord" | "telegram" | "whatsapp",
+    scope: ChannelConfigScope,
+    save: () => Promise<T>
+  ): Promise<T> {
+    return isChannelOwner(scope) && this.channelWorkers
+      ? this.channelWorkers.saveChannelConfig(platform, scope, save)
+      : save();
   }
 
   async setTelegramSettings(
@@ -1862,14 +1693,7 @@ export class AgentService {
   ): Promise<TelegramSettingsResponse> {
     const existing = await loadTelegramSettingsPublic(orgId);
 
-    const botToken =
-      input.botToken !== undefined && input.botToken.trim()
-        ? input.botToken.trim()
-        : undefined;
-
-    if (!(botToken || existing.configured)) {
-      throw new Error("Bot token is required.");
-    }
+    const botToken = newBotToken(input, existing);
 
     if (botToken) {
       try {
@@ -1914,9 +1738,7 @@ export class AgentService {
         ...(input.profileId !== undefined && { profileId: input.profileId }),
       });
 
-    return isChannelOwner(orgId) && this.channelWorkers
-      ? this.channelWorkers.saveChannelConfig("telegram", orgId, save)
-      : save();
+    return this.saveChannel("telegram", orgId, save);
   }
   /**
    * The bot's Agent Group while it still works. A target whose group is gone,
@@ -1972,47 +1794,9 @@ export class AgentService {
         groupId ? { groupId, ownerUserId: userId } : null
       );
 
-    await (this.channelWorkers
-      ? this.channelWorkers.saveChannelConfig("telegram", owner, save)
-      : save());
+    await this.saveChannel("telegram", owner, save);
 
     return { groupId };
-  }
-
-  async startTelegramPairing(
-    orgId: string,
-    userId: string,
-    input: StartTelegramPairingRequest
-  ): Promise<TelegramPairingStartResponse> {
-    return telegramManagedBotPairing.start(orgId, userId, input.profileId);
-  }
-
-  async getTelegramPairingStatus(
-    orgId: string,
-    userId: string,
-    pairingId: string,
-    profileId?: string
-  ): Promise<TelegramPairingStatusResponse> {
-    return telegramManagedBotPairing.status(
-      pairingId,
-      orgId,
-      userId,
-      profileId
-    );
-  }
-
-  cancelTelegramPairing(
-    orgId: string,
-    userId: string,
-    pairingId: string,
-    profileId?: string
-  ): Promise<TelegramPairingStatusResponse> {
-    return telegramManagedBotPairing.cancel(
-      pairingId,
-      orgId,
-      userId,
-      profileId
-    );
   }
 
   async applyTelegramPairing(
@@ -2021,7 +1805,7 @@ export class AgentService {
     pairingId: string,
     input: ApplyTelegramPairingRequest
   ): Promise<TelegramPairingStatusResponse> {
-    const settings = await telegramManagedBotPairing.apply(
+    return telegramManagedBotPairing.apply(
       pairingId,
       orgId,
       userId,
@@ -2033,8 +1817,6 @@ export class AgentService {
         );
       }
     );
-
-    return settings;
   }
 
   async getTelegramAccessRequests(
@@ -2156,17 +1938,9 @@ export class AgentService {
   async regenerateTelegramHandshake(
     orgId: ChannelConfigScope
   ): Promise<TelegramSettingsResponse> {
-    return isChannelOwner(orgId) && this.channelWorkers
-      ? this.channelWorkers.saveChannelConfig("telegram", orgId, () =>
-          regenerateTelegramHandshake(orgId)
-        )
-      : regenerateTelegramHandshake(orgId);
-  }
-
-  async getDiscordSettings(
-    scope: ChannelConfigScope = null
-  ): Promise<DiscordSettingsResponse> {
-    return loadDiscordSettingsPublic(scope);
+    return this.saveChannel("telegram", orgId, () =>
+      regenerateTelegramHandshake(orgId)
+    );
   }
 
   async setDiscordSettings(
@@ -2175,14 +1949,7 @@ export class AgentService {
   ): Promise<DiscordSettingsResponse> {
     const existing = await loadDiscordSettingsPublic(scope);
 
-    const botToken =
-      input.botToken !== undefined && input.botToken.trim()
-        ? input.botToken.trim()
-        : undefined;
-
-    if (!(botToken || existing.configured)) {
-      throw new Error("Bot token is required.");
-    }
+    const botToken = newBotToken(input, existing);
 
     if (
       botToken &&
@@ -2205,36 +1972,62 @@ export class AgentService {
         scope
       );
 
-    return isChannelOwner(scope) && this.channelWorkers
-      ? this.channelWorkers.saveChannelConfig("discord", scope, save)
-      : save();
+    return this.saveChannel("discord", scope, save);
   }
 
   async regenerateDiscordHandshake(
     scope: ChannelConfigScope = null
   ): Promise<DiscordSettingsResponse> {
-    return isChannelOwner(scope) && this.channelWorkers
-      ? this.channelWorkers.saveChannelConfig("discord", scope, () =>
-          regenerateDiscordHandshake(scope)
-        )
-      : regenerateDiscordHandshake(scope);
+    return this.saveChannel("discord", scope, () =>
+      regenerateDiscordHandshake(scope)
+    );
+  }
+
+  private requireManagedSecrets(): ManagedSecrets {
+    if (!this.managedSecrets) {
+      throw new Error("Secret store is not ready.");
+    }
+
+    return this.managedSecrets;
+  }
+
+  /** The part of a settings response that tells where its secret comes from. */
+  private async secretSource(name: string, envName: string) {
+    const status = await this.managedSecrets?.status("global", name, [envName]);
+
+    return {
+      savedAvailable: status?.savedAvailable ?? false,
+      source: status?.source ?? ("missing" as const),
+    };
+  }
+
+  /** The secret store, unless the environment sets this secret. */
+  private async writableSecrets(
+    name: string,
+    envNames: string[],
+    refusal = "This key is managed by the environment."
+  ): Promise<ManagedSecrets> {
+    const secrets = this.requireManagedSecrets();
+
+    if (
+      (await secrets.resolve("global", name, envNames)).source === "environment"
+    ) {
+      throw new NakamaApiError(refusal, 409);
+    }
+
+    return secrets;
   }
 
   async getComposioSettings(): Promise<ComposioSettingsResponse> {
     const settings = await loadComposioSettingsPublic();
 
-    const status = await this.managedSecrets?.status("global", "composio", [
-      "COMPOSIO_API_KEY",
-    ]);
-
     return {
       ...settings,
+      ...(await this.secretSource("composio", "COMPOSIO_API_KEY")),
       apiKeyMasked: null,
       composioReachable: settings.configured
         ? await (this.composioService?.isReachable() ?? false)
         : false,
-      savedAvailable: status?.savedAvailable ?? false,
-      source: status?.source ?? "missing",
     };
   }
 
@@ -2252,22 +2045,12 @@ export class AgentService {
   }
 
   async setComposioSecret(apiKey: string): Promise<ComposioSettingsResponse> {
-    if (!this.managedSecrets) {
-      throw new Error("Secret store is not ready.");
-    }
-
-    if (
-      (
-        await this.managedSecrets.resolve("global", "composio", [
-          "COMPOSIO_API_KEY",
-        ])
-      ).source === "environment"
-    ) {
-      throw new NakamaApiError("This key is managed by the environment.", 409);
-    }
+    const secrets = await this.writableSecrets("composio", [
+      "COMPOSIO_API_KEY",
+    ]);
 
     await this.composioService?.validateConfiguration(apiKey);
-    await this.managedSecrets.save("global", "composio", apiKey);
+    await secrets.save("global", "composio", apiKey);
     this.composioService?.reloadConfiguration();
 
     return this.getComposioSettings();
@@ -2337,17 +2120,10 @@ export class AgentService {
   }
 
   async getEmailSettings(): Promise<EmailSettingsResponse> {
-    const settings = await loadEmailSettingsPublic();
-
-    const status = await this.managedSecrets?.status("global", "email", [
-      "NAKAMA_EMAIL_PASSWORD",
-    ]);
-
     return {
-      ...settings,
+      ...(await loadEmailSettingsPublic()),
+      ...(await this.secretSource("email", "NAKAMA_EMAIL_PASSWORD")),
       passwordMasked: null,
-      savedAvailable: status?.savedAvailable ?? false,
-      source: status?.source ?? "missing",
     };
   }
 
@@ -2360,24 +2136,13 @@ export class AgentService {
   }
 
   async setEmailSecret(password: string): Promise<EmailSettingsResponse> {
-    if (!this.managedSecrets) {
-      throw new Error("Secret store is not ready.");
-    }
+    const secrets = await this.writableSecrets(
+      "email",
+      ["NAKAMA_EMAIL_PASSWORD"],
+      "This password is managed by the environment."
+    );
 
-    if (
-      (
-        await this.managedSecrets.resolve("global", "email", [
-          "NAKAMA_EMAIL_PASSWORD",
-        ])
-      ).source === "environment"
-    ) {
-      throw new NakamaApiError(
-        "This password is managed by the environment.",
-        409
-      );
-    }
-
-    await this.managedSecrets.save("global", "email", password);
+    await secrets.save("global", "email", password);
 
     return this.getEmailSettings();
   }
@@ -2385,19 +2150,15 @@ export class AgentService {
   async getWebSearchSettings(): Promise<WebSearchSettingsResponse> {
     const settings = await loadWebSearchSettingsPublic();
 
-    const status = settings.provider
-      ? await this.managedSecrets?.status(
-          "global",
-          `web-search:${settings.provider}`,
-          [WEB_SEARCH_PROVIDER_ENV_NAMES[settings.provider]]
-        )
-      : null;
-
     return {
       ...settings,
+      ...(settings.provider
+        ? await this.secretSource(
+            `web-search:${settings.provider}`,
+            WEB_SEARCH_PROVIDER_ENV_NAMES[settings.provider]
+          )
+        : { savedAvailable: false, source: "missing" as const }),
       apiKeyMasked: null,
-      savedAvailable: status?.savedAvailable ?? false,
-      source: status?.source ?? "missing",
     };
   }
 
@@ -2433,19 +2194,13 @@ export class AgentService {
       throw new NakamaApiError("Invalid web search provider.", 400);
     }
 
-    const envName = WEB_SEARCH_PROVIDER_ENV_NAMES[provider];
+    const name = `web-search:${provider}`;
 
-    if (
-      (
-        await this.managedSecrets.resolve("global", `web-search:${provider}`, [
-          envName,
-        ])
-      ).source === "environment"
-    ) {
-      throw new NakamaApiError("This key is managed by the environment.", 409);
-    }
+    const secrets = await this.writableSecrets(name, [
+      WEB_SEARCH_PROVIDER_ENV_NAMES[provider],
+    ]);
 
-    await this.managedSecrets.save("global", `web-search:${provider}`, apiKey);
+    await secrets.save("global", name, apiKey);
     this.sessions.invalidateAll();
 
     return this.getWebSearchSettings();
@@ -2457,9 +2212,7 @@ export class AgentService {
   ): Promise<
     EmailSettingsResponse | WebSearchSettingsResponse | ComposioSettingsResponse
   > {
-    if (!this.managedSecrets) {
-      throw new Error("Secret store is not ready.");
-    }
+    const secrets = this.requireManagedSecrets();
 
     const provider =
       kind === "web-search"
@@ -2482,9 +2235,9 @@ export class AgentService {
             : [];
 
     if (action === "clear") {
-      await this.managedSecrets.delete("global", name);
+      await secrets.delete("global", name);
     } else {
-      await this.managedSecrets.useStored("global", name, envNames);
+      await secrets.useStored("global", name, envNames);
     }
 
     if (kind === "composio") {
@@ -2530,26 +2283,12 @@ export class AgentService {
     };
   }
 
-  async getAgentBrowserStatus(): Promise<AgentBrowserStatusResponse> {
-    return getAgentBrowserStatus();
-  }
-
   async saveAgentBrowserSettings(
     input: UpdateAgentBrowserSettingsRequest
   ): Promise<AgentBrowserStatusResponse> {
-    if (!this.managedSecrets) {
-      throw new Error("Secret store is not ready.");
-    }
-
-    await saveAgentBrowserConfig(input, this.managedSecrets);
+    await saveAgentBrowserConfig(input, this.requireManagedSecrets());
 
     return getAgentBrowserStatus();
-  }
-
-  async getWhatsAppSettings(
-    orgId: ChannelConfigScope
-  ): Promise<WhatsAppSettingsResponse> {
-    return loadWhatsAppSettingsPublic(orgId);
   }
 
   /**
@@ -2612,14 +2351,11 @@ export class AgentService {
       .sort(([, a], [, b]) => newestFirst(a, b))) {
       const group = jid.endsWith("@g.us");
 
-      let phone: string | null = null;
-
-      if (!group) {
-        phone =
-          record.phone ||
+      const phone = group
+        ? null
+        : record.phone ||
           (jid.endsWith("@s.whatsapp.net") ? whatsAppUserDigits(jid) : "") ||
           null;
-      }
 
       const id = phone ?? jid;
 
@@ -2737,18 +2473,10 @@ export class AgentService {
         orgId
       );
 
-    return isChannelOwner(orgId) && this.channelWorkers
-      ? this.channelWorkers.saveChannelConfig("whatsapp", orgId, save)
-      : save();
+    return this.saveChannel("whatsapp", orgId, save);
   }
 
   // No worker restart: the worker reads config.ini on every message.
-  regenerateWhatsAppPairingCode(
-    orgId: ChannelConfigScope
-  ): Promise<WhatsAppSettingsResponse> {
-    return regenerateWhatsAppPairingCode(orgId);
-  }
-
   async runAutomationPrompt(
     orgId: string,
     profileId: string,
@@ -2846,9 +2574,7 @@ export class AgentService {
                 JSON.stringify(event.result) ?? "null",
                 new Date().toISOString()
               )
-              .catch((error) =>
-                warnStepWrite(error instanceof Error ? error : String(error))
-              );
+              .catch(warnStepWrite);
             handlers?.onToolEnd?.(event);
           },
           onToolStart: (event) => {
@@ -2865,9 +2591,7 @@ export class AgentService {
                 toolGroupId: event.toolGroupId ?? null,
                 toolName: event.tool,
               })
-              .catch((error) =>
-                warnStepWrite(error instanceof Error ? error : String(error))
-              );
+              .catch(warnStepWrite);
             handlers?.onToolStart?.(event);
           },
         }
@@ -3133,7 +2857,7 @@ export class AgentService {
       readPublishedSkillFile: async (publicationId, filePath, maxBytes) => {
         await this.requireProfile(orgId, profileId);
 
-        return this.requireSkillsService().readPublishedSkillFileForProfile(
+        return this.skills.readPublishedSkillFileForProfile(
           orgId,
           profileId,
           publicationId,
@@ -3222,18 +2946,7 @@ export class AgentService {
       : timeout;
 
     // Setup or a harness that ignores the signal is not waited for.
-    const aborted = new Promise<never>((_, reject) => {
-      if (signal.aborted) {
-        reject(signal.reason);
-      }
-
-      signal.addEventListener("abort", () => reject(signal.reason), {
-        once: true,
-      });
-    });
-
-    // The loser of a race settles later with no one listening.
-    aborted.catch(() => undefined);
+    const aborted = whenAborted(signal);
 
     // This refuses an ACP agent profile first, which needs no provider.
     const opening = this.openOneShotChat("regression_rerun", {
@@ -3379,14 +3092,16 @@ export class AgentService {
     // activity callback still ends the ACP run and clears its tool access.
     try {
       const prompt = buildSubAgentPrompt(task, input.context);
-      let sawPlanning = false;
-      let sawWriting = false;
+      const reported = new Set<string>();
 
-      const emitActivity = (label: string) => {
-        input.onActivity?.(label);
+      const emitOnce = (label: string) => {
+        if (!reported.has(label)) {
+          reported.add(label);
+          input.onActivity?.(label);
+        }
       };
 
-      emitActivity("Starting…");
+      input.onActivity?.("Starting…");
 
       const signal = input.signal
         ? AbortSignal.any([input.signal, timeout])
@@ -3397,43 +3112,23 @@ export class AgentService {
         {
           onChunk: (chunk) => {
             input.onText?.(chunk);
-
-            if (sawWriting) {
-              return;
-            }
-
-            sawWriting = true;
-            emitActivity("Writing answer…");
+            emitOnce("Writing answer…");
           },
-          onThinking: () => {
-            if (sawPlanning) {
-              return;
-            }
-
-            sawPlanning = true;
-            emitActivity("Planning…");
-          },
+          onThinking: () => emitOnce("Planning…"),
           onToolStart: (event) => {
-            emitActivity(formatToolActivityLabel(event.tool, event.input));
+            input.onActivity?.(
+              formatToolActivityLabel(event.tool, event.input)
+            );
           },
         },
         { signal }
       );
 
       // A harness that ignores the signal is not waited for.
-      const aborted = new Promise<never>((_, reject) => {
-        if (signal.aborted) {
-          reject(signal.reason);
-        }
-
-        signal.addEventListener("abort", () => reject(signal.reason), {
-          once: true,
-        });
-      });
+      const aborted = whenAborted(signal);
 
       // The loser of the race below settles later with no one listening.
       sent.catch(() => undefined);
-      aborted.catch(() => undefined);
 
       // A stopped or timed-out turn's ACP process is stopped here too, not left running.
       reply = (await Promise.race([sent, aborted])).trim();
@@ -3481,22 +3176,22 @@ export class AgentService {
     return buildSubAgentResult("success", reply);
   }
 
-  async runAutomation(...args: Parameters<AutomationRunner["run"]>) {
+  private requireAutomationRunner(): AutomationRunner {
     if (!this.automationRunner) {
       throw new Error("Automation runner is not configured.");
     }
 
-    return this.automationRunner.run(...args);
+    return this.automationRunner;
+  }
+
+  async runAutomation(...args: Parameters<AutomationRunner["run"]>) {
+    return this.requireAutomationRunner().run(...args);
   }
 
   startAutomationFromWebhook(
     ...args: Parameters<AutomationRunner["startFromWebhook"]>
   ) {
-    if (!this.automationRunner) {
-      throw new Error("Automation runner is not configured.");
-    }
-
-    return this.automationRunner.startFromWebhook(...args);
+    return this.requireAutomationRunner().startFromWebhook(...args);
   }
 
   get providerConfigured(): boolean {
@@ -3944,23 +3639,29 @@ export class AgentService {
     profile: StoredProfileRecord,
     access: ChatProfileAccess
   ): void {
-    if (
-      profile.isSuper &&
-      (access.excludeSuperNakama || !canAccessSuperNakamaProfile(access))
-    ) {
-      throw new NakamaApiError(
-        "Super Nakama is only available to org admins.",
-        403
-      );
-    }
+    const refusal = chatProfileRefusal(profile, access);
 
-    if (
-      profile.sharedWithTeam === false &&
-      !access.isPlatformAdmin &&
-      profile.ownerUserId !== access.user?.id
-    ) {
-      throw new NakamaApiError("This agent is private.", 403);
+    if (refusal) {
+      throw new NakamaApiError(refusal, 403);
     }
+  }
+
+  private async deleteAttachment(
+    attachment: Pick<StoredAttachmentRecord, "id" | "orgId" | "profileId">
+  ): Promise<void> {
+    await deleteAttachmentBytes(
+      attachment.orgId ?? "",
+      attachment.profileId,
+      attachment.id
+    );
+    await this.db.deleteAttachment(attachment.id);
+  }
+
+  private clearSessionState(sessionId: string): void {
+    this.superNakamaSessionState.clearSession(sessionId);
+    this.agentTodoState.clearSession(sessionId);
+    this.agentQuestionnaireState.clearSession(sessionId);
+    this.agentPlanState.clearSession(sessionId);
   }
 
   /**
@@ -3972,24 +3673,14 @@ export class AgentService {
     entry: EphemeralSession
   ): Promise<void> {
     entry.session.clear();
-    this.superNakamaSessionState.clearSession(entry.record.id);
-    this.agentTodoState.clearSession(entry.record.id);
-    this.agentQuestionnaireState.clearSession(entry.record.id);
-    this.agentPlanState.clearSession(entry.record.id);
+    this.clearSessionState(entry.record.id);
 
     for (const attachmentId of entry.attachmentIds) {
       const attachment = await this.db.getAttachment(attachmentId);
 
-      if (!attachment) {
-        continue;
+      if (attachment) {
+        await this.deleteAttachment(attachment);
       }
-
-      await deleteAttachmentBytes(
-        attachment.orgId ?? "",
-        attachment.profileId,
-        attachment.id
-      );
-      await this.db.deleteAttachment(attachment.id);
     }
   }
 
@@ -4001,12 +3692,7 @@ export class AgentService {
     const leftovers = await this.db.listEphemeralAttachments();
 
     for (const attachment of leftovers) {
-      await deleteAttachmentBytes(
-        attachment.orgId ?? "",
-        attachment.profileId,
-        attachment.id
-      );
-      await this.db.deleteAttachment(attachment.id);
+      await this.deleteAttachment(attachment);
     }
 
     return leftovers.length;
@@ -4016,26 +3702,18 @@ export class AgentService {
     sessionId: string,
     orgId: string
   ): Promise<AgentTodo[] | null> {
-    const record = await this.getSessionRecordForOrg(sessionId, orgId);
-
-    if (!record) {
-      return null;
-    }
-
-    return this.agentTodoState.listActive(sessionId);
+    return (await this.getSessionRecordForOrg(sessionId, orgId))
+      ? this.agentTodoState.listActive(sessionId)
+      : null;
   }
 
   async getSessionQuestionnaire(
     sessionId: string,
     orgId: string
   ): Promise<AgentQuestionnaire | null> {
-    const record = await this.getSessionRecordForOrg(sessionId, orgId);
-
-    if (!record) {
-      return null;
-    }
-
-    return this.agentQuestionnaireState.get(sessionId);
+    return (await this.getSessionRecordForOrg(sessionId, orgId))
+      ? this.agentQuestionnaireState.get(sessionId)
+      : null;
   }
 
   async enterSessionPlanMode(
@@ -4048,10 +3726,11 @@ export class AgentService {
     }
 
     try {
+      const record = await this.getSessionRecordForOrg(sessionId, orgId);
       const state = await this.getSessionPlanReview(sessionId, orgId);
 
-      if (!state) {
-        throw new NakamaApiError("Plan mode requires a native Code chat.", 400);
+      if (!(record && state)) {
+        throw new NakamaApiError("Plan mode requires a Code chat.", 400);
       }
 
       if (action.action === "enter" && state.mode === "plan") {
@@ -4065,28 +3744,22 @@ export class AgentService {
         throw new NakamaApiError("The plan changed. Review it again.", 409);
       }
 
-      if (action.action === "review") {
-        const plan = await this.db.getSessionPlan(sessionId);
-
-        if (
-          !plan ||
-          getSessionPlanSteps(plan).length === 0 ||
-          (await this.agentQuestionnaireState.get(sessionId))
-        ) {
-          throw new NakamaApiError(
-            "Finish the plan and answer the pending questions before review.",
-            409
-          );
-        }
+      if (
+        action.action === "review" &&
+        (!planIsComplete(record, await this.db.getSessionPlan(sessionId)) ||
+          (await this.agentQuestionnaireState.get(sessionId)))
+      ) {
+        throw new NakamaApiError(
+          "Finish the plan and answer the pending questions before review.",
+          409
+        );
       }
 
       const cancel = action.action === "cancel";
 
       const next = {
         ...state,
-        approvedPromptId: null,
-        approvedBy: null,
-        buildDispatched: false,
+        ...NOT_APPROVED,
         mode: cancel ? ("build" as const) : ("plan" as const),
         ready: action.action === "review",
         revision: cancel ? state.revision + 1 : state.revision,
@@ -4117,11 +3790,7 @@ export class AgentService {
   async getSessionPlanReview(sessionId: string, orgId: string) {
     const record = await this.getSessionRecordForOrg(sessionId, orgId);
 
-    if (
-      record?.channel !== "code" ||
-      record.codingAgent ||
-      !record.codingWorkspaceRoot
-    ) {
+    if (record?.channel !== "code" || !record.codingWorkspaceRoot) {
       return;
     }
 
@@ -4135,11 +3804,9 @@ export class AgentService {
   ): Promise<string | null> {
     const record = await this.getSessionRecordForOrg(sessionId, orgId);
 
-    if (record?.channel !== "code") {
-      return null;
-    }
-
-    return this.agentPlanState.get(sessionId);
+    return record?.channel === "code"
+      ? this.agentPlanState.get(sessionId)
+      : null;
   }
 
   /** False when the session is missing or not a Code chat. */
@@ -4159,10 +3826,6 @@ export class AgentService {
       return (await this.agentPlanState.write(sessionId, plan)) !== null;
     }
 
-    if (record.codingAgent) {
-      return false;
-    }
-
     if (!sessionTurnRegistry.beginTurn(sessionId).started) {
       throw new NakamaApiError("A response is already in progress.", 409);
     }
@@ -4175,7 +3838,7 @@ export class AgentService {
       }
 
       const ready =
-        getSessionPlanSteps(plan).length > 0 &&
+        planIsComplete(record, plan) &&
         !(await this.agentQuestionnaireState.get(sessionId));
 
       if (
@@ -4227,6 +3890,14 @@ export class AgentService {
       return null;
     }
 
+    const session = {
+      channel,
+      codingAgent: record.codingAgent?.agent ?? null,
+      model: record.model,
+      profileId: record.profileId,
+      thinkingEffort: record.thinkingEffort ?? null,
+    };
+
     // Live history is the only history a cognito session has, so it answers
     // here whether or not a turn is in flight.
     if (
@@ -4245,8 +3916,7 @@ export class AgentService {
           new Date().toISOString();
 
         return {
-          channel,
-          codingAgent: record.codingAgent?.agent ?? null,
+          ...session,
           contextUsage: liveSession.getContextUsage(),
           messageMeta: history.map((_, index) => ({
             createdAt: startedAt,
@@ -4254,9 +3924,6 @@ export class AgentService {
             seq: index,
           })),
           messages: [...history],
-          model: record.model,
-          profileId: record.profileId,
-          thinkingEffort: record.thinkingEffort ?? null,
         };
       }
     }
@@ -4271,8 +3938,7 @@ export class AgentService {
       : (cached?.getContextUsage() ?? null);
 
     return {
-      channel,
-      codingAgent: record.codingAgent?.agent ?? null,
+      ...session,
       contextUsage,
       messageMeta: storedMessages.map((message) => ({
         createdAt: message.createdAt,
@@ -4281,9 +3947,6 @@ export class AgentService {
       })),
       // SAFETY: The session writer stores each message using this ChatMessage contract.
       messages: storedMessages.map((message) => message.payload as ChatMessage),
-      model: record.model,
-      profileId: record.profileId,
-      thinkingEffort: record.thinkingEffort ?? null,
     };
   }
 
@@ -4383,20 +4046,7 @@ export class AgentService {
     // longer be the default: list them on every profile the caller can use.
     const profileIds = filter.codingProjectRoot
       ? (await this.db.listProfilesForOrg(orgId))
-          .filter((profile) => {
-            try {
-              this.assertChatProfileAccess(profile, access);
-
-              return true;
-            } catch (error) {
-              // Only the access check's refusal leaves a profile out.
-              if (error instanceof NakamaApiError && error.status === 403) {
-                return false;
-              }
-
-              throw error;
-            }
-          })
+          .filter((profile) => !chatProfileRefusal(profile, access))
           .map((profile) => profile.id)
       : [profileIdOrDefault ?? (await this.resolveSessionProfile(orgId))];
 
@@ -4516,10 +4166,7 @@ export class AgentService {
     discardInFlightSessionWrites(sessionId);
     await this.sessions.end(sessionId);
     stopAcpSession(`${orgId}:${sessionId}`);
-    this.superNakamaSessionState.clearSession(sessionId);
-    this.agentTodoState.clearSession(sessionId);
-    this.agentQuestionnaireState.clearSession(sessionId);
-    this.agentPlanState.clearSession(sessionId);
+    this.clearSessionState(sessionId);
     this.codePermissions.clearSession(sessionId);
     await deleteSessionHistoryArchive(orgId, sessionId);
     // A branch copies its source's messages, attachment ids included. Those
@@ -4529,8 +4176,7 @@ export class AgentService {
     const attachments = await this.db.listAttachmentsForSession(sessionId);
 
     for (const attachment of attachments) {
-      await deleteAttachmentBytes(orgId, attachment.profileId, attachment.id);
-      await this.db.deleteAttachment(attachment.id);
+      await this.deleteAttachment({ ...attachment, orgId });
     }
 
     await this.db.deleteSession(sessionId);
@@ -4701,13 +4347,9 @@ export class AgentService {
     orgId: string,
     pinned: boolean
   ): Promise<boolean> {
-    const record = await this.getSessionRecordForOrg(sessionId, orgId);
-
-    if (!record) {
-      return false;
-    }
-
-    return this.db.updateSessionPinned(sessionId, pinned);
+    return (await this.getSessionRecordForOrg(sessionId, orgId))
+      ? this.db.updateSessionPinned(sessionId, pinned)
+      : false;
   }
 
   async detachSession(sessionId: string, orgId: string): Promise<boolean> {
@@ -4817,9 +4459,7 @@ export class AgentService {
         plan,
         {
           ...plan,
-          approvedPromptId: null,
-          approvedBy: null,
-          buildDispatched: false,
+          ...NOT_APPROVED,
           ready: false,
           revision: plan.revision + 1,
         },
@@ -4921,11 +4561,7 @@ export class AgentService {
     const { agent } = record.codingAgent;
 
     // A provider removed after the chat started turns nothing on.
-    return (
-      (await loadCodingAgentProviders()).find(
-        (provider) => provider.agent === agent
-      )?.enabledModelIds ?? []
-    );
+    return (await findSavedCodingAgent(agent))?.enabledModelIds ?? [];
   }
 
   async setAcpSessionSetting(
@@ -5070,23 +4706,20 @@ export class AgentService {
     return acpOptionsForProfile(profile, sessionKey);
   }
 
+  private async acpDraftOptions(orgId: string, profile: StoredProfileRecord) {
+    const key = acpDraftKey(orgId, profile.id);
+    await this.registerAcpProfileTools(orgId, profile, key, { replace: true });
+
+    return acpOptionsForProfile(profile, key);
+  }
+
   /** The settings a profile's next chat will start with, before it has a session. */
   async getAcpDraftSettings(
     orgId: string,
     profileId: string
   ): Promise<AcpSessionSettingsResponse> {
     const profile = await this.requireProfile(orgId, profileId);
-    await this.registerAcpProfileTools(
-      orgId,
-      profile,
-      acpDraftKey(orgId, profileId),
-      { replace: true }
-    );
-
-    const agentOptions = acpOptionsForProfile(
-      profile,
-      acpDraftKey(orgId, profileId)
-    );
+    const agentOptions = await this.acpDraftOptions(orgId, profile);
 
     return {
       settings: toAcpSessionSettings(await getAcpConfigOptions(agentOptions)),
@@ -5105,17 +4738,7 @@ export class AgentService {
       throw new NakamaApiError("Shared agent configuration is read-only.", 403);
     }
 
-    await this.registerAcpProfileTools(
-      orgId,
-      profile,
-      acpDraftKey(orgId, profileId),
-      { replace: true }
-    );
-
-    const agentOptions = acpOptionsForProfile(
-      profile,
-      acpDraftKey(orgId, profileId)
-    );
+    const agentOptions = await this.acpDraftOptions(orgId, profile);
 
     const configOptions = await setAcpConfigOption(
       agentOptions,
@@ -5141,11 +4764,7 @@ export class AgentService {
   ): Promise<CompactionResponse | null> {
     const session = await this.sessions.get(sessionId, orgId);
 
-    if (!session) {
-      return null;
-    }
-
-    return session.compact(options);
+    return session ? session.compact(options) : null;
   }
 
   async draftAutomation(
@@ -5177,9 +4796,9 @@ export class AgentService {
       });
     }
 
-    if (request.provider === "fireworks") {
-      const apiKey = request.apiKey?.trim() ?? "";
+    const apiKey = request.apiKey?.trim() ?? "";
 
+    if (request.provider === "fireworks") {
       if (!apiKey) {
         throw new NakamaApiError(
           "API key is required to discover Fireworks models.",
@@ -5189,40 +4808,22 @@ export class AgentService {
 
       const entries = await fetchFireworksGatewayModels(apiKey);
 
-      const staticModels = AVAILABLE_MODELS.filter(
-        (model) => model.provider === "fireworks"
-      );
-
       const models = catalogCustomModelsToCatalog(
         entries,
-        staticModels,
+        AVAILABLE_MODELS.filter((model) => model.provider === "fireworks"),
         "fireworks"
       );
 
-      const probeInstance = {
-        apiKey,
-        createdAt: new Date(0).toISOString(),
-        customModels: entries,
-        id: "discover",
-        label: "Fireworks",
-        type: "fireworks" as const,
-      };
-
-      return {
-        catalog: AVAILABLE_MODELS,
-        currentProviderId: null,
-        customModels: entries,
-        displayName: null,
-        models: models.length
+      return discoveredModels(
+        "fireworks",
+        entries,
+        models.length
           ? models
-          : getModelsForProviderInstance(probeInstance),
-        provider: "fireworks",
-        providers: [],
-      };
+          : probeModels("fireworks", "Fireworks", entries, { apiKey })
+      );
     }
 
     if (request.provider === "cloudflare") {
-      const apiKey = request.apiKey?.trim() ?? "";
       const baseUrl = resolveCloudflareAccountInput(request.baseUrl ?? "");
 
       if (!(apiKey && baseUrl)) {
@@ -5234,31 +4835,18 @@ export class AgentService {
 
       const entries = await fetchCloudflareWorkersAiModels(baseUrl, apiKey);
 
-      const probeInstance = {
-        apiKey,
-        baseUrl,
-        createdAt: new Date(0).toISOString(),
-        customModels: entries,
-        id: "discover",
-        label: "Cloudflare Worker AI",
-        type: "cloudflare" as const,
-      };
-
-      return {
-        baseUrl,
-        catalog: AVAILABLE_MODELS,
-        currentProviderId: null,
-        customModels: entries,
-        displayName: null,
-        models: getModelsForProviderInstance(probeInstance),
-        provider: "cloudflare",
-        providers: [],
-      };
+      return discoveredModels(
+        "cloudflare",
+        entries,
+        probeModels("cloudflare", "Cloudflare Worker AI", entries, {
+          apiKey,
+          baseUrl,
+        }),
+        { baseUrl }
+      );
     }
 
     const isNetra = request.provider === "netra";
-
-    const apiKey = request.apiKey?.trim() ?? "";
 
     const baseUrl = isNetra
       ? netraBaseUrl(apiKey, request.baseUrl)
@@ -5281,45 +4869,26 @@ export class AgentService {
       throw new NakamaApiError("baseUrl or providerId is required.", 400);
     }
 
-    const entries = isNetra
-      ? await fetchNetraModels(apiKey, baseUrl)
+    const [type, label, fetchModels] = isNetra
+      ? (["netra", "Netra Runtime", fetchNetraEntries] as const)
       : request.provider === "ollama"
-        ? await fetchOllamaModels(baseUrl, request.apiKey ?? "")
-        : await fetchRemoteOpenAIModels(baseUrl, request.apiKey ?? "");
+        ? (["ollama", "Ollama", fetchOllamaModels] as const)
+        : (["openai_compatible", "Discover", fetchRemoteOpenAIModels] as const);
 
-    const probeType = isNetra
-      ? ("netra" as const)
-      : request.provider === "ollama"
-        ? ("ollama" as const)
-        : ("openai_compatible" as const);
-
-    const probeInstance = {
-      apiKey: request.apiKey ?? "",
+    const entries = await fetchModels(
       baseUrl,
-      id: "discover",
-      label:
-        probeType === "netra"
-          ? "Netra Runtime"
-          : probeType === "ollama"
-            ? "Ollama"
-            : "Discover",
-      type: probeType,
-      ...(request.hostMode && { hostMode: request.hostMode }),
-      createdAt: new Date(0).toISOString(),
-      customModels: entries,
-    };
+      isNetra ? apiKey : (request.apiKey ?? "")
+    );
 
-    const models = getModelsForProviderInstance(probeInstance);
-
-    return {
-      catalog: AVAILABLE_MODELS,
-      currentProviderId: null,
-      customModels: entries,
-      displayName: null,
-      models,
-      provider: probeType,
-      providers: [],
-    };
+    return discoveredModels(
+      type,
+      entries,
+      probeModels(type, label, entries, {
+        apiKey: request.apiKey ?? "",
+        baseUrl,
+        ...(request.hostMode && { hostMode: request.hostMode }),
+      })
+    );
   }
 
   async discoverModelsForProvider(
@@ -5339,6 +4908,17 @@ export class AgentService {
       throw new NakamaApiError("Provider not found.", 404);
     }
 
+    const found = (
+      entries: CustomModelEntry[],
+      models: ModelsResponse["models"],
+      baseUrl?: string
+    ) =>
+      discoveredModels(instance.type, entries, models, {
+        ...(baseUrl !== undefined && { baseUrl }),
+        currentProviderId: providerId,
+        displayName: instance.label,
+      });
+
     if (instance.type === "ollama" || isDiscoveryModelProvider(instance.type)) {
       const hostMode =
         instance.type === "ollama"
@@ -5347,13 +4927,9 @@ export class AgentService {
 
       const apiKey =
         overrides?.apiKey?.trim() ||
-        instance.apiKey.trim() ||
         (instance.type === "openai_compatible"
-          ? ""
-          : readEnvValue(
-              process.env,
-              apiKeyEnvVarForProvider(instance.type, instance.baseUrl) ?? ""
-            ) || "");
+          ? instance.apiKey.trim()
+          : savedOrEnvKey(instance));
 
       if (
         instance.type === "ollama" &&
@@ -5408,28 +4984,21 @@ export class AgentService {
             )
           : fetchedEntries;
 
-      const remoteInstance = { ...instance, baseUrl, customModels: entries };
-      const models = getModelsForProviderInstance(remoteInstance);
-
-      return {
-        baseUrl,
-        catalog: AVAILABLE_MODELS,
-        currentProviderId: providerId,
-        customModels: entries,
-        displayName: instance.label,
-        models,
-        provider: instance.type,
-        providers: [],
-      };
+      return found(
+        entries,
+        getModelsForProviderInstance({
+          ...instance,
+          baseUrl,
+          customModels: entries,
+        }),
+        baseUrl
+      );
     }
 
     if (instance.type === "fireworks") {
-      const apiKey =
-        instance.apiKey.trim() ||
-        readEnvValue(process.env, apiKeyEnvVarForProvider("fireworks") ?? "") ||
-        "";
+      const apiKey = savedOrEnvKey(instance);
 
-      if (!apiKey.trim()) {
+      if (!apiKey) {
         throw new NakamaApiError(
           "Add an API key before discovering Fireworks models.",
           400
@@ -5437,29 +5006,15 @@ export class AgentService {
       }
 
       const entries = await fetchFireworksGatewayModels(apiKey);
-      const remoteInstance = { ...instance, customModels: entries };
-      const models = getModelsForProviderInstance(remoteInstance);
 
-      return {
-        catalog: AVAILABLE_MODELS,
-        currentProviderId: providerId,
-        customModels: entries,
-        displayName: instance.label,
-        models,
-        provider: "fireworks",
-        providers: [],
-      };
+      return found(
+        entries,
+        getModelsForProviderInstance({ ...instance, customModels: entries })
+      );
     }
 
     if (instance.type === "cloudflare") {
-      const apiKey =
-        overrides?.apiKey?.trim() ||
-        instance.apiKey.trim() ||
-        readEnvValue(
-          process.env,
-          apiKeyEnvVarForProvider("cloudflare") ?? ""
-        ) ||
-        "";
+      const apiKey = overrides?.apiKey?.trim() || savedOrEnvKey(instance);
 
       const accountId = readEnvValue(process.env, "CLOUDFLARE_ACCOUNT_ID");
 
@@ -5476,18 +5031,12 @@ export class AgentService {
       }
 
       const entries = await fetchCloudflareWorkersAiModels(baseUrl, apiKey);
-      const remoteInstance = { ...instance, customModels: entries };
 
-      return {
-        baseUrl,
-        catalog: AVAILABLE_MODELS,
-        currentProviderId: providerId,
-        customModels: entries,
-        displayName: instance.label,
-        models: getModelsForProviderInstance(remoteInstance),
-        provider: "cloudflare",
-        providers: [],
-      };
+      return found(
+        entries,
+        getModelsForProviderInstance({ ...instance, customModels: entries }),
+        baseUrl
+      );
     }
 
     if (instance.type === "xai_oauth") {
@@ -5500,17 +5049,11 @@ export class AgentService {
       );
 
       const entries = await fetchXaiOAuthModels(oauth);
-      const models = catalogCustomModelsToCatalog(entries, [], "xai_oauth");
 
-      return {
-        catalog: AVAILABLE_MODELS,
-        currentProviderId: providerId,
-        customModels: entries,
-        displayName: instance.label,
-        models,
-        provider: "xai_oauth",
-        providers: [],
-      };
+      return found(
+        entries,
+        catalogCustomModelsToCatalog(entries, [], "xai_oauth")
+      );
     }
 
     if (instance.type === "chatgpt") {
@@ -5533,17 +5076,10 @@ export class AgentService {
         this.persistChatgptOAuth(providerId, refreshed)
       );
 
-      const models = catalogCustomModelsToCatalog(entries, [], "chatgpt");
-
-      return {
-        catalog: AVAILABLE_MODELS,
-        currentProviderId: providerId,
-        customModels: entries,
-        displayName: instance.label,
-        models,
-        provider: "chatgpt",
-        providers: [],
-      };
+      return found(
+        entries,
+        catalogCustomModelsToCatalog(entries, [], "chatgpt")
+      );
     }
 
     if (instance.type !== "openai") {
@@ -5563,24 +5099,16 @@ export class AgentService {
     const baseUrl = instance.baseUrl?.trim() || "https://api.openai.com/v1";
     const entries = await fetchRemoteOpenAIModels(baseUrl, instance.apiKey);
 
-    const staticModels = AVAILABLE_MODELS.filter(
-      (model) => model.provider === "openai"
+    return discoveredModels(
+      "openai",
+      undefined,
+      catalogCustomModelsToCatalog(
+        entries,
+        AVAILABLE_MODELS.filter((model) => model.provider === "openai"),
+        "openai"
+      ),
+      { currentProviderId: providerId }
     );
-
-    const models = catalogCustomModelsToCatalog(
-      entries,
-      staticModels,
-      "openai"
-    );
-
-    return {
-      catalog: AVAILABLE_MODELS,
-      currentProviderId: providerId,
-      displayName: null,
-      models,
-      provider: "openai",
-      providers: [],
-    };
   }
 
   /** Asks the provider if a typed key works, before anything is saved. */
@@ -5665,10 +5193,14 @@ export class AgentService {
     return this.nakamaCloud.start(input);
   }
 
-  nakamaCloudStatus(): NakamaCloudStatus {
-    const instance = this.userConfig?.providers.find(
+  private cloudInstance(): ProviderInstance | undefined {
+    return this.userConfig?.providers.find(
       (entry) => entry.type === "nakama_cloud" && entry.nakamaCloud
     );
+  }
+
+  nakamaCloudStatus(): NakamaCloudStatus {
+    const instance = this.cloudInstance();
 
     const tokens = this.userConfig?.providers.find(
       (entry) => entry.id === NAKAMA_TOKENS_PROVIDER_ID && entry.nakamaCloud
@@ -5716,9 +5248,7 @@ export class AgentService {
    * models and drops removed ones. A failed load keeps the saved list.
    */
   private refreshNakamaCloudModelsSoon(): void {
-    const instance = this.userConfig?.providers.find(
-      (entry) => entry.type === "nakama_cloud" && entry.nakamaCloud
-    );
+    const instance = this.cloudInstance();
 
     const cloudUrl = instance?.baseUrl;
     const computerId = instance?.nakamaCloud?.computerId;
@@ -5747,19 +5277,12 @@ export class AgentService {
           return;
         }
 
-        const next = {
-          ...this.userConfig,
-          providers: this.userConfig.providers.map((entry) =>
-            entry.id === instance.id
-              ? { ...entry, customModels: models }
-              : entry
-          ),
-        };
-
-        // Saved first: a failed save leaves the config as it was.
-        await saveUserConfig(next);
-        this.userConfig = next;
-        this.refreshProviderConfig();
+        await this.saveConfig(
+          this.configWithInstance(this.userConfig, {
+            ...current,
+            customModels: models,
+          })
+        );
       })
       .catch(() => undefined);
   }
@@ -5830,31 +5353,58 @@ export class AgentService {
       (entry) => entry.type !== "nakama_cloud" && !signedOut.has(entry.id)
     );
 
-    const config = {
+    await this.saveConfig({
       ...this.userConfig,
       defaultProviderId: signedOut.has(this.userConfig.defaultProviderId ?? "")
         ? (providers[0]?.id ?? null)
         : this.userConfig.defaultProviderId,
       providers,
-    };
+    });
+  }
 
-    await saveUserConfig(config);
-    this.userConfig = config;
-    this.refreshProviderConfig();
+  private saveDefaultInstance(
+    base: UserConfig,
+    instance: ProviderInstance
+  ): Promise<void> {
+    return this.saveConfig({
+      ...base,
+      defaultProviderId: instance.id,
+      providers: [
+        ...base.providers.filter((entry) => entry.id !== instance.id),
+        instance,
+      ],
+    });
+  }
+
+  /**
+   * The provider changed in the browser callback, not in a request the audit
+   * log sees, so it is recorded here.
+   */
+  private async auditConnect(
+    action: string,
+    resourceId: string,
+    metadata: Record<string, string>
+  ): Promise<void> {
+    await this.db
+      .createAuditEvent({
+        action,
+        actorUserId: null,
+        createdAt: new Date().toISOString(),
+        id: `audit_${randomUUID()}`,
+        metadata,
+        orgId: null,
+        requestId: null,
+        resourceId,
+        resourceType: "provider",
+      })
+      .catch(() => undefined);
   }
 
   /** The browser sign-in finished: Nakama Cloud becomes the default provider. */
   private async saveNakamaCloudAccount(
     connection: NakamaCloudConnection
   ): Promise<void> {
-    const thinking = await this.resolveThinkingSettings();
-
-    const base = this.userConfig ?? {
-      defaultProviderId: null,
-      providers: [],
-      thinkingEffort: thinking.effort,
-      thinkingEnabled: thinking.enabled,
-    };
+    const base = this.firstConfig(await this.resolveThinkingSettings());
 
     const isFirst = base.providers.length === 0;
 
@@ -5869,40 +5419,17 @@ export class AgentService {
       type: "nakama_cloud",
     };
 
-    const next = {
-      ...base,
-      defaultProviderId: NAKAMA_CLOUD_PROVIDER_ID,
-      providers: [
-        ...base.providers.filter((entry) => entry.id !== instance.id),
-        instance,
-      ],
-    };
-
-    // Saved first: if the save fails, this computer is not signed in at all,
-    // rather than signed in until the next restart.
-    await saveUserConfig(next);
-    this.userConfig = next;
-    this.refreshProviderConfig();
+    await this.saveDefaultInstance(base, instance);
     this.nakamaCloudModelsCheckedAt = Date.now();
 
-    // The provider changed now, in the browser callback, not in a request
-    // the audit log sees, so it is recorded here.
-    await this.db
-      .createAuditEvent({
-        action: "provider.nakama_cloud_connect",
-        actorUserId: null,
-        createdAt: new Date().toISOString(),
-        id: `audit_${randomUUID()}`,
-        metadata: {
-          cloudOrgName: connection.account.orgName,
-          cloudUrl: connection.cloudUrl,
-        },
-        orgId: null,
-        requestId: null,
-        resourceId: NAKAMA_CLOUD_PROVIDER_ID,
-        resourceType: "provider",
-      })
-      .catch(() => undefined);
+    await this.auditConnect(
+      "provider.nakama_cloud_connect",
+      NAKAMA_CLOUD_PROVIDER_ID,
+      {
+        cloudOrgName: connection.account.orgName,
+        cloudUrl: connection.cloudUrl,
+      }
+    );
 
     if (isFirst) {
       await this.ensureSoulScaffolded();
@@ -5918,14 +5445,7 @@ export class AgentService {
     const isFirst = await providerPublicationLock.withLock(
       "providers",
       async () => {
-        const thinking = await this.resolveThinkingSettings();
-
-        const base = this.userConfig ?? {
-          defaultProviderId: null,
-          providers: [],
-          thinkingEffort: thinking.effort,
-          thinkingEnabled: thinking.enabled,
-        };
+        const base = this.firstConfig(await this.resolveThinkingSettings());
 
         const instance: ProviderInstance = {
           apiKey,
@@ -5951,43 +5471,23 @@ export class AgentService {
           type: "netra",
         };
 
-        const next = {
-          ...base,
-          defaultProviderId: NAKAMA_TOKENS_PROVIDER_ID,
-          providers: [
-            ...base.providers.filter((entry) => entry.id !== instance.id),
-            instance,
-          ],
-        };
-
         // The key first: a provider without its key would look signed in.
         await this.managedSecrets?.save(
           "global",
           `provider:${instance.id}`,
           apiKey
         );
-        await saveUserConfig(next);
-        this.userConfig = next;
-        this.refreshProviderConfig();
+        await this.saveDefaultInstance(base, instance);
 
         return base.providers.length === 0;
       }
     );
 
-    // As with Nakama Cloud: the browser callback is not a request the audit log sees.
-    await this.db
-      .createAuditEvent({
-        action: "provider.nakama_tokens_connect",
-        actorUserId: null,
-        createdAt: new Date().toISOString(),
-        id: `audit_${randomUUID()}`,
-        metadata: { cloudUrl: connection.cloudUrl },
-        orgId: null,
-        requestId: null,
-        resourceId: NAKAMA_TOKENS_PROVIDER_ID,
-        resourceType: "provider",
-      })
-      .catch(() => undefined);
+    await this.auditConnect(
+      "provider.nakama_tokens_connect",
+      NAKAMA_TOKENS_PROVIDER_ID,
+      { cloudUrl: connection.cloudUrl }
+    );
 
     if (isFirst) {
       await this.ensureSoulScaffolded();
@@ -6021,22 +5521,14 @@ export class AgentService {
         const providers = [...existing, instance];
         const isFirst = providers.length === 1;
 
-        const baseConfig = this.userConfig ?? {
-          defaultProviderId: null,
-          providers: [],
-          thinkingEffort: thinking.effort,
-          thinkingEnabled: thinking.enabled,
-        };
+        const baseConfig = this.firstConfig(thinking);
 
         const defaultProviderId =
           isFirst || !baseConfig.defaultProviderId
             ? instance.id
             : baseConfig.defaultProviderId;
 
-        const config = { ...baseConfig, defaultProviderId, providers };
-        await saveUserConfig(config);
-        this.userConfig = config;
-        this.refreshProviderConfig();
+        await this.saveConfig({ ...baseConfig, defaultProviderId, providers });
 
         return {
           isFirst,
@@ -6084,14 +5576,7 @@ export class AgentService {
       const updated = applyProviderInstanceUpdate(current, request);
       await this.unpublishProviderModels(providerId, current);
 
-      const providers = this.userConfig.providers.map((instance) =>
-        instance.id === providerId ? updated : instance
-      );
-
-      const config = { ...this.userConfig, providers };
-      await saveUserConfig(config);
-      this.userConfig = config;
-      this.refreshProviderConfig();
+      await this.saveConfig(this.configWithInstance(this.userConfig, updated));
       await this.unpublishProviderModels(providerId, updated);
 
       return {
@@ -6112,10 +5597,10 @@ export class AgentService {
         throw new NakamaApiError("Provider not found.", 404);
       }
 
-      const config = { ...this.userConfig!, defaultProviderId: providerId };
-      await saveUserConfig(config);
-      this.userConfig = config;
-      this.refreshProviderConfig();
+      await this.saveConfig({
+        ...this.userConfig!,
+        defaultProviderId: providerId,
+      });
 
       return { defaultProviderId: providerId };
     });
@@ -6332,7 +5817,7 @@ export class AgentService {
       onPreview,
     }: Record<"onListed" | "onPreview", (read: CodingAgentModelRead) => void>
   ): Promise<CodingAgentModelRead> {
-    const preset = listAcpAgentPresets().find((entry) => entry.id === agent);
+    const preset = acpPresetFor(agent);
 
     if (!preset) {
       throw new NakamaApiError("Unknown coding agent.", 400);
@@ -6388,11 +5873,9 @@ export class AgentService {
     agent: CodingAgentId,
     projectRoot: string | null
   ): Promise<AcpSessionCommandsResponse> {
-    const added = (await loadCodingAgentProviders()).some(
-      (entry) => entry.agent === agent
-    );
+    const added = Boolean(await findSavedCodingAgent(agent));
 
-    const preset = listAcpAgentPresets().find((entry) => entry.id === agent);
+    const preset = acpPresetFor(agent);
 
     if (!(added && preset && isAcpAgentInstalled(preset.agent))) {
       throw new NakamaApiError(
@@ -6431,9 +5914,7 @@ export class AgentService {
       modelEfforts?: Record<string, string>;
     } = {}
   ): Promise<CodingAgentProviderSummary> {
-    const existing = (await loadCodingAgentProviders()).some(
-      (entry) => entry.agent === agent
-    );
+    const existing = Boolean(await findSavedCodingAgent(agent));
 
     // A second add would drop the admin's saved models and efforts.
     if (existing) {
@@ -6455,13 +5936,11 @@ export class AgentService {
     const read = partial ? early : await reading.read;
 
     // Only ids the agent lists now: the request may come from an older read.
-    const enabled = choice.enabledModelIds
-      ? orderedCodingAgentModelIds(read.models, choice.enabledModelIds)
-      : read.enabledModelIds;
-
-    if (enabled.length === 0) {
-      throw new NakamaApiError("Turn on at least one model.", 400);
-    }
+    const enabled = requireEnabledModelIds(
+      choice.enabledModelIds
+        ? orderedCodingAgentModelIds(read.models, choice.enabledModelIds)
+        : read.enabledModelIds
+    );
 
     const record = {
       agent,
@@ -6509,24 +5988,17 @@ export class AgentService {
     agent: CodingAgentId,
     choice: { enabledModelIds: string[]; modelEfforts?: Record<string, string> }
   ): Promise<CodingAgentProviderSummary> {
-    const preset = listAcpAgentPresets().find((entry) => entry.id === agent);
+    const preset = acpPresetFor(agent);
 
-    const record = (await loadCodingAgentProviders()).find(
-      (entry) => entry.agent === agent
-    );
+    const record = await findSavedCodingAgent(agent);
 
     if (!(preset && record)) {
       throw new NakamaApiError("Coding agent not found.", 404);
     }
 
-    const enabled = orderedCodingAgentModelIds(
-      record.models,
-      choice.enabledModelIds
+    const enabled = requireEnabledModelIds(
+      orderedCodingAgentModelIds(record.models, choice.enabledModelIds)
     );
-
-    if (enabled.length === 0) {
-      throw new NakamaApiError("Turn on at least one model.", 400);
-    }
 
     const updated = {
       ...record,
@@ -6628,34 +6100,24 @@ export class AgentService {
     providerId: string,
     oauth: XaiOAuthCredentials
   ): Promise<void> {
-    await providerPublicationLock.withLock("providers", async () => {
-      if (!this.userConfig) {
-        throw new Error("Provider is not configured.");
-      }
-
-      const current = findProviderInstance(this.userConfig, providerId);
-
-      if (!current || current.type !== "xai_oauth") {
-        throw new Error("Grok provider not found.");
-      }
-
-      const updated = applyXaiOAuthToInstance(current, oauth);
-
-      const config = {
-        ...this.userConfig,
-        providers: this.userConfig.providers.map((instance) =>
-          instance.id === providerId ? updated : instance
-        ),
-      };
-
-      await saveUserConfig(config);
-      this.userConfig = config;
-      this.refreshProviderConfig();
-    });
+    await this.persistOAuth(providerId, "xai_oauth", "Grok", (instance) =>
+      applyXaiOAuthToInstance(instance, oauth)
+    );
   }
   async persistChatgptOAuth(
     providerId: string,
     oauth: ChatgptOAuthCredentials
+  ): Promise<void> {
+    await this.persistOAuth(providerId, "chatgpt", "ChatGPT", (instance) =>
+      applyChatgptOAuthToInstance(instance, oauth)
+    );
+  }
+
+  private async persistOAuth(
+    providerId: string,
+    type: ProviderInstance["type"],
+    label: string,
+    apply: (instance: ProviderInstance) => ProviderInstance
   ): Promise<void> {
     await providerPublicationLock.withLock("providers", async () => {
       if (!this.userConfig) {
@@ -6664,22 +6126,13 @@ export class AgentService {
 
       const current = findProviderInstance(this.userConfig, providerId);
 
-      if (!current || current.type !== "chatgpt") {
-        throw new Error("ChatGPT provider not found.");
+      if (!current || current.type !== type) {
+        throw new Error(`${label} provider not found.`);
       }
 
-      const updated = applyChatgptOAuthToInstance(current, oauth);
-
-      const config = {
-        ...this.userConfig,
-        providers: this.userConfig.providers.map((instance) =>
-          instance.id === providerId ? updated : instance
-        ),
-      };
-
-      await saveUserConfig(config);
-      this.userConfig = config;
-      this.refreshProviderConfig();
+      await this.saveConfig(
+        this.configWithInstance(this.userConfig, apply(current))
+      );
     });
   }
 
@@ -6689,84 +6142,43 @@ export class AgentService {
     await this.refreshManagedProviderKeys();
     this.refreshNakamaCloudModelsSoon();
     const active = getActiveProviderInstance(this.userConfig);
+    const configured = this.userConfig?.providers ?? [];
     const currentProviderId = this.userConfig?.defaultProviderId ?? null;
-    const configuredProviders = this.userConfig?.providers ?? [];
+    const compatible = active?.type === "openai_compatible" ? active : null;
 
-    const providers = configuredProviders.map((instance) =>
-      toProviderInstanceSummary(instance, countModelsForInstance(instance))
-    );
+    const remote =
+      options.source === "remote" && compatible?.baseUrl
+        ? await fetchRemoteOpenAIModels(compatible.baseUrl, compatible.apiKey)
+        : undefined;
 
-    if (configuredProviders.length === 0) {
-      return this.buildModelsResponse({
-        active: null,
-        currentProviderId: null,
-        models: AVAILABLE_MODELS,
-        providers: [],
-      });
-    }
-
-    if (
-      options.source === "remote" &&
-      active?.type === "openai_compatible" &&
-      active.baseUrl
-    ) {
-      const remote = await fetchRemoteOpenAIModels(
-        active.baseUrl,
-        active.apiKey
-      );
-
-      const remoteInstance = { ...active, customModels: remote };
-
-      const models = mergeModelsForConfig(
-        (this.userConfig?.providers ?? []).map((instance) =>
-          instance.id === active.id ? remoteInstance : instance
-        )
-      );
-
-      return this.buildModelsResponse({
-        active,
-        currentProviderId,
-        customModels: remote,
-        models,
-        providers,
-      });
-    }
-
-    const models = mergeModelsForConfig(this.userConfig?.providers ?? []);
-
-    return this.buildModelsResponse({
-      active,
-      currentProviderId,
-      models,
-      providers,
-    });
-  }
-
-  private buildModelsResponse(options: {
-    active: ReturnType<typeof getActiveProviderInstance>;
-    currentProviderId: string | null;
-    providers: ReturnType<typeof toProviderInstanceSummary>[];
-    models: ModelsResponse["models"];
-    customModels?: ModelsResponse["customModels"];
-  }): ModelsResponse {
-    const { active, currentProviderId, providers, models, customModels } =
-      options;
+    const current = this.userConfig?.providers ?? [];
 
     return {
-      baseUrl:
-        active?.type === "openai_compatible" ? (active.baseUrl ?? null) : null,
+      baseUrl: compatible?.baseUrl ?? null,
       catalog: AVAILABLE_MODELS,
-      currentProviderId,
+      currentProviderId: configured.length > 0 ? currentProviderId : null,
       customModels:
-        customModels ??
-        (active &&
-        (active.type === "openrouter" || active.type === "openai_compatible")
-          ? active.customModels
+        remote ??
+        (compatible || active?.type === "openrouter"
+          ? active?.customModels
           : undefined),
-      displayName: active?.type === "openai_compatible" ? active.label : null,
-      models,
+      displayName: compatible?.label ?? null,
+      models:
+        configured.length > 0
+          ? mergeModelsForConfig(
+              remote
+                ? current.map((instance) =>
+                    instance.id === active?.id
+                      ? { ...active, customModels: remote }
+                      : instance
+                  )
+                : current
+            )
+          : AVAILABLE_MODELS,
       provider: active?.type ?? null,
-      providers,
+      providers: configured.map((instance) =>
+        toProviderInstanceSummary(instance, countModelsForInstance(instance))
+      ),
     };
   }
 
@@ -6873,6 +6285,65 @@ export class AgentService {
     this.sessions.invalidateAll();
   }
 
+  /** The saved config, or an empty one before the first provider. */
+  private get providerConfig(): UserConfig {
+    return this.userConfig ?? { defaultProviderId: null, providers: [] };
+  }
+
+  /** Saves first: a failed save leaves the config in use as it was. */
+  private async saveConfig(config: UserConfig): Promise<void> {
+    await saveUserConfig(config);
+    this.userConfig = config;
+    this.refreshProviderConfig();
+  }
+
+  /** `thinking` is read before, so no await sits between read and save. */
+  private firstConfig(thinking: ThinkingSettings): UserConfig {
+    return {
+      ...this.providerConfig,
+      ...(!this.userConfig && {
+        thinkingEffort: thinking.effort,
+        thinkingEnabled: thinking.enabled,
+      }),
+    };
+  }
+
+  /** The config with `updated` in place of the instance with its id. */
+  private configWithInstance(
+    config: UserConfig,
+    updated: ProviderInstance
+  ): UserConfig {
+    return {
+      ...config,
+      providers: config.providers.map((instance) =>
+        instance.id === updated.id ? updated : instance
+      ),
+    };
+  }
+
+  /** The instance and model a stored model choice runs on. */
+  private selectProvider(profileModel: string | null | undefined) {
+    return resolveProfileProviderSelection({
+      ...this.providerConfig,
+      profileModel,
+    });
+  }
+
+  private createInstanceClient(
+    { instance, model }: { instance: ProviderInstance; model: string },
+    sessionId?: string
+  ): ProviderClient | null {
+    return createProviderForInstance(instance, model, process.env, {
+      onChatgptTokenRefresh: (instanceId, oauth) =>
+        this.persistChatgptOAuth(instanceId, oauth),
+      onXaiTokenRefresh: (instanceId, oauth) =>
+        this.persistXaiOAuth(instanceId, oauth),
+      resolveInstance: (instanceId) =>
+        findProviderInstance(this.userConfig, instanceId),
+      sessionId,
+    });
+  }
+
   private async refreshManagedProviderKeys(): Promise<void> {
     if (!this.managedSecrets) {
       return;
@@ -6923,14 +6394,7 @@ export class AgentService {
     }
   }
 
-  async setProviderSecret(
-    providerId: string,
-    apiKey: string
-  ): Promise<UpdateProviderResponse> {
-    if (!apiKey?.trim()) {
-      throw new NakamaApiError("Enter an API key.", 400);
-    }
-
+  private managedProvider(providerId: string) {
     const current = findProviderInstance(this.userConfig, providerId);
 
     if (!(current && this.managedSecrets)) {
@@ -6943,17 +6407,23 @@ export class AgentService {
       current.baseUrl
     );
 
-    if (
-      (
-        await this.managedSecrets.resolve(
-          "global",
-          `provider:${providerId}`,
-          envNames
-        )
-      ).source === "environment"
-    ) {
-      throw new NakamaApiError("This key is managed by the environment.", 409);
+    return { current, envNames, secrets: this.managedSecrets };
+  }
+
+  async setProviderSecret(
+    providerId: string,
+    apiKey: string
+  ): Promise<UpdateProviderResponse> {
+    if (!apiKey?.trim()) {
+      throw new NakamaApiError("Enter an API key.", 400);
     }
+
+    const { current, envNames } = this.managedProvider(providerId);
+
+    const secrets = await this.writableSecrets(
+      `provider:${providerId}`,
+      envNames
+    );
 
     const updated = applyProviderInstanceUpdate(current, { apiKey });
     const model = resolveInitialModel(updated, undefined);
@@ -7013,11 +6483,7 @@ export class AgentService {
 
     await rejectRefusedApiKey(updated);
 
-    await this.managedSecrets.save(
-      "global",
-      `provider:${providerId}`,
-      updated.apiKey
-    );
+    await secrets.save("global", `provider:${providerId}`, updated.apiKey);
 
     // The checks above use the network, so only this write takes the lock.
     await providerPublicationLock.withLock("providers", async () => {
@@ -7048,26 +6514,12 @@ export class AgentService {
     providerId: string,
     action: "clear" | "use-stored"
   ): Promise<UpdateProviderResponse> {
-    const current = findProviderInstance(this.userConfig, providerId);
-
-    if (!(current && this.managedSecrets)) {
-      throw new NakamaApiError("Provider not found.", 404);
-    }
-
-    const envNames = providerSecretEnvNames(
-      providerId,
-      current.type,
-      current.baseUrl
-    );
+    const { envNames, secrets } = this.managedProvider(providerId);
 
     if (action === "clear") {
-      await this.managedSecrets.delete("global", `provider:${providerId}`);
+      await secrets.delete("global", `provider:${providerId}`);
     } else {
-      await this.managedSecrets.useStored(
-        "global",
-        `provider:${providerId}`,
-        envNames
-      );
+      await secrets.useStored("global", `provider:${providerId}`, envNames);
     }
 
     await this.refreshManagedProviderKeys();
@@ -7090,18 +6542,8 @@ export class AgentService {
     this.refreshProviderConfig();
     this.sessions.invalidateAll({ cognito: true });
     this.composioService?.reloadConfiguration();
-    this.visionSettingsPromise = null;
-    this.transcriptionSettingsPromise = null;
-    await this.ensureVisionSettingsLoaded();
-    await this.ensureTranscriptionSettingsLoaded();
-  }
-
-  async listProfiles(orgId: string): Promise<ListProfilesResponse> {
-    return this.profileService.listProfiles(orgId);
-  }
-
-  async getProfile(orgId: string, profileId: string): Promise<ProfileResponse> {
-    return this.profileService.getProfile(orgId, profileId);
+    this.modelSettingsPromise = null;
+    await this.ensureModelSettingsLoaded();
   }
 
   /**
@@ -7126,14 +6568,6 @@ export class AgentService {
           sharedWithTeam: profile.sharedWithTeam !== false,
         }
       : null;
-  }
-
-  async createProfile(
-    orgId: string,
-    request: CreateProfileRequest,
-    owner?: { ownerUserId: string; sharedWithTeam: boolean }
-  ): Promise<ProfileResponse> {
-    return this.profileService.createProfile(orgId, request, owner);
   }
 
   async createProfileWithSuperNakama(
@@ -7239,21 +6673,6 @@ export class AgentService {
     );
 
     await this.sessions.invalidateProfile(profileId, { clear: true });
-  }
-
-  async listTools(orgId: string): Promise<ListToolsResponse> {
-    return this.profileService.listTools(orgId);
-  }
-
-  async getTool(toolId: string, orgId?: string): Promise<ToolResponse> {
-    return this.profileService.getTool(toolId, orgId);
-  }
-
-  async getToolSource(
-    toolId: string,
-    orgId?: string
-  ): Promise<ToolSourceResponse> {
-    return this.profileService.getToolSource(toolId, orgId);
   }
 
   async createTool(request: CreateToolRequest, orgId: string) {
@@ -7381,7 +6800,7 @@ export class AgentService {
     userId: string,
     profileId: string
   ): Promise<SetupChecklistResponse> {
-    await this.getProfile(orgId, profileId);
+    await this.profiles.getProfile(orgId, profileId);
 
     const [userContext, toolkits, skills, assignedSkills, orgMemory] =
       await Promise.all([
@@ -7390,9 +6809,9 @@ export class AgentService {
         // toolkit steps, not a failed checklist.
         this.composioService?.listToolkits(orgId, userId).catch(() => null) ??
           null,
-        this.listSkills(orgId),
+        this.skills.listSkills(orgId),
         this.skillsService?.listSkillsForProfile(profileId) ?? [],
-        this.getOrgMemoryService().getMemory(orgId),
+        this.orgMemoryService.getMemory(orgId),
       ]);
 
     const candidates = listSetupChecklistCandidates({
@@ -7407,166 +6826,6 @@ export class AgentService {
       { candidates, userContext },
       { provider: createProviderFromActiveConfig(this.userConfig, process.env) }
     );
-  }
-
-  async listProfileTools(
-    orgId: string,
-    profileId: string
-  ): Promise<ListToolsResponse> {
-    return this.profileService.listProfileTools(orgId, profileId);
-  }
-
-  async assignTool(
-    orgId: string,
-    profileId: string,
-    request: AssignToolRequest,
-    meta?: ProfileChangeMeta
-  ): Promise<ProfileResponse> {
-    return this.profileService.assignTool(orgId, profileId, request, meta);
-  }
-
-  async unassignTool(
-    orgId: string,
-    profileId: string,
-    toolId: string,
-    meta?: ProfileChangeMeta
-  ): Promise<ProfileResponse> {
-    return this.profileService.unassignTool(orgId, profileId, toolId, meta);
-  }
-
-  async assignMcpServer(
-    orgId: string,
-    profileId: string,
-    request: { serverId: string },
-    meta?: ProfileChangeMeta
-  ): Promise<ProfileResponse> {
-    return this.profileService.assignMcpServer(orgId, profileId, request, meta);
-  }
-
-  async unassignMcpServer(
-    orgId: string,
-    profileId: string,
-    serverId: string,
-    meta?: ProfileChangeMeta
-  ): Promise<ProfileResponse> {
-    return this.profileService.unassignMcpServer(
-      orgId,
-      profileId,
-      serverId,
-      meta
-    );
-  }
-
-  async listSkills(orgId?: string): Promise<ListSkillsResponse> {
-    return this.requireSkillsService().listSkills(orgId);
-  }
-
-  async getSkill(skillId: string, orgId?: string): Promise<SkillResponse> {
-    return this.requireSkillsService().getSkill(skillId, orgId);
-  }
-
-  async getPublishedSkill(
-    orgId: string,
-    publicationId: string
-  ): Promise<PublishedSkillResponse> {
-    return this.requireSkillsService().getPublishedSkill(orgId, publicationId);
-  }
-
-  async listSkillFiles(orgId: string, skillId: string) {
-    return this.requireSkillsService().listSkillFiles(orgId, skillId);
-  }
-
-  async listPublishedSkillFiles(orgId: string, publicationId: string) {
-    return this.requireSkillsService().listPublishedSkillFiles(
-      orgId,
-      publicationId
-    );
-  }
-
-  async readPublishedSkillFile(
-    orgId: string,
-    publicationId: string,
-    filePath: string
-  ) {
-    return this.requireSkillsService().readPublishedSkillFile(
-      orgId,
-      publicationId,
-      filePath
-    );
-  }
-
-  async listSkillVersions(orgId: string, skillId: string) {
-    return this.requireSkillsService().listSkillVersions(orgId, skillId);
-  }
-
-  async restoreSkillVersion(
-    orgId: string,
-    skillId: string,
-    versionId: string,
-    meta?: ProfileChangeMeta
-  ): Promise<SkillResponse> {
-    return this.requireSkillsService().restoreSkillVersion(
-      orgId,
-      skillId,
-      versionId,
-      meta
-    );
-  }
-
-  async installSkillPythonPackages(orgId: string, skillId: string) {
-    return this.requireSkillsService().installSkillPythonPackages(
-      orgId,
-      skillId
-    );
-  }
-
-  async readSkillFile(orgId: string, skillId: string, filePath: string) {
-    return this.requireSkillsService().readSkillFile(orgId, skillId, filePath);
-  }
-
-  async cloneProfile(
-    orgId: string,
-    sourceId: string,
-    request: CloneProfileRequest
-  ): Promise<ProfileResponse> {
-    return this.profileService.cloneProfile(orgId, sourceId, request);
-  }
-
-  async createSkill(
-    orgId: string,
-    request: CreateSkillRequest,
-    options?: { meta?: ProfileChangeMeta }
-  ): Promise<SkillResponse> {
-    return this.requireSkillsService().createSkill(orgId, request, options);
-  }
-
-  async installSkillFromGitHub(
-    orgId: string,
-    request: InstallSkillRequest
-  ): Promise<SkillResponse> {
-    return this.requireSkillsService().installSkillFromGitHub(orgId, request);
-  }
-
-  async patchSkill(
-    orgId: string,
-    skillId: string,
-    request: PatchSkillRequest,
-    options?: { meta?: ProfileChangeMeta; profileId?: string }
-  ): Promise<SkillResponse> {
-    return this.requireSkillsService().patchSkill(
-      orgId,
-      skillId,
-      request,
-      options
-    );
-  }
-
-  async deleteSkill(skillId: string, orgId: string): Promise<void> {
-    return this.requireSkillsService().deleteSkill(skillId, orgId);
-  }
-
-  async syncSkills(): Promise<SyncSkillsResponse> {
-    return this.requireSkillsService().syncDiscoveredSkills();
   }
 
   async assignSkill(
@@ -7605,140 +6864,6 @@ export class AgentService {
     return profile;
   }
 
-  async uploadProfileAvatar(
-    orgId: string,
-    profileId: string,
-    attachment: ImageAttachment
-  ): Promise<ProfileResponse> {
-    return this.profileService.uploadProfileAvatar(
-      orgId,
-      profileId,
-      attachment
-    );
-  }
-
-  async getProfileAvatar(
-    orgId: string,
-    profileId: string
-  ): Promise<{ mediaType: string; bytes: Buffer }> {
-    return this.profileService.getProfileAvatar(orgId, profileId);
-  }
-
-  async deleteProfileAvatar(orgId: string, profileId: string): Promise<void> {
-    return this.profileService.deleteProfileAvatar(orgId, profileId);
-  }
-
-  async listKnowledgeBase(
-    orgId: string,
-    profileId: string
-  ): Promise<ListKnowledgeBaseResponse> {
-    return this.profileService.listKnowledgeBase(orgId, profileId);
-  }
-
-  async uploadKnowledgeBaseDocument(
-    orgId: string,
-    profileId: string,
-    document: DocumentAttachment,
-    onDuplicate?: KnowledgeBaseDuplicateAction
-  ): Promise<UploadKnowledgeBaseResponse> {
-    return this.profileService.uploadKnowledgeBaseDocument(
-      orgId,
-      profileId,
-      document,
-      onDuplicate
-    );
-  }
-
-  async importKnowledgeBaseZip(
-    orgId: string,
-    profileId: string,
-    zipBase64: string
-  ): Promise<ImportKnowledgeBaseZipResponse> {
-    return this.profileService.importKnowledgeBaseZip(
-      orgId,
-      profileId,
-      zipBase64
-    );
-  }
-
-  async deleteKnowledgeBaseDocument(
-    orgId: string,
-    profileId: string,
-    documentId: string
-  ): Promise<DeleteKnowledgeBaseResponse> {
-    return this.profileService.deleteKnowledgeBaseDocument(
-      orgId,
-      profileId,
-      documentId
-    );
-  }
-
-  async readKnowledgeBaseDocument(
-    orgId: string,
-    profileId: string,
-    documentId: string,
-    options: { render?: "text" } = {}
-  ): Promise<{ bytes: Buffer; contentType: string; filename: string }> {
-    return this.profileService.readKnowledgeBaseDocument(
-      orgId,
-      profileId,
-      documentId,
-      options
-    );
-  }
-
-  async listOrganizationKnowledgeBase(
-    orgId: string
-  ): Promise<{ documents: KnowledgeBaseDocument[] }> {
-    return this.profileService.listOrganizationKnowledgeBase(orgId);
-  }
-
-  async uploadOrganizationKnowledgeBaseDocument(
-    orgId: string,
-    document: DocumentAttachment,
-    onDuplicate?: KnowledgeBaseDuplicateAction
-  ): Promise<UploadOrganizationKnowledgeBaseResponse> {
-    return this.profileService.uploadOrganizationKnowledgeBaseDocument(
-      orgId,
-      document,
-      onDuplicate
-    );
-  }
-
-  async deleteOrganizationKnowledgeBaseDocument(
-    orgId: string,
-    documentId: string
-  ): Promise<DeleteOrganizationKnowledgeBaseResponse> {
-    return this.profileService.deleteOrganizationKnowledgeBaseDocument(
-      orgId,
-      documentId
-    );
-  }
-
-  async readOrganizationKnowledgeBaseDocument(
-    orgId: string,
-    documentId: string,
-    options: { render?: "text" } = {}
-  ): Promise<{ bytes: Buffer; contentType: string; filename: string }> {
-    return this.profileService.readOrganizationKnowledgeBaseDocument(
-      orgId,
-      documentId,
-      options
-    );
-  }
-
-  async readPublishedKnowledgeBaseDocument(
-    orgId: string,
-    publicationId: string,
-    options: { render?: "text" } = {}
-  ): Promise<{ bytes: Buffer; contentType: string; filename: string }> {
-    return this.profileService.readPublishedKnowledgeBaseDocument(
-      orgId,
-      publicationId,
-      options
-    );
-  }
-
   async getProfileSoulStatus(
     orgId: string,
     profileId: string,
@@ -7751,11 +6876,7 @@ export class AgentService {
       return { ...status, profileId };
     }
 
-    const stack = await loadSoulStack(
-      getProfileSoulDir(orgId, profileId),
-      (content) =>
-        this.memoryBackend.readMemory(orgId, profileId, "MEMORY.md", content)
-    );
+    const stack = await this.loadProfileSoul(orgId, profileId);
 
     return { ...status, contents: stack.files, profileId };
   }
@@ -7788,13 +6909,15 @@ export class AgentService {
   ): Promise<SoulStackResponse> {
     await this.requireProfile(orgId, profileId);
 
-    const stack = await loadSoulStack(
-      getProfileSoulDir(orgId, profileId),
-      (content) =>
-        this.memoryBackend.readMemory(orgId, profileId, "MEMORY.md", content)
-    );
+    const stack = await this.loadProfileSoul(orgId, profileId);
 
     return { ...stack, profileId };
+  }
+
+  private loadProfileSoul(orgId: string, profileId: string) {
+    return loadSoulStack(getProfileSoulDir(orgId, profileId), (content) =>
+      this.memoryBackend.readMemory(orgId, profileId, "MEMORY.md", content)
+    );
   }
 
   async writeProfileSoulFile(
@@ -7845,18 +6968,6 @@ export class AgentService {
         source: meta.source,
       });
     }
-  }
-
-  async listProfileChangeHistory(
-    orgId: string,
-    profileId: string,
-    options: { limit?: number; offset?: number } = {}
-  ) {
-    return this.profileService.listProfileChangeHistory(
-      orgId,
-      profileId,
-      options
-    );
   }
 
   /**
@@ -8092,11 +7203,7 @@ export class AgentService {
   } | null> {
     await this.refreshManagedProviderKeys();
 
-    const resolved = resolveProfileProviderSelection({
-      defaultProviderId: this.userConfig?.defaultProviderId,
-      profileModel: input.model,
-      providers: this.userConfig?.providers ?? [],
-    });
+    const resolved = this.selectProvider(input.model);
 
     // The desktop asks for one model by name. A model this server no longer
     // has is an error, not the default model shown under the old name.
@@ -8118,21 +7225,7 @@ export class AgentService {
       );
     }
 
-    const provider = resolved
-      ? createProviderForInstance(
-          resolved.instance,
-          resolved.model,
-          process.env,
-          {
-            onChatgptTokenRefresh: (instanceId, oauth) =>
-              this.persistChatgptOAuth(instanceId, oauth),
-            onXaiTokenRefresh: (instanceId, oauth) =>
-              this.persistXaiOAuth(instanceId, oauth),
-            resolveInstance: (instanceId) =>
-              findProviderInstance(this.userConfig, instanceId),
-          }
-        )
-      : null;
+    const provider = resolved ? this.createInstanceClient(resolved) : null;
 
     if (!(resolved && provider)) {
       return null;
@@ -8381,17 +7474,11 @@ export class AgentService {
     return JSON.stringify([foreign, publications]);
   }
 
-  private async requireProfile(
+  private requireProfile(
     orgId: string,
     profileId: string
   ): Promise<StoredProfileRecord> {
-    const profile = await this.db.getProfileForOrg(profileId, orgId);
-
-    if (!profile) {
-      throw new NakamaApiError("Profile not found.", 404);
-    }
-
-    return profile;
+    return this.profileService.requireProfile(orgId, profileId);
   }
 
   /**
@@ -8525,6 +7612,32 @@ export class AgentService {
       return [];
     }
 
+    const requireOrgId = (): string => {
+      if (!profile.orgId) {
+        throw new Error("Profile organization is missing.");
+      }
+
+      return profile.orgId;
+    };
+
+    // Without the caller's folder, so the tool gets this profile's own.
+    const ownWorkspace = (context: ToolContext) =>
+      buildToolExecutionContext({ ...context, workspaceRoot: undefined });
+
+    const requireSameProfile = (context: ToolContext): string => {
+      requireToolOrgMember(context);
+
+      if (
+        !context.orgId ||
+        context.orgId !== profile.orgId ||
+        context.profileId !== profile.id
+      ) {
+        throw new NakamaApiError("Tool is unavailable.", 404);
+      }
+
+      return context.orgId;
+    };
+
     const limit = options.toolLimit;
     const platformOff = platformToolsOff(profile, policy);
 
@@ -8603,18 +7716,10 @@ export class AgentService {
           // The source can replace its handler after the caller selects a batch.
           parallelSafe: false,
           run: async (input, context) => {
-            requireToolOrgMember(context);
-
-            if (
-              !context.orgId ||
-              context.orgId !== profile.orgId ||
-              context.profileId !== profile.id
-            ) {
-              throw new NakamaApiError("Tool is unavailable.", 404);
-            }
+            const orgId = requireSameProfile(context);
 
             const current = await this.resolveSharedAgentProfile(
-              context.orgId,
+              orgId,
               profile.id
             );
 
@@ -8626,10 +7731,7 @@ export class AgentService {
               current?.assignedTools ??
               (await this.db.listToolsForProfile(profile.id));
 
-            await this.publishedToolRevisionForRecords(
-              context.orgId,
-              currentRecords
-            );
+            await this.publishedToolRevisionForRecords(orgId, currentRecords);
 
             const assigned = currentRecords.find(
               (item) => item.id === record.id && item.name === tool.name
@@ -8645,7 +7747,7 @@ export class AgentService {
                 {
                   ...assigned,
                   moduleOrgId: assigned.orgId,
-                  orgId: assigned.orgId ? context.orgId : null,
+                  orgId: assigned.orgId ? orgId : null,
                 },
               ],
               this.db,
@@ -8653,7 +7755,7 @@ export class AgentService {
               {
                 ...resolveOptions,
                 sharedContext: buildToolExecutionContext({
-                  orgId: context.orgId,
+                  orgId,
                   profileId: profile.id,
                 }),
               }
@@ -8663,13 +7765,7 @@ export class AgentService {
               throw new NakamaApiError("Tool is unavailable.", 404);
             }
 
-            return definition.run(
-              input,
-              buildToolExecutionContext({
-                ...context,
-                workspaceRoot: undefined,
-              })
-            );
+            return definition.run(input, ownWorkspace(context));
           },
         };
       }
@@ -8696,11 +7792,7 @@ export class AgentService {
         (await this.db.listMcpServersForProfile(profile.id))
       ).filter((server) => !limit || limit.mcpServerIds.includes(server.id));
 
-      const orgId = profile.orgId;
-
-      if (!orgId) {
-        throw new Error("Profile organization is missing.");
-      }
+      const orgId = requireOrgId();
 
       const discoveryAccess =
         policy.mcpDiscovery &&
@@ -8735,27 +7827,22 @@ export class AgentService {
             }
           : undefined;
 
+      const mcpDefinitions = (servers: typeof mcpServers) =>
+        buildMcpToolDefinitions(
+          servers,
+          this.mcpService!,
+          this.db,
+          orgId,
+          profile.id,
+          discoveryAccess
+        );
+
       const mcpTools = shared
         ? mcpServers.flatMap((server) =>
-            buildMcpToolDefinitions(
-              [server],
-              this.mcpService!,
-              this.db,
-              orgId,
-              profile.id,
-              discoveryAccess
-            ).map<ToolDefinition>((tool) => ({
+            mcpDefinitions([server]).map<ToolDefinition>((tool) => ({
               ...tool,
               run: async (input, context) => {
-                requireToolOrgMember(context);
-
-                if (
-                  !context.orgId ||
-                  context.orgId !== orgId ||
-                  context.profileId !== profile.id
-                ) {
-                  throw new NakamaApiError("Tool is unavailable.", 404);
-                }
+                requireSameProfile(context);
 
                 const current = await this.resolveSharedAgentProfile(
                   orgId,
@@ -8768,39 +7855,21 @@ export class AgentService {
 
                 const definition =
                   assigned &&
-                  buildMcpToolDefinitions(
-                    [assigned],
-                    this.mcpService!,
-                    this.db,
-                    orgId,
-                    profile.id,
-                    discoveryAccess
-                  ).find((item) => item.name === tool.name);
+                  mcpDefinitions([assigned]).find(
+                    (item) => item.name === tool.name
+                  );
 
                 if (!definition) {
                   throw new NakamaApiError("Tool is unavailable.", 404);
                 }
 
-                return definition.run(
-                  input,
-                  buildToolExecutionContext({
-                    ...context,
-                    workspaceRoot: undefined,
-                  })
-                );
+                return definition.run(input, ownWorkspace(context));
               },
             }))
           )
-        : buildMcpToolDefinitions(
-            mcpServers,
-            this.mcpService,
-            this.db,
-            orgId,
-            profile.id,
-            discoveryAccess
-          );
+        : mcpDefinitions(mcpServers);
 
-      resolved = [...resolved, ...mcpTools];
+      resolved.push(...mcpTools);
 
       for (const tool of mcpTools) {
         if (tool.readOnly) {
@@ -8810,11 +7879,7 @@ export class AgentService {
     }
 
     if (this.composioService && this.mcpClientManager && options.userId) {
-      const orgId = profile.orgId;
-
-      if (!orgId) {
-        throw new Error("Profile organization is missing.");
-      }
+      const orgId = requireOrgId();
 
       const composio = this.composioService;
 
@@ -8835,8 +7900,7 @@ export class AgentService {
         isAvailable: composio.isAvailable.bind(composio),
       };
 
-      resolved = [
-        ...resolved,
+      resolved.push(
         ...(await buildComposioConnectTools(
           orgId,
           options.userId,
@@ -8858,8 +7922,8 @@ export class AgentService {
           profile.id,
           composioService,
           this.mcpClientManager
-        )),
-      ];
+        ))
+      );
     }
 
     // A profile with no tools of its own (builtin, MCP, and Composio all
@@ -8871,24 +7935,20 @@ export class AgentService {
     // only the tools assigned to it.
     const hasOwnTools = resolved.length > 0 && !platformOff;
 
-    if (hasOwnTools && policy.automation && this.automationTools.length > 0) {
-      resolved = [...resolved, ...this.automationTools];
+    if (hasOwnTools && policy.automation) {
+      resolved.push(...this.automationTools);
     }
 
-    if (hasOwnTools && policy.todo && this.todoTools.length > 0) {
-      resolved = [...resolved, ...this.todoTools];
+    if (hasOwnTools && policy.todo) {
+      resolved.push(...this.todoTools);
     }
 
-    if (hasOwnTools && policy.question && this.questionTools.length > 0) {
-      resolved = [...resolved, ...this.questionTools];
+    if (hasOwnTools && policy.question) {
+      resolved.push(...this.questionTools);
     }
 
     if (this.skillsService) {
-      const orgId = profile.orgId;
-
-      if (!orgId) {
-        throw new Error("Profile organization is missing.");
-      }
+      const orgId = requireOrgId();
 
       // A limit lists only tools, MCP servers, and connectors, so it leaves
       // out skill tools.
@@ -8896,18 +7956,17 @@ export class AgentService {
         ? []
         : await this.skillsService.loadToolsForProfile(orgId, profile.id);
 
-      resolved = [...resolved, ...skillTools];
+      resolved.push(...skillTools);
 
       if (await this.skillsService.hasModelLoadableSkills(orgId, profile.id)) {
-        resolved = [
-          ...resolved,
+        resolved.push(
           createLoadSkillTool({
             extraContext: (skill) =>
               this.formatSkillHostContext(profile, skill.name),
             recordUsage: kind !== "cognito",
             skillsService: this.skillsService,
-          }),
-        ];
+          })
+        );
       }
 
       // Interactive web/cli only: messaging, automation, task, and subagent omit this.
@@ -8922,13 +7981,12 @@ export class AgentService {
               skill.name === "manage-skills" || skill.name === "skill-installer"
           )
         ) {
-          resolved = [
-            ...resolved,
+          resolved.push(
             ...createSkillManageTools({
               skillProposalService: this.skillProposalService,
               skillsService: this.skillsService,
-            }),
-          ];
+            })
+          );
         }
       }
     }
@@ -8936,13 +7994,12 @@ export class AgentService {
     // Super Nakama and org memory tools are not in the picker, so a limit
     // leaves them out too.
     if (!limit && profile.isSuper) {
-      resolved = [
-        ...resolved,
+      resolved.push(
         ...this.superNakamaTools.filter(
           (tool) =>
             tool.name !== "create_group" || profile.groupsEnabled !== false
-        ),
-      ];
+        )
+      );
     } else if (
       !limit &&
       this.skillsService &&
@@ -8951,16 +8008,15 @@ export class AgentService {
       )
     ) {
       // Any agent given create-plugin hands its draft to the same admin review.
-      resolved = [
-        ...resolved,
+      resolved.push(
         ...this.superNakamaTools.filter(
           (tool) => tool.name === "submit_plugin_draft"
-        ),
-      ];
+        )
+      );
     }
 
     if (hasOwnTools && !limit) {
-      resolved = [...resolved, ...this.orgMemoryTools];
+      resolved.push(...this.orgMemoryTools);
 
       for (const tool of this.orgMemoryTools) {
         if (READ_ONLY_TOOL_NAMES.has(tool.name)) {
@@ -9006,7 +8062,7 @@ export class AgentService {
     const { id: sessionId, model: modelOverride, profileId, userId } = record;
     const cognito = kind === "cognito";
     await this.refreshManagedProviderKeys();
-    await this.ensureVisionSettingsLoaded();
+    await this.ensureModelSettingsLoaded();
 
     const storedProfile = await this.requireExecutionProfile(orgId, profileId);
 
@@ -9052,14 +8108,9 @@ export class AgentService {
     // the in-memory sub-agent's limits, a cognito chat no skill_manage.
     const policy = turnPolicy(kind, channel);
 
-    const pluginOrgRole =
-      channel === "telegram" ||
-      channel === "whatsapp" ||
-      channel === "discord" ||
-      channel === "slack" ||
-      channel === "teams"
-        ? "member"
-        : orgRole;
+    const pluginOrgRole = SHARED_HISTORY_CHANNELS.includes(channel)
+      ? "member"
+      : orgRole;
 
     // A coding agent brings its own tools and gets only the simulator.
     const codingAgent = Boolean(profile.acpAgent && code);
@@ -9383,7 +8434,8 @@ export class AgentService {
       compaction,
       enableToolLoop: true,
       initialHistory,
-      planModeTools,
+      // A coding agent plans in its own plan mode: the provider switches it.
+      planModeTools: codingAgent ? new Set() : planModeTools,
       preprocessUserContent: async (content) => {
         content = await persistInlineAttachmentsInContent(
           content,
@@ -9414,19 +8466,9 @@ export class AgentService {
           throw new NakamaApiError(VISION_MODEL_REQUIRED_MESSAGE, 400);
         }
 
-        let visionProvider = createProviderForInstance(
-          visionSelection.instance,
-          visionSelection.model,
-          process.env,
-          {
-            onChatgptTokenRefresh: (instanceId, oauth) =>
-              this.persistChatgptOAuth(instanceId, oauth),
-            onXaiTokenRefresh: (instanceId, oauth) =>
-              this.persistXaiOAuth(instanceId, oauth),
-            resolveInstance: (instanceId) =>
-              findProviderInstance(this.userConfig, instanceId),
-            sessionId,
-          }
+        let visionProvider = this.createInstanceClient(
+          visionSelection,
+          sessionId
         );
 
         if (!visionProvider) {
@@ -9626,17 +8668,9 @@ export class AgentService {
     profile: StoredProfileRecord,
     skillName: string
   ): Promise<string> {
-    const orgId = profile.orgId;
-
-    if (!orgId) {
-      return "";
-    }
-
-    if (profile.isSuper && skillName === "create-profile") {
-      return await this.formatProfileAuthoringToolContext(orgId);
-    }
-
-    return "";
+    return profile.orgId && profile.isSuper && skillName === "create-profile"
+      ? await this.formatProfileAuthoringToolContext(profile.orgId)
+      : "";
   }
 
   private async formatProfileAuthoringToolContext(
@@ -9678,11 +8712,7 @@ export class AgentService {
     recordSkillUsage = true,
     includeKnowledgeCatalog = true
   ): Promise<{ systemPrompt: string; soulActive: boolean }> {
-    const stack = await loadSoulStack(
-      getProfileSoulDir(orgId, profileId),
-      (content) =>
-        this.memoryBackend.readMemory(orgId, profileId, "MEMORY.md", content)
-    );
+    const stack = await this.loadProfileSoul(orgId, profileId);
 
     const shared = await this.resolveSharedAgentProfile(orgId, profileId);
 
@@ -9694,6 +8724,12 @@ export class AgentService {
       ? composeSoulSystemPrompt(stack, { profilePrompt })
       : profilePrompt;
 
+    const append = (section: string) => {
+      if (section.trim()) {
+        systemPrompt = `${systemPrompt.trim()}\n\n${section.trim()}`;
+      }
+    };
+
     if (this.skillsService) {
       const skillsCatalog = await this.skillsService.composeCatalogForProfile(
         orgId,
@@ -9703,9 +8739,7 @@ export class AgentService {
         includeKnowledgeCatalog
       );
 
-      if (skillsCatalog.trim()) {
-        systemPrompt = `${systemPrompt.trim()}\n\n${skillsCatalog.trim()}`;
-      }
+      append(skillsCatalog);
 
       const agentBrowserCapability =
         await this.skillsService.composeAgentBrowserCapabilityForProfile(
@@ -9714,9 +8748,7 @@ export class AgentService {
           includeKnowledgeCatalog
         );
 
-      if (agentBrowserCapability.trim()) {
-        systemPrompt = `${systemPrompt.trim()}\n\n${agentBrowserCapability.trim()}`;
-      }
+      append(agentBrowserCapability);
     }
 
     if (includeKnowledgeCatalog) {
@@ -9726,12 +8758,10 @@ export class AgentService {
         await this.profileService.listPublishedKnowledgeBaseDocuments(orgId)
       );
 
-      if (kbCatalog.trim()) {
-        systemPrompt = `${systemPrompt.trim()}\n\n${kbCatalog.trim()}`;
-      }
+      append(kbCatalog);
     }
 
-    const orgMemorySummary = await this.getOrgMemoryService().getSummary(orgId);
+    const orgMemorySummary = await this.orgMemoryService.getSummary(orgId);
     systemPrompt = appendOrgMemorySection(systemPrompt, orgMemorySummary);
 
     return {
@@ -9740,12 +8770,52 @@ export class AgentService {
     };
   }
 
-  private requireSkillsService(): SkillsService {
+  /** Without the methods this class wraps, so no caller skips that work. */
+  get profiles(): Omit<
+    ProfileService,
+    | "assignSkill"
+    | "createTool"
+    | "deleteProfile"
+    | "deleteTool"
+    | "moveProfile"
+    | "setOrgService"
+    | "unassignSkill"
+    | "updateProfile"
+  > {
+    return this.profileService;
+  }
+
+  get skills(): SkillsService {
     if (!this.skillsService) {
       throw new Error("Skills service is not configured.");
     }
 
     return this.skillsService;
+  }
+
+  private codingAgentPlanMode(
+    agent: CodingAgentId,
+    sessionId: string
+  ): AcpPlanMode {
+    return {
+      ...CODING_AGENT_PLAN_MODES[agent],
+      read: async () => {
+        const state = await this.db.getSessionPlanReview(sessionId);
+
+        return {
+          approvedPromptId: state?.approvedPromptId ?? null,
+          plan: await this.agentPlanState.get(sessionId),
+          planMode: state?.mode === "plan",
+        };
+      },
+      save: async (plan) => {
+        if ((await this.agentPlanState.write(sessionId, plan)) === null) {
+          throw new Error(
+            "The plan was not saved: this chat no longer exists."
+          );
+        }
+      },
+    };
   }
 
   private createHarnessForProfile(
@@ -9769,69 +8839,43 @@ export class AgentService {
       }
 
       // ACP agents run their own model loop, so the profile's LLM provider is unused.
-      const provider = createAcpProvider(
-        acpOptionsForProfile(profile, sessionKey, codeChat)
-      );
+      const provider = createAcpProvider({
+        ...acpOptionsForProfile(profile, sessionKey, codeChat),
+        plan:
+          codeChat?.codingAgent && sessionId
+            ? this.codingAgentPlanMode(codeChat.codingAgent, sessionId)
+            : undefined,
+      });
 
       return this.createHarness({
-        modelId: null,
         orgId: profile.orgId,
         profileId: profile.id,
         provider,
-        providerInstance: null,
         thinking,
         userId,
       });
     }
 
-    const resolved = resolveProfileProviderSelection({
-      defaultProviderId: this.userConfig?.defaultProviderId,
-      profileModel: selectedModel,
-      providers: this.userConfig?.providers ?? [],
-    });
+    const resolved = this.selectProvider(selectedModel);
 
-    if (!resolved) {
-      return this.createHarness({
-        modelId: null,
-        orgId: profile.orgId,
-        profileId: profile.id,
-        provider: null,
-        providerInstance: null,
-        thinking,
-      });
-    }
-
-    const provider = createProviderForInstance(
-      resolved.instance,
-      resolved.model,
-      process.env,
-      {
-        onChatgptTokenRefresh: (instanceId, oauth) =>
-          this.persistChatgptOAuth(instanceId, oauth),
-        onXaiTokenRefresh: (instanceId, oauth) =>
-          this.persistXaiOAuth(instanceId, oauth),
-        resolveInstance: (instanceId) =>
-          findProviderInstance(this.userConfig, instanceId),
-        sessionId,
-      }
-    );
+    const provider = resolved
+      ? this.createInstanceClient(resolved, sessionId)
+      : null;
 
     const primarySupportsVision = resolvePrimaryModelVisionSupport(
       this.userConfig,
       selectedModel
     );
 
-    const resolvedProvider =
-      provider && primarySupportsVision === false
-        ? wrapProviderForNonVision(provider)
-        : provider;
-
     return this.createHarness({
-      modelId: resolved.model,
+      modelId: resolved?.model,
       orgId: profile.orgId,
       profileId: profile.id,
-      provider: resolvedProvider,
-      providerInstance: resolved.instance,
+      provider:
+        provider && primarySupportsVision === false
+          ? wrapProviderForNonVision(provider)
+          : provider,
+      providerInstance: resolved?.instance,
       thinking,
       userId,
     });
@@ -9878,17 +8922,14 @@ export class AgentService {
       }
     }
 
-    const defaultProfile = await this.db.getDefaultProfileForOrg(orgId);
+    const fallback =
+      (await this.db.getDefaultProfileForOrg(orgId)) ?? profiles[0];
 
-    if (defaultProfile) {
-      return defaultProfile.id;
+    if (!fallback) {
+      throw new Error("No profile available for playground execution.");
     }
 
-    if (profiles[0]) {
-      return profiles[0].id;
-    }
-
-    throw new Error("No profile available for playground execution.");
+    return fallback.id;
   }
 
   private async resolveCompactionConfig(
@@ -9900,11 +8941,7 @@ export class AgentService {
       return;
     }
 
-    const resolved = resolveProfileProviderSelection({
-      defaultProviderId: this.userConfig?.defaultProviderId,
-      profileModel: selectedModel,
-      providers: this.userConfig?.providers ?? [],
-    });
+    const resolved = this.selectProvider(selectedModel);
 
     if (!resolved) {
       return;
@@ -9950,6 +8987,49 @@ export class AgentService {
   }
 }
 
+/** The key saved on the provider, or the one its environment variable holds. */
+function savedOrEnvKey(instance: ProviderInstance): string {
+  return readApiKeyForInstance(instance, process.env)?.trim() ?? "";
+}
+
+const fetchNetraEntries = (baseUrl: string, apiKey: string) =>
+  fetchNetraModels(apiKey, baseUrl);
+
+/** The picker's models for a provider that is not saved yet. */
+function probeModels(
+  type: ProviderInstance["type"],
+  label: string,
+  customModels: CustomModelEntry[],
+  rest: Pick<ProviderInstance, "apiKey" | "baseUrl" | "hostMode">
+): ModelsResponse["models"] {
+  return getModelsForProviderInstance({
+    ...rest,
+    createdAt: new Date(0).toISOString(),
+    customModels,
+    id: "discover",
+    label,
+    type,
+  });
+}
+
+function discoveredModels(
+  provider: ProviderInstance["type"],
+  customModels: CustomModelEntry[] | undefined,
+  models: ModelsResponse["models"],
+  rest: Partial<ModelsResponse> = {}
+): ModelsResponse {
+  return {
+    catalog: AVAILABLE_MODELS,
+    currentProviderId: null,
+    customModels,
+    displayName: null,
+    models,
+    provider,
+    providers: [],
+    ...rest,
+  };
+}
+
 const RESUME_AUTOMATION_PROMPT =
   "The server restarted while you were working on this task. Continue from the tool results above and finish it. Do not repeat work that already succeeded.";
 
@@ -9981,10 +9061,18 @@ const WARM_ALL_AGENTS_MIN_MIB = 8192;
 /** One start at a time, while the one before can still read efforts. */
 const WARM_ONE_AGENT_MIN_MIB = 4096;
 
-async function savedCodingAgent(agent: CodingAgentId) {
-  const record = (await loadCodingAgentProviders()).find(
+function acpPresetFor(agent: CodingAgentId) {
+  return listAcpAgentPresets().find((entry) => entry.id === agent);
+}
+
+async function findSavedCodingAgent(agent: CodingAgentId) {
+  return (await loadCodingAgentProviders()).find(
     (entry) => entry.agent === agent
   );
+}
+
+async function savedCodingAgent(agent: CodingAgentId) {
+  const record = await findSavedCodingAgent(agent);
 
   if (!record) {
     throw new NakamaApiError("Coding agent not found.", 404);
@@ -9995,6 +9083,14 @@ async function savedCodingAgent(agent: CodingAgentId) {
 
 /** Add reuses a model read this old. The web form keeps its list as long. */
 const CODING_AGENT_READ_REUSE_MS = 5 * 60_000;
+
+function requireEnabledModelIds(ids: string[]): string[] {
+  if (ids.length === 0) {
+    throw new NakamaApiError("Turn on at least one model.", 400);
+  }
+
+  return ids;
+}
 
 /** The requested ids the agent lists, in request order, each once. */
 function orderedCodingAgentModelIds(
@@ -10053,6 +9149,30 @@ const CODE_CHAT_AGENT_SETTINGS: Partial<
 > = { codex: { mode: "agent-full-access" } };
 
 /**
+ * How each agent plans. Claude Code and Codex ask to approve the plan.
+ * OpenCode writes it as its reply. Codex's plan setting does not block writes
+ * by itself, so its access mode changes too.
+ */
+const CODING_AGENT_PLAN_MODES: Record<
+  CodingAgentId,
+  Pick<AcpPlanMode, "planIsReply" | "settings">
+> = {
+  claude: { planIsReply: false, settings: { mode: "plan" } },
+  codex: {
+    planIsReply: false,
+    settings: { mode: "read-only", collaboration_mode: "plan" },
+  },
+  opencode: { planIsReply: true, settings: { mode: "plan" } },
+};
+
+/** Nakama's own agent is told to number its steps. A coding agent writes a plan its own way. */
+function planIsComplete(record: StoredSessionRecord, plan: string | null) {
+  return Boolean(
+    plan?.trim() && (record.codingAgent || getSessionPlanSteps(plan).length > 0)
+  );
+}
+
+/**
  * A Code chat runs in its project folder, on its own coding agent or on a
  * Nakama model: never on the profile's ACP agent.
  */
@@ -10067,7 +9187,7 @@ function codeChatProfile(
   }
 
   const { agent, settings } = record.codingAgent;
-  const preset = listAcpAgentPresets().find((entry) => entry.id === agent);
+  const preset = acpPresetFor(agent);
 
   if (!(cwd && preset && isAcpAgentInstalled(preset.agent))) {
     throw new NakamaApiError(
@@ -10150,9 +9270,7 @@ async function codingAgentForNewChat(
     );
   }
 
-  const provider = (await loadCodingAgentProviders()).find(
-    (entry) => entry.agent === choice.agent
-  );
+  const provider = await findSavedCodingAgent(choice.agent);
 
   const model = provider?.enabledModelIds.includes(choice.modelId)
     ? provider.models.find((entry) => entry.id === choice.modelId)
@@ -10241,6 +9359,23 @@ function regressionRerunError<ErrorValue>(
   console.error("Regression rerun failed:", error);
 
   return "The rerun failed. An admin can find the cause in the server log.";
+}
+
+/** Rejects when `signal` aborts. The loser of a race may settle unheard. */
+function whenAborted(signal: AbortSignal): Promise<never> {
+  const aborted = new Promise<never>((_, reject) => {
+    if (signal.aborted) {
+      reject(signal.reason);
+    }
+
+    signal.addEventListener("abort", () => reject(signal.reason), {
+      once: true,
+    });
+  });
+
+  aborted.catch(() => undefined);
+
+  return aborted;
 }
 
 function warnStepWrite(error: Error | string): void {

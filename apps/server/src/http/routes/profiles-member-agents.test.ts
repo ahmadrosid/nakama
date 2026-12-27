@@ -20,21 +20,14 @@ async function setup() {
 
   const { app, authService } = createMinimalHonoApp({
     agent: {
-      createProfile: (
-        orgId: string,
-        request: Parameters<ProfileService["createProfile"]>[1],
-        owner?: Parameters<ProfileService["createProfile"]>[2]
-      ) => profileService.createProfile(orgId, request, owner),
+      profiles: profileService,
       deleteProfile: (orgId: string, profileId: string) =>
         profileService.deleteProfile(orgId, profileId),
-      getProfile: (orgId: string, profileId: string) =>
-        profileService.getProfile(orgId, profileId),
       getProfileAccess: (orgId: string, profileId: string) =>
         new AgentService(null, null, databaseAdapter).getProfileAccess(
           orgId,
           profileId
         ),
-      listProfiles: (orgId: string) => profileService.listProfiles(orgId),
       updateProfile: (
         orgId: string,
         profileId: string,

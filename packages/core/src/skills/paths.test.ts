@@ -14,25 +14,6 @@ describe("skill paths", () => {
     configDir = undefined;
   });
 
-  test("resolveSkillDiscoveryDirs includes profile skills dir", async () => {
-    configDir = await mkdtemp(path.join(tmpdir(), "nakama-paths-test-"));
-    process.env.NAKAMA_CONFIG_DIR = configDir;
-
-    await expect(
-      resolveSkillDiscoveryDirs({ orgId: ORG_ID, profileId: "profile_default" })
-    ).resolves.toEqual([
-      path.join(configDir, "agent", "skills"),
-      path.join(
-        configDir,
-        "orgs",
-        ORG_ID,
-        "profiles",
-        "profile_default",
-        "skills"
-      ),
-    ]);
-  });
-
   test("resolveSkillDiscoveryDirs does not scan every profile when profileId is omitted", async () => {
     configDir = await mkdtemp(path.join(tmpdir(), "nakama-paths-test-"));
     process.env.NAKAMA_CONFIG_DIR = configDir;

@@ -84,6 +84,27 @@ describe("extractTurnArtifacts", () => {
     ).toEqual([]);
   });
 
+  test("extracts artifact paths mentioned in assistant text", () => {
+    expect(
+      extractTurnArtifacts([
+        {
+          content:
+            "Saved to `artifacts/harness-engineering-slides.html` for you.",
+          id: "assistant-1",
+          role: "assistant",
+        },
+      ])
+    ).toEqual([
+      {
+        filename: "harness-engineering-slides.html",
+        mimeType: "text/html",
+        path: "harness-engineering-slides.html",
+        savedAt: "",
+        sizeBytes: 0,
+      },
+    ]);
+  });
+
   test("prefers sidecar metadata over text mentions of the same path", () => {
     const contentPath = `${ARTIFACTS_ROOT}/report.md`;
     const sidecarPath = `${ARTIFACTS_ROOT}/report.md.nakama-meta.json`;

@@ -89,6 +89,18 @@ describe("agent group store", () => {
     expect(deleteAgentGroup(ORG_ID, "u2", group.id)).toBe(false);
   });
 
+  test("renames a group and swaps its members", () => {
+    const group = createAgentGroup(ORG_ID, "u1", "Launch", ["p1", "p2"]);
+
+    expect(updateAgentGroup(ORG_ID, "u1", group.id, "Ship", ["p2", "p3"])).toBe(
+      true
+    );
+    expect(getAgentGroup(ORG_ID, "u1", group.id)).toMatchObject({
+      memberIds: ["p2", "p3"],
+      name: "Ship",
+    });
+  });
+
   test("migrates groups saved before handles with none", () => {
     const group = createAgentGroup(ORG_ID, "u1", "Team", ["p1"], "", {
       p1: "writer",

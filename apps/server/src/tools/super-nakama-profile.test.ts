@@ -132,6 +132,42 @@ describe("super nakama create_profile", () => {
     });
   });
 
+  test("creates after a later user turn", async () => {
+    const capturedRequests: CreateProfileRequest[] = [];
+    const sessionState = new SuperNakamaSessionState();
+    sessionState.beginTurn(SESSION_ID);
+    sessionState.beginTurn(SESSION_ID);
+
+    const createProfile = getCreateProfileTool(
+      {
+        async createProfile(
+          _orgId: string,
+          request: CreateProfileRequest
+        ): Promise<ProfileResponse> {
+          capturedRequests.push(request);
+
+          return profileResponse({
+            id: "gary",
+            name: request.name,
+          });
+        },
+      },
+      sessionState
+    );
+
+    await expect(
+      createProfile.run(
+        { name: "Gary" },
+        { orgId: ORG_ID, sessionId: SESSION_ID }
+      )
+    ).resolves.toMatchObject({
+      profile: { name: "Gary" },
+      type: "profile_created",
+    });
+    expect(capturedRequests[0]?.name).toBe("Gary");
+    expect(capturedRequests[0]?.id).toBeUndefined();
+  });
+
   test("passes generated soul files to profile creation", async () => {
     const capturedRequests: CreateProfileRequest[] = [];
 
@@ -268,6 +304,50 @@ describe("super nakama update_profile", () => {
 
     expect(error?.message).toBe(PROFILE_UPDATE_CONFIRMATION_MESSAGE);
     expect(updateProfileCalled).toBe(false);
+  });
+
+  test("updates the stored system prompt after a later user turn confirms", async () => {
+    const captured: Array<{
+      orgId: string;
+      profileId: string;
+      request: UpdateProfileRequest;
+    }> = [];
+
+    const sessionState = new SuperNakamaSessionState();
+    sessionState.beginTurn(SESSION_ID);
+    sessionState.beginTurn(SESSION_ID);
+
+    const updateProfile = getUpdateProfileTool(
+      {
+        async updateProfile(
+          orgId: string,
+          profileId: string,
+          request: UpdateProfileRequest
+        ): Promise<ProfileResponse> {
+          captured.push({ orgId, profileId, request });
+
+          return profileResponse({
+            id: profileId,
+            systemPrompt: request.systemPrompt ?? "",
+          });
+        },
+      },
+      sessionState
+    );
+
+    await expect(
+      updateProfile.run(
+        { profileId: "support-bot", systemPrompt: "You are support." },
+        { orgId: ORG_ID, sessionId: SESSION_ID }
+      )
+    ).resolves.toMatchObject({
+      profile: { id: "support-bot", systemPrompt: "You are support." },
+    });
+    expect(captured[0]).toEqual({
+      orgId: ORG_ID,
+      profileId: "support-bot",
+      request: { systemPrompt: "You are support." },
+    });
   });
 
   test("clears the stored system prompt when an empty string is passed", async () => {

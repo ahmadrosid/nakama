@@ -2040,6 +2040,116 @@ test("a reply refused for a running turn ends the turn and shows the error", asy
   }
 });
 
+test("a failed reply ends the turn and marks it failed", async () => {
+  const sessions = createHeldSessions();
+
+  const chat = await renderChatPage({
+    initialEntry: "/chat/default/source",
+    messagesFor: () => ({ channel: "web", messages: [] }),
+  });
+
+  try {
+    let send!: Promise<void>;
+    await act(async () => {
+      send = chat.page.sendMessage("hello");
+    });
+    await flush();
+
+    await act(async () => {
+      sessions.sends[0]!.reply.reject(new Error("Provider failed"));
+      await send;
+    });
+
+    expect(chat.page.busy).toBe(false);
+    expect(chat.page.canStop).toBe(false);
+    expect(chat.page.turnStartedAt).toBeNull();
+    expect(chat.page.messages.some((message) => message.failed)).toBe(true);
+  } finally {
+    await chat.restore();
+    sessions.restore();
+  }
+});
+
+test.each([true, false])(
+  "Retry with another model saves it before it sends (saved: %s)",
+  async (saves) => {
+    const sessions = createHeldSessions();
+    const save = Promise.withResolvers<void>();
+
+    const updateSession = spyOn(client, "updateSession").mockImplementation(
+      // SAFETY: the page does not read the update response.
+      () => save.promise as never
+    );
+
+    const chat = await renderChatPage({
+      initialEntry: "/chat/default/source",
+      messagesFor: () => ({ channel: "web", messages: [] }),
+      textOnlyModel: true,
+    });
+
+    const fail = (index: number) =>
+      act(async () => {
+        sessions.sends[index]!.reply.reject(new Error("Provider failed"));
+      });
+
+    const failedTurn = () =>
+      chat.page.messages.find((message) => message.failed);
+
+    try {
+      await act(async () => {
+        void chat.page.sendMessage("hello");
+      });
+      await flush();
+      await fail(0);
+      await flush();
+
+      expect(failedTurn()?.failedModel).toBe("or1::text-model");
+      // A reload names the model too.
+      expect(readFailedChatTurn("source")?.model).toBe("or1::text-model");
+
+      await act(async () => {
+        void chat.page.handleRetryWithModel(failedTurn()!, "or1::other-model");
+      });
+      await flush();
+
+      expect(updateSession).toHaveBeenCalledWith("source", {
+        model: "or1::other-model",
+      });
+      expect(chat.page.branchingMessageId).toBe(failedTurn()!.id);
+      expect(sessions.sends).toHaveLength(1);
+
+      await act(async () => {
+        if (saves) {
+          save.resolve();
+        } else {
+          save.reject(new Error("Model not saved"));
+        }
+      });
+      await flush();
+
+      if (saves) {
+        expect(sessions.sends.map(({ message }) => message)).toEqual([
+          "hello",
+          "hello",
+        ]);
+        await fail(1);
+        await flush();
+        expect(failedTurn()?.failedModel).toBe("or1::other-model");
+      } else {
+        expect(sessions.sends).toHaveLength(1);
+        expect(chat.page.error).toBeTruthy();
+        expect(failedTurn()?.failedModel).toBe("or1::text-model");
+        expect(chat.page.branchingMessageId).toBeNull();
+      }
+    } finally {
+      clearFailedChatTurn("source");
+      await chat.restore();
+      sessions.restore();
+      updateSession.mockRestore();
+    }
+  }
+);
+
 const NOTES_FILE = {
   filename: "notes.txt",
   mediaType: "text/plain",

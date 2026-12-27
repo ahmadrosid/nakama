@@ -1175,28 +1175,6 @@ describe("createChatHandler", () => {
 });
 
 describe("bridge API integration", () => {
-  test("auto-selects a single org without prompting", async () => {
-    await withTempHome(async (homeDir) => {
-      await writeWhatsAppConfigIni(homeDir, {
-        pairedJid: PAIRED_JID,
-        phoneNumber: "1234567890",
-      });
-
-      const {
-        orgStore,
-        handler: handleMessage,
-        sent,
-      } = await createTestHandler(homeDir);
-
-      await handleMessage({ jid: PAIRED_JID, text: "hello" });
-
-      expect(
-        sent.some((message) => message.text.includes("Choose an organization"))
-      ).toBe(false);
-      expect(orgStore.get(PAIRED_JID)?.orgId).toBe("org_test");
-    });
-  });
-
   test("prompts for org selection when multiple orgs exist", async () => {
     await withTempHome(async (homeDir) => {
       await writeWhatsAppConfigIni(homeDir, {

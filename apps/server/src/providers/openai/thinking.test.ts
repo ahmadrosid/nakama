@@ -196,6 +196,32 @@ describe("OpenAI tools + reasoning routing", () => {
     }
   });
 
+  test("rejects Astra tools on a custom Chat Completions endpoint before HTTP", async () => {
+    const fetchMock = mock(async () => Response.json({}));
+    globalThis.fetch = asTestFetch(fetchMock);
+
+    const provider = createOpenAIProvider({
+      apiKey: "sk-test",
+      baseUrl: "https://custom.example/v1",
+      model: "gpt-6-astra",
+    });
+
+    await expect(
+      provider.generateChat({
+        messages: [{ content: "Search", role: "user" }],
+        system: "Be helpful.",
+        tools: [
+          {
+            description: "Search",
+            name: "search",
+            parameters: { properties: {}, type: "object" },
+          },
+        ],
+      })
+    ).rejects.toThrow();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   test("rejects GPT-6.1 Sol tools on a custom endpoint before HTTP", async () => {
     for (const streaming of [false, true]) {
       const fetchMock = mock(async () => Response.json({}));

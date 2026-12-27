@@ -302,6 +302,23 @@ describe("SystemStatusService", () => {
     expect(status.automationWorker.scheduledJobs).toBe(0);
   });
 
+  test("reports automation worker process when PM2 is unavailable", async () => {
+    await withConfigDir();
+
+    const service = createService({
+      cpuPercent: null,
+      managed: false,
+      memoryMb: null,
+      status: null,
+      uptimeSeconds: null,
+    });
+
+    const status = await service.getStatus(null);
+
+    expect(status.automationWorker.ok).toBe(false);
+    expect(status.automationWorker.process?.managed).toBe(false);
+  });
+
   test("probes Composio reachability on system status when configured", async () => {
     await withConfigDir();
     process.env.COMPOSIO_API_KEY = "test-key";

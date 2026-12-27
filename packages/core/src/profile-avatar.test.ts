@@ -60,4 +60,29 @@ describe("profile avatar", () => {
     expect(await hasProfileAvatar(ORG_ID, profileId)).toBe(false);
     expect(await readProfileAvatar(ORG_ID, profileId)).toBeNull();
   });
+
+  test("replaces an existing avatar on upload", async () => {
+    tempConfigDir = await mkdtemp(path.join(os.tmpdir(), "nakama-avatar-"));
+    process.env.NAKAMA_CONFIG_DIR = tempConfigDir;
+
+    const profileId = "profile_test";
+
+    await saveProfileAvatar(ORG_ID, profileId, {
+      data: tinyPngBase64,
+      mediaType: "image/png",
+    });
+
+    await saveProfileAvatar(ORG_ID, profileId, {
+      data: tinyPngBase64,
+      mediaType: "image/jpeg",
+    });
+
+    expect(await hasProfileAvatar(ORG_ID, profileId)).toBe(true);
+    expect(getProfileAvatarPath(ORG_ID, profileId, "image/jpeg")).toEndWith(
+      "avatar.jpg"
+    );
+
+    const avatar = await readProfileAvatar(ORG_ID, profileId);
+    expect(avatar?.mediaType).toBe("image/jpeg");
+  });
 });

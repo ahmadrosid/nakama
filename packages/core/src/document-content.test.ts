@@ -43,6 +43,25 @@ describe("providerSupportsNativeDocument", () => {
 });
 
 describe("resolveDocumentPartForProvider", () => {
+  test("returns native document part when supported", async () => {
+    const result = await resolveDocumentPartForProvider(
+      {
+        data: "JVBERi0=",
+        filename: "report.pdf",
+        mediaType: "application/pdf",
+        type: "document",
+      },
+      "anthropic"
+    );
+
+    expect(result).toEqual({
+      data: "JVBERi0=",
+      filename: "report.pdf",
+      mediaType: "application/pdf",
+      type: "document",
+    });
+  });
+
   test("throws when no native support and no parser", async () => {
     await expect(
       resolveDocumentPartForProvider(

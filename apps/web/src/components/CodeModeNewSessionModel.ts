@@ -161,14 +161,17 @@ export function createSession(
 ) {
   const codingAgent = codingAgentChoice(model);
 
-  // A coding agent has neither setting. No value is build and full access.
-  const isDefault = !!codingAgent || (!planMode && permissionMode === "full");
+  // A coding agent has no permission mode. No value is build and full access.
+  const permission = codingAgent ? undefined : permissionMode;
+
+  const isDefault =
+    !planMode && (permission === undefined || permission === "full");
 
   const settings: [
     planMode?: boolean,
     permissionMode?: CodePermissionMode,
     worktree?: boolean,
-  ] = isDefault ? [] : [planMode, permissionMode];
+  ] = isDefault ? [] : [planMode, permission];
 
   if (worktree) {
     settings[2] = true;

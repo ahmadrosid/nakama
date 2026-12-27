@@ -179,6 +179,26 @@ describe("organization archive persistence", () => {
     expect(await db.deleteOrganization("org_a")).toBe(true);
   });
 
+  test("upsert and get round-trip archivedAt", async () => {
+    const db = createSqliteMemoryAdapter();
+    const archivedAt = "2026-08-21T00:00:00.000Z";
+
+    await db.upsertOrganization({
+      archivedAt,
+      createdAt: archivedAt,
+      id: "org_archived",
+      name: "Archived",
+      slug: "archived",
+      updatedAt: archivedAt,
+    });
+
+    const loaded = await db.getOrganizationById("org_archived");
+    expect(loaded?.archivedAt).toBe(archivedAt);
+
+    const listed = await db.listOrganizations();
+    expect(listed.some((org) => org.id === "org_archived")).toBe(true);
+  });
+
   test("listUserOrganizations omits archived orgs and keeps active ones", async () => {
     const db = createSqliteMemoryAdapter();
     const now = "2026-08-21T00:00:00.000Z";

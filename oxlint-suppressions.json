@@ -123,7 +123,7 @@
   },
   "apps/platform/automation/src/scheduler.test.ts": {
     "guardrails/no-fixed-sleep": {
-      "count": 2
+      "count": 3
     }
   },
   "apps/platform/automation/src/scheduler.ts": {
@@ -436,7 +436,7 @@
       "count": 1
     },
     "guardrails/no-raw-error-response": {
-      "count": 5
+      "count": 2
     },
     "guardrails/no-silent-catch": {
       "count": 2
@@ -765,10 +765,10 @@
       "count": 2
     },
     "guardrails/no-silent-catch": {
-      "count": 12
+      "count": 10
     },
     "guardrails/required-org-id": {
-      "count": 6
+      "count": 1
     }
   },
   "apps/server/src/services/automation-service.ts": {
@@ -1884,7 +1884,7 @@
   },
   "apps/web/src/lib/code-mode.test.ts": {
     "typescript/await-thenable": {
-      "count": 10
+      "count": 13
     }
   },
   "apps/web/src/lib/code-mode.ts": {
@@ -2332,6 +2332,11 @@
   "packages/core/src/error-tracking-sentry.test.ts": {
     "typescript/no-floating-promises": {
       "count": 3
+    }
+  },
+  "packages/core/src/error-tracking.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
     }
   },
   "packages/core/src/fetch-idle.ts": {

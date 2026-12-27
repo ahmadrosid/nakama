@@ -49,6 +49,21 @@ describe("chat-stream-web-search", () => {
     ]);
   });
 
+  test("parseWebSearchSourcesFromResult handles OpenAI action sources", () => {
+    const sources = parseWebSearchSourcesFromResult({
+      query: "latest AI news",
+      sources: [
+        { type: "url", url: "https://example.com/news" },
+        { type: "url", url: "https://example.org/report" },
+      ],
+      type: "search",
+    });
+
+    expect(sources).toHaveLength(2);
+    expect(sources[0]?.title).toBe("https://example.com/news");
+    expect(sources[0]?.href).toBe("https://example.com/news");
+  });
+
   test("parseWebSearchSourcesFromResult keeps the first source for a URL", () => {
     expect(
       parseWebSearchSourcesFromResult({

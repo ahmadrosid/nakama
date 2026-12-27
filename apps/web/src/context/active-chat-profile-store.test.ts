@@ -52,4 +52,23 @@ describe("active chat profile store", () => {
       profileId: "default",
     });
   });
+
+  test("syncForOrg restores the last profile for an org", () => {
+    useActiveChatProfileStore.getState().syncForOrg({
+      orgId: "org-work",
+      preferredProfileId: "work-bot",
+      profiles: [{ id: "default" }, { id: "work-bot" }],
+    });
+    useActiveChatProfileStore.getState().syncForOrg({
+      orgId: "org-personal",
+      profiles: [{ id: "personal-bot" }],
+    });
+
+    const resolved = useActiveChatProfileStore.getState().syncForOrg({
+      orgId: "org-work",
+      profiles: [{ id: "default" }, { id: "work-bot" }],
+    });
+
+    expect(resolved).toBe("work-bot");
+  });
 });

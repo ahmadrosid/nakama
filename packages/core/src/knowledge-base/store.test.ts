@@ -18,7 +18,12 @@ interface KnowledgeBaseManifestFixture {
   sharedDocumentIds?: string[] | string;
 }
 
-import { getKnowledgeBaseDir, getKnowledgeBaseManifestPath } from "./paths";
+import {
+  getKnowledgeBaseDir,
+  getKnowledgeBaseExtractedPath,
+  getKnowledgeBaseManifestPath,
+  getKnowledgeBaseStoredDocumentPath,
+} from "./paths";
 import {
   attachSharedKnowledgeBaseDocument,
   deleteKnowledgeBaseDocument,
@@ -315,6 +320,66 @@ describe("knowledge base store", () => {
     expect(await listKnowledgeBaseDocuments(ORG_ID, profileId)).toHaveLength(2);
   });
 
+  test("uploads, lists, and deletes text documents", async () => {
+    const profileId = "profile_kb_test";
+    await setupProfile(profileId);
+
+    const content = Buffer.from("needle in haystack", "utf8").toString(
+      "base64"
+    );
+
+    const uploaded = await uploadKnowledgeBaseDocument(ORG_ID, profileId, {
+      data: content,
+      filename: "notes.txt",
+      mediaType: "text/plain",
+    });
+
+    expect(uploaded.outcome).toBe("created");
+    expect(uploaded.document.status).toBe("ready");
+    expect(uploaded.document.filename).toBe("notes.txt");
+    expect(uploaded.document.contentHash).toMatch(/^[a-f0-9]{64}$/);
+
+    const listed = await listKnowledgeBaseDocuments(ORG_ID, profileId);
+    expect(listed).toHaveLength(1);
+    expect(listed[0]?.id).toBe(uploaded.document.id);
+
+    const extracted = await readFile(
+      getKnowledgeBaseExtractedPath(
+        getKnowledgeBaseDir(ORG_ID, profileId),
+        uploaded.document.id
+      ),
+      "utf8"
+    );
+
+    expect(extracted).toContain("# source: notes.txt");
+    expect(extracted).toContain("needle in haystack");
+
+    const manifest = await readFile(
+      getKnowledgeBaseManifestPath(getKnowledgeBaseDir(ORG_ID, profileId)),
+      "utf8"
+    );
+
+    expect(manifest).toContain(uploaded.document.id);
+
+    const storedPath = getKnowledgeBaseStoredDocumentPath(
+      getKnowledgeBaseDir(ORG_ID, profileId),
+      uploaded.document.id,
+      uploaded.document.filename
+    );
+
+    expect(storedPath).toContain(uploaded.document.id);
+    expect(await readFile(storedPath, "utf8")).toContain("needle in haystack");
+
+    const deleted = await deleteKnowledgeBaseDocument(
+      ORG_ID,
+      profileId,
+      uploaded.document.id
+    );
+
+    expect(deleted).toBe(true);
+    expect(await listKnowledgeBaseDocuments(ORG_ID, profileId)).toHaveLength(0);
+  });
+
   test("stores shared documents separately and protects attached documents", async () => {
     const profileId = "profile_kb_shared";
     await setupProfile(profileId);
@@ -604,6 +669,17 @@ describe("knowledge base store", () => {
 
     expect(download.contentType).toBe("text/plain");
     expect(download.bytes.toString("utf8")).toBe("needle in haystack");
+  });
+
+  test("readKnowledgeBaseDocumentContent throws for missing documents", async () => {
+    const profileId = "profile_kb_missing";
+    await setupProfile(profileId);
+
+    await expect(
+      readKnowledgeBaseDocumentContent(ORG_ID, profileId, "kb_nope", {
+        render: "text",
+      })
+    ).rejects.toThrow(/not found/);
   });
 
   test("reads shared document references without migrating the profile layout", async () => {

@@ -12,7 +12,10 @@ import { ThemeProvider } from "@/context/theme-context";
 import { useChatAttachmentPanel } from "@/context/use-chat-attachment-panel";
 import type { ChatListItem } from "@/lib/chat-history";
 import { client } from "@/lib/client";
-import { AssistantTurnSegmentView } from "./assistant-tool-group";
+import {
+  AssistantTurnSegmentView,
+  FailedTurnCard,
+} from "./assistant-tool-group";
 import { SubAgentsButton } from "./sub-agent-panel";
 
 const spies: { mockRestore: () => void }[] = [];
@@ -526,12 +529,19 @@ test("a one-line command gets a toggle only when the row cuts it", async () => {
   }
 });
 
-test("a failed reply shows its error without opening Details", async () => {
+test("a failed reply shows its error and model above the composer, not in the chat", async () => {
   const container = document.createElement("div");
   const root = createRoot(container);
 
-  // SAFETY: the failed-reply card reads only `user` from auth.
+  // SAFETY: the failed-turn card reads only `user` from auth.
   const auth = { user: {} } as AuthContextValue;
+
+  const message: ChatListItem = {
+    content: "At most 5 images per message.",
+    failed: true,
+    id: "failed",
+    role: "assistant",
+  };
 
   try {
     await act(async () =>
@@ -539,18 +549,15 @@ test("a failed reply shows its error without opening Details", async () => {
         <QueryClientProvider client={new QueryClient()}>
           <AuthContext.Provider value={auth}>
             <MemoryRouter>
-              <AssistantTurnSegmentView
-                modelLabel="deepseek/deepseek-v4.1-flash"
-                profileId="p1"
-                segment={{
-                  kind: "text",
-                  message: {
-                    content: "At most 5 images per message.",
-                    failed: true,
-                    id: "failed",
-                    role: "assistant",
-                  },
-                }}
+              <main>
+                <AssistantTurnSegmentView segment={{ kind: "text", message }} />
+              </main>
+              <FailedTurnCard
+                disabled={false}
+                message={message}
+                modelLabel="DeepSeek V4.1 Flash"
+                onRetry={() => undefined}
+                switchModel={null}
               />
             </MemoryRouter>
           </AuthContext.Provider>
@@ -558,10 +565,13 @@ test("a failed reply shows its error without opening Details", async () => {
       )
     );
 
-    const details = container.querySelector("button[aria-expanded]");
+    const card = container.querySelector('[role="alert"]')?.textContent;
 
-    expect(details?.getAttribute("aria-expanded")).toBe("true");
-    expect(container.querySelector("dl")).not.toBeNull();
+    expect(card).toContain("DeepSeek V4.1 Flash");
+    expect(card).toContain(message.content);
+    expect(container.querySelector("main")?.textContent).not.toContain(
+      message.content
+    );
   } finally {
     act(() => root.unmount());
   }

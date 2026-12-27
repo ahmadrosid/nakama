@@ -323,6 +323,89 @@ describe("plugin ownership adapter", () => {
     );
   });
 
+  test("preserves contribution ids across a published release change", async () => {
+    const db = createInMemoryDatabaseAdapter();
+    await db.upsertPluginRelease({
+      createdAt: now,
+      digest: "sha256:notes-1.0.0",
+      manifest: notesManifest(),
+      pluginId: "notes",
+      version: "1.0.0",
+    });
+    await db.upsertPluginRelease({
+      createdAt: now,
+      digest: "sha256:notes-1.1.0",
+      manifest: notesManifest("1.1.0"),
+      pluginId: "notes",
+      version: "1.1.0",
+    });
+
+    const created = await db.publishOrgPluginRelease({
+      contributions: {
+        skills: [skillContribution("org_a")],
+        tools: [toolContribution("org_a")],
+      },
+      databaseGeneration: "gen_1",
+      expectedRevision: 0,
+      lifecycleState: "disabled",
+      now,
+      orgId: "org_a",
+      pluginId: "notes",
+      selectedVersion: "1.0.0",
+    });
+
+    expect(created.ok).toBe(true);
+
+    if (!created.ok) {
+      return;
+    }
+
+    const updated = await db.publishOrgPluginRelease({
+      contributions: {
+        skills: [
+          skillContribution("org_a", {
+            description: "Notes skill v2",
+            id: "skill_should_be_ignored",
+          }),
+        ],
+        tools: [
+          toolContribution("org_a", {
+            description: "List notes v2",
+            id: "tool_should_be_ignored",
+          }),
+        ],
+      },
+      databaseGeneration: "gen_2",
+      expectedRevision: created.revision,
+      lifecycleState: "disabled",
+      now,
+      orgId: "org_a",
+      pluginId: "notes",
+      selectedVersion: "1.1.0",
+    });
+
+    expect(updated.ok).toBe(true);
+
+    const skills = (await db.listSkills()).filter(
+      (skill) => skill.orgId === "org_a" && skill.pluginId === "notes"
+    );
+
+    const tools = (await db.listTools()).filter(
+      (tool) => tool.orgId === "org_a" && tool.pluginId === "notes"
+    );
+
+    const installation = await db.getOrgPlugin("org_a", "notes");
+
+    expect(skills).toHaveLength(1);
+    expect(skills[0]?.id).toBe("skill_notes_new");
+    expect(skills[0]?.description).toBe("Notes skill v2");
+    expect(tools[0]?.id).toBe("tool_notes_new");
+    expect(tools[0]?.description).toBe("List notes v2");
+    expect(installation?.selectedVersion).toBe("1.1.0");
+    expect(installation?.databaseGeneration).toBe("gen_2");
+    expect(installation?.revision).toBe(created.revision + 1);
+  });
+
   test("compare-and-set publishes one write and rejects a stale revision", async () => {
     const db = createInMemoryDatabaseAdapter();
     await db.upsertPluginRelease({
@@ -432,6 +515,48 @@ describe("plugin ownership adapter", () => {
     expect(
       (await db.listSkills()).filter((skill) => skill.pluginId === "notes")
     ).toHaveLength(0);
+  });
+
+  test("leaves ordinary unowned skills and tools unchanged", async () => {
+    const db = createInMemoryDatabaseAdapter();
+    await db.upsertSkill({
+      createdAt: now,
+      createdBy: "human",
+      description: "Custom",
+      disableModelInvocation: false,
+      enabled: true,
+      hasTool: false,
+      id: "skill_custom",
+      name: "custom",
+      orgId: "org_a",
+      sourcePath: "/tmp/custom",
+      updatedAt: now,
+    });
+    await db.upsertTool({
+      createdAt: now,
+      description: "Custom tool",
+      handlerConfig: {},
+      handlerType: "javascript",
+      id: "tool_custom",
+      name: "custom_tool",
+      orgId: "org_a",
+      updatedAt: now,
+    });
+
+    const skill = await db.getSkill("skill_custom");
+    const tool = await db.getTool("tool_custom");
+
+    expect(skill).toMatchObject({
+      id: "skill_custom",
+      pluginId: null,
+      pluginKey: null,
+    });
+    expect(tool).toMatchObject({
+      id: "tool_custom",
+      name: "custom_tool",
+      pluginId: null,
+      pluginKey: null,
+    });
   });
 
   test("reinstalling the same digest is idempotent and a different digest conflicts", async () => {

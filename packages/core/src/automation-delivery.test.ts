@@ -34,6 +34,18 @@ describe("normalizeAutomationDelivery", () => {
     expect(normalizeAutomationDelivery(null)).toBeUndefined();
   });
 
+  test("parses discord delivery with channelId", () => {
+    expect(
+      normalizeAutomationDelivery({
+        channel: "discord",
+        channelId: "123456789012345678",
+      })
+    ).toEqual({
+      channel: "discord",
+      channelId: "123456789012345678",
+    });
+  });
+
   test("parses discord delivery from a channel URL", () => {
     expect(
       normalizeAutomationDelivery({

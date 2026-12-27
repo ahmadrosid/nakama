@@ -85,6 +85,40 @@ describe("buildDiscordImageInput", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  test("downloads allowed images and uses content as caption", async () => {
+    const pngBytes = new Uint8Array([137, 80, 78, 71]);
+    fetchSpy = spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(pngBytes, { status: 200 })
+    );
+
+    const result = await buildDiscordImageInput(
+      createMessage({
+        attachments: [
+          {
+            contentType: "image/png",
+            name: "shot.png",
+            size: pngBytes.byteLength,
+          },
+        ],
+        content: "what is this?",
+      })
+    );
+
+    expect(result).toEqual({
+      input: {
+        images: [
+          {
+            data: Buffer.from(pngBytes).toString("base64"),
+            mediaType: "image/png",
+          },
+        ],
+        message: "what is this?",
+      },
+      kind: "input",
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
   test("infers jpeg from filename when contentType is null", async () => {
     const jpegBytes = new Uint8Array([0xff, 0xd8, 0xff]);
     fetchSpy = spyOn(globalThis, "fetch").mockResolvedValue(

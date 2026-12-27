@@ -139,6 +139,36 @@ describe("SkillProposalService", () => {
     );
   });
 
+  test("stage create inserts pending row without writing skill to disk", async () => {
+    const db = createInMemoryDatabaseAdapter();
+    const profile = await seedOrg(db);
+    const skills = new SkillsService(db);
+    const service = new SkillProposalService(db, skills);
+
+    const result = await service.stageProposal({
+      action: "create",
+      content: sampleSkillMarkdown,
+      orgId: ORG_ID,
+      profileId: profile.id,
+    });
+
+    expect(result.outcome).toBe("created");
+    expect(result.proposalId).toBeTruthy();
+
+    const listed = await skills.listSkills();
+    expect(listed.skills.some((skill) => skill.name === "deploy-notes")).toBe(
+      false
+    );
+
+    const { proposals } = await service.listProposals(ORG_ID, {
+      profileId: profile.id,
+    });
+
+    expect(proposals).toHaveLength(1);
+    expect(proposals[0]?.status).toBe("pending");
+    expect(proposals[0]?.action).toBe("create");
+  });
+
   test("duplicate pending create returns already_pending (AE3)", async () => {
     const db = createInMemoryDatabaseAdapter();
     const profile = await seedOrg(db);
