@@ -34,22 +34,35 @@ Run every `gh` call outside the sandbox. Prefer `gh api` (REST) to `gh pr` /
    Look at each dependency bump of a channel worker (`apps/platform/*`): the
    image has only the worker's `dist`, so a file the bundle does not include is
    missing in production while source tests pass. v0.4.85 broke WhatsApp so.
-4. **Check CI on the commit you will tag.** Every check must pass, including
-   `build-images` and `publish`:
-   ```bash
-   gh api repos/ahmadrosid/nakama/commits/<sha>/check-runs \
-     --jq '.check_runs[] | "\(.name): \(.conclusion // .status)"'
-   ```
-   If a check still runs, wait. If one fails, stop and tell the user.
-5. **Bump and tag.** Next patch after the latest release. Only root
+4. **Bump the version.** Next patch after the latest release. Only root
    `package.json` changes. Commit straight to `main`, as earlier releases did.
+   Do not tag yet.
    ```bash
    sed -i '' 's/"version": "X.Y.Z"/"version": "X.Y.Z+1"/' package.json
    git commit -m "chore: release vX.Y.Z+1" package.json
-   git push origin main
-   git tag vX.Y.Z+1 && git push origin vX.Y.Z+1
+   git push origin HEAD:main
    ```
-6. **Write the notes.** The account menu item **What's new** opens
+5. **Test the commit you will tag.** Unit tests do not run on a push to `main`,
+   so start them by hand. Lint and types run only on PRs, so run them here.
+   ```bash
+   gh api -X POST repos/ahmadrosid/nakama/actions/workflows/unit-tests.yml/dispatches -f ref=main
+   bun run check:ci && bun run knip
+   gh api "repos/ahmadrosid/nakama/actions/workflows/unit-tests.yml/runs?event=workflow_dispatch&per_page=3" \
+     --jq '.workflow_runs[] | "\(.id) \(.head_sha) \(.status) \(.conclusion)"'
+   ```
+   The run's `head_sha` must be the bump commit. Wait for `success`. If
+   something fails, stop and tell the user.
+6. **Tag, then wait for the image.** Only a `v*` tag builds images, and the
+   build also moves `latest`, so tag only a tested commit.
+   ```bash
+   git tag vX.Y.Z+1 <sha> && git push origin vX.Y.Z+1
+   gh api "repos/ahmadrosid/nakama/actions/runs?branch=vX.Y.Z+1&per_page=5" \
+     --jq '.workflow_runs[] | "\(.name) | \(.status) | \(.conclusion)"'
+   ```
+   "Docker Publish" must end with `success`. Do not trust a watcher that says
+   nothing; read the run state yourself, and give each wait a time limit.
+7. **Publish the notes** when the image exists, because they tell users to
+   update. The account menu item **What's new** opens
    `releases/tag/v<running version>`, so users read this page. Put a short
    section for users on top, then the generated list:
    ```markdown
@@ -74,13 +87,6 @@ Run every `gh` call outside the sandbox. Prefer `gh api` (REST) to `gh pr` /
 
 ## Part B: production rollout
 
-7. **Wait for the image.** The tag push starts "Docker Publish". Check it at
-   once and then every minute or two. Do not trust a watcher that says
-   nothing; read the run state yourself.
-   ```bash
-   gh api "repos/ahmadrosid/nakama/actions/runs?branch=vNEW&per_page=5" \
-     --jq '.workflow_runs[] | "\(.name) | \(.status) | \(.conclusion)"'
-   ```
 8. **Get the digest.** The image tag has no `v`. Check the method on the live
    version first: its digest must match the "Live" row on the page.
    ```bash
@@ -90,8 +96,9 @@ Run every `gh` call outside the sandbox. Prefer `gh api` (REST) to `gh pr` /
      -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json" \
      https://ghcr.io/v2/ahmadrosid/nakama/manifests/X.Y.Z | grep -i docker-content-digest
    ```
-9. **Roll out in BrowserOS.** Load the `browseros-neo` tools, `name_session`,
-   then `tabs action="new"` with `https://withnakama.com/admin/platform-image`.
+9. **Roll out in BrowserOS.** Load the `browseros-neo` `run` tool, make a task
+   with `neo.createTask`, and open `https://withnakama.com/admin/platform-image`
+   in it. If it does not connect, ask the user to restart BrowserOS neo.
    - Fill **New image reference** with
      `ghcr.io/ahmadrosid/nakama:X.Y.Z@sha256:<digest>`.
    - Click **Roll out image**. A dialog asks you to type `ROLLOUT`. Type it and

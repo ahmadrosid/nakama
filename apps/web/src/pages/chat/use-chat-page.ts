@@ -3109,7 +3109,7 @@ export function useChatPage() {
 
   const approveAgentPlan = useCallback(
     (revision: number) => {
-      if (busy || readOnlySession || sessionCodingAgent) {
+      if (busy || readOnlySession) {
         return;
       }
 
@@ -3121,7 +3121,7 @@ export function useChatPage() {
         }
       );
     },
-    [busy, readOnlySession, sendMessage, sessionCodingAgent]
+    [busy, readOnlySession, sendMessage]
   );
 
   const permissionActions = usePermissionActions({
@@ -3184,7 +3184,7 @@ export function useChatPage() {
     providerModelGroups,
     queuedMessages,
     readOnlySession,
-    canPlan: sessionChannel === "code" && !sessionCodingAgent,
+    canPlan: sessionChannel === "code",
     planMode: planReview?.mode === "plan",
     planReview,
     removeQueuedMessage,
