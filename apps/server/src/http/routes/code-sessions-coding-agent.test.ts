@@ -232,6 +232,7 @@ describe("Code chats on a coding agent", () => {
     );
   });
 
+  // Starts the agent twice, like the test above.
   test("keep a model change after the agent restarts", async () => {
     await saveProvider(["fake-smart", "fake-fast"]);
     const { call, start } = await agentScenario();
@@ -255,7 +256,7 @@ describe("Code chats on a coding agent", () => {
 
     // A smart reply starts with "[smart]"; the fast model has no tag.
     expect(reply.startsWith("fake: ")).toBe(true);
-  });
+  }, 20_000);
 
   test("start the agent with the effort picked for the chat", async () => {
     const { call, start } = await agentScenario();
@@ -274,20 +275,21 @@ describe("Code chats on a coding agent", () => {
     ).toBe("low");
   });
 
-  test("each coding agent gets the simulator server, OpenCode through its config", async () => {
-    spyOn(simulatorTool, "isDesktopSimulatorAvailable").mockReturnValue(true);
-    spyOn(presets, "listAcpAgentPresets").mockReturnValue(
-      (["claude", "codex", "opencode"] as const).map((id) => ({
-        agent: { args: [FAKE_AGENT], command: process.execPath },
-        id,
-        label: id,
-      }))
-    );
-    await saveProvider(["fake-smart"], "claude");
-    await saveProvider(["fake-smart"], "opencode");
-    const { call, folder } = await agentScenario();
+  // One agent start in each test: three in one took half of the 5 s on Windows.
+  test.each(["claude", "codex", "opencode"] as const)(
+    "%s gets the simulator server",
+    async (agent) => {
+      spyOn(simulatorTool, "isDesktopSimulatorAvailable").mockReturnValue(true);
+      spyOn(presets, "listAcpAgentPresets").mockReturnValue([
+        {
+          agent: { args: [FAKE_AGENT], command: process.execPath },
+          id: agent,
+          label: agent,
+        },
+      ]);
+      await saveProvider(["fake-smart"], agent);
+      const { call, folder } = await agentScenario();
 
-    const mcpOf = async (agent: string) => {
       const sessionId = await sessionIdOf(
         await call("/v1/code/sessions", "POST", {
           codingAgent: { agent, modelId: "fake-smart" },
@@ -301,31 +303,23 @@ describe("Code chats on a coding agent", () => {
 
       // SAFETY: the route returns SendMessageResponse.
       const { reply } = (await sent.json()) as { reply: string };
-
       const count = reply.match(/mcp servers: (\d+)/)?.[1];
       const config = reply.match(/ config: (.*)$/)?.[1];
 
       // The agent keeps the MCP servers of the user's own config.
       expect(reply).toContain('"strictMcpConfig":false');
 
-      return { config, count };
-    };
-
-    expect(await mcpOf("claude")).toEqual({
-      config: undefined,
-      count: "1",
-    });
-    expect(await mcpOf("codex")).toEqual({
-      config: undefined,
-      count: "1",
-    });
-
-    const opencode = await mcpOf("opencode");
-    expect(opencode.count).toBe("0");
-    expect(JSON.parse(opencode.config ?? "")).toMatchObject({
-      mcp: { nakama: { codemode: false, type: "local" } },
-    });
-  });
+      // OpenCode takes the server through its config, not the session.
+      if (agent === "opencode") {
+        expect(count).toBe("0");
+        expect(JSON.parse(config ?? "")).toMatchObject({
+          mcp: { nakama: { codemode: false, type: "local" } },
+        });
+      } else {
+        expect({ config, count }).toEqual({ config: undefined, count: "1" });
+      }
+    }
+  );
 
   test("refuse an effort the model does not offer", async () => {
     const { start } = await agentScenario();
