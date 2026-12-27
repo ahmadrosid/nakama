@@ -4,27 +4,6 @@ import type { WorkflowBag, WorkflowRecord } from "./workflow-ops";
 import { WorkflowRunner } from "./workflow-runner";
 
 describe("WorkflowRunner", () => {
-  const steps: WorkflowStep[] = [
-    {
-      id: "fetch",
-      input: { query: "hello" },
-      kind: "tool",
-      tool: "echo_tool",
-    },
-    {
-      id: "check",
-      kind: "compare",
-      left: "{{steps.fetch.ok}}",
-      op: "eq",
-      right: "hello",
-    },
-    {
-      id: "summary",
-      kind: "summarize",
-      prompt: "Summarize briefly.",
-    },
-  ];
-
   test("stops before summarize when compare fails", async () => {
     const failingSteps: WorkflowStep[] = [
       {
