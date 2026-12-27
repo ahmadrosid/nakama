@@ -69,6 +69,7 @@ function WhatsAppSettingsCardForOrg({
       onRegeneratePairingCode={card.onRegeneratePairingCode}
       onRequireGroupMentionChange={card.onRequireGroupMentionChange}
       onSave={card.onSave}
+      onSingleMessageRepliesChange={card.onSingleMessageRepliesChange}
       paired={card.paired}
       pairingCode={card.pairingCode}
       qrCode={card.qrCode}
@@ -79,6 +80,7 @@ function WhatsAppSettingsCardForOrg({
       savePending={card.savePending}
       showQr={card.showQr}
       showReconnect={card.showReconnect}
+      singleMessageReplies={card.singleMessageReplies}
       statusLine={card.statusLine}
       worker={card.worker}
     />

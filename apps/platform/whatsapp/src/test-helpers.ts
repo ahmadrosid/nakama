@@ -318,6 +318,7 @@ export async function writeWhatsAppConfigIni(
     allowedPhones?: string[];
     allowUnpairedGroupMembers?: boolean;
     requireGroupMention?: boolean;
+    singleMessageReplies?: boolean;
   }
 ): Promise<void> {
   const dir = path.join(homeDir, ".nakama", "whatsapp");
@@ -347,6 +348,10 @@ export async function writeWhatsAppConfigIni(
 
   if (config.requireGroupMention === false) {
     lines.push("require_group_mention=false");
+  }
+
+  if (config.singleMessageReplies !== undefined) {
+    lines.push(`single_message_replies=${config.singleMessageReplies}`);
   }
 
   if (config.allowAnyone) {

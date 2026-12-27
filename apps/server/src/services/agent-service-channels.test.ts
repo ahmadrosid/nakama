@@ -387,6 +387,26 @@ describe("AgentService WhatsApp allowed phones", () => {
     ).toBe(true);
   });
 
+  test("keeps singleMessageReplies when another WhatsApp setting changes", async () => {
+    const service = await createWhatsAppService();
+
+    const saved = await service.setWhatsAppSettings(ORG_ID, {
+      profileId: "default",
+      singleMessageReplies: true,
+    });
+
+    expect(saved.singleMessageReplies).toBe(true);
+
+    await service.setWhatsAppSettings(ORG_ID, { requireGroupMention: false });
+
+    expect(
+      (await service.getWhatsAppSettings(ORG_ID)).singleMessageReplies
+    ).toBe(true);
+    expect((await loadWhatsAppConfigFile(ORG_ID))?.singleMessageReplies).toBe(
+      true
+    );
+  });
+
   test("writes allowAnyone to WhatsApp config only for a real true", async () => {
     const service = await createWhatsAppService();
 

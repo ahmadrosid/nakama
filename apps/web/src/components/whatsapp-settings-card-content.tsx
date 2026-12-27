@@ -359,6 +359,8 @@ export function WhatsAppSettingsCardContent({
   onRequireGroupMentionChange,
   allowUnpairedGroupMembers,
   onAllowUnpairedGroupMembersChange,
+  singleMessageReplies,
+  onSingleMessageRepliesChange,
   onSave,
 }: {
   connected: boolean;
@@ -401,6 +403,8 @@ export function WhatsAppSettingsCardContent({
   onRequireGroupMentionChange: (value: boolean) => void;
   allowUnpairedGroupMembers: boolean;
   onAllowUnpairedGroupMembersChange: (value: boolean) => void;
+  singleMessageReplies: boolean;
+  onSingleMessageRepliesChange: (value: boolean) => void;
   onSave: () => void;
 }) {
   const paneItemClass = "px-4 py-3";
@@ -550,6 +554,16 @@ export function WhatsAppSettingsCardContent({
                   disabled={savePending}
                   id="whatsapp-allow-unpaired-group-members"
                   onCheckedChange={onAllowUnpairedGroupMembersChange}
+                  size="sm"
+                />
+              </SettingsRow>
+              <SettingsRow label="Send long replies as one message">
+                <Switch
+                  aria-label="Send long replies as one message"
+                  checked={singleMessageReplies}
+                  disabled={savePending}
+                  id="whatsapp-single-message-replies"
+                  onCheckedChange={onSingleMessageRepliesChange}
                   size="sm"
                 />
               </SettingsRow>

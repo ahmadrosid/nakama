@@ -90,6 +90,7 @@ export interface WhatsAppConfigFile {
   phoneNumber: string;
   profileId: string;
   requireGroupMention: boolean;
+  singleMessageReplies: boolean;
 }
 
 export interface WhatsAppSettingsPublic {
@@ -103,6 +104,7 @@ export interface WhatsAppSettingsPublic {
   phoneNumberMasked: string | null;
   profileId: string;
   requireGroupMention: boolean;
+  singleMessageReplies: boolean;
 }
 
 export interface UpdateWhatsAppSettingsInput {
@@ -114,6 +116,7 @@ export interface UpdateWhatsAppSettingsInput {
   phoneNumber?: string;
   profileId?: string;
   requireGroupMention?: boolean;
+  singleMessageReplies?: boolean;
 }
 
 export type WhatsAppConfigScope = ChannelConfigScope;
@@ -325,6 +328,7 @@ export async function loadWhatsAppConfigFile(
     phoneNumber,
     profileId,
     requireGroupMention,
+    singleMessageReplies: parseIniBoolean(values.single_message_replies, false),
   };
 }
 
@@ -360,6 +364,7 @@ export function toWhatsAppSettingsPublic(
       phoneNumberMasked: null,
       profileId: DEFAULT_WHATSAPP_PROFILE_ID,
       requireGroupMention: DEFAULT_WHATSAPP_REQUIRE_GROUP_MENTION,
+      singleMessageReplies: false,
     };
   }
 
@@ -378,6 +383,7 @@ export function toWhatsAppSettingsPublic(
       maskPhoneNumberFromJid(file.pairedJid),
     profileId: file.profileId,
     requireGroupMention: file.requireGroupMention,
+    singleMessageReplies: file.singleMessageReplies,
   };
 }
 
@@ -418,6 +424,7 @@ async function writeWhatsAppConfigFile(
     `require_group_mention=${config.requireGroupMention ? "true" : "false"}`,
     `allow_unpaired_group_members=${config.allowUnpairedGroupMembers ? "true" : "false"}`,
     `allow_anyone=${config.allowAnyone ? "true" : "false"}`,
+    `single_message_replies=${config.singleMessageReplies ? "true" : "false"}`,
     "",
   ];
 
@@ -526,6 +533,8 @@ function buildSavedWhatsAppConfig(
     phoneNumber,
     profileId: resolveProfileId(input, existing),
     requireGroupMention: resolveRequireGroupMention(input, existing),
+    singleMessageReplies:
+      input.singleMessageReplies ?? existing?.singleMessageReplies ?? false,
   };
 }
 

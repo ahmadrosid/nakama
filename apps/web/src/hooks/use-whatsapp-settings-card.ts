@@ -142,11 +142,14 @@ export function useWhatsAppSettingsCard({
   const [allowUnpairedGroupMembers, setAllowUnpairedGroupMembers] =
     useState(false);
 
+  const [singleMessageReplies, setSingleMessageReplies] = useState(false);
+
   const settingsProfileId = ownerProfileId ?? settings?.profileId;
   const settingsAllowedPhones = settings?.allowedPhones;
   const settingsRequireGroupMention = settings?.requireGroupMention;
   const settingsAllowAnyone = settings?.allowAnyone;
   const settingsAllowUnpairedGroupMembers = settings?.allowUnpairedGroupMembers;
+  const settingsSingleMessageReplies = settings?.singleMessageReplies;
 
   useEffect(() => {
     if (settingsProfileId !== undefined) {
@@ -177,6 +180,12 @@ export function useWhatsAppSettingsCard({
       setAllowUnpairedGroupMembers(settingsAllowUnpairedGroupMembers);
     }
   }, [settingsAllowUnpairedGroupMembers]);
+
+  useEffect(() => {
+    if (settingsSingleMessageReplies !== undefined) {
+      setSingleMessageReplies(settingsSingleMessageReplies);
+    }
+  }, [settingsSingleMessageReplies]);
 
   const configured = settings?.configured === true;
   const worker = status?.whatsappWorker;
@@ -385,6 +394,24 @@ export function useWhatsAppSettingsCard({
     );
   }
 
+  function handleSingleMessageRepliesChange(next: boolean) {
+    setSingleMessageReplies(next);
+    setFormError(null);
+
+    saveMutation.mutate(
+      { singleMessageReplies: next },
+      {
+        onError: (error) => {
+          setSingleMessageReplies(!next);
+          setFormError(formatError(error));
+        },
+        onSuccess: () => {
+          toast("Reply setting saved.");
+        },
+      }
+    );
+  }
+
   return {
     actionLabel:
       submitLabel ?? (configured ? "Save changes" : "Connect WhatsApp"),
@@ -426,6 +453,7 @@ export function useWhatsAppSettingsCard({
       toast("Allowed numbers saved.");
       setFormError(null);
     },
+    onSingleMessageRepliesChange: handleSingleMessageRepliesChange,
     paired,
     pairingCode,
     profileId,
@@ -437,6 +465,7 @@ export function useWhatsAppSettingsCard({
     savePending: saveMutation.isPending || startWorkerMutation.isPending,
     showQr: linking.showQr,
     showReconnect: linking.showReconnect,
+    singleMessageReplies,
     statusLine: resolveWhatsAppStatusLine(formError, loadError),
     worker,
   };
