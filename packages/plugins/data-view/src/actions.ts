@@ -49,7 +49,7 @@ type SheetRow = {
 
 type CellChange = { row: number; column: number; value: string };
 
-const SHEET_URL = /\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/;
+const SHEET_URL = /\/spreadsheets\/(?:u\/\d+\/)?d\/([a-zA-Z0-9_-]+)/;
 
 const GID = /[#&?]gid=(\d+)/;
 
