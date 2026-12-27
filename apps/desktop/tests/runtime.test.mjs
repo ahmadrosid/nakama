@@ -131,8 +131,8 @@ test("the root manifest has no dependencies, because the runtime install skips t
 test("the server PATH keeps the runtime first and adds login-shell tools", () => {
   const path = serverPath(
     "/app/runtime/bin",
-    "/usr/bin:/bin",
-    "/opt/homebrew/bin:/usr/bin"
+    ["/usr/bin", "/bin"].join(delimiter),
+    ["/opt/homebrew/bin", "/usr/bin"].join(delimiter)
   );
 
   expect(path.split(delimiter)).toEqual([
