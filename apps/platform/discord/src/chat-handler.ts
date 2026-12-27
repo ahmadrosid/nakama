@@ -14,6 +14,7 @@ import {
 } from "@nakama/core/channel-active-stream";
 import { createChatLock } from "@nakama/core/channel-chat-lock";
 import { describeChannelStatus } from "@nakama/core/channel-commands";
+import { cutIndex } from "@nakama/core/channel-message-format";
 import {
   type ChannelOrgStore,
   findOrgBySelectionInput,
@@ -1692,7 +1693,7 @@ function deriveThreadName(messageText: string): string {
     return cleaned;
   }
 
-  const sliced = cleaned.slice(0, 100);
+  const sliced = cleaned.slice(0, cutIndex(cleaned, 100));
   const lastSpace = sliced.lastIndexOf(" ");
 
   if (lastSpace > 40) {
