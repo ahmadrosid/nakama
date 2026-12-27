@@ -45,702 +45,575 @@ const UI_MIME_TYPES = new Map(
   })
 );
 
+const ROUTE_GUARDS = {
+  integrations: (c: Context<AppEnv>) =>
+    requireOrgPermissionFromContext(c, "integrations.manage", {
+      allowPlatformAdmin: true,
+    }),
+  member: requireOrgMemberFromContext,
+  "org-admin": requireOrgAdminOrPlatformAdminFromContext,
+  "platform-admin": requirePlatformAdminFromContext,
+};
+
+const packageRequestSchema = z
+  .object({
+    packageName: z.string().min(1).max(214),
+    version: z.string().min(1).max(128),
+  })
+  .strict()
+  .openapi("PluginPackageRequest");
+
+const digestSchema = z.string().regex(/^[a-f0-9]{64}$/);
+
+const installRequestSchema = packageRequestSchema
+  .extend({
+    expectedDigest: digestSchema,
+    expectedIntegrity: z.string().regex(/^sha512-[A-Za-z0-9+/]+={0,2}$/),
+  })
+  .openapi("InstallPluginPackageRequest");
+
+const draftIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
+
+const localDraftSchema = z
+  .object({
+    draftId: draftIdSchema,
+    orgId: draftIdSchema,
+    profileId: draftIdSchema,
+  })
+  .strict();
+
+const localApprovalSchema = localDraftSchema
+  .extend({
+    expectedDigest: digestSchema,
+    expectedRevision: z.number().int().nonnegative().nullable(),
+  })
+  .strict();
+
+const localFileSchema = localDraftSchema
+  .extend({
+    expectedDigest: digestSchema,
+    offset: z.number().int().nonnegative().optional(),
+    path: z.string().min(1).max(240),
+  })
+  .strict();
+
+const revisionRequestSchema = z
+  .object({ expectedRevision: z.number() })
+  .openapi("PluginRevisionRequest");
+
+const installOrgRequestSchema = z
+  .object({ version: z.string().optional() })
+  .openapi("InstallOrgPluginRequest");
+
+const updateRequestSchema = z
+  .object({ expectedRevision: z.number(), targetVersion: z.string() })
+  .openapi("UpdateOrgPluginRequest");
+
+const deleteRetainedSchema = z
+  .object({
+    confirm: z.literal(true),
+    expectedRevision: z.number(),
+    orgId: z.string(),
+    pluginId: z.string(),
+  })
+  .openapi("DeleteRetainedPluginDataRequest");
+
+const invokeRequestSchema = z
+  .object({ input: z.unknown().optional() })
+  .openapi("InvokePluginActionRequest");
+
+const errorResponse = {
+  content: { "application/json": { schema: errorSchema } },
+  description: "Error",
+};
+
+interface PluginRouteDocs {
+  body?: z.ZodTypeAny;
+  /** Error statuses the caller should expect. */
+  errors?: Array<400 | 403 | 404 | 409>;
+  /** Success description, and the response schema name when there is a body. */
+  ok: [description: string, schemaName?: string];
+  okStatus?: 200 | 204;
+  operationId: string;
+  query?: z.ZodObject;
+  summary: string;
+}
+
+type PluginRouteAccess = keyof typeof ROUTE_GUARDS;
+
+interface PluginRouteCall {
+  auth: ReturnType<typeof getRequestAuth>;
+  c: Context<AppEnv>;
+  param(name: string): string;
+  plugins: PluginService;
+}
+
+function documentPluginRoute(
+  app: HonoApp,
+  method: "delete" | "get" | "post",
+  path: string,
+  docs: PluginRouteDocs
+) {
+  const names = [...path.matchAll(/\{(\w+)\}/g)].map((match) => match[1]!);
+  const [description, schemaName] = docs.ok;
+
+  app.openAPIRegistry.registerPath(
+    createRoute({
+      method,
+      operationId: docs.operationId,
+      path,
+      request: {
+        body: docs.body && {
+          content: { "application/json": { schema: docs.body } },
+          required: true,
+        },
+        params: names.length
+          ? z.object(
+              Object.fromEntries(
+                names.map((name) => [
+                  name,
+                  z.string().openapi({ param: { in: "path", name } }),
+                ])
+              )
+            )
+          : undefined,
+        query: docs.query,
+      },
+      responses: {
+        [docs.okStatus ?? 200]: {
+          description,
+          ...(schemaName && {
+            content: {
+              "application/json": {
+                schema: z.object({}).passthrough().openapi(schemaName),
+              },
+            },
+          }),
+        },
+        ...Object.fromEntries(
+          (docs.errors ?? []).map((status) => [status, errorResponse])
+        ),
+      },
+      summary: docs.summary,
+      tags: path.startsWith("/v1/platform/")
+        ? ["Platform", "Plugins"]
+        : ["Plugins"],
+    })
+  );
+}
+
 export function registerPluginRoutes(
   app: HonoApp,
   options: ServerOptions
 ): void {
-  app.get("/v1/plugins/official", async (c) => {
-    const auth = requireOrgMemberFromContext(c);
-
-    return json({
-      plugins: await requirePluginService(options).listOfficialPlugins({
-        showMachineMemory: auth.isPlatformAdmin,
-      }),
-    });
-  });
-  app.post("/v1/plugins/official/:pluginId/install", async (c) => {
-    const auth = requireOrgPermissionFromContext(c, "integrations.manage", {
-      allowPlatformAdmin: true,
-    });
-
-    const orgId = requireActiveOrgIdFromContext(c);
-
-    try {
-      const install = await requirePluginService(options).installOfficialPlugin(
-        orgId,
-        c.req.param("pluginId"),
-        { id: auth.user.id, role: "admin" }
-      );
-
-      return json({ install });
-    } catch (error) {
-      throwPluginHttpError(error);
+  /** Checks access, runs the handler, and maps plugin errors to a status. */
+  function route(
+    method: "delete" | "get" | "post",
+    path: string,
+    access: PluginRouteAccess,
+    docs: PluginRouteDocs | null,
+    handle: (call: PluginRouteCall) => Promise<Response>
+  ) {
+    if (docs) {
+      documentPluginRoute(app, method, path, docs);
     }
-  });
 
-  const pluginIdParam = z.object({
-    pluginId: z.string().openapi({ param: { in: "path", name: "pluginId" } }),
-  });
+    app.on(method, path.replace(/\{(\w+)\}/g, ":$1"), async (c) => {
+      const auth = ROUTE_GUARDS[access](c);
 
-  const pluginVersionParams = z.object({
-    pluginId: z.string().openapi({ param: { in: "path", name: "pluginId" } }),
-    version: z.string().openapi({ param: { in: "path", name: "version" } }),
-  });
+      try {
+        return await handle({
+          auth,
+          c,
+          param: (name) => decodeURIComponent(c.req.param(name) ?? ""),
+          plugins: requirePluginService(options),
+        });
+      } catch (error) {
+        throwPluginHttpError(error);
+      }
+    });
+  }
 
-  const pluginActionParams = z.object({
-    actionKey: z.string().openapi({ param: { in: "path", name: "actionKey" } }),
-    pluginId: z.string().openapi({ param: { in: "path", name: "pluginId" } }),
-  });
+  /** An integrations route that changes one install and answers with its detail. */
+  function installRoute<Body>(
+    action: string,
+    body: z.ZodType<Body>,
+    docs: Omit<PluginRouteDocs, "body" | "errors" | "ok"> & { ok: string },
+    change: (
+      plugins: PluginService,
+      target: [orgId: string, pluginId: string],
+      body: Body
+    ) => Promise<{ pluginId: string }>
+  ) {
+    route(
+      "post",
+      `/v1/plugins/{pluginId}/${action}`,
+      "integrations",
+      { ...docs, body, errors: [403], ok: [docs.ok, "OrgPluginDetail"] },
+      async ({ c, param, plugins }) => {
+        const orgId = requireActiveOrgIdFromContext(c);
+        const input = await readJson(c.req.raw, body);
 
-  const packageRequestSchema = z
-    .object({
-      packageName: z.string().min(1).max(214),
-      version: z.string().min(1).max(128),
-    })
-    .strict()
-    .openapi("PluginPackageRequest");
+        const install = await change(
+          plugins,
+          [orgId, param("pluginId")],
+          input
+        );
 
-  const installRequestSchema = packageRequestSchema
-    .extend({
-      expectedDigest: z.string().regex(/^[a-f0-9]{64}$/),
-      expectedIntegrity: z.string().regex(/^sha512-[A-Za-z0-9+/]+={0,2}$/),
-    })
-    .openapi("InstallPluginPackageRequest");
+        const detail = await plugins.getOrgPluginDetail(
+          orgId,
+          install.pluginId
+        );
 
-  const localDraftSchema = z
-    .object({
-      orgId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
-      profileId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
-      draftId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
-    })
-    .strict();
+        return json<OrgPluginDetail>(detail!);
+      }
+    );
+  }
 
-  const localApprovalSchema = localDraftSchema
-    .extend({
-      expectedDigest: z.string().regex(/^[a-f0-9]{64}$/),
-      expectedRevision: z.number().int().nonnegative().nullable(),
-    })
-    .strict();
+  route(
+    "get",
+    "/v1/plugins/official",
+    "member",
+    null,
+    async ({ auth, plugins }) =>
+      json({
+        plugins: await plugins.listOfficialPlugins({
+          showMachineMemory: auth.isPlatformAdmin,
+        }),
+      })
+  );
+  route(
+    "post",
+    "/v1/plugins/official/{pluginId}/install",
+    "integrations",
+    null,
+    async ({ auth, c, param, plugins }) =>
+      json({
+        install: await plugins.installOfficialPlugin(
+          requireActiveOrgIdFromContext(c),
+          param("pluginId"),
+          { id: auth.user.id, role: "admin" }
+        ),
+      })
+  );
+  route(
+    "post",
+    "/v1/plugins/official/{pluginId}/reinstall",
+    "integrations",
+    {
+      body: revisionRequestSchema,
+      errors: [400, 403, 409],
+      ok: ["Reinstalled official plugin", "ReinstallOfficialPluginResponse"],
+      operationId: "reinstallOfficialPlugin",
+      summary:
+        "Reload a bundled official plugin while preserving organization data",
+    },
+    async ({ auth, c, param, plugins }) => {
+      const orgId = requireActiveOrgIdFromContext(c);
+      const body = await readJson(c.req.raw, revisionRequestSchema);
 
-  const localFileSchema = localDraftSchema
-    .extend({
-      offset: z.number().int().nonnegative().optional(),
-      expectedDigest: z.string().regex(/^[a-f0-9]{64}$/),
-      path: z.string().min(1).max(240),
-    })
-    .strict();
+      if (!Number.isSafeInteger(body?.expectedRevision)) {
+        return json({ error: "expectedRevision is required" }, 400);
+      }
 
-  const openapiBag = (name: string) => z.object({}).passthrough().openapi(name);
-  const previewResponseSchema = openapiBag("PluginPackagePreviewResponse");
-  const installResponseSchema = openapiBag("InstallPluginPackageResponse");
-  const listReleasesSchema = openapiBag("ListPluginReleasesResponse");
-  const listUpdatesSchema = openapiBag("ListPluginUpdatesResponse");
-  const usageSchema = openapiBag("PluginUsageResponse");
-  const listOrgPluginsSchema = openapiBag("ListOrgPluginsResponse");
-  const orgPluginSchema = openapiBag("OrgPluginDetail");
-
-  const revisionRequestSchema = z
-    .object({ expectedRevision: z.number() })
-    .openapi("PluginRevisionRequest");
-
-  const installOrgRequestSchema = z
-    .object({ version: z.string().optional() })
-    .openapi("InstallOrgPluginRequest");
-
-  const updateRequestSchema = z
-    .object({
-      expectedRevision: z.number(),
-      targetVersion: z.string(),
-    })
-    .openapi("UpdateOrgPluginRequest");
-
-  const contributionPreviewSchema = openapiBag(
-    "PluginContributionChangePreview"
+      return json({
+        install: await plugins.installOfficialPlugin(
+          orgId,
+          param("pluginId"),
+          { id: auth.user.id, role: "admin" },
+          body
+        ),
+      });
+    }
   );
 
-  const deleteRetainedSchema = z
-    .object({
-      confirm: z.literal(true),
-      expectedRevision: z.number(),
-      orgId: z.string(),
-      pluginId: z.string(),
-    })
-    .openapi("DeleteRetainedPluginDataRequest");
+  route(
+    "post",
+    "/v1/platform/plugins/releases/preview",
+    "platform-admin",
+    {
+      body: packageRequestSchema,
+      errors: [400, 403],
+      ok: ["Plugin package preview", "PluginPackagePreviewResponse"],
+      operationId: "previewPluginPackage",
+      summary: "Inspect an npm plugin package without executing it",
+    },
+    async ({ c, plugins }) => {
+      const parsed = packageRequestSchema.safeParse(
+        await readJson(c.req.raw, z.unknown())
+      );
 
-  const invokeRequestSchema = z
-    .object({ input: z.unknown().optional() })
-    .openapi("InvokePluginActionRequest");
+      if (!parsed.success) {
+        throw new NakamaApiError(
+          "Package name and exact version are required.",
+          400
+        );
+      }
 
-  const invokeResponseSchema = openapiBag("InvokePluginActionResponse");
+      return json<PluginPackagePreviewResponse>(
+        await plugins.previewPluginPackage(parsed.data)
+      );
+    }
+  );
+  route(
+    "post",
+    "/v1/platform/plugins/releases",
+    "platform-admin",
+    {
+      body: installRequestSchema,
+      errors: [403],
+      ok: ["Installed plugin release", "InstallPluginPackageResponse"],
+      operationId: "installPluginPackage",
+      summary: "Install an npm plugin package without executing it",
+    },
+    async ({ c, plugins }) => {
+      const parsed = installRequestSchema.safeParse(
+        await readJson(c.req.raw, z.unknown())
+      );
 
-  const errorResponse = {
-    content: { "application/json": { schema: errorSchema } },
-    description: "Error",
-  };
+      if (!parsed.success) {
+        throw new NakamaApiError("Preview approval is required.", 400);
+      }
 
-  function pluginPath(spec: {
-    extra?: Record<string, typeof errorResponse | { description: string }>;
-    method: "delete" | "get" | "post";
-    ok?: {
-      content?: Record<string, { schema: z.ZodTypeAny }>;
-      description: string;
-      status?: 200 | 202 | 204;
-    };
-    operationId: string;
-    path: string;
-    request?: {
-      body?: z.ZodTypeAny;
-      params?: z.ZodObject;
-      query?: z.ZodObject;
-    };
-    summary: string;
-    tags: string[];
-  }) {
-    const okStatus = spec.ok?.status ?? 200;
-    app.openAPIRegistry.registerPath(
-      createRoute({
-        method: spec.method,
-        operationId: spec.operationId,
-        path: spec.path,
-        request: spec.request
-          ? {
-              body: spec.request.body
-                ? {
-                    content: {
-                      "application/json": { schema: spec.request.body },
-                    },
-                    required: true,
-                  }
-                : undefined,
-              params: spec.request.params,
-              query: spec.request.query,
-            }
-          : undefined,
-        responses: {
-          [okStatus]: spec.ok
-            ? spec.ok.content
-              ? {
-                  content: spec.ok.content,
-                  description: spec.ok.description,
-                }
-              : { description: spec.ok.description }
-            : undefined,
-          ...spec.extra,
-        },
-        summary: spec.summary,
-        tags: spec.tags,
+      // The release folder is a server path, so it stays out of the response.
+      const { releaseDir: _releaseDir, ...installed } =
+        await plugins.installPluginPackage(parsed.data, parsed.data);
+
+      return json<InstallPluginPackageResponse>(installed);
+    }
+  );
+  route(
+    "get",
+    "/v1/platform/plugins/releases",
+    "platform-admin",
+    {
+      errors: [403],
+      ok: ["Approved plugin releases", "ListPluginReleasesResponse"],
+      operationId: "listPluginReleases",
+      summary: "List approved plugin releases",
+    },
+    async ({ plugins }) =>
+      json<ListPluginReleasesResponse>({
+        releases: await plugins.listApprovedPluginReleases(),
       })
-    );
-  }
-
-  const jsonOk = (schema: z.ZodTypeAny, description: string) => ({
-    content: { "application/json": { schema } },
-    description,
-    status: 200 as const,
-  });
-
-  // SAFETY: The validated value satisfies the contract checked by this assertion.
-  const platform = ["Platform", "Plugins"] as string[];
-  const plugins = ["Plugins"];
-
-  pluginPath({
-    extra: { 400: errorResponse, 403: errorResponse, 409: errorResponse },
-    method: "post",
-    ok: jsonOk(
-      openapiBag("ReinstallOfficialPluginResponse"),
-      "Reinstalled official plugin"
-    ),
-    operationId: "reinstallOfficialPlugin",
-    path: "/v1/plugins/official/{pluginId}/reinstall",
-    request: { body: revisionRequestSchema, params: pluginIdParam },
-    summary:
-      "Reload a bundled official plugin while preserving organization data",
-    tags: plugins,
-  });
-  app.post("/v1/plugins/official/:pluginId/reinstall", async (c) => {
-    const auth = requireOrgPermissionFromContext(c, "integrations.manage", {
-      allowPlatformAdmin: true,
-    });
-
-    const orgId = requireActiveOrgIdFromContext(c);
-    const body = await readJson(c.req.raw, revisionRequestSchema);
-
-    if (!Number.isSafeInteger(body?.expectedRevision)) {
-      return json({ error: "expectedRevision is required" }, 400);
-    }
-
-    try {
-      const install = await requirePluginService(options).installOfficialPlugin(
-        orgId,
-        c.req.param("pluginId"),
-        { id: auth.user.id, role: "admin" },
-        body
-      );
-
-      return json({ install });
-    } catch (error) {
-      throwPluginHttpError(error);
-    }
-  });
-
-  pluginPath({
-    extra: { 400: errorResponse, 403: errorResponse },
-    method: "post",
-    ok: jsonOk(previewResponseSchema, "Plugin package preview"),
-    operationId: "previewPluginPackage",
-    path: "/v1/platform/plugins/releases/preview",
-    request: { body: packageRequestSchema },
-    summary: "Inspect an npm plugin package without executing it",
-    tags: platform,
-  });
-  pluginPath({
-    extra: { 403: errorResponse },
-    method: "post",
-    ok: jsonOk(installResponseSchema, "Installed plugin release"),
-    operationId: "installPluginPackage",
-    path: "/v1/platform/plugins/releases",
-    request: { body: installRequestSchema },
-    summary: "Install an npm plugin package without executing it",
-    tags: platform,
-  });
-  pluginPath({
-    extra: { 403: errorResponse },
-    method: "get",
-    ok: jsonOk(listReleasesSchema, "Approved plugin releases"),
-    operationId: "listPluginReleases",
-    path: "/v1/platform/plugins/releases",
-    summary: "List approved plugin releases",
-    tags: platform,
-  });
-  pluginPath({
-    extra: { 403: errorResponse },
-    method: "get",
-    ok: jsonOk(usageSchema, "Organizations and agents using the plugin"),
-    operationId: "getPluginUsage",
-    path: "/v1/platform/plugins/{pluginId}/usage",
-    request: { params: pluginIdParam },
-    summary: "List organizations and agents that still use a plugin",
-    tags: platform,
-  });
-  pluginPath({
-    extra: { 403: errorResponse },
-    method: "get",
-    ok: jsonOk(listUpdatesSchema, "Registry versions not approved yet"),
-    operationId: "listPluginUpdates",
-    path: "/v1/platform/plugins/updates",
-    summary: "Check the registry for newer versions of approved plugins",
-    tags: platform,
-  });
-  pluginPath({
-    extra: { 403: errorResponse, 409: errorResponse },
-    method: "delete",
-    ok: { description: "Release removed", status: 204 },
-    operationId: "removePluginRelease",
-    path: "/v1/platform/plugins/releases/{pluginId}/{version}",
-    request: { params: pluginVersionParams },
-    summary: "Remove a plugin release that no installation depends on",
-    tags: platform,
-  });
-  pluginPath({
-    method: "get",
-    ok: jsonOk(listOrgPluginsSchema, "Organization plugin catalog"),
-    operationId: "listOrgPlugins",
-    path: "/v1/plugins",
-    summary: "List plugins available to the active organization",
-    tags: plugins,
-  });
-  pluginPath({
-    extra: { 404: errorResponse },
-    method: "get",
-    ok: jsonOk(orgPluginSchema, "Organization plugin detail"),
-    operationId: "getOrgPlugin",
-    path: "/v1/plugins/{pluginId}",
-    request: { params: pluginIdParam },
-    summary: "Get one organization plugin",
-    tags: plugins,
-  });
-  pluginPath({
-    extra: { 403: errorResponse },
-    method: "post",
-    ok: jsonOk(orgPluginSchema, "Organization plugin added"),
-    operationId: "installOrgPlugin",
-    path: "/v1/plugins/{pluginId}/install",
-    request: { body: installOrgRequestSchema, params: pluginIdParam },
-    summary: "Add an approved release to the active organization",
-    tags: plugins,
-  });
-  pluginPath({
-    extra: { 403: errorResponse },
-    method: "post",
-    ok: jsonOk(orgPluginSchema, "Plugin enabled"),
-    operationId: "enableOrgPlugin",
-    path: "/v1/plugins/{pluginId}/enable",
-    request: { body: revisionRequestSchema, params: pluginIdParam },
-    summary: "Enable an organization plugin",
-    tags: plugins,
-  });
-  pluginPath({
-    extra: { 403: errorResponse },
-    method: "post",
-    ok: jsonOk(orgPluginSchema, "Plugin disabled"),
-    operationId: "disableOrgPlugin",
-    path: "/v1/plugins/{pluginId}/disable",
-    request: { body: revisionRequestSchema, params: pluginIdParam },
-    summary: "Disable an organization plugin",
-    tags: plugins,
-  });
-  pluginPath({
-    extra: { 403: errorResponse },
-    method: "get",
-    ok: jsonOk(contributionPreviewSchema, "Update contribution preview"),
-    operationId: "previewOrgPluginUpdate",
-    path: "/v1/plugins/{pluginId}/update/preview",
-    request: {
-      params: pluginIdParam,
-      query: z.object({ targetVersion: z.string() }),
+  );
+  route(
+    "get",
+    "/v1/platform/plugins/updates",
+    "platform-admin",
+    {
+      errors: [403],
+      ok: ["Registry versions not approved yet", "ListPluginUpdatesResponse"],
+      operationId: "listPluginUpdates",
+      summary: "Check the registry for newer versions of approved plugins",
     },
-    summary: "Preview contribution removals for an update",
-    tags: plugins,
-  });
-  pluginPath({
-    extra: { 403: errorResponse },
-    method: "post",
-    ok: jsonOk(orgPluginSchema, "Plugin updated"),
-    operationId: "updateOrgPlugin",
-    path: "/v1/plugins/{pluginId}/update",
-    request: { body: updateRequestSchema, params: pluginIdParam },
-    summary: "Update a disabled organization plugin to another release",
-    tags: plugins,
-  });
-  pluginPath({
-    extra: { 403: errorResponse },
-    method: "post",
-    ok: jsonOk(orgPluginSchema, "Plugin uninstalled"),
-    operationId: "uninstallOrgPlugin",
-    path: "/v1/plugins/{pluginId}/uninstall",
-    request: { body: revisionRequestSchema, params: pluginIdParam },
-    summary: "Uninstall an organization plugin and retain its data",
-    tags: plugins,
-  });
-  pluginPath({
-    extra: { 403: errorResponse },
-    method: "post",
-    ok: { description: "Retained data deleted", status: 204 },
-    operationId: "deleteRetainedPluginData",
-    path: "/v1/plugins/{pluginId}/retained-data/delete",
-    request: { body: deleteRetainedSchema, params: pluginIdParam },
-    summary: "Delete retained plugin data after confirmation",
-    tags: plugins,
-  });
-  pluginPath({
-    extra: { 403: errorResponse, 404: errorResponse },
-    method: "post",
-    ok: jsonOk(invokeResponseSchema, "Action result"),
-    operationId: "invokePluginAction",
-    path: "/v1/plugins/{pluginId}/actions/{actionKey}",
-    request: { body: invokeRequestSchema, params: pluginActionParams },
-    summary: "Invoke a declared plugin UI action",
-    tags: plugins,
-  });
-  pluginPath({
-    extra: { 404: errorResponse },
-    method: "get",
-    ok: { description: "Plugin UI document or asset" },
-    operationId: "getPluginUiAsset",
-    path: "/v1/plugins/ui/{orgId}/{pluginId}/{path}",
-    request: {
-      params: z.object({
-        orgId: z.string().openapi({ param: { in: "path", name: "orgId" } }),
-        path: z.string().openapi({ param: { in: "path", name: "path" } }),
-        pluginId: z
-          .string()
-          .openapi({ param: { in: "path", name: "pluginId" } }),
-      }),
+    async ({ plugins }) =>
+      json<ListPluginUpdatesResponse>({
+        updates: await plugins.listPluginUpdates(),
+      })
+  );
+  route(
+    "get",
+    "/v1/platform/plugins/{pluginId}/usage",
+    "platform-admin",
+    {
+      errors: [403],
+      ok: ["Organizations and agents using the plugin", "PluginUsageResponse"],
+      operationId: "getPluginUsage",
+      summary: "List organizations and agents that still use a plugin",
     },
-    summary: "Serve a file from the enabled plugin UI directory",
-    tags: plugins,
-  });
-
-  app.post("/v1/platform/plugins/releases/preview", async (c) => {
-    requirePlatformAdminFromContext(c);
-    const plugins = requirePluginService(options);
-
-    const parsed = packageRequestSchema.safeParse(
-      await readJson(c.req.raw, z.unknown())
-    );
-
-    if (!parsed.success) {
-      throw new NakamaApiError(
-        "Package name and exact version are required.",
-        400
-      );
-    }
-
-    try {
-      const preview = await plugins.previewPluginPackage(parsed.data);
-
-      return json<PluginPackagePreviewResponse>(preview);
-    } catch (error) {
-      throwPluginHttpError(error);
-    }
-  });
-
-  for (const [path, schema] of [
-    ["preview-local", localDraftSchema],
-    ["install-local", localApprovalSchema],
-    ["local-file", localFileSchema],
-  ] as const) {
-    pluginPath({
-      path: `/v1/platform/plugins/${path}`,
-      method: "post",
-      operationId: path.replace(/-([a-z])/g, (_, letter: string) =>
-        letter.toUpperCase()
-      ),
-      summary: `Review or install a local plugin draft: ${path}`,
-      tags: platform,
-      request: { body: schema },
-      ok: jsonOk(openapiBag(`LocalPlugin_${path}`), "Local plugin result"),
-      extra: {
-        400: errorResponse,
-        403: errorResponse,
-        404: errorResponse,
-        409: errorResponse,
-      },
-    });
-  }
-
-  app.post("/v1/platform/plugins/preview-local", async (c) => {
-    const auth = requirePlatformAdminFromContext(c);
-    const input = await readJson(c.req.raw, localDraftSchema);
-
-    try {
-      return json(
-        await requirePluginService(options).previewLocalPlugin(input, {
-          id: auth.user.id,
-          isPlatformAdmin: auth.isPlatformAdmin,
-        })
-      );
-    } catch (error) {
-      throwPluginHttpError(error);
-    }
-  });
-  app.post("/v1/platform/plugins/local-file", async (c) => {
-    const auth = requirePlatformAdminFromContext(c);
-    const input = await readJson(c.req.raw, localFileSchema);
-
-    try {
-      return json(
-        await requirePluginService(options).readLocalPluginFile(input, {
-          id: auth.user.id,
-          isPlatformAdmin: auth.isPlatformAdmin,
-        })
-      );
-    } catch (error) {
-      throwPluginHttpError(error);
-    }
-  });
-  app.post("/v1/platform/plugins/install-local", async (c) => {
-    const auth = requirePlatformAdminFromContext(c);
-    const input = await readJson(c.req.raw, localApprovalSchema);
-
-    try {
-      return json({
-        install: await requirePluginService(options).installLocalPlugin(input, {
-          id: auth.user.id,
-          isPlatformAdmin: auth.isPlatformAdmin,
-        }),
-      });
-    } catch (error) {
-      throwPluginHttpError(error);
-    }
-  });
-
-  app.post("/v1/platform/plugins/releases", async (c) => {
-    requirePlatformAdminFromContext(c);
-    const plugins = requirePluginService(options);
-
-    const parsed = installRequestSchema.safeParse(
-      await readJson(c.req.raw, z.unknown())
-    );
-
-    if (!parsed.success) {
-      throw new NakamaApiError("Preview approval is required.", 400);
-    }
-
-    try {
-      const installed = await plugins.installPluginPackage(
-        parsed.data,
-        parsed.data
-      );
-
-      return json<InstallPluginPackageResponse>({
-        createdAt: installed.createdAt,
-        digest: installed.digest,
-        manifest: installed.manifest,
-        pluginId: installed.pluginId,
-        reused: installed.reused,
-        version: installed.version,
-      });
-    } catch (error) {
-      throwPluginHttpError(error);
-    }
-  });
-
-  app.get("/v1/platform/plugins/releases", async (c) => {
-    requirePlatformAdminFromContext(c);
-    const plugins = requirePluginService(options);
-
-    return json<ListPluginReleasesResponse>({
-      releases: await plugins.listApprovedPluginReleases(),
-    });
-  });
-
-  app.get("/v1/platform/plugins/updates", async (c) => {
-    requirePlatformAdminFromContext(c);
-    const plugins = requirePluginService(options);
-
-    return json<ListPluginUpdatesResponse>({
-      updates: await plugins.listPluginUpdates(),
-    });
-  });
-
-  app.get("/v1/platform/plugins/:pluginId/usage", async (c) => {
-    requirePlatformAdminFromContext(c);
-    const plugins = requirePluginService(options);
-
-    return json<PluginUsageResponse>({
-      orgs: await plugins.listPluginUsage(
-        decodeURIComponent(c.req.param("pluginId"))
-      ),
-    });
-  });
-
-  app.delete("/v1/platform/plugins/releases/:pluginId/:version", async (c) => {
-    requirePlatformAdminFromContext(c);
-    const plugins = requirePluginService(options);
-
-    try {
-      await plugins.removePluginRelease(
-        decodeURIComponent(c.req.param("pluginId")),
-        decodeURIComponent(c.req.param("version"))
-      );
+    async ({ param, plugins }) =>
+      json<PluginUsageResponse>({
+        orgs: await plugins.listPluginUsage(param("pluginId")),
+      })
+  );
+  route(
+    "delete",
+    "/v1/platform/plugins/releases/{pluginId}/{version}",
+    "platform-admin",
+    {
+      errors: [403, 409],
+      ok: ["Release removed"],
+      okStatus: 204,
+      operationId: "removePluginRelease",
+      summary: "Remove a plugin release that no installation depends on",
+    },
+    async ({ param, plugins }) => {
+      await plugins.removePluginRelease(param("pluginId"), param("version"));
 
       return new Response(null, { status: 204 });
-    } catch (error) {
-      throwPluginHttpError(error);
     }
-  });
+  );
 
-  app.get("/v1/plugins", async (c) => {
-    requireOrgMemberFromContext(c);
-    const orgId = requireActiveOrgIdFromContext(c);
-    const plugins = requirePluginService(options);
-
-    return json<ListOrgPluginsResponse>({
-      plugins: await plugins.listOrgPluginDetails(orgId),
-    });
-  });
-
-  app.get("/v1/plugins/:pluginId", async (c) => {
-    requireOrgMemberFromContext(c);
-    const orgId = requireActiveOrgIdFromContext(c);
-    const plugins = requirePluginService(options);
-
-    const detail = await plugins.getOrgPluginDetail(
-      orgId,
-      decodeURIComponent(c.req.param("pluginId"))
+  function localRoute<Body>(
+    name: string,
+    operationId: string,
+    body: z.ZodType<Body>,
+    run: (
+      plugins: PluginService,
+      input: Body,
+      actor: { id: string; isPlatformAdmin: boolean }
+    ) => Promise<object>
+  ) {
+    route(
+      "post",
+      `/v1/platform/plugins/${name}`,
+      "platform-admin",
+      {
+        body,
+        errors: [400, 403, 404, 409],
+        ok: ["Local plugin result", `LocalPlugin_${name}`],
+        operationId,
+        summary: `Review or install a local plugin draft: ${name}`,
+      },
+      async ({ auth, c, plugins }) =>
+        json(
+          await run(plugins, await readJson(c.req.raw, body), {
+            id: auth.user.id,
+            isPlatformAdmin: auth.isPlatformAdmin,
+          })
+        )
     );
+  }
 
-    if (!detail) {
-      throw new NakamaApiError("Not found", 404);
-    }
+  localRoute(
+    "preview-local",
+    "previewLocal",
+    localDraftSchema,
+    (plugins, input, actor) => plugins.previewLocalPlugin(input, actor)
+  );
+  localRoute(
+    "local-file",
+    "localFile",
+    localFileSchema,
+    (plugins, input, actor) => plugins.readLocalPluginFile(input, actor)
+  );
+  localRoute(
+    "install-local",
+    "installLocal",
+    localApprovalSchema,
+    async (plugins, input, actor) => ({
+      install: await plugins.installLocalPlugin(input, actor),
+    })
+  );
 
-    return json<OrgPluginDetail>(detail);
-  });
-
-  app.post("/v1/plugins/:pluginId/install", async (c) => {
-    requireOrgPermissionFromContext(c, "integrations.manage", {
-      allowPlatformAdmin: true,
-    });
-    const orgId = requireActiveOrgIdFromContext(c);
-    const plugins = requirePluginService(options);
-    const body = await readJson(c.req.raw, installOrgRequestSchema);
-
-    try {
-      const install = await plugins.addOrgPlugin(
-        orgId,
-        decodeURIComponent(c.req.param("pluginId")),
-        body.version
+  route(
+    "get",
+    "/v1/plugins",
+    "member",
+    {
+      ok: ["Organization plugin catalog", "ListOrgPluginsResponse"],
+      operationId: "listOrgPlugins",
+      summary: "List plugins available to the active organization",
+    },
+    async ({ c, plugins }) =>
+      json<ListOrgPluginsResponse>({
+        plugins: await plugins.listOrgPluginDetails(
+          requireActiveOrgIdFromContext(c)
+        ),
+      })
+  );
+  route(
+    "get",
+    "/v1/plugins/{pluginId}",
+    "member",
+    {
+      errors: [404],
+      ok: ["Organization plugin detail", "OrgPluginDetail"],
+      operationId: "getOrgPlugin",
+      summary: "Get one organization plugin",
+    },
+    async ({ c, param, plugins }) => {
+      const detail = await plugins.getOrgPluginDetail(
+        requireActiveOrgIdFromContext(c),
+        param("pluginId")
       );
 
-      const detail = await plugins.getOrgPluginDetail(orgId, install.pluginId);
+      if (!detail) {
+        throw new NakamaApiError("Not found", 404);
+      }
 
-      return json<OrgPluginDetail>(detail!);
-    } catch (error) {
-      throwPluginHttpError(error);
+      return json<OrgPluginDetail>(detail);
     }
-  });
-
-  app.post("/v1/plugins/:pluginId/enable", async (c) => {
-    requireOrgPermissionFromContext(c, "integrations.manage", {
-      allowPlatformAdmin: true,
-    });
-    const orgId = requireActiveOrgIdFromContext(c);
-    const plugins = requirePluginService(options);
-    const body = await readJson(c.req.raw, revisionRequestSchema);
-
-    try {
-      const install = await plugins.enableOrgPlugin(
-        orgId,
-        decodeURIComponent(c.req.param("pluginId")),
+  );
+  installRoute(
+    "install",
+    installOrgRequestSchema,
+    {
+      ok: "Organization plugin added",
+      operationId: "installOrgPlugin",
+      summary: "Add an approved release to the active organization",
+    },
+    (plugins, target, body) => plugins.addOrgPlugin(...target, body.version)
+  );
+  installRoute(
+    "enable",
+    revisionRequestSchema,
+    {
+      ok: "Plugin enabled",
+      operationId: "enableOrgPlugin",
+      summary: "Enable an organization plugin",
+    },
+    (plugins, target, body) =>
+      plugins.enableOrgPlugin(...target, body.expectedRevision)
+  );
+  installRoute(
+    "disable",
+    revisionRequestSchema,
+    {
+      ok: "Plugin disabled",
+      operationId: "disableOrgPlugin",
+      summary: "Disable an organization plugin",
+    },
+    (plugins, target, body) =>
+      plugins.disableOrgPlugin(...target, body.expectedRevision)
+  );
+  installRoute(
+    "update",
+    updateRequestSchema,
+    {
+      ok: "Plugin updated",
+      operationId: "updateOrgPlugin",
+      summary: "Update a disabled organization plugin to another release",
+    },
+    (plugins, target, body) =>
+      plugins.updateOrgPlugin(
+        ...target,
+        body.targetVersion,
         body.expectedRevision
-      );
+      )
+  );
+  installRoute(
+    "uninstall",
+    revisionRequestSchema,
+    {
+      ok: "Plugin uninstalled",
+      operationId: "uninstallOrgPlugin",
+      summary: "Uninstall an organization plugin and retain its data",
+    },
+    (plugins, target, body) =>
+      plugins.uninstallOrgPlugin(...target, body.expectedRevision)
+  );
+  route(
+    "get",
+    "/v1/plugins/{pluginId}/update/preview",
+    "integrations",
+    {
+      errors: [403],
+      ok: ["Update contribution preview", "PluginContributionChangePreview"],
+      operationId: "previewOrgPluginUpdate",
+      query: z.object({ targetVersion: z.string() }),
+      summary: "Preview contribution removals for an update",
+    },
+    async ({ c, param, plugins }) => {
+      const orgId = requireActiveOrgIdFromContext(c);
+      const pluginId = param("pluginId");
+      const targetVersion = c.req.query("targetVersion")?.trim();
 
-      const detail = await plugins.getOrgPluginDetail(orgId, install.pluginId);
+      if (!targetVersion) {
+        throw new NakamaApiError("targetVersion is required", 400);
+      }
 
-      return json<OrgPluginDetail>(detail!);
-    } catch (error) {
-      throwPluginHttpError(error);
-    }
-  });
-
-  app.post("/v1/plugins/:pluginId/disable", async (c) => {
-    requireOrgPermissionFromContext(c, "integrations.manage", {
-      allowPlatformAdmin: true,
-    });
-    const orgId = requireActiveOrgIdFromContext(c);
-    const plugins = requirePluginService(options);
-    const body = await readJson(c.req.raw, revisionRequestSchema);
-
-    try {
-      const install = await plugins.disableOrgPlugin(
-        orgId,
-        decodeURIComponent(c.req.param("pluginId")),
-        body.expectedRevision
-      );
-
-      const detail = await plugins.getOrgPluginDetail(orgId, install.pluginId);
-
-      return json<OrgPluginDetail>(detail!);
-    } catch (error) {
-      throwPluginHttpError(error);
-    }
-  });
-
-  app.get("/v1/plugins/:pluginId/update/preview", async (c) => {
-    requireOrgPermissionFromContext(c, "integrations.manage", {
-      allowPlatformAdmin: true,
-    });
-    const orgId = requireActiveOrgIdFromContext(c);
-    const plugins = requirePluginService(options);
-    const pluginId = decodeURIComponent(c.req.param("pluginId"));
-    const targetVersion = c.req.query("targetVersion")?.trim();
-
-    if (!targetVersion) {
-      throw new NakamaApiError("targetVersion is required", 400);
-    }
-
-    try {
       const install = await plugins.getOrgPluginDetail(orgId, pluginId);
 
       const preview = await plugins.previewPluginContributionChanges(
@@ -753,74 +626,33 @@ export function registerPluginRoutes(
         ...preview,
         lastLifecycleError: install?.lastLifecycleError ?? null,
       });
-    } catch (error) {
-      throwPluginHttpError(error);
     }
-  });
+  );
+  route(
+    "post",
+    "/v1/plugins/{pluginId}/retained-data/delete",
+    "org-admin",
+    {
+      body: deleteRetainedSchema,
+      errors: [403],
+      ok: ["Retained data deleted"],
+      okStatus: 204,
+      operationId: "deleteRetainedPluginData",
+      summary: "Delete retained plugin data after confirmation",
+    },
+    async ({ c, param, plugins }) => {
+      const orgId = requireActiveOrgIdFromContext(c);
+      const pluginId = param("pluginId");
+      const body = await readJson(c.req.raw, deleteRetainedSchema);
 
-  app.post("/v1/plugins/:pluginId/update", async (c) => {
-    requireOrgPermissionFromContext(c, "integrations.manage", {
-      allowPlatformAdmin: true,
-    });
-    const orgId = requireActiveOrgIdFromContext(c);
-    const plugins = requirePluginService(options);
-    const body = await readJson(c.req.raw, updateRequestSchema);
+      if (
+        body.confirm !== true ||
+        body.orgId !== orgId ||
+        body.pluginId !== pluginId
+      ) {
+        throw new NakamaApiError("Confirmation does not match", 400);
+      }
 
-    try {
-      const install = await plugins.updateOrgPlugin(
-        orgId,
-        decodeURIComponent(c.req.param("pluginId")),
-        body.targetVersion,
-        body.expectedRevision
-      );
-
-      const detail = await plugins.getOrgPluginDetail(orgId, install.pluginId);
-
-      return json<OrgPluginDetail>(detail!);
-    } catch (error) {
-      throwPluginHttpError(error);
-    }
-  });
-
-  app.post("/v1/plugins/:pluginId/uninstall", async (c) => {
-    requireOrgPermissionFromContext(c, "integrations.manage", {
-      allowPlatformAdmin: true,
-    });
-    const orgId = requireActiveOrgIdFromContext(c);
-    const plugins = requirePluginService(options);
-    const body = await readJson(c.req.raw, revisionRequestSchema);
-
-    try {
-      const install = await plugins.uninstallOrgPlugin(
-        orgId,
-        decodeURIComponent(c.req.param("pluginId")),
-        body.expectedRevision
-      );
-
-      const detail = await plugins.getOrgPluginDetail(orgId, install.pluginId);
-
-      return json<OrgPluginDetail>(detail!);
-    } catch (error) {
-      throwPluginHttpError(error);
-    }
-  });
-
-  app.post("/v1/plugins/:pluginId/retained-data/delete", async (c) => {
-    requireOrgAdminOrPlatformAdminFromContext(c);
-    const orgId = requireActiveOrgIdFromContext(c);
-    const plugins = requirePluginService(options);
-    const pluginId = decodeURIComponent(c.req.param("pluginId"));
-    const body = await readJson(c.req.raw, deleteRetainedSchema);
-
-    if (
-      body.confirm !== true ||
-      body.orgId !== orgId ||
-      body.pluginId !== pluginId
-    ) {
-      throw new NakamaApiError("Confirmation does not match", 400);
-    }
-
-    try {
       await plugins.deleteRetainedPluginData(
         orgId,
         pluginId,
@@ -828,41 +660,47 @@ export function registerPluginRoutes(
       );
 
       return new Response(null, { status: 204 });
-    } catch (error) {
-      throwPluginHttpError(error);
     }
-  });
+  );
+  route(
+    "post",
+    "/v1/plugins/{pluginId}/actions/{actionKey}",
+    "member",
+    {
+      body: invokeRequestSchema,
+      errors: [403, 404],
+      ok: ["Action result", "InvokePluginActionResponse"],
+      operationId: "invokePluginAction",
+      summary: "Invoke a declared plugin UI action",
+    },
+    async ({ auth, c, param, plugins }) => {
+      const orgId = requireActiveOrgIdFromContext(c);
+      const body = await readJson(c.req.raw, invokeRequestSchema);
 
-  app.post("/v1/plugins/:pluginId/actions/:actionKey", async (c) => {
-    const auth = requireOrgMemberFromContext(c);
-    const orgId = requireActiveOrgIdFromContext(c);
-    const plugins = requirePluginService(options);
-    const body = await readJson(c.req.raw, invokeRequestSchema);
-
-    try {
-      const invoked = await plugins.invokePluginAction({
-        access: "ui",
-        signal: c.req.raw.signal,
-        actionKey: decodeURIComponent(c.req.param("actionKey")),
-        actor: pluginActor(auth),
-        input: body.input ?? {},
-        orgId,
-        pluginId: decodeURIComponent(c.req.param("pluginId")),
-      });
-
-      return json<InvokePluginActionResponse>(invoked);
-    } catch (error) {
-      throwPluginHttpError(error);
+      return json<InvokePluginActionResponse>(
+        await plugins.invokePluginAction({
+          access: "ui",
+          actionKey: param("actionKey"),
+          actor: pluginActor(auth),
+          input: body.input ?? {},
+          orgId,
+          pluginId: param("pluginId"),
+          signal: c.req.raw.signal,
+        })
+      );
     }
-  });
-
-  app.get("/v1/plugins/ui/:orgId/:pluginId/*", async (c) =>
-    servePluginUi(c, options)
   );
 
-  app.get("/v1/plugins/ui/:orgId/:pluginId", async (c) =>
+  documentPluginRoute(app, "get", "/v1/plugins/ui/{orgId}/{pluginId}/{path}", {
+    errors: [404],
+    ok: ["Plugin UI document or asset"],
+    operationId: "getPluginUiAsset",
+    summary: "Serve a file from the enabled plugin UI directory",
+  });
+  app.get("/v1/plugins/ui/:orgId/:pluginId/*", (c) =>
     servePluginUi(c, options)
   );
+  app.get("/v1/plugins/ui/:orgId/:pluginId", (c) => servePluginUi(c, options));
 }
 
 async function servePluginUi(
