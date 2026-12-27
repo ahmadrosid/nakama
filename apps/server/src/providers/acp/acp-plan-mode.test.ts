@@ -55,20 +55,17 @@ afterEach(() => stopAcpSession(SESSION_KEY));
 
 describe("ACP plan turns", () => {
   test("an older turn that ends late does not unlock the plan turn", async () => {
-    let planMode = false;
+    let turns = 0;
 
     const { send } = planChat({
-      read: async () => ({ approvedPromptId: null, plan: null, planMode }),
+      read: async () => {
+        turns += 1;
+
+        return { approvedPromptId: null, plan: null, planMode: turns === 2 };
+      },
     });
 
-    await send("hi");
-
-    const stop = new AbortController();
-    const older = send("wait-300 hi", stop.signal);
-
-    await Bun.sleep(100);
-    stop.abort();
-    planMode = true;
+    const older = send("wait-300 hi");
 
     expect(await send("wait-600 edit-file")).toEndWith("edit: no");
     await older;
@@ -77,9 +74,18 @@ describe("ACP plan turns", () => {
   test("a settings change is refused while the plan turn starts", async () => {
     // The turn waits for a command list that this agent never sends.
     const { options, send } = planChat({ args: ["--no-commands"] });
-    await getAcpConfigOptions(options);
     const turn = send("/unknown", undefined, "system");
-    await Bun.sleep(500);
+    const deadline = Date.now() + 2500;
+    let modes: unknown[] = [];
+
+    while (!modes.includes("plan") && Date.now() < deadline) {
+      await Bun.sleep(0);
+      modes = (await getAcpConfigOptions(options)).map(
+        ({ currentValue }) => currentValue
+      );
+    }
+
+    expect(modes).toContain("plan");
 
     await expect(
       setAcpConfigOption(options, "mode", "agent-full-access")

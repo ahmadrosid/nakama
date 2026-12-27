@@ -4,6 +4,7 @@ import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { TaskBox } from "@/components/CodeModeTaskBox";
 import { client } from "@/lib/client";
+import { waitFor } from "@/pages/code-pull-request-test-helpers";
 
 const cleanups: Array<() => Promise<void>> = [];
 
@@ -70,16 +71,9 @@ test("a failed command read shows beside /plan", async () => {
     box.dispatchEvent(new view.Event("input", { bubbles: true }));
   });
 
-  for (
-    let tries = 0;
-    tries < 400 && !container.textContent?.includes(failure.message);
-    tries++
-  ) {
-    await act(() => Bun.sleep(10));
-  }
+  await waitFor(() => container.textContent?.includes(failure.message) || null);
 
   expect(container.querySelector('[role="option"]')?.textContent).toContain(
     "/plan"
   );
-  expect(container.textContent).toContain(failure.message);
 });
