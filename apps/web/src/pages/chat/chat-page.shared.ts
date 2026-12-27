@@ -316,15 +316,22 @@ export function editedPromptText(
   return next;
 }
 
-function buildFailedAssistantMessage(
-  error: string,
-  code?: string,
-  failedOnServer?: boolean
-): ChatListItem {
+type TurnFailure = Pick<
+  FailedChatTurn,
+  "code" | "error" | "failedOnServer" | "model"
+>;
+
+function buildFailedAssistantMessage({
+  code,
+  error,
+  failedOnServer,
+  model,
+}: TurnFailure): ChatListItem {
   return {
     content: error,
     failed: true,
     failedCode: code,
+    failedModel: model,
     failedOnServer,
     id: createClientId(),
     role: "assistant",
@@ -334,9 +341,7 @@ function buildFailedAssistantMessage(
 /** Convert a live streaming turn into a persistent failed marker. */
 export function markStreamingTurnFailed(
   messages: ChatListItem[],
-  error: string,
-  code?: string,
-  failedOnServer?: boolean
+  failure: TurnFailure
 ): ChatListItem[] {
   const next = messages.map((message) => {
     if (message.role === "tool" && message.toolStatus === "running") {
@@ -357,10 +362,11 @@ export function markStreamingTurnFailed(
     if (message?.role === "assistant" && message.streaming) {
       next[index] = {
         ...message,
-        content: error,
+        content: failure.error,
         failed: true,
-        failedCode: code,
-        failedOnServer,
+        failedCode: failure.code,
+        failedModel: failure.model,
+        failedOnServer: failure.failedOnServer,
         streaming: false,
         thinkingStreaming: false,
       };
@@ -372,7 +378,7 @@ export function markStreamingTurnFailed(
   const last = next.at(-1);
 
   if (last?.role === "user" || last?.role === "tool") {
-    return [...next, buildFailedAssistantMessage(error, code, failedOnServer)];
+    return [...next, buildFailedAssistantMessage(failure)];
   }
 
   return next;
@@ -402,14 +408,7 @@ export function appendFailedTurnIfNeeded(
 
     return answered
       ? messages
-      : [
-          ...messages,
-          buildFailedAssistantMessage(
-            failed.error,
-            failed.code,
-            failed.failedOnServer
-          ),
-        ];
+      : [...messages, buildFailedAssistantMessage(failed)];
   }
 
   const last = messages.at(-1);
@@ -421,14 +420,7 @@ export function appendFailedTurnIfNeeded(
     failed.text.trim() &&
     last.content === failed.text
   ) {
-    return [
-      ...messages,
-      buildFailedAssistantMessage(
-        failed.error,
-        failed.code,
-        failed.failedOnServer
-      ),
-    ];
+    return [...messages, buildFailedAssistantMessage(failed)];
   }
 
   if (!failed.text.trim()) {
@@ -443,11 +435,7 @@ export function appendFailedTurnIfNeeded(
       promptId: failed.promptId,
       role: "user",
     },
-    buildFailedAssistantMessage(
-      failed.error,
-      failed.code,
-      failed.failedOnServer
-    ),
+    buildFailedAssistantMessage(failed),
   ];
 }
 
@@ -478,6 +466,17 @@ export function promptHasReply(
   }
 
   return end?.role === "assistant" && !end.failed;
+}
+
+/** The failure of the last turn. Undefined once a later prompt is sent. */
+export function lastFailedTurn(
+  messages: ChatListItem[]
+): ChatListItem | undefined {
+  const last = messages.findLast(
+    (message) => message.failed || message.role === "user"
+  );
+
+  return last?.failed ? last : undefined;
 }
 
 export function findFailedRetryPrompt(

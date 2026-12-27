@@ -52,6 +52,7 @@ import {
   Image01Icon,
   Plug01Icon,
   PuzzleIcon,
+  Refresh04Icon,
   Settings01Icon,
   SlidersHorizontalIcon,
   Tick02Icon,
@@ -179,8 +180,6 @@ interface ChatComposerBaseProps {
   draftStorageKey?: string | null;
   error: string | null;
   footerClassName?: string;
-  /** Lets a failed turn's "Switch model" button open the model picker. */
-  modelPickerTriggerRef?: RefObject<HTMLButtonElement | null>;
   onEditQueuedMessage?: (id: string, text: string) => void;
   onRemoveQueuedMessage?: (id: string) => void;
   onSendQueuedMessageNow?: (id: string) => void;
@@ -1736,6 +1735,153 @@ function ChatModelEffortMenu({
 const modelMenuRowClass =
   "flex h-8 w-full items-center gap-2.5 rounded-md px-2 font-medium text-[13px] text-foreground outline-hidden hover:bg-muted focus-visible:bg-muted disabled:pointer-events-none disabled:opacity-50 data-popup-open:bg-muted";
 
+/** Shown only to users who can open the providers page. */
+function ManageProvidersRow({ onClick }: { onClick: () => void }) {
+  const { activeOrg, user } = useAuth();
+
+  const canManageProviders = canOpenPage("providers", {
+    isPlatformAdmin: user?.isPlatformAdmin === true,
+    orgRole: activeOrg?.role,
+  });
+
+  return canManageProviders ? (
+    <div className="border-border border-t p-1">
+      <Link
+        className={modelMenuRowClass}
+        onClick={onClick}
+        to={PAGE_PATHS.providers}
+      >
+        <SlidersHorizontalIcon
+          aria-hidden
+          className="size-4 shrink-0"
+          strokeWidth={1.75}
+        />
+        Manage providers
+      </Link>
+    </div>
+  ) : null;
+}
+
+/** A failed turn's "Switch model" button: the model picked retries the turn. */
+export function RetryModelMenu({
+  disabled,
+  failedModel,
+  groups,
+  onSelect,
+}: {
+  disabled: boolean;
+  failedModel?: string;
+  groups: ChatComposerFullProps["providerModelGroups"];
+  onSelect: (selection: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const commandRef = useRef<HTMLDivElement>(null);
+  const shownGroups = groups.filter((group) => group.models.length > 0);
+  const models = shownGroups.flatMap((group) => group.models);
+  // The list scrolls at about this length.
+  const showSearch = models.length > 9;
+  // Two providers can serve a model with the same name.
+  const nameCounts = new Map<string, number>();
+
+  for (const { name } of models) {
+    nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
+  }
+
+  return (
+    <Popover onOpenChange={setOpen} open={open}>
+      <PopoverTrigger
+        render={
+          <Button
+            disabled={disabled || models.length === 0}
+            type="button"
+            variant="ghost"
+          />
+        }
+      >
+        Switch model
+      </PopoverTrigger>
+      <PopoverContent
+        align="end"
+        className="w-65 min-w-0 max-w-[92vw] overflow-hidden p-0"
+        initialFocus={showSearch ? undefined : commandRef}
+        side="top"
+      >
+        <Command
+          className="rounded-lg bg-transparent p-0 outline-hidden"
+          ref={commandRef}
+        >
+          {showSearch ? (
+            <div className="border-border border-b p-1 [&_[data-slot=command-input-wrapper]]:p-0">
+              <CommandInput
+                aria-label="Search models"
+                placeholder="Search models…"
+              />
+            </div>
+          ) : null}
+          <div className="flex h-8 shrink-0 items-center px-3 font-medium text-muted-foreground text-xs">
+            Retry with
+          </div>
+          <CommandList className="max-h-96 p-1 pt-0">
+            <CommandEmpty>No model found.</CommandEmpty>
+            {shownGroups.map((group, groupIndex) => (
+              <Fragment key={group.providerId}>
+                {groupIndex > 0 ? <CommandSeparator className="my-1" /> : null}
+                <CommandGroup className="p-0">
+                  {group.models.map((model) => {
+                    const value = encodeModelSelection(
+                      model.providerId ?? group.providerId,
+                      model.id
+                    );
+
+                    const failed = value === failedModel;
+
+                    return (
+                      <CommandItem
+                        className={cn(
+                          modelItemClass,
+                          failed && "text-muted-foreground"
+                        )}
+                        key={value}
+                        onSelect={() => {
+                          rememberRecentModel(value);
+                          setOpen(false);
+                          onSelect(value);
+                        }}
+                        value={modelItemValue(group.providerLabel, model)}
+                      >
+                        <ModelLogo model={model} />
+                        <span className="min-w-0 flex-1 truncate">
+                          {(nameCounts.get(model.name) ?? 0) > 1
+                            ? `${model.name} · ${group.providerLabel}`
+                            : model.name}
+                        </span>
+                        {/* CommandShortcut hides CommandItem's own check. */}
+                        <CommandShortcut className="tracking-normal">
+                          {failed ? (
+                            <span className="font-normal text-[13px] text-destructive">
+                              Failed
+                            </span>
+                          ) : (
+                            <Refresh04Icon
+                              aria-hidden
+                              className="size-3.5 text-foreground opacity-0 group-data-[selected=true]/command-item:opacity-100"
+                            />
+                          )}
+                        </CommandShortcut>
+                      </CommandItem>
+                    );
+                  })}
+                </CommandGroup>
+              </Fragment>
+            ))}
+          </CommandList>
+        </Command>
+        <ManageProvidersRow onClick={() => setOpen(false)} />
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 function ChatModelPicker({
   props,
   busy,
@@ -1749,12 +1895,6 @@ function ChatModelPicker({
   const [modelSearch, setModelSearch] = useState("");
   const [showModelSearch, setShowModelSearch] = useState(false);
   const [modelList, setModelList] = useState<HTMLDivElement | null>(null);
-  const { activeOrg, user } = useAuth();
-
-  const canManageProviders = canOpenPage("providers", {
-    isPlatformAdmin: user?.isPlatformAdmin === true,
-    orgRole: activeOrg?.role,
-  });
 
   const closeModelPicker = () => {
     setModelPickerOpen(false);
@@ -1867,7 +2007,6 @@ function ChatModelPicker({
           className="flex h-7 max-w-full items-center gap-1.5 overflow-hidden rounded-full px-2 text-[13px] leading-none transition-[background-color,opacity] hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 aria-expanded:bg-muted data-below:rounded-md"
           data-below={props.optionsBelow || undefined}
           disabled={disabled || !(hasModels || effort)}
-          ref={props.modelPickerTriggerRef}
           title={triggerLabel}
           type="button"
         >
@@ -1980,22 +2119,7 @@ function ChatModelPicker({
               />
             </div>
           ) : null}
-          {canManageProviders ? (
-            <div className="border-border border-t p-1">
-              <Link
-                className={modelMenuRowClass}
-                onClick={closeModelPicker}
-                to={PAGE_PATHS.providers}
-              >
-                <SlidersHorizontalIcon
-                  aria-hidden
-                  className="size-4 shrink-0"
-                  strokeWidth={1.75}
-                />
-                Manage providers
-              </Link>
-            </div>
-          ) : null}
+          <ManageProvidersRow onClick={closeModelPicker} />
         </PopoverContent>
       </Popover>
     </div>
