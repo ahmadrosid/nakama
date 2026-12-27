@@ -148,6 +148,8 @@ interface SendMessageOptions {
   approvePlanRevision?: number;
   codeBrowserPreview?: string;
   initialMessages?: ChatListItem[];
+  /** The model just saved for this send, before the page shows it. */
+  model?: string;
   /** Runs the message as a plan turn, and turns plan mode on for the chat. */
   planMode?: boolean;
   promptId?: string;
@@ -974,12 +976,23 @@ export function useChatPage() {
 
   const showThinking = shouldShowThinkingEffort(activeModelSupportsThinking);
 
+  /** Gives false when the model was not saved. */
   const handleModelChange = useCallback(
-    (selection: string) => {
+    async (selection: string): Promise<boolean> => {
       if (acpProfile) {
-        composer.setAcpModel(selection);
+        const acpSessionId = activeSessionIdRef.current;
 
-        return;
+        try {
+          await composer.saveAcpModel(selection);
+
+          return true;
+        } catch (err) {
+          if (activeSessionIdRef.current === acpSessionId) {
+            setError(formatError(err));
+          }
+
+          return false;
+        }
       }
 
       if (
@@ -988,13 +1001,13 @@ export function useChatPage() {
         updateSessionMutation.isPending ||
         readOnlySession
       ) {
-        return;
+        return false;
       }
 
       const decoded = decodeModelSelection(selection);
 
       if (!decoded) {
-        return;
+        return false;
       }
 
       const previousModel = sessionModel;
@@ -1003,28 +1016,31 @@ export function useChatPage() {
       writeLastChatModel(profileId, selection);
 
       if (!session) {
-        return;
+        return true;
       }
 
       const updatedSessionId = session.id;
-      void updateSessionMutation
-        .mutateAsync({
+
+      try {
+        await updateSessionMutation.mutateAsync({
           input: { model: selection },
           profileId,
           sessionId: updatedSessionId,
-        })
-        .catch((err) => {
-          if (activeSessionIdRef.current !== updatedSessionId) {
-            return;
-          }
+        });
 
+        return true;
+      } catch (err) {
+        if (activeSessionIdRef.current === updatedSessionId) {
           setSessionModel(previousModel);
           writeLastChatModel(profileId, previousStoredModel);
           setError(formatError(err));
-        });
+        }
+
+        return false;
+      }
     },
     [
-      composer.setAcpModel,
+      composer.saveAcpModel,
       acpProfile,
       busy,
       profileId,
@@ -1455,11 +1471,16 @@ export function useChatPage() {
                 (item) => item.role === "user"
               );
 
+              const failure = {
+                code,
+                error,
+                failedOnServer,
+                model: stored.model ?? undefined,
+              };
+
               if (lastUser && (lastUser.content.trim() || lastUser.promptId)) {
                 storeFailedChatTurn(sessionId, {
-                  code,
-                  error,
-                  failedOnServer,
+                  ...failure,
                   promptId: lastUser.promptId,
                   text: lastUser.content,
                 });
@@ -1467,7 +1488,7 @@ export function useChatPage() {
 
               if (!detached && isCurrentLoad()) {
                 setMessages((current) =>
-                  markStreamingTurnFailed(current, error, code, failedOnServer)
+                  markStreamingTurnFailed(current, failure)
                 );
               }
 
@@ -1994,6 +2015,7 @@ export function useChatPage() {
       setTurn({ kind: "sending", startedAt });
       setError(null);
       setPermissionRequest(null);
+      const sentModel = options.model ?? currentModelSelection ?? undefined;
 
       const images = filePartsToImageAttachments(files);
       const documents = filePartsToDocumentAttachments(files);
@@ -2246,6 +2268,7 @@ export function useChatPage() {
             ? {
                 code: reply.code,
                 error: reply.message,
+                model: sentModel,
                 planMode: options.planMode,
                 promptId,
                 text,
@@ -2372,6 +2395,7 @@ export function useChatPage() {
               code,
               error: message,
               failedOnServer,
+              model: sentModel,
               planMode: options.planMode,
               promptId,
               text,
@@ -2456,6 +2480,7 @@ export function useChatPage() {
             code,
             error: message,
             failedOnServer,
+            model: sentModel,
             planMode: options.planMode,
             promptId,
             text,
@@ -2463,7 +2488,12 @@ export function useChatPage() {
         }
 
         setMessages((current) =>
-          markStreamingTurnFailed(current, message, code, failedOnServer)
+          markStreamingTurnFailed(current, {
+            code,
+            error: message,
+            failedOnServer,
+            model: sentModel,
+          })
         );
 
         // The message can fail before the server turned plan mode on.
@@ -2546,6 +2576,7 @@ export function useChatPage() {
       syncChatUrl,
       showThinking,
       activeModelSupportsVision,
+      currentModelSelection,
       newSessionModel,
       sessionThinkingEffort,
       queryClient,
@@ -2786,7 +2817,7 @@ export function useChatPage() {
   );
 
   const handleTryAgainMessage = useCallback(
-    async (message: ChatListItem) => {
+    async (message: ChatListItem, model?: string) => {
       if (busy || !profileId) {
         return;
       }
@@ -2891,6 +2922,7 @@ export function useChatPage() {
             initialMessages: messagesWithoutFailedTurn(messages, message, {
               keepPrompt: reuseSavedPrompt,
             }),
+            model,
             planMode,
             promptId,
             reuseSavedPrompt,
@@ -2941,6 +2973,36 @@ export function useChatPage() {
       sendMessage,
       session,
     ]
+  );
+
+  /** Moves the chat to another model, then retries its failed turn there. */
+  const handleRetryWithModel = useCallback(
+    async (message: ChatListItem, selection: string) => {
+      if (busy) {
+        return;
+      }
+
+      if (selection !== currentModelSelection) {
+        const loadId = sessionLoadRef.current;
+        const sendRevision = sendRevisionRef.current;
+        setBranchingMessageId(message.id);
+        const saved = await handleModelChange(selection);
+
+        // Another chat is open now, and its load reset the retry state.
+        if (sessionLoadRef.current !== loadId) {
+          return;
+        }
+
+        setBranchingMessageId(null);
+
+        if (!saved || sendRevisionRef.current !== sendRevision) {
+          return;
+        }
+      }
+
+      await handleTryAgainMessage(message, selection);
+    },
+    [busy, currentModelSelection, handleModelChange, handleTryAgainMessage]
   );
 
   /** Resend an edited user message; the reply is regenerated from it. */
@@ -3173,6 +3235,7 @@ export function useChatPage() {
     handleModelChange,
     handleProfileSwitch,
     handleThinkingEffortChange,
+    handleRetryWithModel,
     handleTryAgainMessage,
     isEmptyState,
     lastSuccessfulTurnAt,
