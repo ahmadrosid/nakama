@@ -1,0 +1,152 @@
+/** @jsxRuntime classic */
+/** @jsx React.createElement */
+/** @jsxFrag React.Fragment */
+// The host supplies React and Nakama's UI kit through ctx.
+// Never import react, react-dom, or @nakama/* packages here.
+import { createParts, errorText } from "./parts.jsx";
+import css from "./ui.css" with { type: "text" };
+
+export const inject = ["slots", "host", "styles", "ui"];
+
+// JSX compiles to React.createElement, so components anywhere in this file
+// need this binding. apply() sets it before the host renders anything.
+let React;
+
+/** @param {import("./nakama-plugin").PluginContext} ctx */
+export function apply(ctx) {
+  React = ctx.React;
+  const { Button, Input, Spinner, Switch } = ctx.ui;
+
+  ctx.styles(css);
+  const { List, Loaded, Problem, Row, Section, useAction } = createParts(ctx);
+
+  // The saved key never comes back to the page; it only says if one is saved.
+  function SettingsForm({ initial }) {
+    const [saved, setSaved] = React.useState(initial);
+    const [apiUrl, setApiUrl] = React.useState(initial.apiUrl);
+    const [apiKey, setApiKey] = React.useState("");
+    const [enabled, setEnabled] = React.useState(initial.enabled);
+    const [error, setError] = React.useState("");
+    const [busy, setBusy] = React.useState(false);
+
+    const changed =
+      apiUrl !== saved.apiUrl || apiKey !== "" || enabled !== saved.enabled;
+
+    async function save(input) {
+      setBusy(true);
+      setError("");
+
+      try {
+        const { settings } = await ctx.host.call("save_settings", input);
+        setSaved(settings);
+        setApiKey("");
+
+        return settings;
+      } catch (failure) {
+        setError(errorText(failure));
+
+        return null;
+      } finally {
+        setBusy(false);
+      }
+    }
+
+    async function submit(event) {
+      event.preventDefault();
+
+      const settings = await save({
+        apiUrl,
+        enabled,
+        ...(apiKey ? { apiKey } : {}),
+      });
+
+      if (settings) {
+        setApiUrl(settings.apiUrl);
+      }
+    }
+
+    return (
+      <form className="plugin-page plugin-page-narrow" onSubmit={submit}>
+        <Section title="Connection">
+          <List>
+            <Row
+              end={
+                <Input
+                  aria-label="API URL"
+                  className="plugin-control"
+                  onChange={(event) => setApiUrl(event.target.value)}
+                  placeholder="https://"
+                  value={apiUrl}
+                />
+              }
+              title="API URL"
+            />
+            <Row
+              end={
+                <>
+                  {saved.hasApiKey ? (
+                    <Button
+                      disabled={busy}
+                      onClick={() => save({ apiKey: "" })}
+                      size="sm"
+                      type="button"
+                      variant="ghost"
+                    >
+                      Remove
+                    </Button>
+                  ) : null}
+                  <Input
+                    aria-label="API key"
+                    autoComplete="off"
+                    className="plugin-control"
+                    onChange={(event) => setApiKey(event.target.value)}
+                    placeholder={saved.hasApiKey ? "Saved" : ""}
+                    type="password"
+                    value={apiKey}
+                  />
+                </>
+              }
+              title="API key"
+            />
+          </List>
+        </Section>
+        <Section title="General">
+          <List>
+            <Row
+              end={
+                <Switch
+                  aria-label="Enabled"
+                  checked={enabled}
+                  onCheckedChange={setEnabled}
+                />
+              }
+              title="Enabled"
+            />
+          </List>
+        </Section>
+        {error ? <Problem>{error}</Problem> : null}
+        <div className="plugin-actions">
+          <Button disabled={busy || !changed} type="submit">
+            {busy ? <Spinner /> : null}
+            Save
+          </Button>
+        </div>
+      </form>
+    );
+  }
+
+  // The plugin page. The host already shows the page title and padding.
+  function Page() {
+    const state = useAction("get_settings");
+
+    return (
+      <div className="plugin-page">
+        <Loaded state={state}>
+          {({ settings }) => <SettingsForm initial={settings} />}
+        </Loaded>
+      </div>
+    );
+  }
+
+  ctx.slots.register("page", Page);
+}

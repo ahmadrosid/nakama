@@ -1,0 +1,5 @@
+import { publicSettings, readSettings } from "./settings-file.js";
+
+export async function run(_input, context) {
+  return { settings: publicSettings(await readSettings(context.dataDir)) };
+}

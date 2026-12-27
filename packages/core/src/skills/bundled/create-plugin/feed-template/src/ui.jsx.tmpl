@@ -1,0 +1,196 @@
+/** @jsxRuntime classic */
+/** @jsx React.createElement */
+/** @jsxFrag React.Fragment */
+// The host supplies React and Nakama's UI kit through ctx.
+// Never import react, react-dom, or @nakama/* packages here.
+import { createParts } from "./parts.jsx";
+import css from "./ui.css" with { type: "text" };
+
+export const inject = ["slots", "host", "styles", "ui"];
+
+// JSX compiles to React.createElement, so components anywhere in this file
+// need this binding. apply() sets it before the host renders anything.
+let React;
+
+// Keep these values the same as the status that list_events returns.
+const STATUSES = {
+  failed: { icon: "warning", label: "Failed", tone: "bad" },
+  ok: { icon: "check", label: "OK", tone: "good" },
+};
+
+const FILTERS = [
+  { label: "All", value: "all" },
+  ...Object.entries(STATUSES).map(([value, { label }]) => ({ label, value })),
+];
+
+const PAGE_SIZE = 25;
+
+const DAY = new Intl.DateTimeFormat(undefined, {
+  day: "numeric",
+  month: "short",
+  weekday: "short",
+});
+
+const TIME = new Intl.DateTimeFormat(undefined, {
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+function formatWith(format, value) {
+  const date = new Date(value);
+
+  return Number.isNaN(date.getTime()) ? "No date" : format.format(date);
+}
+
+/** @param {import("./nakama-plugin").PluginContext} ctx */
+export function apply(ctx) {
+  React = ctx.React;
+  const {
+    Button,
+    InputGroup,
+    InputGroupAddon,
+    InputGroupInput,
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+    Spinner,
+  } = ctx.ui;
+
+  ctx.styles(css);
+  const { Badge, Empty, Icon, List, Loaded, Row, Section, useAction } =
+    createParts(ctx);
+
+  function EventRow({ event }) {
+    const status = STATUSES[event.status];
+
+    return (
+      <Row
+        detail={event.detail}
+        end={
+          <>
+            <Badge tone={status?.tone}>{status?.label ?? event.status}</Badge>
+            <span>{formatWith(TIME, event.at)}</span>
+          </>
+        }
+        icon={status?.icon ?? "clock"}
+        title={event.title}
+      />
+    );
+  }
+
+  function Events({ events }) {
+    const [query, setQuery] = React.useState("");
+    const [status, setStatus] = React.useState("all");
+    const [limit, setLimit] = React.useState(PAGE_SIZE);
+
+    if (events.length === 0) {
+      return <Empty>No events yet.</Empty>;
+    }
+
+    const needle = query.trim().toLowerCase();
+
+    const matches = events.filter(
+      (event) =>
+        (status === "all" || event.status === status) &&
+        `${event.title} ${event.detail ?? ""}`.toLowerCase().includes(needle)
+    );
+
+    const days = Map.groupBy(matches.slice(0, limit), (event) =>
+      formatWith(DAY, event.at)
+    );
+
+    return (
+      <>
+        <div className="plugin-toolbar">
+          <InputGroup>
+            <InputGroupAddon>
+              <Icon name="search" />
+            </InputGroupAddon>
+            <InputGroupInput
+              aria-label="Filter events"
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Filter"
+              type="search"
+              value={query}
+            />
+          </InputGroup>
+          <Select items={FILTERS} onValueChange={setStatus} value={status}>
+            <SelectTrigger aria-label="Status">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {FILTERS.map(({ label, value }) => (
+                <SelectItem key={value} value={value}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        {matches.length === 0 ? <Empty>No matches.</Empty> : null}
+        {[...days].map(([day, dayEvents]) => (
+          <Section key={day} title={day}>
+            <List>
+              {dayEvents.map((event) => (
+                <EventRow event={event} key={event.id} />
+              ))}
+            </List>
+          </Section>
+        ))}
+        {matches.length > limit ? (
+          <Button
+            onClick={() => setLimit(limit + PAGE_SIZE)}
+            size="sm"
+            variant="outline"
+          >
+            Show more
+          </Button>
+        ) : null}
+      </>
+    );
+  }
+
+  // The plugin page. The host already shows the page title and padding.
+  function Page({ renderHeaderActions = (children) => children }) {
+    const state = useAction("list_events");
+
+    return (
+      <div className="plugin-page">
+        {renderHeaderActions(
+          <Button
+            disabled={state.loading}
+            onClick={state.reload}
+            size="sm"
+            variant="outline"
+          >
+            {state.loading ? <Spinner /> : <Icon name="refresh" />}
+            Refresh
+          </Button>
+        )}
+        <Loaded state={state}>
+          {({ events }) => <Events events={events} />}
+        </Loaded>
+      </div>
+    );
+  }
+
+  // Shown in chat when an agent lists events.
+  function ListToolCard({ result = null, status }) {
+    if (status === "running") {
+      return <p className="plugin-muted">Loading…</p>;
+    }
+
+    const events = Array.isArray(result?.events) ? result.events : [];
+
+    return (
+      <p className="plugin-muted">
+        {events.length === 1 ? "1 event" : `${events.length} events`}
+      </p>
+    );
+  }
+
+  ctx.slots.register("page", Page);
+  ctx.slots.register("tool:list_events", ListToolCard);
+}
