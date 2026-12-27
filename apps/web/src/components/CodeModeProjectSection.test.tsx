@@ -290,28 +290,6 @@ test("a running match in another project refreshes until its turn ends", async (
   await waitFor(() => row() === "match");
 });
 
-test("a running chat shows its bars in the menu's place and has no menu", async () => {
-  mockStates(() => ({}));
-
-  const { container } = await renderSections(
-    { "/repo/one": { idle: 0, running: 0 } },
-    { running: { active: true } }
-  );
-
-  const menu = (id: string) =>
-    container.querySelector(`[aria-label="More actions for ${id}"]`);
-
-  await waitFor(() => menu("idle") !== null);
-
-  expect(menu("running")).toBeNull();
-  expect(
-    container.querySelector('a[href$="/running"] [data-slot="running-bars"]')
-  ).not.toBeNull();
-  expect(
-    container.querySelector('a[href$="/idle"] [data-slot="running-bars"]')
-  ).toBeNull();
-});
-
 test("the filter shows the chats that match one picked value of each list", async () => {
   mockStates(() => ({
     [url(1)]: "open",

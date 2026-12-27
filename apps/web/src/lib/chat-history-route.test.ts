@@ -21,7 +21,6 @@ import {
   readStoredActiveChatProfileId,
   resolveActiveProfileIdFromLocation,
   resolveDefaultProfileId,
-  resolveProfilesPageProfileId,
   resolveRecentChatsProfileId,
   storeChatDraft,
   storeComposerDraft,
@@ -214,26 +213,6 @@ describe("chat history route helpers", () => {
     expect(isProfilesPath("/profiles")).toBe(true);
     expect(isProfilesPath("/profiles/skills/skill-1")).toBe(true);
     expect(isProfilesPath("/chat")).toBe(false);
-  });
-
-  test("resolveProfilesPageProfileId prefers the URL profile", () => {
-    const profiles = [{ id: "default" }, { id: "super" }];
-
-    expect(
-      resolveProfilesPageProfileId({
-        liveChatProfileId: "default",
-        profiles,
-        search: "?profile=super",
-      })
-    ).toBe("super");
-
-    expect(
-      resolveProfilesPageProfileId({
-        liveChatProfileId: "super",
-        profiles,
-        search: "",
-      })
-    ).toBe("super");
   });
 
   test("resolveRecentChatsProfileId restores stored selection when URL has no profile", () => {

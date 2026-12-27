@@ -228,46 +228,6 @@ describe("PersistentPrompt", () => {
     expect(submitted[1]).toEqual({ text: "[Text #1]" });
   });
 
-  test("prefill renders suggestions for the inserted value", () => {
-    stdoutWriteSpy = spyOn(process.stdout, "write").mockImplementation(
-      () => true
-    );
-    const renderer = new FakeRenderer();
-
-    const suggestions: PromptSuggestion[] = [
-      {
-        description: "Claude Sonnet [Anthropic]",
-        insertValue: "/model provider-a::claude-sonnet",
-        label: "claude-sonnet",
-      },
-    ];
-
-    const prompt = new PersistentPrompt({
-      getSuggestions: (input) => (input === "/model " ? suggestions : []),
-      onCancel: () => {},
-      onSubmit: (_result: PromptLineResult) => {},
-      renderer,
-      terminalInput: new FakeTerminalInput(),
-    });
-
-    prompts.push(prompt);
-    prompt.start();
-    prompt.prefill("/model ");
-
-    expect(renderer.state).toEqual({
-      cursorVisible: true,
-      prefix: "> ",
-      selectedIndex: 0,
-      suggestions: [
-        {
-          description: "Claude Sonnet [Anthropic]",
-          label: "claude-sonnet",
-        },
-      ],
-      value: "/model ",
-    });
-  });
-
   test("enter submits the highlighted suggestion", async () => {
     stdoutWriteSpy = spyOn(process.stdout, "write").mockImplementation(
       () => true

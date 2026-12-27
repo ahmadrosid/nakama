@@ -35,27 +35,6 @@ async function upsertSkill(
 }
 
 describe("seedOrgDefaultProfile", () => {
-  test("creates one default profile per org", async () => {
-    const db = createInMemoryDatabaseAdapter();
-
-    const orgAProfile = await seedOrgDefaultProfile(db, "org_a");
-    const orgBProfile = await seedOrgDefaultProfile(db, "org_b");
-
-    expect(orgAProfile.orgId).toBe("org_a");
-    expect(orgBProfile.orgId).toBe("org_b");
-    expect(orgAProfile.id).not.toBe(orgBProfile.id);
-    expect(orgAProfile.isDefault).toBe(true);
-    expect(orgBProfile.isDefault).toBe(true);
-
-    const orgAList = await db.listProfilesForOrg("org_a");
-    const orgBList = await db.listProfilesForOrg("org_b");
-
-    expect(orgAList).toHaveLength(1);
-    expect(orgBList).toHaveLength(1);
-    expect(orgAList[0]?.id).toBe(orgAProfile.id);
-    expect(orgBList[0]?.id).toBe(orgBProfile.id);
-  });
-
   test("is idempotent for the same org", async () => {
     const db = createInMemoryDatabaseAdapter();
     const first = await seedOrgDefaultProfile(db, "org_a");
@@ -99,6 +78,24 @@ describe("seedOrgSuperNakamaProfile", () => {
     expect(
       (await db.listSkillsForProfile(ordinary.id)).map((skill) => skill.name)
     ).not.toContain("create-skill");
+  });
+
+  test("creates one super nakama per org", async () => {
+    const db = createInMemoryDatabaseAdapter();
+
+    const orgASuperNakama = await seedOrgSuperNakamaProfile(db, "org_a");
+    const orgBSuperNakama = await seedOrgSuperNakamaProfile(db, "org_b");
+
+    expect(orgASuperNakama.orgId).toBe("org_a");
+    expect(orgBSuperNakama.orgId).toBe("org_b");
+    expect(orgASuperNakama.id).not.toBe(orgBSuperNakama.id);
+    expect(orgASuperNakama.isSuper).toBe(true);
+    expect(orgASuperNakama.isDefault).toBe(false);
+    expect(orgASuperNakama.name).toBe("Super Nakama");
+
+    const orgAList = await db.listProfilesForOrg("org_a");
+    expect(orgAList).toHaveLength(1);
+    expect(orgAList[0]?.id).toBe(orgASuperNakama.id);
   });
 
   test("assigns builtins and bash", async () => {

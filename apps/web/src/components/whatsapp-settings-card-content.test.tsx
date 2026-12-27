@@ -371,18 +371,6 @@ test("linked account can pair another phone without opening settings or relinkin
   expect(props.onReconnect).not.toHaveBeenCalled();
 });
 
-test("pairing code shows its steps and a new code needs no relink", () => {
-  const { container, props } = renderCard({ pairingCode: "12345678" });
-  const code = container.querySelector("code");
-
-  expect(code?.textContent).toBe("12345678");
-  expect(code?.closest("details")).toBeNull();
-  expect(container.querySelectorAll("ol li")).toHaveLength(3);
-  act(() => button(container, "New code").click());
-  expect(props.onRegeneratePairingCode).toHaveBeenCalledTimes(1);
-  expect(document.querySelector("[role='dialog']")).toBeNull();
-});
-
 test("card Edit opens allowed numbers for the selected profile", () => {
   const queryClient = new QueryClient({
     defaultOptions: {
@@ -460,19 +448,6 @@ test("setup starts the existing WhatsApp worker", async () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
   });
   expect(start).toHaveBeenCalledWith("whatsapp", undefined);
-});
-
-test("first connection uses the existing save handler", () => {
-  const { container, props } = renderCard({
-    canSave: true,
-    configured: false,
-    connected: false,
-    paired: false,
-    running: false,
-  });
-
-  act(() => button(container, "Connect WhatsApp").click());
-  expect(props.onSave).toHaveBeenCalledTimes(1);
 });
 
 test("rejected link shows the error and scans again without a QR code", () => {

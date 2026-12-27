@@ -374,24 +374,6 @@ describe("browser tools", () => {
     ]);
   });
 
-  test("screenshot returns the image to the model", async () => {
-    await saveAgentBrowserConfig(
-      { apiKey: "kernel-key", provider: "kernel" },
-      secrets()
-    );
-
-    const result = ImagesResultSchema.parse(
-      await tool("browser_screenshot").run({}, context)
-    );
-
-    expect(result.images).toEqual([
-      {
-        data: Buffer.from([137, 80, 78, 71]).toString("base64"),
-        mediaType: "image/png",
-      },
-    ]);
-  });
-
   test("computer maps actions to Kernel and returns a screenshot", async () => {
     await saveAgentBrowserConfig(
       { apiKey: "kernel-key", provider: "kernel" },

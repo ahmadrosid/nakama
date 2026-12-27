@@ -868,6 +868,32 @@ describe("OrgService", () => {
     });
   });
 
+  test("accepts an invite for a new user", async () => {
+    const { orgService } = createOrgService();
+
+    const created = await orgService.createOrganization({
+      name: "Acme",
+      slug: "acme",
+    });
+
+    const invite = await orgService.createInvite({
+      email: "legacy@acme.com",
+      invitedByUserId: "user_platform",
+      orgId: created.organization.id,
+      role: "member",
+    });
+
+    const accepted = await orgService.acceptInvite({
+      password: "secret123",
+      token: invite.token!,
+    });
+
+    expect(accepted.user.email).toBe("legacy@acme.com");
+    expect(accepted.orgId).toBe(created.organization.id);
+    expect(accepted.role).toBe("member");
+    expect(accepted.pending).toBe(false);
+  });
+
   test("with approval on, an accepted invite waits outside the org until an admin decides", async () => {
     const { databaseAdapter, orgService } = createOrgService();
     const password = "approval-flow-pass";

@@ -1341,6 +1341,21 @@ describe("createChatHandler security", () => {
     });
   });
 
+  test("allows pre-approved users to skip pairing", async () => {
+    await withAllowlistedUser({}, async ({ calls, handler: handleMessage }) => {
+      const { ctx, replies } = createMessageContext({
+        text: "hello agent",
+        userId: 4242,
+      });
+
+      await handleMessage(ctx);
+
+      expect(calls.createSession).toBe(1);
+      expect(calls.sendStream).toBe(1);
+      expect(replies.at(-1)).toBe("Agent reply");
+    });
+  });
+
   test("/stop aborts an in-flight stream without waiting for the chat lock", async () => {
     await withAllowlistedUser(
       {
@@ -2182,6 +2197,32 @@ describe("createChatHandler security", () => {
       expect(calls.sendStream).toBe(0);
       expect(replies.join("\n")).toContain("/help");
       expect(replies.join("\n")).toContain("/start");
+    });
+  });
+
+  test("prompts for dashboard setup when no pairing code is active", async () => {
+    await withTempHome(async (homeDir) => {
+      await writeTelegramConfigIni(homeDir, {
+        botToken: "1234567890:TEST",
+      });
+
+      const { calls, handler: handleMessage } = await createTestHandler(
+        homeDir,
+        {
+          config: TEST_CONFIG,
+        },
+        {}
+      );
+
+      const { ctx, replies } = createMessageContext({
+        text: "ABCD1234",
+        userId: 1001,
+      });
+
+      await handleMessage(ctx);
+
+      expect(replies[0]).toContain("not linked yet");
+      expect(calls.sendStream).toBe(0);
     });
   });
 });

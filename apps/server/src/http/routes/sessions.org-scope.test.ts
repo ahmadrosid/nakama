@@ -640,6 +640,33 @@ describe("session routes are scoped to the caller's active org", () => {
     expect(await response.json()).toEqual({ error: "Profile not found." });
   });
 
+  test("the owning org still reads its own session", async () => {
+    const { app, victimSessionId } = await createScenario();
+
+    const victim = await loginUserSession(
+      app,
+      "victim@example.com",
+      PASSWORD,
+      VICTIM_ORG
+    );
+
+    const response = await app.fetch(
+      new Request(
+        `http://localhost:4310/v1/sessions/${victimSessionId}/messages`,
+        { headers: victim.headers() }
+      )
+    );
+
+    expect(response.status).toBe(200);
+
+    // SAFETY: This test controls the fixture shape at this boundary.
+    const body = (await response.json()) as {
+      messages: Array<{ content: string }>;
+    };
+
+    expect(body.messages[0]?.content).toBe("victim org secret");
+  });
+
   test("history comes back before the chat is built, and its context usage after", async () => {
     // Nothing has opened the chat yet, as after a restart.
     const { app, victimSessionId } = await createScenario();

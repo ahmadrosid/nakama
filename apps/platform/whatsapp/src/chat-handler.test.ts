@@ -679,6 +679,36 @@ describe("createChatHandler", () => {
     });
   });
 
+  test("pairs a JID with a valid code and allows chatting", async () => {
+    await withTempHome(async (homeDir) => {
+      await writeWhatsAppConfigIni(homeDir, {
+        pairingCode: PAIRING_CODE,
+        pairingCodeExpiresAt: LIVE_CODE_EXPIRY,
+        phoneNumber: "1234567890",
+      });
+
+      const {
+        calls,
+        authStore,
+        handler: handleMessage,
+        sent,
+      } = await createTestHandler(homeDir, undefined, {
+        profiles: defaultProfiles(),
+      });
+
+      const pairJid = "1234567890@s.whatsapp.net";
+      await handleMessage({ jid: pairJid, text: PAIRING_CODE });
+
+      expect(sent.length).toBe(1);
+      expect(sent[0].text).toContain("Linked successfully");
+      expect(authStore.isAuthorized(pairJid)).toBe(true);
+
+      await handleMessage({ jid: pairJid, text: "hello agent" });
+      expect(calls.createSession).toBe(1);
+      expect(calls.sendStream).toBe(1);
+    });
+  });
+
   test("a new pairing replaces the paired phone; the linked number and allowed phones still chat", async () => {
     await withTempHome(async (homeDir) => {
       const linkedNumber = { id: "628100000000@s.whatsapp.net" };

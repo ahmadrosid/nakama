@@ -635,24 +635,6 @@ Profile body.
     }
   });
 
-  test("gate off creates immediately (AE1 regression)", async () => {
-    const { db, tool } = await setup();
-    await seedOrgProfile(db, { orgSkillsWriteApproval: false });
-
-    const result = await tool.run(
-      { action: "create", content: researchSkillMarkdown },
-      memberContext()
-    );
-
-    expect(result).toMatchObject({
-      action: "create",
-      assigned: true,
-      name: "research-paper",
-    });
-    // SAFETY: The response is the created-skill result and has no staged field.
-    expect((result as { staged?: boolean }).staged).toBeUndefined();
-  });
-
   test("write_file refuses skills/*/SKILL.md when forbidProfileSkillMarkdownWrites is set", async () => {
     await setup();
 

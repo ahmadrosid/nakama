@@ -355,6 +355,31 @@ function createApp() {
 }
 
 describe("profile artifact content auth", () => {
+  test("org member can read artifact content", async () => {
+    const { app, databaseAdapter } = createApp();
+
+    const memberSession = await setupFreshInstallSession(
+      app,
+      databaseAdapter,
+      "member@example.com",
+      "member"
+    );
+
+    const response = await app.fetch(
+      new Request(
+        "http://localhost:4310/v1/profiles/profile_1/artifacts/content?path=report.md&inline=1",
+        {
+          headers: memberSession.headers({}, memberSession.orgId),
+        }
+      )
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Type")).toBe("text/markdown");
+    expect(response.headers.get("Content-Disposition")).toContain("inline");
+    expect(await response.text()).toBe("# Report");
+  });
+
   test("serves artifact content with a Unicode filename", async () => {
     const { app, databaseAdapter } = createApp();
 
@@ -384,6 +409,32 @@ describe("profile artifact content auth", () => {
     expect(response.headers.get("Content-Disposition")).toBe(
       `inline; filename*=UTF-8''${encodeURIComponent(filename)}`
     );
+  });
+
+  test("org member can read artifact content", async () => {
+    const { app, databaseAdapter } = createApp();
+
+    const secondaryMemberSession = await setupFreshInstallSession(
+      app,
+      databaseAdapter,
+      "member@example.com",
+      "member"
+    );
+
+    const response = await app.fetch(
+      new Request(
+        "http://localhost:4310/v1/profiles/profile_1/artifacts/content?path=report.md",
+        {
+          headers: secondaryMemberSession.headers(
+            {},
+            secondaryMemberSession.orgId
+          ),
+        }
+      )
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Disposition")).toContain("attachment");
   });
 
   test("org member can check with HEAD whether an artifact still exists", async () => {
@@ -621,6 +672,40 @@ describe("profile artifact content auth", () => {
 });
 
 describe("profile artifact write auth", () => {
+  test("org member can save artifact content", async () => {
+    const { app, databaseAdapter, writeCalls } = createApp();
+
+    const memberSession = await setupFreshInstallSession(
+      app,
+      databaseAdapter,
+      "writer@example.com",
+      "member"
+    );
+
+    const response = await app.fetch(
+      new Request(
+        "http://localhost:4310/v1/profiles/profile_1/artifacts/content?path=report.md",
+        {
+          body: JSON.stringify({ content: "# Report\n\nEdited by hand.\n" }),
+          headers: memberSession.headers(
+            {
+              "Content-Type": "application/json",
+              "X-CSRF-Token": memberSession.csrfToken,
+            },
+            memberSession.orgId
+          ),
+          method: "PUT",
+        }
+      )
+    );
+
+    expect(response.status).toBe(200);
+    expect(writeCalls.at(-1)).toEqual({
+      content: "# Report\n\nEdited by hand.\n",
+      filename: "report.md",
+    });
+  });
+
   test("rejects a save with no path", async () => {
     const { app, databaseAdapter, writeCalls } = createApp();
 
