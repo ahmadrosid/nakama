@@ -172,10 +172,9 @@ function StartAction({
   return (
     <Button
       aria-busy={starting}
-      className={compact ? "px-4 text-sm" : undefined}
       disabled={disabled}
       onClick={onStart}
-      size={compact ? "lg" : "sm"}
+      size="sm"
       type="button"
       variant={compact ? "default" : "outline"}
     >
