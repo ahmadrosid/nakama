@@ -1,0 +1,54 @@
+{
+  "apiVersion": 1,
+  "id": "__PLUGIN_ID__",
+  "name": "__PLUGIN_NAME__",
+  "description": "__PLUGIN_NAME__ plugin.",
+  "version": "0.1.0",
+  "minNakamaVersion": "0.4.47",
+  "author": "Super Nakama",
+  "license": "MIT",
+  "actions": [
+    {
+      "key": "get_settings",
+      "description": "Read the plugin settings. Secrets are never returned.",
+      "entry": "actions/get_settings.js",
+      "access": "member",
+      "effect": "read",
+      "exposeAsTool": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "key": "save_settings",
+      "description": "Save the plugin settings.",
+      "entry": "actions/save_settings.js",
+      "access": "admin",
+      "effect": "write",
+      "exposeAsTool": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "apiKey": {
+            "type": "string"
+          },
+          "apiUrl": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  ],
+  "skills": [],
+  "ui": {
+    "entryModule": "ui/app.js",
+    "assetsDir": "ui",
+    "pageLabel": "__PLUGIN_NAME__"
+  }
+}

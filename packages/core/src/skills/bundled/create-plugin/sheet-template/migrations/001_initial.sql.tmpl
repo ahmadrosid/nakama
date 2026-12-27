@@ -1,0 +1,23 @@
+CREATE TABLE IF NOT EXISTS sheet_columns (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  position INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sheet_rows (
+  id TEXT PRIMARY KEY,
+  position INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sheet_cells (
+  row_id TEXT NOT NULL,
+  column_id TEXT NOT NULL,
+  value TEXT NOT NULL,
+  PRIMARY KEY (row_id, column_id)
+);
+
+-- The columns of a new sheet. Users can rename, add, and delete them.
+INSERT OR IGNORE INTO sheet_columns (id, name, position) VALUES
+  ('a', 'Column 1', 1),
+  ('b', 'Column 2', 2),
+  ('c', 'Column 3', 3);

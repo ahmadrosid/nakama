@@ -41,7 +41,11 @@ import {
   useRemoveOrgMember,
   useUpdateOrgMember,
 } from "./use-org-members";
-import { useDisableOrgPlugin, useEnableOrgPlugin } from "./use-plugins";
+import {
+  useDeleteRetainedPluginData,
+  useDisableOrgPlugin,
+  useEnableOrgPlugin,
+} from "./use-plugins";
 import {
   useArtifactsExist,
   useAssignToolMutation,
@@ -526,6 +530,76 @@ for (const kind of ["enable", "disable"] as const) {
     }
   );
 }
+
+test("a plugin change refreshes the organization it started in after a switch", async () => {
+  let finish!: () => void;
+
+  const purge = spyOn(client, "deleteRetainedPluginData").mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        // SAFETY: The hook does not read the response.
+        finish = () => resolve(undefined as never);
+      })
+  );
+
+  let mutation!: ReturnType<typeof useDeleteRetainedPluginData>;
+
+  function Probe() {
+    mutation = useDeleteRetainedPluginData();
+
+    return null;
+  }
+
+  const container = document.createElement("div");
+  const root = createRoot(container);
+
+  const render = (orgId: string) =>
+    act(async () =>
+      root.render(
+        createElement(
+          QueryClientProvider,
+          { client: queryClient },
+          createElement(
+            AuthContext.Provider,
+            // SAFETY: The plugin hooks read only the active organization's id.
+            { value: { activeOrg: { id: orgId } } as AuthContextValue },
+            createElement(Probe)
+          )
+        )
+      )
+    );
+
+  const started = queryKeys.plugins.all("org-a");
+  const switched = queryKeys.plugins.all("org-b");
+  queryClient.setQueryData(started, 1);
+  queryClient.setQueryData(switched, 1);
+
+  try {
+    await render("org-a");
+
+    let operation!: Promise<unknown>;
+    await act(async () => {
+      operation = mutation.mutateAsync({
+        confirm: true,
+        expectedRevision: 1,
+        orgId: "org-a",
+        pluginId: "notes",
+      });
+    });
+    await render("org-b");
+    await act(async () => {
+      finish();
+      await operation;
+    });
+
+    expect(queryClient.getQueryState(started)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(switched)?.isInvalidated).toBe(false);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    purge.mockRestore();
+  }
+});
 
 for (const kind of [
   "create",

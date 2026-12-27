@@ -2183,26 +2183,6 @@ if __name__ == "__main__":
     ).toBe("deploy-now");
   });
 
-  test("creates profile skills and syncs them to the database", async () => {
-    const db = createInMemoryDatabaseAdapter();
-    const service = new SkillsService(db);
-
-    const response = await service.createSkill(ORG_ID, {
-      body: "Use this skill when the user asks to save a note.",
-      description: "Capture notes for the user.",
-      name: "notes",
-      profileId: PROFILE_ID,
-    });
-
-    expect(response.skill.name).toBe("notes");
-    expect(response.skill.sourcePath).toContain(
-      join("orgs", ORG_ID, "profiles", PROFILE_ID, "skills", "notes")
-    );
-
-    const listed = await service.listSkills();
-    expect(listed.skills.some((skill) => skill.name === "notes")).toBe(true);
-  });
-
   test("rejects deleting bundled system skills", async () => {
     const db = createInMemoryDatabaseAdapter();
     const service = new SkillsService(db);

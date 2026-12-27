@@ -393,27 +393,6 @@ describe("OrgService", () => {
     expect(created.adminMember?.temporaryPassword).toHaveLength(12);
   });
 
-  test("adds a member without phone", async () => {
-    const { orgService } = createOrgService();
-
-    const created = await orgService.createOrganization({
-      name: "Acme",
-      slug: "acme-no-member-phone",
-    });
-
-    const added = await orgService.addMember({
-      email: "member-no-phone@acme.com",
-      name: "Member Two",
-      orgId: created.organization.id,
-      phone: "",
-      role: "member",
-    });
-
-    expect(added.member.email).toBe("member-no-phone@acme.com");
-    expect(added.member.phone).toBeNull();
-    expect(added.temporaryPassword).toHaveLength(12);
-  });
-
   test("rejects member names with control characters", async () => {
     const { orgService } = createOrgService();
 

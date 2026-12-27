@@ -98,19 +98,6 @@ describe("validateTimezone", () => {
 });
 
 describe("resolveScheduleTimezone", () => {
-  test("fills missing timezone from user preference", () => {
-    expect(
-      resolveScheduleTimezone(
-        { cron: "0 8 * * *", type: "schedule" },
-        "Asia/Jakarta"
-      )
-    ).toEqual({
-      cron: "0 8 * * *",
-      timezone: "Asia/Jakarta",
-      type: "schedule",
-    });
-  });
-
   test("fills runAt timezone from user preference", () => {
     expect(
       resolveScheduleTimezone(

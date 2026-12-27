@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
+import { ProviderStreamInterruptedError } from "@nakama/core";
 import {
   type ProviderJsonRecord,
   parseJsonRecord,
@@ -225,5 +226,144 @@ describe("Netra Runtime provider", () => {
       { effort: "high" },
       { effort: "low" },
     ]);
+  });
+
+  describe("a reply that is only the end of a tool call", () => {
+    const broken =
+      "js</｜DSML｜ parameter>\n</｜DSML｜ invoke>\n</｜DSML｜ calls>";
+
+    const event = (delta: ProviderJsonRecord) =>
+      `data: ${JSON.stringify({ choices: [{ delta }] })}\n\n`;
+
+    const done = "data: [DONE]\n\n";
+
+    const call = {
+      function: { arguments: "{}", name: "lookup" },
+      id: "call_1",
+      index: 0,
+    };
+
+    const input = {
+      messages: [{ content: "Hi", role: "user" as const }],
+      system: "Help",
+      tools: [
+        {
+          description: "Look up data",
+          name: "lookup",
+          parameters: { properties: {}, type: "object" },
+        },
+      ],
+    };
+
+    const text = (value: string) =>
+      [...value].map((content) => event({ content }));
+
+    /** Answers with each reply in turn, then repeats the last one. */
+    const answerWith = (...replies: Array<() => Response>) => {
+      const fetchMock = mock(async () => {
+        const index = Math.min(fetchMock.mock.calls.length, replies.length) - 1;
+        const reply = replies[index];
+
+        if (!reply) {
+          throw new Error("No reply for this request");
+        }
+
+        return reply();
+      });
+
+      globalThis.fetch = asTestFetch(fetchMock);
+
+      return fetchMock;
+    };
+
+    const stream = async (tools = input.tools) => {
+      let shown = "";
+
+      const result = await netraProvider()
+        .streamChat(
+          { ...input, tools },
+          {
+            onChunk: (chunk) => {
+              shown += chunk;
+            },
+          }
+        )
+        .catch((error: Error) => error);
+
+      return { result, shown };
+    };
+
+    test("is asked for again, and its text is never shown", async () => {
+      const fetchMock = answerWith(
+        () => netraStream([...text(broken), done]),
+        () =>
+          netraStream([
+            ...text("{\nsrc｜DSML｜ parameter>\n</｜DSML｜ calls>"),
+            done,
+          ]),
+        () => netraStream([event({ tool_calls: [call] }), done])
+      );
+
+      const { result, shown } = await stream();
+
+      expect(result).toMatchObject({ toolCalls: [{ name: "lookup" }] });
+      expect(shown).toBe("");
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    });
+
+    test("is asked for again without streaming", async () => {
+      const fetchMock = answerWith(
+        () => Response.json({ choices: [{ message: { content: broken } }] }),
+        () => Response.json({ choices: [{ message: { content: "Done" } }] })
+      );
+
+      const result = await netraProvider().generateChat(input);
+
+      expect(result.content).toBe("Done");
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    test("becomes an interrupted stream after three tries", async () => {
+      const fetchMock = answerWith(() => netraStream([...text(broken), done]));
+      const { result, shown } = await stream();
+
+      expect(result).toBeInstanceOf(ProviderStreamInterruptedError);
+      expect(shown).toBe("");
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    });
+
+    test("is not asked for again unseen when text was already shown", async () => {
+      const fetchMock = answerWith(() =>
+        netraStream([...text("x".repeat(100) + broken), done])
+      );
+
+      const { result } = await stream();
+
+      expect(result).toBeInstanceOf(ProviderStreamInterruptedError);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    test.each([
+      ["a short reply", "Done."],
+      ["a reply about the markup", "The ｜DSML｜ tag is markup."],
+      ["a long reply", "word ".repeat(100).trim()],
+    ])("leaves %s whole", async (_name, reply) => {
+      const fetchMock = answerWith(() => netraStream([...text(reply), done]));
+      const { result, shown } = await stream();
+
+      expect(result).toMatchObject({ content: reply });
+      expect(shown).toBe(reply);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    test("shows text before the tool call that follows it", async () => {
+      answerWith(() =>
+        netraStream([...text("Looking."), event({ tool_calls: [call] }), done])
+      );
+      const { result, shown } = await stream();
+
+      expect(shown).toBe("Looking.");
+      expect(result).toMatchObject({ toolCalls: [{ name: "lookup" }] });
+    });
   });
 });

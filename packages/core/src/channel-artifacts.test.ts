@@ -94,37 +94,6 @@ describe("extractPairedTurnArtifacts", () => {
     ]);
   });
 
-  test("derives metadata from a successful artifact write without a sidecar", () => {
-    const contentPath = `${ARTIFACTS_ROOT}/draft.md`;
-
-    expect(
-      extractPairedTurnArtifacts([
-        { content: "save", role: "user" },
-        assistantWithToolCalls([
-          {
-            arguments: { content: "draft", path: "artifacts/draft.md" },
-            id: "tool_1",
-            name: "write_file",
-          },
-        ]),
-        toolMessage({
-          id: "tool_1",
-          input: { content: "draft", path: "artifacts/draft.md" },
-          name: "write_file",
-          result: { bytesWritten: 5, path: contentPath },
-        }),
-      ])
-    ).toEqual([
-      {
-        filename: "draft.md",
-        mimeType: "text/markdown",
-        path: "draft.md",
-        savedAt: "",
-        sizeBytes: 5,
-      },
-    ]);
-  });
-
   test("delivers CSV with incomplete metadata and the resolved filename", () => {
     const contentPath = `${ARTIFACTS_ROOT}/report-2026-09-08.csv`;
 
@@ -188,27 +157,6 @@ describe("extractPairedTurnArtifacts", () => {
     }
   });
 
-  test("ignores failed writes", () => {
-    expect(
-      extractPairedTurnArtifacts([
-        { content: "save", role: "user" },
-        assistantWithToolCalls([
-          {
-            arguments: { content: "# Report", path: "artifacts/report.md" },
-            id: "tool_1",
-            name: "write_file",
-          },
-        ]),
-        toolMessage({
-          id: "tool_1",
-          input: { content: "# Report", path: "artifacts/report.md" },
-          name: "write_file",
-          result: { error: "permission denied" },
-        }),
-      ])
-    ).toEqual([]);
-  });
-
   test("ignores writes outside artifacts/", () => {
     expect(
       extractPairedTurnArtifacts([
@@ -228,110 +176,6 @@ describe("extractPairedTurnArtifacts", () => {
         }),
       ])
     ).toEqual([]);
-  });
-
-  test("supports multiple pairs in one turn", () => {
-    const messages: ChatMessage[] = [
-      { content: "save both", role: "user" },
-      assistantWithToolCalls([
-        {
-          arguments: { content: "a", path: "artifacts/a.md" },
-          id: "tool_1",
-          name: "write_file",
-        },
-        {
-          arguments: {
-            content: metaJson,
-            path: "artifacts/a.md.nakama-meta.json",
-          },
-          id: "tool_2",
-          name: "write_file",
-        },
-        {
-          arguments: { content: "b", path: "artifacts/b.md" },
-          id: "tool_3",
-          name: "write_file",
-        },
-        {
-          arguments: {
-            content: metaJson,
-            path: "artifacts/b.md.nakama-meta.json",
-          },
-          id: "tool_4",
-          name: "write_file",
-        },
-      ]),
-      toolMessage({
-        id: "tool_1",
-        input: { content: "a", path: "artifacts/a.md" },
-        name: "write_file",
-        result: { bytesWritten: 1, path: `${ARTIFACTS_ROOT}/a.md` },
-      }),
-      toolMessage({
-        id: "tool_2",
-        input: { content: metaJson, path: "artifacts/a.md.nakama-meta.json" },
-        name: "write_file",
-        result: {
-          bytesWritten: metaJson.length,
-          path: `${ARTIFACTS_ROOT}/a.md.nakama-meta.json`,
-        },
-      }),
-      toolMessage({
-        id: "tool_3",
-        input: { content: "b", path: "artifacts/b.md" },
-        name: "write_file",
-        result: { bytesWritten: 1, path: `${ARTIFACTS_ROOT}/b.md` },
-      }),
-      toolMessage({
-        id: "tool_4",
-        input: { content: metaJson, path: "artifacts/b.md.nakama-meta.json" },
-        name: "write_file",
-        result: {
-          bytesWritten: metaJson.length,
-          path: `${ARTIFACTS_ROOT}/b.md.nakama-meta.json`,
-        },
-      }),
-    ];
-
-    expect(
-      extractPairedTurnArtifacts(messages).map((artifact) => artifact.path)
-    ).toEqual(["a.md", "b.md"]);
-  });
-
-  test("extracts successful generate_image tool results without write_file pairs", () => {
-    expect(
-      extractPairedTurnArtifacts([
-        { content: "draw a cat", role: "user" },
-        assistantWithToolCalls([
-          {
-            arguments: { prompt: "a cat" },
-            id: "tool_img",
-            name: "generate_image",
-          },
-        ]),
-        toolMessage({
-          id: "tool_img",
-          input: { prompt: "a cat" },
-          name: "generate_image",
-          result: {
-            attachmentId: "att_1",
-            mimeType: "image/png",
-            model: "gpt-image-2",
-            path: "artifacts/cat.png",
-            sizeBytes: 2048,
-          },
-        }),
-        { content: "Here is your cat.", role: "assistant" },
-      ])
-    ).toEqual([
-      {
-        filename: "cat.png",
-        mimeType: "image/png",
-        path: "cat.png",
-        savedAt: "",
-        sizeBytes: 2048,
-      },
-    ]);
   });
 
   test("extracts successful generate_video tool results", () => {

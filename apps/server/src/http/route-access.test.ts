@@ -560,6 +560,7 @@ test("no login route accepts a body from another site's form", async () => {
   expect(accepted).toEqual([]);
 });
 
+// Calls every route several times: up to 5 s on a Windows runner.
 test("no route answers 500 to a malformed id, query or body", async () => {
   const broken: string[] = [];
 
@@ -587,4 +588,4 @@ test("no route answers 500 to a malformed id, query or body", async () => {
   }
 
   expect(broken).toEqual([]);
-});
+}, 20_000);

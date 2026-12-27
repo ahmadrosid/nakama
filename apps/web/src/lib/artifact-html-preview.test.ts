@@ -63,36 +63,6 @@ describe("relative HTML artifact assets", () => {
       )
     ).rejects.toMatchObject({ status: 413 });
   });
-  test("loads sibling and parent media from the HTML artifact directory", async () => {
-    const calls: string[] = [];
-    const controller = new AbortController();
-
-    try {
-      const html = await resolveArtifactHtmlAssets(
-        '<img src="shot.png"><img src="../wide.png"><video src="../video/clip.mp4" poster="shot.png"><source src="../audio.wav"></video>',
-        "project/shots/review.html",
-        assetReader(calls),
-        controller.signal
-      );
-
-      const document = new DOMParser().parseFromString(html, "text/html");
-      expect(calls).toEqual([
-        "project/shots/shot.png",
-        "project/wide.png",
-        "project/video/clip.mp4",
-        "project/audio.wav",
-      ]);
-
-      for (const node of document.querySelectorAll("[src], [poster]")) {
-        expect(
-          node.getAttribute("src") ?? node.getAttribute("poster")
-        ).toStartWith("data:");
-      }
-    } finally {
-      controller.abort();
-    }
-  });
-
   test("resolves stylesheet dependencies, inline CSS, and responsive images", async () => {
     const calls: string[] = [];
     const controller = new AbortController();

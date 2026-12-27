@@ -1,0 +1,699 @@
+/** @jsxRuntime classic */
+/** @jsx h */
+// An editable grid, made from the built-in Data View plugin. Use it as it is:
+//   const Sheet = createSheet(ctx, createParts(ctx));
+//   ctx.slots.register("page", Sheet);
+// It fills the page and calls read_sheet, save_cells, save_column, delete_row,
+// and delete_column. Row 1 holds the column names. Empty rows follow the saved
+// ones; a value in one of them adds it.
+import { errorText } from "./parts.jsx";
+import css from "./sheet.css" with { type: "text" };
+import {
+  ARROWS,
+  cellKey,
+  letter,
+  NUMBER,
+  newId,
+  nextName,
+  oneLine,
+  parseBlock,
+  visibleRows,
+} from "./sheet.values.jsx";
+
+let h;
+
+// Keep the same as the limits in save_cells.js and save_column.js.
+const MAX_ROWS = 500;
+
+const MAX_COLUMNS = 20;
+
+const EMPTY_ROWS = 20;
+
+const MIN_ROWS = 50;
+
+// Keep the same as the sizes in sheet.css.
+const ROW_HEIGHT = 24;
+
+const COLUMN_WIDTH = 120;
+
+const NUMBER_WIDTH = 46;
+
+const REFRESH_MS = 5000;
+
+/** @param {import("./nakama-plugin").PluginContext} ctx */
+export function createSheet(ctx, { Icon, Loaded, useAction }) {
+  const { createElement, useEffect, useRef, useState } = ctx.React;
+  const {
+    Button,
+    ConfirmDialog,
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuTrigger,
+  } = ctx.ui;
+  h = createElement;
+  ctx.styles(css);
+
+  function Grid({ data }) {
+    const [sheet, setSheet] = useState(data);
+    const [selected, setSelected] = useState({ column: 0, row: 1 });
+    // The first text of the open cell editor, or null.
+    const [editing, setEditing] = useState(null);
+    // Keys of the cells whose last save failed. They keep the typed text.
+    const [failed, setFailed] = useState(() => new Set());
+    const [saving, setSaving] = useState(0);
+    const [error, setError] = useState("");
+    const [deleting, setDeleting] = useState(null);
+    const [scrollTop, setScrollTop] = useState(0);
+    const [height, setHeight] = useState(600);
+
+    const page = useRef(null);
+    const scroller = useRef(null);
+    // Set while Enter, Tab, or Escape closes the editor, so blur does not save.
+    const closing = useRef(false);
+    // The newest sheet, for two changes in one event.
+    const latest = useRef(sheet);
+    const unsaved = useRef(new Set());
+    const queue = useRef(Promise.resolve());
+    const pending = useRef(0);
+    const refreshed = useRef(Date.now());
+
+    function change(next) {
+      latest.current = { ...latest.current, ...next };
+      setSheet(latest.current);
+    }
+
+    // Row 0 is the column names.
+    const lineCount = () =>
+      1 +
+      Math.min(
+        MAX_ROWS,
+        Math.max(MIN_ROWS, latest.current.rows.length + EMPTY_ROWS)
+      );
+
+    const valueAt = ({ column, row }) => {
+      const { columns, rows } = latest.current;
+      const { id, name } = columns[column] ?? {};
+
+      return (row === 0 ? name : rows[row - 1]?.cells[id]) ?? "";
+    };
+
+    // Calls run one at a time, so an old value never lands after a new one.
+    function run(action, input) {
+      pending.current += 1;
+
+      const call = queue.current.then(() => ctx.host.call(action, input));
+
+      // The caller gets the error; the queue only waits.
+      queue.current = call.then(
+        () => (pending.current -= 1),
+        () => (pending.current -= 1)
+      );
+
+      return call;
+    }
+
+    function mark(keys, bad) {
+      setFailed((current) => {
+        const next = new Set(current);
+
+        for (const key of keys) {
+          if (bad) {
+            next.add(key);
+          } else {
+            next.delete(key);
+          }
+        }
+
+        return next;
+      });
+    }
+
+    async function save(action, input, keys) {
+      mark(keys, false);
+      setError("");
+      setSaving((count) => count + 1);
+
+      try {
+        await run(action, input);
+
+        return true;
+      } catch (failure) {
+        mark(keys, true);
+        setError(errorText(failure));
+
+        return false;
+      } finally {
+        setSaving((count) => count - 1);
+      }
+    }
+
+    // Sets a block of values and adds the rows it needs. at.row is 1 or more.
+    async function saveBlock(at, block) {
+      const { columns, rows } = latest.current;
+      const missing = Math.max(0, at.row - 1 + block.length - rows.length);
+      const added = Array.from({ length: missing }, newId);
+
+      for (const id of added) {
+        unsaved.current.add(id);
+      }
+
+      const next = [...rows, ...added.map((id) => ({ cells: {}, id }))];
+
+      const cells = block.flatMap((line, offset) => {
+        const index = at.row - 1 + offset;
+        const row = next[index];
+
+        const changes = line.map((value, position) => ({
+          column: columns[at.column + position].id,
+          row: row.id,
+          value,
+        }));
+
+        next[index] = {
+          ...row,
+          cells: {
+            ...row.cells,
+            ...Object.fromEntries(
+              changes.map(({ column, value }) => [column, value])
+            ),
+          },
+        };
+
+        return changes;
+      });
+
+      change({ rows: next });
+
+      // A row stays new until a save with it succeeds.
+      const newRows = [...unsaved.current];
+
+      const saved = await save(
+        "save_cells",
+        { cells, newRows },
+        cells.map(({ column, row }) => cellKey(row, column))
+      );
+
+      if (saved) {
+        for (const id of newRows) {
+          unsaved.current.delete(id);
+        }
+      }
+    }
+
+    function commit(at, value) {
+      const { columns, rows } = latest.current;
+      const column = columns[at.column];
+
+      if (!column) {
+        return;
+      }
+
+      const owner = at.row === 0 ? "head" : rows[at.row - 1]?.id;
+      const key = cellKey(owner, column.id);
+
+      if (value === valueAt(at) && !failed.has(key)) {
+        return;
+      }
+
+      if (at.row > 0) {
+        saveBlock(at, [[value]]);
+        return;
+      }
+
+      const name = value.trim().slice(0, 60);
+
+      if (name) {
+        change({
+          columns: columns.map((entry) =>
+            entry.id === column.id ? { ...entry, name } : entry
+          ),
+        });
+        save("save_column", { id: column.id, name }, [key]);
+      }
+    }
+
+    function paste(at, block) {
+      const width = Math.max(...block.map((line) => line.length));
+      const missing = at.column + width - latest.current.columns.length;
+
+      if (block.length === 1 && width === 1) {
+        commit(at, oneLine(block[0][0]));
+      } else if (at.row === 0) {
+        setError("Select a cell below the column names to paste.");
+      } else if (missing > 0) {
+        setError(`Add ${missing} more column${missing === 1 ? "" : "s"} first.`);
+      } else if (at.row - 1 + block.length > MAX_ROWS) {
+        setError(`The sheet holds at most ${MAX_ROWS} rows.`);
+      } else {
+        saveBlock(
+          at,
+          block.map((line) => line.map(oneLine))
+        );
+      }
+    }
+
+    // False when there is no cell in that direction.
+    function move(at, down, right, wrap = false) {
+      const width = latest.current.columns.length;
+      let column = at.column + right;
+      let row = at.row + down;
+
+      // Tab goes on to the next or previous line.
+      if (wrap && (column < 0 || column === width)) {
+        row += column < 0 ? -1 : 1;
+        column = column < 0 ? width - 1 : 0;
+      }
+
+      if (row < 0 || row >= lineCount() || column < 0 || column >= width) {
+        return false;
+      }
+
+      setSelected({ column, row });
+
+      return true;
+    }
+
+    async function addColumn() {
+      setError("");
+
+      try {
+        const { column } = await run("save_column", {
+          name: nextName(latest.current.columns),
+        });
+
+        const columns = [...latest.current.columns, column];
+        change({ columns });
+        setSelected({ column: columns.length - 1, row: 0 });
+        scroller.current?.focus();
+      } catch (failure) {
+        setError(errorText(failure));
+      }
+    }
+
+    // ConfirmDialog shows the error of a failed delete.
+    async function confirmDelete() {
+      const { column, row } = deleting;
+      await run(row ? "delete_row" : "delete_column", {
+        id: (row ?? column).id,
+      });
+
+      const { columns, rows } = latest.current;
+      change({
+        columns: columns.filter(({ id }) => id !== column?.id),
+        rows: rows.filter(({ id }) => id !== row?.id),
+      });
+      setDeleting(null);
+    }
+
+    // Gets the changes of agents and other people when the user comes back.
+    async function refresh() {
+      const busy = () =>
+        pending.current > 0 || page.current?.querySelector("input:focus");
+
+      if (
+        busy() ||
+        failed.size ||
+        deleting ||
+        Date.now() - refreshed.current < REFRESH_MS
+      ) {
+        return;
+      }
+
+      refreshed.current = Date.now();
+
+      try {
+        const { columns, rows } = await run("read_sheet", {});
+
+        // Keep an edit that started meanwhile on screen.
+        if (!busy()) {
+          change({ columns, rows });
+        }
+      } catch (failure) {
+        setError(errorText(failure));
+      }
+    }
+
+    const onWindowFocus = useRef(null);
+    onWindowFocus.current = refresh;
+
+    useEffect(() => {
+      const onFocus = () => onWindowFocus.current();
+      window.addEventListener("focus", onFocus);
+
+      const observer = new ResizeObserver(() =>
+        setHeight(scroller.current.clientHeight)
+      );
+
+      observer.observe(scroller.current);
+
+      return () => {
+        window.removeEventListener("focus", onFocus);
+        observer.disconnect();
+      };
+    }, []);
+
+    // Keeps the selected cell clear of the frozen rows and the row numbers.
+    useEffect(() => {
+      const box = scroller.current;
+      const left = selected.column * COLUMN_WIDTH;
+      const right = left + NUMBER_WIDTH + COLUMN_WIDTH;
+      const top = (selected.row - 1) * ROW_HEIGHT;
+      const bottom = top + ROW_HEIGHT * 3;
+
+      if (left < box.scrollLeft) {
+        box.scrollLeft = left;
+      } else if (right > box.scrollLeft + box.clientWidth) {
+        box.scrollLeft = right - box.clientWidth;
+      }
+
+      if (selected.row > 0 && top < box.scrollTop) {
+        box.scrollTop = top;
+      } else if (bottom > box.scrollTop + box.clientHeight) {
+        box.scrollTop = bottom - box.clientHeight;
+      }
+    }, [selected]);
+
+    const { columns, rows } = sheet;
+    const lines = lineCount();
+
+    // A delete or a refresh can take the selected cell away.
+    const at = {
+      column: Math.max(0, Math.min(selected.column, columns.length - 1)),
+      row: Math.min(selected.row, lines - 1),
+    };
+
+    const value = valueAt(at);
+
+    function onKeyDown(event) {
+      const { altKey, ctrlKey, key, metaKey, shiftKey } = event;
+
+      if (editing !== null || altKey || ctrlKey || metaKey) {
+        return;
+      }
+
+      const step = ARROWS[key];
+
+      if (key === "Tab") {
+        // At the first and last cell, Tab leaves the sheet.
+        if (move(at, 0, shiftKey ? -1 : 1, true)) {
+          event.preventDefault();
+        }
+
+        return;
+      }
+
+      if (step) {
+        move(at, ...step);
+      } else if (key === "Enter" || key === "F2") {
+        setEditing(value);
+      } else if (key === "Delete" || key === "Backspace") {
+        commit(at, "");
+      } else if (key.length === 1) {
+        setEditing(key);
+      } else {
+        return;
+      }
+
+      event.preventDefault();
+    }
+
+    function onEditorKeyDown(event) {
+      const { key, nativeEvent, shiftKey } = event;
+      event.stopPropagation();
+
+      if (
+        nativeEvent.isComposing ||
+        !(key === "Escape" || key === "Enter" || key === "Tab")
+      ) {
+        return;
+      }
+
+      event.preventDefault();
+      closing.current = true;
+      setEditing(null);
+
+      if (key !== "Escape") {
+        const direction = shiftKey ? -1 : 1;
+        commit(at, event.currentTarget.value);
+
+        if (key === "Enter") {
+          move(at, direction, 0);
+        } else {
+          move(at, 0, direction, true);
+        }
+      }
+
+      scroller.current.focus();
+    }
+
+    // A block goes into the cells; in the editor, one value goes into the text.
+    function onPaste(event) {
+      const block = parseBlock(event.clipboardData.getData("text/plain"));
+      const single = block.length === 1 && block[0].length === 1;
+
+      if (editing !== null && single) {
+        return;
+      }
+
+      event.preventDefault();
+
+      if (editing !== null) {
+        closing.current = true;
+        setEditing(null);
+        scroller.current.focus();
+      }
+
+      paste(at, block);
+    }
+
+    function onCopy(event) {
+      if (editing === null) {
+        event.preventDefault();
+        event.clipboardData.setData("text/plain", value);
+      }
+    }
+
+    // Row 0 and the open editor stay drawn, or a scroll would lose the text.
+    const open = editing !== null && at.row > 0 ? at.row : null;
+
+    const [first, last] = visibleRows(
+      { height, lines, open, scrollTop },
+      ROW_HEIGHT
+    );
+
+    const renderRow = (row) => (
+      <tr data-frozen={row === 0 ? "" : undefined} key={row}>
+        <th
+          aria-selected={row === at.row}
+          className="plugin-sheet-number"
+          scope="row"
+        >
+          {row + 1}
+        </th>
+        {columns.map(({ id }, column) => {
+          const text = valueAt({ column, row });
+          const active = row === at.row && column === at.column;
+          const owner = row === 0 ? "head" : rows[row - 1]?.id;
+
+          return (
+            <td
+              aria-selected={active}
+              data-failed={failed.has(cellKey(owner, id)) ? "" : undefined}
+              data-number={row > 0 && NUMBER.test(text) ? "" : undefined}
+              key={id}
+              onClick={(event) => {
+                // A click in the open editor moves the caret.
+                if (event.target.tagName !== "INPUT") {
+                  setSelected({ column, row });
+                }
+              }}
+              onDoubleClick={(event) => {
+                if (event.target.tagName !== "INPUT") {
+                  setEditing(text);
+                }
+              }}
+            >
+              {active && editing !== null ? (
+                <input
+                  aria-label={`${letter(column)}${row + 1}`}
+                  autoFocus
+                  className="plugin-sheet-editor"
+                  defaultValue={editing}
+                  maxLength={row === 0 ? 60 : 1000}
+                  onBlur={(event) => {
+                    if (!closing.current) {
+                      commit(at, event.currentTarget.value);
+                      setEditing(null);
+                    }
+                  }}
+                  onFocus={(event) => {
+                    const { length } = event.currentTarget.value;
+                    closing.current = false;
+                    event.currentTarget.setSelectionRange(length, length);
+                  }}
+                  onKeyDown={onEditorKeyDown}
+                />
+              ) : (
+                text
+              )}
+            </td>
+          );
+        })}
+      </tr>
+    );
+
+    const status = saving ? "Saving…" : "Saved";
+
+    return (
+      <div className="plugin-sheet" onPointerEnter={refresh} ref={page}>
+        <div className="plugin-sheet-toolbar">
+          <span
+            className="plugin-sheet-status"
+            data-failed={failed.size ? "" : undefined}
+            role="status"
+          >
+            {failed.size ? `${failed.size} not saved` : status}
+          </span>
+          <Button
+            disabled={columns.length >= MAX_COLUMNS}
+            onClick={addColumn}
+            size="sm"
+            variant="ghost"
+          >
+            <Icon name="add" />
+            Add column
+          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  aria-label="More actions"
+                  size="icon-sm"
+                  variant="ghost"
+                />
+              }
+            >
+              <Icon name="more" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" style={{ width: "max-content" }}>
+              <DropdownMenuItem
+                disabled={!rows[at.row - 1]}
+                onClick={() =>
+                  setDeleting({ number: at.row + 1, row: rows[at.row - 1] })
+                }
+                variant="destructive"
+              >
+                Delete row {at.row + 1}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                disabled={columns.length < 2}
+                onClick={() => setDeleting({ column: columns[at.column] })}
+                variant="destructive"
+              >
+                Delete column {letter(at.column)}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+        {error ? (
+          <p className="plugin-sheet-error" role="alert">
+            {error}
+          </p>
+        ) : null}
+        <div className="plugin-sheet-formula">
+          <span className="plugin-sheet-ref">
+            {letter(at.column)}
+            {at.row + 1}
+          </span>
+          <input
+            aria-label="Cell value"
+            defaultValue={value}
+            key={`${at.row}:${at.column}:${value}`}
+            maxLength={at.row === 0 ? 60 : 1000}
+            onBlur={(event) => commit(at, event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.currentTarget.value = value;
+              }
+
+              if (
+                (event.key === "Enter" && !event.nativeEvent.isComposing) ||
+                event.key === "Escape"
+              ) {
+                scroller.current.focus();
+              }
+            }}
+          />
+        </div>
+        <div
+          aria-label="Sheet"
+          className="plugin-sheet-grid"
+          onCopy={onCopy}
+          onKeyDown={onKeyDown}
+          onPaste={onPaste}
+          onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
+          ref={scroller}
+          role="grid"
+          tabIndex={0}
+        >
+          <table
+            style={{ width: NUMBER_WIDTH + columns.length * COLUMN_WIDTH }}
+          >
+            <colgroup>
+              <col className="plugin-sheet-number-column" />
+              {columns.map(({ id }) => (
+                <col key={id} />
+              ))}
+            </colgroup>
+            <thead>
+              <tr>
+                <th className="plugin-sheet-corner" />
+                {columns.map(({ id }, column) => (
+                  <th
+                    aria-selected={column === at.column}
+                    key={id}
+                    scope="col"
+                  >
+                    {letter(column)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {renderRow(0)}
+              {first > 1 ? (
+                <tr style={{ height: (first - 1) * ROW_HEIGHT }} />
+              ) : null}
+              {Array.from({ length: Math.max(0, last - first) }, (_, index) =>
+                renderRow(first + index)
+              )}
+              {last < lines ? (
+                <tr style={{ height: (lines - last) * ROW_HEIGHT }} />
+              ) : null}
+            </tbody>
+          </table>
+        </div>
+        {deleting ? (
+          <ConfirmDialog
+            confirmLabel="Delete"
+            description={
+              deleting.row
+                ? `Row ${deleting.number} will be removed.`
+                : `${deleting.column.name} and its cells will be removed.`
+            }
+            onClose={() => setDeleting(null)}
+            onConfirm={confirmDelete}
+            title={deleting.row ? "Delete row?" : "Delete column?"}
+          />
+        ) : null}
+      </div>
+    );
+  }
+
+  return function Sheet() {
+    const state = useAction("read_sheet");
+
+    return <Loaded state={state}>{(data) => <Grid data={data} />}</Loaded>;
+  };
+}

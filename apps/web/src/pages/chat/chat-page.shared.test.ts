@@ -10,6 +10,7 @@ import {
   deriveAgentActivity,
   editedPromptText,
   findFailedRetryPrompt,
+  lastFailedTurn,
   markStreamingTurnFailed,
   messagesWithoutFailedTurn,
   nextSuccessfulTurnAt,
@@ -49,7 +50,9 @@ describe("markStreamingTurnFailed", () => {
       assistant("", { id: "stream", streaming: true }),
     ];
 
-    const next = markStreamingTurnFailed(messages, "Rate limited");
+    const next = markStreamingTurnFailed(messages, {
+      error: "Rate limited",
+    });
 
     expect(next).toHaveLength(2);
     expect(next[1]).toMatchObject({
@@ -61,11 +64,10 @@ describe("markStreamingTurnFailed", () => {
   });
 
   test("keeps the error code on the failed marker and through storage", () => {
-    const next = markStreamingTurnFailed(
-      [user("hello")],
-      "Sign-in expired",
-      "chatgpt_sign_in_expired"
-    );
+    const next = markStreamingTurnFailed([user("hello")], {
+      code: "chatgpt_sign_in_expired",
+      error: "Sign-in expired",
+    });
 
     expect(next[1]).toMatchObject({
       failed: true,
@@ -82,7 +84,7 @@ describe("markStreamingTurnFailed", () => {
   });
 
   test("appends a failed marker when only the user message remains", () => {
-    const next = markStreamingTurnFailed([user("hello")], "Boom");
+    const next = markStreamingTurnFailed([user("hello")], { error: "Boom" });
 
     expect(next).toHaveLength(2);
     expect(next[0]?.content).toBe("hello");
@@ -106,11 +108,10 @@ describe("markStreamingTurnFailed", () => {
       },
     ];
 
-    const fromRunning = markStreamingTurnFailed(
-      runningTranscript,
-      "Rate limited",
-      "rate_limited"
-    );
+    const fromRunning = markStreamingTurnFailed(runningTranscript, {
+      code: "rate_limited",
+      error: "Rate limited",
+    });
 
     expect(fromRunning[2]).toMatchObject({
       content: "read_file stopped",
@@ -136,8 +137,7 @@ describe("markStreamingTurnFailed", () => {
           toolStatus: "done",
         },
       ],
-      "Sign-in expired",
-      "chatgpt_sign_in_expired"
+      { code: "chatgpt_sign_in_expired", error: "Sign-in expired" }
     );
 
     expect(fromDone.at(-1)).toMatchObject({
@@ -146,6 +146,29 @@ describe("markStreamingTurnFailed", () => {
       failedCode: "chatgpt_sign_in_expired",
       role: "assistant",
     });
+  });
+});
+
+describe("lastFailedTurn", () => {
+  const failed = assistant("Boom", { failed: true });
+
+  test("finds the failure of the last turn, tool rows after it or not", () => {
+    const tool: ChatListItem = {
+      content: "read_file",
+      id: "t1",
+      role: "tool",
+      tool: "read_file",
+    };
+
+    expect(lastFailedTurn([user("hello"), failed])).toBe(failed);
+    expect(lastFailedTurn([user("hello"), failed, tool])).toBe(failed);
+  });
+
+  test("a later prompt ends the failure", () => {
+    expect(lastFailedTurn([])).toBeUndefined();
+    expect(
+      lastFailedTurn([user("hello"), failed, user("again")])
+    ).toBeUndefined();
   });
 });
 

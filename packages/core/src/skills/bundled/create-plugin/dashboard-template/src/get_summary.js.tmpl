@@ -1,0 +1,12 @@
+// Return the real numbers. Leave a list empty when there is no data; the page
+// then says so. Never return sample values. Keep the run signature.
+export async function run(_input, _context) {
+  return {
+    // Rows behind the chart: { id, name, status, value }.
+    rows: [],
+    // At most four: { label, value, detail? }.
+    stats: [],
+    // Oldest first: { label, value }.
+    trend: [],
+  };
+}

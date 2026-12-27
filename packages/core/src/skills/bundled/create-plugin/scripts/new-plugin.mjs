@@ -1,9 +1,10 @@
 // Scaffold a plugin draft from ../template and build its actions and page.
 // Usage: bun new-plugin.mjs <plugin-id> "<Plugin Name>" [action-key]
-//        bun new-plugin.mjs <plugin-id> "<Plugin Name>" --data
-// --data lays ../data-template over ../template: a SQLite table, list_items
-// and save_item actions, and a page with a Table and an edit Dialog.
-// --charts adds src/charts.jsx (line, bar, donut) for dashboard pages.
+//        bun new-plugin.mjs <plugin-id> "<Plugin Name>" --<layout>
+// A layout lays its own templates over ../template (see LAYOUTS).
+// --record=<word> names the record of --data, --board, and --detail: task, or
+// person/people when the plural is irregular. Default: item.
+// --charts adds src/charts.jsx (line, bar, donut); --dashboard includes it.
 // Run it from the profile workspace; it writes plugin-drafts/<plugin-id>/.
 import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -14,11 +15,53 @@ const PLUGIN_ID = /^[a-z][a-z0-9-]{0,63}$/;
 
 const ACTION_KEY = /^[a-z][a-z0-9_-]{0,63}$/;
 
+const RECORD = /^[a-z]{2,30}$/;
+
+// Words that would break the code or SQL the record name goes into.
+const TAKEN_WORDS = new Set(
+  "await break busy case catch class confirm const context continue date db debugger default delete do else enum error export extends false finally for function id if implements import in input instanceof interface let match matches name needle new now null package private protected public query react return shown state static status super switch this throw true try typeof undefined value values var void while with yield".split(
+    " "
+  )
+);
+
+function plural(word) {
+  if (/[^aeiou]y$/.test(word)) {
+    return `${word.slice(0, -1)}ies`;
+  }
+
+  return /(s|x|z|ch|sh)$/.test(word) ? `${word}es` : `${word}s`;
+}
+
+const typeName = (word) => word[0].toUpperCase() + word.slice(1);
+
+// Page layout -> template folders, in the order they are laid over ../template.
+// An upgrade keeps old files in an installed skill, so when template files are
+// renamed, rename their folder too.
+const LAYOUTS = {
+  board: ["record-template", "board-template"],
+  dashboard: ["charts-template", "dashboard-template"],
+  data: ["record-template"],
+  detail: ["record-template", "detail-template"],
+  feed: ["feed-template"],
+  settings: ["settings-template"],
+  sheet: ["sheet-template"],
+};
+
 const args = process.argv.slice(2);
 
-const data = args.includes("--data");
+const flags = args.flatMap((arg) =>
+  arg.startsWith("--") ? [arg.slice(2)] : []
+);
 
-const charts = args.includes("--charts");
+const recordFlag = flags.find((flag) => /^record(=|$)/.test(flag));
+
+const layouts = flags.filter(
+  (flag) => flag !== "charts" && flag !== recordFlag
+);
+
+const [layout] = layouts;
+
+const charts = flags.includes("charts") || layout === "dashboard";
 
 const [id, name, action = "greet"] = args.filter(
   (arg) => !arg.startsWith("--")
@@ -27,6 +70,14 @@ const [id, name, action = "greet"] = args.filter(
 function fail(message) {
   console.error(message);
   process.exit(1);
+}
+
+if (layouts.length > 1 || (layout && !Object.hasOwn(LAYOUTS, layout))) {
+  fail(
+    `Use one layout: ${Object.keys(LAYOUTS)
+      .map((key) => `--${key}`)
+      .join(", ")}. Only --charts and --record can go with it.`
+  );
 }
 
 if (!(id && PLUGIN_ID.test(id))) {
@@ -45,6 +96,25 @@ if (!ACTION_KEY.test(action)) {
   fail("Action key must be lowercase letters, digits, dashes, or underscores.");
 }
 
+const [record, records = plural(record)] = (recordFlag ?? "record=item")
+  .slice("record=".length)
+  .split("/");
+
+if (recordFlag && !LAYOUTS[layout]?.includes("record-template")) {
+  fail("--record goes with --data, --board, or --detail.");
+}
+
+if (
+  record === records ||
+  ![record, records].every(
+    (word) => RECORD.test(word) && !TAKEN_WORDS.has(word)
+  )
+) {
+  fail(
+    "Use --record=<singular>, one lowercase word such as --record=task, or --record=person/people. If the word is refused, choose another."
+  );
+}
+
 const skillDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 const ACTION_TEMPLATE = path.join("src", "__ACTION_KEY__.js.tmpl");
@@ -59,6 +129,10 @@ const tokens = {
   __ACTION_KEY__: action,
   __PLUGIN_ID__: id,
   __PLUGIN_NAME__: name.trim().replaceAll('"', "'"),
+  __RECORD__: record,
+  __RECORDS__: records,
+  __RECORDS_TYPE__: typeName(records),
+  __RECORD_TYPE__: typeName(record),
 };
 
 function fill(text) {
@@ -68,20 +142,21 @@ function fill(text) {
   );
 }
 
-// Template file (relative path) -> source path. Data files replace base files.
+// Template file (relative path) -> source path. Later layers replace earlier
+// ones, and a layout brings its own actions.
 const sources = new Map();
 
-const layers = [
+const layers = new Set([
   "template",
-  ...(data ? ["data-template"] : []),
+  ...(layout ? LAYOUTS[layout] : []),
   ...(charts ? ["charts-template"] : []),
-];
+]);
 
 for (const dir of layers) {
   const root = path.join(skillDir, dir);
 
   for (const entry of await readdir(root, { recursive: true })) {
-    if (entry.endsWith(".tmpl") && !(data && entry === ACTION_TEMPLATE)) {
+    if (entry.endsWith(".tmpl") && !(layout && entry === ACTION_TEMPLATE)) {
       sources.set(entry, path.join(root, entry));
     }
   }
@@ -104,14 +179,18 @@ const draft = path.join("plugin-drafts", id);
 
 const edit = [...sources.keys()]
   .flatMap((entry) => {
-    const file = fill(entry.slice(0, -".tmpl".length));
+    // Windows paths use a backslash.
+    const file = fill(entry.slice(0, -".tmpl".length)).replaceAll("\\", "/");
 
     const editable =
-      (file.startsWith("src/") || file.endsWith(".json")) &&
+      (/^(src|migrations)\//.test(file) || file.endsWith(".json")) &&
       !(
         file.endsWith(".d.ts") ||
         file.endsWith(".md") ||
-        file.startsWith("src/charts.")
+        file.startsWith("src/board.") ||
+        file.startsWith("src/charts.") ||
+        file.startsWith("src/parts.") ||
+        file.startsWith("src/sheet.")
       );
 
     return editable ? [file] : [];
@@ -121,6 +200,22 @@ const edit = [...sources.keys()]
 console.log(`Created ${draft} and built it.`);
 
 console.log(`Edit: ${edit.map((entry) => `${draft}/${entry}`).join(", ")}`);
+
+console.log(
+  "Page parts: src/parts.jsx, already imported in src/ui.jsx. Do not edit parts.jsx or parts.css."
+);
+
+if (layout === "board") {
+  console.log(
+    "Board: src/board.jsx draws the columns, drag and drop, and the Move menu. Change what a card shows in CardBody in src/ui.jsx. Do not edit board.jsx or board.css."
+  );
+}
+
+if (layout === "sheet") {
+  console.log(
+    "Sheet: src/sheet.jsx draws the whole page: a spreadsheet grid with a formula bar, keyboard moves, paste, and a menu to delete. Set the first columns in the migration. Do not edit the src/sheet.* files."
+  );
+}
 
 if (charts) {
   console.log(

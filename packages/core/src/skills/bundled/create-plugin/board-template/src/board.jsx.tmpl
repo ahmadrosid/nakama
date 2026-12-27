@@ -1,0 +1,190 @@
+/** @jsxRuntime classic */
+/** @jsx h */
+// A kanban board. Use it as it is; change only what each card shows:
+//   const Board = createBoard(ctx, createParts(ctx));
+//   <Board columns={STATUSES} items={items} onMove={move} onOpen={open} renderCard={...} />
+// Drag a card, or use its Move menu (keyboard and touch), to change its column.
+import css from "./board.css" with { type: "text" };
+
+let h;
+
+const PAGE_SIZE = 25;
+
+/**
+ * columns: [{ label, value }]. items: [{ id, [columnKey], [titleKey] }].
+ * onMove(item, value) saves the move; the board shows it at once and waits for
+ * the promise before it takes the next move.
+ * @param {import("./nakama-plugin").PluginContext} ctx
+ */
+export function createBoard(ctx, { Icon, Section }) {
+  const { createElement, useState } = ctx.React;
+  const {
+    Button,
+    Card,
+    CardContent,
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuTrigger,
+  } = ctx.ui;
+  h = createElement;
+  ctx.styles(css);
+
+  function MoveMenu({ column, columns, disabled, onMove, title }) {
+    return (
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          disabled={disabled}
+          render={
+            <Button aria-label={`Move ${title}`} size="icon-xs" variant="ghost" />
+          }
+        >
+          <Icon name="more" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" style={{ width: "max-content" }}>
+          {columns
+            .filter(({ value }) => value !== column)
+            .map(({ label, value }) => (
+              <DropdownMenuItem key={value} onClick={() => onMove(value)}>
+                Move to {label}
+              </DropdownMenuItem>
+            ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    );
+  }
+
+  function Column({ children, label, over, total, ...dropTarget }) {
+    const [limit, setLimit] = useState(PAGE_SIZE);
+
+    return (
+      <div
+        className="plugin-board-column"
+        data-over={over ? "" : undefined}
+        {...dropTarget}
+      >
+        <Section
+          actions={<span className="plugin-board-count">{total}</span>}
+          title={label}
+        >
+          <div className="plugin-board-cards">
+            {children.slice(0, limit)}
+            {total > limit ? (
+              <Button
+                onClick={() => setLimit(limit + PAGE_SIZE)}
+                size="sm"
+                variant="ghost"
+              >
+                Show more
+              </Button>
+            ) : null}
+          </div>
+        </Section>
+      </div>
+    );
+  }
+
+  return function Board({
+    columnKey = "status",
+    columns,
+    items,
+    onMove,
+    onOpen,
+    renderCard,
+    titleKey = "name",
+  }) {
+    const [dragging, setDragging] = useState(null);
+    const [over, setOver] = useState(null);
+    // The move that is being saved: { id, value }.
+    const [moving, setMoving] = useState(null);
+
+    const columnOf = (item) =>
+      item.id === moving?.id ? moving.value : item[columnKey];
+
+    async function move(item, value) {
+      if (moving || columnOf(item) === value) {
+        return;
+      }
+
+      setMoving({ id: item.id, value });
+
+      try {
+        await onMove(item, value);
+      } finally {
+        setMoving(null);
+      }
+    }
+
+    function endDrag() {
+      setDragging(null);
+      setOver(null);
+    }
+
+    return (
+      <div className="plugin-board">
+        {columns.map(({ label, value }) => {
+          const cards = items.filter((item) => columnOf(item) === value);
+
+          return (
+            <Column
+              key={value}
+              label={label}
+              onDragOver={(event) => {
+                // Only this board's own cards can drop here.
+                if (dragging) {
+                  event.preventDefault();
+                  setOver(value);
+                }
+              }}
+              onDrop={(event) => {
+                if (dragging) {
+                  event.preventDefault();
+                  endDrag();
+                  move(dragging, value);
+                }
+              }}
+              over={over === value && columnOf(dragging) !== value}
+              total={cards.length}
+            >
+              {cards.map((item) => (
+                <Card
+                  className="plugin-board-card"
+                  data-dragging={dragging?.id === item.id ? "" : undefined}
+                  draggable={!moving}
+                  key={item.id}
+                  onDragEnd={endDrag}
+                  onDragStart={(event) => {
+                    event.dataTransfer.effectAllowed = "move";
+                    // Firefox starts a drag only when it has data.
+                    event.dataTransfer.setData("text/plain", item[titleKey]);
+                    setDragging(item);
+                  }}
+                >
+                  <CardContent>
+                    <div className="plugin-board-card-head">
+                      <Button
+                        className="plugin-row-link"
+                        onClick={() => onOpen(item)}
+                        variant="link"
+                      >
+                        {item[titleKey]}
+                      </Button>
+                      <MoveMenu
+                        column={value}
+                        columns={columns}
+                        disabled={Boolean(moving)}
+                        onMove={(next) => move(item, next)}
+                        title={item[titleKey]}
+                      />
+                    </div>
+                    {renderCard?.(item)}
+                  </CardContent>
+                </Card>
+              ))}
+            </Column>
+          );
+        })}
+      </div>
+    );
+  };
+}

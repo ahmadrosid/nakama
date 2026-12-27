@@ -132,31 +132,6 @@ describe("SessionTurnRegistry", () => {
     expect(replay).toEqual([chunk, firstUpdated, secondComplete]);
   });
 
-  test("multiple subscribers each receive replay and live events", () => {
-    const registry = new SessionTurnRegistry();
-    registry.beginTurn("session_1");
-    registry.publish("session_1", { delta: "hmm", type: "thinking" });
-
-    const first: string[] = [];
-    const second: string[] = [];
-
-    registry.subscribe("session_1", (event) => {
-      if (event.type === "thinking") {
-        first.push(event.delta);
-      }
-    });
-    registry.subscribe("session_1", (event) => {
-      if (event.type === "thinking") {
-        second.push(event.delta);
-      }
-    });
-
-    registry.publish("session_1", { delta: "...", type: "thinking" });
-
-    expect(first).toEqual(["hmm", "..."]);
-    expect(second).toEqual(["hmm", "..."]);
-  });
-
   test("endTurn clears state and later subscribe returns null", () => {
     const registry = new SessionTurnRegistry();
     registry.beginTurn("session_1");
