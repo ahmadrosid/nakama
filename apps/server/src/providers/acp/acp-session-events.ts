@@ -13,6 +13,7 @@ const CODEX_NAKAMA_MCP_PREFIX = "mcp.nakama.";
 const BUILT_IN_TOOLS = new Map([
   ["Bash", "bash"],
   ["Edit", "edit_file"],
+  ["ExitPlanMode", "write_plan"],
   ["Glob", "search_files"],
   ["Grep", "search_files"],
   ["Read", "read_file"],
@@ -74,6 +75,8 @@ interface ToolRecord {
  */
 export function createAcpUpdateMapper(handlers: StreamChatHandlers) {
   const tools = new Map<string, ToolRecord>();
+  /** Plan steps that already ended with their plan. The agent ends them again, as refused. */
+  const planSteps = new Set<string>();
 
   const completed: Array<{
     call: ToolCall;
@@ -151,6 +154,29 @@ export function createAcpUpdateMapper(handlers: StreamChatHandlers) {
   }
 
   return {
+    /** Shows the agent's plan as the step Nakama's own `write_plan` makes. */
+    addPlan(toolCallId: string, plan: string): void {
+      const record: ToolRecord = {
+        input: {},
+        started: false,
+        textBefore: "",
+        ...tools.get(toolCallId),
+        tool: "write_plan",
+      };
+
+      const result = { plan };
+
+      start(toolCallId, record);
+      handlers.onToolEnd?.({ result, tool: record.tool, toolCallId });
+      completed.push({
+        call: { arguments: record.input, id: toolCallId, name: record.tool },
+        result,
+        textBefore: record.textBefore,
+      });
+      planSteps.add(toolCallId);
+      tools.delete(toolCallId);
+    },
+
     assistantText: () => assistantText,
 
     completedToolCalls: () => completed,
@@ -182,6 +208,10 @@ export function createAcpUpdateMapper(handlers: StreamChatHandlers) {
         }
 
         case "tool_call": {
+          if (planSteps.has(update.toolCallId)) {
+            return;
+          }
+
           const record = remember(update);
 
           if (hasStepInput(record.input)) {
@@ -192,6 +222,10 @@ export function createAcpUpdateMapper(handlers: StreamChatHandlers) {
         }
 
         case "tool_call_update": {
+          if (planSteps.has(update.toolCallId)) {
+            return;
+          }
+
           const record = remember(update);
 
           if (hasStepInput(record.input)) {

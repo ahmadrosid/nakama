@@ -699,14 +699,14 @@ test("/plan starts a session in plan mode with the task alone", async () => {
   expect(takeCodeTask("s3")).toBe("Fix it");
 });
 
-test("a bare /plan turns plan mode on and starts nothing", async () => {
-  fakeStorage();
+test("a bare /plan turns plan mode on for a coding agent and starts nothing", async () => {
+  fakeStorage({ [CODE_MODEL_KEY]: "coding-agent:codex::gpt-5" });
 
   const { container, createCodeSession } = await renderWithCodex({
     models: withProvider,
   });
 
-  await modelButton(container, "Sonnet 4.6");
+  await modelButton(container, "GPT-5");
   await typeTask(container, "/plan ");
   const start = await startButton(container);
   await act(async () => start.click());

@@ -9,7 +9,10 @@ import {
 } from "bun:test";
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { saveCodingAgentProvider } from "@nakama/core";
+import {
+  type SessionMessagesResponse,
+  saveCodingAgentProvider,
+} from "@nakama/core";
 import * as presets from "../../providers/acp/acp-agent-presets";
 import { stopAcpSession } from "../../providers/acp/acp-provider";
 import { setupTestConfigDir } from "../../test-config-dir";
@@ -229,6 +232,157 @@ describe("Code chats on a coding agent", () => {
 
     expect((await call("/v1/code/agent-commands?agent=codex")).status).toBe(
       403
+    );
+  });
+
+  describe("plan mode", () => {
+    async function planScenario(
+      args: string[],
+      agent: "codex" | "opencode" = "codex"
+    ) {
+      spyOn(presets, "listAcpAgentPresets").mockReturnValue([
+        {
+          agent: { args: [FAKE_AGENT, ...args], command: process.execPath },
+          id: agent,
+          label: agent,
+        },
+      ]);
+      await saveProvider(["fake-smart"], agent);
+      const { call, folder } = await agentScenario();
+
+      const sessionId = await sessionIdOf(
+        await call("/v1/code/sessions", "POST", {
+          codingAgent: { agent, modelId: "fake-smart" },
+          planMode: true,
+          projectPath: folder,
+        })
+      );
+
+      const route = `/v1/sessions/${sessionId}`;
+
+      const send = async (body: {
+        approvePlanRevision?: number;
+        message?: string;
+      }) => {
+        const response = await call(`${route}/messages`, "POST", {
+          message: "",
+          ...body,
+        });
+
+        // SAFETY: the route returns SendMessageResponse, or an error.
+        const { reply = "" } = (await response.json()) as { reply?: string };
+
+        return { reply, status: response.status };
+      };
+
+      const read = async () =>
+        // SAFETY: the route returns SessionMessagesResponse.
+        (await (
+          await call(`${route}/messages`)
+        ).json()) as SessionMessagesResponse;
+
+      return { call, read, route, send, sessionId };
+    }
+
+    test("saves the agent's plan, and builds the edited plan with full access", async () => {
+      const { call, read, route, send, sessionId } = await planScenario([
+        "--plan",
+      ]);
+
+      expect((await send({ message: "submit-plan" })).reply).toBe(
+        "read-only/plan plan: no"
+      );
+
+      const planned = await read();
+      expect(planned.plan).toBe("## Goal\n\nAdd a page.");
+      expect(planned.planReview).toMatchObject({ mode: "plan", ready: true });
+
+      // One plan step, and not the refusal that the agent reports after it.
+      const steps = planned.messages.filter(({ role }) => role === "tool");
+      expect(steps.map(({ content }) => JSON.parse(String(content)))).toEqual([
+        { plan: planned.plan },
+      ]);
+
+      // Still in plan mode, so an edit inside the project is refused.
+      expect((await send({ message: "edit-file" })).reply).toBe(
+        "read-only/plan edit: no"
+      );
+
+      const editedPlan = "Add a page and a footer.";
+
+      const edited = await call(`${route}/plan`, "PUT", {
+        plan: editedPlan,
+        revision: (await read()).planReview?.revision ?? -1,
+      });
+
+      expect(edited.status).toBe(204);
+
+      const build = await send({
+        approvePlanRevision: (await read()).planReview?.revision,
+      });
+
+      expect(build.reply).toStartWith("agent-full-access/default");
+      expect(build.reply).toContain(editedPlan);
+      expect((await read()).planReview?.mode).toBe("build");
+
+      // Only the approved turn gets the plan.
+      const after = await send({ message: "edit-file" });
+      expect(after.reply).toBe("agent-full-access/default edit: yes");
+      expect((await send({ message: "hi" })).reply).toBe(
+        "agent-full-access/default hi"
+      );
+      stopAcpSession(`${ORG_ID}:${sessionId}`);
+    }, 20_000);
+
+    test("a restarted agent still gets the approved plan", async () => {
+      const { read, send, sessionId } = await planScenario(["--plan"]);
+      await send({ message: "submit-plan" });
+      stopAcpSession(`${ORG_ID}:${sessionId}`);
+
+      const { reply } = await send({
+        approvePlanRevision: (await read()).planReview?.revision,
+      });
+
+      expect(reply).toStartWith("agent-full-access/default");
+      expect(reply).toContain((await read()).plan ?? "no plan");
+    }, 20_000);
+
+    test("a plan is ready even when the agent ends the refused turn with an error", async () => {
+      const { read, send } = await planScenario(["--plan"]);
+
+      expect((await send({ message: "submit-plan then-fail" })).status).toBe(
+        200
+      );
+      expect((await read()).planReview?.ready).toBe(true);
+    }, 20_000);
+
+    test("OpenCode's reply is the plan, but only when it has steps", async () => {
+      const { read, send } = await planScenario(["--plan"], "opencode");
+
+      expect((await send({ message: "hi" })).status).toBe(200);
+      expect((await read()).plan).toBeNull();
+
+      await send({ message: "reply-plan" });
+      const planned = await read();
+      expect(planned.plan).toBe("# Goal\n\n1. Reply step");
+      expect(planned.planReview?.ready).toBe(true);
+    }, 20_000);
+
+    test.each([
+      ["has no plan mode", ["--modes"]],
+      ["does not turn it on", ["--plan", "--stuck-plan"]],
+    ])(
+      "sends no prompt to an agent that %s",
+      async (_, args) => {
+        const { read, send } = await planScenario(args);
+
+        expect((await send({ message: "submit-plan" })).status).toBe(409);
+
+        const { messages, plan } = await read();
+        expect(messages.some(({ role }) => role === "assistant")).toBe(false);
+        expect(plan).toBeNull();
+      },
+      20_000
     );
   });
 

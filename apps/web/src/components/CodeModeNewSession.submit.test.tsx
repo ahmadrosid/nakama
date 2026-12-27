@@ -4,6 +4,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { CodeModeNewSession } from "@/components/CodeModeNewSession";
+import { createSession } from "@/components/CodeModeNewSessionModel";
 import { AppContext } from "@/context/app-context-shared";
 import {
   AuthContext,
@@ -195,4 +196,25 @@ test("a submitted task comes back when the session does not start", async () => 
 
   expect(alert.textContent).toContain("offline");
   expect(taskBox()?.value).toBe("Fix the build\n\nThen lint");
+});
+
+test("a coding agent's session starts in plan mode, without a permission mode", async () => {
+  const create = spyOn(client, "createCodeSession").mockResolvedValue({
+    profileId: "profile-1",
+    sessionId: "session-1",
+  });
+
+  cleanups.push(async () => create.mockRestore());
+
+  await createSession("/repo/app", "coding-agent:codex::gpt-5", "high", true);
+
+  // The server refuses a permission mode for a coding agent.
+  expect(create).toHaveBeenCalledWith(
+    "/repo/app",
+    undefined,
+    { agent: "codex", effort: "high", modelId: "gpt-5" },
+    undefined,
+    true,
+    undefined
+  );
 });
