@@ -248,6 +248,7 @@
     "guardrails/forwarded-header-helper": "error",
     "guardrails/kill-escalates": "error",
     "guardrails/multi-write-transaction": "error",
+    "guardrails/link-button-not-native": "error",
     "guardrails/mutation-updates-cache": "error",
     "guardrails/no-content-trim": "error",
     "guardrails/no-dynamic-replacement": "error",

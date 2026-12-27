@@ -18,15 +18,14 @@ import {
   isServer,
   isSource,
   isTest,
-  isWeb,
   keyName,
   type Node,
-  PALE_TEXT,
-  propertyName,
   QUADRATIC,
 } from "./helpers";
+import { webRules } from "./web";
 
 export const rules = {
+  ...webRules,
   "bounded-body": guard(
     "This reads a whole remote body into memory. Use `readBoundedBody` with a byte cap.",
     isBackend,
@@ -259,22 +258,6 @@ export const rules = {
       };
     }
   ),
-  "mutation-updates-cache": guard(
-    "This mutation never touches the query cache, so the page shows old data. Invalidate or set the query.",
-    isWeb,
-    (report, context) => ({
-      CallExpression(node) {
-        if (
-          calledName(node) === "useMutation" &&
-          !/invalidate|setQuer|refetch|resetQueries|removeQueries|\.clear\(/i.test(
-            context.sourceCode.getText(node)
-          )
-        ) {
-          report(node);
-        }
-      },
-    })
-  ),
   "no-content-trim": guard(
     "Do not trim file or message content. Spaces and newlines in it are data.",
     isBackend,
@@ -368,56 +351,6 @@ export const rules = {
       },
     })
   ),
-  "no-internal-anchor": guard(
-    "An `<a href>` to a Nakama page reloads the whole app. Use the router `Link`.",
-    isWeb,
-    (report) => ({
-      JSXOpeningElement(node) {
-        if (node.name.type !== "JSXIdentifier" || node.name.name !== "a") {
-          return;
-        }
-
-        const target = node.attributes.find(
-          (entry) =>
-            entry.type === "JSXAttribute" &&
-            entry.name.type === "JSXIdentifier" &&
-            entry.name.name === "href"
-        );
-
-        if (
-          target?.type === "JSXAttribute" &&
-          target.value?.type === "Literal" &&
-          String(target.value.value).startsWith("/")
-        ) {
-          report(node);
-        }
-      },
-    })
-  ),
-  "no-node-in-web": guard(
-    "This pulls Node code into the browser bundle. Import a browser-safe `@nakama/core/<file>`.",
-    isWeb,
-    (report) => ({
-      ImportDeclaration(node) {
-        const source = node.source.value;
-
-        const hasValue =
-          node.importKind !== "type" &&
-          (node.specifiers.length === 0 ||
-            node.specifiers.some(
-              (entry) =>
-                entry.type !== "ImportSpecifier" || entry.importKind !== "type"
-            ));
-
-        if (
-          hasValue &&
-          (source === "@nakama/core" || source.startsWith("node:"))
-        ) {
-          report(node);
-        }
-      },
-    })
-  ),
   "no-quadratic-regex": guard(
     "This pattern can scan long input again and again. Use `indexOf` or a bounded pattern.",
     isBackend,
@@ -466,22 +399,6 @@ export const rules = {
       },
     })
   ),
-  "no-secure-context-api": guard(
-    "Browsers remove this API on plain HTTP hosts. Use the helper in `lib/client-id.ts`.",
-    isWeb,
-    (report) => ({
-      MemberExpression(node) {
-        if (
-          propertyName(node) === "randomUUID" ||
-          (propertyName(node) === "subtle" &&
-            node.object.type === "Identifier" &&
-            node.object.name === "crypto")
-        ) {
-          report(node);
-        }
-      },
-    })
-  ),
   "no-silent-catch": guard(
     "This hides the error. Log it, rethrow it, or say in a comment why it is safe to drop.",
     isSource,
@@ -524,23 +441,6 @@ export const rules = {
       },
     })
   ),
-  "no-uncontrolled-value": guard(
-    "`undefined` makes this field uncontrolled, so it keeps its old value. Pass `null` or an empty string.",
-    isWeb,
-    (report) => ({
-      JSXAttribute(node) {
-        if (
-          node.name.name === "value" &&
-          node.value?.type === "JSXExpressionContainer" &&
-          node.value.expression.type === "LogicalExpression" &&
-          node.value.expression.right.type === "Identifier" &&
-          node.value.expression.right.name === "undefined"
-        ) {
-          report(node);
-        }
-      },
-    })
-  ),
   "no-undefined-env": guard(
     'This can store the text "undefined". Delete the variable when there is no value.',
     (file) => /^(apps|packages)\//.test(file),
@@ -556,17 +456,6 @@ export const rules = {
             (parent) => parent.type === "IfStatement" || isFunction(parent)
           )?.type.startsWith("If")
         ) {
-          report(node);
-        }
-      },
-    })
-  ),
-  "pale-text-needs-dark": guard(
-    "Pale text is unreadable in light mode. Pair it: `text-amber-800 dark:text-amber-200`.",
-    isWeb,
-    (report) => ({
-      Literal(node) {
-        if (PALE_TEXT.test(String(node.value))) {
           report(node);
         }
       },
@@ -609,21 +498,6 @@ export const rules = {
             calledName(node)
           ) &&
           node.arguments.length === 1
-        ) {
-          report(node);
-        }
-      },
-    })
-  ),
-  "select-value-label": guard(
-    "An empty `SelectValue` shows the raw id. Give it the label as children.",
-    isWeb,
-    (report) => ({
-      JSXOpeningElement(node) {
-        if (
-          node.name.type === "JSXIdentifier" &&
-          node.name.name === "SelectValue" &&
-          node.selfClosing
         ) {
           report(node);
         }

@@ -90,6 +90,14 @@ const samples: Record<keyof typeof rules, Sample> = {
       "function save() { a.run(1); }",
     ],
   },
+  "link-button-not-native": {
+    at: web,
+    bad: ['const x = <Button render={<Link to="/" />}>Home</Button>;'],
+    good: [
+      'const x = <Button nativeButton={false} render={<Link to="/" />}>Home</Button>;',
+      "const x = <Button onClick={open}>Open</Button>;",
+    ],
+  },
   "mutation-updates-cache": {
     at: web,
     bad: ["useMutation({ mutationFn: save });"],
