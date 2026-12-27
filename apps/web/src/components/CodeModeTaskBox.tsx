@@ -37,19 +37,17 @@ function findLeadingSlashRange(value: string, cursor: number) {
 /** The commands that match the typed name. */
 function commandSuggestions(
   query: string,
-  commands: NonNullable<Parameters<typeof filterReservedSlashCommands>[1]>,
-  canPlan: boolean
+  commands: NonNullable<Parameters<typeof filterReservedSlashCommands>[1]>
 ): ComposerSuggestion[] {
-  return filterReservedSlashCommands(
-    query,
-    canPlan ? [PLAN_SLASH_COMMAND, ...commands] : commands
-  ).map((command) => ({ command, kind: "command" }));
+  return filterReservedSlashCommands(query, [
+    PLAN_SLASH_COMMAND,
+    ...commands,
+  ]).map((command) => ({ command, kind: "command" }));
 }
 
 /** `/plan` or the coding agent's slash commands, for a task that starts with `/`. */
 function useCommandPicker(
   source: CommandSource | null,
-  canPlan: boolean,
   value: string,
   onChange: (value: string) => void
 ) {
@@ -58,10 +56,7 @@ function useCommandPicker(
   const [closed, setClosed] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
 
-  const offered = Boolean(source) || canPlan;
-
-  const slash =
-    offered && !closed ? findLeadingSlashRange(value, cursor) : null;
+  const slash = closed ? null : findLeadingSlashRange(value, cursor);
 
   // The read starts the agent, so it waits for the first slash.
   const { data, error } = useQuery({
@@ -81,7 +76,7 @@ function useCommandPicker(
   const loading = Boolean(source) && !data;
 
   const suggestions = slash
-    ? commandSuggestions(slash.query, data?.commands ?? [], canPlan)
+    ? commandSuggestions(slash.query, data?.commands ?? [])
     : [];
 
   const select = (suggestion: ComposerSuggestion | undefined) => {
@@ -147,11 +142,17 @@ function useCommandPicker(
       slash && (suggestions.length > 0 || loading) ? (
         <ChatSkillPicker
           activeIndex={activeIndex}
-          emptyMessage={error ? formatError(error) : "Loading commands…"}
           // The box is in the middle of the page: half of it, less the page
           // header and the box itself.
           listClassName="max-h-[min(22rem,calc(50dvh-10rem))]"
           onSelect={select}
+          status={
+            loading
+              ? error
+                ? formatError(error)
+                : "Loading commands…"
+              : undefined
+          }
           suggestions={suggestions}
         />
       ) : null,
@@ -162,7 +163,6 @@ function useCommandPicker(
 /** The box a task is typed in. Enter starts the session. */
 export function TaskBox({
   attachments,
-  canPlan,
   canStart,
   children,
   commands,
@@ -177,8 +177,6 @@ export function TaskBox({
     files: PastedImage[];
     onChange: Dispatch<SetStateAction<PastedImage[]>>;
   };
-  /** Offers `/plan`. False on a coding agent, which has no plan mode here. */
-  canPlan: boolean;
   canStart: boolean;
   /** The controls at the left of the send button. */
   children: ReactNode;
@@ -191,7 +189,7 @@ export function TaskBox({
   placeholder: string;
   value: string;
 }) {
-  const picker = useCommandPicker(commands, canPlan, value, onChange);
+  const picker = useCommandPicker(commands, value, onChange);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
 
   const removeImage = (id: string) => {

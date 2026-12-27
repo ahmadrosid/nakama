@@ -8,6 +8,7 @@ import type {
   ProviderClient,
   StreamChatHandlers,
 } from "@nakama/core";
+import { NakamaApiError } from "@nakama/core";
 import { resolveAcpAgentLaunch } from "./acp-agent-presets";
 import {
   type AcpAgentProcess,
@@ -20,10 +21,22 @@ import {
   isClaudeMcpToolPermission,
   isNakamaToolPermission,
   moveAcpToolAccess,
-  setAcpTurnSignal,
+  setAcpTurn,
   trackCodexMcpCall,
 } from "./acp-mcp-tools";
+import {
+  type AcpPlanMode,
+  enterPlanMode,
+  leavePlanMode,
+  PLAN_READY_REPLY,
+  type PlanTurn,
+  planContext,
+  planRequestSchema,
+  savePlan,
+  saveReplyPlan,
+} from "./acp-plan-mode";
 import { createAcpUpdateMapper } from "./acp-session-events";
+import { changeOption, optionAccepts } from "./acp-session-settings";
 
 const IDLE_TIMEOUT_MS = 10 * 60 * 1000;
 
@@ -42,14 +55,17 @@ export interface AcpProviderOptions {
   /** Settings applied once when the agent session starts, such as the model and effort. */
   initialSettings?: Record<string, string>;
   mcpServers?: acp.McpServer[];
+  plan?: AcpPlanMode;
   /** One chat session keeps one agent process, so the agent keeps its context between turns. */
   sessionKey: string;
 }
 
-type UpdateMapper = ReturnType<typeof createAcpUpdateMapper>;
+export type UpdateMapper = ReturnType<typeof createAcpUpdateMapper>;
 
 export interface LiveSession {
   agent: AcpAgentConfig;
+  /** What plan mode replaced, by option ID. The next normal turn puts it back. */
+  beforePlan: Map<string, string>;
   configOptions: acp.SessionConfigOption[];
   cwd: string;
   idleTimer: ReturnType<typeof setTimeout> | null;
@@ -63,6 +79,7 @@ export interface LiveSession {
     commandsListed: PromiseWithResolvers<void>;
     key: string;
     mapper: UpdateMapper | null;
+    planTurn: PlanTurn | null;
   };
   sessionId: string | null;
   /** The system prompt goes out with the first turn only; the agent keeps it after that. */
@@ -111,19 +128,18 @@ export function createAcpProvider(options: AcpProviderOptions): ProviderClient {
     // SAFETY: ensureSession sets sessionId before it returns the live session.
     const sessionId = live.sessionId as string;
 
-    const system = live.systemSent ? "" : input.system.trim();
-
-    // An agent runs a slash command only at the start of a prompt, so the
-    // system prompt waits for the next turn.
-    const isCommand =
-      Boolean(system) && (await startsWithCommand(live, prompt));
-
-    const text = system && !isCommand ? `${system}\n\n${prompt}` : prompt;
-
-    live.systemSent ||= !isCommand;
+    const plan = await options.plan?.read();
+    const planning = plan?.planMode ? options.plan : undefined;
 
     const mapper = createAcpUpdateMapper(handlers);
+
+    const planTurn: PlanTurn | null = planning
+      ? { save: planning.save, saved: false }
+      : null;
+
+    // Before plan mode is on, so no settings change can undo it.
     live.route.mapper = mapper;
+    live.route.planTurn = planTurn;
 
     const onAbort = () => {
       void live.process.connection.notify(acp.methods.agent.session.cancel, {
@@ -131,20 +147,74 @@ export function createAcpProvider(options: AcpProviderOptions): ProviderClient {
       });
     };
 
-    input.signal?.addEventListener("abort", onAbort, { once: true });
-    setAcpTurnSignal(live.key, input.signal);
-
     try {
-      await live.process.connection.request(acp.methods.agent.session.prompt, {
-        prompt: [{ text, type: "text" }],
-        sessionId,
+      if (planning) {
+        await enterPlanMode(live, planning.settings);
+      } else {
+        await leavePlanMode(live);
+      }
+
+      const system = live.systemSent ? "" : input.system.trim();
+
+      // An agent runs a slash command only at the start of a prompt, so the
+      // system prompt waits for the next turn.
+      const isCommand =
+        Boolean(system) && (await startsWithCommand(live, prompt));
+
+      const text = [
+        isCommand ? "" : system,
+        prompt,
+        planContext(input, plan, planning),
+      ]
+        .filter(Boolean)
+        .join("\n\n");
+
+      // A stop until here has no prompt to cancel.
+      input.signal?.throwIfAborted();
+      input.signal?.addEventListener("abort", onAbort, { once: true });
+      live.systemSent ||= !isCommand;
+      setAcpTurn(live.key, {
+        planMode: Boolean(planning),
+        signal: input.signal,
       });
+
+      const { stopReason } = await live.process.connection
+        .request(acp.methods.agent.session.prompt, {
+          prompt: [{ text, type: "text" }],
+          sessionId,
+        })
+        .catch((error) => {
+          // Claude can end the turn with an error when its plan is refused.
+          // The plan is saved, so the turn is complete.
+          if (planTurn?.saved && error instanceof acp.RequestError) {
+            return { stopReason: "cancelled" as const };
+          }
+
+          throw error;
+        });
+
+      if (planTurn && planning?.planIsReply && stopReason === "end_turn") {
+        await saveReplyPlan(planTurn, mapper);
+      }
+
+      if (planTurn?.failure) {
+        throw planTurn.failure;
+      }
     } finally {
       input.signal?.removeEventListener("abort", onAbort);
-      setAcpTurnSignal(live.key, undefined);
-      live.route.mapper = null;
-      live.route.codexCalls.clear();
-      scheduleIdleStop(live);
+
+      // A turn that timed out can end after the next one started.
+      if (live.route.mapper === mapper) {
+        setAcpTurn(live.key, {});
+        live.route.mapper = null;
+        live.route.planTurn = null;
+        live.route.codexCalls.clear();
+        scheduleIdleStop(live);
+      }
+    }
+
+    if (planTurn?.saved && !mapper.assistantText().trim()) {
+      mapper.addText(PLAN_READY_REPLY);
     }
 
     const content = mapper.assistantText();
@@ -217,15 +287,16 @@ export async function setAcpConfigOption(
   value: string
 ): Promise<acp.SessionConfigOption[]> {
   const live = await ensureSession(options);
-  // SAFETY: ensureSession sets sessionId before it returns the live session.
-  const sessionId = live.sessionId as string;
 
-  const response = await live.process.connection.request(
-    acp.methods.agent.session.setConfigOption,
-    { configId, sessionId, value }
-  );
+  if (live.beforePlan.has(configId)) {
+    if (live.route.planTurn) {
+      throw new NakamaApiError("Wait until the agent finishes the plan.", 409);
+    }
 
-  live.configOptions = response.configOptions;
+    live.beforePlan.set(configId, value);
+  }
+
+  await changeOption(live, configId, value);
 
   return live.configOptions;
 }
@@ -381,29 +452,8 @@ async function applyInitialSettings(
       continue;
     }
 
-    const response = await live.process.connection.request(
-      acp.methods.agent.session.setConfigOption,
-      {
-        configId: option.id,
-        // SAFETY: ensureSession sets sessionId before this runs.
-        sessionId: live.sessionId as string,
-        value,
-      }
-    );
-
-    live.configOptions = response.configOptions;
+    await changeOption(live, option.id, value);
   }
-}
-
-function optionAccepts(
-  value: string
-): (
-  entry: { value: string } | { options: Array<{ value: string }> }
-) => boolean {
-  return (entry) =>
-    "options" in entry
-      ? entry.options.some((item) => item.value === value)
-      : entry.value === value;
 }
 
 async function getOrStartProcess(
@@ -427,6 +477,7 @@ async function getOrStartProcess(
     commandsListed: Promise.withResolvers(),
     key: options.sessionKey,
     mapper: null,
+    planTurn: null,
   };
 
   const launch = resolveAcpAgentLaunch(options.agent);
@@ -440,25 +491,43 @@ async function getOrStartProcess(
     },
     acp
       .client()
-      .onRequest(acp.methods.client.session.requestPermission, ({ params }) => {
-        // Approved: the chat's own Nakama tools, and edits to files inside the
-        // profile folder. Commands and edits outside the folder are denied.
-        // A Code chat also runs the tools of the user's own MCP servers.
-        const approve =
-          isNakamaToolPermission(route.key, params, route.codexCalls) ||
-          (options.hostMcpServers && isClaudeMcpToolPermission(params)) ||
-          isEditInsideFolder(options.cwd, params.toolCall);
+      .onRequest(
+        acp.methods.client.session.requestPermission,
+        async ({ params }) => {
+          const plan = planRequestSchema.safeParse(params.toolCall);
 
-        const choice = params.options.find((option) =>
-          approve
-            ? option.kind === "allow_once"
-            : option.kind === "reject_once" || option.kind === "reject_always"
-        );
+          // Refused below, which ends the turn. The user approves the saved plan
+          // in Nakama, and the agent builds it in a new turn.
+          if (plan.success && route.planTurn && route.mapper) {
+            await savePlan(
+              route.planTurn,
+              route.mapper,
+              params.toolCall.toolCallId,
+              plan.data.rawInput.plan
+            );
+          }
 
-        return choice
-          ? { outcome: { optionId: choice.optionId, outcome: "selected" } }
-          : { outcome: { outcome: "cancelled" } };
-      })
+          // Approved: the chat's own Nakama tools, and edits to files inside the
+          // profile folder. Commands and edits outside the folder are denied.
+          // A Code chat also runs the tools of the user's own MCP servers.
+          // A plan turn approves nothing.
+          const approve =
+            !route.planTurn &&
+            (isNakamaToolPermission(route.key, params, route.codexCalls) ||
+              (options.hostMcpServers && isClaudeMcpToolPermission(params)) ||
+              isEditInsideFolder(options.cwd, params.toolCall));
+
+          const choice = params.options.find((option) =>
+            approve
+              ? option.kind === "allow_once"
+              : option.kind === "reject_once" || option.kind === "reject_always"
+          );
+
+          return choice
+            ? { outcome: { optionId: choice.optionId, outcome: "selected" } }
+            : { outcome: { outcome: "cancelled" } };
+        }
+      )
       .onRequest(acp.methods.client.elicitation.create, ({ params }) => ({
         action:
           options.hostMcpServers && openMcpSignIn(params)
@@ -486,6 +555,7 @@ async function getOrStartProcess(
 
   const session: LiveSession = {
     agent: options.agent,
+    beforePlan: new Map(),
     configOptions: [],
     cwd: options.cwd,
     idleTimer: null,

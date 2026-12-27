@@ -167,10 +167,6 @@ export function registerCodeSessionRoutes(
 
     const body = await readJson(c.req.raw, createCodeSessionSchema);
 
-    if (body.planMode && body.codingAgent) {
-      return errorResponse("Plan mode requires a native Code chat.", 400);
-    }
-
     if (body.permissionMode && body.codingAgent) {
       return errorResponse("Permission mode requires a native Code chat.", 400);
     }

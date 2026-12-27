@@ -310,6 +310,7 @@ import {
   opencodeMcpEnv,
   setAcpToolAccess,
 } from "../providers/acp/acp-mcp-tools";
+import type { AcpPlanMode } from "../providers/acp/acp-plan-mode";
 import {
   type AcpProviderOptions,
   adoptAcpDraftSession,
@@ -762,18 +763,15 @@ export class AgentService {
         );
       }
     },
-    completePlanTurn: async (sessionId) => {
-      const state = await this.db.getSessionPlanReview(sessionId);
-
-      const plan = await this.db.getSessionPlan(sessionId);
+    completePlanTurn: async (record) => {
+      const state = await this.db.getSessionPlanReview(record.id);
 
       if (
         state?.mode === "plan" &&
-        !(await this.agentQuestionnaireState.get(sessionId)) &&
-        plan &&
-        getSessionPlanSteps(plan).length > 0
+        !(await this.agentQuestionnaireState.get(record.id)) &&
+        planIsComplete(record, await this.db.getSessionPlan(record.id))
       ) {
-        await this.db.updateSessionPlanReview(sessionId, state, {
+        await this.db.updateSessionPlanReview(record.id, state, {
           ...state,
           ready: true,
         });
@@ -788,16 +786,9 @@ export class AgentService {
           ? await this.db.getSessionPlanReview(record.id)
           : null;
 
-      if (
-        record.channel !== "code" ||
-        record.codingAgent ||
-        !record.codingWorkspaceRoot
-      ) {
+      if (record.channel !== "code" || !record.codingWorkspaceRoot) {
         if (state?.mode === "plan" || input.planMode || approval) {
-          throw new NakamaApiError(
-            "Plan mode requires a native Code chat.",
-            400
-          );
+          throw new NakamaApiError("Plan mode requires a Code chat.", 400);
         }
 
         return input;
@@ -3735,10 +3726,11 @@ export class AgentService {
     }
 
     try {
+      const record = await this.getSessionRecordForOrg(sessionId, orgId);
       const state = await this.getSessionPlanReview(sessionId, orgId);
 
-      if (!state) {
-        throw new NakamaApiError("Plan mode requires a native Code chat.", 400);
+      if (!(record && state)) {
+        throw new NakamaApiError("Plan mode requires a Code chat.", 400);
       }
 
       if (action.action === "enter" && state.mode === "plan") {
@@ -3752,19 +3744,15 @@ export class AgentService {
         throw new NakamaApiError("The plan changed. Review it again.", 409);
       }
 
-      if (action.action === "review") {
-        const plan = await this.db.getSessionPlan(sessionId);
-
-        if (
-          !plan ||
-          getSessionPlanSteps(plan).length === 0 ||
-          (await this.agentQuestionnaireState.get(sessionId))
-        ) {
-          throw new NakamaApiError(
-            "Finish the plan and answer the pending questions before review.",
-            409
-          );
-        }
+      if (
+        action.action === "review" &&
+        (!planIsComplete(record, await this.db.getSessionPlan(sessionId)) ||
+          (await this.agentQuestionnaireState.get(sessionId)))
+      ) {
+        throw new NakamaApiError(
+          "Finish the plan and answer the pending questions before review.",
+          409
+        );
       }
 
       const cancel = action.action === "cancel";
@@ -3802,11 +3790,7 @@ export class AgentService {
   async getSessionPlanReview(sessionId: string, orgId: string) {
     const record = await this.getSessionRecordForOrg(sessionId, orgId);
 
-    if (
-      record?.channel !== "code" ||
-      record.codingAgent ||
-      !record.codingWorkspaceRoot
-    ) {
+    if (record?.channel !== "code" || !record.codingWorkspaceRoot) {
       return;
     }
 
@@ -3842,10 +3826,6 @@ export class AgentService {
       return (await this.agentPlanState.write(sessionId, plan)) !== null;
     }
 
-    if (record.codingAgent) {
-      return false;
-    }
-
     if (!sessionTurnRegistry.beginTurn(sessionId).started) {
       throw new NakamaApiError("A response is already in progress.", 409);
     }
@@ -3858,7 +3838,7 @@ export class AgentService {
       }
 
       const ready =
-        getSessionPlanSteps(plan).length > 0 &&
+        planIsComplete(record, plan) &&
         !(await this.agentQuestionnaireState.get(sessionId));
 
       if (
@@ -8454,7 +8434,8 @@ export class AgentService {
       compaction,
       enableToolLoop: true,
       initialHistory,
-      planModeTools,
+      // A coding agent plans in its own plan mode: the provider switches it.
+      planModeTools: codingAgent ? new Set() : planModeTools,
       preprocessUserContent: async (content) => {
         content = await persistInlineAttachmentsInContent(
           content,
@@ -8812,6 +8793,31 @@ export class AgentService {
     return this.skillsService;
   }
 
+  private codingAgentPlanMode(
+    agent: CodingAgentId,
+    sessionId: string
+  ): AcpPlanMode {
+    return {
+      ...CODING_AGENT_PLAN_MODES[agent],
+      read: async () => {
+        const state = await this.db.getSessionPlanReview(sessionId);
+
+        return {
+          approvedPromptId: state?.approvedPromptId ?? null,
+          plan: await this.agentPlanState.get(sessionId),
+          planMode: state?.mode === "plan",
+        };
+      },
+      save: async (plan) => {
+        if ((await this.agentPlanState.write(sessionId, plan)) === null) {
+          throw new Error(
+            "The plan was not saved: this chat no longer exists."
+          );
+        }
+      },
+    };
+  }
+
   private createHarnessForProfile(
     profile: StoredProfileRecord,
     selectedModel: string | null = profile.model,
@@ -8833,9 +8839,13 @@ export class AgentService {
       }
 
       // ACP agents run their own model loop, so the profile's LLM provider is unused.
-      const provider = createAcpProvider(
-        acpOptionsForProfile(profile, sessionKey, codeChat)
-      );
+      const provider = createAcpProvider({
+        ...acpOptionsForProfile(profile, sessionKey, codeChat),
+        plan:
+          codeChat?.codingAgent && sessionId
+            ? this.codingAgentPlanMode(codeChat.codingAgent, sessionId)
+            : undefined,
+      });
 
       return this.createHarness({
         orgId: profile.orgId,
@@ -9137,6 +9147,30 @@ function acpOptionsForProfile(
 const CODE_CHAT_AGENT_SETTINGS: Partial<
   Record<CodingAgentId, Record<string, string>>
 > = { codex: { mode: "agent-full-access" } };
+
+/**
+ * How each agent plans. Claude Code and Codex ask to approve the plan.
+ * OpenCode writes it as its reply. Codex's plan setting does not block writes
+ * by itself, so its access mode changes too.
+ */
+const CODING_AGENT_PLAN_MODES: Record<
+  CodingAgentId,
+  Pick<AcpPlanMode, "planIsReply" | "settings">
+> = {
+  claude: { planIsReply: false, settings: { mode: "plan" } },
+  codex: {
+    planIsReply: false,
+    settings: { mode: "read-only", collaboration_mode: "plan" },
+  },
+  opencode: { planIsReply: true, settings: { mode: "plan" } },
+};
+
+/** Nakama's own agent is told to number its steps. A coding agent writes a plan its own way. */
+function planIsComplete(record: StoredSessionRecord, plan: string | null) {
+  return Boolean(
+    plan?.trim() && (record.codingAgent || getSessionPlanSteps(plan).length > 0)
+  );
+}
 
 /**
  * A Code chat runs in its project folder, on its own coding agent or on a
