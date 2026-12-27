@@ -1,0 +1,192 @@
+import { join } from "node:path";
+import { NakamaClient } from "@nakama/client";
+import { log } from "@nakama/core";
+import { hasActiveStreams } from "@nakama/core/channel-active-stream";
+import {
+  channelOwnerFromEnv,
+  readBotTokensFromServer,
+} from "@nakama/core/channel-config-shared";
+import { ChannelOrgStore } from "@nakama/core/channel-org";
+import { ChannelSessionStore } from "@nakama/core/channel-session-store";
+import { getDiscordConfigDir } from "@nakama/core/discord-config";
+import { createDiscordWorkerHeartbeat } from "@nakama/core/discord-worker";
+import {
+  ensureServerRunning,
+  onWorkerStop,
+  stopSpawnedServer,
+} from "@nakama/core/ensure-server";
+import { loadLocalAuthToken } from "@nakama/core/local-auth";
+import { resolveWebPublicUrl } from "@nakama/core/runtime";
+import { DiscordAuthStore } from "./auth-store";
+import { createBot } from "./bot";
+import { loadConfig } from "./config";
+import { ThreadStore } from "./thread-store";
+
+const owner = channelOwnerFromEnv();
+
+const heartbeat = createDiscordWorkerHeartbeat(owner);
+
+const clearDiscordWorkerHeartbeat = heartbeat.clear;
+
+const writeDiscordWorkerHeartbeat = (
+  pid: number,
+  updatedAt: string,
+  connected: boolean
+) => heartbeat.write({ connected, pid, updatedAt });
+
+let spawnedChild: Bun.Subprocess | null = null;
+
+let clientStop: (() => void | Promise<void>) | null = null;
+
+let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+
+onWorkerStop(async () => {
+  try {
+    await clientStop?.();
+
+    if (heartbeatTimer) {
+      clearInterval(heartbeatTimer);
+    }
+
+    void clearDiscordWorkerHeartbeat();
+
+    if (hasActiveStreams()) {
+      console.warn(
+        "Leaving the spawned Nakama server running so in-flight agent turns can finish; the next worker start will reuse it."
+      );
+    } else {
+      stopSpawnedServer(spawnedChild);
+    }
+  } finally {
+    process.exit(0);
+  }
+});
+
+try {
+  const authToken =
+    (await loadLocalAuthToken("discord@nakama.internal")) ?? undefined;
+
+  // The token is encrypted on disk; the server reads it for us.
+  const tokenClient = new NakamaClient({
+    authToken,
+    reloadAuthToken: loadLocalAuthToken,
+  });
+
+  readBotTokensFromServer((secret) =>
+    tokenClient.getChannelBotToken(secret.scope, secret.name)
+  );
+
+  const config = await loadConfig();
+  await heartbeat.acquire();
+
+  const { serverUrl, spawnedChild: child } = await ensureServerRunning({
+    spawn: false,
+  });
+
+  spawnedChild = child;
+
+  const client = new NakamaClient({
+    authToken,
+    baseUrl: serverUrl,
+    clientOrigin: resolveWebPublicUrl(),
+    orgId: owner.orgId,
+    reloadAuthToken: loadLocalAuthToken,
+  });
+
+  const health = await client.health();
+
+  if (!health.providerConfigured) {
+    console.warn(
+      "Server has no provider configured. Chat runs in offline mode until an API key is set."
+    );
+  }
+
+  try {
+    await client.listUserOrgs();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(
+      `Nakama API authentication failed: ${message}\n` +
+        "Restart the server so it can provision the local client user:\n" +
+        "  bun run dev:server"
+    );
+    process.exit(1);
+  }
+
+  const sessionStore = new ChannelSessionStore(
+    join(getDiscordConfigDir(owner), "chat-sessions.json")
+  );
+
+  await sessionStore.load();
+
+  const threadStore = new ThreadStore(
+    join(getDiscordConfigDir(owner), "chat-threads.json")
+  );
+
+  await threadStore.load();
+
+  const orgStore = new ChannelOrgStore(
+    join(getDiscordConfigDir(owner), "org-selection.json")
+  );
+
+  await orgStore.load();
+
+  const authStore = new DiscordAuthStore(owner);
+  await authStore.reload();
+
+  const discord = await createBot(config, {
+    authStore,
+    client,
+    orgStore,
+    sessionStore,
+    threadStore,
+  });
+
+  log("info", "worker.started", { worker: "discord" });
+  console.log(`Server: ${serverUrl}`);
+  console.log(`Profile: ${config.profileId}`);
+  const authConfig = authStore.getConfig();
+  const paired = authConfig?.pairedUserIds.length ?? 0;
+  const pendingHandshake = authConfig?.handshakeCode ? "yes" : "no";
+  console.log(
+    `Paired users: ${paired} · Pending handshake: ${pendingHandshake}`
+  );
+  console.log(`Bot: ${discord.user.tag}`);
+
+  // Assign before heartbeat so failure paths can always destroy the client.
+  clientStop = async () => {
+    await discord.destroy();
+  };
+
+  await writeDiscordWorkerHeartbeat(
+    process.pid,
+    new Date().toISOString(),
+    true
+  );
+  heartbeatTimer = setInterval(() => {
+    void writeDiscordWorkerHeartbeat(
+      process.pid,
+      new Date().toISOString(),
+      true
+    );
+  }, 15_000);
+} catch (error) {
+  const message = error instanceof Error ? error.message : String(error);
+  console.error(message);
+
+  if (heartbeatTimer) {
+    clearInterval(heartbeatTimer);
+    heartbeatTimer = null;
+  }
+
+  try {
+    await clientStop?.();
+  } catch {
+    // Destroy best-effort on fatal path.
+  }
+
+  // Await before exit — void + process.exit can leave a stale heartbeat file.
+  await clearDiscordWorkerHeartbeat();
+  stopSpawnedServer(spawnedChild);
+  process.exit(1);
+}
