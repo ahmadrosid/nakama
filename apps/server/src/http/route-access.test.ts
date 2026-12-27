@@ -5,6 +5,7 @@ import {
   createInMemoryDatabaseAdapter,
   type DatabaseAdapter,
 } from "@nakama/db";
+import { closeAgentGroupDatabases } from "../services/agent-group-store";
 import { AgentService } from "../services/agent-service";
 import { ManagedSecrets } from "../services/managed-secrets";
 import { SkillsService } from "../services/skills-service";
@@ -16,6 +17,9 @@ import {
   seedOrgAdmin,
   type TestBrowserSession,
 } from "./test-session-helpers";
+
+// Before the config folder goes: Windows cannot delete an open file in it.
+afterEach(closeAgentGroupDatabases);
 
 setupTestConfigDir("nakama-route-access-test-");
 
@@ -419,7 +423,7 @@ function fill(path: string, value?: string): string {
       /:(\w+)(?:\{([^|}]+)[^}]*\})?/g,
       (_match, name, first) => value ?? REAL_IDS.get(name) ?? first ?? "x"
     )
-    .replace("*", "x");
+    .replaceAll("*", "x");
 }
 
 async function statusOf(
