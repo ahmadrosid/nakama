@@ -6,6 +6,9 @@ import type {
 } from "@nakama/core/contract";
 import { HttpResponse, http } from "msw";
 import { setupServer } from "msw/node";
+// Loaded here, because the first install imports it inside a test: about 1 s of
+// that test's 5 s on Windows.
+import "pacote";
 import { Header } from "tar";
 
 type JsonValue =
