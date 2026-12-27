@@ -186,7 +186,11 @@ test("a renamed record saves an edit and shows a plain day as the local day", as
   process.env.TZ = "America/New_York";
 
   cleanups.push(async () => {
-    process.env.TZ = zone;
+    if (zone === undefined) {
+      delete process.env.TZ;
+    } else {
+      process.env.TZ = zone;
+    }
   });
 
   const calls: Array<Parameters<HostCall>> = [];

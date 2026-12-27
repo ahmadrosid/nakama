@@ -178,7 +178,8 @@ const draft = path.join("plugin-drafts", id);
 
 const edit = [...sources.keys()]
   .flatMap((entry) => {
-    const file = fill(entry.slice(0, -".tmpl".length));
+    // Windows paths use a backslash.
+    const file = fill(entry.slice(0, -".tmpl".length)).replaceAll("\\", "/");
 
     const editable =
       (/^(src|migrations)\//.test(file) || file.endsWith(".json")) &&
