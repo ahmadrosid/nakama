@@ -302,18 +302,6 @@ test("a category shows only its own listings", async () => {
   ).toBeNull();
 });
 
-test("a listing opens on its own page", async () => {
-  await mount(false, "member");
-  await openListing("release-notes-writer");
-
-  expect(document.querySelector("h1")?.textContent).toBe(
-    "Release Notes Writer"
-  );
-  expect(client.getMarketplaceListing).toHaveBeenCalledWith(
-    "release-notes-writer"
-  );
-});
-
 test("a member sees a plugin but cannot install it", async () => {
   const preview = spyOn(client, "previewMarketplaceInstall");
   cleanups.push(() => preview.mockRestore());

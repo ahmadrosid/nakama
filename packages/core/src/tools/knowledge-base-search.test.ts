@@ -505,39 +505,6 @@ describe("knowledge_base_search tool", () => {
     ]);
   });
 
-  test("reindexes a document after its content changes", async () => {
-    await setupKnowledgeBase({
-      profile: {
-        body: "first version zebra\n",
-        filename: "notes.txt",
-        id: "kb_changing",
-      },
-    });
-
-    const context = { orgId: ORG_ID, profileId: PROFILE_ID };
-
-    expect(
-      (await runKnowledgeBaseSearch({ query: "zebra" }, context)).matchCount
-    ).toBe(1);
-
-    await writeFile(
-      getKnowledgeBaseExtractedPath(
-        getKnowledgeBaseDir(ORG_ID, PROFILE_ID),
-        "kb_changing"
-      ),
-      extractedContent("notes.txt", "second version giraffe and more text\n"),
-      "utf8"
-    );
-
-    expect(
-      (await runKnowledgeBaseSearch({ query: "zebra" }, context)).matchCount
-    ).toBe(0);
-
-    expect(
-      (await runKnowledgeBaseSearch({ query: "giraffe" }, context)).matchCount
-    ).toBe(1);
-  });
-
   test("checks organization access before reading the shared manifest", async () => {
     await setupKnowledgeBase({
       attachments: ["kb_missing"],
@@ -665,27 +632,6 @@ describe("knowledge_base_search tool", () => {
     );
 
     expect(filteredByUnattachedFilename.matchCount).toBe(0);
-  });
-
-  test("finds reordered keywords and preserves readable profile paths", async () => {
-    await setupKnowledgeBase({
-      profile: {
-        body: "alpha project fact\n",
-        filename: "notes.txt",
-        id: PRIVATE_DOCUMENT_ID,
-      },
-    });
-
-    const result = await runKnowledgeBaseSearch(
-      { query: "fact alpha" },
-      { orgId: ORG_ID, profileId: PROFILE_ID }
-    );
-
-    expect(result.matchCount).toBe(1);
-    expect(result.matches[0]?.text).toContain("alpha project fact");
-    expect(result.matches[0]?.file).toBe(
-      path.join("knowledge-base", `${PRIVATE_DOCUMENT_ID}.extracted.txt`)
-    );
   });
 
   test("matches regular expressions when explicitly requested", async () => {

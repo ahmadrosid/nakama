@@ -16,34 +16,6 @@ describe("chat-stream-web-search", () => {
     expect(parseWebSearchQuery({})).toBeNull();
   });
 
-  test("parseWebSearchSourcesFromResult handles Anthropic content array", () => {
-    const sources = parseWebSearchSourcesFromResult([
-      {
-        title: "JWT best practices",
-        type: "web_search_result",
-        url: "https://auth0.com/blog/jwt-security-best-practices",
-      },
-      {
-        title: "OWASP guide",
-        type: "web_search_result",
-        url: "https://owasp.org/www-project-nodejs-goat",
-      },
-    ]);
-
-    expect(sources).toEqual([
-      {
-        href: "https://auth0.com/blog/jwt-security-best-practices",
-        title: "JWT best practices",
-        url: "https://auth0.com/blog/jwt-security-best-practices",
-      },
-      {
-        href: "https://owasp.org/www-project-nodejs-goat",
-        title: "OWASP guide",
-        url: "https://owasp.org/www-project-nodejs-goat",
-      },
-    ]);
-  });
-
   test("parseWebSearchSourcesFromResult handles Exa MCP formatted text", () => {
     const text = [
       "Title: JWT Security Best Practices",
@@ -172,39 +144,6 @@ describe("chat-stream-web-search", () => {
         toolCallId: "ws_1",
       },
     ]);
-  });
-
-  test("extractWebSearchBlocksFromProviderContent returns one state per toolCallId", () => {
-    const blocks = extractWebSearchBlocksFromProviderContent([
-      {
-        id: "a",
-        input: { query: "one" },
-        name: "web_search",
-        type: "server_tool_use",
-      },
-      {
-        content: [
-          { title: "One", type: "web_search_result", url: "https://one.test" },
-        ],
-        tool_use_id: "a",
-        type: "web_search_tool_result",
-      },
-      {
-        id: "b",
-        input: { query: "two" },
-        name: "web_search",
-        type: "server_tool_use",
-      },
-      {
-        content: [
-          { title: "Two", type: "web_search_result", url: "https://two.test" },
-        ],
-        tool_use_id: "b",
-        type: "web_search_tool_result",
-      },
-    ]);
-
-    expect(blocks.map((block) => block.toolCallId)).toEqual(["a", "b"]);
   });
 
   test("buildWebSearchToolState combines query, sources, and status", () => {

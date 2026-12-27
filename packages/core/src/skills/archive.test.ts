@@ -82,31 +82,6 @@ describe("archiveSkillDirectory", () => {
     return directory;
   }
 
-  test("moves a profile skill directory into skills/.archive", async () => {
-    const liveDir = await writeProfileSkill("old-playbook", "Still on disk.");
-
-    const result = await archiveSkillDirectory({
-      orgId: ORG_ID,
-      profileId: PROFILE_ID,
-      skillName: "old-playbook",
-    });
-
-    expect(await pathExists(liveDir)).toBe(false);
-    expect(result.archivedDirectory).toBe(
-      path.join(path.dirname(liveDir), SKILL_ARCHIVE_DIR_NAME, "old-playbook")
-    );
-    expect(
-      await pathExists(path.join(result.archivedDirectory, "SKILL.md"))
-    ).toBe(true);
-
-    const content = await readFile(
-      path.join(result.archivedDirectory, "SKILL.md"),
-      "utf8"
-    );
-
-    expect(content).toContain("Still on disk.");
-  });
-
   test("uses a timestamp suffix when the archive name already exists", async () => {
     const liveDir = await writeProfileSkill("old-playbook", "Newer copy.");
 

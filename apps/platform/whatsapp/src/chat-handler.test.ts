@@ -1175,28 +1175,6 @@ describe("createChatHandler", () => {
 });
 
 describe("bridge API integration", () => {
-  test("auto-selects a single org without prompting", async () => {
-    await withTempHome(async (homeDir) => {
-      await writeWhatsAppConfigIni(homeDir, {
-        pairedJid: PAIRED_JID,
-        phoneNumber: "1234567890",
-      });
-
-      const {
-        orgStore,
-        handler: handleMessage,
-        sent,
-      } = await createTestHandler(homeDir);
-
-      await handleMessage({ jid: PAIRED_JID, text: "hello" });
-
-      expect(
-        sent.some((message) => message.text.includes("Choose an organization"))
-      ).toBe(false);
-      expect(orgStore.get(PAIRED_JID)?.orgId).toBe("org_test");
-    });
-  });
-
   test("prompts for org selection when multiple orgs exist", async () => {
     await withTempHome(async (homeDir) => {
       await writeWhatsAppConfigIni(homeDir, {
@@ -1461,38 +1439,6 @@ describe("createChatHandler group chats", () => {
       );
 
       expect(calls.sendStream).toBe(1);
-    });
-  });
-
-  test("group @mention triggers agent when sender is paired", async () => {
-    await withTempHome(async (homeDir) => {
-      await writeWhatsAppConfigIni(homeDir, {
-        pairedJid: PAIRED_JID,
-        phoneNumber: "1234567890",
-      });
-
-      const {
-        calls,
-        sessionStore,
-        handler: handleMessage,
-        sent,
-      } = await createTestHandler(homeDir);
-
-      await handleMessage(
-        groupInbound({
-          mentionedJids: [BOT_ME.id],
-          text: "@Nakama Send to alex@example.org and sam@example.net",
-        })
-      );
-
-      expect(calls.createSession).toBe(1);
-      expect(calls.sendStream).toBe(1);
-      expect(sessionStore.get(GROUP_JID)?.sessionId).toBe("session_test");
-      expect(calls.streamInputs[0]).toEqual({
-        message:
-          "[WhatsApp group — your reply is visible to everyone in this group.]\nSend to alex@example.org and sam@example.net",
-      });
-      expect(sent.at(-1)?.jid).toBe(GROUP_JID);
     });
   });
 

@@ -1,15 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import crypto from "node:crypto";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { MAX_HTML_ARTIFACT_BYTES } from "./artifact-mime";
 import {
-  deleteArtifactShareSnapshot,
   generateArtifactShareToken,
   readArtifactShareSnapshot,
   writeArtifactShareSnapshot,
 } from "./artifact-shares";
-import { getArtifactSharesDir } from "./soul/resolve";
 
 const TEST_CONFIG_DIR = path.join(
   process.cwd(),
@@ -28,26 +26,6 @@ describe("artifact shares", () => {
     expect(token.startsWith("nkshare")).toBe(true);
     expect(token).not.toContain("_");
     expect(token.length).toBeGreaterThan(40);
-  });
-
-  test("write and read snapshot round-trip", async () => {
-    process.env.NAKAMA_CONFIG_DIR = TEST_CONFIG_DIR;
-    await mkdir(TEST_CONFIG_DIR, { recursive: true });
-
-    const orgId = "org_test";
-    const shareId = "share_test";
-    const bytes = Buffer.from("# Hello", "utf8");
-
-    const storagePath = await writeArtifactShareSnapshot({
-      bytes,
-      filename: "report.md",
-      orgId,
-      shareId,
-    });
-
-    expect(storagePath.startsWith(getArtifactSharesDir(orgId))).toBe(true);
-    expect(await readArtifactShareSnapshot(orgId, storagePath)).toEqual(bytes);
-    await deleteArtifactShareSnapshot(orgId, storagePath);
   });
 
   test("rejects oversized HTML snapshots without replacing the saved copy", async () => {

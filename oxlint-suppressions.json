@@ -149,7 +149,7 @@
   },
   "apps/platform/discord/src/chat-handler.ts": {
     "guardrails/cut-text-whole": {
-      "count": 3
+      "count": 2
     },
     "guardrails/no-silent-catch": {
       "count": 2

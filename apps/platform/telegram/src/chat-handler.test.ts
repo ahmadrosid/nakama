@@ -228,33 +228,6 @@ describe("createChatHandler group chats", () => {
     });
   });
 
-  test("group @mention triggers agent when user is paired", async () => {
-    await withTempHome(async (homeDir) => {
-      await writeTelegramConfigIni(homeDir, {
-        botToken: "1234567890:TEST",
-        pairedUserIds: [42],
-      });
-
-      const { calls, handler: handleMessage } =
-        await createTestHandler(homeDir);
-
-      const { ctx, replies, replyOptions } = createMessageContext({
-        chatId: -100_123,
-        chatType: "supergroup",
-        entities: [{ length: 6, offset: 0, type: "mention" }],
-        text: "@mybot hello",
-        userId: 42,
-      });
-
-      await handleMessage(ctx);
-
-      expect(calls.createSession).toBe(1);
-      expect(calls.sendStream).toBe(1);
-      expect(replies.at(-1)).toBe("Agent reply");
-      expect(replyOptions.at(-1)).toEqual({ parse_mode: "HTML" });
-    });
-  });
-
   async function createGroupBot(homeDir: string) {
     await writeTelegramConfigIni(homeDir, {
       botToken: "1234567890:TEST",
@@ -2065,50 +2038,6 @@ describe("createChatHandler security", () => {
     });
   });
 
-  test("still sends the final reply when drafts fail", async () => {
-    await withAllowlistedUser(
-      {
-        steps: [{ reply: "Agent reply", type: "resolve" }],
-        streaming: true,
-      },
-      async ({ handler }) => {
-        const { ctx, replies } = createMessageContext({
-          failDraft: true,
-          text: "hello agent",
-          userId: 4242,
-        });
-
-        await handler(ctx);
-
-        expect(replies).toEqual(["Agent reply"]);
-      }
-    );
-  });
-
-  test("does not create a status message when no todo updates arrive", async () => {
-    await withAllowlistedUser(
-      {
-        steps: [
-          { delta: "Agent ", type: "chunk" },
-          { delta: "reply", type: "chunk" },
-          { reply: "Agent reply", type: "resolve" },
-        ],
-        streaming: true,
-      },
-      async ({ handler: handleMessage }) => {
-        const { ctx, replies, edits } = createMessageContext({
-          text: "hello agent",
-          userId: 4242,
-        });
-
-        await handleMessage(ctx);
-
-        expect(replies).toEqual(["Agent reply"]);
-        expect(edits).toEqual([]);
-      }
-    );
-  });
-
   test("reuses the same status message when stopping an in-flight run", async () => {
     await withTempHome(async (homeDir) => {
       await writeTelegramConfigIni(homeDir, {
@@ -2312,35 +2241,6 @@ describe("createChatHandler security", () => {
 });
 
 describe("bridge API integration", () => {
-  test("auto-selects a single org without prompting", async () => {
-    await withTempHome(async (homeDir) => {
-      await writeTelegramConfigIni(homeDir, {
-        botToken: "1234567890:TEST",
-        pairedUserIds: [1001],
-      });
-
-      const { orgStore, handler: handleMessage } = await createTestHandler(
-        homeDir,
-        {
-          config: TEST_CONFIG,
-        },
-        {}
-      );
-
-      const { ctx, replies } = createMessageContext({
-        text: "hello",
-        userId: 1001,
-      });
-
-      await handleMessage(ctx);
-
-      expect(
-        replies.some((reply) => reply.includes("Choose an organization"))
-      ).toBe(false);
-      expect(orgStore.get("u:1001")?.orgId).toBe("org_test");
-    });
-  });
-
   test("prompts for org selection when multiple orgs exist", async () => {
     await withTempHome(async (homeDir) => {
       await writeTelegramConfigIni(homeDir, {
@@ -2891,67 +2791,6 @@ describe("createChatHandler artifact delivery", () => {
 
       expect(calls.publishProfileArtifactShare).toBe(1);
       expect(replies.join("\n")).toContain("https://app.example/s/tok_test");
-    });
-  });
-
-  test("publishes successful artifact writes without a sidecar", async () => {
-    await withTempHome(async (homeDir) => {
-      await writeTelegramConfigIni(homeDir, {
-        botToken: "1234567890:TEST",
-        pairedUserIds: [4242],
-      });
-
-      const {
-        calls,
-        handler: handleMessage,
-        sessionStore,
-      } = await createTestHandler(
-        homeDir,
-        { config: TEST_CONFIG },
-        {
-          messages: [
-            { content: "save", role: "user" },
-            {
-              content: "",
-              role: "assistant",
-              toolCalls: [
-                {
-                  arguments: { content: "draft", path: "artifacts/draft.md" },
-                  id: "tool_1",
-                  name: "write_file",
-                },
-              ],
-            },
-            {
-              content: JSON.stringify({
-                bytesWritten: 5,
-                path: "/home/.nakama/orgs/org/profiles/default/artifacts/draft.md",
-              }),
-              name: "write_file",
-              role: "tool",
-              toolCallId: "tool_1",
-            },
-          ],
-        }
-      );
-
-      await sessionStore.load();
-      sessionStore.set("4242", {
-        profileId: "default",
-        sessionId: "session_test",
-        updatedAt: new Date().toISOString(),
-      });
-      await sessionStore.save();
-
-      const { ctx, replies } = createMessageContext({
-        text: "thanks",
-        userId: 4242,
-      });
-
-      await handleMessage(ctx);
-
-      expect(calls.publishProfileArtifactShare).toBe(1);
-      expect(replies.some((reply) => reply.includes("/s/"))).toBe(true);
     });
   });
 

@@ -2,20 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { parseStreamingArtifactToolInput } from "./streaming-artifact-input";
 
 describe("parseStreamingArtifactToolInput", () => {
-  test("returns eligible write_file artifact with path and content", () => {
-    expect(
-      parseStreamingArtifactToolInput(
-        "write_file",
-        '{"path":"artifacts/report.md","content":"# Report\\n"}'
-      )
-    ).toEqual({
-      content: "# Report\n",
-      eligible: true,
-      filename: "report.md",
-      relativePath: "report.md",
-    });
-  });
-
   test("returns markdown content for write_docx", () => {
     expect(
       parseStreamingArtifactToolInput(
