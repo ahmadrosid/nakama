@@ -408,6 +408,17 @@ test("search rejects incomplete indexing and excludes removed documents", async 
   expect(h.documents.size).toBe(0);
 });
 
+test("search accepts hits that name the document id", async () => {
+  const h = await setup();
+  await h.enable("org");
+  h.setSearchReturnsId(true);
+  const entries = [{ content: "holiday policy", id: "one" }];
+
+  expect(
+    await h.service.search("org", "knowledge:agent", entries, "vacation", 10)
+  ).toEqual([{ id: "one", text: "holiday policy" }]);
+});
+
 test("uncertain writes recover without creating duplicate documents", async () => {
   const h = await setup();
   await h.enable("org");

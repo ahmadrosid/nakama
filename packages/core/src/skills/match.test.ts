@@ -23,6 +23,18 @@ const privateSkill: DiscoveredSkill = {
 };
 
 describe("findExplicitSkill", () => {
+  test("finds the skill a /skill message names", () => {
+    expect(
+      findExplicitSkill(
+        [weatherSkill, privateSkill],
+        "Please /skill deploy now"
+      )
+    ).toBe(privateSkill);
+    expect(
+      findExplicitSkill([weatherSkill], "use skill weather for Jakarta")
+    ).toBe(weatherSkill);
+  });
+
   test("does not pick a skill from words in the message", () => {
     expect(
       findExplicitSkill([weatherSkill], "What's the weather in Jakarta?")

@@ -156,6 +156,32 @@ describe("OpenAI responses payload", () => {
   });
 });
 
+describe("OpenAI chat completions payload", () => {
+  test("accepts a null usage field", async () => {
+    globalThis.fetch = asTestFetch(
+      mock(async () =>
+        Response.json({
+          choices: [{ message: { content: "Halo.", role: "assistant" } }],
+          usage: null,
+        })
+      )
+    );
+
+    const provider = createOpenAIProvider({
+      apiKey: "sk-test",
+      model: "gpt-4o-mini",
+    });
+
+    const result = await provider.generateChat({
+      messages: [{ content: "Hi", role: "user" }],
+      system: "Reply.",
+    });
+
+    expect(result.content).toBe("Halo.");
+    expect(result.usage).toBeUndefined();
+  });
+});
+
 describe("OpenAI tools + reasoning routing", () => {
   test("GPT-6 models keep no-tool chat on Chat Completions", async () => {
     for (const model of [

@@ -189,6 +189,17 @@ function githubRow(container: HTMLElement) {
   return container.querySelector('[aria-labelledby="code-settings-general"]');
 }
 
+test("the GitHub CLI row shows the account gh is signed in to", async () => {
+  const { accountSpy, container } = await renderSettings({
+    login: "acme-dev",
+    status: "ready",
+  });
+
+  await waitFor(() => githubRow(container)?.textContent?.includes("acme-dev"));
+
+  expect(accountSpy).toHaveBeenCalledTimes(1);
+});
+
 test("the GitHub CLI row shows no account when gh is signed out", async () => {
   const { container } = await renderSettings({
     login: null,

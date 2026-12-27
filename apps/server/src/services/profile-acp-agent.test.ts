@@ -25,6 +25,23 @@ async function seedProfile() {
 }
 
 describe("profile ACP agent", () => {
+  test("stores the agent command and args on the profile", async () => {
+    const { db, service } = await seedProfile();
+
+    await service.updateProfile(ORG_ID, PROFILE_ID, {
+      acpAgent: {
+        args: ["-y", "@agentclientprotocol/codex-acp@2.1.1"],
+        command: "npx",
+      },
+    });
+
+    const saved = await db.getProfileForOrg(PROFILE_ID, ORG_ID);
+    expect(saved?.acpAgent).toEqual({
+      args: ["-y", "@agentclientprotocol/codex-acp@2.1.1"],
+      command: "npx",
+    });
+  });
+
   test("clears the agent when null is sent", async () => {
     const { db, service } = await seedProfile();
 
