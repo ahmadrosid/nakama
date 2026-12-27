@@ -100,6 +100,7 @@ function renderCard(
     onRegeneratePairingCode: mock(),
     onRequireGroupMentionChange: mock(),
     onSave: mock(),
+    onSingleMessageRepliesChange: mock(),
     paired: true,
     pairingCode: null,
     qrCode: null,
@@ -110,6 +111,7 @@ function renderCard(
     savePending: false,
     showQr: false,
     showReconnect: true,
+    singleMessageReplies: false,
     statusLine: "Saved",
     worker: { process: { managed: false } },
     ...overrides,
@@ -316,13 +318,15 @@ test("access switches keep their save callbacks", () => {
   const switches =
     container.querySelectorAll<HTMLButtonElement>("[role='switch']");
 
-  expect(switches).toHaveLength(3);
+  expect(switches).toHaveLength(4);
   act(() => switches[0]?.click());
   act(() => switches[1]?.click());
   act(() => switches[2]?.click());
+  act(() => switches[3]?.click());
   expect(props.onAllowAnyoneChange).toHaveBeenCalledWith(true);
   expect(props.onRequireGroupMentionChange).toHaveBeenCalledWith(false);
   expect(props.onAllowUnpairedGroupMembersChange).toHaveBeenCalledWith(true);
+  expect(props.onSingleMessageRepliesChange).toHaveBeenCalledWith(true);
 });
 
 test("relink with a QR code requires confirmation and permits cancellation", async () => {

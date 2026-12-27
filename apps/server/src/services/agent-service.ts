@@ -2730,6 +2730,9 @@ export class AgentService {
           ...(input.requireGroupMention !== undefined && {
             requireGroupMention: input.requireGroupMention,
           }),
+          ...(input.singleMessageReplies !== undefined && {
+            singleMessageReplies: input.singleMessageReplies === true,
+          }),
         },
         orgId
       );

@@ -3097,6 +3097,7 @@ export interface WhatsAppSettingsResponse {
   phoneNumberMasked: string | null;
   profileId: string;
   requireGroupMention: boolean;
+  singleMessageReplies: boolean;
 }
 
 /** The chats one WhatsApp number or group has had with the agent. */
@@ -3126,6 +3127,7 @@ export interface UpdateWhatsAppSettingsRequest {
   phoneNumber?: string;
   profileId?: string;
   requireGroupMention?: boolean;
+  singleMessageReplies?: boolean;
 }
 
 export interface TimezoneCatalogEntry {

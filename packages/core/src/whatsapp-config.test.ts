@@ -344,6 +344,31 @@ describe("saveWhatsAppConfig", () => {
     });
   });
 
+  test("singleMessageReplies is off for an old config and survives other saves", async () => {
+    await withTempHomedir("nakama-core-wa-home-", async (tempHome) => {
+      const dir = path.join(tempHome, ".nakama", "whatsapp");
+      await mkdir(dir, { recursive: true });
+      await writeFile(
+        path.join(dir, "config.ini"),
+        "phone_number=1234567890\npaired_jid=1234567890@s.whatsapp.net\n"
+      );
+      expect((await loadWhatsAppConfigFile())?.singleMessageReplies).toBe(
+        false
+      );
+
+      await saveWhatsAppConfig({ singleMessageReplies: true });
+      await saveWhatsAppConfig({ requireGroupMention: false });
+      const saved = await loadWhatsAppConfigFile();
+      expect(saved?.singleMessageReplies).toBe(true);
+      expect(saved?.pairedJid).toBe("1234567890@s.whatsapp.net");
+
+      await saveWhatsAppConfig({ singleMessageReplies: false });
+      expect((await loadWhatsAppConfigFile())?.singleMessageReplies).toBe(
+        false
+      );
+    });
+  });
+
   test("saves allowUnpairedGroupMembers apart from requireGroupMention", async () => {
     await withTempHomedir("nakama-core-wa-home-", async () => {
       const created = await saveWhatsAppConfig({ profileId: "default" });
