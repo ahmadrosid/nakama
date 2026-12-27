@@ -756,6 +756,12 @@ export function chatMessagesToListItems(
     }
 
     if (message.role === "assistant") {
+      // The steps it covers are still shown, so this summary is only for the
+      // model. A summary at the start stands in for removed messages.
+      if (message.summary && index > 0) {
+        continue;
+      }
+
       for (const block of extractWebSearchBlocksFromProviderContent(
         message.providerContent
       )) {

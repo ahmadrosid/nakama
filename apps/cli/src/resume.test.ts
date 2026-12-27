@@ -62,6 +62,7 @@ async function openChat() {
     { content: "How many retries?", role: "user" },
     { content: "", role: "assistant" },
     { content: "{}", name: "bash", role: "tool", toolCallId: "a" },
+    { content: "For the model", role: "assistant", summary: true },
     { content: "Three.", role: "assistant" },
     { content: `${JOB_ENDED_PREFIX}bun test\nExit code: 0`, role: "user" },
     { content: "Tests passed.", role: "assistant" },
