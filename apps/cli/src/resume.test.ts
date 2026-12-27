@@ -2,6 +2,7 @@ import { expect, spyOn, test } from "bun:test";
 import { NakamaClient } from "@nakama/client";
 import {
   type ChatMessage,
+  formatImageDescriptionText,
   JOB_ENDED_PREFIX,
   type ProfileSummary,
   type SessionSummary,
@@ -64,6 +65,7 @@ async function openChat() {
     { content: "Three.", role: "assistant" },
     { content: `${JOB_ENDED_PREFIX}bun test\nExit code: 0`, role: "user" },
     { content: "Tests passed.", role: "assistant" },
+    { content: formatImageDescriptionText("A red button"), role: "user" },
   ];
 
   const load = spyOn(client, "getSessionMessages").mockResolvedValue({
@@ -96,6 +98,18 @@ async function openChat() {
     spyOn(client, "createSession").mockImplementation(async () =>
       openSession("current")
     ),
+    spyOn(client, "getModels").mockResolvedValue({
+      currentProviderId: "mock",
+      displayName: null,
+      models: ["model-a", "model-b"].map((id) => ({
+        id,
+        name: id,
+        provider: "openai",
+        providerId: "mock",
+      })),
+      provider: "openai",
+      providers: [],
+    }),
     spyOn(client, "listProfiles").mockResolvedValue({ profiles: [selected] }),
     spyOn(client, "getSessionJobs").mockImplementation(async (id) => ({
       jobs: [],
@@ -193,7 +207,7 @@ test("/resume shows the picked chat and the next message continues it", async ()
   expect(chat.list.mock.calls[0]?.slice(0, 2)).toEqual(["test", "cli"]);
   expect(chat.menu()).toEqual(["Title new", "Title old"]);
 
-  await chat.enter("", () => chat.shown.length >= 5);
+  await chat.enter("", () => chat.shown.length >= 6);
   expect(chat.load.mock.calls.map(([id]) => id)).toEqual(["new"]);
   expect(chat.shown).toEqual([
     'resumed: Resumed "Title new". Folder: /srv/billing',
@@ -201,13 +215,29 @@ test("/resume shows the picked chat and the next message continues it", async ()
     "reply: Three.",
     `output: ${JOB_ENDED_PREFIX}bun test`,
     "reply: Tests passed.",
+    "user: [attachment]",
   ]);
 
   await chat.enter("Raise it", () => chat.sentTo.length === 1);
   await chat.enter("Thanks", () => chat.sentTo.length === 2);
   expect(chat.sentTo).toEqual(["new", "new"]);
   // The old wake-up reply is in the history, so it does not print again.
-  expect(chat.shown.slice(5)).toEqual(["user: Raise it", "user: Thanks"]);
+  expect(chat.shown.slice(6)).toEqual(["user: Raise it", "user: Thanks"]);
+});
+
+test("/resume brings back the model of the chat", async () => {
+  await using chat = await openChat();
+  const history = await chat.load("new");
+  chat.load.mockResolvedValue({ ...history, model: "mock::model-b" });
+
+  await chat.enter("/resume", () => chat.composer() === "/resume ");
+  await chat.enter("", () => chat.shown.length >= 6);
+  await chat.enter("/model", () => chat.composer() === "/model ");
+
+  expect(chat.menu().map((entry) => entry.includes("(current)"))).toEqual([
+    false,
+    true,
+  ]);
 });
 
 test("/resume waits while a reply streams", async () => {

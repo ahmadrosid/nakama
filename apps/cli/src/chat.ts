@@ -367,12 +367,14 @@ async function readWakeReply(
 function historyUserText(
   content: Extract<ChatMessage, { role: "user" }>["content"]
 ): string {
+  const parts = Array.isArray(content)
+    ? content
+    : [{ text: content, type: "text" as const }];
+
   const text = getUserMessageText(
-    Array.isArray(content)
-      ? content.filter(
-          (part) => part.type !== "text" || !isImageDescriptionText(part.text)
-        )
-      : content
+    parts.filter(
+      (part) => part.type !== "text" || !isImageDescriptionText(part.text)
+    )
   );
 
   return text || "[attachment]";
