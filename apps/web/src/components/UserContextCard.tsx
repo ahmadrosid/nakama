@@ -152,7 +152,10 @@ function UserContextDialogSession({
             {formError}
           </p>
         ) : hint ? (
-          <p className="text-emerald-200 text-sm" role="status">
+          <p
+            className="text-emerald-700 text-sm dark:text-emerald-200"
+            role="status"
+          >
             {hint}
           </p>
         ) : loadError ? (

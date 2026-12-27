@@ -471,6 +471,7 @@ function ToolListItem({
       <div className="flex shrink-0 flex-col items-end gap-2 sm:flex-row sm:items-center">
         {tool.pluginId ? (
           <Button
+            nativeButton={false}
             render={<Link to={pluginManagementPath()} />}
             size="sm"
             variant="outline"

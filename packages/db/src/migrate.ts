@@ -1958,7 +1958,7 @@ function renameSkillRecords(
   for (const row of legacyRows) {
     update.run(
       newName,
-      row.source_path.replaceAll(oldName, newName),
+      row.source_path.replaceAll(oldName, () => newName),
       now,
       row.id
     );

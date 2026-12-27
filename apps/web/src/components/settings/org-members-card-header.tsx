@@ -123,7 +123,10 @@ export function OrgMembersSecretBanner({
   return (
     <div className="space-y-2 px-4 py-3">
       {secretHint ? (
-        <p className="text-emerald-200 text-xs" role="status">
+        <p
+          className="text-emerald-700 text-xs dark:text-emerald-200"
+          role="status"
+        >
           {secretHint}
         </p>
       ) : null}

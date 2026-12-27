@@ -5,12 +5,12 @@ import {
   mkdir,
   mkdtemp,
   readFile,
-  rm,
   symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
+import { removeDir } from "../../../packages/core/src/fs";
 
 const openExternal = mock(async () => {});
 
@@ -41,7 +41,7 @@ process.argv.pop();
 
 const root = await mkdtemp(join(tmpdir(), "nakama-desktop-runtime-"));
 
-afterAll(() => rm(root, { force: true, recursive: true }));
+afterAll(() => removeDir(root));
 
 test("stopping the local server disconnects IPC and waits for cleanup", async () => {
   const runtime = join(root, "runtime");

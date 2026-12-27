@@ -235,6 +235,7 @@ function BackLink() {
   return (
     <Button
       className="-ml-2 w-fit"
+      nativeButton={false}
       render={<Link to={href} />}
       size="sm"
       type="button"
