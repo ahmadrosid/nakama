@@ -9,19 +9,7 @@ export function renderTelegramRichText(text: string): string {
   const tokens = createTokenStore(text);
   let result = convertMarkdownTables(text.trim());
 
-  result = splitCodeFences(result)
-    .map((part, index) => {
-      if (index % 2 === 0) {
-        return part;
-      }
-
-      const code = part.slice(3, -3).replace(/^[^\n`]*\n?/, "");
-
-      return tokens.add(
-        `<pre><code>${escapeTelegramHtml(trimFenceNewlines(code))}</code></pre>`
-      );
-    })
-    .join("");
+  result = splitCodeFences(result, tokens).join("");
   result = result.replace(/`([^`\n]+)`/g, (_, code: string) =>
     tokens.add(`<code>${escapeTelegramHtml(code)}</code>`)
   );
@@ -157,39 +145,42 @@ function renderBlockquotes(text: string, tokens: TokenStore): string {
   });
 }
 
-/**
- * Split text on closed ``` fences: odd parts are whole fences.
- * A scan instead of a lazy regex, so an unclosed fence stays linear.
- */
-function splitCodeFences(text: string): string[] {
+/** Odd parts hold complete fences for table conversion, or HTML tokens for rendering. */
+function splitCodeFences(text: string, tokens?: TokenStore): string[] {
   const parts: string[] = [];
   let cursor = 0;
+  let opener: { index: number; width: number } | undefined;
 
-  for (;;) {
-    const open = text.indexOf("```", cursor);
-
-    if (open === -1) {
-      break;
+  for (const run of text.matchAll(/`{3,}/g)) {
+    if (!opener) {
+      opener = { index: run.index, width: run[0].length };
+      continue;
     }
 
-    let bodyStart = open + 3;
-
-    while (
-      bodyStart < text.length &&
-      text[bodyStart] !== "\n" &&
-      text[bodyStart] !== "`"
-    ) {
-      bodyStart++;
+    if (run[0].length < opener.width) {
+      continue;
     }
 
-    const close = text.indexOf("```", bodyStart);
+    const end = run.index + run[0].length;
 
-    if (close === -1) {
-      break;
+    parts.push(text.slice(cursor, opener.index));
+
+    if (tokens) {
+      const code = text
+        .slice(opener.index + opener.width, run.index)
+        .replace(/^[^\n`]*\n?/, "");
+
+      parts.push(
+        tokens.add(
+          `<pre><code>${escapeTelegramHtml(trimFenceNewlines(code))}</code></pre>`
+        )
+      );
+    } else {
+      parts.push(text.slice(opener.index, end));
     }
 
-    parts.push(text.slice(cursor, open), text.slice(open, close + 3));
-    cursor = close + 3;
+    cursor = end;
+    opener = undefined;
   }
 
   parts.push(text.slice(cursor));
