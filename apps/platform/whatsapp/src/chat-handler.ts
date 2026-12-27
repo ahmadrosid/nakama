@@ -60,6 +60,7 @@ import type { WhatsAppBridgeConfig } from "./config";
 import {
   HELP_TEXT,
   prepareWhatsAppReply,
+  splitWhatsAppLongMessage,
   splitWhatsAppMessage,
 } from "./format";
 import {
@@ -1013,7 +1014,11 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
       return;
     }
 
-    for (const chunk of splitWhatsAppMessage(prepared)) {
+    const chunks = authStore.getConfig()?.singleMessageReplies
+      ? splitWhatsAppLongMessage(prepared)
+      : splitWhatsAppMessage(prepared);
+
+    for (const chunk of chunks) {
       rememberWhatsAppOutbound({ jid, text: chunk });
       const sent = await socket.sendMessage(jid, { text: chunk });
       rememberWhatsAppOutbound({

@@ -97,7 +97,7 @@ function splitLongParagraph(paragraph: string, maxChars: number): string[] {
   return chunks;
 }
 
-function splitWhatsAppLongMessage(text: string): string[] {
+export function splitWhatsAppLongMessage(text: string): string[] {
   if (text.length <= WHATSAPP_MAX_MESSAGE_LENGTH) {
     return [text];
   }
@@ -109,11 +109,12 @@ function splitWhatsAppLongMessage(text: string): string[] {
     let splitAt = remaining.lastIndexOf("\n", WHATSAPP_MAX_MESSAGE_LENGTH);
 
     if (splitAt <= 0) {
-      splitAt = WHATSAPP_MAX_MESSAGE_LENGTH;
+      splitAt = cutIndex(remaining, WHATSAPP_MAX_MESSAGE_LENGTH);
     }
 
     chunks.push(remaining.slice(0, splitAt));
-    remaining = remaining.slice(splitAt).trimStart();
+    // Drop only the line breaks at the cut, so an indented list item keeps its indent.
+    remaining = remaining.slice(splitAt).replace(/^\n+/, "");
   }
 
   if (remaining.length > 0) {

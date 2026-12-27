@@ -66,6 +66,21 @@ const LIVE_CODE_EXPIRY = new Date(Date.now() + 10 * 60 * 1000).toISOString();
 
 const WRONG_PAIRING_CODE = "0".repeat(32);
 
+/** Made-up report: numbered sections, blank lines and line breaks. */
+function longReport(minLength: number): string {
+  const sections: string[] = [];
+
+  while (sections.join("\n\n").length < minLength) {
+    const day = sections.length + 1;
+
+    sections.push(
+      `${day}. Branch ${day}\nOrders: ${day * 12}\nNotes: the sample team packed every box before noon.`
+    );
+  }
+
+  return sections.join("\n\n");
+}
+
 function createMockSocket() {
   type MessageContent = Parameters<baileys.WASocket["sendMessage"]>[1];
 
@@ -791,6 +806,87 @@ describe("createChatHandler", () => {
       expect(texts.length).toBeGreaterThan(1);
       expect(texts.join("")).toBe(reply);
       expect(texts.some((text) => /[\uD800-\uDFFF]/u.test(text))).toBe(false);
+    });
+  });
+
+  test("a long reply splits by default and is one message once the setting is on", async () => {
+    await withTempHome(async (homeDir) => {
+      const config = { pairedJid: PAIRED_JID, phoneNumber: "1234567890" };
+      await writeWhatsAppConfigIni(homeDir, config);
+      const reply = longReport(5000);
+
+      const { handler: handleMessage, sent } = await createTestHandler(
+        homeDir,
+        undefined,
+        { profiles: defaultProfiles(), reply }
+      );
+
+      await handleMessage({ jid: PAIRED_JID, text: "daily report" });
+
+      expect(sent.length).toBeGreaterThan(1);
+      expect(sent.every(({ text }) => text.length <= 400)).toBe(true);
+
+      // The same running handler picks up each change on the next message.
+      sent.length = 0;
+      await writeWhatsAppConfigIni(homeDir, {
+        ...config,
+        singleMessageReplies: true,
+      });
+      await handleMessage({ jid: PAIRED_JID, text: "daily report" });
+      await handleMessage(
+        groupInbound({ mentionedJids: [BOT_ME.id], text: "@Nakama report" })
+      );
+
+      expect(sent.map(({ jid, text }) => ({ jid, text }))).toEqual([
+        { jid: PAIRED_JID, text: reply },
+        { jid: GROUP_JID, text: reply },
+      ]);
+
+      sent.length = 0;
+      await writeWhatsAppConfigIni(homeDir, {
+        ...config,
+        singleMessageReplies: false,
+      });
+      await handleMessage({ jid: PAIRED_JID, text: "daily report" });
+
+      expect(sent.length).toBeGreaterThan(1);
+    });
+  });
+
+  test("a single-message reply over the WhatsApp limit splits without losing text", async () => {
+    await withTempHome(async (homeDir) => {
+      await writeWhatsAppConfigIni(homeDir, {
+        pairedJid: PAIRED_JID,
+        phoneNumber: "1234567890",
+        singleMessageReplies: true,
+      });
+
+      const indented = Array.from(
+        { length: 4000 },
+        (_, index) => `   - Made-up shop ${index + 1}: sold ${index * 3} boxes`
+      ).join("\n");
+
+      const replies = [
+        { glue: "\n", reply: `Stock list\n${indented}` },
+        // No line breaks, so the cut lands inside the emoji run.
+        { glue: "", reply: `a${"😀".repeat(40_000)}` },
+      ];
+
+      for (const { glue, reply } of replies) {
+        const { handler: handleMessage, sent } = await createTestHandler(
+          homeDir,
+          undefined,
+          { profiles: defaultProfiles(), reply }
+        );
+
+        await handleMessage({ jid: PAIRED_JID, text: "full list" });
+
+        const texts = sent.map((message) => message.text);
+        expect(texts.length).toBe(Math.ceil(reply.length / 65_536));
+        expect(texts.every((text) => text.length <= 65_536)).toBe(true);
+        expect(texts.join(glue)).toBe(reply);
+        expect(texts.some((text) => /[\uD800-\uDFFF]/u.test(text))).toBe(false);
+      }
     });
   });
 
