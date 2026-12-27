@@ -288,9 +288,12 @@ export function FailedTurnCard({
             </p>
           )
         ) : (
-          <pre className="max-h-40 min-w-0 overflow-auto whitespace-pre-wrap break-words font-mono text-[13px] text-muted-foreground">
+          <p
+            className="truncate font-mono text-[13px] text-muted-foreground"
+            title={message.content || undefined}
+          >
             {message.content || "The model did not respond."}
-          </pre>
+          </p>
         )}
       </div>
       <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
