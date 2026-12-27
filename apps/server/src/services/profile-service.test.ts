@@ -170,6 +170,32 @@ describe("profile service createTool", () => {
     expect(stored.tool.parameters).toEqual(parameters);
   });
 
+  test("creates a python tool without parameters using a permissive schema", async () => {
+    await useTempConfigDir("nakama-profile-tool-");
+    const toolsDir = path.join(tempConfigDir, "orgs", "org_test", "tools");
+    await mkdir(toolsDir, { recursive: true });
+
+    await writeFile(path.join(toolsDir, "echo.py"), PYTHON_ECHO_TOOL);
+
+    const service = new ProfileService(createInMemoryDatabaseAdapter());
+
+    const tool = await service.createTool(
+      {
+        description: "Echo input",
+        handlerConfig: { modulePath: "echo.py" },
+        handlerType: "python",
+        name: "echo_py",
+      },
+      "org_test"
+    );
+
+    expect(tool.handlerConfig).toEqual({ modulePath: "echo.py" });
+    expect(tool.parameters).toEqual({
+      additionalProperties: true,
+      type: "object",
+    });
+  });
+
   test("rejects non-object handlerConfig.parameters", async () => {
     const service = new ProfileService(createInMemoryDatabaseAdapter());
 
