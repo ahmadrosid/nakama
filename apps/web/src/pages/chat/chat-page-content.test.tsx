@@ -68,9 +68,12 @@ async function mount() {
     root.render(
       <QueryClientProvider client={new QueryClient()}>
         <MemoryRouter>
-          <ChatAttachmentPanelProvider>
+          <ChatAttachmentPanelProvider
+            codePanelTabs={<span />}
+            sidePanelToggle={<CodeSidePanelButton sessionId="s1" />}
+          >
             <Probe />
-            <CodeSidePanelButton sessionId="s1" />
+            <CodeSidePanelButton inPageHeader sessionId="s1" />
           </ChatAttachmentPanelProvider>
         </MemoryRouter>
       </QueryClientProvider>
@@ -92,7 +95,13 @@ async function mount() {
         ?.click()
     );
 
-  return { clickSidePanel, panel: current };
+  /** For each Side panel button: whether it is in the open panel. */
+  const buttonsInPanel = () =>
+    [...container.querySelectorAll('button[aria-label="Side panel"]')].map(
+      (item) => item.closest("aside") !== null
+    );
+
+  return { buttonsInPanel, clickSidePanel, container, panel: current };
 }
 
 test("Side panel opens the panel list from the Changes tab, then closes it", async () => {
@@ -120,3 +129,19 @@ test("Side panel closes a panel that is not a Code tab", async () => {
 
   expect(panel().isOpen).toBe(false);
 });
+
+for (const id of ["code-panels", "code-changes", "code-simulator"]) {
+  test(`the one Side panel button moves into the open ${id} panel`, async () => {
+    const { buttonsInPanel, container, panel } = await mount();
+    expect(buttonsInPanel()).toEqual([false]);
+
+    act(() => panel().show({ content: null, id, title: id }));
+    expect(buttonsInPanel()).toEqual([true]);
+    expect(
+      container.querySelector('button[aria-label="Close attachment panel"]')
+    ).toBeNull();
+
+    act(() => panel().hide());
+    expect(buttonsInPanel()).toEqual([false]);
+  });
+}

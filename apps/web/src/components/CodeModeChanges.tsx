@@ -23,11 +23,7 @@ import { parseGitDiffRows } from "@/components/file-diff.shared";
 import { CodeOpenTabsContext } from "@/context/chat-attachment-panel-context-shared";
 import { useChatAttachmentPanel } from "@/context/use-chat-attachment-panel";
 import { client, formatError } from "@/lib/client";
-import {
-  isCodeModeAvailable,
-  isMacPlatform,
-  usePanelShortcut,
-} from "@/lib/code-mode";
+import { isCodeModeAvailable, usePanelShortcut } from "@/lib/code-mode";
 import { queryKeys } from "@/lib/query-keys";
 
 const PANEL_ID = "code-changes";
@@ -473,8 +469,8 @@ function useDropLastTurn(sessionId: string, busy: boolean) {
   }, [busy, queryClient, sessionId]);
 }
 
-/** The Changes button in the session bar of a desktop code chat. */
-export function CodeChangesControl({
+/** Shift+Cmd+D (Ctrl+Shift+D off a Mac) opens and closes the Changes panel. */
+export function useCodeChangesShortcut({
   busy,
   channel,
   sessionId,
@@ -491,35 +487,12 @@ export function CodeChangesControl({
   const open = panel.activeId === PANEL_ID;
   const toggle = () => (open ? panel.hide(PANEL_ID) : showPanel());
 
-  // Shift+Cmd+D (Ctrl+Shift+D off a Mac) opens and closes the panel.
   usePanelShortcut({
     enabled,
     key: "d",
     shift: true,
     toggle,
   });
-
-  if (!enabled) {
-    return null;
-  }
-
-  return (
-    <Button
-      aria-keyshortcuts={isMacPlatform() ? "Shift+Meta+D" : "Control+Shift+D"}
-      aria-label="Changes"
-      aria-pressed={open}
-      className={cn(
-        "text-muted-foreground",
-        open && "bg-accent text-foreground"
-      )}
-      onClick={toggle}
-      size="icon-sm"
-      title={`Changes (${isMacPlatform() ? "⇧⌘D" : "Ctrl+Shift+D"})`}
-      variant="ghost"
-    >
-      <GitCompareIcon aria-hidden className="size-4" />
-    </Button>
-  );
 }
 
 /** The Changes tab in the header of a Code chat panel. */
