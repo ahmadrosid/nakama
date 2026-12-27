@@ -1,0 +1,31 @@
+// Reads the whole sheet. The limits in save_cells and save_column bound it.
+import { Database } from "bun:sqlite";
+
+export async function run(_input, context) {
+  const db = new Database(context.databasePath, { readonly: true });
+
+  try {
+    const columns = db
+      .query("SELECT id, name FROM sheet_columns ORDER BY position")
+      .all();
+
+    const rows = db
+      .query("SELECT id FROM sheet_rows ORDER BY position")
+      .all()
+      .map(({ id }) => ({ cells: {}, id }));
+
+    const byId = new Map(rows.map((row) => [row.id, row]));
+
+    for (const cell of db.query("SELECT * FROM sheet_cells").all()) {
+      const row = byId.get(cell.row_id);
+
+      if (row) {
+        row.cells[cell.column_id] = cell.value;
+      }
+    }
+
+    return { columns, rows };
+  } finally {
+    db.close();
+  }
+}

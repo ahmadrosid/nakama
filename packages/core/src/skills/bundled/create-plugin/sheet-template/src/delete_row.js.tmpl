@@ -1,0 +1,31 @@
+// Deletes one row and its cells. Keep the run signature.
+import { Database } from "bun:sqlite";
+
+export async function run(input, context) {
+  const id = String(input?.id ?? "").trim();
+
+  if (!id) {
+    throw new Error("id is required");
+  }
+
+  const db = new Database(context.databasePath);
+  db.exec("PRAGMA busy_timeout = 5000");
+
+  const remove = db.transaction(() => {
+    const { changes } = db.query("DELETE FROM sheet_rows WHERE id = ?").run(id);
+
+    if (!changes) {
+      throw new Error(`row ${id} not found`);
+    }
+
+    db.query("DELETE FROM sheet_cells WHERE row_id = ?").run(id);
+
+    return { deleted: id };
+  });
+
+  try {
+    return remove.immediate();
+  } finally {
+    db.close();
+  }
+}

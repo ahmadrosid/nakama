@@ -9,9 +9,9 @@
   "license": "MIT",
   "actions": [
     {
-      "key": "list_items",
-      "description": "List saved items, newest first. Optional query filters by name or notes.",
-      "entry": "actions/list_items.js",
+      "key": "list___RECORDS__",
+      "description": "List saved __RECORDS__, last changed first. Optional query filters by name or notes.",
+      "entry": "actions/list___RECORDS__.js",
       "access": "member",
       "effect": "read",
       "exposeAsTool": true,
@@ -22,9 +22,9 @@
       }
     },
     {
-      "key": "save_item",
-      "description": "Create an item, or update it when id is given.",
-      "entry": "actions/save_item.js",
+      "key": "save___RECORD__",
+      "description": "Create one __RECORD__ (name is required), or update it when id is given. An update keeps every field you leave out.",
+      "entry": "actions/save___RECORD__.js",
       "access": "member",
       "effect": "write",
       "exposeAsTool": true,
@@ -33,19 +33,19 @@
         "properties": {
           "id": { "type": "string", "minLength": 1 },
           "name": { "type": "string", "minLength": 1 },
-          "notes": { "type": "string" }
+          "notes": { "type": "string" },
+          "status": { "type": "string", "enum": ["todo", "doing", "done"] }
         },
-        "required": ["name"],
         "additionalProperties": false
       }
     },
     {
-      "key": "delete_item",
-      "description": "Delete an item by id.",
-      "entry": "actions/delete_item.js",
+      "key": "delete___RECORD__",
+      "description": "Delete one __RECORD__ by id.",
+      "entry": "actions/delete___RECORD__.js",
       "access": "member",
       "effect": "write",
-      "exposeAsTool": true,
+      "exposeAsTool": false,
       "inputSchema": {
         "type": "object",
         "properties": { "id": { "type": "string", "minLength": 1 } },

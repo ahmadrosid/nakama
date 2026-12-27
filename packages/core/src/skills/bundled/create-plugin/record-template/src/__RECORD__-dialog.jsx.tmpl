@@ -1,0 +1,145 @@
+/** @jsxRuntime classic */
+/** @jsx React.createElement */
+import { errorText } from "./parts.jsx";
+
+let React;
+
+// Keep these values the same as the status enum in nakama.plugin.json.
+export const STATUSES = [
+  { label: "To do", tone: "neutral", value: "todo" },
+  { label: "In progress", tone: "warning", value: "doing" },
+  { label: "Done", tone: "good", value: "done" },
+];
+
+/** @param {import("./nakama-plugin").PluginContext} ctx */
+export function create__RECORD_TYPE__Dialog(ctx) {
+  React = ctx.React;
+  const {
+    Button,
+    ConfirmDialog,
+    Dialog,
+    DialogContent,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+    FormField,
+    Input,
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+    Spinner,
+    Textarea,
+  } = ctx.ui;
+
+  // Create, edit, and delete share one dialog. No id means new.
+  function __RECORD_TYPE__Dialog({ __RECORD__, onClose, onSaved }) {
+    const [name, setName] = React.useState(__RECORD__.name ?? "");
+    const [notes, setNotes] = React.useState(__RECORD__.notes ?? "");
+    const [status, setStatus] = React.useState(__RECORD__.status ?? "todo");
+    const [error, setError] = React.useState("");
+    const [busy, setBusy] = React.useState(false);
+    const [confirming, setConfirming] = React.useState(false);
+
+    async function save(submitEvent) {
+      submitEvent.preventDefault();
+      setBusy(true);
+      setError("");
+
+      try {
+        await ctx.host.call("save___RECORD__", {
+          ...(__RECORD__.id ? { id: __RECORD__.id } : {}),
+          name: name.trim(),
+          notes: notes.trim(),
+          status,
+        });
+        onSaved();
+      } catch (failure) {
+        setError(errorText(failure));
+        setBusy(false);
+      }
+    }
+
+    return (
+      <Dialog onOpenChange={(open) => (open ? null : onClose())} open>
+        {/* Dialogs render outside the page, so they need the CSS scope too. */}
+        <DialogContent data-plugin-id={ctx.pluginId}>
+          <DialogHeader>
+            <DialogTitle>{__RECORD__.id ? "Edit __RECORD__" : "New __RECORD__"}</DialogTitle>
+          </DialogHeader>
+          <form className="plugin-dialog-form" onSubmit={save}>
+            <FormField id="__RECORD__-name" label="Name">
+              <Input
+                id="__RECORD__-name"
+                onChange={(event) => setName(event.target.value)}
+                value={name}
+              />
+            </FormField>
+            <FormField id="__RECORD__-status" label="Status">
+              <Select items={STATUSES} onValueChange={setStatus} value={status}>
+                <SelectTrigger id="__RECORD__-status">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {STATUSES.map(({ label, value }) => (
+                    <SelectItem key={value} value={value}>
+                      {label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </FormField>
+            <FormField id="__RECORD__-notes" label="Notes">
+              <Textarea
+                id="__RECORD__-notes"
+                onChange={(event) => setNotes(event.target.value)}
+                rows={3}
+                value={notes}
+              />
+            </FormField>
+            {error ? (
+              <p className="plugin-error" role="alert">
+                {error}
+              </p>
+            ) : null}
+            <DialogFooter>
+              {__RECORD__.id ? (
+                <Button
+                  className="plugin-footer-start"
+                  disabled={busy}
+                  onClick={() => setConfirming(true)}
+                  type="button"
+                  variant="destructive"
+                >
+                  Delete
+                </Button>
+              ) : null}
+              <Button onClick={onClose} type="button" variant="outline">
+                Cancel
+              </Button>
+              <Button disabled={busy || !name.trim()} type="submit">
+                {busy ? <Spinner /> : null}
+                Save
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+        {confirming ? (
+          <ConfirmDialog
+            confirmLabel="Delete"
+            description={`${__RECORD__.name} will be removed.`}
+            onClose={() => setConfirming(false)}
+            onConfirm={async () => {
+              await ctx.host.call("delete___RECORD__", { id: __RECORD__.id });
+              onSaved();
+            }}
+            title="Delete __RECORD__?"
+          />
+        ) : null}
+      </Dialog>
+    );
+  }
+
+  return __RECORD_TYPE__Dialog;
+}
