@@ -19,6 +19,7 @@ permissions:
 jobs:
   sweep:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Label quiet PRs and release idle assignments
         env:

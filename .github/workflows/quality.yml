@@ -3,7 +3,7 @@ name: Quality
 on:
   pull_request:
     # Markdown-only PRs change no code.
-    paths-ignore: ["**.md", ".agents/**", "docs/**", "scripts/**", "assets/**"]
+    paths-ignore: ["**.md", ".agents/**", "docs/**", "assets/**"]
 
 permissions:
   contents: read
@@ -19,6 +19,7 @@ jobs:
   # before it failed, so a single run lists every failure.
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       # Budget: the job fails if its steps take longer, so a slowdown shows up
       # on the PR that causes it. Set from the slowest green run since the
@@ -54,6 +55,40 @@ jobs:
       - name: Check
         if: ${{ !cancelled() }}
         run: bun run check:ci
+
+      # Old lint findings and type errors live in two lists. Both tools fail on
+      # a new finding, but a PR could add it to the list. So no rule's total may
+      # grow. A rule that is new in this PR may bring its old findings.
+      - name: Check that the lists of old findings only shrink
+        if: ${{ !cancelled() }}
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          from=$(git merge-base "$BASE" "$HEAD")
+          totals='[.[] | to_entries[]] | group_by(.key)
+            | map({key: .[0].key, value: (map(.value.count) | add)}) | from_entries'
+          status=0
+          if git cat-file -e "$from:oxlint-suppressions.json" 2>/dev/null; then
+            git show "$from:oxlint-suppressions.json" | jq "$totals" > before.json
+            jq "$totals" oxlint-suppressions.json > after.json
+            grew=$(jq -r --slurpfile after after.json \
+              'to_entries[] | select(($after[0][.key] // 0) > .value)
+              | "\(.key): \(.value) -> \($after[0][.key])"' before.json)
+            if [ -n "$grew" ]; then
+              echo "::error file=oxlint-suppressions.json::Fix these findings instead of adding them to the list."
+              echo "$grew"
+              status=1
+            fi
+          fi
+          old=$(git show "$from:typecheck-baseline.txt" | wc -l)
+          new=$(wc -l < typecheck-baseline.txt)
+          if (( new > old )); then
+            echo "::error file=typecheck-baseline.txt::Fix the type error instead of adding it to the list: $old -> $new."
+            status=1
+          fi
+          exit "$status"
 
       # Fails when duplication passes the threshold in .jscpd.json (3%).
       - name: Detect copy-paste

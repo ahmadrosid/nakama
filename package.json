@@ -34,7 +34,7 @@
     "fmt": "bun scripts/bun-canary.ts fmt",
     "postinstall": "bun run docs:install",
     "knip": "knip",
-    "lint": "bun scripts/bun-canary.ts lint",
+    "lint": "bun scripts/bun-canary.ts lint --type-aware",
     "prepare": "husky",
     "preview:docs": "bun run --cwd docs/website preview",
     "start": "bun run apps/server/dist/index.js",

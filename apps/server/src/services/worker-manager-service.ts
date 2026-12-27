@@ -489,7 +489,7 @@ export class WorkerManagerService {
     await writeTextFile(
       join(source, "config.ini"),
       (raw.match(/^profile_id=.*$/m)
-        ? raw.replace(/^profile_id=.*$/m, `profile_id=${owner.profileId}`)
+        ? raw.replace(/^profile_id=.*$/m, () => `profile_id=${owner.profileId}`)
         : `${raw}\nprofile_id=${owner.profileId}\n`
       ).replace(/^outbound_(port|token)=.*\n?/gm, "")
     );
@@ -734,7 +734,8 @@ export class WorkerManagerService {
       const reason = error instanceof Error ? `: ${error.message}` : "";
 
       throw new Error(
-        `PM2 is not available. Install it with: npm install -g pm2${reason}`
+        `PM2 is not available. Install it with: npm install -g pm2${reason}`,
+        { cause: error }
       );
     }
   }
@@ -1346,7 +1347,7 @@ export class WorkerManagerService {
       const existing = (await readFile(path, "utf8")).trim();
 
       if (!/^[a-f0-9]{64}$/.test(existing)) {
-        throw new Error("WhatsApp worker context token is invalid.");
+        throw new Error("WhatsApp worker context token is invalid.", { cause });
       }
 
       await chmod(path, 0o600);

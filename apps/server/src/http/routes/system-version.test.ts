@@ -156,6 +156,19 @@ describe("GET /v1/system/version", () => {
     });
   });
 
+  test("a clock that moved back does not keep an old release cached", async () => {
+    const later = Date.now() + 48 * 60 * 60 * 1000;
+
+    globalThis.fetch = asTestFetch(mock(async () => new Response("0.5.1\n")));
+    await checkNakamaVersion("0.5.0", later);
+
+    globalThis.fetch = asTestFetch(mock(async () => new Response("0.5.2\n")));
+
+    const { latest } = await checkNakamaVersion("0.5.0", later - 60 * 60_000);
+
+    expect(latest).toBe("0.5.2");
+  });
+
   test("the Update button hands a newer version to a running updater, platform admins only, not org admins or members", async () => {
     const { app, authService, databaseAdapter } = createMinimalHonoApp({
       agent: { listProfiles: async () => ({ profiles: [] }) },

@@ -492,8 +492,7 @@ export function registerProfileRoutes(
   );
 
   const cloneProfileSchema = z
-    .object({})
-    .passthrough()
+    .object({ id: z.string().optional(), name: z.string().optional() })
     .openapi("CloneProfileRequest");
 
   app.openAPIRegistry.registerPath(
@@ -2110,7 +2109,12 @@ export function registerProfileRoutes(
     await requireProfileManage(c);
     const orgId = requireActiveOrgIdFromContext(c);
     const profileId = decodeURIComponent(c.req.param("profileId"));
-    const body = await readOptionalJson<CloneProfileRequest>(c.req.raw, {});
+
+    const body = await readOptionalJson<CloneProfileRequest>(
+      c.req.raw,
+      {},
+      cloneProfileSchema
+    );
 
     return json<ProfileResponse>(
       profileResponseFor(c, await agent.cloneProfile(orgId, profileId, body)),

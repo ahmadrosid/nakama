@@ -112,6 +112,17 @@ jobs:
           bun run --filter @nakama/slack build
           bun run --filter @nakama/teams build
 
+      # The server runs the committed bundles, not the source. A bundle that was
+      # not rebuilt ships the old code.
+      - name: Check that the plugin bundles match their source
+        if: env.WEB_ONLY != 'true'
+        run: |
+          bun run --filter './packages/plugins/*' build
+          git diff --exit-code --stat -- packages/plugins || {
+            echo "::error::Run: bunx bun@$(bun --version) run --filter './packages/plugins/*' build"
+            exit 1
+          }
+
       # The only check that starts the real desktop app. It ran in Quality's
       # coverage job before, which was a report, not a gate.
       - name: Electron smoke test

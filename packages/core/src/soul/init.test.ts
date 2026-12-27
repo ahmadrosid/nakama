@@ -14,6 +14,23 @@ describe("isLegacySoulPlaceholder", () => {
 });
 
 describe("initSoulDirectory seeding", () => {
+  test("a new memory file holds no text for the model to fill in", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "nakama-soul-memory-"));
+
+    try {
+      await initSoulDirectory(directory);
+
+      // Everything in this file goes into the prompt as a memory.
+      const memory = await readFile(join(directory, "MEMORY.md"), "utf8");
+      const facts = memory.split("\n").filter((line) => /^[^#\s-]/.test(line));
+
+      expect(facts).toEqual([]);
+      expect(memory).not.toMatch(/\[[^\]]+\]/);
+    } finally {
+      await rm(directory, { force: true, recursive: true });
+    }
+  });
+
   test("upgrades legacy placeholder SOUL.md", async () => {
     const directory = await mkdtemp(join(tmpdir(), "nakama-soul-legacy-"));
 

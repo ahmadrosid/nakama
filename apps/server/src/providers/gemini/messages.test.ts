@@ -6,9 +6,6 @@ import {
   toGeminiContents,
 } from "./messages";
 
-const tinyPngBase64 =
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
-
 describe("toGeminiContents", () => {
   test.each(["image_ref", "document_ref"] as const)(
     "rejects unresolved %s parts",

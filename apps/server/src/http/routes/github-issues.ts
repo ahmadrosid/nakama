@@ -276,7 +276,6 @@ export function registerGithubIssueRoutes(app: HonoApp): void {
       return withoutRows("no-remote");
     }
 
-    const [owner, name] = repository.split("/");
     const state = ISSUE_STATES[query.state];
     const sort = ISSUE_SORTS[query.sort];
     const text = searchText(query.search);
