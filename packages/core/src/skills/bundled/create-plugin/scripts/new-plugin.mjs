@@ -15,6 +15,7 @@ const ACTION_KEY = /^[a-z][a-z0-9_-]{0,63}$/;
 
 // Page layout -> template folders, in the order they are laid over ../template.
 const LAYOUTS = {
+  board: ["data-template", "board-template"],
   dashboard: ["charts-template", "dashboard-template"],
   data: ["data-template"],
   detail: ["data-template", "detail-template"],
@@ -134,6 +135,7 @@ const edit = [...sources.keys()]
       !(
         file.endsWith(".d.ts") ||
         file.endsWith(".md") ||
+        file.startsWith("src/board.") ||
         file.startsWith("src/charts.") ||
         file.startsWith("src/parts.")
       );
@@ -149,6 +151,12 @@ console.log(`Edit: ${edit.map((entry) => `${draft}/${entry}`).join(", ")}`);
 console.log(
   "Page parts: src/parts.jsx, already imported in src/ui.jsx. Do not edit parts.jsx or parts.css."
 );
+
+if (layout === "board") {
+  console.log(
+    "Board: src/board.jsx draws the columns, drag and drop, and the Move menu. Change what a card shows in CardBody in src/ui.jsx. Do not edit board.jsx or board.css."
+  );
+}
 
 if (charts) {
   console.log(

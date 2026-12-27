@@ -23,7 +23,7 @@
     },
     {
       "key": "save_item",
-      "description": "Create an item, or update it when id is given. An update keeps the notes and status you leave out.",
+      "description": "Create an item (name is required), or update it when id is given. An update keeps every field you leave out.",
       "entry": "actions/save_item.js",
       "access": "member",
       "effect": "write",
@@ -34,9 +34,8 @@
           "id": { "type": "string", "minLength": 1 },
           "name": { "type": "string", "minLength": 1 },
           "notes": { "type": "string" },
-          "status": { "type": "string", "enum": ["open", "done"] }
+          "status": { "type": "string", "enum": ["todo", "doing", "done"] }
         },
-        "required": ["name"],
         "additionalProperties": false
       }
     },
@@ -46,7 +45,7 @@
       "entry": "actions/delete_item.js",
       "access": "member",
       "effect": "write",
-      "exposeAsTool": true,
+      "exposeAsTool": false,
       "inputSchema": {
         "type": "object",
         "properties": { "id": { "type": "string", "minLength": 1 } },

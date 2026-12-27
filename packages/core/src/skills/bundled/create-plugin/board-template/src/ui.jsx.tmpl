@@ -1,0 +1,177 @@
+/** @jsxRuntime classic */
+/** @jsx React.createElement */
+/** @jsxFrag React.Fragment */
+// The host supplies React and Nakama's UI kit through ctx.
+// Never import react, react-dom, or @nakama/* packages here.
+import { createBoard } from "./board.jsx";
+import { createItemDialog, STATUSES } from "./item-dialog.jsx";
+import { createParts, errorText } from "./parts.jsx";
+import css from "./ui.css" with { type: "text" };
+
+export const inject = ["slots", "host", "styles", "ui"];
+
+// JSX compiles to React.createElement, so components anywhere in this file
+// need this binding. apply() sets it before the host renders anything.
+let React;
+
+const DATE = new Intl.DateTimeFormat(undefined, {
+  day: "numeric",
+  month: "short",
+});
+
+function formatDate(value) {
+  const date = new Date(value);
+
+  return Number.isNaN(date.getTime()) ? "" : DATE.format(date);
+}
+
+/** @param {import("./nakama-plugin").PluginContext} ctx */
+export function apply(ctx) {
+  React = ctx.React;
+  const { Button, InputGroup, InputGroupAddon, InputGroupInput } = ctx.ui;
+
+  ctx.styles(css);
+  const parts = createParts(ctx);
+  const { Empty, Icon, Loaded, Problem, useAction } = parts;
+  const Board = createBoard(ctx, parts);
+  const ItemDialog = createItemDialog(ctx);
+
+  // What a card shows under its title.
+  function CardBody({ item }) {
+    return (
+      <>
+        {item.notes ? <p className="plugin-board-text">{item.notes}</p> : null}
+        <div className="plugin-board-meta">{formatDate(item.updated_at)}</div>
+      </>
+    );
+  }
+
+  function Items({ items, onMoved, onOpen }) {
+    const [query, setQuery] = React.useState("");
+    const [error, setError] = React.useState("");
+
+    if (items.length === 0) {
+      return (
+        <Empty
+          action={
+            <Button onClick={() => onOpen({})} size="sm" variant="outline">
+              New item
+            </Button>
+          }
+        >
+          No items yet.
+        </Empty>
+      );
+    }
+
+    const needle = query.trim().toLowerCase();
+
+    const matches = items.filter((item) =>
+      `${item.name} ${item.notes}`.toLowerCase().includes(needle)
+    );
+
+    async function move(item, status) {
+      setError("");
+
+      try {
+        await ctx.host.call("save_item", { id: item.id, status });
+        await onMoved();
+      } catch (failure) {
+        setError(errorText(failure));
+      }
+    }
+
+    return (
+      <div className="plugin-group">
+        <div className="plugin-toolbar">
+          <InputGroup>
+            <InputGroupAddon>
+              <Icon name="search" />
+            </InputGroupAddon>
+            <InputGroupInput
+              aria-label="Filter items"
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Filter"
+              type="search"
+              value={query}
+            />
+          </InputGroup>
+        </div>
+        {error ? <Problem>{error}</Problem> : null}
+        <Board
+          columns={STATUSES}
+          items={matches}
+          onMove={move}
+          onOpen={onOpen}
+          renderCard={(item) => <CardBody item={item} />}
+        />
+      </div>
+    );
+  }
+
+  // The plugin page. The host already shows the page title and padding.
+  function Page({ renderHeaderActions = (children) => children }) {
+    const state = useAction("list_items");
+    const [editing, setEditing] = React.useState(null);
+
+    return (
+      <div className="plugin-page">
+        {renderHeaderActions(
+          <Button onClick={() => setEditing({})} size="sm">
+            <Icon name="add" />
+            New item
+          </Button>
+        )}
+        <Loaded state={state}>
+          {({ items }) => (
+            <Items
+              items={items}
+              onMoved={state.reload}
+              onOpen={setEditing}
+            />
+          )}
+        </Loaded>
+        {editing ? (
+          <ItemDialog
+            item={editing}
+            onClose={() => setEditing(null)}
+            onSaved={() => {
+              setEditing(null);
+              state.reload();
+            }}
+          />
+        ) : null}
+      </div>
+    );
+  }
+
+  // Shown in chat when an agent lists items.
+  function ListToolCard({ result = null, status }) {
+    if (status === "running") {
+      return <p className="plugin-muted">Loading…</p>;
+    }
+
+    const items = Array.isArray(result?.items) ? result.items : [];
+
+    return (
+      <p className="plugin-muted">
+        {items.length === 1 ? "1 item" : `${items.length} items`}
+      </p>
+    );
+  }
+
+  // Shown in chat when an agent saves an item.
+  function SaveToolCard({ result = null, status }) {
+    if (status === "running") {
+      return <p className="plugin-muted">Saving…</p>;
+    }
+
+    return result?.item ? (
+      <p className="plugin-muted">Saved {result.item.name}</p>
+    ) : null;
+  }
+
+  ctx.slots.register("page", Page);
+  ctx.slots.register("tool:list_items", ListToolCard);
+  ctx.slots.register("tool:save_item", SaveToolCard);
+}

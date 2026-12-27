@@ -2,31 +2,44 @@
 import { Database } from "bun:sqlite";
 
 export async function run(input, context) {
-  const name = String(input?.name ?? "").trim();
   // null means not given: a new item gets the default, an update keeps its value.
+  const name = input?.name?.trim() ?? null;
   const notes = input?.notes?.trim() ?? null;
   const status = input?.status ?? null;
-  const id = String(input?.id ?? "").trim() || crypto.randomUUID();
+  const id = input?.id?.trim() ?? "";
   const now = new Date().toISOString();
 
-  if (!name) {
+  if (name === "" || !(id || name)) {
     throw new Error("name is required");
   }
 
   const db = new Database(context.databasePath);
 
   try {
-    db.query(
-      `INSERT INTO items (id, name, notes, status, created_at, updated_at)
-       VALUES (?1, ?2, COALESCE(?3, ''), COALESCE(?4, 'open'), ?5, ?5)
-       ON CONFLICT(id) DO UPDATE SET
-         name = ?2,
-         notes = COALESCE(?3, notes),
-         status = COALESCE(?4, status),
-         updated_at = ?5`
-    ).run(id, name, notes, status, now);
+    const item = id
+      ? db
+          .query(
+            `UPDATE items SET
+               name = COALESCE(?2, name),
+               notes = COALESCE(?3, notes),
+               status = COALESCE(?4, status),
+               updated_at = ?5
+             WHERE id = ?1 RETURNING *`
+          )
+          .get(id, name, notes, status, now)
+      : db
+          .query(
+            `INSERT INTO items (id, name, notes, status, created_at, updated_at)
+             VALUES (?1, ?2, COALESCE(?3, ''), COALESCE(?4, 'todo'), ?5, ?5)
+             RETURNING *`
+          )
+          .get(crypto.randomUUID(), name, notes, status, now);
 
-    return { item: db.query("SELECT * FROM items WHERE id = ?").get(id) };
+    if (!item) {
+      throw new Error(`item ${id} not found`);
+    }
+
+    return { item };
   } finally {
     db.close();
   }

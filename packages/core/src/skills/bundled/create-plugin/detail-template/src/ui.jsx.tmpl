@@ -93,7 +93,7 @@ export function apply(ctx) {
       return (
         <Empty
           action={
-            <Button onClick={() => onEdit({})} size="sm">
+            <Button onClick={() => onEdit({})} size="sm" variant="outline">
               New item
             </Button>
           }
@@ -242,9 +242,4 @@ export function apply(ctx) {
   ctx.slots.register("page", Page);
   ctx.slots.register("tool:list_items", ListToolCard);
   ctx.slots.register("tool:save_item", SaveToolCard);
-  ctx.slots.register("tool:delete_item", ({ status }) => (
-    <p className="plugin-muted">
-      {status === "running" ? "Deleting…" : "Deleted"}
-    </p>
-  ));
 }

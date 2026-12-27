@@ -28,14 +28,15 @@ Do these steps in order. After the user answers the questions, do steps 2 to 5 i
    | Flag | Page | Use for |
    |---|---|---|
    | `--data` | Filter, status, table, one edit dialog | Records people scan and compare: contacts, orders, tickets |
+   | `--board` | Columns of cards, drag and drop, one edit dialog | Work that moves through stages: tasks, deals, hiring |
    | `--detail` | List beside the open record, one edit dialog | Records people read: notes, messages, reports |
    | `--dashboard` | Key numbers, one chart, a table | Numbers that change over time |
    | `--feed` | Events grouped by day, with status | Logs, runs, alerts, activity |
    | `--settings` | Rows with one control each, one Save | Options and API keys |
 
-   With no fit (one input, one result), use `<action-key>`. For a page that needs two, scaffold the main one and build the rest from the page parts. When records come from an outside source, change `list_items` to fetch them; remove the migration if nothing is stored.
+   For one input and one result, use `<action-key>`. When nothing fits, take the layout with the closest data. For a page that needs two, scaffold the main one and build the rest from the page parts. When records come from an outside source, change `list_items` to fetch them; remove the migration if nothing is stored.
 
-   Add `--charts` to any other layout when the page shows charts (`--dashboard` has them). It adds `src/charts.jsx` with `LineChart`, `BarChart`, and `PieChart`; the script prints how to use them. Do not read, edit, or replace the charts or parts files, and do not draw charts yourself.
+   Add `--charts` to any other layout when the page shows charts (`--dashboard` has them). It adds `src/charts.jsx` with `LineChart`, `BarChart`, and `PieChart`; the script prints how to use them. Do not read, edit, or replace the charts, board, or parts files, and do not draw charts yourself.
 3. **Edit.** Replace the example action, page, descriptions, and input schemas with the real ones. Add nothing the user did not ask for. Use relative paths such as `plugin-drafts/<plugin-id>/src/ui.jsx` in every file tool. The scaffolded files follow the rules below, so change only what the plugin needs; do not re-read files that the script just wrote unless you need their exact text for an edit.
 4. **Build and check.**
 
@@ -82,9 +83,13 @@ Keep the template's structure: the JSX pragma lines, module-level `let React;`, 
 - `Stats` with two to four `Stat` (`label`, `value`, `detail`).
 - `Empty` (`action`, `icon`), `Problem` (`onRetry`), and `Loaded` (`state`), which shows loading, the error, then `children(data)`.
 - `useAction(key, input)`: runs a read action on open; returns `data`, `error`, `loading`, `reload`.
-- `Icon` (`name`): `add`, `back`, `bot`, `calendar`, `check`, `clock`, `close`, `database`, `delete`, `download`, `edit`, `file`, `link`, `mail`, `message`, `play`, `refresh`, `search`, `user`, `warning`. Do not draw other icons.
+- `Icon` (`name`): `add`, `back`, `bot`, `calendar`, `check`, `clock`, `close`, `database`, `delete`, `download`, `edit`, `file`, `link`, `mail`, `message`, `more`, `play`, `refresh`, `search`, `user`, `warning`. Do not draw other icons.
 
 Which one: `Table` when people compare fields across records, `List` when each record is a name and a status, `Card` for one chart or one record. Never put a card or table inside a card.
+
+Boards: the columns are `STATUSES` in `src/item-dialog.jsx`; keep the enum in the manifest and the default in `save_item` and the migration the same. A card shows the title and at most three short facts, such as assignee and due date in `plugin-board-meta`. Do not repeat the column name on the card. When you rename the record fields, pass `titleKey` or `columnKey` to `Board`.
+
+Dates: `Input type="date"`. There is no list of organization members; use a text field for a person.
 
 Style rules (`build-plugin.mjs` checks most of them):
 

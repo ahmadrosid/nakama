@@ -6,7 +6,8 @@ let React;
 
 // Keep these values the same as the status enum in nakama.plugin.json.
 export const STATUSES = [
-  { label: "Open", tone: "warning", value: "open" },
+  { label: "To do", tone: "neutral", value: "todo" },
+  { label: "In progress", tone: "warning", value: "doing" },
   { label: "Done", tone: "good", value: "done" },
 ];
 
@@ -36,7 +37,7 @@ export function createItemDialog(ctx) {
   function ItemDialog({ item, onClose, onSaved }) {
     const [name, setName] = React.useState(item.name ?? "");
     const [notes, setNotes] = React.useState(item.notes ?? "");
-    const [status, setStatus] = React.useState(item.status ?? "open");
+    const [status, setStatus] = React.useState(item.status ?? "todo");
     const [error, setError] = React.useState("");
     const [busy, setBusy] = React.useState(false);
     const [confirming, setConfirming] = React.useState(false);

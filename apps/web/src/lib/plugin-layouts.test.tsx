@@ -86,7 +86,7 @@ const items = [
     id: "1",
     name: "Dune",
     notes: "Desert planet",
-    status: "open",
+    status: "doing",
     updated_at: "2026-10-01T00:00:00Z",
   },
   {
@@ -107,6 +107,71 @@ test("the data layout lists each record with its status", async () => {
       badge.getAttribute("data-tone")
     )
   ).toEqual(["warning", "good"]);
+});
+
+async function drag(card: Element, column: Element) {
+  const fire = (target: Element, type: string) =>
+    act(async () => {
+      const event = new window.Event(type, { bubbles: true, cancelable: true });
+      Object.assign(event, { dataTransfer: { setData: () => undefined } });
+      target.dispatchEvent(event);
+    });
+
+  await fire(card, "dragstart");
+  await fire(column, "dragover");
+  await fire(column, "drop");
+}
+
+test("the board layout saves a dropped card and puts it back when the save fails", async () => {
+  let stored = items;
+  let fail = false;
+  const saves: Array<Parameters<HostCall>[1]> = [];
+
+  const page = await openPage("board", async (action, input) => {
+    if (action === "save_item") {
+      saves.push(input);
+
+      if (fail) {
+        throw new Error("offline");
+      }
+
+      stored = stored.map((item) =>
+        item.id === "1" ? { ...item, status: "done" } : item
+      );
+    }
+
+    return { items: stored };
+  });
+
+  const columns = () => [...page.querySelectorAll(".plugin-board-column")];
+
+  const counts = () =>
+    columns().map(
+      (column) => column.querySelectorAll(".plugin-board-card").length
+    );
+
+  const card = () => {
+    const found = [...page.querySelectorAll(".plugin-board-card")].find(
+      (element) => element.textContent?.includes("Dune")
+    );
+
+    if (!found) {
+      throw new Error("No card");
+    }
+
+    return found;
+  };
+
+  expect(counts()).toEqual([0, 1, 1]);
+
+  await drag(card(), columns()[2]);
+  expect(saves).toEqual([{ id: "1", status: "done" }]);
+  expect(counts()).toEqual([0, 0, 2]);
+
+  fail = true;
+  await drag(card(), columns()[0]);
+  expect(counts()).toEqual([0, 0, 2]);
+  expect(page.querySelector('[role="alert"]')).not.toBeNull();
 });
 
 test("the detail layout opens the clicked record", async () => {

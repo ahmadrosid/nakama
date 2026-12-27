@@ -25,6 +25,7 @@ const ICONS = {
   link: "M10 14 20 4M14 4h6v6M18 14v6H4V6h6",
   mail: "M3 5h18v14H3V5ZM3 7l9 6 9-6",
   message: "M4 4h16v12H9l-5 4V4Z",
+  more: "M5 12h.01M12 12h.01M19 12h.01",
   play: "m8 5 11 7-11 7V5Z",
   refresh: "M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5",
   search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14ZM16 16l4 4",
@@ -92,7 +93,7 @@ export function createParts(ctx) {
         stroke="currentColor"
         strokeLinecap="round"
         strokeLinejoin="round"
-        strokeWidth={1.5}
+        strokeWidth={name === "more" ? 3 : 1.5}
         viewBox="0 0 24 24"
         width={size}
       >

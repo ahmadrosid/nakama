@@ -192,6 +192,16 @@ describe("ensureBundledSkillFiles", () => {
     );
 
     expect(updated.item).toMatchObject({ notes: "sci-fi", status: "done" });
+
+    // A move names only the status, and a wrong id never creates a record.
+    const moved = await save.run({ id: item.id, status: "doing" }, context);
+
+    expect(moved.item).toMatchObject({ name: "Dune Messiah", status: "doing" });
+    await expect(
+      save.run({ id: "missing", name: "Typo" }, context)
+    ).rejects.toThrow();
+    await expect(save.run({ notes: "no name" }, context)).rejects.toThrow();
+
     await save.run({ name: "Emma" }, context);
 
     const all = await list.run({}, context);
