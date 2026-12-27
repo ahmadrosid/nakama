@@ -271,7 +271,7 @@ const composioService = new ComposioService(database.adapter, authService);
 agent.setServerTools({
   generateImage: createGenerateImageTool({
     db: database.adapter,
-    ensureSettingsLoaded: () => agent.ensureImageGenerationSettingsLoaded(),
+    ensureSettingsLoaded: () => agent.ensureModelSettingsLoaded(),
     getUserConfig: () => agent.getUserConfig(),
     onChatgptTokenRefresh: (instanceId, oauth) =>
       agent.persistChatgptOAuth(instanceId, oauth),
@@ -297,11 +297,7 @@ agent.setServerTools({
   subAgent: createSubAgentTool(agent),
 });
 
-await agent.ensureVisionSettingsLoaded();
-
-await agent.ensureTranscriptionSettingsLoaded();
-
-await agent.ensureImageGenerationSettingsLoaded();
+await agent.ensureModelSettingsLoaded();
 
 // A restart drops the cognito session map, so whatever it was holding can no
 // longer be reached, let alone cleaned up on close.

@@ -10,9 +10,9 @@ on:
   workflow_dispatch:
   # Lets a merge queue test the merged result. Does nothing until one is on.
   merge_group:
+  # No path filter: main requires these checks, and a filtered workflow never
+  # reports, so the PR could not merge. The timings job finds docs-only PRs.
   pull_request:
-    # Markdown-only PRs change no code.
-    paths-ignore: ["**.md", ".agents/**", "docs/**", "scripts/**", "assets/**"]
 
 permissions:
   contents: read
@@ -37,6 +37,9 @@ jobs:
   # bun test does not type-check or bundle. Docker Publish does both, but only
   # on a release. Keep this list the same as the one in Dockerfile.
   build:
+    needs: timings
+    # Still runs when timings failed: GitHub counts a skipped job as passed.
+    if: ${{ !cancelled() && needs.timings.outputs.docs_only != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -154,9 +157,36 @@ jobs:
   timings:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
       key: ${{ steps.lookup.outputs.cache-matched-key }}
+      docs_only: ${{ steps.docs.outputs.docs_only }}
     steps:
+      # Docs-only PRs skip the tests. Bundled skills are Markdown that ships in
+      # the product, so they count as code. If the list cannot be read, test all.
+      - name: Check for a docs-only PR
+        id: docs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          docs_only=false
+          if [[ -n "$PR" ]] && files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files?per_page=100" \
+            --jq '.[] | .filename, (.previous_filename // empty)') && [[ -n "$files" ]]; then
+            docs_only=true
+            while IFS= read -r file; do
+              case "$file" in
+                packages/*/skills/*) docs_only=false ;;
+                docs/* | .agents/* | assets/* | *.md) ;;
+                *) docs_only=false ;;
+              esac
+            done <<< "$files"
+          fi
+          echo "Docs only: $docs_only"
+          echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
+
       # Lookup only: finds the key, downloads nothing. The same path and
       # cross-OS setting as the save, or the cache does not match.
       - name: Find the newest test timings
@@ -182,6 +212,7 @@ jobs:
   test:
     name: test (${{ matrix.shard }}/4)
     needs: timings
+    if: needs.timings.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -320,8 +351,8 @@ jobs:
   # Proves the shards together ran every test file, and on main saves the times
   # the next PRs balance their shards with.
   test-files:
-    needs: [test, test-windows]
-    if: ${{ !cancelled() }}
+    needs: [timings, test, test-windows]
+    if: ${{ !cancelled() && needs.timings.outputs.docs_only != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -460,7 +491,10 @@ jobs:
   test-windows:
     name: test-windows (${{ matrix.shard }}/4)
     needs: timings
-    runs-on: windows-latest
+    # No job-level skip for docs-only PRs: GitHub does not expand a skipped
+    # matrix, so the required "test-windows (1/4)" would never report. The job
+    # starts on a cheaper runner and skips its steps, as for a web-only PR.
+    runs-on: ${{ needs.timings.outputs.docs_only == 'true' && 'ubuntu-latest' || 'windows-latest' }}
     timeout-minutes: 10
     permissions:
       contents: read
@@ -501,6 +535,7 @@ jobs:
         id: scope
         shell: bash
         env:
+          DOCS_ONLY: ${{ needs.timings.outputs.docs_only }}
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -515,6 +550,8 @@ jobs:
               done <<< "$files"
             fi
           fi
+          # Docs-only leaves these shards nothing to run either.
+          [[ "$DOCS_ONLY" == true ]] && web_only=true
           echo "web_only=$web_only" >> "$GITHUB_OUTPUT"
           echo "WEB_ONLY=$web_only" >> "$GITHUB_ENV"
 

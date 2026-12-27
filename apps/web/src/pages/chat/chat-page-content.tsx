@@ -22,7 +22,6 @@ import {
   useCallback,
   useContext,
   useMemo,
-  useRef,
   useState,
 } from "react";
 import { PromptInputProvider } from "@/components/ai-elements/prompt-input";
@@ -48,6 +47,7 @@ import {
 } from "@/components/CodeModeTerminal";
 import { AgentTodoPanel } from "@/components/chat/AgentTodoPanel";
 import { ArtifactStreamingPanelBridge } from "@/components/chat/artifact-streaming-panel-bridge";
+import { FailedTurnCard } from "@/components/chat/assistant-tool-group";
 import {
   CodePanelRows,
   SidePanelToggle,
@@ -58,7 +58,7 @@ import {
 } from "@/components/chat/background-jobs-panel";
 import { BrowserLiveViewPanelBridge } from "@/components/chat/browser-live-view-panel-bridge";
 import { ChatCognitoControl } from "@/components/chat/chat-cognito-control";
-import { ChatComposer } from "@/components/chat/chat-composer";
+import { ChatComposer, RetryModelMenu } from "@/components/chat/chat-composer";
 import { ChatMessageList } from "@/components/chat/chat-message-list";
 import {
   useOpenSimulatorForAgent,
@@ -86,7 +86,10 @@ import {
   ChatSetupFinding,
   ChatSetupPill,
 } from "@/pages/chat/chat-onboarding";
-import { shouldShowCognitoControl } from "@/pages/chat/chat-page.shared";
+import {
+  lastFailedTurn,
+  shouldShowCognitoControl,
+} from "@/pages/chat/chat-page.shared";
 import {
   ChatPageColumn,
   ChatSessionBar,
@@ -227,8 +230,6 @@ export function ChatPageContent({
     sessionId: session?.id ?? null,
   });
 
-  const modelPickerTriggerRef = useRef<HTMLButtonElement>(null);
-
   const readOnlyBanner = readOnlySession ? (
     <p className="mb-3 rounded-md border border-border bg-muted/40 px-3 py-2 text-muted-foreground text-sm">
       View-only {formatSessionChannelLabel(sessionChannel)} conversation. Reply
@@ -248,6 +249,7 @@ export function ChatPageContent({
         onAnswer={answerPermission}
         request={permissionRequest}
       />
+      <LastTurnFailure state={state} />
       <ChatComposer
         agentCommands={agentCommands}
         availableSkills={availableSkills}
@@ -266,7 +268,6 @@ export function ChatPageContent({
         error={error}
         headerNotice={skillReviewBanner}
         key={composerKey}
-        modelPickerTriggerRef={modelPickerTriggerRef}
         onBtw={onBtw}
         onConnectProvider={() => setProviderDialogOpen(true)}
         onEditQueuedMessage={editQueuedMessage}
@@ -353,7 +354,6 @@ export function ChatPageContent({
       cognitoControl={cognitoControl("sm:hidden", <ChatStatusButton />)}
       cognitoToggle={cognitoToggle}
       composer={composer}
-      onSwitchModel={() => modelPickerTriggerRef.current?.click()}
       plan={plan}
       showSessionBar={!cognitoLocked}
       showUsage={showUsage}
@@ -390,6 +390,47 @@ export function ChatPageContent({
         }
       />
     </PromptInputProvider>
+  );
+}
+
+/** Says why the last reply stopped, and retries it on this or another model. */
+function LastTurnFailure({ state }: { state: ChatPageState }) {
+  const {
+    branchingMessageId,
+    busy,
+    composerDisabled,
+    handleRetryWithModel,
+    handleTryAgainMessage,
+    messages,
+    providerModelGroups,
+    renderModelLabel,
+  } = state;
+
+  const failed = lastFailedTurn(messages);
+
+  if (!failed) {
+    return null;
+  }
+
+  const { failedModel } = failed;
+  const disabled = busy || composerDisabled || branchingMessageId !== null;
+
+  return (
+    <FailedTurnCard
+      disabled={disabled}
+      key={failed.id}
+      message={failed}
+      modelLabel={failedModel ? renderModelLabel(failedModel) : null}
+      onRetry={() => void handleTryAgainMessage(failed)}
+      switchModel={
+        <RetryModelMenu
+          disabled={disabled}
+          failedModel={failedModel}
+          groups={providerModelGroups}
+          onSelect={(model) => void handleRetryWithModel(failed, model)}
+        />
+      }
+    />
   );
 }
 
@@ -521,7 +562,6 @@ function ChatConversation({
   cognitoControl,
   cognitoToggle,
   composer,
-  onSwitchModel,
   plan,
   showSessionBar,
   showUsage,
@@ -533,7 +573,6 @@ function ChatConversation({
   cognitoControl: ReactNode;
   cognitoToggle: ReactNode;
   composer: ReactNode;
-  onSwitchModel: () => void;
   plan: CodePlanProps;
   showSessionBar: boolean;
   showUsage: boolean;
@@ -712,7 +751,6 @@ function ChatConversation({
                       { questionnaireAnswers: answers }
                     );
                   }}
-                  onSwitchModel={onSwitchModel}
                   profileId={profileId}
                   questionnaire={
                     !busy && queuedMessages.length === 0

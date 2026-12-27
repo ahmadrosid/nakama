@@ -1215,7 +1215,7 @@ export function registerProfileRoutes(
   app.get("/v1/profiles", async (c) => {
     const auth = getRequestAuth(c);
     const orgId = requireActiveOrgIdFromContext(c);
-    const response = await agent.listProfiles(orgId);
+    const response = await agent.profiles.listProfiles(orgId);
 
     return json<ListProfilesResponse>({
       profiles: filterProfilesForChatAccess(response.profiles, {
@@ -1233,7 +1233,7 @@ export function registerProfileRoutes(
 
     // Members get a private agent they own. Platform admins keep the shared default.
     return json<ProfileResponse>(
-      await agent.createProfile(
+      await agent.profiles.createProfile(
         orgId,
         auth.isPlatformAdmin ? body : { ...body, isSuper: false },
         auth.isPlatformAdmin
@@ -1260,7 +1260,7 @@ export function registerProfileRoutes(
     // Their description becomes the agent's prompt and the agent stays private.
     if (!auth.isPlatformAdmin) {
       return json<ProfileResponse>(
-        await agent.createProfile(
+        await agent.profiles.createProfile(
           orgId,
           {
             name:
@@ -1332,7 +1332,7 @@ export function registerProfileRoutes(
     const auth = await requireProfileManage(c);
     const orgId = requireActiveOrgIdFromContext(c);
     const profileId = decodeURIComponent(c.req.param("profileId"));
-    await agent.getProfile(orgId, profileId);
+    await agent.profiles.getProfile(orgId, profileId);
 
     if (!options.databaseAdapter) {
       throw new NakamaApiError("Database unavailable", 503);
@@ -1371,7 +1371,7 @@ export function registerProfileRoutes(
     await requireProfileManage(c);
     const orgId = requireActiveOrgIdFromContext(c);
     const profileId = decodeURIComponent(c.req.param("profileId"));
-    await agent.getProfile(orgId, profileId);
+    await agent.profiles.getProfile(orgId, profileId);
 
     const parsed = renameWorkspaceSchema.safeParse(
       await readJson(c.req.raw, z.unknown())
@@ -1402,7 +1402,7 @@ export function registerProfileRoutes(
     const auth = await requireProfileManage(c);
     const orgId = requireActiveOrgIdFromContext(c);
     const profileId = decodeURIComponent(c.req.param("profileId"));
-    await agent.getProfile(orgId, profileId);
+    await agent.profiles.getProfile(orgId, profileId);
 
     const parsed = z
       .object({
@@ -1449,7 +1449,7 @@ export function registerProfileRoutes(
     await requireProfileManage(c);
     const orgId = requireActiveOrgIdFromContext(c);
     const profileId = decodeURIComponent(c.req.param("profileId"));
-    await agent.getProfile(orgId, profileId);
+    await agent.profiles.getProfile(orgId, profileId);
 
     return json(
       await listWorkspaceFiles(orgId, profileId, c.req.query("folder") ?? "")
@@ -1460,7 +1460,7 @@ export function registerProfileRoutes(
     await requireProfileManage(c);
     const orgId = requireActiveOrgIdFromContext(c);
     const profileId = decodeURIComponent(c.req.param("profileId"));
-    await agent.getProfile(orgId, profileId);
+    await agent.profiles.getProfile(orgId, profileId);
     const filename = c.req.query("path");
 
     if (!filename) {
@@ -1620,7 +1620,7 @@ export function registerProfileRoutes(
     const profileId = decodeURIComponent(c.req.param("profileId"));
 
     return json<ListKnowledgeBaseResponse>(
-      await agent.listKnowledgeBase(orgId, profileId)
+      await agent.profiles.listKnowledgeBase(orgId, profileId)
     );
   });
 
@@ -1630,7 +1630,7 @@ export function registerProfileRoutes(
     const profileId = decodeURIComponent(c.req.param("profileId"));
     const body = await readJson(c.req.raw, uploadKnowledgeBaseSchema);
 
-    const result = await agent.uploadKnowledgeBaseDocument(
+    const result = await agent.profiles.uploadKnowledgeBaseDocument(
       orgId,
       profileId,
       body.document,
@@ -1654,7 +1654,11 @@ export function registerProfileRoutes(
     );
 
     return json<ImportKnowledgeBaseZipResponse>(
-      await agent.importKnowledgeBaseZip(orgId, profileId, body.zipBase64)
+      await agent.profiles.importKnowledgeBaseZip(
+        orgId,
+        profileId,
+        body.zipBase64
+      )
     );
   });
 
@@ -1666,7 +1670,7 @@ export function registerProfileRoutes(
       const profileId = decodeURIComponent(c.req.param("profileId"));
 
       return json<DeleteKnowledgeBaseResponse>(
-        await agent.deleteKnowledgeBaseDocument(
+        await agent.profiles.deleteKnowledgeBaseDocument(
           orgId,
           profileId,
           decodeURIComponent(c.req.param("documentId"))
@@ -1682,7 +1686,7 @@ export function registerProfileRoutes(
       const orgId = requireActiveOrgIdFromContext(c);
       const profileId = decodeURIComponent(c.req.param("profileId"));
       const documentId = decodeURIComponent(c.req.param("documentId"));
-      await agent.getProfile(orgId, profileId);
+      await agent.profiles.getProfile(orgId, profileId);
 
       const render =
         c.req.query("render") === "text" ? ("text" as const) : undefined;
@@ -1711,9 +1715,14 @@ export function registerProfileRoutes(
               render,
             }
           )
-        : await agent.readKnowledgeBaseDocument(orgId, profileId, documentId, {
-            render,
-          });
+        : await agent.profiles.readKnowledgeBaseDocument(
+            orgId,
+            profileId,
+            documentId,
+            {
+              render,
+            }
+          );
 
       const downloadName = document.filename.split("/").at(-1) ?? "document";
 
@@ -1737,7 +1746,7 @@ export function registerProfileRoutes(
       throw new NakamaApiError("Not found", 404);
     }
 
-    return json(await agent.listOrganizationKnowledgeBase(orgId));
+    return json(await agent.profiles.listOrganizationKnowledgeBase(orgId));
   });
 
   app.post("/v1/orgs/:orgId/knowledge-base", async (c) => {
@@ -1750,7 +1759,7 @@ export function registerProfileRoutes(
 
     const body = await readJson(c.req.raw, uploadKnowledgeBaseSchema);
 
-    const result = await agent.uploadOrganizationKnowledgeBaseDocument(
+    const result = await agent.profiles.uploadOrganizationKnowledgeBaseDocument(
       orgId,
       body.document,
       body.onDuplicate
@@ -1771,7 +1780,10 @@ export function registerProfileRoutes(
 
     try {
       return json(
-        await agent.deleteOrganizationKnowledgeBaseDocument(orgId, documentId)
+        await agent.profiles.deleteOrganizationKnowledgeBaseDocument(
+          orgId,
+          documentId
+        )
       );
     } catch (error) {
       if (error instanceof KnowledgeBaseDocumentInUseError) {
@@ -1797,7 +1809,7 @@ export function registerProfileRoutes(
       throw new NakamaApiError("Not found", 404);
     }
 
-    const document = await agent.readOrganizationKnowledgeBaseDocument(
+    const document = await agent.profiles.readOrganizationKnowledgeBaseDocument(
       orgId,
       decodeURIComponent(c.req.param("documentId")),
       { render: c.req.query("render") === "text" ? "text" : undefined }
@@ -1831,7 +1843,7 @@ export function registerProfileRoutes(
         await options.databaseAdapter?.getOrganizationById(orgId)
       );
 
-      const document = await agent.readPublishedKnowledgeBaseDocument(
+      const document = await agent.profiles.readPublishedKnowledgeBaseDocument(
         orgId,
         decodeURIComponent(c.req.param("publicationId")),
         { render: c.req.query("render") === "text" ? "text" : undefined }
@@ -1856,7 +1868,7 @@ export function registerProfileRoutes(
       const orgId = requireActiveOrgIdFromContext(c);
       const profileId = decodeURIComponent(c.req.param("profileId"));
       const documentId = decodeURIComponent(c.req.param("documentId"));
-      await agent.getProfile(orgId, profileId);
+      await agent.profiles.getProfile(orgId, profileId);
 
       // Attaching is a read path into the org's shared set, so the root-org
       // rule applies here too (#2431 closed only the direct reads).
@@ -1889,7 +1901,7 @@ export function registerProfileRoutes(
       const orgId = requireActiveOrgIdFromContext(c);
       const profileId = decodeURIComponent(c.req.param("profileId"));
       const documentId = decodeURIComponent(c.req.param("documentId"));
-      await agent.getProfile(orgId, profileId);
+      await agent.profiles.getProfile(orgId, profileId);
 
       requireRootOrgSharedSetAccess(
         getRequestAuth(c),
@@ -1917,7 +1929,7 @@ export function registerProfileRoutes(
     await requireProfileRead(c);
     const orgId = requireActiveOrgIdFromContext(c);
     const profileId = decodeURIComponent(c.req.param("profileId"));
-    const avatar = await agent.getProfileAvatar(orgId, profileId);
+    const avatar = await agent.profiles.getProfileAvatar(orgId, profileId);
 
     return new Response(new Uint8Array(avatar.bytes), {
       headers: { "Content-Type": avatar.mediaType },
@@ -1933,7 +1945,7 @@ export function registerProfileRoutes(
     return json<ProfileResponse>(
       profileResponseFor(
         c,
-        await agent.uploadProfileAvatar(orgId, profileId, body)
+        await agent.profiles.uploadProfileAvatar(orgId, profileId, body)
       )
     );
   });
@@ -1942,7 +1954,7 @@ export function registerProfileRoutes(
     await requireProfileManage(c);
     const orgId = requireActiveOrgIdFromContext(c);
     const profileId = decodeURIComponent(c.req.param("profileId"));
-    await agent.deleteProfileAvatar(orgId, profileId);
+    await agent.profiles.deleteProfileAvatar(orgId, profileId);
 
     return new Response(null, { status: 204 });
   });
@@ -1953,7 +1965,7 @@ export function registerProfileRoutes(
     const profileId = decodeURIComponent(c.req.param("profileId"));
 
     return json<ProfileResponse>(
-      profileResponseFor(c, await agent.getProfile(orgId, profileId), {
+      profileResponseFor(c, await agent.profiles.getProfile(orgId, profileId), {
         ownsProfile: owner,
       })
     );
@@ -1991,7 +2003,10 @@ export function registerProfileRoutes(
     }
 
     return json<ListProfileChangeHistoryResponse>(
-      await agent.listProfileChangeHistory(orgId, profileId, { limit, offset })
+      await agent.profiles.listProfileChangeHistory(orgId, profileId, {
+        limit,
+        offset,
+      })
     );
   });
 
@@ -2040,7 +2055,7 @@ export function registerProfileRoutes(
 
     // Sharing a member's agent is the owner's call. Admins cannot force it.
     if (body.sharedWithTeam !== undefined) {
-      const { profile } = await agent.getProfile(orgId, profileId);
+      const { profile } = await agent.profiles.getProfile(orgId, profileId);
 
       if (profile.ownerUserId !== auth.user.id) {
         throw new NakamaApiError("Forbidden", 403);
@@ -2127,7 +2142,10 @@ export function registerProfileRoutes(
     );
 
     return json<ProfileResponse>(
-      profileResponseFor(c, await agent.cloneProfile(orgId, profileId, body)),
+      profileResponseFor(
+        c,
+        await agent.profiles.cloneProfile(orgId, profileId, body)
+      ),
       201
     );
   });

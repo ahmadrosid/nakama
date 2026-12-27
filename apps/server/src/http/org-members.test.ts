@@ -47,8 +47,7 @@ test("shared agent selection returns stable team profiles and enforces invocatio
 
   const { app, authService, orgService } = createMinimalHonoApp({
     agent: {
-      getProfile: (orgId: string, profileId: string) =>
-        profileService.getProfile(orgId, profileId),
+      profiles: profileService,
     },
     databaseAdapter: db,
   });

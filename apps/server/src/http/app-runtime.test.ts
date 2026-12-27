@@ -277,8 +277,9 @@ describe("createHonoApp", () => {
       );
 
       expect(whatsappResponse.status).toBe(200);
-      await expect(whatsappResponse.json()).resolves.toEqual({
-        enabled: false,
+      await expect(whatsappResponse.json()).resolves.toMatchObject({
+        configured: false,
+        profileId: "default",
       });
     } finally {
       delete process.env.NAKAMA_CONFIG_DIR;
