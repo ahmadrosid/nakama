@@ -10,10 +10,6 @@ import { EditorTextarea } from "@nakama/ui/textarea";
 import { cn } from "@nakama/ui/utils";
 import { CheckListIcon } from "hugeicons-react";
 import { lazy, Suspense, useContext, useEffect, useRef, useState } from "react";
-import {
-  type ArtifactPreviewMode,
-  ArtifactPreviewModeToggle,
-} from "@/components/chat/artifact-preview-mode-toggle";
 import { PanelTab } from "@/components/chat/attachment-detail-panel";
 import {
   type ChatAttachmentPanelConfig,
@@ -48,90 +44,60 @@ interface PlanActions {
 
 function planPanelConfig(
   plan: string,
-  actions: PlanActions,
-  editRequest?: { focusEditor: true }
+  actions: PlanActions
 ): Omit<ChatAttachmentPanelConfig, "id"> {
   return {
     bodyClassName: "flex min-h-0 flex-col overflow-hidden p-0",
-    content: (
-      <CodePlanPanel {...actions} editRequest={editRequest} plan={plan} />
-    ),
+    content: <CodePlanPanel {...actions} plan={plan} />,
     title: "Plan",
   };
 }
 
 function PlanReviewActions({
-  approvalBlocked,
   onApprove,
   onEdit,
-  onKeepPlanning,
   review,
-  showUnavailable = false,
-}: Pick<PlanActions, "onApprove" | "review"> & {
-  approvalBlocked: boolean;
-  onEdit: () => void;
-  onKeepPlanning: () => void;
-  showUnavailable?: boolean;
-}) {
-  if (!review) {
-    return null;
-  }
-
-  const showReview =
-    review.mode === "plan" && (showUnavailable || (review.ready && onApprove));
+}: Pick<PlanActions, "onApprove" | "review"> & { onEdit: () => void }) {
+  const canEdit = review?.mode !== "build";
 
   const canResume =
     onApprove &&
-    review.mode === "build" &&
+    review?.mode === "build" &&
     review.approvedPromptId &&
     !review.buildDispatched;
 
-  if (!(showReview || canResume)) {
+  if (!(canEdit || canResume)) {
     return null;
   }
 
   return (
-    <div className="flex shrink-0 flex-wrap items-center gap-2 border-border border-t bg-muted/40 px-3 py-2.5">
-      <Button
-        disabled={
-          approvalBlocked || !onApprove || (showReview && !review.ready)
-        }
-        onClick={() => onApprove?.(review.revision)}
-        size="sm"
-      >
-        {canResume ? "Resume Build" : "Approve plan"}
-      </Button>
-      {showReview ? (
-        <>
-          <Button
-            disabled={!onApprove}
-            onClick={onEdit}
-            size="sm"
-            variant="outline"
-          >
-            Edit plan
-          </Button>
-          <Button onClick={onKeepPlanning} size="sm" variant="ghost">
-            Keep planning
-          </Button>
-        </>
+    <div className="flex shrink-0 flex-wrap items-center gap-2 border-border border-t px-5 py-3">
+      {review ? (
+        <Button
+          disabled={!onApprove || (canEdit && !review.ready)}
+          onClick={() => onApprove?.(review.revision)}
+          size="sm"
+        >
+          {canResume ? "Resume Build" : "Approve plan"}
+        </Button>
+      ) : null}
+      {canEdit ? (
+        <Button
+          disabled={!onApprove}
+          onClick={onEdit}
+          size="sm"
+          variant="outline"
+        >
+          Edit plan
+        </Button>
       ) : null}
     </div>
   );
 }
 
-function focusPlanComposer(hide: (panelId: string) => void) {
-  if (window.matchMedia("(max-width: 767px)").matches) {
-    hide(PANEL_ID);
-  }
-
-  document
-    .querySelector<HTMLTextAreaElement>("[data-chat-composer-input]")
-    ?.focus();
-}
-
 function CodePlanFooter({
   canSave,
+  dirty,
   error,
   onCancel,
   onSave,
@@ -139,6 +105,7 @@ function CodePlanFooter({
   saving,
 }: {
   canSave: boolean;
+  dirty: boolean;
   error: string | null;
   onCancel: () => void;
   onSave: () => void;
@@ -149,7 +116,7 @@ function CodePlanFooter({
   const alert = Boolean(error) || replaced;
 
   return (
-    <div className="flex shrink-0 items-center gap-2 border-border border-t bg-muted/40 px-5 py-3">
+    <div className="flex shrink-0 items-center gap-2 border-border border-t px-5 py-3">
       <Button disabled={!canSave || saving} onClick={onSave} size="sm">
         Save plan
       </Button>
@@ -166,50 +133,12 @@ function CodePlanFooter({
         {error ??
           (replaced
             ? "The saved plan changed. Copy your edits or cancel to reload."
-            : "Unsaved changes")}
+            : dirty
+              ? "Unsaved changes"
+              : null)}
       </span>
     </div>
   );
-}
-
-/**
- * Preview or source mode of the plan panel. A new edit request opens the
- * editor and focuses it; so does a later switch to source after `onEdit`.
- */
-function usePlanEditorMode(
-  editRequest: { focusEditor: true } | undefined,
-  startInSource: boolean
-) {
-  const [mode, setMode] = useState<ArtifactPreviewMode>(
-    startInSource ? "source" : "preview"
-  );
-
-  const editorRef = useRef<HTMLTextAreaElement>(null);
-  const focusEditorRef = useRef(Boolean(editRequest));
-  const [seenRequest, setSeenRequest] = useState(editRequest);
-
-  if (editRequest !== seenRequest) {
-    setSeenRequest(editRequest);
-
-    if (editRequest?.focusEditor) {
-      setMode("source");
-    }
-  }
-
-  useEffect(() => {
-    if (editRequest?.focusEditor) {
-      editorRef.current?.focus();
-    }
-  }, [editRequest]);
-
-  useEffect(() => {
-    if (mode === "source" && focusEditorRef.current) {
-      focusEditorRef.current = false;
-      editorRef.current?.focus();
-    }
-  }, [mode]);
-
-  return { editorRef, focusEditorRef, mode, setMode };
 }
 
 function PlanAnswers({ answers }: { answers: PlanActions["answers"] }) {
@@ -253,28 +182,31 @@ function ReviewSavedPlan({
   );
 }
 
-/** The plan.md editor in the side panel of a Code chat. */
+/** The plan in the side panel of a Code chat, with its editor. */
 function CodePlanPanel({
   answers,
   draft: savedDraft,
-  editRequest,
   onApprove,
   onDraftChange,
   onReview,
   onSave,
   plan,
   review,
-}: PlanActions & { editRequest?: { focusEditor: true }; plan: string }) {
+}: PlanActions & { plan: string }) {
   const [localDraft, setLocalDraft] = useState<CodePlanDraft | null>(null);
   const edit = savedDraft === undefined ? localDraft : savedDraft;
   const setEdit = onDraftChange ?? setLocalDraft;
 
-  const { editorRef, focusEditorRef, mode, setMode } = usePlanEditorMode(
-    editRequest,
-    Boolean(editRequest || edit || !review)
-  );
+  const [editorOpen, setEditorOpen] = useState(false);
+  // An unsaved edit always shows, also after the panel was closed.
+  const editing = edit !== null || (editorOpen && review?.mode !== "build");
+  const editorRef = useRef<HTMLTextAreaElement>(null);
 
-  const { hide } = useChatAttachmentPanel();
+  useEffect(() => {
+    if (editorOpen) {
+      editorRef.current?.focus();
+    }
+  }, [editorOpen]);
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -301,6 +233,7 @@ function CodePlanPanel({
       }
 
       setEdit(null);
+      setEditorOpen(false);
     } catch (err) {
       setError(formatError(err));
     } finally {
@@ -310,18 +243,7 @@ function CodePlanPanel({
 
   return (
     <>
-      <div className="flex h-10 shrink-0 items-center gap-2 border-border/50 border-b px-5">
-        <span className="flex-1 font-mono text-muted-foreground text-xs">
-          plan.md
-        </span>
-        <ArtifactPreviewModeToggle
-          mode={mode}
-          onChange={setMode}
-          sourceLabel="Edit"
-        />
-      </div>
-
-      {mode === "source" ? (
+      {editing ? (
         <EditorTextarea
           aria-label="Plan"
           disabled={saving || review?.mode === "build"}
@@ -347,12 +269,14 @@ function CodePlanPanel({
         </div>
       )}
 
-      {dirty || error ? (
+      {editing ? (
         <CodePlanFooter
           canSave={dirty && !replaced && Boolean(draft.trim())}
+          dirty={dirty}
           error={error}
           onCancel={() => {
             setEdit(null);
+            setEditorOpen(false);
             setError(null);
           }}
           onSave={() => void save()}
@@ -363,19 +287,9 @@ function CodePlanPanel({
         <>
           <ReviewSavedPlan onReview={onReview} review={review} />
           <PlanReviewActions
-            approvalBlocked={replaced || saving}
             onApprove={onApprove}
-            onEdit={() => {
-              if (mode === "source") {
-                editorRef.current?.focus();
-              } else {
-                focusEditorRef.current = true;
-                setMode("source");
-              }
-            }}
-            onKeepPlanning={() => focusPlanComposer(hide)}
+            onEdit={() => setEditorOpen(true)}
             review={review}
-            showUnavailable
           />
         </>
       )}
@@ -544,7 +458,7 @@ export function CodePlanTab({
   );
 }
 
-/** The current plan under the latest turn. Older turns have no approval action. */
+/** The row under the latest turn that opens the plan panel. */
 export function CodePlanCard({
   channel,
   answers,
@@ -582,59 +496,21 @@ export function CodePlanCard({
         });
 
   return (
-    <section aria-label="Plan" className="rounded-lg border border-border">
-      <button
-        aria-pressed={open}
-        className="flex w-full items-center gap-2.5 px-3 py-2.5 text-left hover:bg-muted"
-        onClick={toggle}
-        type="button"
-      >
-        <CheckListIcon aria-hidden className="size-4 shrink-0 text-primary" />
-        <span className="font-medium text-sm">Plan</span>
-        <span className="text-muted-foreground text-xs">
-          {review?.approvedPromptId
-            ? "Approved"
-            : steps.length > 0
-              ? `${steps.length} ${steps.length === 1 ? "step" : "steps"}`
-              : null}
-        </span>
-      </button>
-      {!open && steps.length > 0 ? (
-        <ol className="list-decimal space-y-2 border-border border-t py-3 pr-4 pl-9 text-sm">
-          {steps.map((step, index) => (
-            <li key={`${index}-${step}`}>{step}</li>
-          ))}
-        </ol>
-      ) : null}
-      <PlanReviewActions
-        approvalBlocked={Boolean(
-          draft &&
-          (draft.text !== plan ||
-            draft.base !== plan ||
-            draft.revision !== review?.revision)
-        )}
-        onApprove={onApprove}
-        onEdit={() =>
-          show({
-            id: PANEL_ID,
-            ...planPanelConfig(
-              plan,
-              {
-                answers,
-                draft,
-                onApprove,
-                onDraftChange,
-                onReview,
-                onSave,
-                review,
-              },
-              { focusEditor: true }
-            ),
-          })
-        }
-        onKeepPlanning={() => focusPlanComposer(hide)}
-        review={review}
-      />
-    </section>
+    <button
+      aria-pressed={open}
+      className="flex w-full items-center gap-2.5 rounded-lg border border-border px-3 py-2.5 text-left hover:bg-muted"
+      onClick={toggle}
+      type="button"
+    >
+      <CheckListIcon aria-hidden className="size-4 shrink-0 text-primary" />
+      <span className="font-medium text-sm">Plan</span>
+      <span className="text-muted-foreground text-xs">
+        {review?.approvedPromptId
+          ? "Approved"
+          : steps.length > 0
+            ? `${steps.length} ${steps.length === 1 ? "step" : "steps"}`
+            : null}
+      </span>
+    </button>
   );
 }
