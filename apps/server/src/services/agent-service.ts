@@ -1582,7 +1582,13 @@ export class AgentService {
   }
 
   async ensureModelSettingsLoaded(): Promise<void> {
-    this.modelSettingsPromise ??= this.loadModelSettingsFromDatabase();
+    this.modelSettingsPromise ??= this.loadModelSettingsFromDatabase().catch(
+      (error) => {
+        // The next caller tries again.
+        this.modelSettingsPromise = null;
+        throw error;
+      }
+    );
     await this.modelSettingsPromise;
   }
 
