@@ -98,6 +98,7 @@ Sheets work as scaffolded. Change only the plugin description and the first colu
 - The empty last row adds a row. "+" adds a column, a click on a column name renames it, and the menus on row numbers and column names delete.
 - Agents read the sheet, set cells, and add rows (`read_sheet`, `save_cells`). They cannot delete or change columns.
 - Cells are text of one line, without formulas. The sheet holds 500 rows and 20 columns.
+
 For fixed columns with a type, use `--data` instead.
 
 Dates: `Input type="date"`, stored as `YYYY-MM-DD` text. Check that format in `run`, because agents also send it. Show it with the template's `formatDate`, which keeps the local day. For open work, `isOverdue(day)` from `src/parts.jsx` tells if it is late; show that date with `plugin-overdue`. There is no list of organization members; use a text field for a person.
