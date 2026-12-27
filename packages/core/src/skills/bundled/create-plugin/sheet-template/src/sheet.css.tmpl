@@ -1,135 +1,197 @@
-/* Styles for sheet.jsx. The sheet scrolls inside its own box, so the column
-   names and row numbers stay in view. */
+/* Styles for sheet.jsx, from the built-in Data View plugin. Its own sizes and
+   accent make it look like a spreadsheet. */
 [data-plugin-id="__PLUGIN_ID__"] {
-  .plugin-sheet {
-    max-height: calc(100dvh - 112px);
-    overflow: auto;
-    border: 1px solid var(--border);
-    border-radius: var(--n-radius);
-    scroll-padding: 40px 0 0 48px;
+  --sheet-line: color-mix(in oklab, var(--foreground) 12%, transparent);
+  --sheet-head: color-mix(in oklab, var(--foreground) 4%, var(--background));
+  --sheet-head-active: color-mix(in oklab, #1a73e8 18%, var(--background));
+  --sheet-accent: #1a73e8;
+
+  /* The sheet fills the page, so only the grid scrolls. */
+  &:has(> .plugin-sheet) {
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    overflow: hidden;
   }
 
-  .plugin-sheet table {
-    width: 100%;
+  .plugin-sheet {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    color: var(--foreground);
+    font-size: 13px;
+  }
+
+  .plugin-sheet-toolbar {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 8px 0 12px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .plugin-sheet-status {
+    flex: 1;
+    color: var(--muted-foreground);
+    font-size: 12px;
+  }
+
+  .plugin-sheet-status[data-failed],
+  .plugin-sheet-error {
+    color: var(--destructive);
+  }
+
+  .plugin-sheet-error {
+    margin: 0;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .plugin-sheet-formula {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    height: 30px;
+    border-bottom: 1px solid var(--sheet-line);
+    font-family: Arial, sans-serif;
+  }
+
+  .plugin-sheet-ref {
+    width: 46px;
+    border-right: 1px solid var(--sheet-line);
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+  }
+
+  .plugin-sheet-formula input {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    padding: 0 8px;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    outline: none;
+  }
+
+  .plugin-sheet-formula input:focus {
+    box-shadow: inset 0 0 0 2px var(--sheet-accent);
+  }
+
+  .plugin-sheet-grid {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    outline: none;
+  }
+
+  .plugin-sheet-grid table {
     border-collapse: separate;
     border-spacing: 0;
-    font-size: var(--n-text-sm);
+    font-family: Arial, sans-serif;
+    table-layout: fixed;
   }
 
-  .plugin-sheet th,
-  .plugin-sheet td {
-    position: relative;
+  .plugin-sheet-grid col {
+    width: 120px;
+  }
+
+  .plugin-sheet-grid .plugin-sheet-number-column {
+    width: 46px;
+  }
+
+  .plugin-sheet-grid th,
+  .plugin-sheet-grid td {
     box-sizing: border-box;
-    height: 36px;
-    padding: 0;
-    border-right: 1px solid var(--border);
-    border-bottom: 1px solid var(--border);
-    background: var(--background);
-    text-align: left;
-  }
-
-  .plugin-sheet tr > :last-child {
-    border-right: 0;
-  }
-
-  .plugin-sheet tbody tr:last-child > * {
-    border-bottom: 0;
-  }
-
-  .plugin-sheet thead th {
-    position: sticky;
-    top: 0;
-    z-index: 2;
-    background: var(--muted);
-    font-weight: var(--n-weight-medium);
-  }
-
-  .plugin-sheet tr > .plugin-sheet-number {
-    position: sticky;
-    left: 0;
-    z-index: 1;
-    width: 44px;
-    min-width: 44px;
-    background: var(--muted);
-    color: var(--muted-foreground);
-    font-variant-numeric: tabular-nums;
-    font-weight: var(--n-weight-medium);
-    text-align: center;
-  }
-
-  .plugin-sheet thead tr > .plugin-sheet-number {
-    z-index: 3;
-  }
-
-  .plugin-sheet thead tr > .plugin-sheet-add {
-    width: 40px;
-    min-width: 40px;
-    text-align: center;
-  }
-
-  .plugin-sheet-number button {
-    width: 100%;
-    height: 35px;
-    padding: 0;
-    color: inherit;
-    font-size: inherit;
-  }
-
-  .plugin-sheet .plugin-sheet-cell {
-    min-width: 120px;
-    cursor: cell;
-  }
-
-  .plugin-sheet-text {
-    max-width: 320px;
-    min-height: 1lh;
-    padding: 0 var(--n-space-2);
+    height: 24px;
+    padding: 0 4px;
     overflow: hidden;
+    border-right: 1px solid var(--sheet-line);
+    border-bottom: 1px solid var(--sheet-line);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  thead .plugin-sheet-text {
-    padding-right: 36px;
+  .plugin-sheet-grid th {
+    background: var(--sheet-head);
+    color: var(--muted-foreground);
+    font-weight: 400;
+    text-align: center;
   }
 
-  .plugin-sheet-menu {
-    position: absolute;
-    top: 5px;
-    right: 4px;
+  .plugin-sheet-grid th[aria-selected="true"] {
+    background: var(--sheet-head-active);
+    color: var(--foreground);
+    font-weight: 600;
+  }
+
+  .plugin-sheet-grid thead th {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+  }
+
+  .plugin-sheet-grid .plugin-sheet-number,
+  .plugin-sheet-grid .plugin-sheet-corner {
+    position: sticky;
+    left: 0;
+    z-index: 2;
+  }
+
+  .plugin-sheet-grid .plugin-sheet-corner {
+    z-index: 4;
+  }
+
+  .plugin-sheet-grid td {
+    background: var(--background);
+    cursor: cell;
+  }
+
+  /* Row 1, the column names, stays frozen under the letters. */
+  .plugin-sheet-grid tr[data-frozen] > * {
+    position: sticky;
+    top: 24px;
     z-index: 1;
+    border-bottom: 2px solid var(--sheet-line);
   }
 
-  .plugin-sheet [data-number] {
+  .plugin-sheet-grid tr[data-frozen] > td {
+    font-weight: 600;
+  }
+
+  .plugin-sheet-grid tr[data-frozen] > .plugin-sheet-number {
+    z-index: 3;
+  }
+
+  .plugin-sheet-grid td[data-number] {
     font-variant-numeric: tabular-nums;
     text-align: right;
   }
 
-  .plugin-sheet-cell[data-failed] {
-    box-shadow: inset 0 0 0 2px var(--destructive);
-  }
-
-  .plugin-sheet-input {
-    position: absolute;
-    inset: 0;
-    box-sizing: border-box;
-    width: 100%;
-    height: 100%;
-    padding: 0 var(--n-space-2);
-    border: 0;
-    background: var(--background);
-    color: var(--foreground);
-    font: inherit;
-    text-align: inherit;
-    outline: 2px solid transparent;
+  .plugin-sheet-grid td[aria-selected="true"] {
+    outline: 2px solid var(--sheet-accent);
     outline-offset: -2px;
   }
 
-  .plugin-sheet-input:focus {
-    outline-color: var(--primary);
+  .plugin-sheet-grid td[data-failed] {
+    background: color-mix(in oklab, var(--destructive) 15%, var(--background));
   }
 
-  .plugin-sheet-cell[data-failed] .plugin-sheet-input {
-    outline-color: var(--destructive);
+  .plugin-sheet-editor {
+    box-sizing: border-box;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    background: var(--background);
+    color: inherit;
+    font: inherit;
+    text-align: inherit;
+    outline: none;
   }
 }

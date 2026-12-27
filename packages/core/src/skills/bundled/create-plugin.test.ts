@@ -361,7 +361,11 @@ describe("create-plugin scaffold", () => {
     await action("delete_column", { id: "b" });
 
     expect(await action("read_sheet", {})).toEqual({
-      columns: [{ id: "a", name: "A" }, { id: "c", name: "C" }, column],
+      columns: [
+        { id: "a", name: "Column 1" },
+        { id: "c", name: "Column 3" },
+        column,
+      ],
       rows: [{ cells: { a: "Rent", [column.id]: "12 00" }, id: added[0] }],
     });
   });

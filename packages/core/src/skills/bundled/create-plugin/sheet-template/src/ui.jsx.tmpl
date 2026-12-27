@@ -19,16 +19,9 @@ const count = (number, word) => `${number} ${word}${number === 1 ? "" : "s"}`;
 export function apply(ctx) {
   React = ctx.React;
   ctx.styles(css);
-  const Sheet = createSheet(ctx, createParts(ctx));
 
-  // The plugin page. The host already shows the page title and padding.
-  function Page() {
-    return (
-      <div className="plugin-page">
-        <Sheet />
-      </div>
-    );
-  }
+  // The plugin page. The sheet fills it; the host already shows the title.
+  const Sheet = createSheet(ctx, createParts(ctx));
 
   // Shown in chat when an agent reads the sheet.
   function ReadToolCard({ result = null, status }) {
@@ -62,7 +55,7 @@ export function apply(ctx) {
     );
   }
 
-  ctx.slots.register("page", Page);
+  ctx.slots.register("page", Sheet);
   ctx.slots.register("tool:read_sheet", ReadToolCard);
   ctx.slots.register("tool:save_cells", SaveToolCard);
 }

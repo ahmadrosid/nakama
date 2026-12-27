@@ -320,51 +320,72 @@ test("the sheet layout saves typed and pasted cells and marks a failed save", as
     return { added: [], saved: 1 };
   });
 
-  const editor = () => {
-    const input = page.querySelector<HTMLInputElement>(".plugin-sheet-input");
+  const find = <T extends Element>(selector: string) => {
+    const element = page.querySelector<T>(selector);
 
-    if (!input) {
-      throw new Error("No active cell");
+    if (!element) {
+      throw new Error(`No ${selector}`);
     }
 
-    return input;
+    return element;
   };
 
-  const press = (key: string) =>
+  const editor = () => find<HTMLInputElement>(".plugin-sheet-editor");
+
+  const press = (target: Element, key: string) =>
     act(async () => {
-      editor().dispatchEvent(
+      target.dispatchEvent(
         new window.KeyboardEvent("keydown", { bubbles: true, key })
       );
     });
 
-  const type = (value: string) =>
+  const grid = find(".plugin-sheet-grid");
+
+  // The first key opens the editor with that text; the rest is typed in it.
+  const type = async (value: string) => {
+    await press(grid, value.charAt(0));
+    expect(editor().value).toBe(value.charAt(0));
+    editor().value = value;
+  };
+
+  const text = (count: number) =>
+    [...page.querySelectorAll("tbody tr")]
+      .slice(0, count)
+      .map((row) =>
+        [...row.querySelectorAll("td")].map((cell) => cell.textContent)
+      );
+
+  const scrollTo = (top: number) =>
     act(async () => {
-      Object.getOwnPropertyDescriptor(
-        window.HTMLInputElement.prototype,
-        "value"
-      )?.set?.call(editor(), value);
-      editor().dispatchEvent(new window.Event("input", { bubbles: true }));
+      grid.scrollTop = top;
+      grid.dispatchEvent(new window.Event("scroll", { bubbles: true }));
     });
 
-  const text = () =>
-    [...page.querySelectorAll("tbody tr")].map((row) =>
-      [...row.querySelectorAll(".plugin-sheet-text")].map(
-        (cell) => cell.textContent
-      )
-    );
+  const selected = () => find(".plugin-sheet-ref").textContent;
 
-  await act(async () =>
-    page.querySelector<HTMLElement>("tbody .plugin-sheet-cell")?.click()
-  );
+  expect(text(3)).toEqual([
+    ["Name", "Cost"],
+    ["Rent", ""],
+    ["", ""],
+  ]);
 
-  // Tab goes right, then on to the empty last row.
-  await press("Tab");
+  // Tab goes right, then on to the next line.
+  await press(grid, "ArrowDown");
+  await press(grid, "Tab");
   await type("1200");
-  await press("Tab");
-  expect(editor().getAttribute("aria-label")).toBe("Name, row 2");
+  await press(editor(), "Tab");
+  expect(selected()).toBe("A3");
   expect(saves).toEqual([
     { cells: [{ column: "b", row: "r1", value: "1200" }], newRows: [] },
   ]);
+
+  // A scroll away from the open editor keeps it; Escape drops the text.
+  await type("Lost");
+  await scrollTo(1100);
+  expect(editor().value).toBe("Lost");
+  await press(editor(), "Escape");
+  await scrollTo(0);
+  expect(saves).toHaveLength(1);
 
   // A copied block with a quoted cell adds the rows it needs.
   await act(async () => {
@@ -376,10 +397,11 @@ test("the sheet layout saves typed and pasted cells and marks a failed save", as
     Object.assign(event, {
       clipboardData: { getData: () => 'Desk\t"1 ""big"""\nLamp\t40\n' },
     });
-    editor().dispatchEvent(event);
+    grid.dispatchEvent(event);
   });
 
-  expect(text()).toEqual([
+  expect(text(5)).toEqual([
+    ["Name", "Cost"],
     ["Rent", "1200"],
     ["Desk", '1 "big"'],
     ["Lamp", "40"],
@@ -389,10 +411,18 @@ test("the sheet layout saves typed and pasted cells and marks a failed save", as
     newRows: [expect.any(String), expect.any(String)],
   });
 
+  // Row 1 renames a column.
+  await press(grid, "ArrowUp");
+  await press(grid, "ArrowUp");
+  await type("Item");
+  await press(editor(), "Enter");
+  expect(saves.at(-1)).toEqual({ id: "a", name: "Item" });
+  expect(selected()).toBe("A2");
+
   fail = true;
   await type("Table");
-  await press("Enter");
-  expect(text()[1]).toEqual(["Table", '1 "big"']);
-  expect(page.querySelectorAll("[data-failed]")).toHaveLength(1);
+  await press(editor(), "Enter");
+  expect(text(2)[1]).toEqual(["Table", "1200"]);
+  expect(page.querySelectorAll("td[data-failed]")).toHaveLength(1);
   expect(page.querySelector('[role="alert"]')).not.toBeNull();
 });

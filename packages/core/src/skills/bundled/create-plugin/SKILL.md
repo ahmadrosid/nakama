@@ -29,7 +29,7 @@ Do these steps in order. After the user answers the questions, do steps 2 to 5 i
    |---|---|---|
    | `--data` | Filter, status, table, one edit dialog | Records people scan and compare: contacts, orders, tickets |
    | `--board` | Columns of cards, drag and drop, one edit dialog | Work that moves through stages: tasks, deals, hiring |
-   | `--sheet` | Grid with typing in cells, user-made columns, paste | "Like Google Sheets", or the user decides the columns |
+   | `--sheet` | Spreadsheet that fills the page, like the built-in Data View | "Like Google Sheets", or the user decides the columns |
    | `--detail` | List beside the open record, one edit dialog | Records people read: notes, messages, reports |
    | `--dashboard` | Key numbers, one chart, a table | Numbers that change over time |
    | `--feed` | Events grouped by day, with status | Logs, runs, alerts, activity |
@@ -94,8 +94,9 @@ Boards: the columns are `STATUSES` in `src/<record>-dialog.jsx`; keep the enum i
 
 Sheets work as scaffolded. Change only the plugin description and the first columns in the migration (any unique `id`, such as `d` for a fourth one). The page needs no header button, filter, or dialog, and the table rules below do not apply. What the user gets:
 
-- Click a cell and type. Arrows, Tab, and Enter move; Escape cancels. A block copied from a spreadsheet can be pasted.
-- The empty last row adds a row. "+" adds a column, a click on a column name renames it, and the menus on row numbers and column names delete.
+- Column letters, row numbers, and a formula bar. Row 1 holds the column names and stays in view.
+- Select a cell and type; Enter or a double click edits its text. Arrows, Tab, and Enter move; Escape cancels; Delete clears. A block copied from a spreadsheet can be pasted.
+- A value in an empty row adds the row. "Add column" adds a column, an edit in row 1 renames one, and the "…" menu deletes the selected row or column.
 - Agents read the sheet, set cells, and add rows (`read_sheet`, `save_cells`). They cannot delete or change columns.
 - Cells are text of one line, without formulas. The sheet holds 500 rows and 20 columns.
 

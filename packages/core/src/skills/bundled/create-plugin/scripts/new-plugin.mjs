@@ -213,7 +213,7 @@ if (layout === "board") {
 
 if (layout === "sheet") {
   console.log(
-    "Sheet: src/sheet.jsx draws the grid with typing, keyboard moves, paste from a spreadsheet, and menus to delete. Set the first columns in the migration. Do not edit sheet.jsx or sheet.css."
+    "Sheet: src/sheet.jsx draws the whole page: a spreadsheet grid with a formula bar, keyboard moves, paste, and a menu to delete. Set the first columns in the migration. Do not edit the src/sheet.* files."
   );
 }
 

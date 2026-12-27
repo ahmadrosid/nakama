@@ -1,0 +1,86 @@
+// Values, names, and ids for sheet.jsx.
+// Lines down and columns right.
+export const ARROWS = {
+  ArrowDown: [1, 0],
+  ArrowLeft: [0, -1],
+  ArrowRight: [0, 1],
+  ArrowUp: [-1, 0],
+};
+
+export const NUMBER = /^[-+]?[$€£¥]?\d[\d.,]*%?$/;
+
+export const cellKey = (row, column) => `${row} ${column}`;
+
+// The column limit keeps this to one letter.
+export const letter = (column) => String.fromCharCode(65 + column);
+
+export const oneLine = (value) => value.replace(/\s*[\r\n]+\s*/g, " ").slice(0, 1000);
+
+// crypto.randomUUID() is missing on plain http.
+export const newId = () =>
+  [...crypto.getRandomValues(new Uint8Array(16))]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+
+export function nextName(columns) {
+  const used = new Set(columns.map(({ name }) => name.toLowerCase()));
+  let number = columns.length + 1;
+
+  while (used.has(`column ${number}`)) {
+    number += 1;
+  }
+
+  return `Column ${number}`;
+}
+
+// Copied spreadsheet cells: tabs between cells, line breaks between rows, and
+// quotes around a cell that has either of them.
+export function parseBlock(text) {
+  const rows = [[""]];
+  let quoted = false;
+
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+    const row = rows.at(-1);
+    const last = row.length - 1;
+
+    if (quoted) {
+      if (char !== '"') {
+        row[last] += char;
+      } else if (text[index + 1] === '"') {
+        row[last] += '"';
+        index += 1;
+      } else {
+        quoted = false;
+      }
+    } else if (char === '"' && row[last] === "") {
+      quoted = true;
+    } else if (char === "\t") {
+      row.push("");
+    } else if (char === "\n") {
+      rows.push([""]);
+    } else if (char !== "\r") {
+      row[last] += char;
+    }
+  }
+
+  // The copy ends with a line break, which is not a row.
+  if (rows.length > 1 && rows.at(-1).length === 1 && rows.at(-1)[0] === "") {
+    rows.pop();
+  }
+
+  return rows;
+}
+
+const OVERSCAN = 20;
+
+// The first row to draw below row 0, and the row after the last one.
+export function visibleRows({ height, lines, open, scrollTop }, rowHeight) {
+  const first = Math.floor(scrollTop / rowHeight) - OVERSCAN;
+  const last = Math.ceil((scrollTop + height) / rowHeight) + OVERSCAN;
+
+  return [
+    Math.max(1, Math.min(first, open ?? first)),
+    Math.min(lines, Math.max(last, (open ?? 0) + 1)),
+  ];
+}
