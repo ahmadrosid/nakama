@@ -165,7 +165,6 @@ import {
 import { queryKeys } from "@/lib/query-keys";
 import { THINKING_EFFORT_OPTIONS } from "@/lib/thinking-settings";
 import { PluginView } from "@/pages/PluginPage";
-import { composerActions } from "./chat-composer.shared";
 import { ChatDictationButton } from "./chat-dictation-button";
 import { ChatComposerError, ChatTips } from "./chat-tips";
 
@@ -422,6 +421,7 @@ function ChatComposerBarePrompt({
                   busy={busy}
                   canStop={canStop}
                   chatStatus={chatStatus}
+                  dictationActive={dictationActive}
                   disabled={disabled}
                   onStop={onStop}
                 />
@@ -2021,6 +2021,7 @@ function ChatComposerFullFooter({
             busy={busy}
             canStop={canStop}
             chatStatus={chatStatus}
+            dictationActive={dictationActive}
             disabled={disabled}
             onStop={onStop}
           />
@@ -2100,12 +2101,14 @@ function ChatComposerSubmitButton({
   chatStatus,
   busy,
   canStop,
+  dictationActive,
   disabled,
   onStop,
 }: {
   chatStatus: ChatStatus;
   busy: boolean;
   canStop: boolean;
+  dictationActive: boolean;
   disabled: boolean;
   onStop?: () => void;
 }) {
@@ -2118,50 +2121,32 @@ function ChatComposerSubmitButton({
     commandPrefix !== null ||
     attachments.files.length > 0;
 
-  const { showStop, showSubmit } = composerActions({ canStop, hasContent });
-
-  const stopButton = showStop ? (
-    <Button
-      aria-label="Stop response"
-      className={composerSubmitButtonClassName}
-      disabled={disabled}
-      key="stop"
-      onClick={onStop}
-      size="icon-sm"
-      type="button"
-      variant={hasContent ? "outline" : "default"}
-    >
-      <StopIcon />
-    </Button>
-  ) : null;
-
-  if (!showSubmit) {
+  // One button at a time: Stop while the agent replies, Send once you type.
+  // Dictation cannot send, so it keeps Stop.
+  if (canStop && (dictationActive || !hasContent)) {
     return (
-      stopButton ?? (
-        <PromptInputSubmit
-          aria-label="Send message"
-          className={composerSubmitButtonClassName}
-          disabled
-          status={chatStatus}
-        >
-          <ArrowUp02Icon className="size-4" />
-        </PromptInputSubmit>
-      )
+      <Button
+        aria-label="Stop response"
+        className={composerSubmitButtonClassName}
+        disabled={disabled}
+        onClick={onStop}
+        size="icon-sm"
+        type="button"
+      >
+        <StopIcon />
+      </Button>
     );
   }
 
   return (
-    <div className="flex items-center gap-1.5">
-      {stopButton}
-      <PromptInputSubmit
-        aria-label={busy ? "Queue message" : "Send message"}
-        className={composerSubmitButtonClassName}
-        disabled={disabled}
-        status={chatStatus}
-      >
-        <ArrowUp02Icon className="size-4" />
-      </PromptInputSubmit>
-    </div>
+    <PromptInputSubmit
+      aria-label={busy && hasContent ? "Queue message" : "Send message"}
+      className={composerSubmitButtonClassName}
+      disabled={disabled || !hasContent}
+      status={chatStatus}
+    >
+      <ArrowUp02Icon className="size-4" />
+    </PromptInputSubmit>
   );
 }
 
