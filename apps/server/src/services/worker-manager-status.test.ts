@@ -14,7 +14,7 @@ import {
   setupWorkerManagerConfigDir,
 } from "./worker-manager-test-helpers";
 
-const getConfigDir = setupWorkerManagerConfigDir();
+setupWorkerManagerConfigDir();
 
 describe("WorkerManagerService", () => {
   describe("getAllWorkerStatuses", () => {

@@ -61,7 +61,7 @@ export async function downloadTelegramFile(
   }
 
   const url = buildTelegramFileDownloadUrl(ctx.api.token, file.file_path);
-  const response = await fetch(url);
+  const response = await fetch(url, { signal: AbortSignal.timeout(30_000) });
 
   if (!response.ok) {
     throw new Error(`Failed to download file (${response.status}).`);
