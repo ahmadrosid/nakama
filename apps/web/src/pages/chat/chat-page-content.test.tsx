@@ -3,7 +3,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
-import { ClosedPanelOnly } from "@/components/chat/attachment-detail-panel";
 import { ChatAttachmentPanelProvider } from "@/context/chat-attachment-panel-context";
 import type { ChatAttachmentPanelContextValue } from "@/context/chat-attachment-panel-context-shared";
 import { useChatAttachmentPanel } from "@/context/use-chat-attachment-panel";
@@ -74,9 +73,7 @@ async function mount() {
             sidePanelToggle={<CodeSidePanelButton sessionId="s1" />}
           >
             <Probe />
-            <ClosedPanelOnly>
-              <CodeSidePanelButton sessionId="s1" />
-            </ClosedPanelOnly>
+            <CodeSidePanelButton inPageHeader sessionId="s1" />
           </ChatAttachmentPanelProvider>
         </MemoryRouter>
       </QueryClientProvider>

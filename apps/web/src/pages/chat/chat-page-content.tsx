@@ -47,7 +47,6 @@ import {
 import { AgentTodoPanel } from "@/components/chat/AgentTodoPanel";
 import { ArtifactStreamingPanelBridge } from "@/components/chat/artifact-streaming-panel-bridge";
 import {
-  ClosedPanelOnly,
   CodePanelRows,
   SidePanelToggle,
 } from "@/components/chat/attachment-detail-panel";
@@ -386,9 +385,7 @@ function EmptyChatActions({
     <div className="flex items-center gap-1">
       {cognitoToggle}
       {sessionId ? (
-        <ClosedPanelOnly>
-          <CodeSidePanelButton sessionId={sessionId} />
-        </ClosedPanelOnly>
+        <CodeSidePanelButton inPageHeader sessionId={sessionId} />
       ) : null}
     </div>
   );
@@ -814,13 +811,20 @@ function CodePanelList({ sessionId }: { sessionId: string }) {
  * Opens the panel list. Closes the open panel, unless it is a Plan, Changes
  * or Terminal tab: from those it opens the list.
  */
-export function CodeSidePanelButton({ sessionId }: { sessionId: string }) {
+export function CodeSidePanelButton({
+  inPageHeader = false,
+  sessionId,
+}: {
+  /** Hides the button while a panel is open: the panel's header has it. */
+  inPageHeader?: boolean;
+  sessionId: string;
+}) {
   const { activeId, isOpen } = useChatAttachmentPanel();
   const { closePanel, openTabs } = useContext(CodeOpenTabsContext);
   const showPanels = useShowCodePanels(sessionId);
   const showsTab = activeId !== null && openTabs.includes(activeId);
 
-  if (!isCodeModeAvailable()) {
+  if (!isCodeModeAvailable() || (inPageHeader && isOpen)) {
     return null;
   }
 
@@ -905,9 +909,7 @@ function ChatSessionActions({
       <BackgroundJobsButton channel={sessionChannel} sessionId={sessionId} />
       <ChatStatusButton />
       {sessionChannel === "code" ? (
-        <ClosedPanelOnly>
-          <CodeSidePanelButton sessionId={sessionId} />
-        </ClosedPanelOnly>
+        <CodeSidePanelButton inPageHeader sessionId={sessionId} />
       ) : null}
     </>
   );

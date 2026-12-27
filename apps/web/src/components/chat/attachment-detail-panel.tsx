@@ -21,7 +21,6 @@ import {
   CodeOpenTabsContext,
   SidePanelToggleContext,
 } from "@/context/chat-attachment-panel-context-shared";
-import { useChatAttachmentPanel } from "@/context/use-chat-attachment-panel";
 import { isMacPlatform } from "@/lib/code-mode";
 
 interface AttachmentDetailPanelProps {
@@ -246,11 +245,6 @@ export function PanelTabRow({ children }: { children: ReactNode }) {
       </Button>
     </div>
   );
-}
-
-/** The page header's place for the Side panel button: an open panel has it. */
-export function ClosedPanelOnly({ children }: { children: ReactNode }) {
-  return useChatAttachmentPanel().isOpen ? null : children;
 }
 
 /** The button at the right of a Code mode header that opens the side panel. */

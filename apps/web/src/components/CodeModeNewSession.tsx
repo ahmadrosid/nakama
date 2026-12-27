@@ -19,7 +19,6 @@ import {
 import { useCodeProjects } from "@/components/CodeModeSidebar";
 import { TaskBox } from "@/components/CodeModeTaskBox";
 import {
-  ClosedPanelOnly,
   CodePanelRows,
   SidePanelToggle,
 } from "@/components/chat/attachment-detail-panel";
@@ -229,9 +228,7 @@ export function CodeModeNewSession() {
             New session
           </h1>
           <div className="ml-auto flex shrink-0 items-center">
-            <ClosedPanelOnly>
-              <NewSessionPanelButton />
-            </ClosedPanelOnly>
+            <NewSessionPanelButton inPageHeader />
           </div>
         </header>
         {/* After a success the chat page is about to take over. */}
@@ -252,10 +249,15 @@ export function CodeModeNewSession() {
 }
 
 /** Opens and closes the panel list. Its rows are off until a session starts. */
-function NewSessionPanelButton() {
+function NewSessionPanelButton({
+  inPageHeader = false,
+}: {
+  /** Hides the button while a panel is open: the panel's header has it. */
+  inPageHeader?: boolean;
+}) {
   const { hide, isOpen, show } = useChatAttachmentPanel();
 
-  if (!isCodeModeAvailable()) {
+  if (!isCodeModeAvailable() || (inPageHeader && isOpen)) {
     return null;
   }
 
