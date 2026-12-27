@@ -21,6 +21,7 @@ import type {
   ThinkingEffort,
 } from "@nakama/core/contract";
 import { isThinkingEffort } from "@nakama/core/thinking-effort";
+import { toast } from "@nakama/ui/toast";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import {
   createContext,
@@ -147,6 +148,8 @@ interface SendMessageOptions {
   approvePlanRevision?: number;
   codeBrowserPreview?: string;
   initialMessages?: ChatListItem[];
+  /** Runs the message as a plan turn, and turns plan mode on for the chat. */
+  planMode?: boolean;
   promptId?: string;
   questionnaireAnswers?: AgentQuestionAnswer[];
   reuseSavedPrompt?: boolean;
@@ -1969,6 +1972,16 @@ export function useChatPage() {
     [stopStreaming]
   );
 
+  const refreshAgentPlan = useCallback(async (sessionId: string) => {
+    const stored = await client.getSessionMessages(sessionId);
+
+    if (activeSessionIdRef.current === sessionId) {
+      setAgentPlan(stored.plan ?? null);
+      applyPlanReview(stored.planReview);
+      setAgentQuestionnaire(stored.questionnaire);
+    }
+  }, []);
+
   const executeSend = useCallback(
     async (
       text: string,
@@ -2138,6 +2151,20 @@ export function useChatPage() {
 
         if (!detached) {
           setTurn({ kind: "streaming", startedAt });
+
+          // The server changes the mode with this message, and the page reads
+          // it back only after the reply.
+          if (options.planMode || options.approvePlanRevision !== undefined) {
+            applyPlanReview((current) =>
+              current
+                ? {
+                    ...current,
+                    mode: options.planMode ? "plan" : "build",
+                    ready: false,
+                  }
+                : current
+            );
+          }
         }
 
         const whileAttached =
@@ -2159,6 +2186,7 @@ export function useChatPage() {
             images: images.length > 0 ? images : undefined,
             message: text,
             approvePlanRevision: options.approvePlanRevision,
+            planMode: options.planMode,
             planQuestionnaireReply:
               planReview?.mode === "plan" && agentQuestionnaire
                 ? {
@@ -2215,7 +2243,13 @@ export function useChatPage() {
         // A refused retry is a failure unless the reload finds a reply.
         const refusedTurn =
           reply instanceof NakamaApiError && promptId
-            ? { code: reply.code, error: reply.message, promptId, text }
+            ? {
+                code: reply.code,
+                error: reply.message,
+                planMode: options.planMode,
+                promptId,
+                text,
+              }
             : null;
 
         if (refusedTurn) {
@@ -2288,6 +2322,7 @@ export function useChatPage() {
           !detached
         ) {
           setError(formatError(err));
+          void refreshAgentPlan(activeSession.id).catch(console.error);
           await reloadStoppedTurn(activeSession.id);
 
           return;
@@ -2337,6 +2372,7 @@ export function useChatPage() {
               code,
               error: message,
               failedOnServer,
+              planMode: options.planMode,
               promptId,
               text,
             });
@@ -2420,6 +2456,7 @@ export function useChatPage() {
             code,
             error: message,
             failedOnServer,
+            planMode: options.planMode,
             promptId,
             text,
           });
@@ -2428,6 +2465,11 @@ export function useChatPage() {
         setMessages((current) =>
           markStreamingTurnFailed(current, message, code, failedOnServer)
         );
+
+        // The message can fail before the server turned plan mode on.
+        if (options.planMode && activeSession) {
+          void refreshAgentPlan(activeSession.id).catch(console.error);
+        }
       } finally {
         if (openedBrowserId && browserCommand) {
           void browserCommand("close", openedBrowserId).catch(console.error);
@@ -2511,6 +2553,7 @@ export function useChatPage() {
       agentQuestionnaire,
       planReview?.mode,
       setTurn,
+      refreshAgentPlan,
       reloadStoppedTurn,
       resumeWithQueue,
     ]
@@ -2836,6 +2879,10 @@ export function useChatPage() {
             }
           }
 
+          const planMode = session
+            ? readFailedChatTurn(session.id)?.planMode
+            : undefined;
+
           if (session) {
             clearFailedChatTurn(session.id);
           }
@@ -2844,6 +2891,7 @@ export function useChatPage() {
             initialMessages: messagesWithoutFailedTurn(messages, message, {
               keepPrompt: reuseSavedPrompt,
             }),
+            planMode,
             promptId,
             reuseSavedPrompt,
             sessionOverride: session ?? undefined,
@@ -2935,16 +2983,6 @@ export function useChatPage() {
   const composerDisabled =
     !profileId || readOnlySession || updateSessionMutation.isPending;
 
-  const refreshAgentPlan = useCallback(async (sessionId: string) => {
-    const stored = await client.getSessionMessages(sessionId);
-
-    if (activeSessionIdRef.current === sessionId) {
-      setAgentPlan(stored.plan ?? null);
-      applyPlanReview(stored.planReview);
-      setAgentQuestionnaire(stored.questionnaire);
-    }
-  }, []);
-
   useEffect(() => {
     if (sessionChannel !== "code" || !session || busy) {
       return;
@@ -3024,6 +3062,28 @@ export function useChatPage() {
       refreshAgentPlan,
       session,
     ]
+  );
+
+  /** Runs `/plan …`. False when nothing started, so the text is kept. */
+  const startPlan = useCallback(
+    (task: string, files: FileUIPart[]): boolean => {
+      if (task || files.length > 0) {
+        void sendMessage(task, files, { planMode: true });
+
+        return true;
+      }
+
+      if (busy) {
+        toast("Wait for the reply to finish, then turn on plan mode.");
+
+        return false;
+      }
+
+      void enterPlanMode(true);
+
+      return true;
+    },
+    [busy, enterPlanMode, sendMessage]
   );
 
   const reviewAgentPlan = useCallback(
@@ -3138,6 +3198,7 @@ export function useChatPage() {
     setPlanMode: enterPlanMode,
     showOfflineHint,
     showThinking,
+    startPlan,
     stopStreaming,
     thinkingEffort,
     thinkingEffortDisabled,

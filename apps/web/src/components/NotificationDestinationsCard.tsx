@@ -192,7 +192,7 @@ function LatestSecret({
           <div>
             <p className="text-muted-foreground text-xs">Example curl</p>
             <pre className="mt-1 overflow-x-auto rounded-md border border-border bg-background p-3 text-foreground text-xs">
-              <code>{curlExample.replace(apiKey, displayApiKey)}</code>
+              <code>{curlExample.replace(apiKey, () => displayApiKey)}</code>
             </pre>
           </div>
         </div>

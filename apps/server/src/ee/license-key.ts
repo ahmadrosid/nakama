@@ -67,7 +67,7 @@ export function hasEnterpriseLicense(): boolean {
 /** What to tell the operator at startup, or null when there is nothing wrong. */
 export function licenseWarning(state = readLicense()): string | null {
   if (state.status === "expired") {
-    return `NAKAMA_LICENSE_KEY ended on ${state.license.expiresAt.slice(0, 10)}. Enterprise features are off.`;
+    return `NAKAMA_LICENSE_KEY ended on ${state.license.expiresAt.split("T")[0]}. Enterprise features are off.`;
   }
 
   return state.status === "invalid"

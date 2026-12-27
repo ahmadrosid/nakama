@@ -28,6 +28,7 @@ import { errorResponses, errorSchema } from "../openapi";
 import {
   hasOrgPermission,
   profileResponseFor,
+  requireActiveOrgIdFromContext,
   requireOrgAdminFromContext,
   requireOrgAdminOrPlatformAdminFromContext,
   requireOrgMemberFromContext,
@@ -1070,8 +1071,8 @@ export function registerOrgMemberRoutes(
   );
 
   app.get("/v1/orgs/:orgId/roles", async (c) => {
-    const auth = requireOrgPermissionFromContext(c, "members.manage");
-    const orgId = resolvePathOrgId(c, auth.activeOrgId ?? "");
+    requireOrgPermissionFromContext(c, "members.manage");
+    const orgId = resolvePathOrgId(c, requireActiveOrgIdFromContext(c));
 
     if (!orgService) {
       return errorResponse("Organization service not configured", 500);
@@ -1105,8 +1106,8 @@ export function registerOrgMemberRoutes(
   );
 
   app.post("/v1/orgs/:orgId/roles", async (c) => {
-    const auth = requireOrgAdminFromContext(c);
-    const orgId = resolvePathOrgId(c, auth.activeOrgId ?? "");
+    requireOrgAdminFromContext(c);
+    const orgId = resolvePathOrgId(c, requireActiveOrgIdFromContext(c));
 
     if (!orgService) {
       return errorResponse("Organization service not configured", 500);
@@ -1142,8 +1143,8 @@ export function registerOrgMemberRoutes(
   );
 
   app.patch("/v1/orgs/:orgId/roles/:roleId", async (c) => {
-    const auth = requireOrgAdminFromContext(c);
-    const orgId = resolvePathOrgId(c, auth.activeOrgId ?? "");
+    requireOrgAdminFromContext(c);
+    const orgId = resolvePathOrgId(c, requireActiveOrgIdFromContext(c));
 
     if (!orgService) {
       return errorResponse("Organization service not configured", 500);
@@ -1176,8 +1177,8 @@ export function registerOrgMemberRoutes(
   );
 
   app.delete("/v1/orgs/:orgId/roles/:roleId", async (c) => {
-    const auth = requireOrgAdminFromContext(c);
-    const orgId = resolvePathOrgId(c, auth.activeOrgId ?? "");
+    requireOrgAdminFromContext(c);
+    const orgId = resolvePathOrgId(c, requireActiveOrgIdFromContext(c));
 
     if (!orgService) {
       return errorResponse("Organization service not configured", 500);

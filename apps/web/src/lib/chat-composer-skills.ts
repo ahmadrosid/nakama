@@ -105,6 +105,14 @@ const BTW_SLASH_COMMAND: ReservedSlashCommand = {
 
 const BTW_COMMAND_PATTERN = /^\/btw(?:\s+([\s\S]*))?$/i;
 
+/** Plans before it changes files. Offered in Code chats that have plan mode. */
+export const PLAN_SLASH_COMMAND: ReservedSlashCommand = {
+  description: "Plan the work before changing files",
+  name: "plan",
+};
+
+const PLAN_COMMAND_PATTERN = /^\/plan(?:\s+([\s\S]*))?$/i;
+
 /** `@` tokens the server acts on (`@image` asks the agent for generate_image). */
 const COMPOSER_MENTIONS: ReservedSlashCommand[] = [
   {
@@ -203,11 +211,21 @@ export function matchComposerAddCommand(
   return command?.action ?? null;
 }
 
-/** The question a sent `/btw …` asks (empty for a bare `/btw`), or null. */
-export function matchComposerBtwCommand(text: string): string | null {
-  const match = BTW_COMMAND_PATTERN.exec(text.trim());
+/** The text after a leading command (empty for a bare one), or null. */
+function matchLeadingCommand(text: string, pattern: RegExp): string | null {
+  const match = pattern.exec(text.trim());
 
   return match ? (match[1] ?? "").trim() : null;
+}
+
+/** The question a sent `/btw …` asks (empty for a bare `/btw`), or null. */
+export function matchComposerBtwCommand(text: string): string | null {
+  return matchLeadingCommand(text, BTW_COMMAND_PATTERN);
+}
+
+/** The task a sent `/plan …` gives (empty for a bare `/plan`), or null. */
+export function matchComposerPlanCommand(text: string): string | null {
+  return matchLeadingCommand(text, PLAN_COMMAND_PATTERN);
 }
 
 /** Plugin pages that match `/o`, `/open`, or `/open dat`, by id or label. */
@@ -289,14 +307,18 @@ export function filterComposerSlashSuggestions(
     agentCommands?: ReservedSlashCommand[];
     enableAddCommands?: boolean;
     enableBtw?: boolean;
+    enablePlan?: boolean;
     openPlugins?: ComposerOpenPlugin[];
   } = {}
 ): ComposerSlashSuggestion[] {
-  const btwCommands = options.enableBtw
-    ? filterReservedSlashCommands(query, [BTW_SLASH_COMMAND]).map(
-        (command) => ({ command, kind: "command" as const })
-      )
-    : [];
+  const ownCommands = [
+    ...(options.enablePlan ? [PLAN_SLASH_COMMAND] : []),
+    ...(options.enableBtw ? [BTW_SLASH_COMMAND] : []),
+  ];
+
+  const ownSuggestions = filterReservedSlashCommands(query, ownCommands).map(
+    (command) => ({ command, kind: "command" as const })
+  );
 
   // A command Nakama handles itself wins over the agent's one of that name.
   const agentCommands = filterReservedSlashCommands(
@@ -304,7 +326,7 @@ export function filterComposerSlashSuggestions(
     (options.agentCommands ?? []).filter(
       ({ name }) =>
         !(
-          (options.enableBtw && name === BTW_SLASH_COMMAND.name) ||
+          ownCommands.some((command) => command.name === name) ||
           (options.enableAddCommands &&
             COMPOSER_ADD_SLASH_COMMANDS.some(
               (command) => command.name === name
@@ -342,7 +364,7 @@ export function filterComposerSlashSuggestions(
   );
 
   return [
-    ...btwCommands,
+    ...ownSuggestions,
     ...agentCommands,
     ...learnCommands,
     ...addCommands,

@@ -9,7 +9,7 @@ import {
   setupWorkerManagerConfigDir,
 } from "./worker-manager-test-helpers";
 
-const getConfigDir = setupWorkerManagerConfigDir("nakama-whatsapp-host-");
+setupWorkerManagerConfigDir("nakama-whatsapp-host-");
 
 describe("WhatsApp host worker", () => {
   test("runs every agent WhatsApp number in one host process", async () => {

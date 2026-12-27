@@ -5,7 +5,10 @@ import { act, type RefObject } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { PromptInputProvider } from "@/components/ai-elements/prompt-input";
-import { ChatComposer } from "@/components/chat/chat-composer";
+import {
+  ChatComposer,
+  type ChatComposerProps,
+} from "@/components/chat/chat-composer";
 import {
   AuthContext,
   type AuthContextValue,
@@ -49,7 +52,11 @@ async function renderComposer(
   promptHistoryRef?: RefObject<string[]>,
   availableSkills?: SkillSummary[],
   agentCommands?: AcpSessionCommand[],
-  onStop?: () => void
+  onStop?: () => void,
+  plan?: Pick<
+    Extract<ChatComposerProps, { onPlan?: unknown }>,
+    "busy" | "onLeavePlanMode" | "onPlan" | "optionsBelow" | "planMode"
+  >
 ) {
   const container = document.createElement("div");
   document.body.append(container);
@@ -81,6 +88,7 @@ async function renderComposer(
                 promptHistoryRef={promptHistoryRef}
                 providerModelGroups={[]}
                 renderModelLabel={() => null}
+                {...plan}
               />
             </PromptInputProvider>
           </AuthContext.Provider>
@@ -354,4 +362,92 @@ test("while the agent replies, one button stops it, or queues what is typed", as
 
   // The box is empty again, so Stop is back.
   expect(button("Stop response")).not.toBeNull();
+});
+
+test("/plan is offered at the start, runs the task, and stays in the box when it cannot run", async () => {
+  const sent: string[] = [];
+  const planned: string[] = [];
+  let accepts = true;
+
+  const { container, textarea } = await renderComposer(
+    (text) => sent.push(text),
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    {
+      busy: false,
+      onPlan: (task) => {
+        planned.push(task);
+
+        return accepts;
+      },
+    }
+  );
+
+  const offered = () =>
+    [...container.querySelectorAll('[role="option"]')].some((option) =>
+      option.textContent?.includes("/plan")
+    );
+
+  await typeText(textarea, "please /pla");
+  expect(offered()).toBe(false);
+  await typeText(textarea, "/pla");
+  expect(offered()).toBe(true);
+
+  await typeText(textarea, "/plan fix the login");
+  await submit(container, textarea);
+  expect(planned).toEqual(["fix the login"]);
+  expect(textarea.value).toBe("");
+
+  accepts = false;
+  await typeText(textarea, "/plan ");
+  await submit(container, textarea);
+  expect(planned).toEqual(["fix the login", ""]);
+  expect(textarea.value).toBe("/plan ");
+  expect(sent).toEqual([]);
+});
+
+test("a chat without plan mode sends /plan as text", async () => {
+  const sent: string[] = [];
+
+  const { container, textarea } = await renderComposer((text) =>
+    sent.push(text)
+  );
+
+  await typeText(textarea, "/plan a trip");
+  expect(container.querySelector('[role="option"]')).toBeNull();
+  await submit(container, textarea);
+  expect(sent).toEqual(["/plan a trip"]);
+});
+
+test.each([
+  [false, 1],
+  [true, 0],
+])("the Plan chip turns plan mode off, busy %p", async (busy, leaves) => {
+  let left = 0;
+
+  const { container } = await renderComposer(
+    () => undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    {
+      busy,
+      onLeavePlanMode: () => {
+        left += 1;
+      },
+      optionsBelow: true,
+      planMode: true,
+    }
+  );
+
+  const leave = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="Turn off plan mode"]'
+  );
+
+  expect(leave).not.toBeNull();
+  await act(async () => leave?.click());
+  expect(left).toBe(leaves);
 });

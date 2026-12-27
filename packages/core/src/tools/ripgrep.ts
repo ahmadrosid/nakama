@@ -130,12 +130,12 @@ export async function runRipgrep(
       }
     };
 
-    child.stdout.on("data", (chunk: Buffer | string) => {
+    child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
       if (truncated) {
         return;
       }
 
-      stdoutBuffer += String(chunk);
+      stdoutBuffer += chunk;
       const lines = stdoutBuffer.split("\n");
       stdoutBuffer = lines.pop() ?? "";
 
@@ -187,8 +187,8 @@ export async function runRipgrep(
       }
     });
 
-    child.stderr.on("data", (chunk: Buffer | string) => {
-      stderr += String(chunk);
+    child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+      stderr += chunk;
 
       if (stderr.length > MAX_OUTPUT_CHARS) {
         stderr = stderr.slice(0, MAX_OUTPUT_CHARS);

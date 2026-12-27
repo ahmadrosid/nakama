@@ -192,6 +192,16 @@ bun run knip      # unused files, dependencies, and exports
 
 Husky formats and lints staged files in `.husky/pre-commit` and re-stages them, so a commit can rewrite your files. Fix issues locally before pushing. CI fails on Knip findings (`bun run knip`).
 
+### Guardrails
+
+Each rule in `tools/oxlint/guardrails` stops a mistake that shipped before. When you fix a bug, ask if a type, a rule or a structural test can stop the next one like it.
+
+- **Old findings** are in `oxlint-suppressions.json`. CI fails if a rule's count grows. When you fix one, run `bun lint --prune-suppressions`; the commit hook does this for staged files.
+- **A new rule** needs a good and a bad sample in its `index.test.ts`.
+- **A new route** is checked by `route-access.test.ts`. If it must be public or open to members, add it to the list there.
+- **A new table** is checked by `schema-invariants.test.ts`. Deletes and agent moves must include its rows.
+- **A `fix` PR** must change a test. If no test can show the bug, add the `no-test` label.
+
 ## Testing
 
 ```bash

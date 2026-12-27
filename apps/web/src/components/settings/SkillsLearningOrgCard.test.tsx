@@ -12,6 +12,21 @@ import { client } from "@/lib/client";
 import { OrgMemberInviteForm } from "./org-member-dialogs";
 import { SkillsLearningOrgCard } from "./SkillsLearningOrgCard";
 
+/** Waits until every request has answered and React has drawn the answers. */
+async function settle(queryClient: QueryClient) {
+  const deadline = Date.now() + 2000;
+  let quietTicks = 0;
+
+  while (quietTicks < 5) {
+    if (Date.now() > deadline) {
+      throw new Error("Requests did not finish");
+    }
+
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+    quietTicks = queryClient.isFetching() > 0 ? 0 : quietTicks + 1;
+  }
+}
+
 async function render(permissions: OrgPermission[], page: React.ReactNode) {
   const org: UserOrgSummary = {
     createdAt: "2026-10-01T00:00:00Z",
@@ -46,21 +61,20 @@ async function render(permissions: OrgPermission[], page: React.ReactNode) {
   document.body.append(container);
   const root = createRoot(container);
 
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
   await act(async () =>
     root.render(
       <MemoryRouter>
-        <QueryClientProvider
-          client={
-            new QueryClient({ defaultOptions: { queries: { retry: false } } })
-          }
-        >
+        <QueryClientProvider client={queryClient}>
           <AuthContext.Provider value={auth}>{page}</AuthContext.Provider>
         </QueryClientProvider>
       </MemoryRouter>
     )
   );
-  // Effects start the requests; a second act draws their answers.
-  await act(async () => Bun.sleep(50));
+  await settle(queryClient);
 
   return {
     close: async () => {

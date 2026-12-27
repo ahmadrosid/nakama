@@ -267,12 +267,12 @@ export async function spawnJsonTool(
         timedOut = true;
       }, timeoutMs);
 
-      child.stdout?.on("data", (chunk: Buffer | string) => {
-        stdout = appendCapped(stdout, String(chunk));
+      child.stdout?.setEncoding("utf8").on("data", (chunk: string) => {
+        stdout = appendCapped(stdout, chunk);
       });
 
-      child.stderr?.on("data", (chunk: Buffer | string) => {
-        stderr = appendCapped(stderr, String(chunk));
+      child.stderr?.setEncoding("utf8").on("data", (chunk: string) => {
+        stderr = appendCapped(stderr, chunk);
       });
 
       // A child that exits without reading stdin can surface EPIPE here;
@@ -358,7 +358,8 @@ export async function spawnJsonTool(
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     throw new Error(
-      `${label} returned non-JSON output: ${message}; stderr: ${result.stderr.trim() || "(empty)"}`
+      `${label} returned non-JSON output: ${message}; stderr: ${result.stderr.trim() || "(empty)"}`,
+      { cause: error }
     );
   }
 }

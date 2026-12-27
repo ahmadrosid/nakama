@@ -1,0 +1,2631 @@
+{
+  "apps/cli/src/chat-queue.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/cli/src/chat.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 3
+    }
+  },
+  "apps/cli/src/chat.ts": {
+    "guardrails/cut-text-whole": {
+      "count": 1
+    },
+    "typescript/only-throw-error": {
+      "count": 1
+    }
+  },
+  "apps/cli/src/cli-layout.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/cli/src/job-follower.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 6
+    }
+  },
+  "apps/cli/src/job-panel.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 4
+    }
+  },
+  "apps/cli/src/org.ts": {
+    "guardrails/no-quadratic-regex": {
+      "count": 1
+    }
+  },
+  "apps/cli/src/setup.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/cli/src/setup.ts": {
+    "guardrails/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "apps/cli/src/terminal-input.ts": {
+    "guardrails/no-quadratic-regex": {
+      "count": 1
+    }
+  },
+  "apps/desktop/code-simulator-tools.mjs": {
+    "guardrails/cut-text-whole": {
+      "count": 1
+    },
+    "guardrails/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "apps/desktop/code-simulator.mjs": {
+    "guardrails/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "apps/desktop/first-run.mjs": {
+    "guardrails/bounded-body": {
+      "count": 2
+    },
+    "guardrails/cut-text-whole": {
+      "count": 1
+    },
+    "guardrails/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "apps/desktop/main.mjs": {
+    "guardrails/cut-text-whole": {
+      "count": 2
+    },
+    "guardrails/no-inherited-env": {
+      "count": 1
+    },
+    "guardrails/no-silent-catch": {
+      "count": 2
+    },
+    "guardrails/spawn-needs-deadline": {
+      "count": 1
+    },
+    "typescript/no-floating-promises": {
+      "count": 1
+    },
+    "typescript/no-misused-promises": {
+      "count": 1
+    }
+  },
+  "apps/desktop/scripts/build-runtime.mjs": {
+    "guardrails/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "apps/desktop/scripts/dev.mjs": {
+    "guardrails/fetch-needs-signal": {
+      "count": 1
+    }
+  },
+  "apps/desktop/secrets-key.mjs": {
+    "guardrails/spawn-needs-deadline": {
+      "count": 1
+    }
+  },
+  "apps/desktop/tests/code-simulator.test.mjs": {
+    "guardrails/no-fixed-sleep": {
+      "count": 4
+    }
+  },
+  "apps/desktop/tests/smoke.mjs": {
+    "typescript/await-thenable": {
+      "count": 1
+    }
+  },
+  "apps/platform/automation/src/scheduler.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 3
+    }
+  },
+  "apps/platform/automation/src/scheduler.ts": {
+    "guardrails/no-silent-catch": {
+      "count": 1
+    },
+    "typescript/no-misused-promises": {
+      "count": 1
+    }
+  },
+  "apps/platform/discord/src/bot.ts": {
+    "guardrails/no-silent-catch": {
+      "count": 2
+    },
+    "typescript/no-misused-promises": {
+      "count": 3
+    }
+  },
+  "apps/platform/discord/src/chat-handler.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 2
+    }
+  },
+  "apps/platform/discord/src/chat-handler.ts": {
+    "guardrails/cut-text-whole": {
+      "count": 3
+    },
+    "guardrails/no-silent-catch": {
+      "count": 2
+    },
+    "guardrails/required-org-id": {
+      "count": 1
+    }
+  },
+  "apps/platform/discord/src/images.ts": {
+    "guardrails/bounded-body": {
+      "count": 1
+    }
+  },
+  "apps/platform/slack/src/chat-handler.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/platform/slack/src/chat-handler.ts": {
+    "guardrails/no-silent-catch": {
+      "count": 3
+    }
+  },
+  "apps/platform/slack/src/socket.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 14
+    },
+    "typescript/no-floating-promises": {
+      "count": 5
+    }
+  },
+  "apps/platform/teams/src/chat-handler.channel.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/platform/teams/src/chat-handler.commands.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/platform/teams/src/index.ts": {
+    "guardrails/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "apps/platform/teams/src/teams-app-auth.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 2
+    },
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "apps/platform/telegram/src/bot.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 3
+    },
+    "typescript/no-floating-promises": {
+      "count": 2
+    }
+  },
+  "apps/platform/telegram/src/chat-handler.ts": {
+    "guardrails/required-org-id": {
+      "count": 1
+    }
+  },
+  "apps/platform/telegram/src/test-helpers.ts": {
+    "typescript/no-misused-promises": {
+      "count": 1
+    }
+  },
+  "apps/platform/whatsapp/src/chat-handler.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 3
+    }
+  },
+  "apps/platform/whatsapp/src/chat-handler.ts": {
+    "guardrails/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "apps/platform/whatsapp/src/format.ts": {
+    "guardrails/no-quadratic-regex": {
+      "count": 1
+    }
+  },
+  "apps/platform/whatsapp/src/host.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 3
+    }
+  },
+  "apps/platform/whatsapp/src/host.ts": {
+    "guardrails/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "apps/platform/whatsapp/src/index.ts": {
+    "typescript/no-misused-promises": {
+      "count": 1
+    }
+  },
+  "apps/platform/whatsapp/src/outbound-server.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "apps/platform/whatsapp/src/outbound-server.ts": {
+    "typescript/no-floating-promises": {
+      "count": 2
+    }
+  },
+  "apps/platform/whatsapp/src/send-artifact-document.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/platform/whatsapp/src/socket.test.ts": {
+    "typescript/await-thenable": {
+      "count": 3
+    },
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "apps/platform/whatsapp/src/socket.ts": {
+    "guardrails/cut-text-whole": {
+      "count": 2
+    },
+    "typescript/no-misused-promises": {
+      "count": 3
+    }
+  },
+  "apps/platform/whatsapp/src/web-version.ts": {
+    "typescript/only-throw-error": {
+      "count": 1
+    }
+  },
+  "apps/server/src/http/app-runtime.test.ts": {
+    "typescript/await-thenable": {
+      "count": 2
+    }
+  },
+  "apps/server/src/http/audit-log.ts": {
+    "guardrails/cut-text-whole": {
+      "count": 1
+    },
+    "guardrails/forwarded-header-helper": {
+      "count": 1
+    }
+  },
+  "apps/server/src/http/rate-limit-middleware.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/server/src/http/rate-limit-middleware.ts": {
+    "guardrails/forwarded-header-helper": {
+      "count": 1
+    }
+  },
+  "apps/server/src/http/routes/agent-groups.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/server/src/http/routes/agent-groups.ts": {
+    "guardrails/content-disposition-helper": {
+      "count": 1
+    },
+    "guardrails/no-content-trim": {
+      "count": 1
+    },
+    "guardrails/no-dynamic-replacement": {
+      "count": 1
+    }
+  },
+  "apps/server/src/http/routes/audit-events.ts": {
+    "guardrails/content-disposition-helper": {
+      "count": 1
+    },
+    "guardrails/cut-text-whole": {
+      "count": 1
+    },
+    "guardrails/forwarded-header-helper": {
+      "count": 1
+    }
+  },
+  "apps/server/src/http/routes/auth.ts": {
+    "guardrails/no-raw-error-response": {
+      "count": 1
+    }
+  },
+  "apps/server/src/http/routes/automation-webhook-secret-delete.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/server/src/http/routes/automations.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/server/src/http/routes/automations.ts": {
+    "guardrails/no-raw-error-response": {
+      "count": 4
+    }
+  },
+  "apps/server/src/http/routes/code-projects.ts": {
+    "guardrails/no-silent-catch": {
+      "count": 4
+    }
+  },
+  "apps/server/src/http/routes/code-sessions.ts": {
+    "guardrails/content-disposition-helper": {
+      "count": 1
+    },
+    "guardrails/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "apps/server/src/http/routes/code-terminals.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    },
+    "typescript/no-floating-promises": {
+      "count": 9
+    }
+  },
+  "apps/server/src/http/routes/code-worktrees.ts": {
+    "guardrails/no-silent-catch": {
+      "count": 4
+    }
+  },
+  "apps/server/src/http/routes/coding-agent-plans.ts": {
+    "guardrails/bounded-module-map": {
+      "count": 1
+    }
+  },
+  "apps/server/src/http/routes/composio.ts": {
+    "guardrails/no-raw-error-response": {
+      "count": 5
+    }
+  },
+  "apps/server/src/http/routes/data-portability.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 4
+    },
+    "typescript/no-floating-promises": {
+      "count": 2
+    }
+  },
+  "apps/server/src/http/routes/data-portability.ts": {
+    "guardrails/content-disposition-helper": {
+      "count": 3
+    },
+    "guardrails/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "apps/server/src/http/routes/github-issue-mapping.ts": {
+    "guardrails/no-quadratic-regex": {
+      "count": 1
+    }
+  },
+  "apps/server/src/http/routes/github-repositories.ts": {
+    "guardrails/cut-text-whole": {
+      "count": 1
+    }
+  },
+  "apps/server/src/http/routes/llm-request-safety.ts": {
+    "guardrails/no-quadratic-regex": {
+      "count": 1
+    },
+    "guardrails/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "apps/server/src/http/routes/llm.ts": {
+    "guardrails/no-silent-catch": {
+      "count": 2
+    },
+    "typescript/no-misused-promises": {
+      "count": 1
+    }
+  },
+  "apps/server/src/http/routes/models.ts": {
+    "guardrails/no-content-trim": {
+      "count": 1
+    },
+    "guardrails/no-raw-error-response": {
+      "count": 5
+    },
+    "guardrails/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "apps/server/src/http/routes/notification-destinations.ts": {
+    "guardrails/no-raw-error-response": {
+      "count": 4
+    }
+  },
+  "apps/server/src/http/routes/org-curator.ts": {
+    "guardrails/required-org-id": {
+      "count": 2
+    }
+  },
+  "apps/server/src/http/routes/org-memory.ts": {
+    "guardrails/required-org-id": {
+      "count": 14
+    }
+  },
+  "apps/server/src/http/routes/plugins.ts": {
+    "typescript/only-throw-error": {
+      "count": 1
+    }
+  },
+  "apps/server/src/http/routes/profile-portability.ts": {
+    "guardrails/content-disposition-helper": {
+      "count": 1
+    },
+    "guardrails/no-raw-error-response": {
+      "count": 1
+    }
+  },
+  "apps/server/src/http/routes/profiles.ts": {
+    "guardrails/content-disposition-helper": {
+      "count": 3
+    }
+  },
+  "apps/server/src/http/routes/regression-case-runs.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 2
+    }
+  },
+  "apps/server/src/http/routes/setup-import.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/server/src/http/routes/skill-proposals.ts": {
+    "guardrails/required-org-id": {
+      "count": 3
+    }
+  },
+  "apps/server/src/http/routes/skill-suggestions.ts": {
+    "guardrails/required-org-id": {
+      "count": 2
+    }
+  },
+  "apps/server/src/http/routes/system.ts": {
+    "guardrails/no-raw-error-response": {
+      "count": 1
+    }
+  },
+  "apps/server/src/http/routes/teams.ts": {
+    "guardrails/no-raw-error-response": {
+      "count": 1
+    },
+    "guardrails/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "apps/server/src/http/shared.ts": {
+    "guardrails/content-disposition-helper": {
+      "count": 1
+    },
+    "guardrails/forwarded-header-helper": {
+      "count": 1
+    },
+    "guardrails/no-silent-catch": {
+      "count": 1
+    },
+    "guardrails/required-org-id": {
+      "count": 1
+    }
+  },
+  "apps/server/src/index.ts": {
+    "bun/prefer-timeout-signal": {
+      "count": 1
+    },
+    "guardrails/bounded-body": {
+      "count": 1
+    },
+    "guardrails/no-silent-catch": {
+      "count": 1
+    },
+    "guardrails/spawn-needs-deadline": {
+      "count": 2
+    },
+    "typescript/no-floating-promises": {
+      "count": 1
+    },
+    "typescript/only-throw-error": {
+      "count": 1
+    }
+  },
+  "apps/server/src/lib/ensure-process-path.ts": {
+    "guardrails/no-inherited-env": {
+      "count": 1
+    }
+  },
+  "apps/server/src/providers/acp/acp-agent-process.ts": {
+    "guardrails/spawn-needs-deadline": {
+      "count": 1
+    }
+  },
+  "apps/server/src/providers/acp/acp-mcp-tools.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 4
+    }
+  },
+  "apps/server/src/providers/acp/acp-provider.ts": {
+    "guardrails/kill-escalates": {
+      "count": 1
+    }
+  },
+  "apps/server/src/providers/acp/acp-session-events.ts": {
+    "guardrails/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "apps/server/src/providers/chatgpt/oauth.ts": {
+    "guardrails/bounded-body": {
+      "count": 8
+    },
+    "guardrails/fetch-needs-signal": {
+      "count": 4
+    },
+    "guardrails/no-silent-catch": {
+      "count": 4
+    }
+  },
+  "apps/server/src/providers/cloudflare/catalog.ts": {
+    "guardrails/bounded-body": {
+      "count": 2
+    },
+    "guardrails/fetch-needs-signal": {
+      "count": 1
+    }
+  },
+  "apps/server/src/providers/compatible-models.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "apps/server/src/providers/compatible-models.ts": {
+    "guardrails/bounded-body": {
+      "count": 3
+    },
+    "guardrails/bounded-module-map": {
+      "count": 1
+    }
+  },
+  "apps/server/src/providers/create-compatible.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "apps/server/src/providers/create.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 6
+    }
+  },
+  "apps/server/src/providers/create.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "apps/server/src/providers/fireworks/catalog.ts": {
+    "guardrails/bounded-body": {
+      "count": 2
+    },
+    "guardrails/fetch-needs-signal": {
+      "count": 1
+    }
+  },
+  "apps/server/src/providers/nakama-cloud/index.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/server/src/providers/nakama-cloud/index.ts": {
+    "guardrails/bounded-body": {
+      "count": 2
+    },
+    "guardrails/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "apps/server/src/providers/nakama-cloud/passes.ts": {
+    "guardrails/bounded-body": {
+      "count": 2
+    },
+    "guardrails/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "apps/server/src/providers/nakama-cloud/sign-in.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 2
+    }
+  },
+  "apps/server/src/providers/nakama-cloud/sign-in.ts": {
+    "guardrails/bounded-body": {
+      "count": 2
+    },
+    "guardrails/fetch-needs-signal": {
+      "count": 2
+    },
+    "guardrails/no-quadratic-regex": {
+      "count": 1
+    }
+  },
+  "apps/server/src/providers/ollama/models.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 2
+    }
+  },
+  "apps/server/src/providers/ollama/models.ts": {
+    "guardrails/bounded-body": {
+      "count": 1
+    }
+  },
+  "apps/server/src/providers/openai-compatible/index.ts": {
+    "guardrails/bounded-body": {
+      "count": 2
+    }
+  },
+  "apps/server/src/providers/openai/index.ts": {
+    "guardrails/bounded-body": {
+      "count": 5
+    }
+  },
+  "apps/server/src/providers/openai/responses.ts": {
+    "guardrails/bounded-body": {
+      "count": 2
+    }
+  },
+  "apps/server/src/providers/opencode-go/index.ts": {
+    "guardrails/cut-text-whole": {
+      "count": 1
+    }
+  },
+  "apps/server/src/providers/openrouter/index-stream.test.ts": {
+    "bun/prefer-timeout-signal": {
+      "count": 1
+    }
+  },
+  "apps/server/src/providers/openrouter/index.ts": {
+    "guardrails/cut-text-whole": {
+      "count": 1
+    }
+  },
+  "apps/server/src/providers/shared.ts": {
+    "guardrails/cut-text-whole": {
+      "count": 2
+    }
+  },
+  "apps/server/src/providers/xai-oauth/oauth.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 2
+    }
+  },
+  "apps/server/src/providers/xai-oauth/oauth.ts": {
+    "guardrails/bounded-body": {
+      "count": 4
+    }
+  },
+  "apps/server/src/services/agent-browser-service.test.ts": {
+    "guardrails/no-undefined-env": {
+      "count": 2
+    },
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "apps/server/src/services/agent-group-turn.ts": {
+    "guardrails/cut-text-whole": {
+      "count": 3
+    }
+  },
+  "apps/server/src/services/agent-group-workspace.ts": {
+    "guardrails/cut-text-whole": {
+      "count": 1
+    }
+  },
+  "apps/server/src/services/agent-service-coding-agent-add.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 7
+    }
+  },
+  "apps/server/src/services/agent-service-discovery-models.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/server/src/services/agent-service-publications.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 2
+    }
+  },
+  "apps/server/src/services/agent-service-shared.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/server/src/services/agent-service.cognito.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/server/src/services/agent-service.ts": {
+    "guardrails/bounded-body": {
+      "count": 2
+    },
+    "guardrails/cut-text-whole": {
+      "count": 2
+    },
+    "guardrails/no-silent-catch": {
+      "count": 12
+    },
+    "guardrails/required-org-id": {
+      "count": 6
+    }
+  },
+  "apps/server/src/services/automation-service.ts": {
+    "guardrails/required-org-id": {
+      "count": 2
+    }
+  },
+  "apps/server/src/services/automation.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 3
+    }
+  },
+  "apps/server/src/services/background-jobs.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 7
+    }
+  },
+  "apps/server/src/services/cli-package-install.test.ts": {
+    "bun/prefer-timeout-signal": {
+      "count": 1
+    },
+    "guardrails/no-fixed-sleep": {
+      "count": 3
+    },
+    "guardrails/no-undefined-env": {
+      "count": 1
+    },
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "apps/server/src/services/cli-package-install.ts": {
+    "guardrails/cut-text-whole": {
+      "count": 1
+    },
+    "guardrails/no-quadratic-regex": {
+      "count": 1
+    }
+  },
+  "apps/server/src/services/code-git.ts": {
+    "guardrails/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "apps/server/src/services/code-permissions.ts": {
+    "guardrails/no-quadratic-regex": {
+      "count": 1
+    }
+  },
+  "apps/server/src/services/code-terminals.ts": {
+    "guardrails/spawn-needs-deadline": {
+      "count": 1
+    }
+  },
+  "apps/server/src/services/composio-callback-url.ts": {
+    "guardrails/forwarded-header-helper": {
+      "count": 2
+    },
+    "guardrails/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "apps/server/src/services/composio-mcp-connection.ts": {
+    "guardrails/bounded-module-map": {
+      "count": 1
+    },
+    "guardrails/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "apps/server/src/services/composio-tool-bridge.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/server/src/services/composio-tool-bridge.ts": {
+    "guardrails/cut-text-whole": {
+      "count": 1
+    }
+  },
+  "apps/server/src/services/computer-auth.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 2
+    }
+  },
+  "apps/server/src/services/computer-auth.ts": {
+    "guardrails/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "apps/server/src/services/custom-tool-handlers.ts": {
+    "guardrails/required-org-id": {
+      "count": 2
+    }
+  },
+  "apps/server/src/services/custom-tool-shared.ts": {
+    "guardrails/required-org-id": {
+      "count": 3
+    }
+  },
+  "apps/server/src/services/custom-tool-subprocess.ts": {
+    "typescript/no-misused-promises": {
+      "count": 1
+    }
+  },
+  "apps/server/src/services/data-portability.ts": {
+    "guardrails/no-silent-catch": {
+      "count": 1
+    },
+    "typescript/only-throw-error": {
+      "count": 1
+    }
+  },
+  "apps/server/src/services/external-model-catalog-service.ts": {
+    "guardrails/bounded-body": {
+      "count": 1
+    },
+    "guardrails/bounded-module-map": {
+      "count": 1
+    },
+    "guardrails/fetch-needs-signal": {
+      "count": 1
+    }
+  },
+  "apps/server/src/services/html-pdf.ts": {
+    "guardrails/kill-escalates": {
+      "count": 2
+    },
+    "guardrails/no-silent-catch": {
+      "count": 1
+    },
+    "guardrails/spawn-needs-deadline": {
+      "count": 1
+    }
+  },
+  "apps/server/src/services/image-generation-chatgpt.test.ts": {
+    "bun/prefer-timeout-signal": {
+      "count": 1
+    }
+  },
+  "apps/server/src/services/image-generation-chatgpt.ts": {
+    "guardrails/bounded-body": {
+      "count": 1
+    },
+    "guardrails/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "apps/server/src/services/javascript-tool-loader.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "apps/server/src/services/javascript-tool-loader.ts": {
+    "guardrails/required-org-id": {
+      "count": 1
+    }
+  },
+  "apps/server/src/services/kernel-browser.ts": {
+    "guardrails/bounded-body": {
+      "count": 5
+    },
+    "guardrails/cut-text-whole": {
+      "count": 3
+    },
+    "guardrails/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "apps/server/src/services/marketplace.ts": {
+    "guardrails/cut-text-whole": {
+      "count": 1
+    },
+    "guardrails/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "apps/server/src/services/mcp-client-manager.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 2
+    }
+  },
+  "apps/server/src/services/mcp-client-manager.ts": {
+    "guardrails/required-org-id": {
+      "count": 5
+    }
+  },
+  "apps/server/src/services/mcp-oauth-pending.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/server/src/services/mcp-oauth-test-fixture.ts": {
+    "guardrails/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "apps/server/src/services/mcp-registry.ts": {
+    "guardrails/bounded-body": {
+      "count": 1
+    }
+  },
+  "apps/server/src/services/mcp-service.ts": {
+    "guardrails/no-silent-catch": {
+      "count": 2
+    },
+    "guardrails/scoped-lookup": {
+      "count": 2
+    }
+  },
+  "apps/server/src/services/memory-backend-service.ts": {
+    "guardrails/cut-text-whole": {
+      "count": 3
+    },
+    "typescript/await-thenable": {
+      "count": 2
+    }
+  },
+  "apps/server/src/services/org-memory-service.ts": {
+    "guardrails/cut-text-whole": {
+      "count": 1
+    }
+  },
+  "apps/server/src/services/org-service.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 2
+    }
+  },
+  "apps/server/src/services/org-service.ts": {
+    "guardrails/no-quadratic-regex": {
+      "count": 1
+    },
+    "guardrails/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "apps/server/src/services/plugin-lifecycle.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 4
+    }
+  },
+  "apps/server/src/services/plugin-portability.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    },
+    "typescript/await-thenable": {
+      "count": 7
+    }
+  },
+  "apps/server/src/services/plugin-runtime.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 2
+    },
+    "typescript/no-floating-promises": {
+      "count": 2
+    }
+  },
+  "apps/server/src/services/plugin-service.ts": {
+    "guardrails/cut-text-whole": {
+      "count": 3
+    },
+    "guardrails/no-quadratic-regex": {
+      "count": 1
+    },
+    "guardrails/no-silent-catch": {
+      "count": 3
+    },
+    "guardrails/stat-ino-bigint": {
+      "count": 5
+    },
+    "typescript/return-await": {
+      "count": 1
+    }
+  },
+  "apps/server/src/services/profile-portability.ts": {
+    "guardrails/required-org-id": {
+      "count": 1
+    },
+    "guardrails/scoped-lookup": {
+      "count": 1
+    }
+  },
+  "apps/server/src/services/profile-service.test.ts": {
+    "guardrails/no-undefined-env": {
+      "count": 1
+    }
+  },
+  "apps/server/src/services/profile-service.ts": {
+    "guardrails/required-org-id": {
+      "count": 2
+    }
+  },
+  "apps/server/src/services/python-skill-tool-loader.ts": {
+    "guardrails/cut-text-whole": {
+      "count": 1
+    }
+  },
+  "apps/server/src/services/python-tool-loader.test.ts": {
+    "guardrails/no-undefined-env": {
+      "count": 2
+    }
+  },
+  "apps/server/src/services/python-tool-loader.ts": {
+    "guardrails/no-quadratic-regex": {
+      "count": 2
+    },
+    "guardrails/required-org-id": {
+      "count": 1
+    }
+  },
+  "apps/server/src/services/scheduled-backup.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/server/src/services/scheduled-backup.ts": {
+    "guardrails/no-silent-catch": {
+      "count": 3
+    },
+    "guardrails/unique-temp-path": {
+      "count": 4
+    }
+  },
+  "apps/server/src/services/session-persistence.ts": {
+    "guardrails/bounded-module-map": {
+      "count": 1
+    },
+    "guardrails/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "apps/server/src/services/session-runtime.ts": {
+    "guardrails/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "apps/server/src/services/session-title-service.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 2
+    }
+  },
+  "apps/server/src/services/skill-curator-service.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/server/src/services/skills-marketplace.ts": {
+    "guardrails/bounded-body": {
+      "count": 1
+    }
+  },
+  "apps/server/src/services/skills-service.ts": {
+    "guardrails/bounded-body": {
+      "count": 1
+    },
+    "guardrails/no-quadratic-regex": {
+      "count": 1
+    },
+    "guardrails/no-silent-catch": {
+      "count": 3
+    },
+    "guardrails/required-org-id": {
+      "count": 3
+    }
+  },
+  "apps/server/src/services/system-status-service.ts": {
+    "guardrails/bounded-body": {
+      "count": 1
+    },
+    "guardrails/no-silent-catch": {
+      "count": 4
+    }
+  },
+  "apps/server/src/services/telegram-managed-bot-pairing.ts": {
+    "guardrails/bounded-body": {
+      "count": 2
+    },
+    "guardrails/cut-text-whole": {
+      "count": 1
+    },
+    "guardrails/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "apps/server/src/services/turn-runner.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 3
+    }
+  },
+  "apps/server/src/services/web-push-service.ts": {
+    "guardrails/no-silent-catch": {
+      "count": 1
+    },
+    "guardrails/unique-temp-path": {
+      "count": 1
+    }
+  },
+  "apps/server/src/services/web-push.ts": {
+    "guardrails/bounded-body": {
+      "count": 1
+    },
+    "guardrails/cut-text-whole": {
+      "count": 1
+    }
+  },
+  "apps/server/src/services/worker-manager-service.ts": {
+    "guardrails/no-silent-catch": {
+      "count": 4
+    }
+  },
+  "apps/server/src/tools/ask-user-question-tool.ts": {
+    "guardrails/cut-text-whole": {
+      "count": 1
+    }
+  },
+  "apps/server/src/tools/automation-tools.ts": {
+    "guardrails/cut-text-whole": {
+      "count": 1
+    }
+  },
+  "apps/server/src/tools/bash-remote.ts": {
+    "guardrails/bounded-body": {
+      "count": 1
+    },
+    "guardrails/cut-text-whole": {
+      "count": 1
+    }
+  },
+  "apps/server/src/tools/bash.test.ts": {
+    "bun/prefer-timeout-signal": {
+      "count": 1
+    },
+    "guardrails/no-fixed-sleep": {
+      "count": 6
+    },
+    "guardrails/no-undefined-env": {
+      "count": 1
+    }
+  },
+  "apps/server/src/tools/bash.ts": {
+    "guardrails/cut-text-whole": {
+      "count": 1
+    },
+    "typescript/no-misused-promises": {
+      "count": 3
+    }
+  },
+  "apps/server/src/tools/browser-tools.ts": {
+    "guardrails/cut-text-whole": {
+      "count": 1
+    }
+  },
+  "apps/server/src/tools/code-simulator-build.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 4
+    }
+  },
+  "apps/server/src/tools/code-simulator-build.ts": {
+    "guardrails/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "apps/server/src/tools/generate-image-tool.ts": {
+    "guardrails/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "apps/server/src/tools/generate-video-tool.ts": {
+    "guardrails/cut-text-whole": {
+      "count": 1
+    },
+    "guardrails/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "apps/server/src/tools/session-tools.ts": {
+    "guardrails/no-dynamic-replacement": {
+      "count": 1
+    }
+  },
+  "apps/server/src/tools/skill-manage-tool.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/server/src/tools/sub-agent-activity.ts": {
+    "guardrails/cut-text-whole": {
+      "count": 1
+    }
+  },
+  "apps/server/src/tools/sub-agent-tool.test.ts": {
+    "bun/prefer-timeout-signal": {
+      "count": 1
+    }
+  },
+  "apps/server/src/tools/sub-agent-tool.ts": {
+    "guardrails/cut-text-whole": {
+      "count": 1
+    }
+  },
+  "apps/server/src/tools/todo-tools.ts": {
+    "guardrails/no-content-trim": {
+      "count": 1
+    }
+  },
+  "apps/web/scripts/test-setup.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "apps/web/src/App.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/CodeModeAddProject.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/CodeModeChanges.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 4
+    }
+  },
+  "apps/web/src/components/CodeModeNewSession.coding-agent.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/CodeModeNewSession.images.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/CodeModeNewSession.submit.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/CodeModeNewSession.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/CodeModePlan.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/CodeModeProjectSection.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/CodeModeProjectSection.tsx": {
+    "react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/CodeModeRunBlock.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/CodeModeRunBlock.tsx": {
+    "react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/CodeModeSettings.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/CodeModeSidebar.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 4
+    }
+  },
+  "apps/web/src/components/CodeModeTerminal.tsx": {
+    "guardrails/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/CodeModeUsage.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/CommandPalette.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/CommandPalette.tsx": {
+    "guardrails/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/ComposioConnectionsCard.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 3
+    }
+  },
+  "apps/web/src/components/ComposioSettingsCard.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/DiscordSettingsCard.tsx": {
+    "react/set-state-in-effect": {
+      "count": 2
+    }
+  },
+  "apps/web/src/components/MobileNavDrawer.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/MobileNavDrawer.tsx": {
+    "react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/NotificationDestinationsCard.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/ProviderSetupForm.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/ProviderSetupForm.tsx": {
+    "guardrails/select-value-label": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/SkillInstallDialog.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 2
+    }
+  },
+  "apps/web/src/components/SwipeNavigation.tsx": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/TeamsSettingsCard.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 4
+    }
+  },
+  "apps/web/src/components/TeamsSettingsCard.tsx": {
+    "react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/TelegramSettingsCard.tsx": {
+    "react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/agent-groups/group-composer.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    },
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/agent-groups/group-composer.tsx": {
+    "react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/agent-groups/group-message-files.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 3
+    }
+  },
+  "apps/web/src/components/agent-groups/group-message-files.tsx": {
+    "react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/agent-groups/group-thread-panel.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/ai-elements/prompt-input.tsx": {
+    "typescript/no-misused-promises": {
+      "count": 1
+    },
+    "typescript/return-await": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/chat/PluginDraftCard.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 2
+    }
+  },
+  "apps/web/src/components/chat/ThinkingReasoning.tsx": {
+    "react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/chat/artifact-workbook-preview.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 2
+    }
+  },
+  "apps/web/src/components/chat/artifact-workbook-preview.tsx": {
+    "react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/chat/assistant-tool-group.sign-in.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/chat/assistant-tool-group.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 3
+    }
+  },
+  "apps/web/src/components/chat/assistant-tool-group.tsx": {
+    "react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/chat/background-jobs-panel.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    },
+    "typescript/await-thenable": {
+      "count": 4
+    }
+  },
+  "apps/web/src/components/chat/browser-live-view-panel-bridge.tsx": {
+    "guardrails/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/chat/btw-chat.tsx": {
+    "guardrails/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/chat/chat-composer.attachments.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/chat/chat-composer.connectors.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/chat/chat-composer.history.test.tsx": {
+    "typescript/await-thenable": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/chat/chat-composer.model-picker.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/chat/chat-dictation-button.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 3
+    }
+  },
+  "apps/web/src/components/chat/chat-message-list.actions.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/chat/chat-message-list.composio.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/chat/chat-message-list.generated-image.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 2
+    }
+  },
+  "apps/web/src/components/chat/chat-message-list.pinning.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 3
+    }
+  },
+  "apps/web/src/components/chat/chat-message-list.tsx": {
+    "guardrails/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/chat/code-browser-panel.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 3
+    }
+  },
+  "apps/web/src/components/chat/code-simulator-panel.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 3
+    }
+  },
+  "apps/web/src/components/chat/code-simulator-panel.tsx": {
+    "guardrails/no-silent-catch": {
+      "count": 5
+    },
+    "typescript/no-misused-promises": {
+      "count": 2
+    }
+  },
+  "apps/web/src/components/chat/document-attachment-preview.tsx": {
+    "react-hooks/exhaustive-deps": {
+      "count": 5
+    },
+    "react/set-state-in-effect": {
+      "count": 2
+    }
+  },
+  "apps/web/src/components/chat/permission-request-card.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/chat/use-artifact-preview-content.ts": {
+    "react/set-state-in-effect": {
+      "count": 3
+    }
+  },
+  "apps/web/src/components/chat/use-artifact-share-controls.ts": {
+    "react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/chat/use-dictation-recorder.ts": {
+    "guardrails/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/chat/use-web-source-site-states.ts": {
+    "react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/chat/workspace-file-preview.tsx": {
+    "react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/notifications/web-push-prompt.tsx": {
+    "guardrails/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/notifications/web-push-toggle.tsx": {
+    "guardrails/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/regression-cases.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/regression-cases.tsx": {
+    "guardrails/mutation-updates-cache": {
+      "count": 2
+    }
+  },
+  "apps/web/src/components/settings/DataPortabilityPanel.tsx": {
+    "guardrails/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/settings/ImageGenerationSettingsCard.tsx": {
+    "react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/settings/MfaSettingsCard.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/settings/MfaSettingsCard.tsx": {
+    "typescript/no-misused-promises": {
+      "count": 3
+    }
+  },
+  "apps/web/src/components/settings/OrgMemoryCard.tsx": {
+    "react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/settings/PlatformMfaSettingsCard.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/settings/SkillsCuratorOrgCard.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 3
+    }
+  },
+  "apps/web/src/components/settings/SkillsLearningOrgCard.tsx": {
+    "react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/settings/SkillsWriteApprovalOrgCard.tsx": {
+    "react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/settings/TranscriptionSettingsCard.tsx": {
+    "react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/settings/VisionSettingsCard.tsx": {
+    "react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/settings/WebPublicUrlSettingsRow.tsx": {
+    "react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/settings/add-provider-coding-agent.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 2
+    }
+  },
+  "apps/web/src/components/settings/org-members-table.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/settings/settings-model-select.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/setup-wizard/SetupStepUserContext.tsx": {
+    "react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/setup-wizard/SetupWizard.tsx": {
+    "react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/soul-tools/KnowledgeTab.tsx": {
+    "react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/soul-tools/McpTab.tsx": {
+    "react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/soul-tools/mcp-tab/mcp-registry.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 2
+    }
+  },
+  "apps/web/src/components/soul-tools/use-knowledge-document-preview-content.ts": {
+    "react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/system/OrganizationPanel.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/system/OrganizationPanel.tsx": {
+    "guardrails/select-value-label": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/whatsapp-settings-card-content.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 2
+    }
+  },
+  "apps/web/src/context/auth-context.tsx": {
+    "guardrails/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "apps/web/src/context/chat-attachment-panel-context.tsx": {
+    "react/set-state-in-effect": {
+      "count": 2
+    }
+  },
+  "apps/web/src/context/theme-context.tsx": {
+    "react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "apps/web/src/hooks/use-agent-groups.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 2
+    },
+    "react-hooks/rules-of-hooks": {
+      "count": 2
+    },
+    "typescript/await-thenable": {
+      "count": 1
+    }
+  },
+  "apps/web/src/hooks/use-app-queries.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/web/src/hooks/use-app-queries.ts": {
+    "guardrails/mutation-updates-cache": {
+      "count": 3
+    },
+    "guardrails/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "apps/web/src/hooks/use-automations.ts": {
+    "guardrails/mutation-updates-cache": {
+      "count": 1
+    }
+  },
+  "apps/web/src/hooks/use-composio.ts": {
+    "guardrails/mutation-updates-cache": {
+      "count": 1
+    },
+    "typescript/no-floating-promises": {
+      "count": 4
+    }
+  },
+  "apps/web/src/hooks/use-data-portability.ts": {
+    "guardrails/mutation-updates-cache": {
+      "count": 2
+    }
+  },
+  "apps/web/src/hooks/use-notification-destinations.ts": {
+    "typescript/no-floating-promises": {
+      "count": 4
+    }
+  },
+  "apps/web/src/hooks/use-plugins.ts": {
+    "guardrails/mutation-updates-cache": {
+      "count": 1
+    }
+  },
+  "apps/web/src/hooks/use-profile-pack.ts": {
+    "guardrails/mutation-updates-cache": {
+      "count": 2
+    }
+  },
+  "apps/web/src/hooks/use-provider-setup-form.ts": {
+    "react/set-state-in-effect": {
+      "count": 2
+    }
+  },
+  "apps/web/src/hooks/use-service-worker-update.ts": {
+    "guardrails/no-silent-catch": {
+      "count": 2
+    },
+    "react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "apps/web/src/hooks/use-user-context-editor.ts": {
+    "guardrails/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "apps/web/src/hooks/use-web-push.ts": {
+    "guardrails/no-silent-catch": {
+      "count": 2
+    },
+    "react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "apps/web/src/hooks/use-whatsapp-settings-card.ts": {
+    "react/set-state-in-effect": {
+      "count": 7
+    }
+  },
+  "apps/web/src/lib/chat-stream-web-fetch.test.ts": {
+    "typescript/await-thenable": {
+      "count": 5
+    }
+  },
+  "apps/web/src/lib/client-id.ts": {
+    "guardrails/no-secure-context-api": {
+      "count": 2
+    }
+  },
+  "apps/web/src/lib/code-mode.test.ts": {
+    "typescript/await-thenable": {
+      "count": 13
+    }
+  },
+  "apps/web/src/lib/code-mode.ts": {
+    "react/set-state-in-effect": {
+      "count": 1
+    },
+    "typescript/no-misused-promises": {
+      "count": 1
+    }
+  },
+  "apps/web/src/lib/elapsed-time.ts": {
+    "react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "apps/web/src/lib/plugin-runtime.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/web/src/lib/session-list.ts": {
+    "react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/AcceptInvitePage.tsx": {
+    "guardrails/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/ChatPage.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/CodeGithubForms.tsx": {
+    "guardrails/mutation-updates-cache": {
+      "count": 2
+    }
+  },
+  "apps/web/src/pages/CodeIssueDetailPage.tsx": {
+    "react-hooks/exhaustive-deps": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/CodeIssuesControls.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/CodePullRequestActions.tsx": {
+    "guardrails/mutation-updates-cache": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/CodePullRequestChecks.tsx": {
+    "guardrails/mutation-updates-cache": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/CodePullRequestDetailPage.tsx": {
+    "guardrails/mutation-updates-cache": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/CodePullRequestMergeCard.tsx": {
+    "guardrails/mutation-updates-cache": {
+      "count": 2
+    }
+  },
+  "apps/web/src/pages/CodePullRequestSidePanel.tsx": {
+    "guardrails/mutation-updates-cache": {
+      "count": 2
+    }
+  },
+  "apps/web/src/pages/CodePullRequestThread.tsx": {
+    "guardrails/mutation-updates-cache": {
+      "count": 2
+    }
+  },
+  "apps/web/src/pages/DesktopConnectPage.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/LoginPage.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 4
+    }
+  },
+  "apps/web/src/pages/MarketplacePage.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 2
+    }
+  },
+  "apps/web/src/pages/PluginsPage.memory.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/PluginsPage.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/PluginsPage.tsx": {
+    "react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/SettingsPage.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/SettingsPage.tsx": {
+    "react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/SetupWizardPage.tsx": {
+    "react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/TeamDetailPage.tsx": {
+    "typescript/no-misused-promises": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/automations/automations-components.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 11
+    }
+  },
+  "apps/web/src/pages/automations/automations-components.tsx": {
+    "guardrails/select-value-label": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/automations/use-automations-page.ts": {
+    "react-hooks/exhaustive-deps": {
+      "count": 1
+    },
+    "react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/chat/chat-page-layout.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 2
+    }
+  },
+  "apps/web/src/pages/chat/chat-status-panel.tsx": {
+    "react/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/chat/use-chat-jobs.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 2
+    },
+    "typescript/await-thenable": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/chat/use-chat-page.test.tsx": {
+    "guardrails/no-fixed-sleep": {
+      "count": 6
+    },
+    "typescript/no-misused-promises": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/chat/use-chat-page.ts": {
+    "guardrails/no-silent-catch": {
+      "count": 2
+    },
+    "react-hooks/exhaustive-deps": {
+      "count": 4
+    },
+    "react/set-state-in-effect": {
+      "count": 4
+    },
+    "typescript/no-misused-promises": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/code-pull-request.shared.ts": {
+    "guardrails/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/plugins/local-plugin-installer.tsx": {
+    "guardrails/select-value-label": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/profiles/profile-config-identity-section.tsx": {
+    "guardrails/select-value-label": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/profiles/use-profiles-page.ts": {
+    "react/set-state-in-effect": {
+      "count": 3
+    }
+  },
+  "apps/web/sw/service-worker.ts": {
+    "guardrails/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "packages/agent/src/chat.ts": {
+    "guardrails/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "packages/agent/src/parse.ts": {
+    "guardrails/cut-text-whole": {
+      "count": 2
+    },
+    "guardrails/no-quadratic-regex": {
+      "count": 1
+    }
+  },
+  "packages/agent/src/session-title.ts": {
+    "guardrails/cut-text-whole": {
+      "count": 1
+    }
+  },
+  "packages/agent/src/setup-checklist.ts": {
+    "guardrails/cut-text-whole": {
+      "count": 1
+    }
+  },
+  "packages/agent/src/skill-consolidate.ts": {
+    "guardrails/cut-text-whole": {
+      "count": 1
+    }
+  },
+  "packages/agent/src/skill-post-turn-review.ts": {
+    "guardrails/cut-text-whole": {
+      "count": 1
+    }
+  },
+  "packages/agent/src/tool-loop.ts": {
+    "guardrails/cut-text-whole": {
+      "count": 1
+    }
+  },
+  "packages/client/src/client-agent-groups.ts": {
+    "guardrails/bounded-body": {
+      "count": 1
+    }
+  },
+  "packages/client/src/client-chat.ts": {
+    "guardrails/bounded-body": {
+      "count": 1
+    }
+  },
+  "packages/client/src/client-core.ts": {
+    "guardrails/bounded-body": {
+      "count": 1
+    }
+  },
+  "packages/client/src/client-helpers.ts": {
+    "guardrails/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "packages/client/src/client-orgs.ts": {
+    "guardrails/bounded-body": {
+      "count": 1
+    }
+  },
+  "packages/client/src/client-profile-files.ts": {
+    "guardrails/bounded-body": {
+      "count": 3
+    }
+  },
+  "packages/client/src/client-system.ts": {
+    "guardrails/bounded-body": {
+      "count": 2
+    }
+  },
+  "packages/client/src/client.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "packages/client/src/stream.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "packages/client/src/stream.ts": {
+    "guardrails/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "packages/core/src/agent-groups.ts": {
+    "guardrails/cut-text-whole": {
+      "count": 1
+    }
+  },
+  "packages/core/src/anydoc-text.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 3
+    }
+  },
+  "packages/core/src/api-error.ts": {
+    "guardrails/bounded-body": {
+      "count": 1
+    },
+    "guardrails/cut-text-whole": {
+      "count": 1
+    }
+  },
+  "packages/core/src/artifacts.ts": {
+    "guardrails/no-silent-catch": {
+      "count": 6
+    }
+  },
+  "packages/core/src/audio-transcription.ts": {
+    "guardrails/bounded-body": {
+      "count": 2
+    }
+  },
+  "packages/core/src/automation-delivery-destination.ts": {
+    "guardrails/bounded-body": {
+      "count": 4
+    },
+    "guardrails/cut-text-whole": {
+      "count": 1
+    },
+    "guardrails/fetch-needs-signal": {
+      "count": 3
+    },
+    "guardrails/no-silent-catch": {
+      "count": 3
+    }
+  },
+  "packages/core/src/automation-scheduler.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 5
+    }
+  },
+  "packages/core/src/automation-validate.ts": {
+    "guardrails/no-quadratic-regex": {
+      "count": 1
+    }
+  },
+  "packages/core/src/channel-chat-lock.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 2
+    }
+  },
+  "packages/core/src/channel-chat-lock.ts": {
+    "guardrails/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "packages/core/src/channels/discord-outbound.ts": {
+    "guardrails/bounded-body": {
+      "count": 2
+    },
+    "guardrails/cut-text-whole": {
+      "count": 1
+    },
+    "guardrails/fetch-needs-signal": {
+      "count": 2
+    }
+  },
+  "packages/core/src/channels/telegram-outbound.ts": {
+    "guardrails/bounded-body": {
+      "count": 1
+    },
+    "guardrails/cut-text-whole": {
+      "count": 1
+    },
+    "guardrails/fetch-needs-signal": {
+      "count": 1
+    }
+  },
+  "packages/core/src/channels/telegram-rich-text.ts": {
+    "guardrails/no-quadratic-regex": {
+      "count": 1
+    }
+  },
+  "packages/core/src/channels/whatsapp-outbound.ts": {
+    "guardrails/bounded-body": {
+      "count": 1
+    },
+    "guardrails/cut-text-whole": {
+      "count": 1
+    },
+    "guardrails/fetch-needs-signal": {
+      "count": 1
+    }
+  },
+  "packages/core/src/discord-config.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "packages/core/src/discord-config.ts": {
+    "guardrails/bounded-body": {
+      "count": 1
+    },
+    "guardrails/unique-temp-path": {
+      "count": 1
+    }
+  },
+  "packages/core/src/ensure-server.ts": {
+    "bun/prefer-timeout-signal": {
+      "count": 1
+    },
+    "guardrails/bounded-body": {
+      "count": 1
+    },
+    "guardrails/kill-escalates": {
+      "count": 1
+    },
+    "typescript/no-floating-promises": {
+      "count": 1
+    },
+    "typescript/no-misused-promises": {
+      "count": 1
+    }
+  },
+  "packages/core/src/error-tracking-queue.ts": {
+    "guardrails/unique-temp-path": {
+      "count": 1
+    }
+  },
+  "packages/core/src/error-tracking-scrub.ts": {
+    "guardrails/cut-text-whole": {
+      "count": 1
+    },
+    "guardrails/no-dynamic-replacement": {
+      "count": 1
+    }
+  },
+  "packages/core/src/error-tracking-sentry.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 3
+    }
+  },
+  "packages/core/src/error-tracking.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "packages/core/src/fetch-idle.ts": {
+    "guardrails/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "packages/core/src/fs.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "packages/core/src/fs.ts": {
+    "guardrails/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "packages/core/src/knowledge-base/store.ts": {
+    "guardrails/unique-temp-path": {
+      "count": 1
+    }
+  },
+  "packages/core/src/local-auth.ts": {
+    "guardrails/config-write-in-lock": {
+      "count": 1
+    }
+  },
+  "packages/core/src/mail/fake.ts": {
+    "guardrails/cut-text-whole": {
+      "count": 2
+    }
+  },
+  "packages/core/src/mail/imap-reader.ts": {
+    "guardrails/cut-text-whole": {
+      "count": 1
+    }
+  },
+  "packages/core/src/mail/sanitize.ts": {
+    "guardrails/no-quadratic-regex": {
+      "count": 1
+    }
+  },
+  "packages/core/src/plugins.ts": {
+    "guardrails/no-quadratic-regex": {
+      "count": 1
+    }
+  },
+  "packages/core/src/profiles.ts": {
+    "guardrails/cut-text-whole": {
+      "count": 1
+    }
+  },
+  "packages/core/src/skills/bundled/create-plugin/scripts/build-plugin.mjs": {
+    "guardrails/no-quadratic-regex": {
+      "count": 3
+    },
+    "guardrails/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "packages/core/src/skills/bundled/create-plugin/scripts/new-plugin.mjs": {
+    "guardrails/bounded-module-map": {
+      "count": 1
+    },
+    "guardrails/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "packages/core/src/skills/github-skill-fetch.ts": {
+    "guardrails/bounded-body": {
+      "count": 1
+    }
+  },
+  "packages/core/src/skills/load-tool.ts": {
+    "guardrails/bounded-module-map": {
+      "count": 1
+    }
+  },
+  "packages/core/src/skills/parse.ts": {
+    "guardrails/no-quadratic-regex": {
+      "count": 1
+    }
+  },
+  "packages/core/src/skills/python-env.ts": {
+    "guardrails/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "packages/core/src/skills/script-tools.ts": {
+    "guardrails/no-quadratic-regex": {
+      "count": 1
+    },
+    "guardrails/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "packages/core/src/slack-config.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "packages/core/src/slack-config.ts": {
+    "guardrails/bounded-body": {
+      "count": 1
+    },
+    "guardrails/unique-temp-path": {
+      "count": 1
+    }
+  },
+  "packages/core/src/soul/org-memory-history.ts": {
+    "guardrails/cut-text-whole": {
+      "count": 1
+    },
+    "guardrails/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "packages/core/src/teams-config.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "packages/core/src/teams-config.ts": {
+    "guardrails/bounded-body": {
+      "count": 1
+    }
+  },
+  "packages/core/src/telegram-config.ts": {
+    "guardrails/unique-temp-path": {
+      "count": 1
+    }
+  },
+  "packages/core/src/tools/email.ts": {
+    "guardrails/no-quadratic-regex": {
+      "count": 1
+    },
+    "guardrails/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "packages/core/src/tools/extract-document-text.ts": {
+    "guardrails/no-silent-catch": {
+      "count": 1
+    }
+  },
+  "packages/core/src/tools/knowledge-base-search.ts": {
+    "guardrails/cut-text-whole": {
+      "count": 1
+    }
+  },
+  "packages/core/src/tools/ripgrep.ts": {
+    "guardrails/cut-text-whole": {
+      "count": 2
+    },
+    "guardrails/kill-escalates": {
+      "count": 2
+    },
+    "guardrails/no-inherited-env": {
+      "count": 1
+    }
+  },
+  "packages/core/src/tools/sqlite.ts": {
+    "guardrails/no-quadratic-regex": {
+      "count": 1
+    }
+  },
+  "packages/core/src/tools/web-fetch.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "packages/core/src/user-config.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "packages/core/src/user-config.ts": {
+    "guardrails/config-write-in-lock": {
+      "count": 1
+    },
+    "guardrails/no-quadratic-regex": {
+      "count": 1
+    }
+  },
+  "packages/core/src/whatsapp-config.ts": {
+    "guardrails/unique-temp-path": {
+      "count": 1
+    }
+  },
+  "packages/core/src/whatsapp-owner-pairing.test.ts": {
+    "guardrails/no-fixed-sleep": {
+      "count": 1
+    }
+  },
+  "packages/db/src/adapters/sqlite.ts": {
+    "guardrails/cut-text-whole": {
+      "count": 2
+    },
+    "guardrails/multi-write-transaction": {
+      "count": 8
+    },
+    "guardrails/required-org-id": {
+      "count": 1
+    }
+  },
+  "packages/db/src/migrate.ts": {
+    "guardrails/multi-write-transaction": {
+      "count": 12
+    }
+  },
+  "packages/db/src/pull-request-url.ts": {
+    "guardrails/no-quadratic-regex": {
+      "count": 1
+    }
+  },
+  "packages/db/src/types.ts": {
+    "guardrails/required-org-id": {
+      "count": 4
+    }
+  },
+  "packages/plugins/data-view/src/actions.ts": {
+    "guardrails/bounded-body": {
+      "count": 1
+    },
+    "guardrails/fetch-needs-signal": {
+      "count": 2
+    }
+  },
+  "packages/plugins/data-view/src/ui.tsx": {
+    "typescript/no-floating-promises": {
+      "count": 5
+    }
+  },
+  "packages/plugins/supermemory/src/actions.ts": {
+    "guardrails/cut-text-whole": {
+      "count": 1
+    }
+  },
+  "packages/plugins/supermemory/src/client.ts": {
+    "guardrails/bounded-body": {
+      "count": 2
+    },
+    "guardrails/cut-text-whole": {
+      "count": 1
+    },
+    "guardrails/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "packages/plugins/supermemory/src/ui-page.tsx": {
+    "react-hooks/exhaustive-deps": {
+      "count": 1
+    }
+  },
+  "packages/plugins/supermemory/src/use-collection.ts": {
+    "react-hooks/exhaustive-deps": {
+      "count": 2
+    },
+    "typescript/no-misused-promises": {
+      "count": 1
+    }
+  },
+  "packages/plugins/supermemory/src/worker.ts": {
+    "guardrails/no-silent-catch": {
+      "count": 1
+    },
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "packages/plugins/workflows/src/actions.ts": {
+    "typescript/await-thenable": {
+      "count": 1
+    }
+  },
+  "packages/plugins/workflows/src/ui.tsx": {
+    "guardrails/cut-text-whole": {
+      "count": 2
+    },
+    "guardrails/no-quadratic-regex": {
+      "count": 1
+    },
+    "typescript/no-misused-promises": {
+      "count": 1
+    }
+  }
+}

@@ -606,6 +606,10 @@ export function formatToolActionLabel(
     return "Listed workflows";
   }
 
+  if (tool === "write_plan") {
+    return "Wrote plan";
+  }
+
   if (tool === "bash") {
     return summary ? commandLabel(summary) : "Ran command";
   }

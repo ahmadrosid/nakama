@@ -11,9 +11,14 @@ const PUBLICATION_SCOPES = ["contents", "packages", "pages", "id-token"];
 
 type Env = Record<string, string | undefined>;
 
-type Step = { name?: string; run?: string; env?: Env };
+type Step = { name?: string; run?: string; uses?: string; env?: Env };
 
-type Job = { permissions?: Record<string, string>; env?: Env; steps?: Step[] };
+type Job = {
+  "timeout-minutes"?: number;
+  permissions?: Record<string, string>;
+  env?: Env;
+  steps?: Step[];
+};
 
 type Workflow = {
   permissions?: Record<string, string>;
@@ -75,6 +80,26 @@ describe("dependency installs in CI", () => {
     expect(unsafe).toEqual([]);
   });
 
+  test("run in jobs that stop on their own, with actions pinned by hash", async () => {
+    const jobs = (await workflows()).flatMap(([file, workflow]) =>
+      Object.entries(workflow.jobs ?? {}).map(
+        ([name, job]) => [`${file} ${name}`, job] as const
+      )
+    );
+
+    const endless = jobs
+      .filter(([, job]) => !job["timeout-minutes"])
+      .map(([label]) => label);
+
+    const unpinned = jobs.flatMap(([label, job]) =>
+      (job.steps ?? [])
+        .filter(({ uses }) => uses && !/@[0-9a-f]{40}$/.test(uses))
+        .map(({ uses }) => `${label}: ${uses}`)
+    );
+
+    expect({ endless, unpinned }).toEqual({ endless: [], unpinned: [] });
+  });
+
   test("never share a job with artifact publication permissions", async () => {
     const privileged = (await workflows()).flatMap(([file, workflow]) =>
       Object.entries(workflow.jobs ?? {})
@@ -109,6 +134,51 @@ describe("dependency installs in CI", () => {
     );
 
     expect(exposed).toEqual([]);
+  });
+});
+
+describe("pinned binaries", () => {
+  test("every image starts from a digest, and every Bun canary is the same one", async () => {
+    const dockerfile = await Bun.file(join(REPO_ROOT, "Dockerfile")).text();
+
+    const mutable = Array.from(
+      dockerfile.matchAll(/^FROM (?:--\S+ )?(\S+)/gm),
+      ([, image = ""]) => image
+    ).filter((image) => image !== "scratch" && !image.includes("@sha256:"));
+
+    expect(mutable).toEqual([]);
+
+    // SAFETY: the root manifest declares its dev dependencies as strings.
+    const { devDependencies } = (await Bun.file(
+      join(REPO_ROOT, "package.json")
+    ).json()) as { devDependencies: Record<string, string> };
+
+    const canaries = Object.entries(devDependencies)
+      .filter(([name]) => name.startsWith("@oven/bun-"))
+      .map(([, version]) => version);
+
+    expect(new Set(canaries).size).toBe(1);
+  });
+});
+
+describe("repository defaults", () => {
+  test("text files keep LF, and Compose publishes on loopback only", async () => {
+    const attributes = await Bun.file(join(REPO_ROOT, ".gitattributes")).text();
+
+    expect(attributes).toMatch(/^\* text=auto eol=lf$/m);
+
+    // SAFETY: Compose defines services and their ports with this shape.
+    const compose = Bun.YAML.parse(
+      await Bun.file(join(REPO_ROOT, "docker-compose.yaml")).text()
+    ) as { services: Record<string, { ports?: (object | string)[] }> };
+
+    const ports = Object.values(compose.services).flatMap(
+      (service) => service.ports ?? []
+    );
+
+    expect(
+      ports.filter((port) => !String(port).startsWith("127.0.0.1:"))
+    ).toEqual([]);
   });
 });
 

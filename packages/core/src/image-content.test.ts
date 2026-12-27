@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { ChatMessage } from "./contract";
 import {
+  formatImageDescriptionText,
   replaceImagePartsWithDescriptions,
   resolveMessagesForNonVisionProvider,
   resolveUserContentForNonVisionProvider,
@@ -32,6 +33,27 @@ describe("replaceImagePartsWithDescriptions", () => {
 });
 
 describe("resolveUserContentForNonVisionProvider", () => {
+  // A text-only model reads the stored label as a caption that the user typed.
+  test.each([
+    ["old history", formatImageDescriptionText("A red square.")],
+    [
+      "an image part",
+      [
+        {
+          data: tinyPngBase64,
+          description: "A red square.",
+          mediaType: "image/png" as const,
+          type: "image" as const,
+        },
+      ],
+    ],
+  ])("does not send the bare image label from %s", (_name, content) => {
+    const result = resolveUserContentForNonVisionProvider(content);
+
+    expect(result).toEndWith("A red square.");
+    expect(result).not.toBe(formatImageDescriptionText("A red square."));
+  });
+
   test("converts described image parts to text", () => {
     const result = resolveUserContentForNonVisionProvider([
       { text: "What is this?", type: "text" },

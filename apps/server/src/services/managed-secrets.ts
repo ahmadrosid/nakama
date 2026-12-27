@@ -12,6 +12,7 @@ import {
   getUserConfigDir,
   getUserConfigPath,
   isWebSearchProvider,
+  NakamaApiError,
   parseIni,
   parseIniWithSections,
   readEnvValue,
@@ -224,13 +225,16 @@ export class ManagedSecrets {
     envNames: string[] = []
   ): Promise<void> {
     if (envNames.some((key) => readEnvValue(process.env, key))) {
-      throw new Error("This secret is managed by the environment.");
+      throw new NakamaApiError(
+        "This secret is managed by the environment.",
+        409
+      );
     }
 
     const row = await this.db.getManagedSecret(scope, name);
 
     if (!row?.encryptedValue) {
-      throw new Error("No saved Settings secret is available.");
+      throw new NakamaApiError("No saved Settings secret is available.", 409);
     }
 
     this.decrypt(row);

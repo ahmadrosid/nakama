@@ -123,7 +123,9 @@ async function downloadDiscordImage(
   attachment: Attachment,
   mediaType: string
 ): Promise<ImageAttachment> {
-  const response = await fetch(attachment.url);
+  const response = await fetch(attachment.url, {
+    signal: AbortSignal.timeout(30_000),
+  });
 
   if (!response.ok) {
     throw new Error(`Failed to download image (${response.status}).`);

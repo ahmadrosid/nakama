@@ -2020,14 +2020,14 @@ function apply(ctx) {
       }), app),
       key: app
     }, entries.map((tool) => {
-      const { action: action2 } = toolParts(tool.name);
+      const { action } = toolParts(tool.name);
       return /* @__PURE__ */ React.createElement(CommandItem, {
         key: tool.name,
-        onSelect: () => onPick({ kind: "tool", label: action2, tool: tool.name }),
-        value: `${app} ${action2} ${tool.name}`
+        onSelect: () => onPick({ kind: "tool", label: action, tool: tool.name }),
+        value: `${app} ${action} ${tool.name}`
       }, /* @__PURE__ */ React.createElement("span", {
         className: "workflow-picker-item"
-      }, /* @__PURE__ */ React.createElement("span", null, action2), tool.description && /* @__PURE__ */ React.createElement("span", {
+      }, /* @__PURE__ */ React.createElement("span", null, action), tool.description && /* @__PURE__ */ React.createElement("span", {
         className: "workflow-empty"
       }, tool.description.split(/(?<=\.)\s/)[0])));
     }))), /* @__PURE__ */ React.createElement(CommandGroup, {
@@ -2246,7 +2246,7 @@ function apply(ctx) {
               workflowId
             });
             if (active) {
-              setLiveRun(runs.find((run2) => run2.status === "running") ?? null);
+              setLiveRun(runs.find((run) => run.status === "running") ?? null);
             }
           }
         } catch {}
@@ -2306,9 +2306,9 @@ function apply(ctx) {
           setData({ profiles, workflows });
           setSelectedId(workflows[0]?.id ?? null);
         }
-      }).catch((error2) => {
+      }).catch((error) => {
         if (active) {
-          setError(String(error2.message ?? error2));
+          setError(String(error.message ?? error));
         }
       });
       return () => {
@@ -2332,8 +2332,8 @@ function apply(ctx) {
         setData((current) => current && { ...current, workflows });
         setSelectedId((current) => current === deleteTarget.id ? workflows[0]?.id ?? null : current);
         setDeleteTarget(null);
-      } catch (error2) {
-        setError(error2 instanceof Error ? error2.message : String(error2));
+      } catch (error) {
+        setError(error instanceof Error ? error.message : String(error));
         setDeleteTarget(null);
       } finally {
         setDeleting(false);
@@ -2454,9 +2454,9 @@ function apply(ctx) {
         if (active) {
           setTools(result);
         }
-      }).catch((error2) => {
+      }).catch((error) => {
         if (active) {
-          setToolsError(String(error2.message ?? error2));
+          setToolsError(String(error.message ?? error));
         }
       });
       return () => {
@@ -2510,9 +2510,9 @@ function apply(ctx) {
           if (mounted.current) {
             setRuns(result);
           }
-        }).catch((error2) => {
+        }).catch((error) => {
           if (mounted.current) {
-            setError(String(error2.message ?? error2));
+            setError(String(error.message ?? error));
           }
         });
       }
@@ -2529,9 +2529,9 @@ function apply(ctx) {
       setError("");
       try {
         await work();
-      } catch (error2) {
+      } catch (error) {
         if (mounted.current) {
-          setError(error2 instanceof Error ? error2.message : String(error2));
+          setError(error instanceof Error ? error.message : String(error));
         }
       } finally {
         inFlight.current = false;
@@ -3521,9 +3521,9 @@ function apply(ctx) {
         if (!table && result.tables[0]) {
           setTable(result.tables[0].name);
         }
-      }).catch((error2) => {
+      }).catch((error) => {
         if (active) {
-          setError(error2 instanceof Error ? error2.message : String(error2));
+          setError(error instanceof Error ? error.message : String(error));
         }
       }).finally(() => {
         if (active) {

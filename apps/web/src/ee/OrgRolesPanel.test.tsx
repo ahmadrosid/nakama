@@ -55,6 +55,8 @@ let container: HTMLDivElement;
 
 let root: Root;
 
+let queryClient: QueryClient;
+
 let restore: Array<{ mockRestore(): void }>;
 
 const roles = [
@@ -67,6 +69,9 @@ beforeEach(() => {
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
+  queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   restore = [
     spyOn(client, "listOrgMembers").mockResolvedValue({ members }),
     spyOn(client, "listOrgRoles").mockResolvedValue({
@@ -120,11 +125,7 @@ async function render(access: Partial<UserOrgSummary>) {
   await act(async () =>
     root.render(
       <MemoryRouter>
-        <QueryClientProvider
-          client={
-            new QueryClient({ defaultOptions: { queries: { retry: false } } })
-          }
-        >
+        <QueryClientProvider client={queryClient}>
           <AuthContext.Provider value={auth}>
             <OrgMembersCard />
           </AuthContext.Provider>
@@ -135,10 +136,23 @@ async function render(access: Partial<UserOrgSummary>) {
   await settle();
 }
 
-const settle = () =>
-  act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  });
+/** Waits until every request has answered and React has drawn the answers. */
+const settle = async () => {
+  const deadline = Date.now() + 2000;
+  let quietTicks = 0;
+
+  while (quietTicks < 5) {
+    if (Date.now() > deadline) {
+      throw new Error("Requests did not finish");
+    }
+
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+    quietTicks =
+      queryClient.isFetching() + queryClient.isMutating() > 0
+        ? 0
+        : quietTicks + 1;
+  }
+};
 
 function button(name: string): HTMLButtonElement {
   const found = [
@@ -157,13 +171,29 @@ function button(name: string): HTMLButtonElement {
   return found as HTMLButtonElement;
 }
 
+/** The button may show a moment after the requests end, such as in a menu. */
+async function waitForButton(name: string) {
+  const deadline = Date.now() + 2000;
+
+  while (Date.now() < deadline) {
+    try {
+      return button(name);
+    } catch {
+      await settle();
+    }
+  }
+
+  return button(name);
+}
+
 async function click(name: string) {
-  await act(async () => button(name).click());
+  const target = await waitForButton(name);
+  await act(async () => target.click());
   await settle();
 }
 
 async function openMenu(name: string) {
-  const trigger = button(`Actions for ${name}`);
+  const trigger = await waitForButton(`Actions for ${name}`);
   await act(async () => {
     trigger.dispatchEvent(
       new window.MouseEvent("mousedown", { bubbles: true, button: 0 })

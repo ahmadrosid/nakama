@@ -50,7 +50,10 @@ function keygen(): void {
   const source = readFileSync(PUBLIC_KEY_PATH, "utf8");
   writeFileSync(
     PUBLIC_KEY_PATH,
-    source.replace(/(LICENSE_PUBLIC_KEY[^=]*=\s*)"[^"]*"/, `$1"${encoded}"`)
+    source.replace(
+      /(LICENSE_PUBLIC_KEY[^=]*=\s*)"[^"]*"/,
+      (_match, start: string) => `${start}"${encoded}"`
+    )
   );
   console.log(
     `Private key: ${PRIVATE_KEY_PATH}\nKeep a backup and never commit it.\nPublic key: written to ${PUBLIC_KEY_PATH}. Commit that file.`

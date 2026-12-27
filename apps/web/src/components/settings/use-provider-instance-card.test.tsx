@@ -131,6 +131,31 @@ describe("provider model management", () => {
     }
   });
 
+  test("Edit shows no model after the user removes every one", async () => {
+    let card: ReturnType<typeof useProviderInstanceCard>;
+    const container = document.createElement("div");
+    const root = createRoot(container);
+
+    function Probe() {
+      card = useProviderInstanceCard({
+        catalog,
+        instance,
+        onDelete: async () => {},
+        onError: () => {},
+        onUpdate: async () => {},
+      });
+
+      return null;
+    }
+
+    await act(async () => root.render(<Probe />));
+    await act(async () => card.openEdit());
+    await act(async () => card.handleManageModelsChange([]));
+
+    expect(card!.editManageModels).toEqual([]);
+    await act(async () => root.unmount());
+  });
+
   test("Edit keeps the last model removed until a replacement is added", async () => {
     let card: ReturnType<typeof useProviderInstanceCard>;
     const updates: UpdateProviderRequest[] = [];
