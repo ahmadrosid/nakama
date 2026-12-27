@@ -1356,6 +1356,32 @@ describe("createChatHandler guild thread routing", () => {
     });
   });
 
+  test("a thread title keeps complete characters and the agent gets the full prompt", async () => {
+    await withTempHome(async (homeDir) => {
+      const prompts: string[] = [];
+
+      const { handleMessage } = await createPairedHandler(homeDir, {
+        onSendStream: async (input) => {
+          prompts.push(String(input.message));
+
+          return "ok";
+        },
+      });
+
+      const prefix = "a".repeat(99);
+      const prompt = prefix + "😀tail";
+
+      const guild = createGuildChatMessage({
+        content: `<@bot_id> ${prompt}`,
+        mentionsBot: true,
+      });
+
+      await handleMessage(guild.message);
+      expect(guild.lastThreadName).toBe(prefix);
+      expect(prompts).toEqual([prompt]);
+    });
+  });
+
   test("second mention in the same channel creates a new thread", async () => {
     await withTempHome(async (homeDir) => {
       const { handleMessage, threadStore } = await createPairedHandler(
