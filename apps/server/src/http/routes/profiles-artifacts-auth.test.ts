@@ -23,14 +23,16 @@ test("workspace rename requires platform admin access and updates pins for every
   const { app, authService } = createMinimalHonoApp({
     databaseAdapter,
     agent: {
-      getProfile: async (orgId: string, profileId: string) => {
-        const profile = await databaseAdapter.getProfile(profileId);
+      profiles: {
+        getProfile: async (orgId: string, profileId: string) => {
+          const profile = await databaseAdapter.getProfile(profileId);
 
-        if (!profile || profile.orgId !== orgId) {
-          throw new NakamaApiError("Not found", 404);
-        }
+          if (!profile || profile.orgId !== orgId) {
+            throw new NakamaApiError("Not found", 404);
+          }
 
-        return { profile };
+          return { profile };
+        },
       },
       getProfileAccess: (orgId: string, profileId: string) =>
         new AgentService(null, null, databaseAdapter).getProfileAccess(
@@ -262,15 +264,17 @@ function createApp() {
   const writeCalls: Array<{ content: string; filename: string }> = [];
 
   const agent = {
-    getProfile: async (_orgId: string, profileId: string) => {
-      if (profileId !== "profile_1") {
-        throw new NakamaApiError("Not found", 404);
-      }
+    profiles: {
+      getProfile: async (_orgId: string, profileId: string) => {
+        if (profileId !== "profile_1") {
+          throw new NakamaApiError("Not found", 404);
+        }
 
-      return {
-        profile: { id: profileId, isSuper: false, ownerUserId: null },
-        profileId,
-      };
+        return {
+          profile: { id: profileId, isSuper: false, ownerUserId: null },
+          profileId,
+        };
+      },
     },
     getProfileAccess: async (_orgId: string, profileId: string) =>
       profileId === "profile_1" ? { isSuper: false, ownerUserId: null } : null,
@@ -785,14 +789,16 @@ test("personal file pins persist and enforce user, org, profile and path boundar
   const { app, authService } = createMinimalHonoApp({
     databaseAdapter,
     agent: {
-      getProfile: async (orgId: string, profileId: string) => {
-        const profile = await databaseAdapter.getProfile(profileId);
+      profiles: {
+        getProfile: async (orgId: string, profileId: string) => {
+          const profile = await databaseAdapter.getProfile(profileId);
 
-        if (!profile || profile.orgId !== orgId) {
-          throw new NakamaApiError("Not found", 404);
-        }
+          if (!profile || profile.orgId !== orgId) {
+            throw new NakamaApiError("Not found", 404);
+          }
 
-        return { profile };
+          return { profile };
+        },
       },
       getProfileAccess: (orgId: string, profileId: string) =>
         new AgentService(null, null, databaseAdapter).getProfileAccess(

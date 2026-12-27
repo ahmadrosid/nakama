@@ -21,16 +21,9 @@ function createApp() {
   return {
     ...createMinimalHonoApp({
       agent: {
-        getProfile: (orgId: string, profileId: string) =>
-          profileService.getProfile(orgId, profileId),
+        profiles: profileService,
         getProfileAccess: (orgId: string, profileId: string) =>
           agentService.getProfileAccess(orgId, profileId),
-        listProfileChangeHistory: (
-          orgId: string,
-          profileId: string,
-          options?: { limit?: number; offset?: number }
-        ) => profileService.listProfileChangeHistory(orgId, profileId, options),
-        listProfiles: (orgId: string) => profileService.listProfiles(orgId),
         updateProfile: (
           orgId: string,
           profileId: string,

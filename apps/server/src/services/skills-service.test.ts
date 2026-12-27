@@ -1190,7 +1190,7 @@ if __name__ == "__main__":
       const { app, authService } = createMinimalHonoApp({
         agent: {
           assignSkill: profiles.assignSkill.bind(profiles),
-          getProfile: profiles.getProfile.bind(profiles),
+          profiles: { getProfile: profiles.getProfile.bind(profiles) },
           getProfileAccess: (orgId: string, profileId: string) =>
             new AgentService(null, null, db).getProfileAccess(orgId, profileId),
           unassignSkill: profiles.unassignSkill.bind(profiles),
@@ -1515,12 +1515,7 @@ if __name__ == "__main__":
 
       const { app, authService } = createMinimalHonoApp({
         agent: {
-          getPublishedSkill: (orgId: string, publicationId: string) =>
-            service.getPublishedSkill(orgId, publicationId),
-          getSkill: (id: string, orgId?: string) => service.getSkill(id, orgId),
-          listPublishedSkillFiles:
-            service.listPublishedSkillFiles.bind(service),
-          readPublishedSkillFile: service.readPublishedSkillFile.bind(service),
+          skills: service,
         },
         databaseAdapter: db,
       });
@@ -1758,9 +1753,12 @@ if __name__ == "__main__":
 
     const { app, authService } = createMinimalHonoApp({
       agent: {
-        getPublishedSkill: service.getPublishedSkill.bind(service),
-        listPublishedSkillFiles: service.listPublishedSkillFiles.bind(service),
-        readPublishedSkillFile: service.readPublishedSkillFile.bind(service),
+        skills: {
+          getPublishedSkill: service.getPublishedSkill.bind(service),
+          listPublishedSkillFiles:
+            service.listPublishedSkillFiles.bind(service),
+          readPublishedSkillFile: service.readPublishedSkillFile.bind(service),
+        },
       },
       databaseAdapter: db,
     });

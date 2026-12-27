@@ -24,7 +24,9 @@ const BASE = "http://localhost:4310";
 
 function createApp() {
   return createMinimalHonoApp({
-    agent: { listProfiles: async () => ({ profiles: [] }) },
+    agent: {
+      profiles: { listProfiles: async () => ({ profiles: [] }) },
+    },
     databaseAdapter: createInMemoryDatabaseAdapter(),
   });
 }

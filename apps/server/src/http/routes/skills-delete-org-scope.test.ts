@@ -26,8 +26,7 @@ function createApp() {
   return {
     ...createMinimalHonoApp({
       agent: {
-        deleteSkill: (skillId: string, orgId: string) =>
-          skillsService.deleteSkill(skillId, orgId),
+        skills: skillsService,
       },
       databaseAdapter,
     }),

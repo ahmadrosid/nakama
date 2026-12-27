@@ -38,6 +38,24 @@ function requireOrgId(context: ToolContext): string {
   return orgId;
 }
 
+function requireSessionId(value: string | undefined): string {
+  const sessionId = value?.trim();
+
+  if (!sessionId) {
+    throw new Error("sessionId is required.");
+  }
+
+  return sessionId;
+}
+
+function accessOf({ isPlatformAdmin, orgRole, userId }: ToolContext) {
+  return {
+    isPlatformAdmin,
+    orgRole,
+    user: userId ? { id: userId } : undefined,
+  };
+}
+
 function readChannel(value: string | undefined): AgentChannel {
   if (!value) {
     return DEFAULT_CHANNEL;
@@ -141,11 +159,7 @@ export function createSessionTools(agent: AgentService): ToolDefinition[] {
           orgId,
           profileId,
           readChannel(parsedInput.channel),
-          {
-            isPlatformAdmin: context.isPlatformAdmin,
-            orgRole: context.orgRole,
-            user: context.userId ? { id: context.userId } : undefined,
-          }
+          accessOf(context)
         );
       },
     },
@@ -177,17 +191,13 @@ export function createSessionTools(agent: AgentService): ToolDefinition[] {
       async run(input, context: ToolContext) {
         const parsedInput = ReadSessionInputSchema.parse(input);
         const orgId = requireOrgId(context);
-        const sessionId = parsedInput.sessionId?.trim();
+        const sessionId = requireSessionId(parsedInput.sessionId);
 
-        if (!sessionId) {
-          throw new Error("sessionId is required.");
-        }
-
-        await agent.assertSessionProfileAccess(sessionId, orgId, {
-          isPlatformAdmin: context.isPlatformAdmin,
-          orgRole: context.orgRole,
-          user: context.userId ? { id: context.userId } : undefined,
-        });
+        await agent.assertSessionProfileAccess(
+          sessionId,
+          orgId,
+          accessOf(context)
+        );
 
         const result = await agent.getSessionMessages(sessionId, orgId, {
           persistedOnly: true,
@@ -249,11 +259,7 @@ export function createSessionTools(agent: AgentService): ToolDefinition[] {
       async run(input, context: ToolContext) {
         const parsedInput = ReadSessionInputSchema.parse(input);
         const orgId = requireOrgId(context);
-        const sessionId = parsedInput.sessionId?.trim();
-
-        if (!sessionId) {
-          throw new Error("sessionId is required.");
-        }
+        const sessionId = requireSessionId(parsedInput.sessionId);
 
         // Closing the running chat would abort the turn that runs this tool.
         if (sessionId === context.sessionId?.trim()) {
@@ -262,11 +268,11 @@ export function createSessionTools(agent: AgentService): ToolDefinition[] {
           );
         }
 
-        const closed = await agent.closeSession(sessionId, orgId, {
-          isPlatformAdmin: context.isPlatformAdmin,
-          orgRole: context.orgRole,
-          user: context.userId ? { id: context.userId } : undefined,
-        });
+        const closed = await agent.closeSession(
+          sessionId,
+          orgId,
+          accessOf(context)
+        );
 
         if (!closed) {
           throw new Error("Session not found.");
