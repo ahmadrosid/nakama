@@ -18,6 +18,7 @@ import {
   normalizeUpdateProfileComposioToolkitsRequest,
   type ProfileComposioToolkitAssignment,
   resolveComposioApiKey,
+  resolveOrgPermissions,
   type UpdateProfileComposioToolkitsRequest,
 } from "@nakama/core";
 import { LOCAL_CLIENT_USER_ID } from "@nakama/core/local-auth";
@@ -635,6 +636,14 @@ export class ComposioService {
     options: { returnTo?: string } = {}
   ): Promise<ComposioConnectResponse> {
     const actingUserId = await this.resolveComposioActingUserId(orgId, userId);
+
+    // The chat tool also starts sign-in here, so the route check is not enough.
+    const member = await this.databaseAdapter.getOrgMember(orgId, actingUserId);
+
+    if (!resolveOrgPermissions(member).includes("connections.manage")) {
+      throw new NakamaApiError("Your role cannot connect accounts.", 403);
+    }
+
     const apiClient = await this.requireAvailable();
     const orgToolkit = await this.getOwnedToolkitBySlug(orgId, toolkitSlug);
 

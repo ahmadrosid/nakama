@@ -147,16 +147,13 @@ export function OrgMemberInviteForm({
   onCancel: () => void;
   onSubmit: (event: React.FormEvent) => void;
 }) {
-  const { data: emailSettings, isLoading: emailSettingsLoading } = useQuery(
-    emailSettingsQueryOptions
-  );
-
-  const emailConfigured = emailSettings?.configured === true;
+  // Only admins may read this, so no answer is not the same as "not set up".
+  const { data: emailSettings } = useQuery(emailSettingsQueryOptions);
 
   return (
     <form onSubmit={onSubmit}>
       <div className="space-y-4 p-4">
-        {emailSettingsLoading || emailConfigured ? null : (
+        {emailSettings?.configured === false ? (
           <p className="rounded-md border border-border bg-muted/40 px-3 py-2 text-muted-foreground text-sm">
             Email is not configured. You can still create an invite and share
             its token manually.{" "}
@@ -167,7 +164,7 @@ export function OrgMemberInviteForm({
               Configure in Customize → Tools
             </Link>
           </p>
-        )}
+        ) : null}
         <div>
           <label
             className="mb-1.5 block font-medium text-sm"

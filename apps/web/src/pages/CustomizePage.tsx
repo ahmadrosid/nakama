@@ -94,7 +94,7 @@ export function CustomizePage() {
   sections.push({
     items: visibleIntegrationSections(
       user?.isPlatformAdmin === true,
-      activeOrg?.role
+      activeOrg
     ).map((item) => ({
       href: integrationSectionPath(item.id),
       icon: item.icon,

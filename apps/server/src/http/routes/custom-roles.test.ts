@@ -3,21 +3,18 @@ import {
   MEMBER_PERMISSIONS,
   ORG_PERMISSIONS,
   type OrgPermission,
+  type UpdateTelegramSettingsRequest,
 } from "@nakama/core/contract";
-import { createInMemoryDatabaseAdapter } from "@nakama/db";
-import { AgentService } from "../../services/agent-service";
-import { AutomationService } from "../../services/automation-service";
+import {
+  loadTelegramConfigFile,
+  saveTelegramConfig,
+} from "@nakama/core/telegram-config";
 import { updateMfaPolicy } from "../../services/mfa-config";
 import { setupTestConfigDir } from "../../test-config-dir";
 import { createAutomationTools } from "../../tools/automation-tools";
-import { createMinimalHonoApp } from "../test-app-helpers";
-import { loginUserSession, seedOrgAdmin } from "../test-session-helpers";
+import { ORG_ID, setupCustomRoles } from "./custom-roles-test-fixtures";
 
 setupTestConfigDir("nakama-custom-roles-test-");
-
-const ORG_ID = "org_test";
-
-const PASSWORD = "password123";
 
 describe("custom roles", () => {
   const permissionRoutes: Record<
@@ -43,6 +40,7 @@ describe("custom roles", () => {
       },
     ],
     "agents.manage": [
+      { method: "GET", path: "/v1/skills" },
       { method: "GET", path: "/v1/profiles/shared_agent/tools" },
       {
         body: { automationsEnabled: false },
@@ -101,152 +99,9 @@ describe("custom roles", () => {
     ],
   };
 
-  async function setup(permissions?: OrgPermission[]) {
-    const db = createInMemoryDatabaseAdapter();
-    const agent = new AgentService(null, null, db);
-
-    const automationService = new AutomationService(db, {
-      getUserTimezone: async () => "UTC",
-    });
-
-    const { app, authService } = createMinimalHonoApp({
-      agent,
-      automationService,
-      // SAFETY: The permission check answers before a refused request reaches it.
-      composioService: {} as never,
-      databaseAdapter: db,
-      // SAFETY: As above.
-      skillProposalService: {} as never,
-    });
-
-    await seedOrgAdmin(db, {
-      authService,
-      email: "admin@example.com",
-      orgId: ORG_ID,
-      userId: "user_admin",
-    });
-
-    const now = new Date().toISOString();
-
-    const addPerson = async (id: string, customRoleId?: string) => {
-      await db.createUser({
-        createdAt: now,
-        email: `${id}@example.com`,
-        id: `user_${id}`,
-        passwordHash: await authService.hashPassword(PASSWORD),
-        updatedAt: now,
-      });
-      await db.upsertOrgMember({
-        createdAt: now,
-        customRoleId,
-        orgId: ORG_ID,
-        role: "member",
-        userId: `user_${id}`,
-      });
-    };
-
-    const addRole = async (id: string, granted: OrgPermission[]) => {
-      await db.createOrgRole({
-        createdAt: now,
-        id,
-        name: id,
-        orgId: ORG_ID,
-        permissions: granted,
-        updatedAt: now,
-      });
-
-      return id;
-    };
-
-    await addPerson(
-      "pat",
-      permissions ? await addRole("role_pat", permissions) : undefined
-    );
-
-    const profile = {
-      createdAt: now,
-      isSuper: false,
-      model: "openrouter/auto",
-      orgId: ORG_ID,
-      systemPrompt: "Help.",
-      updatedAt: now,
-    };
-
-    await db.upsertProfile({
-      ...profile,
-      id: "shared_agent",
-      isDefault: true,
-      name: "Shared",
-    });
-    await db.upsertProfile({
-      ...profile,
-      id: "own_agent",
-      name: "Own",
-      ownerUserId: "user_pat",
-      sharedWithTeam: false,
-    });
-    await db.upsertProfile({
-      ...profile,
-      id: "private_agent",
-      name: "Private",
-      ownerUserId: "user_admin",
-      sharedWithTeam: false,
-    });
-    await db.upsertProfile({
-      ...profile,
-      id: "super_agent",
-      isSuper: true,
-      name: "Super",
-    });
-
-    await automationService.create(ORG_ID, {
-      description: "Report",
-      name: "Report",
-      prompt: "Report",
-      trigger: { type: "webhook" },
-    });
-    const [automation] = await db.listAutomationsForOrg(ORG_ID);
-
-    const login = (id: string) =>
-      loginUserSession(app, `${id}@example.com`, PASSWORD, ORG_ID);
-
-    const call = async (
-      session: Awaited<ReturnType<typeof login>>,
-      method: string,
-      path: string,
-      // oxlint-disable-next-line anti-slop/no-unknown-parameters -- Each route has its own body shape.
-      body?: unknown
-    ) =>
-      app.fetch(
-        new Request(
-          `http://localhost:4310${path.replace("auto_1", automation!.id)}`,
-          {
-            body: body === undefined ? undefined : JSON.stringify(body),
-            headers: session.headers({
-              "Content-Type": "application/json",
-              "X-CSRF-Token": session.csrfToken,
-            }),
-            method,
-          }
-        )
-      );
-
-    return {
-      addPerson,
-      addRole,
-      admin: await login("admin"),
-      app,
-      automationService,
-      call,
-      db,
-      login,
-      pat: await login("pat"),
-    };
-  }
-
   for (const permission of ORG_PERMISSIONS) {
     test(`${permission} alone opens its own routes and no others`, async () => {
-      const { call, pat } = await setup([permission]);
+      const { call, pat } = await setupCustomRoles([permission]);
 
       for (const [owner, routes] of Object.entries(permissionRoutes)) {
         for (const route of routes) {
@@ -268,7 +123,7 @@ describe("custom roles", () => {
   }
 
   test("a plain member and an admin keep the access they had", async () => {
-    const { admin, call, pat } = await setup();
+    const { admin, call, pat } = await setupCustomRoles();
 
     for (const [permission, routes] of Object.entries(permissionRoutes)) {
       const memberMay = MEMBER_PERMISSIONS.some((key) => key === permission);
@@ -304,7 +159,7 @@ describe("custom roles", () => {
   });
 
   test("agents.manage does not reach private agents or Super Nakama", async () => {
-    const { call, pat } = await setup(["agents.manage"]);
+    const { call, pat } = await setupCustomRoles(["agents.manage"]);
 
     for (const id of ["private_agent", "super_agent"]) {
       expect((await call(pat, "GET", `/v1/profiles/${id}/tools`)).status).toBe(
@@ -314,7 +169,7 @@ describe("custom roles", () => {
   });
 
   test("every permission together still does not open full-admin routes", async () => {
-    const { call, pat } = await setup([...ORG_PERMISSIONS]);
+    const { call, pat } = await setupCustomRoles([...ORG_PERMISSIONS]);
 
     for (const [method, path, body] of [
       ["POST", `/v1/orgs/${ORG_ID}/roles`, { name: "x", permissions: [] }],
@@ -336,7 +191,7 @@ describe("custom roles", () => {
   });
 
   test("the automation chat tools refuse a role without automations.manage", async () => {
-    const { automationService, db } = await setup([]);
+    const { automationService, db } = await setupCustomRoles([]);
 
     // SAFETY: A refused tool never reaches the runner.
     const tools = createAutomationTools(automationService, {
@@ -375,229 +230,67 @@ describe("custom roles", () => {
     expect(await db.listAutomationsForOrg(ORG_ID)).toHaveLength(1);
   });
 
-  test("a person cannot give, edit or remove access above their own", async () => {
-    const { addPerson, addRole, admin, call, db, login, pat } = await setup([
-      "members.manage",
-      "automations.manage",
+  test("usage by person needs audit.read", async () => {
+    for (const [permissions, people] of [
+      [[], 0],
+      [["audit.read"], 2],
+    ] as const) {
+      const { call, pat } = await setupCustomRoles([...permissions]);
+
+      const response = await call(
+        pat,
+        "GET",
+        `/v1/orgs/${ORG_ID}/usage-summary`
+      );
+
+      expect(response.status).toBe(200);
+      expect((await response.json()).people).toHaveLength(people);
+    }
+  });
+
+  test("an owner without connections.manage can only take people off a channel", async () => {
+    const { call, pat } = await setupCustomRoles([]);
+    const owner = { orgId: ORG_ID, profileId: "own_agent" };
+
+    await saveTelegramConfig(owner, {
+      allowedUserIds: "111,222",
+      botToken: "123456:test",
+    });
+
+    const put = async (body: UpdateTelegramSettingsRequest) =>
+      (
+        await call(
+          pat,
+          "PUT",
+          "/v1/settings/telegram?profileId=own_agent",
+          body
+        )
+      ).status;
+
+    for (const body of [
+      {},
+      { allowedUserIds: "111,333" },
+      { allowedUserIds: "111", botToken: "654321:other" },
+      { allowedUserIds: "111", pairedUserIds: "333" },
+    ]) {
+      expect([body, await put(body)]).toEqual([body, 403]);
+    }
+
+    expect(await put({ allowedUserIds: "111", profileId: "own_agent" })).toBe(
+      200
+    );
+    expect((await loadTelegramConfigFile(owner))?.allowedUserIds).toEqual([
+      111,
     ]);
-
-    await addRole("role_auditor", ["audit.read"]);
-    await addRole("role_scheduler", ["automations.manage"]);
-    await addPerson("auditor", "role_auditor");
-    await addPerson("scheduler", "role_scheduler");
-    await addPerson("plain");
-    const members = `/v1/orgs/${ORG_ID}/members`;
-    const invites = `/v1/orgs/${ORG_ID}/invites`;
-
-    for (const [method, path, body] of [
-      ["POST", invites, { email: "a@x.test", role: "admin" }],
-      ["POST", invites, { email: "a@x.test", role: "member" }],
-      [
-        "POST",
-        invites,
-        { customRoleId: "role_auditor", email: "a@x.test", role: "member" },
-      ],
-      ["POST", members, { email: "a@x.test", name: "A", role: "admin" }],
-      ["PATCH", `${members}/user_scheduler`, { role: "admin" }],
-      ["PATCH", `${members}/user_scheduler`, { customRoleId: "role_auditor" }],
-      ["PATCH", `${members}/user_auditor`, { name: "Renamed" }],
-      ["PATCH", `${members}/user_admin`, { name: "Renamed" }],
-      ["PATCH", `${members}/user_pat`, { customRoleId: "role_scheduler" }],
-      ["DELETE", `${members}/user_auditor`, undefined],
-      ["DELETE", `${members}/user_admin`, undefined],
-    ] as const) {
-      const response = await call(pat, method, path, body);
-      expect([method, path, body, response.status]).toEqual([
-        method,
-        path,
-        body,
-        403,
-      ]);
-    }
-
-    // A request that carries a stronger role needs a stronger approver too.
-    await db.createUser({
-      createdAt: "2026-01-01T00:00:00.000Z",
-      email: "waiting@x.test",
-      id: "user_waiting",
-      passwordHash: "x",
-      updatedAt: "2026-01-01T00:00:00.000Z",
-    });
-    await db.createOrgJoinRequest({
-      createdAt: "2026-01-02T00:00:00.000Z",
-      customRoleId: "role_auditor",
-      orgId: ORG_ID,
-      role: "member",
-      userId: "user_waiting",
-    });
-    const approve = `/v1/orgs/${ORG_ID}/join-requests/user_waiting/approve`;
-    expect((await call(pat, "POST", approve)).status).toBe(403);
-    expect((await call(admin, "POST", approve)).status).toBe(204);
-    expect(await db.getOrgMember(ORG_ID, "user_waiting")).toMatchObject({
-      customRole: { permissions: ["audit.read"] },
-      role: "member",
-    });
-
-    // Within their own access they may do all of it.
     expect(
       (
-        await call(pat, "POST", invites, {
-          customRoleId: "role_scheduler",
-          email: "b@x.test",
-          role: "member",
-        })
+        await call(
+          pat,
+          "POST",
+          "/v1/settings/telegram/handshake?profileId=own_agent"
+        )
       ).status
-    ).toBe(201);
-    expect(
-      (await call(pat, "PATCH", `${members}/user_pat`, { name: "Pat" })).status
-    ).toBe(200);
-    expect(
-      (await call(pat, "DELETE", `${members}/user_scheduler`)).status
-    ).toBe(204);
-    await login("plain");
-  });
-
-  test("a role from another org is refused", async () => {
-    const { admin, call, db } = await setup();
-    const now = new Date().toISOString();
-    await db.upsertOrganization({
-      createdAt: now,
-      id: "org_other",
-      name: "Other",
-      slug: "other",
-      updatedAt: now,
-    });
-    await db.createOrgRole({
-      createdAt: now,
-      id: "role_other",
-      name: "Other",
-      orgId: "org_other",
-      permissions: ["audit.read"],
-      updatedAt: now,
-    });
-
-    const response = await call(
-      admin,
-      "PATCH",
-      `/v1/orgs/${ORG_ID}/members/user_pat`,
-      { customRoleId: "role_other" }
-    );
-
-    expect(response.status).toBe(400);
-    expect(
-      (await call(admin, "DELETE", `/v1/orgs/${ORG_ID}/roles/role_other`))
-        .status
-    ).toBe(404);
-    expect((await db.getOrgMember(ORG_ID, "user_pat"))?.customRoleId).toBe(
-      null
-    );
-  });
-
-  test("an admin makes, gives, edits and deletes a role", async () => {
-    const { admin, call, db, pat } = await setup();
-    const roles = `/v1/orgs/${ORG_ID}/roles`;
-    const member = `/v1/orgs/${ORG_ID}/members/user_pat`;
-
-    const created = await call(admin, "POST", roles, {
-      name: "Auditor",
-      permissions: ["audit.read", "automations.manage"],
-    });
-
-    expect(created.status).toBe(201);
-    const { role } = await created.json();
-
-    for (const [name, status] of [
-      ["AUDITOR", 409],
-      ["Admin", 409],
-      ["  ", 400],
-      ["x".repeat(61), 400],
-    ] as const) {
-      expect([
-        name,
-        (await call(admin, "POST", roles, { name, permissions: [] })).status,
-      ]).toEqual([name, status]);
-    }
-
-    expect(
-      (
-        await call(admin, "POST", roles, {
-          name: "Bad",
-          permissions: ["everything"],
-        })
-      ).status
-    ).toBe(400);
-
-    const audit = () => call(pat, "GET", `/v1/orgs/${ORG_ID}/audit-events`);
-    expect((await audit()).status).toBe(403);
-    await call(admin, "PATCH", member, { customRoleId: role.id });
-    expect((await audit()).status).toBe(200);
-
-    // A client that does not know custom roles must not widen one.
-    await call(admin, "PATCH", member, { name: "Pat", role: "member" });
-    expect((await db.getOrgMember(ORG_ID, "user_pat"))?.customRoleId).toBe(
-      role.id
-    );
-
-    expect((await call(admin, "DELETE", `${roles}/${role.id}`)).status).toBe(
-      409
-    );
-
-    const secret = {
-      automationId: (await db.listAutomationsForOrg(ORG_ID))[0]!.id,
-      createdAt: new Date().toISOString(),
-      createdByUserId: "user_pat",
-      encryptedValue: "x",
-    };
-
-    await db.putAutomationWebhookSecret(secret);
-
-    const edited = await call(admin, "PATCH", `${roles}/${role.id}`, {
-      name: "Reader",
-      permissions: [],
-    });
-
-    // The open session loses access on its next request.
-    expect(edited.status).toBe(200);
-    expect((await audit()).status).toBe(403);
-    expect(await db.getAutomationWebhookSecret(secret.automationId)).toBeNull();
-
-    await call(admin, "PATCH", member, { role: "admin" });
-    expect(await db.getOrgMember(ORG_ID, "user_pat")).toMatchObject({
-      customRoleId: null,
-      role: "admin",
-    });
-    expect((await call(admin, "DELETE", `${roles}/${role.id}`)).status).toBe(
-      204
-    );
-  });
-
-  test("an open invite keeps its role from being deleted and carries it in", async () => {
-    const { addRole, admin, app, call, db } = await setup();
-    await addRole("role_guest", []);
-
-    const invited = await call(admin, "POST", `/v1/orgs/${ORG_ID}/invites`, {
-      customRoleId: "role_guest",
-      email: "guest@x.test",
-      role: "member",
-    });
-
-    const { token } = await invited.json();
-    const role = `/v1/orgs/${ORG_ID}/roles/role_guest`;
-    expect((await call(admin, "DELETE", role)).status).toBe(409);
-
-    const accepted = await app.fetch(
-      new Request("http://localhost:4310/v1/auth/accept-invite", {
-        body: JSON.stringify({ password: PASSWORD, token }),
-        headers: { "Content-Type": "application/json" },
-        method: "POST",
-      })
-    );
-
-    expect(accepted.ok).toBe(true);
-    const guest = await db.getUserByEmail("guest@x.test");
-    expect((await db.getOrgMember(ORG_ID, guest!.id))?.customRoleId).toBe(
-      "role_guest"
-    );
+    ).toBe(403);
   });
 
   test("a powerful custom role must enroll when the MFA policy covers admins", async () => {
@@ -606,8 +299,8 @@ describe("custom roles", () => {
     await updateMfaPolicy({ enabled: true, required: true });
 
     try {
-      const strong = await setup(["audit.read"]);
-      const weak = await setup(["automations.manage"]);
+      const strong = await setupCustomRoles(["audit.read"]);
+      const weak = await setupCustomRoles(["automations.manage"]);
 
       expect(
         (await strong.call(strong.pat, "GET", "/v1/profiles")).status

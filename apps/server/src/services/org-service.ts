@@ -2107,7 +2107,10 @@ export class OrgService {
       // Only admins may hold secrets for email-capable profiles, so demotion revokes all of this user's secrets in the org.
       if (
         (member.role === "admin" && next.role !== "admin") ||
-        !resolveOrgPermissions(next).includes("automations.manage")
+        !(
+          user.isPlatformAdmin ||
+          resolveOrgPermissions(next).includes("automations.manage")
+        )
       ) {
         await this.databaseAdapter.deleteAutomationWebhookSecretsForUser(
           userId,
@@ -2253,13 +2256,33 @@ export class OrgService {
     return { invites: records.map(toOrgInviteSummary) };
   }
 
-  async revokeInvite(orgId: string, inviteId: string): Promise<void> {
+  async revokeInvite(
+    orgId: string,
+    inviteId: string,
+    actorUserId?: string
+  ): Promise<void> {
     await this.requireActiveOrganization(orgId);
+    const now = new Date().toISOString();
+
+    if (actorUserId) {
+      const invites = await this.databaseAdapter.listPendingOrgInvites(
+        orgId,
+        now
+      );
+
+      const invite = invites.find((entry) => entry.id === inviteId);
+
+      if (!invite) {
+        throw new NakamaApiError("Not found", 404);
+      }
+
+      await this.assertCanAssign(orgId, actorUserId, invite);
+    }
 
     const revoked = await this.databaseAdapter.revokeOrgInvite(
       orgId,
       inviteId,
-      new Date().toISOString()
+      now
     );
 
     if (!revoked) {
@@ -2471,8 +2494,25 @@ export class OrgService {
       .catch(() => undefined);
   }
 
-  async rejectJoinRequest(orgId: string, userId: string): Promise<void> {
+  async rejectJoinRequest(
+    orgId: string,
+    userId: string,
+    actorUserId?: string
+  ): Promise<void> {
     await this.requireActiveOrganization(orgId);
+
+    if (actorUserId) {
+      const request = await this.databaseAdapter.getOrgJoinRequest(
+        orgId,
+        userId
+      );
+
+      if (!request) {
+        throw new NakamaApiError("Not found", 404);
+      }
+
+      await this.assertCanAssign(orgId, actorUserId, request);
+    }
 
     if (!(await this.databaseAdapter.rejectOrgJoinRequest(orgId, userId))) {
       throw new NakamaApiError("Not found", 404);
@@ -2691,7 +2731,10 @@ export class OrgService {
       const members = await this.databaseAdapter.listOrgMembers(orgId);
 
       for (const member of members) {
-        if (member.customRoleId === record.id) {
+        if (
+          member.customRoleId === record.id &&
+          !(await this.isPlatformAdmin(member.userId))
+        ) {
           await this.databaseAdapter.deleteAutomationWebhookSecretsForUser(
             member.userId,
             orgId

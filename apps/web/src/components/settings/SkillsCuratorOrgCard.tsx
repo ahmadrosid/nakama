@@ -14,6 +14,7 @@ import {
 import { updateOrgFlag } from "@/components/settings/update-org-flag";
 import { useAuth } from "@/context/use-auth";
 import { client, formatError } from "@/lib/client";
+import { hasOrgPermission } from "@/lib/org-roles";
 
 function parseIntegerInput(value: string): number | undefined {
   const parsed = Number(value);
@@ -121,6 +122,8 @@ function useSkillsCuratorOrgCard() {
   const lastRunAt =
     runState && runState.orgId === orgId ? runState.lastRunAt : null;
 
+  const canReview = hasOrgPermission(activeOrg, "skills.review");
+
   const pollIntervalMinutes =
     pollIntervalState && pollIntervalState.orgId === orgId
       ? pollIntervalState.value
@@ -130,7 +133,7 @@ function useSkillsCuratorOrgCard() {
     const requestId = ++latestRequestRef.current;
     const currentRequestId = ++runRequestRef.current;
 
-    if (!orgId || activeOrg?.role !== "admin") {
+    if (!(orgId && canReview)) {
       return;
     }
 
@@ -158,7 +161,7 @@ function useSkillsCuratorOrgCard() {
         runRequestRef.current += 1;
       }
     };
-  }, [activeOrg?.role, orgId]);
+  }, [canReview, orgId]);
 
   useEffect(() => {
     const requestId = ++pollRequestRef.current;
@@ -365,13 +368,44 @@ export function SkillsCuratorOrgCard() {
     user,
   } = useSkillsCuratorOrgCard();
 
-  if (!activeOrg || activeOrg.role !== "admin") {
+  if (!(activeOrg && hasOrgPermission(activeOrg, "skills.review"))) {
     return null;
   }
 
   const currentOrgId = activeOrg.id;
   const enabled = activeOrg.skillsCuratorEnabled === true;
   const consolidateEnabled = activeOrg.skillsCuratorConsolidateEnabled === true;
+
+  const runSection = (
+    <SkillsCuratorRunSection
+      lastRunLabel={formatRunTime(
+        lastRunAt ?? activeOrg.skillsCuratorLastRunAt
+      )}
+      latest={latest}
+      onRun={(dryRun) => {
+        const requestId = ++runRequestRef.current;
+        void runSkillCurator(
+          currentOrgId,
+          dryRun,
+          () => runRequestRef.current === requestId,
+          setRunningOrgId,
+          setRunState
+        );
+      }}
+      running={running}
+    />
+  );
+
+  if (activeOrg.role !== "admin") {
+    return (
+      <Card className="w-full overflow-hidden shadow-none">
+        <p className="border-border border-b px-4 py-3 font-medium text-foreground text-sm">
+          Auto clean-up of skills
+        </p>
+        {runSection}
+      </Card>
+    );
+  }
 
   return (
     <Card className="w-full overflow-hidden shadow-none">
@@ -452,23 +486,7 @@ export function SkillsCuratorOrgCard() {
           pollIntervalMinutes={pollIntervalMinutes}
         />
       ) : null}
-      <SkillsCuratorRunSection
-        lastRunLabel={formatRunTime(
-          lastRunAt ?? activeOrg.skillsCuratorLastRunAt
-        )}
-        latest={latest}
-        onRun={(dryRun) => {
-          const requestId = ++runRequestRef.current;
-          void runSkillCurator(
-            currentOrgId,
-            dryRun,
-            () => runRequestRef.current === requestId,
-            setRunningOrgId,
-            setRunState
-          );
-        }}
-        running={running}
-      />
+      {runSection}
     </Card>
   );
 }

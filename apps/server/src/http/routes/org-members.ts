@@ -26,6 +26,7 @@ import { OrgUsageQuotaService } from "../../services/org-usage-quota-service";
 import type { ServerOptions } from "../context";
 import { errorResponses, errorSchema } from "../openapi";
 import {
+  hasOrgPermission,
   profileResponseFor,
   requireOrgAdminFromContext,
   requireOrgAdminOrPlatformAdminFromContext,
@@ -746,7 +747,8 @@ export function registerOrgMemberRoutes(
 
     await orgService.revokeInvite(
       orgId,
-      decodeURIComponent(c.req.param("inviteId"))
+      decodeURIComponent(c.req.param("inviteId")),
+      getRequestAuth(c).user.id
     );
 
     return new Response(null, { status: 204 });
@@ -869,7 +871,11 @@ export function registerOrgMemberRoutes(
       return errorResponse("Organization service not configured", 500);
     }
 
-    await orgService.rejectJoinRequest(orgId, userId);
+    await orgService.rejectJoinRequest(
+      orgId,
+      userId,
+      getRequestAuth(c).user.id
+    );
 
     return new Response(null, { status: 204 });
   });
@@ -1250,13 +1256,16 @@ export function registerOrgMemberRoutes(
       agents,
       costUsd30d: daily.reduce((total, day) => total + day.estimatedCostUsd, 0),
       daily,
-      people: rank(
-        members.map((member) => ({
-          id: member.userId,
-          name: member.name?.trim() || member.email,
-        })),
-        byActor.users
-      ),
+      people:
+        auth.isPlatformAdmin || hasOrgPermission(auth, "audit.read")
+          ? rank(
+              members.map((member) => ({
+                id: member.userId,
+                name: member.name?.trim() || member.email,
+              })),
+              byActor.users
+            )
+          : [],
       requests7d: sumRequests(daily.slice(-7)),
       requestsPrev7d: sumRequests(daily.slice(-14, -7)),
       topAgent: topAgent ?? null,

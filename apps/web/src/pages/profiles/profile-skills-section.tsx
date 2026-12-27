@@ -166,11 +166,13 @@ function SkillGroupHeader({ label }: { label: string }) {
 function ProfileSkillsToolbar({
   assignedCount,
   busy,
+  canCreate,
   onCreateOpen,
   onAddOpen,
 }: {
   assignedCount: number;
   busy: boolean;
+  canCreate: boolean;
   onCreateOpen: () => void;
   onAddOpen: () => void;
 }) {
@@ -184,7 +186,7 @@ function ProfileSkillsToolbar({
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <Button
-          disabled={busy}
+          disabled={busy || !canCreate}
           onClick={onCreateOpen}
           size="sm"
           type="button"
@@ -315,6 +317,7 @@ function ProfileSkillsContent({
 export function ProfileSkillsSection({
   detail,
   busy,
+  canCreate,
   allSkills,
   onCreateOpen,
   onAddOpen,
@@ -323,6 +326,7 @@ export function ProfileSkillsSection({
 }: {
   detail: ProfileDetail;
   busy: boolean;
+  canCreate: boolean;
   allSkills: SkillSummary[];
   onCreateOpen: () => void;
   onAddOpen: () => void;
@@ -352,11 +356,12 @@ export function ProfileSkillsSection({
       <ProfileSkillsToolbar
         assignedCount={detail.skills.length}
         busy={busy}
+        canCreate={canCreate}
         onAddOpen={onAddOpen}
         onCreateOpen={onCreateOpen}
       />
       <ProfileSkillsContent
-        allSkillsEmpty={allSkills.length === 0}
+        allSkillsEmpty={allSkills.length === 0 && detail.skills.length === 0}
         assignedEmpty={detail.skills.length === 0}
         bundledSkills={bundledSkills}
         busy={busy}

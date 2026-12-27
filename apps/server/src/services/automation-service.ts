@@ -492,7 +492,11 @@ export class AutomationService {
 
     // A role edit can take automations away after the secret was made.
     if (maker && !resolveOrgPermissions(maker).includes("automations.manage")) {
-      return false;
+      const user = await this.db.getUserById(row.createdByUserId);
+
+      if (!user?.isPlatformAdmin) {
+        return false;
+      }
     }
 
     let secret: string;

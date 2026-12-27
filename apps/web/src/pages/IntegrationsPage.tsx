@@ -92,10 +92,9 @@ export function IntegrationsPage() {
     return <Navigate replace to={integrationSectionPath("composio")} />;
   }
 
-  const selected = visibleIntegrationSections(
-    isPlatformAdmin,
-    activeOrg?.role
-  ).find((item) => item.id === section);
+  const selected = visibleIntegrationSections(isPlatformAdmin, activeOrg).find(
+    (item) => item.id === section
+  );
 
   if (!selected) {
     return <Navigate replace to="/settings" />;

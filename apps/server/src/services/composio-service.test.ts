@@ -3,10 +3,14 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LOCAL_CLIENT_USER_ID } from "@nakama/core/local-auth";
-import { createInMemoryDatabaseAdapter } from "@nakama/db";
+import {
+  createInMemoryDatabaseAdapter,
+  type StoredOrgRoleRecord,
+} from "@nakama/db";
 import { AuthService } from "./auth-service";
 import type { ComposioApiClient } from "./composio-api-client";
 import { ComposioService, isSameSiteReturnPath } from "./composio-service";
+import { buildComposioConnectTools } from "./composio-tool-bridge";
 
 const TEST_API_KEY = "ck_test";
 
@@ -838,9 +842,10 @@ describe("ComposioService", () => {
   });
 
   test("connectToolkit stores oauth state on user connection and returns redirect URL", async () => {
-    const { service, restore } = await createConfiguredService();
+    const { db, service, restore } = await createConfiguredService();
 
     try {
+      await seedOrgWithAdmin(db);
       await service.enableToolkit(ORG_ID, { toolkitSlug: "gmail" });
 
       const response = await service.connectToolkit(
@@ -854,6 +859,69 @@ describe("ComposioService", () => {
       const listed = await service.listToolkits(ORG_ID, USER_ID);
       expect(listed.orgToolkits[0]?.status).toBe("enabled");
       expect(listed.userConnections[0]?.status).toBe("oauth_in_progress");
+    } finally {
+      restore();
+    }
+  });
+
+  test("the chat connect tool follows the connections.manage permission", async () => {
+    const { db, service, restore } = await createConfiguredService();
+
+    try {
+      const now = "2026-01-01T00:00:00.000Z";
+      await seedGmailAssignedToProfile(db, service);
+
+      const role: StoredOrgRoleRecord = {
+        createdAt: now,
+        id: "role_pat",
+        name: "Contractor",
+        orgId: ORG_ID,
+        permissions: [],
+        updatedAt: now,
+      };
+
+      await db.createOrgRole(role);
+      await db.createUser({
+        createdAt: now,
+        email: "pat@example.com",
+        id: "user_pat",
+        passwordHash: "hash",
+        updatedAt: now,
+      });
+      await db.upsertOrgMember({
+        createdAt: now,
+        customRoleId: role.id,
+        orgId: ORG_ID,
+        role: "member",
+        userId: "user_pat",
+      });
+
+      const connect = async () => {
+        const [tool] = await buildComposioConnectTools(
+          ORG_ID,
+          "user_pat",
+          "profile_1",
+          service,
+          { channel: "telegram" }
+        );
+
+        // SAFETY: The tool reads only the origin.
+        const context = { clientOrigin: "https://nakama.example" } as never;
+
+        return tool!.run({ toolkit_slug: "gmail" }, context);
+      };
+
+      const connections = () =>
+        db.listComposioUserConnectionsForUser(ORG_ID, "user_pat");
+
+      expect(await connect()).not.toHaveProperty("redirectUrl");
+      expect(await connections()).toEqual([]);
+
+      await db.updateOrgRole({ ...role, permissions: ["connections.manage"] });
+      await connect();
+      expect(await connections()).toMatchObject([
+        { status: "oauth_in_progress" },
+      ]);
     } finally {
       restore();
     }

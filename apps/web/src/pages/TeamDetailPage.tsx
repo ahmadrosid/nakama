@@ -648,7 +648,9 @@ function TeamStats({ usage }: { usage: OrgUsageSummaryResponse }) {
         </div>
       ) : null}
       <div className="grid divide-border border-border border-t sm:grid-cols-2 sm:divide-x">
-        <TeamLeaderboard leaders={usage.people} title="People" />
+        {usage.people.length > 0 ? (
+          <TeamLeaderboard leaders={usage.people} title="People" />
+        ) : null}
         <TeamLeaderboard leaders={usage.agents} title="Agents" />
       </div>
     </Card>

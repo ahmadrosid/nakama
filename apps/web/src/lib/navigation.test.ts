@@ -13,6 +13,7 @@ import {
   inAppLinkPath,
   pageIdFromPath,
   settingsPathFromLegacy,
+  visibleIntegrationSections,
   visibleNavGroups,
 } from "./navigation";
 import { canAdministerAgent } from "./org-roles";
@@ -22,6 +23,16 @@ const pageIdsFor = (isPlatformAdmin: boolean, orgRole: string | undefined) =>
     .flatMap((group) => group.items)
     .map((item) => item.id)
     .sort();
+
+test("integrations.manage opens the notification destinations", () => {
+  const ids = (permissions: OrgPermission[]) =>
+    visibleIntegrationSections(false, { permissions, role: "member" }).map(
+      (section) => section.id
+    );
+
+  expect(ids([])).toEqual(["composio"]);
+  expect(ids(["integrations.manage"])).toEqual(["notifications", "composio"]);
+});
 
 describe("visibleNavGroups", () => {
   test("an org admin can reach Knowledge through Your files", () => {

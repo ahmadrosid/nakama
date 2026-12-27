@@ -1587,7 +1587,7 @@ export interface OrgUsageSummaryResponse {
   costUsd30d: number;
   /** Last 30 UTC days, oldest first. */
   daily: LlmUsageDayStats[];
-  /** Every member by requests. */
+  /** Every member by requests. Empty for a caller without `audit.read`. */
   people: OrgUsageLeader[];
   requests7d: number;
   /** The 7 days before `requests7d`. */

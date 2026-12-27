@@ -13,7 +13,7 @@ import { errorResponses, errorSchema } from "../openapi";
 import {
   profileResponseFor,
   requireActiveOrgIdFromContext,
-  requireOrgAdminOrPlatformAdminFromContext,
+  requireOrgPermissionFromContext,
   requirePlatformAdminFromContext,
   requireProfileManageFromContext,
   requireRootOrgSharedSetAccess,
@@ -410,7 +410,10 @@ export function registerSkillRoutes(
   );
 
   app.get("/v1/skills", async (c) => {
-    requireOrgAdminOrPlatformAdminFromContext(c);
+    // Whoever manages shared agents picks their skills from this list.
+    requireOrgPermissionFromContext(c, "agents.manage", {
+      allowPlatformAdmin: true,
+    });
 
     return json<ListSkillsResponse>(
       await agent.listSkills(requireActiveOrgIdFromContext(c))

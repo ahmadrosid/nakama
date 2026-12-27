@@ -710,17 +710,17 @@ export function integrationSectionPath(id: IntegrationSectionId): string {
 
 export function visibleIntegrationSections(
   isPlatformAdmin: boolean,
-  orgRole: string | undefined
+  org: OrgAccess
 ) {
   return INTEGRATION_SECTIONS.filter((item) => {
     if (item.id === "composio") {
-      return isPlatformAdmin || orgRole === "admin" || orgRole === "member";
+      return isPlatformAdmin || Boolean(org);
     }
 
     if (item.id === "error-tracking") {
       return isPlatformAdmin;
     }
 
-    return isPlatformAdmin || orgRole === "admin";
+    return isPlatformAdmin || hasOrgPermission(org, "integrations.manage");
   });
 }

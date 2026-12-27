@@ -207,7 +207,9 @@ function profileTabAccess(
     canManage: canCreateProfile || isOwner,
     canAddAgent: canCreateProfile || hasOrgPermission(org, "agents.create"),
     showBehavior: administers || isOwner,
-    showChannels: canConnect && !detail.isSuper,
+    canConnect,
+    // The owner can still take people off a channel that already runs.
+    showChannels: (canPack || isOwner) && !detail.isSuper,
     showPack: (canPack || isOwner) && !detail.isSuper,
     showPrompt: canPack || isOwner,
     showTests: canAccessIntegrationsPage(org?.role),
@@ -233,6 +235,7 @@ export function ProfileConfigTab({ state }: { state: ProfilesPageState }) {
 
   const {
     canAddAgent,
+    canConnect,
     canCreateProfile,
     canManage,
     showBehavior,
@@ -281,7 +284,7 @@ export function ProfileConfigTab({ state }: { state: ProfilesPageState }) {
                 key={`${activeOrg?.id}:${detail.id}`}
                 value={detail.id}
               >
-                <ProfileConnections />
+                <ProfileConnections canConnect={canConnect} />
               </ChannelProfileContext.Provider>
             ) : null}
             {(showPack || canManage) && selectedId ? (
@@ -319,7 +322,8 @@ export function ProfileConfigTab({ state }: { state: ProfilesPageState }) {
         <Tabs.Panel className="w-0 min-w-full" value="skills">
           <ProfileSkillsSection
             allSkills={state.allSkills.filter((skill) => !skill.pluginId)}
-            busy={busy || !state.canManageProfile}
+            busy={busy || !state.canAssignSkills}
+            canCreate={state.canManageProfile}
             detail={{
               ...detail,
               skills: detail.skills.filter((skill) => !skill.pluginId),
@@ -362,9 +366,14 @@ function useProfileChannels() {
   return { channels, error, isPending };
 }
 
-export function ProfileConnections() {
+export function ProfileConnections({ canConnect }: { canConnect: boolean }) {
   const profileId = useChannelProfileId();
-  const { channels, error, isPending } = useProfileChannels();
+  const { channels: all, error, isPending } = useProfileChannels();
+
+  const channels = canConnect
+    ? all
+    : all.filter((channel) => channel.action === "Settings");
+
   const { hash } = useLocation();
 
   // The header's "Back to agent" on a channel page links here; the list is below the prompt.
@@ -373,6 +382,10 @@ export function ProfileConnections() {
       document.getElementById("profile-connections")?.scrollIntoView();
     }
   }, [hash]);
+
+  if (!isPending && channels.length === 0) {
+    return null;
+  }
 
   return (
     <section className="space-y-2" id="profile-connections">
