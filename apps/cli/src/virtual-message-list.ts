@@ -5,10 +5,22 @@ import {
   styledLine,
   styledLineFromAnsi,
   styledLineText,
+  type TextStyle,
 } from "./styled-text";
 import { visibleLength, wrapText } from "./text-measure";
 
-export type MessageKind = "user" | "output" | "assistant" | "tool" | "stopped";
+export type MessageKind =
+  | "user"
+  | "output"
+  | "assistant"
+  | "tool"
+  | "stopped"
+  | "resumed";
+
+const KIND_STYLES: Partial<Record<MessageKind, TextStyle>> = {
+  resumed: { color: "yellow" },
+  stopped: { color: "red" },
+};
 
 export interface VirtualMessage {
   kind: MessageKind;
@@ -297,10 +309,7 @@ export class VirtualMessageList {
         : kind === "assistant"
           ? renderMarkdownLines(text, width)
           : this.wrapMessageText(text, width).map((line) =>
-              styledLine(
-                this.padLine(line),
-                kind === "stopped" ? { color: "red" } : {}
-              )
+              styledLine(this.padLine(line), KIND_STYLES[kind] ?? {})
             );
 
     if (!withLeadingGap) {

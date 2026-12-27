@@ -593,6 +593,18 @@ function platformToolsOff(
   );
 }
 
+/**
+ * A stored CLI folder can be moved or deleted after the chat started. Then the
+ * chat goes back to the profile workspace.
+ */
+function existingCodingRoot({
+  codingWorkspaceRoot,
+}: StoredSessionRecord): string | undefined {
+  return codingWorkspaceRoot && existsSync(codingWorkspaceRoot)
+    ? codingWorkspaceRoot
+    : undefined;
+}
+
 function isSharedHistory(record: StoredSessionRecord): boolean {
   return SHARED_HISTORY_CHANNELS.some((channel) => channel === record.channel);
 }
@@ -3871,6 +3883,7 @@ export class AgentService {
   ): Promise<{
     channel: AgentChannel;
     codingAgent: CodingAgentId | null;
+    codingWorkspaceRoot?: string | null;
     messages: ChatMessage[];
     messageMeta: Array<{ id: string; seq: number; createdAt: string }>;
     contextUsage: ChatContextUsage | null;
@@ -3893,6 +3906,8 @@ export class AgentService {
     const session = {
       channel,
       codingAgent: record.codingAgent?.agent ?? null,
+      codingWorkspaceRoot:
+        channel === "cli" ? (existingCodingRoot(record) ?? null) : undefined,
       model: record.model,
       profileId: record.profileId,
       thinkingEffort: record.thinkingEffort ?? null,
@@ -8085,14 +8100,7 @@ export class AgentService {
     // Keep a failure for the await below, not as an unhandled rejection.
     compactionLookup.catch(() => undefined);
 
-    // A stored CLI folder can be moved or deleted after the chat started.
-    // Then the chat goes back to the profile workspace.
-    const { codingWorkspaceRoot } = record;
-
-    const codingRoot =
-      codingWorkspaceRoot && existsSync(codingWorkspaceRoot)
-        ? codingWorkspaceRoot
-        : undefined;
+    const codingRoot = existingCodingRoot(record);
 
     // A code chat must never fall back to the profile folder.
     if (channel === "code" && !codingRoot) {

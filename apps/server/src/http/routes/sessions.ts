@@ -219,6 +219,7 @@ export function registerSessionRoutes(
     .object({
       channel: agentChannelSchema,
       codingAgent: z.enum(CODING_AGENT_IDS).nullable().optional(),
+      codingWorkspaceRoot: z.string().nullable().optional(),
       messageMeta: z.array(sessionMessageMetaSchema),
       messages: z.array(z.object({}).passthrough()),
       model: z.string().nullable(),
@@ -1133,6 +1134,7 @@ export function registerSessionRoutes(
     return json<SessionMessagesResponse>({
       channel: result.channel,
       codingAgent: result.codingAgent,
+      codingWorkspaceRoot: result.codingWorkspaceRoot,
       contextUsage: result.contextUsage,
       messageMeta: result.messageMeta,
       messages: result.messages,

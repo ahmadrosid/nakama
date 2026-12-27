@@ -82,8 +82,14 @@ describe("AgentService CLI coding workspace", () => {
       { codingWorkspaceRoot: repo }
     );
 
+    const shownFolder = async () =>
+      (await service.getSessionMessages(sessionId, ORG_ID))
+        ?.codingWorkspaceRoot;
+
     await service.sessions.get(sessionId, ORG_ID);
+    expect(await shownFolder()).toBe(repo);
     rmSync(repo, { force: true, recursive: true });
+    expect(await shownFolder()).toBeNull();
     service.sessions.invalidateAll();
 
     using buildContext = spyOn(core, "buildToolExecutionContext");
