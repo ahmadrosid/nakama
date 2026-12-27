@@ -92,7 +92,13 @@ Which one: `Table` when people compare fields across records, `List` when each r
 
 Boards: the columns are `STATUSES` in `src/<record>-dialog.jsx`; keep the enum in the manifest and the default in the save action and the migration the same. A card shows the title and at most three short facts, such as assignee and due date, each a `<span>` in `plugin-board-meta` with no separator. Do not repeat the column name on the card.
 
-Sheets: put the user's first columns in the migration; the page needs no header button, filter, or dialog, and the table rules below do not apply. Cells are text of one line, without formulas. The sheet holds 500 rows and 20 columns. For fixed columns with a type, use `--data` instead.
+Sheets work as scaffolded. Change only the plugin description and the first columns in the migration (any unique `id`, such as `d` for a fourth one). The page needs no header button, filter, or dialog, and the table rules below do not apply. What the user gets:
+
+- Click a cell and type. Arrows, Tab, and Enter move; Escape cancels. A block copied from a spreadsheet can be pasted.
+- The empty last row adds a row. "+" adds a column, a click on a column name renames it, and the menus on row numbers and column names delete.
+- Agents read the sheet, set cells, and add rows (`read_sheet`, `save_cells`). They cannot delete or change columns.
+- Cells are text of one line, without formulas. The sheet holds 500 rows and 20 columns.
+For fixed columns with a type, use `--data` instead.
 
 Dates: `Input type="date"`, stored as `YYYY-MM-DD` text. Check that format in `run`, because agents also send it. Show it with the template's `formatDate`, which keeps the local day. For open work, `isOverdue(day)` from `src/parts.jsx` tells if it is late; show that date with `plugin-overdue`. There is no list of organization members; use a text field for a person.
 
