@@ -1,9 +1,8 @@
 // Scaffold a plugin draft from ../template and build its actions and page.
 // Usage: bun new-plugin.mjs <plugin-id> "<Plugin Name>" [action-key]
-//        bun new-plugin.mjs <plugin-id> "<Plugin Name>" --data
-// --data lays ../data-template over ../template: a SQLite table, list_items
-// and save_item actions, and a page with a Table and an edit Dialog.
-// --charts adds src/charts.jsx (line, bar, donut) for dashboard pages.
+//        bun new-plugin.mjs <plugin-id> "<Plugin Name>" --<layout>
+// A layout lays its own templates over ../template (see LAYOUTS).
+// --charts adds src/charts.jsx (line, bar, donut); --dashboard includes it.
 // Run it from the profile workspace; it writes plugin-drafts/<plugin-id>/.
 import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -14,11 +13,26 @@ const PLUGIN_ID = /^[a-z][a-z0-9-]{0,63}$/;
 
 const ACTION_KEY = /^[a-z][a-z0-9_-]{0,63}$/;
 
+// Page layout -> template folders, in the order they are laid over ../template.
+const LAYOUTS = {
+  dashboard: ["charts-template", "dashboard-template"],
+  data: ["data-template"],
+  detail: ["data-template", "detail-template"],
+  feed: ["feed-template"],
+  settings: ["settings-template"],
+};
+
 const args = process.argv.slice(2);
 
-const data = args.includes("--data");
+const flags = args.flatMap((arg) =>
+  arg.startsWith("--") ? [arg.slice(2)] : []
+);
 
-const charts = args.includes("--charts");
+const layouts = flags.filter((flag) => flag !== "charts");
+
+const [layout] = layouts;
+
+const charts = flags.includes("charts") || layout === "dashboard";
 
 const [id, name, action = "greet"] = args.filter(
   (arg) => !arg.startsWith("--")
@@ -27,6 +41,14 @@ const [id, name, action = "greet"] = args.filter(
 function fail(message) {
   console.error(message);
   process.exit(1);
+}
+
+if (layouts.length > 1 || (layout && !Object.hasOwn(LAYOUTS, layout))) {
+  fail(
+    `Use one layout: ${Object.keys(LAYOUTS)
+      .map((key) => `--${key}`)
+      .join(", ")}. Only --charts can go with it.`
+  );
 }
 
 if (!(id && PLUGIN_ID.test(id))) {
@@ -68,20 +90,21 @@ function fill(text) {
   );
 }
 
-// Template file (relative path) -> source path. Data files replace base files.
+// Template file (relative path) -> source path. Later layers replace earlier
+// ones, and a layout brings its own actions.
 const sources = new Map();
 
-const layers = [
+const layers = new Set([
   "template",
-  ...(data ? ["data-template"] : []),
+  ...(layout ? LAYOUTS[layout] : []),
   ...(charts ? ["charts-template"] : []),
-];
+]);
 
 for (const dir of layers) {
   const root = path.join(skillDir, dir);
 
   for (const entry of await readdir(root, { recursive: true })) {
-    if (entry.endsWith(".tmpl") && !(data && entry === ACTION_TEMPLATE)) {
+    if (entry.endsWith(".tmpl") && !(layout && entry === ACTION_TEMPLATE)) {
       sources.set(entry, path.join(root, entry));
     }
   }
@@ -111,7 +134,8 @@ const edit = [...sources.keys()]
       !(
         file.endsWith(".d.ts") ||
         file.endsWith(".md") ||
-        file.startsWith("src/charts.")
+        file.startsWith("src/charts.") ||
+        file.startsWith("src/parts.")
       );
 
     return editable ? [file] : [];
@@ -121,6 +145,10 @@ const edit = [...sources.keys()]
 console.log(`Created ${draft} and built it.`);
 
 console.log(`Edit: ${edit.map((entry) => `${draft}/${entry}`).join(", ")}`);
+
+console.log(
+  "Page parts: src/parts.jsx, already imported in src/ui.jsx. Do not edit parts.jsx or parts.css."
+);
 
 if (charts) {
   console.log(

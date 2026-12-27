@@ -3,7 +3,9 @@ import { Database } from "bun:sqlite";
 
 export async function run(input, context) {
   const name = String(input?.name ?? "").trim();
-  const notes = String(input?.notes ?? "").trim();
+  // null means not given: a new item gets the default, an update keeps its value.
+  const notes = input?.notes?.trim() ?? null;
+  const status = input?.status ?? null;
   const id = String(input?.id ?? "").trim() || crypto.randomUUID();
   const now = new Date().toISOString();
 
@@ -15,10 +17,14 @@ export async function run(input, context) {
 
   try {
     db.query(
-      `INSERT INTO items (id, name, notes, created_at, updated_at)
-       VALUES (?1, ?2, ?3, ?4, ?4)
-       ON CONFLICT(id) DO UPDATE SET name = ?2, notes = ?3, updated_at = ?4`
-    ).run(id, name, notes, now);
+      `INSERT INTO items (id, name, notes, status, created_at, updated_at)
+       VALUES (?1, ?2, COALESCE(?3, ''), COALESCE(?4, 'open'), ?5, ?5)
+       ON CONFLICT(id) DO UPDATE SET
+         name = ?2,
+         notes = COALESCE(?3, notes),
+         status = COALESCE(?4, status),
+         updated_at = ?5`
+    ).run(id, name, notes, status, now);
 
     return { item: db.query("SELECT * FROM items WHERE id = ?").get(id) };
   } finally {

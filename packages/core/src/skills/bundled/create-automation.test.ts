@@ -180,8 +180,18 @@ describe("ensureBundledSkillFiles", () => {
     const list = await import(join(draft, "actions", "list_items.js"));
     const context = { databasePath };
 
-    const { item } = await save.run({ name: "Dune", notes: "sci-fi" }, context);
-    await save.run({ id: item.id, name: "Dune Messiah" }, context);
+    const { item } = await save.run(
+      { name: "Dune", notes: "sci-fi", status: "done" },
+      context
+    );
+
+    // An update keeps the fields it does not name.
+    const updated = await save.run(
+      { id: item.id, name: "Dune Messiah" },
+      context
+    );
+
+    expect(updated.item).toMatchObject({ notes: "sci-fi", status: "done" });
     await save.run({ name: "Emma" }, context);
 
     const all = await list.run({}, context);
@@ -206,6 +216,49 @@ describe("ensureBundledSkillFiles", () => {
 
     expect(page).toContain('[data-plugin-id="book-log"]');
     expect(page).not.toMatch(/from\s*"react/);
+  });
+
+  test("the create-plugin settings scaffold keeps the API key off the page", async () => {
+    await ensureBundledSkillFiles();
+
+    const workspace = await mkdtemp(join(tmpdir(), "nakama-plugin-ws-"));
+
+    const script = join(
+      configDir,
+      "agent",
+      "skills",
+      "create-plugin",
+      "scripts",
+      "new-plugin.mjs"
+    );
+
+    const run = (...args: string[]) =>
+      Bun.spawnSync(["bun", script, "crm-sync", "CRM Sync", ...args], {
+        cwd: workspace,
+        timeout: SPAWN_TIMEOUT_MS,
+      });
+
+    expect(run("--settings", "--feed").exitCode).toBe(1);
+    expect(run("--unknown").exitCode).toBe(1);
+    expect(run("--settings").exitCode).toBe(0);
+
+    const actions = join(workspace, "plugin-drafts", "crm-sync", "actions");
+    const save = await import(join(actions, "save_settings.js"));
+    const read = await import(join(actions, "get_settings.js"));
+    const context = { dataDir: join(workspace, "data") };
+
+    await save.run({ apiKey: "k-123", apiUrl: "https://a.test" }, context);
+    await save.run({ enabled: false }, context);
+
+    expect((await read.run({}, context)).settings).toEqual({
+      apiUrl: "https://a.test",
+      enabled: false,
+      hasApiKey: true,
+    });
+
+    await save.run({ apiKey: "" }, context);
+
+    expect((await read.run({}, context)).settings.hasApiKey).toBe(false);
   });
 
   test("build-plugin passes a finished draft and lists each problem in a broken one", async () => {

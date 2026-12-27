@@ -1,0 +1,177 @@
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { activatePlugin, type PluginClientContext } from "./plugin-runtime";
+
+// The pages that the create-plugin skill scaffolds, built by its own script and
+// run by the real plugin host with the real UI kit.
+const SCRIPT = join(
+  import.meta.dir,
+  "../../../../packages/core/src/skills/bundled/create-plugin/scripts/new-plugin.mjs"
+);
+
+type HostCall = PluginClientContext["host"]["call"];
+
+let workspace = "";
+
+const cleanups: Array<() => Promise<void>> = [];
+
+beforeAll(async () => {
+  workspace = await mkdtemp(join(tmpdir(), "nakama-plugin-layouts-"));
+});
+
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0)) {
+    await cleanup();
+  }
+});
+
+afterAll(() => rm(workspace, { force: true, recursive: true }));
+
+async function openPage(layout: string, call: HostCall) {
+  const pluginId = `demo-${layout}`;
+
+  const scaffold = Bun.spawnSync(
+    ["bun", SCRIPT, pluginId, "Demo", `--${layout}`],
+    { cwd: workspace, timeout: 30_000 }
+  );
+
+  expect(scaffold.stderr.toString()).toBe("");
+  expect(scaffold.exitCode).toBe(0);
+
+  const controller = new AbortController();
+
+  const runtime = await activatePlugin(
+    await import(join(workspace, "plugin-drafts", pluginId, "ui/app.js")),
+    {
+      host: { call },
+      orgId: "org-a",
+      pluginId,
+      signal: controller.signal,
+      theme: "light",
+    }
+  );
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  await act(async () => root.render(createElement(runtime.Page)));
+
+  cleanups.push(async () => {
+    await act(async () => root.unmount());
+    runtime.dispose();
+    container.remove();
+  });
+
+  return container;
+}
+
+async function click(container: HTMLElement, text: string) {
+  const button = [...container.querySelectorAll("button")].find(
+    (element) => element.textContent?.trim() === text
+  );
+
+  if (!button) {
+    throw new Error(`No button "${text}"`);
+  }
+
+  await act(async () => button.click());
+}
+
+const items = [
+  {
+    id: "1",
+    name: "Dune",
+    notes: "Desert planet",
+    status: "open",
+    updated_at: "2026-10-01T00:00:00Z",
+  },
+  {
+    id: "2",
+    name: "Emma",
+    notes: "Highbury",
+    status: "done",
+    updated_at: "2026-10-02T00:00:00Z",
+  },
+];
+
+test("the data layout lists each record with its status", async () => {
+  const page = await openPage("data", async () => ({ items }));
+
+  expect(page.querySelectorAll("tbody tr")).toHaveLength(2);
+  expect(
+    [...page.querySelectorAll("[data-tone]")].map((badge) =>
+      badge.getAttribute("data-tone")
+    )
+  ).toEqual(["warning", "good"]);
+});
+
+test("the detail layout opens the clicked record", async () => {
+  const page = await openPage("detail", async () => ({ items }));
+  const title = () => page.querySelector('[data-slot="card-title"]');
+
+  expect(title()?.textContent).toBe("Dune");
+  await click(page, "Emma");
+  expect(title()?.textContent).toBe("Emma");
+  expect(page.querySelector("[data-open]")).not.toBeNull();
+  await click(page, "Back");
+  expect(page.querySelector("[data-open]")).toBeNull();
+});
+
+test("the dashboard layout shows the numbers and the records", async () => {
+  const page = await openPage("dashboard", async () => ({
+    rows: [{ id: "1", name: "Basic", status: "Live", value: 12 }],
+    stats: [
+      { label: "Orders", value: "12" },
+      { label: "Refunds", value: "1" },
+    ],
+    trend: [{ label: "Mon", value: 3 }],
+  }));
+
+  expect(page.querySelectorAll(".plugin-stat")).toHaveLength(2);
+  expect(page.querySelectorAll("tbody tr")).toHaveLength(1);
+});
+
+test("the feed layout groups events by day and shows more on request", async () => {
+  const events = Array.from({ length: 30 }, (_, index) => ({
+    at: index < 10 ? "2026-10-02T12:00:00Z" : "2026-10-01T12:00:00Z",
+    id: String(index),
+    status: "ok",
+    title: `Run ${index}`,
+  }));
+
+  const page = await openPage("feed", async () => ({ events }));
+
+  expect(page.querySelectorAll("section")).toHaveLength(2);
+  expect(page.querySelectorAll(".plugin-row")).toHaveLength(25);
+  await click(page, "Show more");
+  expect(page.querySelectorAll(".plugin-row")).toHaveLength(30);
+});
+
+test("the settings layout shows a failed load and recovers on retry", async () => {
+  let fail = true;
+
+  const page = await openPage("settings", async () => {
+    if (fail) {
+      throw new Error("offline");
+    }
+
+    return {
+      settings: { apiUrl: "https://api.test", enabled: true, hasApiKey: true },
+    };
+  });
+
+  expect(page.querySelector('[role="alert"]')).not.toBeNull();
+  expect(page.querySelector("form")).toBeNull();
+
+  fail = false;
+  await click(page, "Try again");
+
+  expect(page.querySelector('[role="alert"]')).toBeNull();
+  expect(
+    page.querySelector<HTMLInputElement>('input[aria-label="API URL"]')?.value
+  ).toBe("https://api.test");
+});

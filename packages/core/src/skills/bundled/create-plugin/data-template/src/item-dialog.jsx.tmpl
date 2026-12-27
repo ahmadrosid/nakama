@@ -1,0 +1,144 @@
+/** @jsxRuntime classic */
+/** @jsx React.createElement */
+import { errorText } from "./parts.jsx";
+
+let React;
+
+// Keep these values the same as the status enum in nakama.plugin.json.
+export const STATUSES = [
+  { label: "Open", tone: "warning", value: "open" },
+  { label: "Done", tone: "good", value: "done" },
+];
+
+/** @param {import("./nakama-plugin").PluginContext} ctx */
+export function createItemDialog(ctx) {
+  React = ctx.React;
+  const {
+    Button,
+    ConfirmDialog,
+    Dialog,
+    DialogContent,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+    FormField,
+    Input,
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+    Spinner,
+    Textarea,
+  } = ctx.ui;
+
+  // Create, edit, and delete share one dialog. An item without id is new.
+  function ItemDialog({ item, onClose, onSaved }) {
+    const [name, setName] = React.useState(item.name ?? "");
+    const [notes, setNotes] = React.useState(item.notes ?? "");
+    const [status, setStatus] = React.useState(item.status ?? "open");
+    const [error, setError] = React.useState("");
+    const [busy, setBusy] = React.useState(false);
+    const [confirming, setConfirming] = React.useState(false);
+
+    async function save(event) {
+      event.preventDefault();
+      setBusy(true);
+      setError("");
+
+      try {
+        await ctx.host.call("save_item", {
+          ...(item.id ? { id: item.id } : {}),
+          name: name.trim(),
+          notes: notes.trim(),
+          status,
+        });
+        onSaved();
+      } catch (failure) {
+        setError(errorText(failure));
+        setBusy(false);
+      }
+    }
+
+    return (
+      <Dialog onOpenChange={(open) => (open ? null : onClose())} open>
+        {/* Dialogs render outside the page, so they need the CSS scope too. */}
+        <DialogContent data-plugin-id={ctx.pluginId}>
+          <DialogHeader>
+            <DialogTitle>{item.id ? "Edit item" : "New item"}</DialogTitle>
+          </DialogHeader>
+          <form className="plugin-dialog-form" onSubmit={save}>
+            <FormField id="item-name" label="Name">
+              <Input
+                id="item-name"
+                onChange={(event) => setName(event.target.value)}
+                value={name}
+              />
+            </FormField>
+            <FormField id="item-status" label="Status">
+              <Select items={STATUSES} onValueChange={setStatus} value={status}>
+                <SelectTrigger id="item-status">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {STATUSES.map(({ label, value }) => (
+                    <SelectItem key={value} value={value}>
+                      {label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </FormField>
+            <FormField id="item-notes" label="Notes">
+              <Textarea
+                id="item-notes"
+                onChange={(event) => setNotes(event.target.value)}
+                rows={3}
+                value={notes}
+              />
+            </FormField>
+            {error ? (
+              <p className="plugin-error" role="alert">
+                {error}
+              </p>
+            ) : null}
+            <DialogFooter>
+              {item.id ? (
+                <Button
+                  className="plugin-footer-start"
+                  disabled={busy}
+                  onClick={() => setConfirming(true)}
+                  type="button"
+                  variant="destructive"
+                >
+                  Delete
+                </Button>
+              ) : null}
+              <Button onClick={onClose} type="button" variant="outline">
+                Cancel
+              </Button>
+              <Button disabled={busy || !name.trim()} type="submit">
+                {busy ? <Spinner /> : null}
+                Save
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+        {confirming ? (
+          <ConfirmDialog
+            confirmLabel="Delete"
+            description={`${item.name} will be removed.`}
+            onClose={() => setConfirming(false)}
+            onConfirm={async () => {
+              await ctx.host.call("delete_item", { id: item.id });
+              onSaved();
+            }}
+            title="Delete item?"
+          />
+        ) : null}
+      </Dialog>
+    );
+  }
+
+  return ItemDialog;
+}

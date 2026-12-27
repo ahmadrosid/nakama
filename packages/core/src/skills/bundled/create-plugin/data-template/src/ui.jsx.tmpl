@@ -3,6 +3,8 @@
 /** @jsxFrag React.Fragment */
 // The host supplies React and Nakama's UI kit through ctx.
 // Never import react, react-dom, or @nakama/* packages here.
+import { createItemDialog, STATUSES } from "./item-dialog.jsx";
+import { createParts } from "./parts.jsx";
 import css from "./ui.css" with { type: "text" };
 
 export const inject = ["slots", "host", "styles", "ui"];
@@ -22,244 +24,176 @@ function formatDate(value) {
   return Number.isNaN(date.getTime()) ? "" : DATE.format(date);
 }
 
-function errorText(failure) {
-  return failure instanceof Error ? failure.message : String(failure);
-}
+const FILTERS = [{ label: "All", value: "all" }, ...STATUSES];
+
+const MAX_ROWS = 25;
 
 /** @param {import("./nakama-plugin").PluginContext} ctx */
 export function apply(ctx) {
   React = ctx.React;
   const {
     Button,
-    ConfirmDialog,
-    Dialog,
-    DialogContent,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-    FormField,
-    Input,
-    Spinner,
+    InputGroup,
+    InputGroupAddon,
+    InputGroupInput,
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
     Table,
     TableBody,
     TableCell,
     TableHead,
     TableHeader,
     TableRow,
-    Textarea,
   } = ctx.ui;
 
   ctx.styles(css);
+  const { Badge, Empty, Icon, Loaded, useAction } = createParts(ctx);
+  const ItemDialog = createItemDialog(ctx);
 
-  // Create, edit, and delete share one dialog. An item without id is new.
-  function ItemDialog({ item, onClose, onSaved }) {
-    const [name, setName] = React.useState(item.name ?? "");
-    const [notes, setNotes] = React.useState(item.notes ?? "");
-    const [error, setError] = React.useState("");
-    const [busy, setBusy] = React.useState(false);
-    const [confirming, setConfirming] = React.useState(false);
+  function StatusBadge({ value }) {
+    const status = STATUSES.find((entry) => entry.value === value);
 
-    async function save(event) {
-      event.preventDefault();
-      setBusy(true);
-      setError("");
+    return <Badge tone={status?.tone}>{status?.label ?? value}</Badge>;
+  }
 
-      try {
-        await ctx.host.call("save_item", {
-          ...(item.id ? { id: item.id } : {}),
-          name: name.trim(),
-          notes: notes.trim(),
-        });
-        onSaved();
-      } catch (failure) {
-        setError(errorText(failure));
-        setBusy(false);
-      }
+  function ItemTable({ items, onOpen }) {
+    return (
+      <Table aria-label="Items">
+        <TableHeader>
+          <TableRow>
+            <TableHead scope="col">Name</TableHead>
+            <TableHead scope="col">Status</TableHead>
+            <TableHead className="plugin-optional" scope="col">
+              Notes
+            </TableHead>
+            <TableHead className="plugin-number" scope="col">
+              Updated
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {items.map((item) => (
+            <TableRow key={item.id}>
+              {/* The name opens the edit dialog, so no column can hide it. */}
+              <TableCell className="plugin-strong plugin-clamp">
+                <Button
+                  className="plugin-row-link"
+                  onClick={() => onOpen(item)}
+                  variant="link"
+                >
+                  {item.name}
+                </Button>
+              </TableCell>
+              <TableCell>
+                <StatusBadge value={item.status} />
+              </TableCell>
+              <TableCell className="plugin-optional plugin-secondary plugin-nowrap plugin-clamp">
+                {item.notes}
+              </TableCell>
+              <TableCell className="plugin-number plugin-secondary">
+                {formatDate(item.updated_at)}
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    );
+  }
+
+  function Items({ items, onOpen }) {
+    const [query, setQuery] = React.useState("");
+    const [status, setStatus] = React.useState("all");
+
+    if (items.length === 0) {
+      return (
+        <Empty
+          action={
+            <Button onClick={() => onOpen({})} size="sm">
+              New item
+            </Button>
+          }
+        >
+          No items yet.
+        </Empty>
+      );
     }
 
+    const needle = query.trim().toLowerCase();
+
+    const matches = items.filter(
+      (item) =>
+        (status === "all" || item.status === status) &&
+        `${item.name} ${item.notes}`.toLowerCase().includes(needle)
+    );
+
     return (
-      <Dialog onOpenChange={(open) => (open ? null : onClose())} open>
-        {/* Dialogs render outside the page, so they need the CSS scope too. */}
-        <DialogContent data-plugin-id={ctx.pluginId}>
-          <DialogHeader>
-            <DialogTitle>{item.id ? "Edit item" : "New item"}</DialogTitle>
-          </DialogHeader>
-          <form className="plugin-dialog-form" onSubmit={save}>
-            <FormField id="item-name" label="Name">
-              <Input
-                id="item-name"
-                onChange={(event) => setName(event.target.value)}
-                value={name}
-              />
-            </FormField>
-            <FormField id="item-notes" label="Notes">
-              <Textarea
-                id="item-notes"
-                onChange={(event) => setNotes(event.target.value)}
-                rows={3}
-                value={notes}
-              />
-            </FormField>
-            {error ? (
-              <p className="plugin-error" role="alert">
-                {error}
-              </p>
-            ) : null}
-            <DialogFooter>
-              {item.id ? (
-                <Button
-                  className="plugin-footer-start"
-                  disabled={busy}
-                  onClick={() => setConfirming(true)}
-                  type="button"
-                  variant="destructive"
-                >
-                  Delete
-                </Button>
-              ) : null}
-              <Button onClick={onClose} type="button" variant="outline">
-                Cancel
-              </Button>
-              <Button disabled={busy || !name.trim()} type="submit">
-                {busy ? <Spinner /> : null}
-                Save
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-        {confirming ? (
-          <ConfirmDialog
-            confirmLabel="Delete"
-            description={`${item.name} will be removed.`}
-            onClose={() => setConfirming(false)}
-            onConfirm={async () => {
-              await ctx.host.call("delete_item", { id: item.id });
-              onSaved();
-            }}
-            title="Delete item?"
-          />
+      <div className="plugin-group">
+        <div className="plugin-toolbar">
+          <InputGroup>
+            <InputGroupAddon>
+              <Icon name="search" />
+            </InputGroupAddon>
+            <InputGroupInput
+              aria-label="Filter items"
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Filter"
+              type="search"
+              value={query}
+            />
+          </InputGroup>
+          <Select items={FILTERS} onValueChange={setStatus} value={status}>
+            <SelectTrigger aria-label="Status">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {FILTERS.map(({ label, value }) => (
+                <SelectItem key={value} value={value}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        {matches.length > 0 ? (
+          <ItemTable items={matches.slice(0, MAX_ROWS)} onOpen={onOpen} />
+        ) : (
+          <Empty>No matches.</Empty>
+        )}
+        {matches.length > MAX_ROWS ? (
+          <p className="plugin-muted">
+            {MAX_ROWS} of {matches.length}
+          </p>
         ) : null}
-      </Dialog>
+      </div>
     );
   }
 
   // The plugin page. The host already shows the page title and padding.
   function Page({ renderHeaderActions = (children) => children }) {
-    const [items, setItems] = React.useState(null);
-    const [query, setQuery] = React.useState("");
+    const state = useAction("list_items");
     const [editing, setEditing] = React.useState(null);
-    const [error, setError] = React.useState("");
-
-    const load = React.useCallback(async () => {
-      setError("");
-
-      try {
-        const result = await ctx.host.call("list_items", {});
-        setItems(Array.isArray(result?.items) ? result.items : []);
-      } catch (failure) {
-        setError(errorText(failure));
-        setItems([]);
-      }
-    }, []);
-
-    React.useEffect(() => {
-      load();
-    }, [load]);
-
-    const shown = React.useMemo(() => {
-      const needle = query.trim().toLowerCase();
-
-      return (items ?? []).filter(
-        (item) =>
-          !needle ||
-          `${item.name} ${item.notes}`.toLowerCase().includes(needle)
-      );
-    }, [items, query]);
-
-    function body() {
-      if (items === null) {
-        return (
-          <p className="plugin-muted plugin-loading">
-            <Spinner />
-            Loading…
-          </p>
-        );
-      }
-
-      if (shown.length === 0) {
-        return (
-          <p className="plugin-muted">
-            {items.length === 0 ? "No items yet." : "No matches."}
-          </p>
-        );
-      }
-
-      return (
-        <Table aria-label="Items">
-          <TableHeader>
-            <TableRow>
-              <TableHead scope="col">Name</TableHead>
-              <TableHead className="plugin-optional" scope="col">
-                Notes
-              </TableHead>
-              <TableHead className="plugin-number" scope="col">
-                Updated
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {shown.map((item) => (
-              <TableRow key={item.id}>
-                {/* The name opens the edit dialog, so no column can hide it. */}
-                <TableCell className="plugin-strong">
-                  <Button
-                    className="plugin-row-link"
-                    onClick={() => setEditing(item)}
-                    variant="link"
-                  >
-                    {item.name}
-                  </Button>
-                </TableCell>
-                <TableCell className="plugin-optional plugin-secondary">
-                  {item.notes}
-                </TableCell>
-                <TableCell className="plugin-number plugin-secondary">
-                  {formatDate(item.updated_at)}
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      );
-    }
 
     return (
       <div className="plugin-page">
         {renderHeaderActions(
           <Button onClick={() => setEditing({})} size="sm">
+            <Icon name="add" />
             New item
           </Button>
         )}
-        <Input
-          aria-label="Filter items"
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="Filter"
-          type="search"
-          value={query}
-        />
-        {error ? (
-          <p className="plugin-error" role="alert">
-            {error}
-          </p>
-        ) : null}
-        {body()}
+        <Loaded state={state}>
+          {({ items }) => <Items items={items} onOpen={setEditing} />}
+        </Loaded>
         {editing ? (
           <ItemDialog
             item={editing}
             onClose={() => setEditing(null)}
             onSaved={() => {
               setEditing(null);
-              load();
+              state.reload();
             }}
           />
         ) : null}

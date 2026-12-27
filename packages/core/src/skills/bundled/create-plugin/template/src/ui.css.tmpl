@@ -10,6 +10,7 @@
   --n-text-sm: 13px;
   --n-text-base: 14px;
   --n-text-lg: 18px;
+  --n-text-xl: 20px;
   --n-weight-medium: 500;
   --n-weight-semibold: 600;
   --n-radius: var(--radius);
@@ -21,7 +22,7 @@
   .plugin-page {
     display: flex;
     flex-direction: column;
-    gap: var(--n-space-4);
+    gap: var(--n-space-6);
     color: var(--foreground);
     font-size: var(--n-text-base);
     line-height: 1.5;
@@ -38,6 +39,10 @@
     display: flex;
     flex-direction: column;
     gap: var(--n-space-4);
+  }
+
+  .plugin-dialog-form [data-slot="select-trigger"] {
+    width: 100%;
   }
 
   .plugin-loading {
@@ -78,24 +83,41 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* The name in each row is a link Button that opens the edit dialog. */
+  /* The name in each row is a link Button that opens the edit dialog. A long
+     name ends in "…" when its cell has plugin-clamp. */
   .plugin-row-link {
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
     height: auto;
     padding: 0;
+    border: 0;
     color: var(--foreground);
     font-weight: var(--n-weight-medium);
+    text-align: start;
+    text-overflow: ellipsis;
   }
 
-  /* The chat side panel is about 360px wide: drop the least useful columns. */
-  @container (max-width: 520px) {
-    .plugin-optional {
-      display: none;
-    }
-  }
-
-  /* ctx.ui Card ships a shadow; plugin pages use borders only. */
+  /* ctx.ui Card has a shadow and large type. Nakama pages use a flat card with
+     16px padding and a 14px title. CardContent has no top padding of its own. */
   [data-slot="card"] {
     box-shadow: none;
+  }
+
+  [data-slot="card-header"],
+  [data-slot="card-content"],
+  [data-slot="card-footer"] {
+    padding: var(--n-space-4);
+  }
+
+  [data-slot="card-header"] + [data-slot="card-content"],
+  [data-slot="card-content"] + [data-slot="card-footer"] {
+    padding-top: 0;
+  }
+
+  [data-slot="card-title"] {
+    font-size: var(--n-text-base);
+    line-height: 1.4;
   }
 
   /* Content inside a Card. The Card draws the border and background. */
@@ -109,6 +131,108 @@
     display: flex;
     flex-wrap: wrap;
     gap: var(--n-space-2);
+  }
+
+  /* Search and filters above a list or table. */
+  .plugin-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--n-space-2);
+  }
+
+  .plugin-toolbar > [data-slot="input-group"] {
+    flex: 1 1 200px;
+    width: auto;
+  }
+
+  .plugin-toolbar > [data-slot="select-trigger"] {
+    flex: 0 1 160px;
+  }
+
+  /* A toolbar and its list or table belong together. */
+  .plugin-group {
+    display: flex;
+    flex-direction: column;
+    gap: var(--n-space-3);
+    min-width: 0;
+  }
+
+  /* List beside detail. Narrow pages show one at a time. */
+  .plugin-split {
+    display: grid;
+    grid-template-columns: minmax(240px, 2fr) minmax(0, 3fr);
+    align-items: start;
+    gap: var(--n-space-4);
+  }
+
+  .plugin-split-back {
+    display: none;
+    align-self: flex-start;
+  }
+
+  .plugin-detail-head {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--n-space-3);
+  }
+
+  .plugin-detail-head > [data-slot="card-title"] {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .plugin-fields {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: var(--n-space-2) var(--n-space-4);
+    margin: 0;
+    font-size: var(--n-text-sm);
+  }
+
+  .plugin-fields > dt {
+    color: var(--muted-foreground);
+  }
+
+  .plugin-fields > dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .plugin-prose {
+    margin: 0;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+
+  @container (max-width: 640px) {
+    .plugin-split {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .plugin-split-back {
+      display: inline-flex;
+    }
+
+    .plugin-split:not([data-open]) > .plugin-split-detail,
+    .plugin-split[data-open] > .plugin-split-list {
+      display: none;
+    }
+  }
+
+  /* A control at the end of a settings Row. */
+  .plugin-control {
+    width: 280px;
+    max-width: 100%;
+  }
+
+  .plugin-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--n-space-3);
   }
 
   .plugin-form > input {
@@ -140,8 +264,37 @@
     color: var(--muted-foreground);
     font-size: var(--n-text-sm);
   }
+
+  /* The chat side panel is about 360px wide: drop the least
+     useful columns and shorten long names. */
+  @container (max-width: 520px) {
+    .plugin-optional {
+      display: none;
+    }
+
+    .plugin-clamp {
+      max-width: 16ch;
+    }
+
+    /* The label stays above and the control takes the full line. */
+    .plugin-row-end:has(> .plugin-control) {
+      flex: 1 1 100%;
+    }
+
+    .plugin-control {
+      flex: 1 1 160px;
+      width: auto;
+    }
+  }
 }
 
 .dark [data-plugin-id="__PLUGIN_ID__"] {
   --n-positive: oklch(84.5% 0.143 164.978);
+
+  /* As on the Settings page: the default dark card is too close to --muted and
+     --input, so selected rows and inputs do not show on it. */
+  [data-slot="card"] {
+    border-color: color-mix(in oklab, var(--border) 40%, transparent);
+    background: var(--sidebar);
+  }
 }

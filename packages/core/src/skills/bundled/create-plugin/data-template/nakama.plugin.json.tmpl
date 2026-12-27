@@ -23,7 +23,7 @@
     },
     {
       "key": "save_item",
-      "description": "Create an item, or update it when id is given.",
+      "description": "Create an item, or update it when id is given. An update keeps the notes and status you leave out.",
       "entry": "actions/save_item.js",
       "access": "member",
       "effect": "write",
@@ -33,7 +33,8 @@
         "properties": {
           "id": { "type": "string", "minLength": 1 },
           "name": { "type": "string", "minLength": 1 },
-          "notes": { "type": "string" }
+          "notes": { "type": "string" },
+          "status": { "type": "string", "enum": ["open", "done"] }
         },
         "required": ["name"],
         "additionalProperties": false

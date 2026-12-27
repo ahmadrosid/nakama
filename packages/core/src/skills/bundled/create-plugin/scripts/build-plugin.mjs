@@ -47,8 +47,9 @@ const SCHEMA_TYPES = new Set([
   "string",
 ]);
 
-// Example action text the template ships; a draft with it is unfinished.
-const EXAMPLE_ACTION_DESCRIPTION = "Greet a person by name.";
+// Example action text the templates ship; a draft with it is unfinished.
+const EXAMPLE_ACTION =
+  /^(Greet a person by name|List recent events|Read the dashboard numbers)\.$/;
 
 function isText(value) {
   return typeof value === "string" && value.trim().length > 0;
@@ -229,7 +230,7 @@ export function checkManifest(manifest, packageJson, draftId) {
 
     if (!isText(action.description)) {
       problems.push(`${where}.description: required`);
-    } else if (action.description === EXAMPLE_ACTION_DESCRIPTION) {
+    } else if (EXAMPLE_ACTION.test(action.description)) {
       problems.push(`${where}.description: replace the example action`);
     }
 
@@ -380,10 +381,7 @@ function stripCssComments(css) {
 }
 
 const JSX_RULES = [
-  [
-    /<h[1-6][\s>]/g,
-    "remove the heading; the host shows pageLabel as the title",
-  ],
+  [/<h[1-6][\s>]/g, "use Section; the host shows the page title"],
   [
     /<(button|input|select|textarea|table)[\s>]/g,
     "use the ctx.ui component, not a plain HTML control",
@@ -451,7 +449,7 @@ function lintCss(file, source, pluginId) {
     [/\b(rgba?|hsla?)\(/g, "use a host color variable, not a raw color"],
     [/gradient\(/g, "no gradients"],
     [/box-shadow\s*:(?!\s*none)/g, "no shadows; Nakama pages use borders"],
-    [/\b9{3,}px/g, "no pill shapes; use var(--n-radius) or var(--n-radius-sm)"],
+    [/\b9{3,}px/g, "no pill shapes; use Badge or var(--n-radius)"],
     [/text-transform\s*:\s*uppercase/g, "no all-caps labels"],
     [/letter-spacing\s*:/g, "no letter-spaced labels"],
   ];
@@ -657,8 +655,9 @@ export async function buildDraft(draft) {
 
   const srcDir = path.join(draft, "src");
   const files = (await exists(srcDir)) ? await readdir(srcDir) : [];
+  // The skill owns parts.*; they may break these rules.
 
-  for (const file of files) {
+  for (const file of files.filter((name) => !name.startsWith("parts."))) {
     const source = await readFile(path.join(srcDir, file), "utf8");
 
     if (/\.(jsx|tsx)$/.test(file)) {

@@ -1,0 +1,6 @@
+// Return the real events, newest first. Never return sample events.
+// Event: { id, title, detail?, status: "ok" | "failed", at: ISO date }.
+// Keep the run signature.
+export async function run(_input, _context) {
+  return { events: [] };
+}
