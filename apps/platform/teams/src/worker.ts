@@ -50,7 +50,9 @@ async function shutdown(code: number): Promise<never> {
   // means nothing reaches this worker once it is gone. A process refused by
   // the check below leaves alone the port a running worker saved.
   if (ownsConnection) {
-    await saveTeamsInboundPort(null, owner).catch(() => {});
+    await saveTeamsInboundPort(null, owner).catch((error) => {
+      console.error("Could not clear the saved Teams port.", error);
+    });
   }
 
   await heartbeat.clear();

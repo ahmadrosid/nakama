@@ -258,7 +258,7 @@ try {
     });
 
     const poll = async () => syncChannels(await readWhatsAppHostChannels());
-    const timer = setInterval(poll, 1000);
+    const timer = setInterval(() => void poll(), 1000);
 
     stopChannels = () => {
       clearInterval(timer);
