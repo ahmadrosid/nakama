@@ -169,10 +169,12 @@ jobs:
         run: |
           echo "Timings: ${KEY:-none}"
 
-  # Eight shards, balanced by the per-file times the last main run recorded.
-  # Each shard writes the files it ran; test-files checks they add up to all.
+  # Four shards, as slow as the Windows ones: more only repeat the 25 s of
+  # setup and hold runners that other PRs wait for. Balanced by the per-file
+  # times the last main run recorded. Each shard writes the files it ran;
+  # test-files checks they add up to all.
   test:
-    name: test (${{ matrix.shard }}/8)
+    name: test (${{ matrix.shard }}/4)
     needs: timings
     runs-on: ubuntu-latest
     permissions:
@@ -181,11 +183,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2, 3, 4]
     env:
       # Ubuntu 24.04 blocks the user namespaces Chrome's sandbox needs (PDF tests).
       NAKAMA_CHROME_NO_SANDBOX: "true"
-      SHARD: ${{ matrix.shard }}/8
+      SHARD: ${{ matrix.shard }}/4
       # Tests write file-backed SQLite with synchronous=FULL, so every commit
       # waits on fsync. The runner's /tmp is a network disk and four workers
       # fsync at once: plain tests took 1-2 s and one stalled past 5 s. Temp
@@ -295,7 +297,7 @@ jobs:
       - name: Check the time budget
         shell: bash
         env:
-          BUDGET: 95
+          BUDGET: 130
         run: |
           took=$(( $(date +%s) - JOB_START ))
           echo "Took ${took}s of a ${BUDGET}s budget."
@@ -527,16 +529,7 @@ jobs:
           key: ${{ needs.timings.outputs.key || 'test-timings-none' }}
           enableCrossOsArchive: true
 
-      # Main fills this cache, so a PR with the same lockfile does not download
-      # its 759 packages again.
-      - name: Restore Bun download cache
-        id: bun-cache
-        if: env.WEB_ONLY != 'true'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ env.BUN_INSTALL_CACHE_DIR }}
-          key: bun-cache-${{ runner.os }}-${{ hashFiles('bun.lock') }}
-
+      # No download cache: restoring it took 23 s, a plain install about 15 s.
       - name: Install dependencies
         if: env.WEB_ONLY != 'true'
         shell: bash
@@ -604,13 +597,3 @@ jobs:
           name: test-timings-windows-${{ matrix.shard }}
           path: shard/windows.json
           retention-days: 7
-
-      # Only when this lockfile has no cache yet. A cache key cannot be saved
-      # twice, so saving on a hit packed about 40 s of files on every main run
-      # only to be refused, and that counted against shard 1's budget.
-      - name: Save Bun download cache
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.shard == 1 && steps.bun-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ env.BUN_INSTALL_CACHE_DIR }}
-          key: bun-cache-${{ runner.os }}-${{ hashFiles('bun.lock') }}
