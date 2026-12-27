@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   AttachMenu,
+  PermissionPicker,
   ProjectPicker,
   RunsOnPicker,
 } from "@/components/CodeModeComposerMenus";
@@ -22,9 +23,14 @@ import {
   SidePanelToggle,
 } from "@/components/chat/attachment-detail-panel";
 import { ChatAttachmentPanelProvider } from "@/context/chat-attachment-panel-context";
+import { useAuth } from "@/context/use-auth";
 import { useChatAttachmentPanel } from "@/context/use-chat-attachment-panel";
 import type { FileUIPart } from "@/lib/ai-ui-types";
-import { buildChatPath } from "@/lib/chat-history";
+import {
+  buildChatPath,
+  chatComposerDraftKey,
+  storeComposerDraft,
+} from "@/lib/chat-history";
 import { pendingTaskMessages } from "@/lib/chat-stream";
 import { client, formatError } from "@/lib/client";
 import {
@@ -227,6 +233,7 @@ export function CodeModeNewSession() {
             files={variables.files}
             MessageList={MessageList}
             startedAt={state.start.submittedAt}
+            state={state}
             task={variables.task}
           />
         ) : (
@@ -266,16 +273,21 @@ function NewSessionPanelButton() {
   );
 }
 
-/** The sent task, laid out as the chat page shows it, until that page opens. */
+/**
+ * The sent task and the composer, laid out as the chat page shows them, until
+ * that page opens.
+ */
 function StartingSession({
   files,
   MessageList,
   startedAt,
+  state,
   task,
 }: {
   files: FileUIPart[];
   MessageList: MessageList | null;
   startedAt: number;
+  state: NewSessionState;
   task: string;
 }) {
   const messages = useMemo(
@@ -285,15 +297,49 @@ function StartingSession({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col px-3 sm:px-6">
-      {MessageList ? (
-        <MessageList
-          contentClassName="mx-auto w-full max-w-3xl px-4"
-          messages={messages}
-          readOnly
-          streamActive
-          turnStartedAt={new Date(startedAt).toISOString()}
-        />
-      ) : null}
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        {MessageList ? (
+          <MessageList
+            contentClassName="mx-auto w-full max-w-3xl px-4"
+            messages={messages}
+            readOnly
+            streamActive
+            turnStartedAt={new Date(startedAt).toISOString()}
+          />
+        ) : null}
+      </div>
+      <div className="mx-auto w-full max-w-3xl shrink-0 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:pt-4 sm:pb-4">
+        <TaskBox
+          canStart={false}
+          commands={null}
+          onChange={state.setFollowUp}
+          onSubmit={() => undefined}
+          pending
+          placeholder="Do anything..."
+          value={state.followUp}
+        >
+          {null}
+        </TaskBox>
+        {/* The session already starts with these, so they only show. */}
+        <div className="flex min-w-0 items-center gap-1 px-1 pt-1.5" inert>
+          {codingAgentChoice(state.model) ? null : (
+            <PermissionPicker
+              canAsk={false}
+              mode={state.permissionMode}
+              onChange={state.setPermissionMode}
+            />
+          )}
+          <div className="ml-auto flex min-w-0 justify-end">
+            <ModelPicker
+              effort={state.effort}
+              onChange={state.setPickedModel}
+              onEffortChange={state.setPickedEffort}
+              options={state.modelOptions}
+              value={state.shownModel}
+            />
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
@@ -304,7 +350,10 @@ function useNewSessionState() {
   const [pickedScratch, setPickedScratch] = useState(false);
   // With no project yet, a session starts from scratch.
   const scratch = pickedScratch || (!projectsLoading && projects.length === 0);
+  const { activeOrg, user } = useAuth();
   const [task, setTask] = useState("");
+  // Typed while the session starts. The chat page's composer opens with it.
+  const [followUp, setFollowUp] = useState("");
   const [files, setFiles] = useState<PastedImage[]>([]);
   const canPreview = Boolean(window.nakamaDesktop?.codeBrowser);
   const [previewUrl, setPreviewUrl] = useState("");
@@ -380,7 +429,23 @@ function useNewSessionState() {
         variables.previewUrl,
         variables.files
       );
+      storeComposerDraft(
+        chatComposerDraftKey(
+          user?.id,
+          activeOrg?.id,
+          session.profileId,
+          session.sessionId
+        ),
+        followUp
+      );
       navigate(buildChatPath(session.profileId, session.sessionId));
+    },
+    // The task goes back in the box, with what was typed after it.
+    onError: () => {
+      if (followUp.trim()) {
+        setTask((current) => `${current}\n\n${followUp}`.trim());
+        setFollowUp("");
+      }
     },
   });
 
@@ -416,6 +481,7 @@ function useNewSessionState() {
     canUseWorktree,
     effort,
     files,
+    followUp,
     model,
     modelError,
     modelOptions,
@@ -428,6 +494,7 @@ function useNewSessionState() {
     retryModels,
     scratch,
     setFiles,
+    setFollowUp,
     setPickedEffort,
     setPickedModel,
     setPermissionMode,

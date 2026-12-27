@@ -9,12 +9,13 @@ import {
   AuthContext,
   type AuthContextValue,
 } from "@/context/auth-context-shared";
+import { chatComposerDraftKey, readComposerDraft } from "@/lib/chat-history";
 import { client } from "@/lib/client";
 
-// SAFETY: the model picker reads only activeOrg and user from the auth context.
+// SAFETY: the page reads only activeOrg and user from the auth context.
 const auth = {
-  activeOrg: { role: "member" },
-  user: { isPlatformAdmin: false },
+  activeOrg: { id: "org-1", role: "member" },
+  user: { id: "user-1", isPlatformAdmin: false },
 } as AuthContextValue;
 
 const cleanups: Array<() => Promise<void>> = [];
@@ -39,7 +40,24 @@ async function waitFor<T>(find: () => T | null | undefined): Promise<T> {
   throw new Error("Element not found");
 }
 
-test("a submitted task shows at once, and comes back when the session does not start", async () => {
+async function type(box: HTMLTextAreaElement, text: string) {
+  await act(async () => {
+    const setValue = Object.getOwnPropertyDescriptor(
+      Object.getPrototypeOf(box),
+      "value"
+    )?.set;
+
+    setValue?.call(box, text);
+    const view = box.ownerDocument.defaultView;
+
+    if (view) {
+      box.dispatchEvent(new view.Event("input", { bubbles: true }));
+    }
+  });
+}
+
+/** Submits "Fix the build" and types "Then lint" while the session starts. */
+async function submitTask() {
   const created =
     Promise.withResolvers<
       Awaited<ReturnType<typeof client.createCodeSession>>
@@ -102,19 +120,7 @@ test("a submitted task shows at once, and comes back when the session does not s
     container.querySelector<HTMLTextAreaElement>('textarea[placeholder*="app"]')
   );
 
-  await act(async () => {
-    const setValue = Object.getOwnPropertyDescriptor(
-      Object.getPrototypeOf(task),
-      "value"
-    )?.set;
-
-    setValue?.call(task, "Fix the build");
-    const view = task.ownerDocument.defaultView;
-
-    if (view) {
-      task.dispatchEvent(new view.Event("input", { bubbles: true }));
-    }
-  });
+  await type(task, "Fix the build");
 
   const startButton = await waitFor(() =>
     container.querySelector<HTMLButtonElement>(
@@ -126,18 +132,67 @@ test("a submitted task shows at once, and comes back when the session does not s
 
   // The server has not answered yet.
   expect(spies[2]).toHaveBeenCalledTimes(1);
-  await waitFor(() => (taskBox() ? null : container));
   await waitFor(() =>
     container.textContent?.includes("Fix the build") ? container : null
   );
 
+  // The composer stays, empty, and cannot send yet.
+  const composer = await waitFor(() => {
+    const box = taskBox();
+
+    return box?.value === "" ? box : null;
+  });
+
+  expect(
+    container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Start session"]'
+    )?.disabled
+  ).toBe(true);
+  await type(composer, "Then lint");
+
   // Nothing is measured here, so this is the first paint: not hidden either.
   expect(container.querySelector('[style*="visibility: hidden"]')).toBeNull();
+
+  return { container, created, taskBox };
+}
+
+test("text typed while the session starts opens in the chat's composer", async () => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+
+  // Bun has no storage of its own.
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: window.localStorage,
+  });
+
+  cleanups.push(async () => {
+    window.localStorage.clear();
+
+    if (previous) {
+      Object.defineProperty(globalThis, "localStorage", previous);
+    } else {
+      Reflect.deleteProperty(globalThis, "localStorage");
+    }
+  });
+
+  const { created } = await submitTask();
+  const key = chatComposerDraftKey("user-1", "org-1", "profile-1", "session-1");
+
+  await act(async () =>
+    created.resolve({ profileId: "profile-1", sessionId: "session-1" })
+  );
+  await waitFor(() => readComposerDraft(key) || null);
+
+  expect(readComposerDraft(key)).toBe("Then lint");
+});
+
+test("a submitted task comes back when the session does not start", async () => {
+  const { container, created, taskBox } = await submitTask();
 
   await act(async () => created.reject(new Error("offline")));
 
   const alert = await waitFor(() => container.querySelector('[role="alert"]'));
 
   expect(alert.textContent).toContain("offline");
-  expect(taskBox()?.value).toBe("Fix the build");
+  expect(taskBox()?.value).toBe("Fix the build\n\nThen lint");
 });
