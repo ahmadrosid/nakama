@@ -428,6 +428,7 @@ function ToolCredentialForm(props: ToolCredentialFormProps) {
         </p>
       </div>
       <Button
+        nativeButton={false}
         render={<Link to={toolPlaygroundPath(toolId)} />}
         size="sm"
         variant="outline"

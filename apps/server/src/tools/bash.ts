@@ -2020,16 +2020,16 @@ function runShellCommand(
       }
     };
 
-    child.stdout?.on("data", (chunk: Buffer | string) => {
+    child.stdout?.setEncoding("utf8").on("data", (chunk: string) => {
       armExitTimer();
 
-      stdout = appendOutput(stdout, String(chunk));
+      stdout = appendOutput(stdout, chunk);
     });
 
-    child.stderr?.on("data", (chunk: Buffer | string) => {
+    child.stderr?.setEncoding("utf8").on("data", (chunk: string) => {
       armExitTimer();
 
-      stderr = appendOutput(stderr, String(chunk));
+      stderr = appendOutput(stderr, chunk);
     });
 
     async function finish(exitCode: number | null, error?: Error) {

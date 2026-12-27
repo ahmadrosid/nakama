@@ -1,13 +1,20 @@
 name: Docker Publish
 
 on:
+  # Releases only: every publish moves `latest`, which people install. No build
+  # cache either: a tag can read only a cache made on main, and nothing makes one.
   push:
-    branches:
-      - main
-    # Desktop version bumps publish through desktop-v* tags instead.
-    paths-ignore: ["apps/desktop/package.json"]
     tags:
       - "v*"
+  # Build and boot only. A broken image should fail here, not after the merge.
+  # Unit Tests builds the apps, so only the image's own files start this.
+  pull_request:
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - .docker/**
+      - patches/**
+      - .github/workflows/docker-publish.yml
 
 # Default to read-only. Only the jobs that push to GHCR hold packages: write, so
 # the asset build never runs with a registry-capable token.
@@ -15,8 +22,38 @@ permissions:
   contents: read
 
 jobs:
-  build-assets:
+  check-image:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@594f3bf4285d9ea8dc53c9a0c9c4092420091003 # v4.4.0
+
+      - name: Build the image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          tags: nakama:check
+
+      - name: Boot the image
+        run: |
+          docker run -d --name nakama -p 127.0.0.1:4310:4310 nakama:check
+          for _ in $(seq 60); do
+            curl -fsS http://127.0.0.1:4310/health && exit 0
+            sleep 1
+          done
+          docker logs nakama
+          exit 1
+
+  build-assets:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -30,8 +67,6 @@ jobs:
           context: .
           target: build-assets
           outputs: type=local,dest=./build-assets
-          cache-from: type=gha,scope=assets
-          cache-to: type=gha,scope=assets,mode=max
 
       - name: Upload shared assets
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -42,6 +77,7 @@ jobs:
 
   build-images:
     needs: build-assets
+    timeout-minutes: 60
     strategy:
       matrix:
         arch: [amd64, arm64]
@@ -94,8 +130,6 @@ jobs:
           platforms: ${{ matrix.platform }}
           build-args: INSTALL_CODING_AGENTS=${{ matrix.coding_agents }}
           tags: ghcr.io/${{ github.repository }}:build-${{ github.sha }}-${{ matrix.arch }}${{ matrix.suffix }}
-          cache-from: type=gha,scope=${{ matrix.arch }}${{ matrix.suffix }}
-          cache-to: type=gha,scope=${{ matrix.arch }}${{ matrix.suffix }},mode=max
           # Runtime dependencies install from the committed lockfile, so the
           # image is describable: attach an SBOM attestation and keep the
           # content digest beside it.
@@ -123,6 +157,7 @@ jobs:
 
   publish:
     needs: build-images
+    timeout-minutes: 20
     strategy:
       matrix:
         include:

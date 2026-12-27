@@ -119,7 +119,7 @@ export function SoulTabShell({
               onProfileSelect(String(value));
             }
           }}
-          value={profileId ?? undefined}
+          value={profileId}
         >
           <SelectTrigger aria-label="Profile" className="min-w-0 flex-1">
             <SelectValue placeholder="Select profile">

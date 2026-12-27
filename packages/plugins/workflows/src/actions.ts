@@ -90,12 +90,12 @@ export async function run(
   try {
     if (context.actionKey === "database") {
       return input.table
-        ? host({ op: "workflow_database", table: input.table })
-        : host({ op: "workflow_database" });
+        ? await host({ op: "workflow_database", table: input.table })
+        : await host({ op: "workflow_database" });
     }
 
     if (context.actionKey === "profiles") {
-      return host({ op: "profiles" });
+      return await host({ op: "profiles" });
     }
 
     if (context.actionKey === "import_legacy") {
@@ -152,7 +152,7 @@ export async function run(
     }
 
     if (context.actionKey === "tools") {
-      return host({ agentId, op: "tools" });
+      return await host({ agentId, op: "tools" });
     }
 
     const runner = new WorkflowRunner(service, {

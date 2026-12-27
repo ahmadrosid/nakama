@@ -29,7 +29,10 @@ export function EmailSettingsFooter({
       {hint || formError ? (
         <div className="space-y-1">
           {hint ? (
-            <p className="text-emerald-200 text-xs" role="status">
+            <p
+              className="text-emerald-700 text-xs dark:text-emerald-200"
+              role="status"
+            >
               {hint}
             </p>
           ) : null}

@@ -9,8 +9,8 @@ on:
     paths-ignore: ["**.md", ".agents/**", "docs/**", "scripts/**", "assets/**"]
   push:
     branches: ["main"]
-    # Desktop version bumps are checked by Desktop Release; PR checks still run.
-    paths-ignore: ["apps/desktop/package.json"]
+    # On main only React Doctor runs, and it reads only React code.
+    paths: ["apps/web/**", "docs/website/**", "packages/ui/**", "**.tsx"]
 
 permissions:
   contents: read
@@ -22,6 +22,7 @@ concurrency:
 jobs:
   knip:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       pull-requests: write

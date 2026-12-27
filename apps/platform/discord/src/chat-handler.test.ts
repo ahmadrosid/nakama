@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import path from "node:path";
+import { setImmediate } from "node:timers/promises";
 import { NakamaClient, type RemoteChatSession } from "@nakama/client";
 import {
   hasActiveStreams,
@@ -1902,6 +1903,43 @@ describe("createChatHandler guild thread routing", () => {
       });
     });
   }
+
+  test("close waits for another thread change that is being saved", async () => {
+    await withTempHome(async (homeDir) => {
+      const { handleSlashCommand, threadStore } =
+        await createPairedHandler(homeDir);
+
+      threadStore.add("thread_1");
+      await threadStore.save();
+
+      const saving = Promise.withResolvers<void>();
+
+      const other = withChatLock(
+        "__discord_thread_ownership__",
+        () => saving.promise
+      );
+
+      const closed = handleSlashCommand(
+        createSlashInteraction({
+          commandName: "close",
+          inThread: true,
+          parentId: "guild_channel_1",
+          threadId: "thread_1",
+        }).interaction
+      );
+
+      // Let the close run as far as it can while the lock is held.
+      for (let turn = 0; turn < 50; turn += 1) {
+        await setImmediate();
+      }
+
+      expect(threadStore.hasThreadId("thread_1")).toBe(true);
+
+      saving.resolve();
+      await Promise.all([other, closed]);
+      expect(threadStore.hasThreadId("thread_1")).toBe(false);
+    });
+  });
 
   test("close archives a bot-owned thread and clears ownership for that thread only", async () => {
     await withTempHome(async (homeDir) => {

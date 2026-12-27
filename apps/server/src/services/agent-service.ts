@@ -6124,7 +6124,7 @@ export class AgentService {
   async deleteProvider(providerId: string): Promise<DeleteProviderResponse> {
     return providerPublicationLock.withLock("providers", async () => {
       if (!this.userConfig) {
-        throw new Error("Provider is not configured.");
+        throw new NakamaApiError("Provider is not configured.", 409);
       }
 
       const removed = findProviderInstance(this.userConfig, providerId);

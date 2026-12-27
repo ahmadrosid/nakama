@@ -581,6 +581,13 @@ async function readJsonBodyWithLimit<T>(
   return JSON.parse(text) as T;
 }
 
+/** `null` is valid JSON, and reading a field of it is a 500. */
+function assertJsonContainer<T>(value: T): void {
+  if (!(value instanceof Object)) {
+    throw new NakamaApiError("Invalid request body.", 400);
+  }
+}
+
 export async function readJson<T>(
   request: Request,
   schema?: ZodType<T>,
@@ -595,6 +602,8 @@ export async function readJson<T>(
       : await readUntilClientGone(request, request.json());
 
     if (!schema) {
+      assertJsonContainer(body);
+
       return body;
     }
 
@@ -646,6 +655,8 @@ export async function readOptionalJson<T>(
     const value = JSON.parse(body);
 
     if (!schema) {
+      assertJsonContainer(value);
+
       return value;
     }
 
