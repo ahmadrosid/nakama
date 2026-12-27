@@ -207,88 +207,71 @@ export function validatePluginManifest(
   // oxlint-disable-next-line anti-slop/no-unknown-parameters -- Package manifests are untrusted inputs validated by JsonValueSchema.
   input: unknown
 ): PluginValidationResult {
+  try {
+    return { manifest: parseManifest(input), ok: true };
+  } catch (error) {
+    if (error instanceof InvalidManifestError) {
+      return { code: error.code, ok: false };
+    }
+
+    throw error;
+  }
+}
+
+class InvalidManifestError extends Error {
+  constructor(readonly code: PluginManifestValidationCode) {
+    super(code);
+  }
+}
+
+function check(
+  condition: boolean,
+  code: PluginManifestValidationCode
+): asserts condition {
+  if (!condition) {
+    throw new InvalidManifestError(code);
+  }
+}
+
+function parseManifest<T>(input: T): PluginManifest {
   const parsed = z.record(z.string(), JsonValueSchema).safeParse(input);
-
-  if (!parsed.success) {
-    return fail("invalid_identity");
-  }
-
+  check(parsed.success, "invalid_identity");
   const value = parsed.data;
-
-  if (value.apiVersion !== PLUGIN_MANIFEST_API_VERSION) {
-    return fail("unsupported_api");
-  }
-
-  if (
-    !(
-      isNonEmptyString(value.id) &&
+  check(value.apiVersion === PLUGIN_MANIFEST_API_VERSION, "unsupported_api");
+  check(
+    isNonEmptyString(value.id) &&
       PLUGIN_ID.test(value.id) &&
       isNonEmptyString(value.name) &&
       isNonEmptyString(value.description) &&
       isNonEmptyString(value.author) &&
-      isNonEmptyString(value.license)
-    )
-  ) {
-    return fail("invalid_identity");
-  }
-
-  if (
-    !(
-      isNonEmptyString(value.version) &&
+      isNonEmptyString(value.license),
+    "invalid_identity"
+  );
+  check(
+    isNonEmptyString(value.version) &&
       SEMVER.test(value.version) &&
       isNonEmptyString(value.minNakamaVersion) &&
-      SEMVER.test(value.minNakamaVersion)
-    )
-  ) {
-    return fail("invalid_version");
-  }
+      SEMVER.test(value.minNakamaVersion),
+    "invalid_version"
+  );
 
-  const icon = z.string().max(2048).safeParse(value.icon);
+  const icon = z.string().max(2048).optional().safeParse(value.icon);
+  check(
+    icon.success &&
+      (icon.data === undefined ||
+        (URL.canParse(icon.data) && new URL(icon.data).protocol === "https:")),
+    "invalid_identity"
+  );
 
-  if (
-    value.icon !== undefined &&
-    (!(icon.success && URL.canParse(icon.data)) ||
-      new URL(icon.data).protocol !== "https:")
-  ) {
-    return fail("invalid_identity");
-  }
+  const workers = parseWorkers(value.workers);
+  const skills = parseSkills(value.skills);
+  const actions = parseActions(value.actions);
+  const ui = parseUi(value.ui);
+  const database = parseDatabase(value.database);
+  check(value.hooks === undefined, "unsupported_hooks");
 
-  const workersResult = parseWorkers(value.workers);
-
-  if (!workersResult.ok) {
-    return workersResult;
-  }
-
-  const skillsResult = parseSkills(value.skills);
-
-  if (!skillsResult.ok) {
-    return skillsResult;
-  }
-
-  const actionsResult = parseActions(value.actions);
-
-  if (!actionsResult.ok) {
-    return actionsResult;
-  }
-
-  const uiResult = parseUi(value.ui);
-
-  if (!uiResult.ok) {
-    return uiResult;
-  }
-
-  const databaseResult = parseDatabase(value.database);
-
-  if (!databaseResult.ok) {
-    return databaseResult;
-  }
-
-  if (value.hooks !== undefined) {
-    return fail("unsupported_hooks");
-  }
-
-  const manifest: PluginManifest = {
-    actions: actionsResult.actions,
+  return {
+    actions,
     apiVersion: PLUGIN_MANIFEST_API_VERSION,
     author: value.author,
     description: value.description,
@@ -296,27 +279,13 @@ export function validatePluginManifest(
     license: value.license,
     minNakamaVersion: value.minNakamaVersion,
     name: value.name,
-    skills: skillsResult.skills,
+    skills,
     version: value.version,
+    ...(workers.length > 0 && { workers }),
+    ...(database && { database }),
+    ...(icon.data !== undefined && { icon: icon.data }),
+    ...(ui && { ui }),
   };
-
-  if (workersResult.workers.length) {
-    manifest.workers = workersResult.workers;
-  }
-
-  if (databaseResult.database) {
-    manifest.database = databaseResult.database;
-  }
-
-  if (icon.success && value.icon !== undefined) {
-    manifest.icon = icon.data;
-  }
-
-  if (uiResult.ui) {
-    manifest.ui = uiResult.ui;
-  }
-
-  return { manifest, ok: true };
 }
 
 export function validatePluginJsonSchema(
@@ -332,131 +301,79 @@ export function validatePluginJsonInstance(
   schemaInput: unknown,
   rawInput: JsonValue
 ): PluginInstanceValidationResult {
-  const schemaResult = JsonSchemaValue.safeParse(schemaInput);
+  const schema = JsonSchemaValue.safeParse(schemaInput);
 
-  if (!schemaResult.success) {
-    return { code: "invalid_input", ok: false };
-  }
+  return schema.success && matchesSchema(schema.data, rawInput)
+    ? { ok: true }
+    : { code: "invalid_input", ok: false };
+}
 
-  const schema = schemaResult.data;
-  const input = rawInput;
+function isWithin(
+  value: number,
+  min = Number.NEGATIVE_INFINITY,
+  max = Number.POSITIVE_INFINITY
+): boolean {
+  return value >= min && value <= max;
+}
 
-  if (!matchesSchemaType(schema.type, input)) {
-    return { code: "invalid_input", ok: false };
-  }
-
+function matchesSchema(schema: PluginJsonSchema, input: JsonValue): boolean {
   if (
-    schema.enum !== undefined &&
-    !schema.enum.some((item) => Object.is(item, input))
+    !matchesSchemaType(schema.type, input) ||
+    (schema.enum && !schema.enum.some((item) => Object.is(item, input)))
   ) {
-    return { code: "invalid_input", ok: false };
+    return false;
   }
 
   const text = z.string().safeParse(input);
 
-  if (
-    text.success &&
-    ((schema.minLength !== undefined && text.data.length < schema.minLength) ||
-      (schema.maxLength !== undefined && text.data.length > schema.maxLength))
-  ) {
-    return { code: "invalid_input", ok: false };
+  if (text.success) {
+    return isWithin(text.data.length, schema.minLength, schema.maxLength);
   }
 
   const number = z.number().finite().safeParse(input);
 
   if (number.success) {
-    if (schema.minimum !== undefined && number.data < schema.minimum) {
-      return { code: "invalid_input", ok: false };
-    }
-
-    if (schema.maximum !== undefined && number.data > schema.maximum) {
-      return { code: "invalid_input", ok: false };
-    }
-
-    if (
-      schema.exclusiveMinimum !== undefined &&
-      number.data <= schema.exclusiveMinimum
-    ) {
-      return { code: "invalid_input", ok: false };
-    }
-
-    if (
-      schema.exclusiveMaximum !== undefined &&
-      number.data >= schema.exclusiveMaximum
-    ) {
-      return { code: "invalid_input", ok: false };
-    }
+    return (
+      isWithin(number.data, schema.minimum, schema.maximum) &&
+      number.data > (schema.exclusiveMinimum ?? Number.NEGATIVE_INFINITY) &&
+      number.data < (schema.exclusiveMaximum ?? Number.POSITIVE_INFINITY)
+    );
   }
 
   const array = z.array(JsonValueSchema).safeParse(input);
 
   if (array.success) {
-    if (
-      (schema.minItems !== undefined && array.data.length < schema.minItems) ||
-      (schema.maxItems !== undefined && array.data.length > schema.maxItems)
-    ) {
-      return { code: "invalid_input", ok: false };
-    }
+    const { items } = schema;
 
-    if (schema.items !== undefined) {
-      for (const item of array.data) {
-        if (!validatePluginJsonInstance(schema.items, item).ok) {
-          return { code: "invalid_input", ok: false };
-        }
-      }
-    }
+    return (
+      isWithin(array.data.length, schema.minItems, schema.maxItems) &&
+      (!items || array.data.every((item) => matchesSchema(items, item)))
+    );
   }
 
   const object = z.record(z.string(), JsonValueSchema).safeParse(input);
 
-  if (object.success && matchesObjectType(schema.type)) {
-    if (schema.required !== undefined) {
-      for (const key of schema.required) {
-        if (!Object.hasOwn(object.data, key)) {
-          return { code: "invalid_input", ok: false };
-        }
-      }
-    }
-
-    const properties = schema.properties ?? {};
-
-    for (const [key, propertySchema] of Object.entries(properties)) {
-      if (!Object.hasOwn(object.data, key)) {
-        continue;
-      }
-
-      if (!validatePluginJsonInstance(propertySchema, object.data[key]).ok) {
-        return { code: "invalid_input", ok: false };
-      }
-    }
-
-    const extraKeys = Object.keys(object.data).filter(
-      (key) => !(key in properties)
-    );
-
-    if (schema.additionalProperties === false && extraKeys.length > 0) {
-      return { code: "invalid_input", ok: false };
-    }
-
-    if (
-      schema.additionalProperties !== undefined &&
-      schema.additionalProperties !== true &&
-      schema.additionalProperties !== false
-    ) {
-      for (const key of extraKeys) {
-        if (
-          !validatePluginJsonInstance(
-            schema.additionalProperties,
-            object.data[key]
-          ).ok
-        ) {
-          return { code: "invalid_input", ok: false };
-        }
-      }
-    }
+  if (!(object.success && matchesObjectType(schema.type))) {
+    return true;
   }
 
-  return { ok: true };
+  const { additionalProperties = true, properties = {} } = schema;
+
+  return (
+    (schema.required ?? []).every((key) => Object.hasOwn(object.data, key)) &&
+    Object.entries(properties).every(
+      ([key, property]) =>
+        !Object.hasOwn(object.data, key) ||
+        matchesSchema(property, object.data[key])
+    ) &&
+    Object.entries(object.data).every(
+      ([key, value]) =>
+        key in properties ||
+        additionalProperties === true ||
+        (additionalProperties !== false &&
+          matchesSchema(additionalProperties, value))
+    )
+  );
 }
 
 export function getPluginsRootDir(configDir = getUserConfigDir()): string {
@@ -562,301 +479,182 @@ export function derivePluginToolName(
   return name;
 }
 
-function parseSkills(
-  value: JsonValue | undefined
-):
-  | { ok: true; skills: PluginSkillContribution[] }
-  | { code: PluginManifestValidationCode; ok: false } {
+/** Parses a list of contributions; each needs its own key. */
+function parseEntries<Entry>(
+  value: JsonValue | undefined,
+  parse: (item: JsonValue) => Entry,
+  keyOf: (entry: Entry) => string
+): Entry[] {
   if (value === undefined) {
-    return { ok: true, skills: [] };
+    return [];
   }
 
-  if (!Array.isArray(value)) {
-    return fail("missing_field");
-  }
-
-  const skills: PluginSkillContribution[] = [];
+  check(Array.isArray(value), "missing_field");
   const keys = new Set<string>();
 
-  for (const item of value) {
-    if (!isRecord(item)) {
-      return fail("missing_field");
-    }
+  return value.map((item) => {
+    const entry = parse(item);
+    check(!keys.has(keyOf(entry)), "duplicate_key");
+    keys.add(keyOf(entry));
 
-    if ("entrypoint" in item || "tool" in item || "tools" in item) {
-      return fail("undeclared_entrypoint");
-    }
+    return entry;
+  });
+}
 
-    if (!(isNonEmptyString(item.key) && CONTRIBUTION_KEY.test(item.key))) {
-      return fail("invalid_identity");
-    }
+function parseFlag(value: JsonValue | undefined): boolean | undefined {
+  const flag = z.boolean().optional().safeParse(value);
+  check(flag.success, "missing_field");
 
-    if (!isNonEmptyString(item.directory)) {
-      return fail("missing_field");
-    }
+  return flag.data;
+}
 
-    if (!isRelativePluginPath(item.directory)) {
-      return fail("invalid_path");
-    }
+function isContributionKey(value: JsonValue): value is string {
+  return isNonEmptyString(value) && CONTRIBUTION_KEY.test(value);
+}
 
-    if (keys.has(item.key)) {
-      return fail("duplicate_key");
-    }
+function parseSkills(value: JsonValue | undefined): PluginSkillContribution[] {
+  return parseEntries(
+    value,
+    (item) => {
+      check(isRecord(item), "missing_field");
+      check(
+        !("entrypoint" in item || "tool" in item || "tools" in item),
+        "undeclared_entrypoint"
+      );
+      check(isContributionKey(item.key), "invalid_identity");
+      check(isNonEmptyString(item.directory), "missing_field");
+      check(isRelativePluginPath(item.directory), "invalid_path");
 
-    keys.add(item.key);
-    skills.push({ directory: item.directory, key: item.key });
-  }
-
-  return { ok: true, skills };
+      return { directory: item.directory, key: item.key };
+    },
+    (skill) => skill.key
+  );
 }
 
 function parseWorkers(
   value: JsonValue | undefined
-):
-  | { ok: true; workers: PluginWorkerContribution[] }
-  | { ok: false; code: PluginManifestValidationCode } {
-  if (value === undefined) {
-    return { ok: true, workers: [] };
-  }
+): PluginWorkerContribution[] {
+  check(!(Array.isArray(value) && value.length > 8), "missing_field");
 
-  if (!Array.isArray(value) || value.length > 8) {
-    return fail("missing_field");
-  }
-
-  const workers: PluginWorkerContribution[] = [];
-  const keys = new Set<string>();
-
-  for (const item of value) {
-    if (
-      !(
+  return parseEntries(
+    value,
+    (item) => {
+      check(
         isRecord(item) &&
-        isNonEmptyString(item.key) &&
-        CONTRIBUTION_KEY.test(item.key) &&
-        isNonEmptyString(item.name)
-      )
-    ) {
-      return fail("invalid_identity");
-    }
-
-    if (
-      !(
+          isContributionKey(item.key) &&
+          isNonEmptyString(item.name),
+        "invalid_identity"
+      );
+      check(
         isNonEmptyString(item.entry) &&
-        isRelativePluginPath(item.entry) &&
-        /\.m?js$/.test(item.entry)
-      )
-    ) {
-      return fail("invalid_path");
-    }
+          isRelativePluginPath(item.entry) &&
+          /\.m?js$/.test(item.entry),
+        "invalid_path"
+      );
+      const useHostLlm = parseFlag(item.useHostLlm);
 
-    if (
-      item.useHostLlm !== undefined &&
-      !z.boolean().safeParse(item.useHostLlm).success
-    ) {
-      return fail("missing_field");
-    }
-
-    if (keys.has(item.key)) {
-      return fail("duplicate_key");
-    }
-
-    keys.add(item.key);
-
-    const worker: PluginWorkerContribution = {
-      entry: item.entry,
-      key: item.key,
-      name: item.name,
-    };
-
-    const useHostLlm = z.boolean().safeParse(item.useHostLlm);
-
-    if (useHostLlm.success) {
-      worker.useHostLlm = useHostLlm.data;
-    }
-
-    workers.push(worker);
-  }
-
-  return { ok: true, workers };
+      return {
+        entry: item.entry,
+        key: item.key,
+        name: item.name,
+        ...(useHostLlm !== undefined && { useHostLlm }),
+      };
+    },
+    (worker) => worker.key
+  );
 }
 
 function parseActions(
   value: JsonValue | undefined
-):
-  | { actions: PluginActionContribution[]; ok: true }
-  | { code: PluginManifestValidationCode; ok: false } {
-  if (value === undefined) {
-    return { actions: [], ok: true };
-  }
+): PluginActionContribution[] {
+  return parseEntries(
+    value,
+    (item) => {
+      check(isRecord(item), "missing_field");
+      check(isContributionKey(item.key), "invalid_identity");
+      check(
+        isNonEmptyString(item.description) &&
+          isNonEmptyString(item.entry) &&
+          item.inputSchema !== undefined &&
+          (item.access === "member" || item.access === "admin") &&
+          (item.effect === "read" || item.effect === "write"),
+        "missing_field"
+      );
+      check(isRelativePluginPath(item.entry), "invalid_path");
+      check(
+        validatePluginJsonSchema(item.inputSchema).ok,
+        "unsupported_schema"
+      );
+      const exposeAsTool = parseFlag(item.exposeAsTool);
 
-  if (!Array.isArray(value)) {
-    return fail("missing_field");
-  }
-
-  const actions: PluginActionContribution[] = [];
-  const keys = new Set<string>();
-
-  for (const item of value) {
-    if (!isRecord(item)) {
-      return fail("missing_field");
-    }
-
-    if (!(isNonEmptyString(item.key) && CONTRIBUTION_KEY.test(item.key))) {
-      return fail("invalid_identity");
-    }
-
-    if (
-      !(isNonEmptyString(item.description) && isNonEmptyString(item.entry)) ||
-      item.access === undefined ||
-      item.effect === undefined ||
-      item.inputSchema === undefined
-    ) {
-      return fail("missing_field");
-    }
-
-    if (item.access !== "member" && item.access !== "admin") {
-      return fail("missing_field");
-    }
-
-    if (item.effect !== "read" && item.effect !== "write") {
-      return fail("missing_field");
-    }
-
-    if (!isRelativePluginPath(item.entry)) {
-      return fail("invalid_path");
-    }
-
-    const inputSchema = JsonValueSchema.safeParse(item.inputSchema);
-
-    if (
-      !(inputSchema.success && validatePluginJsonSchema(inputSchema.data).ok)
-    ) {
-      return fail("unsupported_schema");
-    }
-
-    if (
-      item.exposeAsTool !== undefined &&
-      !z.boolean().safeParse(item.exposeAsTool).success
-    ) {
-      return fail("missing_field");
-    }
-
-    if (keys.has(item.key)) {
-      return fail("duplicate_key");
-    }
-
-    keys.add(item.key);
-
-    const action: PluginActionContribution = {
-      access: item.access,
-      description: item.description,
-      effect: item.effect,
-      entry: item.entry,
-      inputSchema: item.inputSchema,
-      key: item.key,
-    };
-
-    const exposeAsTool = z.boolean().safeParse(item.exposeAsTool);
-
-    if (exposeAsTool.success) {
-      action.exposeAsTool = exposeAsTool.data;
-    }
-
-    actions.push(action);
-  }
-
-  return { actions, ok: true };
+      return {
+        access: item.access,
+        description: item.description,
+        effect: item.effect,
+        entry: item.entry,
+        inputSchema: item.inputSchema,
+        key: item.key,
+        ...(exposeAsTool !== undefined && { exposeAsTool }),
+      };
+    },
+    (action) => action.key
+  );
 }
 
 function parseUi(
   value: JsonValue | undefined
-):
-  | { ok: true; ui?: PluginUiContribution }
-  | { code: PluginManifestValidationCode; ok: false } {
+): PluginUiContribution | undefined {
   if (value === undefined) {
-    return { ok: true };
+    return;
   }
 
-  if (!isRecord(value)) {
-    return fail("missing_field");
-  }
-
-  if (
-    !(
+  check(
+    isRecord(value) &&
       isNonEmptyString(value.pageLabel) &&
       isNonEmptyString(value.entryModule) &&
-      isNonEmptyString(value.assetsDir)
-    )
-  ) {
-    return fail("missing_field");
-  }
-
-  if (
-    !(
-      isRelativePluginPath(value.entryModule) &&
-      isRelativePluginPath(value.assetsDir)
-    )
-  ) {
-    return fail("invalid_path");
-  }
-
-  if (!/\.(?:m?js)$/.test(value.entryModule)) {
-    return fail("invalid_path");
-  }
+      isNonEmptyString(value.assetsDir),
+    "missing_field"
+  );
+  check(
+    isRelativePluginPath(value.entryModule) &&
+      isRelativePluginPath(value.assetsDir) &&
+      /\.m?js$/.test(value.entryModule),
+    "invalid_path"
+  );
 
   return {
-    ok: true,
-    ui: {
-      assetsDir: value.assetsDir,
-      entryModule: value.entryModule,
-      pageLabel: value.pageLabel,
-    },
+    assetsDir: value.assetsDir,
+    entryModule: value.entryModule,
+    pageLabel: value.pageLabel,
   };
 }
 
 function parseDatabase(
   value: JsonValue | undefined
-):
-  | { database?: { migrations: PluginMigrationContribution[] }; ok: true }
-  | { code: PluginManifestValidationCode; ok: false } {
+): PluginManifest["database"] {
   if (value === undefined) {
-    return { ok: true };
+    return;
   }
 
-  if (!(isRecord(value) && Array.isArray(value.migrations))) {
-    return fail("missing_field");
-  }
+  check(isRecord(value) && Array.isArray(value.migrations), "missing_field");
 
-  const migrations: PluginMigrationContribution[] = [];
-  const ids = new Set<string>();
+  return {
+    migrations: parseEntries(
+      value.migrations,
+      (item) => {
+        check(
+          isRecord(item) &&
+            isNonEmptyString(item.id) &&
+            isNonEmptyString(item.path),
+          "missing_field"
+        );
+        check(isRelativePluginPath(item.path), "invalid_path");
 
-  for (const item of value.migrations) {
-    if (
-      !(
-        isRecord(item) &&
-        isNonEmptyString(item.id) &&
-        isNonEmptyString(item.path)
-      )
-    ) {
-      return fail("missing_field");
-    }
-
-    if (!isRelativePluginPath(item.path)) {
-      return fail("invalid_path");
-    }
-
-    if (ids.has(item.id)) {
-      return fail("duplicate_key");
-    }
-
-    ids.add(item.id);
-    migrations.push({ id: item.id, path: item.path });
-  }
-
-  return { database: { migrations }, ok: true };
-}
-
-function fail(code: PluginManifestValidationCode) {
-  return { code, ok: false } satisfies PluginValidationResult;
+        return { id: item.id, path: item.path };
+      },
+      (migration) => migration.id
+    ),
+  };
 }
 
 function isRecord(value: JsonValue): value is Record<string, JsonValue> {

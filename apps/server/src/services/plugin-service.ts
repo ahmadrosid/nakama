@@ -15,8 +15,6 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
 import {
-  assertConfigPathSegment,
-  buildToolExecutionContext,
   derivePluginToolName,
   ensureDir,
   getNakamaVersion,
@@ -54,9 +52,8 @@ import type {
 } from "@nakama/core/contract";
 import type {
   DatabaseAdapter,
+  PublishOrgPluginReleaseInput,
   StoredOrgPluginRecord,
-  StoredSkillRecord,
-  StoredToolRecord,
 } from "@nakama/db";
 import { Parser } from "tar";
 import { z } from "zod";
@@ -260,10 +257,10 @@ interface PendingPluginOperation {
   targetVersion: string | null;
 }
 
-interface MaterializedPluginContributions {
-  skills: StoredSkillRecord[];
-  tools: StoredToolRecord[];
-}
+type PluginInstallState = Omit<
+  StoredOrgPluginRecord,
+  "createdAt" | "updatedAt"
+>;
 
 type PluginActionAccessKind = "tool" | "ui";
 
@@ -289,10 +286,12 @@ interface AdmissionGate {
   active: number;
   closed: boolean;
   controllers: Set<AbortController>;
-  tail: Promise<unknown>;
+  key: string;
 }
 
 const admissionGates = new Map<string, AdmissionGate>();
+
+const admissionLocks = new Map<string, Promise<unknown>>();
 
 // One API process owns plugin execution. Exports also exclude package/lifecycle
 // mutations, which may change the selected database while it is being copied.
@@ -552,10 +551,11 @@ export class PluginService {
     actor: { id: string; isPlatformAdmin: boolean }
   ) {
     this.assertLocalPluginApprover(actor);
+    const { expectedRevision, orgId } = request;
 
     return withKeyedLock(
       localInstallLocks,
-      `${this.configDir}:${request.orgId}`,
+      `${this.configDir}:${orgId}`,
       async () => {
         const inspected = await this.inspectLocalPlugin(request);
 
@@ -567,74 +567,63 @@ export class PluginService {
 
         return withKeyedLock(
           officialInstallLocks,
-          `${this.configDir}:${request.orgId}:${pluginId}`,
+          `${this.configDir}:${orgId}:${pluginId}`,
           async () => {
-            let install = await this.db.getOrgPlugin(request.orgId, pluginId);
+            const install = await this.db.getOrgPlugin(orgId, pluginId);
 
-            if ((install?.revision ?? null) !== request.expectedRevision) {
+            if ((install?.revision ?? null) !== expectedRevision) {
               throw new PluginHostError("stale_revision");
             }
 
-            if (
-              install &&
-              !["disabled", "enabled", "retained"].includes(
-                install.lifecycleState
-              )
-            ) {
+            if (install && !isSettledLifecycle(install.lifecycleState)) {
               throw new PluginHostError("invalid_state");
             }
 
-            const shouldEnable = install?.lifecycleState === "enabled";
-            await withPluginMutation(() =>
-              withKeyedLock(
-                installLocks,
-                `${pluginId}@${inspected.manifest.version}`,
-                () =>
-                  withKeyedLock(stagingLocks, "staging", () =>
-                    this.publishInspectedPackage(inspected)
-                  )
-              )
+            await this.publishRelease(inspected);
+
+            const selected = await this.selectRelease(
+              orgId,
+              install,
+              inspected.manifest
             );
 
-            if (!install || install.lifecycleState === "retained") {
-              return this.addOrgPlugin(
-                request.orgId,
-                pluginId,
-                inspected.manifest.version
-              );
-            }
-
-            if (install.lifecycleState === "enabled") {
-              install = await this.disableOrgPlugin(
-                request.orgId,
-                pluginId,
-                install.revision
-              );
-            }
-
-            if (install.selectedVersion !== inspected.manifest.version) {
-              install = await this.updateOrgPlugin(
-                request.orgId,
-                pluginId,
-                inspected.manifest.version,
-                install.revision
-              );
-            }
-
-            return shouldEnable
-              ? this.enableOrgPlugin(
-                  request.orgId,
-                  pluginId,
-                  install.revision,
-                  {
-                    restart: true,
-                  }
-                )
-              : install;
+            return install?.lifecycleState === "enabled"
+              ? this.enableOrgPlugin(orgId, pluginId, selected.revision, {
+                  restart: true,
+                })
+              : selected;
           }
         );
       }
     );
+  }
+
+  private publishRelease(inspected: InspectedPackage) {
+    return withPluginMutation(() =>
+      withReleaseLock(inspected.manifest, () =>
+        this.publishInspectedPackage(inspected)
+      )
+    );
+  }
+
+  /** Puts an organization on a published release and leaves it disabled. */
+  private async selectRelease(
+    orgId: string,
+    install: StoredOrgPluginRecord | null,
+    { id, version }: PluginManifest
+  ): Promise<StoredOrgPluginRecord> {
+    if (!install || install.lifecycleState === "retained") {
+      return this.addOrgPlugin(orgId, id, version);
+    }
+
+    const disabled =
+      install.lifecycleState === "enabled"
+        ? await this.disableOrgPlugin(orgId, id, install.revision)
+        : install;
+
+    return disabled.selectedVersion === version
+      ? disabled
+      : this.updateOrgPlugin(orgId, id, version, disabled.revision);
   }
 
   private assertLocalPluginApprover(actor: { isPlatformAdmin: boolean }) {
@@ -679,21 +668,7 @@ export class PluginService {
       throw new PluginHostError("unsafe_path");
     });
 
-    let manifest: unknown;
-    let packageJson: z.infer<typeof localPackageSchema>;
-
-    try {
-      manifest = JSON.parse(
-        Buffer.from(files.get(PLUGIN_MANIFEST_FILENAME) ?? []).toString()
-      );
-      packageJson = localPackageSchema.parse(
-        JSON.parse(Buffer.from(files.get("package.json") ?? []).toString())
-      );
-    } catch {
-      throw new PluginHostError("invalid_manifest");
-    }
-
-    const validated = validatePluginManifest(manifest);
+    const { packageJson, validated } = readPackageMetadata(files);
 
     if (!validated.ok) {
       throw invalidLocalManifest(validated.code);
@@ -714,14 +689,7 @@ export class PluginService {
         "unsupported_nakama_version",
       ],
       [OFFICIAL_PLUGINS.has(id) || id === "google-meet", "official_plugin_id"],
-      [
-        [
-          packageJson.dependencies,
-          packageJson.optionalDependencies,
-          packageJson.peerDependencies,
-        ].some((dependencies) => Object.keys(dependencies ?? {}).length > 0),
-        "package_dependencies",
-      ],
+      [hasDependencies(packageJson), "package_dependencies"],
     ];
 
     const failure = failures.find(([failed]) => failed);
@@ -739,13 +707,7 @@ export class PluginService {
       throw new PluginHostError("package_unavailable");
     }
 
-    const version = `${validated.manifest.version.split("+")[0]}+dev.${digestLocalFiles(files).slice(0, 12)}`;
-    validated.manifest.version = version;
-
-    for (const name of ["package.json", PLUGIN_MANIFEST_FILENAME]) {
-      const metadata = JSON.parse(Buffer.from(files.get(name)!).toString());
-      files.set(name, Buffer.from(JSON.stringify({ ...metadata, version })));
-    }
+    tagDevVersion(validated.manifest, files);
 
     return {
       digest: digestLocalFiles(files),
@@ -900,7 +862,7 @@ export class PluginService {
           install.pluginId,
           "for org",
           install.orgId,
-          lifecycleErrorMessage(error instanceof Error ? error : String(error))
+          lifecycleErrorMessage(error)
         );
       }
     }
@@ -944,14 +906,7 @@ export class PluginService {
         let install = await this.db.getOrgPlugin(orgId, pluginId);
 
         if (reinstall) {
-          if (
-            !(
-              install &&
-              ["enabled", "disabled", "retained"].includes(
-                install.lifecycleState
-              )
-            )
-          ) {
+          if (!(install && isSettledLifecycle(install.lifecycleState))) {
             throw new PluginHostError("invalid_state");
           }
 
@@ -966,47 +921,21 @@ export class PluginService {
           this.assertEnoughMemory(pluginId, inspected.manifest.name);
         }
 
-        const shouldEnable =
-          !reinstall || install?.lifecycleState === "enabled";
+        const staysDisabled =
+          reinstall && install?.lifecycleState === "disabled";
 
-        await withPluginMutation(() =>
-          withKeyedLock(
-            installLocks,
-            `${pluginId}@${inspected.manifest.version}`,
-            () =>
-              withKeyedLock(stagingLocks, "staging", () =>
-                this.publishInspectedPackage(inspected)
-              )
-          )
-        );
+        await this.publishRelease(inspected);
 
-        if (!install || install.lifecycleState === "retained") {
-          install = await this.addOrgPlugin(
+        if (reinstall || !install || install.lifecycleState === "retained") {
+          install = await this.selectRelease(
             orgId,
-            pluginId,
-            inspected.manifest.version
+            install,
+            inspected.manifest
           );
-        } else if (reinstall) {
-          if (install.lifecycleState === "enabled") {
-            install = await this.disableOrgPlugin(
-              orgId,
-              pluginId,
-              install.revision
-            );
-          }
+        }
 
-          if (install.selectedVersion !== inspected.manifest.version) {
-            install = await this.updateOrgPlugin(
-              orgId,
-              pluginId,
-              inspected.manifest.version,
-              install.revision
-            );
-          }
-
-          if (!shouldEnable) {
-            return install;
-          }
+        if (staysDisabled) {
+          return install;
         }
 
         const enabledByInstall = install.lifecycleState === "disabled";
@@ -1065,25 +994,16 @@ export class PluginService {
       files.set(file, await readFile(join(directory, file)));
     }
 
+    const paths: string[] = [];
+
     for (const folder of ["actions", "migrations", "ui", "skills", "workers"]) {
-      if (!(await pathExists(join(directory, folder)))) {
-        continue;
+      if (await pathExists(join(directory, folder))) {
+        await collectReleaseFiles(directory, join(directory, folder), paths);
       }
+    }
 
-      for (const entry of await readdir(join(directory, folder), {
-        recursive: true,
-        withFileTypes: true,
-      })) {
-        if (!entry.isFile()) {
-          continue;
-        }
-
-        const path = join(entry.parentPath, entry.name);
-        files.set(
-          relative(directory, path).split(sep).join("/"),
-          await readFile(path)
-        );
-      }
+    for (const path of paths) {
+      files.set(path, await readFile(join(directory, path)));
     }
 
     const validated = validatePluginManifest(
@@ -1091,10 +1011,6 @@ export class PluginService {
     );
 
     if (!validated.ok || validated.manifest.id !== pluginId) {
-      throw new PluginHostError("invalid_manifest");
-    }
-
-    if (validated.manifest.id === "google-meet") {
       throw new PluginHostError("invalid_manifest");
     }
 
@@ -1110,13 +1026,7 @@ export class PluginService {
       (existing?.digest && existing.digest !== digestLocalFiles(files))
     ) {
       // New bytes get their own release; other organizations keep their selected copy.
-      const version = `${validated.manifest.version.split("+")[0]}+dev.${digestLocalFiles(files).slice(0, 12)}`;
-      validated.manifest.version = version;
-
-      for (const file of ["package.json", PLUGIN_MANIFEST_FILENAME]) {
-        const metadata = JSON.parse(Buffer.from(files.get(file)!).toString());
-        files.set(file, Buffer.from(JSON.stringify({ ...metadata, version })));
-      }
+      tagDevVersion(validated.manifest, files);
     }
 
     return {
@@ -1155,17 +1065,15 @@ export class PluginService {
         throw new PluginHostError("manifest_mismatch");
       }
 
-      return withKeyedLock(installLocks, `${id}@${version}`, async () =>
-        withKeyedLock(stagingLocks, "staging", async () => {
-          await cleanupAbandonedStaging(this.configDir);
+      return withReleaseLock(inspected.manifest, async () => {
+        await cleanupAbandonedStaging(this.configDir);
 
-          try {
-            return await this.publishInspectedPackage(inspected);
-          } finally {
-            await cleanupAbandonedStaging(this.configDir);
-          }
-        })
-      );
+        try {
+          return await this.publishInspectedPackage(inspected);
+        } finally {
+          await cleanupAbandonedStaging(this.configDir);
+        }
+      });
     });
   }
 
@@ -1204,26 +1112,12 @@ export class PluginService {
         throw new PluginHostError("invalid_input");
       }
 
-      const context = this.buildInvocationContext({
-        actor: input.actor,
+      const context = this.buildInvocationContext(
+        input,
         install,
-        invocationId: handle.invocationId,
         manifest,
-        orgId: input.orgId,
-        pluginId: input.pluginId,
-        profileId: input.access === "tool" ? input.profileId : undefined,
-        sessionId: input.access === "tool" ? input.sessionId : undefined,
-      });
-
-      context.actionKey = action.key;
-
-      if (input.callerPluginId) {
-        context.callerPluginId = input.callerPluginId;
-      }
-
-      if (input.access === "tool" && !context.profileId) {
-        throw new PluginHostError("invalid_input");
-      }
+        handle.invocationId
+      );
 
       return {
         invocationId: handle.invocationId,
@@ -1258,39 +1152,18 @@ export class PluginService {
     pluginId: string,
     pluginKey: string
   ): Promise<string | null> {
-    const install = await this.db.getOrgPlugin(orgId, pluginId);
-
-    if (
-      !(
-        install &&
-        install.lifecycleState === "enabled" &&
-        install.selectedVersion
-      )
-    ) {
-      return null;
-    }
-
-    const release = await this.db.getPluginRelease(
-      pluginId,
-      install.selectedVersion
-    );
+    const release = await this.enabledRelease(orgId, pluginId);
 
     const skill = release?.manifest.skills.find(
       (item) => item.key === pluginKey
     );
 
-    if (!skill) {
+    if (!(release && skill)) {
       return null;
     }
 
-    const releaseDir = getPluginReleaseDir(
-      pluginId,
-      install.selectedVersion,
-      this.configDir
-    );
-
     try {
-      return resolvePluginReleaseEntry(releaseDir, skill.directory);
+      return resolvePluginReleaseEntry(release.releaseDir, skill.directory);
     } catch {
       return null;
     }
@@ -1303,22 +1176,7 @@ export class PluginService {
   ): Promise<
     (PluginManifest["actions"][number] & { pluginDescription: string }) | null
   > {
-    const install = await this.db.getOrgPlugin(orgId, pluginId);
-
-    if (
-      !(
-        install &&
-        install.lifecycleState === "enabled" &&
-        install.selectedVersion
-      )
-    ) {
-      return null;
-    }
-
-    const release = await this.db.getPluginRelease(
-      pluginId,
-      install.selectedVersion
-    );
+    const release = await this.enabledRelease(orgId, pluginId);
 
     const action = release?.manifest.actions.find(
       (item) => item.key === actionKey && item.exposeAsTool
@@ -1387,7 +1245,7 @@ export class PluginService {
 
   async closePluginAdmission(orgId: string, pluginId: string): Promise<void> {
     const gate = admissionGateFor(orgId, pluginId);
-    await withAdmissionGate(gate, () => {
+    await withKeyedLock(admissionLocks, gate.key, async () => {
       gate.closed = true;
     });
 
@@ -1419,31 +1277,26 @@ export class PluginService {
       }
 
       if (!existing) {
-        return this.writeOrgPluginState({
-          databaseGeneration: null,
-          expectedRevision: 0,
-          lifecycleState: "disabled",
-          orgId,
-          pluginId,
-          selectedVersion: release.version,
-        });
+        return this.writeOrgPluginState(
+          {
+            databaseGeneration: null,
+            lastLifecycleError: null,
+            lifecycleState: "disabled",
+            orgId,
+            pendingOperation: null,
+            pluginId,
+            revision: 0,
+            selectedVersion: release.version,
+          },
+          {}
+        );
       }
 
       if (existing.lifecycleState === "retained") {
-        await this.assertReinstallCompatible(
-          orgId,
-          pluginId,
-          existing,
-          release.manifest
-        );
+        await this.assertReinstallCompatible(existing, release.manifest);
 
-        return this.writeOrgPluginState({
-          databaseGeneration: existing.databaseGeneration,
-          expectedRevision: existing.revision,
-          lastLifecycleError: null,
+        return this.writeOrgPluginState(existing, {
           lifecycleState: "disabled",
-          orgId,
-          pluginId,
           selectedVersion: release.version,
         });
       }
@@ -1491,97 +1344,96 @@ export class PluginService {
         throw new PluginHostError("package_unavailable");
       }
 
-      const operationId = randomUUID();
+      return this.switchPluginRelease("enable", install, release.manifest);
+    });
+  }
 
-      const targetGeneration = await this.planDatabaseGeneration(
-        orgId,
-        pluginId,
-        install,
-        release.manifest
-      );
+  /**
+   * Migrates the database, then publishes the release and its contributions.
+   * A failure before the publish puts the install back to disabled.
+   */
+  private async switchPluginRelease(
+    kind: "enable" | "update",
+    install: StoredOrgPluginRecord,
+    manifest: PluginManifest
+  ): Promise<StoredOrgPluginRecord> {
+    const { orgId, pluginId } = install;
+    const enabling = kind === "enable";
+    const lifecycleState = enabling ? "enabling" : "updating";
 
-      const pending = serializePending({
-        kind: "enable",
-        operationId,
-        targetGeneration,
-        targetVersion: install.selectedVersion,
+    const databaseGeneration = await this.planDatabaseGeneration(
+      install,
+      manifest
+    );
+
+    const pendingOperation = serializePending({
+      kind,
+      operationId: randomUUID(),
+      targetGeneration: databaseGeneration,
+      targetVersion: manifest.version,
+    });
+
+    const started = await this.writeOrgPluginState(install, {
+      lifecycleState,
+      pendingOperation,
+    });
+
+    let published = false;
+
+    try {
+      if (!enabling) {
+        await this.closePluginAdmission(orgId, pluginId);
+      }
+
+      await this.preparePluginDatabase(install, manifest, databaseGeneration);
+
+      if (enabling) {
+        await this.startPluginWorkers(orgId, pluginId, manifest, true);
+      }
+
+      await pluginLifecycleTestHooks.afterMigrationBeforePublish?.();
+      await this.publishInstallation(started, manifest, {
+        databaseGeneration,
+        pendingOperation,
+      });
+      published = true;
+      await pluginLifecycleTestHooks.afterPublishBeforeFinalize?.();
+
+      const finished = await this.writeOrgPluginState(started, {
+        databaseGeneration,
+        lifecycleState: enabling ? "enabled" : "disabled",
+        revision: started.revision + 1,
+        selectedVersion: manifest.version,
       });
 
-      const enabling = await this.writeOrgPluginState({
-        databaseGeneration: install.databaseGeneration,
-        expectedRevision,
-        lastLifecycleError: null,
-        lifecycleState: "enabling",
-        orgId,
-        pendingOperation: pending,
-        pluginId,
-        selectedVersion: install.selectedVersion,
-      });
+      if (enabling) {
+        admissionGateFor(orgId, pluginId).closed = false;
+      }
 
-      let published = false;
+      return finished;
+    } catch (error) {
+      if (error instanceof PluginHostError && error.code === "interrupted") {
+        throw error;
+      }
 
-      try {
-        await this.preparePluginDatabase({
-          install,
-          manifest: release.manifest,
-          orgId,
-          pluginId,
-          targetGeneration,
-          version: install.selectedVersion,
-        });
-        await this.startPluginWorkers(orgId, pluginId, release.manifest, true);
-        await pluginLifecycleTestHooks.afterMigrationBeforePublish?.();
-        await this.publishInstallation({
-          databaseGeneration: targetGeneration,
-          expectedRevision: enabling.revision,
-          lastLifecycleError: null,
-          lifecycleState: "enabling",
-          manifest: release.manifest,
-          orgId,
-          pendingOperation: pending,
-          pluginId,
-          selectedVersion: install.selectedVersion,
-        });
-        published = true;
-        await pluginLifecycleTestHooks.afterPublishBeforeFinalize?.();
-
-        const enabled = await this.writeOrgPluginState({
-          databaseGeneration: targetGeneration,
-          expectedRevision: enabling.revision + 1,
-          lastLifecycleError: null,
-          lifecycleState: "enabled",
-          orgId,
-          pendingOperation: null,
-          pluginId,
-          selectedVersion: install.selectedVersion,
-        });
-
-        this.openPluginAdmission(orgId, pluginId);
-
-        return enabled;
-      } catch (error) {
-        if (error instanceof PluginHostError && error.code === "interrupted") {
-          throw error;
-        }
-
-        if (!published) {
+      if (!published) {
+        if (enabling) {
           await this.options.workerManager?.unregisterPluginWorkers(
             orgId,
             pluginId
           );
-          await this.restoreUnpublishedInstall(
-            install,
-            enabling.revision,
-            targetGeneration,
-            error instanceof Error ? error : String(error)
-          );
         }
 
-        throw asMigrationFailure(
-          error instanceof Error ? error : String(error)
-        );
+        await this.discardUnpublishedGeneration(install, databaseGeneration);
+        await this.writeOrgPluginState(install, {
+          lastLifecycleError: lifecycleErrorMessage(error),
+          lifecycleState: "disabled",
+          revision: started.revision,
+        }).catch(() => undefined);
       }
-    });
+
+      throw asMigrationFailure(error);
+    }
   }
 
   async disableOrgPlugin(
@@ -1590,11 +1442,11 @@ export class PluginService {
     expectedRevision: number
   ): Promise<StoredOrgPluginRecord> {
     return this.withOrgPluginMutation(orgId, pluginId, async () => {
-      const install = await this.requireOrgPlugin(orgId, pluginId);
-
-      if (install.revision !== expectedRevision) {
-        throw new PluginHostError("stale_revision");
-      }
+      const install = await this.requireOrgPlugin(
+        orgId,
+        pluginId,
+        expectedRevision
+      );
 
       // A disable that failed half way stays `disabling` with its error; a
       // retry runs the cleanup again from the start.
@@ -1606,7 +1458,7 @@ export class PluginService {
         throw new PluginHostError("invalid_state");
       }
 
-      const pending = retry
+      const pendingOperation = retry
         ? install.pendingOperation
         : serializePending({
             kind: "disable",
@@ -1615,15 +1467,9 @@ export class PluginService {
             targetVersion: install.selectedVersion,
           });
 
-      const disabling = await this.writeOrgPluginState({
-        databaseGeneration: install.databaseGeneration,
-        expectedRevision,
-        lastLifecycleError: null,
+      const disabling = await this.writeOrgPluginState(install, {
         lifecycleState: "disabling",
-        orgId,
-        pendingOperation: pending,
-        pluginId,
-        selectedVersion: install.selectedVersion,
+        pendingOperation,
       });
 
       try {
@@ -1637,31 +1483,16 @@ export class PluginService {
       } catch (error) {
         // Keep admission closed and the row `disabling`, with the error, so
         // the admin can see it and turn the plugin off again.
-        await this.writeOrgPluginState({
-          databaseGeneration: install.databaseGeneration,
-          expectedRevision: disabling.revision,
-          lastLifecycleError: lifecycleErrorMessage(
-            error instanceof Error ? error : String(error)
-          ),
-          lifecycleState: "disabling",
-          orgId,
-          pendingOperation: pending,
-          pluginId,
-          selectedVersion: install.selectedVersion,
+        await this.writeOrgPluginState(disabling, {
+          lastLifecycleError: lifecycleErrorMessage(error),
+          pendingOperation,
         });
 
         throw error;
       }
 
-      return this.writeOrgPluginState({
-        databaseGeneration: install.databaseGeneration,
-        expectedRevision: disabling.revision,
-        lastLifecycleError: null,
+      return this.writeOrgPluginState(disabling, {
         lifecycleState: "disabled",
-        orgId,
-        pendingOperation: null,
-        pluginId,
-        selectedVersion: install.selectedVersion,
       });
     });
   }
@@ -1687,86 +1518,7 @@ export class PluginService {
 
       this.assertContributionNames(pluginId, target.manifest);
 
-      const targetGeneration = await this.planDatabaseGeneration(
-        orgId,
-        pluginId,
-        install,
-        target.manifest
-      );
-
-      const pending = serializePending({
-        kind: "update",
-        operationId: randomUUID(),
-        targetGeneration,
-        targetVersion,
-      });
-
-      const updating = await this.writeOrgPluginState({
-        databaseGeneration: install.databaseGeneration,
-        expectedRevision,
-        lastLifecycleError: null,
-        lifecycleState: "updating",
-        orgId,
-        pendingOperation: pending,
-        pluginId,
-        selectedVersion: install.selectedVersion,
-      });
-
-      let published = false;
-
-      try {
-        await this.closePluginAdmission(orgId, pluginId);
-        await this.preparePluginDatabase({
-          install,
-          manifest: target.manifest,
-          orgId,
-          pluginId,
-          targetGeneration,
-          version: targetVersion,
-        });
-        await pluginLifecycleTestHooks.afterMigrationBeforePublish?.();
-        await this.publishInstallation({
-          databaseGeneration: targetGeneration,
-          expectedRevision: updating.revision,
-          lastLifecycleError: null,
-          lifecycleState: "updating",
-          manifest: target.manifest,
-          orgId,
-          pendingOperation: pending,
-          pluginId,
-          selectedVersion: targetVersion,
-        });
-        published = true;
-        await pluginLifecycleTestHooks.afterPublishBeforeFinalize?.();
-
-        return this.writeOrgPluginState({
-          databaseGeneration: targetGeneration,
-          expectedRevision: updating.revision + 1,
-          lastLifecycleError: null,
-          lifecycleState: "disabled",
-          orgId,
-          pendingOperation: null,
-          pluginId,
-          selectedVersion: targetVersion,
-        });
-      } catch (error) {
-        if (error instanceof PluginHostError && error.code === "interrupted") {
-          throw error;
-        }
-
-        if (!published) {
-          await this.restoreUnpublishedInstall(
-            install,
-            updating.revision,
-            targetGeneration,
-            error instanceof Error ? error : String(error)
-          );
-        }
-
-        throw asMigrationFailure(
-          error instanceof Error ? error : String(error)
-        );
-      }
+      return this.switchPluginRelease("update", install, target.manifest);
     });
   }
 
@@ -1776,11 +1528,11 @@ export class PluginService {
     expectedRevision: number
   ): Promise<StoredOrgPluginRecord> {
     return this.withOrgPluginMutation(orgId, pluginId, async () => {
-      const install = await this.requireOrgPlugin(orgId, pluginId);
-
-      if (install.revision !== expectedRevision) {
-        throw new PluginHostError("stale_revision");
-      }
+      const install = await this.requireOrgPlugin(
+        orgId,
+        pluginId,
+        expectedRevision
+      );
 
       if (
         install.lifecycleState !== "disabled" &&
@@ -1792,16 +1544,7 @@ export class PluginService {
       await this.closePluginAdmission(orgId, pluginId);
       await this.syncProfileSkills?.(orgId);
 
-      return this.writeOrgPluginState({
-        databaseGeneration: install.databaseGeneration,
-        expectedRevision,
-        lastLifecycleError: null,
-        lifecycleState: "retained",
-        orgId,
-        pendingOperation: null,
-        pluginId,
-        selectedVersion: install.selectedVersion,
-      });
+      return this.writeOrgPluginState(install, { lifecycleState: "retained" });
     });
   }
 
@@ -1811,11 +1554,11 @@ export class PluginService {
     expectedRevision: number
   ): Promise<void> {
     return this.withOrgPluginMutation(orgId, pluginId, async () => {
-      const install = await this.requireOrgPlugin(orgId, pluginId);
-
-      if (install.revision !== expectedRevision) {
-        throw new PluginHostError("stale_revision");
-      }
+      const install = await this.requireOrgPlugin(
+        orgId,
+        pluginId,
+        expectedRevision
+      );
 
       if (install.lifecycleState !== "retained") {
         throw new PluginHostError("invalid_state");
@@ -2048,26 +1791,11 @@ export class PluginService {
     pluginId: string,
     assetPath: string
   ): Promise<{ isDocument: boolean; path: string } | null> {
-    const install = await this.db.getOrgPlugin(orgId, pluginId);
-
-    if (
-      !(
-        install &&
-        install.lifecycleState === "enabled" &&
-        install.selectedVersion
-      )
-    ) {
-      return null;
-    }
-
-    const release = await this.db.getPluginRelease(
-      pluginId,
-      install.selectedVersion
-    );
+    const release = await this.enabledRelease(orgId, pluginId);
 
     const ui = release?.manifest.ui;
 
-    if (!ui) {
+    if (!(release && ui)) {
       return null;
     }
 
@@ -2084,14 +1812,11 @@ export class PluginService {
       return null;
     }
 
-    const releaseDir = getPluginReleaseDir(
-      pluginId,
-      install.selectedVersion,
-      this.configDir
-    );
-
     try {
-      const resolved = resolvePluginReleaseEntry(releaseDir, relativePath);
+      const resolved = resolvePluginReleaseEntry(
+        release.releaseDir,
+        relativePath
+      );
 
       if (!(await pathExists(resolved))) {
         return null;
@@ -2164,7 +1889,7 @@ export class PluginService {
         console.warn(
           "Could not recover plugin worker",
           install.pluginId,
-          lifecycleErrorMessage(error instanceof Error ? error : String(error))
+          lifecycleErrorMessage(error)
         );
       }
     }
@@ -2186,17 +1911,9 @@ export class PluginService {
         try {
           await this.recoverOneInstall(install);
         } catch (error) {
-          await this.writeOrgPluginState({
-            databaseGeneration: install.databaseGeneration,
-            expectedRevision: install.revision,
-            lastLifecycleError: lifecycleErrorMessage(
-              error instanceof Error ? error : String(error)
-            ),
+          await this.writeOrgPluginState(install, {
+            lastLifecycleError: lifecycleErrorMessage(error),
             lifecycleState: "disabled",
-            orgId: install.orgId,
-            pendingOperation: null,
-            pluginId: install.pluginId,
-            selectedVersion: install.selectedVersion,
           }).catch(() => undefined);
         }
 
@@ -2224,9 +1941,7 @@ export class PluginService {
         try {
           await this.syncProfileSkills?.(orgId);
         } catch (error) {
-          const message = lifecycleErrorMessage(
-            error instanceof Error ? error : String(error)
-          );
+          const message = lifecycleErrorMessage(error);
 
           console.warn(
             "Could not sync profile skills after plugin recovery:",
@@ -2249,10 +1964,9 @@ export class PluginService {
       const row = await this.db.getOrgPlugin(orgId, pluginId);
 
       if (row) {
-        await this.writeOrgPluginState({
-          ...row,
-          expectedRevision: row.revision,
+        await this.writeOrgPluginState(row, {
           lastLifecycleError: message,
+          pendingOperation: row.pendingOperation,
         });
       }
     }
@@ -2287,22 +2001,10 @@ export class PluginService {
     }
   }
 
-  private async admitInvocation(
-    orgId: string,
-    pluginId: string
-  ): Promise<{
-    handle: {
-      abort: AbortController;
-      invocationId: string;
-      release: () => void;
-    };
-    install: NonNullable<Awaited<ReturnType<DatabaseAdapter["getOrgPlugin"]>>>;
-    manifest: PluginManifest;
-    releaseDir: string;
-  }> {
+  private async admitInvocation(orgId: string, pluginId: string) {
     const gate = admissionGateFor(orgId, pluginId);
 
-    return withAdmissionGate(gate, async () => {
+    return withKeyedLock(admissionLocks, gate.key, async () => {
       if (gate.closed) {
         throw new PluginHostError("admission_closed");
       }
@@ -2366,65 +2068,50 @@ export class PluginService {
     });
   }
 
-  private buildInvocationContext(input: {
-    actor: PluginExecutionActor;
-    install: NonNullable<Awaited<ReturnType<DatabaseAdapter["getOrgPlugin"]>>>;
-    invocationId: string;
-    manifest: PluginManifest;
-    orgId: string;
-    pluginId: string;
-    profileId?: string;
-    sessionId?: string;
-  }): PluginExecutionContext {
-    const dataDir = getOrgPluginDataDir(
-      input.orgId,
-      input.pluginId,
-      this.configDir
-    );
+  private buildInvocationContext(
+    input: InvokePluginActionInput,
+    install: StoredOrgPluginRecord,
+    manifest: PluginManifest,
+    invocationId: string
+  ): PluginExecutionContext {
+    const { orgId, pluginId, profileId, sessionId } = input;
 
     const context: PluginExecutionContext = {
+      actionKey: input.actionKey,
       actor: { id: input.actor.id, role: input.actor.role },
       apiVersion: PLUGIN_MANIFEST_API_VERSION,
-      dataDir,
-      invocationId: input.invocationId,
-      orgId: input.orgId,
-      pluginId: input.pluginId,
-      pluginVersion: input.manifest.version,
+      dataDir: getOrgPluginDataDir(orgId, pluginId, this.configDir),
+      invocationId,
+      orgId,
+      pluginId,
+      pluginVersion: manifest.version,
     };
 
-    const generation = input.install.databaseGeneration;
+    if (input.callerPluginId) {
+      context.callerPluginId = input.callerPluginId;
+    }
 
-    if (generation) {
-      context.databasePath = getOrgPluginDatabasePath(
-        input.orgId,
-        input.pluginId,
-        generation,
-        this.configDir
+    if (install.databaseGeneration) {
+      context.databasePath = this.databasePath(
+        install,
+        install.databaseGeneration
       );
     }
 
-    if (input.profileId) {
-      const toolContext = buildToolExecutionContext({
-        orgId: input.orgId,
-        profileId: input.profileId,
-        sessionId: input.sessionId,
-        workspaceRoot: join(
-          this.configDir,
-          "orgs",
-          assertConfigPathSegment(input.orgId, "orgId"),
-          "profiles",
-          assertConfigPathSegment(input.profileId, "profileId")
-        ),
-      });
-
-      context.profileId = input.profileId;
-
-      if (input.sessionId) {
-        context.sessionId = input.sessionId;
+    if (input.access === "tool") {
+      if (!profileId) {
+        throw new PluginHostError("invalid_input");
       }
 
-      if (toolContext.workspaceRoot) {
-        context.workspaceRoot = toolContext.workspaceRoot;
+      context.profileId = profileId;
+      context.workspaceRoot = getProfileSoulDir(
+        orgId,
+        profileId,
+        this.configDir
+      );
+
+      if (sessionId) {
+        context.sessionId = sessionId;
       }
     }
 
@@ -2521,13 +2208,11 @@ export class PluginService {
     );
   }
 
-  private openPluginAdmission(orgId: string, pluginId: string): void {
-    admissionGateFor(orgId, pluginId).closed = false;
-  }
-
+  /** An install at the caller's revision. */
   private async requireOrgPlugin(
     orgId: string,
-    pluginId: string
+    pluginId: string,
+    expectedRevision: number
   ): Promise<StoredOrgPluginRecord> {
     const install = await this.db.getOrgPlugin(orgId, pluginId);
 
@@ -2535,32 +2220,11 @@ export class PluginService {
       throw new PluginHostError("not_found");
     }
 
-    return install;
-  }
+    if (install.revision !== expectedRevision) {
+      throw new PluginHostError("stale_revision");
+    }
 
-  /** Drops a generation that never went live and puts the install back to disabled. */
-  private async restoreUnpublishedInstall(
-    install: StoredOrgPluginRecord,
-    expectedRevision: number,
-    targetGeneration: string | null,
-    error: Error | string
-  ): Promise<void> {
-    await this.discardUnpublishedGeneration(
-      install.orgId,
-      install.pluginId,
-      install.databaseGeneration,
-      targetGeneration
-    );
-    await this.writeOrgPluginState({
-      databaseGeneration: install.databaseGeneration,
-      expectedRevision,
-      lastLifecycleError: lifecycleErrorMessage(error),
-      lifecycleState: "disabled",
-      orgId: install.orgId,
-      pendingOperation: null,
-      pluginId: install.pluginId,
-      selectedVersion: install.selectedVersion,
-    }).catch(() => undefined);
+    return install;
   }
 
   /** A disabled install with a selected version, at the caller's revision. */
@@ -2569,17 +2233,54 @@ export class PluginService {
     pluginId: string,
     expectedRevision: number
   ): Promise<StoredOrgPluginRecord & { selectedVersion: string }> {
-    const install = await this.requireOrgPlugin(orgId, pluginId);
-
-    if (install.revision !== expectedRevision) {
-      throw new PluginHostError("stale_revision");
-    }
+    const install = await this.requireOrgPlugin(
+      orgId,
+      pluginId,
+      expectedRevision
+    );
 
     if (install.lifecycleState !== "disabled" || !install.selectedVersion) {
       throw new PluginHostError("invalid_state");
     }
 
     return { ...install, selectedVersion: install.selectedVersion };
+  }
+
+  /** The manifest and files of the release an enabled install runs. */
+  private async enabledRelease(orgId: string, pluginId: string) {
+    const install = await this.db.getOrgPlugin(orgId, pluginId);
+
+    if (install?.lifecycleState !== "enabled" || !install.selectedVersion) {
+      return null;
+    }
+
+    const release = await this.db.getPluginRelease(
+      pluginId,
+      install.selectedVersion
+    );
+
+    return (
+      release && {
+        manifest: release.manifest,
+        releaseDir: getPluginReleaseDir(
+          pluginId,
+          install.selectedVersion,
+          this.configDir
+        ),
+      }
+    );
+  }
+
+  private databasePath(
+    install: { orgId: string; pluginId: string },
+    generation: string
+  ): string {
+    return getOrgPluginDatabasePath(
+      install.orgId,
+      install.pluginId,
+      generation,
+      this.configDir
+    );
   }
 
   private async resolveApprovedRelease(pluginId: string, version?: string) {
@@ -2596,33 +2297,23 @@ export class PluginService {
     );
   }
 
-  private async writeOrgPluginState(input: {
-    databaseGeneration: string | null;
-    expectedRevision: number;
-    lastLifecycleError?: string | null;
-    lifecycleState: StoredOrgPluginRecord["lifecycleState"];
-    orgId: string;
-    pendingOperation?: string | null;
-    pluginId: string;
-    selectedVersion: string | null;
-  }): Promise<StoredOrgPluginRecord> {
-    const result = await this.db.compareAndSetOrgPluginState({
-      databaseGeneration: input.databaseGeneration,
-      expectedRevision: input.expectedRevision,
-      lastLifecycleError: input.lastLifecycleError ?? null,
-      lifecycleState: input.lifecycleState,
-      now: new Date().toISOString(),
-      orgId: input.orgId,
-      pendingOperation: input.pendingOperation ?? null,
-      pluginId: input.pluginId,
-      selectedVersion: input.selectedVersion,
-    });
+  /**
+   * Moves an install to its next state if nobody changed it since `revision`.
+   * The last error and the pending operation clear unless `changes` sets them.
+   */
+  private async writeOrgPluginState(
+    install: PluginInstallState,
+    changes: Partial<PluginInstallState>
+  ): Promise<StoredOrgPluginRecord> {
+    const result = await this.db.compareAndSetOrgPluginState(
+      nextPluginState(install, changes)
+    );
 
     if (!result.ok) {
       throw new PluginHostError("stale_revision");
     }
 
-    const saved = await this.db.getOrgPlugin(input.orgId, input.pluginId);
+    const saved = await this.db.getOrgPlugin(install.orgId, install.pluginId);
 
     if (!saved) {
       throw new PluginHostError("not_found");
@@ -2631,35 +2322,22 @@ export class PluginService {
     return saved;
   }
 
-  private async publishInstallation(input: {
-    databaseGeneration: string | null;
-    expectedRevision: number;
-    lastLifecycleError: string | null;
-    lifecycleState: StoredOrgPluginRecord["lifecycleState"];
-    manifest: PluginManifest;
-    orgId: string;
-    pendingOperation: string | null;
-    pluginId: string;
-    selectedVersion: string;
-  }): Promise<void> {
-    const now = new Date().toISOString();
+  private async publishInstallation(
+    install: PluginInstallState,
+    manifest: PluginManifest,
+    changes: Partial<PluginInstallState>
+  ): Promise<void> {
+    const state = nextPluginState(install, changes);
 
     const result = await this.db.publishOrgPluginRelease({
+      ...state,
       contributions: materializeContributions(
-        input.orgId,
-        input.pluginId,
-        input.manifest,
-        now
+        install.orgId,
+        install.pluginId,
+        manifest,
+        state.now
       ),
-      databaseGeneration: input.databaseGeneration,
-      expectedRevision: input.expectedRevision,
-      lastLifecycleError: input.lastLifecycleError,
-      lifecycleState: input.lifecycleState,
-      now,
-      orgId: input.orgId,
-      pendingOperation: input.pendingOperation,
-      pluginId: input.pluginId,
-      selectedVersion: input.selectedVersion,
+      selectedVersion: manifest.version,
     });
 
     if (!result.ok) {
@@ -2685,14 +2363,10 @@ export class PluginService {
   }
 
   private async planDatabaseGeneration(
-    orgId: string,
-    pluginId: string,
     install: StoredOrgPluginRecord,
     manifest: PluginManifest
   ): Promise<string | null> {
-    const migrations = manifest.database?.migrations ?? [];
-
-    if (migrations.length === 0) {
+    if (!manifest.database?.migrations.length) {
       return install.databaseGeneration;
     }
 
@@ -2700,12 +2374,7 @@ export class PluginService {
       return newDatabaseGeneration();
     }
 
-    const selectedPath = getOrgPluginDatabasePath(
-      orgId,
-      pluginId,
-      install.databaseGeneration,
-      this.configDir
-    );
+    const selectedPath = this.databasePath(install, install.databaseGeneration);
 
     if (!(await pathExists(selectedPath))) {
       return newDatabaseGeneration();
@@ -2737,53 +2406,30 @@ export class PluginService {
     }
   }
 
-  private async preparePluginDatabase(input: {
-    install: StoredOrgPluginRecord;
-    manifest: PluginManifest;
-    orgId: string;
-    pluginId: string;
-    targetGeneration: string | null;
-    version: string;
-  }): Promise<void> {
-    if (!input.targetGeneration) {
+  private async preparePluginDatabase(
+    install: StoredOrgPluginRecord,
+    manifest: PluginManifest,
+    targetGeneration: string | null
+  ): Promise<void> {
+    if (!targetGeneration) {
       return;
     }
 
-    const targetPath = getOrgPluginDatabasePath(
-      input.orgId,
-      input.pluginId,
-      input.targetGeneration,
-      this.configDir
-    );
-
+    const targetPath = this.databasePath(install, targetGeneration);
     await ensureDir(dirname(targetPath));
-    const sourceGeneration = input.install.databaseGeneration;
 
     if (
-      sourceGeneration &&
-      sourceGeneration !== input.targetGeneration &&
-      (await pathExists(
-        getOrgPluginDatabasePath(
-          input.orgId,
-          input.pluginId,
-          sourceGeneration,
-          this.configDir
-        )
-      ))
+      install.databaseGeneration &&
+      install.databaseGeneration !== targetGeneration
     ) {
-      await vacuumPluginDatabaseInto(
-        getOrgPluginDatabasePath(
-          input.orgId,
-          input.pluginId,
-          sourceGeneration,
-          this.configDir
-        ),
-        targetPath
-      );
+      const sourcePath = this.databasePath(install, install.databaseGeneration);
+
+      if (await pathExists(sourcePath)) {
+        await vacuumPluginDatabaseInto(sourcePath, targetPath);
+      }
     }
 
-    const migrations = await this.loadMigrationFiles(input.manifest);
-    applyPluginMigrations(targetPath, migrations);
+    applyPluginMigrations(targetPath, await this.loadMigrationFiles(manifest));
   }
 
   private async loadMigrationFiles(
@@ -2810,30 +2456,17 @@ export class PluginService {
     return loaded;
   }
 
+  /** Deletes a database generation that never went live. */
   private async discardUnpublishedGeneration(
-    orgId: string,
-    pluginId: string,
-    selectedGeneration: string | null,
+    install: StoredOrgPluginRecord,
     targetGeneration: string | null
   ): Promise<void> {
-    if (!targetGeneration || targetGeneration === selectedGeneration) {
-      return;
+    if (targetGeneration && targetGeneration !== install.databaseGeneration) {
+      await rm(this.databasePath(install, targetGeneration), { force: true });
     }
-
-    await rm(
-      getOrgPluginDatabasePath(
-        orgId,
-        pluginId,
-        targetGeneration,
-        this.configDir
-      ),
-      { force: true }
-    );
   }
 
   private async assertReinstallCompatible(
-    orgId: string,
-    pluginId: string,
     install: StoredOrgPluginRecord,
     manifest: PluginManifest
   ): Promise<void> {
@@ -2841,12 +2474,7 @@ export class PluginService {
       return;
     }
 
-    const databasePath = getOrgPluginDatabasePath(
-      orgId,
-      pluginId,
-      install.databaseGeneration,
-      this.configDir
-    );
+    const databasePath = this.databasePath(install, install.databaseGeneration);
 
     if (!(await pathExists(databasePath))) {
       if (
@@ -2878,26 +2506,14 @@ export class PluginService {
     if (isTransientLifecycle(install.lifecycleState)) {
       const published = isPublishedPair(install, pending);
 
-      const recovered = await this.writeOrgPluginState({
-        databaseGeneration: install.databaseGeneration,
-        expectedRevision: install.revision,
+      const recovered = await this.writeOrgPluginState(install, {
         lastLifecycleError: install.lastLifecycleError,
         lifecycleState: "disabled",
-        orgId: install.orgId,
-        pendingOperation: null,
-        pluginId: install.pluginId,
-        selectedVersion: install.selectedVersion,
       });
 
-      if (
-        pending?.targetGeneration &&
-        !published &&
-        pending.targetGeneration !== recovered.databaseGeneration
-      ) {
+      if (pending?.targetGeneration && !published) {
         await this.discardUnpublishedGeneration(
-          install.orgId,
-          install.pluginId,
-          recovered.databaseGeneration,
+          recovered,
           pending.targetGeneration
         );
       }
@@ -2919,15 +2535,9 @@ export class PluginService {
       return;
     }
 
-    await this.writeOrgPluginState({
-      databaseGeneration: current.databaseGeneration,
-      expectedRevision: current.revision,
+    await this.writeOrgPluginState(current, {
       lastLifecycleError: missing,
       lifecycleState: "disabled",
-      orgId: current.orgId,
-      pendingOperation: null,
-      pluginId: current.pluginId,
-      selectedVersion: current.selectedVersion,
     }).catch(() => undefined);
   }
 
@@ -2935,33 +2545,28 @@ export class PluginService {
     install: StoredOrgPluginRecord
   ): Promise<string | null> {
     if (install.selectedVersion) {
-      const releaseDir = getPluginReleaseDir(
-        install.pluginId,
-        install.selectedVersion,
-        this.configDir
-      );
-
-      if (!(await pathExists(releaseDir))) {
-        return "package_unavailable";
-      }
+      const { pluginId, selectedVersion } = install;
 
       if (
-        !(await pluginReleaseIntegrityMatches(
-          install.pluginId,
-          install.selectedVersion,
-          this.configDir
-        ))
+        !(
+          (await pathExists(
+            getPluginReleaseDir(pluginId, selectedVersion, this.configDir)
+          )) &&
+          (await pluginReleaseIntegrityMatches(
+            pluginId,
+            selectedVersion,
+            this.configDir
+          ))
+        )
       ) {
         return "package_unavailable";
       }
     }
 
     if (install.databaseGeneration) {
-      const databasePath = getOrgPluginDatabasePath(
-        install.orgId,
-        install.pluginId,
-        install.databaseGeneration,
-        this.configDir
+      const databasePath = this.databasePath(
+        install,
+        install.databaseGeneration
       );
 
       if (!(await pathExists(databasePath))) {
@@ -2995,6 +2600,16 @@ export class PluginService {
       manifest.version
     );
 
+    const publishedAs = (createdAt: string, reused: boolean) => ({
+      createdAt,
+      digest,
+      manifest,
+      pluginId: manifest.id,
+      releaseDir,
+      reused,
+      version: manifest.version,
+    });
+
     if (existing && existing.digest && existing.digest !== digest) {
       throw new PluginHostError("version_conflict");
     }
@@ -3015,15 +2630,7 @@ export class PluginService {
         this.configDir
       );
 
-      return {
-        createdAt: existing.createdAt,
-        digest,
-        manifest,
-        pluginId: manifest.id,
-        releaseDir,
-        reused: true,
-        version: manifest.version,
-      };
+      return publishedAs(existing.createdAt, true);
     }
 
     if ((await pathExists(releaseDir)) && !existing) {
@@ -3073,15 +2680,10 @@ export class PluginService {
         this.configDir
       );
 
-      return {
+      return publishedAs(
         createdAt,
-        digest,
-        manifest,
-        pluginId: manifest.id,
-        releaseDir,
-        reused: Boolean(existing?.digest === digest && !published),
-        version: manifest.version,
-      };
+        Boolean(existing?.digest === digest && !published)
+      );
     } catch (error) {
       await rm(stagingDir, { force: true, recursive: true });
 
@@ -3149,15 +2751,55 @@ const packageNameSchema = z
   .max(214)
   .regex(/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/);
 
-const localPackageSchema = z
+const packageJsonSchema = z
   .object({
-    dependencies: z.record(z.string(), z.string()).optional(),
+    dependencies: z.record(z.string(), z.string()).nullish(),
     name: packageNameSchema,
-    optionalDependencies: z.record(z.string(), z.string()).optional(),
-    peerDependencies: z.record(z.string(), z.string()).optional(),
+    optionalDependencies: z.record(z.string(), z.string()).nullish(),
+    peerDependencies: z.record(z.string(), z.string()).nullish(),
     version: z.string(),
   })
   .loose();
+
+function readPackageMetadata(files: Map<string, Uint8Array>) {
+  const read = (name: string) =>
+    JSON.parse(Buffer.from(files.get(name) ?? []).toString());
+
+  try {
+    return {
+      packageJson: packageJsonSchema.parse(read("package.json")),
+      validated: validatePluginManifest(read(PLUGIN_MANIFEST_FILENAME)),
+    };
+  } catch {
+    throw new PluginHostError("invalid_manifest");
+  }
+}
+
+function hasDependencies(
+  packageJson: z.infer<typeof packageJsonSchema>
+): boolean {
+  return [
+    packageJson.dependencies,
+    packageJson.optionalDependencies,
+    packageJson.peerDependencies,
+  ].some((dependencies) => Object.keys(dependencies ?? {}).length > 0);
+}
+
+/** New bytes get their own release version, named after their digest. */
+function tagDevVersion(
+  manifest: PluginManifest,
+  files: Map<string, Uint8Array>
+): void {
+  manifest.version = `${manifest.version.split("+")[0]}+dev.${digestLocalFiles(files).slice(0, 12)}`;
+
+  for (const name of ["package.json", PLUGIN_MANIFEST_FILENAME]) {
+    const metadata = JSON.parse(Buffer.from(files.get(name)!).toString());
+    files.set(
+      name,
+      Buffer.from(JSON.stringify({ ...metadata, version: manifest.version }))
+    );
+  }
+}
 
 const REGISTRY_OPTIONS = {
   allowDirectory: "none",
@@ -3266,45 +2908,16 @@ async function inspectPluginPackage<T>(
   }
 
   const files = await readNpmPackage(archive);
-  let manifest: unknown;
-
-  let packageJson: {
-    name?: string;
-    version?: string;
-    dependencies?: Record<string, string>;
-    optionalDependencies?: Record<string, string>;
-    peerDependencies?: Record<string, string>;
-  };
-
-  try {
-    manifest = JSON.parse(
-      Buffer.from(files.get(PLUGIN_MANIFEST_FILENAME) ?? []).toString()
-    );
-    packageJson = JSON.parse(
-      Buffer.from(files.get("package.json") ?? []).toString()
-    );
-  } catch {
-    throw new PluginHostError("invalid_manifest");
-  }
-
-  const validated = validatePluginManifest(manifest);
+  const { packageJson, validated } = readPackageMetadata(files);
 
   if (
     !validated.ok ||
+    validated.manifest.id === "google-meet" ||
     validated.manifest.version !== identity.data.version ||
-    !packageJson ||
     packageJson.name !== identity.data.packageName ||
     packageJson.version !== identity.data.version ||
-    [
-      packageJson.dependencies,
-      packageJson.optionalDependencies,
-      packageJson.peerDependencies,
-    ].some((deps) => Object.keys(deps ?? {}).length > 0)
+    hasDependencies(packageJson)
   ) {
-    throw new PluginHostError("invalid_manifest");
-  }
-
-  if (validated.manifest.id === "google-meet") {
     throw new PluginHostError("invalid_manifest");
   }
 
@@ -3846,33 +3459,12 @@ function admissionGateFor(orgId: string, pluginId: string): AdmissionGate {
     active: 0,
     closed: false,
     controllers: new Set(),
-    tail: Promise.resolve(),
+    key,
   };
 
   admissionGates.set(key, created);
 
   return created;
-}
-
-async function withAdmissionGate<T>(
-  gate: AdmissionGate,
-  work: () => Promise<T> | T
-): Promise<T> {
-  let releaseLock = () => {};
-
-  const current = new Promise<void>((resolveLock) => {
-    releaseLock = resolveLock;
-  });
-
-  const previous = gate.tail;
-  gate.tail = previous.then(() => current);
-  await previous;
-
-  try {
-    return await work();
-  } finally {
-    releaseLock();
-  }
 }
 
 async function drainAdmissionGate(
@@ -3951,15 +3543,21 @@ function compareSemver(left: string, right: string): number {
   return 0;
 }
 
-function lifecycleErrorMessage(error: Error | string): string {
-  return error instanceof Error ? error.message || String(error) : error;
+function lifecycleErrorMessage<T>(error: T): string {
+  return error instanceof Error
+    ? error.message || String(error)
+    : String(error);
+}
+
+function isSettledLifecycle(state: string): boolean {
+  return state === "disabled" || state === "enabled" || state === "retained";
 }
 
 function isTransientLifecycle(state: string): boolean {
   return state === "enabling" || state === "disabling" || state === "updating";
 }
 
-function asMigrationFailure(error: Error | string): PluginHostError {
+function asMigrationFailure<T>(error: T): PluginHostError {
   if (error instanceof PluginHostError) {
     return error;
   }
@@ -3967,12 +3565,36 @@ function asMigrationFailure(error: Error | string): PluginHostError {
   return new PluginHostError("migration_failed", lifecycleErrorMessage(error));
 }
 
+function nextPluginState(
+  install: PluginInstallState,
+  changes: Partial<PluginInstallState>
+) {
+  const { revision, ...state } = {
+    ...install,
+    lastLifecycleError: null,
+    pendingOperation: null,
+    ...changes,
+  };
+
+  return {
+    databaseGeneration: state.databaseGeneration,
+    expectedRevision: revision,
+    lastLifecycleError: state.lastLifecycleError,
+    lifecycleState: state.lifecycleState,
+    now: new Date().toISOString(),
+    orgId: state.orgId,
+    pendingOperation: state.pendingOperation,
+    pluginId: state.pluginId,
+    selectedVersion: state.selectedVersion,
+  };
+}
+
 function materializeContributions(
   orgId: string,
   pluginId: string,
   manifest: PluginManifest,
   now: string
-): MaterializedPluginContributions {
+): PublishOrgPluginReleaseInput["contributions"] {
   return {
     skills: manifest.skills.map((skill) => ({
       createdAt: now,
@@ -4077,7 +3699,7 @@ function applyPluginMigrations(
       ).run(migration.id, migration.checksum, new Date().toISOString());
     }
   } catch (error) {
-    throw asMigrationFailure(error instanceof Error ? error : String(error));
+    throw asMigrationFailure(error);
   } finally {
     db.close(true);
   }
@@ -4143,4 +3765,14 @@ async function withKeyedLock<T>(
       locks.delete(key);
     }
   }
+}
+
+/** One publish at a time: per release, and for the shared staging folder. */
+function withReleaseLock<T>(
+  { id, version }: PluginManifest,
+  work: () => Promise<T>
+): Promise<T> {
+  return withKeyedLock(installLocks, `${id}@${version}`, () =>
+    withKeyedLock(stagingLocks, "staging", work)
+  );
 }
