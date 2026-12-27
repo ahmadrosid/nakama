@@ -60,6 +60,7 @@ import {
   estimateHistoryTokens,
   type HistoryTokenBreakdown,
   providerReplaysThinking,
+  selectModelHistory,
   usableContextTokens,
 } from "./history-compaction";
 import { parseAutomationResponse } from "./parse";
@@ -206,6 +207,11 @@ interface SendStreamOptions {
   whatsappMessage?: ToolContext["whatsappMessage"];
 }
 
+interface TurnCompaction {
+  beforeTurn(): Promise<void>;
+  betweenRounds(): Promise<void>;
+}
+
 interface ResolvePromptContextInput {
   planMode?: boolean;
   userMessage?: string;
@@ -315,7 +321,7 @@ export function createAgentChatSession(
     const dateLine = `Today is ${formatCurrentDate(timeZone)}.`;
 
     return estimateHistoryTokenBreakdown(
-      history,
+      selectModelHistory(history),
       `${systemPrompt}\n\n${dateLine}`,
       llmToolsForEstimate(),
       dependencies.provider
@@ -421,7 +427,10 @@ export function createAgentChatSession(
     );
   }
 
-  async function runCompaction(force: boolean): Promise<CompactionResponse> {
+  async function runCompaction(
+    force: boolean,
+    signal?: AbortSignal
+  ): Promise<CompactionResponse> {
     if (!(dependencies.provider && options.compaction)) {
       return {
         action: "none",
@@ -440,7 +449,8 @@ export function createAgentChatSession(
     // Compaction is copy-on-write; do not discard anything until archival succeeds.
     const original = [...history];
     const revision = historyRevision;
-    const compacted = [...original];
+    const modelHistory = selectModelHistory(history);
+    const compacted = [...modelHistory];
 
     function assertUnchanged() {
       if (historyChangedSince(original, revision)) {
@@ -453,6 +463,7 @@ export function createAgentChatSession(
       force,
       history: compacted,
       provider: dependencies.provider,
+      signal,
       systemPrompt,
       tools: llmTools,
     });
@@ -467,7 +478,7 @@ export function createAgentChatSession(
           ? 0
           : compacted.findIndex(
               (message, position) =>
-                message.role === "tool" && message !== original[position]
+                message.role === "tool" && message !== modelHistory[position]
             );
 
       const first = compacted[index];
@@ -479,19 +490,29 @@ export function createAgentChatSession(
         };
       }
 
-      history.splice(0, history.length, ...compacted);
+      const keptSteps = countStepsAfterUser(compacted);
+
+      if (first && keptSteps < countStepsAfterUser(history)) {
+        history.splice(history.length - keptSteps, 0, first);
+      } else {
+        history.splice(0, history.length, ...compacted);
+      }
+
       bumpHistoryRevision();
     }
 
     return result;
   }
 
-  async function compactBeforeTurn(signal?: AbortSignal): Promise<void> {
+  /** Returns false when compaction failed and the turn can still continue. */
+  async function compactOrContinue(signal?: AbortSignal): Promise<boolean> {
     const original = [...history];
     const revision = historyRevision;
 
     try {
-      await runCompaction(false);
+      await runCompaction(false, signal);
+
+      return true;
     } catch (error) {
       signal?.throwIfAborted();
 
@@ -515,7 +536,40 @@ export function createAgentChatSession(
           { cause: error }
         );
       }
+
+      return false;
     }
+  }
+
+  function createTurnCompaction(signal?: AbortSignal): TurnCompaction {
+    let failed = false;
+
+    return {
+      async beforeTurn() {
+        // The last turn is delivered, so its summarized steps can go.
+        const modelHistory = selectModelHistory(history);
+
+        if (modelHistory !== history) {
+          history.splice(0, history.length, ...modelHistory);
+          bumpHistoryRevision();
+        }
+
+        failed = !(await compactOrContinue(signal));
+      },
+      async betweenRounds() {
+        const usage = estimateCurrentContextUsage();
+
+        // A failed summary is not paid for again on each round. It gets one
+        // more try when the next request cannot fit.
+        if (
+          usage &&
+          usage.usedTokens >=
+            (failed ? usage.contextWindow : usage.usableContextTokens)
+        ) {
+          failed = !(await compactOrContinue(signal));
+        }
+      },
+    };
   }
 
   return {
@@ -561,7 +615,6 @@ export function createAgentChatSession(
         resolveSendInput(input),
         "send",
         {
-          compactBeforeTurn,
           enableToolLoop,
           onContextUsage: rememberContextUsage,
           onTurnUsage: (usage) => turnUsageCalls.push(usage),
@@ -571,6 +624,7 @@ export function createAgentChatSession(
           rehydrateMessagesForProvider: options.rehydrateMessagesForProvider,
           resolvePromptContext: options.resolvePromptContext,
           signal: sendOptions?.signal,
+          turnCompaction: createTurnCompaction(sendOptions?.signal),
           timeZone,
           toolContext: options.toolContext,
           whatsappMessage: sendOptions?.whatsappMessage,
@@ -589,7 +643,6 @@ export function createAgentChatSession(
         resolveSendInput(input),
         "stream",
         {
-          compactBeforeTurn,
           enableToolLoop,
           handlers,
           onContextUsage: rememberContextUsage,
@@ -600,6 +653,7 @@ export function createAgentChatSession(
           rehydrateMessagesForProvider: options.rehydrateMessagesForProvider,
           resolvePromptContext: options.resolvePromptContext,
           signal: streamOptions?.signal,
+          turnCompaction: createTurnCompaction(streamOptions?.signal),
           timeZone,
           toolContext: options.toolContext,
           whatsappMessage: streamOptions?.whatsappMessage,
@@ -621,7 +675,6 @@ async function sendMessage(
   input: SendMessageInput,
   mode: "send" | "stream",
   options: {
-    compactBeforeTurn: (signal?: AbortSignal) => Promise<void>;
     enableToolLoop: boolean;
     handlers?: StreamHandlers;
     onUserMessage?: () => Promise<void>;
@@ -644,6 +697,7 @@ async function sendMessage(
     ) => Promise<ChatMessage[]>;
     signal?: AbortSignal;
     timeZone?: string;
+    turnCompaction: TurnCompaction;
     whatsappMessage?: ToolContext["whatsappMessage"];
   }
 ): Promise<string> {
@@ -786,7 +840,7 @@ async function sendMessage(
     webSearch: hostedWebSearch,
   });
 
-  await options.compactBeforeTurn(options.signal);
+  await options.turnCompaction.beforeTurn();
 
   const promptContext = options.resolvePromptContext
     ? await options.resolvePromptContext({
@@ -854,7 +908,8 @@ async function sendMessage(
       options.signal,
       options.preprocessUserContent,
       options.onTurnUsage,
-      options.timeZone
+      options.timeZone,
+      options.turnCompaction
     );
 
     return reply;
@@ -898,6 +953,14 @@ async function sendMessage(
   }
 }
 
+function countStepsAfterUser(messages: readonly ChatMessage[]): number {
+  return (
+    messages.length -
+    1 -
+    messages.findLastIndex((message) => message.role === "user")
+  );
+}
+
 function rollbackFailedSend(history: ChatMessage[]): void {
   while (history.length > 0) {
     const last = history.at(-1);
@@ -907,7 +970,10 @@ function rollbackFailedSend(history: ChatMessage[]): void {
       continue;
     }
 
-    if (last?.role === "assistant" && (last.toolCalls?.length ?? 0) > 0) {
+    if (
+      last?.role === "assistant" &&
+      (last.summary || (last.toolCalls?.length ?? 0) > 0)
+    ) {
       history.pop();
       continue;
     }
@@ -937,7 +1003,8 @@ async function runConversation(
   signal?: AbortSignal,
   preprocessUserContent?: AgentChatSessionOptions["preprocessUserContent"],
   onTurnUsage?: (usage: ChatUsage) => void,
-  timeZone?: string
+  timeZone?: string,
+  turnCompaction?: TurnCompaction
 ): Promise<string> {
   let producedTokens = 0;
   let stoppedReply = "";
@@ -979,7 +1046,7 @@ async function runConversation(
 
     const reservedTokens =
       estimateHistoryTokens(
-        history,
+        selectModelHistory(history),
         `${iterationPrompt}\n\nToday is ${formatCurrentDate(timeZone)}.`,
         llmTools,
         providerReplaysThinking(provider.name)
@@ -1014,7 +1081,7 @@ async function runConversation(
       const usedTokens =
         result.usage?.inputTokens ??
         estimateHistoryTokens(
-          history,
+          selectModelHistory(history),
           `${iterationPrompt}\n\nToday is ${formatCurrentDate(timeZone)}.`,
           llmTools,
           providerReplaysThinking(provider.name)
@@ -1232,6 +1299,12 @@ async function runConversation(
     if (waitingForAnswers) {
       return result.content;
     }
+
+    // Every result of this round is in the history now. A turn that is out of
+    // budget makes no more requests, so it does not need the space.
+    if (producedTokens < MAX_TURN_OUTPUT_TOKENS) {
+      await turnCompaction?.betweenRounds();
+    }
   }
 
   const reason =
@@ -1447,14 +1520,16 @@ async function generateReply(
   // Expand only for the provider so these don't become fabricated user turns.
   const expanded: ChatMessage[] = [];
 
-  const lastUserIndex = history.findLastIndex(
+  const modelHistory = selectModelHistory(history);
+
+  const lastUserIndex = modelHistory.findLastIndex(
     (message) => message.role === "user"
   );
 
   let attachments: MessageContentPart[] = [];
   let turnStartIndex: number | undefined;
 
-  for (const [index, message] of history.entries()) {
+  for (const [index, message] of modelHistory.entries()) {
     if (index === lastUserIndex) {
       turnStartIndex = expanded.length;
     }
@@ -1478,7 +1553,7 @@ async function generateReply(
       expanded.push(message);
     }
 
-    if (attachments.length && history[index + 1]?.role !== "tool") {
+    if (attachments.length && modelHistory[index + 1]?.role !== "tool") {
       expanded.push({ content: attachments, role: "user" });
       attachments = [];
     }

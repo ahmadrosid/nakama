@@ -67,6 +67,11 @@ Rules:
 - Preserve exact file paths, commands, error strings, and identifiers when known.
 - Do not mention the summary process or that context was compacted.`;
 
+// The summary goes before the user message, so the model could read that
+// message as work that has not started.
+const CURRENT_TURN_NOTE =
+  "The work above includes finished steps for the user message that follows. Continue from there and do not repeat finished steps.";
+
 export interface CompactionConfig {
   contextWindow: number;
   maxOutputTokens: number;
@@ -86,6 +91,7 @@ export interface CompactHistoryInput {
   force?: boolean;
   history: ChatMessage[];
   provider: ProviderClient;
+  signal?: AbortSignal;
   systemPrompt: string;
   tools?: LlmToolDefinition[];
 }
@@ -274,6 +280,60 @@ export function selectCompactionRange(
   };
 }
 
+/**
+ * Keeps the last user message and the newest step, which the model may not have
+ * read yet. Cutting at an assistant message keeps tool calls with their results.
+ */
+function selectCurrentTurnRange(messages: readonly ChatMessage[]) {
+  const userIndex = messages.findLastIndex(({ role }) => role === "user");
+  const stepIndex = messages.findLastIndex(({ role }) => role === "assistant");
+  const hasFinishedSteps = userIndex >= 0 && stepIndex > userIndex + 1;
+  const head = messages.slice(0, hasFinishedSteps ? stepIndex : userIndex);
+
+  // Without a user message, or with only an old summary, nothing can shrink.
+  if (
+    userIndex < 0 ||
+    head.every((message) => message.role === "assistant" && message.summary)
+  ) {
+    return { hasFinishedSteps: false, head: [], tail: [...messages] };
+  }
+
+  const tail = messages.slice(head.length);
+
+  return {
+    hasFinishedSteps,
+    head,
+    tail: hasFinishedSteps
+      ? [...messages.slice(userIndex, userIndex + 1), ...tail]
+      : tail,
+  };
+}
+
+/**
+ * The part of the history the model gets. A summary made during a turn sits
+ * after the steps it covers. Those steps stay in the history until the next
+ * message, because file delivery and the web chat read the finished turn.
+ */
+export function selectModelHistory(history: ChatMessage[]): ChatMessage[] {
+  const summaryIndex = history.findLastIndex(
+    (message) => message.role === "assistant" && message.summary
+  );
+
+  if (summaryIndex <= 0) {
+    return history;
+  }
+
+  const userMessage = history
+    .slice(0, summaryIndex)
+    .findLast(({ role }) => role === "user");
+
+  return [
+    ...history.slice(summaryIndex, summaryIndex + 1),
+    ...(userMessage ? [userMessage] : []),
+    ...history.slice(summaryIndex + 1),
+  ];
+}
+
 export function pruneToolOutputs(
   messages: ChatMessage[],
   compaction: CompactionConfig
@@ -366,15 +426,18 @@ export async function compactHistory(
   const messagesBefore = input.history.length;
   const { prunedTokens } = pruneToolOutputs(input.history, input.compaction);
 
-  const usedTokens = estimateHistoryTokens(
-    input.history,
-    input.systemPrompt,
-    input.tools,
-    providerReplaysThinking(input.provider.name)
-  );
+  const overflows = (messages: readonly ChatMessage[]) =>
+    isOverflow(
+      estimateHistoryTokens(
+        messages,
+        input.systemPrompt,
+        input.tools,
+        providerReplaysThinking(input.provider.name)
+      ),
+      input.compaction
+    );
 
-  const overflow = isOverflow(usedTokens, input.compaction);
-  const shouldSummarize = input.force === true || overflow;
+  const shouldSummarize = input.force === true || overflows(input.history);
 
   if (!shouldSummarize) {
     return {
@@ -385,7 +448,14 @@ export async function compactHistory(
     };
   }
 
-  const { head, tailStartIndex } = selectCompactionRange(input.history);
+  const olderTurns = selectCompactionRange(input.history);
+  const lastTurns = input.history.slice(olderTurns.tailStartIndex);
+
+  // The last two turns can be the whole history, or too large to keep.
+  const { hasFinishedSteps, head, tail } =
+    olderTurns.head.length === 0 || overflows(lastTurns)
+      ? selectCurrentTurnRange(input.history)
+      : { hasFinishedSteps: false, head: olderTurns.head, tail: lastTurns };
 
   if (head.length === 0) {
     return {
@@ -404,6 +474,7 @@ export async function compactHistory(
       ...stripImagesForCompaction(head),
       { content: compactionPrompt, role: "user" },
     ],
+    signal: input.signal,
     system: COMPACTION_SYSTEM,
   });
 
@@ -419,12 +490,11 @@ export async function compactHistory(
   }
 
   const summaryMessage: Extract<ChatMessage, { role: "assistant" }> = {
-    content: summary,
+    content: hasFinishedSteps ? `${summary}\n\n${CURRENT_TURN_NOTE}` : summary,
     role: "assistant",
     summary: true,
   };
 
-  const tail = input.history.slice(tailStartIndex);
   input.history.splice(0, input.history.length, summaryMessage, ...tail);
 
   return {

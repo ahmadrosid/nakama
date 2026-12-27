@@ -2,7 +2,13 @@ import { Database } from "bun:sqlite";
 import { describe, expect, spyOn, test } from "bun:test";
 import { readFile } from "node:fs/promises";
 import { createAgentChatSession } from "@nakama/agent";
-import type { ChatMessage, ProviderClient, ToolCall } from "@nakama/core";
+import type {
+  ChatMessage,
+  GenerateChatInput,
+  ProviderClient,
+  ToolCall,
+} from "@nakama/core";
+import { extractPairedTurnArtifacts } from "@nakama/core/channel-artifacts";
 import {
   createInMemoryDatabaseAdapter,
   createSqliteDatabase,
@@ -442,6 +448,108 @@ describe("session persistence", () => {
     await expect(
       createReadSessionHistoryTool(db, "org_1", "session_2").run({}, {})
     ).rejects.toThrow();
+  });
+
+  test("a turn compacted between tool rounds is saved and reloads the same", async () => {
+    const db = createInMemoryDatabaseAdapter();
+    await seedSession(db, "long_turn");
+    let round = 0;
+
+    const session = createAgentChatSession(
+      {
+        provider: {
+          ...summaryProvider,
+          async streamChat() {
+            round += 1;
+
+            const toolCalls =
+              round > 2
+                ? []
+                : [{ arguments: {}, id: `call_${round}`, name: "write_file" }];
+
+            return {
+              assistantMessage: {
+                content: `step ${round}`,
+                role: "assistant",
+                toolCalls,
+              },
+              content: `step ${round}`,
+              toolCalls,
+            };
+          },
+        },
+      },
+      {
+        archiveHistory: (history) =>
+          archiveSessionHistory(db, "org_1", "long_turn", history),
+        compaction: { contextWindow: 40_000, maxOutputTokens: 8000 },
+        tools: [
+          {
+            description: "Writes",
+            name: "write_file",
+            parameters: { properties: {}, type: "object" },
+            run: () =>
+              Promise.resolve(
+                round === 1
+                  ? {
+                      bytesWritten: 1,
+                      note: "x".repeat(60_000),
+                      path: "/work/artifacts/report.md",
+                    }
+                  : { error: "x".repeat(72_000) }
+              ),
+          },
+        ],
+      }
+    );
+
+    const wrapped = wrapPersistedSession("long_turn", session, db);
+    await wrapped.sendStream("The goal", { onChunk() {} });
+
+    const saved = await loadSessionHistory(db, "long_turn");
+    expect(saved).toEqual([...session.getHistory()]);
+    // File delivery and the web chat read the whole finished turn.
+    expect(extractPairedTurnArtifacts(saved).map(({ path }) => path)).toEqual([
+      "report.md",
+    ]);
+
+    // A chat reopened after a restart continues from the summary.
+    const inputs: GenerateChatInput[] = [];
+
+    const reopened = createAgentChatSession(
+      {
+        provider: {
+          ...summaryProvider,
+          generateChat(input) {
+            inputs.push(input);
+
+            return summaryProvider.generateChat(input);
+          },
+        },
+      },
+      {
+        compaction: { contextWindow: 40_000, maxOutputTokens: 8000 },
+        initialHistory: saved,
+      }
+    );
+
+    await reopened.send("next");
+    expect(inputs).toHaveLength(1);
+    expect(inputs[0]?.messages.map(({ role }) => role)).toEqual([
+      "assistant",
+      "user",
+      "assistant",
+      "tool",
+      "assistant",
+      "user",
+    ]);
+
+    const archived = JSON.parse(
+      await readFile(sessionHistoryArchivePath("org_1", "long_turn"), "utf8")
+    );
+
+    expect(archived.messages).toHaveLength(5);
+    expect(archived.messages[2].content).toContain("x".repeat(60_000));
   });
 
   test("a failed archive leaves history and revision intact", async () => {
