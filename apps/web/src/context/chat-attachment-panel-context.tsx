@@ -16,6 +16,7 @@ import {
   ChatAttachmentPanelContext,
   CodeOpenTabsContext,
   CodePanelTabsContext,
+  SidePanelToggleContext,
 } from "@/context/chat-attachment-panel-context-shared";
 
 const DEFAULT_PANEL_WIDTH = 448;
@@ -314,6 +315,7 @@ export function ChatAttachmentPanelProvider({
   presentation = "push",
   rememberId,
   codePanelTabs,
+  sidePanelToggle,
 }: {
   /** A second panel. It sits under the open panel, or alone on the right. */
   below?: ReactNode;
@@ -324,6 +326,8 @@ export function ChatAttachmentPanelProvider({
   presentation?: "push" | "overlay";
   /** Chat id: when set, the open panel opens again after a reload. */
   rememberId?: string;
+  /** The Side panel button, for the header of the open panel. */
+  sidePanelToggle?: ReactNode;
 }) {
   const [config, setConfig] = useState<ChatAttachmentPanelConfig | null>(null);
 
@@ -540,7 +544,13 @@ export function ChatAttachmentPanelProvider({
               below={below}
               framed={Boolean((config || below) && !overlay)}
               fullscreen={fullscreen}
-              panel={panel}
+              panel={
+                panel && (
+                  <SidePanelToggleContext.Provider value={sidePanelToggle}>
+                    {panel}
+                  </SidePanelToggleContext.Provider>
+                )
+              }
               width={sizing.width}
             />
           </div>

@@ -48,7 +48,8 @@ async function renderComposer(
   onSubmit: (text: string) => void,
   promptHistoryRef?: RefObject<string[]>,
   availableSkills?: SkillSummary[],
-  agentCommands?: AcpSessionCommand[]
+  agentCommands?: AcpSessionCommand[],
+  onStop?: () => void
 ) {
   const container = document.createElement("div");
   document.body.append(container);
@@ -68,12 +69,13 @@ async function renderComposer(
               <ChatComposer
                 agentCommands={agentCommands}
                 availableSkills={availableSkills}
-                busy={false}
-                canStop={false}
-                chatStatus="ready"
+                busy={Boolean(onStop)}
+                canStop={Boolean(onStop)}
+                chatStatus={onStop ? "streaming" : "ready"}
                 currentModelSelection={null}
                 error={null}
                 onModelChange={() => undefined}
+                onStop={onStop}
                 onSubmit={(text) => onSubmit(text)}
                 profileId="agent-a"
                 promptHistoryRef={promptHistoryRef}
@@ -321,4 +323,35 @@ test("a coding agent's slash command is offered at the start and sent as typed",
   await typeText(textarea, "/review src");
   await submit(container, textarea);
   expect(sent).toEqual(["/review src"]);
+});
+
+test("while the agent replies, one button stops it, or queues what is typed", async () => {
+  const sent: string[] = [];
+  let stops = 0;
+
+  const { container, textarea } = await renderComposer(
+    (text) => sent.push(text),
+    undefined,
+    undefined,
+    undefined,
+    () => {
+      stops += 1;
+    }
+  );
+
+  const button = (label: string) =>
+    container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+
+  expect(button("Send message")).toBeNull();
+  await act(async () => button("Stop response")?.click());
+  expect(stops).toBe(1);
+
+  await typeText(textarea, "then lint");
+  expect(button("Stop response")).toBeNull();
+  await act(async () => button("Queue message")?.click());
+  expect(sent).toEqual(["then lint"]);
+  expect(stops).toBe(1);
+
+  // The box is empty again, so Stop is back.
+  expect(button("Stop response")).not.toBeNull();
 });
