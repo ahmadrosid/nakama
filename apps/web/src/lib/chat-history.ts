@@ -444,6 +444,8 @@ export interface FailedChatTurn {
   code?: string;
   error: string;
   failedOnServer?: boolean;
+  /** Sent with `/plan`: a retry must plan too, not change files. */
+  planMode?: boolean;
   promptId?: string;
   text: string;
 }
@@ -502,6 +504,10 @@ export function readFailedChatTurn(sessionId: string): FailedChatTurn | null {
 
     if (parsed.failedOnServer === true) {
       turn.failedOnServer = true;
+    }
+
+    if (parsed.planMode === true) {
+      turn.planMode = true;
     }
 
     return turn;
