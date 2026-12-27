@@ -22,6 +22,15 @@
  *
  * With --modes, it offers Codex's access modes and starts in "agent".
  *
+ * With --plan, it plans as Codex does: it starts in "agent-full-access", offers
+ * the "read-only" mode and the "plan" collaboration mode, and names both in its
+ * replies. "submit-plan" asks to approve a plan ("then-fail" ends that turn
+ * with an error, as Claude Code can, "silent" writes no text, and "twice" asks
+ * two times), "reply-plan" replies with one, "reply-questions" with a numbered
+ * list, and "edit-file" asks to edit a file in its folder. "wait-300" waits
+ * that many milliseconds first, also after a cancel. --stuck-plan answers a
+ * change to plan mode without making it.
+ *
  * With --hang-model-switch, a model change never answers. With
  * --hang-old-model, it lists "Mini 1" before "Mini 2", and only a change to
  * "Mini 1" never answers. With --refuse-new-models, it lists "Mini 1" to
@@ -88,6 +97,35 @@ function initialConfigOptions(): acp.SessionConfigOption[] {
   ];
 }
 
+/** Codex's access and collaboration modes, and the plan mode of the others. */
+function planConfigOptions(): acp.SessionConfigOption[] {
+  return [
+    {
+      category: "mode",
+      currentValue: "agent-full-access",
+      id: "mode",
+      name: "Mode",
+      options: [
+        { name: "Read-only", value: "read-only" },
+        { name: "Plan", value: "plan" },
+        { name: "Full access", value: "agent-full-access" },
+      ],
+      type: "select",
+    },
+    {
+      category: "collaboration_mode",
+      currentValue: "default",
+      id: "collaboration_mode",
+      name: "Collaboration mode",
+      options: [
+        { name: "Default", value: "default" },
+        { name: "Plan", value: "plan" },
+      ],
+      type: "select",
+    },
+  ];
+}
+
 const ENV_PROBE = [
   "NAKAMA_SECRETS_KEY",
   "NAKAMA_PROVIDER_API_KEY_OPENAI",
@@ -100,7 +138,10 @@ class FakeAgent {
   private mcpServerCount = 0;
   private sessionMeta = "";
   private mcpUrl = "";
-  private configOptions = initialConfigOptions();
+  private configOptions = [
+    ...initialConfigOptions(),
+    ...(process.argv.includes("--plan") ? planConfigOptions() : []),
+  ];
   private readonly sessionIds: string[] = [];
 
   constructor(private readonly connection: acp.AgentContext) {}
@@ -169,6 +210,10 @@ class FakeAgent {
       throw acp.RequestError.internalError({ details: "model not changed" });
     }
 
+    if (process.argv.includes("--stuck-plan") && params.value === "plan") {
+      return { configOptions: this.configOptions };
+    }
+
     this.configOptions = this.configOptions.map((option) =>
       option.id === params.configId && option.type === "select"
         ? { ...option, currentValue: String(params.value) }
@@ -208,6 +253,18 @@ class FakeAgent {
     const text = params.prompt
       .map((block) => (block.type === "text" ? block.text : ""))
       .join("");
+
+    if (process.argv.includes("--plan")) {
+      await this.send(params.sessionId, {
+        content: {
+          text: await this.planReply(params.sessionId, text),
+          type: "text",
+        },
+        sessionUpdate: "agent_message_chunk",
+      });
+
+      return { stopReason: "end_turn" };
+    }
 
     if (text.includes("thought")) {
       await this.send(params.sessionId, {
@@ -281,6 +338,80 @@ class FakeAgent {
     });
 
     return { stopReason: "end_turn" };
+  }
+
+  private async planReply(sessionId: string, text: string): Promise<string> {
+    const modes = this.configOptions
+      .filter(({ id }) => id === "mode" || id === "collaboration_mode")
+      .map(({ currentValue }) => currentValue)
+      .join("/");
+
+    await Bun.sleep(Number(/wait-(\d+)/.exec(text)?.[1] ?? 0));
+
+    if (text.includes("reply-plan")) {
+      return "I read the code.\n\n# Plan\n\n1. Reply step";
+    }
+
+    if (text.includes("reply-questions")) {
+      return "1. Which database?\n2. Which port?";
+    }
+
+    const submits = text.includes("submit-plan");
+
+    if (!(submits || text.includes("edit-file"))) {
+      return `${modes} ${text}`;
+    }
+
+    const toolCallId = `step-${crypto.randomUUID()}`;
+
+    const { outcome } = await this.connection.request(
+      acp.methods.client.session.requestPermission,
+      {
+        options: [
+          { kind: "allow_once", name: "Yes", optionId: "yes" },
+          { kind: "reject_once", name: "No", optionId: "no" },
+        ],
+        sessionId,
+        toolCall: submits
+          ? {
+              kind: "switch_mode",
+              rawInput: { plan: "## Goal\n\nAdd a page.\n" },
+              title: "Implement this plan?",
+              toolCallId,
+            }
+          : {
+              kind: "edit",
+              locations: [{ path: `${this.cwd}/a.txt` }],
+              toolCallId,
+            },
+      }
+    );
+
+    const answer =
+      outcome.outcome === "selected" ? outcome.optionId : outcome.outcome;
+
+    if (submits) {
+      await this.send(sessionId, {
+        rawOutput: "The user refused.",
+        sessionUpdate: "tool_call_update",
+        status: "failed",
+        toolCallId,
+      });
+    }
+
+    if (text.includes("twice")) {
+      return this.planReply(sessionId, text.replace("twice", ""));
+    }
+
+    if (text.includes("silent")) {
+      return "";
+    }
+
+    if (text.includes("then-fail")) {
+      throw acp.RequestError.internalError();
+    }
+
+    return `${modes} ${submits ? "plan" : "edit"}: ${answer}`;
   }
 
   private async askToSignIn(

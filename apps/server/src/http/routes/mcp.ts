@@ -533,7 +533,7 @@ export function registerMcpRoutes(app: HonoApp, options: ServerOptions): void {
     const body = await readJson(c.req.raw, assignServerSchema);
 
     return json<ProfileResponse>(
-      await agent.assignMcpServer(
+      await agent.profiles.assignMcpServer(
         orgId,
         decodeURIComponent(c.req.param("profileId")),
         body,
@@ -547,7 +547,7 @@ export function registerMcpRoutes(app: HonoApp, options: ServerOptions): void {
     const orgId = requireActiveOrgIdFromContext(c);
 
     return json<ProfileResponse>(
-      await agent.unassignMcpServer(
+      await agent.profiles.unassignMcpServer(
         orgId,
         decodeURIComponent(c.req.param("profileId")),
         decodeURIComponent(c.req.param("serverId")),

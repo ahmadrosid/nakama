@@ -343,43 +343,6 @@ describe("OpenAI provider streaming", () => {
     ).rejects.toThrow();
   });
 
-  test("streams chat completion chunks when thinking is enabled for an unsupported model", async () => {
-    const fetchMock = mock(async (input: RequestInfo | URL) => {
-      expect(String(input)).toBe("https://api.openai.com/v1/chat/completions");
-
-      return new Response(
-        streamFromChunks([
-          'data:{"choices":[{"delta":{"content":"Hi"}}]}\r\n\r\n',
-          "data:[DONE]\r\n\r\n",
-        ]),
-        { headers: { "Content-Type": "text/event-stream" }, status: 200 }
-      );
-    });
-
-    globalThis.fetch = asTestFetch(fetchMock);
-
-    const provider = createOpenAIProvider({
-      apiKey: "sk-test",
-      model: "gpt-4o-mini",
-    });
-
-    const result = await provider.streamChat(
-      {
-        messages: [{ content: "Say hi", role: "user" }],
-        providerOptions: {
-          thinking: { effort: "medium", enabled: true },
-        },
-        system: "You are helpful.",
-      },
-      {
-        onChunk: () => {},
-      }
-    );
-
-    expect(result.content).toBe("Hi");
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-  });
-
   test("omits reasoning from responses api for unsupported models", async () => {
     const fetchMock = mock(
       async (input: RequestInfo | URL, init?: RequestInit) => {

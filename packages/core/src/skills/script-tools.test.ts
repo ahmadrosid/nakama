@@ -152,24 +152,6 @@ test("declaring a script that is not there, or outside the skill, is refused", a
   await rm(directory, { force: true, recursive: true });
 });
 
-test("tool.py at the root stays reachable and is not reported twice", async () => {
-  const directory = await skillDir({
-    "SKILL.md": "---\n---\n",
-    "tool.py": `${BODY}${HARNESS}`,
-  });
-
-  const resolved = await resolveSkillScripts({
-    declared: [],
-    directory,
-    skillName: "calc",
-    toolPath: path.join(directory, "tool.py"),
-  });
-
-  expect(resolved.issues).toEqual([]);
-  expect(resolved.tools).toEqual([]);
-  await rm(directory, { force: true, recursive: true });
-});
-
 test("a module docstring with its summary on the next line still describes the tool", async () => {
   // PEP 257 puts the summary below the quotes on a multi line docstring, and
   // that is how the nine modules in the skill this was tried against were

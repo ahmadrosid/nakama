@@ -281,6 +281,12 @@ export class TerminalRenderer {
     this.layout.endMessage();
   }
 
+  appendResumedLine(text: string): void {
+    this.layout.beginMessage("resumed");
+    this.layout.writelnScroll(text);
+    this.layout.endMessage();
+  }
+
   appendToolLine(text: string | StyledLine): void {
     this.layout.beginMessage("tool");
     this.layout.writelnScroll(text);

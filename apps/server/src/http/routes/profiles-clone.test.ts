@@ -21,13 +21,7 @@ function createApp() {
   return {
     ...createMinimalHonoApp({
       agent: {
-        cloneProfile: (
-          orgId: string,
-          sourceId: string,
-          request: Parameters<ProfileService["cloneProfile"]>[2]
-        ) => profileService.cloneProfile(orgId, sourceId, request),
-        getProfile: (orgId: string, profileId: string) =>
-          profileService.getProfile(orgId, profileId),
+        profiles: profileService,
         getProfileAccess: (orgId: string, profileId: string) =>
           new AgentService(null, null, databaseAdapter).getProfileAccess(
             orgId,
@@ -38,7 +32,6 @@ function createApp() {
           profileId: string,
           request: MoveProfileRequest
         ) => profileService.moveProfile(orgId, profileId, request),
-        listProfiles: async () => ({ profiles: [] }),
       },
       databaseAdapter,
     }),

@@ -1,0 +1,248 @@
+/** @jsxRuntime classic */
+/** @jsx React.createElement */
+/** @jsxFrag React.Fragment */
+// The host supplies React and Nakama's UI kit through ctx.
+// Never import react, react-dom, or @nakama/* packages here.
+import { create__RECORD_TYPE__Dialog, STATUSES } from "./__RECORD__-dialog.jsx";
+import { createParts } from "./parts.jsx";
+import css from "./ui.css" with { type: "text" };
+
+export const inject = ["slots", "host", "styles", "ui"];
+
+// JSX compiles to React.createElement, so components anywhere in this file
+// need this binding. apply() sets it before the host renders anything.
+let React;
+
+const DATE = new Intl.DateTimeFormat(undefined, {
+  day: "numeric",
+  month: "short",
+});
+
+function formatDate(value) {
+  // A plain day (YYYY-MM-DD) is local; new Date() alone would read it as UTC.
+  const date = new Date(
+    /^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00:00` : value
+  );
+
+  return Number.isNaN(date.getTime()) ? "" : DATE.format(date);
+}
+
+const FILTERS = [{ label: "All", value: "all" }, ...STATUSES];
+
+const MAX_ROWS = 25;
+
+/** @param {import("./nakama-plugin").PluginContext} ctx */
+export function apply(ctx) {
+  React = ctx.React;
+  const {
+    Button,
+    Card,
+    CardContent,
+    CardHeader,
+    CardTitle,
+    InputGroup,
+    InputGroupAddon,
+    InputGroupInput,
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+  } = ctx.ui;
+
+  ctx.styles(css);
+  const { Badge, Empty, Icon, List, Loaded, Row, useAction } = createParts(ctx);
+  const __RECORD_TYPE__Dialog = create__RECORD_TYPE__Dialog(ctx);
+
+  function StatusBadge({ value }) {
+    const status = STATUSES.find((entry) => entry.value === value);
+
+    return <Badge tone={status?.tone}>{status?.label ?? value}</Badge>;
+  }
+
+  function Detail({ __RECORD__, onEdit }) {
+    return (
+      <Card>
+        <CardHeader className="plugin-detail-head">
+          <CardTitle>{__RECORD__.name}</CardTitle>
+          <Button onClick={onEdit} size="sm" variant="outline">
+            <Icon name="edit" />
+            Edit
+          </Button>
+        </CardHeader>
+        <CardContent className="plugin-panel">
+          <dl className="plugin-fields">
+            <dt>Status</dt>
+            <dd>
+              <StatusBadge value={__RECORD__.status} />
+            </dd>
+            <dt>Updated</dt>
+            <dd>{formatDate(__RECORD__.updated_at)}</dd>
+          </dl>
+          {__RECORD__.notes ? <p className="plugin-prose">{__RECORD__.notes}</p> : null}
+        </CardContent>
+      </Card>
+    );
+  }
+
+  // Wide: list and detail side by side, first __RECORD__ open. Narrow: one at a
+  // time, so the detail shows only after a click and "Back" returns.
+  function __RECORDS_TYPE__({ __RECORDS__, onEdit }) {
+    const [query, setQuery] = React.useState("");
+    const [status, setStatus] = React.useState("all");
+    const [openId, setOpenId] = React.useState(null);
+
+    if (__RECORDS__.length === 0) {
+      return (
+        <Empty
+          action={
+            <Button onClick={() => onEdit({})} size="sm" variant="outline">
+              New __RECORD__
+            </Button>
+          }
+        >
+          No __RECORDS__ yet.
+        </Empty>
+      );
+    }
+
+    const needle = query.trim().toLowerCase();
+
+    const matches = __RECORDS__.filter(
+      (__RECORD__) =>
+        (status === "all" || __RECORD__.status === status) &&
+        `${__RECORD__.name} ${__RECORD__.notes}`.toLowerCase().includes(needle)
+    );
+
+    const opened = matches.find((__RECORD__) => __RECORD__.id === openId);
+    const shown = opened ?? matches[0];
+
+    return (
+      <div className="plugin-split" data-open={opened ? "" : undefined}>
+        <div className="plugin-group plugin-split-list">
+          <div className="plugin-toolbar">
+            <InputGroup>
+              <InputGroupAddon>
+                <Icon name="search" />
+              </InputGroupAddon>
+              <InputGroupInput
+                aria-label="Filter __RECORDS__"
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Filter"
+                type="search"
+                value={query}
+              />
+            </InputGroup>
+            <Select items={FILTERS} onValueChange={setStatus} value={status}>
+              <SelectTrigger aria-label="Status">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {FILTERS.map(({ label, value }) => (
+                  <SelectItem key={value} value={value}>
+                    {label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          {shown ? (
+            <List>
+              {matches.slice(0, MAX_ROWS).map((__RECORD__) => (
+                <Row
+                  detail={__RECORD__.notes}
+                  end={<StatusBadge value={__RECORD__.status} />}
+                  key={__RECORD__.id}
+                  onClick={() => setOpenId(__RECORD__.id)}
+                  selected={__RECORD__.id === shown.id}
+                  title={__RECORD__.name}
+                />
+              ))}
+            </List>
+          ) : (
+            <Empty>No matches.</Empty>
+          )}
+          {matches.length > MAX_ROWS ? (
+            <p className="plugin-muted">
+              {MAX_ROWS} of {matches.length}
+            </p>
+          ) : null}
+        </div>
+        {shown ? (
+          <div className="plugin-group plugin-split-detail">
+            <Button
+              className="plugin-split-back"
+              onClick={() => setOpenId(null)}
+              size="sm"
+              variant="ghost"
+            >
+              <Icon name="back" />
+              Back
+            </Button>
+            <Detail __RECORD__={shown} onEdit={() => onEdit(shown)} />
+          </div>
+        ) : null}
+      </div>
+    );
+  }
+
+  // The plugin page. The host already shows the page title and padding.
+  function Page({ renderHeaderActions = (children) => children }) {
+    const state = useAction("list___RECORDS__");
+    const [editing, setEditing] = React.useState(null);
+
+    return (
+      <div className="plugin-page">
+        {renderHeaderActions(
+          <Button onClick={() => setEditing({})} size="sm">
+            <Icon name="add" />
+            New __RECORD__
+          </Button>
+        )}
+        <Loaded state={state}>
+          {({ __RECORDS__ }) => <__RECORDS_TYPE__ __RECORDS__={__RECORDS__} onEdit={setEditing} />}
+        </Loaded>
+        {editing ? (
+          <__RECORD_TYPE__Dialog
+            __RECORD__={editing}
+            onClose={() => setEditing(null)}
+            onSaved={() => {
+              setEditing(null);
+              state.reload();
+            }}
+          />
+        ) : null}
+      </div>
+    );
+  }
+
+  // Shown in chat when an agent lists __RECORDS__.
+  function ListToolCard({ result = null, status }) {
+    if (status === "running") {
+      return <p className="plugin-muted">Loading…</p>;
+    }
+
+    const __RECORDS__ = Array.isArray(result?.__RECORDS__) ? result.__RECORDS__ : [];
+
+    return (
+      <p className="plugin-muted">
+        {__RECORDS__.length === 1 ? "1 __RECORD__" : `${__RECORDS__.length} __RECORDS__`}
+      </p>
+    );
+  }
+
+  // Shown in chat when an agent saves one __RECORD__.
+  function SaveToolCard({ result = null, status }) {
+    if (status === "running") {
+      return <p className="plugin-muted">Saving…</p>;
+    }
+
+    return result?.__RECORD__ ? (
+      <p className="plugin-muted">Saved {result.__RECORD__.name}</p>
+    ) : null;
+  }
+
+  ctx.slots.register("page", Page);
+  ctx.slots.register("tool:list___RECORDS__", ListToolCard);
+  ctx.slots.register("tool:save___RECORD__", SaveToolCard);
+}

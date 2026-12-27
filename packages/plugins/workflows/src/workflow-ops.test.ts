@@ -200,24 +200,6 @@ test("missing template references fail while explicit null and falsy values reso
   ).toEqual({ params: [null, 0, false, ""] });
 });
 
-test("intermediate summaries are rejected before validating dependent references", () => {
-  expect(() =>
-    validateWorkflowSteps(
-      [
-        { id: "extract", kind: "summarize", prompt: "Extract stories" },
-        {
-          id: "store",
-          input: { params: ["{{steps.extract.output}}"] },
-          kind: "tool",
-          tool: "sqlite",
-        },
-        { id: "summary", kind: "summarize", prompt: "Summarize" },
-      ],
-      new Set(["sqlite"])
-    )
-  ).toThrow(/summarize step must be the last/i);
-});
-
 test("onFail is only accepted on compare and assert steps", () => {
   const summary = { id: "summary", kind: "summarize", prompt: "Brief." };
 

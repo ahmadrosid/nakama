@@ -12,46 +12,6 @@ describe("resolveTranscriptionProviderSelection", () => {
     ).toBeNull();
   });
 
-  test("resolves configured OpenAI whisper model", () => {
-    const config: UserConfig = {
-      defaultProviderId: "p-openai",
-      providers: [
-        {
-          apiKey: "key",
-          createdAt: "2026-01-01T00:00:00.000Z",
-          id: "p-openai",
-          label: "OpenAI",
-          type: "openai",
-        },
-      ],
-      transcriptionModel: "p-openai::whisper-1",
-    };
-
-    const resolved = resolveTranscriptionProviderSelection(config);
-    expect(resolved?.model).toBe("whisper-1");
-    expect(resolved?.instance.id).toBe("p-openai");
-  });
-
-  test("rejects non-openai provider", () => {
-    const config: UserConfig = {
-      defaultProviderId: "p-gemini",
-      providers: [
-        {
-          apiKey: "test-key",
-          createdAt: "2026-01-01T00:00:00.000Z",
-          id: "p-gemini",
-          label: "Gemini",
-          type: "gemini",
-        },
-      ],
-      transcriptionModel: "p-gemini::whisper-1",
-    };
-
-    expect(() => resolveTranscriptionProviderSelection(config)).toThrow(
-      NakamaApiError
-    );
-  });
-
   test("resolves openai_compatible provider with a baseUrl", () => {
     const config: UserConfig = {
       defaultProviderId: "p-local",

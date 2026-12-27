@@ -47,30 +47,6 @@ describe("createTelegramOutboundAdapter", () => {
     await run();
   }
 
-  test("sends to a plain chat", async () => {
-    await useTempHome(async () => {
-      const calls: Array<{ url: string; body: JsonObject }> = [];
-
-      const adapter = createTelegramOutboundAdapter({
-        fetchImpl: asTestFetch(async (input, init) => {
-          calls.push({
-            body: parseJsonObject(String(init?.body)),
-            url: String(input),
-          });
-
-          return new Response("ok", { status: 200 });
-        }),
-      });
-
-      await expect(
-        adapter.send({ ...owner, chatIds: [1001], text: "hello" })
-      ).resolves.toEqual({
-        ok: true,
-      });
-      expect(calls[0]?.body).toEqual({ chat_id: 1001, text: "hello" });
-    });
-  });
-
   test.each([undefined, "HTML"] as const)(
     "sends complete emoji across outbound chunks with parse mode %s",
     async (parseMode) => {

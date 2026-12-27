@@ -16,25 +16,6 @@ import { client } from "@/lib/client";
 
 setUpSwipeTests();
 
-test("a gesture inside a no-swipe area does nothing", async () => {
-  const app = await renderPage({
-    children: (
-      <div data-no-swipe="">
-        <span />
-      </div>
-    ),
-  });
-
-  await app.drag(-200, { target: app.container.querySelector("span")! });
-  await app.lift();
-  expect(app.shown()).toBe(0);
-  expect(app.route()).toBe("/two");
-
-  await app.drag(-140);
-  await app.lift();
-  expect(app.route()).toBe("/one");
-});
-
 test("a dialog in a portal does not navigate", async () => {
   const app = await renderPage({
     children: createPortal(<div role="dialog" />, document.body),

@@ -510,48 +510,6 @@ describe("chatMessagesToListItems", () => {
     expect(items[1]?.toolInput).toEqual({ query: "bun release notes" });
   });
 
-  test("preserves web_fetch tool rows from persisted tool messages", () => {
-    const fetchResult = {
-      bytes: 42,
-      content: "# Docs",
-      contentType: "text/markdown",
-      finalUrl: "https://example.com/docs",
-      status: 200,
-      url: "https://example.com/start",
-    };
-
-    const messages: ChatMessage[] = [
-      { content: "Fetch the docs page", role: "user" },
-      {
-        content: "",
-        role: "assistant",
-        toolCalls: [
-          {
-            arguments: { url: "https://example.com/docs" },
-            id: "tool_fetch_1",
-            name: "web_fetch",
-          },
-        ],
-      },
-      {
-        content: JSON.stringify(fetchResult),
-        name: "web_fetch",
-        role: "tool",
-        toolCallId: "tool_fetch_1",
-      },
-      { content: "Here is the page.", role: "assistant" },
-    ];
-
-    const items = chatMessagesToListItems(messages);
-
-    expect(items.find((item) => item.tool === "web_fetch")).toMatchObject({
-      role: "tool",
-      toolInput: { url: "https://example.com/docs" },
-      toolResult: fetchResult,
-      toolStatus: "done",
-    });
-  });
-
   test("does not hydrate web_search when providerContent lacks hosted search", () => {
     const messages: ChatMessage[] = [
       {

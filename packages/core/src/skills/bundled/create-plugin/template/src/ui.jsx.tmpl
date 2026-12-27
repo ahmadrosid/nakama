@@ -3,6 +3,7 @@
 /** @jsxFrag React.Fragment */
 // The host supplies React and Nakama's UI kit through ctx.
 // Never import react, react-dom, or @nakama/* packages here.
+import { createParts, errorText } from "./parts.jsx";
 import css from "./ui.css" with { type: "text" };
 
 export const inject = ["slots", "host", "styles", "ui"];
@@ -17,6 +18,7 @@ export function apply(ctx) {
   const { Button, Card, CardContent, Input, Spinner } = ctx.ui;
 
   ctx.styles(css);
+  const { Problem } = createParts(ctx);
 
   function Result({ value }) {
     const text =
@@ -42,7 +44,7 @@ export function apply(ctx) {
       try {
         setResult(await ctx.host.call("__ACTION_KEY__", { name: name.trim() }));
       } catch (failure) {
-        setError(failure instanceof Error ? failure.message : String(failure));
+        setError(errorText(failure));
       } finally {
         setBusy(false);
       }
@@ -69,11 +71,7 @@ export function apply(ctx) {
                 Run
               </Button>
             </form>
-            {error ? (
-              <p className="plugin-error" role="alert">
-                {error}
-              </p>
-            ) : null}
+            {error ? <Problem>{error}</Problem> : null}
             {result ? <Result value={result} /> : null}
           </CardContent>
         </Card>

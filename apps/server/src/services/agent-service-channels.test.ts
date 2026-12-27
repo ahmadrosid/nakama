@@ -4,8 +4,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   loadDiscordConfigFile,
+  loadDiscordSettingsPublic,
   loadTelegramConfigFile,
+  loadTelegramSettingsPublic,
   loadWhatsAppConfigFile,
+  loadWhatsAppSettingsPublic,
+  regenerateWhatsAppPairingCode,
   saveWhatsAppConfig,
 } from "@nakama/core";
 import { createInMemoryDatabaseAdapter } from "@nakama/db";
@@ -55,7 +59,7 @@ describe("AgentService bot token validation", () => {
       service.setTelegramSettings(TEST_ORG_ID, { botToken })
     );
 
-    const configured = (await service.getTelegramSettings(TEST_ORG_ID))
+    const configured = (await loadTelegramSettingsPublic(TEST_ORG_ID))
       .configured;
 
     expect({ configured, rejected: error !== null, requestCount }).toEqual({
@@ -91,7 +95,7 @@ describe("AgentService bot token validation", () => {
 
     expect(saved.configured).toBe(true);
     expect(new URL(requestUrl).pathname).toBe("/bot123456%3Avalid-token/getMe");
-    expect((await service.getTelegramSettings(TEST_ORG_ID)).configured).toBe(
+    expect((await loadTelegramSettingsPublic(TEST_ORG_ID)).configured).toBe(
       true
     );
   });
@@ -116,7 +120,7 @@ describe("AgentService bot token validation", () => {
       service.setDiscordSettings({ botToken })
     );
 
-    const configured = (await service.getDiscordSettings()).configured;
+    const configured = (await loadDiscordSettingsPublic()).configured;
 
     expect({ configured, rejected: error !== null, requestCount }).toEqual({
       configured: false,
@@ -153,7 +157,7 @@ describe("AgentService bot token validation", () => {
 
     expect(saved.configured).toBe(true);
     expect(authorization).toBe("Bot valid-discord-token");
-    expect((await service.getDiscordSettings()).configured).toBe(true);
+    expect((await loadDiscordSettingsPublic()).configured).toBe(true);
     expect(requestCount).toBe(1);
   });
 
@@ -328,7 +332,7 @@ describe("AgentService WhatsApp allowed phones", () => {
     });
 
     expect(saved.allowedPhones).toEqual(["6281352311912"]);
-    expect((await service.getWhatsAppSettings(ORG_ID)).allowedPhones).toEqual([
+    expect((await loadWhatsAppSettingsPublic(ORG_ID)).allowedPhones).toEqual([
       "6281352311912",
     ]);
     expect((await loadWhatsAppConfigFile(ORG_ID))?.allowedPhones).toEqual([
@@ -362,9 +366,9 @@ describe("AgentService WhatsApp allowed phones", () => {
     });
 
     expect(saved.requireGroupMention).toBe(false);
-    expect(
-      (await service.getWhatsAppSettings(ORG_ID)).requireGroupMention
-    ).toBe(false);
+    expect((await loadWhatsAppSettingsPublic(ORG_ID)).requireGroupMention).toBe(
+      false
+    );
     expect((await loadWhatsAppConfigFile(ORG_ID))?.requireGroupMention).toBe(
       false
     );
@@ -380,7 +384,7 @@ describe("AgentService WhatsApp allowed phones", () => {
 
     expect(saved.allowUnpairedGroupMembers).toBe(true);
     expect(
-      (await service.getWhatsAppSettings(ORG_ID)).allowUnpairedGroupMembers
+      (await loadWhatsAppSettingsPublic(ORG_ID)).allowUnpairedGroupMembers
     ).toBe(true);
     expect(
       (await loadWhatsAppConfigFile(ORG_ID))?.allowUnpairedGroupMembers
@@ -400,7 +404,7 @@ describe("AgentService WhatsApp allowed phones", () => {
     await service.setWhatsAppSettings(ORG_ID, { requireGroupMention: false });
 
     expect(
-      (await service.getWhatsAppSettings(ORG_ID)).singleMessageReplies
+      (await loadWhatsAppSettingsPublic(ORG_ID)).singleMessageReplies
     ).toBe(true);
     expect((await loadWhatsAppConfigFile(ORG_ID))?.singleMessageReplies).toBe(
       true
@@ -438,7 +442,7 @@ describe("AgentService WhatsApp allowed phones", () => {
 
     service.channelWorkers = workers;
 
-    const saved = await service.regenerateWhatsAppPairingCode(owner);
+    const saved = await regenerateWhatsAppPairingCode(owner);
 
     expect(restart).not.toHaveBeenCalled();
     expect((await loadWhatsAppConfigFile(owner))?.pairingCode).toBe(

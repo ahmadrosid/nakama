@@ -402,6 +402,8 @@ export interface ChatListItem {
   failed?: boolean;
   /** Client-only: the failed turn's error code, when the page can offer a fix. */
   failedCode?: string;
+  /** Client-only: the model selection the failed turn ran on. */
+  failedModel?: string;
   /** Client-only: the server ended the turn, so text saved after the prompt is cut off. */
   failedOnServer?: boolean;
   historyIndex?: number;
@@ -444,6 +446,8 @@ export interface FailedChatTurn {
   code?: string;
   error: string;
   failedOnServer?: boolean;
+  /** The `provider::model` selection the turn ran on. */
+  model?: string;
   /** Sent with `/plan`: a retry must plan too, not change files. */
   planMode?: boolean;
   promptId?: string;
@@ -504,6 +508,12 @@ export function readFailedChatTurn(sessionId: string): FailedChatTurn | null {
 
     if (parsed.failedOnServer === true) {
       turn.failedOnServer = true;
+    }
+
+    const model = readRawString(parsed.model);
+
+    if (model) {
+      turn.model = model;
     }
 
     if (parsed.planMode === true) {

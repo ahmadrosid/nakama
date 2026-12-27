@@ -1,0 +1,256 @@
+/** @jsxRuntime classic */
+/** @jsx h */
+// Page parts that match Nakama's own pages. Use them as they are:
+//   import { createParts, errorText } from "./parts.jsx";
+//   const { Section, List, Row, useAction } = createParts(ctx);
+// SKILL.md lists each part and its props.
+import css from "./parts.css" with { type: "text" };
+
+let h;
+
+const ICONS = {
+  add: "M12 5v14M5 12h14",
+  back: "m15 6-6 6 6 6",
+  bot: "M8 8h8a3 3 0 0 1 3 3v5a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3v-5a3 3 0 0 1 3-3ZM12 4v4M9.5 13.5h.01M14.5 13.5h.01",
+  calendar: "M4 6h16v14H4V6ZM4 10h16M8 3v4M16 3v4",
+  check: "m5 12 5 5 9-10",
+  clock: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 7v5l3 2",
+  close: "m6 6 12 12M6 18 18 6",
+  database:
+    "M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3ZM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3",
+  delete: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7M14 10v7",
+  download: "M12 4v11M7 10l5 5 5-5M5 20h14",
+  edit: "M4 20h4L19 9l-4-4L4 16v4ZM13 7l4 4",
+  file: "M6 3h8l4 4v14H6V3ZM14 3v4h4M9 12h6M9 16h6",
+  link: "M10 14 20 4M14 4h6v6M18 14v6H4V6h6",
+  mail: "M3 5h18v14H3V5ZM3 7l9 6 9-6",
+  message: "M4 4h16v12H9l-5 4V4Z",
+  more: "M5 12h.01M12 12h.01M19 12h.01",
+  play: "m8 5 11 7-11 7V5Z",
+  refresh: "M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5",
+  search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14ZM16 16l4 4",
+  user: "M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM4 21c0-4 3.5-6 8-6s8 2 8 6",
+  warning: "M12 3 2 21h20L12 3ZM12 9v5M12 17h.01",
+};
+
+// day is YYYY-MM-DD. Today is not overdue. Compare in local time, not UTC.
+export function isOverdue(day) {
+  const now = new Date();
+  const pad = (part) => String(part).padStart(2, "0");
+  const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+
+  return Boolean(day) && day < today;
+}
+
+export function errorText(failure) {
+  return failure instanceof Error ? failure.message : String(failure);
+}
+
+/** @param {import("./nakama-plugin").PluginContext} ctx */
+export function createParts(ctx) {
+  const { createElement, Fragment, useCallback, useEffect, useRef, useState } = ctx.React;
+  const { Button, Card, CardContent, Spinner } = ctx.ui;
+  h = createElement;
+  ctx.styles(css);
+
+  // Runs a read action when the page opens. reload() runs it again and keeps
+  // the old data on screen. Only the newest answer counts.
+  function useAction(key, input = {}) {
+    const [state, setState] = useState({ data: null, error: "", loading: true });
+    const newest = useRef(0);
+    const body = JSON.stringify(input);
+
+    const reload = useCallback(async () => {
+      newest.current += 1;
+      const run = newest.current;
+      setState((current) => ({ ...current, error: "", loading: true }));
+
+      try {
+        const data = await ctx.host.call(key, JSON.parse(body));
+
+        if (run === newest.current) {
+          setState({ data, error: "", loading: false });
+        }
+      } catch (failure) {
+        if (run === newest.current) {
+          setState((current) => ({
+            ...current,
+            error: errorText(failure),
+            loading: false,
+          }));
+        }
+      }
+    }, [key, body]);
+
+    useEffect(() => {
+      reload();
+
+      return () => {
+        newest.current += 1;
+      };
+    }, [reload]);
+
+    return { ...state, reload };
+  }
+
+  function Icon({ name, size = 16 }) {
+    return (
+      <svg
+        aria-hidden="true"
+        fill="none"
+        height={size}
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth={name === "more" ? 3 : 1.5}
+        viewBox="0 0 24 24"
+        width={size}
+      >
+        <path d={ICONS[name]} />
+      </svg>
+    );
+  }
+
+  function Section({ actions, children, title }) {
+    return (
+      <section aria-label={title} className="plugin-section">
+        <div className="plugin-section-head">
+          <h2 className="plugin-section-title">{title}</h2>
+          {actions}
+        </div>
+        {children}
+      </section>
+    );
+  }
+
+  function List({ children }) {
+    return (
+      <Card>
+        <CardContent className="plugin-list">{children}</CardContent>
+      </Card>
+    );
+  }
+
+  // With onClick, the whole row is one button named by its title.
+  function Row({ detail, end, icon, onClick, selected = false, title }) {
+    const label = <span className="plugin-row-title">{title}</span>;
+
+    return (
+      <div
+        className="plugin-row"
+        data-clickable={onClick ? "" : undefined}
+        data-selected={selected ? "" : undefined}
+      >
+        {icon ? (
+          <span className="plugin-row-icon">
+            <Icon name={icon} />
+          </span>
+        ) : null}
+        <div className="plugin-row-text">
+          {onClick ? (
+            <Button
+              aria-current={selected ? "true" : undefined}
+              className="plugin-row-button"
+              onClick={onClick}
+              variant="link"
+            >
+              {label}
+            </Button>
+          ) : (
+            label
+          )}
+          {detail ? <span className="plugin-row-detail">{detail}</span> : null}
+        </div>
+        {end ? <div className="plugin-row-end">{end}</div> : null}
+      </div>
+    );
+  }
+
+  // tone: "neutral", "good", "warning", or "bad".
+  function Badge({ children, tone = "neutral" }) {
+    return (
+      <span className="plugin-badge" data-tone={tone}>
+        {children}
+      </span>
+    );
+  }
+
+  function Stats({ children }) {
+    return (
+      <Card className="plugin-stats-card">
+        <CardContent className="plugin-stats">{children}</CardContent>
+      </Card>
+    );
+  }
+
+  function Stat({ detail, label, value }) {
+    return (
+      <div className="plugin-stat">
+        <p className="plugin-stat-label">{label}</p>
+        <p className="plugin-stat-value">{value}</p>
+        {detail ? <p className="plugin-stat-detail">{detail}</p> : null}
+      </div>
+    );
+  }
+
+  // children: one sentence. action: the one Button that fixes it.
+  function Empty({ action, children, icon }) {
+    return (
+      <Card>
+        <CardContent className="plugin-empty">
+          {icon ? <Icon name={icon} size={20} /> : null}
+          <p>{children}</p>
+          {action}
+        </CardContent>
+      </Card>
+    );
+  }
+
+  function Problem({ children, onRetry }) {
+    return (
+      <div className="plugin-problem" role="alert">
+        <p>{children}</p>
+        {onRetry ? (
+          <Button onClick={onRetry} size="sm" variant="outline">
+            Try again
+          </Button>
+        ) : null}
+      </div>
+    );
+  }
+
+  // Shows loading, then the error, then children(data) for a useAction state.
+  function Loaded({ children, state }) {
+    if (state.data === null && !state.error) {
+      return (
+        <p className="plugin-muted plugin-loading" role="status">
+          <Spinner />
+          Loading…
+        </p>
+      );
+    }
+
+    return (
+      <Fragment>
+        {state.error ? (
+          <Problem onRetry={state.reload}>{state.error}</Problem>
+        ) : null}
+        {state.data === null ? null : children(state.data)}
+      </Fragment>
+    );
+  }
+
+  return {
+    Badge,
+    Empty,
+    Icon,
+    List,
+    Loaded,
+    Problem,
+    Row,
+    Section,
+    Stat,
+    Stats,
+    useAction,
+  };
+}

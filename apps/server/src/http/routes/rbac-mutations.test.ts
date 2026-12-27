@@ -96,7 +96,9 @@ function createApp() {
       createSession: record("agent.createSession"),
       draftAutomation: record("agent.draftAutomation"),
       generateImage: record("agent.generateImage"),
-      listProfiles: async () => ({ profiles: [{ id: "default" }] }),
+      profiles: {
+        listProfiles: async () => ({ profiles: [{ id: "default" }] }),
+      },
       purgeSession: record("agent.purgeSession"),
       runAutomation: async () => {
         calls.push("agent.runAutomation");

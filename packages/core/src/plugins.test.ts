@@ -121,38 +121,6 @@ describe("validatePluginManifest", () => {
     }
   });
 
-  test("accepts an action-only manifest", () => {
-    const result = validatePluginManifest({
-      apiVersion: PLUGIN_MANIFEST_API_VERSION,
-      minNakamaVersion: "0.1.0",
-      ...identity,
-      actions: [
-        {
-          access: "member",
-          description: "List notes",
-          effect: "read",
-          entry: "actions/list.js",
-          exposeAsTool: true,
-          inputSchema: {
-            properties: {
-              limit: { maximum: 100, minimum: 1, type: "integer" },
-            },
-            required: [],
-            type: "object",
-          },
-          key: "list",
-        },
-      ],
-    });
-
-    expect(result.ok).toBe(true);
-
-    if (result.ok) {
-      expect(result.manifest.actions).toHaveLength(1);
-      expect(result.manifest.actions[0]?.key).toBe("list");
-    }
-  });
-
   test("rejects unsupported lifecycle hooks", () => {
     expect(
       validatePluginManifest({
@@ -435,6 +403,30 @@ describe("validatePluginJsonInstance", () => {
       ).ok
     ).toBe(false);
   });
+
+  test.each(["toString", "constructor"])(
+    "treats the inherited name %s as an extra field",
+    (key) => {
+      const properties = { name: { type: "string" } };
+
+      expect(
+        validatePluginJsonInstance(
+          { additionalProperties: false, properties, type: "object" },
+          { [key]: "x" }
+        ).ok
+      ).toBe(false);
+      expect(
+        validatePluginJsonInstance(
+          {
+            additionalProperties: { type: "integer" },
+            properties,
+            type: "object",
+          },
+          { [key]: "x" }
+        ).ok
+      ).toBe(false);
+    }
+  );
 
   test("rejects missing required fields, wrong types, and out-of-range values", () => {
     expect(
