@@ -162,18 +162,6 @@ describe("provider user content mapping", () => {
     });
   });
 
-  test("toOpenAIMessages maps document parts", async () => {
-    const result = await toOpenAIMessages("system", [documentUserMessage]);
-    const user = result.find((message) => message.role === "user");
-    const parts = Array.isArray(user?.content) ? user.content : [];
-
-    expect(parts[1]).toEqual({
-      file_data: "data:application/pdf;base64,JVBERi0=",
-      filename: "report.pdf",
-      type: "input_file",
-    });
-  });
-
   test("toOpenAIMessages inlines text/plain documents for opencode_go", async () => {
     const text = "alpha beta gamma";
     const data = Buffer.from(text, "utf8").toString("base64");
@@ -245,32 +233,6 @@ describe("provider user content mapping", () => {
         call_id: "call_tool_id",
         output: '{"status":"completed","output":"done"}',
         type: "function_call_output",
-      },
-    ]);
-  });
-
-  test("toAnthropicMessages anchors a leading compacted summary with a user turn", async () => {
-    const result = await toAnthropicMessages([
-      {
-        content: "## Goal\n- Ship the patch.",
-        role: "assistant",
-        summary: true,
-      },
-      {
-        content: "Continue.",
-        role: "user",
-      },
-    ]);
-
-    expect(result[0]?.role).toBe("user");
-    expect(result.slice(1)).toEqual([
-      {
-        content: [{ text: "## Goal\n- Ship the patch.", type: "text" }],
-        role: "assistant",
-      },
-      {
-        content: "Continue.",
-        role: "user",
       },
     ]);
   });

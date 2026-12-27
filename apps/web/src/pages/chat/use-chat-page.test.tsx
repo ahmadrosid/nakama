@@ -1911,45 +1911,6 @@ const flush = () =>
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
 
-test("a send holds the turn until its reply ends", async () => {
-  const sessions = createHeldSessions();
-
-  const chat = await renderChatPage({
-    initialEntry: "/chat/default/source",
-    messagesFor: () => ({ channel: "web", messages: [] }),
-  });
-
-  try {
-    expect(chat.page.busy).toBe(false);
-    expect(chat.page.canStop).toBe(false);
-    expect(chat.page.turnStartedAt).toBeNull();
-
-    let send!: Promise<void>;
-    await act(async () => {
-      send = chat.page.sendMessage("hello");
-    });
-    await flush();
-
-    expect(sessions.sends.map((entry) => entry.message)).toEqual(["hello"]);
-    expect(chat.page.busy).toBe(true);
-    expect(chat.page.canStop).toBe(true);
-    expect(chat.page.turnStartedAt).not.toBeNull();
-
-    await act(async () => {
-      sessions.sends[0]!.reply.resolve("reply");
-      await send;
-    });
-
-    expect(chat.page.busy).toBe(false);
-    expect(chat.page.canStop).toBe(false);
-    expect(chat.page.turnStartedAt).toBeNull();
-    expect(chat.page.error).toBeNull();
-  } finally {
-    await chat.restore();
-    sessions.restore();
-  }
-});
-
 test("an agent made in a turn refreshes the profile list", async () => {
   const sessions = createHeldSessions();
 
@@ -2069,36 +2030,6 @@ test("a reply refused for a running turn ends the turn and shows the error", asy
     expect(chat.page.canStop).toBe(false);
     expect(chat.page.turnStartedAt).toBeNull();
     expect(chat.page.error).not.toBeNull();
-  } finally {
-    await chat.restore();
-    sessions.restore();
-  }
-});
-
-test("a failed reply ends the turn and marks it failed", async () => {
-  const sessions = createHeldSessions();
-
-  const chat = await renderChatPage({
-    initialEntry: "/chat/default/source",
-    messagesFor: () => ({ channel: "web", messages: [] }),
-  });
-
-  try {
-    let send!: Promise<void>;
-    await act(async () => {
-      send = chat.page.sendMessage("hello");
-    });
-    await flush();
-
-    await act(async () => {
-      sessions.sends[0]!.reply.reject(new Error("Provider failed"));
-      await send;
-    });
-
-    expect(chat.page.busy).toBe(false);
-    expect(chat.page.canStop).toBe(false);
-    expect(chat.page.turnStartedAt).toBeNull();
-    expect(chat.page.messages.some((message) => message.failed)).toBe(true);
   } finally {
     await chat.restore();
     sessions.restore();

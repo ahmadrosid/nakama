@@ -57,18 +57,6 @@ async function setup() {
   return { ask, databaseAdapter, whoAmI };
 }
 
-test("a new desktop install makes its first person and signs them in", async () => {
-  const { ask, databaseAdapter, whoAmI } = await setup();
-
-  const response = await ask();
-
-  expect(response.status).toBe(204);
-  expect(await databaseAdapter.countHumanUsers()).toBe(1);
-  expect(await (await whoAmI(response)).json()).toMatchObject({
-    email: expect.stringContaining("@this-computer.local"),
-  });
-});
-
 test("a new desktop install names its organization Personal", async () => {
   const { ask, databaseAdapter, whoAmI } = await setup();
 

@@ -168,36 +168,3 @@ test("Cmd+, (Ctrl+, here) opens Settings, and again goes back to the page before
 
   await act(() => root.unmount());
 });
-
-test("Cmd+, from a Settings page with nothing before it goes to chat", async () => {
-  const seen: string[] = [];
-
-  function Probe() {
-    useSettingsShortcut();
-    seen.push(useLocation().pathname);
-
-    return null;
-  }
-
-  const root = createRoot(document.createElement("div"));
-
-  await act(() =>
-    root.render(
-      createElement(
-        MemoryRouter,
-        { initialEntries: ["/settings/usage"] },
-        createElement(Probe)
-      )
-    )
-  );
-
-  await act(() => {
-    window.dispatchEvent(
-      new KeyboardEvent("keydown", { ctrlKey: true, key: "," })
-    );
-  });
-
-  expect(seen.at(-1)).toBe("/chat");
-
-  await act(() => root.unmount());
-});

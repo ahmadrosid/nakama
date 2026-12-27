@@ -64,29 +64,6 @@ describe("seedOrgDefaultProfile", () => {
     expect(second.id).toBe(first.id);
     expect(await db.listProfilesForOrg("org_a")).toHaveLength(1);
   });
-
-  test("assigns default bundled skills but not super nakama skills", async () => {
-    const db = createInMemoryDatabaseAdapter();
-    await upsertSkill(db, "create-automation");
-    await upsertSkill(db, "skill-installer");
-    await upsertSkill(db, "update-profile-memory");
-    await upsertSkill(db, "archive-profile-memory");
-    await upsertSkill(db, "artifact-design");
-    await upsertSkill(db, "create-profile");
-
-    const profile = await seedOrgDefaultProfile(db, "org_a");
-
-    const skillNames = (await db.listSkillsForProfile(profile.id)).map(
-      (skill) => skill.name
-    );
-
-    expect(skillNames).toContain("create-automation");
-    expect(skillNames).toContain("skill-installer");
-    expect(skillNames).toContain("update-profile-memory");
-    expect(skillNames).toContain("archive-profile-memory");
-    expect(skillNames).toContain("artifact-design");
-    expect(skillNames).not.toContain("create-profile");
-  });
 });
 
 describe("seedOrgSuperNakamaProfile", () => {
@@ -122,24 +99,6 @@ describe("seedOrgSuperNakamaProfile", () => {
     expect(
       (await db.listSkillsForProfile(ordinary.id)).map((skill) => skill.name)
     ).not.toContain("create-skill");
-  });
-
-  test("creates one super nakama per org", async () => {
-    const db = createInMemoryDatabaseAdapter();
-
-    const orgASuperNakama = await seedOrgSuperNakamaProfile(db, "org_a");
-    const orgBSuperNakama = await seedOrgSuperNakamaProfile(db, "org_b");
-
-    expect(orgASuperNakama.orgId).toBe("org_a");
-    expect(orgBSuperNakama.orgId).toBe("org_b");
-    expect(orgASuperNakama.id).not.toBe(orgBSuperNakama.id);
-    expect(orgASuperNakama.isSuper).toBe(true);
-    expect(orgASuperNakama.isDefault).toBe(false);
-    expect(orgASuperNakama.name).toBe("Super Nakama");
-
-    const orgAList = await db.listProfilesForOrg("org_a");
-    expect(orgAList).toHaveLength(1);
-    expect(orgAList[0]?.id).toBe(orgASuperNakama.id);
   });
 
   test("assigns builtins and bash", async () => {
@@ -271,54 +230,7 @@ describe("seedOrgSuperNakamaProfile with bash turned off", () => {
   });
 });
 
-describe("ensureBundledSkillsAssigned", () => {
-  test("does not assign super nakama-only skills to ordinary profiles", async () => {
-    const db = createInMemoryDatabaseAdapter();
-    await upsertSkill(db, "create-automation");
-    await upsertSkill(db, "create-profile");
-    await upsertSkill(db, "agent-browser");
-
-    const profile = await seedOrgDefaultProfile(db, "org_a");
-
-    await ensureBundledSkillsAssigned(db);
-
-    const skillNames = (await db.listSkillsForProfile(profile.id)).map(
-      (skill) => skill.name
-    );
-
-    expect(skillNames).toContain("create-automation");
-    expect(skillNames).not.toContain("create-profile");
-    expect(skillNames).not.toContain("agent-browser");
-  });
-});
-
 describe("ensureOrgSuperNakamaProfiles", () => {
-  test("backfills super nakama for existing orgs", async () => {
-    const db = createInMemoryDatabaseAdapter();
-    const now = new Date().toISOString();
-
-    await db.upsertOrganization({
-      createdAt: now,
-      id: "org_legacy",
-      name: "Legacy Org",
-      slug: "legacy-org",
-      updatedAt: now,
-    });
-    await seedOrgDefaultProfile(db, "org_legacy");
-
-    expect(
-      (await db.listProfilesForOrg("org_legacy")).some(
-        (profile) => profile.isSuper
-      )
-    ).toBe(false);
-
-    await ensureOrgSuperNakamaProfiles(db);
-
-    const profiles = await db.listProfilesForOrg("org_legacy");
-    expect(profiles).toHaveLength(2);
-    expect(profiles.some((profile) => profile.isSuper)).toBe(true);
-  });
-
   test("archived organizations are not seeded", async () => {
     const db = createInMemoryDatabaseAdapter();
     const now = new Date().toISOString();

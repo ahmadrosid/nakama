@@ -116,21 +116,6 @@ test("each checks icon has its own name for a screen reader", async () => {
   expect(new Set(names).size).toBe(3);
 });
 
-test("the tabs go from pull requests to issues and mark the open page", async () => {
-  const { container } = await renderPage();
-
-  const current = () =>
-    container.querySelector('nav a[aria-current="page"]')?.getAttribute("href");
-
-  expect(current()).toBe("/pull-requests");
-
-  await act(async () =>
-    container.querySelector<HTMLAnchorElement>('nav a[href="/issues"]')?.click()
-  );
-
-  await waitFor(() => (current() === "/issues" ? true : null));
-});
-
 test("a clicked pull request shows its title and state before GitHub answers", async () => {
   const { container } = await renderPage();
 

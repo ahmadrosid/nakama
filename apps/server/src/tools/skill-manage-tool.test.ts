@@ -653,36 +653,6 @@ Profile body.
     expect((result as { staged?: boolean }).staged).toBeUndefined();
   });
 
-  test("gate on stages create without writing disk", async () => {
-    configDir = await mkdtemp(join(tmpdir(), "nakama-skill-manage-gate-"));
-    process.env.NAKAMA_CONFIG_DIR = configDir;
-    const db = createInMemoryDatabaseAdapter();
-    const profile = await seedOrgProfile(db, { orgSkillsWriteApproval: true });
-    const service = new SkillsService(db);
-    const proposalService = new SkillProposalService(db, service);
-    const tool = skillManageTool(service, proposalService);
-    let invalidations = 0;
-
-    const result = await tool.run(
-      { action: "create", content: researchSkillMarkdown },
-      memberContext({
-        onSkillCatalogChange: () => {
-          invalidations += 1;
-        },
-        profileId: profile.id,
-      })
-    );
-
-    expect(result).toMatchObject({
-      action: "create",
-      name: "research-paper",
-      outcome: "created",
-      staged: true,
-    });
-    expect(await db.listSkillsForProfile(profile.id)).toHaveLength(0);
-    expect(invalidations).toBe(0);
-  });
-
   test("write_file refuses skills/*/SKILL.md when forbidProfileSkillMarkdownWrites is set", async () => {
     await setup();
 

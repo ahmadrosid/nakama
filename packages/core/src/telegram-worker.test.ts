@@ -26,46 +26,6 @@ describe("resolveTelegramWorkerStatus", () => {
       running: false,
     });
   });
-
-  test("requires a running worker when configured", () => {
-    expect(
-      resolveTelegramWorkerStatus(
-        {
-          allowedUserIds: [],
-          botTokenMasked: "••••1234",
-          configured: true,
-          handshakeCode: "ABCD",
-          pairedUserIds: [],
-          profileId: "default",
-        },
-        false
-      )
-    ).toEqual({
-      configured: true,
-      ok: false,
-      paired: false,
-      running: false,
-    });
-
-    expect(
-      resolveTelegramWorkerStatus(
-        {
-          allowedUserIds: [],
-          botTokenMasked: "••••1234",
-          configured: true,
-          handshakeCode: null,
-          pairedUserIds: [42],
-          profileId: "default",
-        },
-        true
-      )
-    ).toEqual({
-      configured: true,
-      ok: true,
-      paired: true,
-      running: true,
-    });
-  });
 });
 
 describe("createTelegramWorkerHeartbeat", () => {

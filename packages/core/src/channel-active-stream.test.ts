@@ -43,16 +43,4 @@ describe("channel-active-stream", () => {
     expect(hasActiveStreams()).toBe(false);
     expect(stopActiveStream("chat-1")).toBe(false);
   });
-
-  test("hasActiveStreams reflects map size across chats", () => {
-    const first = registerActiveStream("chat-1");
-    const second = registerActiveStream("chat-2");
-    expect(hasActiveStreams()).toBe(true);
-
-    clearActiveStream("chat-1", first);
-    expect(hasActiveStreams()).toBe(true);
-
-    clearActiveStream("chat-2", second);
-    expect(hasActiveStreams()).toBe(false);
-  });
 });

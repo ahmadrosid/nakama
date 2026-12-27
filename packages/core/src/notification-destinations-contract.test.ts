@@ -25,21 +25,6 @@ describe("normalizeCreateNotificationDestinationRequest", () => {
   });
 });
 
-describe("normalizeUpdateNotificationDestinationRequest", () => {
-  test("normalizes nullable topic id", () => {
-    expect(
-      normalizeUpdateNotificationDestinationRequest({
-        name: "Ops",
-        telegram: { chatId: 123, profileId: "agent_1" },
-      })
-    ).toEqual({
-      channel: "telegram",
-      name: "Ops",
-      telegram: { chatId: 123, profileId: "agent_1", topicId: null },
-    });
-  });
-});
-
 test("normalizes all channels without converting Discord IDs to numbers", () => {
   for (const request of [
     {

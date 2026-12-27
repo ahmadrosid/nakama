@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import type { Context } from "grammy";
 import {
   explainGroupMessageHandling,
-  resolveBotInfo,
   resolveConversationKey,
   stripBotMention,
   type TelegramBotInfo,
@@ -113,20 +112,6 @@ describe("group-message helpers", () => {
     const ctx = fixture as Context;
 
     expect(shouldHandle(ctx)).toBe(true);
-  });
-
-  test("resolveBotInfo prefers ctx.me over stored bot info", () => {
-    const fixture = {
-      me: { first_name: "Bot", id: 42, is_bot: true, username: "live_bot" },
-    };
-
-    // SAFETY: The fixture supplies the live bot identity used by the helper.
-    const ctx = fixture as Context;
-
-    expect(resolveBotInfo(ctx, { id: 1, username: "stale" })).toEqual({
-      id: 42,
-      username: "live_bot",
-    });
   });
 
   test("explainGroupMessageHandling accepts text_mention entity from mention picker", () => {

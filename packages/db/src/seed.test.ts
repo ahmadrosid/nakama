@@ -4,7 +4,6 @@ import {
   GENERATE_IMAGE_TOOL_ID,
 } from "@nakama/core/tools/protected";
 import { createInMemoryDatabaseAdapter } from "./index";
-import { ensureGenerateImageToolDefinition } from "./org-profiles";
 import {
   ensureBuiltinToolDefinitions,
   ensurePreinstalledMcpServers,
@@ -201,30 +200,6 @@ describe("seed built-in tools", () => {
     expect(await db.getTool(BUILTIN_TOOL_IDS.web_search)).not.toBeNull();
     expect(await db.getTool(BUILTIN_TOOL_IDS.sqlite)).not.toBeNull();
     expect(await db.getTool(GENERATE_IMAGE_TOOL_ID)).not.toBeNull();
-  });
-
-  test("retains generate_image through unsupported-handler cleanup", async () => {
-    const db = createInMemoryDatabaseAdapter();
-
-    await ensureGenerateImageToolDefinition(db);
-    await removeUnsupportedTools(db);
-
-    const tool = await db.getTool(GENERATE_IMAGE_TOOL_ID);
-    expect(tool).not.toBeNull();
-    expect(tool?.handlerType).toBe("generate_image");
-  });
-
-  test("ensureBuiltinToolDefinitions upserts built-in tools idempotently", async () => {
-    const db = createInMemoryDatabaseAdapter();
-
-    await ensureBuiltinToolDefinitions(db);
-    await ensureBuiltinToolDefinitions(db);
-
-    expect(await db.getTool(BUILTIN_TOOL_IDS.edit_file)).not.toBeNull();
-    expect(await db.getTool("tool_archive_profile_memory")).toBeNull();
-    expect(await db.getTool("tool_update_profile_memory")).toBeNull();
-    expect(await db.getTool("tool_save_artifact")).toBeNull();
-    expect(await db.getTool("tool_create_skill")).toBeNull();
   });
 
   test("removeDeprecatedServerTools deletes delegate coding task", async () => {

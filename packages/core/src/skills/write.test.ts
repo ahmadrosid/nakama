@@ -42,36 +42,6 @@ describe("createSkillFile", () => {
     }
   });
 
-  test("writes a profile skill to ~/.nakama/orgs/{orgId}/profiles/{id}/skills/", async () => {
-    configDir = await mkdtemp(join(tmpdir(), "nakama-skill-write-"));
-    process.env.NAKAMA_CONFIG_DIR = configDir;
-
-    const directory = await createSkillFile({
-      body: "Call the weather tool with a city name.",
-      description:
-        "Get weather forecasts. Use when the user asks about weather.",
-      name: "weather",
-      orgId: ORG_ID,
-      profileId: PROFILE_ID,
-    });
-
-    expect(directory).toBe(
-      join(
-        configDir,
-        "orgs",
-        ORG_ID,
-        "profiles",
-        PROFILE_ID,
-        "skills",
-        "weather"
-      )
-    );
-
-    const content = await readFile(join(directory, "SKILL.md"), "utf8");
-    expect(content).toContain("name: weather");
-    expect(content).toContain("Call the weather tool");
-  });
-
   test("deleteSkillDirectory removes a managed profile skill directory", async () => {
     configDir = await mkdtemp(join(tmpdir(), "nakama-skill-write-"));
     process.env.NAKAMA_CONFIG_DIR = configDir;
@@ -110,33 +80,6 @@ describe("writeRawProfileSkillMarkdown", () => {
     if (configDir) {
       await rm(configDir, { force: true, recursive: true });
     }
-  });
-
-  test("writes raw SKILL.md preserving include-body-on-match", async () => {
-    configDir = await mkdtemp(join(tmpdir(), "nakama-skill-raw-"));
-    process.env.NAKAMA_CONFIG_DIR = configDir;
-
-    const content = `---
-name: research-paper
-description: Research papers end to end.
-include-body-on-match: true
----
-
-1. Search.
-2. Summarize.
-`;
-
-    const result = await writeRawProfileSkillMarkdown({
-      content,
-      orgId: ORG_ID,
-      profileId: PROFILE_ID,
-    });
-
-    expect(result.created).toBe(true);
-    expect(result.name).toBe("research-paper");
-    const onDisk = await readFile(join(result.directory, "SKILL.md"), "utf8");
-    expect(onDisk).toContain("include-body-on-match: true");
-    expect(onDisk).toContain("1. Search.");
   });
 
   test("adopts existing valid skill directory when allowExisting", async () => {

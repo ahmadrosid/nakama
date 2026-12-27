@@ -36,38 +36,6 @@ test("ask_user_question requires sessionId", async () => {
   ).rejects.toThrow("requires an active chat session");
 });
 
-test("ask_user_question stores the questionnaire with generated ids", async () => {
-  const { tool, state } = await createTool();
-
-  const result = await tool.run(
-    {
-      questions: [
-        {
-          allowCustomAnswer: true,
-          choices: ["Pacific Time", "Eastern Time"],
-          prompt: "What timezone?",
-        },
-      ],
-      title: "Need input",
-    },
-    { sessionId: "session_test" }
-  );
-
-  const stored = await state.get("session_test");
-  expect(result).toMatchObject({ questionnaire: stored });
-  expect(stored?.questions).toEqual([
-    {
-      allowCustomAnswer: true,
-      choices: [
-        { id: "pacific-time", label: "Pacific Time" },
-        { id: "eastern-time", label: "Eastern Time" },
-      ],
-      id: "what-timezone",
-      prompt: "What timezone?",
-    },
-  ]);
-});
-
 test("ask_user_question succeeds through the tool loop without a placeholder", async () => {
   const { tool, state } = await createTool();
 

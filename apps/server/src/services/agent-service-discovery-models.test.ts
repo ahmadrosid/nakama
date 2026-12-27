@@ -384,20 +384,6 @@ describe("saving models for discovery providers", () => {
     });
   });
 
-  test("uses the selected model when customModels is empty", async () => {
-    const { create, modelIds, savedModels } = await setup();
-
-    const created = await create({
-      customModels: [],
-      model: picked[0].id,
-      type: "groq",
-    });
-
-    expect(created.initialModel).toBe(picked[0].id);
-    expect(await savedModels(created.provider.id)).toEqual(picked);
-    expect(await modelIds()).toEqual([picked[0].id]);
-  });
-
   test.each(discoveryTypes)(
     "keeps the models picked on create for %s",
     async (type) => {

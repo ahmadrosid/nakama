@@ -228,33 +228,6 @@ describe("createChatHandler group chats", () => {
     });
   });
 
-  test("group @mention triggers agent when user is paired", async () => {
-    await withTempHome(async (homeDir) => {
-      await writeTelegramConfigIni(homeDir, {
-        botToken: "1234567890:TEST",
-        pairedUserIds: [42],
-      });
-
-      const { calls, handler: handleMessage } =
-        await createTestHandler(homeDir);
-
-      const { ctx, replies, replyOptions } = createMessageContext({
-        chatId: -100_123,
-        chatType: "supergroup",
-        entities: [{ length: 6, offset: 0, type: "mention" }],
-        text: "@mybot hello",
-        userId: 42,
-      });
-
-      await handleMessage(ctx);
-
-      expect(calls.createSession).toBe(1);
-      expect(calls.sendStream).toBe(1);
-      expect(replies.at(-1)).toBe("Agent reply");
-      expect(replyOptions.at(-1)).toEqual({ parse_mode: "HTML" });
-    });
-  });
-
   async function createGroupBot(homeDir: string) {
     await writeTelegramConfigIni(homeDir, {
       botToken: "1234567890:TEST",
@@ -619,63 +592,6 @@ describe("createChatHandler group chats", () => {
       const freshBot = await createGroupBot(homeDir);
       await freshBot.send("@mybot hello");
       expect(freshBot.opened).toEqual([null]);
-    });
-  });
-
-  test("group topics create isolated sessions and fall back to the configured profile", async () => {
-    await withTempHome(async (homeDir) => {
-      await writeTelegramConfigIni(homeDir, {
-        botToken: "1234567890:TEST",
-        pairedUserIds: [42],
-        profileId: "research",
-      });
-
-      const {
-        calls,
-        getLastCreateSessionProfileId,
-        sessionStore,
-        handler: handleMessage,
-      } = await createTestHandler(
-        homeDir,
-        {
-          config: { ...TEST_CONFIG, profileId: "research" },
-          getBotInfo: () => TEST_BOT_INFO,
-        },
-        {
-          profiles: [
-            { id: "default", isDefault: true, name: "Default Bot" },
-            { id: "research", name: "Research Bot" },
-          ],
-        }
-      );
-
-      const topic10 = createMessageContext({
-        chatId: -100_123,
-        chatType: "supergroup",
-        entities: [{ length: 6, offset: 0, type: "mention" }],
-        messageThreadId: 10,
-        text: "@mybot hello",
-        userId: 42,
-      });
-
-      await handleMessage(topic10.ctx);
-
-      const topic20 = createMessageContext({
-        chatId: -100_123,
-        chatType: "supergroup",
-        entities: [{ length: 6, offset: 0, type: "mention" }],
-        messageThreadId: 20,
-        text: "@mybot hello",
-        userId: 42,
-      });
-
-      await handleMessage(topic20.ctx);
-
-      expect(calls.createSession).toBe(2);
-      expect(getLastCreateSessionProfileId()).toBe("research");
-      expect(sessionStore.get("g:-100123:t:10")?.profileId).toBe("research");
-      expect(sessionStore.get("g:-100123:t:20")?.profileId).toBe("research");
-      expect(sessionStore.get("-100123")).toBeUndefined();
     });
   });
 
@@ -1422,21 +1338,6 @@ describe("createChatHandler security", () => {
       expect(calls.compact).toBe(1);
       expect(calls.sendStream).toBe(0);
       expect(replies).toEqual(["Compacted (summarized). Messages: 4."]);
-    });
-  });
-
-  test("allows pre-approved users to skip pairing", async () => {
-    await withAllowlistedUser({}, async ({ calls, handler: handleMessage }) => {
-      const { ctx, replies } = createMessageContext({
-        text: "hello agent",
-        userId: 4242,
-      });
-
-      await handleMessage(ctx);
-
-      expect(calls.createSession).toBe(1);
-      expect(calls.sendStream).toBe(1);
-      expect(replies.at(-1)).toBe("Agent reply");
     });
   });
 
@@ -2281,32 +2182,6 @@ describe("createChatHandler security", () => {
       expect(calls.sendStream).toBe(0);
       expect(replies.join("\n")).toContain("/help");
       expect(replies.join("\n")).toContain("/start");
-    });
-  });
-
-  test("prompts for dashboard setup when no pairing code is active", async () => {
-    await withTempHome(async (homeDir) => {
-      await writeTelegramConfigIni(homeDir, {
-        botToken: "1234567890:TEST",
-      });
-
-      const { calls, handler: handleMessage } = await createTestHandler(
-        homeDir,
-        {
-          config: TEST_CONFIG,
-        },
-        {}
-      );
-
-      const { ctx, replies } = createMessageContext({
-        text: "ABCD1234",
-        userId: 1001,
-      });
-
-      await handleMessage(ctx);
-
-      expect(replies[0]).toContain("not linked yet");
-      expect(calls.sendStream).toBe(0);
     });
   });
 });

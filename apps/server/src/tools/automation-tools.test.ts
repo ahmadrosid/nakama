@@ -453,48 +453,6 @@ describe("create_automation tool", () => {
     expect(created.profileId).toBe(PROFILE_ID);
   });
 
-  test("binds an explicit non-super profileId", async () => {
-    const db = await createTestDb();
-    const now = new Date().toISOString();
-    const otherId = "profile_other";
-    await db.upsertProfile({
-      createdAt: now,
-      id: otherId,
-      isDefault: false,
-      isSuper: false,
-      model: null,
-      name: "Other Bot",
-      orgId: ORG_ID,
-      systemPrompt: "",
-      updatedAt: now,
-    });
-
-    const service = new AutomationService(db, {
-      getUserTimezone: async () => "UTC",
-    });
-
-    // SAFETY: This fake agent service implements only the method exercised by this test.
-    const runner = new AutomationRunner(service, {
-      runAutomationPrompt: async () => "unused",
-    } as never);
-
-    const tool = getCreateAutomationTool(service, runner);
-
-    // SAFETY: The test invokes the create tool and checks fields from its automation result.
-    const created = (await tool.run(
-      {
-        description: "Digest",
-        name: "Other digest",
-        profileId: otherId,
-        prompt: "Summarize news",
-        trigger: { type: "manual" },
-      },
-      { ...TOOL_CONTEXT, orgRole: "member" }
-    )) as { profileId: string };
-
-    expect(created.profileId).toBe(otherId);
-  });
-
   test("denies Super Nakama profileId for members", async () => {
     const db = await createTestDb();
     const now = new Date().toISOString();

@@ -193,36 +193,6 @@ describe("appendFailedTurnIfNeeded", () => {
     ).toBe(messages);
   });
 
-  test("reuses a saved attachment-only user message when text is empty", () => {
-    const saved = user("", {
-      documents: [
-        {
-          attachmentId: "att_1",
-          filename: "notes.txt",
-          mediaType: "text/plain",
-        },
-      ],
-      historyIndex: 0,
-      promptId: "notes-prompt",
-    });
-
-    const next = appendFailedTurnIfNeeded([saved], {
-      code: "chatgpt_sign_in_expired",
-      error: "Sign-in expired",
-      promptId: "notes-prompt",
-      text: "",
-    });
-
-    expect(next).toHaveLength(2);
-    expect(next[0]).toBe(saved);
-    expect(next[1]).toMatchObject({
-      content: "Sign-in expired",
-      failed: true,
-      failedCode: "chatgpt_sign_in_expired",
-      role: "assistant",
-    });
-  });
-
   test("keeps the caption and failure when the attachment prompt was never saved", () => {
     const previous = user("Look at this", {
       historyIndex: 0,

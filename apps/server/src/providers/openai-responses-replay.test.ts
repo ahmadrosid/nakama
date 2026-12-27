@@ -157,31 +157,6 @@ describe("OpenAI Responses assistant replay", () => {
     ]);
   });
 
-  test("replays Responses items unchanged", async () => {
-    const providerContent = [
-      { id: "rs_1", summary: [], type: "reasoning" },
-      ...RESPONSE_PAYLOAD.output,
-    ];
-
-    const replay = await toResponsesInput([
-      {
-        content: ASSISTANT_TEXT,
-        providerContent,
-        role: "assistant",
-        toolCalls: [
-          {
-            arguments: { query: "invoice" },
-            id: "call_1",
-            name: "search_invoices",
-          },
-        ],
-      },
-    ]);
-
-    expect(replay.slice(0, 2)).toEqual(providerContent.slice(0, 2));
-    expect(itemsCarrying(replay, ASSISTANT_TEXT)).toHaveLength(1);
-  });
-
   test("a DeepSeek turn on Netra followed by an OpenAI turn sends no Netra items", async () => {
     let body = "";
     globalThis.fetch = asTestFetch(

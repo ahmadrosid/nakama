@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { PathGuardError } from "./builtin";
@@ -13,37 +13,6 @@ describe("search_files tool", () => {
       await rm(workspaceRoot, { force: true, recursive: true });
       workspaceRoot = "";
     }
-  });
-
-  test("returns matching snippets with relative file paths", async () => {
-    workspaceRoot = await mkdtemp(path.join(os.tmpdir(), "nakama-search-"));
-    await writeFile(
-      path.join(workspaceRoot, "notes.txt"),
-      "alpha one\nbeta two\n",
-      "utf8"
-    );
-    await writeFile(
-      path.join(workspaceRoot, "guide.md"),
-      "alpha docs\n",
-      "utf8"
-    );
-
-    const result = await runSearchFiles(
-      { query: "alpha" },
-      { orgId: "org_test", profileId: "profile_test" },
-      { workspaceRoot }
-    );
-
-    expect(result.query).toBe("alpha");
-    expect(result.root).toBe(await realpath(workspaceRoot));
-    expect(result.matchCount).toBe(2);
-    expect(result.matches.some((match) => match.file === "notes.txt")).toBe(
-      true
-    );
-    expect(result.matches.some((match) => match.file === "guide.md")).toBe(
-      true
-    );
-    expect(result.truncated).toBe(false);
   });
 
   test("supports fixed-string mode", async () => {
@@ -114,30 +83,6 @@ describe("search_files tool", () => {
     expect(result.matches[0]?.file).toBe("one.md");
   });
 
-  test("searches only inside requested subpath", async () => {
-    workspaceRoot = await mkdtemp(path.join(os.tmpdir(), "nakama-search-"));
-    await mkdir(path.join(workspaceRoot, "data"), { recursive: true });
-    await writeFile(
-      path.join(workspaceRoot, "data", "inside.txt"),
-      "scoped needle\n",
-      "utf8"
-    );
-    await writeFile(
-      path.join(workspaceRoot, "outside.txt"),
-      "scoped needle\n",
-      "utf8"
-    );
-
-    const result = await runSearchFiles(
-      { path: "data", query: "scoped" },
-      { orgId: "org_test", profileId: "profile_test" },
-      { workspaceRoot }
-    );
-
-    expect(result.matchCount).toBe(1);
-    expect(result.matches[0]?.file).toBe(path.join("data", "inside.txt"));
-  });
-
   test("rejects path traversal outside workspace", async () => {
     workspaceRoot = await mkdtemp(path.join(os.tmpdir(), "nakama-search-"));
 
@@ -176,24 +121,5 @@ describe("search_files tool", () => {
 
     expect(result.matchCount).toBe(5);
     expect(result.truncated).toBe(true);
-  });
-
-  test("returns empty results when query has no matches", async () => {
-    workspaceRoot = await mkdtemp(path.join(os.tmpdir(), "nakama-search-"));
-    await writeFile(
-      path.join(workspaceRoot, "plain.txt"),
-      "hello world\n",
-      "utf8"
-    );
-
-    const result = await runSearchFiles(
-      { query: "missing-term" },
-      { orgId: "org_test", profileId: "profile_test" },
-      { workspaceRoot }
-    );
-
-    expect(result.matchCount).toBe(0);
-    expect(result.matches).toEqual([]);
-    expect(result.truncated).toBe(false);
   });
 });

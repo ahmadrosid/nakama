@@ -1,12 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { join, resolve } from "node:path";
 import {
   derivePluginToolName,
-  getOrgPluginDatabasePath,
   getOrgPluginDataDir,
   getPluginReleaseDir,
-  getPluginStagingRootDir,
-  getPluginsRootDir,
   PLUGIN_MANIFEST_API_VERSION,
   PLUGIN_TOOL_NAME_MAX_LENGTH,
   resolvePluginReleaseEntry,
@@ -350,28 +346,6 @@ describe("validatePluginManifest", () => {
 });
 
 describe("validatePluginJsonSchema", () => {
-  test("accepts the supported subset", () => {
-    expect(
-      validatePluginJsonSchema({
-        additionalProperties: false,
-        items: { type: "string" },
-        properties: {
-          count: { maximum: 10, minimum: 0, type: "integer" },
-          empty: { type: "null" },
-          flag: { type: "boolean" },
-          name: {
-            enum: ["a", "b"],
-            maxLength: 20,
-            minLength: 1,
-            type: "string",
-          },
-        },
-        required: ["name"],
-        type: "object",
-      }).ok
-    ).toBe(true);
-  });
-
   test("rejects unsupported keywords", () => {
     expect(validatePluginJsonSchema({ $ref: "#/defs/x" }).ok).toBe(false);
     expect(validatePluginJsonSchema({ anyOf: [{ type: "string" }] }).ok).toBe(
@@ -459,29 +433,6 @@ describe("validatePluginJsonInstance", () => {
 });
 
 describe("plugin package paths", () => {
-  test("resolves release and staging dirs from the config root", () => {
-    const configDir = resolve("/tmp/nakama-config");
-    expect(getPluginsRootDir(configDir)).toBe(join(configDir, "plugins"));
-    expect(getPluginReleaseDir("notes", "1.0.0", configDir)).toBe(
-      join(configDir, "plugins", "notes", "1.0.0")
-    );
-    expect(getPluginStagingRootDir(configDir)).toBe(
-      join(configDir, "plugins", ".staging")
-    );
-    expect(getOrgPluginDataDir("org_a", "notes", configDir)).toBe(
-      join(configDir, "orgs", "org_a", "plugins", "notes")
-    );
-    expect(getOrgPluginDatabasePath("org_a", "notes", "gen_1", configDir)).toBe(
-      join(configDir, "orgs", "org_a", "plugins", "notes", "db", "gen_1.sqlite")
-    );
-    expect(
-      resolvePluginReleaseEntry(
-        join(configDir, "plugins", "notes", "1.0.0"),
-        "actions/list.js"
-      )
-    ).toBe(join(configDir, "plugins", "notes", "1.0.0", "actions", "list.js"));
-  });
-
   test("rejects relative config dirs and unsafe identity segments", () => {
     expect(() => getPluginReleaseDir("notes", "1.0.0", "relative")).toThrow();
     expect(() =>

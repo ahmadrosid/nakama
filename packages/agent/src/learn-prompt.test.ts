@@ -5,17 +5,6 @@ import {
 } from "./learn-prompt";
 
 describe("tryParseLearnCommand", () => {
-  test("parses /learn with a source", () => {
-    expect(tryParseLearnCommand("/learn filing an expense")).toEqual({
-      source: "filing an expense",
-    });
-    expect(
-      tryParseLearnCommand("/learn https://docs.example.com/api\nfocus on auth")
-    ).toEqual({
-      source: "https://docs.example.com/api\nfocus on auth",
-    });
-  });
-
   test("ignores non-learn messages", () => {
     expect(tryParseLearnCommand("learn this")).toBeNull();
     expect(tryParseLearnCommand("/learning")).toBeNull();

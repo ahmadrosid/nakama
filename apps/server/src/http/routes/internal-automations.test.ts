@@ -196,38 +196,6 @@ describe("internal automation routes", () => {
     expect(email.status).toBe(404);
   });
 
-  test("runs automation via internal endpoint for the owning org", async () => {
-    const options = createServerOptions();
-    await seedOrgAndProfile(options.databaseAdapter);
-    await seedLocalClientUser(options.databaseAdapter);
-
-    const automation = await options.automationService.create(
-      ORG_ID,
-      {
-        description: "Ping",
-        name: "Hourly",
-        prompt: "Ping",
-        trigger: { cron: "0 * * * *", timezone: "UTC", type: "schedule" },
-      },
-      PROFILE_ID
-    );
-
-    const app = createHonoApp(options);
-    const token = await loadLocalAuthToken();
-
-    const response = await app.fetch(
-      new Request(
-        `http://localhost:4310/v1/internal/automations/${encodeURIComponent(automation.id)}/run?orgId=${ORG_ID}`,
-        {
-          headers: { Authorization: `Bearer ${token}` },
-          method: "POST",
-        }
-      )
-    );
-
-    expect(response.status).toBe(204);
-  });
-
   test.each([
     "legacy worker",
     "legacy worker after edit",

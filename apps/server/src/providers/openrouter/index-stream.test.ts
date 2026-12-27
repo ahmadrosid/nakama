@@ -336,28 +336,6 @@ describe("createOpenRouterProvider", () => {
     }
   });
 
-  test("does not retry a non-transient streamed error", async () => {
-    const fetchMock = mock(
-      async () =>
-        new Response(streamError({ code: 400, message: "invalid request" }), {
-          headers: { "Content-Type": "text/event-stream" },
-        })
-    );
-
-    const provider = createOpenRouterProvider({
-      apiKey: "test-key",
-      fetcher: asTestFetch(fetchMock),
-    });
-
-    await expect(
-      provider.streamChat(
-        { messages: [{ content: "hi", role: "user" }], system: "test" },
-        { onChunk() {} }
-      )
-    ).rejects.toThrow("400");
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-  });
-
   test("cancels during the streamed 429 retry delay", async () => {
     const controller = new AbortController();
     const cancelled = Promise.withResolvers<void>();

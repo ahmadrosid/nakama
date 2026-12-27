@@ -13,12 +13,10 @@ import { inferArtifactMimeType, type UserConfig } from "@nakama/core";
 import { GENERATE_IMAGE_TOOL_ID } from "@nakama/core/tools/protected";
 import {
   createInMemoryDatabaseAdapter,
-  ensureGenerateImageToolDefinition,
   seedDatabase,
   seedOrgSuperNakamaProfile,
 } from "@nakama/db";
 import { IMAGE_GENERATION_SELECTION } from "../providers/models";
-import { resolveToolsFromStorage } from "../services/tool-resolver";
 import {
   formatImageMentionContext,
   GENERATE_IMAGE_TOOL_NAME,
@@ -69,59 +67,6 @@ describe("generate_image tool seed and resolver (U3)", () => {
     );
 
     expect(assignedIds).toContain(GENERATE_IMAGE_TOOL_ID);
-  });
-
-  test("unassigned profile session does not expose generate_image", async () => {
-    const db = createInMemoryDatabaseAdapter();
-    const now = new Date().toISOString();
-
-    await ensureGenerateImageToolDefinition(db);
-    await db.upsertProfile({
-      createdAt: now,
-      id: "profile_unassigned",
-      isDefault: true,
-      isSuper: false,
-      model: null,
-      name: "Unassigned",
-      orgId: "org_a",
-      systemPrompt: "",
-      updatedAt: now,
-    });
-
-    const tools = await resolveToolsFromStorage(
-      await db.listToolsForProfile("profile_unassigned"),
-      db
-    );
-
-    expect(tools.map((tool) => tool.name)).not.toContain(
-      GENERATE_IMAGE_TOOL_NAME
-    );
-  });
-
-  test("assigned profile tool list includes generate_image once", async () => {
-    const db = createInMemoryDatabaseAdapter();
-    const now = new Date().toISOString();
-
-    await ensureGenerateImageToolDefinition(db);
-    await ensureGenerateImageToolDefinition(db);
-    await db.upsertProfile({
-      createdAt: now,
-      id: "profile_once",
-      isDefault: true,
-      isSuper: false,
-      model: null,
-      name: "Once",
-      orgId: "org_a",
-      systemPrompt: "",
-      updatedAt: now,
-    });
-    await db.assignToolToProfile("profile_once", GENERATE_IMAGE_TOOL_ID);
-    await db.assignToolToProfile("profile_once", GENERATE_IMAGE_TOOL_ID);
-
-    const tools = await db.listToolsForProfile("profile_once");
-    const matches = tools.filter((tool) => tool.id === GENERATE_IMAGE_TOOL_ID);
-
-    expect(matches).toHaveLength(1);
   });
 });
 

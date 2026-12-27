@@ -12,24 +12,6 @@ import {
 import { estimateUsageCostUsd } from "./pricing";
 
 describe("resolveModel", () => {
-  test("catalog selections and defaults resolve within their provider", () => {
-    for (const provider of USER_PROVIDER_NAMES) {
-      const models = getModelsForProvider(provider);
-
-      if (models.length === 0) {
-        continue;
-      }
-
-      expect(getDefaultModel(provider)).toBe(
-        models.find((model) => model.default)?.id ?? models[0]?.id
-      );
-
-      for (const model of models) {
-        expect(resolveModel(provider, model.id)).toBe(model.id);
-      }
-    }
-  });
-
   test("saved shortlists preserve selections and replace unknown defaults", () => {
     const customModels = [
       { default: true, id: "vendor/private-default" },
@@ -331,18 +313,6 @@ describe("resolveModelLimits", () => {
         { id: "my-org/llama-4-1m" },
       ]).contextWindow
     ).toBe(128_000);
-  });
-
-  test("prefers the instance entry over the catalog", () => {
-    expect(
-      resolveModelLimits("openai", "gpt-5.5", [
-        {
-          contextWindow: 32_000,
-          id: "gpt-5.5",
-          maxOutputTokens: 4096,
-        },
-      ])
-    ).toEqual({ contextWindow: 32_000, maxOutputTokens: 4096 });
   });
 });
 

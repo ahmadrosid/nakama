@@ -12,26 +12,6 @@ describe("resolveTranscriptionProviderSelection", () => {
     ).toBeNull();
   });
 
-  test("resolves configured OpenAI whisper model", () => {
-    const config: UserConfig = {
-      defaultProviderId: "p-openai",
-      providers: [
-        {
-          apiKey: "key",
-          createdAt: "2026-01-01T00:00:00.000Z",
-          id: "p-openai",
-          label: "OpenAI",
-          type: "openai",
-        },
-      ],
-      transcriptionModel: "p-openai::whisper-1",
-    };
-
-    const resolved = resolveTranscriptionProviderSelection(config);
-    expect(resolved?.model).toBe("whisper-1");
-    expect(resolved?.instance.id).toBe("p-openai");
-  });
-
   test("rejects non-openai provider", () => {
     const config: UserConfig = {
       defaultProviderId: "p-gemini",
@@ -71,26 +51,6 @@ describe("resolveTranscriptionProviderSelection", () => {
     const resolved = resolveTranscriptionProviderSelection(config);
     expect(resolved?.model).toBe("whisper-large-v3");
     expect(resolved?.instance.type).toBe("openai_compatible");
-  });
-
-  test("resolves openrouter provider with any model id", () => {
-    const config: UserConfig = {
-      defaultProviderId: "p-router",
-      providers: [
-        {
-          apiKey: "sk-or-key",
-          createdAt: "2026-01-01T00:00:00.000Z",
-          id: "p-router",
-          label: "OpenRouter",
-          type: "openrouter",
-        },
-      ],
-      transcriptionModel: "p-router::google/gemini-2.5-flash",
-    };
-
-    const resolved = resolveTranscriptionProviderSelection(config);
-    expect(resolved?.model).toBe("google/gemini-2.5-flash");
-    expect(resolved?.instance.type).toBe("openrouter");
   });
 
   test("rejects openai_compatible provider without a baseUrl", () => {

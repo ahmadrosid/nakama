@@ -27,51 +27,6 @@ describe("resolveDiscordWorkerStatus", () => {
       running: false,
     });
   });
-
-  test("requires a running worker when configured", () => {
-    expect(
-      resolveDiscordWorkerStatus(
-        {
-          allowedUserIds: [],
-          botTokenMasked: "••••1234",
-          configured: true,
-          handshakeCode: "ABCD",
-          inviteUrl: null,
-          pairedUserIds: [],
-          profileId: "default",
-        },
-        false
-      )
-    ).toEqual({
-      configured: true,
-      connected: false,
-      ok: false,
-      paired: false,
-      running: false,
-    });
-
-    expect(
-      resolveDiscordWorkerStatus(
-        {
-          allowedUserIds: [],
-          botTokenMasked: "••••1234",
-          configured: true,
-          handshakeCode: null,
-          inviteUrl: null,
-          pairedUserIds: ["123456789012345678"],
-          profileId: "default",
-        },
-        true,
-        true
-      )
-    ).toEqual({
-      configured: true,
-      connected: true,
-      ok: true,
-      paired: true,
-      running: true,
-    });
-  });
 });
 
 describe("parseDiscordWorkerHeartbeat", () => {

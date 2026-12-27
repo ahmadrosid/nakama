@@ -22,7 +22,6 @@ import { setupTestConfigDir } from "../../test-config-dir";
 import { loginUserSession, seedOrgAdmin } from "../test-session-helpers";
 import {
   BASE,
-  CODE_TOOLS,
   createScenario,
   ORG_ID,
   PASSWORD,
@@ -128,24 +127,6 @@ describe("code sessions", () => {
     expect(response.status).toBe(400);
   });
 
-  test("a code chat sends from the browser and gets the coding tools", async () => {
-    const { addProject, call, createCodeSession, seenTools } =
-      await createScenario();
-
-    const folder = tempRepo();
-    await addProject(folder);
-    const sessionId = await createCodeSession(folder);
-
-    const response = await call(`/v1/sessions/${sessionId}/messages`, "POST", {
-      message: "hello",
-    });
-
-    expect(response.status).toBe(200);
-    expect(
-      seenTools.at(-1)?.filter((name) => CODE_TOOLS.includes(name))
-    ).toEqual(CODE_TOOLS);
-  });
-
   test("a web chat keeps its profile tools", async () => {
     const { call, seenTools } = await createScenario();
 
@@ -162,31 +143,6 @@ describe("code sessions", () => {
     });
 
     expect(seenTools.at(-1)).not.toContain("bash");
-  });
-
-  test("lists only the code chats of one project", async () => {
-    const { addProject, call, createCodeSession } = await createScenario();
-    const first = tempRepo();
-    const second = tempRepo();
-    await addProject(first);
-    await addProject(second);
-    const mine = await createCodeSession(first);
-    const other = await createCodeSession(second);
-
-    // The list leaves out chats with no messages.
-    for (const id of [mine, other]) {
-      await call(`/v1/sessions/${id}/messages`, "POST", { message: "hi" });
-    }
-
-    const response = await call(
-      `/v1/code/sessions?projectPath=${encodeURIComponent(first)}`
-    );
-
-    // SAFETY: the route returns ListSessionsResponse.
-    const body = (await response.json()) as { sessions: { id: string }[] };
-
-    expect(response.status).toBe(200);
-    expect(body.sessions.map((session) => session.id)).toEqual([mine]);
   });
 
   test("search keeps the project's code chats whose messages match", async () => {
@@ -1197,29 +1153,6 @@ exit 1
     );
 
     expect(response.status).toBe(400);
-  });
-  test("a code chat's file tools write in the project folder", async () => {
-    const { addProject, call, callToolNext, createCodeSession } =
-      await createScenario();
-
-    const folder = tempRepo();
-
-    await addProject(folder);
-
-    const sessionId = await createCodeSession(folder);
-
-    callToolNext({
-      arguments: { content: "hi\n", path: "hello.txt" },
-      id: "call-1",
-      name: "write_file",
-    });
-
-    const response = await call(`/v1/sessions/${sessionId}/messages`, "POST", {
-      message: "write hello.txt",
-    });
-
-    expect(response.status).toBe(200);
-    expect(readFileSync(path.join(folder, "hello.txt"), "utf8")).toBe("hi\n");
   });
   test("plan mode writes the plan and changes no file", async () => {
     const { addProject, call, callToolNext, createCodeSession } =

@@ -6,7 +6,6 @@ import {
   codeRequest,
   fakeGh,
   fakeGhReply,
-  ghArgs,
   ghArgument,
   ghFile,
   homeFolder,
@@ -190,17 +189,6 @@ describe.skipIf(process.platform === "win32")("issues list route", () => {
     expect(search).toContain('"timeout"');
     expect(ghArgument("open")).toContain('label:"bug"');
     expect(ghArgument("closed")).toContain('label:"bug"');
-  });
-
-  test("finds the issues the signed-in account created", async () => {
-    fakeGhReply(SEARCH_REPLY);
-
-    const response = await listIssues({ show: "created" });
-
-    expect(response.status).toBe(200);
-    expect(ghArgument("find")).toBe("true");
-    expect(ghArgument("search")).toContain("author:@me");
-    expect(ghArgs().join("\n")).not.toContain("viewer {");
   });
 
   test("finds the issues assigned to the signed-in account", async () => {

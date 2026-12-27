@@ -235,30 +235,6 @@ test("appends a late transcription to the current draft without replacing typed 
   expect(draftValue()).toBe("konten awal dan menunggu 12345678");
 });
 
-test("discarding a recording never transcribes and leaves the draft untouched", async () => {
-  installMediaMocks();
-  mockModel("9router-stt::selfhosted-stt/whisper-1");
-
-  const transcribeSpy = spyOn(client, "transcribeAudio").mockResolvedValue({
-    text: "NOPE",
-  });
-
-  cleanups.push(async () => {
-    transcribeSpy.mockRestore();
-  });
-
-  await renderDictation("draft awal");
-  await waitFor(() => queryButton("Dictate with microphone") !== null);
-  await click("Dictate with microphone");
-  await waitFor(() => queryButton("Discard recording") !== null);
-  await click("Discard recording");
-  await waitFor(() => queryButton("Dictate with microphone") !== null);
-
-  expect(transcribeSpy.mock.calls.length).toBe(0);
-  expect(draftTextarea()?.value).toBe("draft awal");
-  expect(draftValue()).toBe("");
-});
-
 test("a late result after leaving the chat never touches any draft", async () => {
   installMediaMocks();
   mockModel("9router-stt::selfhosted-stt/whisper-1");

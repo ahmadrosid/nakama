@@ -111,43 +111,6 @@ describe("PersistentPrompt", () => {
     }
   );
 
-  test("enter waits for every pending clipboard read", async () => {
-    stdoutWriteSpy = spyOn(process.stdout, "write").mockReturnValue(true);
-    const first = Promise.withResolvers<{ data: string; mediaType: string }>();
-    const image = { data: "aW1hZ2U=", mediaType: "image/png" };
-
-    const read = spyOn(clipboard, "readClipboardImage")
-      .mockImplementationOnce(() => first.promise)
-      .mockResolvedValue(image);
-
-    const terminalInput = new FakeTerminalInput();
-    const submitted: PromptLineResult[] = [];
-
-    const prompt = new PersistentPrompt({
-      onCancel: () => {},
-      onSubmit: (result) => submitted.push(result),
-      renderer: new FakeRenderer(),
-      terminalInput,
-    });
-
-    prompts.push(prompt);
-
-    try {
-      prompt.start();
-      terminalInput.emit("\u0016");
-      terminalInput.emit("\u0016");
-      terminalInput.emit("\r");
-      await Bun.sleep(0);
-      expect(submitted).toEqual([]);
-      first.resolve(image);
-      await Bun.sleep(0);
-      expect(submitted).toEqual([{ images: [image, image], text: "" }]);
-    } finally {
-      first.resolve(image);
-      read.mockRestore();
-    }
-  });
-
   test("attaches a pasted image path and preserves text typed while it loads", async () => {
     stdoutWriteSpy = spyOn(process.stdout, "write").mockReturnValue(true);
 

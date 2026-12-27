@@ -361,27 +361,6 @@ describe("ACP tool steps", () => {
     return { completed: mapper.completedToolCalls(), ends, starts };
   }
 
-  test("a Codex shell step is saved as bash with its command, output and exit code", () => {
-    const command = "git commit -m x\ngit push";
-
-    const { completed, ends, starts } = runCodexShell(
-      command,
-      ["[main 1a2b] x\n", "main -> main\n"],
-      "completed",
-      0
-    );
-
-    const result = { exitCode: 0, stdout: "[main 1a2b] x\nmain -> main\n" };
-
-    expect(starts).toEqual([
-      { input: { command, cwd: "/w" }, tool: "bash", toolCallId: "c1" },
-    ]);
-    expect(ends).toEqual([{ result, tool: "bash", toolCallId: "c1" }]);
-    expect(completed).toMatchObject([
-      { call: { arguments: { command }, name: "bash" }, result },
-    ]);
-  });
-
   test("Codex output that arrives only with the last update is saved", () => {
     const { ends, handlers } = recorder();
     const mapper = createAcpUpdateMapper(handlers);

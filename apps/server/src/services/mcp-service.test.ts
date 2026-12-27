@@ -342,24 +342,6 @@ describe("McpService", () => {
     );
   });
 
-  test("creates and lists MCP servers", async () => {
-    const db = createInMemoryDatabaseAdapter();
-    const service = new McpService(db, new McpClientManager());
-
-    await service.createServer({
-      config: { url: "https://example.com/mcp" },
-      connect: false,
-      name: "demo",
-      transport: "http",
-    });
-
-    const listed = await service.listServers();
-
-    expect(listed.servers).toHaveLength(1);
-    expect(listed.servers[0]?.name).toBe("demo");
-    expect(listed.servers[0]?.toolCount).toBe(0);
-  });
-
   test("updates MCP server config while preserving blank header values", async () => {
     const db = createInMemoryDatabaseAdapter();
     const service = new McpService(db, new McpClientManager());

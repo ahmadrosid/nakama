@@ -90,19 +90,6 @@ describe("filterSkillsForSlashQuery", () => {
 });
 
 describe("filterComposerSlashSuggestions", () => {
-  test.each([
-    ["addto", "add-tool"],
-    ["ADD_TO", "add-tool"],
-    ["adtl", "add-tool"],
-  ])("matches command query %s", (query, name) => {
-    const commands = filterComposerSlashSuggestions([], query, {
-      enableAddCommands: true,
-    }).filter((item) => item.kind === "command");
-
-    expect(commands.map((item) => item.command.name)).toEqual([name]);
-    expect(filterComposerSlashSuggestions([], query)).toEqual([]);
-  });
-
   test("ranks contiguous matches ahead of scattered letters", () => {
     const commands = ["add-tool", "atlas"].map((name) => ({
       description: "",

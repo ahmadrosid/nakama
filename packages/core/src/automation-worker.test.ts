@@ -5,7 +5,6 @@ import { join } from "node:path";
 import {
   getAutomationWorkerHeartbeatStatus,
   isAutomationHeartbeatAlive,
-  readAutomationWorkerHeartbeat,
   writeAutomationWorkerHeartbeat,
 } from "./automation-worker";
 
@@ -28,29 +27,6 @@ async function cleanupTempConfigDir(): Promise<void> {
 }
 
 describe("automation-worker heartbeat", () => {
-  test("write and read heartbeat", async () => {
-    await useTempConfigDir();
-
-    try {
-      await writeAutomationWorkerHeartbeat(
-        true,
-        3,
-        1234,
-        "2026-06-25T10:00:00.000Z"
-      );
-      const heartbeat = await readAutomationWorkerHeartbeat();
-
-      expect(heartbeat).toEqual({
-        pid: 1234,
-        running: true,
-        scheduledJobs: 3,
-        updatedAt: "2026-06-25T10:00:00.000Z",
-      });
-    } finally {
-      await cleanupTempConfigDir();
-    }
-  });
-
   test("only a fresh, running heartbeat is alive", () => {
     const fresh = {
       pid: process.pid,

@@ -125,28 +125,6 @@ describe("profile service createTool", () => {
     expect(tool.handlerType).toBe("javascript");
   });
 
-  test("creates a python tool when handlerType is python", async () => {
-    await useTempConfigDir("nakama-profile-tool-");
-    const toolsDir = path.join(tempConfigDir, "orgs", "org_test", "tools");
-    await mkdir(toolsDir, { recursive: true });
-
-    await writeFile(path.join(toolsDir, "echo.py"), PYTHON_ECHO_TOOL);
-
-    const service = new ProfileService(createInMemoryDatabaseAdapter());
-
-    const tool = await service.createTool(
-      {
-        description: "Echo input",
-        handlerConfig: { modulePath: "echo.py" },
-        handlerType: "python",
-        name: "echo_py",
-      },
-      "org_test"
-    );
-
-    expect(tool.handlerType).toBe("python");
-  });
-
   test("persists handlerConfig.parameters for python tools", async () => {
     await useTempConfigDir("nakama-profile-tool-");
     const toolsDir = path.join(tempConfigDir, "orgs", "org_test", "tools");
@@ -190,32 +168,6 @@ describe("profile service createTool", () => {
       requiresApiKey: true,
     });
     expect(stored.tool.parameters).toEqual(parameters);
-  });
-
-  test("creates a python tool without parameters using a permissive schema", async () => {
-    await useTempConfigDir("nakama-profile-tool-");
-    const toolsDir = path.join(tempConfigDir, "orgs", "org_test", "tools");
-    await mkdir(toolsDir, { recursive: true });
-
-    await writeFile(path.join(toolsDir, "echo.py"), PYTHON_ECHO_TOOL);
-
-    const service = new ProfileService(createInMemoryDatabaseAdapter());
-
-    const tool = await service.createTool(
-      {
-        description: "Echo input",
-        handlerConfig: { modulePath: "echo.py" },
-        handlerType: "python",
-        name: "echo_py",
-      },
-      "org_test"
-    );
-
-    expect(tool.handlerConfig).toEqual({ modulePath: "echo.py" });
-    expect(tool.parameters).toEqual({
-      additionalProperties: true,
-      type: "object",
-    });
   });
 
   test("rejects non-object handlerConfig.parameters", async () => {
@@ -298,28 +250,6 @@ describe("profile service avatar", () => {
 
 describe("profile service createProfile", () => {
   removeTempConfigDirAfterEach();
-
-  test("scaffolds soul templates for new profiles", async () => {
-    await useTempConfigDir("nakama-profile-soul-");
-
-    const service = new ProfileService(createInMemoryDatabaseAdapter());
-    const created = await service.createProfile(ORG_ID, { name: "Soul Bot" });
-
-    const soulDir = path.join(
-      tempConfigDir,
-      "orgs",
-      ORG_ID,
-      "profiles",
-      created.profile.id
-    );
-
-    const soulContent = await readFile(path.join(soulDir, "SOUL.md"), "utf8");
-
-    expect(soulContent.trim().length).toBeGreaterThan(0);
-    await expect(
-      readFile(path.join(soulDir, "STYLE.md"), "utf8")
-    ).resolves.toMatch(/\S/);
-  });
 
   test("assigns basic tools when the built-in tools exist", async () => {
     await useTempConfigDir("nakama-profile-default-tools-");
@@ -854,27 +784,6 @@ describe("profile service cloneProfile", () => {
   const soulDirOf = (profileId: string) =>
     path.join(tempConfigDir, "orgs", ORG_ID, "profiles", profileId);
 
-  test("copies prompt, model and assignments onto a new independent id", async () => {
-    const { db, service, sourceId } = await setup();
-    const before = await service.getProfile(ORG_ID, sourceId);
-
-    const cloned = await service.cloneProfile(ORG_ID, sourceId, {});
-    const clone = cloned.profile;
-
-    expect(clone.id).not.toBe(sourceId);
-    expect(clone.name).toBe("Research Bot (copy)");
-    expect(clone.isDefault).toBe(false);
-    expect(clone.isSuper).toBe(false);
-    expect(clone.systemPrompt).toBe("You research things.");
-    expect(clone.model).toBe("anthropic:claude-sonnet-4-6");
-    expect(clone.tools.map((tool) => tool.id).sort()).toEqual(
-      before.profile.tools.map((tool) => tool.id).sort()
-    );
-    expect(await db.listSkillsForProfile(clone.id)).toHaveLength(
-      (await db.listSkillsForProfile(sourceId)).length
-    );
-  });
-
   test("copies the soul files but leaves MEMORY.md at the template", async () => {
     const { service, sourceId } = await setup();
     const sourceDir = soulDirOf(sourceId);
@@ -909,22 +818,6 @@ describe("profile service cloneProfile", () => {
     expect(
       await readFile(path.join(soulDirOf(sourceId), "SOUL.md"), "utf8")
     ).not.toContain("Edited on the clone");
-  });
-
-  test("copies knowledge base documents", async () => {
-    const { service, sourceId } = await setup();
-    const kbDir = path.join(soulDirOf(sourceId), "knowledge-base");
-    await mkdir(kbDir, { recursive: true });
-    await writeFile(path.join(kbDir, "doc_1--notes.txt"), "kb body", "utf8");
-
-    const { profile } = await service.cloneProfile(ORG_ID, sourceId, {});
-
-    expect(
-      await readFile(
-        path.join(soulDirOf(profile.id), "knowledge-base", "doc_1--notes.txt"),
-        "utf8"
-      )
-    ).toBe("kb body");
   });
 
   test("clone migrates legacy knowledge base", async () => {

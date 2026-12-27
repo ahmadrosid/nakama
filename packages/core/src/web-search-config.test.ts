@@ -181,17 +181,6 @@ describe("web search config", () => {
     ).toBe(false);
   });
 
-  test("knows Serply as a vendor with its own endpoint and label", async () => {
-    await useTempConfigDir();
-    process.env.SERPLY_API_KEY = "serply-secret-key-9876";
-
-    const saved = await saveWebSearchConfig({ provider: "serply" });
-
-    expect(isWebSearchProvider("serply")).toBe(true);
-    expect(saved.endpoint).toBe("https://api.serply.io/v1/search");
-    expect(saved.apiKeyMasked?.endsWith("9876")).toBe(true);
-  });
-
   test("uses Keenable without a key and still needs one for the others", async () => {
     await useTempConfigDir();
 

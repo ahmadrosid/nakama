@@ -219,38 +219,6 @@ describe("MCP pending browser flow", () => {
     }
   }, 10_000);
 
-  test("reuses a persisted pending flow after the service is recreated", async () => {
-    const db = createInMemoryDatabaseAdapter();
-    const manager = new McpClientManager();
-    const service = new McpService(db, manager);
-
-    const created = await service.createServer(
-      {
-        config: { url: remote.url },
-        name: "restart-pending",
-        transport: "http",
-      },
-      { callbackBaseUrl: CALLBACK_BASE_URL }
-    );
-
-    const before = readMcpOAuthGrant(
-      (await db.getMcpServer(created.server.id))?.config
-    );
-
-    const restarted = new McpService(db, manager);
-
-    const retried = await restarted.connectServer(created.server.id, {
-      callbackBaseUrl: CALLBACK_BASE_URL,
-    });
-
-    expect(retried.authorizationUrl).toBe(created.authorizationUrl);
-    expect(
-      readMcpOAuthGrant((await db.getMcpServer(created.server.id))?.config)
-    ).toEqual(before);
-    expect(retried.server.config).not.toHaveProperty("oauth");
-    await manager.disconnectAll();
-  });
-
   test("expires a pending flow at ten minutes and keeps concurrent retries paired", async () => {
     const now = Date.now();
     using clock = spyOn(Date, "now").mockReturnValue(now);

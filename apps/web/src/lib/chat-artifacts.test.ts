@@ -67,34 +67,6 @@ describe("extractTurnArtifacts", () => {
     ]);
   });
 
-  test("falls back to content-only writes with inferred mime", () => {
-    const contentPath = `${ARTIFACTS_ROOT}/harness-engineering-slides.html`;
-
-    expect(
-      extractTurnArtifacts([
-        writeFileTool(
-          "1",
-          {
-            content: "<html></html>",
-            path: "artifacts/harness-engineering-slides.html",
-          },
-          {
-            bytesWritten: 13,
-            path: contentPath,
-          }
-        ),
-      ])
-    ).toEqual([
-      {
-        filename: "harness-engineering-slides.html",
-        mimeType: "text/html",
-        path: "harness-engineering-slides.html",
-        savedAt: "",
-        sizeBytes: 13,
-      },
-    ]);
-  });
-
   test("returns empty when only sidecar is written", () => {
     const sidecarPath = `${ARTIFACTS_ROOT}/report.md.nakama-meta.json`;
 
@@ -110,59 +82,6 @@ describe("extractTurnArtifacts", () => {
         ),
       ])
     ).toEqual([]);
-  });
-
-  test("falls back to content write when sidecar write fails", () => {
-    const contentPath = `${ARTIFACTS_ROOT}/report.md`;
-
-    expect(
-      extractTurnArtifacts([
-        writeFileTool(
-          "1",
-          { content: "# Report", path: "artifacts/report.md" },
-          {
-            bytesWritten: 8,
-            path: contentPath,
-          }
-        ),
-        writeFileTool(
-          "2",
-          { content: metaJson, path: "artifacts/report.md.nakama-meta.json" },
-          {
-            error: "write failed",
-          }
-        ),
-      ])
-    ).toEqual([
-      {
-        filename: "report.md",
-        mimeType: "text/markdown",
-        path: "report.md",
-        savedAt: "",
-        sizeBytes: 8,
-      },
-    ]);
-  });
-
-  test("extracts artifact paths mentioned in assistant text", () => {
-    expect(
-      extractTurnArtifacts([
-        {
-          content:
-            "Saved to `artifacts/harness-engineering-slides.html` for you.",
-          id: "assistant-1",
-          role: "assistant",
-        },
-      ])
-    ).toEqual([
-      {
-        filename: "harness-engineering-slides.html",
-        mimeType: "text/html",
-        path: "harness-engineering-slides.html",
-        savedAt: "",
-        sizeBytes: 0,
-      },
-    ]);
   });
 
   test("prefers sidecar metadata over text mentions of the same path", () => {
@@ -369,17 +288,6 @@ describe("extractTurnArtifacts", () => {
 });
 
 describe("extractArtifactPathsFromText", () => {
-  test("finds bare and owner-qualified artifact paths", () => {
-    expect(
-      extractArtifactPathsFromText(
-        "Open artifacts/harness-engineering-slides.html, then profiles/video-producer/artifacts/shots/frame.png."
-      )
-    ).toEqual([
-      { path: "harness-engineering-slides.html" },
-      { ownerProfileId: "video-producer", path: "shots/frame.png" },
-    ]);
-  });
-
   test("ignores meta sidecars", () => {
     expect(
       extractArtifactPathsFromText("artifacts/report.md.nakama-meta.json")

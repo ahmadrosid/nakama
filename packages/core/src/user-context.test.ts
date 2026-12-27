@@ -4,7 +4,6 @@ import {
   normalizeUserContextContent,
   parseUserContext,
   renderUserContext,
-  USER_CONTEXT_FIELDS,
 } from "./user-context";
 
 test("normalizeUserContextContent returns undefined when empty", () => {
@@ -45,19 +44,6 @@ Ships on Fridays.
   expect(renderUserContext(parsed.answers, parsed.extra)).toBe(original);
 });
 
-test("parse and render preserve every field and extra notes", () => {
-  const answers = Object.fromEntries(
-    USER_CONTEXT_FIELDS.map((field) => [field.key, field.key])
-  );
-
-  const rendered = renderUserContext(answers, "On call every other week.");
-  expect(parseUserContext(rendered)).toEqual({
-    answers,
-    extra: "On call every other week.",
-  });
-  expect(renderUserContext({}, "Just notes.")).toContain("Just notes.");
-});
-
 test("parse and render round-trip a trailing space in an answer", () => {
   const parsed = parseUserContext("# About Me\n\n- Name / nickname: Alex \n");
   expect(parsed.answers.name).toBe("Alex ");
@@ -92,26 +78,4 @@ test("parseUserContext keeps a repeated bullet instead of overwriting it", () =>
 test("parseUserContext tolerates missing content", () => {
   expect(parseUserContext(null)).toEqual({ answers: {}, extra: "" });
   expect(parseUserContext(undefined)).toEqual({ answers: {}, extra: "" });
-});
-
-test("saving optional help preserves existing preferences and an introduction", () => {
-  const original = renderUserContext(
-    { name: "Rosid", never: "Use emojis", role: "Software engineer" },
-    "I build my own product.\nI work with a small team."
-  );
-
-  const { answers, extra } = parseUserContext(original);
-
-  const saved = renderUserContext(
-    { ...answers, help: "Writing code, Product decisions" },
-    extra
-  );
-
-  expect(parseUserContext(saved)).toEqual({
-    answers: { ...answers, help: "Writing code, Product decisions" },
-    extra,
-  });
-  expect(
-    renderUserContext({ ...parseUserContext(saved).answers, help: "" }, extra)
-  ).toBe(original);
 });

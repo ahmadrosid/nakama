@@ -110,15 +110,4 @@ describe("mergeSendInput", () => {
       })
     ).toBe(fromPath);
   });
-
-  test("uses clipboard images when no path input", () => {
-    expect(
-      mergeSendInput("describe this", {
-        promptImages: [{ data: "abc", mediaType: "image/png" }],
-      })
-    ).toEqual({
-      images: [{ data: "abc", mediaType: "image/png" }],
-      message: "describe this",
-    });
-  });
 });

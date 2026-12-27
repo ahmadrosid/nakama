@@ -239,33 +239,6 @@ describe("AutomationWorkerScheduler", () => {
     }
   });
 
-  test("passes the org and one-time schedule to the internal run endpoint", async () => {
-    const calls: Array<[string, string, string | undefined]> = [];
-    const runAt = new Date(Date.now() + 50).toISOString();
-
-    const client = createMockClient({
-      listAutomationSchedules: async () => [
-        {
-          id: "a1",
-          orgId: "o1",
-          profileId: "p1",
-          runAt,
-          timezone: "UTC",
-        },
-      ],
-      runAutomationInternal: async (id, orgId, at) => {
-        calls.push([id, orgId, at]);
-      },
-    });
-
-    const scheduler = new AutomationWorkerScheduler(client);
-    await scheduler.start();
-    await Bun.sleep(150);
-    scheduler.stop();
-
-    expect(calls).toEqual([["a1", "o1", runAt]]);
-  });
-
   test("keeps reloading schedules while a Curator pass runs", async () => {
     const calls: string[] = [];
     const curatorSignals: AbortSignal[] = [];

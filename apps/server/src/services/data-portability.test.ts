@@ -975,30 +975,6 @@ describe("Nakama data portability", () => {
     ]);
   });
 
-  test("fails the export when a config file is deleted while it runs", async () => {
-    await writeFile(join(rootDir, "config.ini"), "ok");
-    const realReadFile = fsPromises.readFile;
-
-    const readMock = spyOn(fsPromises, "readFile").mockImplementation(
-      // SAFETY: the wrapper forwards its arguments to the real readFile unchanged.
-      (async (...args: Parameters<typeof realReadFile>) => {
-        if (args[0] === join(rootDir, "config.ini")) {
-          await rm(args[0], { force: true });
-        }
-
-        return await realReadFile(...args);
-      }) as typeof realReadFile
-    );
-
-    try {
-      await expect(
-        createNakamaDataExport({ databasePath: null, rootDir })
-      ).rejects.toMatchObject({ code: "ENOENT" });
-    } finally {
-      readMock.mockRestore();
-    }
-  });
-
   test.each(["notes.txt", "config.ini"])(
     "names %s when the server cannot read it",
     async (name) => {

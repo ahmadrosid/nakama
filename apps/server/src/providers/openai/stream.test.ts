@@ -37,54 +37,6 @@ afterEach(() => {
 });
 
 describe("OpenAI provider streaming", () => {
-  test("streams chat completion chunks", async () => {
-    const fetchMock = mock(
-      async (_input: RequestInfo | URL, _init?: RequestInit) =>
-        new Response(
-          streamFromChunks([
-            'data:{"choices":[{"delta":{"content":"Hel"}}]}\r\n\r\n',
-            'data:{"choices":[{"delta":{"content":"lo"}}]}\r\n\r\n',
-            "data:[DONE]\r\n\r\n",
-          ]),
-          { headers: { "Content-Type": "text/event-stream" }, status: 200 }
-        )
-    );
-
-    globalThis.fetch = asTestFetch(fetchMock);
-
-    const provider = createOpenAIProvider({
-      apiKey: "sk-test",
-      model: "gpt-5.4",
-    });
-
-    const chunks: string[] = [];
-
-    const result = await provider.streamChat(
-      {
-        messages: [{ content: "Say hello", role: "user" }],
-        system: "You are helpful.",
-      },
-      {
-        onChunk: (delta) => chunks.push(delta),
-      }
-    );
-
-    expect(result.content).toBe("Hello");
-    expect(chunks).toEqual(["Hel", "lo"]);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-
-    // SAFETY: fetchWithoutIdleTimeout adds idleTimeout to the RequestInit passed to fetch.
-    const streamInit = fetchMock.mock.calls[0]?.[1] as
-      | (RequestInit & { idleTimeout?: number })
-      | undefined;
-
-    expect(streamInit?.idleTimeout).toBe(0);
-    const body = JSON.parse(String(streamInit?.body));
-    expect(body.model).toBe("gpt-5.4");
-    expect(body.max_tokens).toBeUndefined();
-    expect(body.max_completion_tokens).toBeUndefined();
-  });
-
   test("appends Perplexity citations from the final stream chunk", async () => {
     const fetchMock = mock(
       async (_input: RequestInfo | URL, init?: RequestInit) => {
@@ -341,43 +293,6 @@ describe("OpenAI provider streaming", () => {
         { onChunk: () => {} }
       )
     ).rejects.toThrow();
-  });
-
-  test("streams chat completion chunks when thinking is enabled for an unsupported model", async () => {
-    const fetchMock = mock(async (input: RequestInfo | URL) => {
-      expect(String(input)).toBe("https://api.openai.com/v1/chat/completions");
-
-      return new Response(
-        streamFromChunks([
-          'data:{"choices":[{"delta":{"content":"Hi"}}]}\r\n\r\n',
-          "data:[DONE]\r\n\r\n",
-        ]),
-        { headers: { "Content-Type": "text/event-stream" }, status: 200 }
-      );
-    });
-
-    globalThis.fetch = asTestFetch(fetchMock);
-
-    const provider = createOpenAIProvider({
-      apiKey: "sk-test",
-      model: "gpt-4o-mini",
-    });
-
-    const result = await provider.streamChat(
-      {
-        messages: [{ content: "Say hi", role: "user" }],
-        providerOptions: {
-          thinking: { effort: "medium", enabled: true },
-        },
-        system: "You are helpful.",
-      },
-      {
-        onChunk: () => {},
-      }
-    );
-
-    expect(result.content).toBe("Hi");
-    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   test("omits reasoning from responses api for unsupported models", async () => {

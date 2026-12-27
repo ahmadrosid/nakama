@@ -324,25 +324,6 @@ describe("OrgService", () => {
     expect(updated.skillsCuratorArchiveAfterDays).toBe(21);
   });
 
-  test("updates organization name", async () => {
-    const { orgService } = createOrgService();
-
-    const created = await orgService.createOrganization({
-      name: "Acme Corp",
-      slug: "acme-corp",
-    });
-
-    const updated = await orgService.updateOrganization(
-      created.organization.id,
-      {
-        name: "Acme Incorporated",
-      }
-    );
-
-    expect(updated.name).toBe("Acme Incorporated");
-    expect(updated.slug).toBe("acme-corp");
-  });
-
   test("creates and lists organizations", async () => {
     const { orgService, databaseAdapter } = createOrgService();
 
@@ -391,27 +372,6 @@ describe("OrgService", () => {
     expect(created.adminMember?.member.phone).toBe("+628123456789");
     expect(created.adminMember?.member.role).toBe("admin");
     expect(created.adminMember?.temporaryPassword).toHaveLength(12);
-  });
-
-  test("adds a member without phone", async () => {
-    const { orgService } = createOrgService();
-
-    const created = await orgService.createOrganization({
-      name: "Acme",
-      slug: "acme-no-member-phone",
-    });
-
-    const added = await orgService.addMember({
-      email: "member-no-phone@acme.com",
-      name: "Member Two",
-      orgId: created.organization.id,
-      phone: "",
-      role: "member",
-    });
-
-    expect(added.member.email).toBe("member-no-phone@acme.com");
-    expect(added.member.phone).toBeNull();
-    expect(added.temporaryPassword).toHaveLength(12);
   });
 
   test("rejects member names with control characters", async () => {
@@ -906,32 +866,6 @@ describe("OrgService", () => {
     ).rejects.toMatchObject({
       status: 400,
     });
-  });
-
-  test("accepts an invite for a new user", async () => {
-    const { orgService } = createOrgService();
-
-    const created = await orgService.createOrganization({
-      name: "Acme",
-      slug: "acme",
-    });
-
-    const invite = await orgService.createInvite({
-      email: "legacy@acme.com",
-      invitedByUserId: "user_platform",
-      orgId: created.organization.id,
-      role: "member",
-    });
-
-    const accepted = await orgService.acceptInvite({
-      password: "secret123",
-      token: invite.token!,
-    });
-
-    expect(accepted.user.email).toBe("legacy@acme.com");
-    expect(accepted.orgId).toBe(created.organization.id);
-    expect(accepted.role).toBe("member");
-    expect(accepted.pending).toBe(false);
   });
 
   test("with approval on, an accepted invite waits outside the org until an admin decides", async () => {

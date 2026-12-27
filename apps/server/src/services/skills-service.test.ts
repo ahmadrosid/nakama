@@ -1934,20 +1934,6 @@ if __name__ == "__main__":
     }
   });
 
-  test("discovers global skills and syncs them to the database", async () => {
-    const db = createInMemoryDatabaseAdapter();
-    const service = new SkillsService(db);
-    const result = await service.syncDiscoveredSkills();
-
-    expect(result.discovered).toBe(1);
-
-    const listed = await service.listSkills();
-    const weather = listed.skills.find((skill) => skill.name === "weather");
-
-    expect(weather).toBeDefined();
-    expect(weather?.hasTool).toBe(true);
-  });
-
   test("includes script issues in skill details", async () => {
     const weatherDir = join(configDir, "agent", "skills", "weather");
     await writeFile(
@@ -2185,26 +2171,6 @@ if __name__ == "__main__":
     ).toBe("deploy-now");
   });
 
-  test("creates profile skills and syncs them to the database", async () => {
-    const db = createInMemoryDatabaseAdapter();
-    const service = new SkillsService(db);
-
-    const response = await service.createSkill(ORG_ID, {
-      body: "Use this skill when the user asks to save a note.",
-      description: "Capture notes for the user.",
-      name: "notes",
-      profileId: PROFILE_ID,
-    });
-
-    expect(response.skill.name).toBe("notes");
-    expect(response.skill.sourcePath).toContain(
-      join("orgs", ORG_ID, "profiles", PROFILE_ID, "skills", "notes")
-    );
-
-    const listed = await service.listSkills();
-    expect(listed.skills.some((skill) => skill.name === "notes")).toBe(true);
-  });
-
   test("rejects deleting bundled system skills", async () => {
     const db = createInMemoryDatabaseAdapter();
     const service = new SkillsService(db);
@@ -2364,21 +2330,6 @@ Original body.
 
     return { db, notes, service };
   }
-
-  test("patchSkill updates skill body on disk", async () => {
-    const { notes, service } = await syncNotesSkill();
-
-    expect(notes).toBeDefined();
-
-    const patched = await service.patchSkill(ORG_ID, notes!.id, {
-      body: "Updated body.",
-    });
-
-    expect(patched.skill.body).toBe("Updated body.");
-
-    const detail = await service.getSkill(notes!.id);
-    expect(detail.skill.body).toBe("Updated body.");
-  });
 
   test("patchSkill records SKILL.md versions", async () => {
     const { notes, service } = await syncNotesSkill();

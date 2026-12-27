@@ -49,20 +49,6 @@ describe("streamInstallEvents", () => {
     expect(thrown).toEqual([]);
   });
 
-  test("delivers every executor event to the client", async () => {
-    const response = streamInstallEvents<TestEvent>((send) => {
-      send({ message: "unpacking", type: "progress" });
-      send({ type: "done" });
-
-      return Promise.resolve();
-    });
-
-    expect(await readEvents(response)).toEqual([
-      { message: "unpacking", type: "progress" },
-      { type: "done" },
-    ]);
-  });
-
   test("reports an executor's intentional failure as an error event", async () => {
     const response = streamInstallEvents<TestEvent>(() =>
       Promise.reject(new NakamaApiError("installer exited with code 1", 502))

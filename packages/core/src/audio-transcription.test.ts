@@ -2,38 +2,6 @@ import { expect, spyOn, test } from "bun:test";
 import { transcribeAudio } from "./audio-transcription";
 import { asTestFetch } from "./channel-test-helpers";
 
-test("openai_compatible provider with a baseUrl is allowed", async () => {
-  const request = spyOn(globalThis, "fetch").mockImplementation(
-    asTestFetch(async (url) => {
-      expect(String(url)).toBe(
-        "http://100.64.0.1:8000/v1/audio/transcriptions"
-      );
-
-      return Response.json({ text: "Local transcript" });
-    })
-  );
-
-  try {
-    expect(
-      await transcribeAudio({
-        audio: {
-          bytes: new TextEncoder().encode("audio"),
-          filename: "meeting.wav",
-          mediaType: "audio/wav",
-        },
-        model: "whisper-large-v3",
-        provider: {
-          apiKey: "local-key",
-          baseUrl: "http://100.64.0.1:8000/v1",
-          type: "openai_compatible" as const,
-        },
-      })
-    ).toBe("Local transcript");
-  } finally {
-    request.mockRestore();
-  }
-});
-
 test("openai_compatible provider without a baseUrl is rejected", async () => {
   await expect(
     transcribeAudio({

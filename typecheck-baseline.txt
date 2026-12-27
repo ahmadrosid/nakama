@@ -10,7 +10,6 @@ apps/cli/src/persistent-prompt.test.ts: TS2322
 apps/cli/src/persistent-prompt.test.ts: TS2322
 apps/cli/src/persistent-prompt.test.ts: TS2322
 apps/cli/src/persistent-prompt.test.ts: TS2322
-apps/cli/src/persistent-prompt.test.ts: TS2322
 apps/cli/src/setup.test.ts: TS2322
 apps/cli/src/setup.test.ts: TS2345
 apps/cli/src/terminal-layout.ts: TS18048
@@ -117,7 +116,6 @@ apps/server/src/providers/openai-compatible/index.test.ts: TS2739
 apps/server/src/providers/openai/stream.test.ts: TS2345
 apps/server/src/providers/opencode-go/index.test.ts: TS2769
 apps/server/src/providers/opencode-go/index.test.ts: TS2769
-apps/server/src/providers/opencode-go/index.test.ts: TS2769
 apps/server/src/services/agent-group-store.test.ts: TS2769
 apps/server/src/services/agent-service-regression-rerun.test.ts: TS2322
 apps/server/src/services/automation.test.ts: TS2741
@@ -193,8 +191,6 @@ packages/plugins/workflows/src/ui.tsx: TS7006
 packages/plugins/workflows/src/ui.tsx: TS7006
 packages/plugins/workflows/src/ui.tsx: TS7053
 packages/plugins/workflows/src/ui.tsx: TS7053
-packages/plugins/workflows/src/workflow-runner.test.ts: TS2339
-packages/plugins/workflows/src/workflow-runner.test.ts: TS2345
 packages/plugins/workflows/src/workflow-runner.test.ts: TS2345
 packages/plugins/workflows/src/workflow-runner.test.ts: TS2345
 packages/plugins/workflows/src/workflow-runner.test.ts: TS2345

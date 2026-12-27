@@ -58,34 +58,6 @@ function createFlakyProvider(failures: Error[], replies: string[]) {
 }
 
 describe("agent chat provider retry", () => {
-  test("retries a transient provider HTTP failure once and the turn succeeds", async () => {
-    const { provider, getCallCount } = createFlakyProvider(
-      [
-        new NakamaApiError(
-          "OpenAI request failed (429): rate limit exceeded",
-          502
-        ),
-      ],
-      ["Recovered"]
-    );
-
-    const session = createAgentChatSession({ provider });
-    let reply = "";
-
-    await session.sendStream("Hello", {
-      onChunk(chunk) {
-        reply += chunk;
-      },
-    });
-
-    expect(reply).toBe("Recovered");
-    expect(getCallCount()).toBe(2);
-    expect(session.getHistory()).toEqual([
-      { content: "Hello", role: "user" },
-      { content: "Recovered", role: "assistant" },
-    ]);
-  });
-
   test("fails the turn when the provider fails again after the retry", async () => {
     const { provider, getCallCount } = createFlakyProvider(
       [

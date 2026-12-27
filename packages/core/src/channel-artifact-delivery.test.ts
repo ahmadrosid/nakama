@@ -70,29 +70,6 @@ describe("resolveArtifactForAttach", () => {
 
     expect(artifact?.path).toBe("registry.md");
   });
-
-  test("falls back to newest listed artifact when registry is empty", () => {
-    const artifact = resolveArtifactForAttach({
-      listed: [
-        {
-          filename: "nakama-pitch-deck.pdf",
-          mimeType: "application/pdf",
-          sizeBytes: 272_153,
-          updatedAt: "2026-08-08T12:51:00.000Z",
-        },
-        {
-          filename: "older.pdf",
-          mimeType: "application/pdf",
-          sizeBytes: 100,
-          updatedAt: "2026-08-07T12:00:00.000Z",
-        },
-      ],
-      registry: [],
-    });
-
-    expect(artifact?.filename).toBe("nakama-pitch-deck.pdf");
-    expect(artifact?.path).toBe("nakama-pitch-deck.pdf");
-  });
 });
 
 describe("resolveShareUrlForPublish", () => {

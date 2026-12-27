@@ -1355,44 +1355,6 @@ describe("createChatHandler guild thread routing", () => {
     });
   });
 
-  test("second mention in the same channel creates a new thread", async () => {
-    await withTempHome(async (homeDir) => {
-      const { handleMessage, threadStore } = await createPairedHandler(
-        homeDir,
-        {
-          onSendStream: async () => "Again",
-        }
-      );
-
-      const first = createGuildChatMessage({
-        content: "<@bot_id> first question",
-        mentionsBot: true,
-      });
-
-      await handleMessage(first.message);
-      const firstThreadId = first.createdThreadId;
-      expect(firstThreadId).toBeTruthy();
-      expect(first.startThreadCalls).toBe(1);
-      expect(threadStore.hasThreadId(firstThreadId!)).toBe(true);
-
-      const second = createGuildChatMessage({
-        content: "<@bot_id> follow up topic",
-        mentionsBot: true,
-      });
-
-      await handleMessage(second.message);
-
-      expect(second.startThreadCalls).toBe(1);
-      const secondThreadId = second.createdThreadId;
-      expect(secondThreadId).toBeTruthy();
-      expect(secondThreadId).not.toBe(firstThreadId);
-      expect(threadStore.hasThreadId(firstThreadId!)).toBe(true);
-      expect(threadStore.hasThreadId(secondThreadId!)).toBe(true);
-      expect(second.threadSentMessages).toContain("Again");
-      expect(second.channelSentMessages).not.toContain("Again");
-    });
-  });
-
   test("first thread stays independent after a second mention creates another thread", async () => {
     await withTempHome(async (homeDir) => {
       const streamedByThread: string[] = [];

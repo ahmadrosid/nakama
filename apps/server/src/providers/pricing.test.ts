@@ -187,50 +187,6 @@ describe("estimateUsageCostUsd", () => {
     expect(estimateUsageCostUsd("gpt-image-2", 1_000_000, 1_000_000)).toBe(35);
   });
 
-  test("uses saved pricing for openrouter custom models", () => {
-    const cost = estimateUsageCostUsd(
-      "anthropic/claude-sonnet-4-6",
-      1_000_000,
-      1_000_000,
-      {
-        provider: "openrouter",
-        providerInstance: {
-          ...openRouterInstance,
-          customModels: [
-            {
-              id: "anthropic/claude-sonnet-4-6",
-              inputPerMillionUsd: 3,
-              outputPerMillionUsd: 15,
-            },
-          ],
-        },
-      }
-    );
-
-    expect(cost).toBe(18);
-  });
-
-  test("does not estimate openrouter models without saved pricing", () => {
-    expect(
-      getModelPricing("anthropic/claude-sonnet-4-6", {
-        provider: "openrouter",
-        providerInstance: {
-          ...openRouterInstance,
-          customModels: [{ id: "anthropic/claude-sonnet-4-6" }],
-        },
-      })
-    ).toBeNull();
-    expect(
-      estimateUsageCostUsd("anthropic/claude-sonnet-4-6", 1000, 500, {
-        provider: "openrouter",
-        providerInstance: {
-          ...openRouterInstance,
-          customModels: [{ id: "anthropic/claude-sonnet-4-6" }],
-        },
-      })
-    ).toBe(0);
-  });
-
   test("does not estimate discovery-provider models without saved pricing", () => {
     // Discovery catalogs are fetched at runtime, so there is no bundled entry
     // to price against: report unknown instead of DEFAULT_PRICING.

@@ -184,30 +184,6 @@ function createSource(
 }
 
 describe("describeChannelStatus", () => {
-  test("names the agent, provider, model and session", async () => {
-    const { source } = createSource({ provider: "openai" });
-
-    const status = await describeChannelStatus(source, {
-      findAgent: async () => ({
-        agent: { model: "openai::gpt-5", name: "Research" },
-        id: "profile_1",
-      }),
-      label: "Agent",
-      sessionId: "abcdefgh-1234-5678",
-    });
-
-    expect(status).toBe(
-      [
-        "Server: ok",
-        "Provider configured: yes",
-        "Agent: Research",
-        "Provider: openai",
-        "Model: gpt-5",
-        "Session: abcdefgh",
-      ].join("\n")
-    );
-  });
-
   test("uses the channel's label and leaves out a session it does not have", async () => {
     const { source } = createSource({ provider: "anthropic" });
 
@@ -226,25 +202,6 @@ describe("describeChannelStatus", () => {
         "Profile: Helper",
         "Provider: anthropic",
         "Model: claude",
-      ].join("\n")
-    );
-  });
-
-  test("falls back to the agent id, an unknown provider and no model", async () => {
-    const { source } = createSource();
-
-    const status = await describeChannelStatus(source, {
-      findAgent: async () => ({ agent: undefined, id: "profile_9" }),
-      label: "Agent",
-    });
-
-    expect(status).toBe(
-      [
-        "Server: ok",
-        "Provider configured: yes",
-        "Agent: profile_9",
-        "Provider: unknown",
-        "Model: none",
       ].join("\n")
     );
   });

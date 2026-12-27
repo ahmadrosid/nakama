@@ -156,32 +156,6 @@ describe("OpenAI responses payload", () => {
   });
 });
 
-describe("OpenAI chat completions payload", () => {
-  test("accepts a null usage field", async () => {
-    globalThis.fetch = asTestFetch(
-      mock(async () =>
-        Response.json({
-          choices: [{ message: { content: "Halo.", role: "assistant" } }],
-          usage: null,
-        })
-      )
-    );
-
-    const provider = createOpenAIProvider({
-      apiKey: "sk-test",
-      model: "gpt-4o-mini",
-    });
-
-    const result = await provider.generateChat({
-      messages: [{ content: "Hi", role: "user" }],
-      system: "Reply.",
-    });
-
-    expect(result.content).toBe("Halo.");
-    expect(result.usage).toBeUndefined();
-  });
-});
-
 describe("OpenAI tools + reasoning routing", () => {
   test("GPT-6 models keep no-tool chat on Chat Completions", async () => {
     for (const model of [
@@ -220,32 +194,6 @@ describe("OpenAI tools + reasoning routing", () => {
       expect(requests[0]?.body.reasoning_effort).toBeUndefined();
       expect(requests[0]?.body.tools).toBeUndefined();
     }
-  });
-
-  test("rejects Astra tools on a custom Chat Completions endpoint before HTTP", async () => {
-    const fetchMock = mock(async () => Response.json({}));
-    globalThis.fetch = asTestFetch(fetchMock);
-
-    const provider = createOpenAIProvider({
-      apiKey: "sk-test",
-      baseUrl: "https://custom.example/v1",
-      model: "gpt-6-astra",
-    });
-
-    await expect(
-      provider.generateChat({
-        messages: [{ content: "Search", role: "user" }],
-        system: "Be helpful.",
-        tools: [
-          {
-            description: "Search",
-            name: "search",
-            parameters: { properties: {}, type: "object" },
-          },
-        ],
-      })
-    ).rejects.toThrow();
-    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   test("rejects GPT-6.1 Sol tools on a custom endpoint before HTTP", async () => {

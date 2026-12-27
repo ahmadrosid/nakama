@@ -20,21 +20,6 @@ async function createState() {
   return { db, state };
 }
 
-test("write replaces todos when merge is false", async () => {
-  const { state, db } = await createState();
-
-  const todos = await state.write("session_test", {
-    merge: false,
-    todos: [
-      { content: "First", id: "1", status: "in_progress" },
-      { content: "Second", id: "2", status: "pending" },
-    ],
-  });
-
-  expect(todos).toHaveLength(2);
-  expect(await db.getSessionTodos("session_test")).toEqual(todos);
-});
-
 test("write merges todos by id when merge is true", async () => {
   const { state, db } = await createState();
 

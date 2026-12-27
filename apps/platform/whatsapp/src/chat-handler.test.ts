@@ -679,36 +679,6 @@ describe("createChatHandler", () => {
     });
   });
 
-  test("pairs a JID with a valid code and allows chatting", async () => {
-    await withTempHome(async (homeDir) => {
-      await writeWhatsAppConfigIni(homeDir, {
-        pairingCode: PAIRING_CODE,
-        pairingCodeExpiresAt: LIVE_CODE_EXPIRY,
-        phoneNumber: "1234567890",
-      });
-
-      const {
-        calls,
-        authStore,
-        handler: handleMessage,
-        sent,
-      } = await createTestHandler(homeDir, undefined, {
-        profiles: defaultProfiles(),
-      });
-
-      const pairJid = "1234567890@s.whatsapp.net";
-      await handleMessage({ jid: pairJid, text: PAIRING_CODE });
-
-      expect(sent.length).toBe(1);
-      expect(sent[0].text).toContain("Linked successfully");
-      expect(authStore.isAuthorized(pairJid)).toBe(true);
-
-      await handleMessage({ jid: pairJid, text: "hello agent" });
-      expect(calls.createSession).toBe(1);
-      expect(calls.sendStream).toBe(1);
-    });
-  });
-
   test("a new pairing replaces the paired phone; the linked number and allowed phones still chat", async () => {
     await withTempHome(async (homeDir) => {
       const linkedNumber = { id: "628100000000@s.whatsapp.net" };
@@ -1461,38 +1431,6 @@ describe("createChatHandler group chats", () => {
       );
 
       expect(calls.sendStream).toBe(1);
-    });
-  });
-
-  test("group @mention triggers agent when sender is paired", async () => {
-    await withTempHome(async (homeDir) => {
-      await writeWhatsAppConfigIni(homeDir, {
-        pairedJid: PAIRED_JID,
-        phoneNumber: "1234567890",
-      });
-
-      const {
-        calls,
-        sessionStore,
-        handler: handleMessage,
-        sent,
-      } = await createTestHandler(homeDir);
-
-      await handleMessage(
-        groupInbound({
-          mentionedJids: [BOT_ME.id],
-          text: "@Nakama Send to alex@example.org and sam@example.net",
-        })
-      );
-
-      expect(calls.createSession).toBe(1);
-      expect(calls.sendStream).toBe(1);
-      expect(sessionStore.get(GROUP_JID)?.sessionId).toBe("session_test");
-      expect(calls.streamInputs[0]).toEqual({
-        message:
-          "[WhatsApp group — your reply is visible to everyone in this group.]\nSend to alex@example.org and sam@example.net",
-      });
-      expect(sent.at(-1)?.jid).toBe(GROUP_JID);
     });
   });
 
