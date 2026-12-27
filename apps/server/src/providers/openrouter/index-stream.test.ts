@@ -1,5 +1,8 @@
 import { describe, expect, mock, test } from "bun:test";
 import { NakamaApiError } from "@nakama/core";
+// Loaded here, because the first request imports it inside a test: about 1 s of
+// that test's 5 s on Windows.
+import "@openrouter/sdk";
 import type { ProviderJsonRecord } from "../shared";
 import {
   asTestFetch,

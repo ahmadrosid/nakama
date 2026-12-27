@@ -7,6 +7,9 @@ import {
   type OpenRouterRoutingSettings,
   saveUserConfig,
 } from "@nakama/core";
+// Loaded here, because the first request imports it inside a test: about 1 s of
+// that test's 5 s on Windows.
+import "@openrouter/sdk";
 import { HttpResponse, http } from "msw";
 import { setupServer } from "msw/node";
 import {
