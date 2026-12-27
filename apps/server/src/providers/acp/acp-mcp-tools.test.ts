@@ -6,7 +6,7 @@ import {
   acpMcpServerFor,
   handleAcpMcpRequest,
   setAcpToolAccess,
-  setAcpTurnSignal,
+  setAcpTurn,
 } from "./acp-mcp-tools";
 
 const echoParameters: JsonSchema = {
@@ -174,7 +174,7 @@ describe("ACP MCP tools", () => {
     };
 
     setAcpToolAccess(session.key, [waitTool], context);
-    setAcpTurnSignal(session.key, turn.signal);
+    setAcpTurn(session.key, { signal: turn.signal });
 
     const call = handleAcpMcpRequest(session.token, {
       id: 1,
@@ -187,6 +187,38 @@ describe("ACP MCP tools", () => {
     turn.abort();
 
     expect(await call).toMatchObject({ body: { result: { isError: true } } });
+  });
+
+  test("runs no tool in a plan turn, and runs it in the next one", async () => {
+    const session = freshSession();
+    let runs = 0;
+
+    const countTool: ToolDefinition = {
+      ...echoTool,
+      run: async () => {
+        runs += 1;
+
+        return {};
+      },
+    };
+
+    setAcpToolAccess(session.key, [countTool], context);
+
+    const call = () =>
+      handleAcpMcpRequest(session.token, {
+        id: 1,
+        jsonrpc: "2.0",
+        method: "tools/call",
+        params: { arguments: { text: "" }, name: "echo_tool" },
+      });
+
+    setAcpTurn(session.key, { planMode: true });
+    expect(await call()).toMatchObject({ body: { result: { isError: true } } });
+    expect(runs).toBe(0);
+
+    setAcpTurn(session.key, {});
+    await call();
+    expect(runs).toBe(1);
   });
 
   test("refuses a token that no chat owns", async () => {

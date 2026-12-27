@@ -63,7 +63,7 @@ export interface TurnOptions {
 
 export interface TurnRunnerDeps {
   claimApprovedBuild?(sessionId: string, promptId: string): Promise<void>;
-  completePlanTurn?(sessionId: string): Promise<void>;
+  completePlanTurn?(record: StoredSessionRecord): Promise<void>;
   firstTokenTimeoutMs?: number;
   /** Null when the session is missing or belongs to another org. */
   loadRecord(
@@ -524,7 +524,7 @@ export class TurnRunner {
 
     if (input.planMode && planWritten && end.kind === "done") {
       try {
-        await this.deps.completePlanTurn?.(sessionId);
+        await this.deps.completePlanTurn?.(record);
       } catch (error) {
         void this.report(error, { kind: "turn", source: "server" });
         end = {
