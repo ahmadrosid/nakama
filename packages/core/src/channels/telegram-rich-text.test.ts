@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   escapeTelegramMarkdown,
+  renderTelegramPlainText,
   renderTelegramRichText,
   splitTelegramRichChunks,
 } from "./telegram-rich-text";
@@ -13,6 +14,28 @@ describe("renderTelegramRichText", () => {
     expect(renderTelegramRichText(`\`\`\`${"_".repeat(50_000)}`)).toStartWith(
       "```"
     );
+  });
+
+  test("keeps shorter fences and Markdown tables literal inside a longer fence", () => {
+    const example = [
+      "```js",
+      "if (a < b) {}",
+      "```",
+      "| A | B |",
+      "|---|---|",
+      "| 1 | 2 |",
+    ].join("\n");
+
+    const text = ["````md", example, "````", "**Done**"].join("\n");
+
+    expect(splitTelegramRichChunks(text).map(renderTelegramRichText)).toEqual([
+      `<pre><code>${example.replace("<", "&lt;")}</code></pre>\n<b>Done</b>`,
+    ]);
+    expect(renderTelegramPlainText(text)).toBe(example + "\nDone");
+  });
+
+  test("accepts a closing fence longer than the opener", () => {
+    expect(renderTelegramPlainText("`````md\n````\n``````")).toBe("````");
   });
 
   test("does not italicize underscores or double-escape query params in links", () => {
