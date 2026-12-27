@@ -31,11 +31,18 @@ afterEach(async () => {
 
 afterAll(() => rm(workspace, { force: true, recursive: true }));
 
-async function openPage(layout: string, call: HostCall) {
-  const pluginId = `demo-${layout}`;
+async function openPage(layout: string, call: HostCall, record = "item") {
+  const pluginId = `demo-${layout}-${record}`;
 
   const scaffold = Bun.spawnSync(
-    ["bun", SCRIPT, pluginId, "Demo", `--${layout}`],
+    [
+      "bun",
+      SCRIPT,
+      pluginId,
+      "Demo",
+      `--${layout}`,
+      ...(record === "item" ? [] : [`--record=${record}`]),
+    ],
     { cwd: workspace, timeout: 30_000 }
   );
 
@@ -172,6 +179,50 @@ test("the board layout saves a dropped card and puts it back when the save fails
   await drag(card(), columns()[0]);
   expect(counts()).toEqual([0, 0, 2]);
   expect(page.querySelector('[role="alert"]')).not.toBeNull();
+});
+
+test("a renamed record saves an edit and shows a plain day as the local day", async () => {
+  const zone = process.env.TZ;
+  process.env.TZ = "America/New_York";
+
+  cleanups.push(async () => {
+    process.env.TZ = zone;
+  });
+
+  const calls: Array<Parameters<HostCall>> = [];
+
+  const page = await openPage(
+    "board",
+    async (...call) => {
+      calls.push(call);
+
+      return { events: [{ ...items[0], updated_at: "2026-10-01" }] };
+    },
+    "event"
+  );
+
+  expect(page.querySelector(".plugin-board-meta")?.textContent).toContain(
+    new Intl.DateTimeFormat(undefined, {
+      day: "numeric",
+      month: "short",
+    }).format(new Date(2026, 9, 1))
+  );
+
+  await click(page, "Dune");
+  const form = document.querySelector("form");
+
+  await act(async () => {
+    form?.dispatchEvent(
+      new window.Event("submit", { bubbles: true, cancelable: true })
+    );
+  });
+
+  expect(calls.find(([action]) => action === "save_event")?.[1]).toEqual({
+    id: "1",
+    name: "Dune",
+    notes: "Desert planet",
+    status: "doing",
+  });
 });
 
 test("the detail layout opens the clicked record", async () => {

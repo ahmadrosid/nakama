@@ -3,7 +3,7 @@
 /** @jsxFrag React.Fragment */
 // The host supplies React and Nakama's UI kit through ctx.
 // Never import react, react-dom, or @nakama/* packages here.
-import { createItemDialog, STATUSES } from "./item-dialog.jsx";
+import { create__RECORD_TYPE__Dialog, STATUSES } from "./__RECORD__-dialog.jsx";
 import { createParts } from "./parts.jsx";
 import css from "./ui.css" with { type: "text" };
 
@@ -19,7 +19,10 @@ const DATE = new Intl.DateTimeFormat(undefined, {
 });
 
 function formatDate(value) {
-  const date = new Date(value);
+  // A plain day (YYYY-MM-DD) is local; new Date() alone would read it as UTC.
+  const date = new Date(
+    /^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00:00` : value
+  );
 
   return Number.isNaN(date.getTime()) ? "" : DATE.format(date);
 }
@@ -51,7 +54,7 @@ export function apply(ctx) {
 
   ctx.styles(css);
   const { Badge, Empty, Icon, Loaded, useAction } = createParts(ctx);
-  const ItemDialog = createItemDialog(ctx);
+  const __RECORD_TYPE__Dialog = create__RECORD_TYPE__Dialog(ctx);
 
   function StatusBadge({ value }) {
     const status = STATUSES.find((entry) => entry.value === value);
@@ -59,9 +62,9 @@ export function apply(ctx) {
     return <Badge tone={status?.tone}>{status?.label ?? value}</Badge>;
   }
 
-  function ItemTable({ items, onOpen }) {
+  function __RECORD_TYPE__Table({ __RECORDS__, onOpen }) {
     return (
-      <Table aria-label="Items">
+      <Table aria-label="__RECORDS_TYPE__">
         <TableHeader>
           <TableRow>
             <TableHead scope="col">Name</TableHead>
@@ -75,26 +78,26 @@ export function apply(ctx) {
           </TableRow>
         </TableHeader>
         <TableBody>
-          {items.map((item) => (
-            <TableRow key={item.id}>
+          {__RECORDS__.map((__RECORD__) => (
+            <TableRow key={__RECORD__.id}>
               {/* The name opens the edit dialog, so no column can hide it. */}
               <TableCell className="plugin-strong plugin-clamp">
                 <Button
                   className="plugin-row-link"
-                  onClick={() => onOpen(item)}
+                  onClick={() => onOpen(__RECORD__)}
                   variant="link"
                 >
-                  {item.name}
+                  {__RECORD__.name}
                 </Button>
               </TableCell>
               <TableCell>
-                <StatusBadge value={item.status} />
+                <StatusBadge value={__RECORD__.status} />
               </TableCell>
               <TableCell className="plugin-optional plugin-secondary plugin-nowrap plugin-clamp">
-                {item.notes}
+                {__RECORD__.notes}
               </TableCell>
               <TableCell className="plugin-number plugin-secondary">
-                {formatDate(item.updated_at)}
+                {formatDate(__RECORD__.updated_at)}
               </TableCell>
             </TableRow>
           ))}
@@ -103,30 +106,30 @@ export function apply(ctx) {
     );
   }
 
-  function Items({ items, onOpen }) {
+  function __RECORDS_TYPE__({ __RECORDS__, onOpen }) {
     const [query, setQuery] = React.useState("");
     const [status, setStatus] = React.useState("all");
 
-    if (items.length === 0) {
+    if (__RECORDS__.length === 0) {
       return (
         <Empty
           action={
             <Button onClick={() => onOpen({})} size="sm" variant="outline">
-              New item
+              New __RECORD__
             </Button>
           }
         >
-          No items yet.
+          No __RECORDS__ yet.
         </Empty>
       );
     }
 
     const needle = query.trim().toLowerCase();
 
-    const matches = items.filter(
-      (item) =>
-        (status === "all" || item.status === status) &&
-        `${item.name} ${item.notes}`.toLowerCase().includes(needle)
+    const matches = __RECORDS__.filter(
+      (__RECORD__) =>
+        (status === "all" || __RECORD__.status === status) &&
+        `${__RECORD__.name} ${__RECORD__.notes}`.toLowerCase().includes(needle)
     );
 
     return (
@@ -137,7 +140,7 @@ export function apply(ctx) {
               <Icon name="search" />
             </InputGroupAddon>
             <InputGroupInput
-              aria-label="Filter items"
+              aria-label="Filter __RECORDS__"
               onChange={(event) => setQuery(event.target.value)}
               placeholder="Filter"
               type="search"
@@ -158,7 +161,7 @@ export function apply(ctx) {
           </Select>
         </div>
         {matches.length > 0 ? (
-          <ItemTable items={matches.slice(0, MAX_ROWS)} onOpen={onOpen} />
+          <__RECORD_TYPE__Table __RECORDS__={matches.slice(0, MAX_ROWS)} onOpen={onOpen} />
         ) : (
           <Empty>No matches.</Empty>
         )}
@@ -173,7 +176,7 @@ export function apply(ctx) {
 
   // The plugin page. The host already shows the page title and padding.
   function Page({ renderHeaderActions = (children) => children }) {
-    const state = useAction("list_items");
+    const state = useAction("list___RECORDS__");
     const [editing, setEditing] = React.useState(null);
 
     return (
@@ -181,15 +184,15 @@ export function apply(ctx) {
         {renderHeaderActions(
           <Button onClick={() => setEditing({})} size="sm">
             <Icon name="add" />
-            New item
+            New __RECORD__
           </Button>
         )}
         <Loaded state={state}>
-          {({ items }) => <Items items={items} onOpen={setEditing} />}
+          {({ __RECORDS__ }) => <__RECORDS_TYPE__ __RECORDS__={__RECORDS__} onOpen={setEditing} />}
         </Loaded>
         {editing ? (
-          <ItemDialog
-            item={editing}
+          <__RECORD_TYPE__Dialog
+            __RECORD__={editing}
             onClose={() => setEditing(null)}
             onSaved={() => {
               setEditing(null);
@@ -201,33 +204,33 @@ export function apply(ctx) {
     );
   }
 
-  // Shown in chat when an agent lists items.
+  // Shown in chat when an agent lists __RECORDS__.
   function ListToolCard({ result = null, status }) {
     if (status === "running") {
       return <p className="plugin-muted">Loading…</p>;
     }
 
-    const items = Array.isArray(result?.items) ? result.items : [];
+    const __RECORDS__ = Array.isArray(result?.__RECORDS__) ? result.__RECORDS__ : [];
 
     return (
       <p className="plugin-muted">
-        {items.length === 1 ? "1 item" : `${items.length} items`}
+        {__RECORDS__.length === 1 ? "1 __RECORD__" : `${__RECORDS__.length} __RECORDS__`}
       </p>
     );
   }
 
-  // Shown in chat when an agent saves an item.
+  // Shown in chat when an agent saves one __RECORD__.
   function SaveToolCard({ result = null, status }) {
     if (status === "running") {
       return <p className="plugin-muted">Saving…</p>;
     }
 
-    return result?.item ? (
-      <p className="plugin-muted">Saved {result.item.name}</p>
+    return result?.__RECORD__ ? (
+      <p className="plugin-muted">Saved {result.__RECORD__.name}</p>
     ) : null;
   }
 
   ctx.slots.register("page", Page);
-  ctx.slots.register("tool:list_items", ListToolCard);
-  ctx.slots.register("tool:save_item", SaveToolCard);
+  ctx.slots.register("tool:list___RECORDS__", ListToolCard);
+  ctx.slots.register("tool:save___RECORD__", SaveToolCard);
 }

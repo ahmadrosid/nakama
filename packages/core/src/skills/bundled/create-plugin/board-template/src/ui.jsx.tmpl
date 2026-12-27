@@ -4,7 +4,7 @@
 // The host supplies React and Nakama's UI kit through ctx.
 // Never import react, react-dom, or @nakama/* packages here.
 import { createBoard } from "./board.jsx";
-import { createItemDialog, STATUSES } from "./item-dialog.jsx";
+import { create__RECORD_TYPE__Dialog, STATUSES } from "./__RECORD__-dialog.jsx";
 import { createParts, errorText } from "./parts.jsx";
 import css from "./ui.css" with { type: "text" };
 
@@ -20,7 +20,10 @@ const DATE = new Intl.DateTimeFormat(undefined, {
 });
 
 function formatDate(value) {
-  const date = new Date(value);
+  // A plain day (YYYY-MM-DD) is local; new Date() alone would read it as UTC.
+  const date = new Date(
+    /^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00:00` : value
+  );
 
   return Number.isNaN(date.getTime()) ? "" : DATE.format(date);
 }
@@ -34,47 +37,49 @@ export function apply(ctx) {
   const parts = createParts(ctx);
   const { Empty, Icon, Loaded, Problem, useAction } = parts;
   const Board = createBoard(ctx, parts);
-  const ItemDialog = createItemDialog(ctx);
+  const __RECORD_TYPE__Dialog = create__RECORD_TYPE__Dialog(ctx);
 
   // What a card shows under its title.
-  function CardBody({ item }) {
+  function CardBody({ __RECORD__ }) {
     return (
       <>
-        {item.notes ? <p className="plugin-board-text">{item.notes}</p> : null}
-        <div className="plugin-board-meta">{formatDate(item.updated_at)}</div>
+        {__RECORD__.notes ? <p className="plugin-board-text">{__RECORD__.notes}</p> : null}
+        <div className="plugin-board-meta">
+          <span>Updated {formatDate(__RECORD__.updated_at)}</span>
+        </div>
       </>
     );
   }
 
-  function Items({ items, onMoved, onOpen }) {
+  function __RECORDS_TYPE__({ __RECORDS__, onMoved, onOpen }) {
     const [query, setQuery] = React.useState("");
     const [error, setError] = React.useState("");
 
-    if (items.length === 0) {
+    if (__RECORDS__.length === 0) {
       return (
         <Empty
           action={
             <Button onClick={() => onOpen({})} size="sm" variant="outline">
-              New item
+              New __RECORD__
             </Button>
           }
         >
-          No items yet.
+          No __RECORDS__ yet.
         </Empty>
       );
     }
 
     const needle = query.trim().toLowerCase();
 
-    const matches = items.filter((item) =>
-      `${item.name} ${item.notes}`.toLowerCase().includes(needle)
+    const matches = __RECORDS__.filter((__RECORD__) =>
+      `${__RECORD__.name} ${__RECORD__.notes}`.toLowerCase().includes(needle)
     );
 
-    async function move(item, status) {
+    async function move(__RECORD__, status) {
       setError("");
 
       try {
-        await ctx.host.call("save_item", { id: item.id, status });
+        await ctx.host.call("save___RECORD__", { id: __RECORD__.id, status });
         await onMoved();
       } catch (failure) {
         setError(errorText(failure));
@@ -89,7 +94,7 @@ export function apply(ctx) {
               <Icon name="search" />
             </InputGroupAddon>
             <InputGroupInput
-              aria-label="Filter items"
+              aria-label="Filter __RECORDS__"
               onChange={(event) => setQuery(event.target.value)}
               placeholder="Filter"
               type="search"
@@ -103,7 +108,7 @@ export function apply(ctx) {
           items={matches}
           onMove={move}
           onOpen={onOpen}
-          renderCard={(item) => <CardBody item={item} />}
+          renderCard={(__RECORD__) => <CardBody __RECORD__={__RECORD__} />}
         />
       </div>
     );
@@ -111,7 +116,7 @@ export function apply(ctx) {
 
   // The plugin page. The host already shows the page title and padding.
   function Page({ renderHeaderActions = (children) => children }) {
-    const state = useAction("list_items");
+    const state = useAction("list___RECORDS__");
     const [editing, setEditing] = React.useState(null);
 
     return (
@@ -119,21 +124,21 @@ export function apply(ctx) {
         {renderHeaderActions(
           <Button onClick={() => setEditing({})} size="sm">
             <Icon name="add" />
-            New item
+            New __RECORD__
           </Button>
         )}
         <Loaded state={state}>
-          {({ items }) => (
-            <Items
-              items={items}
+          {({ __RECORDS__ }) => (
+            <__RECORDS_TYPE__
+              __RECORDS__={__RECORDS__}
               onMoved={state.reload}
               onOpen={setEditing}
             />
           )}
         </Loaded>
         {editing ? (
-          <ItemDialog
-            item={editing}
+          <__RECORD_TYPE__Dialog
+            __RECORD__={editing}
             onClose={() => setEditing(null)}
             onSaved={() => {
               setEditing(null);
@@ -145,33 +150,33 @@ export function apply(ctx) {
     );
   }
 
-  // Shown in chat when an agent lists items.
+  // Shown in chat when an agent lists __RECORDS__.
   function ListToolCard({ result = null, status }) {
     if (status === "running") {
       return <p className="plugin-muted">Loading…</p>;
     }
 
-    const items = Array.isArray(result?.items) ? result.items : [];
+    const __RECORDS__ = Array.isArray(result?.__RECORDS__) ? result.__RECORDS__ : [];
 
     return (
       <p className="plugin-muted">
-        {items.length === 1 ? "1 item" : `${items.length} items`}
+        {__RECORDS__.length === 1 ? "1 __RECORD__" : `${__RECORDS__.length} __RECORDS__`}
       </p>
     );
   }
 
-  // Shown in chat when an agent saves an item.
+  // Shown in chat when an agent saves one __RECORD__.
   function SaveToolCard({ result = null, status }) {
     if (status === "running") {
       return <p className="plugin-muted">Saving…</p>;
     }
 
-    return result?.item ? (
-      <p className="plugin-muted">Saved {result.item.name}</p>
+    return result?.__RECORD__ ? (
+      <p className="plugin-muted">Saved {result.__RECORD__.name}</p>
     ) : null;
   }
 
   ctx.slots.register("page", Page);
-  ctx.slots.register("tool:list_items", ListToolCard);
-  ctx.slots.register("tool:save_item", SaveToolCard);
+  ctx.slots.register("tool:list___RECORDS__", ListToolCard);
+  ctx.slots.register("tool:save___RECORD__", SaveToolCard);
 }

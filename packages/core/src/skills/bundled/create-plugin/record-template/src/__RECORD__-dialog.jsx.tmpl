@@ -12,7 +12,7 @@ export const STATUSES = [
 ];
 
 /** @param {import("./nakama-plugin").PluginContext} ctx */
-export function createItemDialog(ctx) {
+export function create__RECORD_TYPE__Dialog(ctx) {
   React = ctx.React;
   const {
     Button,
@@ -33,23 +33,23 @@ export function createItemDialog(ctx) {
     Textarea,
   } = ctx.ui;
 
-  // Create, edit, and delete share one dialog. An item without id is new.
-  function ItemDialog({ item, onClose, onSaved }) {
-    const [name, setName] = React.useState(item.name ?? "");
-    const [notes, setNotes] = React.useState(item.notes ?? "");
-    const [status, setStatus] = React.useState(item.status ?? "todo");
+  // Create, edit, and delete share one dialog. No id means new.
+  function __RECORD_TYPE__Dialog({ __RECORD__, onClose, onSaved }) {
+    const [name, setName] = React.useState(__RECORD__.name ?? "");
+    const [notes, setNotes] = React.useState(__RECORD__.notes ?? "");
+    const [status, setStatus] = React.useState(__RECORD__.status ?? "todo");
     const [error, setError] = React.useState("");
     const [busy, setBusy] = React.useState(false);
     const [confirming, setConfirming] = React.useState(false);
 
-    async function save(event) {
-      event.preventDefault();
+    async function save(submitEvent) {
+      submitEvent.preventDefault();
       setBusy(true);
       setError("");
 
       try {
-        await ctx.host.call("save_item", {
-          ...(item.id ? { id: item.id } : {}),
+        await ctx.host.call("save___RECORD__", {
+          ...(__RECORD__.id ? { id: __RECORD__.id } : {}),
           name: name.trim(),
           notes: notes.trim(),
           status,
@@ -66,19 +66,19 @@ export function createItemDialog(ctx) {
         {/* Dialogs render outside the page, so they need the CSS scope too. */}
         <DialogContent data-plugin-id={ctx.pluginId}>
           <DialogHeader>
-            <DialogTitle>{item.id ? "Edit item" : "New item"}</DialogTitle>
+            <DialogTitle>{__RECORD__.id ? "Edit __RECORD__" : "New __RECORD__"}</DialogTitle>
           </DialogHeader>
           <form className="plugin-dialog-form" onSubmit={save}>
-            <FormField id="item-name" label="Name">
+            <FormField id="__RECORD__-name" label="Name">
               <Input
-                id="item-name"
+                id="__RECORD__-name"
                 onChange={(event) => setName(event.target.value)}
                 value={name}
               />
             </FormField>
-            <FormField id="item-status" label="Status">
+            <FormField id="__RECORD__-status" label="Status">
               <Select items={STATUSES} onValueChange={setStatus} value={status}>
-                <SelectTrigger id="item-status">
+                <SelectTrigger id="__RECORD__-status">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -90,9 +90,9 @@ export function createItemDialog(ctx) {
                 </SelectContent>
               </Select>
             </FormField>
-            <FormField id="item-notes" label="Notes">
+            <FormField id="__RECORD__-notes" label="Notes">
               <Textarea
-                id="item-notes"
+                id="__RECORD__-notes"
                 onChange={(event) => setNotes(event.target.value)}
                 rows={3}
                 value={notes}
@@ -104,7 +104,7 @@ export function createItemDialog(ctx) {
               </p>
             ) : null}
             <DialogFooter>
-              {item.id ? (
+              {__RECORD__.id ? (
                 <Button
                   className="plugin-footer-start"
                   disabled={busy}
@@ -128,18 +128,18 @@ export function createItemDialog(ctx) {
         {confirming ? (
           <ConfirmDialog
             confirmLabel="Delete"
-            description={`${item.name} will be removed.`}
+            description={`${__RECORD__.name} will be removed.`}
             onClose={() => setConfirming(false)}
             onConfirm={async () => {
-              await ctx.host.call("delete_item", { id: item.id });
+              await ctx.host.call("delete___RECORD__", { id: __RECORD__.id });
               onSaved();
             }}
-            title="Delete item?"
+            title="Delete __RECORD__?"
           />
         ) : null}
       </Dialog>
     );
   }
 
-  return ItemDialog;
+  return __RECORD_TYPE__Dialog;
 }

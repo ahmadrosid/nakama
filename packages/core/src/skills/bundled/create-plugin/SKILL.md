@@ -34,10 +34,12 @@ Do these steps in order. After the user answers the questions, do steps 2 to 5 i
    | `--feed` | Events grouped by day, with status | Logs, runs, alerts, activity |
    | `--settings` | Rows with one control each, one Save | Options and API keys |
 
-   For one input and one result, use `<action-key>`. When nothing fits, take the layout with the closest data. For a page that needs two, scaffold the main one and build the rest from the page parts. When records come from an outside source, change `list_items` to fetch them; remove the migration if nothing is stored.
+   With `--data`, `--board`, or `--detail`, add `--record=<singular>` with the user's word for one record: `--record=task`, or `--record=person/people` for an irregular plural. The script uses it for the actions (`list_tasks`, `save_task`, `delete_task`), files, table, and page text, so do not rename them later.
+
+   For one input and one result, use `<action-key>`. When nothing fits, take the layout with the closest data. For a page that needs two, scaffold the main one and build the rest from the page parts. When records come from an outside source, change the list action to fetch them; remove the migration if nothing is stored.
 
    Add `--charts` to any other layout when the page shows charts (`--dashboard` has them). It adds `src/charts.jsx` with `LineChart`, `BarChart`, and `PieChart`; the script prints how to use them. Do not read, edit, or replace the charts, board, or parts files, and do not draw charts yourself.
-3. **Edit.** Replace the example action, page, descriptions, and input schemas with the real ones. Add nothing the user did not ask for. Use relative paths such as `plugin-drafts/<plugin-id>/src/ui.jsx` in every file tool. The scaffolded files follow the rules below, so change only what the plugin needs; do not re-read files that the script just wrote unless you need their exact text for an edit.
+3. **Edit.** Replace the example action, page, descriptions, and input schemas with the real ones. A new field goes in the migration, the save action, its input schema, the dialog, and the page; a text field also goes in the search of the list action and the page filter. Keep `name` as the key of the title field; change only its label. Add nothing the user did not ask for. Use relative paths such as `plugin-drafts/<plugin-id>/src/ui.jsx` in every file tool. The scaffolded files follow the rules below, so change only what the plugin needs; do not re-read files that the script just wrote unless you need their exact text for an edit.
 4. **Build and check.**
 
    ```sh
@@ -87,9 +89,9 @@ Keep the template's structure: the JSX pragma lines, module-level `let React;`, 
 
 Which one: `Table` when people compare fields across records, `List` when each record is a name and a status, `Card` for one chart or one record. Never put a card or table inside a card.
 
-Boards: the columns are `STATUSES` in `src/item-dialog.jsx`; keep the enum in the manifest and the default in `save_item` and the migration the same. A card shows the title and at most three short facts, such as assignee and due date in `plugin-board-meta`. Do not repeat the column name on the card. When you rename the record fields, pass `titleKey` or `columnKey` to `Board`.
+Boards: the columns are `STATUSES` in `src/<record>-dialog.jsx`; keep the enum in the manifest and the default in the save action and the migration the same. A card shows the title and at most three short facts, such as assignee and due date, each a `<span>` in `plugin-board-meta` with no separator. Do not repeat the column name on the card.
 
-Dates: `Input type="date"`. There is no list of organization members; use a text field for a person.
+Dates: `Input type="date"`, stored as `YYYY-MM-DD` text. Check that format in `run`, because agents also send it. Show it with the template's `formatDate`, which keeps the local day. For open work, `isOverdue(day)` from `src/parts.jsx` tells if it is late; show that date with `plugin-overdue`. There is no list of organization members; use a text field for a person.
 
 Style rules (`build-plugin.mjs` checks most of them):
 
@@ -103,7 +105,7 @@ Style rules (`build-plugin.mjs` checks most of them):
 - Show real numbers only. No made-up deltas, sample rows, or filler names.
 - States: use `Loaded`, `Empty`, and `Problem`. An empty state is one sentence, plus the one `Button` that fixes it.
 - The page also opens in a 360px side panel: wrap with `flex-wrap` or `repeat(auto-fit, minmax(100px, 1fr))`, no fixed widths.
-- Tables: at most six columns, the most useful one after the name. Less useful columns get `plugin-optional`; dates and numbers `plugin-number`; the name cell `plugin-strong`; short text cells `plugin-nowrap`. A name that can be long (titles, URLs) also gets `plugin-clamp`. Show at most 25 rows; let the filter find the rest. Show due or overdue work as a column, overdue in `--destructive`.
+- Tables: at most six columns, the most useful one after the name. Less useful columns get `plugin-optional`; dates and numbers `plugin-number`; the name cell `plugin-strong`; short text cells `plugin-nowrap`. A name that can be long (titles, URLs) also gets `plugin-clamp`. Show at most 25 rows; let the filter find the rest. Show due or overdue work as a column.
 - Width: the page fills the width the host gives it. Only a page that is a short form takes `plugin-page-narrow`.
 - Dashboards: only stats and charts that help that decision. Charts come from `src/charts.jsx`, each in a `Card` whose `CardTitle` is the question it answers ("Average price per run"), not "Overview". Put small charts side by side with `repeat(auto-fit, minmax(320px, 1fr))`. Pass a `format` for money and percent. If one sentence answers the question better, write the sentence.
 - Table columns come from that decision, with the deciding field right after the name.

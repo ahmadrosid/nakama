@@ -1,8 +1,8 @@
-// Creates an item, or updates it when input.id is set. Keep the run signature.
+// Creates one __RECORD__, or updates it when input.id is set. Keep the run signature.
 import { Database } from "bun:sqlite";
 
 export async function run(input, context) {
-  // null means not given: a new item gets the default, an update keeps its value.
+  // null means not given: a new __RECORD__ gets the default, an update keeps its value.
   const name = input?.name?.trim() ?? null;
   const notes = input?.notes?.trim() ?? null;
   const status = input?.status ?? null;
@@ -16,10 +16,10 @@ export async function run(input, context) {
   const db = new Database(context.databasePath);
 
   try {
-    const item = id
+    const __RECORD__ = id
       ? db
           .query(
-            `UPDATE items SET
+            `UPDATE __RECORDS__ SET
                name = COALESCE(?2, name),
                notes = COALESCE(?3, notes),
                status = COALESCE(?4, status),
@@ -29,17 +29,17 @@ export async function run(input, context) {
           .get(id, name, notes, status, now)
       : db
           .query(
-            `INSERT INTO items (id, name, notes, status, created_at, updated_at)
+            `INSERT INTO __RECORDS__ (id, name, notes, status, created_at, updated_at)
              VALUES (?1, ?2, COALESCE(?3, ''), COALESCE(?4, 'todo'), ?5, ?5)
              RETURNING *`
           )
           .get(crypto.randomUUID(), name, notes, status, now);
 
-    if (!item) {
-      throw new Error(`item ${id} not found`);
+    if (!__RECORD__) {
+      throw new Error(`__RECORD__ ${id} not found`);
     }
 
-    return { item };
+    return { __RECORD__ };
   } finally {
     db.close();
   }

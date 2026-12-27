@@ -33,6 +33,15 @@ const ICONS = {
   warning: "M12 3 2 21h20L12 3ZM12 9v5M12 17h.01",
 };
 
+// day is YYYY-MM-DD. Today is not overdue. Compare in local time, not UTC.
+export function isOverdue(day) {
+  const now = new Date();
+  const pad = (part) => String(part).padStart(2, "0");
+  const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+
+  return Boolean(day) && day < today;
+}
+
 export function errorText(failure) {
   return failure instanceof Error ? failure.message : String(failure);
 }

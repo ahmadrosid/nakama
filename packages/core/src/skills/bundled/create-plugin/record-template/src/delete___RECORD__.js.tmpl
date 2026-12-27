@@ -1,4 +1,4 @@
-// Deletes one item by id. Keep the run signature.
+// Deletes one __RECORD__ by id. Keep the run signature.
 import { Database } from "bun:sqlite";
 
 export async function run(input, context) {
@@ -11,10 +11,10 @@ export async function run(input, context) {
   const db = new Database(context.databasePath);
 
   try {
-    const { changes } = db.query("DELETE FROM items WHERE id = ?").run(id);
+    const { changes } = db.query("DELETE FROM __RECORDS__ WHERE id = ?").run(id);
 
     if (!changes) {
-      throw new Error(`item ${id} not found`);
+      throw new Error(`__RECORD__ ${id} not found`);
     }
 
     return { deleted: id };
