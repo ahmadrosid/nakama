@@ -209,7 +209,12 @@ test("Netra model limits are read once and a failed read waits before a retry", 
   });
 
   const read = (now?: number) =>
-    fetchNetraModelLimits("cache-key", "deepseek/deepseek-v4.1-flash", now);
+    fetchNetraModelLimits(
+      "cache-key",
+      "deepseek/deepseek-v4.1-flash",
+      undefined,
+      now
+    );
 
   const later = Date.now() + 11 * 60_000;
   const limits = { contextWindow: 1_048_576, maxOutputTokens: 131_072 };
@@ -269,7 +274,12 @@ test("a Netra model list without the model is read again after the retry wait", 
   });
 
   const read = (now?: number) =>
-    fetchNetraModelLimits("missing-key", "deepseek/deepseek-v4.1-flash", now);
+    fetchNetraModelLimits(
+      "missing-key",
+      "deepseek/deepseek-v4.1-flash",
+      undefined,
+      now
+    );
 
   expect(await read()).toEqual({});
   expect(await read()).toEqual({});
@@ -304,7 +314,12 @@ test("a Netra model limit lookup that times out falls back and is retried later"
   );
 
   const read = (now?: number) =>
-    fetchNetraModelLimits("timeout-key", "deepseek/deepseek-v4.1-flash", now);
+    fetchNetraModelLimits(
+      "timeout-key",
+      "deepseek/deepseek-v4.1-flash",
+      undefined,
+      now
+    );
 
   expect(await read()).toEqual({});
   expect(await read(Date.now() + 11 * 60_000)).toEqual({

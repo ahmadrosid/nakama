@@ -1734,6 +1734,8 @@ export interface NakamaCloudStatus {
   /** Providers this computer has besides Nakama Cloud (its own keys). */
   otherProviders: number;
   signedIn: boolean;
+  /** Signed in with a token pack (Nakama Tokens), not with a workspace. */
+  tokens?: boolean;
 }
 
 /**
@@ -2242,7 +2244,7 @@ export interface SessionSummary {
   preview: string | null;
   profileId: string;
   provider?: { label: string; type: ProviderName } | null;
-  /** The last pull request that a tool call of a code chat made. */
+  /** The last pull request a code chat made, else the one its first message links. */
   pullRequestUrl?: string | null;
   sortPosition: number | null;
   title: string | null;
@@ -3391,10 +3393,14 @@ export interface CodingAgentProviderSummary {
   /** The models the agent picker shows, in picker order: the newest ones, unless an admin changed them. */
   enabledModelIds: string[];
   label: string;
+  /** True for the seconds after an add in which the older models still get their efforts. */
+  loadingModels?: boolean;
   /** The effort each model starts with, by model id. */
   modelEfforts: Record<string, string>;
   /** The models the agent listed when it was added. */
   models: CodingAgentModel[];
+  /** Why the older models did not get their efforts after the add. */
+  modelsError?: string;
 }
 
 export interface UpdateCodingAgentProviderRequest {
@@ -3673,6 +3679,8 @@ export interface MarketplaceListing {
   installCount: number;
   kind: MarketplaceListingKind;
   name: string;
+  /** Published by the Nakama team. The publisher name alone does not prove it. */
+  official: boolean;
   plugin: MarketplacePluginContents | null;
   publisherName: string;
   slug: string;

@@ -1,7 +1,6 @@
 import type { AgentChannel, CodeTerminal } from "@nakama/core";
 import { Button } from "@nakama/ui/button";
 import { toast } from "@nakama/ui/toast";
-import { cn } from "@nakama/ui/utils";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { FitAddon, Ghostty, Terminal } from "ghostty-web";
 import { ComputerTerminal01Icon, PlusSignIcon } from "hugeicons-react";
@@ -17,11 +16,7 @@ import {
 import { useChatAttachmentPanel } from "@/context/use-chat-attachment-panel";
 import { useTheme } from "@/context/use-theme";
 import { client, formatError } from "@/lib/client";
-import {
-  isCodeModeAvailable,
-  isMacPlatform,
-  usePanelShortcut,
-} from "@/lib/code-mode";
+import { isCodeModeAvailable, usePanelShortcut } from "@/lib/code-mode";
 import { followTerminal } from "@/lib/code-terminal-socket";
 import { queryKeys } from "@/lib/query-keys";
 
@@ -386,8 +381,8 @@ function CodeTerminalPanel({
   );
 }
 
-/** Session bar button that opens the Terminal panel, for desktop code chats. */
-export function CodeTerminalButton({
+/** Cmd+J (Ctrl+J off a Mac) opens and closes the Terminal panel. */
+export function useCodeTerminalShortcut({
   channel,
   sessionId,
 }: {
@@ -401,35 +396,12 @@ export function CodeTerminalButton({
 
   const toggle = () => (open ? panel.hide(PANEL_ID) : showPanel());
 
-  // Cmd+J (Ctrl+J off a Mac) opens and closes the panel.
   usePanelShortcut({
     enabled,
     key: "j",
     shift: false,
     toggle,
   });
-
-  if (!enabled) {
-    return null;
-  }
-
-  return (
-    <Button
-      aria-keyshortcuts={isMacPlatform() ? "Meta+J" : "Control+J"}
-      aria-label="Terminal"
-      aria-pressed={open}
-      className={cn(
-        "text-muted-foreground",
-        open && "bg-accent text-foreground"
-      )}
-      onClick={toggle}
-      size="icon-sm"
-      title={`Terminal (${isMacPlatform() ? "⌘J" : "Ctrl+J"})`}
-      variant="ghost"
-    >
-      <ComputerTerminal01Icon aria-hidden className="size-4" />
-    </Button>
-  );
 }
 
 function TerminalIcon() {

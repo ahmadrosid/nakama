@@ -88,7 +88,11 @@ export async function ensureProviderConfigured(
                   await secrets.resolve(
                     "global",
                     `provider:${instance.id}`,
-                    providerSecretEnvNames(instance.id, instance.type)
+                    providerSecretEnvNames(
+                      instance.id,
+                      instance.type,
+                      instance.baseUrl
+                    )
                   )
                 ).value ?? "",
             }))

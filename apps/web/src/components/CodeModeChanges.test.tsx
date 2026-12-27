@@ -8,12 +8,12 @@ import { MemoryRouter } from "react-router-dom";
 import { VirtuosoMockContext } from "react-virtuoso";
 import {
   CodeChangesCard,
-  CodeChangesControl,
   CodeChangesTab,
+  useCodeChangesShortcut,
 } from "@/components/CodeModeChanges";
 import {
-  CodeTerminalButton,
   CodeTerminalTab,
+  useCodeTerminalShortcut,
 } from "@/components/CodeModeTerminal";
 import { ChatMessageList } from "@/components/chat/chat-message-list";
 import {
@@ -150,12 +150,32 @@ async function mount() {
   return { container, queryClient, render };
 }
 
+function Shortcuts(props: { busy: boolean; channel: "code" | "web" }) {
+  useCodeChangesShortcut({ ...props, sessionId: "session-1" });
+  useCodeTerminalShortcut({ channel: props.channel, sessionId: "session-1" });
+
+  return null;
+}
+
+/** The fake user agent is not a Mac, so Ctrl is the primary key. */
+function press(key: "d" | "j") {
+  return act(async () => {
+    window.dispatchEvent(
+      new window.KeyboardEvent("keydown", {
+        ctrlKey: true,
+        key,
+        shiftKey: key === "d",
+      })
+    );
+  });
+}
+
 function chat(busy: boolean, channel: "code" | "web" = "code") {
   const props = { busy, channel };
 
   return (
     <>
-      <CodeChangesControl {...props} sessionId="session-1" />
+      <Shortcuts {...props} />
       <CodeChangesCard {...props} session={{ id: "session-1" }} />
     </>
   );
@@ -199,8 +219,8 @@ test("the panel lists uncommitted files, and a click shows another file", async 
   await waitFor(() => !container.textContent?.includes("const after = 2;"));
   expect(getDiff).toHaveBeenLastCalledWith("session-1", "logo.png");
 
-  // The header button closes the panel again.
-  await act(async () => button(container, "Changes")?.click());
+  // The shortcut closes the panel again.
+  await press("d");
   expect(button(container, "logo.png")).toBeUndefined();
 });
 
@@ -211,11 +231,7 @@ test("a Code chat panel shows tabs in its header, and its tab closes it", async 
 
   await render(chat(false), <CodeChangesTab sessionId="session-1" />);
 
-  const open = await waitFor(() =>
-    container.querySelector<HTMLButtonElement>('button[aria-label="Changes"]')
-  );
-
-  await act(async () => open.click());
+  await press("d");
   await waitFor(() => container.textContent?.includes("3 files changed"));
 
   // The tab takes the place of the title and the close button.
@@ -243,44 +259,38 @@ test("a panel gets a tab when it opens, and closing it shows the one before", as
   cleanups.push(() => getTerminals.mockRestore());
   const { container, render } = await mount();
 
-  const click = (label: string) =>
-    act(async () =>
-      container
-        .querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)
-        ?.click()
-    );
-
   const tabs = () =>
     [...container.querySelectorAll("aside button[aria-pressed]")].map(
       (tab) => tab.textContent
     );
 
   await render(
-    <>
-      <CodeChangesControl busy={false} channel="code" sessionId="session-1" />
-      <CodeTerminalButton channel="code" sessionId="session-1" />
-    </>,
+    <Shortcuts busy={false} channel="code" />,
     <>
       <CodeChangesTab sessionId="session-1" />
       <CodeTerminalTab sessionId="session-1" />
     </>
   );
 
-  await click("Terminal");
+  await press("j");
   // The terminal list still loads, so it has no tab of its own yet.
   expect(tabs()).toEqual([]);
 
-  await click("Changes");
+  await press("d");
   await waitFor(() => container.textContent?.includes("3 files changed"));
   expect(tabs().slice(0, 2)).toEqual(["Changes", "Terminal"]);
 
   // Hiding the panel keeps the tabs.
-  await click("Changes");
+  await press("d");
   expect(container.querySelector("aside")).toBeNull();
-  await click("Changes");
+  await press("d");
   expect(tabs().slice(0, 2)).toEqual(["Changes", "Terminal"]);
 
-  await click("Close Changes");
+  await act(async () =>
+    container
+      .querySelector<HTMLButtonElement>('button[aria-label="Close Changes"]')
+      ?.click()
+  );
   expect(container.querySelector("aside")).not.toBeNull();
   expect(container.textContent).not.toContain("3 files changed");
   expect(tabs()).toEqual([]);
@@ -303,7 +313,7 @@ test("files with the same name show their folder, and line numbers fit", async (
 
   const { container, render } = await mount();
   await render(chat(false));
-  await act(async () => button(container, "Changes")?.click());
+  await press("d");
   await waitFor(() => container.textContent?.includes("12345"));
 
   const rows = [...container.querySelectorAll("li button")].map(
@@ -328,22 +338,10 @@ test("the shortcut opens and closes the panel", async () => {
 
   await render(chat(false));
 
-  // The fake user agent is not a Mac, so Ctrl is the primary key.
-  const press = () =>
-    act(async () => {
-      window.dispatchEvent(
-        new window.KeyboardEvent("keydown", {
-          ctrlKey: true,
-          key: "D",
-          shiftKey: true,
-        })
-      );
-    });
-
-  await press();
+  await press("d");
   await waitFor(() => button(container, "login.ts"));
 
-  await press();
+  await press("d");
   expect(button(container, "login.ts")).toBeUndefined();
 });
 
@@ -455,7 +453,7 @@ test("the open panel keeps its files after a timeout, but not after a refusal", 
   const { container, queryClient, render } = await mount();
 
   await render(chat(false));
-  await act(async () => button(container, "Changes")?.click());
+  await press("d");
   await waitFor(() => button(container, "login.ts"));
 
   const refresh = () =>
@@ -480,7 +478,7 @@ test("a failed read shows its error in the panel and can be tried again", async 
   const { container, render } = await mount();
 
   await render(chat(false));
-  await act(async () => button(container, "Changes")?.click());
+  await press("d");
 
   const retry = await waitFor(() => button(container, "Try again"));
   expect(button(container, "login.ts")).toBeUndefined();
@@ -499,8 +497,10 @@ test("an agent chat asks for no changes", async () => {
   await render(chat(false, "web"));
   await act(() => Bun.sleep(20));
 
+  await press("d");
+
   expect(getChanges).not.toHaveBeenCalled();
-  expect(button(container, "Changes")).toBeUndefined();
+  expect(container.querySelector("aside")).toBeNull();
 });
 
 test("only a last reply that used a tool gets the footer", async () => {

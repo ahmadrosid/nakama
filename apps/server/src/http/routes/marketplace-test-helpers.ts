@@ -41,6 +41,7 @@ export function agentListing(
     installCount: 3,
     kind: "agent",
     name: "Research Buddy",
+    official: false,
     plugin: null,
     publisherName: "Ana",
     slug: "research-buddy",

@@ -2,6 +2,8 @@ import type { ProviderName } from "./contract";
 
 export const NETRA_AGENT_MODEL_ID = "deepseek/deepseek-v4.1-flash";
 
+const NETRA_BASE_URL = "https://api.netraruntime.com/v1";
+
 // Saved selections remain readable; never send the retired ID to Netra.
 export function resolveNetraModelId(model: string): string {
   return model === "deepseek/deepseek-v4-flash-0731"
@@ -75,11 +77,44 @@ export const DISCOVERY_PROVIDER_BASE_URLS: Readonly<
   minimax_cn: "https://api.minimaxi.com/v1",
   moonshot: "https://api.moonshot.ai/v1",
   moonshot_cn: "https://api.moonshot.cn/v1",
-  netra: "https://api.netraruntime.com/v1",
+  netra: NETRA_BASE_URL,
   standardcompute: "https://api.stdcmpt.com/v1",
   zhipu: "https://api.z.ai/api/paas/v4",
   zhipu_cn: "https://open.bigmodel.cn/api/paas/v4",
 };
+
+// Nakama Tokens (token packs from Nakama Cloud) are Netra behind our own proxy: the same model
+// and wire format, so they stay on the netra type and only the address differs.
+const NAKAMA_CLOUD_KEY_PREFIX = "nk_code_";
+
+export const NAKAMA_CLOUD_BASE_URL = "https://api.withnakama.com/v1";
+
+/** A netra instance saved with this address is a Nakama Cloud token pack. */
+export function isNakamaCloudBaseUrl(baseUrl?: string | null): boolean {
+  return baseUrl?.trim() === NAKAMA_CLOUD_BASE_URL;
+}
+
+/**
+ * Where a key of the netra type is sent. Neither a Nakama Cloud key nor any key
+ * of a provider added as Nakama Tokens goes to Netra.
+ */
+export function netraBaseUrl(apiKey: string, baseUrl?: string | null): string {
+  return isNakamaCloudBaseUrl(baseUrl) ||
+    apiKey.trim().startsWith(NAKAMA_CLOUD_KEY_PREFIX)
+    ? NAKAMA_CLOUD_BASE_URL
+    : NETRA_BASE_URL;
+}
+
+/** Why a key cannot belong to a Nakama Cloud token pack, or null. */
+export function nakamaCloudKeyError(
+  apiKey: string,
+  baseUrl?: string | null
+): string | null {
+  return isNakamaCloudBaseUrl(baseUrl) &&
+    !apiKey.trim().startsWith(NAKAMA_CLOUD_KEY_PREFIX)
+    ? `A Nakama Tokens API key starts with ${NAKAMA_CLOUD_KEY_PREFIX}.`
+    : null;
+}
 
 export function isDiscoveryModelProvider(provider: ProviderName): boolean {
   return DISCOVERY_MODEL_PROVIDERS.has(provider);

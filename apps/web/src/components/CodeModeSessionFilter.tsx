@@ -9,6 +9,7 @@ import {
 } from "@nakama/ui/dropdown-menu";
 import { cn } from "@nakama/ui/utils";
 import { FilterHorizontalIcon, Tick02Icon } from "hugeicons-react";
+import { RunningBars } from "@/components/CodeModeSessionRow";
 import { CodingAgentLogo } from "@/components/coding-agent-logos";
 import { useTheme } from "@/context/use-theme";
 import {
@@ -32,7 +33,7 @@ function StatusFilterIcon({
   status: SessionFilter["statuses"][number];
 }) {
   if (status === "running") {
-    return <span className="size-2 rounded-full bg-primary" />;
+    return <RunningBars />;
   }
 
   const state = PULL_REQUEST_STATES[status];

@@ -10,7 +10,12 @@ import {
 } from "@/context/auth-context-shared";
 import { useProviderSetupForm } from "@/hooks/use-provider-setup-form";
 import { client } from "@/lib/client";
-import { PROVIDER_OPTIONS, providerOptionKey } from "@/lib/models";
+import {
+  configuredProviderOptionKeys,
+  isProviderTypeAlreadyConfigured,
+  PROVIDER_OPTIONS,
+  providerOptionKey,
+} from "@/lib/models";
 import { queryKeys } from "@/lib/query-keys";
 import { ProviderSelect } from "./ProviderSelect";
 import { ProviderSetupForm, ProviderSetupFormBody } from "./ProviderSetupForm";
@@ -546,4 +551,29 @@ test("a saved preset and its base provider do not block each other", async () =>
   expect(form.displayName).toBe(preset.label);
 
   queryClient.clear();
+});
+
+test("the desktop sign-in does not take the token pack entry, which only accepts a pack key", async () => {
+  const pack = PROVIDER_OPTIONS.find((option) => option.baseUrl);
+
+  if (!pack) {
+    throw new Error("expected the token pack entry");
+  }
+
+  const taken = configuredProviderOptionKeys([
+    { label: pack.label, type: "nakama_cloud" },
+  ]);
+
+  expect(isProviderTypeAlreadyConfigured(pack.id, taken, pack)).toBe(false);
+
+  const form = await renderSetupHook();
+  await act(async () => form().handleProviderSelect(pack.id, pack));
+  expect(form().baseUrl).toBe(pack.baseUrl ?? "");
+
+  await act(async () => form().handleApiKeyChange("k_code_pack-key"));
+  await act(async () => form().handleApiKeyBlur());
+  expect(form().apiKeyError).not.toBeNull();
+
+  await act(async () => form().handleApiKeyChange("nk_code_pack-key"));
+  expect(form().apiKeyError).toBeNull();
 });

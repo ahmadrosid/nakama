@@ -118,7 +118,7 @@ export function stripBotMention(
   const mention = `@${username.trim()}`;
 
   const pattern = new RegExp(
-    mention.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "[ \t]?",
+    mention.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b[ \t]?",
     "gi"
   );
 

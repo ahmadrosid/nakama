@@ -74,6 +74,7 @@ const agent: MarketplaceListing = {
   installCount: 12,
   kind: "agent",
   name: "Research Buddy",
+  official: false,
   plugin: null,
   publisherName: "Ana",
   slug: "research-buddy",
@@ -87,6 +88,7 @@ const writer: MarketplaceListing = {
   category: "Engineering",
   installCount: 1,
   name: "Release Notes Writer",
+  official: true,
   slug: "release-notes-writer",
   summary: "Turns merged pull requests into release notes.",
 };
@@ -202,6 +204,20 @@ async function openListing(slug: string) {
   );
   await settle();
 }
+
+test("only a listing the catalog calls official carries the badge", async () => {
+  await mount(false, "member");
+  const badges = [...document.querySelectorAll("[data-marketplace-official]")];
+  expect(badges.length).toBeGreaterThan(0);
+  expect(
+    new Set(badges.map((badge) => badge.closest("a")?.getAttribute("href")))
+  ).toEqual(new Set(["/marketplace/release-notes-writer"]));
+
+  await openListing("release-notes-writer");
+  expect(
+    document.querySelector("header [data-marketplace-official]")
+  ).not.toBeNull();
+});
 
 test("a member installs an agent after seeing what this workspace lacks, and lands on it", async () => {
   const preview = spyOn(client, "previewMarketplaceInstall").mockResolvedValue({

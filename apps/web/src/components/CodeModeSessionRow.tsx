@@ -33,6 +33,39 @@ const UNKNOWN_PULL_REQUEST = {
   label: "Has a pull request",
 };
 
+/** Lit pixels per column at 0%, 25%, 50% and 75% of the loop. */
+const RUNNING_BAR_LEVELS = [
+  [1, 3, 2, 1],
+  [2, 1, 3, 2],
+  [3, 2, 1, 3],
+];
+
+/** Three pixel bars that rise and fall while a chat runs. */
+export function RunningBars() {
+  return (
+    <span
+      aria-hidden
+      className="grid grid-flow-col grid-rows-3 gap-[1.5px]"
+      data-slot="running-bars"
+    >
+      {RUNNING_BAR_LEVELS.map((levels, column) =>
+        [3, 2, 1].map((height) => (
+          <span
+            className="running-bars-pixel size-0.75 rounded-[1px] bg-primary"
+            key={`${column}-${height}`}
+            style={Object.fromEntries(
+              levels.map((level, step) => [
+                `--running-bars-${step}`,
+                level >= height ? 1 : 0.18,
+              ])
+            )}
+          />
+        ))
+      )}
+    </span>
+  );
+}
+
 function SessionStatus({
   pullRequestState,
   session,
@@ -48,13 +81,12 @@ function SessionStatus({
     ? PULL_REQUEST_STATES[pullRequestState]
     : UNKNOWN_PULL_REQUEST;
 
-  // A running chat has no menu, so its dot takes the menu's place.
+  // A running chat has no menu, so its bars take the menu's place.
   if (session.active) {
     return (
       <span className="flex size-6 shrink-0 items-center justify-center">
-        <span className="size-2 rounded-full bg-primary">
-          <span className="sr-only">Running</span>
-        </span>
+        <RunningBars />
+        <span className="sr-only">Running</span>
       </span>
     );
   }

@@ -183,6 +183,45 @@ export function useCodeWorktree() {
   return useSyncExternalStore(subscribe, readCodeWorktree);
 }
 
+const CODE_MODEL_KEY = "nakama-code-model";
+
+// Keeps the pick for this visit when storage is unavailable.
+let chosenModel: string | null = null;
+
+function readCodeModel(): string | null {
+  if (chosenModel) {
+    return chosenModel;
+  }
+
+  try {
+    return localStorage.getItem(CODE_MODEL_KEY);
+  } catch {
+    return null;
+  }
+}
+
+/** Remembers the model picked for a new session. Null forgets it. */
+export function selectCodeModel(selection: string | null) {
+  chosenModel = selection;
+
+  try {
+    if (selection) {
+      localStorage.setItem(CODE_MODEL_KEY, selection);
+    } else {
+      localStorage.removeItem(CODE_MODEL_KEY);
+    }
+  } catch {
+    // Private mode or a full quota: `chosenModel` keeps it for this visit.
+  }
+
+  notify();
+}
+
+/** The model picked last. It can name a model that is gone. */
+export function useSelectedCodeModel() {
+  return useSyncExternalStore(subscribe, readCodeModel);
+}
+
 export function isMacPlatform(): boolean {
   return navigator.userAgent.includes("Mac");
 }
@@ -387,6 +426,27 @@ export function queueCodeTask(
   } catch {
     // Private mode or a full quota: `codeTasks` keeps it for this visit.
   }
+}
+
+const NO_FILES: FileUIPart[] = [];
+
+/** The first task still queued for a chat, left in the queue. */
+export function peekCodeTask(
+  sessionId: string
+): { files: FileUIPart[]; task: string } | null {
+  let task = codeTasks.get(sessionId) ?? null;
+
+  if (task === null) {
+    try {
+      task = sessionStorage.getItem(`${CODE_TASK_KEY_PREFIX}${sessionId}`);
+    } catch {
+      // Storage is unavailable: `codeTasks` is the only place to look.
+    }
+  }
+
+  return task === null
+    ? null
+    : { files: codeFiles.get(sessionId) ?? NO_FILES, task };
 }
 
 export function takeCodeFiles(sessionId: string): FileUIPart[] {

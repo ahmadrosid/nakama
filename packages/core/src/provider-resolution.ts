@@ -1,5 +1,6 @@
 import { readEnvValue } from "./config";
 import type { ProviderName } from "./contract";
+import { isNakamaCloudBaseUrl } from "./discovery-providers";
 
 export type UserProviderName = ProviderName;
 
@@ -96,8 +97,14 @@ export function parseProviderName(
 }
 
 export function apiKeyEnvVarForProvider(
-  provider: UserProviderName
+  provider: UserProviderName,
+  baseUrl?: string | null
 ): string | null {
+  // NETRA_API_KEY is a Netra key: it must not replace a token pack's own key.
+  if (provider === "netra" && isNakamaCloudBaseUrl(baseUrl)) {
+    return null;
+  }
+
   switch (provider) {
     case "openai":
       return "OPENAI_API_KEY";

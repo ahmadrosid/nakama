@@ -22,7 +22,10 @@ export function DiscoveryProviderModelFields({
   return (
     <CustomProviderFields
       apiKey={form.apiKey}
-      baseUrl={defaultDiscoveryBaseUrl(form.selectedProvider) ?? ""}
+      baseUrl={
+        (netra && form.baseUrl) ||
+        (defaultDiscoveryBaseUrl(form.selectedProvider) ?? "")
+      }
       browseLabel={
         netra ? undefined : formatProviderLabel(form.selectedProvider)
       }

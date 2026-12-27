@@ -4,6 +4,7 @@ import { createReadStream } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout } from "node:timers/promises";
 import { isDeepStrictEqual, promisify } from "node:util";
 
 const execute = promisify(execFile);
@@ -125,6 +126,7 @@ export async function publishRelease({
   output,
   sha,
   run = execute,
+  wait = setTimeout,
   // Windows joins the release only when its signed installer was built.
   targets = Object.keys(platforms),
 }) {
@@ -230,7 +232,19 @@ export async function publishRelease({
           : "Self-contained desktop installer: macOS 15+ Apple Silicon (DMG).\n\nThis release has no Windows installer. The unsigned MSIX is a workflow artifact for Microsoft Store submission only, not an installer download.",
         "--latest=false"
       );
-      existing = await release(tag);
+
+      // GitHub's list can miss a draft for some seconds after its creation.
+      for (let attempt = 0; attempt < 10 && !existing; attempt += 1) {
+        if (attempt > 0) {
+          await wait(3000);
+        }
+
+        existing = await release(tag);
+      }
+
+      if (!existing) {
+        throw new Error("The new draft did not show up; run this job again");
+      }
     }
 
     if (existing.draft) {

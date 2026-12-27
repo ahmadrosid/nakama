@@ -1406,8 +1406,10 @@ describe("createChatHandler guild thread routing", () => {
           },
         });
 
+      const prompt = "Review:\n\nif ready:\n    print(1)\n\tprint(2)";
+
       const first = createGuildChatMessage({
-        content: "<@bot_id> topic one",
+        content: `<@bot_id> ${prompt}`,
         mentionsBot: true,
       });
 
@@ -1436,6 +1438,7 @@ describe("createChatHandler guild thread routing", () => {
       expect(
         sessionStore.get(`g:guild_channel_1:t:${firstThreadId}`)
       ).toBeTruthy();
+      expect(streamedByThread[0]).toBe(prompt);
       expect(streamedByThread).toContain("continue topic one");
     });
   });

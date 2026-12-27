@@ -353,7 +353,7 @@ jobs:
             : > expected-windows.txt
           else
             grep -v '^apps/web/' all.txt | sort > expected-root.txt
-            grep -E '^(apps/server|packages/(core|db|agent))/' all.txt | sort > expected-windows.txt
+            grep -E '^(apps/(server|desktop)|packages/(core|db|agent))/' all.txt | sort > expected-windows.txt
           fi
           shopt -s nullglob
           mkdir -p .test-timings
@@ -437,7 +437,7 @@ jobs:
           key: test-timings-${{ github.sha }}
           enableCrossOsArchive: true
 
-  # Windows tests cover server and shared packages, not apps/web.
+  # Windows tests cover server, desktop and shared packages, not apps/web.
   test-windows:
     name: test-windows (${{ matrix.shard }}/4)
     needs: timings
@@ -529,7 +529,7 @@ jobs:
       - name: Install dependencies
         if: env.WEB_ONLY != 'true'
         shell: bash
-        run: .github/scripts/bun-install.sh --filter nakama --filter '@nakama/server...' --filter './packages/*' --filter './packages/plugins/*'
+        run: .github/scripts/bun-install.sh --filter nakama --filter '@nakama/server...' --filter @nakama/desktop --filter './packages/*' --filter './packages/plugins/*'
 
       # From GitHub releases, so a Chocolatey outage cannot fail the Meet
       # import tests.
@@ -561,7 +561,7 @@ jobs:
         shell: bash
         run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
 
-      # One run over the four suites, balanced by time like Linux, one worker
+      # One run over the five suites, balanced by time like Linux, one worker
       # per core, default 5 s timeout. bun reads main's times from the second
       # --timings file and writes only this shard's files to the first.
       - name: Run tests
@@ -573,7 +573,7 @@ jobs:
           mkdir -p .test-timings shard
           [[ -f .test-timings/windows.json ]] || echo '{"version":1,"files":{}}' > .test-timings/windows.json
           echo '{"version":1,"files":{}}' > shard/windows.json
-          bun test apps/server packages/core packages/db packages/agent \
+          bun test apps/server apps/desktop packages/core packages/db packages/agent \
             --shard="$SHARD/4" --parallel=4 \
             --timings=shard/windows.json --timings=.test-timings/windows.json --update-timings
 

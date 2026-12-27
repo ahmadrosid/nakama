@@ -312,12 +312,15 @@ async function renderChatPage({
   initialEntry,
   messagesFor,
   textOnlyModel = false,
+  waitFor,
 }: {
   /** The server says a turn is still running in every chat. */
   activeTurn?: boolean;
   health?: HealthResponse | null;
   initialEntry: string;
   textOnlyModel?: boolean;
+  /** Holds the history load until it settles. */
+  waitFor?: Promise<void>;
   messagesFor: (id: string) => {
     channel: AgentChannel;
     codingAgent?: CodingAgentId;
@@ -352,13 +355,17 @@ async function renderChatPage({
     spyOn(client, "getSessionStatus").mockResolvedValue({
       active: activeTurn,
     }),
-    spyOn(client, "getSessionMessages").mockImplementation(async (id) => ({
-      ...messagesFor(id),
-      messageMeta: [],
-      model: textOnlyModel ? "or1::text-model" : null,
-      questionnaire: null,
-      todos: [],
-    })),
+    spyOn(client, "getSessionMessages").mockImplementation(async (id) => {
+      await waitFor;
+
+      return {
+        ...messagesFor(id),
+        messageMeta: [],
+        model: textOnlyModel ? "or1::text-model" : null,
+        questionnaire: null,
+        todos: [],
+      };
+    }),
   ];
 
   let page!: ChatPageState;
@@ -2938,6 +2945,121 @@ test("a code chat's first task sends the document queued with it, once", async (
     takeCodeTask("source");
     takeCodeFiles("source");
     await chat.restore();
+    sessions.restore();
+  }
+});
+
+test("a code chat shows its first task while the chat still loads", async () => {
+  const sessions = createHeldSessions();
+  const load = Promise.withResolvers<void>();
+  queueCodeTask("source", "Fix the build");
+
+  const chat = await renderChatPage({
+    initialEntry: "/chat/default/source",
+    messagesFor: () => ({ channel: "web", messages: [] }),
+    waitFor: load.promise,
+  });
+
+  const shown = () =>
+    chat.page.messages.map(({ content, role }) => ({ content, role }));
+
+  const firstTurn = [
+    { content: "Fix the build", role: "user" as const },
+    { content: "", role: "assistant" as const },
+  ];
+
+  try {
+    expect(sessions.sends).toEqual([]);
+    expect(shown()).toEqual(firstTurn);
+    expect(chat.page.isEmptyState).toBe(false);
+    expect(chat.page.turnStartedAt).not.toBeNull();
+    const key = chat.page.conversationKey;
+
+    await act(async () => load.resolve());
+    await flush();
+
+    // The send takes the place of the preview: the task is there once.
+    expect(sessions.sends.map((entry) => entry.message)).toEqual([
+      "Fix the build",
+    ]);
+    expect(shown()).toEqual(firstTurn);
+    expect(chat.page.conversationKey).toBe(key);
+
+    await act(async () => sessions.sends[0]!.reply.resolve("reply"));
+  } finally {
+    load.resolve();
+    takeCodeTask("source");
+    await chat.restore();
+    sessions.restore();
+  }
+});
+
+test("a code chat that does not load shows no sent task", async () => {
+  const sessions = createHeldSessions();
+  queueCodeTask("source", "Fix the build");
+
+  const chat = await renderChatPage({
+    initialEntry: "/chat/default/source",
+    messagesFor: () => {
+      throw new Error("offline");
+    },
+  });
+
+  try {
+    await flush();
+
+    expect(sessions.sends).toEqual([]);
+    expect(chat.page.messages).toEqual([]);
+    expect(chat.page.turnStartedAt).toBeNull();
+    expect(chat.page.composerEntry.initialInput).toBe("Fix the build");
+  } finally {
+    takeCodeTask("source");
+    await chat.restore();
+    sessions.restore();
+  }
+});
+
+test("a new chat keeps its conversation mounted when the first send makes its session", async () => {
+  const sessions = createHeldSessions();
+
+  const created =
+    Promise.withResolvers<Awaited<ReturnType<typeof client.createSession>>>();
+
+  const createSession = spyOn(client, "createSession").mockImplementation(
+    () => created.promise
+  );
+
+  const chat = await renderChatPage({
+    initialEntry: "/chat",
+    messagesFor: () => ({ channel: "web", messages: [] }),
+  });
+
+  try {
+    await flush();
+    const key = chat.page.conversationKey;
+
+    await act(async () => void chat.page.sendMessage("Hello"));
+    expect(chat.page.messages[0]?.content).toBe("Hello");
+    expect(chat.page.session).toBeNull();
+    expect(chat.page.conversationKey).toBe(key);
+
+    await act(async () =>
+      created.resolve(client.createChatSession("fresh", "web"))
+    );
+    await flush();
+    expect(chat.page.session?.id).toBe("fresh");
+    expect(chat.page.conversationKey).toBe(key);
+
+    // Another chat is another conversation.
+    await act(async () => chat.navigate("/chat/default/other"));
+    await flush();
+    expect(chat.page.session?.id).toBe("other");
+    expect(chat.page.conversationKey).not.toBe(key);
+
+    await act(async () => sessions.sends[0]!.reply.resolve("reply"));
+  } finally {
+    await chat.restore();
+    createSession.mockRestore();
     sessions.restore();
   }
 });

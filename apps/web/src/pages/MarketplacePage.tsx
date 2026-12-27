@@ -5,7 +5,11 @@ import type {
 import { Button } from "@nakama/ui/button";
 import { Input } from "@nakama/ui/input";
 import { cn } from "@nakama/ui/utils";
-import { ArrowRight01Icon, Search01Icon } from "hugeicons-react";
+import {
+  ArrowRight01Icon,
+  CheckmarkBadge01Icon,
+  Search01Icon,
+} from "hugeicons-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { IntegrationsTabs } from "@/components/IntegrationsTabs";
@@ -82,6 +86,30 @@ function AddPill() {
   );
 }
 
+/** Who published the listing, marked when that is the Nakama team. */
+export function ListingPublisher({
+  className,
+  listing,
+}: {
+  className?: string;
+  listing: MarketplaceListing;
+}) {
+  return (
+    <span className={cn("flex min-w-0 items-center gap-1.5", className)}>
+      <span className="truncate">{listing.publisherName}</span>
+      {listing.official ? (
+        <span
+          className="inline-flex shrink-0 items-center gap-1 rounded-full bg-muted px-1.5 py-0.5 font-medium text-[11px] text-foreground leading-none"
+          data-marketplace-official
+        >
+          <CheckmarkBadge01Icon aria-hidden="true" className="size-3" />
+          Official
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
 /** How a row or card opens its listing: `listSearch` is the list's filters. */
 interface ListingLinkProps {
   listing: MarketplaceListing;
@@ -99,9 +127,10 @@ export function ListingRow({ listing, listSearch, showAdd }: ListingLinkProps) {
         <ListingAvatar className="size-10" slug={listing.slug} />
         <span className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="truncate font-medium text-sm">{listing.name}</span>
-          <span className="truncate text-[13px] text-muted-foreground">
-            {listing.publisherName}
-          </span>
+          <ListingPublisher
+            className="text-[13px] text-muted-foreground"
+            listing={listing}
+          />
           <span className="line-clamp-2 pt-1 text-muted-foreground text-sm leading-relaxed">
             {listing.summary}
           </span>
@@ -127,9 +156,10 @@ function FeaturedCard({ listing, listSearch, showAdd }: ListingLinkProps) {
         <span className="flex items-center justify-between gap-2 px-2">
           <span className="flex min-w-0 flex-col gap-1">
             <span className="truncate font-medium text-sm">{listing.name}</span>
-            <span className="truncate text-muted-foreground text-xs">
-              {listing.publisherName}
-            </span>
+            <ListingPublisher
+              className="text-muted-foreground text-xs"
+              listing={listing}
+            />
           </span>
           {showAdd ? <AddPill /> : null}
         </span>

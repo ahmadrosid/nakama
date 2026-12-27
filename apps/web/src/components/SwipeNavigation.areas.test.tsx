@@ -2,9 +2,9 @@ import { expect, spyOn, test } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode, useState } from "react";
 import { createPortal } from "react-dom";
-import { CodeTerminalButton } from "@/components/CodeModeTerminal";
+import { useShowTerminalPanel } from "@/components/CodeModeTerminal";
 import { CodeBrowserPanel } from "@/components/chat/code-browser-panel";
-import { CodeSimulatorButton } from "@/components/chat/code-simulator-panel";
+import { useShowSimulatorPanel } from "@/components/chat/code-simulator-panel";
 import {
   cleanups,
   renderPage,
@@ -71,6 +71,20 @@ function PanelHost({ children }: { children: ReactNode }) {
   );
 }
 
+function OpenSimulator() {
+  const show = useShowSimulatorPanel("s");
+
+  return (
+    <button aria-label="Simulator" onClick={() => show?.()} type="button" />
+  );
+}
+
+function OpenTerminal() {
+  const show = useShowTerminalPanel("s");
+
+  return <button aria-label="Terminal" onClick={() => show()} type="button" />;
+}
+
 const PANELS = [
   {
     name: "browser",
@@ -84,11 +98,11 @@ const PANELS = [
   },
   {
     name: "Simulator",
-    panel: <CodeSimulatorButton channel="code" sessionId="s" />,
+    panel: <OpenSimulator />,
   },
   {
     name: "terminal",
-    panel: <CodeTerminalButton channel="code" sessionId="s" />,
+    panel: <OpenTerminal />,
   },
 ];
 

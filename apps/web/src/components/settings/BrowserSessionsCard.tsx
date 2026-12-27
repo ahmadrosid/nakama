@@ -191,7 +191,7 @@ export function ComputersCard() {
   );
 }
 
-/** On Nakama Desktop: the Nakama Cloud account whose models this computer uses. */
+/** On Nakama Desktop: the Nakama Cloud account or token pack this computer uses. */
 export function NakamaCloudCard() {
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
@@ -230,7 +230,9 @@ export function NakamaCloudCard() {
             {status.signedIn
               ? status.needsSignIn
                 ? "Sign in to Nakama Cloud again"
-                : "Signed in to Nakama Cloud"
+                : status.tokens
+                  ? "Using Nakama Tokens"
+                  : "Signed in to Nakama Cloud"
               : "Nakama Cloud"}
           </p>
           {who ? <p className="text-muted-foreground text-xs">{who}</p> : null}

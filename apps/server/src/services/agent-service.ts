@@ -280,6 +280,10 @@ import {
   commandCodeModelSupportsVision,
   defaultDiscoveryBaseUrl,
   isDiscoveryModelProvider,
+  NAKAMA_CLOUD_BASE_URL,
+  NETRA_AGENT_MODEL_ID,
+  nakamaCloudKeyError,
+  netraBaseUrl,
 } from "@nakama/core/discovery-providers";
 import { convertDocxToMarkdown } from "@nakama/core/docx-text";
 import { readTextIfExists } from "@nakama/core/fs";
@@ -323,8 +327,10 @@ import {
   listAcpAgentPresets,
 } from "../providers/acp/acp-agent-presets";
 import {
+  type AcpAgentModelList,
   readAcpAgentCommands,
   readAcpAgentModels,
+  readCodexModels,
 } from "../providers/acp/acp-agent-reads";
 import {
   acpMcpServerFor,
@@ -349,8 +355,10 @@ import {
 } from "../providers/chatgpt/oauth";
 import {
   NAKAMA_CLOUD_PROVIDER_ID,
+  NAKAMA_TOKENS_PROVIDER_ID,
   type NakamaCloudConnection,
   NakamaCloudSignIn,
+  type NakamaTokensConnection,
   useNakamaCloudSignIn,
 } from "../providers/nakama-cloud";
 import { wrapProviderForNonVision } from "../providers/non-vision-wrap";
@@ -440,6 +448,7 @@ import {
   VISION_MODEL_REQUIRED_MESSAGE,
 } from "./image-vision-fallback";
 import type { LlmUsageTracker } from "./llm-usage-tracker";
+import { meetsMemoryRequirement, readMachineMemoryMib } from "./machine-memory";
 import { type ManagedSecrets, providerSecretEnvNames } from "./managed-secrets";
 import type { McpClientManager } from "./mcp-client-manager";
 import { fetchNotLinkLocal } from "./mcp-fetch";
@@ -652,6 +661,16 @@ export class AgentService {
   private readonly profileService: ProfileService;
   /** sub_agent chats are counted and started one at a time per parent. */
   private readonly childSessionLocks = new Map<string, Promise<unknown>>();
+
+  /** The last model read of each coding agent: still running, or done at `doneAt`. */
+  private readonly codingAgentReads = new Map<
+    CodingAgentId,
+    RecentCodingAgentRead
+  >();
+  /** Added agents whose read still runs: their older models have no efforts yet. */
+  private readonly agentsLoadingModels = new Set<CodingAgentId>();
+  /** Why that read failed, until a refresh, a remove or a new add. */
+  private readonly agentModelErrors = new Map<CodingAgentId, string>();
   private readonly superNakamaSessionState = new SuperNakamaSessionState();
   private readonly agentTodoState: AgentTodoState;
   private readonly agentQuestionnaireState: AgentQuestionnaireState;
@@ -1001,8 +1020,10 @@ export class AgentService {
     this.profileService = new ProfileService(db);
     this.orgUsageQuotaService = new OrgUsageQuotaService(db);
     this.nakamaCloud = managedSecrets
-      ? new NakamaCloudSignIn(managedSecrets, (connection) =>
-          this.saveNakamaCloudAccount(connection)
+      ? new NakamaCloudSignIn(
+          managedSecrets,
+          (connection) => this.saveNakamaCloudAccount(connection),
+          (connection) => this.saveNakamaTokens(connection)
         )
       : null;
     useNakamaCloudSignIn(this.nakamaCloud);
@@ -5234,11 +5255,11 @@ export class AgentService {
 
     const isNetra = request.provider === "netra";
 
-    const baseUrl = isNetra
-      ? defaultDiscoveryBaseUrl("netra")
-      : request.baseUrl?.trim();
-
     const apiKey = request.apiKey?.trim() ?? "";
+
+    const baseUrl = isNetra
+      ? netraBaseUrl(apiKey, request.baseUrl)
+      : request.baseUrl?.trim();
 
     if (isNetra && !apiKey) {
       throw new NakamaApiError(
@@ -5247,12 +5268,18 @@ export class AgentService {
       );
     }
 
+    const keyError = isNetra ? nakamaCloudKeyError(apiKey, baseUrl) : null;
+
+    if (keyError) {
+      throw new NakamaApiError(keyError, 400);
+    }
+
     if (!baseUrl) {
       throw new NakamaApiError("baseUrl or providerId is required.", 400);
     }
 
     const entries = isNetra
-      ? await fetchNetraModels(apiKey)
+      ? await fetchNetraModels(apiKey, baseUrl)
       : request.provider === "ollama"
         ? await fetchOllamaModels(baseUrl, request.apiKey ?? "")
         : await fetchRemoteOpenAIModels(baseUrl, request.apiKey ?? "");
@@ -5322,7 +5349,7 @@ export class AgentService {
           ? ""
           : readEnvValue(
               process.env,
-              apiKeyEnvVarForProvider(instance.type) ?? ""
+              apiKeyEnvVarForProvider(instance.type, instance.baseUrl) ?? ""
             ) || "");
 
       if (
@@ -5355,13 +5382,15 @@ export class AgentService {
         instance.type === "ollama"
           ? await fetchOllamaModels(baseUrl, apiKey)
           : instance.type === "netra"
-            ? (await fetchNetraModels(apiKey)).map((entry) => ({
-                ...entry,
-                ...instance.customModels?.find(
-                  (saved) => saved.id === entry.id
-                ),
-                name: entry.name,
-              }))
+            ? (await fetchNetraModels(apiKey, instance.baseUrl)).map(
+                (entry) => ({
+                  ...entry,
+                  ...instance.customModels?.find(
+                    (saved) => saved.id === entry.id
+                  ),
+                  name: entry.name,
+                })
+              )
             : await fetchRemoteOpenAIModels(baseUrl, apiKey);
 
       const entries =
@@ -5590,7 +5619,11 @@ export class AgentService {
       defaultProviderId: this.userConfig?.defaultProviderId ?? null,
       providers: await Promise.all(
         providers.map(async (instance) => {
-          const envNames = providerSecretEnvNames(instance.id, instance.type);
+          const envNames = providerSecretEnvNames(
+            instance.id,
+            instance.type,
+            instance.baseUrl
+          );
 
           const status = await this.managedSecrets?.status(
             "global",
@@ -5634,6 +5667,22 @@ export class AgentService {
       (entry) => entry.type === "nakama_cloud" && entry.nakamaCloud
     );
 
+    const tokens = this.userConfig?.providers.find(
+      (entry) => entry.id === NAKAMA_TOKENS_PROVIDER_ID && entry.nakamaCloud
+    );
+
+    if (tokens && !instance) {
+      return {
+        account: tokens.nakamaCloud?.account ?? null,
+        cloudUrl: tokens.nakamaCloud?.cloudUrl ?? null,
+        needsSignIn: false,
+        orgName: null,
+        otherProviders: (this.userConfig?.providers.length ?? 1) - 1,
+        signedIn: true,
+        tokens: true,
+      };
+    }
+
     const cloudUrl = instance?.baseUrl;
     const computerId = instance?.nakamaCloud?.computerId;
 
@@ -5650,7 +5699,9 @@ export class AgentService {
       orgName: instance?.nakamaCloud?.orgName ?? null,
       otherProviders:
         this.userConfig?.providers.filter(
-          (entry) => entry.type !== "nakama_cloud"
+          (entry) =>
+            entry.type !== "nakama_cloud" &&
+            entry.id !== NAKAMA_TOKENS_PROVIDER_ID
         ).length ?? 0,
       signedIn: Boolean(instance),
     };
@@ -5710,7 +5761,40 @@ export class AgentService {
       .catch(() => undefined);
   }
 
-  /** Removes the Nakama Cloud provider. The device key stays for a new sign-in. */
+  /** Tries again to end keys of an earlier sign-out that the site did not end. */
+  async endOldTokenKeys(): Promise<void> {
+    await this.nakamaCloud?.endTokenKeys();
+  }
+
+  /**
+   * The key the sign-in made for this computer, to end it. An unreadable one
+   * is logged and skipped, or the provider could never be removed.
+   */
+  private async savedTokensKey(
+    entry: ProviderInstance
+  ): Promise<{ apiKey: string; cloudUrl: string } | undefined> {
+    const cloudUrl = entry.nakamaCloud?.cloudUrl;
+
+    if (entry.id !== NAKAMA_TOKENS_PROVIDER_ID || !cloudUrl) {
+      return;
+    }
+
+    try {
+      // The saved key itself: an environment key is not this computer's to end.
+      const saved = await this.managedSecrets?.resolve(
+        "global",
+        `provider:${entry.id}`
+      );
+
+      return saved?.value ? { apiKey: saved.value, cloudUrl } : undefined;
+    } catch (error) {
+      log("warn", "nakama_cloud.tokens_key_unreadable", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  /** Removes the Nakama Cloud or Nakama Tokens provider. The device key stays for a new sign-in. */
   async signOutNakamaCloud(): Promise<void> {
     // Also ends an unfinished sign-in, so a late Connect cannot sign in.
     this.nakamaCloud?.stop();
@@ -5726,18 +5810,28 @@ export class AgentService {
           entry.nakamaCloud.computerId
         );
       }
+
+      if (entry.id === NAKAMA_TOKENS_PROVIDER_ID) {
+        const key = await this.savedTokensKey(entry);
+        await this.nakamaCloud?.endTokenKeys(key);
+        await this.managedSecrets?.delete("global", `provider:${entry.id}`);
+      }
     }
 
+    const signedOut = new Set([
+      NAKAMA_CLOUD_PROVIDER_ID,
+      NAKAMA_TOKENS_PROVIDER_ID,
+    ]);
+
     const providers = this.userConfig.providers.filter(
-      (entry) => entry.type !== "nakama_cloud"
+      (entry) => entry.type !== "nakama_cloud" && !signedOut.has(entry.id)
     );
 
     const config = {
       ...this.userConfig,
-      defaultProviderId:
-        this.userConfig.defaultProviderId === NAKAMA_CLOUD_PROVIDER_ID
-          ? (providers[0]?.id ?? null)
-          : this.userConfig.defaultProviderId,
+      defaultProviderId: signedOut.has(this.userConfig.defaultProviderId ?? "")
+        ? (providers[0]?.id ?? null)
+        : this.userConfig.defaultProviderId,
       providers,
     };
 
@@ -5803,6 +5897,91 @@ export class AgentService {
         orgId: null,
         requestId: null,
         resourceId: NAKAMA_CLOUD_PROVIDER_ID,
+        resourceType: "provider",
+      })
+      .catch(() => undefined);
+
+    if (isFirst) {
+      await this.ensureSoulScaffolded();
+    }
+  }
+
+  /** The browser sign-in chose a token pack: Nakama Tokens becomes the default provider. */
+  private async saveNakamaTokens(
+    connection: NakamaTokensConnection
+  ): Promise<void> {
+    const { apiKey } = connection;
+
+    const isFirst = await providerPublicationLock.withLock(
+      "providers",
+      async () => {
+        const thinking = await this.resolveThinkingSettings();
+
+        const base = this.userConfig ?? {
+          defaultProviderId: null,
+          providers: [],
+          thinkingEffort: thinking.effort,
+          thinkingEnabled: thinking.enabled,
+        };
+
+        const instance: ProviderInstance = {
+          apiKey,
+          // Marks a token pack: its key never goes to Netra, nor NETRA_API_KEY to it.
+          baseUrl: NAKAMA_CLOUD_BASE_URL,
+          createdAt: new Date().toISOString(),
+          customModels: [
+            {
+              default: true,
+              id: NETRA_AGENT_MODEL_ID,
+              name: "DeepSeek V4.1 Flash",
+            },
+          ],
+          id: NAKAMA_TOKENS_PROVIDER_ID,
+          label: "Nakama Tokens",
+          nakamaCloud: {
+            account: connection.account,
+            cloudUrl: connection.cloudUrl,
+            computerId: "",
+            orgId: "",
+            orgName: "",
+          },
+          type: "netra",
+        };
+
+        const next = {
+          ...base,
+          defaultProviderId: NAKAMA_TOKENS_PROVIDER_ID,
+          providers: [
+            ...base.providers.filter((entry) => entry.id !== instance.id),
+            instance,
+          ],
+        };
+
+        // The key first: a provider without its key would look signed in.
+        await this.managedSecrets?.save(
+          "global",
+          `provider:${instance.id}`,
+          apiKey
+        );
+        await saveUserConfig(next);
+        this.userConfig = next;
+        this.refreshProviderConfig();
+
+        return base.providers.length === 0;
+      }
+    );
+
+    // As with Nakama Cloud: the browser callback is not a request the audit log sees.
+    await this.db
+      .createAuditEvent({
+        action: "provider.nakama_tokens_connect",
+        actorUserId: null,
+        createdAt: new Date().toISOString(),
+        id: `audit_${randomUUID()}`,
+        metadata: { cloudUrl: connection.cloudUrl },
+        orgId: null,
+        requestId: null,
+        resourceId: NAKAMA_TOKENS_PROVIDER_ID,
         resourceType: "provider",
       })
       .catch(() => undefined);
@@ -5945,6 +6124,8 @@ export class AgentService {
         throw new Error("Provider is not configured.");
       }
 
+      const removed = findProviderInstance(this.userConfig, providerId);
+
       const providers = this.userConfig.providers.filter(
         (instance) => instance.id !== providerId
       );
@@ -5968,6 +6149,12 @@ export class AgentService {
 
       await saveUserConfig(config);
       this.userConfig = config;
+      const tokensKey = removed && (await this.savedTokensKey(removed));
+
+      if (tokensKey) {
+        await this.nakamaCloud?.endTokenKeys(tokensKey);
+      }
+
       await this.managedSecrets?.delete("global", `provider:${providerId}`);
       this.refreshProviderConfig();
       await this.unpublishProviderModels(providerId);
@@ -5997,8 +6184,10 @@ export class AgentService {
                 createdAt: record.createdAt,
                 enabledModelIds: record.enabledModelIds,
                 label: CODING_AGENT_LABELS[record.agent],
+                loadingModels: this.agentsLoadingModels.has(record.agent),
                 modelEfforts: record.modelEfforts,
                 models: record.models,
+                modelsError: this.agentModelErrors.get(record.agent),
               },
             ]
           : [];
@@ -6006,13 +6195,140 @@ export class AgentService {
     };
   }
 
-  /** Starts the agent once to read its models, and stops it. Nothing is saved. */
-  async readCodingAgentModels(agent: CodingAgentId): Promise<{
-    acpAgent: CodingAgentProviderSummary["acpAgent"];
-    enabledModelIds: string[];
-    modelEfforts: Record<string, string>;
-    models: CodingAgentProviderSummary["models"];
-  }> {
+  /**
+   * Starts the agent once to read its models, and stops it. Nothing is saved.
+   * A call during a read waits for it, so one agent runs. With `reuseRecent`,
+   * a read that ended a short time ago answers too.
+   */
+  readCodingAgentModels(
+    agent: CodingAgentId,
+    options: { reuseRecent?: boolean } = {}
+  ): Promise<CodingAgentModelRead> {
+    return this.codingAgentRead(agent, options).read;
+  }
+
+  /**
+   * All models, as soon as the ones that start on have their efforts. It
+   * shares the agent start with `readCodingAgentModels`.
+   */
+  listCodingAgentModels(agent: CodingAgentId): Promise<CodingAgentModelRead> {
+    return this.codingAgentRead(agent, { reuseRecent: true }).listed;
+  }
+
+  /**
+   * The first list the Add form shows. For Codex it can come before its ACP
+   * agent starts. An add still waits for the agent, so a Codex that cannot
+   * start is not saved.
+   */
+  previewCodingAgentModels(
+    agent: CodingAgentId
+  ): Promise<CodingAgentModelRead> {
+    return this.codingAgentRead(agent, { reuseRecent: true }).preview;
+  }
+
+  /**
+   * Starts to read each agent that can be added, so a pick in the Add form
+   * finds its models ready. An agent takes hundreds of MB while it starts, so
+   * a smaller server starts one at a time, and a small one none.
+   */
+  async warmCodingAgentModels(): Promise<void> {
+    const memoryMib = readMachineMemoryMib();
+
+    if (!meetsMemoryRequirement(memoryMib, WARM_ONE_AGENT_MIN_MIB)) {
+      return;
+    }
+
+    const { installedAgents, providers } =
+      await this.listCodingAgentProviders();
+
+    const missing = installedAgents.filter(
+      (agent) => !providers.some((provider) => provider.agent === agent)
+    );
+
+    const warm = (agent: CodingAgentId) =>
+      this.listCodingAgentModels(agent).catch((error: Error) =>
+        // The form starts the agent again and shows this error on a pick.
+        log("info", "coding_agent.warm_failed", {
+          agent,
+          error: error.message,
+        })
+      );
+
+    if (meetsMemoryRequirement(memoryMib, WARM_ALL_AGENTS_MIN_MIB)) {
+      await Promise.all(missing.map(warm));
+
+      return;
+    }
+
+    for (const agent of missing) {
+      await warm(agent);
+    }
+  }
+
+  private codingAgentRead(
+    agent: CodingAgentId,
+    { reuseRecent = false }: { reuseRecent?: boolean }
+  ): RecentCodingAgentRead {
+    const last = this.codingAgentReads.get(agent);
+
+    if (
+      last &&
+      (last.doneAt === null ||
+        (reuseRecent && Date.now() - last.doneAt < CODING_AGENT_READ_REUSE_MS))
+    ) {
+      return last;
+    }
+
+    const listed = Promise.withResolvers<CodingAgentModelRead>();
+    const preview = Promise.withResolvers<CodingAgentModelRead>();
+
+    const read = this.startCodingAgentModelRead(agent, {
+      onListed: (models) => {
+        preview.resolve(models);
+        listed.resolve(models);
+      },
+      onPreview: preview.resolve,
+    });
+
+    const entry: RecentCodingAgentRead = {
+      doneAt: null,
+      listed: listed.promise,
+      preview: preview.promise,
+      read,
+    };
+
+    this.codingAgentReads.set(agent, entry);
+
+    read.then(
+      (models) => {
+        entry.doneAt = Date.now();
+        entry.listed = read;
+        entry.preview = read;
+        listed.resolve(models);
+        preview.resolve(models);
+      },
+      // The caller gets the error. The next call starts the agent again.
+      (error: Error) => {
+        this.codingAgentReads.delete(agent);
+        listed.reject(error);
+        preview.reject(error);
+      }
+    );
+
+    // Often nothing waits for the early lists; `read` reports the error.
+    listed.promise.catch(() => undefined);
+    preview.promise.catch(() => undefined);
+
+    return entry;
+  }
+
+  private async startCodingAgentModelRead(
+    agent: CodingAgentId,
+    {
+      onListed,
+      onPreview,
+    }: Record<"onListed" | "onPreview", (read: CodingAgentModelRead) => void>
+  ): Promise<CodingAgentModelRead> {
     const preset = listAcpAgentPresets().find((entry) => entry.id === agent);
 
     if (!preset) {
@@ -6021,20 +6337,43 @@ export class AgentService {
 
     const label = CODING_AGENT_LABELS[agent];
 
-    const { currentModelId, models } = await readInEmptyFolder(agent, (cwd) =>
-      readAcpAgentModels(preset.agent, cwd)
-    );
-
-    if (models.length === 0) {
-      throw new NakamaApiError(`${label} did not list any models.`, 400);
-    }
-
-    return {
+    const withDefaults = ({ currentModelId, models }: AcpAgentModelList) => ({
       acpAgent: preset.agent,
       enabledModelIds: defaultCodingAgentModelIds(models, currentModelId),
       modelEfforts: defaultCodingAgentModelEfforts(models),
       models,
-    };
+    });
+
+    if (agent === "codex") {
+      // Before the ACP agent, not beside it: each takes about 700 MB. This
+      // start also loads the program, so the agent's own start is shorter.
+      try {
+        const direct = await readCodexModels(preset.agent);
+
+        if (direct.models.length > 0) {
+          onPreview(withDefaults(direct));
+        }
+      } catch (error) {
+        log("info", "coding_agent.preview_failed", {
+          agent,
+          error: String(error),
+        });
+      }
+    }
+
+    const list = await readInEmptyFolder(agent, (cwd) =>
+      readAcpAgentModels(preset.agent, cwd, undefined, (early) => {
+        if (early.models.length > 0) {
+          onListed(withDefaults(early));
+        }
+      })
+    );
+
+    if (list.models.length === 0) {
+      throw new NakamaApiError(`${label} did not list any models.`, 400);
+    }
+
+    return withDefaults(list);
   }
 
   /**
@@ -6076,9 +6415,11 @@ export class AgentService {
   }
 
   /**
-   * Reads the agent's models again, then saves it with the models the admin
-   * turned on, in their order, or the newest ones. An agent that cannot start
-   * is not saved.
+   * Saves the agent with the models the admin turned on, in their order, or
+   * the newest ones. It uses the read that the Add form started, or starts the
+   * agent. An agent that cannot start is not saved. When only models that start
+   * on are picked, it does not wait for the efforts of the others: they are
+   * saved when the read ends.
    */
   async createCodingAgentProvider(
     agent: CodingAgentId,
@@ -6099,7 +6440,16 @@ export class AgentService {
       );
     }
 
-    const read = await this.readCodingAgentModels(agent);
+    const reading = this.codingAgentRead(agent, { reuseRecent: true });
+    const early = await reading.listed;
+
+    const partial =
+      reading.doneAt === null &&
+      (choice.enabledModelIds ?? []).every((id) =>
+        early.enabledModelIds.includes(id)
+      );
+
+    const read = partial ? early : await reading.read;
 
     // Only ids the agent lists now: the request may come from an older read.
     const enabled = choice.enabledModelIds
@@ -6123,10 +6473,31 @@ export class AgentService {
 
     await saveCodingAgentProvider(agent, record);
 
+    this.agentModelErrors.delete(agent);
+
+    if (partial) {
+      this.agentsLoadingModels.add(agent);
+      void reading.read
+        .then((full) => this.saveCodingAgentRead(agent, full))
+        .catch((error: Error) => {
+          // The saved models still work. Manage shows this, next to Refresh.
+          if (!(error instanceof NakamaApiError && error.status === 404)) {
+            this.agentModelErrors.set(agent, error.message);
+          }
+
+          log("warn", "coding_agent.models_not_completed", {
+            agent,
+            error: error.message,
+          });
+        })
+        .finally(() => this.agentsLoadingModels.delete(agent));
+    }
+
     return {
       ...record,
       acpAgent: read.acpAgent,
       label: CODING_AGENT_LABELS[agent],
+      loadingModels: partial,
     };
   }
 
@@ -6179,23 +6550,20 @@ export class AgentService {
   async refreshCodingAgentProvider(
     agent: CodingAgentId
   ): Promise<CodingAgentProviderSummary> {
-    const findRecord = async () => {
-      const record = (await loadCodingAgentProviders()).find(
-        (entry) => entry.agent === agent
-      );
+    await savedCodingAgent(agent);
 
-      if (!record) {
-        throw new NakamaApiError("Coding agent not found.", 404);
-      }
+    return this.saveCodingAgentRead(
+      agent,
+      await this.readCodingAgentModels(agent)
+    );
+  }
 
-      return record;
-    };
-
-    await findRecord();
-    const read = await this.readCodingAgentModels(agent);
-
+  private async saveCodingAgentRead(
+    agent: CodingAgentId,
+    read: CodingAgentModelRead
+  ): Promise<CodingAgentProviderSummary> {
     // The read takes seconds: an admin may have changed or removed it since.
-    const record = await findRecord();
+    const record = await savedCodingAgent(agent);
 
     const enabled = orderedCodingAgentModelIds(
       read.models,
@@ -6213,6 +6581,7 @@ export class AgentService {
     };
 
     await saveCodingAgentProvider(agent, updated);
+    this.agentModelErrors.delete(agent);
 
     return {
       ...updated,
@@ -6224,6 +6593,7 @@ export class AgentService {
   /** Profiles that run this agent keep running it; only the provider entry goes. */
   async deleteCodingAgentProvider(agent: CodingAgentId): Promise<void> {
     await saveCodingAgentProvider(agent, null);
+    this.agentModelErrors.delete(agent);
   }
 
   private async unpublishProviderModels(
@@ -6529,7 +6899,11 @@ export class AgentService {
             await this.managedSecrets!.resolve(
               "global",
               `provider:${instance.id}`,
-              providerSecretEnvNames(instance.id, instance.type)
+              providerSecretEnvNames(
+                instance.id,
+                instance.type,
+                instance.baseUrl
+              )
             )
           ).value ?? "",
       }))
@@ -6560,7 +6934,11 @@ export class AgentService {
       throw new NakamaApiError("Provider not found.", 404);
     }
 
-    const envNames = providerSecretEnvNames(providerId, current.type);
+    const envNames = providerSecretEnvNames(
+      providerId,
+      current.type,
+      current.baseUrl
+    );
 
     if (
       (
@@ -6585,7 +6963,7 @@ export class AgentService {
 
       try {
         discovered = await fetchRemoteOpenAIModels(
-          defaultDiscoveryBaseUrl("netra")!,
+          netraBaseUrl(updated.apiKey, updated.baseUrl),
           updated.apiKey
         );
       } catch (error) {
@@ -6673,7 +7051,11 @@ export class AgentService {
       throw new NakamaApiError("Provider not found.", 404);
     }
 
-    const envNames = providerSecretEnvNames(providerId, current.type);
+    const envNames = providerSecretEnvNames(
+      providerId,
+      current.type,
+      current.baseUrl
+    );
 
     if (action === "clear") {
       await this.managedSecrets.delete("global", `provider:${providerId}`);
@@ -9543,7 +9925,8 @@ export class AgentService {
 
     const reported = await fetchNetraModelLimits(
       readApiKeyForInstance(instance, process.env) ?? "",
-      model
+      model,
+      instance.baseUrl
     );
 
     return {
@@ -9572,6 +9955,43 @@ const agentJsonValueSchema = z.json();
 const agentJsonRecordSchema = z.record(z.string(), agentJsonValueSchema);
 
 type AgentJsonRecord = z.infer<typeof agentJsonRecordSchema>;
+
+interface CodingAgentModelRead {
+  acpAgent: CodingAgentProviderSummary["acpAgent"];
+  enabledModelIds: string[];
+  modelEfforts: Record<string, string>;
+  models: CodingAgentProviderSummary["models"];
+}
+
+interface RecentCodingAgentRead {
+  doneAt: number | null;
+  /** Answers first, see `readAcpAgentModels`. The full read after it is done. */
+  listed: Promise<CodingAgentModelRead>;
+  /** The same as `listed`, or before it. Not yet proof that the agent starts. */
+  preview: Promise<CodingAgentModelRead>;
+  read: Promise<CodingAgentModelRead>;
+}
+
+/** Three agents start at the same time, at up to about 700 MB each. */
+const WARM_ALL_AGENTS_MIN_MIB = 8192;
+
+/** One start at a time, while the one before can still read efforts. */
+const WARM_ONE_AGENT_MIN_MIB = 4096;
+
+async function savedCodingAgent(agent: CodingAgentId) {
+  const record = (await loadCodingAgentProviders()).find(
+    (entry) => entry.agent === agent
+  );
+
+  if (!record) {
+    throw new NakamaApiError("Coding agent not found.", 404);
+  }
+
+  return record;
+}
+
+/** Add reuses a model read this old. The web form keeps its list as long. */
+const CODING_AGENT_READ_REUSE_MS = 5 * 60_000;
 
 /** The requested ids the agent lists, in request order, each once. */
 function orderedCodingAgentModelIds(

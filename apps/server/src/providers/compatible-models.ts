@@ -6,9 +6,9 @@ import {
   normalizeBaseUrl,
 } from "@nakama/core";
 import {
-  defaultDiscoveryBaseUrl,
   isDiscoveryModelProvider,
   NETRA_AGENT_MODEL_ID,
+  netraBaseUrl,
   resolveNetraModelId,
 } from "@nakama/core/discovery-providers";
 import OpenAI from "openai";
@@ -316,6 +316,13 @@ export function getModelsForProviderInstance(
         }),
         "netra"
       )
+    );
+  }
+
+  // The team's models, saved at sign-in. One the team removed must not come back.
+  if (instance.type === "nakama_cloud") {
+    return annotate(
+      customModelsToCatalog(instance.customModels ?? [], "nakama_cloud")
     );
   }
 
@@ -694,9 +701,11 @@ const netraModelsSchema = z.object({
 export function fetchNetraModelLimits(
   apiKey: string,
   modelId: string,
+  savedBaseUrl?: string | null,
   now = Date.now()
 ): Promise<NetraModelLimits> {
-  const key = `${apiKey}\u0000${modelId}`;
+  const baseUrl = netraBaseUrl(apiKey, savedBaseUrl);
+  const key = `${baseUrl}\u0000${apiKey}\u0000${modelId}`;
   const cached = netraModelLimits.get(key);
 
   if (
@@ -710,7 +719,7 @@ export function fetchNetraModelLimits(
   const entry: NetraLimitsLookup = { lookup: Promise.resolve({}) };
 
   entry.lookup = (async () => {
-    const response = await fetch(`${defaultDiscoveryBaseUrl("netra")}/models`, {
+    const response = await fetch(`${baseUrl}/models`, {
       headers: {
         Accept: "application/json",
         Authorization: `Bearer ${apiKey}`,
@@ -760,10 +769,11 @@ export function fetchNetraModelLimits(
 }
 
 export async function fetchNetraModels(
-  apiKey: string
+  apiKey: string,
+  baseUrl?: string | null
 ): Promise<CustomModelEntry[]> {
   const entries = await fetchRemoteOpenAIModels(
-    defaultDiscoveryBaseUrl("netra")!,
+    netraBaseUrl(apiKey, baseUrl),
     apiKey
   );
 

@@ -191,6 +191,7 @@ export function useProviderInstanceCard({
 
   const handleReplaceKey = async () => {
     const nextError = validateApiKeyForProvider(apiKey, providerType, {
+      baseUrl: instance.baseUrl,
       ollamaHostMode: instance.hostMode ?? undefined,
     });
 

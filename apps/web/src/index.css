@@ -324,6 +324,36 @@
     }
   }
 
+  .running-bars-pixel {
+    opacity: var(--running-bars-0);
+    animation: running-bars-pixel 1.6s ease-in-out infinite;
+  }
+
+  @keyframes running-bars-pixel {
+    0%,
+    100% {
+      opacity: var(--running-bars-0);
+    }
+
+    25% {
+      opacity: var(--running-bars-1);
+    }
+
+    50% {
+      opacity: var(--running-bars-2);
+    }
+
+    75% {
+      opacity: var(--running-bars-3);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .running-bars-pixel {
+      animation: none;
+    }
+  }
+
   .skeleton-shimmer {
     @apply relative overflow-hidden bg-muted;
   }

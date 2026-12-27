@@ -4,7 +4,6 @@ import { readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { z } from "zod";
-
 import { NakamaApiError } from "./api-error";
 import { createChatLock } from "./channel-chat-lock";
 import {
@@ -30,6 +29,7 @@ import {
   type VisionSettings,
   type XaiOAuthCredentials,
 } from "./contract";
+import { nakamaCloudKeyError } from "./discovery-providers";
 import { ensureDir, readTextOrNull, withLockFile, writeTextFile } from "./fs";
 import {
   defaultOllamaBaseUrl,
@@ -58,6 +58,9 @@ export {
 export interface NakamaCloudAccount {
   /** The person's email, shown as "Signed in as …". */
   account: string;
+  /** Only with Nakama Tokens: the site that made this computer's key, which can end it. */
+  cloudUrl?: string;
+  /** Empty with Nakama Tokens: there is no workspace that knows this computer. */
   computerId: string;
   orgId: string;
   orgName: string;
@@ -236,7 +239,7 @@ export function isProviderConfigured(
     return true;
   }
 
-  const envVar = apiKeyEnvVarForProvider(active.type);
+  const envVar = apiKeyEnvVarForProvider(active.type, active.baseUrl);
 
   return Boolean(envVar && readEnvValue(env, envVar));
 }
@@ -1159,6 +1162,16 @@ function loadProvidersFromSections(
       };
     }
 
+    if (type === "netra" && values.nakama_cloud_url?.trim()) {
+      provider.nakamaCloud = {
+        account: values.nakama_account?.trim() ?? "",
+        cloudUrl: values.nakama_cloud_url.trim(),
+        computerId: "",
+        orgId: "",
+        orgName: "",
+      };
+    }
+
     if (baseUrl) {
       provider.baseUrl = baseUrl;
     }
@@ -1248,7 +1261,10 @@ function buildProviderSectionValues(
     values.chatgpt_token_expires_at = provider.chatgptTokenExpiresAt.trim();
   }
 
-  if (provider.nakamaCloud) {
+  if (provider.nakamaCloud?.cloudUrl) {
+    values.nakama_account = provider.nakamaCloud.account;
+    values.nakama_cloud_url = provider.nakamaCloud.cloudUrl;
+  } else if (provider.nakamaCloud) {
     values.nakama_account = provider.nakamaCloud.account;
     values.nakama_computer_id = provider.nakamaCloud.computerId;
     values.nakama_org_id = provider.nakamaCloud.orgId;
@@ -1397,9 +1413,16 @@ const API_KEY_FORMAT_RULES: Partial<
 
 export function validateProviderApiKeyFormat(
   apiKey: string,
-  type: UserProviderName
+  type: UserProviderName,
+  baseUrl?: string | null
 ): string {
   const trimmed = apiKey.trim();
+  const packError = type === "netra" && nakamaCloudKeyError(trimmed, baseUrl);
+
+  if (packError) {
+    throw new NakamaApiError(packError, 400);
+  }
+
   const rule = API_KEY_FORMAT_RULES[type];
 
   if (!(trimmed && rule)) {

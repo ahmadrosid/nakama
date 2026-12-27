@@ -56,6 +56,39 @@ describe("marketplace routes", () => {
     expect(await info.json()).toEqual({ submitUrl: body.submitUrl });
   });
 
+  test("only the catalog's own flag makes a listing official", async () => {
+    const context = await setup();
+    const listing = agentListing(new Uint8Array(), { publisherName: "Nakama" });
+    const { official: _, ...withoutFlag } = listing;
+
+    // SAFETY: This test controls the fixture shape at this boundary.
+    globalThis.fetch = asTestFetch(
+      mock(async () =>
+        Response.json({
+          listings: [
+            { ...listing, official: true, slug: "official" },
+            { ...listing, official: "true", slug: "wrong-type" },
+            { ...withoutFlag, slug: "older-catalog" },
+          ],
+        })
+      )
+    );
+
+    const response = await context.app.fetch(
+      new Request(`${BASE}/v1/marketplace/listings`, {
+        headers: context.member.headers({}, context.orgId),
+      })
+    );
+
+    // SAFETY: The route's response type.
+    const body = (await response.json()) as MarketplaceListingsResponse;
+    expect(body.listings.map((item) => [item.slug, item.official])).toEqual([
+      ["official", true],
+      ["wrong-type", false],
+      ["older-catalog", false],
+    ]);
+  });
+
   test("the catalog is not readable without signing in", async () => {
     const context = await setup();
     serveCatalog([]);

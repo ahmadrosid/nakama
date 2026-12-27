@@ -53,7 +53,7 @@ To use the browser panel in `bun run desktop`, set the same variable when you st
 
 ## Local data
 
-Complete the normal setup wizard on first launch. Configure your model provider as on the web; cloud models still require internet access and provider credentials.
+On first launch, sign in to Nakama or use your own API keys. macOS releases include Code mode (`build:runtime --code-mode`), which makes an account for this computer; builds without it open the normal setup wizard. Configure your model provider as on the web; cloud models still require internet access and provider credentials.
 
 Desktop stores its browser session in `~/Library/Application Support/Nakama Desktop Electron` on macOS, or Electron's app-data directory under `Nakama Desktop Electron` on Windows. Store installs may virtualize the Windows app-data location. On macOS, server data is stored in `~/.nakama-desktop` so agent tools do not scan through the protected `~/Library` tree; existing server data is migrated there on first launch. Existing web-server data is not imported. Updates preserve these directories. Server diagnostics are in `server.log`.
 

@@ -1333,11 +1333,15 @@ describe("createChatHandler group chats", () => {
         groupInbound({
           quotedMessageId: "BOT_MSG_1",
           quotedParticipant: BOT_ME.lid,
-          text: "follow up",
+          text: "Use alex+work@example.org",
         })
       );
 
       expect(calls.sendStream).toBe(2);
+      expect(calls.streamInputs[1]).toEqual({
+        message:
+          "[WhatsApp group — your reply is visible to everyone in this group.]\nUse alex+work@example.org",
+      });
     });
   });
 
@@ -1381,7 +1385,7 @@ describe("createChatHandler group chats", () => {
       await handleMessage(
         groupInbound({
           mentionedJids: [BOT_ME.id],
-          text: "@Nakama hello",
+          text: "@Nakama Send to alex@example.org and sam@example.net",
         })
       );
 
@@ -1390,7 +1394,7 @@ describe("createChatHandler group chats", () => {
       expect(sessionStore.get(GROUP_JID)?.sessionId).toBe("session_test");
       expect(calls.streamInputs[0]).toEqual({
         message:
-          "[WhatsApp group — your reply is visible to everyone in this group.]\nhello",
+          "[WhatsApp group — your reply is visible to everyone in this group.]\nSend to alex@example.org and sam@example.net",
       });
       expect(sent.at(-1)?.jid).toBe(GROUP_JID);
     });

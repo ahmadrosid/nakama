@@ -1,16 +1,11 @@
-import { type SpawnOptionsWithStdioTuple, spawn } from "node:child_process";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { z } from "@hono/zod-openapi";
-import {
-  type AcpAgentConfig,
-  type CodingAgentId,
-  type CodingAgentUsageResponse,
-  removeDir,
+import type {
+  AcpAgentConfig,
+  CodingAgentId,
+  CodingAgentUsageResponse,
 } from "@nakama/core";
 import { resolveCodingAgentCli } from "../../providers/acp/acp-agent-presets";
-import { agentEnv } from "../../providers/acp/acp-agent-process";
+import { askAgentCli } from "../../providers/acp/acp-agent-process";
 
 type CodingAgentPlan = NonNullable<
   CodingAgentUsageResponse["accounts"][number]["plan"]
@@ -18,12 +13,6 @@ type CodingAgentPlan = NonNullable<
 
 /** Each agent's plan is read at most once in this window, on page open or Refresh. */
 const PLAN_CACHE_MS = 30_000;
-
-/** The CLI is stopped if it has not answered by then. */
-const PLAN_READ_TIMEOUT_MS = 10_000;
-
-/** Claude's `initialize` answer lists every command and model. */
-const PLAN_MAX_OUTPUT_BYTES = 4 * 1024 * 1024;
 
 /** One entry per agent. A changed CLI path, such as a new CODEX_PATH, reads again. */
 const planCache = new Map<
@@ -34,120 +23,6 @@ const planCache = new Map<
     readAt: number;
   }
 >();
-
-/**
- * Starts the agent's CLI in a private, empty folder, writes JSON lines to it
- * and collects the answers that `answerId` names, then stops it. Rejects on
- * a deadline, an exit before all answers, or output over the cap.
- */
-async function askAgentCli(
-  cli: { args: string[]; command: string; env?: Record<string, string> },
-  requests: object[],
-  answerId: z.ZodType<string>,
-  wanted: string[]
-): Promise<Map<string, unknown>> {
-  // An agent reads project config (such as hooks) from its folder.
-  const cwd = await mkdtemp(path.join(tmpdir(), "nakama-agent-plan-"));
-
-  const options: SpawnOptionsWithStdioTuple<"pipe", "pipe", "ignore"> = {
-    cwd,
-    env: { ...agentEnv(), ...cli.env },
-    stdio: ["pipe", "pipe", "ignore"],
-    windowsHide: true,
-  };
-
-  // A Windows `.cmd` / `.bat` shim (an npm-installed CLI) only runs through
-  // a shell: one quoted command line, as in resolveAcpAgentLaunch. The args
-  // are fixed here, never user input.
-  const child =
-    process.platform === "win32" && /\.(?:cmd|bat)$/i.test(cli.command)
-      ? spawn([`"${cli.command}"`, ...cli.args].join(" "), [], {
-          ...options,
-          shell: true,
-        })
-      : spawn(cli.command, cli.args, options);
-
-  const answers = new Map<string, unknown>();
-
-  try {
-    return await new Promise((resolve, reject) => {
-      let buffered = "";
-      let bytes = 0;
-
-      const timer = setTimeout(
-        () => reject(new Error("no answer before the deadline")),
-        PLAN_READ_TIMEOUT_MS
-      );
-
-      const finish = (error?: Error) => {
-        clearTimeout(timer);
-
-        if (error) {
-          reject(error);
-        } else {
-          resolve(answers);
-        }
-      };
-
-      child.on("error", finish);
-      // "close": after the last output, which "exit" can come before.
-      child.on("close", (code) =>
-        finish(new Error(`exited with code ${code} before it answered`))
-      );
-      child.stdin.on("error", finish);
-
-      child.stdout.setEncoding("utf8");
-      child.stdout.on("data", (chunk: string) => {
-        bytes += Buffer.byteLength(chunk);
-
-        if (bytes > PLAN_MAX_OUTPUT_BYTES) {
-          finish(new Error("output over the size cap"));
-
-          return;
-        }
-
-        buffered += chunk;
-        const lines = buffered.split("\n");
-        buffered = lines.pop() ?? "";
-
-        for (const line of lines) {
-          let message: unknown;
-
-          try {
-            message = JSON.parse(line);
-          } catch {
-            // Not a protocol line, such as a startup warning.
-            continue;
-          }
-
-          const id = answerId.safeParse(message).data;
-
-          if (id !== undefined && wanted.includes(id)) {
-            answers.set(id, message);
-          }
-        }
-
-        if (wanted.every((id) => answers.has(id))) {
-          finish();
-        }
-      });
-
-      child.stdin.write(
-        requests.map((request) => `${JSON.stringify(request)}\n`).join("")
-      );
-    });
-  } finally {
-    // End of input stops the CLI behind a Windows shell, which kill does not reach.
-    child.stdin.end();
-    child.kill("SIGKILL");
-
-    await removeDir(cwd).catch((error: Error) =>
-      console.warn("[code-usage] could not remove the plan folder", {
-        error: error.message,
-      })
-    );
-  }
-}
 
 /** "pro" → "Pro", "self_serve_business" → "Self serve business". */
 function planLabel(name: string | null | undefined): string | null {

@@ -12,14 +12,7 @@ import {
 } from "@nakama/ui/dialog";
 import { Spinner } from "@nakama/ui/spinner";
 import { cn } from "@nakama/ui/utils";
-import {
-  ComputerTerminal01Icon,
-  GitCompareIcon,
-  PlusSignIcon,
-  SidebarRightIcon,
-  SmartPhone01Icon,
-  WorkflowSquare01Icon,
-} from "hugeicons-react";
+import { PlusSignIcon } from "hugeicons-react";
 import {
   lazy,
   type ReactNode,
@@ -33,9 +26,9 @@ import {
 import { PromptInputProvider } from "@/components/ai-elements/prompt-input";
 import {
   CodeChangesCard,
-  CodeChangesControl,
   CodeChangesTab,
   useCodeChanges,
+  useCodeChangesShortcut,
   useShowChangesPanel,
 } from "@/components/CodeModeChanges";
 import {
@@ -47,12 +40,16 @@ import {
 } from "@/components/CodeModePlan";
 import { CodeRunProvider } from "@/components/CodeModeRunBlock";
 import {
-  CodeTerminalButton,
   CodeTerminalTab,
+  useCodeTerminalShortcut,
   useShowTerminalPanel,
 } from "@/components/CodeModeTerminal";
 import { AgentTodoPanel } from "@/components/chat/AgentTodoPanel";
 import { ArtifactStreamingPanelBridge } from "@/components/chat/artifact-streaming-panel-bridge";
+import {
+  CodePanelRows,
+  SidePanelToggle,
+} from "@/components/chat/attachment-detail-panel";
 import {
   BackgroundJobsButton,
   useShowBackgroundJobsPanel,
@@ -62,7 +59,7 @@ import { ChatCognitoControl } from "@/components/chat/chat-cognito-control";
 import { ChatComposer } from "@/components/chat/chat-composer";
 import { ChatMessageList } from "@/components/chat/chat-message-list";
 import {
-  CodeSimulatorButton,
+  useOpenSimulatorForAgent,
   useShowSimulatorPanel,
 } from "@/components/chat/code-simulator-panel";
 import { PermissionRequestCard } from "@/components/chat/permission-request-card";
@@ -76,8 +73,8 @@ import { usePostTurnSkillReviewOverlay } from "@/hooks/use-post-turn-skill-revie
 import { formatSessionChannelLabel } from "@/lib/chat-history";
 import { sumChatUsage } from "@/lib/chat-usage";
 import {
+  codeChatSessionId,
   isCodeModeAvailable,
-  isMacPlatform,
   planComposerProps,
 } from "@/lib/code-mode";
 import { extractModelId } from "@/lib/models";
@@ -208,6 +205,11 @@ export function ChatPageContent({
       </div>
     ) : null;
 
+  const plan = useCodePlanProps(state);
+
+  const codePanelTabs = renderCodePanelTabs(state, plan);
+  const sidePanelToggle = renderSidePanelToggle(state);
+
   const { visible: showUsage } = useChatUsageVisible();
   const sessionUsage = useMemo(() => sumChatUsage(messages), [messages]);
 
@@ -298,9 +300,18 @@ export function ChatPageContent({
   );
 
   const content = isEmptyState ? (
-    <ChatAttachmentPanelProvider below={below} key={session?.id ?? "new"}>
+    <ChatAttachmentPanelProvider
+      below={below}
+      codePanelTabs={codePanelTabs}
+      key={session?.id ?? "new"}
+      sidePanelToggle={sidePanelToggle}
+    >
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <NewChatTopBar toggle={cognitoToggle} />
+        <NewChatTopBar
+          toggle={
+            <EmptyChatActions cognitoToggle={cognitoToggle} state={state} />
+          }
+        />
         <ChatPageColumn centered>
           {cognitoControl("sm:hidden")}
           <div className="mx-auto mb-12 flex w-full max-w-3xl flex-col gap-1">
@@ -322,13 +333,16 @@ export function ChatPageContent({
   ) : (
     <ChatConversation
       below={below}
+      codePanelTabs={codePanelTabs}
       // The session bar is hidden on phones, so the status button sits here.
       cognitoControl={cognitoControl("sm:hidden", <ChatStatusButton />)}
       cognitoToggle={cognitoToggle}
       composer={composer}
       onSwitchModel={() => modelPickerTriggerRef.current?.click()}
+      plan={plan}
       showSessionBar={!cognitoLocked}
       showUsage={showUsage}
+      sidePanelToggle={sidePanelToggle}
       state={state}
     />
   );
@@ -354,6 +368,26 @@ export function ChatPageContent({
         </DialogContent>
       </Dialog>
     </PromptInputProvider>
+  );
+}
+
+/** The buttons in the title row of a chat with no messages. */
+function EmptyChatActions({
+  cognitoToggle,
+  state,
+}: {
+  cognitoToggle: ReactNode;
+  state: ChatPageState;
+}) {
+  const sessionId = codeChatSessionId(state.session, state.sessionChannel);
+
+  return (
+    <div className="flex items-center gap-1">
+      {cognitoToggle}
+      {sessionId ? (
+        <CodeSidePanelButton inPageHeader sessionId={sessionId} />
+      ) : null}
+    </div>
   );
 }
 
@@ -418,21 +452,27 @@ function EmptyChatBody({
 
 function ChatConversation({
   below,
+  codePanelTabs,
   cognitoControl,
   cognitoToggle,
   composer,
   onSwitchModel,
+  plan,
   showSessionBar,
   showUsage,
+  sidePanelToggle,
   state,
 }: {
   below?: ReactNode;
+  codePanelTabs: ReactNode;
   cognitoControl: ReactNode;
   cognitoToggle: ReactNode;
   composer: ReactNode;
   onSwitchModel: () => void;
+  plan: CodePlanProps;
   showSessionBar: boolean;
   showUsage: boolean;
+  sidePanelToggle: ReactNode;
   state: ChatPageState;
 }) {
   const {
@@ -444,6 +484,7 @@ function ChatConversation({
     busy,
     cognito,
     contextUsage,
+    conversationKey,
     currentModelSelection,
     handleBranchMessage,
     handleEditMessage,
@@ -460,8 +501,6 @@ function ChatConversation({
     showThinking,
     turnStartedAt,
   } = state;
-
-  const plan = useCodePlanProps(state);
 
   const agentActivity = useAgentActivity(
     busy,
@@ -517,16 +556,13 @@ function ChatConversation({
   );
 
   return (
-    <ChatStatusProvider data={statusData} key={session?.id ?? "new"}>
+    <ChatStatusProvider data={statusData} key={conversationKey}>
       <ChatAttachmentPanelProvider
         below={below}
-        codePanelTabs={
-          session && hasCodePanels(sessionChannel) ? (
-            <CodePanelTabs plan={plan} sessionId={session.id} />
-          ) : undefined
-        }
-        key={session?.id ?? "new"}
+        codePanelTabs={codePanelTabs}
+        key={conversationKey}
         rememberId={rememberId}
+        sidePanelToggle={sidePanelToggle}
       >
         <ArtifactStreamingPanelBridge
           messages={messages}
@@ -563,6 +599,13 @@ function ChatConversation({
               sessionId={session.id}
             />
           ) : null}
+          {/* Holds the bar's place, so a sent message does not move down when
+              its session arrives. */}
+          {!session && showSessionBar && messages.length > 0 ? (
+            <div className="-mx-6 shrink-0">
+              <NewChatTopBar toggle={cognitoToggle} />
+            </div>
+          ) : null}
           <div className="mx-auto flex min-h-0 w-full flex-1 flex-col">
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
               <CodeRunProvider
@@ -575,6 +618,7 @@ function ChatConversation({
                   branchingMessageId={branchingMessageId}
                   contentClassName="mx-auto w-full max-w-3xl px-4"
                   lastWorkFooter={changesCard}
+                  listKey={conversationKey}
                   messages={messages}
                   modelLabel={
                     currentModelSelection
@@ -713,6 +757,23 @@ function hasCodePanels(channel: ChatPageState["sessionChannel"]) {
   return channel === "code" && isCodeModeAvailable();
 }
 
+/** Undefined, not an empty element: a panel with no tabs shows its title. */
+function renderCodePanelTabs(
+  { session, sessionChannel }: ChatPageState,
+  plan: CodePlanProps
+) {
+  return session && hasCodePanels(sessionChannel) ? (
+    <CodePanelTabs plan={plan} sessionId={session.id} />
+  ) : undefined;
+}
+
+/** Undefined outside Code: a panel then shows its own close button. */
+function renderSidePanelToggle({ session, sessionChannel }: ChatPageState) {
+  return session && hasCodePanels(sessionChannel) ? (
+    <CodeSidePanelButton sessionId={session.id} />
+  ) : undefined;
+}
+
 /** Opens the list of the panels a Code chat can show. */
 function useShowCodePanels(sessionId: string) {
   const { show } = useChatAttachmentPanel();
@@ -726,95 +787,52 @@ function useShowCodePanels(sessionId: string) {
     });
 }
 
-/** The panels a Code chat can show, each with its shortcut. */
+/** The panel list of a Code chat with a session. */
 function CodePanelList({ sessionId }: { sessionId: string }) {
   const changes = useCodeChanges(sessionId, {}).data;
   const showChanges = useShowChangesPanel(sessionId);
   const showTerminal = useShowTerminalPanel(sessionId);
   const jobs = useShowBackgroundJobsPanel(sessionId);
   const showSimulator = useShowSimulatorPanel(sessionId);
-  const mac = isMacPlatform();
-
-  const items = [
-    {
-      counts: changes,
-      icon: GitCompareIcon,
-      label: "Changes",
-      open: () => showChanges(),
-      shortcut: mac ? "⇧⌘D" : "Ctrl+Shift+D",
-    },
-    {
-      icon: ComputerTerminal01Icon,
-      label: "Terminal",
-      open: () => showTerminal(),
-      shortcut: mac ? "⌘J" : "Ctrl+J",
-    },
-    {
-      icon: WorkflowSquare01Icon,
-      label: "Background jobs",
-      open: jobs.showPanel,
-    },
-    ...(showSimulator
-      ? [{ icon: SmartPhone01Icon, label: "Simulator", open: showSimulator }]
-      : []),
-  ];
 
   return (
-    <div className="grid flex-1 place-items-center overflow-y-auto p-4">
-      <ul className="flex w-full max-w-64 flex-col gap-1">
-        {items.map(({ counts, icon: Icon, label, open, shortcut }) => (
-          <li key={label}>
-            <button
-              className="flex h-9 w-full items-center gap-2.5 rounded-md px-2 text-left text-sm hover:bg-muted/60"
-              onClick={open}
-              type="button"
-            >
-              <Icon aria-hidden className="size-4 shrink-0" />
-              <span className="min-w-0 truncate">{label}</span>
-              {counts && counts.added + counts.removed > 0 ? (
-                <span className="shrink-0 text-xs tabular-nums">
-                  <span className="text-diff-add">+{counts.added}</span>{" "}
-                  <span className="text-diff-del">−{counts.removed}</span>
-                </span>
-              ) : null}
-              {shortcut ? (
-                <kbd className="ml-auto shrink-0 font-sans text-muted-foreground text-xs">
-                  {shortcut}
-                </kbd>
-              ) : null}
-            </button>
-          </li>
-        ))}
-      </ul>
-    </div>
+    <CodePanelRows
+      changes={changes}
+      onChanges={() => showChanges()}
+      onJobs={jobs.showPanel}
+      onSimulator={showSimulator ?? undefined}
+      onTerminal={() => showTerminal()}
+      simulator={showSimulator !== null}
+    />
   );
 }
 
-/** Opens the panel list, or closes the open panel. */
-function CodeSidePanelButton({ sessionId }: { sessionId: string }) {
-  const { isOpen } = useChatAttachmentPanel();
-  const { closePanel } = useContext(CodeOpenTabsContext);
+/**
+ * Opens the panel list. Closes the open panel, unless it is a Plan, Changes
+ * or Terminal tab: from those it opens the list.
+ */
+export function CodeSidePanelButton({
+  inPageHeader = false,
+  sessionId,
+}: {
+  /** Hides the button while a panel is open: the panel's header has it. */
+  inPageHeader?: boolean;
+  sessionId: string;
+}) {
+  const { activeId, isOpen } = useChatAttachmentPanel();
+  const { closePanel, openTabs } = useContext(CodeOpenTabsContext);
   const showPanels = useShowCodePanels(sessionId);
+  const showsTab = activeId !== null && openTabs.includes(activeId);
 
-  if (!isCodeModeAvailable()) {
+  if (!isCodeModeAvailable() || (inPageHeader && isOpen)) {
     return null;
   }
 
   return (
-    <Button
-      aria-label="Side panel"
-      aria-pressed={isOpen}
-      className={cn(
-        "text-muted-foreground",
-        isOpen && "bg-accent text-foreground"
-      )}
-      onClick={isOpen ? closePanel : showPanels}
-      size="icon-sm"
-      title="Side panel"
-      variant="ghost"
-    >
-      <SidebarRightIcon aria-hidden className="size-4" />
-    </Button>
+    <SidePanelToggle
+      isOpen={isOpen}
+      onClick={isOpen && !showsTab ? closePanel : showPanels}
+    />
   );
 }
 
@@ -835,13 +853,15 @@ function CodePanelTabs({
       <CodePlanTab {...plan} />
       <CodeChangesTab sessionId={sessionId} />
       <CodeTerminalTab sessionId={sessionId} />
-      {/* The Terminal panel's own + opens a new terminal. */}
+      {/* The Terminal panel's own + opens a new terminal. On a wide screen
+          the Side panel button opens the list; on a narrow one the panel
+          covers that button. */}
       {activeId === "code-terminal" ? null : (
         <Button
           aria-label="Open a panel"
           aria-pressed={listOpen}
           className={cn(
-            "shrink-0 text-muted-foreground",
+            "shrink-0 text-muted-foreground md:hidden",
             listOpen && "bg-muted/80 text-foreground"
           )}
           onClick={() => (listOpen ? undefined : showPanels())}
@@ -871,15 +891,15 @@ function ChatSessionActions({
 }) {
   const { busy, messages, profileId, sessionChannel } = state;
 
+  // These panels have no button here: the Side panel button lists them.
+  useCodeChangesShortcut({ busy, channel: sessionChannel, sessionId });
+  useCodeTerminalShortcut({ channel: sessionChannel, sessionId });
+  useOpenSimulatorForAgent({ channel: sessionChannel, sessionId });
+
   return (
     <>
       {cognitoToggle}
       {sessionChannel === "code" ? <CodePlanControl {...plan} /> : null}
-      <CodeChangesControl
-        busy={busy}
-        channel={sessionChannel}
-        sessionId={sessionId}
-      />
       <SubAgentsButton
         channel={sessionChannel}
         messages={messages}
@@ -887,11 +907,9 @@ function ChatSessionActions({
         profileId={profileId}
       />
       <BackgroundJobsButton channel={sessionChannel} sessionId={sessionId} />
-      <CodeTerminalButton channel={sessionChannel} sessionId={sessionId} />
-      <CodeSimulatorButton channel={sessionChannel} sessionId={sessionId} />
       <ChatStatusButton />
       {sessionChannel === "code" ? (
-        <CodeSidePanelButton sessionId={sessionId} />
+        <CodeSidePanelButton inPageHeader sessionId={sessionId} />
       ) : null}
     </>
   );

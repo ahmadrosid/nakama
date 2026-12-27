@@ -259,6 +259,16 @@ export function useListedPullRequest(path: string, number: number) {
   return listed;
 }
 
+/** The description as a file, so a long one does not fill the chat. */
+export function descriptionFile(
+  kind: "Issue" | "Pull request",
+  { body, number }: { body: string; number: number }
+) {
+  return body.trim()
+    ? { filename: `${kind} ${number} description.md`, text: body }
+    : null;
+}
+
 export function sendKeys() {
   return isMacPlatform() ? ["⌘", "Enter"] : ["Ctrl", "Enter"];
 }

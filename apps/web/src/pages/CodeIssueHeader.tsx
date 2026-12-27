@@ -7,15 +7,23 @@ import { Avatar } from "@/pages/CodeGithubParts";
 import { type Act, REASONS } from "@/pages/code-issue.shared";
 
 const STATES = {
-  closed: { icon: CheckmarkCircle02Icon, label: "Closed" },
-  open: { icon: RecordIcon, label: "Open" },
+  closed: {
+    className: "bg-muted text-muted-foreground",
+    icon: CheckmarkCircle02Icon,
+    label: "Closed",
+  },
+  open: {
+    className: "bg-emerald-600/10 text-emerald-700 dark:text-emerald-400",
+    icon: RecordIcon,
+    label: "Open",
+  },
 } as const;
 
 export function Summary({ act, issue }: { act: Act; issue: CodeIssueDetail }) {
   const { state } = issue;
 
   const time =
-    state === "closed" ? (issue.closedAt ?? issue.updatedAt) : issue.createdAt;
+    state === "closed" ? (issue.closedAt ?? issue.updatedAt) : issue.updatedAt;
 
   return (
     <div className="space-y-2">
@@ -31,7 +39,7 @@ export function Summary({ act, issue }: { act: Act; issue: CodeIssueDetail }) {
           dateTime={time}
           title={new Date(time).toLocaleString()}
         >
-          {state === "closed" ? "closed " : "opened "}
+          {state === "closed" ? "closed " : "updated "}
           {formatSessionRelativeTime(time)}
         </time>
         <span className="text-xs tabular-nums">
@@ -59,16 +67,14 @@ function StateAndAuthor({
 }: {
   issue: Pick<CodeIssue, "author" | "state" | "stateReason">;
 }) {
-  const { icon: Icon, label } = STATES[state];
+  const { className, icon: Icon, label } = STATES[state];
 
   return (
     <>
       <span
         className={cn(
           "inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium text-xs",
-          state === "closed"
-            ? "bg-muted text-muted-foreground"
-            : "bg-primary/10 text-primary"
+          className
         )}
       >
         <Icon aria-hidden className="size-3.5" />

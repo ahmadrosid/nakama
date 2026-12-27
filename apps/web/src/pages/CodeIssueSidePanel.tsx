@@ -72,7 +72,7 @@ export function IssueStatus({
   }
 
   return (
-    <div ref={anchor}>
+    <div className="empty:hidden" ref={anchor}>
       <StatusButton options={options} />
       <Popover onOpenChange={setOpen} open={open}>
         <PopoverContent

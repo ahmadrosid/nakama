@@ -20,6 +20,7 @@ import type {
 import {
   defaultDiscoveryBaseUrl,
   NETRA_AGENT_MODEL_ID,
+  netraBaseUrl,
 } from "@nakama/core/discovery-providers";
 import { resolveDefaultModelForInstance } from "../services/provider-instance-helpers";
 import { createAnthropicProvider } from "./anthropic";
@@ -154,21 +155,26 @@ function createProvider(options: CreateProviderOptions): ProviderClient {
       if (
         !findCustomModel(options.instance?.customModels, model)?.maxOutputTokens
       ) {
-        fetchNetraModelLimits(options.apiKey, model);
+        fetchNetraModelLimits(options.apiKey, model, options.instance?.baseUrl);
       }
 
       return createOpenAICompatibleProvider({
         apiKey: options.apiKey,
-        baseUrl: discoveryBaseUrl!,
-        displayName: "Netra Runtime",
+        baseUrl: netraBaseUrl(options.apiKey, options.instance?.baseUrl),
+        displayName: options.instance?.label.trim() || "Netra Runtime",
         model,
         providerName: "netra",
         // A limit saved on the model wins, then the one Netra reports.
         resolveMaxOutputTokens: async () =>
           findCustomModel(options.instance?.customModels, model)
             ?.maxOutputTokens ??
-          (await fetchNetraModelLimits(options.apiKey, model))
-            .maxOutputTokens ??
+          (
+            await fetchNetraModelLimits(
+              options.apiKey,
+              model,
+              options.instance?.baseUrl
+            )
+          ).maxOutputTokens ??
           NETRA_MAX_OUTPUT_TOKENS,
         // V4.1 Flash always thinks; a model added by hand uses its saved flag.
         supportsThinking:
@@ -395,7 +401,7 @@ export function readApiKeyForInstance(
     return instance.apiKey;
   }
 
-  const envVar = apiKeyEnvVarForProvider(instance.type);
+  const envVar = apiKeyEnvVarForProvider(instance.type, instance.baseUrl);
 
   if (!envVar) {
     return;

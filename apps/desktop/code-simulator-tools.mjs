@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 
@@ -73,7 +73,7 @@ export async function simctl(args, { signal, timeout = 30_000 }) {
 function isInside(root, path) {
   const rest = relative(root, path);
 
-  return rest !== "" && rest.split("/")[0] !== ".." && !isAbsolute(rest);
+  return rest !== "" && rest.split(sep)[0] !== ".." && !isAbsolute(rest);
 }
 
 /** The build folder that Xcode keeps for a project in `root`, if `app` is in one. */
@@ -84,7 +84,7 @@ async function isDerivedFrom(root, app, derivedData) {
     return false;
   }
 
-  const folder = relative(base, app).split("/")[0];
+  const folder = relative(base, app).split(sep)[0];
 
   try {
     const { stdout } = await exec("/usr/bin/plutil", [
