@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { EventEmitter } from "node:events";
-import { chmod, mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, realpath, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -160,8 +160,8 @@ test("launch accepts only an app of this project", async () => {
 
     await symlink(other, join(project, "Link.app"));
 
-    expect(await projectApp(project, "build/Mine.app", derived)).toEndWith(
-      "/project/build/Mine.app"
+    expect(await projectApp(project, "build/Mine.app", derived)).toBe(
+      await realpath(own)
     );
     await expect(projectApp(project, other, derived)).rejects.toThrow();
     await expect(projectApp(project, "Link.app", derived)).rejects.toThrow();
@@ -180,6 +180,10 @@ test("launch accepts only an app of this project", async () => {
 });
 
 const UDID = "11111111-1111-4111-8111-111111111111";
+
+// The fake tools are #! scripts, which Windows cannot run. The simulator is
+// macOS only.
+const deviceTest = test.skipIf(process.platform === "win32");
 
 /** Fake simctl, sips, companion and helper: no simulator runs. */
 async function fakeDevice() {
@@ -334,104 +338,112 @@ function fakeApp(fake, ask) {
   return { agent, endTurn, grant, opened, panel, window };
 }
 
-test("the agent holds the simulator until its turn ends, and the person can take control", async () => {
-  const fake = await fakeDevice();
+deviceTest(
+  "the agent holds the simulator until its turn ends, and the person can take control",
+  async () => {
+    const fake = await fakeDevice();
 
-  const { agent, endTurn, grant, opened, panel, window } = fakeApp(fake);
+    const { agent, endTurn, grant, opened, panel, window } = fakeApp(fake);
 
-  try {
-    expect((await agent("one", "tap", { x: 1, y: 1 })).error).toBeDefined();
+    try {
+      expect((await agent("one", "tap", { x: 1, y: 1 })).error).toBeDefined();
 
-    const launched = await agent("one", "launch");
-    expect(launched.error).toBeUndefined();
-    expect(launched.image).toBe(Buffer.from("jpeg").toString("base64"));
-    expect(opened).toContain("one");
-    expect(await panel("agent")).toBe(true);
+      const launched = await agent("one", "launch");
+      expect(launched.error).toBeUndefined();
+      expect(launched.image).toBe(Buffer.from("jpeg").toString("base64"));
+      expect(opened).toContain("one");
+      expect(await panel("agent")).toBe(true);
 
-    // The panel is not open, and the window is not in front.
-    window.emit("hide");
-    await agent("one", "tap", { x: 201, y: 437 });
-    expect(await fake.inputs()).toBe('["tap",[0.5,0.5]]');
+      // The panel is not open, and the window is not in front.
+      window.emit("hide");
+      await agent("one", "tap", { x: 201, y: 437 });
+      expect(await fake.inputs()).toBe('["tap",[0.5,0.5]]');
 
-    expect((await agent("two", "launch")).error).toContain("another chat");
+      expect((await agent("two", "launch")).error).toContain("another chat");
 
-    await grant();
-    expect((await panel("devices")).attached).toBe(UDID);
-    expect(await panel("take")).toBe(true);
-    expect((await agent("one", "home")).error).toContain("control");
-    expect((await agent("one", "screenshot")).error).toBeUndefined();
+      await grant();
+      expect((await panel("devices")).attached).toBe(UDID);
+      expect(await panel("take")).toBe(true);
+      expect((await agent("one", "home")).error).toContain("control");
+      expect((await agent("one", "screenshot")).error).toBeUndefined();
 
-    // The turn ends with the panel open: the phone stays, and so does control.
-    endTurn();
-    expect((await panel("devices")).attached).toBe(UDID);
-    expect((await agent("one", "home")).error).toContain("control");
-    expect(await panel("hand-back")).toBe(true);
-    expect((await agent("one", "home")).error).toBeUndefined();
+      // The turn ends with the panel open: the phone stays, and so does control.
+      endTurn();
+      expect((await panel("devices")).attached).toBe(UDID);
+      expect((await agent("one", "home")).error).toContain("control");
+      expect(await panel("hand-back")).toBe(true);
+      expect((await agent("one", "home")).error).toBeUndefined();
 
-    // Neither holds it: the phone is let go, and another chat can take it.
-    await panel("hide");
-    endTurn();
-    expect((await agent("one", "home")).error).toContain("launch");
-    expect((await agent("two", "launch")).error).toBeUndefined();
-  } finally {
-    window.emit("closed");
-    await Bun.sleep(50);
-    await fake.restore();
-  }
-}, 20_000);
-
-test("a coding agent builds and launches only after the person allows it, once per chat", async () => {
-  const fake = await fakeDevice();
-  const answers = [];
-
-  const { agent, grant, panel, window } = fakeApp(
-    fake,
-    () => new Promise((resolve) => answers.push(resolve))
-  );
-
-  const claude = { codingAgent: "Claude Code" };
-
-  try {
-    await grant();
-
-    const calls = [
-      agent("one", "build", claude),
-      agent("one", "build", claude),
-      agent("one", "launch", claude),
-    ];
-
-    await Bun.sleep(100);
-    expect(answers).toHaveLength(1);
-
-    // The panel cannot answer for the open dialog.
-    expect(await panel("allow")).toBe(false);
-    answers[0](false);
-
-    for (const reply of await Promise.all(calls)) {
-      expect(reply.error).toBeDefined();
-      expect(reply.device).toBeUndefined();
+      // Neither holds it: the phone is let go, and another chat can take it.
+      await panel("hide");
+      endTurn();
+      expect((await agent("one", "home")).error).toContain("launch");
+      expect((await agent("two", "launch")).error).toBeUndefined();
+    } finally {
+      window.emit("closed");
+      await Bun.sleep(50);
+      await fake.restore();
     }
+  },
+  20_000
+);
 
-    // The refusal stays, without a new dialog.
-    expect((await agent("one", "launch", claude)).error).toBeDefined();
-    expect(answers).toHaveLength(1);
-    expect((await panel("devices")).refused).toBe("Claude Code");
+deviceTest(
+  "a coding agent builds and launches only after the person allows it, once per chat",
+  async () => {
+    const fake = await fakeDevice();
+    const answers = [];
 
-    expect(await panel("allow")).toBe(true);
-    expect((await panel("devices")).refused).toBeNull();
-    expect((await agent("one", "build", claude)).device).toBe(UDID);
-    expect((await agent("one", "launch", claude)).image).toBeDefined();
-    expect(answers).toHaveLength(1);
+    const { agent, grant, panel, window } = fakeApp(
+      fake,
+      () => new Promise((resolve) => answers.push(resolve))
+    );
 
-    // Another chat asks for itself.
-    const other = agent("two", "build", claude);
-    await Bun.sleep(50);
-    expect(answers).toHaveLength(2);
-    answers[1](true);
-    expect((await other).device).toBe(UDID);
-  } finally {
-    window.emit("closed");
-    await Bun.sleep(50);
-    await fake.restore();
-  }
-}, 20_000);
+    const claude = { codingAgent: "Claude Code" };
+
+    try {
+      await grant();
+
+      const calls = [
+        agent("one", "build", claude),
+        agent("one", "build", claude),
+        agent("one", "launch", claude),
+      ];
+
+      await Bun.sleep(100);
+      expect(answers).toHaveLength(1);
+
+      // The panel cannot answer for the open dialog.
+      expect(await panel("allow")).toBe(false);
+      answers[0](false);
+
+      for (const reply of await Promise.all(calls)) {
+        expect(reply.error).toBeDefined();
+        expect(reply.device).toBeUndefined();
+      }
+
+      // The refusal stays, without a new dialog.
+      expect((await agent("one", "launch", claude)).error).toBeDefined();
+      expect(answers).toHaveLength(1);
+      expect((await panel("devices")).refused).toBe("Claude Code");
+
+      expect(await panel("allow")).toBe(true);
+      expect((await panel("devices")).refused).toBeNull();
+      expect((await agent("one", "build", claude)).device).toBe(UDID);
+      expect((await agent("one", "launch", claude)).image).toBeDefined();
+      expect(answers).toHaveLength(1);
+
+      // Another chat asks for itself.
+      const other = agent("two", "build", claude);
+      await Bun.sleep(50);
+      expect(answers).toHaveLength(2);
+      answers[1](true);
+      expect((await other).device).toBe(UDID);
+    } finally {
+      window.emit("closed");
+      await Bun.sleep(50);
+      await fake.restore();
+    }
+  },
+  20_000
+);
