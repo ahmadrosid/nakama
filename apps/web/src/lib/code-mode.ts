@@ -483,9 +483,11 @@ export function takeCodeBrowserPreview(sessionId: string): string | undefined {
   return url;
 }
 
-/** The composer's placeholder while a Code chat reviews a plan. */
+/** `/plan`, the Plan chip and the placeholder of a Code chat's composer. */
 export function planComposerProps({
   channel,
+  onLeavePlanMode,
+  onPlan,
   permissionRequest,
   plan,
   planMode,
@@ -493,23 +495,25 @@ export function planComposerProps({
   readOnly,
 }: {
   channel: AgentChannel;
+  onLeavePlanMode: () => void;
+  onPlan: (task: string, files: FileUIPart[]) => boolean;
   permissionRequest: PermissionRequest | null;
   plan: string | null;
   planMode: boolean;
   placeholder?: string;
   readOnly: boolean;
 }) {
-  if (permissionRequest) {
-    return { placeholder: "Or tell Nakama what to do instead..." };
-  }
-
   const canPlan = channel === "code" && !readOnly;
 
   return {
-    placeholder:
-      canPlan && planMode && plan
+    onLeavePlanMode,
+    onPlan: canPlan ? onPlan : undefined,
+    placeholder: permissionRequest
+      ? "Or tell Nakama what to do instead..."
+      : canPlan && planMode && plan
         ? "Give feedback on the plan..."
         : placeholder,
+    planMode: canPlan && planMode,
   };
 }
 

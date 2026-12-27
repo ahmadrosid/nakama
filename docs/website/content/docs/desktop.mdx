@@ -50,6 +50,14 @@ A new install opens in Code mode. An install from before version 0.1.12 opens in
 
 If you use your own API keys, add one in **Settings → AI providers** before your first session.
 
+### Plan before you build
+
+Start a message with `/plan` when you want to agree on the work before any file changes. For example, `/plan add a dark theme`. The agent reads your project, asks questions if it needs to, and writes a plan that you can edit. Nothing in your project changes until you select **Approve plan**.
+
+- `/plan` with no task only turns plan mode on.
+- In an open chat, **Plan** shows under the message box while plan mode is on. Select the **X** beside it to turn plan mode off. This deletes the saved plan.
+- `/plan` works in sessions that run on a Nakama model. Claude Code, Codex, and OpenCode sessions do not have it yet.
+
 ### Codex in Code mode
 
 Codex chats run with full access. Codex can commit, use the network, and change any file your user account can, without asking. Use it only in a project you trust.
