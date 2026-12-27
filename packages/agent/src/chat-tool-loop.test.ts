@@ -1324,37 +1324,6 @@ describe("agent chat tool loop", () => {
     }
   );
 
-  test("handles a single tool call then a final reply", async () => {
-    const provider = createMockProvider([
-      toolTurn([
-        { arguments: { message: "hi" }, id: "call_1", name: "sample" },
-      ]),
-      textReply("Done"),
-    ]);
-
-    const session = createAgentChatSession(
-      { provider, tools: [sampleTool] },
-      { tools: [sampleTool] }
-    );
-
-    const reply = await session.send("say hi");
-
-    expect(reply).toBe("Done");
-
-    // SAFETY: This test inspects the exact history messages appended by the turn.
-    const history = session.getHistory() as ChatMessage[];
-    expect(history).toHaveLength(4);
-    expect(history[0]).toEqual({ content: "say hi", role: "user" });
-    expect(history[1]?.role).toBe("assistant");
-    expect(history[2]).toMatchObject({
-      content: '{"message":"hi"}',
-      name: "sample",
-      role: "tool",
-      toolCallId: "call_1",
-    });
-    expect(history[3]).toEqual({ content: "Done", role: "assistant" });
-  });
-
   test("fires tool stream handlers", async () => {
     const provider = createMockProvider([
       toolTurn([

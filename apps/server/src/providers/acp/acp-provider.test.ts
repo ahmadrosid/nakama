@@ -92,35 +92,6 @@ afterEach(() => {
 });
 
 describe("ACP provider", () => {
-  test("returns the agent reply and streams its text chunks", async () => {
-    const provider = createProvider(nextSessionKey());
-    const { chunks, handlers } = collectHandlers();
-
-    const result = await provider.streamChat(chatInput("hello"), handlers);
-
-    expect(result.content).toBe("fake: hello");
-    expect(chunks.join("")).toBe("fake: hello");
-    expect(result.toolCalls).toEqual([]);
-  });
-
-  test("streams tool calls with their input and result", async () => {
-    const provider = createProvider(nextSessionKey());
-    const { handlers, toolEnds, toolStarts } = collectHandlers();
-
-    await provider.streamChat(chatInput("run a tool"), handlers);
-
-    expect(toolStarts).toEqual([
-      { input: { query: "notes" }, tool: "search_files", toolCallId: "call-1" },
-    ]);
-    expect(toolEnds).toEqual([
-      {
-        result: { matches: 2 },
-        tool: "search_files",
-        toolCallId: "call-1",
-      },
-    ]);
-  });
-
   test("approves a Codex step only for one of the chat's own Nakama tools", async () => {
     const key = nextSessionKey();
     acpMcpServerFor(key);

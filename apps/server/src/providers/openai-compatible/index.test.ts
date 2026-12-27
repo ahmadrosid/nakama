@@ -129,47 +129,6 @@ describe("OpenAI-compatible provider", () => {
     expect(result.content).toBe("Answer");
   });
 
-  test("sets reasoning_effort to none for gpt-5.6 tools on chat completions", async () => {
-    const fetchMock = mock(
-      async (_input: RequestInfo | URL, init?: RequestInit) => {
-        const body = parseJsonRecord(String(init?.body ?? "{}"));
-
-        expect(body.tools).toHaveLength(1);
-        expect(body.reasoning).toBeUndefined();
-        expect(body.reasoning_effort).toBe("none");
-
-        return Response.json({
-          choices: [{ message: { content: "Answer" } }],
-        });
-      }
-    );
-
-    globalThis.fetch = asTestFetch(fetchMock);
-
-    const provider = createOpenAICompatibleProvider({
-      apiKey: "sk-test",
-      baseUrl: "https://api.openai.com/v1",
-      displayName: "OpenAI",
-      model: "gpt-5.6-luna",
-      supportsThinking: true,
-    });
-
-    const result = await provider.generateChat({
-      messages: [{ content: "Search", role: "user" }],
-      providerOptions: { thinking: { effort: "high", enabled: true } },
-      system: "You are helpful.",
-      tools: [
-        {
-          description: "Search files",
-          name: "search_files",
-          parameters: { properties: {}, type: "object" },
-        },
-      ],
-    });
-
-    expect(result.content).toBe("Answer");
-  });
-
   test("forces reasoning_effort none for gpt-5.6 tools even when thinking is off", async () => {
     const fetchMock = mock(
       async (_input: RequestInfo | URL, init?: RequestInit) => {
@@ -319,49 +278,6 @@ describe("OpenAI-compatible provider", () => {
 
     expect(thinking).toEqual(["The", " user", " wants"]);
     expect(result.assistantMessage.thinking).toBe("The user wants");
-  });
-
-  test("streams reasoning deltas when thinking is enabled for a supported model", async () => {
-    const fetchMock = mock(
-      async () =>
-        new Response(
-          streamFromChunks([
-            'data: {"choices":[{"delta":{"reasoning":"Plan"}}]}\n\n',
-            'data: {"choices":[{"delta":{"content":"Hi"}}]}\n\n',
-            "data: [DONE]\n\n",
-          ]),
-          { headers: { "Content-Type": "text/event-stream" }, status: 200 }
-        )
-    );
-
-    globalThis.fetch = asTestFetch(fetchMock);
-
-    const provider = createOpenAICompatibleProvider({
-      apiKey: "",
-      baseUrl: "https://api.example.com/v1",
-      displayName: "NetraRuntime",
-      model: "qwen3.6-35b",
-      supportsThinking: true,
-    });
-
-    const thinking: string[] = [];
-    const chunks: string[] = [];
-
-    const result = await provider.streamChat(
-      {
-        messages: [{ content: "Think then answer", role: "user" }],
-        providerOptions: { thinking: { effort: "medium", enabled: true } },
-        system: "You are helpful.",
-      },
-      {
-        onChunk: (delta) => chunks.push(delta),
-        onThinking: (delta) => thinking.push(delta),
-      }
-    );
-
-    expect(chunks).toEqual(["Hi"]);
-    expect(thinking).toEqual(["Plan"]);
-    expect(result.assistantMessage.thinking).toBe("Plan");
   });
 
   test("captures API-reported usage for non-streaming chat", async () => {

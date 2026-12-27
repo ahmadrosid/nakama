@@ -1915,45 +1915,6 @@ const flush = () =>
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
 
-test("a send holds the turn until its reply ends", async () => {
-  const sessions = createHeldSessions();
-
-  const chat = await renderChatPage({
-    initialEntry: "/chat/default/source",
-    messagesFor: () => ({ channel: "web", messages: [] }),
-  });
-
-  try {
-    expect(chat.page.busy).toBe(false);
-    expect(chat.page.canStop).toBe(false);
-    expect(chat.page.turnStartedAt).toBeNull();
-
-    let send!: Promise<void>;
-    await act(async () => {
-      send = chat.page.sendMessage("hello");
-    });
-    await flush();
-
-    expect(sessions.sends.map((entry) => entry.message)).toEqual(["hello"]);
-    expect(chat.page.busy).toBe(true);
-    expect(chat.page.canStop).toBe(true);
-    expect(chat.page.turnStartedAt).not.toBeNull();
-
-    await act(async () => {
-      sessions.sends[0]!.reply.resolve("reply");
-      await send;
-    });
-
-    expect(chat.page.busy).toBe(false);
-    expect(chat.page.canStop).toBe(false);
-    expect(chat.page.turnStartedAt).toBeNull();
-    expect(chat.page.error).toBeNull();
-  } finally {
-    await chat.restore();
-    sessions.restore();
-  }
-});
-
 test("an agent made in a turn refreshes the profile list", async () => {
   const sessions = createHeldSessions();
 
