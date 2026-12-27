@@ -410,6 +410,17 @@ export function createAgentChatSession(
     );
   }
 
+  function historyChangedSince(
+    original: readonly ChatMessage[],
+    revision: number
+  ): boolean {
+    return (
+      historyRevision !== revision ||
+      history.length !== original.length ||
+      history.some((message, index) => message !== original[index])
+    );
+  }
+
   async function runCompaction(force: boolean): Promise<CompactionResponse> {
     if (!(dependencies.provider && options.compaction)) {
       return {
@@ -432,11 +443,7 @@ export function createAgentChatSession(
     const compacted = [...original];
 
     function assertUnchanged() {
-      if (
-        historyRevision !== revision ||
-        history.length !== original.length ||
-        history.some((message, index) => message !== original[index])
-      ) {
+      if (historyChangedSince(original, revision)) {
         throw new Error("History changed during compaction. Try again.");
       }
     }
@@ -477,6 +484,38 @@ export function createAgentChatSession(
     }
 
     return result;
+  }
+
+  async function compactBeforeTurn(signal?: AbortSignal): Promise<void> {
+    const original = [...history];
+    const revision = historyRevision;
+
+    try {
+      await runCompaction(false);
+    } catch (error) {
+      signal?.throwIfAborted();
+
+      // The chat was cleared or changed meanwhile, so this turn is out of date.
+      if (historyChangedSince(original, revision)) {
+        throw error;
+      }
+
+      console.warn("Could not compact the chat history:", error);
+
+      const usage = estimateCurrentContextUsage();
+
+      // Compaction starts before the window is full, to leave room for the
+      // reply. Only a prompt that fills the whole window cannot be sent.
+      if (usage && usage.usedTokens >= usage.contextWindow) {
+        throw Object.assign(
+          new NakamaApiError(
+            "This chat is too long for the model, and it could not be summarized. Your messages are kept. Try again, or use a model with a larger context window.",
+            502
+          ),
+          { cause: error }
+        );
+      }
+    }
   }
 
   return {
@@ -522,6 +561,7 @@ export function createAgentChatSession(
         resolveSendInput(input),
         "send",
         {
+          compactBeforeTurn,
           enableToolLoop,
           onContextUsage: rememberContextUsage,
           onTurnUsage: (usage) => turnUsageCalls.push(usage),
@@ -530,7 +570,6 @@ export function createAgentChatSession(
           preprocessUserContent: options.preprocessUserContent,
           rehydrateMessagesForProvider: options.rehydrateMessagesForProvider,
           resolvePromptContext: options.resolvePromptContext,
-          runCompaction,
           signal: sendOptions?.signal,
           timeZone,
           toolContext: options.toolContext,
@@ -550,6 +589,7 @@ export function createAgentChatSession(
         resolveSendInput(input),
         "stream",
         {
+          compactBeforeTurn,
           enableToolLoop,
           handlers,
           onContextUsage: rememberContextUsage,
@@ -559,7 +599,6 @@ export function createAgentChatSession(
           preprocessUserContent: options.preprocessUserContent,
           rehydrateMessagesForProvider: options.rehydrateMessagesForProvider,
           resolvePromptContext: options.resolvePromptContext,
-          runCompaction,
           signal: streamOptions?.signal,
           timeZone,
           toolContext: options.toolContext,
@@ -582,12 +621,12 @@ async function sendMessage(
   input: SendMessageInput,
   mode: "send" | "stream",
   options: {
+    compactBeforeTurn: (signal?: AbortSignal) => Promise<void>;
     enableToolLoop: boolean;
     handlers?: StreamHandlers;
     onUserMessage?: () => Promise<void>;
     planModeTools?: ReadonlySet<ToolDefinition>;
     toolContext?: ToolContext;
-    runCompaction?: (force: boolean) => Promise<CompactionResponse>;
     onContextUsage?: (
       usedTokens: number,
       source: ChatContextUsage["source"]
@@ -747,9 +786,7 @@ async function sendMessage(
     webSearch: hostedWebSearch,
   });
 
-  if (options.runCompaction) {
-    await options.runCompaction(false);
-  }
+  await options.compactBeforeTurn(options.signal);
 
   const promptContext = options.resolvePromptContext
     ? await options.resolvePromptContext({
