@@ -61,10 +61,9 @@ export function registerWebPushRoutes(app: HonoApp): void {
   });
 }
 
-type TurnPushAgent = Pick<
-  ServerOptions["agent"],
-  "getProfile" | "getSessionSummary"
->;
+type TurnPushAgent = Pick<ServerOptions["agent"], "getSessionSummary"> & {
+  profiles: Pick<ServerOptions["agent"]["profiles"], "getProfile">;
+};
 
 /** Pushes "the reply is ready" to whoever asked, if they have left the page. */
 export async function pushTurnEnded(
@@ -100,7 +99,10 @@ async function sendTurnEndedPush(
     return;
   }
 
-  const { profile } = await agent.getProfile(target.orgId, summary.profileId);
+  const { profile } = await agent.profiles.getProfile(
+    target.orgId,
+    summary.profileId
+  );
 
   const text =
     terminal.type === "done"

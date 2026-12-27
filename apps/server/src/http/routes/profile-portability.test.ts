@@ -33,20 +33,12 @@ function createApp() {
   return {
     ...createMinimalHonoApp({
       agent: {
-        createProfile: (
-          orgId: string,
-          request: Parameters<ProfileService["createProfile"]>[1]
-        ) => profileService.createProfile(orgId, request),
-        getProfile: (orgId: string, profileId: string) =>
-          profileService.getProfile(orgId, profileId),
+        profiles: profileService,
         getProfileAccess: (orgId: string, profileId: string) =>
           new AgentService(null, null, databaseAdapter).getProfileAccess(
             orgId,
             profileId
           ),
-        listProfiles: async (orgId: string) => ({
-          profiles: await databaseAdapter.listProfilesForOrg(orgId),
-        }),
       },
       databaseAdapter,
     }),

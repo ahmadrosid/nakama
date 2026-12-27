@@ -38,7 +38,7 @@ export async function resolveChannelOwner(
     profileId,
   });
 
-  const { profile } = await agent.getProfile(orgId, profileId);
+  const { profile } = await agent.profiles.getProfile(orgId, profileId);
 
   // A channel worker talks to the server as the local client, and the server
   // refuses that client for Super Nakama, so such a bridge can never answer.

@@ -87,10 +87,12 @@ describe("pushTurnEnded", () => {
 
   function agentWith(found: SessionSummary | null) {
     return {
-      // SAFETY: pushTurnEnded reads only the profile's name.
-      getProfile: async () =>
-        ({ profile: { name: "Writer" } }) as ProfileResponse,
       getSessionSummary: async () => found,
+      profiles: {
+        // SAFETY: pushTurnEnded reads only the profile's name.
+        getProfile: async () =>
+          ({ profile: { name: "Writer" } }) as ProfileResponse,
+      },
     };
   }
 

@@ -239,7 +239,9 @@ describe("runFirstBootSeed", () => {
 
     const { app } = createMinimalHonoApp({
       agent: {
-        listProfiles: async () => ({ profiles: [{ id: "default" }] }),
+        profiles: {
+          listProfiles: async () => ({ profiles: [{ id: "default" }] }),
+        },
         providerConfigured:
           isProviderConfigured(userConfig) && provider !== null,
       },

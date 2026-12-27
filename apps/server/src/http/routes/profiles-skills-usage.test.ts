@@ -18,8 +18,7 @@ function createApp() {
   return {
     ...createMinimalHonoApp({
       agent: {
-        getProfile: (orgId: string, profileId: string) =>
-          profileService.getProfile(orgId, profileId),
+        profiles: profileService,
       },
       databaseAdapter,
     }),
