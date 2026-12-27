@@ -111,7 +111,7 @@ export function ChatSkillPicker({
   }, [activeIndex, suggestions]);
 
   return (
-    <div className="absolute bottom-full left-0 z-30 mb-2 w-full overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-lg">
+    <div className="absolute bottom-full left-0 z-30 mb-2 w-full overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-sm">
       <div
         aria-label="Available commands, skills and tools"
         className={cn(
