@@ -25,7 +25,7 @@ concurrency:
 
 jobs:
   build:
-    # Docker Publish also runs on main. Only a successful v* tag run counts.
+    # Docker Publish also runs on PRs. Only a successful v* tag run counts.
     if: >-
       github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && startsWith(github.event.workflow_run.head_branch, 'v'))
     runs-on: ubuntu-latest

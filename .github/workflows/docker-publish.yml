@@ -1,11 +1,9 @@
 name: Docker Publish
 
 on:
+  # Releases only: every publish moves `latest`, which people install. No build
+  # cache either: a tag can read only a cache made on main, and nothing makes one.
   push:
-    branches:
-      - main
-    # Desktop version bumps publish through desktop-v* tags instead.
-    paths-ignore: ["apps/desktop/package.json"]
     tags:
       - "v*"
   # Build and boot only. A broken image should fail here, not after the merge.
@@ -41,9 +39,6 @@ jobs:
           context: .
           load: true
           tags: nakama:check
-          cache-from: |
-            type=gha,scope=assets
-            type=gha,scope=amd64
 
       - name: Boot the image
         run: |
@@ -72,8 +67,6 @@ jobs:
           context: .
           target: build-assets
           outputs: type=local,dest=./build-assets
-          cache-from: type=gha,scope=assets
-          cache-to: type=gha,scope=assets,mode=max
 
       - name: Upload shared assets
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -137,8 +130,6 @@ jobs:
           platforms: ${{ matrix.platform }}
           build-args: INSTALL_CODING_AGENTS=${{ matrix.coding_agents }}
           tags: ghcr.io/${{ github.repository }}:build-${{ github.sha }}-${{ matrix.arch }}${{ matrix.suffix }}
-          cache-from: type=gha,scope=${{ matrix.arch }}${{ matrix.suffix }}
-          cache-to: type=gha,scope=${{ matrix.arch }}${{ matrix.suffix }},mode=max
           # Runtime dependencies install from the committed lockfile, so the
           # image is describable: attach an SBOM attestation and keep the
           # content digest beside it.

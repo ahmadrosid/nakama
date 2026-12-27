@@ -35,7 +35,7 @@ env:
 
 jobs:
   # bun test does not type-check or bundle. Docker Publish does both, but only
-  # after the merge. Keep this list the same as the one in Dockerfile.
+  # on a release. Keep this list the same as the one in Dockerfile.
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -102,8 +102,12 @@ jobs:
         shell: bash
         run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
 
+      # The image has no root tsconfig.json. Its paths hide an import that the
+      # package does not export, and that import then breaks only in the image.
       - name: Build what the image builds
         run: |
+          rm tsconfig.json
+          trap 'git checkout tsconfig.json' EXIT
           bun run --filter @nakama/web build
           [[ "$WEB_ONLY" == true ]] && exit 0
           bun run --filter @nakama/server build
