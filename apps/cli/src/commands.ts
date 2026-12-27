@@ -4,6 +4,7 @@ import type {
   ModelsResponse,
   ProfileSummary,
   ProviderModelOption,
+  SessionSummary,
   ThinkingEffort,
 } from "@nakama/core";
 import { clampThinkingEffort } from "@nakama/core/thinking-effort";
@@ -155,6 +156,7 @@ const SLASH_COMMANDS: SlashCommand[] = [
   { description: "attach image from clipboard", name: "/paste" },
   { description: "clear history", name: "/clear" },
   { description: "compact conversation history", name: "/compact" },
+  { description: "continue an earlier chat", name: "/resume" },
   { description: "show server and model status", name: "/status" },
   { description: "draft an automation", name: "/create" },
   { description: "distill a reusable skill from sources", name: "/learn" },
@@ -173,6 +175,7 @@ const COMMANDS_WITH_ARGS = new Set([
   "/model",
   "/thinking",
   "/profile",
+  "/resume",
   "/create",
   "/learn",
   "/soul",
@@ -194,7 +197,54 @@ const commandSearch = new uFuzzy({
   intraIns: Number.POSITIVE_INFINITY,
 });
 
+/** Chats that `/resume` offers: started by the user, newest first. */
+export function resumableChats(
+  sessions: SessionSummary[],
+  currentSessionId: string
+): SessionSummary[] {
+  return sessions
+    .filter(
+      (chat) =>
+        chat.id !== currentSessionId &&
+        // A sub-agent's chat has a parent but no branch point.
+        (chat.parentSessionId === null || chat.branchMessageIndex !== null)
+    )
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+export function chatTitle(chat: SessionSummary): string {
+  return (
+    (chat.title ?? chat.preview ?? "").replace(/\s+/g, " ").trim() || "Untitled"
+  );
+}
+
+export function formatChatAge(updatedAt: string, now = Date.now()): string {
+  const minutes = Math.max(
+    0,
+    Math.floor((now - Date.parse(updatedAt)) / 60_000)
+  );
+
+  if (minutes < 1) {
+    return "just now";
+  }
+
+  if (minutes < 60) {
+    return `${minutes}m ago`;
+  }
+
+  const hours = Math.floor(minutes / 60);
+
+  if (hours < 24) {
+    return `${hours}h ago`;
+  }
+
+  const days = Math.floor(hours / 24);
+
+  return days === 1 ? "yesterday" : `${days}d ago`;
+}
+
 export interface ResolveSuggestionsOptions {
+  chats?: SessionSummary[];
   currentModel?: string | null;
   currentOrgId?: string | null;
   currentProfileId?: string | null;
@@ -209,6 +259,7 @@ export function resolveSuggestions(
   options: ResolveSuggestionsOptions
 ): PromptSuggestion[] {
   const {
+    chats = [],
     orgs = [],
     currentOrgId = null,
     input,
@@ -308,6 +359,25 @@ export function resolveSuggestions(
           submitOnEnter: modelMatch[1] === undefined ? undefined : true,
         };
       });
+  }
+
+  const resumeMatch = input.match(/^\/resume(?:\s+(.*))?$/);
+
+  if (resumeMatch) {
+    const query = (resumeMatch[1] ?? "").trim().toLowerCase();
+
+    return chats
+      .filter((chat) =>
+        [chat.id, chatTitle(chat)].some((value) =>
+          value.toLowerCase().includes(query)
+        )
+      )
+      .map((chat) => ({
+        description: chatTitle(chat),
+        insertValue: `/resume ${chat.id}`,
+        label: formatChatAge(chat.updatedAt),
+        submitOnEnter: resumeMatch[1] === undefined ? undefined : true,
+      }));
   }
 
   const soulMatch = input.match(/^\/soul(?:\s+(.*))?$/);

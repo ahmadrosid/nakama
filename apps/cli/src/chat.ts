@@ -7,16 +7,21 @@ import type {
 import {
   type AgentChannel,
   type BackgroundJob,
+  type ChatMessage,
   formatClientError,
+  getUserMessageText,
   type HealthResponse,
   type InitSoulResponse,
   type InitUserContextResponse,
+  isImageDescriptionText,
   JOB_ENDED_PREFIX,
   type ListUserOrgsResponse,
   type ModelsResponse,
   NakamaApiError,
   type ProfileSummary,
   type SendMessageInput,
+  type SessionMessagesResponse,
+  type SessionSummary,
   type SoulStatusResponse,
   type ThinkingEffort,
   type UserContextStatusResponse,
@@ -25,12 +30,14 @@ import { isAbortError } from "@nakama/core/channel-active-stream";
 import { isThinkingEffort } from "@nakama/core/thinking-effort";
 import { loadSavedCliOrgId, saveCliProfileId } from "./cli-config";
 import {
+  chatTitle,
   effectiveModelState,
   effortForActiveModel,
   formatSlashCommands,
   resolveModelSwitchTarget,
   resolveSlashCommand,
   resolveSuggestions,
+  resumableChats,
 } from "./commands";
 import { formatCliDisplayPath } from "./display-path";
 import { mergeSendInput, parseImageLine } from "./image-input";
@@ -81,6 +88,9 @@ const HELP_TEXT = `${formatSlashCommands()}\n\n@/path/to/image.png [message]   a
 const ESC_ABORT_DEBOUNCE_MS = 50;
 
 const MAX_PENDING_MESSAGES = 20;
+
+/** The server's largest page: `/resume` drops sub-agent chats from it. */
+const RESUME_PAGE_SIZE = 100;
 
 // ponytail: fixed preview cap; add interactive expansion if full tool history is needed.
 const MAX_TOOL_PREVIEW_LENGTH = 160;
@@ -252,6 +262,15 @@ export function createJobFollower(options: {
     }
   };
 
+  // The old chat is gone from the screen, and its jobs with it.
+  const follow = (next: typeof tracked, seenWakeups: number) => {
+    void stopTracked();
+    tracked = next;
+    pending = false;
+    wakeups = seenWakeups;
+    setJobs([]);
+  };
+
   const check = async (): Promise<void> => {
     clearTimeout(timer);
 
@@ -261,12 +280,8 @@ export function createJobFollower(options: {
 
     const now = options.current();
 
-    // The old chat is gone from the screen, and its jobs with it.
     if (now.session.id !== tracked.session.id) {
-      void stopTracked();
-      pending = false;
-      wakeups = 0;
-      setJobs([]);
+      follow(now, 0);
     }
 
     tracked = now;
@@ -307,6 +322,11 @@ export function createJobFollower(options: {
     get pending() {
       return pending;
     },
+    /** Follows a resumed chat, whose earlier wake-up replies are in its history. */
+    resume(seenWakeups: number): void {
+      follow(options.current(), seenWakeups);
+      void check();
+    },
     async stop(): Promise<void> {
       stopped = true;
       clearTimeout(timer);
@@ -341,6 +361,21 @@ async function readWakeReply(
   }
 
   return last.content;
+}
+
+/** A stored user message as text, without the image descriptions made for the model. */
+function historyUserText(
+  content: Extract<ChatMessage, { role: "user" }>["content"]
+): string {
+  const text = getUserMessageText(
+    Array.isArray(content)
+      ? content.filter(
+          (part) => part.type !== "text" || !isImageDescriptionText(part.text)
+        )
+      : content
+  );
+
+  return text || "[attachment]";
 }
 
 /** The server was already replying, such as about a job that ended. */
@@ -503,7 +538,8 @@ async function runStickyChat(
 
   let isStreaming = false;
   let activeCommands = 0;
-  let switchingOrg = false;
+  let switchingChat = false;
+  let resumeChats: SessionSummary[] = [];
   let orgsCache: ListUserOrgsResponse["orgs"] = [];
   let currentOrgId = await loadSavedCliOrgId();
 
@@ -908,7 +944,7 @@ async function runStickyChat(
       return;
     }
 
-    if (switchingOrg || messageClient !== options.client) {
+    if (switchingChat || messageClient !== options.client) {
       writeOutput(
         "Chat changed while preparing the message. Please send it again."
       );
@@ -1059,6 +1095,10 @@ async function runStickyChat(
       return handleProfileCommand(line);
     }
 
+    if (line === "/resume" || line.startsWith("/resume ")) {
+      return handleResumeCommand(line.slice("/resume".length).trim());
+    }
+
     if (line === "/org" || line.startsWith("/org ")) {
       if (isStreaming || queue.length > 0 || activeCommands > 1) {
         writeOutput("Wait for the current response or command to finish.");
@@ -1066,7 +1106,7 @@ async function runStickyChat(
         return "handled";
       }
 
-      switchingOrg = true;
+      switchingChat = true;
 
       try {
         const next = await switchChatOrg(
@@ -1089,6 +1129,7 @@ async function runStickyChat(
           lastUserMessage = null;
           cache.models = null;
           cache.profiles = [];
+          resumeChats = [];
           renderer.clear();
           await cache.refreshProfiles();
           await cache.refreshModels();
@@ -1099,7 +1140,7 @@ async function runStickyChat(
       } catch (error) {
         writeError(error);
       } finally {
-        switchingOrg = false;
+        switchingChat = false;
       }
 
       return "handled";
@@ -1319,6 +1360,7 @@ async function runStickyChat(
 
       currentProfileId = nextProfile.id;
       currentProfile = nextProfile;
+      resumeChats = [];
       context.onProfileChange(currentProfileId, currentProfile);
       await saveCliProfileId(currentProfileId);
       session = await options.client.createSession(options.channel, {
@@ -1337,6 +1379,115 @@ async function runStickyChat(
     syncPendingMessages();
 
     return "handled";
+  }
+
+  async function handleResumeCommand(chatId: string): Promise<"handled"> {
+    if (isStreaming || activeCommands > 1) {
+      writeOutput("Wait for the current response to finish.");
+
+      return "handled";
+    }
+
+    if (!chatId) {
+      try {
+        const { sessions } = await options.client.listSessions(
+          currentProfileId,
+          options.channel,
+          { limit: RESUME_PAGE_SIZE }
+        );
+
+        resumeChats = resumableChats(sessions, session.id);
+      } catch (error) {
+        writeOutput(`Could not list earlier chats: ${formatError(error)}`);
+
+        return "handled";
+      }
+
+      if (resumeChats.length === 0) {
+        writeOutput("No earlier chats for this profile.");
+
+        return "handled";
+      }
+
+      prompt?.prefill("/resume ");
+
+      return "handled";
+    }
+
+    const chat = resumeChats.find((entry) => entry.id === chatId);
+
+    if (!chat) {
+      writeOutput(`Unknown chat: ${chatId}. Type /resume to choose one.`);
+
+      return "handled";
+    }
+
+    switchingChat = true;
+
+    try {
+      // Read before the history, so a wake-up reply between the two still shows.
+      const { wakeups } = await options.client.getSessionJobs(chat.id);
+      const history = await options.client.getSessionMessages(chat.id);
+
+      // A background job of the open chat can start a reply during the load.
+      if (isStreaming) {
+        writeOutput("Wait for the current response to finish.");
+
+        return "handled";
+      }
+
+      session = options.client.createChatSession(chat.id, options.channel);
+      context.onSessionChange(session);
+      jobs.resume(wakeups);
+      resumeChats = [];
+      lastUserMessage = null;
+
+      const profileModel = cache.profiles.find(
+        (entry) => entry.id === currentProfileId
+      )?.model;
+
+      currentProfile = {
+        ...currentProfile,
+        model: history.model ?? profileModel ?? null,
+      };
+      showResumedChat(chat, history);
+    } catch (error) {
+      writeOutput(`Could not load that chat: ${formatError(error)}`);
+    } finally {
+      switchingChat = false;
+    }
+
+    return "handled";
+  }
+
+  function showResumedChat(
+    chat: SessionSummary,
+    history: SessionMessagesResponse
+  ): void {
+    const folder = history.codingWorkspaceRoot
+      ? formatCliDisplayPath(history.codingWorkspaceRoot)
+      : "agent's own folder";
+
+    renderer.appendResumedLine(
+      `Resumed "${chatTitle(chat)}". Folder: ${folder}`
+    );
+
+    for (const message of history.messages) {
+      if (message.role === "user") {
+        const text = historyUserText(message.content);
+
+        // The server sent this one, not the user.
+        if (text.startsWith(JOB_ENDED_PREFIX)) {
+          writeOutput(text.split("\n", 1)[0] ?? "");
+        } else {
+          renderer.appendUserMessage(text);
+        }
+      } else if (message.role === "assistant" && message.content.trim()) {
+        renderer.beginStream();
+        renderer.appendStreamChunk(message.content);
+        renderer.endStream();
+      }
+    }
   }
 
   async function handleCreateCommand(line: string): Promise<"handled"> {
@@ -1433,6 +1584,7 @@ async function runStickyChat(
       const active = effectiveModelState(currentProfile, cache.models);
 
       return resolveSuggestions({
+        chats: resumeChats,
         currentModel: active.modelId,
         currentOrgId,
         currentProfileId,
@@ -1493,8 +1645,8 @@ async function runStickyChat(
       renderer.scrollToLatest();
     },
     onSubmit: async (result) => {
-      if (switchingOrg) {
-        writeOutput("Wait for the organization switch to finish.");
+      if (switchingChat) {
+        writeOutput("Wait for the chat switch to finish.");
 
         return;
       }

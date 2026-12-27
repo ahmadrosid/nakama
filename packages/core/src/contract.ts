@@ -2199,6 +2199,8 @@ export interface SessionMessagesResponse {
   channel: AgentChannel;
   /** Set when a Code chat runs on a coding agent: its model list comes from the agent. */
   codingAgent?: CodingAgentId | null;
+  /** Set for a CLI chat only: its folder, or null in the agent's own folder. */
+  codingWorkspaceRoot?: string | null;
   /** Null when the server has not built the chat yet: read it on its own route. */
   contextUsage?: ChatContextUsage | null;
   messageMeta: SessionMessageMeta[];
